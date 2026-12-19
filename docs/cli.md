@@ -1,0 +1,41 @@
+# Command line
+
+Create one registry at startup and pass the solution root to the generators.
+Register each module's handlers before dispatch.
+
+```csharp
+var line = CommandLine.Create(Directory.GetCurrentDirectory());
+line.Register("inspect {item} {format=text} {--verbose} {--tag=*}", "Inspect an item", Inspect.Handle);
+return await line.RunAsync(args, Console.Out, Console.Error).ConfigureAwait(false);
+```
+
+Handlers take `Arguments` and `TextWriter` and return `Task`.
+Read a scalar with `Get("item")`, check a flag with `Has("verbose")`, and read repeated values with `All("tag")`.
+Use `{path?}` for an optional trailing argument and `{--limit=}` for an option requiring a value when supplied.
+Use `{--limit=10}` to supply a default.
+Options accept `--tag one` and `--tag=two`.
+Use `--` before positional values beginning with a dash.
+Raise `InvalidDataException` with a user-facing message for invalid input.
+Usage and file errors go to stderr and return 1.
+Success returns 0.
+
+## Generators
+
+Run these commands from the solution root after wiring dispatch into the host.
+
+```text
+list
+help make:endpoint
+make:module Demo
+make:event Demo Changed
+make:listener Demo Observe Changed
+make:endpoint Demo ReadItem
+```
+
+Use ASCII PascalCase names with at most 100 letters and digits.
+Generators create files under the host's Modules directory and the existing test project.
+They reject existing files.
+Create the event before compiling its listener.
+Implement the listener and register it with your event dispatcher.
+Call the endpoint's Map method from the module and map the module during startup.
+Replace the placeholder 501 response and five failing tests before shipping.
