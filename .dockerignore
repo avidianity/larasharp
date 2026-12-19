@@ -1,0 +1,11 @@
+**
+!global.json
+!Directory.Build.props
+!Directory.Packages.props
+!src/**/*.csproj
+!src/**/packages.lock.json
+!src/**/*.cs
+!lang/en/*.txt
+**/obj
+**/bin
+**/.env*
