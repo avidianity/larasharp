@@ -1,0 +1,10 @@
+do $$
+begin
+    if current_database() in ('postgres', 'template0', 'template1') then
+        raise exception 'Refusing to reset a maintenance database';
+    end if;
+    drop schema if exists history cascade;
+    drop schema public cascade;
+    create schema public;
+end;
+$$;
