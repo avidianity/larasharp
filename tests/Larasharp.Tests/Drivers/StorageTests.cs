@@ -74,10 +74,12 @@ public sealed class StorageTests
         Assert.Null(await disk.OpenUrlAsync(new Uri(signed + "0")).ConfigureAwait(true));
         now += TimeSpan.FromMinutes(1);
         Assert.Null(await disk.OpenUrlAsync(signed).ConfigureAwait(true));
-        input.Position = 0;
-        await disk.PutAsync(path, input, Visibility.Public).ConfigureAwait(true);
+        using var replacement = new MemoryStream([4, 5, 6]);
+        await disk.PutAsync(path, replacement, Visibility.Public).ConfigureAwait(true);
         using var accessible = await disk.OpenUrlAsync(url).ConfigureAwait(true);
         Assert.NotNull(accessible);
+        Assert.Equal(4, accessible.ReadByte());
+        Assert.Equal(-1, download.ReadByte());
         Assert.True(await disk.DeleteAsync(path).ConfigureAwait(true));
         Assert.False(await disk.DeleteAsync(path).ConfigureAwait(true));
         Assert.False(await disk.ExistsAsync(path).ConfigureAwait(true));

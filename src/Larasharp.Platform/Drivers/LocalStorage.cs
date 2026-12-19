@@ -47,12 +47,31 @@ public sealed class LocalStorage : StorageBackend
                 await content.CopyToAsync(stream, cancellationToken).ConfigureAwait(false);
             }
 
-            File.Move(temp, target, true);
+            Publish(temp, target);
         }
         finally
         {
             File.Delete(temp);
         }
+    }
+
+    private static void Publish(string temp, string target)
+    {
+        // Windows cannot move over an open destination, even when readers share delete access.
+        if (OperatingSystem.IsWindows() && File.Exists(target))
+        {
+            try
+            {
+                File.Replace(temp, target, null);
+                return;
+            }
+            catch (FileNotFoundException) when (File.Exists(temp))
+            {
+                // A concurrent delete removed the destination before replacement.
+            }
+        }
+
+        File.Move(temp, target, true);
     }
 
     internal override Task<Stream?> GetAsync(string path, bool publicOnly, CancellationToken cancellationToken)
