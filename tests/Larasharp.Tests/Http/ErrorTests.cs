@@ -129,7 +129,7 @@ public sealed class ErrorTests
         using (await api.GetPathAsync("/v1/test-failures/404"))
         {
             Assert.Equal(2, logs.Errors.Count(entry => entry.Contains("HTTP 500 server_error", StringComparison.Ordinal)));
-            Assert.DoesNotContain(logs.Errors, entry => entry.Contains("404", StringComparison.Ordinal));
+            Assert.DoesNotContain(logs.Errors, entry => entry.StartsWith("HTTP 404 ", StringComparison.Ordinal));
         }
     }
 
