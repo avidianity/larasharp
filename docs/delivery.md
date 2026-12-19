@@ -103,3 +103,22 @@ Codeint excludes only `OpenTelemetry.Exporter.OpenTelemetryProtocol` from depend
 The required `LS-003__exporter` test checks the compiled platform assembly for that reference.
 Removing exporter use while retaining the package fails the test.
 The package still passes through version, license and vulnerability checks.
+
+## Dependency updates
+
+Each direct NuGet dependency has one exact version in `Directory.Packages.props`.
+For example, `[3.6.0]` permits only 3.6.0.
+A bare `3.6.0` permits higher versions, so Factory rejects it.
+Each project's `packages.lock.json` records the resolved dependency tree and package hashes.
+Use `dotnet restore --locked-mode` for everyday builds.
+
+Every Monday at 09:17 Manila time, Dependency review runs Renovate in a read-only GitHub Actions job.
+Open the run summary for candidate versions and manual review items.
+The job tests stable NuGet patch and minor updates together, including the OpenTelemetry packages.
+It lists major versions, SDK updates and container changes separately.
+The runner discards its local commit after verification.
+No branches, pull requests or automatic merges are created.
+
+To adopt an update, edit the exact version in `Directory.Packages.props`.
+Run `dotnet restore --force-evaluate`, review the lockfile changes and run `dotnet restore --locked-mode`.
+Commit the manifest with all changed lockfiles.

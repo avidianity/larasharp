@@ -51,7 +51,7 @@ class DisposableTests(unittest.TestCase):
 
     def test_package_version_syntax(self):
         self.assertEqual(package_version("[3.6.0]"), "3.6.0")
-        for invalid in ("[3.6.0,)", "3.*", "[3.6.0", "3.6.0-preview"):
+        for invalid in ("3.6.0", "[3.6.0,)", "3.*", "[3.6.0", "3.6.0-preview"):
             with self.assertRaises(ValueError):
                 package_version(invalid)
 

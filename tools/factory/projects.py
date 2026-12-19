@@ -38,9 +38,9 @@ def licenses(assets, allowed):
 
 
 def package_version(value):
-    version = value[1:-1] if value.startswith("[") and value.endswith("]") else value
-    require(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version), f"expected a stable package version: {value}")
-    return version
+    match = re.fullmatch(r"\[([0-9]+\.[0-9]+\.[0-9]+)\]", value)
+    require(match, f"expected an exact stable package version: {value}")
+    return match.group(1)
 
 
 def evaluate(root, project, config, policy):

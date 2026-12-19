@@ -1,0 +1,21 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "enabledManagers": ["nuget", "dockerfile"],
+  "automerge": false,
+  "separateMajorMinor": true,
+  "packageRules": [
+    {
+      "matchPackageNames": ["OpenTelemetry", "OpenTelemetry.**"],
+      "groupName": "OpenTelemetry"
+    },
+    {
+      "matchManagers": ["dockerfile"],
+      "groupName": "container images",
+      "pinDigests": true
+    },
+    {
+      "matchFileNames": ["global.json"],
+      "groupName": ".NET SDK"
+    }
+  ]
+}
