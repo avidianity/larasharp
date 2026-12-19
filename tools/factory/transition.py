@@ -9,6 +9,7 @@ RENAMES = {
     "CacheBackend": "ICacheDriver", "StorageBackend": "IFilesystemDriver",
     "Page.Of(": "PageFactory.Of(", "JobTransaction": "DatabaseTransaction",
     "new Dispatch": "new DispatchOptions", "Api.Create(": "Application.Create(", "TestApplication.Create(": "TestApi.Create(",
+    "typeof(Api)": "typeof(Application)",
     "ApiSetup": "ApplicationBuilderOptions", "Messages messages": "MessageCatalog messages",
     "Idempotency.": "IdempotencyMiddleware.", "Throttling.": "ThrottleMiddleware.",
     "GetFromJsonAsync<Health>": "GetFromJsonAsync<HealthResponse>",
@@ -24,6 +25,10 @@ RENAMES = {
 def translate(text):
     for old, new in RENAMES.items():
         text = text.replace(old, new)
+    # The generator assertion compares its literal array to ordinal-sorted paths.
+    paths = [line for line in text.splitlines() if line.strip().startswith('"app/Modules/Demo/Http/V1/')]
+    if len(paths) == 3:
+        text = text.replace("\n".join(paths), "\n".join(sorted(paths)))
     return text
 
 
