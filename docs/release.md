@@ -25,10 +25,13 @@ Choose a lowercase local repository name and a clean checkout.
 
 ```sh
 dotnet run --no-restore --project tools/release -- image sample-api
-docker run --rm --cpus 1 --memory 256m -p 127.0.0.1:8080:8080 sample-api:v1.2.3 serve
+docker run --rm --mount type=bind,source=/absolute/path/to/.env,target=/app/.env,readonly --cpus 1 --memory 256m -p 127.0.0.1:8080:8080 sample-api:v1.2.3 serve
 ```
 
 Replace the example image reference with the printed name.
+Use the absolute path to a private configuration file readable by the container's `app` user.
+Mount it read-only at `/app/.env` with mode `0600` or `0400`.
+Mount persistent storage at `/app/storage` if local files must survive container replacement.
 The command checks for an existing local tag before building and runs the host's command list.
 Serialize builds on a shared daemon because the local check cannot prevent concurrent writes.
 The image defaults to `serve` and accepts other registered host commands as arguments.

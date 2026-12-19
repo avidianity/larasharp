@@ -1,29 +1,40 @@
 # Delivery checks
 
-Install Python 3.11 or newer, Git, the pinned .NET SDK, Gitleaks and codeint.
+Install Python 3.11 or newer, Git, the pinned .NET SDK, Lefthook 2.2.2, Gitleaks 8.30.1 and codeint 0.13.3.
+Install Docker with Linux containers for integration tests or configure [disposable test services](services.md).
+Run `lefthook install` once per clone.
+If the SDK lives outside PATH, set `git config --local larasharp.dotnetRoot /absolute/path/to/dotnet-directory`.
 Run commands from the candidate repository root.
 Use the Python executable on your PATH, such as `python` on Windows.
 
 ## Before committing
 
-Run `python3 -B tools/factory/gate.py precommit` against the staged tree.
-The command reads files from the working directory.
-A hook must materialize the index first when files are partially staged.
-It checks the ledger, clock and environment access, secrets, locked build, codeint, discovery and xUnit results.
+Run `lefthook run pre-commit` to check the index manually.
+The hook checks staged whitespace and reuses local build outputs when the working tree matches the index.
+Partial commits run in a temporary checkout without stashing edits.
+The fast suite excludes tests marked `Category=Integration`.
+The gate checks the ledger, clock and environment access, staged secrets, locked build, codeint, discovery and xUnit results.
 
 ## Before pushing and in CI
 
-Use a clean, disposable checkout of the exact combined candidate.
+The push hook reads outgoing revisions from Git and ignores branch deletions.
+It uses the previous remote revision for existing branches and local `origin/main` for new branches.
+Fetch before pushing so the accepted revision is available.
+The hook runs the full suite with disposable services and extracts the previous gate when available.
+It checks other revisions and dirty workspaces in isolation.
+
+For manual verification, use a clean, disposable checkout of the exact combined candidate.
 Fetch the accepted base commit and check it out separately in a trusted directory.
 Keep the trusted directory outside the candidate.
 Run the worker without write credentials or production secrets.
 Use the same command locally and in CI.
 
 ```text
-python3 -B ../accepted/tools/factory/gate.py verify --base <accepted-commit>
+python3 -B tools/services.py python3 -B ../accepted/tools/factory/gate.py verify --base <accepted-commit>
 ```
 
-Verification also runs Factory tests, locked restore, NuGet vulnerability and license checks, evaluated references and template generation.
+Verification scans outgoing commits for secrets.
+It also runs Factory tests, locked restore, NuGet vulnerability and license checks, evaluated references and template generation.
 The gate runs the accepted suite first against its original sources, then against candidate source and language files.
 The original harness retains its own build settings and dependency pins.
 A package change may need a compatible preparatory change first.
@@ -31,7 +42,7 @@ Missing, duplicate, skipped, filtered or failing tests block verification.
 If an original test cannot compile or fails, treat the change as critical and block merging.
 Land a compatible replacement regression first for intentional behavior changes.
 
-For initial owner review only, run `python3 -B tools/factory/gate.py verify`.
+For initial owner review only, run `python3 -B tools/services.py python3 -B tools/factory/gate.py verify`.
 This omits baseline comparison and cannot establish trust.
 The owner reviews the checks and records the accepted revision independently.
 The Python adaptation retains the [Factory license](../tools/factory/LICENSE) from avidianity/factory at `67c961c`.
@@ -66,4 +77,13 @@ For multiple cases, use a comma and a space between complete names.
 
 Every declared display name must execute exactly once and pass.
 Adding a unit requires no policy edit.
-OpenAPI snapshot and live release comparisons become required when versioned contracts land.
+The full gate checks the OpenAPI snapshot and compares it with the accepted base when available.
+Use `contract:check --released <file>` for a separate release snapshot.
+
+## OpenTelemetry dependency check
+
+The OTLP exporter shares namespaces with OpenTelemetry.
+Codeint excludes only `OpenTelemetry.Exporter.OpenTelemetryProtocol` from dependency scanning.
+The required `LS-003__exporter` test checks the compiled platform assembly for that reference.
+Removing exporter use while retaining the package fails the test.
+The package still passes through version, license and vulnerability checks.

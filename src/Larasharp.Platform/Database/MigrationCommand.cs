@@ -36,7 +36,7 @@ public static class MigrationCommand
     {
         ValidateName(name);
         Directory.CreateDirectory(folder);
-        var file = DateTime.UtcNow.ToString(Stamp, CultureInfo.InvariantCulture) + "_" + name + ".sql";
+        var file = new Core.Clock().Now().ToString(Stamp, CultureInfo.InvariantCulture) + "_" + name + ".sql";
         using var stream = File.Open(Path.Combine(folder, file), FileMode.CreateNew);
         return file;
     }

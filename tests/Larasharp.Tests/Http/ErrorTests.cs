@@ -1,0 +1,161 @@
+using System.Net;
+using System.Text.Json.Nodes;
+using Larasharp.Host.Http;
+using Xunit;
+
+namespace Larasharp.Tests.Http;
+
+public sealed class ErrorTests
+{
+    [Theory]
+    [InlineData(401, "unauthenticated", "Unauthenticated.")]
+    [InlineData(403, "forbidden", "This action is unauthorized.")]
+    [InlineData(404, "not_found", "Not Found")]
+    [InlineData(409, "conflict", "Conflict")]
+    [InlineData(429, "too_many_requests", "Too Many Attempts.")]
+    [InlineData(500, "server_error", "Server Error")]
+    [InlineData(502, "bad_gateway", "Bad Gateway")]
+    [InlineData(503, "service_unavailable", "Service Unavailable")]
+    public async Task EveryErrorHasTheStandardShape(int status, string code, string message)
+    {
+        await using var app = TestApi.Create();
+        using var api = await app.StartClientAsync();
+        using var response = await api.GetPathAsync("/v1/test-failures/" + status);
+        var body = await TestApi.ReadAsync(response);
+        Assert.Equal(status, (int)response.StatusCode);
+        Assert.Equal("application/json; charset=utf-8", response.Content.Headers.ContentType?.ToString());
+        Assert.Equal(message, body["message"]?.GetValue<string>());
+        Assert.Equal(code, body["code"]?.GetValue<string>());
+        Assert.Equal(response.Headers.GetValues(RequestContext.RequestIdHeader).Single(), body["request_id"]?.GetValue<string>());
+        Assert.Equal(["code", "message", "request_id"], body.Select(property => property.Key).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task ValidationErrorsListEveryFieldAndSummarizeTheRest()
+    {
+        await using var app = TestApi.Create();
+        using var api = await app.StartClientAsync();
+        using var response = await api.GetPathAsync("/v1/test-failures/422");
+        var body = await TestApi.ReadAsync(response);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("validation_failed", body["code"]?.GetValue<string>());
+        Assert.Equal("The name field is required. (and 2 more errors)", body["message"]?.GetValue<string>());
+        Assert.Equal("The sku field format is invalid.", body["errors"]?["parts.0.sku"]?[1]?.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task RetryAfterAccompaniesThrottledAndUnavailableResponses()
+    {
+        await using var app = TestApi.Create();
+        using var api = await app.StartClientAsync();
+        using var throttled = await api.GetPathAsync("/v1/test-failures/429");
+        using var unavailable = await api.GetPathAsync("/v1/test-failures/503");
+        Assert.Equal("30", throttled.Headers.GetValues("Retry-After").Single());
+        Assert.Equal("120", unavailable.Headers.GetValues("Retry-After").Single());
+    }
+
+    [Fact]
+    public async Task ServerErrorsHideDetailsOutsideDevelopment()
+    {
+        await using var app = TestApi.Create();
+        using var api = await app.StartClientAsync();
+        using var response = await api.GetPathAsync("/v1/test-failures/500");
+        var text = await response.Content.ReadAsStringAsync(TestApi.Cancellation);
+        Assert.DoesNotContain("secret", text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("exception", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("trace", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ServerErrorsShowDetailsInDevelopment()
+    {
+        await using var app = TestApi.Create(environment: "Development");
+        using var api = await app.StartClientAsync();
+        using var response = await api.GetPathAsync("/v1/test-failures/500");
+        var body = await TestApi.ReadAsync(response);
+        Assert.Equal("Server Error", body["message"]?.GetValue<string>());
+        Assert.Equal(typeof(InvalidOperationException).FullName, body["exception"]?.GetValue<string>());
+        Assert.NotEmpty(body["trace"]!.AsArray());
+    }
+
+    [Theory]
+    [InlineData("GET", "/missing", 404, "not_found")]
+    [InlineData("DELETE", "/health", 405, "method_not_allowed")]
+    [InlineData("GET", "/v1/test-widgets/abc", 404, "not_found")]
+    [InlineData("GET", "/v1/test-widgets/999", 404, "not_found")]
+    public async Task RoutingFailuresUseTheStandardShape(string method, string path, int status, string code)
+    {
+        await using var app = TestApi.Create();
+        using var api = await app.StartClientAsync();
+        using var response = await api.SendJsonAsync(new HttpMethod(method), path);
+        var body = await TestApi.ReadAsync(response);
+        Assert.Equal(status, (int)response.StatusCode);
+        Assert.Equal(code, body["code"]?.GetValue<string>());
+        Assert.NotNull(response.Headers.GetValues(app.Service<Microsoft.Extensions.Options.IOptions<HttpOptions>>().Value.VersionHeader).Single());
+    }
+
+    [Fact]
+    public async Task ServerRejectionsInFrontOfTheHandlerUseTheStandardShape()
+    {
+        await using var app = TestApi.Create(Widgets.Setup(options => options.MaxRequestBodyBytes = 100));
+        using var api = await app.StartClientAsync();
+        using var large = await api.SendJsonAsync(HttpMethod.Post, "/v1/test-widgets", "{\"name\":\"" + new string('a', 200) + "\"}");
+        using var form = new StringContent("name=a");
+        using var text = await api.PostAsync(new Uri("/v1/test-widgets", UriKind.Relative), form, TestApi.Cancellation);
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, large.StatusCode);
+        Assert.Equal("payload_too_large", (await TestApi.ReadAsync(large))["code"]?.GetValue<string>());
+        Assert.Equal(HttpStatusCode.UnsupportedMediaType, text.StatusCode);
+        Assert.Equal("unsupported_media_type", (await TestApi.ReadAsync(text))["code"]?.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task RepeatedServerErrorsAreReportedOncePerWindow()
+    {
+        var time = new ManualTime();
+        using var logs = new LogCapture();
+        await using var app = TestApi.Create(Widgets.Setup(services: services =>
+        {
+            services.AddSingleton<TimeProvider>(time);
+            services.AddSingleton<ILoggerProvider>(logs);
+        }));
+        using var api = await app.StartClientAsync();
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            using var response = await api.GetPathAsync("/v1/test-failures/500");
+        }
+
+        time.Advance(TimeSpan.FromMinutes(1));
+        using (await api.GetPathAsync("/v1/test-failures/500"))
+        using (await api.GetPathAsync("/v1/test-failures/404"))
+        {
+            Assert.Equal(2, logs.Errors.Count(entry => entry.Contains("HTTP 500 server_error", StringComparison.Ordinal)));
+            Assert.DoesNotContain(logs.Errors, entry => entry.Contains("404", StringComparison.Ordinal));
+        }
+    }
+
+    [Fact]
+    public async Task UnknownAndDeniedRequestsAreCounted()
+    {
+        using var listener = new System.Diagnostics.Metrics.MeterListener();
+        var denials = 0L;
+        listener.InstrumentPublished = (instrument, meter) =>
+        {
+            if (instrument.Meter.Name == ErrorReporter.MeterName)
+            {
+                meter.EnableMeasurementEvents(instrument);
+            }
+        };
+        listener.SetMeasurementEventCallback<long>((_, value, _, _) => Interlocked.Add(ref denials, value));
+        listener.Start();
+        await using var app = TestApi.Create();
+        using var api = await app.StartClientAsync();
+        using (await api.GetPathAsync("/v1/test-failures/401"))
+        using (await api.GetPathAsync("/v1/test-failures/403"))
+        using (await api.GetPathAsync("/v1/test-failures/404"))
+        {
+            Assert.True(Interlocked.Read(ref denials) >= 2);
+        }
+    }
+
+    internal static JsonObject Errors(JsonObject body) => body["errors"]?.AsObject() ?? [];
+}

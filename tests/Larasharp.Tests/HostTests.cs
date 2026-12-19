@@ -8,7 +8,7 @@ namespace Larasharp.Tests;
 
 public sealed class HostTests
 {
-    [Fact]
+    [Fact(DisplayName = "LS-001__health")]
     public async Task HealthReturnsTheRunningVersion()
     {
         await using var app = Api.Create([]);

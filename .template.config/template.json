@@ -7,10 +7,10 @@
   "preferNameDirectory": true,
   "sources": [
     {
-      "include": [".gitignore", "*.props", "*.slnx", "global.json", "codeint.yaml", "LICENSE", "lang/**/*.txt", "src/**/*.cs", "tests/**/*.cs", "**/*.csproj", "**/packages.lock.json"],
+      "include": [".gitignore", ".gitattributes", "*.props", "*.slnx", "global.json", "codeint.yaml", "LICENSE", "lang/**/*.txt", "lang/**/*.json", "tests/**/*.json", ".env.example", "database/**/*.sql", "src/**/*.sql", "contract/**/*.json", "Dockerfile", ".dockerignore", "src/**/*.cs", "tests/**/*.cs", "**/*.csproj", "**/packages.lock.json"],
       "exclude": [
         ".git/**", ".template.config/**", ".github/**", "**/bin/**", "**/obj/**",
-        "**/.env*", "**/TestResults/**", "README.md", "tools/**", ".DS_Store"
+        "**/.env", "**/TestResults/**", "README.md", "tools/**", ".DS_Store"
       ]
     }
   ]

@@ -3,5 +3,12 @@
     <PackageReference Include="Dapper" />
     <PackageReference Include="Npgsql" />
     <Content Include="../../database/**/*.sql" Link="database/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <PackageReference Include="StackExchange.Redis" />
+    <PackageReference Include="Azure.Storage.Blobs" />
+    <EmbeddedResource Include="Drivers/*.sql" />
+    <PackageReference Include="dotenv.net" />
+    <PackageReference Include="Microsoft.Extensions.Logging" />
+    <PackageReference Include="OpenTelemetry" />
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
   </ItemGroup>
 </Project>

@@ -1,0 +1,9 @@
+pre-commit:
+  commands:
+    staged:
+      run: sh tools/hook commit
+pre-push:
+  commands:
+    outgoing:
+      use_stdin: true
+      run: sh tools/hook push

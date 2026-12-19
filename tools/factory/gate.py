@@ -1,6 +1,7 @@
 """Run local checks or compare a clean candidate with an accepted revision."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 import shutil
 import sys
@@ -56,8 +57,10 @@ def compare(root, base, head, policy, cases):
     return classify(policy, changes, lost)
 
 
-def suite(root, cases):
-    command = ("run", "--no-build", "--project", TEST, "--")
+def suite(root, cases, *, fast=False):
+    command = ("run", "--no-build", "--project", TEST, "--", "-preEnumerateTheories")
+    if fast:
+        command += ("-trait-", "Category=Integration")
     discovered = output(root, *command, "-list", "tests/json")
     with tempfile.TemporaryDirectory() as folder:
         report = Path(folder) / "results.xml"
@@ -74,7 +77,7 @@ def original_suite(root, base):
             target.write_bytes(blob(root, base, name))
         run(clean, "dotnet", "build", "-p:RestoreLockedMode=true")
         original = suite(clean, set())
-        for name in ("src", "lang"):
+        for name in ("src", "lang", "database"):
             shutil.rmtree(clean / name)
             shutil.copytree(root / name, clean / name, ignore=shutil.ignore_patterns("bin", "obj"))
         run(clean, "dotnet", "build", "--no-incremental", "-p:RestoreLockedMode=true")
@@ -85,6 +88,15 @@ def original_suite(root, base):
 def unchanged(root, head):
     require(git(root, "rev-parse", "HEAD").decode().strip() == head, "candidate changed")
     require(not git(root, "status", "--porcelain"), "verify requires a clean checkout")
+
+
+def scan_secrets(root, head, base):
+    if head:
+        revisions = f"{base}..{head}" if base else head
+        run(root, "gitleaks", "git", "--redact", "--no-banner", "--log-opts=" + revisions, ".")
+        run(root, "gitleaks", "dir", "--redact", "--no-banner", ".")
+    else:
+        run(root, "gitleaks", "git", "--pre-commit", "--staged", "--redact", "--no-banner", ".")
 
 
 def verify(root, full, base):
@@ -98,17 +110,37 @@ def verify(root, full, base):
     elif full:
         print("Bootstrap only. No automatic approval.", head)
     check_source(root)
-    run(root, "gitleaks", "dir", "--redact", "--no-banner", ".")
+    scan_secrets(root, head, base)
     build(root, full, policy)
-    run(root, "codeint", "check", "--ignore-baseline", "--format", "text")
-    executed = suite(root, cases)
-    print("Passed cases", sorted(executed))
+    executed = verify_code(root, cases, full)
     if base:
         compare_suite(root, base, executed)
     if full:
+        check_contract(root, base)
         run(root, "dotnet", "run", "--file", "tools/CheckTemplate.cs")
         unchanged(root, head)
         print("Passed", [check for check in policy["checks"] if base or check != "baseline"])
+
+
+def check_contract(root, base):
+    command = ("dotnet", "run", "--no-build", "--project", "src/Larasharp.Host", "--", "contract:check")
+    snapshot = "contract/openapi.v1.json"
+    if not base or snapshot not in files(root, base, "contract"):
+        run(root, *command)
+        return
+    with tempfile.TemporaryDirectory() as folder:
+        previous = Path(folder) / "accepted.json"
+        previous.write_bytes(blob(root, base, snapshot))
+        run(root, *command, "--released", str(previous))
+
+
+def verify_code(root, cases, full):
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        analysis = executor.submit(run, root, "codeint", "check", "--ignore-baseline", "--format", "text")
+        executed = suite(root, cases, fast=not full)
+        print(f"Verified {len(executed)} cases", flush=True)
+        analysis.result()
+    return executed
 
 
 def compare_suite(root, base, executed):
@@ -124,7 +156,9 @@ def build(root, full, policy):
         run(root, sys.executable, "-B", "-m", "unittest",
             "discover", "-s", str(HERE))
         run(root, "dotnet", "restore", "--locked-mode")
+        run(root, "dotnet", "restore", "tools/release", "--locked-mode")
         check_projects(root, policy)
+        run(root, "dotnet", "run", "--no-restore", "--project", "tools/release", "--", "self-test")
         run(root, "dotnet", "build", "--no-restore")
     else:
         run(root, "dotnet", "build", "-p:RestoreLockedMode=true")
@@ -156,4 +190,9 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.base and args.command != "verify":
         parser.error("--base requires verify")
-    verify(Path.cwd(), args.command == "verify", args.base)
+    try:
+        verify(Path.cwd(), args.command == "verify", args.base)
+    except subprocess.CalledProcessError as error:
+        sys.exit(error.returncode)
+    except ValueError as error:
+        sys.exit(str(error))

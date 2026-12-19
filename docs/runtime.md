@@ -1,0 +1,50 @@
+# Application runtime
+
+Run commands from the application root or a directory below it.
+For example, run `dotnet run --project src/Larasharp.Host -- env:init` from the root.
+Keep the application directory private.
+The command creates `.env` exclusively with mode `0600` on Unix or an owner-only Windows ACL.
+It generates a random 32-byte hexadecimal signing key and never overwrites an existing file.
+
+Run `env:init` before starting the server.
+Only `about` can read sample defaults without a private file.
+Replace the sample database password and configure PostgreSQL before starting production.
+The server checks connectivity at startup in production.
+Local applications may omit all database settings unless they select a database driver.
+The loader reads configuration from the file without expanding process variables.
+
+## Commands
+
+- `about` prints the application name and environment.
+- `config:show` lists parsed settings and masks passwords, connection strings and signing keys.
+- `pail` follows the UTC daily log in `storage/logs` until Ctrl+C.
+- `cache:clear` clears the selected cache for the application name and environment.
+  An array cache lives only in its own process.
+- `make:migration create_items` creates a timestamped SQL file under `database/migrations`.
+- `migrate:status` lists batches and pending migrations.
+- `migrate` applies pending migrations.
+- `migrate:fresh` rebuilds the database and destroys existing data.
+  Run it only against a disposable local or testing database.
+- `db:seed` runs the seed script in local or testing environments.
+
+## Drivers and diagnostics
+
+Set `CACHE_STORE` to `array`, `null`, `database` or `redis`.
+The database store initializes its cache table on startup.
+Supply a StackExchange.Redis configuration string in `REDIS_CONNECTION` for Redis.
+Set `FILESYSTEM_DISK` to `local`, `array` or `azure`.
+Local files live under `storage/app`.
+For Azure, configure `AZURE_STORAGE_CONNECTION` and `AZURE_STORAGE_CONTAINER` with a private container.
+
+Set `FILESYSTEM_URL` to the public HTTPS origin ending in `/files/`.
+Terminate TLS at the server or a trusted reverse proxy.
+Keep query strings out of proxy access logs.
+Use a distinct `FILESYSTEM_KEY` for each disk and environment.
+Inject `StorageDisk` and call `TemporaryUrl` to share a private file until its deadline.
+The download route returns 404 for missing files and invalid signatures.
+Unsigned requests can read only public files.
+
+Resolve `Clock`, `Log`, `CacheStore` and `StorageDisk` within a request or dependency injection scope.
+The host shares backends, log files and telemetry across requests.
+Completed requests log the status code without the URL or request body.
+Use `LOG_CHANNEL=otel` to export logs and `OTEL_ENABLED=true` to export traces and metrics.

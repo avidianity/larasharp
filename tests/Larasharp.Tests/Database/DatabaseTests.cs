@@ -11,13 +11,14 @@ public sealed class DatabaseTests
     public static bool Configured => !string.IsNullOrEmpty(Admin);
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    [Fact]
+    [Fact(DisplayName = "LS-010__production_guard")]
     public async Task ProductionRejectsDestructiveCommands()
     {
         foreach (var command in new[] { "migrate:fresh", "db:seed" })
             await Assert.ThrowsAsync<InvalidOperationException>(() => MigrationCommand.RunAsync([command], "", "production", cancellationToken: Token));
     }
 
+    [Trait("Category", "Integration")]
     [Fact(SkipUnless = nameof(Configured), Skip = "Set TEST_DATABASE_URL to a disposable PostgreSQL server.")]
     public Task HistoryAndAudit() => TemplateDatabase.RunAsync(Admin!, CheckWritesAsync, Token);
 

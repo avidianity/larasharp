@@ -6,6 +6,9 @@
 !src/**/packages.lock.json
 !src/**/*.cs
 !lang/en/*.txt
+!lang/en/*.json
+!database/**/*.sql
+!src/**/*.sql
 **/obj
 **/bin
 **/.env*

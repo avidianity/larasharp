@@ -9,13 +9,11 @@ internal static class Templates
     {
         var module = args.Get("module");
         yield return new(Path.Combine(Folder(args), $"{module}Module.cs"), $$"""
-            using Microsoft.AspNetCore.Routing;
-
             namespace Larasharp.Host.Modules.{{module}};
 
             internal static class {{module}}Module
             {
-                internal static void Map(IEndpointRouteBuilder routes)
+                internal static void Map(RouteGroupBuilder routes)
                 {
                     ArgumentNullException.ThrowIfNull(routes);
                 }
@@ -59,24 +57,34 @@ internal static class Templates
         var module = args.Get("module");
         var name = args.Get("name");
         var folder = Folder(args);
+        var route = System.Text.Json.JsonNamingPolicy.KebabCaseLower;
+        var path = $"/{route.ConvertName(module!)}/{route.ConvertName(name!)}";
         yield return new(Path.Combine(folder, "V1", $"{name}.cs"), $$"""
+            using Larasharp.Host.Http;
             using Larasharp.Host.Modules.{{module}}.Handlers;
 
             namespace Larasharp.Host.Modules.{{module}}.V1;
 
             internal static class {{name}}
             {
-                internal static void Map(IEndpointRouteBuilder routes) =>
-                    routes.MapGet("/v1/{{module}}/{{name}}/{id:guid}", (Guid id) =>
-                        {{name}}Validator.Valid(id) ? {{name}}Handler.Handle(id) : Results.UnprocessableEntity());
+                internal static void Register(IServiceCollection services) =>
+                    services.AddRequestValidator(new {{name}}Validator());
+
+                internal static void Map(RouteGroupBuilder v1) =>
+                    v1.MapGet("{{path}}/{id:guid}", ([AsParameters] {{name}}Request request) =>
+                        {{name}}Handler.Handle(request.Id));
             }
             """);
         yield return new(Path.Combine(folder, "V1", $"{name}Validator.cs"), $$"""
+            using FluentValidation;
+
             namespace Larasharp.Host.Modules.{{module}}.V1;
 
-            internal static class {{name}}Validator
+            internal sealed record {{name}}Request(Guid Id);
+
+            internal sealed class {{name}}Validator : AbstractValidator<{{name}}Request>
             {
-                internal static bool Valid(Guid id) => id != Guid.Empty;
+                public {{name}}Validator() => RuleFor(request => request.Id).NotEmpty();
             }
             """);
         yield return new(Path.Combine(folder, "Handlers", $"{name}Handler.cs"), $$"""

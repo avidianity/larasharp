@@ -1,0 +1,107 @@
+using System.Security.Cryptography;
+using System.Text;
+
+namespace Larasharp.Platform.Drivers;
+
+public sealed class LocalStorage : StorageBackend
+{
+    private readonly DirectoryInfo root;
+
+    public LocalStorage(string directory)
+    {
+        root = Directory.CreateDirectory(directory);
+        CheckRoot();
+    }
+
+    private void CheckRoot()
+    {
+        root.Refresh();
+        if (!root.Exists || root.Attributes.HasFlag(FileAttributes.ReparsePoint))
+        {
+            throw new IOException("The storage root must be a directory and cannot be a link.");
+        }
+    }
+
+    private string Resolve(string path)
+    {
+        CheckRoot();
+        var file = Path.Join(root.FullName, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(path))));
+        if (new FileInfo(file).LinkTarget != null)
+        {
+            throw new IOException("Storage files cannot be links.");
+        }
+
+        return file;
+    }
+
+    internal override async Task PutAsync(string path, Stream content, Visibility visibility, CancellationToken cancellationToken)
+    {
+        var target = Resolve(path);
+        var temp = Path.Join(root.FullName, Path.GetRandomFileName());
+        var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, true);
+        try
+        {
+            await using (stream.ConfigureAwait(false))
+            {
+                stream.WriteByte(visibility == Visibility.Public ? (byte)1 : (byte)0);
+                await content.CopyToAsync(stream, cancellationToken).ConfigureAwait(false);
+            }
+
+            File.Move(temp, target, true);
+        }
+        finally
+        {
+            File.Delete(temp);
+        }
+    }
+
+    internal override Task<Stream?> GetAsync(string path, bool publicOnly, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var file = Resolve(path);
+        try
+        {
+            var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 81920, true);
+            return Task.FromResult<Stream?>(CheckVisibility(stream, publicOnly));
+        }
+        catch (FileNotFoundException)
+        {
+            return Task.FromResult<Stream?>(null);
+        }
+    }
+
+    private static FileStream? CheckVisibility(FileStream stream, bool publicOnly)
+    {
+        try
+        {
+            var flag = stream.ReadByte();
+            if (flag == 1 || (flag == 0 && !publicOnly))
+            {
+                return stream;
+            }
+        }
+        catch
+        {
+            stream.Dispose();
+            throw;
+        }
+
+        stream.Dispose();
+        return null;
+    }
+
+    internal override Task<bool> ExistsAsync(string path, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(File.Exists(Resolve(path)));
+    }
+
+    internal override Task<bool> DeleteAsync(string path, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var file = Resolve(path);
+        var exists = File.Exists(file);
+        File.Delete(file);
+        return Task.FromResult(exists);
+    }
+}

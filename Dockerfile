@@ -8,6 +8,7 @@ RUN dotnet publish src/Larasharp.Host --no-restore -c Release -o /out -p:Version
 FROM mcr.microsoft.com/dotnet/aspnet:11.0.1@sha256:5cc5fe85eb117efd296c76547c44d24ff2aea1e90000a881f0a1c15748efda60
 WORKDIR /app
 COPY --from=build /out/ ./
+RUN mkdir -p /app/storage && chown app /app/storage
 USER app
 ENTRYPOINT ["dotnet", "Larasharp.Host.dll"]
 CMD ["serve"]

@@ -1,14 +1,19 @@
+using Larasharp.Platform.Drivers;
 using Larasharp.Platform.Database;
 using Npgsql;
 using Xunit;
 
 namespace Larasharp.Tests.Database;
 
+[Trait("Category", "Integration")]
 public sealed class MigrationTests
 {
     [Fact(SkipUnless = nameof(DatabaseTests.Configured), SkipType = typeof(DatabaseTests), Skip = "Set TEST_DATABASE_URL to a disposable PostgreSQL server.")]
-    public Task ForwardBatches() => TemplateDatabase.RunAsync(Environment.GetEnvironmentVariable("TEST_DATABASE_URL")!,
-        VerifyAsync, TestContext.Current.CancellationToken);
+    public Task ForwardBatches() => RunIsolatedAsync(VerifyAsync);
+
+    private static Task RunIsolatedAsync(Func<string, Task> check) =>
+        TemplateDatabase.RunAsync(Environment.GetEnvironmentVariable("TEST_DATABASE_URL")!,
+            check, TestContext.Current.CancellationToken);
 
     private static async Task VerifyAsync(string database)
     {
@@ -53,5 +58,19 @@ public sealed class MigrationTests
         {
             directory.Delete(true);
         }
+    }
+
+    [Fact(SkipUnless = nameof(DatabaseTests.Configured), SkipType = typeof(DatabaseTests), Skip = "Requires PostgreSQL")]
+    public Task CacheInitializationAllowsLaterMigrations() =>
+        RunIsolatedAsync(VerifyCacheAsync);
+
+    private static async Task VerifyCacheAsync(string database)
+    {
+        var source = NpgsqlDataSource.Create(database);
+        await using var lifetime = source.ConfigureAwait(true);
+        await new PostgresCache(source).InitializeAsync().ConfigureAwait(true);
+        var result = await MigrationCommand.RunAsync(["migrate"], database, "testing",
+            cancellationToken: TestContext.Current.CancellationToken).ConfigureAwait(true);
+        Assert.Contains("history.sql", result, StringComparison.Ordinal);
     }
 }

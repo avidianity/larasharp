@@ -1,0 +1,104 @@
+using System.Net;
+using System.Security.Claims;
+using Larasharp.Host.Http;
+using Xunit;
+
+namespace Larasharp.Tests.Http;
+
+public sealed class RateLimitTests
+{
+    [Fact]
+    public void TheStartingLimitsMatchTheDesign()
+    {
+        var limits = new HttpOptions().RateLimits;
+        Assert.Equal(300, limits[RateLimitDefaults.Api]);
+        Assert.Equal(10, limits[RateLimitDefaults.SignIn]);
+        Assert.Equal(30, limits[RateLimitDefaults.Uploads]);
+    }
+
+    [Fact]
+    public async Task EveryRouteCountsAgainstApiByDefault()
+    {
+        await using var app = TestApi.Create(Widgets.Setup(options => options.RateLimits[RateLimitDefaults.Api] = 3));
+        using var api = await app.StartClientAsync();
+        var remaining = new List<string>();
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            using var response = await api.GetPathAsync("/health");
+            remaining.Add(response.Headers.GetValues(Throttling.RemainingHeader).Single());
+            Assert.Equal("3", response.Headers.GetValues(Throttling.LimitHeader).Single());
+        }
+
+        using var refused = await api.GetPathAsync("/v1/test-widgets");
+        var body = await TestApi.ReadAsync(refused);
+        Assert.Equal(["2", "1", "0"], remaining);
+        Assert.Equal(HttpStatusCode.TooManyRequests, refused.StatusCode);
+        Assert.Equal("too_many_requests", body["code"]?.GetValue<string>());
+        Assert.InRange(int.Parse(refused.Headers.GetValues("Retry-After").Single(), System.Globalization.CultureInfo.InvariantCulture), 1, 60);
+        Assert.Equal("0", refused.Headers.GetValues(Throttling.RemainingHeader).Single());
+    }
+
+    [Fact]
+    public async Task ANamedLimiterCountsSeparately()
+    {
+        await using var app = TestApi.Create(Widgets.Setup(options => options.RateLimits[RateLimitDefaults.SignIn] = 1));
+        using var api = await app.StartClientAsync();
+        using var first = await api.SendJsonAsync(HttpMethod.Post, "/v1/test-sign-ins");
+        using var second = await api.SendJsonAsync(HttpMethod.Post, "/v1/test-sign-ins");
+        using var other = await api.GetPathAsync("/health");
+        Assert.Equal((HttpStatusCode.NoContent, HttpStatusCode.TooManyRequests), (first.StatusCode, second.StatusCode));
+        Assert.Equal("1", second.Headers.GetValues(Throttling.LimitHeader).Single());
+        Assert.Equal(HttpStatusCode.OK, other.StatusCode);
+    }
+
+    [Fact]
+    public async Task EachCallerHasItsOwnCount()
+    {
+        await using var app = TestApi.Create(Widgets.Setup(options =>
+        {
+            options.RateLimits[RateLimitDefaults.Api] = 1;
+            options.Caller = context => context.Request.Headers["X-Test-User"].ToString();
+        }));
+        using var api = await app.StartClientAsync();
+        Assert.Equal(HttpStatusCode.OK, await StatusAsync(api, "alice"));
+        Assert.Equal(HttpStatusCode.OK, await StatusAsync(api, "bob"));
+        Assert.Equal(HttpStatusCode.TooManyRequests, await StatusAsync(api, "alice"));
+    }
+
+    [Fact]
+    public void TheDefaultCallerIsTheUserOrTheAddress()
+    {
+        var options = new HttpOptions();
+        var anonymous = new DefaultHttpContext();
+        anonymous.Connection.RemoteIpAddress = IPAddress.Loopback;
+        var signedIn = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "42")], "test")) };
+        Assert.Equal("anonymous:127.0.0.1", options.Caller(anonymous));
+        Assert.Equal("user:42", options.Caller(signedIn));
+    }
+
+    [Fact]
+    public async Task CountsRestartWithTheProcess()
+    {
+        var setup = Widgets.Setup(options => options.RateLimits[RateLimitDefaults.Api] = 1);
+        await using (var first = TestApi.Create(setup))
+        {
+            using var api = await first.StartClientAsync();
+            using var allowed = await api.GetPathAsync("/health");
+            using var refused = await api.GetPathAsync("/health");
+            Assert.Equal(HttpStatusCode.TooManyRequests, refused.StatusCode);
+        }
+
+        await using var second = TestApi.Create(setup);
+        using var restarted = await second.StartClientAsync();
+        using var response = await restarted.GetPathAsync("/health");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    private static async Task<HttpStatusCode> StatusAsync(HttpClient api, string user)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri("/health", UriKind.Relative));
+        request.Headers.Add("X-Test-User", user);
+        using var response = await api.SendAsync(request, TestApi.Cancellation).ConfigureAwait(false);
+        return response.StatusCode;
+    }
+}

@@ -87,9 +87,9 @@ class DisposableTests(unittest.TestCase):
             evaluate(self.root, project.name, {"references": []}, POLICY)
 
     def test_real_display_name_and_ledger(self):
-        for name in ("src", "tests", "lang"):
+        for name in ("src", "tests", "lang", "database", "contract"):
             shutil.copytree(name, self.root / name, ignore=shutil.ignore_patterns("bin", "obj"))
-        for name in ("global.json", "Directory.Build.props", "Directory.Packages.props"):
+        for name in ("Larasharp.slnx", ".env.example", "global.json", "Directory.Build.props", "Directory.Packages.props"):
             shutil.copy(name, self.root)
         project = self.root / TEST
         (project / "Proof.cs").write_text(
@@ -106,4 +106,4 @@ class DisposableTests(unittest.TestCase):
             "| --- | --- | --- | --- | --- | --- |\n"
             f"| LS-007 | M1 | verified | - | PASS suite: {NAME} | - |\n")
         run(self.root, "dotnet", "build", TEST, "-p:RestoreLockedMode=true")
-        self.assertIn(NAME, suite(self.root, ledger(self.root, POLICY)))
+        self.assertIn(NAME, suite(self.root, ledger(self.root, POLICY), fast=True))

@@ -1,13 +1,13 @@
 {
   "routine": ["README.md", "docs/*.md"],
   "protected": [
-    "AGENTS.md", "docs/delivery.md", ".github/*", ".githooks/*", ".template.config/*",
+    "AGENTS.md", "lefthook.yml", "database/*", "contract/*", "Dockerfile", ".dockerignore", "docs/delivery.md", ".github/*", ".githooks/*", ".template.config/*",
     "tools/*", "codeint.yaml", "global.json", "*.props", "*.targets", "*.csproj",
     "*.slnx", "*packages.lock.json", "*NuGet.Config", "*.editorconfig", "*.ruleset",
     "*Suppressions*", "*Migration*", "*Fixture*", "*Snapshot*", "*Auth*", "*Security*",
     "*Token*", "*Tenant*", "*Money*", "*Schema*", "*Approval*", "*Evidence*", "work/notes.md"
   ],
-  "checks": ["secrets", "ledger", "factory", "restore", "packages", "references", "build", "codeint", "suite", "baseline", "template"],
+  "checks": ["secrets", "ledger", "factory", "restore", "packages", "references", "build", "codeint", "suite", "baseline", "contract", "template"],
   "evidence": {
     "routine": ["checks"],
     "elevated": ["checks", "regression"],
@@ -16,13 +16,14 @@
   "licenses": ["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "PostgreSQL"],
   "packages": [
     "Npgsql", "Dapper", "FluentValidation", "Microsoft.AspNetCore.Authentication.JwtBearer",
-    "Microsoft.AspNetCore.OpenApi", "OpenTelemetry", "OpenTelemetry.Extensions.Hosting",
+    "Microsoft.AspNetCore.OpenApi", "Microsoft.OpenApi", "Microsoft.Extensions.Logging", "OpenTelemetry", "OpenTelemetry.Extensions.Hosting",
     "OpenTelemetry.Exporter.OpenTelemetryProtocol", "OpenTelemetry.Instrumentation.AspNetCore",
     "OpenTelemetry.Instrumentation.Http", "dotenv.net", "Azure.Storage.Blobs", "Azure.Identity",
     "StackExchange.Redis"
   ],
   "testPackages": ["xunit.v3", "Testcontainers.PostgreSql"],
   "projects": {
+    "tools/release/Release.csproj": {"references": []},
     "src/Larasharp.Platform/Larasharp.Platform.csproj": {"references": []},
     "src/Larasharp.Host/Larasharp.Host.csproj": {"references": ["Larasharp.Platform"]},
     "tests/Larasharp.Tests/Larasharp.Tests.csproj": {"references": ["Larasharp.Host"]}

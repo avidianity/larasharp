@@ -1,0 +1,158 @@
+using System.Globalization;
+using System.Linq.Expressions;
+using FluentValidation;
+using FluentValidation.Internal;
+using FluentValidation.Validators;
+using Microsoft.AspNetCore.OpenApi;
+using Microsoft.OpenApi;
+
+namespace Larasharp.Host.Http;
+
+/// <summary>
+/// Writes each request validator's rules into the contract: <c>required</c>, lengths, ranges, patterns and item caps.
+/// Only unconditional rules mark a field required, so the validator alone decides <c>required</c>.
+/// Bounds come from unconditional rules and from rules on <see cref="Optional{T}"/> fields, whose only condition is presence.
+/// Request schemas also reject unknown fields.
+/// </summary>
+internal sealed class ValidationSchemaTransformer : IOpenApiSchemaTransformer
+{
+    public async Task TransformAsync(OpenApiSchema schema, OpenApiSchemaTransformerContext context, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(schema);
+        ArgumentNullException.ThrowIfNull(context);
+        await UnwrapOptionalsAsync(schema, context, cancellationToken).ConfigureAwait(false);
+        var type = context.JsonTypeInfo.Type;
+        if (context.ApplicationServices.GetService(typeof(IValidator<>).MakeGenericType(type)) is not IValidator validator)
+        {
+            return;
+        }
+
+        schema.AdditionalPropertiesAllowed = false;
+        schema.Required = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var rule in validator.CreateDescriptor().Rules)
+        {
+            if (rule.PropertyName is { } name && schema.Properties?.TryGetValue(name, out var property) == true)
+            {
+                Apply(schema, name, property, rule);
+            }
+        }
+    }
+
+    private static async Task UnwrapOptionalsAsync(OpenApiSchema schema, OpenApiSchemaTransformerContext context, CancellationToken cancellationToken)
+    {
+        foreach (var property in context.JsonTypeInfo.Properties)
+        {
+            if (Optional.ValueType(property.PropertyType) is { } inner && schema.Properties is { } properties)
+            {
+                var replacement = await context.GetOrCreateSchemaAsync(inner, null, cancellationToken).ConfigureAwait(false);
+                replacement.Type |= JsonSchemaType.Null;
+                properties[property.Name] = replacement;
+            }
+        }
+    }
+
+    private static void Apply(OpenApiSchema owner, string name, IOpenApiSchema property, IValidationRule rule)
+    {
+        var target = IsCollectionRule(rule) ? property.Items : property;
+        foreach (var component in rule.Components)
+        {
+            var (required, bounded) = Effects(rule, component);
+            if (required)
+            {
+                owner.Required!.Add(name);
+            }
+
+            if (bounded && target is OpenApiSchema schema)
+            {
+                Bound(schema, component.Validator);
+            }
+        }
+    }
+
+    /// <summary>Decides whether a rule component marks its field required and whether it adds a bound.</summary>
+    private static (bool Required, bool Bounded) Effects(IValidationRule rule, IRuleComponent component)
+    {
+        var conditional = rule.HasCondition || rule.HasAsyncCondition || component.HasCondition || component.HasAsyncCondition;
+        var optional = rule.Expression?.Body is MemberExpression { Member.DeclaringType: var declaring } && Optional.IsOptional(declaring);
+        var required = !conditional && !optional && !IsCollectionRule(rule) && IsPresenceRule(component.Validator);
+        return (required, !conditional || optional);
+    }
+
+    private static bool IsPresenceRule(IPropertyValidator validator) => validator is INotNullValidator or INotEmptyValidator;
+
+    private static void Bound(OpenApiSchema schema, IPropertyValidator validator)
+    {
+        switch (validator)
+        {
+            case IBetweenValidator between:
+                Range(schema, between.From, between.To, exclusive: validator is not IInclusiveBetweenValidator);
+                break;
+            case IComparisonValidator { ValueToCompare: { } value } comparison:
+                Compare(schema, comparison.Comparison, Number(value));
+                break;
+            default:
+                BoundText(schema, validator);
+                break;
+        }
+    }
+
+    private static void BoundText(OpenApiSchema schema, IPropertyValidator validator)
+    {
+        switch (validator)
+        {
+            case ILengthValidator length:
+                schema.MaxLength = length.Max > 0 ? length.Max : schema.MaxLength;
+                schema.MinLength = length.Min > 0 ? length.Min : schema.MinLength;
+                break;
+            case INotEmptyValidator when schema.Type?.HasFlag(JsonSchemaType.String) == true:
+                schema.MinLength ??= 1;
+                break;
+            case IMaxItemsValidator items:
+                schema.MaxItems = items.Max;
+                break;
+            case IRegularExpressionValidator pattern:
+                schema.Pattern = pattern.Expression;
+                break;
+            case IEmailValidator:
+                schema.Format = "email";
+                break;
+        }
+    }
+
+    private static void Range(OpenApiSchema schema, object from, object to, bool exclusive)
+    {
+        if (exclusive)
+        {
+            schema.ExclusiveMinimum = Number(from);
+            schema.ExclusiveMaximum = Number(to);
+            return;
+        }
+
+        schema.Minimum = Number(from);
+        schema.Maximum = Number(to);
+    }
+
+    private static void Compare(OpenApiSchema schema, Comparison comparison, string value)
+    {
+        switch (comparison)
+        {
+            case Comparison.GreaterThanOrEqual:
+                schema.Minimum = value;
+                break;
+            case Comparison.GreaterThan:
+                schema.ExclusiveMinimum = value;
+                break;
+            case Comparison.LessThanOrEqual:
+                schema.Maximum = value;
+                break;
+            case Comparison.LessThan:
+                schema.ExclusiveMaximum = value;
+                break;
+        }
+    }
+
+    private static string Number(object value) => Convert.ToString(value, CultureInfo.InvariantCulture)!;
+
+    private static bool IsCollectionRule(IValidationRule rule) =>
+        rule.GetType().GetInterfaces().Any(type => type.IsGenericType && type.GetGenericTypeDefinition() == typeof(ICollectionRule<,>));
+}

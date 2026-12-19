@@ -1,0 +1,12 @@
+#!/bin/sh
+# Lefthook runs commands through Git's shell, including on Windows.
+set -eu
+sdk=$(git config --local --get larasharp.dotnetRoot || true)
+if [ -n "$sdk" ]; then
+    export DOTNET_ROOT="$sdk"
+    export PATH="$sdk:$PATH"
+fi
+if command -v py >/dev/null 2>&1; then
+    exec py -3 -B tools/verify.py "$@"
+fi
+exec python3 -B tools/verify.py "$@"

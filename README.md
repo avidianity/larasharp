@@ -3,8 +3,9 @@
 A Laravel-inspired starter for .NET 11 APIs.
 Generate a standalone application with one executable, a platform library and an HTTP test project.
 
-This early version includes command dispatch, a health endpoint, strict analyzers and locked dependencies.
-Database access, queues and authentication are still outside this initial build.
+Start locally without a database.
+Add PostgreSQL migrations, Redis caching or Azure Blob Storage through configuration.
+The template includes strict analyzers, locked dependencies and a command line for generating modules and endpoints.
 
 ## Create an application
 
@@ -20,11 +21,16 @@ cd Cedar
 dotnet restore --locked-mode
 dotnet build --no-restore
 dotnet run --no-build --project tests/Cedar.Tests
+dotnet run --no-build --project src/Cedar.Host -- env:init
 dotnet run --no-build --project src/Cedar.Host -- serve --urls http://127.0.0.1:5080
 ```
 
 Open [the health endpoint](http://127.0.0.1:5080/health) to check the running version.
 Use `list` in place of `serve` to see available commands.
+
+The `env:init` command creates a private `.env` with a random signing key.
+Keep that file out of Git.
+Read the [runtime guide](docs/runtime.md) before enabling external services.
 
 ## Project layout
 
@@ -32,12 +38,21 @@ Use `list` in place of `serve` to see available commands.
 - `src/Cedar.Platform` holds reusable application types.
 - `tests/Cedar.Tests` starts the server on a temporary loopback port and sends real HTTP requests.
 - `lang/en` holds command messages.
+- `database` contains PostgreSQL migrations and parameterized queries.
 
 The generated application owns its source and builds independently of this checkout.
 GitHub's template button copies the repository with the original names.
 Use the commands above to rename projects, namespaces and references automatically.
 
+## Guides
+
+See the [HTTP pipeline and OpenAPI guide](docs/http.md), [commands and generators](docs/cli.md), [configuration and logging](docs/core.md), [database access](docs/database.md) and [drivers](docs/drivers.md).
+For maintainers, see [delivery checks](docs/delivery.md), [test services](docs/services.md) and [releases](docs/release.md).
+
 ## Verify the template
+
+Run `lefthook install` once after cloning to enable commit and push checks.
+The [delivery guide](docs/delivery.md) lists the required tools.
 
 Run `dotnet run --file tools/CheckTemplate.cs` from this checkout.
 It generates Cedar and Harbor in temporary directories, builds both and checks HTTP and command behavior.

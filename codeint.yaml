@@ -78,3 +78,11 @@ boundaries:
       allow: []
 file_size:
   max_source_lines: 299
+dialects:
+  sql:
+    - dialect: postgresql
+      include: ["database", "src/**/*.sql"]
+
+# LS-003__exporter checks the compiled reference because OTLP shares OpenTelemetry namespaces.
+dependencies:
+  ignore: [OpenTelemetry.Exporter.OpenTelemetryProtocol]

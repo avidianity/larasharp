@@ -1,0 +1,134 @@
+# HTTP framework
+
+The host in `src/Larasharp.Host/Http` gives every application the same request pipeline, error shape, validation, list format, limits and contract checks.
+The model is Laravel's API style, adapted to ASP.NET Core minimal APIs.
+
+## Pipeline
+
+`Api.Create` registers the framework with `AddHttpFramework` and builds the pipeline with `UseHttpFramework`.
+Requests pass through these steps in order:
+
+1. `RequestContext` gives the request a new UUID v7 ID and adds `X-Request-Id` and the version header to every response.
+2. The exception handler and status code pages turn every failure into the standard error body.
+3. Routing picks the endpoint.
+4. `Throttling` applies the route's named limiter.
+5. Opted-in idempotent requests keep their body readable for fingerprinting.
+6. On `/v1` routes, `RequestValidation` runs each input's validator before the handler.
+7. `Idempotency` replays or records the response, then the handler runs.
+
+Register authentication and authorization between routing and the limiter when adding protected routes.
+
+Startup runs `Preflight` before the server listens.
+It fails when a message key is missing, a route names an unknown limiter, a body has no validator, or a health check fails.
+`/health` answers while the process runs, and `/health/ready` runs every registered health check and answers 503 when one fails.
+`HttpOptions.ShutdownTimeout` sets how long shutdown waits for requests in flight.
+
+## Errors
+
+Code throws `HttpException`, and only `ErrorRenderer` writes error responses.
+Use the factories: `Unauthenticated`, `Forbidden`, `NotFound`, `Conflict`, `Validation`, `TooManyRequests`, `BadGateway` and `ServiceUnavailable`.
+Any other exception becomes a 500.
+
+```json
+{
+  "message": "The name field is required. (and 1 more error)",
+  "code": "validation_failed",
+  "request_id": "01a28fc5-cff4-79b7-adaa-72dc4f52da42",
+  "errors": {
+    "name": ["The name field is required."],
+    "parts.0.sku": ["The sku field is required."]
+  }
+}
+```
+
+Unknown routes, wrong methods, oversized bodies and wrong content types use the same shape.
+A 500 says `Server Error`; only the `Development` environment adds `exception`, `file`, `line` and `trace`.
+Every 5xx is logged with route and request ID, and identical errors are logged once per `ErrorReportWindow`.
+401 and 403 responses increment the `http.server.denials` counter on the `Larasharp.Http` meter.
+
+## Messages
+
+User-facing text lives in JSON files under `lang/en`, and code uses keys such as `http.not_found`.
+`http.json` holds error and contract command messages, and `http-validation.json` holds validation messages.
+A missing key stops startup, so English is the only language and there is no fallback text.
+
+## Validation
+
+Register one FluentValidation validator per request type with `AddRequestValidator`.
+Register nested validators too, because the contract reads bounds from registered validators only.
+Every `/v1` endpoint that takes a body or `[AsParameters]` input without a validator fails at startup.
+
+JSON uses snake_case names, strict numbers and enums as snake_case strings.
+Unknown fields, wrong types and invalid dates fail with 422 and a field error keyed by JSON path.
+The default body limit is 64 KiB through `HttpOptions.MaxRequestBodyBytes`.
+Use `MaxItems` for collection caps, because FluentValidation ships no collection count rule.
+
+## API conventions
+
+Map routes on the `/v1` group with plural, hyphenated segments.
+List endpoints take `PageQuery` and return `Page<T>`, which writes records under `data` and paging facts under `meta`.
+
+```json
+{ "data": [], "meta": { "per_page": 50, "next_cursor": null, "prev_cursor": null } }
+```
+
+`per_page` defaults to 50 and is capped at 100.
+Cursors are opaque, and a malformed cursor fails with 422.
+Build pages with `Page.From` from rows fetched in key order, or `Page.Of` for an in-memory sequence.
+
+A `PATCH` field of type `Optional<T>` tells an absent field from `null`.
+Write its rules against `.Value` with `.When(x => x.Field.IsSet)`; the contract still shows their bounds.
+
+`.Idempotent()` opts a `POST` in to the `Idempotency-Key` header, and `.Idempotent(required: true)` requires it.
+Keys are scoped to the caller, method and route.
+The retention period starts when the handler completes.
+Keys live in memory and do not survive a restart or coordinate multiple replicas.
+A repeated key replays the first response with `Idempotent-Replayed: true`, including an error such as 502.
+Concurrent requests with one key wait for the first one, and a key reused with a different request gets 409.
+
+## Rate limits
+
+Every route counts against `api` unless it calls `.Throttle("name")`.
+The application uses `RATE_LIMIT_PER_MINUTE` for `api`, initially 60.
+The framework defaults to 300 per minute without runtime configuration, 10 for `sign-in` and 30 for `uploads`.
+Counts are per caller: the user ID when signed in, otherwise the client address.
+Responses carry `X-RateLimit-Limit` and `X-RateLimit-Remaining`, and a refusal is a 429 with `Retry-After`.
+Counts live in memory, so they restart with the process.
+
+## Contract
+
+The OpenAPI 3.1 document is generated from the routes and validators.
+Validator rules become `required`, `minLength`, `maxLength`, `minimum`, `maximum`, `pattern`, `format` and `maxItems`.
+Conditional rules never mark a field required.
+
+`contract/openapi.v1.json` is the checked-in snapshot.
+It has sorted keys, sorted `required` lists, LF line endings, no servers and no build version, so a build with the same routes writes the same bytes.
+`TheSnapshotMatchesTheProductionRoutes` fails when the routes change without a new snapshot.
+
+The checks are:
+
+- `ContractBounds.Check` fails any query or body input without a bound: a string without `maxLength`, an array without `maxItems`, or a number without a lower and an upper bound.
+- `ContractComparison.Compare` fails removals, renames, type and format changes, tighter inputs, newly required inputs and outputs that are no longer always returned.
+  Additions pass.
+
+The command line runs them through `ContractCommand.RunAsync`:
+
+```text
+contract:generate [file]
+contract:check [--snapshot file] [--released file]
+```
+
+`contract:check` exits with 1 for a stale snapshot, an unbounded input, or a breaking change from the released file.
+
+## Versions
+
+`HttpOptions.BuildVersion` is reported by `/health`, the version header and the published contract.
+The header name is `HttpOptions.VersionHeader`, which defaults to the application name followed by `-Version`.
+`/openapi/v1.json` serves the snapshot document with the build version in `info.x-build-version`, so each build publishes its own immutable document.
+
+## Tests
+
+`tests/Larasharp.Tests/Http` starts the real host on a loopback port and sends real HTTP requests.
+The `/v1/test-*` routes and the `Widget` types exist only in the test project.
+`ContractCases` generates a valid body plus missing, extra, oversized and wrong-type cases for each operation from the generated contract, and the tests expect 422 for every case.
+`Fixtures/contract-base.json` is a separate document that proves which contract changes pass and which fail.

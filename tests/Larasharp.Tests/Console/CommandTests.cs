@@ -70,7 +70,7 @@ public sealed class CommandTests : IDisposable
         Assert.Empty(root.GetFileSystemInfos());
     }
 
-    [Fact]
+    [Fact(DisplayName = "LS-008__generators")]
     public async Task GeneratesSourcesAndFiveFailingTests()
     {
         var line = CommandLine.Create(root.FullName);

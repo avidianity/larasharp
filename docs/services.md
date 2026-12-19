@@ -1,0 +1,42 @@
+# Integration services
+
+Run from the repository root with Python 3.11 or later, the repository's .NET SDK and a local Docker daemon.
+Use Linux containers in Docker Desktop on Windows, macOS or Linux.
+On Windows, replace `python3` with `py -3`.
+
+```sh
+python3 -B tools/services.py dotnet run --project tests/Larasharp.Tests -- -namespace Larasharp.Tests.Database -namespace Larasharp.Tests.Drivers
+```
+
+The wrapper runs the supplied program directly and returns its exit code.
+Python callers can use the same environment in a context manager.
+
+```python
+import subprocess
+from tools.services import services
+
+with services():
+    subprocess.run(["dotnet", "run", "--project", "tests/Larasharp.Tests"], check=True)
+```
+
+The context modifies the process environment, so run concurrent suites in separate processes.
+It restores the variables it sets and removes its containers on exit, including after test failures.
+Docker assigns random ports on 127.0.0.1.
+Each container gets up to five minutes to pull and start, then 60 seconds to respond to a protocol probe.
+
+## CI connections
+
+Use only disposable test resources.
+Tests create and drop databases, write cache entries and create and delete blob containers.
+Supply connection strings through masked CI environment variables.
+The wrapper passes child output through unchanged.
+
+- `TEST_DATABASE_URL` takes an Npgsql maintenance connection with permission to create and drop databases.
+- `DRIVER_POSTGRES` takes an Npgsql connection with permission to create tables and indexes.
+- `DRIVER_REDIS` takes a StackExchange.Redis configuration string.
+- `DRIVER_AZURE` takes an Azure Blob Storage connection string.
+
+The wrapper trusts each nonempty value and skips Docker entirely when all four are present.
+Missing PostgreSQL settings share one `postgres:19` container.
+Missing Redis and Azure settings start `redis:8-alpine` and `mcr.microsoft.com/azure-storage/azurite:latest` respectively.
+Azurite runs only the Blob service and accepts newer SDK API versions.

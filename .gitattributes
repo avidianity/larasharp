@@ -1,0 +1,7 @@
+* text=auto
+tools/hook text eol=lf
+*.sh text eol=lf
+*.sql text eol=lf
+*.txt text eol=lf
+*.json text eol=lf
+.env.example text eol=lf

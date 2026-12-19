@@ -1,0 +1,107 @@
+using System.Text.Json.Nodes;
+using Larasharp.Host.Http;
+using Xunit;
+
+namespace Larasharp.Tests.Http;
+
+/// <summary>Proves the breaking-change and bounds checks against a separate fixture document.</summary>
+public sealed class ContractComparisonTests
+{
+    private const string Input = "components|schemas|ItemInput|properties";
+    private const string Output = "components|schemas|Item|properties";
+
+    public static TheoryData<string, string> Additions => new()
+    {
+        { "paths|/v1/items/{item}", """{"delete":{"responses":{"204":{"description":"Deleted"}}}}""" },
+        { Input, """{"note":{"type":"string","maxLength":200}}""" },
+        { Output, """{"note":{"type":"string"}}""" },
+        { Input + "|name", """{"maxLength":80}""" },
+        { Output + "|count", """{"type":"integer"}""" },
+        { Input + "|kind", """{"enum":["small","large","huge"]}""" },
+    };
+
+    public static TheoryData<string, string, string, string> Breaks => new()
+    {
+        { "paths|/v1/items", """{"post":null}""", "POST /v1/items", ContractIssueKinds.Removed },
+        { Output, """{"name":null,"title":{"type":"string"}}""", "GET /v1/items/{item} response 200.name", ContractIssueKinds.Removed },
+        { Input, """{"name":null,"title":{"type":"string","maxLength":50}}""", "POST /v1/items body.name", ContractIssueKinds.Removed },
+        { Output + "|id", """{"type":"string","format":null}""", "GET /v1/items/{item} response 200.id", ContractIssueKinds.TypeChanged },
+        { Input + "|count", """{"type":"integer"}""", "POST /v1/items body.count", ContractIssueKinds.TypeChanged },
+        { Input + "|name", """{"maxLength":40}""", "POST /v1/items body.name", ContractIssueKinds.Tightened },
+        { Input + "|count", """{"minimum":2}""", "POST /v1/items body.count", ContractIssueKinds.Tightened },
+        { Input + "|tags", """{"maxItems":4}""", "POST /v1/items body.tags", ContractIssueKinds.Tightened },
+        { Input + "|name", """{"pattern":"^[a-z]+$"}""", "POST /v1/items body.name", ContractIssueKinds.Tightened },
+        { Input + "|kind", """{"enum":["small"]}""", "POST /v1/items body.kind", ContractIssueKinds.Tightened },
+        { "components|schemas|ItemInput", """{"required":["name","count"]}""", "POST /v1/items body.count", ContractIssueKinds.NewlyRequired },
+        { "components|schemas|Item", """{"required":["id"]}""", "POST /v1/items response 201.name", ContractIssueKinds.NoLongerReturned },
+    };
+
+    [Fact]
+    public void TheFixtureIsCompatibleWithItselfAndBounded()
+    {
+        var fixture = Fixture();
+        Assert.Empty(ContractComparison.Compare(fixture, Fixture()));
+        Assert.Empty(ContractBounds.Check(fixture));
+    }
+
+    [Theory]
+    [MemberData(nameof(Additions))]
+    public void AdditionsPass(string path, string patch)
+    {
+        Assert.Empty(ContractComparison.Compare(Fixture(), Patched(path, patch)));
+    }
+
+    [Theory]
+    [MemberData(nameof(Breaks))]
+    public void BreakingChangesFail(string path, string patch, string location, string kind)
+    {
+        Assert.Contains(new ContractIssue(location, kind), ContractComparison.Compare(Fixture(), Patched(path, patch)));
+    }
+
+    [Theory]
+    [InlineData(Input + "|name", """{"maxLength":null}""", "POST /v1/items body.name")]
+    [InlineData(Input + "|count", """{"maximum":null}""", "POST /v1/items body.count")]
+    [InlineData(Input + "|tags", """{"maxItems":null}""", "POST /v1/items body.tags")]
+    [InlineData(Input + "|tags|items", """{"maxLength":null}""", "POST /v1/items body.tags[]")]
+    [InlineData("paths|/v1/items/{item}|get|parameters|1|schema", """{"maxLength":null}""", "GET /v1/items/{item} query fields")]
+    public void MissingCapsFail(string path, string patch, string location)
+    {
+        Assert.Contains(new ContractIssue(location, ContractIssueKinds.Unbounded), ContractBounds.Check(Patched(path, patch)));
+    }
+
+    [Fact]
+    public void CanonicalOutputSortsKeysAndRequiredLists()
+    {
+        var document = ValidationTests.Parse("""{"b":1,"a":{"required":["z","a"],"d":[3,1]}}""");
+        Assert.Equal("{\n  \"a\": {\n    \"d\": [\n      3,\n      1\n    ],\n    \"required\": [\n      \"a\",\n      \"z\"\n    ]\n  },\n  \"b\": 1\n}\n", Contract.Serialize(document));
+    }
+
+    internal static JsonObject Fixture() => Contract.Read(Path.Combine(AppContext.BaseDirectory, "Http", "Fixtures", "contract-base.json"));
+
+    /// <summary>Merges a JSON object into the node at a <c>|</c>-separated path; a <c>null</c> value removes the key.</summary>
+    private static JsonObject Patched(string path, string patch)
+    {
+        var document = Fixture();
+        JsonNode target = document;
+        foreach (var segment in Segments(path))
+        {
+            target = target is JsonArray list ? list[int.Parse(segment, System.Globalization.CultureInfo.InvariantCulture)]! : target[segment]!;
+        }
+
+        foreach (var (key, value) in ValidationTests.Parse(patch))
+        {
+            if (value is null)
+            {
+                target.AsObject().Remove(key);
+            }
+            else
+            {
+                target[key] = value.DeepClone();
+            }
+        }
+
+        return document;
+    }
+
+    private static string[] Segments(string path) => path.Split('|');
+}

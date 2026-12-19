@@ -12,6 +12,14 @@ def output(root, *args):
     return json.loads(subprocess.check_output(["dotnet", *args], cwd=root))
 
 
+# These package versions supply a license file or URL instead of an SPDX expression.
+REVIEWED = {
+    "Apache.Arrow/22.1.0": ("Apache-2.0", "mTdHWGsNCWpKyQxqyNcSS+q4BtBTSOUfhdG+Lwo6eAOznCLSwrZQ5VKtDG2G8VrUp1ul4DwWHefoBS1umjO/VQ=="),
+    "dotenv.net/4.2.0": ("MIT", "3j0Vw0f8Hn0NQyXFqbURgNifPXL9hMLrNJ/f7+uOj8LGxlUdNCU5mErPa52UqHn8RocjUvMS/UnakCr4Fk8mMQ=="),
+    "System.Security.Cryptography.ProtectedData/4.5.0": ("MIT", "wLBKzFnDCxP12VL9ANydSYhk59fC4cvOr9ypYQLPnAj48NQIhqnjdD2yhP8yEKyBJEjERWS9DisKL7rX5eU25Q=="),
+}
+
+
 def licenses(assets, allowed):
     for name, library in assets["libraries"].items():
         if library["type"] != "package":
@@ -21,8 +29,11 @@ def licenses(assets, allowed):
         require(directory, f"missing package {name}")
         manifest, = directory.glob("*.nuspec")
         license_node = ET.parse(manifest).find("./{*}metadata/{*}license")
-        require(license_node is not None and license_node.get("type") == "expression"
-                and license_node.text in allowed, f"unapproved license for {name}")
+        if license_node is not None and license_node.get("type") == "expression":
+            require(license_node.text in allowed, f"unapproved license for {name}")
+        else:
+            license_id, checksum = REVIEWED.get(name, (None, None))
+            require(license_id in allowed and library.get("sha512") == checksum, f"unverified license for {name}")
 
 
 def evaluate(root, project, config, policy):
@@ -61,6 +72,9 @@ def check_projects(root, policy):
     require(actual == expected, f"unexpected project layout {actual ^ expected}")
     report = output(root, "package", "list", "--vulnerable", "--include-transitive",
                     "--no-restore", "--format", "json")
-    audit(report, expected)
+    tool = "tools/release/Release.csproj"
+    audit(report, expected - {root / tool})
+    audit(output(root, "package", "list", "--project", tool, "--vulnerable", "--include-transitive",
+                 "--no-restore", "--format", "json"), {(root / tool).resolve()})
     for project, config in projects.items():
         evaluate(root, project, config, policy)

@@ -21,7 +21,7 @@ Success returns 0.
 
 ## Generators
 
-Run these commands from the solution root after wiring dispatch into the host.
+Pass these arguments to the host from the solution root.
 
 ```text
 list
@@ -37,5 +37,7 @@ Generators create files under the host's Modules directory and the existing test
 They reject existing files.
 Create the event before compiling its listener.
 Implement the listener and register it with your event dispatcher.
-Call the endpoint's Map method from the module and map the module during startup.
+Call `ReadItem.Register(builder.Services)` before building the host.
+Call `ReadItem.Map(routes)` from `DemoModule.Map` and call `DemoModule.Map(v1)` inside `Api.MapRoutes`.
+The generated endpoint uses the versioned group and validates its route ID with FluentValidation.
 Replace the placeholder 501 response and five failing tests before shipping.
