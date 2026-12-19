@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from gate import HERE, MOVED, SOURCE, TEST, migrated, ledger, run, suite
+from gate import HERE, RUNTIME, TEST, check_source, ledger, run, suite
 from projects import audit, evaluate, licenses
 from proof import verify_junit_report
 from risk import approval, classify, violations
@@ -21,7 +21,7 @@ class RiskTests(unittest.TestCase):
         body = "class Tests\n{\n    [Fact]\n    public void Old() { Check(); }\n"
         changes = [("tests/Tests.cs", body + "}", body + FACT + "}")]
         self.assertEqual(classify(POLICY, changes, set())[0], "elevated")
-        changes.append(("src/Migrations/First.cs", "", "schema"))
+        changes.append(("database/migrations/First.cs", "", "schema"))
         self.assertEqual(classify(POLICY, changes, set())[0], "critical")
 
     def test_protected_changes(self):
@@ -38,9 +38,9 @@ class RiskTests(unittest.TestCase):
         clock = "System.DateTimeOffset . UtcNow"
         env = 'Environment.GetEnvironmentVariable("KEY")'
         for source in (clock, env, "TimeProvider.System"):
-            self.assertTrue(list(violations("src/App.cs", source)))
-        self.assertFalse(list(violations("src/Larasharp.Platform/Core/Values.cs", clock)))
-        self.assertFalse(list(violations("src/Larasharp.Platform/Core/config/ApplicationOptions.cs", env)))
+            self.assertTrue(list(violations("app/App.cs", source)))
+        self.assertFalse(list(violations("framework/Support/Clock.cs", clock)))
+        self.assertFalse(list(violations("framework/Configuration/Config.cs", env)))
 
 
 class DisposableTests(unittest.TestCase):
@@ -48,6 +48,18 @@ class DisposableTests(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name).resolve()
+
+    def test_source_boundaries(self):
+        for name in ("app", "framework", "routes", "config"):
+            source = self.root / name / "Clock.cs"
+            source.parent.mkdir()
+            source.write_text("DateTime.UtcNow")
+            with self.assertRaisesRegex(ValueError, "platform clock"):
+                check_source(self.root)
+            source.write_text("Environment.GetEnvironmentVariables()")
+            with self.assertRaisesRegex(ValueError, "through configuration"):
+                check_source(self.root)
+            source.unlink()
 
     def report(self, names, content=""):
         path = self.root / "report.xml"
@@ -87,14 +99,11 @@ class DisposableTests(unittest.TestCase):
             evaluate(self.root, project.name, {"references": []}, POLICY)
 
     def test_real_display_name_and_ledger(self):
-        moved = migrated(Path.cwd())
-        folders = SOURCE if moved else ("src",)
-        for name in (*folders, "tests", "lang", "database", "contract"):
+        for name in (*RUNTIME, "tests", "contract"):
             shutil.copytree(name, self.root / name, ignore=shutil.ignore_patterns("bin", "obj"))
         for name in ("Larasharp.slnx", ".env.example", "global.json", "Directory.Build.props", "Directory.Packages.props"):
             shutil.copy(name, self.root)
-        test = MOVED if moved else TEST
-        project = self.root / "tests" if moved else self.root / TEST
+        project = (self.root / TEST).parent
         (project / "Proof.cs").write_text(
             'using Xunit; namespace Larasharp.Tests; public sealed class Proof { [Fact(DisplayName = "' + NAME +
             '")] public void Health() { Assert.NotEmpty(typeof(Proof).Name); } }')
@@ -108,5 +117,5 @@ class DisposableTests(unittest.TestCase):
             "# Units\n\n| Unit | Milestone | Status | Gaps | Check | Note |\n"
             "| --- | --- | --- | --- | --- | --- |\n"
             f"| LS-007 | M1 | verified | - | PASS suite: {NAME} | - |\n")
-        run(self.root, "dotnet", "build", test, "-p:RestoreLockedMode=true")
+        run(self.root, "dotnet", "build", TEST, "-p:RestoreLockedMode=true")
         self.assertIn(NAME, suite(self.root, ledger(self.root, POLICY), fast=True))

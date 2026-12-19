@@ -61,7 +61,7 @@ Never expose the unrestricted `GetAsync` method through the public route.
 
 ## Contract tests
 
-Run `dotnet run --project tests/Larasharp.Tests`.
+Run `dotnet run --project tests`.
 Set these environment variables to enable the external contracts.
 Use only isolated disposable services.
 

@@ -1,6 +1,6 @@
 # HTTP framework
 
-The host in `src/Larasharp.Host/Http` gives every application the same request pipeline, error shape, validation, list format, limits and contract checks.
+The host in `framework/Http` gives every application the same request pipeline, error shape, validation, list format, limits and contract checks.
 The model is Laravel's API style, adapted to ASP.NET Core minimal APIs.
 
 ## Pipeline
@@ -128,7 +128,7 @@ The header name is `HttpOptions.VersionHeader`, which defaults to the applicatio
 
 ## Tests
 
-`tests/Larasharp.Tests/Http` starts the real host on a loopback port and sends real HTTP requests.
+`tests/Feature/Http` starts the real host on a loopback port and sends real HTTP requests.
 The `/v1/test-*` routes and the `Widget` types exist only in the test project.
 `ContractCases` generates a valid body plus missing, extra, oversized and wrong-type cases for each operation from the generated contract, and the tests expect 422 for every case.
 `Fixtures/contract-base.json` is a separate document that proves which contract changes pass and which fail.

@@ -1,0 +1,98 @@
+using Larasharp.Platform.Bootstrap;
+using Larasharp.Platform.Console.Commands;
+using Larasharp.Platform.Queue.Workers;
+using Larasharp.Platform.Scheduling;
+using Larasharp.Platform.Testing;
+using Larasharp.Tests.Support.Queue;
+using Xunit;
+
+namespace Larasharp.Tests.Integration.Scheduling;
+
+public sealed class SchedulerTests
+{
+    private static CancellationToken Token => Harness.Token;
+
+    [Theory]
+    [InlineData("*/15 * * * *", "2026-12-20T10:15:00Z", true)]
+    [InlineData("*/15 * * * *", "2026-12-20T10:16:00Z", false)]
+    [InlineData("0 9-17/4 * * *", "2026-12-20T13:00:00Z", true)]
+    [InlineData("0 9-17/4 * * *", "2026-12-20T15:00:00Z", false)]
+    [InlineData("30 2 1,15 * *", "2026-12-15T02:30:00Z", true)]
+    [InlineData("0 0 * * 7", "2026-12-20T00:00:00Z", true)]
+    [InlineData("0 0 13 * 5", "2026-12-18T00:00:00Z", true)]
+    [InlineData("0 0 13 * 5", "2026-12-13T00:00:00Z", true)]
+    [InlineData("0 0 13 * 5", "2026-12-14T00:00:00Z", false)]
+    [InlineData("0 12 * * *", "2026-12-20T14:00:00+02:00", true)]
+    public void MatchesCronFieldsInUtc(string expression, string time, bool due) =>
+        Assert.Equal(due, CronExpression.Parse(expression).IsDue(DateTimeOffset.Parse(time, System.Globalization.CultureInfo.InvariantCulture)));
+
+    [Theory]
+    [InlineData("* * * *")]
+    [InlineData("60 * * * *")]
+    [InlineData("* * 0 * *")]
+    [InlineData("*/0 * * * *")]
+    [InlineData("a * * * *")]
+    public void RejectsInvalidExpressions(string expression) =>
+        Assert.Throws<FormatException>(() => CronExpression.Parse(expression));
+
+    [Fact]
+    public Task DispatchesDueJobsThroughConsecutiveMinutes() => Harness.RunAsync(Harness.Memory, async harness =>
+    {
+        var fake = new QueueFake(JobDiscovery.Discover(typeof(Harness).Assembly));
+        var queue = harness.Manager(fake);
+        var schedule = new Schedule();
+        schedule.Job(new RecordJob { Name = "five" }).EveryFiveMinutes();
+        schedule.Job(new RecordJob { Name = "nightly" }).DailyAt("02:00").Named("nightly");
+        var scheduler = new Scheduler(schedule, queue);
+        for (var minute = 0; minute <= 130; minute++)
+        {
+            await scheduler.RunAsync(Token).ConfigureAwait(true);
+            harness.Time.Advance(TimeSpan.FromMinutes(1));
+        }
+        Assert.Equal(27, fake.Pushed<RecordJob>(job => job.Name == "five").Count);
+        Assert.Single(fake.Pushed<RecordJob>(job => job.Name == "nightly"));
+        using var output = new StringWriter();
+        Assert.Equal(0, await JobCommands.ScheduleListAsync(scheduler, output, Token).ConfigureAwait(true));
+        Assert.Contains("0 2 * * *\tnightly\t2026-12-21 02:00:00Z", output.ToString(), StringComparison.Ordinal);
+    });
+
+    [Trait("Category", "Integration")]
+    [Fact]
+    public Task LetsOneOfTwoRacingSchedulersDispatch() => Harness.QueueAsync(Harness.Database, async (harness, queue) =>
+    {
+        var schedule = new Schedule();
+        schedule.Job(new RecordJob { Name = "once" }).EveryMinute().OnOneServer();
+        var runs = await Task.WhenAll(
+            new Scheduler(schedule, queue).RunAsync(Token),
+            new Scheduler(schedule, harness.Manager()).RunAsync(Token)).ConfigureAwait(true);
+        Assert.Equal(1, runs.SelectMany(run => run).Count(run => run.Dispatched));
+        Assert.Equal(1, await queue.SizeAsync(null, null, Token).ConfigureAwait(true));
+        harness.Time.Advance(TimeSpan.FromMinutes(1));
+        using var output = new StringWriter();
+        Assert.Equal(0, await JobCommands.ScheduleRunAsync(new Scheduler(schedule, queue), output, Token).ConfigureAwait(true));
+        Assert.Contains("Dispatched", output.ToString(), StringComparison.Ordinal);
+    });
+
+    [Trait("Category", "Integration")]
+    [Fact]
+    public Task SkipsARunWhileThePreviousJobIsUnfinished() => Harness.QueueAsync(Harness.Database, async (harness, queue) =>
+    {
+        var scheduler = new Scheduler(Overlapping(), queue);
+        var worker = new Worker(queue, new WorkerOptions());
+        Assert.True(Assert.Single(await scheduler.RunAsync(Token).ConfigureAwait(true)).Dispatched);
+        Assert.Equal([JobOutcome.Released], await Harness.StepsAsync(worker, 1).ConfigureAwait(true));
+        harness.Time.Advance(TimeSpan.FromMinutes(1));
+        var skipped = Assert.Single(await scheduler.RunAsync(Token).ConfigureAwait(true));
+        Assert.Equal("previous run still going", skipped.Reason);
+        Assert.Equal([JobOutcome.Failed], await Harness.StepsAsync(worker, 1).ConfigureAwait(true));
+        harness.Time.Advance(TimeSpan.FromMinutes(1));
+        Assert.True(Assert.Single(await scheduler.RunAsync(Token).ConfigureAwait(true)).Dispatched);
+    });
+
+    private static Schedule Overlapping()
+    {
+        var schedule = new Schedule();
+        schedule.Job(new FlakyJob { Name = "sync", MaxTries = 2, Delays = [0] }).WithoutOverlapping();
+        return schedule;
+    }
+}

@@ -14,8 +14,8 @@ try
         CheckFiles(folder, name);
         Run(folder, 0, "restore", "--locked-mode");
         Run(folder, 0, "build", "--no-restore", "--disable-build-servers");
-        Run(folder, 0, "run", "--no-build", "--project", Path.Combine("tests", name + ".Tests"));
-        var host = Path.Combine("src", name + ".Host");
+        Run(folder, 0, "run", "--no-build", "--project", "tests");
+        var host = "app";
         Run(folder, 0, "run", "--no-build", "--project", host, "--", "env:init");
         Run(folder, 0, "run", "--no-build", "--project", host, "--", "about");
         Run(folder, 0, "run", "--no-build", "--project", host, "--", "contract:check");
@@ -32,10 +32,10 @@ try
             {
                 Run(folder, 0, ["run", "--no-build", "--project", host, "--", .. command.Split(' ')]);
             }
-            File.WriteAllText(Path.Combine(folder, "tests", "Cedar.Tests", "GeneratedRouteTests.cs"), """
-                using Cedar.Host.Http;
-                using Cedar.Host.Modules.Demo.V1;
-                using Cedar.Tests.Http;
+            File.WriteAllText(Path.Combine(folder, "tests", "GeneratedRouteTests.cs"), """
+                using Cedar.Platform.Http.Routing;
+                using Cedar.Host.Modules.Demo.Http.V1;
+                using Cedar.Tests.Support.Http;
                 using Xunit;
 
                 namespace Cedar.Tests;
@@ -56,7 +56,7 @@ try
             var listeners = Run(folder, 0, "run", "--no-build", "--project", host, "--", "event:list");
             if (!listeners.Contains("Demo.Listeners.Observe", StringComparison.Ordinal))
                 throw new InvalidDataException("Generated listener was not registered.");
-            Run(folder, 0, "run", "--no-build", "--project", Path.Combine("tests", "Cedar.Tests"),
+            Run(folder, 0, "run", "--no-build", "--project", "tests",
                 "--", "-class", "Cedar.Tests.GeneratedRouteTests");
         }
     }
@@ -68,14 +68,21 @@ finally
 
 static void CheckFiles(string folder, string name)
 {
-    if (!File.Exists(Path.Combine(folder, name + ".slnx")) ||
-        !File.Exists(Path.Combine(folder, ".env.example")) ||
-        File.Exists(Path.Combine(folder, ".env")) ||
-        Directory.Exists(Path.Combine(folder, "tools")) ||
-        Directory.Exists(Path.Combine(folder, ".git")) ||
-        Directory.Exists(Path.Combine(folder, ".template.config")))
+    string[] required =
+    [
+        name + ".slnx", ".env.example", "codeint.yaml", "app/" + name + ".Host.csproj",
+        "framework/" + name + ".Platform.csproj", "tests/" + name + ".Tests.csproj",
+        "routes/Http/ApiRoutes.cs", "routes/Console/ConsoleRoutes.cs", "config/AppOptions.cs",
+    ];
+    foreach (var entry in required)
     {
-        throw new InvalidDataException($"Unexpected project layout in {folder}.");
+        if (!File.Exists(Path.Combine(folder, entry)))
+            throw new InvalidDataException($"Missing template file {entry}.");
+    }
+    foreach (var entry in new[] { ".env", "src", "tools", ".git", ".template.config" })
+    {
+        if (Path.Exists(Path.Combine(folder, entry)))
+            throw new InvalidDataException($"Unexpected template entry {entry}.");
     }
 
     foreach (var file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))

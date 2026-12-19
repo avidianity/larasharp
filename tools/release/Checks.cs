@@ -1,3 +1,5 @@
+namespace Release;
+
 internal static class Checks
 {
     internal static void Run()
@@ -28,9 +30,9 @@ internal static class Checks
         repo.Git("config", "user.email", "test@example.invalid");
         repo.Git("config", "commit.gpgSign", "false");
         repo.Git("config", "tag.gpgSign", "false");
-        var tests = Directory.CreateDirectory(Path.Combine(root, "tests", "Larasharp.Tests"));
+        var tests = Directory.CreateDirectory(Path.Combine(root, "tests"));
         File.WriteAllText(Path.Combine(root, "Sample.slnx"),
-            """<Solution><Project Path="tests/Larasharp.Tests/Test.csproj" /></Solution>""");
+            """<Solution><Project Path="tests/Test.csproj" /></Solution>""");
         File.WriteAllText(Path.Combine(tests.FullName, "Test.csproj"), """
             <Project Sdk="Microsoft.NET.Sdk">
               <PropertyGroup>

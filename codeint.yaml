@@ -6,6 +6,7 @@ budgets:
     verbosity: 0
     import_cycles: 0
     hazards: 0
+    policies: 0
     boundaries: 0
     orphan_files: 0
     file_size: 0
@@ -16,6 +17,7 @@ budgets:
     verbosity: 0
     import_cycles: 0
     hazards: 0
+    policies: 0
     boundaries: 0
   generated:
     erosion: 0
@@ -24,6 +26,7 @@ budgets:
     verbosity: 0
     import_cycles: 0
     hazards: 0
+    policies: 0
     boundaries: 0
   unused_dependencies: 0
   unlisted_dependencies: 0
@@ -36,6 +39,7 @@ new_file_budgets:
     verbosity: 0
     import_cycles: 0
     hazards: 0
+    policies: 0
     boundaries: 0
     orphan_files: 0
     file_size: 0
@@ -46,6 +50,7 @@ new_file_budgets:
     verbosity: 0
     import_cycles: 0
     hazards: 0
+    policies: 0
     boundaries: 0
   generated:
     erosion: 0
@@ -54,15 +59,16 @@ new_file_budgets:
     verbosity: 0
     import_cycles: 0
     hazards: 0
+    policies: 0
     boundaries: 0
 boundaries:
   strict_zones: true
   source_sets: [production, test, generated]
   zones:
     host:
-      patterns: ["src/Larasharp.Host/**"]
+      patterns: ["app/**", "routes/**"]
     platform:
-      patterns: ["src/Larasharp.Platform/**"]
+      patterns: ["framework/**", "config/**"]
     tests:
       patterns: ["tests/**"]
     tooling:
@@ -81,8 +87,11 @@ file_size:
 dialects:
   sql:
     - dialect: postgresql
-      include: ["database", "src/**/*.sql"]
+      include: ["database", "framework/**/*.sql"]
 
 # LS-003__exporter checks the compiled reference because OTLP shares OpenTelemetry namespaces.
 dependencies:
   ignore: [OpenTelemetry.Exporter.OpenTelemetryProtocol]
+
+policies:
+  structural: [multiple-top-level-types, type-filename-mismatch, namespace-folder-mismatch]

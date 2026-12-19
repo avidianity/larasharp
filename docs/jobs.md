@@ -9,8 +9,8 @@ Without PostgreSQL the host discards failed job records.
 Run a worker in a separate process for each durable connection.
 
 ```text
-dotnet run --project src/Larasharp.Host -- queue:work --queue=high,default --tries=3 --timeout=60
-dotnet run --project src/Larasharp.Host -- schedule:work
+dotnet run --project app -- queue:work --queue=high,default --tries=3 --timeout=60
+dotnet run --project app -- schedule:work
 ```
 
 Use `--once` to process at most one job or `--stop-when-empty` to drain a queue.
@@ -18,7 +18,7 @@ Use `--max-jobs` or `--max-time` to bound the worker lifetime.
 The timeout, backoff, sleep, rest and maximum running time use seconds.
 The host creates a fresh dependency injection scope for each job.
 The host scans its assembly for jobs, notifications and listeners.
-Register scheduled jobs on the singleton `Schedule` in `Runtime/JobServices.cs`.
+Register scheduled jobs on the singleton `Schedule` in `app/Providers/JobServices.cs`.
 
 ## Connections and drivers
 
@@ -33,7 +33,7 @@ Build it from a `QueueSetup` that names connections, a default connection, a `Jo
 | `null` | `NullQueueDriver` | Discards every job |
 
 The jobs migration creates `jobs`, `failed_jobs`, `job_batches` and `job_atomics`.
-The SQL and Lua live as embedded files under `Jobs/Sql` and `Jobs/Lua`.
+The SQL and Lua live as embedded files under `framework/Queue/Sql` and `framework/Queue/Lua`.
 Queue tables live in the `framework` schema and use the same PostgreSQL data source as application queries.
 
 Each `QueueConnection` sets its default queue, its `RetryAfter` and its `AfterCommit` flag.
@@ -42,7 +42,8 @@ A reservation older than `RetryAfter` becomes available to another worker, so a 
 ## Jobs
 
 A job derives from `Job` and implements `HandleAsync`.
-Its public properties are serialized to JSON, and its protected overrides set behavior:
+The queue serializes public properties to JSON.
+Use `protected internal override` in the host to customize job behavior.
 
 - `Tries`, `Backoff`, `Timeout` and `FailOnTimeout` control retries.
 - `RetryUntil(now)` sets a deadline that replaces `Tries`, as in Laravel.
@@ -52,7 +53,7 @@ Its public properties are serialized to JSON, and its protected overrides set be
 
 A job can call `context.Release(delay)` or `context.Fail(exception)` from inside `HandleAsync`.
 Payloads name types only through the `JobRegistry`, so a stored payload cannot load an arbitrary type.
-`JobRegistry.Discover(assemblies)` registers every job, listener, event and notification type in those assemblies.
+`JobDiscovery.Discover(assemblies)` registers every job, listener, event and notification type in those assemblies.
 
 Laravel serializes the PHP object, including Eloquent models by ID.
 Here jobs carry plain JSON data, so a job should carry IDs and load fresh rows.
@@ -176,7 +177,7 @@ No worker or scheduler loop runs inside the API process.
 
 ## Tests
 
-Tests under `tests/Larasharp.Tests/Jobs` run the shared driver contract against PostgreSQL and Redis.
+Tests under `tests/Integration/Queue` run the shared driver contract against PostgreSQL and Redis.
 They use a manual UTC clock and never sleep.
 Set `TEST_DATABASE_URL` to a disposable PostgreSQL server and `DRIVER_REDIS` to a disposable Redis server.
 Without them, the tests that need those servers are skipped.

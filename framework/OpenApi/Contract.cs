@@ -1,0 +1,69 @@
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.OpenApi;
+using Microsoft.OpenApi;
+
+namespace Larasharp.Platform.OpenApi;
+
+/// <summary>
+/// Generates the deterministic OpenAPI contract: object keys sorted, <c>required</c> lists sorted,
+/// no server addresses, LF line endings and no build version, so the same routes always give the same bytes.
+/// </summary>
+internal static class Contract
+{
+    /// <summary>The checked-in snapshot path, relative to the repository root.</summary>
+    public static readonly string SnapshotPath = Path.Combine("contract", "openapi." + ContractConventions.DocumentName + ".json");
+
+    /// <summary>The extension that names the build in a published document.</summary>
+    public const string BuildVersionExtension = "x-build-version";
+
+    private static readonly JsonSerializerOptions Writer = new()
+    {
+        WriteIndented = true,
+        NewLine = "\n",
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
+
+    /// <summary>Generates the canonical contract from an application's routes.</summary>
+    public static async Task<JsonObject> GenerateAsync(IServiceProvider services, CancellationToken cancellationToken)
+    {
+        var provider = services.GetRequiredKeyedService<IOpenApiDocumentProvider>(ContractConventions.DocumentName);
+        var document = await provider.GetOpenApiDocumentAsync(cancellationToken).ConfigureAwait(false);
+        var json = await document.SerializeAsJsonAsync(OpenApiSpecVersion.OpenApi3_1, cancellationToken).ConfigureAwait(false);
+        return (JsonObject)Canonical(JsonNode.Parse(json)!);
+    }
+
+    /// <summary>Returns the document as it is published by a build: the contract plus its build version.</summary>
+    public static JsonObject Publish(JsonObject contract, string buildVersion)
+    {
+        ArgumentNullException.ThrowIfNull(contract);
+        var published = (JsonObject)contract.DeepClone();
+        published["info"]![BuildVersionExtension] = buildVersion;
+        return published;
+    }
+
+    /// <summary>Serializes a document with sorted keys and LF line endings, ending in a newline.</summary>
+    public static string Serialize(JsonNode document) => Canonical(document).ToJsonString(Writer) + "\n";
+
+    /// <summary>Reads a contract file.</summary>
+    public static JsonObject Read(string path) =>
+        JsonNode.Parse(File.ReadAllText(path)) as JsonObject ?? throw new InvalidDataException($"{path} is not a JSON object.");
+
+    /// <summary>Returns a copy with object keys, <c>required</c> lists and the document's tag list sorted ordinally.</summary>
+    public static JsonNode Canonical(JsonNode node, string? name = null) => node switch
+    {
+        JsonObject value => new JsonObject(value
+            .OrderBy(property => property.Key, StringComparer.Ordinal)
+            .Select(property => KeyValuePair.Create(property.Key, property.Value is null ? null : Canonical(property.Value, property.Key)))),
+        JsonArray list when name == "required" => new JsonArray([.. list
+            .Select(item => item?.GetValue<string>())
+            .Order(StringComparer.Ordinal)
+            .Select(item => (JsonNode?)JsonValue.Create(item))]),
+        JsonArray list when name == "tags" && list.All(item => item is JsonObject) => new JsonArray([.. list
+            .OrderBy(item => item!["name"]?.ToString(), StringComparer.Ordinal)
+            .Select(item => Canonical(item!))]),
+        JsonArray list => new JsonArray([.. list.Select(item => item is null ? null : Canonical(item))]),
+        _ => node.DeepClone(),
+    };
+}

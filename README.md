@@ -1,7 +1,7 @@
 # larasharp
 
 A Laravel-inspired starter for .NET 11 APIs.
-Generate a standalone application with one executable, a platform library and an HTTP test project.
+Generate a standalone application with one executable, a platform library and a test project.
 
 Start locally without a database.
 Add PostgreSQL migrations, Redis caching or Azure Blob Storage through configuration.
@@ -20,9 +20,9 @@ dotnet new larasharp -n Cedar -o Cedar
 cd Cedar
 dotnet restore --locked-mode
 dotnet build --no-restore
-dotnet run --no-build --project tests/Cedar.Tests
-dotnet run --no-build --project src/Cedar.Host -- env:init
-dotnet run --no-build --project src/Cedar.Host -- serve --urls http://127.0.0.1:5080
+dotnet run --no-build --project tests
+dotnet run --no-build --project app -- env:init
+dotnet run --no-build --project app -- serve --urls http://127.0.0.1:5080
 ```
 
 Open [the health endpoint](http://127.0.0.1:5080/health) to check the running version.
@@ -34,11 +34,22 @@ Read the [runtime guide](docs/runtime.md) before enabling external services.
 
 ## Project layout
 
-- `src/Cedar.Host` starts the HTTP server and handles commands.
-- `src/Cedar.Platform` holds reusable application types.
-- `tests/Cedar.Tests` starts the server on a temporary loopback port and sends real HTTP requests.
-- `lang/en` holds command messages.
+Start with `app/Program.cs` for commands and `app/Bootstrap/Api.cs` for HTTP startup.
+
+- `app/Modules` contains application features created by the [generators](docs/cli.md).
+- `app/Providers` registers services, jobs, listeners and scheduled work.
+- `routes/Http/ApiRoutes.cs` maps versioned endpoints and signed downloads.
+- `routes/Console/ConsoleRoutes.cs` registers command handlers.
+- `config` defines typed settings loaded from `.env`.
+- `framework` contains reusable HTTP, database, storage, queue and console code.
 - `database` contains PostgreSQL migrations and parameterized queries.
+- `lang/en` contains messages for HTTP responses, validation and commands.
+- `storage` holds runtime files and logs.
+- `tests` separates feature, integration and unit tests from shared test helpers.
+
+The host references the platform library.
+The platform library has no project dependencies.
+The test project references the host.
 
 The generated application owns its source and builds independently of this checkout.
 GitHub's template button copies the repository with the original names.

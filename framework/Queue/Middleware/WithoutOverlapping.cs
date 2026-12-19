@@ -1,0 +1,35 @@
+namespace Larasharp.Platform.Queue.Middleware;
+
+/// <summary>Releases the job while another job with the same key runs, like Laravel's <c>WithoutOverlapping</c>.</summary>
+/// <param name="key">The overlap key.</param>
+public sealed class WithoutOverlapping(string key) : IJobMiddleware
+{
+    /// <summary>Gets the delay before a blocked job is retried.</summary>
+    public TimeSpan ReleaseAfter { get; init; } = TimeSpan.Zero;
+
+    /// <summary>Gets how long the lock lasts if the worker dies.</summary>
+    public TimeSpan ExpireAfter { get; init; } = TimeSpan.FromHours(1);
+
+    /// <inheritdoc />
+    public async Task HandleAsync(JobContext context, Func<Task> proceed)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(proceed);
+        var atomics = context.Runtime.Atomics;
+        var lockKey = $"overlap:{key}";
+        var owner = $"{context.Payload.Id}:{context.Attempts}";
+        if (!await atomics.LockAsync(lockKey, owner, ExpireAfter, context.CancellationToken).ConfigureAwait(false))
+        {
+            context.Release(ReleaseAfter);
+            return;
+        }
+        try
+        {
+            await proceed().ConfigureAwait(false);
+        }
+        finally
+        {
+            await atomics.UnlockAsync(lockKey, owner, CancellationToken.None).ConfigureAwait(false);
+        }
+    }
+}

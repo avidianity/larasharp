@@ -1,0 +1,43 @@
+using Larasharp.Platform.Queue.Batches;
+using Larasharp.Platform.Queue.Failures;
+using Larasharp.Platform.Queue.Locks;
+using Larasharp.Platform.Support;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace Larasharp.Platform.Queue;
+
+/// <summary>Everything <see cref="Queue"/> needs: connections, stores, clock and services.</summary>
+public sealed record QueueSetup
+{
+    /// <summary>Gets the named connections.</summary>
+    public required IReadOnlyList<QueueConnection> Connections { get; init; }
+
+    /// <summary>Gets the default connection name.</summary>
+    public required string Default { get; init; }
+
+    /// <summary>Gets the registry of storable types.</summary>
+    public required JobRegistry Registry { get; init; }
+
+    /// <summary>Gets the clock.</summary>
+    public TimeProvider Time { get; init; } = new Clock();
+
+    /// <summary>
+    /// Gets the store for locks, counters and the restart signal.
+    /// Use a shared store whenever more than one process runs workers or schedulers.
+    /// </summary>
+    public required IAtomicStore Atomics { get; init; }
+
+    /// <summary>Gets the failed job store.</summary>
+    public IFailedJobStore Failed { get; init; } = new NullFailedJobStore();
+
+    /// <summary>Gets the batch store, required for batches.</summary>
+    public DatabaseBatchStore? Batches { get; init; }
+
+    /// <summary>Gets the services handed to jobs and listeners.</summary>
+    public IServiceProvider? Services { get; init; }
+
+    public Func<Func<QueueManager, Task>, Task>? RunInScope { get; init; }
+
+    /// <summary>Gets the logger.</summary>
+    public ILogger Logger { get; init; } = NullLogger.Instance;
+}

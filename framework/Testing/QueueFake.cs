@@ -1,0 +1,50 @@
+using Larasharp.Platform.Queue;
+using Larasharp.Platform.Queue.Drivers;
+
+namespace Larasharp.Platform.Testing;
+
+/// <summary>A driver that records pushed jobs, like Laravel's <c>Queue::fake()</c>.</summary>
+/// <param name="registry">The registry used to read jobs back.</param>
+public sealed class QueueFake(JobRegistry registry) : NullQueueDriver
+{
+    private readonly Lock gate = new();
+    private readonly List<JobPayload> pushed = [];
+
+    /// <summary>Gets the pushed payloads in order.</summary>
+    public IReadOnlyList<JobPayload> Payloads
+    {
+        get
+        {
+            lock (gate)
+                return [.. pushed];
+        }
+    }
+
+    /// <inheritdoc />
+    public override Task PushAsync(JobPayload payload, DateTimeOffset availableAt, CancellationToken cancellationToken)
+    {
+        lock (gate)
+            pushed.Add(payload);
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Lists pushed jobs of a type that match a filter.</summary>
+    /// <typeparam name="T">The job type.</typeparam>
+    /// <param name="filter">The filter, or null for all.</param>
+    /// <returns>The matching jobs.</returns>
+    public IReadOnlyList<T> Pushed<T>(Func<T, bool>? filter = null)
+        where T : Job =>
+        [.. Payloads.Where(payload => payload.Job == JobRegistry.NameOf(typeof(T)))
+            .Select(payload => (T)registry.Deserialize(payload.Job, payload.Data))
+            .Where(filter ?? (_ => true))];
+
+    /// <summary>Throws unless a matching job was pushed.</summary>
+    /// <typeparam name="T">The job type.</typeparam>
+    /// <param name="filter">The filter, or null for any.</param>
+    public void AssertPushed<T>(Func<T, bool>? filter = null)
+        where T : Job =>
+        FakeCheck.That(Pushed(filter).Count > 0, $"Expected {typeof(T).Name} to be pushed.");
+
+    /// <summary>Throws if anything was pushed.</summary>
+    public void AssertNothingPushed() => FakeCheck.That(Payloads.Count == 0, "Expected no queued jobs.");
+}

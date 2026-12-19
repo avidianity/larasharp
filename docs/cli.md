@@ -4,7 +4,7 @@ Create one registry at startup and pass the solution root to the generators.
 Register each module's handlers before dispatch.
 
 ```csharp
-var line = CommandLine.Create(Directory.GetCurrentDirectory());
+var line = CommandLine.Create(ProjectRoot.Find(Directory.GetCurrentDirectory()));
 line.Register("inspect {item} {format=text} {--verbose} {--tag=*}", "Inspect an item", Inspect.Handle);
 return await line.RunAsync(args, Console.Out, Console.Error).ConfigureAwait(false);
 ```
@@ -33,11 +33,24 @@ make:endpoint Demo ReadItem
 ```
 
 Use ASCII PascalCase names with at most 100 letters and digits.
-Generators create files under the host's Modules directory and the existing test project.
-They reject existing files.
+The CLI walks up from the working directory to find the directory containing `app/Larasharp.Host.csproj`.
+The commands above create these files relative to that directory.
+
+```text
+app/Modules/Demo/DemoModule.cs
+app/Modules/Demo/Events/Changed.cs
+app/Modules/Demo/Listeners/Observe.cs
+app/Modules/Demo/Http/V1/ReadItem.cs
+app/Modules/Demo/Http/Requests/ReadItemRequest.cs
+app/Modules/Demo/Http/Requests/ReadItemValidator.cs
+app/Modules/Demo/Actions/ReadItemHandler.cs
+tests/Feature/Demo/ReadItemTests.cs
+```
+
+Generators reject existing files.
 Create the event before compiling its listener.
 Implement the generated listener and confirm discovery with `event:list`.
 Call `ReadItem.Register(builder.Services)` before building the host.
-Call `ReadItem.Map(routes)` from `DemoModule.Map` and call `DemoModule.Map(v1)` inside `Api.MapRoutes`.
+Call `ReadItem.Map(routes)` from `DemoModule.Map` and call `DemoModule.Map(v1)` inside `ApiRoutes.MapVersioned` in `routes/Http/ApiRoutes.cs`.
 The generated endpoint uses the versioned group and validates its route ID with FluentValidation.
 Replace the placeholder 501 response and five failing tests before shipping.

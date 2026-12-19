@@ -9,19 +9,14 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from bridge import SOURCE, adapt, identities
 from projects import check_projects, output
 from proof import require, requirements, verify_junit_report
 from risk import approval, classify, violations
 
 HERE = Path(__file__).resolve().parent
-TEST = "tests/Larasharp.Tests"
-MOVED = "tests/Larasharp.Tests.csproj"
-
-
-def migrated(root):
-    return (root / MOVED).is_file()
-
+TEST = "tests/Larasharp.Tests.csproj"
+SOURCE = ("app", "framework", "routes", "config")
+RUNTIME = (*SOURCE, "lang", "database")
 
 
 def run(root, *args):
@@ -65,8 +60,7 @@ def compare(root, base, head, policy, cases):
 
 
 def suite(root, cases, *, fast=False):
-    project = MOVED if migrated(root) else TEST
-    command = ("run", "--no-build", "--project", project, "--", "-preEnumerateTheories")
+    command = ("run", "--no-build", "--project", TEST, "--", "-preEnumerateTheories")
     if fast:
         command += ("-trait-", "Category=Integration")
     discovered = output(root, *command, "-list", "tests/json")
@@ -85,14 +79,10 @@ def original_suite(root, base):
             target.write_bytes(blob(root, base, name))
         run(clean, "dotnet", "build", "-p:RestoreLockedMode=true")
         original = suite(clean, set())
-        folders = SOURCE if migrated(root) else ("src",)
-        for name in (*folders, "lang", "database"):
-            if (clean / name).exists():
-                shutil.rmtree(clean / name)
+        for name in RUNTIME:
+            shutil.rmtree(clean / name)
             shutil.copytree(root / name, clean / name, ignore=shutil.ignore_patterns("bin", "obj"))
-        if migrated(root):
-            adapt(root, clean)
-        run(clean, "dotnet", "build", TEST, "--no-incremental", "-p:RestoreLockedMode=true")
+        run(clean, "dotnet", "build", "--no-incremental", "-p:RestoreLockedMode=true")
         require(original == suite(clean, set()), "original test selection changed")
         return original
 
@@ -135,8 +125,7 @@ def verify(root, full, base):
 
 
 def check_contract(root, base):
-    host = "app" if migrated(root) else "src/Larasharp.Host"
-    command = ("dotnet", "run", "--no-build", "--project", host, "--", "contract:check")
+    command = ("dotnet", "run", "--no-build", "--project", "app/Larasharp.Host.csproj", "--", "contract:check")
     snapshot = "contract/openapi.v1.json"
     if not base or snapshot not in files(root, base, "contract"):
         run(root, *command)
@@ -158,10 +147,7 @@ def verify_code(root, cases, full):
 
 def compare_suite(root, base, executed):
     try:
-        original = original_suite(root, base)
-        if migrated(root):
-            original, executed = identities(original), identities(executed)
-        require(original <= executed, "candidate removed original tests")
+        require(original_suite(root, base) <= executed, "candidate removed original tests")
     except Exception:
         print("CRITICAL: original suite failed. Merge blocked.")
         raise
@@ -173,8 +159,6 @@ def build(root, full, policy):
             "discover", "-s", str(HERE))
         run(root, "dotnet", "restore", "--locked-mode")
         run(root, "dotnet", "restore", "tools/release", "--locked-mode")
-        if migrated(root):
-            policy = dict(policy, projects=json.loads((HERE / "layout.json").read_bytes()))
         check_projects(root, policy)
         run(root, "dotnet", "run", "--no-restore", "--project", "tools/release", "--", "self-test")
         run(root, "dotnet", "build", "--no-restore")
@@ -183,8 +167,7 @@ def build(root, full, policy):
 
 
 def check_source(root):
-    folders = SOURCE if migrated(root) else ("src",)
-    errors = [error for folder in folders for path in (root / folder).rglob("*.cs")
+    errors = [error for folder in SOURCE for path in (root / folder).rglob("*.cs")
               if not {"bin", "obj"} & set(path.relative_to(root).parts)
               for error in violations(path.relative_to(root).as_posix(), path.read_text(encoding="utf-8"))]
     require(not errors, "\n".join(errors))

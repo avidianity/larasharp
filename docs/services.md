@@ -5,7 +5,7 @@ Use Linux containers in Docker Desktop on Windows, macOS or Linux.
 On Windows, replace `python3` with `py -3`.
 
 ```sh
-python3 -B tools/services.py dotnet run --project tests/Larasharp.Tests -- -namespace Larasharp.Tests.Database -namespace Larasharp.Tests.Drivers -namespace Larasharp.Tests.Jobs
+python3 -B tools/services.py dotnet run --project tests -- -trait Category=Integration
 ```
 
 The wrapper runs the supplied program directly and returns its exit code.
@@ -16,7 +16,7 @@ import subprocess
 from tools.services import services
 
 with services():
-    subprocess.run(["dotnet", "run", "--project", "tests/Larasharp.Tests"], check=True)
+    subprocess.run(["dotnet", "run", "--project", "tests"], check=True)
 ```
 
 The context modifies the process environment, so run concurrent suites in separate processes.

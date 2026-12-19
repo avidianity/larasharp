@@ -1,11 +1,27 @@
 # Delivery checks
 
-Install Python 3.11 or newer, Git, the pinned .NET SDK, Lefthook 2.2.2, Gitleaks 8.30.1 and codeint 0.13.3.
+Install Python 3.11 or newer, Git, the pinned .NET SDK, Lefthook 2.2.2, Gitleaks 8.30.1 and codeint 0.14.0.
 Install Docker with Linux containers for integration tests or configure [disposable test services](services.md).
 Run `lefthook install` once per clone.
 If the SDK lives outside PATH, set `git config --local larasharp.dotnetRoot /absolute/path/to/dotnet-directory`.
 Run commands from the candidate repository root.
 Use the Python executable on your PATH, such as `python` on Windows.
+
+## C# layout
+
+Give each top-level class, interface, struct, enum, delegate or record its own file.
+Match the filename to the declared type, including case.
+Keep private implementation details nested when only the owning type uses them.
+Use `Type.Part.cs` for partial declarations and leave generated files to their generators.
+
+Start each namespace with the project’s `RootNamespace` and append each directory in order.
+The host links `routes/` as `Routes/`, and the platform links `config/` as `Config/`.
+For example, `routes/Http/ApiRoutes.cs` declares `Larasharp.Host.Routes.Http`.
+A generated Cedar application uses `Cedar.Host.Routes.Http` for the same file.
+
+Keep application registration in the host.
+Pass application callbacks into framework code when the pipeline needs them.
+Keep SQL and Lua resources beside the driver that loads them.
 
 ## Before committing
 
@@ -35,7 +51,7 @@ python3 -B tools/services.py python3 -B ../accepted/tools/factory/gate.py verify
 
 Verification scans outgoing commits for secrets.
 It also runs Factory tests, locked restore, NuGet vulnerability and license checks, evaluated references and template generation.
-The gate runs the accepted suite first against its original sources, then against candidate source and language files.
+The gate runs the accepted suite first against its original sources, then against candidate files in `app/`, `framework/`, `routes/`, `config/`, `lang/` and `database/`.
 The original harness retains its own build settings and dependency pins.
 A package change may need a compatible preparatory change first.
 Missing, duplicate, skipped, filtered or failing tests block verification.

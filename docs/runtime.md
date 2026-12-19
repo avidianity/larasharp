@@ -1,7 +1,7 @@
 # Application runtime
 
 Run commands from the application root or a directory below it.
-For example, run `dotnet run --project src/Larasharp.Host -- env:init` from the root.
+For example, run `dotnet run --project app -- env:init` from the root.
 Keep the application directory private.
 The command creates `.env` exclusively with mode `0600` on Unix or an owner-only Windows ACL.
 It generates a random 32-byte hexadecimal signing key and never overwrites an existing file.

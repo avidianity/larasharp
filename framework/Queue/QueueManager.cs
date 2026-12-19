@@ -1,0 +1,190 @@
+using Larasharp.Platform.Database;
+using Larasharp.Platform.Queue.Batches;
+using Larasharp.Platform.Queue.Drivers;
+using Larasharp.Platform.Queue.Failures;
+using Larasharp.Platform.Queue.Locks;
+using Larasharp.Platform.Queue.Workers;
+
+namespace Larasharp.Platform.Queue;
+
+/// <summary>
+/// The <c>Queue</c> service: dispatches jobs, chains and batches to named connections.
+/// Inside a <see cref="JobTransaction"/>, the database driver stores jobs in the transaction;
+/// other drivers, and connections with <see cref="QueueConnection.AfterCommit"/>, wait for the commit.
+/// </summary>
+public sealed class QueueManager
+{
+    private const string RestartKey = "queue:restart";
+    private readonly Dictionary<string, QueueConnection> connections;
+    private readonly string defaultConnection;
+
+    /// <summary>Initializes a new instance of the <see cref="Queue"/> class.</summary>
+    /// <param name="setup">The connections, stores and services.</param>
+    public QueueManager(QueueSetup setup)
+    {
+        ArgumentNullException.ThrowIfNull(setup);
+        connections = setup.Connections.ToDictionary(connection => connection.Name, StringComparer.Ordinal);
+        defaultConnection = setup.Default;
+        Runtime = new JobRuntime(setup);
+        Runner = new JobRunner(this);
+        _ = Connection(null);
+    }
+
+    /// <summary>Gets the failed job store.</summary>
+    public IFailedJobStore Failed => Runtime.Failed;
+
+    /// <summary>Gets the batch store, if configured.</summary>
+    public DatabaseBatchStore? Batches => Runtime.Batches;
+
+    internal JobRuntime Runtime { get; }
+
+    internal JobRunner Runner { get; }
+
+    /// <summary>Finds a connection by name.</summary>
+    /// <param name="name">The name, or null for the default.</param>
+    /// <returns>The connection.</returns>
+    public QueueConnection Connection(string? name) =>
+        connections.TryGetValue(name ?? defaultConnection, out var connection)
+            ? connection
+            : throw new ArgumentException($"Unknown queue connection {name ?? defaultConnection}.", nameof(name));
+
+    /// <summary>Dispatches a job with default options.</summary>
+    /// <param name="job">The job.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>False when a unique job was already pending.</returns>
+    public Task<bool> DispatchAsync(Job job, CancellationToken cancellationToken) => DispatchAsync(job, new Dispatch(), cancellationToken);
+
+    /// <summary>Dispatches a job.</summary>
+    /// <param name="job">The job.</param>
+    /// <param name="options">The connection, queue, delay and commit options.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>False when a unique job was already pending.</returns>
+    public Task<bool> DispatchAsync(Job job, Dispatch options, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        var connection = Connection(options.Connection);
+        return SendAsync(Package(job, connection, options.Queue), connection, options, cancellationToken);
+    }
+
+    /// <summary>Dispatches jobs that run one after another; a failure stops the chain.</summary>
+    /// <param name="jobs">The jobs in order.</param>
+    /// <param name="options">The options for every job in the chain.</param>
+    /// <param name="onFailure">A job dispatched if any job in the chain fails.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>False when the first job was unique and already pending.</returns>
+    public Task<bool> ChainAsync(IReadOnlyList<Job> jobs, Dispatch options, Job? onFailure, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(jobs);
+        ArgumentNullException.ThrowIfNull(options);
+        var connection = Connection(options.Connection);
+        var payloads = jobs.Select(job => Package(job, connection, options.Queue)).ToList();
+        var first = payloads[0] with
+        {
+            Chain = payloads[1..],
+            ChainCatch = onFailure is null ? null : Package(onFailure, connection, options.Queue),
+        };
+        return SendAsync(first, connection, options, cancellationToken);
+    }
+
+    /// <summary>Stores a batch and dispatches its jobs.</summary>
+    /// <param name="batch">The batch.</param>
+    /// <param name="options">The options for every job in the batch.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>The batch ID.</returns>
+    public async Task<Guid> BatchAsync(BatchDispatch batch, Dispatch options, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(batch);
+        ArgumentNullException.ThrowIfNull(options);
+        var store = Runtime.Batches ?? throw new InvalidOperationException("Batches need a batch store.");
+        var connection = Connection(options.Connection);
+        var id = Guid.CreateVersion7(Runtime.Time.GetUtcNow());
+        var settings = new BatchOptions
+        {
+            AllowFailures = batch.AllowFailures,
+            Connection = connection.Name,
+            Then = Callback(batch.Then, connection, options.Queue),
+            Catch = Callback(batch.Catch, connection, options.Queue),
+            Finally = Callback(batch.Finally, connection, options.Queue),
+        };
+        await store.CreateAsync(id, batch.Name, batch.Jobs.Count, settings, cancellationToken).ConfigureAwait(false);
+        foreach (var job in batch.Jobs)
+            await SendAsync(Package(job, connection, options.Queue) with { BatchId = id }, connection, options, cancellationToken)
+                .ConfigureAwait(false);
+        return id;
+    }
+
+    /// <summary>Counts jobs on a queue.</summary>
+    /// <param name="queue">The queue, or null for the connection default.</param>
+    /// <param name="connection">The connection, or null for the default.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>The number of ready, delayed and reserved jobs.</returns>
+    public Task<long> SizeAsync(string? queue, string? connection, CancellationToken cancellationToken)
+    {
+        var target = Connection(connection);
+        return target.Driver.SizeAsync(queue ?? target.Queue, cancellationToken);
+    }
+
+    /// <summary>Asks every worker to stop after its current job, like <c>queue:restart</c>.</summary>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>A task that completes when the signal is stored.</returns>
+    public Task RestartWorkersAsync(CancellationToken cancellationToken) =>
+        Runtime.Atomics.SetAsync(RestartKey, Runtime.Time.GetUtcNow().ToUnixTimeMilliseconds(), TimeSpan.FromDays(3650), cancellationToken);
+
+    internal Task<long?> RestartSignalAsync(CancellationToken cancellationToken) =>
+        Runtime.Atomics.GetAsync(RestartKey, cancellationToken);
+
+    internal JobPayload Package(Job job, QueueConnection connection, string? queue)
+    {
+        ArgumentNullException.ThrowIfNull(job);
+        var now = Runtime.Time.GetUtcNow();
+        if (job.Timeout >= connection.RetryAfter)
+            throw new ArgumentException($"Job timeout must stay below retry_after ({connection.RetryAfter}).", nameof(job));
+        var id = Guid.CreateVersion7(now);
+        var name = JobRegistry.NameOf(job.GetType());
+        _ = Runtime.Registry.Resolve(name);
+        return new JobPayload
+        {
+            Id = id,
+            Job = name,
+            Data = JobRegistry.Serialize(job),
+            Queue = queue ?? connection.Queue,
+            MaxTries = job.Tries,
+            Backoff = job.Backoff?.Select(delay => (int)delay.TotalSeconds).ToList(),
+            Timeout = job.Timeout is { } timeout ? (int)Math.Ceiling(timeout.TotalSeconds) : null,
+            FailOnTimeout = job.FailOnTimeout,
+            RetryUntil = job.RetryUntil(now),
+            Unique = job.UniqueId is { } unique ? new JobLock($"unique:{name}:{unique}", id.ToString(), job.UniqueFor) : null,
+            CreatedAt = now,
+        };
+    }
+
+    internal async Task<bool> SendAsync(JobPayload payload, QueueConnection connection, Dispatch options, CancellationToken cancellationToken)
+    {
+        var transaction = JobTransaction.Current;
+        var afterCommit = options.AfterCommit ?? connection.AfterCommit;
+        if (transaction is not null && (afterCommit || !connection.Driver.JoinsTransactions))
+        {
+            transaction.AfterCommit(token => PushAsync(payload, connection, options.Delay, token));
+            return true;
+        }
+        if (transaction is not null && payload.Unique is { } unique)
+            transaction.AfterRollback(token => Runtime.Atomics.UnlockAsync(unique.Key, unique.Owner, token));
+        return await PushAsync(payload, connection, options.Delay, cancellationToken).ConfigureAwait(false);
+    }
+
+    internal async Task<bool> PushAsync(JobPayload payload, QueueConnection connection, TimeSpan delay, CancellationToken cancellationToken)
+    {
+        if (payload.Unique is { } unique
+            && !await Runtime.Atomics.LockAsync(unique.Key, unique.Owner, unique.Ttl, cancellationToken).ConfigureAwait(false))
+            return false;
+        if (connection.Driver is SyncQueueDriver)
+            await Runtime.RunAsync(this, scoped => scoped.Runner.RunSyncAsync(payload, connection, cancellationToken))
+                .ConfigureAwait(false);
+        else
+            await connection.Driver.PushAsync(payload, Runtime.Time.GetUtcNow() + delay, cancellationToken).ConfigureAwait(false);
+        return true;
+    }
+
+    private JobPayload? Callback(Job? job, QueueConnection connection, string? queue) =>
+        job is null ? null : Package(job, connection, queue);
+}

@@ -1,0 +1,74 @@
+using Larasharp.Platform.Support;
+using System.Globalization;
+
+namespace Larasharp.Platform.Logging;
+
+public sealed class LogFiles(string directory, Clock clock) : IDisposable
+{
+    private const string Prefix = "larasharp-";
+    private readonly SemaphoreSlim writer = new(1, 1);
+    private DateOnly? lastCleanup;
+
+    public void Dispose() => writer.Dispose();
+
+    internal async Task AppendAsync(bool daily, DateOnly date, int retention, string line, CancellationToken token)
+    {
+        await writer.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            Directory.CreateDirectory(directory);
+            var path = daily ? DailyPath(date) : Path.Combine(directory, "larasharp.log");
+            await File.AppendAllTextAsync(path, line + Environment.NewLine, token).ConfigureAwait(false);
+            if (daily && lastCleanup != date)
+                Clean(date, retention);
+        }
+        finally
+        {
+            writer.Release();
+        }
+    }
+
+    public async Task PailAsync(TextWriter output, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(output);
+        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(250));
+        var date = clock.Today();
+        long offset = 0;
+        do
+        {
+            var today = clock.Today();
+            if (today != date)
+                offset = 0;
+            date = today;
+            var path = DailyPath(date);
+            if (File.Exists(path))
+                offset = await CopyAsync(path, offset, output, cancellationToken).ConfigureAwait(false);
+        }
+        while (await timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false));
+    }
+
+    private static async Task<long> CopyAsync(string path, long offset, TextWriter output, CancellationToken token)
+    {
+        using var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        stream.Position = offset > stream.Length ? 0 : offset;
+        using var reader = new StreamReader(stream);
+        while (await reader.ReadLineAsync(token).ConfigureAwait(false) is { } line)
+            await output.WriteLineAsync(line.AsMemory(), token).ConfigureAwait(false);
+        return stream.Position;
+    }
+
+    private string DailyPath(DateOnly date) =>
+        Path.Combine(directory, Prefix + date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + ".log");
+
+    private void Clean(DateOnly date, int retention)
+    {
+        foreach (var path in Directory.EnumerateFiles(directory, Prefix + "????-??-??.log"))
+        {
+            var suffix = Path.GetFileNameWithoutExtension(path)[Prefix.Length..];
+            if (DateOnly.TryParseExact(suffix, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None,
+                out var day) && date.DayNumber - day.DayNumber >= retention)
+                File.Delete(path);
+        }
+        lastCleanup = date;
+    }
+}

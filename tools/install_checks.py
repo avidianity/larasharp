@@ -13,8 +13,8 @@ TOOLS = {
         "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb",
     ),
     "codeint": (
-        "avidianity/codeint/releases/download/v0.13.3/codeint-x86_64-unknown-linux-musl.tar.gz",
-        "0090e6cc7d59eef86dcc5680612063cb8d55d7e68005061bff77055fa0682b0c",
+        "avidianity/codeint/releases/download/v0.14.0/codeint-x86_64-unknown-linux-musl.tar.gz",
+        "ad1164a3c2b1a5690045ab08ec777a5c8aaa44b9e2104248b97a36f22707c5a1",
     ),
     "lefthook": (
         "evilmartians/lefthook/releases/download/v2.2.2/lefthook_2.2.2_Linux_x86_64",

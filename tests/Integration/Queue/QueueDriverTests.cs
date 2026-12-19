@@ -1,0 +1,116 @@
+using Larasharp.Platform.Queue;
+using Larasharp.Platform.Queue.Batches;
+using Larasharp.Platform.Queue.Workers;
+using Larasharp.Tests.Support.Queue;
+using Xunit;
+
+namespace Larasharp.Tests.Integration.Queue;
+
+/// <summary>The shared driver contract, run against every durable driver.</summary>
+[Trait("Category", "Integration")]
+public sealed class QueueDriverTests
+{
+    private static readonly string[] UniqueKeys = ["report", "report", "other"];
+
+    private static readonly HashSet<string> BatchCallbacks = ["then:1", "finally:1", "catch:1", "batch-cancelled"];
+
+    private static CancellationToken Token => Harness.Token;
+
+    [Theory, MemberData(nameof(Harness.Durable), MemberType = typeof(Harness))]
+    public Task StoresReservesAndDeletesInOrder(string driver) => Harness.QueueAsync(driver, async (_, queue) =>
+    {
+        await Harness.DispatchAsync(queue, new RecordJob { Name = "first" }, new RecordJob { Name = "second" }).ConfigureAwait(true);
+        Assert.Equal(2, await queue.SizeAsync(null, null, Token).ConfigureAwait(true));
+        var store = queue.Connection(null).Driver;
+        var reserved = await store.PopAsync(["default"], TimeSpan.FromSeconds(90), Token).ConfigureAwait(true);
+        Assert.Equal(1, reserved!.Payload.Attempts);
+        Assert.Contains("first", reserved.Payload.Data, StringComparison.Ordinal);
+        await store.DeleteAsync(reserved, Token).ConfigureAwait(true);
+        Assert.Equal(1, await queue.SizeAsync("default", "main", Token).ConfigureAwait(true));
+        await store.ClearAsync("default", Token).ConfigureAwait(true);
+        Assert.Equal(0, await store.SizeAsync("default", Token).ConfigureAwait(true));
+    });
+
+    [Theory, MemberData(nameof(Harness.Durable), MemberType = typeof(Harness))]
+    public Task HonorsPriorityAndDelay(string driver) => Harness.QueueAsync(driver, async (harness, queue) =>
+    {
+        await queue.DispatchAsync(new RecordJob { Name = "later" }, new Dispatch { Queue = "high", Delay = TimeSpan.FromMinutes(1) }, Token)
+            .ConfigureAwait(true);
+        await queue.DispatchAsync(new RecordJob { Name = "low" }, new Dispatch { Queue = "low" }, Token).ConfigureAwait(true);
+        await queue.DispatchAsync(new RecordJob { Name = "high" }, new Dispatch { Queue = "high" }, Token).ConfigureAwait(true);
+        var worker = new Worker(queue, new WorkerOptions { Queues = ["high", "low"] });
+        Assert.Equal([JobOutcome.Succeeded, JobOutcome.Succeeded, JobOutcome.None], await Harness.StepsAsync(worker, 3).ConfigureAwait(true));
+        Assert.Equal(["high:1", "low:1"], harness.Journal.Entries);
+        harness.Time.Advance(TimeSpan.FromMinutes(1));
+        Assert.Equal([JobOutcome.Succeeded], await Harness.StepsAsync(worker, 1).ConfigureAwait(true));
+        Assert.Equal("later:1", harness.Journal.Entries[^1]);
+    });
+
+    [Theory, MemberData(nameof(Harness.Durable), MemberType = typeof(Harness))]
+    public Task RedeliversAfterAWorkerDiesHoldingAReservation(string driver) => Harness.QueueAsync(driver, async (harness, queue) =>
+    {
+        await Harness.DispatchAsync(queue, new RecordJob { Name = "orphan" }).ConfigureAwait(true);
+        var store = queue.Connection(null).Driver;
+        var abandoned = await store.PopAsync(["default"], TimeSpan.FromSeconds(90), Token).ConfigureAwait(true);
+        var worker = new Worker(queue, new WorkerOptions { Tries = 3 });
+        harness.Time.Advance(TimeSpan.FromSeconds(89));
+        Assert.Equal([JobOutcome.None], await Harness.StepsAsync(worker, 1).ConfigureAwait(true));
+        harness.Time.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal([JobOutcome.Succeeded], await Harness.StepsAsync(worker, 1).ConfigureAwait(true));
+        await store.DeleteAsync(abandoned!, Token).ConfigureAwait(true);
+        Assert.Equal(["orphan:2"], harness.Journal.Entries);
+        Assert.Equal(0, await queue.SizeAsync(null, null, Token).ConfigureAwait(true));
+    });
+
+    [Theory, MemberData(nameof(Harness.Durable), MemberType = typeof(Harness))]
+    public Task DropsDuplicateUniqueJobsUntilTheFirstFinishes(string driver) => Harness.QueueAsync(driver, async (_, queue) =>
+    {
+        var dispatched = new List<bool>();
+        foreach (var key in UniqueKeys)
+            dispatched.Add(await queue.DispatchAsync(new UniqueJob { Key = key }, Token).ConfigureAwait(true));
+        Assert.Equal([true, false, true], dispatched);
+        await Harness.StepsAsync(new Worker(queue, new WorkerOptions()), 1).ConfigureAwait(true);
+        Assert.True(await queue.DispatchAsync(new UniqueJob { Key = "report" }, Token).ConfigureAwait(true));
+    });
+
+    [Theory, MemberData(nameof(Harness.Durable), MemberType = typeof(Harness))]
+    public Task RunsChainsInOrderAndStopsAtAFailure(string driver) => Harness.QueueAsync(driver, async (harness, queue) =>
+    {
+        await queue.ChainAsync([new RecordJob { Name = "a" }, new RecordJob { Name = "b" }], new Dispatch(), null, Token).ConfigureAwait(true);
+        await queue.ChainAsync([new FlakyJob { Name = "x", MaxTries = 1 }, new RecordJob { Name = "never" }], new Dispatch(),
+            new RecordJob { Name = "caught" }, Token).ConfigureAwait(true);
+        await DrainAsync(new Worker(queue, new WorkerOptions())).ConfigureAwait(true);
+        Assert.Equal(["a:1", "x:1", "failed:x:x broke", "b:1", "caught:1"], harness.Journal.Entries);
+    });
+
+    [Theory, MemberData(nameof(Harness.Durable), MemberType = typeof(Harness))]
+    public Task RecordsBatchesAndRunsTheirCallbacks(string driver) => Harness.QueueAsync(driver, async (harness, queue) =>
+    {
+        var good = await queue.BatchAsync(new BatchDispatch("good", [new RecordJob { Name = "one" }, new RecordJob { Name = "two" }])
+        {
+            Then = new RecordJob { Name = "then" },
+            Finally = new RecordJob { Name = "finally" },
+        }, new Dispatch(), Token).ConfigureAwait(true);
+        var bad = await queue.BatchAsync(new BatchDispatch("bad", [new FlakyJob { Name = "bad", MaxTries = 1 }, new ControlJob()])
+        {
+            Then = new RecordJob { Name = "never" },
+            Catch = new RecordJob { Name = "catch" },
+        }, new Dispatch(), Token).ConfigureAwait(true);
+        await DrainAsync(new Worker(queue, new WorkerOptions())).ConfigureAwait(true);
+        var finished = await queue.Batches!.FindAsync(good, Token).ConfigureAwait(true);
+        Assert.Equal((0, 0), (finished!.PendingJobs, finished.FailedJobs));
+        Assert.NotNull(finished.FinishedAt);
+        var cancelled = await queue.Batches.FindAsync(bad, Token).ConfigureAwait(true);
+        Assert.NotNull(cancelled!.CancelledAt);
+        Assert.Equal(1, cancelled.FailedJobs);
+        Assert.Subset(harness.Journal.Entries.ToHashSet(), BatchCallbacks);
+        Assert.DoesNotContain("never:1", harness.Journal.Entries);
+    });
+
+    internal static async Task DrainAsync(Worker worker)
+    {
+        while (await worker.RunNextAsync(Token).ConfigureAwait(true) != JobOutcome.None)
+        {
+        }
+    }
+}
