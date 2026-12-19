@@ -41,7 +41,8 @@ def evaluate(root, project, config, policy):
                   "-getProperty:ProjectAssetsFile")
     items = data["Items"]
     actual = [Path(item["FullPath"]).resolve() for item in items["ProjectReference"]]
-    expected = [root / "src" / name / (name + ".csproj") for name in config["references"]]
+    expected = [root / name if name.endswith(".csproj") else root / "src" / name / (name + ".csproj")
+                for name in config["references"]]
     require(sorted(actual) == sorted(expected), f"{project}: forbidden project references {actual}")
     allowed = set(policy["packages"])
     if project.startswith("tests/"):

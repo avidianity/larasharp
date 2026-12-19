@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from gate import HERE, TEST, ledger, run, suite
+from gate import HERE, MOVED, SOURCE, TEST, migrated, ledger, run, suite
 from projects import audit, evaluate, licenses
 from proof import verify_junit_report
 from risk import approval, classify, violations
@@ -40,7 +40,7 @@ class RiskTests(unittest.TestCase):
         for source in (clock, env, "TimeProvider.System"):
             self.assertTrue(list(violations("src/App.cs", source)))
         self.assertFalse(list(violations("src/Larasharp.Platform/Core/Values.cs", clock)))
-        self.assertFalse(list(violations("src/Larasharp.Platform/Core/Config.cs", env)))
+        self.assertFalse(list(violations("src/Larasharp.Platform/Core/config/ApplicationOptions.cs", env)))
 
 
 class DisposableTests(unittest.TestCase):
@@ -87,11 +87,14 @@ class DisposableTests(unittest.TestCase):
             evaluate(self.root, project.name, {"references": []}, POLICY)
 
     def test_real_display_name_and_ledger(self):
-        for name in ("src", "tests", "lang", "database", "contract"):
+        moved = migrated(Path.cwd())
+        folders = SOURCE if moved else ("src",)
+        for name in (*folders, "tests", "lang", "database", "contract"):
             shutil.copytree(name, self.root / name, ignore=shutil.ignore_patterns("bin", "obj"))
         for name in ("Larasharp.slnx", ".env.example", "global.json", "Directory.Build.props", "Directory.Packages.props"):
             shutil.copy(name, self.root)
-        project = self.root / TEST
+        test = MOVED if moved else TEST
+        project = self.root / "tests" if moved else self.root / TEST
         (project / "Proof.cs").write_text(
             'using Xunit; namespace Larasharp.Tests; public sealed class Proof { [Fact(DisplayName = "' + NAME +
             '")] public void Health() { Assert.NotEmpty(typeof(Proof).Name); } }')
@@ -105,5 +108,5 @@ class DisposableTests(unittest.TestCase):
             "# Units\n\n| Unit | Milestone | Status | Gaps | Check | Note |\n"
             "| --- | --- | --- | --- | --- | --- |\n"
             f"| LS-007 | M1 | verified | - | PASS suite: {NAME} | - |\n")
-        run(self.root, "dotnet", "build", TEST, "-p:RestoreLockedMode=true")
+        run(self.root, "dotnet", "build", test, "-p:RestoreLockedMode=true")
         self.assertIn(NAME, suite(self.root, ledger(self.root, POLICY), fast=True))

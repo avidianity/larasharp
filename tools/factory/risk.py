@@ -11,9 +11,9 @@ SUPPRESSION = r"#\s*pragma\s+warning\s+disable|SuppressMessage|<NoWarn>|<Warning
 
 def violations(path, text):
     source = re.sub(r"\s*\.\s*", ".", text)
-    if not fnmatch.fnmatchcase(path, "src/*Platform/Core/Values.cs") and re.search(CLOCK, source):
+    if path not in ("framework/Support/Clock.cs", "src/Larasharp.Platform/Core/Values.cs") and re.search(CLOCK, source):
         yield f"{path}: use the platform clock"
-    if not re.fullmatch(r"src/[^/]+/Core/[Cc]onfig(?:\.cs|/.*)", path) and re.search(ENVIRONMENT, source):
+    if not path.startswith(("framework/Configuration/", "src/Larasharp.Platform/Core/config/")) and re.search(ENVIRONMENT, source):
         yield f"{path}: read environment through configuration"
 
 
