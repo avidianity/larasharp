@@ -1,0 +1,183 @@
+# Jobs, scheduler, events and notifications
+
+Set `QUEUE_CONNECTION` in `.env` to `sync`, `database`, `redis` or `null`.
+The default `sync` runs jobs inline without a separate worker.
+For PostgreSQL, set the database credentials and run `migrate` first.
+For Redis, set `REDIS_CONNECTION`.
+Configure PostgreSQL alongside Redis to retain failed jobs and support batches.
+Without PostgreSQL the host discards failed job records.
+Run a worker in a separate process for each durable connection.
+
+```text
+dotnet run --project src/Larasharp.Host -- queue:work --queue=high,default --tries=3 --timeout=60
+dotnet run --project src/Larasharp.Host -- schedule:work
+```
+
+Use `--once` to process at most one job or `--stop-when-empty` to drain a queue.
+Use `--max-jobs` or `--max-time` to bound the worker lifetime.
+The timeout, backoff, sleep, rest and maximum running time use seconds.
+The host creates a fresh dependency injection scope for each job.
+The host scans its assembly for jobs, notifications and listeners.
+Register scheduled jobs on the singleton `Schedule` in `Runtime/JobServices.cs`.
+
+## Connections and drivers
+
+`QueueManager` is the `Queue` service.
+Build it from a `QueueSetup` that names connections, a default connection, a `JobRegistry`, a `TimeProvider` and an `IAtomicStore`.
+
+| Driver | Class | Notes |
+| --- | --- | --- |
+| `database` | `DatabaseQueueDriver` | PostgreSQL, claimed with `FOR UPDATE SKIP LOCKED` |
+| `redis` | `RedisQueueDriver` | Laravel's layout: a ready list, a delayed set and a reserved set per queue |
+| `sync` | `SyncQueueDriver` | Runs the job at once in the caller, ignoring delay |
+| `null` | `NullQueueDriver` | Discards every job |
+
+The jobs migration creates `jobs`, `failed_jobs`, `job_batches` and `job_atomics`.
+The SQL and Lua live as embedded files under `Jobs/Sql` and `Jobs/Lua`.
+Queue tables live in the `framework` schema and use the same PostgreSQL data source as application queries.
+
+Each `QueueConnection` sets its default queue, its `RetryAfter` and its `AfterCommit` flag.
+A reservation older than `RetryAfter` becomes available to another worker, so a dead worker's job is redelivered.
+
+## Jobs
+
+A job derives from `Job` and implements `HandleAsync`.
+Its public properties are serialized to JSON, and its protected overrides set behavior:
+
+- `Tries`, `Backoff`, `Timeout` and `FailOnTimeout` control retries.
+- `RetryUntil(now)` sets a deadline that replaces `Tries`, as in Laravel.
+- `UniqueId` and `UniqueFor` drop a second dispatch while the first is pending.
+- `Middleware()` wraps each attempt.
+- `FailedAsync` runs once after the job fails for good.
+
+A job can call `context.Release(delay)` or `context.Fail(exception)` from inside `HandleAsync`.
+Payloads name types only through the `JobRegistry`, so a stored payload cannot load an arbitrary type.
+`JobRegistry.Discover(assemblies)` registers every job, listener, event and notification type in those assemblies.
+
+Laravel serializes the PHP object, including Eloquent models by ID.
+Here jobs carry plain JSON data, so a job should carry IDs and load fresh rows.
+
+## Dispatch, chains and batches
+
+```csharp
+await queue.DispatchAsync(new SendReceipt { PaymentId = id }, new Dispatch { Queue = "mail", Delay = TimeSpan.FromMinutes(1) }, token);
+await queue.ChainAsync([new Import(), new Reindex()], new Dispatch(), onFailure: new NotifyImportFailed(), token);
+var batchId = await queue.BatchAsync(new BatchDispatch("exports", jobs) { Then = new ExportsDone() }, new Dispatch(), token);
+```
+
+A chain stops at the first job that fails and dispatches its failure job.
+Laravel's batch callbacks are closures; here `Then`, `Catch` and `Finally` are jobs dispatched to the batch's connection.
+A failure cancels the batch unless `AllowFailures` is set.
+Jobs check `context.BatchCancelledAsync` to stop early.
+Batches need a `DatabaseBatchStore`.
+
+## Transactions
+
+`JobTransaction.RunAsync(dataSource, work, token)` opens an ambient PostgreSQL transaction.
+Inside it:
+
+- The `database` driver writes the job in the same transaction, so a rollback discards it.
+- The `redis` driver, and any connection or dispatch with `AfterCommit`, pushes after the commit.
+- A rollback publishes nothing and frees any unique lock it took.
+
+On `redis`, a crash between the commit and the push loses that one job.
+That is Laravel's accepted cost, and there is no outbox.
+
+Use `SqlSession.RunAsync` to share the transaction with application writes and their audit context.
+
+## Workers
+
+`Worker.RunAsync` is `queue:work`.
+`WorkerOptions` carries Laravel's options: connection, queues in priority order, tries, backoff, timeout, sleep, rest, max jobs, max time and stop when empty.
+
+- The worker finishes the current job before it honors cancellation or a restart signal.
+- `QueueManager.RestartWorkersAsync` is `queue:restart`; it stores a timestamp in the atomic store.
+- The worker and every job timeout must stay below the connection's `RetryAfter`, or construction throws.
+
+PHP kills a worker process when a job passes its timeout.
+.NET cannot stop a running task, so the worker cancels the job's token and stops waiting.
+If the job used up its tries or sets `FailOnTimeout`, it is failed at once.
+Otherwise its reservation expires after `RetryAfter` and another worker retries it.
+The worker then stops with `WorkerStop.TimedOut`, and `JobCommands.WorkAsync` returns exit code 1 so the supervisor restarts the process.
+
+Failed jobs go to `failed_jobs` through `IFailedJobStore`.
+
+## Middleware
+
+- `WithoutOverlapping(key)` releases the job while another job with the same key runs.
+- `RateLimited(key, maxAttempts, window)` releases the job until the window ends.
+- `ThrottlesExceptions(key, maxExceptions, window)` stops running a job that keeps throwing until the window ends.
+
+They use the connection's `IAtomicStore`: `DatabaseAtomicStore`, `RedisAtomicStore` or `MemoryAtomicStore` for one process.
+
+## Scheduler
+
+```csharp
+var schedule = new Schedule();
+schedule.Job<PruneOldLogs>().DailyAt("02:00").WithoutOverlapping().OnOneServer();
+```
+
+`Scheduler.RunAsync` is `schedule:run`, `Scheduler.WorkAsync` is `schedule:work`, and `Scheduler.List` is `schedule:list`.
+A due job is pushed onto the queue, so it has retries and the failed-jobs list.
+All times are UTC, and `CronExpression` accepts five standard fields.
+
+`WithoutOverlapping` skips a due run until the previous run's job finishes or fails.
+`OnOneServer` lets one of several racing schedulers dispatch each due minute.
+
+## Events
+
+An event is a small past-tense record that carries IDs only.
+A listener implements `IListener<TEvent>`.
+`EventDispatcher` builds its table from the startup registry, and the C# `event` keyword is not used.
+
+- A plain listener runs inside the request and is awaited.
+- A listener marked `[ShouldQueue]` is stored as a `QueuedListenerJob` holding the event's type name and JSON.
+  It is dispatched after the commit and must tolerate running twice.
+
+Laravel marks queued listeners with the `ShouldQueue` interface.
+.NET analyzers reject empty marker interfaces, so this is an attribute.
+
+Listeners and transports come from the queue's `IServiceProvider` when registered there, otherwise from a parameterless constructor.
+Tests use `EventFake` with `AssertDispatched` and `AssertNotDispatched`.
+
+## Notifications
+
+A notification derives from `Notification`, picks channels in `Via`, and renders `ToMail` or `ToText`.
+`Notifier.SendAsync` queues one `SendNotificationJob` per channel.
+Rendering formats dates in the recipient's IANA time zone.
+
+The transport comes from configuration through `NotificationTransports.Create`:
+
+- `log`, the default, logs the recipient, subject and rendered body without sending anything.
+  Use synthetic data with this driver and keep sensitive content out of logs.
+- `array` keeps messages in memory for tests.
+
+Real delivery is not available yet, and any other driver name throws.
+
+## Command handlers
+
+The host parses arguments and calls `JobCommands`.
+Each handler writes to the given writers and returns 0 on success or 1 on failure.
+
+| Command | Handler |
+| --- | --- |
+| `queue:work` | `WorkAsync` |
+| `queue:restart` | `RestartAsync` |
+| `queue:failed` | `FailedAsync` |
+| `queue:retry <id> \| all` | `RetryAsync` |
+| `queue:forget <id>` | `ForgetAsync` |
+| `queue:flush`, `queue:prune-failed --hours` | `PruneFailedAsync` |
+| `schedule:run` | `ScheduleRunAsync` |
+| `schedule:list` | `ScheduleListAsync` |
+| `event:list` | `EventListAsync` |
+
+`schedule:work` calls `Scheduler.WorkAsync` directly.
+No worker or scheduler loop runs inside the API process.
+
+## Tests
+
+Tests under `tests/Larasharp.Tests/Jobs` run the shared driver contract against PostgreSQL and Redis.
+They use a manual UTC clock and never sleep.
+Set `TEST_DATABASE_URL` to a disposable PostgreSQL server and `DRIVER_REDIS` to a disposable Redis server.
+Without them, the tests that need those servers are skipped.
+Each test uses its own PostgreSQL database and Redis key prefix and removes them afterward.

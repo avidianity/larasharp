@@ -13,5 +13,7 @@
     <Using Include="Microsoft.Extensions.Logging" />
     <Content Include="../../contract/*.json" Link="contract/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Http/Fixtures/*.json" CopyToOutputDirectory="PreserveNewest" />
+    <PackageReference Include="Npgsql" />
+    <PackageReference Include="StackExchange.Redis" />
   </ItemGroup>
 </Project>

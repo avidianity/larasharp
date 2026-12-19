@@ -26,13 +26,11 @@ internal static class Api
             builder.Services.Configure<HttpOptions>(http => http.RateLimits[RateLimitDefaults.Api] = configuration!.RateLimits.PerMinute);
         }
         var app = builder.Build();
-        if (root is not null)
-            RuntimeSetup.Map(app);
         return app.UseHttpFramework(v1 =>
         {
             MapRoutes(v1);
             setup.Routes?.Invoke(v1);
-        });
+        }, root is not null);
     }
 
     /// <summary>Maps the application's versioned routes. Each module adds its own group here.</summary>

@@ -9,3 +9,14 @@ migrate:status Show migration batches and pending files.
 migrate:fresh Rebuild a local or testing database.
 db:seed Seed a local or testing database.
 failed Runtime command failed. Check configuration, permissions and service availability.
+queue:work Process jobs until stopped or a limit is reached.
+queue:restart Ask workers to finish their current job and exit.
+queue:failed List failed jobs.
+queue:retry Retry a failed job by ID or all failed jobs.
+queue:forget Delete one failed job.
+queue:flush Delete all failed jobs.
+queue:prune-failed Delete failed jobs older than the specified hours.
+schedule:list List scheduled jobs and their next run.
+schedule:run Dispatch jobs due this minute.
+schedule:work Run the scheduler until stopped.
+event:list List discovered listeners.

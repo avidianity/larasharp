@@ -36,7 +36,7 @@ Use ASCII PascalCase names with at most 100 letters and digits.
 Generators create files under the host's Modules directory and the existing test project.
 They reject existing files.
 Create the event before compiling its listener.
-Implement the listener and register it with your event dispatcher.
+Implement the generated listener and confirm discovery with `event:list`.
 Call `ReadItem.Register(builder.Services)` before building the host.
 Call `ReadItem.Map(routes)` from `DemoModule.Map` and call `DemoModule.Map(v1)` inside `Api.MapRoutes`.
 The generated endpoint uses the versioned group and validates its route ID with FluentValidation.

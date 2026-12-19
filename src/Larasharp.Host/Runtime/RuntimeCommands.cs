@@ -14,7 +14,7 @@ internal static partial class RuntimeSetup
             .Select(row => row.Split(' ', 2)).ToDictionary(parts => parts[0], parts => parts[1], StringComparer.Ordinal);
         foreach (var name in messages.Keys.Where(key => key != "failed"))
         {
-            var signature = name == "make:migration" ? name + " {name}" : name;
+            var signature = Signature(name);
             line.Register(signature, messages[name], async (args, output) =>
             {
                 try
@@ -48,6 +48,17 @@ internal static partial class RuntimeSetup
         var options = name == "about" && !File.Exists(Path.Combine(root, ".env"))
             ? ApplicationOptions.LoadLocalDefaults(root)
             : EnvironmentFile.Load(root);
+        if (name.StartsWith("queue:", StringComparison.Ordinal) || name.StartsWith("schedule:", StringComparison.Ordinal)
+            || name == "event:list")
+        {
+            await RunCommandAsync(name, args, output, options, root).ConfigureAwait(false);
+            return;
+        }
+        await RunUtilityAsync(name, root, options, output).ConfigureAwait(false);
+    }
+
+    private static async Task RunUtilityAsync(string name, string root, ApplicationOptions options, TextWriter output)
+    {
         switch (name)
         {
             case "about":
@@ -65,7 +76,7 @@ internal static partial class RuntimeSetup
                 break;
             default:
                 var result = await MigrationCommand.RunAsync([name], ConnectionString(options),
-                    options.App.Environment, directory).ConfigureAwait(false);
+                    options.App.Environment, Path.Combine(root, "database")).ConfigureAwait(false);
                 await output.WriteLineAsync(result).ConfigureAwait(false);
                 break;
         }

@@ -1,0 +1,33 @@
+using Microsoft.Extensions.Logging;
+
+namespace Larasharp.Platform.Jobs;
+
+internal static partial class JobsLog
+{
+    [LoggerMessage(Level = LogLevel.Information, Message = "Processed {Job} {Id} on {Queue} in attempt {Attempt}")]
+    public static partial void Processed(ILogger logger, string job, Guid id, string queue, int attempt);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Released {Job} {Id} after attempt {Attempt} for {Delay}")]
+    public static partial void Released(ILogger logger, string job, Guid id, int attempt, TimeSpan delay, Exception? exception);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Failed {Job} {Id} after attempt {Attempt}")]
+    public static partial void Failed(ILogger logger, string job, Guid id, int attempt, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Timed out {Job} {Id}; the worker stops so the reservation can expire")]
+    public static partial void TimedOut(ILogger logger, string job, Guid id);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Worker error on connection {Connection}")]
+    public static partial void WorkerError(ILogger logger, string connection, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Worker stopped: {Reason}")]
+    public static partial void Stopped(ILogger logger, WorkerStop reason);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Scheduled {Name} at {Minute}")]
+    public static partial void Scheduled(ILogger logger, string name, DateTimeOffset minute);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Skipped {Name} at {Minute}: {Reason}")]
+    public static partial void Skipped(ILogger logger, string name, DateTimeOffset minute, string reason);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Notification {Notification} via {Channel} to {Route}: {Subject}\n{Body}")]
+    public static partial void Notification(ILogger logger, string notification, string channel, string route, string subject, string body);
+}

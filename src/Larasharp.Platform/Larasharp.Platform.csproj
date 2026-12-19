@@ -10,5 +10,7 @@
     <PackageReference Include="Microsoft.Extensions.Logging" />
     <PackageReference Include="OpenTelemetry" />
     <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
+    <EmbeddedResource Include="Jobs/Sql/*.sql" LogicalName="Larasharp.Jobs.%(Filename).sql" />
+    <EmbeddedResource Include="Jobs/Lua/*.lua" LogicalName="Larasharp.Jobs.%(Filename).lua" />
   </ItemGroup>
 </Project>

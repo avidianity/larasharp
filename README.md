@@ -46,7 +46,7 @@ Use the commands above to rename projects, namespaces and references automatical
 
 ## Guides
 
-See the [HTTP pipeline and OpenAPI guide](docs/http.md), [commands and generators](docs/cli.md), [configuration and logging](docs/core.md), [database access](docs/database.md) and [drivers](docs/drivers.md).
+See the [HTTP pipeline and OpenAPI guide](docs/http.md), [commands and generators](docs/cli.md), [configuration and logging](docs/core.md), [database access](docs/database.md), [queues and scheduling](docs/jobs.md) and [drivers](docs/drivers.md).
 For maintainers, see [delivery checks](docs/delivery.md), [test services](docs/services.md) and [releases](docs/release.md).
 
 ## Verify the template

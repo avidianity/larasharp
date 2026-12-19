@@ -7,6 +7,9 @@ using Larasharp.Platform.Drivers;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
 using Larasharp.Tests.Database;
+using Larasharp.Platform.Jobs;
+using Larasharp.Platform.Database;
+using Larasharp.Tests.Jobs;
 using Npgsql;
 using Xunit;
 
@@ -65,7 +68,14 @@ public sealed class RuntimeTests : IDisposable
         var token = TestContext.Current.CancellationToken;
         var database = new NpgsqlConnectionStringBuilder(connectionString);
         EnvironmentFile.Initialize(Root);
-        var configuration = (await File.ReadAllLinesAsync(PathName, token).ConfigureAwait(true)).Where(row => !row.StartsWith("DB_", StringComparison.Ordinal));
+        var configuration = (await File.ReadAllLinesAsync(PathName, token).ConfigureAwait(true))
+            .Where(row => !row.StartsWith("DB_", StringComparison.Ordinal))
+            .Select(row => row switch
+            {
+                "QUEUE_CONNECTION=sync" => "QUEUE_CONNECTION=database",
+                "MAIL_MAILER=log" => "MAIL_MAILER=array",
+                _ => row,
+            });
         await File.WriteAllLinesAsync(PathName, configuration.Concat([
             $"DB_HOST={database.Host}", $"DB_PORT={database.Port}", $"DB_DATABASE={database.Database}",
             $"DB_USERNAME={database.Username}", $"DB_PASSWORD={database.Password}",
@@ -93,7 +103,49 @@ public sealed class RuntimeTests : IDisposable
         using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
         using var response = await client.GetAsync(new Uri("/health", UriKind.Relative), token).ConfigureAwait(true);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        await VerifyQueueAsync(app.Services, token).ConfigureAwait(true);
+        Assert.Equal(0, await line.RunAsync(["queue:work", "--once"], TextWriter.Null, TextWriter.Null).ConfigureAwait(true));
         await app.StopAsync(token).ConfigureAwait(true);
+    }
+
+    private static async Task VerifyQueueAsync(IServiceProvider provider, CancellationToken token)
+    {
+        using var scope = provider.CreateScope();
+        var services = scope.ServiceProvider;
+        services.GetRequiredService<JobRegistry>().Add(typeof(InvoiceReady));
+        var queue = services.GetRequiredService<QueueManager>();
+        var source = services.GetRequiredService<NpgsqlDataSource>();
+        var notify = services.GetRequiredService<Notifier>();
+        var recipient = new Recipient("example") { Email = "example@example.test" };
+        var transport = Assert.IsType<ArrayTransport>(services.GetRequiredService<INotificationTransport>());
+        async Task<bool> Send(bool rollback) => await SqlSession.RunAsync<bool>(source, "test", "request", async _ =>
+        {
+            await notify.SendAsync(recipient, new InvoiceReady { DueAt = DateTimeOffset.UnixEpoch }, token).ConfigureAwait(true);
+            return rollback ? throw new InvalidOperationException("Rollback") : true;
+        }, cancellationToken: token).ConfigureAwait(true);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(true)).ConfigureAwait(true);
+        Assert.Equal(0, await queue.SizeAsync(null, null, token).ConfigureAwait(true));
+        Assert.True(await Send(false).ConfigureAwait(true));
+        Assert.Equal(1, await queue.SizeAsync(null, null, token).ConfigureAwait(true));
+        Assert.Empty(transport.Sent);
+        var worker = new Worker(queue, new WorkerOptions());
+        Assert.Equal(JobOutcome.Succeeded, await worker.RunNextAsync(token).ConfigureAwait(true));
+        Assert.Single(transport.SentTo<InvoiceReady>(recipient));
+    }
+
+    [Fact(DisplayName = "LS-012__commands")]
+    public async Task JobsUseLocalConfiguration()
+    {
+        EnvironmentFile.Initialize(Root);
+        var line = CommandLine.Create(Root);
+        RuntimeSetup.Register(line, Root);
+        using var output = new StringWriter(CultureInfo.InvariantCulture);
+        foreach (var name in new[] { "event:list", "schedule:list", "schedule:run", "queue:failed" })
+            Assert.Equal(0, await line.RunAsync([name], output, TextWriter.Null));
+        Assert.Contains("No scheduled jobs", output.ToString(), StringComparison.Ordinal);
+        Assert.Contains("No failed jobs", output.ToString(), StringComparison.Ordinal);
+        Assert.Equal(1, await line.RunAsync(["queue:work", "--timeout=90", "--once"], output, TextWriter.Null));
+        Assert.Equal(1, await line.RunAsync(["queue:prune-failed", "--hours=-1"], output, TextWriter.Null));
     }
 
     [Fact(DisplayName = "LS-011__http_configuration")]

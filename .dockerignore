@@ -9,6 +9,7 @@
 !lang/en/*.json
 !database/**/*.sql
 !src/**/*.sql
+!src/**/*.lua
 **/obj
 **/bin
 **/.env*

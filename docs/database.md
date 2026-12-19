@@ -17,10 +17,11 @@ The generator defaults to the working directory's database folder.
 - `migrate:status` lists applied batch numbers and pending files.
 - `migrate` runs all pending files and checks trigger coverage in one transaction under an advisory lock.
 - `db:seed` executes the development seed script.
-- `migrate:fresh` drops the public and history schemas with CASCADE and runs all migrations again.
+- `migrate:fresh` drops the public, framework and history schemas with CASCADE and runs all migrations again.
 
 Only local and testing allow fresh and seed.
 Use fresh only on a disposable application database.
+A fresh migration also deletes queued jobs, failures, batches and database cache entries.
 Keep transaction control out of migration files.
 The runner computes SHA-256 over UTF-8 text with normalized line endings.
 Never edit, reorder or remove applied files.

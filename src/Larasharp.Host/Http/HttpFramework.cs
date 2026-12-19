@@ -44,12 +44,14 @@ internal static class HttpFramework
     /// Builds the pipeline and maps the routes. <paramref name="v1"/> maps onto the <c>/v1</c> group, which validates every input.
     /// Endpoints are registered before the host starts, so the contract and startup checks see every route.
     /// </summary>
-    public static WebApplication UseHttpFramework(this WebApplication app, Action<RouteGroupBuilder> v1)
+    public static WebApplication UseHttpFramework(this WebApplication app, Action<RouteGroupBuilder> v1, bool runtime = false)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(v1);
         var renderer = app.Services.GetRequiredService<ErrorRenderer>();
         app.UseMiddleware<RequestContext>();
+        if (runtime)
+            RuntimeSetup.Map(app);
         app.UseExceptionHandler(new ExceptionHandlerOptions
         {
             ExceptionHandler = static _ => Task.CompletedTask,
@@ -58,6 +60,8 @@ internal static class HttpFramework
         app.UseStatusCodePages(context => renderer.WriteStatusAsync(context.HttpContext));
         app.UseRouting();
         app.UseMiddleware<Throttling>();
+        if (runtime)
+            app.Use((context, next) => RuntimeSetup.BindAsync(context.RequestServices, () => next(context)));
         app.Use(Idempotency.BufferAsync);
         HealthEndpoints.Map(app);
         ContractEndpoint.Map(app);

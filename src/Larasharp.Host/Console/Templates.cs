@@ -37,12 +37,13 @@ internal static class Templates
         var module = args.Get("module");
         yield return new(Path.Combine(Folder(args), "Listeners", $"{name}.cs"), $$"""
             using Larasharp.Host.Modules.{{module}}.Events;
+            using Larasharp.Platform.Jobs;
 
             namespace Larasharp.Host.Modules.{{module}}.Listeners;
 
-            internal static class {{name}}
+            internal sealed class {{name}} : IListener<{{args.Get("event")}}>
             {
-                internal static Task HandleAsync({{args.Get("event")}} message, CancellationToken cancellationToken)
+                public Task HandleAsync({{args.Get("event")}} message, CancellationToken cancellationToken)
                 {
                     ArgumentNullException.ThrowIfNull(message);
                     cancellationToken.ThrowIfCancellationRequested();

@@ -1,0 +1,122 @@
+namespace Larasharp.Platform.Jobs;
+
+/// <summary>
+/// The <c>queue:work</c> loop. It finishes the current job before honoring shutdown or a restart signal.
+/// It never runs inside the API process; the host starts it only for the worker command.
+/// </summary>
+public sealed class Worker
+{
+    private readonly QueueManager queue;
+    private readonly WorkerOptions options;
+    private readonly QueueConnection connection;
+    private readonly IReadOnlyList<string> queues;
+
+    /// <summary>Initializes a new instance of the <see cref="Worker"/> class.</summary>
+    /// <param name="queue">The queue service.</param>
+    /// <param name="options">The worker options.</param>
+    public Worker(QueueManager queue, WorkerOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(queue);
+        ArgumentNullException.ThrowIfNull(options);
+        this.queue = queue;
+        this.options = options;
+        connection = queue.Connection(options.Connection);
+        queues = options.Queues.Count > 0 ? options.Queues : [connection.Queue];
+        if (options.Timeout >= connection.RetryAfter)
+            throw new ArgumentException(
+                $"The worker timeout must stay below retry_after ({connection.RetryAfter}) for {connection.Name}.", nameof(options));
+    }
+
+    /// <summary>Reserves and processes at most one job.</summary>
+    /// <param name="cancellationToken">A cancellation token for the reservation.</param>
+    /// <returns>What happened to the job.</returns>
+    public async Task<JobOutcome> RunNextAsync(CancellationToken cancellationToken)
+    {
+        var reserved = await connection.Driver.PopAsync(queues, connection.RetryAfter, cancellationToken).ConfigureAwait(false);
+        if (reserved is null)
+            return JobOutcome.None;
+        var outcome = JobOutcome.None;
+        await queue.Runtime.RunAsync(queue, async scoped =>
+        {
+            outcome = await scoped.Runner.RunAsync(reserved, connection, options, CancellationToken.None).ConfigureAwait(false);
+        }).ConfigureAwait(false);
+        return outcome;
+    }
+
+    /// <summary>Processes jobs until shutdown, a restart signal, a limit or a timeout.</summary>
+    /// <param name="cancellationToken">Cancelled to stop after the current job.</param>
+    /// <returns>Why the loop stopped.</returns>
+    public async Task<WorkerStop> RunAsync(CancellationToken cancellationToken)
+    {
+        var time = queue.Runtime.Time;
+        var started = time.GetUtcNow();
+        var restart = await queue.RestartSignalAsync(cancellationToken).ConfigureAwait(false);
+        var processed = 0;
+        WorkerStop? stop = null;
+        while (stop is null)
+        {
+            var outcome = await StepAsync(cancellationToken).ConfigureAwait(false);
+            processed += outcome is JobOutcome.None or null ? 0 : 1;
+            stop = await StopReasonAsync(outcome, restart, processed, time.GetUtcNow() - started, cancellationToken).ConfigureAwait(false)
+                ?? await PauseAsync(outcome, cancellationToken).ConfigureAwait(false);
+        }
+        JobsLog.Stopped(queue.Runtime.Logger, stop.Value);
+        return stop.Value;
+    }
+
+    private async Task<JobOutcome?> StepAsync(CancellationToken cancellationToken)
+    {
+        if (cancellationToken.IsCancellationRequested)
+            return null;
+        try
+        {
+            return await RunNextAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return null;
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            JobsLog.WorkerError(queue.Runtime.Logger, connection.Name, exception);
+            return JobOutcome.None;
+        }
+    }
+
+    private async Task<WorkerStop?> StopReasonAsync(
+        JobOutcome? outcome, long? restart, int processed, TimeSpan elapsed, CancellationToken cancellationToken)
+    {
+        if (outcome is null || cancellationToken.IsCancellationRequested)
+            return WorkerStop.Cancelled;
+        if (outcome == JobOutcome.TimedOut)
+            return WorkerStop.TimedOut;
+        if (await queue.RestartSignalAsync(CancellationToken.None).ConfigureAwait(false) != restart)
+            return WorkerStop.Restart;
+        return LimitReason(outcome.Value, processed, elapsed);
+    }
+
+    private WorkerStop? LimitReason(JobOutcome outcome, int processed, TimeSpan elapsed)
+    {
+        if (outcome == JobOutcome.None && options.StopWhenEmpty)
+            return WorkerStop.Empty;
+        var jobLimit = options.MaxJobs > 0 && processed >= options.MaxJobs;
+        var timeLimit = options.MaxTime > TimeSpan.Zero && elapsed >= options.MaxTime;
+        return jobLimit || timeLimit ? WorkerStop.Limit : null;
+    }
+
+    private async Task<WorkerStop?> PauseAsync(JobOutcome? outcome, CancellationToken cancellationToken)
+    {
+        var pause = outcome == JobOutcome.None ? options.Sleep : options.Rest;
+        if (pause <= TimeSpan.Zero)
+            return null;
+        try
+        {
+            await Task.Delay(pause, queue.Runtime.Time, cancellationToken).ConfigureAwait(false);
+            return null;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return WorkerStop.Cancelled;
+        }
+    }
+}

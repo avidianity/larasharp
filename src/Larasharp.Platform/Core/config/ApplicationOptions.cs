@@ -25,7 +25,7 @@ public sealed class ApplicationOptions
         App = new(values.Get("APP_NAME"), values.Choice("APP_ENV", "local", "testing", "staging", "production"));
         Database = values.ReadDatabase();
         DatabaseConfigured = Database.Password.Reveal() is not ("" or "change-me");
-        Queue = new(values.Choice("QUEUE_CONNECTION", "database", "sync", "array", "redis"));
+        Queue = new(values.Choice("QUEUE_CONNECTION", "database", "sync", "null", "redis"));
         Cache = new(values.Choice("CACHE_STORE", "array", "database", "redis", "null"));
         Storage = new(values.Choice("FILESYSTEM_DISK", "local", "array", "azure"));
         ValidateDatabase();

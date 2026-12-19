@@ -5,7 +5,7 @@ Use Linux containers in Docker Desktop on Windows, macOS or Linux.
 On Windows, replace `python3` with `py -3`.
 
 ```sh
-python3 -B tools/services.py dotnet run --project tests/Larasharp.Tests -- -namespace Larasharp.Tests.Database -namespace Larasharp.Tests.Drivers
+python3 -B tools/services.py dotnet run --project tests/Larasharp.Tests -- -namespace Larasharp.Tests.Database -namespace Larasharp.Tests.Drivers -namespace Larasharp.Tests.Jobs
 ```
 
 The wrapper runs the supplied program directly and returns its exit code.

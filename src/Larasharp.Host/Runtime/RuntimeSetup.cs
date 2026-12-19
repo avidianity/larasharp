@@ -8,7 +8,7 @@ namespace Larasharp.Host;
 
 internal static partial class RuntimeSetup
 {
-    internal static void Configure(WebApplicationBuilder builder, string root, ApplicationOptions options)
+    internal static void Configure(IHostApplicationBuilder builder, string root, ApplicationOptions options)
     {
         builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
         var services = builder.Services;
@@ -23,6 +23,7 @@ internal static partial class RuntimeSetup
                 typeof(RuntimeSetup).Assembly.GetName().Version!.ToString(3), "", null),
             provider.GetRequiredService<Telemetry>().Logger));
         AddDrivers(services, root, options);
+        AddJobs(services, options);
         services.AddHostedService<Startup>();
     }
 

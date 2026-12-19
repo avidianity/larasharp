@@ -53,6 +53,9 @@ try
                 }
                 """);
             Run(folder, 0, "build", "--no-restore", "--disable-build-servers");
+            var listeners = Run(folder, 0, "run", "--no-build", "--project", host, "--", "event:list");
+            if (!listeners.Contains("Demo.Listeners.Observe", StringComparison.Ordinal))
+                throw new InvalidDataException("Generated listener was not registered.");
             Run(folder, 0, "run", "--no-build", "--project", Path.Combine("tests", "Cedar.Tests"),
                 "--", "-class", "Cedar.Tests.GeneratedRouteTests");
         }

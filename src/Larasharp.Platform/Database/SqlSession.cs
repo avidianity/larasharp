@@ -1,4 +1,5 @@
 using Dapper;
+using Larasharp.Platform.Jobs;
 using Npgsql;
 
 namespace Larasharp.Platform.Database;
@@ -25,14 +26,14 @@ public sealed class SqlSession
         ArgumentNullException.ThrowIfNull(work);
         ArgumentException.ThrowIfNullOrWhiteSpace(actor);
         ArgumentException.ThrowIfNullOrWhiteSpace(requestId);
-        var connection = await source.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-        await using var connectionLifetime = connection.ConfigureAwait(false);
-        var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
-        await using var transactionLifetime = transaction.ConfigureAwait(false);
-        var session = new SqlSession(connection, transaction, directory ?? Path.Combine(AppContext.BaseDirectory, "database"), cancellationToken);
-        await session.ExecuteAsync("context", new { actor, requestId }).ConfigureAwait(false);
-        var result = await work(session).ConfigureAwait(false);
-        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+        T result = default!;
+        await JobTransaction.RunAsync(source, async current =>
+        {
+            var session = new SqlSession(current.Connection, current.Transaction,
+                directory ?? Path.Combine(AppContext.BaseDirectory, "database"), cancellationToken);
+            await session.ExecuteAsync("context", new { actor, requestId }).ConfigureAwait(false);
+            result = await work(session).ConfigureAwait(false);
+        }, cancellationToken).ConfigureAwait(false);
         return result;
     }
 
