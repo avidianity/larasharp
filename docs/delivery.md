@@ -1,0 +1,69 @@
+# Delivery checks
+
+Install Python 3.11 or newer, Git, the pinned .NET SDK, Gitleaks and codeint.
+Run commands from the candidate repository root.
+Use the Python executable on your PATH, such as `python` on Windows.
+
+## Before committing
+
+Run `python3 -B tools/factory/gate.py precommit` against the staged tree.
+The command reads files from the working directory.
+A hook must materialize the index first when files are partially staged.
+It checks the ledger, clock and environment access, secrets, locked build, codeint, discovery and xUnit results.
+
+## Before pushing and in CI
+
+Use a clean, disposable checkout of the exact combined candidate.
+Fetch the accepted base commit and check it out separately in a trusted directory.
+Keep the trusted directory outside the candidate.
+Run the worker without write credentials or production secrets.
+Use the same command locally and in CI.
+
+```text
+python3 -B ../accepted/tools/factory/gate.py verify --base <accepted-commit>
+```
+
+Verification also runs Factory tests, locked restore, NuGet vulnerability and license checks, evaluated references and template generation.
+The gate runs the accepted suite first against its original sources, then against candidate source and language files.
+The original harness retains its own build settings and dependency pins.
+A package change may need a compatible preparatory change first.
+Missing, duplicate, skipped, filtered or failing tests block verification.
+If an original test cannot compile or fails, treat the change as critical and block merging.
+Land a compatible replacement regression first for intentional behavior changes.
+
+For initial owner review only, run `python3 -B tools/factory/gate.py verify`.
+This omits baseline comparison and cannot establish trust.
+The owner reviews the checks and records the accepted revision independently.
+The Python adaptation retains the [Factory license](../tools/factory/LICENSE) from avidianity/factory at `67c961c`.
+
+## Evidence and approval
+
+Keep the gate output with both revisions, risk reasons, checks, case names and results.
+Record approval source outside the checkout.
+Recheck both revisions before merging and discard evidence after either changes.
+Only allowlisted prose qualifies as routine.
+Unknown paths, new claims and isolated added facts require regression evidence.
+Treat ambiguous test edits, proof reductions, protected paths and security or schema changes as critical.
+Path and source checks are conservative heuristics.
+Raise the tier manually for sensitive behavior regardless of filenames.
+An agent can self-approve green routine and elevated work within its authority.
+Critical changes require a boundary or recovery test, recovery plan and explicit authenticated human approval.
+Show the owner the diff summary, exact revisions, reasons, results and recovery plan.
+The owner may approve their own change.
+The gate never grants approval, merges or publishes.
+
+## Unit proof
+
+Track active milestones in [the ledger](../work/ledger.md) and completed milestones in [done](../work/done.md).
+Record exceptions in [notes](../work/notes.md).
+Use one row per stable framework unit in [unit tables](../work/units/host.md).
+Declare xUnit cases with `[Fact(DisplayName = "LS-007__health")]`.
+For multiple cases, use a comma and a space between complete names.
+
+```text
+| LS-007 | M1 | verified | - | PASS suite: LS-007__health, LS-007__missing | - |
+```
+
+Every declared display name must execute exactly once and pass.
+Adding a unit requires no policy edit.
+OpenAPI snapshot and live release comparisons become required when versioned contracts land.
