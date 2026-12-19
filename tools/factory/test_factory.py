@@ -117,6 +117,8 @@ class DisposableTests(unittest.TestCase):
             evaluate(self.root, project.name, {"references": []}, POLICY)
 
     def test_real_display_name_and_ledger(self):
+        if Path("bootstrap").exists():
+            shutil.copytree("bootstrap", self.root / "bootstrap")
         for name in (*RUNTIME, "tests", "contract"):
             shutil.copytree(name, self.root / name, ignore=shutil.ignore_patterns("bin", "obj"))
         for name in ("Larasharp.slnx", ".env.example", "global.json", "Directory.Build.props", "Directory.Packages.props"):

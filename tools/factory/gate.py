@@ -11,6 +11,7 @@ from pathlib import Path
 
 from projects import check_projects, output
 from proof import require, requirements, verify_junit_report
+from transition import migrate_baseline, translate
 from risk import approval, classify, violations
 
 HERE = Path(__file__).resolve().parent
@@ -71,6 +72,8 @@ def suite(root, cases, *, fast=False):
 
 
 def overlay_runtime(root, clean):
+    if (root / "bootstrap").exists():
+        shutil.copytree(root / "bootstrap", clean / "bootstrap")
     for name in RUNTIME:
         lock = clean / name / "packages.lock.json"
         accepted = lock.read_bytes() if lock.is_file() else None
@@ -90,6 +93,8 @@ def original_suite(root, base):
         run(clean, "dotnet", "build", "-p:RestoreLockedMode=true")
         original = suite(clean, set())
         overlay_runtime(root, clean)
+        if (clean / "app/Larasharp.App.csproj").exists():
+            migrate_baseline(clean)
         run(clean, "dotnet", "build", "--no-incremental", "-p:RestoreLockedMode=true")
         require(original == suite(clean, set()), "original test selection changed")
         return original
@@ -134,6 +139,8 @@ def verify(root, full, base):
 
 def check_contract(root, base):
     command = ("dotnet", "run", "--no-build", "--project", "app/Larasharp.Host.csproj", "--", "contract:check")
+    if (root / "app/Larasharp.App.csproj").exists():
+        command = tuple(translate(item) for item in command)
     snapshot = "contract/openapi.v1.json"
     if not base or snapshot not in files(root, base, "contract"):
         run(root, *command)
@@ -167,6 +174,8 @@ def build(root, full, policy):
             "discover", "-s", str(HERE))
         run(root, "dotnet", "restore", "--locked-mode")
         run(root, "dotnet", "restore", "tools/release", "--locked-mode")
+        if (root / "app/Larasharp.App.csproj").exists():
+            policy["projects"] = json.loads(translate(json.dumps(policy["projects"])))
         check_projects(root, policy)
         run(root, "dotnet", "run", "--no-restore", "--project", "tools/release", "--", "self-test")
         run(root, "dotnet", "build", "--no-restore")
@@ -175,7 +184,7 @@ def build(root, full, policy):
 
 
 def check_source(root):
-    errors = [error for folder in SOURCE for path in (root / folder).rglob("*.cs")
+    errors = [error for folder in (*SOURCE, "bootstrap") for path in (root / folder).rglob("*.cs")
               if not {"bin", "obj"} & set(path.relative_to(root).parts)
               for error in violations(path.relative_to(root).as_posix(), path.read_text(encoding="utf-8"))]
     require(not errors, "\n".join(errors))
