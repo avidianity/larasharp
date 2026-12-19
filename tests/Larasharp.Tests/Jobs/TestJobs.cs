@@ -68,6 +68,11 @@ internal sealed class SlowJob : Job
     {
         var journal = Journals.Of(context);
         journal.Add($"slow:{context.Attempts}");
+        if (context.Services?.GetService(typeof(ManualClock)) is ManualClock clock)
+        {
+            clock.Advance(TimeSpan.FromSeconds(5));
+            cancellationToken.ThrowIfCancellationRequested();
+        }
         journal.Started.TrySetResult();
         if (Cooperative)
             await Task.Delay(System.Threading.Timeout.Infinite, cancellationToken).ConfigureAwait(false);

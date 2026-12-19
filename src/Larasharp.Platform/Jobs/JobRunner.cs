@@ -70,7 +70,7 @@ internal sealed class JobRunner(QueueManager queue)
         {
             await attempt.WaitAsync(timeout.Token).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (timeout.IsCancellationRequested && !attempt.IsCompleted)
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested)
         {
             return await TimedOutAsync(reserved, connection, job, options, cancellationToken).ConfigureAwait(false);
         }

@@ -91,6 +91,16 @@ public sealed class WorkerTests
     });
 
     [Fact]
+    public Task TreatsImmediateCancellationAtDeadlineAsTimeout() => Harness.RunAsync(Harness.Database, async harness =>
+    {
+        harness.Register(typeof(ManualClock), harness.Time);
+        var queue = harness.Manager();
+        await Harness.DispatchAsync(queue, new SlowJob()).ConfigureAwait(true);
+        var worker = new Worker(queue, new WorkerOptions());
+        Assert.Equal(JobOutcome.TimedOut, await worker.RunNextAsync(Token).ConfigureAwait(true));
+    });
+
+    [Fact]
     public Task TimesOutBelowRetryAfterAndRedeliversLater() => Harness.RunAsync(Harness.Database, async harness =>
     {
         var queue = harness.Manager(retryAfter: TimeSpan.FromSeconds(30));
