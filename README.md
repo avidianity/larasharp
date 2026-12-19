@@ -9,9 +9,10 @@ Database access, queues and authentication are still outside this initial build.
 ## Create an application
 
 Install the .NET 11 SDK version selected in [global.json](global.json).
+Use the same commands on Linux, macOS and Windows.
 Run these commands from the directory where you want both the template and your application.
 
-```sh
+```text
 git clone https://github.com/avidianity/larasharp.git
 dotnet new install ./larasharp
 dotnet new larasharp -n Cedar -o Cedar
@@ -38,7 +39,7 @@ Use the commands above to rename projects, namespaces and references automatical
 
 ## Verify the template
 
-Run `tools/check-template.sh` from this checkout.
+Run `dotnet run --file tools/CheckTemplate.cs` from this checkout.
 It generates Cedar and Harbor in temporary directories, builds both and checks HTTP and command behavior.
 
 ## License
