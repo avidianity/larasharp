@@ -1,0 +1,80 @@
+budgets:
+  production:
+    erosion: 0
+    cognitive_complexity: 0
+    duplication: 0
+    verbosity: 0
+    import_cycles: 0
+    hazards: 0
+    boundaries: 0
+    orphan_files: 0
+    file_size: 0
+  test:
+    erosion: 0
+    cognitive_complexity: 0
+    duplication: 0
+    verbosity: 0
+    import_cycles: 0
+    hazards: 0
+    boundaries: 0
+  generated:
+    erosion: 0
+    cognitive_complexity: 0
+    duplication: 0
+    verbosity: 0
+    import_cycles: 0
+    hazards: 0
+    boundaries: 0
+  unused_dependencies: 0
+  unlisted_dependencies: 0
+  dev_in_production_dependencies: 0
+new_file_budgets:
+  production:
+    erosion: 0
+    cognitive_complexity: 0
+    duplication: 0
+    verbosity: 0
+    import_cycles: 0
+    hazards: 0
+    boundaries: 0
+    orphan_files: 0
+    file_size: 0
+  test:
+    erosion: 0
+    cognitive_complexity: 0
+    duplication: 0
+    verbosity: 0
+    import_cycles: 0
+    hazards: 0
+    boundaries: 0
+  generated:
+    erosion: 0
+    cognitive_complexity: 0
+    duplication: 0
+    verbosity: 0
+    import_cycles: 0
+    hazards: 0
+    boundaries: 0
+boundaries:
+  strict_zones: true
+  source_sets: [production, test, generated]
+  zones:
+    host:
+      patterns: ["src/Larasharp.Host/**"]
+    platform:
+      patterns: ["src/Larasharp.Platform/**"]
+    tests:
+      patterns: ["tests/**"]
+    tooling:
+      patterns: ["tools/**"]
+  rules:
+    - from: host
+      allow: [platform]
+    - from: platform
+      allow: []
+    - from: tests
+      allow: [host, platform]
+    - from: tooling
+      allow: []
+file_size:
+  max_source_lines: 299

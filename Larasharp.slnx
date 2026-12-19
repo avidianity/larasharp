@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Larasharp.Host/Larasharp.Host.csproj" />
+    <Project Path="src/Larasharp.Platform/Larasharp.Platform.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Larasharp.Tests/Larasharp.Tests.csproj" />
+  </Folder>
+</Solution>
