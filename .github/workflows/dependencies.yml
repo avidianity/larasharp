@@ -26,6 +26,7 @@ jobs:
           renovate-config-validator --strict --no-global renovate.json
           renovate --platform=local --report-type=file --report-path="$RUNNER_TEMP/report.json"
           python3 -B tools/factory/dependencies.py "$RUNNER_TEMP/report.json" >> "$GITHUB_STEP_SUMMARY"
+      - run: python3 -B tools/install_checks.py
       - name: Test candidate versions in this checkout only
         run: |
           dotnet restore --force-evaluate
@@ -34,5 +35,4 @@ jobs:
           if ! git diff --cached --quiet; then
             git -c user.name=CI -c user.email=ci@localhost commit -m "Test weekly dependency candidates"
           fi
-          python3 -B tools/install_checks.py
           python3 -B tools/services.py python3 -B tools/factory/gate.py verify
