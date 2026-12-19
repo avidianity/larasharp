@@ -1,4 +1,4 @@
-namespace Larasharp.Platform.Console;
+namespace Larasharp.Framework.Console;
 
 internal sealed record Parameter(string Name, bool Flag, bool Multiple, bool Required, string? Default)
 {

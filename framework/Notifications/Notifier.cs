@@ -1,11 +1,11 @@
-using Larasharp.Platform.Queue;
+using Larasharp.Framework.Queue;
 
-namespace Larasharp.Platform.Notifications;
+namespace Larasharp.Framework.Notifications;
 
 /// <summary>The <c>Notify</c> service: queues one job per channel.</summary>
 /// <param name="queue">The queue.</param>
 /// <param name="options">Where to queue notification jobs.</param>
-public sealed class Notifier(QueueManager queue, Dispatch options)
+public sealed class Notifier(QueueManager queue, DispatchOptions options)
 {
     /// <summary>Queues a notification for each channel the notification picks.</summary>
     /// <param name="recipient">The recipient.</param>

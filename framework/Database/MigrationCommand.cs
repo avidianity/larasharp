@@ -1,10 +1,10 @@
-using Larasharp.Platform.Support;
+using Larasharp.Framework.Support;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using Npgsql;
 
-namespace Larasharp.Platform.Database;
+namespace Larasharp.Framework.Database;
 
 public static class MigrationCommand
 {

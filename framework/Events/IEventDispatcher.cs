@@ -1,4 +1,4 @@
-namespace Larasharp.Platform.Events;
+namespace Larasharp.Framework.Events;
 
 /// <summary>Dispatches events to listeners.</summary>
 public interface IEventDispatcher

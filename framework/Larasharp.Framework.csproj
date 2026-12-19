@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Larasharp.Framework</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <InternalsVisibleTo Include="Larasharp.App" />
+    <InternalsVisibleTo Include="Larasharp.Tests" />
+    <Using Include="Microsoft.AspNetCore.Builder" />
+    <Using Include="Microsoft.AspNetCore.Hosting" />
+    <Using Include="Microsoft.AspNetCore.Http" />
+    <Using Include="Microsoft.AspNetCore.Routing" />
+    <Using Include="Microsoft.Extensions.Configuration" />
+    <Using Include="Microsoft.Extensions.DependencyInjection" />
+    <Using Include="Microsoft.Extensions.Hosting" />
+    <Using Include="Microsoft.Extensions.Logging" />
+    <PackageReference Include="FluentValidation" />
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+    <PackageReference Include="Microsoft.OpenApi" />
+    <PackageReference Include="Dapper" />
+    <PackageReference Include="Npgsql" />
+    <Content Include="../database/**/*.sql" Link="database/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <PackageReference Include="StackExchange.Redis" />
+    <PackageReference Include="Azure.Storage.Blobs" />
+    <EmbeddedResource Include="Console/Stubs/*.stub" LogicalName="Larasharp.Framework.Console.Stubs.%(Filename).stub" />
+    <EmbeddedResource Include="Cache/Sql/*.sql" LogicalName="Larasharp.Framework.Cache.%(Filename).sql" />
+    <PackageReference Include="dotenv.net" />
+    <PackageReference Include="OpenTelemetry" />
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
+    <EmbeddedResource Include="Queue/Sql/*.sql" LogicalName="Larasharp.Framework.Queue.%(Filename).sql" />
+    <EmbeddedResource Include="Queue/Lua/*.lua" LogicalName="Larasharp.Framework.Queue.%(Filename).lua" />
+  </ItemGroup>
+</Project>

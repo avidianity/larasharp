@@ -1,23 +1,39 @@
-using Larasharp.Platform.Console.Stubs;
+using Larasharp.Framework.Console.Contracts;
+using Larasharp.Framework.Console.Stubs;
 
-namespace Larasharp.Platform.Console.Generators;
+namespace Larasharp.Framework.Console.Generators;
 
 internal static class CodeGenerators
 {
+    private const string Module = "app/Modules/{{module}}/";
+    private const string Version = Module + "Http/V1/";
+
+    private static readonly IGenerator[] Generators =
+    [
+        new StubGenerator("make:provider {name}", ("Provider", "app/Providers/{{name}}ServiceProvider.cs")),
+        new StubGenerator("make:command {name}", ("Command", "app/Console/Commands/{{name}}Command.cs")),
+        new StubGenerator("make:module {module}", ("Module", Module + "{{module}}Module.cs")),
+        new StubGenerator("make:job {module} {name}", ("Job", Module + "Jobs/{{name}}Job.cs")),
+        new StubGenerator("make:event {module} {name}", ("Event", Module + "Events/{{name}}.cs")),
+        new StubGenerator("make:listener {module} {name} {event}", ("Listener", Module + "Listeners/{{name}}.cs")),
+        new StubGenerator("make:endpoint {module} {name}",
+            ("Endpoint", Version + "Endpoints/{{name}}Endpoint.cs"),
+            ("Request", Version + "Requests/{{name}}Request.cs"),
+            ("Validator", Version + "Validators/{{name}}Validator.cs"),
+            ("Action", Module + "Actions/{{name}}Action.cs"),
+            ("Tests", "tests/Feature/Modules/{{module}}/{{name}}Tests.cs")),
+    ];
+
     internal static void Register(CommandLine line, string root)
     {
-        Register("make:module", "{module}", Templates.Module);
-        Register("make:endpoint", "{module} {name}", Templates.Endpoint);
-        Register("make:event", "{module} {name}", Templates.Event);
-        Register("make:listener", "{module} {name} {event}", Templates.Listener);
-
-        void Register(string name, string parameters, Func<Arguments, IEnumerable<SourceFile>> render)
+        foreach (var generator in Generators)
         {
-            line.Register($"{name} {parameters}", CommandLine.Message(name), (args, output) =>
+            var parts = generator.Signature.Split(' ');
+            line.Register(generator.Signature, CommandLine.Message(parts[0]), (args, output) =>
             {
-                foreach (var key in parameters.Split(' '))
-                    Validate(args.Get(key[1..^1])!);
-                return Generate(root, render(args).ToArray(), output);
+                foreach (var parameter in parts.Skip(1))
+                    Validate(args.Get(parameter[1..^1])!);
+                return Generate(root, generator.Render(args).ToArray(), output);
             });
         }
     }
@@ -49,7 +65,7 @@ internal static class CodeGenerators
                 using var stream = File.Open(path, FileMode.CreateNew);
                 created.Add(path);
                 using var writer = new StreamWriter(stream);
-                await writer.WriteLineAsync(file.Content).ConfigureAwait(false);
+                await writer.WriteAsync(file.Content).ConfigureAwait(false);
             }
         }
         catch

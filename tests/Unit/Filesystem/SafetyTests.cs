@@ -1,6 +1,8 @@
-using Larasharp.Platform.Cache;
-using Larasharp.Platform.Configuration;
-using Larasharp.Platform.Filesystem;
+using Larasharp.Framework.Cache.Drivers;
+using Larasharp.Framework.Cache;
+using Larasharp.Framework.Filesystem.Drivers;
+using Larasharp.Tests.Support.Core;
+using Larasharp.Framework.Filesystem;
 using Xunit;
 
 namespace Larasharp.Tests.Unit.Filesystem;
@@ -10,16 +12,27 @@ public sealed class SafetyTests
     [Fact]
     public void SelectionRejectsMissingDependenciesAndKeepsFakesIsolated()
     {
-        var drivers = new DriverSelection("array", "azure");
-        Assert.Same(drivers.Store(), drivers.Store("array"));
-        Assert.NotSame(drivers.Store(), new DriverSelection("array", "azure").Store());
-        Assert.IsType<NullCache>(drivers.Store("null"));
-        Assert.Throws<InvalidOperationException>(() => drivers.Store("redis"));
-        Assert.Throws<InvalidOperationException>(() => drivers.Store("database"));
-        Assert.Throws<InvalidOperationException>(() => drivers.Store("missing"));
-        Assert.Throws<InvalidOperationException>(() => drivers.Disk());
-        Assert.Throws<InvalidOperationException>(() => drivers.Disk("local"));
-        Assert.Throws<InvalidOperationException>(() => drivers.Disk("missing"));
+        using var fixture = new Fixture();
+        var services = new ServiceCollection();
+        services.AddSingleton(fixture.Config);
+        services.AddSingleton(fixture.Clock);
+        new CacheServiceProvider().Register(services);
+        new FilesystemServiceProvider().Register(services);
+        using var provider = services.BuildServiceProvider();
+        using var other = services.BuildServiceProvider();
+        var memory = provider.GetRequiredKeyedService<ICacheDriver>("array");
+        Assert.Same(memory, provider.GetRequiredKeyedService<ICacheDriver>("array"));
+        Assert.NotSame(memory, other.GetRequiredKeyedService<ICacheDriver>("array"));
+        Assert.IsType<NullCache>(provider.GetRequiredKeyedService<ICacheDriver>("null"));
+        using var scope = provider.CreateScope();
+        var cache = scope.ServiceProvider.GetRequiredService<CacheManager>();
+        var files = scope.ServiceProvider.GetRequiredService<FilesystemManager>();
+        Assert.Throws<InvalidOperationException>(() => cache.Store("redis"));
+        Assert.Throws<InvalidOperationException>(() => cache.Store("database"));
+        Assert.Throws<InvalidOperationException>(() => cache.Store("missing"));
+        Assert.Throws<InvalidOperationException>(() => files.Disk("azure"));
+        Assert.Throws<InvalidOperationException>(() => files.Disk("local"));
+        Assert.Throws<InvalidOperationException>(() => files.Disk("missing"));
     }
 
     [Fact]
@@ -28,8 +41,7 @@ public sealed class SafetyTests
         var root = Directory.CreateTempSubdirectory();
         try
         {
-            var drivers = new DriverSelection("array", "local") { LocalDirectory = root.FullName };
-            var disk = new StorageDisk(drivers.Disk(), new Uri("https://example.org/"), new byte[32],
+            var disk = new StorageDisk(new LocalStorage(root.FullName), new Uri("https://example.org/"), new byte[32],
                 () => DateTimeOffset.UnixEpoch);
             using var original = new MemoryStream([42]);
             await disk.PutAsync("file", original, cancellationToken: TestContext.Current.CancellationToken);

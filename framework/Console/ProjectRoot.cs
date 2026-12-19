@@ -1,4 +1,4 @@
-namespace Larasharp.Platform.Console;
+namespace Larasharp.Framework.Console;
 
 internal static class ProjectRoot
 {
@@ -6,7 +6,7 @@ internal static class ProjectRoot
     {
         for (var folder = new DirectoryInfo(workingDirectory); folder != null; folder = folder.Parent)
         {
-            if (File.Exists(Path.Combine(folder.FullName, "app", "Larasharp.Host.csproj")))
+            if (File.Exists(Path.Combine(folder.FullName, "app", "Larasharp.App.csproj")))
                 return folder.FullName;
         }
         return workingDirectory;

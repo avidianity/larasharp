@@ -1,5 +1,7 @@
-using Larasharp.Platform.Filesystem;
+using Larasharp.Framework.Filesystem;
+using Larasharp.Framework.Filesystem.Drivers;
 using Azure.Storage.Blobs;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Xunit;
 
 namespace Larasharp.Tests.Integration.Filesystem;
@@ -33,10 +35,14 @@ public sealed class StorageTests
         var container = new BlobContainerClient(Environment.GetEnvironmentVariable("DRIVER_AZURE"),
             "test" + Guid.NewGuid().ToString("N"));
         var token = TestContext.Current.CancellationToken;
+        var storage = new AzureStorage(container);
+        var context = new HealthCheckContext();
+        Assert.Equal(HealthStatus.Unhealthy, (await storage.CheckHealthAsync(context, token)).Status);
         await container.CreateAsync(cancellationToken: token);
         try
         {
-            await Contract(new AzureStorage(container));
+            Assert.Equal(HealthStatus.Healthy, (await storage.CheckHealthAsync(context, token)).Status);
+            await Contract(storage);
             var anonymous = new BlobContainerClient(container.Uri);
             var denial = await Assert.ThrowsAsync<Azure.RequestFailedException>(() =>
                 anonymous.GetPropertiesAsync(cancellationToken: token));
@@ -48,7 +54,7 @@ public sealed class StorageTests
         }
     }
 
-    private static async Task Contract(StorageBackend backend)
+    private static async Task Contract(IFilesystemDriver backend)
     {
         var now = DateTimeOffset.UnixEpoch;
         var disk = new StorageDisk(backend, new Uri("https://example.org/files/"), new byte[32], () => now);

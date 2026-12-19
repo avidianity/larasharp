@@ -1,4 +1,4 @@
-namespace Larasharp.Platform.Queue.Workers;
+namespace Larasharp.Framework.Queue.Workers;
 
 /// <summary>The result of processing one reserved job.</summary>
 public enum JobOutcome

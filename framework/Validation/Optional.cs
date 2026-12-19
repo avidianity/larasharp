@@ -1,13 +1,23 @@
-using Larasharp.Platform.Validation.Generic;
+using System.Text.Json.Serialization;
 
-namespace Larasharp.Platform.Validation;
+namespace Larasharp.Framework.Validation;
 
-/// <summary>Helpers for <see cref="Optional{T}"/>.</summary>
-internal static class Optional
+/// <summary>
+/// A <c>PATCH</c> field that tells an absent field from one sent as <c>null</c>.
+/// An absent field is left unchanged, a <c>null</c> field is cleared, and any other value replaces it.
+/// </summary>
+[JsonConverter(typeof(OptionalConverterFactory))]
+internal readonly record struct Optional<T>
 {
-    /// <summary>True when the type is an <see cref="Optional{T}"/>.</summary>
-    public static bool IsOptional(Type? type) => type is { IsGenericType: true } && type.GetGenericTypeDefinition() == typeof(Optional<>);
+    public Optional(T? value)
+    {
+        Value = value;
+        IsSet = true;
+    }
 
-    /// <summary>Returns the wrapped type of an <see cref="Optional{T}"/>, or null for any other type.</summary>
-    public static Type? ValueType(Type type) => IsOptional(type) ? type.GetGenericArguments()[0] : null;
+    /// <summary>True when the request carried the field, even as <c>null</c>.</summary>
+    public bool IsSet { get; }
+
+    /// <summary>The sent value, which is <c>null</c> when the client cleared the field.</summary>
+    public T? Value { get; }
 }

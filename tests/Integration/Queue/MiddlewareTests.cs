@@ -1,4 +1,4 @@
-using Larasharp.Platform.Queue.Workers;
+using Larasharp.Framework.Queue.Workers;
 using Larasharp.Tests.Support.Queue;
 using Xunit;
 

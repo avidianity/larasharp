@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace Larasharp.Platform.Queue;
+namespace Larasharp.Framework.Queue;
 
 /// <summary>
 /// Maps stored names to job, event, listener and notification types.
@@ -8,6 +8,8 @@ namespace Larasharp.Platform.Queue;
 /// </summary>
 public sealed class JobRegistry
 {
+    private const string Root = "Larasharp.";
+    private readonly Dictionary<string, Type> aliases = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Type> types = new(StringComparer.Ordinal);
 
     /// <summary>Gets every registered type.</summary>
@@ -20,8 +22,25 @@ public sealed class JobRegistry
     {
         ArgumentNullException.ThrowIfNull(registered);
         foreach (var type in registered)
-            types[NameOf(type)] = type;
+        {
+            var name = NameOf(type);
+            types[name] = type;
+            if (LegacyName(name) is { } alias)
+                aliases[alias] = type;
+        }
         return this;
+    }
+
+    // Payloads written before the namespace change can outlive a deployment.
+    internal static string? LegacyName(string name)
+    {
+        const string framework = Root + "Framework.";
+        const string app = Root + "App.";
+        if (name.StartsWith(framework, StringComparison.Ordinal))
+            return Root + "Platform." + name[framework.Length..];
+        if (name.StartsWith(app, StringComparison.Ordinal))
+            return Root + "Host." + name[app.Length..];
+        return null;
     }
 
     /// <summary>Returns the stored name of a type.</summary>
@@ -37,7 +56,9 @@ public sealed class JobRegistry
     /// <param name="name">The stored name.</param>
     /// <returns>The type.</returns>
     public Type Resolve(string name) =>
-        types.TryGetValue(name, out var type) ? type : throw new KeyNotFoundException($"Unregistered job type: {name}");
+        types.TryGetValue(name, out var type) || aliases.TryGetValue(name, out type)
+            ? type
+            : throw new KeyNotFoundException($"Unregistered job type: {name}");
 
     internal static string Serialize(object value) => JsonSerializer.Serialize(value, value.GetType(), PayloadJson.Options);
 

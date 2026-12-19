@@ -1,4 +1,4 @@
-namespace Larasharp.Platform.Queue.Drivers;
+namespace Larasharp.Framework.Queue.Drivers;
 
 /// <summary>
 /// The <c>sync</c> driver: <see cref="Queue"/> runs each job at once in the caller, once, ignoring delay.

@@ -1,7 +1,7 @@
 using Dapper;
 using Npgsql;
 
-namespace Larasharp.Platform.Database;
+namespace Larasharp.Framework.Database;
 
 public sealed class SqlSession
 {
@@ -26,7 +26,7 @@ public sealed class SqlSession
         ArgumentException.ThrowIfNullOrWhiteSpace(actor);
         ArgumentException.ThrowIfNullOrWhiteSpace(requestId);
         T result = default!;
-        await JobTransaction.RunAsync(source, async current =>
+        await DatabaseTransaction.RunAsync(source, async current =>
         {
             var session = new SqlSession(current.Connection, current.Transaction,
                 directory ?? Path.Combine(AppContext.BaseDirectory, "database"), cancellationToken);

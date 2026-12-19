@@ -1,7 +1,7 @@
-using Larasharp.Platform.Http;
+using Larasharp.Framework.Http;
 using Microsoft.Extensions.Options;
 
-namespace Larasharp.Platform.OpenApi;
+namespace Larasharp.Framework.OpenApi;
 
 /// <summary>Serves the published contract of the running build at <c>/openapi/v1.json</c>.</summary>
 internal static class ContractEndpoint

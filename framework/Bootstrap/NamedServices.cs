@@ -1,8 +1,8 @@
-using Larasharp.Platform.Configuration;
-using Larasharp.Platform.Logging;
-using Larasharp.Platform.Support;
+using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Logging;
+using Larasharp.Framework.Support;
 
-namespace Larasharp.Platform.Bootstrap;
+namespace Larasharp.Framework.Bootstrap;
 
 public sealed record NamedServices<TCache, TQueue, TStorage, TMail, TNotify, TEvent>(
     Clock Clock, Log Log, TCache Cache, TQueue Queue, TStorage Storage,

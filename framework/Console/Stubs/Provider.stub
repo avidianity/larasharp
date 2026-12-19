@@ -1,0 +1,8 @@
+using Larasharp.Framework.Foundation.Contracts;
+
+namespace Larasharp.App.Providers;
+
+internal sealed class {{name}}ServiceProvider : IServiceProviderModule
+{
+    public void Register(IServiceCollection services) => ArgumentNullException.ThrowIfNull(services);
+}

@@ -1,4 +1,4 @@
-namespace Larasharp.Platform.Queue.Locks;
+namespace Larasharp.Framework.Queue.Locks;
 
 /// <summary>Keeps atomics in process memory, for the <c>sync</c> driver and tests.</summary>
 /// <param name="time">The clock used for expiry.</param>

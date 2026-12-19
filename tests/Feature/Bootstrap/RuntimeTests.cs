@@ -1,13 +1,13 @@
-using Larasharp.Host.Bootstrap;
-using Larasharp.Host.Console.Commands;
-using Larasharp.Platform.Configuration;
-using Larasharp.Platform.Console;
-using Larasharp.Platform.Database;
-using Larasharp.Platform.Filesystem;
-using Larasharp.Platform.Http.Routing;
-using Larasharp.Platform.Notifications;
-using Larasharp.Platform.Queue;
-using Larasharp.Platform.Queue.Workers;
+using Larasharp.App.Bootstrap;
+using Larasharp.App.Console.Commands;
+using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Console;
+using Larasharp.Framework.Database;
+using Larasharp.Framework.Filesystem;
+using Larasharp.Framework.Http.Routing;
+using Larasharp.Framework.Notifications;
+using Larasharp.Framework.Queue;
+using Larasharp.Framework.Queue.Workers;
 using Larasharp.Tests.Integration.Database;
 using Larasharp.Tests.Support.Database;
 using Larasharp.Tests.Support.Notifications;
@@ -100,7 +100,7 @@ public sealed class RuntimeTests : IDisposable
         var batches = await Migrate().ConfigureAwait(true);
         Assert.Contains("history.sql", batches, StringComparison.Ordinal);
         Assert.Equal(batches, await Migrate().ConfigureAwait(true));
-        var app = Api.Create(["--urls", "http://127.0.0.1:0"], Root);
+        var app = Application.Create(["--urls", "http://127.0.0.1:0"], Root);
         await using var lifetime = app.ConfigureAwait(true);
         await app.StartAsync(token).ConfigureAwait(true);
         using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
@@ -160,11 +160,11 @@ public sealed class RuntimeTests : IDisposable
             .Replace("APP_ENV=local", "APP_ENV=staging", StringComparison.Ordinal)
             .Replace("RATE_LIMIT_PER_MINUTE=60", "RATE_LIMIT_PER_MINUTE=1", StringComparison.Ordinal);
         await File.WriteAllTextAsync(PathName, settings, token);
-        var setup = new ApiSetup
+        var setup = new ApplicationBuilderOptions
         {
             Routes = routes => routes.MapGet("/failure", IResult () => throw new InvalidOperationException("test")),
         };
-        await using var app = Api.Create(["--environment", "Development", "--urls", "http://127.0.0.1:0"], setup, Root);
+        await using var app = Application.Create(["--environment", "Development", "--urls", "http://127.0.0.1:0"], setup, Root);
         await app.StartAsync(token);
         using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
         using var failure = await client.GetAsync(new Uri("/v1/failure", UriKind.Relative), token);
@@ -191,7 +191,7 @@ public sealed class RuntimeTests : IDisposable
     public async Task DownloadsRequireValidSignaturesAndNeverLogThem()
     {
         EnvironmentFile.Initialize(Root);
-        await using var app = Api.Create([], Root);
+        await using var app = Application.Create([], Root);
         app.Urls.Add("http://127.0.0.1:0");
         var token = TestContext.Current.CancellationToken;
         await app.StartAsync(token);

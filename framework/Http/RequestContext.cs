@@ -1,6 +1,6 @@
 using Microsoft.Extensions.Options;
 
-namespace Larasharp.Platform.Http;
+namespace Larasharp.Framework.Http;
 
 /// <summary>
 /// The first middleware: gives every request a new UUID v7 request ID and adds the request ID

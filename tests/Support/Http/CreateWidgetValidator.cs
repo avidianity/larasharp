@@ -1,4 +1,4 @@
-using Larasharp.Platform.Validation;
+using Larasharp.Framework.Validation;
 using FluentValidation;
 
 namespace Larasharp.Tests.Support.Http;

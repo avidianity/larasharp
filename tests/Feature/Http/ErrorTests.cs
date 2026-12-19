@@ -1,5 +1,5 @@
-using Larasharp.Platform.Http;
-using Larasharp.Platform.Http.Exceptions;
+using Larasharp.Framework.Http;
+using Larasharp.Framework.Http.Exceptions;
 using Larasharp.Tests.Support.Http;
 using System.Net;
 using System.Text.Json.Nodes;

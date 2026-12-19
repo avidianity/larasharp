@@ -1,6 +1,6 @@
-using Larasharp.Host.Bootstrap;
-using Larasharp.Platform.Http.Middleware;
-using Larasharp.Platform.Http.Routing;
+using Larasharp.App.Bootstrap;
+using Larasharp.Framework.Http.Middleware;
+using Larasharp.Framework.Http.Routing;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -14,9 +14,9 @@ internal static class TestApi
     public static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 
     /// <summary>Builds the host with the synthetic test routes unless another setup is given.</summary>
-    public static WebApplication Create(ApiSetup? setup = null, string environment = "Testing")
+    public static WebApplication Create(ApplicationBuilderOptions? setup = null, string environment = "Testing")
     {
-        var app = Api.Create(["--environment", environment, "--Logging:Console:LogLevel:Default=None"], setup ?? Widgets.Setup());
+        var app = Application.Create(["--environment", environment, "--Logging:Console:LogLevel:Default=None"], setup ?? Widgets.Setup());
         app.Urls.Add("http://127.0.0.1:0");
         return app;
     }
@@ -51,7 +51,7 @@ internal static class TestApi
 
         if (idempotencyKey is not null)
         {
-            request.Headers.Add(Idempotency.Header, idempotencyKey);
+            request.Headers.Add(IdempotencyMiddleware.Header, idempotencyKey);
         }
 
         return await client.SendAsync(request, Cancellation).ConfigureAwait(false);

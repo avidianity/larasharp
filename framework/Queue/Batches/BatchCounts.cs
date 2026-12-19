@@ -1,4 +1,4 @@
-namespace Larasharp.Platform.Queue.Batches;
+namespace Larasharp.Framework.Queue.Batches;
 
 /// <summary>Counts after a batch update.</summary>
 /// <param name="Pending">The jobs not yet succeeded.</param>

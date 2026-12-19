@@ -1,11 +1,11 @@
-using Larasharp.Platform.Config;
-using Larasharp.Platform.Support;
+using Larasharp.Framework.Config;
+using Larasharp.Framework.Support;
 using System.Collections.Frozen;
 using System.Globalization;
 using System.Security.Cryptography;
 using dotenv.net;
 
-namespace Larasharp.Platform.Configuration;
+namespace Larasharp.Framework.Configuration;
 
 public sealed class ApplicationOptions
 {
@@ -16,13 +16,13 @@ public sealed class ApplicationOptions
         App = new(values.Get("APP_NAME"), values.Choice("APP_ENV", "local", "testing", "staging", "production"));
         Database = values.ReadDatabase();
         DatabaseConfigured = Database.Password.Reveal() is not ("" or "change-me");
-        Queue = new(values.Choice("QUEUE_CONNECTION", "database", "sync", "null", "redis"));
-        Cache = new(values.Choice("CACHE_STORE", "array", "database", "redis", "null"));
-        Storage = new(values.Choice("FILESYSTEM_DISK", "local", "array", "azure"));
+        Queue = new(values.Get("QUEUE_CONNECTION"));
+        Cache = new(values.Get("CACHE_STORE"));
+        Storage = new(values.Get("FILESYSTEM_DISK"));
         ValidateDatabase();
-        if (Cache.Store == "redis" || Queue.Connection == "redis")
+        if (Cache.Store == "redis" || Queue.Connection == "redis" || values.Has("REDIS_CONNECTION"))
             RedisConnection = new(values.Get("REDIS_CONNECTION"));
-        if (Storage.Disk == "azure")
+        if (Storage.Disk == "azure" || values.Has("AZURE_STORAGE_CONNECTION"))
         {
             AzureConnection = new(values.Get("AZURE_STORAGE_CONNECTION"));
             AzureContainer = values.Get("AZURE_STORAGE_CONTAINER");
@@ -31,7 +31,7 @@ public sealed class ApplicationOptions
         if (FileOrigin.Scheme != Uri.UriSchemeHttps || FileOrigin.AbsolutePath != "/files/")
             throw new InvalidDataException("FILESYSTEM_URL");
         FileKey = ReadFileKey(values, App.Environment);
-        Mail = new(values.Choice("MAIL_MAILER", "log", "array"));
+        Mail = new(values.Get("MAIL_MAILER"));
         RateLimits = new(values.Number("RATE_LIMIT_PER_MINUTE", int.MaxValue));
         Telemetry = new(values.Boolean("OTEL_ENABLED"), values.Endpoint("OTEL_EXPORTER_OTLP_ENDPOINT"));
         Log = ReadLogging(values);
@@ -116,6 +116,8 @@ public sealed class ApplicationOptions
                 new Secret(data.TryGetValue("DB_PASSWORD", out var password) && !string.IsNullOrWhiteSpace(password)
                     ? Get("DB_PASSWORD") : ""));
         }
+
+        internal bool Has(string key) => data.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value);
 
         internal string Get(string key)
         {

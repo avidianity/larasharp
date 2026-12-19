@@ -1,8 +1,8 @@
-using Larasharp.Host.Bootstrap;
-using Larasharp.Platform.Http;
-using Larasharp.Platform.OpenApi;
+using Larasharp.App.Bootstrap;
+using Larasharp.Framework.Http;
+using Larasharp.Framework.OpenApi;
 
-namespace Larasharp.Host.Console.Commands;
+namespace Larasharp.App.Console.Commands;
 
 /// <summary>
 /// The contract commands for the command line.
@@ -21,7 +21,7 @@ internal static class ContractCommand
         ArgumentNullException.ThrowIfNull(arguments);
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(error);
-        var app = Api.Create([]);
+        var app = Application.Create([]);
         await using (app.ConfigureAwait(false))
         {
             return await RunAsync(app.Services, [.. arguments], output, error, cancellationToken).ConfigureAwait(false);
@@ -30,7 +30,7 @@ internal static class ContractCommand
 
     private static async Task<int> RunAsync(IServiceProvider services, string[] arguments, TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
-        var messages = services.GetRequiredService<Messages>();
+        var messages = services.GetRequiredService<MessageCatalog>();
         var contract = await Contract.GenerateAsync(services, cancellationToken).ConfigureAwait(false);
         return arguments switch
         {
@@ -41,7 +41,7 @@ internal static class ContractCommand
         };
     }
 
-    private static async Task<int> WriteAsync(System.Text.Json.Nodes.JsonObject contract, string path, TextWriter output, Messages messages, CancellationToken cancellationToken)
+    private static async Task<int> WriteAsync(System.Text.Json.Nodes.JsonObject contract, string path, TextWriter output, MessageCatalog messages, CancellationToken cancellationToken)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
         await File.WriteAllTextAsync(path, Contract.Serialize(contract), cancellationToken).ConfigureAwait(false);
@@ -54,7 +54,7 @@ internal static class ContractCommand
         Dictionary<string, string>? options,
         TextWriter output,
         TextWriter error,
-        Messages messages,
+        MessageCatalog messages,
         CancellationToken cancellationToken)
     {
         if (options is null)

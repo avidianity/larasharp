@@ -1,6 +1,6 @@
-using Larasharp.Platform.Authorization;
-using Larasharp.Platform.Configuration;
-using Larasharp.Platform.Support;
+using Larasharp.Framework.Authorization;
+using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Support;
 using Larasharp.Tests.Support.Core;
 using System.Globalization;
 using Xunit;

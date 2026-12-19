@@ -1,0 +1,12 @@
+using Larasharp.Framework.Queue;
+
+namespace Larasharp.App.Modules.{{module}}.Jobs;
+
+internal sealed class {{name}}Job : Job
+{
+    public override Task HandleAsync(JobContext context, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        throw new InvalidOperationException(nameof({{name}}Job));
+    }
+}

@@ -1,5 +1,4 @@
-using Larasharp.Platform.Http;
-using Larasharp.Platform.Validation.Generic;
+using Larasharp.Framework.Http;
 using System.Globalization;
 using System.Linq.Expressions;
 using System.Reflection;
@@ -7,7 +6,7 @@ using System.Text.Json;
 using FluentValidation;
 using FluentValidation.Resources;
 
-namespace Larasharp.Platform.Validation;
+namespace Larasharp.Framework.Validation;
 
 /// <summary>
 /// Global FluentValidation settings: snake_case field keys, Laravel-style field names,
@@ -17,7 +16,7 @@ internal static class ValidationSetup
 {
     private static readonly Lock Gate = new();
 
-    public static void Apply(Messages messages)
+    public static void Apply(MessageCatalog messages)
     {
         lock (Gate)
         {
@@ -35,7 +34,7 @@ internal static class ValidationSetup
         var current = expression?.Body as MemberExpression;
         while (current is not null)
         {
-            if (!Optional.IsOptional(current.Member.DeclaringType))
+            if (!OptionalType.IsOptional(current.Member.DeclaringType))
             {
                 names.Insert(0, JsonNamingPolicy.SnakeCaseLower.ConvertName(current.Member.Name));
             }
@@ -47,7 +46,7 @@ internal static class ValidationSetup
             : member is null ? null : JsonNamingPolicy.SnakeCaseLower.ConvertName(member.Name);
     }
 
-    private sealed class MessageLanguage(Messages messages) : ILanguageManager
+    private sealed class MessageLanguage(MessageCatalog messages) : ILanguageManager
     {
         public bool Enabled { get; set; } = true;
 

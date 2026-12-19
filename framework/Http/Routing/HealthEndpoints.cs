@@ -1,9 +1,9 @@
-using Larasharp.Platform.Support;
+using Larasharp.Framework.Support;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
 
-namespace Larasharp.Platform.Http.Routing;
+namespace Larasharp.Framework.Http.Routing;
 
 /// <summary>
 /// Public health routes. <c>/health</c> answers while the process runs;
@@ -15,7 +15,7 @@ internal static class HealthEndpoints
 
     public static void Map(IEndpointRouteBuilder routes)
     {
-        routes.MapGet("/health", (IOptions<HttpOptions> options) => TypedResults.Ok(new Health("ok", options.Value.BuildVersion)))
+        routes.MapGet("/health", (IOptions<HttpOptions> options) => TypedResults.Ok(new HealthResponse("ok", options.Value.BuildVersion)))
             .AllowAnonymous()
             .WithTags(Tag);
         routes.MapGet("/health/ready", ReadyAsync).AllowAnonymous().WithTags(Tag);

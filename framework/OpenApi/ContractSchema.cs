@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
 
-namespace Larasharp.Platform.OpenApi;
+namespace Larasharp.Framework.OpenApi;
 
 /// <summary>A schema with its <c>$ref</c> resolved and a nullable wrapper removed.</summary>
 internal sealed record ContractSchema(JsonObject Value, string? Reference, IReadOnlySet<string> Types)

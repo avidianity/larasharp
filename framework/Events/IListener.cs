@@ -1,4 +1,4 @@
-namespace Larasharp.Platform.Events;
+namespace Larasharp.Framework.Events;
 
 /// <summary>Handles one event type. Register listeners by putting them in a scanned assembly.</summary>
 /// <typeparam name="TEvent">The event, a small past-tense record that carries IDs only.</typeparam>

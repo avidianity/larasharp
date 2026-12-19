@@ -1,4 +1,4 @@
-namespace Larasharp.Platform.Queue.Drivers;
+namespace Larasharp.Framework.Queue.Drivers;
 
 /// <summary>A job reserved by one worker.</summary>
 /// <param name="Payload">The job, with the attempt already counted.</param>

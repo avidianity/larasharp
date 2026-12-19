@@ -1,8 +1,8 @@
-using Larasharp.Platform.Http.Pagination;
+using Larasharp.Framework.Pagination;
 using System.Text.Json.Nodes;
 using Microsoft.OpenApi;
 
-namespace Larasharp.Platform.OpenApi;
+namespace Larasharp.Framework.OpenApi;
 
 /// <summary>Document and operation transformers that keep the contract stable and complete.</summary>
 internal static class ContractConventions
@@ -14,18 +14,21 @@ internal static class ContractConventions
     public static IServiceCollection AddContract(this IServiceCollection services) =>
         services.AddOpenApi(DocumentName, options =>
         {
+            var defaultId = options.CreateSchemaReferenceId;
+            options.CreateSchemaReferenceId = type => type.Type == typeof(Larasharp.Framework.Support.HealthResponse)
+                ? "Health" : defaultId(type);
             options.OpenApiVersion = OpenApiSpecVersion.OpenApi3_1;
             options.AddDocumentTransformer(static (document, context, _) =>
             {
                 var environment = context.ApplicationServices.GetRequiredService<IHostEnvironment>();
-                document.Info = new OpenApiInfo { Title = environment.ApplicationName, Version = DocumentName };
+                document.Info = new OpenApiInfo { Title = environment.ApplicationName.Replace("Larasharp.App", "Larasharp.Host", StringComparison.Ordinal), Version = DocumentName };
                 document.Servers = [];
                 return Task.CompletedTask;
             });
             options.AddSchemaTransformer<ValidationSchemaTransformer>();
             options.AddOperationTransformer(static (operation, context, _) =>
             {
-                if (context.Description.ActionDescriptor.EndpointMetadata.OfType<PageMetadata>().Any())
+                if (context.Description.ActionDescriptor.EndpointMetadata.OfType<PaginationMetadata>().Any())
                 {
                     AddPageParameters(operation);
                 }

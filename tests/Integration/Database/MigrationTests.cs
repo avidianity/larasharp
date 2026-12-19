@@ -1,5 +1,5 @@
-using Larasharp.Platform.Cache;
-using Larasharp.Platform.Database;
+using Larasharp.Framework.Cache.Drivers;
+using Larasharp.Framework.Database;
 using Larasharp.Tests.Support.Database;
 using Npgsql;
 using Xunit;

@@ -1,4 +1,4 @@
-namespace Larasharp.Platform.Notifications;
+namespace Larasharp.Framework.Notifications;
 
 /// <summary>A rendered text message.</summary>
 /// <param name="Body">The text.</param>

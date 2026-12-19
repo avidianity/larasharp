@@ -1,9 +1,9 @@
-using Larasharp.Platform.Config;
-using Larasharp.Platform.Support;
+using Larasharp.Framework.Config;
+using Larasharp.Framework.Support;
 using System.Diagnostics;
 using System.Text.Json;
 
-namespace Larasharp.Platform.Logging;
+namespace Larasharp.Framework.Logging;
 
 public sealed class Log(LogOptions options, Clock clock, LogFiles files, LogContext context, ILogger? exporter = null)
 {

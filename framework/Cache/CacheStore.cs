@@ -1,15 +1,15 @@
 using System.Globalization;
 using System.Security.Cryptography;
 
-namespace Larasharp.Platform.Cache;
+namespace Larasharp.Framework.Cache;
 
 public sealed class CacheStore
 {
-    private readonly CacheBackend backend;
+    private readonly ICacheDriver backend;
     private readonly string scope;
     private readonly Func<DateTimeOffset> clock;
 
-    public CacheStore(CacheBackend backend, string scope, Func<DateTimeOffset> clock)
+    public CacheStore(ICacheDriver backend, string scope, Func<DateTimeOffset> clock)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(scope);
         this.backend = backend;
@@ -71,6 +71,6 @@ public sealed class CacheStore
             throw new ArgumentOutOfRangeException(nameof(ttl));
         }
 
-        return backend.ExecuteAsync(new Operation((locks ? "locks:" : "data:") + scope, key, verb, value, start, end));
+        return backend.ExecuteAsync(new CacheOperation((locks ? "locks:" : "data:") + scope, key, verb, value, start, end));
     }
 }

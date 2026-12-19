@@ -1,15 +1,15 @@
-using Larasharp.Platform.Database;
-using Larasharp.Platform.Queue.Batches;
-using Larasharp.Platform.Queue.Drivers;
-using Larasharp.Platform.Queue.Failures;
-using Larasharp.Platform.Queue.Locks;
-using Larasharp.Platform.Queue.Workers;
+using Larasharp.Framework.Database;
+using Larasharp.Framework.Queue.Batches;
+using Larasharp.Framework.Queue.Drivers;
+using Larasharp.Framework.Queue.Failures;
+using Larasharp.Framework.Queue.Locks;
+using Larasharp.Framework.Queue.Workers;
 
-namespace Larasharp.Platform.Queue;
+namespace Larasharp.Framework.Queue;
 
 /// <summary>
 /// The <c>Queue</c> service: dispatches jobs, chains and batches to named connections.
-/// Inside a <see cref="JobTransaction"/>, the database driver stores jobs in the transaction;
+/// Inside a <see cref="DatabaseTransaction"/>, the database driver stores jobs in the transaction;
 /// other drivers, and connections with <see cref="QueueConnection.AfterCommit"/>, wait for the commit.
 /// </summary>
 public sealed class QueueManager
@@ -52,14 +52,14 @@ public sealed class QueueManager
     /// <param name="job">The job.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>False when a unique job was already pending.</returns>
-    public Task<bool> DispatchAsync(Job job, CancellationToken cancellationToken) => DispatchAsync(job, new Dispatch(), cancellationToken);
+    public Task<bool> DispatchAsync(Job job, CancellationToken cancellationToken) => DispatchAsync(job, new DispatchOptions(), cancellationToken);
 
     /// <summary>Dispatches a job.</summary>
     /// <param name="job">The job.</param>
     /// <param name="options">The connection, queue, delay and commit options.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>False when a unique job was already pending.</returns>
-    public Task<bool> DispatchAsync(Job job, Dispatch options, CancellationToken cancellationToken)
+    public Task<bool> DispatchAsync(Job job, DispatchOptions options, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(options);
         var connection = Connection(options.Connection);
@@ -72,7 +72,7 @@ public sealed class QueueManager
     /// <param name="onFailure">A job dispatched if any job in the chain fails.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>False when the first job was unique and already pending.</returns>
-    public Task<bool> ChainAsync(IReadOnlyList<Job> jobs, Dispatch options, Job? onFailure, CancellationToken cancellationToken)
+    public Task<bool> ChainAsync(IReadOnlyList<Job> jobs, DispatchOptions options, Job? onFailure, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(jobs);
         ArgumentNullException.ThrowIfNull(options);
@@ -91,7 +91,7 @@ public sealed class QueueManager
     /// <param name="options">The options for every job in the batch.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>The batch ID.</returns>
-    public async Task<Guid> BatchAsync(BatchDispatch batch, Dispatch options, CancellationToken cancellationToken)
+    public async Task<Guid> BatchAsync(BatchDispatch batch, DispatchOptions options, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(batch);
         ArgumentNullException.ThrowIfNull(options);
@@ -158,9 +158,9 @@ public sealed class QueueManager
         };
     }
 
-    internal async Task<bool> SendAsync(JobPayload payload, QueueConnection connection, Dispatch options, CancellationToken cancellationToken)
+    internal async Task<bool> SendAsync(JobPayload payload, QueueConnection connection, DispatchOptions options, CancellationToken cancellationToken)
     {
-        var transaction = JobTransaction.Current;
+        var transaction = DatabaseTransaction.Current;
         var afterCommit = options.AfterCommit ?? connection.AfterCommit;
         if (transaction is not null && (afterCommit || !connection.Driver.JoinsTransactions))
         {

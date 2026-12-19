@@ -1,4 +1,4 @@
-namespace Larasharp.Platform.Notifications;
+namespace Larasharp.Framework.Notifications;
 
 /// <summary>Delivers rendered notifications. The driver is picked by configuration.</summary>
 public interface INotificationTransport

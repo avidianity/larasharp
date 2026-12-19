@@ -1,0 +1,88 @@
+using Larasharp.Framework.Foundation;
+using Larasharp.Framework.Foundation.Contracts;
+using Microsoft.Extensions.Hosting;
+using Xunit;
+
+namespace Larasharp.Tests.Architecture;
+
+public sealed class ProviderTests
+{
+    [Fact]
+    public async Task AllRegistrationsPrecedeBootAndOverridesAreVisible()
+    {
+        var log = new List<string>();
+        var builder = Host.CreateApplicationBuilder();
+        var registry = new ProviderRegistry();
+        registry.Register(builder.Services, new FirstProvider(log), new LastProvider(log));
+        registry.Attach(builder.Services);
+        Assert.Equal(["first", "last"], log);
+        using var host = builder.Build();
+        var token = TestContext.Current.CancellationToken;
+        await host.StartAsync(token);
+        Assert.Equal(["first", "last", "override", "booted"], log);
+        await host.StopAsync(token);
+    }
+
+    [Fact]
+    public void DuplicateAndLateRegistrationsAreRejected()
+    {
+        var services = new ServiceCollection();
+        var registry = new ProviderRegistry();
+        registry.Register(services, new FirstProvider([]));
+        Assert.Throws<InvalidOperationException>(() => registry.Register(services, new FirstProvider([])));
+        registry.Attach(services);
+        Assert.Throws<InvalidOperationException>(() => registry.Register(services, new LastProvider([])));
+        Assert.Throws<InvalidOperationException>(() => registry.Attach(services));
+    }
+
+    [Fact]
+    public async Task FailedBootPreventsLaterProvidersFromStarting()
+    {
+        var log = new List<string>();
+        var builder = Host.CreateApplicationBuilder();
+        var registry = new ProviderRegistry();
+        registry.Register(builder.Services, new BrokenProvider(), new LastProvider(log));
+        registry.Attach(builder.Services);
+        using var host = builder.Build();
+        await Assert.ThrowsAsync<InvalidDataException>(() => host.StartAsync(TestContext.Current.CancellationToken));
+        Assert.Equal(["last"], log);
+    }
+
+    private sealed class FirstProvider(List<string> log) : IServiceProviderModule
+    {
+        public void Register(IServiceCollection services)
+        {
+            log.Add("first");
+            services.AddSingleton("default");
+        }
+
+        public Task BootAsync(IServiceProvider services, CancellationToken cancellationToken)
+        {
+            log.Add(services.GetRequiredService<string>());
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class LastProvider(List<string> log) : IServiceProviderModule
+    {
+        public void Register(IServiceCollection services)
+        {
+            log.Add("last");
+            services.AddSingleton("override");
+        }
+
+        public Task BootAsync(IServiceProvider services, CancellationToken cancellationToken)
+        {
+            log.Add("booted");
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class BrokenProvider : IServiceProviderModule
+    {
+        public void Register(IServiceCollection services) => ArgumentNullException.ThrowIfNull(services);
+
+        public Task BootAsync(IServiceProvider services, CancellationToken cancellationToken) =>
+            throw new InvalidDataException("Boot failed.");
+    }
+}

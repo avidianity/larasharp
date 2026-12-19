@@ -1,9 +1,9 @@
-using Larasharp.Platform.Queue.Batches;
-using Larasharp.Platform.Queue.Drivers;
-using Larasharp.Platform.Queue.Failures;
-using Larasharp.Platform.Queue.Locks;
+using Larasharp.Framework.Queue.Batches;
+using Larasharp.Framework.Queue.Drivers;
+using Larasharp.Framework.Queue.Failures;
+using Larasharp.Framework.Queue.Locks;
 
-namespace Larasharp.Platform.Queue.Workers;
+namespace Larasharp.Framework.Queue.Workers;
 
 /// <summary>Runs one attempt and applies Laravel's retry, failure, chain and batch rules.</summary>
 internal sealed class JobRunner(QueueManager queue)
@@ -175,7 +175,7 @@ internal sealed class JobRunner(QueueManager queue)
     }
 
     private Task<bool> SendAsync(JobPayload payload, string? connection, CancellationToken cancellationToken) =>
-        queue.SendAsync(payload, queue.Connection(connection), new Dispatch(), cancellationToken);
+        queue.SendAsync(payload, queue.Connection(connection), new DispatchOptions(), cancellationToken);
 
     private async Task UnlockAsync(JobPayload payload, CancellationToken cancellationToken)
     {

@@ -1,7 +1,10 @@
 list Show available commands
 help Show a command signature
 make:module Create a module
-make:endpoint Create an endpoint, validator, handler and tests
+make:provider Create a service provider
+make:command Create a console command
+make:job Create a queued job
+make:endpoint Create an endpoint, request, validator, action and tests
 make:event Create an event
 make:listener Create a listener
 missing Missing argument

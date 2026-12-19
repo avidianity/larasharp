@@ -15,9 +15,9 @@ Keep private implementation details nested when only the owning type uses them.
 Use `Type.Part.cs` for partial declarations and leave generated files to their generators.
 
 Start each namespace with the project’s `RootNamespace` and append each directory in order.
-The host links `routes/` as `Routes/`, and the platform links `config/` as `Config/`.
-For example, `routes/Http/ApiRoutes.cs` declares `Larasharp.Host.Routes.Http`.
-A generated Cedar application uses `Cedar.Host.Routes.Http` for the same file.
+The application links `bootstrap/`, `config/` and `routes/` as `Bootstrap/`, `Config/` and `Routes/`.
+For example, `routes/ApiRoutes.cs` declares `Larasharp.App.Routes`.
+A generated Cedar application uses `Cedar.App.Routes` for the same file.
 
 Keep application registration in the host.
 Pass application callbacks into framework code when the pipeline needs them.
@@ -51,7 +51,7 @@ python3 -B tools/services.py python3 -B ../accepted/tools/factory/gate.py verify
 
 Verification scans outgoing commits for secrets.
 It also runs Factory tests, locked restore, NuGet vulnerability and license checks, evaluated references and template generation.
-The gate runs the accepted suite first against its original sources, then against candidate files in `app/`, `framework/`, `routes/`, `config/`, `lang/` and `database/`.
+The gate runs the accepted suite first against its original sources, then against candidate files in `app/`, `bootstrap/`, `framework/`, `routes/`, `config/`, `lang/` and `database/`.
 The original harness retains its own build settings and dependency pins.
 A package change may need a compatible preparatory change first.
 Missing, duplicate, skipped, filtered or failing tests block verification.

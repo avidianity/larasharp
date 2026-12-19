@@ -1,6 +1,6 @@
-using Larasharp.Platform.Queue;
+using Larasharp.Framework.Queue;
 
-namespace Larasharp.Platform.Scheduling;
+namespace Larasharp.Framework.Scheduling;
 
 /// <summary>The one list of timed jobs, like Laravel's schedule. All times are UTC.</summary>
 public sealed class Schedule
@@ -14,10 +14,10 @@ public sealed class Schedule
     /// <param name="job">The job.</param>
     /// <param name="options">Where to dispatch it.</param>
     /// <returns>The entry, for frequency and constraints.</returns>
-    public ScheduledJob Job(Job job, Dispatch? options = null)
+    public ScheduledJob Job(Job job, DispatchOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(job);
-        var entry = new ScheduledJob(job, options ?? new Dispatch());
+        var entry = new ScheduledJob(job, options ?? new DispatchOptions());
         jobs.Add(entry);
         return entry;
     }

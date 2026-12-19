@@ -1,6 +1,6 @@
-using Larasharp.Platform.Queue.Workers;
+using Larasharp.Framework.Queue.Workers;
 
-namespace Larasharp.Platform.Queue;
+namespace Larasharp.Framework.Queue;
 
 /// <summary>Describes the current attempt and lets the job release or fail itself.</summary>
 public sealed class JobContext

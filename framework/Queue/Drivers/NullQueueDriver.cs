@@ -1,4 +1,4 @@
-namespace Larasharp.Platform.Queue.Drivers;
+namespace Larasharp.Framework.Queue.Drivers;
 
 /// <summary>The <c>null</c> driver: it discards every job.</summary>
 public class NullQueueDriver : IQueueDriver

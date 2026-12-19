@@ -1,6 +1,6 @@
 using System.Globalization;
 
-namespace Larasharp.Platform.Http.Exceptions;
+namespace Larasharp.Framework.Http.Exceptions;
 
 /// <summary>
 /// The one exception type that becomes an HTTP error response.

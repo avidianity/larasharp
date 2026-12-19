@@ -1,4 +1,4 @@
-using Larasharp.Platform.Http.Exceptions;
+using Larasharp.Framework.Http.Exceptions;
 using System.Collections.Concurrent;
 
 namespace Larasharp.Tests.Support.Http;

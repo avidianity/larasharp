@@ -1,11 +1,11 @@
-using Larasharp.Platform.Database;
+using Larasharp.Framework.Database;
 
-namespace Larasharp.Platform.Queue.Drivers;
+namespace Larasharp.Framework.Queue.Drivers;
 
 /// <summary>Stores and reserves jobs for one connection. Every driver passes the same contract tests.</summary>
 public interface IQueueDriver
 {
-    /// <summary>Gets a value indicating whether a push joins the ambient <see cref="JobTransaction"/>.</summary>
+    /// <summary>Gets a value indicating whether a push joins the ambient <see cref="DatabaseTransaction"/>.</summary>
     bool JoinsTransactions { get; }
 
     /// <summary>Stores a job.</summary>

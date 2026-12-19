@@ -1,4 +1,4 @@
-namespace Larasharp.Platform.Http.Exceptions;
+namespace Larasharp.Framework.Http.Exceptions;
 
 /// <summary>The fixed error codes clients branch on, and the status each one belongs to.</summary>
 internal static class ErrorCodes

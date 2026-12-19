@@ -66,9 +66,9 @@ boundaries:
   source_sets: [production, test, generated]
   zones:
     host:
-      patterns: ["app/**", "routes/**"]
+      patterns: ["app/**", "routes/**", "bootstrap/**", "config/**"]
     platform:
-      patterns: ["framework/**", "config/**"]
+      patterns: ["framework/**"]
     tests:
       patterns: ["tests/**"]
     tooling:

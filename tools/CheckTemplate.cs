@@ -27,14 +27,14 @@ try
         Run(folder, 1, "run", "--no-build", "--project", host, "--", "invalid");
         if (name == "Cedar")
         {
-            foreach (var command in new[] { "make:module Demo", "make:event Demo Changed",
+            foreach (var command in new[] { "make:provider Audit", "make:command ReadTotals", "make:job Demo SyncTotals", "make:module Demo", "make:event Demo Changed",
                 "make:listener Demo Observe Changed", "make:endpoint Demo ReadItem" })
             {
                 Run(folder, 0, ["run", "--no-build", "--project", host, "--", .. command.Split(' ')]);
             }
             File.WriteAllText(Path.Combine(folder, "tests", "GeneratedRouteTests.cs"), """
-                using Cedar.Platform.Http.Routing;
-                using Cedar.Host.Modules.Demo.Http.V1;
+                using Cedar.Framework.Http.Routing;
+
                 using Cedar.Tests.Support.Http;
                 using Xunit;
 
@@ -45,7 +45,7 @@ try
                     [Fact]
                     public async Task ValidatesGeneratedRoute()
                     {
-                        await using var app = TestApi.Create(new ApiSetup { Services = ReadItem.Register, Routes = ReadItem.Map });
+                        await using var app = TestApi.Create(new ApplicationBuilderOptions());
                         using var client = await app.StartClientAsync();
                         using var response = await client.GetPathAsync("/v1/demo/read-item/" + Guid.Empty);
                         Assert.Equal(System.Net.HttpStatusCode.UnprocessableEntity, response.StatusCode);
@@ -53,6 +53,7 @@ try
                 }
                 """);
             Run(folder, 0, "build", "--no-restore", "--disable-build-servers");
+            Run(folder, 0, "run", "--no-build", "--project", host, "--", "app:read-totals");
             var listeners = Run(folder, 0, "run", "--no-build", "--project", host, "--", "event:list");
             if (!listeners.Contains("Demo.Listeners.Observe", StringComparison.Ordinal))
                 throw new InvalidDataException("Generated listener was not registered.");
@@ -70,9 +71,9 @@ static void CheckFiles(string folder, string name)
 {
     string[] required =
     [
-        name + ".slnx", ".env.example", "codeint.yaml", "app/" + name + ".Host.csproj",
-        "framework/" + name + ".Platform.csproj", "tests/" + name + ".Tests.csproj",
-        "routes/Http/ApiRoutes.cs", "routes/Console/ConsoleRoutes.cs", "config/AppOptions.cs",
+        name + ".slnx", ".env.example", "codeint.yaml", "app/" + name + ".App.csproj",
+        "framework/" + name + ".Framework.csproj", "tests/" + name + ".Tests.csproj",
+        "routes/ApiRoutes.cs", "routes/ConsoleRoutes.cs", "config/AppConfig.cs",
     ];
     foreach (var entry in required)
     {

@@ -1,4 +1,4 @@
-namespace Larasharp.Platform.Queue.Workers;
+namespace Larasharp.Framework.Queue.Workers;
 
 /// <summary>Why a worker loop stopped.</summary>
 public enum WorkerStop

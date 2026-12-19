@@ -1,4 +1,4 @@
-using Larasharp.Platform.Http.Exceptions;
+using Larasharp.Framework.Http.Exceptions;
 using System.IO.Pipelines;
 using System.Reflection;
 using System.Security.Claims;
@@ -6,7 +6,7 @@ using FluentValidation;
 using FluentValidation.Results;
 using Microsoft.AspNetCore.Http.Metadata;
 
-namespace Larasharp.Platform.Validation;
+namespace Larasharp.Framework.Validation;
 
 /// <summary>
 /// Runs each endpoint input's FluentValidation validator before the handler.

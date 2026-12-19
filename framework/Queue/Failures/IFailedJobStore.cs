@@ -1,4 +1,4 @@
-namespace Larasharp.Platform.Queue.Failures;
+namespace Larasharp.Framework.Queue.Failures;
 
 /// <summary>Records failed jobs, like Laravel's failed job provider.</summary>
 public interface IFailedJobStore

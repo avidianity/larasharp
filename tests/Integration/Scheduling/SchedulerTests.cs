@@ -1,8 +1,8 @@
-using Larasharp.Platform.Bootstrap;
-using Larasharp.Platform.Console.Commands;
-using Larasharp.Platform.Queue.Workers;
-using Larasharp.Platform.Scheduling;
-using Larasharp.Platform.Testing;
+using Larasharp.Framework.Bootstrap;
+using Larasharp.Framework.Console.Commands;
+using Larasharp.Framework.Queue.Workers;
+using Larasharp.Framework.Scheduling;
+using Larasharp.Framework.Testing;
 using Larasharp.Tests.Support.Queue;
 using Xunit;
 

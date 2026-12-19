@@ -1,4 +1,4 @@
-namespace Larasharp.Platform.Authorization;
+namespace Larasharp.Framework.Authorization;
 
 public abstract class AccessActor
 {

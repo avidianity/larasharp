@@ -1,4 +1,4 @@
-using Larasharp.Platform.Bootstrap;
+using Larasharp.Framework.Bootstrap;
 using Larasharp.Tests.Support.Core;
 using Xunit;
 

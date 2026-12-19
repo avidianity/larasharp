@@ -1,5 +1,5 @@
-using Larasharp.Platform.Http.Middleware;
-using Larasharp.Platform.Http.Routing;
+using Larasharp.Framework.Http.Middleware;
+using Larasharp.Framework.Http.Routing;
 using Larasharp.Tests.Feature.Http;
 using Larasharp.Tests.Support.Http;
 using System.Net;
@@ -142,7 +142,7 @@ public sealed class ConventionTests
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var calls = 0;
-        await using var app = TestApi.Create(new ApiSetup
+        await using var app = TestApi.Create(new ApplicationBuilderOptions
         {
             Services = services => services.AddSingleton<TimeProvider>(time),
             Routes = group => group.MapPost("/slow", async () =>
@@ -193,7 +193,7 @@ public sealed class ConventionTests
         await using var app = TestApi.Create();
         using var api = await app.StartClientAsync();
         using var missing = await api.SendJsonAsync(HttpMethod.Post, "/v1/test-charges", """{"amount":10}""");
-        Assert.True(ErrorTests.Errors(await TestApi.ReadAsync(missing)).ContainsKey(Idempotency.Field));
+        Assert.True(ErrorTests.Errors(await TestApi.ReadAsync(missing)).ContainsKey(IdempotencyMiddleware.Field));
         var first = await SendTextAsync(api, """{"amount":10}""", "charge-1", "/v1/test-charges");
         var retry = await SendTextAsync(api, """{"amount":10}""", "charge-1", "/v1/test-charges");
         Assert.Equal((HttpStatusCode.BadGateway, HttpStatusCode.BadGateway), (first.Status, retry.Status));
@@ -209,7 +209,7 @@ public sealed class ConventionTests
     {
         using var response = await api.SendJsonAsync(HttpMethod.Post, path, json, key).ConfigureAwait(false);
         var body = await response.Content.ReadAsStringAsync(TestApi.Cancellation).ConfigureAwait(false);
-        var replayed = response.Headers.Contains(Idempotency.ReplayedHeader);
+        var replayed = response.Headers.Contains(IdempotencyMiddleware.ReplayedHeader);
         return (response.StatusCode, StripRequestId(body), replayed);
     }
 

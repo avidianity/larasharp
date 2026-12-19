@@ -2,7 +2,7 @@ using System.Collections;
 using FluentValidation;
 using FluentValidation.Validators;
 
-namespace Larasharp.Platform.Validation;
+namespace Larasharp.Framework.Validation;
 
 /// <summary>Fails when a collection holds more than a fixed number of items.</summary>
 internal sealed class MaxItemsValidator<T, TCollection>(int max) : PropertyValidator<T, TCollection>, IMaxItemsValidator

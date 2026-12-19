@@ -1,6 +1,6 @@
-using Larasharp.Platform.Queue;
+using Larasharp.Framework.Queue;
 
-namespace Larasharp.Platform.Events;
+namespace Larasharp.Framework.Events;
 
 /// <summary>Runs a queued listener; it stores the event's type name and JSON.</summary>
 public sealed class QueuedListenerJob : Job

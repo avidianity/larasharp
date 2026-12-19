@@ -1,4 +1,4 @@
-namespace Larasharp.Platform.Queue.Failures;
+namespace Larasharp.Framework.Queue.Failures;
 
 /// <summary>A job that used up its attempts, as stored in <c>failed_jobs</c>.</summary>
 /// <param name="Id">The payload ID.</param>

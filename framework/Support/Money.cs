@@ -1,4 +1,4 @@
-namespace Larasharp.Platform.Support;
+namespace Larasharp.Framework.Support;
 
 public sealed record Money
 {

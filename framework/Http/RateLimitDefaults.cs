@@ -1,4 +1,4 @@
-namespace Larasharp.Platform.Http;
+namespace Larasharp.Framework.Http;
 
 /// <summary>The named limiters every application starts with, in requests per minute.</summary>
 internal static class RateLimitDefaults

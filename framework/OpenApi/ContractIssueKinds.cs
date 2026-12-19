@@ -1,4 +1,4 @@
-namespace Larasharp.Platform.OpenApi;
+namespace Larasharp.Framework.OpenApi;
 
 /// <summary>The kinds of contract findings. Each one has a message in <c>lang/en/http.json</c>.</summary>
 internal static class ContractIssueKinds

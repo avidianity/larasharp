@@ -1,19 +1,19 @@
-using Larasharp.Platform.Http.Exceptions;
-using Larasharp.Platform.Http.Pagination;
-using Larasharp.Platform.Http.Routing;
-using Larasharp.Platform.OpenApi;
+using Larasharp.Framework.Http.Exceptions;
+using Larasharp.Framework.Pagination;
+using Larasharp.Framework.Http.Routing;
+using Larasharp.Framework.OpenApi;
 using FluentValidation;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
 
-namespace Larasharp.Platform.Http.Middleware;
+namespace Larasharp.Framework.Http.Middleware;
 
 /// <summary>
 /// Checks the application before the server listens: every message key exists, every route has a known limiter
 /// and validators for its inputs, and every dependency check passes. Any failure stops startup.
 /// </summary>
 internal sealed class Preflight(
-    Messages messages,
+    MessageCatalog messages,
     EndpointDataSource endpoints,
     IEnumerable<IValidator> validators,
     HealthCheckService checks,
@@ -26,7 +26,7 @@ internal sealed class Preflight(
         .. ContractIssueKinds.All.Select(ContractIssueKinds.MessageKey),
         ErrorRenderer.SummaryOneKey, ErrorRenderer.SummaryManyKey,
         ErrorTranslation.InvalidTypeKey, ErrorTranslation.UnknownFieldKey, ErrorTranslation.InvalidJsonKey,
-        PageQuery.PerPageKey, PageQuery.CursorKey, Idempotency.RequiredKey, Idempotency.TooLongKey,
+        PageQuery.PerPageKey, PageQuery.CursorKey, IdempotencyMiddleware.RequiredKey, IdempotencyMiddleware.TooLongKey,
         "http.contract_usage", "http.contract_written", "http.contract_stale", "http.contract_passed",
     ];
 
@@ -35,7 +35,7 @@ internal sealed class Preflight(
         messages.Require(RequiredKeys);
         foreach (var endpoint in endpoints.Endpoints)
         {
-            Throttling.Check(endpoint, options.Value);
+            ThrottleMiddleware.Check(endpoint, options.Value);
         }
 
         foreach (var component in validators.SelectMany(validator => validator.CreateDescriptor().Rules).SelectMany(rule => rule.Components))

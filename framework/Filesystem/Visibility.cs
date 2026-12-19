@@ -1,4 +1,4 @@
-namespace Larasharp.Platform.Filesystem;
+namespace Larasharp.Framework.Filesystem;
 
 public enum Visibility
 {

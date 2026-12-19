@@ -1,11 +1,11 @@
-using Larasharp.Platform.Config;
+using Larasharp.Framework.Config;
 using OpenTelemetry;
 using OpenTelemetry.Exporter;
 using OpenTelemetry.Logs;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
 
-namespace Larasharp.Platform.Telemetry;
+namespace Larasharp.Framework.Telemetry;
 
 public sealed class TelemetryProvider : IDisposable
 {

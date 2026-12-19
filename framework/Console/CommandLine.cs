@@ -1,6 +1,6 @@
-using Larasharp.Platform.Console.Generators;
+using Larasharp.Framework.Console.Generators;
 
-namespace Larasharp.Platform.Console;
+namespace Larasharp.Framework.Console;
 
 internal sealed class CommandLine
 {

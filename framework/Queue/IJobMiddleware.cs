@@ -1,4 +1,4 @@
-namespace Larasharp.Platform.Queue;
+namespace Larasharp.Framework.Queue;
 
 /// <summary>Wraps one attempt of a job, like Laravel job middleware.</summary>
 public interface IJobMiddleware

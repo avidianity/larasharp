@@ -1,4 +1,4 @@
-namespace Larasharp.Platform.OpenApi;
+namespace Larasharp.Framework.OpenApi;
 
 /// <summary>One finding of the contract checks.</summary>
 /// <param name="Location">Where the finding is, such as <c>POST /v1/widgets body.name</c>.</param>

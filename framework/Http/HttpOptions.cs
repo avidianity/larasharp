@@ -1,6 +1,6 @@
 using System.Security.Claims;
 
-namespace Larasharp.Platform.Http;
+namespace Larasharp.Framework.Http;
 
 /// <summary>Settings for the HTTP framework. The host maps configuration onto these values.</summary>
 internal sealed class HttpOptions

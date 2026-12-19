@@ -1,10 +1,10 @@
-using Larasharp.Platform.Queue.Batches;
-using Larasharp.Platform.Queue.Failures;
-using Larasharp.Platform.Queue.Locks;
-using Larasharp.Platform.Support;
+using Larasharp.Framework.Queue.Batches;
+using Larasharp.Framework.Queue.Failures;
+using Larasharp.Framework.Queue.Locks;
+using Larasharp.Framework.Support;
 using Microsoft.Extensions.Logging.Abstractions;
 
-namespace Larasharp.Platform.Queue;
+namespace Larasharp.Framework.Queue;
 
 /// <summary>Everything <see cref="Queue"/> needs: connections, stores, clock and services.</summary>
 public sealed record QueueSetup

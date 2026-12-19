@@ -1,4 +1,4 @@
-namespace Larasharp.Platform.Queue.Middleware;
+namespace Larasharp.Framework.Queue.Middleware;
 
 /// <summary>
 /// After repeated exceptions, releases the job until the window ends instead of running it,

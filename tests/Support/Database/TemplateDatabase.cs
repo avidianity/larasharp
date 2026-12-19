@@ -1,4 +1,4 @@
-using Larasharp.Platform.Database;
+using Larasharp.Framework.Database;
 using Dapper;
 using Npgsql;
 

@@ -1,8 +1,8 @@
-using Larasharp.Platform.Queue.Batches;
-using Larasharp.Platform.Queue.Failures;
-using Larasharp.Platform.Queue.Locks;
+using Larasharp.Framework.Queue.Batches;
+using Larasharp.Framework.Queue.Failures;
+using Larasharp.Framework.Queue.Locks;
 
-namespace Larasharp.Platform.Queue.Workers;
+namespace Larasharp.Framework.Queue.Workers;
 
 internal sealed class JobRuntime(QueueSetup setup)
 {

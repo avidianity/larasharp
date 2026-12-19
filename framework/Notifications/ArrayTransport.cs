@@ -1,9 +1,10 @@
-using Larasharp.Platform.Queue;
+using Larasharp.Framework.Mail;
+using Larasharp.Framework.Queue;
 
-namespace Larasharp.Platform.Notifications;
+namespace Larasharp.Framework.Notifications;
 
 /// <summary>The <c>array</c> driver: keeps messages in memory for tests.</summary>
-public sealed class ArrayTransport : INotificationTransport
+public sealed class ArrayTransport(IMailTransport? mail = null) : INotificationTransport
 {
     private readonly Lock gate = new();
     private readonly List<Delivery> sent = [];
@@ -19,11 +20,13 @@ public sealed class ArrayTransport : INotificationTransport
     }
 
     /// <inheritdoc />
-    public Task SendAsync(Delivery delivery, CancellationToken cancellationToken)
+    public async Task SendAsync(Delivery delivery, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(delivery);
+        if (mail is not null && delivery.Channel == Notification.Mail)
+            await NotificationTransports.SendMailAsync(mail, delivery, cancellationToken).ConfigureAwait(false);
         lock (gate)
             sent.Add(delivery);
-        return Task.CompletedTask;
     }
 
     /// <summary>Lists messages of one notification type sent to a recipient.</summary>

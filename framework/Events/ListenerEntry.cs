@@ -1,4 +1,4 @@
-namespace Larasharp.Platform.Events;
+namespace Larasharp.Framework.Events;
 
 /// <summary>One listener registration, as shown by <c>event:list</c>.</summary>
 /// <param name="Event">The event type.</param>

@@ -1,4 +1,4 @@
-namespace Larasharp.Platform.Bootstrap;
+namespace Larasharp.Framework.Bootstrap;
 
 public static class ServiceScope
 {

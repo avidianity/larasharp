@@ -1,16 +1,21 @@
 # Command line
 
-Create one registry at startup and pass the solution root to the generators.
-Register each module's handlers before dispatch.
+Run `dotnet run --project app -- list` from the solution root.
+Use `dotnet run --project app -- help make:endpoint` to show a command signature.
+
+## Commands
+
+Implement `ICommand` in a concrete host class with a public parameterless constructor.
+The host discovers commands on startup.
+Set `Signature` to a unique command name followed by its parameters.
+Set `Description` to the text shown in the command list.
 
 ```csharp
-var line = CommandLine.Create(ProjectRoot.Find(Directory.GetCurrentDirectory()));
-line.Register("inspect {item} {format=text} {--verbose} {--tag=*}", "Inspect an item", Inspect.Handle);
-return await line.RunAsync(args, Console.Out, Console.Error).ConfigureAwait(false);
+public string Signature => "app:inspect {item} {path?} {--verbose} {--tag=*} {--limit=10}";
 ```
 
-Handlers take `Arguments` and `TextWriter` and return `Task`.
-Read a scalar with `Get("item")`, check a flag with `Has("verbose")`, and read repeated values with `All("tag")`.
+Implement `HandleAsync(Arguments arguments, TextWriter output, CancellationToken cancellationToken)`.
+Read a scalar with `arguments.Get("item")`, check a flag with `arguments.Has("verbose")`, and read repeated values with `arguments.All("tag")`.
 Use `{path?}` for an optional trailing argument and `{--limit=}` for an option requiring a value when supplied.
 Use `{--limit=10}` to supply a default.
 Options accept `--tag one` and `--tag=two`.
@@ -24,33 +29,41 @@ Success returns 0.
 Pass these arguments to the host from the solution root.
 
 ```text
-list
-help make:endpoint
+make:provider Payments
+make:command ReadTotals
 make:module Demo
 make:event Demo Changed
 make:listener Demo Observe Changed
+make:job Demo SyncTotals
 make:endpoint Demo ReadItem
 ```
 
 Use ASCII PascalCase names with at most 100 letters and digits.
-The CLI walks up from the working directory to find the directory containing `app/Larasharp.Host.csproj`.
-The commands above create these files relative to that directory.
+Supply the base name without the generated suffix.
+The CLI walks up from the working directory to find the directory containing `app/Larasharp.App.csproj`.
+These commands create the following files relative to that directory.
 
 ```text
+app/Providers/PaymentsServiceProvider.cs
+app/Console/Commands/ReadTotalsCommand.cs
 app/Modules/Demo/DemoModule.cs
 app/Modules/Demo/Events/Changed.cs
 app/Modules/Demo/Listeners/Observe.cs
-app/Modules/Demo/Http/V1/ReadItem.cs
-app/Modules/Demo/Http/Requests/ReadItemRequest.cs
-app/Modules/Demo/Http/Requests/ReadItemValidator.cs
-app/Modules/Demo/Actions/ReadItemHandler.cs
-tests/Feature/Demo/ReadItemTests.cs
+app/Modules/Demo/Jobs/SyncTotalsJob.cs
+app/Modules/Demo/Http/V1/Endpoints/ReadItemEndpoint.cs
+app/Modules/Demo/Http/V1/Requests/ReadItemRequest.cs
+app/Modules/Demo/Http/V1/Validators/ReadItemValidator.cs
+app/Modules/Demo/Actions/ReadItemAction.cs
+tests/Feature/Modules/Demo/ReadItemTests.cs
 ```
 
-Generators reject existing files.
+Generators render embedded templates from `framework/Console/Stubs` and reject existing files before writing.
 Create the event before compiling its listener.
-Implement the generated listener and confirm discovery with `event:list`.
-Call `ReadItem.Register(builder.Services)` before building the host.
-Call `ReadItem.Map(routes)` from `DemoModule.Map` and call `DemoModule.Map(v1)` inside `ApiRoutes.MapVersioned` in `routes/Http/ApiRoutes.cs`.
-The generated endpoint uses the versioned group and validates its route ID with FluentValidation.
+Rebuild the host to discover the generated classes.
+Run `app:read-totals` to try the command and `event:list` to check the listener.
+Implement the job and listener before dispatching either.
+Both placeholders throw to prevent unimplemented work from succeeding silently.
+
+The generated endpoint accepts `GET /v1/demo/read-item/{id:guid}`.
+FluentValidation rejects the empty GUID.
 Replace the placeholder 501 response and five failing tests before shipping.

@@ -1,6 +1,6 @@
 using StackExchange.Redis;
 
-namespace Larasharp.Platform.Queue.Locks;
+namespace Larasharp.Framework.Queue.Locks;
 
 /// <summary>Stores atomics in Redis. Expiry follows the Redis server clock.</summary>
 /// <param name="redis">The Redis database.</param>
@@ -14,12 +14,12 @@ public sealed class RedisAtomicStore(IDatabase redis, TimeProvider time, string 
 
     /// <inheritdoc />
     public Task UnlockAsync(string key, string owner, CancellationToken cancellationToken) =>
-        redis.ScriptEvaluateAsync(Sql.Text("unlock.lua"), [prefix + key], [owner]);
+        redis.ScriptEvaluateAsync(QueueSql.Text("unlock.lua"), [prefix + key], [owner]);
 
     /// <inheritdoc />
     public async Task<AtomicCount> IncrementAsync(string key, TimeSpan window, CancellationToken cancellationToken)
     {
-        var result = (RedisResult[])(await redis.ScriptEvaluateAsync(Sql.Text("increment.lua"),
+        var result = (RedisResult[])(await redis.ScriptEvaluateAsync(QueueSql.Text("increment.lua"),
             [prefix + key], [(long)window.TotalMilliseconds]).ConfigureAwait(false))!;
         return new AtomicCount((long)result[0], time.GetUtcNow().AddMilliseconds((long)result[1]));
     }

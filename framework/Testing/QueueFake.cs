@@ -1,7 +1,7 @@
-using Larasharp.Platform.Queue;
-using Larasharp.Platform.Queue.Drivers;
+using Larasharp.Framework.Queue;
+using Larasharp.Framework.Queue.Drivers;
 
-namespace Larasharp.Platform.Testing;
+namespace Larasharp.Framework.Testing;
 
 /// <summary>A driver that records pushed jobs, like Laravel's <c>Queue::fake()</c>.</summary>
 /// <param name="registry">The registry used to read jobs back.</param>

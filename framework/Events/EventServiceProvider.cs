@@ -1,0 +1,22 @@
+using Larasharp.Framework.Foundation.Contracts;
+using Larasharp.Framework.Queue;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+
+namespace Larasharp.Framework.Events;
+
+/// <summary>Registers discovered listeners and their dispatcher in each request or job scope.</summary>
+public sealed class EventServiceProvider : IServiceProviderModule
+{
+    public void Register(IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        var registration = services.LastOrDefault(service => service.ServiceType == typeof(JobRegistry) && !service.IsKeyedService);
+        if (registration?.ImplementationInstance is not JobRegistry registry)
+            throw new InvalidOperationException("Register the discovered JobRegistry instance before registering events.");
+
+        foreach (var listener in registry.Types.Where(type => ListenerTypes.EventsOf(type).Any()))
+            services.TryAddScoped(listener);
+        services.AddScoped<EventDispatcher>();
+        services.TryAddScoped<IEventDispatcher>(provider => provider.GetRequiredService<EventDispatcher>());
+    }
+}

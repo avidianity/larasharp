@@ -1,4 +1,4 @@
-namespace Larasharp.Platform.Scheduling;
+namespace Larasharp.Framework.Scheduling;
 
 /// <summary>What one scheduler pass did with a due job.</summary>
 /// <param name="Name">The scheduled job name.</param>

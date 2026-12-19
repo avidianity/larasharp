@@ -1,6 +1,6 @@
-namespace Larasharp.Platform.Console.Stubs;
+namespace Larasharp.Framework.Console.Stubs;
 
-internal sealed record SourceFile(string RelativePath, string Content)
+public sealed record SourceFile(string RelativePath, string Content)
 {
     internal void Check(string root)
     {

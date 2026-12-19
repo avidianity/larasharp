@@ -1,8 +1,8 @@
-using Larasharp.Platform.Console.Commands;
-using Larasharp.Platform.Database;
-using Larasharp.Platform.Events;
-using Larasharp.Platform.Queue.Workers;
-using Larasharp.Platform.Testing;
+using Larasharp.Framework.Console.Commands;
+using Larasharp.Framework.Database;
+using Larasharp.Framework.Events;
+using Larasharp.Framework.Queue.Workers;
+using Larasharp.Framework.Testing;
 using Larasharp.Tests.Support.Events;
 using Larasharp.Tests.Support.Queue;
 using Xunit;
@@ -21,13 +21,13 @@ public sealed class EventTests
         harness.Register(typeof(EmailShipment), new EmailShipment(harness.Journal, []));
         var queue = harness.Manager(new LostDeleteDriver(harness.CreateDriver()));
         var events = new EventDispatcher(queue);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => JobTransaction.RunAsync(harness.DataSource!, async _ =>
+        await Assert.ThrowsAsync<InvalidOperationException>(() => DatabaseTransaction.RunAsync(harness.DataSource!, async _ =>
         {
             await events.DispatchAsync(new OrderShipped(1), Token).ConfigureAwait(true);
             throw new InvalidOperationException("rolled back");
         }, Token)).ConfigureAwait(true);
         Assert.Equal(0, await queue.SizeAsync(null, null, Token).ConfigureAwait(true));
-        await JobTransaction.RunAsync(harness.DataSource!, _ => events.DispatchAsync(new OrderShipped(2), Token), Token).ConfigureAwait(true);
+        await DatabaseTransaction.RunAsync(harness.DataSource!, _ => events.DispatchAsync(new OrderShipped(2), Token), Token).ConfigureAwait(true);
         Assert.Equal(["audit:1", "audit:2"], harness.Journal.Entries);
         var worker = new Worker(queue, new WorkerOptions { Tries = 3 });
         await Assert.ThrowsAsync<IOException>(() => worker.RunNextAsync(Token)).ConfigureAwait(true);

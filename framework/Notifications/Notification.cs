@@ -1,4 +1,4 @@
-namespace Larasharp.Platform.Notifications;
+namespace Larasharp.Framework.Notifications;
 
 /// <summary>One message class per notification, like Laravel's notifications. Every notification is queued.</summary>
 public abstract class Notification

@@ -1,6 +1,6 @@
 using System.Globalization;
 
-namespace Larasharp.Platform.Scheduling;
+namespace Larasharp.Framework.Scheduling;
 
 /// <summary>
 /// A five-field cron expression in UTC: minute, hour, day of month, month and day of week.

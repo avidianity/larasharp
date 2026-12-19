@@ -1,7 +1,7 @@
-using Larasharp.Platform.Bootstrap;
-using Larasharp.Platform.Notifications;
-using Larasharp.Platform.Queue;
-using Larasharp.Platform.Testing;
+using Larasharp.Framework.Bootstrap;
+using Larasharp.Framework.Notifications;
+using Larasharp.Framework.Queue;
+using Larasharp.Framework.Testing;
 using Larasharp.Tests.Support.Notifications;
 using Larasharp.Tests.Support.Queue;
 using Xunit;
@@ -18,7 +18,7 @@ public sealed class NotificationTests
     public Task QueuesOneJobPerChosenChannel() => Harness.RunAsync(Harness.Memory, async harness =>
     {
         var fake = new QueueFake(JobDiscovery.Discover(typeof(Harness).Assembly));
-        var notify = new Notifier(harness.Manager(fake), new Dispatch());
+        var notify = new Notifier(harness.Manager(fake), new DispatchOptions());
         await notify.SendAsync(new Recipient("a") { Email = "a@example.test" }, new InvoiceReady { DueAt = Due }, Token).ConfigureAwait(true);
         await notify.SendAsync(new Recipient("b") { Email = "b@example.test", Phone = "+15550100" }, new InvoiceReady { DueAt = Due }, Token)
             .ConfigureAwait(true);
@@ -32,7 +32,7 @@ public sealed class NotificationTests
     {
         var transport = (ArrayTransport)NotificationTransports.Create("array", new CapturingLogger());
         harness.Register(typeof(INotificationTransport), transport);
-        var notify = new Notifier(harness.Manager(), new Dispatch { Connection = "sync" });
+        var notify = new Notifier(harness.Manager(), new DispatchOptions { Connection = "sync" });
         var recipient = new Recipient("r") { Email = "r@example.test", Phone = "+15550101", TimeZone = "Asia/Jerusalem" };
         await notify.SendAsync(recipient, new InvoiceReady { DueAt = Due }, Token).ConfigureAwait(true);
         Assert.Equal(
@@ -48,7 +48,7 @@ public sealed class NotificationTests
     {
         var logger = new CapturingLogger();
         harness.Register(typeof(INotificationTransport), NotificationTransports.Create("log", logger));
-        var notify = new Notifier(harness.Manager(), new Dispatch { Connection = "sync" });
+        var notify = new Notifier(harness.Manager(), new DispatchOptions { Connection = "sync" });
         await notify.SendAsync(new Recipient("l") { Email = "l@example.test" }, new InvoiceReady { DueAt = Due }, Token).ConfigureAwait(true);
         var line = Assert.Single(logger.Lines);
         Assert.Contains("l@example.test: Invoice ready", line, StringComparison.Ordinal);

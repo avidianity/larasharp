@@ -1,0 +1,19 @@
+using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Support;
+using System.Security.Cryptography;
+using System.Text;
+
+namespace Larasharp.Framework.Filesystem;
+
+public sealed class FilesystemManager(IServiceProvider services, ApplicationOptions options, Clock clock)
+{
+    public StorageDisk Disk(string? name = null)
+    {
+        name ??= options.Storage.Disk;
+        var driver = services.GetRequiredKeyedService<IFilesystemDriver>(name);
+        var key = Convert.FromHexString(options.FileKey.Reveal());
+        if (name != options.Storage.Disk)
+            key = HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(name));
+        return new StorageDisk(driver, options.FileOrigin, key, clock.Now);
+    }
+}

@@ -1,4 +1,4 @@
-using Larasharp.Platform.Notifications;
+using Larasharp.Framework.Notifications;
 
 namespace Larasharp.Tests.Support.Notifications;
 

@@ -1,6 +1,6 @@
 using FluentValidation.Validators;
 
-namespace Larasharp.Platform.Validation;
+namespace Larasharp.Framework.Validation;
 
 /// <summary>A collection rule that the contract reports as <c>maxItems</c>.</summary>
 internal interface IMaxItemsValidator : IPropertyValidator

@@ -1,0 +1,69 @@
+using Larasharp.Framework.Foundation.Contracts;
+using System.Collections.Concurrent;
+using Npgsql;
+
+namespace Larasharp.Framework.Cache.Drivers;
+
+public sealed class PostgresCache(NpgsqlDataSource source) : ICacheDriver, IInitializable
+{
+    private static readonly ConcurrentDictionary<string, string> Statements = new(StringComparer.Ordinal);
+
+    public async Task<int> PruneAsync(DateTimeOffset now, CancellationToken cancellationToken = default)
+    {
+        using var command = source.CreateCommand(Sql("prune"));
+        command.Parameters.AddWithValue(now.ToUnixTimeMilliseconds());
+        return await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public Task InitializeAsync() => InitializeAsync(CancellationToken.None);
+
+    Task IInitializable.InitializeAsync(CancellationToken cancellationToken) => InitializeAsync(cancellationToken);
+
+    private async Task InitializeAsync(CancellationToken cancellationToken)
+    {
+        using var command = source.CreateCommand(Sql("schema"));
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<string?> ExecuteAsync(CacheOperation operation)
+    {
+        ArgumentNullException.ThrowIfNull(operation);
+        var query = Query(operation);
+        using var command = source.CreateCommand(Sql(query));
+        var parameters = command.Parameters;
+        parameters.AddWithValue(operation.Scope);
+        if (query != "clear")
+        {
+            parameters.AddWithValue(operation.Key);
+            parameters.AddWithValue(operation.Now);
+        }
+
+        if (query is "write" or "release")
+        {
+            parameters.AddWithValue(operation.Value);
+        }
+
+        if (query == "write")
+        {
+            parameters.AddWithValue(operation.Until);
+            parameters.AddWithValue(operation.Verb);
+        }
+
+        return (string?)await command.ExecuteScalarAsync().ConfigureAwait(false);
+    }
+
+    private static string Query(CacheOperation operation) => operation.Verb switch
+    {
+        "put" or "add" or "increment" => "write",
+        "get" or "forget" or "release" or "clear" => operation.Verb,
+        _ => throw new ArgumentException("Unknown cache operation.", nameof(operation)),
+    };
+
+    private static string Sql(string name) => Statements.GetOrAdd(name, static resource =>
+    {
+        var type = typeof(CacheStore);
+        using var stream = type.Assembly.GetManifestResourceStream(type, resource + ".sql");
+        using var reader = new StreamReader(stream!);
+        return reader.ReadToEnd();
+    });
+}

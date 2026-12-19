@@ -1,9 +1,9 @@
-using Larasharp.Platform.Http;
-using Larasharp.Platform.Http.Exceptions;
-using Larasharp.Platform.Http.Middleware;
-using Larasharp.Platform.Http.Pagination;
-using Larasharp.Platform.Http.Routing;
-using Larasharp.Platform.Validation;
+using Larasharp.Framework.Http;
+using Larasharp.Framework.Http.Exceptions;
+using Larasharp.Framework.Http.Middleware;
+using Larasharp.Framework.Pagination;
+using Larasharp.Framework.Http.Routing;
+using Larasharp.Framework.Validation;
 using System.Threading.Channels;
 using Microsoft.AspNetCore.Http.HttpResults;
 
@@ -12,7 +12,7 @@ namespace Larasharp.Tests.Support.Http;
 /// <summary>Registers the test-only <c>/v1/test-*</c> routes. They exist only in the test host.</summary>
 internal static class Widgets
 {
-    public static ApiSetup Setup(Action<HttpOptions>? options = null, Action<IServiceCollection>? services = null) => new()
+    public static ApplicationBuilderOptions Setup(Action<HttpOptions>? options = null, Action<IServiceCollection>? services = null) => new()
     {
         Options = options,
         Services = collection =>
@@ -32,8 +32,8 @@ internal static class Widgets
     private static void Map(RouteGroupBuilder v1)
     {
         var widgets = v1.MapGroup("/test-widgets");
-        widgets.MapGet("/", (PageQuery page, WidgetStore store, Messages messages) =>
-            TypedResults.Ok(Page.Of(store.Ordered, widget => widget.Id, page, messages)));
+        widgets.MapGet("/", (PageQuery page, WidgetStore store, MessageCatalog messages) =>
+            TypedResults.Ok(PageFactory.Of(store.Ordered, widget => widget.Id, page, messages)));
         widgets.MapPost("/", Create).Idempotent();
         widgets.MapGet("/{widget:long:min(1)}", (long widget, WidgetStore store) => TypedResults.Ok(store.Find(widget)));
         widgets.MapPatch("/{widget:long:min(1)}", Update);

@@ -1,7 +1,7 @@
-using Larasharp.Platform.Support;
+using Larasharp.Framework.Support;
 using System.Globalization;
 
-namespace Larasharp.Platform.Logging;
+namespace Larasharp.Framework.Logging;
 
 public sealed class LogFiles(string directory, Clock clock) : IDisposable
 {

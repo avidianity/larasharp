@@ -18,12 +18,27 @@ Use `--max-jobs` or `--max-time` to bound the worker lifetime.
 The timeout, backoff, sleep, rest and maximum running time use seconds.
 The host creates a fresh dependency injection scope for each job.
 The host scans its assembly for jobs, notifications and listeners.
-Register scheduled jobs on the singleton `Schedule` in `app/Providers/JobServices.cs`.
+Register scheduled jobs on the singleton `Schedule` during application boot.
 
 ## Connections and drivers
 
 `QueueManager` is the `Queue` service.
-Build it from a `QueueSetup` that names connections, a default connection, a `JobRegistry`, a `TimeProvider` and an `IAtomicStore`.
+`QueueServiceProvider` includes every singleton `QueueConnection` registered in the service collection.
+Register an `IQueueDriver` implementation under a unique connection name from your service provider.
+
+```csharp
+services.AddSingleton<AuditDriver>();
+services.AddSingleton(provider => new QueueConnection("audit", provider.GetRequiredService<AuditDriver>())
+{
+    Queue = "invoices",
+    AfterCommit = true,
+});
+```
+
+Select the connection with `new DispatchOptions { Connection = "audit" }` or set `QUEUE_CONNECTION=audit` as the default.
+When Redis is the default queue, startup checks the configured connection.
+When Redis is a secondary queue, the queue driver connects on first use.
+For a standalone queue, build a `QueueManager` from a `QueueSetup` that names connections, a default connection, a `JobRegistry`, a `TimeProvider` and an `IAtomicStore`.
 
 | Driver | Class | Notes |
 | --- | --- | --- |
@@ -58,12 +73,12 @@ Payloads name types only through the `JobRegistry`, so a stored payload cannot l
 Laravel serializes the PHP object, including Eloquent models by ID.
 Here jobs carry plain JSON data, so a job should carry IDs and load fresh rows.
 
-## Dispatch, chains and batches
+## DispatchOptions, chains and batches
 
 ```csharp
-await queue.DispatchAsync(new SendReceipt { PaymentId = id }, new Dispatch { Queue = "mail", Delay = TimeSpan.FromMinutes(1) }, token);
-await queue.ChainAsync([new Import(), new Reindex()], new Dispatch(), onFailure: new NotifyImportFailed(), token);
-var batchId = await queue.BatchAsync(new BatchDispatch("exports", jobs) { Then = new ExportsDone() }, new Dispatch(), token);
+await queue.DispatchAsync(new SendReceipt { PaymentId = id }, new DispatchOptions { Queue = "mail", Delay = TimeSpan.FromMinutes(1) }, token);
+await queue.ChainAsync([new Import(), new Reindex()], new DispatchOptions(), onFailure: new NotifyImportFailed(), token);
+var batchId = await queue.BatchAsync(new BatchDispatch("exports", jobs) { Then = new ExportsDone() }, new DispatchOptions(), token);
 ```
 
 A chain stops at the first job that fails and dispatches its failure job.
@@ -74,7 +89,7 @@ Batches need a `DatabaseBatchStore`.
 
 ## Transactions
 
-`JobTransaction.RunAsync(dataSource, work, token)` opens an ambient PostgreSQL transaction.
+`DatabaseTransaction.RunAsync(dataSource, work, token)` opens an ambient PostgreSQL transaction.
 Inside it:
 
 - The `database` driver writes the job in the same transaction, so a rollback discards it.
@@ -147,13 +162,24 @@ A notification derives from `Notification`, picks channels in `Via`, and renders
 `Notifier.SendAsync` queues one `SendNotificationJob` per channel.
 Rendering formats dates in the recipient's IANA time zone.
 
-The transport comes from configuration through `NotificationTransports.Create`:
+`NotificationServiceProvider` registers `INotificationChannel` by channel name.
+Register another renderer with `services.AddKeyedSingleton<INotificationChannel, PagerChannel>("pager")` and return `"pager"` from `Via`.
+The worker sends the rendered `Delivery` to `INotificationTransport`.
+Mail deliveries also pass through `IMailTransport`, which accepts a plain `Email` independently of notifications.
+Text deliveries never reach the mail transport.
+
+`MAIL_MAILER` selects the built-in transports.
 
 - `log`, the default, logs the recipient, subject and rendered body without sending anything.
   Use synthetic data with this driver and keep sensitive content out of logs.
 - `array` keeps messages in memory for tests.
 
-Real delivery is not available yet, and any other driver name throws.
+Neither built-in driver sends real messages.
+Use `ArrayMailTransport.Sent` to inspect email and `ArrayTransport.SentTo<T>(recipient)` to inspect notifications.
+Register a singleton `MailFake` as `IMailTransport` to intercept direct email and mail notifications.
+Call `AssertSentTo(address)` or `AssertNothingSent()` on the fake.
+To intercept notifications before mail delivery, register a singleton `NotificationFake` as `INotificationTransport`.
+Run the worker or use the sync queue before calling `AssertSentTo<T>(recipient)`.
 
 ## Command handlers
 

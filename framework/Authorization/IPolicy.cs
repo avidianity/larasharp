@@ -1,4 +1,4 @@
-namespace Larasharp.Platform.Authorization;
+namespace Larasharp.Framework.Authorization;
 
 public interface IPolicy<in T>
 {

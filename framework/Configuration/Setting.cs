@@ -1,6 +1,6 @@
 using System.Collections.Frozen;
 
-namespace Larasharp.Platform.Configuration;
+namespace Larasharp.Framework.Configuration;
 
 public sealed class Setting<T> where T : notnull
 {

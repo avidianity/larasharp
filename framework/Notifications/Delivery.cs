@@ -1,4 +1,4 @@
-namespace Larasharp.Platform.Notifications;
+namespace Larasharp.Framework.Notifications;
 
 /// <summary>A rendered notification on its way to one channel.</summary>
 /// <param name="Notification">The notification's registered name.</param>

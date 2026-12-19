@@ -1,4 +1,4 @@
-namespace Larasharp.Platform.Notifications;
+namespace Larasharp.Framework.Notifications;
 
 /// <summary>A rendered email.</summary>
 /// <param name="Subject">The subject.</param>

@@ -1,4 +1,4 @@
-namespace Larasharp.Platform.Queue.Locks;
+namespace Larasharp.Framework.Queue.Locks;
 
 /// <summary>
 /// Locks, counters and signals shared by workers and schedulers.

@@ -24,8 +24,8 @@
   "testPackages": ["xunit.v3", "Testcontainers.PostgreSql"],
   "projects": {
     "tools/release/Release.csproj": {"references": []},
-    "framework/Larasharp.Platform.csproj": {"references": []},
-    "app/Larasharp.Host.csproj": {"references": ["framework/Larasharp.Platform.csproj"]},
-    "tests/Larasharp.Tests.csproj": {"references": ["app/Larasharp.Host.csproj"]}
+    "framework/Larasharp.Framework.csproj": {"references": []},
+    "app/Larasharp.App.csproj": {"references": ["framework/Larasharp.Framework.csproj"]},
+    "tests/Larasharp.Tests.csproj": {"references": ["app/Larasharp.App.csproj"]}
   }
 }

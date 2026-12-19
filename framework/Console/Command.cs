@@ -1,4 +1,4 @@
-namespace Larasharp.Platform.Console;
+namespace Larasharp.Framework.Console;
 
 internal sealed class Command
 {

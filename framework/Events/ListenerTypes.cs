@@ -1,6 +1,6 @@
 using System.Reflection;
 
-namespace Larasharp.Platform.Events;
+namespace Larasharp.Framework.Events;
 
 internal static class ListenerTypes
 {

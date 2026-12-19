@@ -1,7 +1,7 @@
-using Larasharp.Platform.Queue.Locks;
+using Larasharp.Framework.Queue.Locks;
 using System.Text.Json.Serialization;
 
-namespace Larasharp.Platform.Queue;
+namespace Larasharp.Framework.Queue;
 
 /// <summary>
 /// The stored form of a job, like Laravel's queue payload.

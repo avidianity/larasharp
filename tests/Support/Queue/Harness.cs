@@ -1,11 +1,11 @@
-using Larasharp.Platform.Bootstrap;
-using Larasharp.Platform.Database;
-using Larasharp.Platform.Queue;
-using Larasharp.Platform.Queue.Batches;
-using Larasharp.Platform.Queue.Drivers;
-using Larasharp.Platform.Queue.Failures;
-using Larasharp.Platform.Queue.Locks;
-using Larasharp.Platform.Queue.Workers;
+using Larasharp.Framework.Bootstrap;
+using Larasharp.Framework.Database;
+using Larasharp.Framework.Queue;
+using Larasharp.Framework.Queue.Batches;
+using Larasharp.Framework.Queue.Drivers;
+using Larasharp.Framework.Queue.Failures;
+using Larasharp.Framework.Queue.Locks;
+using Larasharp.Framework.Queue.Workers;
 using Larasharp.Tests.Support.Database;
 using Npgsql;
 using StackExchange.Redis;
@@ -133,7 +133,7 @@ internal sealed class Harness : IAsyncDisposable
             return (long)(await command.ExecuteScalarAsync(Token).ConfigureAwait(true))!;
     }
 
-    public static async Task InsertOrderAsync(JobTransaction transaction, int id)
+    public static async Task InsertOrderAsync(DatabaseTransaction transaction, int id)
     {
         var command = new NpgsqlCommand("insert into orders (id) values (@id)", transaction.Connection, transaction.Transaction);
         await using (command.ConfigureAwait(true))

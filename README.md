@@ -1,7 +1,7 @@
 # larasharp
 
 A Laravel-inspired starter for .NET 11 APIs.
-Generate a standalone application with one executable, a platform library and a test project.
+Generate a standalone application with one executable, a framework library and a test project.
 
 Start locally without a database.
 Add PostgreSQL migrations, Redis caching or Azure Blob Storage through configuration.
@@ -34,21 +34,21 @@ Read the [runtime guide](docs/runtime.md) before enabling external services.
 
 ## Project layout
 
-Start with `app/Program.cs` for commands and `app/Bootstrap/Api.cs` for HTTP startup.
+Start with `app/Program.cs` for commands and `bootstrap/Application.cs` for HTTP startup.
 
 - `app/Modules` contains application features created by the [generators](docs/cli.md).
-- `app/Providers` registers services, jobs, listeners and scheduled work.
-- `routes/Http/ApiRoutes.cs` maps versioned endpoints and signed downloads.
-- `routes/Console/ConsoleRoutes.cs` registers command handlers.
-- `config` defines typed settings loaded from `.env`.
+- `app/Providers` registers application-specific services and overrides.
+- `routes/ApiRoutes.cs` maps versioned modules and endpoints.
+- `routes/ConsoleRoutes.cs` defines application schedules.
+- `config` loads typed settings from `.env`.
 - `framework` contains reusable HTTP, database, storage, queue and console code.
 - `database` contains PostgreSQL migrations and parameterized queries.
 - `lang/en` contains messages for HTTP responses, validation and commands.
 - `storage` holds runtime files and logs.
 - `tests` separates feature, integration and unit tests from shared test helpers.
 
-The host references the platform library.
-The platform library has no project dependencies.
+The host references the framework library.
+The framework library has no project dependencies.
 The test project references the host.
 
 The generated application owns its source and builds independently of this checkout.

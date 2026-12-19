@@ -1,7 +1,7 @@
-using Larasharp.Platform.Database;
-using Larasharp.Platform.Queue;
-using Larasharp.Platform.Queue.Drivers;
-using Larasharp.Platform.Queue.Workers;
+using Larasharp.Framework.Database;
+using Larasharp.Framework.Queue;
+using Larasharp.Framework.Queue.Drivers;
+using Larasharp.Framework.Queue.Workers;
 using Larasharp.Tests.Support.Queue;
 using Xunit;
 
@@ -20,14 +20,14 @@ public sealed class TransactionTests
     {
         var queue = harness.Manager(afterCommit: afterCommit);
         var source = harness.DataSource!;
-        await JobTransaction.RunAsync(source, async transaction =>
+        await DatabaseTransaction.RunAsync(source, async transaction =>
         {
             await Harness.InsertOrderAsync(transaction, 1).ConfigureAwait(true);
             await queue.DispatchAsync(new UniqueJob { Key = "receipt-1" }, Token).ConfigureAwait(true);
         }, Token).ConfigureAwait(true);
         Assert.Equal(1, await harness.CountOrdersAsync().ConfigureAwait(true));
         Assert.Equal(1, await queue.SizeAsync(null, null, Token).ConfigureAwait(true));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => JobTransaction.RunAsync(source, async transaction =>
+        await Assert.ThrowsAsync<InvalidOperationException>(() => DatabaseTransaction.RunAsync(source, async transaction =>
         {
             await Harness.InsertOrderAsync(transaction, 2).ConfigureAwait(true);
             await queue.DispatchAsync(new UniqueJob { Key = "receipt-2" }, Token).ConfigureAwait(true);
@@ -43,7 +43,7 @@ public sealed class TransactionTests
     public Task WaitsForTheCommitBeforePushingToRedis() => Harness.RunAsync(Harness.Redis, async harness =>
     {
         var queue = harness.Manager();
-        await JobTransaction.RunAsync(harness.DataSource!, async _ =>
+        await DatabaseTransaction.RunAsync(harness.DataSource!, async _ =>
         {
             await queue.DispatchAsync(new RecordJob { Name = "after" }, Token).ConfigureAwait(true);
             Assert.Equal(0, await queue.SizeAsync(null, null, Token).ConfigureAwait(true));
@@ -69,7 +69,7 @@ public sealed class TransactionTests
     public Task RunsSyncJobsInlineAndDiscardsNullJobs() => Harness.RunAsync(Harness.Sync, async harness =>
     {
         var queue = harness.Manager();
-        await queue.ChainAsync([new RecordJob { Name = "a" }, new RecordJob { Name = "b" }], new Dispatch(), null, Token).ConfigureAwait(true);
+        await queue.ChainAsync([new RecordJob { Name = "a" }, new RecordJob { Name = "b" }], new DispatchOptions(), null, Token).ConfigureAwait(true);
         Assert.Equal(["a:1", "b:1"], harness.Journal.Entries);
         var failure = await Assert.ThrowsAsync<InvalidOperationException>(
             () => queue.DispatchAsync(new FlakyJob { Name = "s" }, Token)).ConfigureAwait(true);

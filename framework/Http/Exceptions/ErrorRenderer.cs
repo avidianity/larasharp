@@ -3,11 +3,11 @@ using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http.Json;
 using Microsoft.Extensions.Options;
 
-namespace Larasharp.Platform.Http.Exceptions;
+namespace Larasharp.Framework.Http.Exceptions;
 
 /// <summary>The one place that writes error responses, for exceptions and for empty error statuses.</summary>
 internal sealed class ErrorRenderer(
-    Messages messages,
+    MessageCatalog messages,
     ErrorReporter reporter,
     IHostEnvironment environment,
     IOptions<JsonOptions> json) : IExceptionHandler

@@ -1,11 +1,22 @@
 # Cache and storage drivers
 
-Construct one `DriverSelection` per application or isolated test scope.
-Pass the configured default store and disk names to its constructor.
-Set `Database`, `Redis`, `Container` and `LocalDirectory` only for configured drivers.
-The caller owns client lifetimes.
-Missing clients and unknown names raise `InvalidOperationException`.
-Use `Store(name)` or `Disk(name)` to override a default.
+Inject `CacheStore` and `StorageDisk` for the defaults selected by `CACHE_STORE` and `FILESYSTEM_DISK`.
+Inject `CacheManager` or `FilesystemManager` to select a named driver.
+The managers use the scoped clock and share each named driver within one application.
+Unknown names and missing dependencies raise `InvalidOperationException`.
+
+```csharp
+services.AddCacheDriver<ArrayCache>("scratch");
+services.AddFilesystemDriver<MemoryStorage>("uploads");
+```
+
+Use `cache.Store("scratch")` and `files.Disk("uploads")` in a service that receives both managers.
+Register a custom `ICacheDriver` or `IFilesystemDriver` the same way.
+Use only singleton-safe dependencies in driver constructors.
+The providers call `IInitializable.InitializeAsync` during boot for default drivers that implement it.
+Initialize any additional named driver that requires setup before using it.
+Each application gets independent in-memory drivers.
+Register `ArrayCache` or `MemoryStorage` under the configured name to replace a default during testing.
 
 ## Cache
 
@@ -14,7 +25,12 @@ All operations use that scope.
 Use an independent `ArrayCache` per test.
 The `null` driver discards writes, returns misses and zero increments, and never grants locks.
 
-Run `PostgresCache.InitializeAsync()` during setup before using the `database` store.
+A custom cache driver receives a `CacheOperation` with a scoped key, verb, value and Unix millisecond timestamps.
+Return the stored value for successful reads, writes and removals.
+Return null for misses, failed conditional operations and clears.
+Implement `add`, `increment` and owner-checked `release` atomically.
+
+The cache provider initializes PostgreSQL when `database` is the default store.
 PostgreSQL stores values and leases in the unlogged `framework.cache_entries` table.
 Schedule `PruneAsync(now)` to reclaim expired rows across scopes.
 The `redis` store requires Redis 7.4 or newer with hash field expiration and scripting.
@@ -36,7 +52,10 @@ Keep durable invariants in the system of record.
 ## Storage
 
 Construct `StorageDisk` with a backend, a distinct HTTPS directory URL ending in a slash, a random per-disk key of at least 32 bytes and a UTC clock delegate.
-Use `MemoryStorage` as an isolated fake.
+Only the default disk has a built-in download route.
+Named disks use separate signing keys.
+Provide a distinct origin and route before serving files from another disk.
+Custom drivers must enforce `publicOnly` on reads, even when the caller knows a private path.
 Use `GeneratePath` for new objects.
 Paths accept ASCII letters, digits, dots, underscores and hyphens in slash-separated segments.
 Empty segments and dot traversal are invalid.
@@ -58,6 +77,22 @@ Prevent shared caching of private responses.
 Replacing an object preserves unexpired links to that path.
 Use a fresh generated path to avoid reusing links.
 Never expose the unrestricted `GetAsync` method through the public route.
+
+## Readiness
+
+The `filesystem` check probes only the default disk and requests cancellation after five seconds.
+Local storage checks that its root exists and is not a link.
+It does not create temporary files or test write permissions.
+Azure checks whether the container exists.
+Custom drivers can implement `IHealthCheck` to participate.
+Drivers without a probe pass readiness when they resolve successfully.
+
+## Fakes
+
+Register `CacheFake` or `FilesystemFake` under the configured name, then resolve the same keyed instance for assertions.
+`CacheFake.AssertPut(key, value)` checks write history, even after expiry or removal.
+Use `AssertForgotten(key)` for forget requests and `AssertNothingPut()` for absence of puts.
+`FilesystemFake.AssertExistsAsync(path)` and `AssertMissingAsync(path)` check current file state.
 
 ## Contract tests
 

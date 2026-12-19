@@ -1,6 +1,6 @@
-using Larasharp.Platform.Http.Exceptions;
+using Larasharp.Framework.Http.Exceptions;
 
-namespace Larasharp.Platform.Http.Middleware;
+namespace Larasharp.Framework.Http.Middleware;
 
 /// <summary>Runs an idempotent action once, captures its response, and replays stored responses.</summary>
 internal static class IdempotentResponse
@@ -56,7 +56,7 @@ internal static class IdempotentResponse
 
         if (replayed)
         {
-            context.Response.Headers[Idempotency.ReplayedHeader] = "true";
+            context.Response.Headers[IdempotencyMiddleware.ReplayedHeader] = "true";
         }
 
         return context.Response.Body.WriteAsync(response.Body, context.RequestAborted).AsTask();

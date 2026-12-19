@@ -1,6 +1,6 @@
 using System.Text.Json.Nodes;
 
-namespace Larasharp.Platform.OpenApi;
+namespace Larasharp.Framework.OpenApi;
 
 /// <summary>
 /// Finds breaking changes between a released contract and the current one.

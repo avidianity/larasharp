@@ -1,4 +1,4 @@
-using Larasharp.Platform.OpenApi;
+using Larasharp.Framework.OpenApi;
 using System.Text.Json.Nodes;
 
 namespace Larasharp.Tests.Support.OpenApi;

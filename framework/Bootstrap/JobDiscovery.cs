@@ -1,9 +1,9 @@
-using Larasharp.Platform.Events;
-using Larasharp.Platform.Notifications;
-using Larasharp.Platform.Queue;
+using Larasharp.Framework.Events;
+using Larasharp.Framework.Notifications;
+using Larasharp.Framework.Queue;
 using System.Reflection;
 
-namespace Larasharp.Platform.Bootstrap;
+namespace Larasharp.Framework.Bootstrap;
 
 public static class JobDiscovery
 {

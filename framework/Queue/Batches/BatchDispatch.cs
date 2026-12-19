@@ -1,4 +1,4 @@
-namespace Larasharp.Platform.Queue.Batches;
+namespace Larasharp.Framework.Queue.Batches;
 
 /// <summary>A batch to dispatch, with jobs dispatched as its callbacks.</summary>
 /// <param name="Name">The batch name.</param>

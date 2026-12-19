@@ -1,14 +1,14 @@
-namespace Larasharp.Platform.Console;
+namespace Larasharp.Framework.Console;
 
-internal sealed class Arguments
+public sealed class Arguments
 {
     private readonly Dictionary<string, List<string>> values = new(StringComparer.Ordinal);
 
-    internal string? Get(string name) => values.TryGetValue(name, out var items) ? items[0] : null;
+    public string? Get(string name) => values.TryGetValue(name, out var items) ? items[0] : null;
 
-    internal IReadOnlyList<string> All(string name) => values.TryGetValue(name, out var items) ? items : [];
+    public IReadOnlyList<string> All(string name) => values.TryGetValue(name, out var items) ? items : [];
 
-    internal bool Has(string name) => values.ContainsKey(name);
+    public bool Has(string name) => values.ContainsKey(name);
 
     internal void Add(string name, string value, bool multiple = false)
     {

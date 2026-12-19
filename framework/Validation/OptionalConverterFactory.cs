@@ -1,13 +1,12 @@
-using Larasharp.Platform.Validation.Generic;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace Larasharp.Platform.Validation;
+namespace Larasharp.Framework.Validation;
 
 /// <summary>Reads and writes <see cref="Optional{T}"/> as its plain value.</summary>
 internal sealed class OptionalConverterFactory : JsonConverterFactory
 {
-    public override bool CanConvert(Type typeToConvert) => Optional.IsOptional(typeToConvert);
+    public override bool CanConvert(Type typeToConvert) => OptionalType.IsOptional(typeToConvert);
 
     public override JsonConverter? CreateConverter(Type typeToConvert, JsonSerializerOptions options) =>
         (JsonConverter?)Activator.CreateInstance(typeof(OptionalConverter<>).MakeGenericType(typeToConvert.GetGenericArguments()[0]));

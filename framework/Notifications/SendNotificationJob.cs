@@ -1,6 +1,6 @@
-using Larasharp.Platform.Queue;
+using Larasharp.Framework.Queue;
 
-namespace Larasharp.Platform.Notifications;
+namespace Larasharp.Framework.Notifications;
 
 /// <summary>Renders a notification for one channel and hands it to the configured transport.</summary>
 public sealed class SendNotificationJob : Job
@@ -24,20 +24,21 @@ public sealed class SendNotificationJob : Job
         var notification = (Notification)context.Runtime.Registry.Deserialize(Notification, Data);
         var format = new NotificationFormat(TimeZoneInfo.FindSystemTimeZoneById(Recipient.TimeZone));
         var transport = (INotificationTransport)context.Runtime.Create(typeof(INotificationTransport));
-        return transport.SendAsync(Render(notification, format), cancellationToken);
+        var channel = ResolveChannel(context.Runtime.Services);
+        return transport.SendAsync(channel.Render(notification, Recipient, format), cancellationToken);
     }
 
-    private Delivery Render(Notification notification, NotificationFormat format) => Channel switch
+    private INotificationChannel ResolveChannel(IServiceProvider? services)
     {
-        Notifications.Notification.Mail => Mail(notification.ToMail(Recipient, format)),
-        Notifications.Notification.Text => new Delivery(Notification, Channel, Recipient, Route(Recipient.Phone), "",
-            notification.ToText(Recipient, format).Body),
-        _ => throw new NotSupportedException($"Unknown notification channel {Channel}."),
-    };
+        if (services is IKeyedServiceProvider && services.GetKeyedService<INotificationChannel>(Channel) is { } channel)
+            return channel;
 
-    private Delivery Mail(MailMessage message) =>
-        new(Notification, Channel, Recipient, Route(Recipient.Email), message.Subject, message.Body);
-
-    private string Route(string? address) =>
-        address ?? throw new InvalidOperationException($"Recipient {Recipient.Id} has no {Channel} address.");
+        // Standalone queues may supply only an INotificationTransport.
+        return Channel switch
+        {
+            Notifications.Notification.Mail => NotificationChannel.Mail,
+            Notifications.Notification.Text => NotificationChannel.Text,
+            _ => throw new NotSupportedException($"Unknown notification channel {Channel}."),
+        };
+    }
 }

@@ -1,6 +1,6 @@
 using System.Text.Json.Nodes;
 
-namespace Larasharp.Platform.OpenApi;
+namespace Larasharp.Framework.OpenApi;
 
 /// <summary>
 /// Fails every request input without a bound: a string without <c>maxLength</c>, an array without <c>maxItems</c>,

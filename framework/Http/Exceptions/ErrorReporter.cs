@@ -2,7 +2,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics.Metrics;
 using Microsoft.Extensions.Options;
 
-namespace Larasharp.Platform.Http.Exceptions;
+namespace Larasharp.Framework.Http.Exceptions;
 
 /// <summary>
 /// Reports every 5xx to the log once per window for identical errors, and counts 401 and 403 responses.

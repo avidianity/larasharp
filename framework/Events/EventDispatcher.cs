@@ -1,6 +1,6 @@
-using Larasharp.Platform.Queue;
+using Larasharp.Framework.Queue;
 
-namespace Larasharp.Platform.Events;
+namespace Larasharp.Framework.Events;
 
 /// <summary>
 /// The <c>Event</c> service. Listener discovery happens once at startup; the C# <c>event</c> keyword is not used.
@@ -39,7 +39,7 @@ public sealed class EventDispatcher : IEventDispatcher
         foreach (var entry in entries)
         {
             if (entry.Queued)
-                await queue.DispatchAsync(QueuedListenerJob.For(queue.Runtime.Registry, entry, value), new Dispatch { AfterCommit = true }, cancellationToken)
+                await queue.DispatchAsync(QueuedListenerJob.For(queue.Runtime.Registry, entry, value), new DispatchOptions { AfterCommit = true }, cancellationToken)
                     .ConfigureAwait(false);
             else
                 await ListenerTypes.InvokeAsync(queue.Runtime.Create(entry.Listener), entry.Event, value, cancellationToken)

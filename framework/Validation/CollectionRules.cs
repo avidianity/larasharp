@@ -1,7 +1,7 @@
 using System.Collections;
 using FluentValidation;
 
-namespace Larasharp.Platform.Validation;
+namespace Larasharp.Framework.Validation;
 
 /// <summary>Collection rules that FluentValidation does not ship.</summary>
 internal static class CollectionRules

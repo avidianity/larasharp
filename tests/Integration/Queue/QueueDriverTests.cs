@@ -1,6 +1,6 @@
-using Larasharp.Platform.Queue;
-using Larasharp.Platform.Queue.Batches;
-using Larasharp.Platform.Queue.Workers;
+using Larasharp.Framework.Queue;
+using Larasharp.Framework.Queue.Batches;
+using Larasharp.Framework.Queue.Workers;
 using Larasharp.Tests.Support.Queue;
 using Xunit;
 
@@ -34,10 +34,10 @@ public sealed class QueueDriverTests
     [Theory, MemberData(nameof(Harness.Durable), MemberType = typeof(Harness))]
     public Task HonorsPriorityAndDelay(string driver) => Harness.QueueAsync(driver, async (harness, queue) =>
     {
-        await queue.DispatchAsync(new RecordJob { Name = "later" }, new Dispatch { Queue = "high", Delay = TimeSpan.FromMinutes(1) }, Token)
+        await queue.DispatchAsync(new RecordJob { Name = "later" }, new DispatchOptions { Queue = "high", Delay = TimeSpan.FromMinutes(1) }, Token)
             .ConfigureAwait(true);
-        await queue.DispatchAsync(new RecordJob { Name = "low" }, new Dispatch { Queue = "low" }, Token).ConfigureAwait(true);
-        await queue.DispatchAsync(new RecordJob { Name = "high" }, new Dispatch { Queue = "high" }, Token).ConfigureAwait(true);
+        await queue.DispatchAsync(new RecordJob { Name = "low" }, new DispatchOptions { Queue = "low" }, Token).ConfigureAwait(true);
+        await queue.DispatchAsync(new RecordJob { Name = "high" }, new DispatchOptions { Queue = "high" }, Token).ConfigureAwait(true);
         var worker = new Worker(queue, new WorkerOptions { Queues = ["high", "low"] });
         Assert.Equal([JobOutcome.Succeeded, JobOutcome.Succeeded, JobOutcome.None], await Harness.StepsAsync(worker, 3).ConfigureAwait(true));
         Assert.Equal(["high:1", "low:1"], harness.Journal.Entries);
@@ -76,8 +76,8 @@ public sealed class QueueDriverTests
     [Theory, MemberData(nameof(Harness.Durable), MemberType = typeof(Harness))]
     public Task RunsChainsInOrderAndStopsAtAFailure(string driver) => Harness.QueueAsync(driver, async (harness, queue) =>
     {
-        await queue.ChainAsync([new RecordJob { Name = "a" }, new RecordJob { Name = "b" }], new Dispatch(), null, Token).ConfigureAwait(true);
-        await queue.ChainAsync([new FlakyJob { Name = "x", MaxTries = 1 }, new RecordJob { Name = "never" }], new Dispatch(),
+        await queue.ChainAsync([new RecordJob { Name = "a" }, new RecordJob { Name = "b" }], new DispatchOptions(), null, Token).ConfigureAwait(true);
+        await queue.ChainAsync([new FlakyJob { Name = "x", MaxTries = 1 }, new RecordJob { Name = "never" }], new DispatchOptions(),
             new RecordJob { Name = "caught" }, Token).ConfigureAwait(true);
         await DrainAsync(new Worker(queue, new WorkerOptions())).ConfigureAwait(true);
         Assert.Equal(["a:1", "x:1", "failed:x:x broke", "b:1", "caught:1"], harness.Journal.Entries);
@@ -90,12 +90,12 @@ public sealed class QueueDriverTests
         {
             Then = new RecordJob { Name = "then" },
             Finally = new RecordJob { Name = "finally" },
-        }, new Dispatch(), Token).ConfigureAwait(true);
+        }, new DispatchOptions(), Token).ConfigureAwait(true);
         var bad = await queue.BatchAsync(new BatchDispatch("bad", [new FlakyJob { Name = "bad", MaxTries = 1 }, new ControlJob()])
         {
             Then = new RecordJob { Name = "never" },
             Catch = new RecordJob { Name = "catch" },
-        }, new Dispatch(), Token).ConfigureAwait(true);
+        }, new DispatchOptions(), Token).ConfigureAwait(true);
         await DrainAsync(new Worker(queue, new WorkerOptions())).ConfigureAwait(true);
         var finished = await queue.Batches!.FindAsync(good, Token).ConfigureAwait(true);
         Assert.Equal((0, 0), (finished!.PendingJobs, finished.FailedJobs));

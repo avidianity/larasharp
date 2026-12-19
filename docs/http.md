@@ -5,16 +5,16 @@ The model is Laravel's API style, adapted to ASP.NET Core minimal APIs.
 
 ## Pipeline
 
-`Api.Create` registers the framework with `AddHttpFramework` and builds the pipeline with `UseHttpFramework`.
+`Application.Create` registers the HTTP providers and builds the pipeline with `UseHttpFramework`.
 Requests pass through these steps in order:
 
 1. `RequestContext` gives the request a new UUID v7 ID and adds `X-Request-Id` and the version header to every response.
 2. The exception handler and status code pages turn every failure into the standard error body.
 3. Routing picks the endpoint.
-4. `Throttling` applies the route's named limiter.
+4. `ThrottleMiddleware` applies the route's named limiter.
 5. Opted-in idempotent requests keep their body readable for fingerprinting.
 6. On `/v1` routes, `RequestValidation` runs each input's validator before the handler.
-7. `Idempotency` replays or records the response, then the handler runs.
+7. `IdempotencyMiddleware` replays or records the response, then the handler runs.
 
 Register authentication and authorization between routing and the limiter when adding protected routes.
 
@@ -46,7 +46,7 @@ A 500 says `Server Error`; only the `Development` environment adds `exception`, 
 Every 5xx is logged with route and request ID, and identical errors are logged once per `ErrorReportWindow`.
 401 and 403 responses increment the `http.server.denials` counter on the `Larasharp.Http` meter.
 
-## Messages
+## MessageCatalog
 
 User-facing text lives in JSON files under `lang/en`, and code uses keys such as `http.not_found`.
 `http.json` holds error and contract command messages, and `http-validation.json` holds validation messages.
@@ -74,7 +74,7 @@ List endpoints take `PageQuery` and return `Page<T>`, which writes records under
 
 `per_page` defaults to 50 and is capped at 100.
 Cursors are opaque, and a malformed cursor fails with 422.
-Build pages with `Page.From` from rows fetched in key order, or `Page.Of` for an in-memory sequence.
+Build pages with `PageFactory.From` from rows fetched in key order, or `PageFactory.Of` for an in-memory sequence.
 
 A `PATCH` field of type `Optional<T>` tells an absent field from `null`.
 Write its rules against `.Value` with `.When(x => x.Field.IsSet)`; the contract still shows their bounds.

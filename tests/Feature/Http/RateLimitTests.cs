@@ -1,5 +1,5 @@
-using Larasharp.Platform.Http;
-using Larasharp.Platform.Http.Middleware;
+using Larasharp.Framework.Http;
+using Larasharp.Framework.Http.Middleware;
 using Larasharp.Tests.Support.Http;
 using System.Net;
 using System.Security.Claims;
@@ -27,8 +27,8 @@ public sealed class RateLimitTests
         for (var attempt = 0; attempt < 3; attempt++)
         {
             using var response = await api.GetPathAsync("/health");
-            remaining.Add(response.Headers.GetValues(Throttling.RemainingHeader).Single());
-            Assert.Equal("3", response.Headers.GetValues(Throttling.LimitHeader).Single());
+            remaining.Add(response.Headers.GetValues(ThrottleMiddleware.RemainingHeader).Single());
+            Assert.Equal("3", response.Headers.GetValues(ThrottleMiddleware.LimitHeader).Single());
         }
 
         using var refused = await api.GetPathAsync("/v1/test-widgets");
@@ -37,7 +37,7 @@ public sealed class RateLimitTests
         Assert.Equal(HttpStatusCode.TooManyRequests, refused.StatusCode);
         Assert.Equal("too_many_requests", body["code"]?.GetValue<string>());
         Assert.InRange(int.Parse(refused.Headers.GetValues("Retry-After").Single(), System.Globalization.CultureInfo.InvariantCulture), 1, 60);
-        Assert.Equal("0", refused.Headers.GetValues(Throttling.RemainingHeader).Single());
+        Assert.Equal("0", refused.Headers.GetValues(ThrottleMiddleware.RemainingHeader).Single());
     }
 
     [Fact]
@@ -49,7 +49,7 @@ public sealed class RateLimitTests
         using var second = await api.SendJsonAsync(HttpMethod.Post, "/v1/test-sign-ins");
         using var other = await api.GetPathAsync("/health");
         Assert.Equal((HttpStatusCode.NoContent, HttpStatusCode.TooManyRequests), (first.StatusCode, second.StatusCode));
-        Assert.Equal("1", second.Headers.GetValues(Throttling.LimitHeader).Single());
+        Assert.Equal("1", second.Headers.GetValues(ThrottleMiddleware.LimitHeader).Single());
         Assert.Equal(HttpStatusCode.OK, other.StatusCode);
     }
 

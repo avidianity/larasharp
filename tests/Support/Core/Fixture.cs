@@ -1,7 +1,7 @@
-using Larasharp.Platform.Authorization;
-using Larasharp.Platform.Configuration;
-using Larasharp.Platform.Logging;
-using Larasharp.Platform.Support;
+using Larasharp.Framework.Authorization;
+using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Logging;
+using Larasharp.Framework.Support;
 using System.Security.AccessControl;
 using System.Security.Principal;
 

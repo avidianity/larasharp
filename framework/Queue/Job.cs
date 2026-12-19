@@ -1,4 +1,4 @@
-namespace Larasharp.Platform.Queue;
+namespace Larasharp.Framework.Queue;
 
 /// <summary>
 /// A unit of queued work, like a Laravel job class.

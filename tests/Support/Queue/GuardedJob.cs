@@ -1,5 +1,5 @@
-using Larasharp.Platform.Queue;
-using Larasharp.Platform.Queue.Middleware;
+using Larasharp.Framework.Queue;
+using Larasharp.Framework.Queue.Middleware;
 
 namespace Larasharp.Tests.Support.Queue;
 

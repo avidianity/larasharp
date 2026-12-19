@@ -1,4 +1,4 @@
-namespace Larasharp.Platform.Queue.Batches;
+namespace Larasharp.Framework.Queue.Batches;
 
 /// <summary>A batch of jobs, as stored in <c>job_batches</c>.</summary>
 /// <param name="Id">The batch ID.</param>

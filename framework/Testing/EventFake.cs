@@ -1,6 +1,6 @@
-using Larasharp.Platform.Events;
+using Larasharp.Framework.Events;
 
-namespace Larasharp.Platform.Testing;
+namespace Larasharp.Framework.Testing;
 
 /// <summary>Records dispatched events instead of running listeners, like Laravel's <c>Event::fake()</c>.</summary>
 public sealed class EventFake : IEventDispatcher

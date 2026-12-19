@@ -1,12 +1,12 @@
-using Larasharp.Platform.Queue;
+using Larasharp.Framework.Queue;
 using System.Globalization;
 
-namespace Larasharp.Platform.Scheduling;
+namespace Larasharp.Framework.Scheduling;
 
 /// <summary>One scheduled job with its frequency and constraints.</summary>
 public sealed class ScheduledJob
 {
-    internal ScheduledJob(Job job, Dispatch options)
+    internal ScheduledJob(Job job, DispatchOptions options)
     {
         Job = job;
         Options = options;
@@ -27,7 +27,7 @@ public sealed class ScheduledJob
 
     internal Job Job { get; }
 
-    internal Dispatch Options { get; }
+    internal DispatchOptions Options { get; }
 
     /// <summary>Sets a cron expression.</summary>
     /// <param name="expression">The five-field expression.</param>

@@ -1,4 +1,4 @@
-namespace Larasharp.Platform.Queue.Workers;
+namespace Larasharp.Framework.Queue.Workers;
 
 /// <summary>Worker settings matching the options of Laravel's <c>queue:work</c>.</summary>
 public sealed record WorkerOptions

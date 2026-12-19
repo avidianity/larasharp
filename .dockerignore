@@ -3,6 +3,8 @@
 !app/*.csproj
 !app/packages.lock.json
 !app/**/*.cs
+!bootstrap/**/*.cs
+!framework/**/*.stub
 !config/**/*.cs
 !routes/**/*.cs
 !Directory.Build.props

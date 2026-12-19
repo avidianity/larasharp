@@ -1,0 +1,21 @@
+using Xunit;
+
+namespace Larasharp.Tests.Feature.Modules.{{module}};
+
+public sealed class {{name}}Tests
+{
+    [Fact]
+    public void ReturnsSuccess() => Assert.Fail(nameof(ReturnsSuccess));
+
+    [Fact]
+    public void InvalidInputReturns422() => Assert.Fail(nameof(InvalidInputReturns422));
+
+    [Fact]
+    public void MissingTokenReturns401() => Assert.Fail(nameof(MissingTokenReturns401));
+
+    [Fact]
+    public void MissingPermissionReturns403() => Assert.Fail(nameof(MissingPermissionReturns403));
+
+    [Fact]
+    public void RejectsAnotherUsersRecord() => Assert.Fail(nameof(RejectsAnotherUsersRecord));
+}

@@ -1,4 +1,4 @@
-namespace Larasharp.Platform.Queue.Locks;
+namespace Larasharp.Framework.Queue.Locks;
 
 /// <summary>A counter value and the end of its window.</summary>
 /// <param name="Value">The count.</param>

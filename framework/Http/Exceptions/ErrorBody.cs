@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 
-namespace Larasharp.Platform.Http.Exceptions;
+namespace Larasharp.Framework.Http.Exceptions;
 
 /// <summary>
 /// The body of every error response: Laravel's <c>message</c>, a fixed <c>code</c>, and the <c>request_id</c>.

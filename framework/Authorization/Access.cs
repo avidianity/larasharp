@@ -1,6 +1,6 @@
 using System.Collections.Frozen;
 
-namespace Larasharp.Platform.Authorization;
+namespace Larasharp.Framework.Authorization;
 
 public sealed class Access(AccessActor actor, IGrants grants, IEnumerable<string> permissions)
 {

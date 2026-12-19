@@ -1,4 +1,5 @@
-using Larasharp.Platform.Console;
+using Larasharp.App.Console.Commands;
+using Larasharp.Framework.Console;
 using System.Globalization;
 using Xunit;
 
@@ -49,10 +50,27 @@ public sealed class CommandTests : IDisposable
     }
 
     [Theory]
+    [InlineData("queue:work", "{--stop-when-empty} {--once}")]
+    [InlineData("queue:prune-failed", "{--hours=24}")]
+    [InlineData("queue:retry", "{id}")]
+    [InlineData("make:migration", "{name}")]
+    public async Task ShowsRuntimeSignaturesWithoutLoadingConfiguration(string command, string parameter)
+    {
+        var line = CommandLine.Create(root.FullName);
+        RuntimeCommands.Register(line, root.FullName);
+        Assert.Equal(0, await line.RunAsync(["help", command], output, error));
+        Assert.Contains(parameter, output.ToString(), StringComparison.Ordinal);
+        Assert.Empty(root.GetFileSystemInfos());
+    }
+
+    [Theory]
     [InlineData("unknown")]
     [InlineData("help missing")]
     [InlineData("make:endpoint Demo")]
     [InlineData("make:module ../Demo")]
+    [InlineData("make:provider ../Demo")]
+    [InlineData("make:command AUX")]
+    [InlineData("make:job Demo ../../Outside")]
     [InlineData("make:module Con")]
     [InlineData("make:module Demo Extra")]
     [InlineData("make:module Demo --force")]
@@ -74,7 +92,7 @@ public sealed class CommandTests : IDisposable
     public void FindsProjectRootFromNestedDirectory()
     {
         var app = root.CreateSubdirectory("app");
-        using var project = File.Create(Path.Combine(app.FullName, "Larasharp.Host.csproj"));
+        using var project = File.Create(Path.Combine(app.FullName, "Larasharp.App.csproj"));
         var module = app.CreateSubdirectory("Modules/Demo");
         Assert.Equal(root.FullName, ProjectRoot.Find(module.FullName));
     }
@@ -87,26 +105,33 @@ public sealed class CommandTests : IDisposable
         Assert.Equal(0, await line.RunAsync(["make:event", "Demo", "Changed"], output, error));
         Assert.Equal(0, await line.RunAsync(["make:listener", "Demo", "Observe", "Changed"], output, error));
         Assert.Equal(0, await line.RunAsync(["make:endpoint", "Demo", "ReadItem"], output, error));
+        Assert.Equal(0, await line.RunAsync(["make:provider", "Payments"], output, error));
+        Assert.Equal(0, await line.RunAsync(["make:command", "ReadTotals"], output, error));
+        Assert.Equal(0, await line.RunAsync(["make:job", "Demo", "SyncTotals"], output, error));
         var files = root.GetFiles("*.cs", SearchOption.AllDirectories);
         string[] expected =
         [
-            "app/Modules/Demo/Actions/ReadItemHandler.cs",
+            "app/Console/Commands/ReadTotalsCommand.cs",
+            "app/Modules/Demo/Actions/ReadItemAction.cs",
             "app/Modules/Demo/DemoModule.cs",
             "app/Modules/Demo/Events/Changed.cs",
-            "app/Modules/Demo/Http/Requests/ReadItemRequest.cs",
-            "app/Modules/Demo/Http/Requests/ReadItemValidator.cs",
-            "app/Modules/Demo/Http/V1/ReadItem.cs",
+            "app/Modules/Demo/Http/V1/Endpoints/ReadItemEndpoint.cs",
+            "app/Modules/Demo/Http/V1/Requests/ReadItemRequest.cs",
+            "app/Modules/Demo/Http/V1/Validators/ReadItemValidator.cs",
+            "app/Modules/Demo/Jobs/SyncTotalsJob.cs",
             "app/Modules/Demo/Listeners/Observe.cs",
-            "tests/Feature/Demo/ReadItemTests.cs",
+            "app/Providers/PaymentsServiceProvider.cs",
+            "tests/Feature/Modules/Demo/ReadItemTests.cs",
         ];
         Assert.Equal(expected, files.Select(file => Path.GetRelativePath(root.FullName, file.FullName)
             .Replace(Path.DirectorySeparatorChar, '/')).Order(StringComparer.Ordinal));
         foreach (var file in files)
         {
             var folder = Path.GetRelativePath(root.FullName, file.DirectoryName!).Replace(Path.DirectorySeparatorChar, '.');
-            var project = folder.StartsWith("app.", StringComparison.Ordinal) ? "Larasharp.Host" : "Larasharp.Tests";
+            var project = folder.StartsWith("app.", StringComparison.Ordinal) ? "Larasharp.App" : "Larasharp.Tests";
             var expectedNamespace = project + folder[folder.IndexOf('.', StringComparison.Ordinal)..];
             var content = await File.ReadAllTextAsync(file.FullName, TestContext.Current.CancellationToken);
+            Assert.DoesNotContain("{{", content, StringComparison.Ordinal);
             Assert.Contains($"namespace {expectedNamespace};", content, StringComparison.Ordinal);
         }
         var tests = files.Single(file => file.Name == "ReadItemTests.cs");
@@ -115,10 +140,23 @@ public sealed class CommandTests : IDisposable
         Assert.Empty(error.ToString());
     }
 
+    [Theory]
+    [InlineData("make:endpoint OrderHistory ReadItem", "ReadItemEndpoint.cs", "/order-history/read-item/{id:guid}")]
+    [InlineData("make:command ReadTotals", "ReadTotalsCommand.cs", "app:read-totals")]
+    [InlineData("make:listener Demo Observe Changed", "Observe.cs", "IListener<Changed>")]
+    public async Task ExpandsNamesInGeneratedSources(string input, string fileName, string expected)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        Assert.Equal(0, await CommandLine.Create(root.FullName).RunAsync(input.Split(' '), output, error));
+        var file = Assert.Single(root.GetFiles(fileName, SearchOption.AllDirectories));
+        var content = await File.ReadAllTextAsync(file.FullName, TestContext.Current.CancellationToken);
+        Assert.Contains(expected, content, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task RejectsCollisionsBeforeWritingAnyFile()
     {
-        var folder = root.CreateSubdirectory(Path.Combine("tests", "Feature", "Demo"));
+        var folder = root.CreateSubdirectory(Path.Combine("tests", "Feature", "Modules", "Demo"));
         var path = Path.Combine(folder.FullName, "ReadItemTests.cs");
         await File.WriteAllTextAsync(path, "existing", TestContext.Current.CancellationToken);
         Assert.Equal(1, await CommandLine.Create(root.FullName).RunAsync(["make:endpoint", "Demo", "ReadItem"], output, error));

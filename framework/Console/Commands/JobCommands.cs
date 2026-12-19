@@ -1,11 +1,11 @@
-using Larasharp.Platform.Events;
-using Larasharp.Platform.Queue;
-using Larasharp.Platform.Queue.Failures;
-using Larasharp.Platform.Queue.Workers;
-using Larasharp.Platform.Scheduling;
+using Larasharp.Framework.Events;
+using Larasharp.Framework.Queue;
+using Larasharp.Framework.Queue.Failures;
+using Larasharp.Framework.Queue.Workers;
+using Larasharp.Framework.Scheduling;
 using System.Globalization;
 
-namespace Larasharp.Platform.Console.Commands;
+namespace Larasharp.Framework.Console.Commands;
 
 /// <summary>
 /// Handlers behind the queue, scheduler and event commands. The host parses arguments and calls these.

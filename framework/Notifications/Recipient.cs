@@ -1,4 +1,4 @@
-namespace Larasharp.Platform.Notifications;
+namespace Larasharp.Framework.Notifications;
 
 /// <summary>Who receives a notification, stored with the queued job.</summary>
 /// <param name="Id">A stable recipient ID.</param>

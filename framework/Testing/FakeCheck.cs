@@ -1,4 +1,4 @@
-namespace Larasharp.Platform.Testing;
+namespace Larasharp.Framework.Testing;
 
 internal static class FakeCheck
 {

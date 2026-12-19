@@ -1,7 +1,7 @@
-using Larasharp.Platform.Telemetry;
-using Larasharp.Platform.Config;
-using Larasharp.Platform.Configuration;
-using Larasharp.Platform.Logging;
+using Larasharp.Framework.Telemetry;
+using Larasharp.Framework.Config;
+using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Logging;
 using Larasharp.Tests.Support.Core;
 using System.Diagnostics;
 using Xunit;

@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
-namespace Larasharp.Platform.Http.Exceptions;
+namespace Larasharp.Framework.Http.Exceptions;
 
 /// <summary>Turns any exception that reaches the HTTP root into an <see cref="HttpException"/>.</summary>
 internal static partial class ErrorTranslation
@@ -11,7 +11,7 @@ internal static partial class ErrorTranslation
     public const string InvalidJsonKey = "http-validation.InvalidJson";
 
     /// <summary>Returns the HTTP error for an exception; anything unknown becomes a 500.</summary>
-    public static HttpException Translate(Exception exception, Messages messages) => exception switch
+    public static HttpException Translate(Exception exception, MessageCatalog messages) => exception switch
     {
         HttpException http => http,
         BadHttpRequestException { InnerException: JsonException json } => Json(json, messages),
@@ -23,7 +23,7 @@ internal static partial class ErrorTranslation
     public static string FieldKey(string path) =>
         Indexer().Replace(path, ".$1").TrimStart('$').TrimStart('.');
 
-    private static HttpException Json(JsonException json, Messages messages)
+    private static HttpException Json(JsonException json, MessageCatalog messages)
     {
         var field = FieldKey(json.Path ?? string.Empty);
         if (field.Length > 0 && UnknownProperty().IsMatch(json.Message))

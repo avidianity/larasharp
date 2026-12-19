@@ -1,5 +1,5 @@
-using Larasharp.Platform.Authorization;
+using Larasharp.Framework.Authorization;
 
-namespace Larasharp.Platform.Logging;
+namespace Larasharp.Framework.Logging;
 
 public sealed record LogContext(string RequestId, string Build, string ClientVersion, AccessActor? Actor);

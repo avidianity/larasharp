@@ -1,4 +1,4 @@
-namespace Larasharp.Platform.Queue.Workers;
+namespace Larasharp.Framework.Queue.Workers;
 
 /// <summary>
 /// The <c>queue:work</c> loop. It finishes the current job before honoring shutdown or a restart signal.

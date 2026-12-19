@@ -1,0 +1,3 @@
+namespace Larasharp.App.Modules.{{module}}.Http.V1.Requests;
+
+internal sealed record {{name}}Request(Guid Id);

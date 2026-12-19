@@ -1,7 +1,7 @@
-using Larasharp.Host.Bootstrap;
-using Larasharp.Platform.Http;
-using Larasharp.Platform.Http.Middleware;
-using Larasharp.Platform.Http.Routing;
+using Larasharp.App.Bootstrap;
+using Larasharp.Framework.Http;
+using Larasharp.Framework.Http.Middleware;
+using Larasharp.Framework.Http.Routing;
 using Larasharp.Tests.Support.Http;
 using System.Threading.Channels;
 using System.Net;
@@ -58,7 +58,7 @@ public sealed class HostPipelineTests
     public async Task AFailingDependencyStopsStartupBeforeTheServerListens()
     {
         var port = FreePort();
-        await using var app = Api.Create(["--Logging:LogLevel:Default=None"], Widgets.Setup(services: services =>
+        await using var app = Application.Create(["--Logging:LogLevel:Default=None"], Widgets.Setup(services: services =>
             services.AddHealthChecks().AddCheck("database", new SwitchCheck(healthy: false))));
         app.Urls.Add("http://127.0.0.1:" + port);
         var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => app.StartAsync(TestApi.Cancellation));
@@ -70,7 +70,7 @@ public sealed class HostPipelineTests
     [Fact]
     public async Task ARouteWithAnUnknownLimiterStopsStartup()
     {
-        await using var app = Api.Create(["--Logging:LogLevel:Default=None"], new ApiSetup
+        await using var app = Application.Create(["--Logging:LogLevel:Default=None"], new ApplicationBuilderOptions
         {
             Routes = v1 => v1.MapGet("/test-unknown", () => TypedResults.NoContent()).Throttle("missing"),
         });
@@ -81,7 +81,7 @@ public sealed class HostPipelineTests
     [Fact]
     public async Task ABodyWithoutAValidatorStopsStartup()
     {
-        await using var app = Api.Create(["--Logging:LogLevel:Default=None"], new ApiSetup
+        await using var app = Application.Create(["--Logging:LogLevel:Default=None"], new ApplicationBuilderOptions
         {
             Routes = v1 => v1.MapPost("/test-unvalidated", (Charge charge) => TypedResults.Ok(charge)),
         });

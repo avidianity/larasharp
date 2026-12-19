@@ -1,7 +1,7 @@
 using System.Data.Common;
 using Npgsql;
 
-namespace Larasharp.Platform.Queue.Failures;
+namespace Larasharp.Framework.Queue.Failures;
 
 /// <summary>Stores failed jobs in the PostgreSQL <c>failed_jobs</c> table.</summary>
 /// <param name="dataSource">The database.</param>
@@ -11,24 +11,24 @@ public sealed class DatabaseFailedJobStore(NpgsqlDataSource dataSource) : IFaile
     public Task LogAsync(FailedJob job, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(job);
-        return Sql.ExecuteAsync(dataSource, "failed_insert", cancellationToken,
+        return QueueSql.ExecuteAsync(dataSource, "failed_insert", cancellationToken,
             job.Id, job.Connection, job.Queue,
             PayloadJson.Write(job.Payload), job.Exception, job.FailedAt);
     }
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<FailedJob>> ListAsync(Guid? id, CancellationToken cancellationToken) =>
-        await Sql.ListAsync(dataSource, "failed_list", Read, cancellationToken, id).ConfigureAwait(false);
+        await QueueSql.ListAsync(dataSource, "failed_list", Read, cancellationToken, id).ConfigureAwait(false);
 
     /// <inheritdoc />
     public Task<int> ForgetAsync(Guid? id, CancellationToken cancellationToken) =>
-        Sql.ExecuteAsync(dataSource, "failed_forget", cancellationToken, id);
+        QueueSql.ExecuteAsync(dataSource, "failed_forget", cancellationToken, id);
 
     /// <inheritdoc />
     public Task<int> PruneAsync(DateTimeOffset before, CancellationToken cancellationToken) =>
-        Sql.ExecuteAsync(dataSource, "failed_prune", cancellationToken, before);
+        QueueSql.ExecuteAsync(dataSource, "failed_prune", cancellationToken, before);
 
     private static FailedJob Read(DbDataReader reader) => new(
         reader.GetGuid(0), reader.GetString(1), reader.GetString(2), PayloadJson.Read(reader.GetString(3)),
-        reader.GetString(4), Sql.Time(reader, 5));
+        reader.GetString(4), QueueSql.Time(reader, 5));
 }

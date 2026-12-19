@@ -1,5 +1,5 @@
 <Solution>
-  <Project Path="app/Larasharp.Host.csproj" />
-  <Project Path="framework/Larasharp.Platform.csproj" />
+  <Project Path="app/Larasharp.App.csproj" />
+  <Project Path="framework/Larasharp.Framework.csproj" />
   <Project Path="tests/Larasharp.Tests.csproj" />
 </Solution>

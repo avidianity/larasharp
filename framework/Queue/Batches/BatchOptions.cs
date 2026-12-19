@@ -1,4 +1,4 @@
-namespace Larasharp.Platform.Queue.Batches;
+namespace Larasharp.Framework.Queue.Batches;
 
 /// <summary>
 /// Batch callbacks. Laravel stores closures; here each callback is a job dispatched to the batch's connection.

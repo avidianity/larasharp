@@ -1,3 +1,3 @@
-namespace Larasharp.Platform.Support;
+namespace Larasharp.Framework.Support;
 
 public sealed record LegacyId<T>(int Value);

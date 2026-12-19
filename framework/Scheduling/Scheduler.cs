@@ -1,8 +1,8 @@
-using Larasharp.Platform.Queue;
-using Larasharp.Platform.Queue.Locks;
+using Larasharp.Framework.Queue;
+using Larasharp.Framework.Queue.Locks;
 using System.Globalization;
 
-namespace Larasharp.Platform.Scheduling;
+namespace Larasharp.Framework.Scheduling;
 
 /// <summary>Runs <c>schedule:run</c> and <c>schedule:work</c>: due jobs are pushed onto the queue, never run here.</summary>
 /// <param name="schedule">The schedule.</param>

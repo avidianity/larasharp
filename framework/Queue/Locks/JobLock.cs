@@ -1,4 +1,4 @@
-namespace Larasharp.Platform.Queue.Locks;
+namespace Larasharp.Framework.Queue.Locks;
 
 /// <summary>A lock held on behalf of a job until it finishes.</summary>
 /// <param name="Key">The lock key.</param>

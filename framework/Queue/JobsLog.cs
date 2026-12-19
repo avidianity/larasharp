@@ -1,6 +1,6 @@
-using Larasharp.Platform.Queue.Workers;
+using Larasharp.Framework.Queue.Workers;
 
-namespace Larasharp.Platform.Queue;
+namespace Larasharp.Framework.Queue;
 
 internal static partial class JobsLog
 {

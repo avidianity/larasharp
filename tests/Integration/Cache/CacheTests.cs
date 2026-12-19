@@ -1,4 +1,5 @@
-using Larasharp.Platform.Cache;
+using Larasharp.Framework.Cache;
+using Larasharp.Framework.Cache.Drivers;
 using Xunit;
 using Npgsql;
 using StackExchange.Redis;
@@ -50,7 +51,7 @@ public sealed class CacheTests
         Assert.Equal(0, await cache.IncrementAsync("key", ttl));
     }
 
-    private static async Task Contract(CacheBackend backend)
+    private static async Task Contract(ICacheDriver backend)
     {
         var now = DateTimeOffset.UnixEpoch;
         var scope = Guid.NewGuid().ToString();

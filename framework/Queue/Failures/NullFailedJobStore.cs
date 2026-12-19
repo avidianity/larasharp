@@ -1,4 +1,4 @@
-namespace Larasharp.Platform.Queue.Failures;
+namespace Larasharp.Framework.Queue.Failures;
 
 /// <summary>Discards failed jobs, like Laravel's <c>null</c> failed driver.</summary>
 public sealed class NullFailedJobStore : IFailedJobStore

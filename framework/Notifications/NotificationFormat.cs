@@ -1,6 +1,6 @@
 using System.Globalization;
 
-namespace Larasharp.Platform.Notifications;
+namespace Larasharp.Framework.Notifications;
 
 /// <summary>Formats values in the recipient's time zone.</summary>
 /// <param name="Zone">The time zone.</param>

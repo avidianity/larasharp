@@ -1,4 +1,4 @@
-using Larasharp.Platform.Queue;
+using Larasharp.Framework.Queue;
 
 namespace Larasharp.Tests.Support.Queue;
 

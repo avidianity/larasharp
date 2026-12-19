@@ -1,0 +1,14 @@
+using Larasharp.App.Modules.{{module}}.Events;
+using Larasharp.Framework.Events;
+
+namespace Larasharp.App.Modules.{{module}}.Listeners;
+
+internal sealed class {{name}} : IListener<{{event}}>
+{
+    public Task HandleAsync({{event}} message, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        cancellationToken.ThrowIfCancellationRequested();
+        throw new InvalidOperationException(nameof({{name}}));
+    }
+}

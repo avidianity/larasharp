@@ -1,4 +1,4 @@
-namespace Larasharp.Platform.Queue.Middleware;
+namespace Larasharp.Framework.Queue.Middleware;
 
 /// <summary>Releases the job when a shared limit is used up, like Laravel's <c>RateLimited</c>.</summary>
 /// <param name="key">The limiter key.</param>

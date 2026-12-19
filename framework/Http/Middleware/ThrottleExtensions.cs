@@ -1,4 +1,4 @@
-namespace Larasharp.Platform.Http.Middleware;
+namespace Larasharp.Framework.Http.Middleware;
 
 /// <summary>Route helpers for named limiters.</summary>
 internal static class ThrottleExtensions

@@ -1,4 +1,4 @@
-namespace Larasharp.Platform.Queue.Middleware;
+namespace Larasharp.Framework.Queue.Middleware;
 
 /// <summary>Releases the job while another job with the same key runs, like Laravel's <c>WithoutOverlapping</c>.</summary>
 /// <param name="key">The overlap key.</param>

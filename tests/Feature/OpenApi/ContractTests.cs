@@ -1,7 +1,7 @@
-using Larasharp.Host.Bootstrap;
-using Larasharp.Host.Console.Commands;
-using Larasharp.Platform.Http.Pagination;
-using Larasharp.Platform.OpenApi;
+using Larasharp.App.Bootstrap;
+using Larasharp.App.Console.Commands;
+using Larasharp.Framework.Pagination;
+using Larasharp.Framework.OpenApi;
 using Larasharp.Tests.Feature.Http;
 using Larasharp.Tests.Support.Http;
 using Larasharp.Tests.Support.OpenApi;
@@ -18,7 +18,7 @@ public sealed class ContractTests
     [Fact]
     public async Task TheSnapshotMatchesTheProductionRoutes()
     {
-        await using var app = Api.Create(["--Logging:LogLevel:Default=Warning"]);
+        await using var app = Application.Create(["--Logging:LogLevel:Default=Warning"]);
         var generated = await Contract.GenerateAsync(app.Services, TestApi.Cancellation);
         var snapshot = Contract.Read(Path.Combine(AppContext.BaseDirectory, Contract.SnapshotPath));
         Assert.True(JsonNode.DeepEquals(snapshot, generated), "Run contract:generate. Generated:\n" + Contract.Serialize(generated));

@@ -1,0 +1,49 @@
+using Larasharp.Framework.Cache;
+using Larasharp.Framework.Cache.Drivers;
+using Larasharp.Framework.Foundation.Contracts;
+using Larasharp.Tests.Support.Core;
+using Xunit;
+
+namespace Larasharp.Tests.Unit.Cache;
+
+public sealed class CacheManagerTests
+{
+    [Fact]
+    public async Task DefaultDriverBootsAndNamedStoresRemainIsolated()
+    {
+        using var fixture = new Fixture();
+        var services = new ServiceCollection();
+        services.AddSingleton(fixture.Config);
+        services.AddSingleton(fixture.Clock);
+        services.AddKeyedSingleton<ICacheDriver>(fixture.Config.Cache.Store, new CustomCache());
+        var module = new CacheServiceProvider();
+        module.Register(services);
+        services.AddCacheDriver<ArrayCache>("scratch");
+        using var provider = services.BuildServiceProvider();
+        await module.BootAsync(provider, TestContext.Current.CancellationToken);
+        using var scope = provider.CreateScope();
+        var manager = scope.ServiceProvider.GetRequiredService<CacheManager>();
+        var store = scope.ServiceProvider.GetRequiredService<CacheStore>();
+        var ttl = TimeSpan.FromMinutes(1);
+        await store.PutAsync("id", "default", ttl);
+        await manager.Store("scratch").PutAsync("id", "scratch", ttl);
+        Assert.Equal("default", await manager.Store().GetAsync("id"));
+        Assert.Equal("scratch", await manager.Store("scratch").GetAsync("id"));
+        Assert.Null(await manager.Store("null").GetAsync("id"));
+    }
+
+    private sealed class CustomCache : ICacheDriver, IInitializable
+    {
+        private ArrayCache? cache;
+
+        public Task InitializeAsync(CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            cache = new ArrayCache();
+            return Task.CompletedTask;
+        }
+
+        public Task<string?> ExecuteAsync(CacheOperation operation) =>
+            (cache ?? throw new InvalidOperationException()).ExecuteAsync(operation);
+    }
+}

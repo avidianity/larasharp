@@ -1,0 +1,13 @@
+using Larasharp.Framework.Console;
+using Larasharp.Framework.Console.Contracts;
+
+namespace Larasharp.App.Console.Commands;
+
+internal sealed class {{name}}Command : ICommand
+{
+    public string Signature => "app:{{nameSlug}}";
+    public string Description => nameof({{name}}Command);
+
+    public Task HandleAsync(Arguments arguments, TextWriter output, CancellationToken cancellationToken) =>
+        output.WriteLineAsync(Signature.AsMemory(), cancellationToken);
+}

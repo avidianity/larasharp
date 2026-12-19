@@ -1,4 +1,4 @@
-namespace Larasharp.Platform.Scheduling;
+namespace Larasharp.Framework.Scheduling;
 
 /// <summary>A row of <c>schedule:list</c>.</summary>
 /// <param name="Expression">The cron expression.</param>

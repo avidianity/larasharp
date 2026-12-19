@@ -1,6 +1,6 @@
-using Larasharp.Platform.Queue.Drivers;
+using Larasharp.Framework.Queue.Drivers;
 
-namespace Larasharp.Platform.Queue;
+namespace Larasharp.Framework.Queue;
 
 /// <summary>One named queue connection, like an entry in Laravel's <c>config/queue.php</c>.</summary>
 /// <param name="Name">The connection name.</param>

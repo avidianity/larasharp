@@ -1,4 +1,4 @@
-using Larasharp.Platform.OpenApi;
+using Larasharp.Framework.OpenApi;
 using Larasharp.Tests.Feature.Http;
 using System.Text.Json.Nodes;
 using Xunit;

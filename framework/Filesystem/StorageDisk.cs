@@ -2,16 +2,16 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 
-namespace Larasharp.Platform.Filesystem;
+namespace Larasharp.Framework.Filesystem;
 
 public sealed class StorageDisk
 {
-    private readonly StorageBackend backend;
+    private readonly IFilesystemDriver backend;
     private readonly Uri origin;
     private readonly byte[] signingKey;
     private readonly Func<DateTimeOffset> clock;
 
-    public StorageDisk(StorageBackend backend, Uri origin, ReadOnlySpan<byte> signingKey, Func<DateTimeOffset> clock)
+    public StorageDisk(IFilesystemDriver backend, Uri origin, ReadOnlySpan<byte> signingKey, Func<DateTimeOffset> clock)
     {
         ArgumentNullException.ThrowIfNull(origin);
         ArgumentOutOfRangeException.ThrowIfLessThan(signingKey.Length, 32);
