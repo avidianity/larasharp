@@ -6,8 +6,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from gate import HERE, RUNTIME, TEST, check_source, ledger, run, suite
-from projects import audit, evaluate, licenses
+from gate import HERE, RUNTIME, TEST, check_source, ledger, overlay_runtime, run, suite
+from projects import audit, evaluate, licenses, package_version
 from proof import verify_junit_report
 from risk import approval, classify, violations
 
@@ -48,6 +48,24 @@ class DisposableTests(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name).resolve()
+
+    def test_package_version_syntax(self):
+        self.assertEqual(package_version("[3.6.0]"), "3.6.0")
+        for invalid in ("[3.6.0,)", "3.*", "[3.6.0", "3.6.0-preview"):
+            with self.assertRaises(ValueError):
+                package_version(invalid)
+
+    def test_overlay_keeps_accepted_locks_and_replaces_sources(self):
+        clean = self.root / "accepted"
+        for name in RUNTIME:
+            (clean / name).mkdir(parents=True)
+            (self.root / name).mkdir()
+        for folder, value in ((clean, "original"), (self.root, "candidate")):
+            (folder / "app/packages.lock.json").write_text(value)
+            (folder / "app/Program.cs").write_text(value)
+        overlay_runtime(self.root, clean)
+        self.assertEqual((clean / "app/packages.lock.json").read_text(), "original")
+        self.assertEqual((clean / "app/Program.cs").read_text(), "candidate")
 
     def test_source_boundaries(self):
         for name in ("app", "framework", "routes", "config"):

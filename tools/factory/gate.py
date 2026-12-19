@@ -70,6 +70,16 @@ def suite(root, cases, *, fast=False):
         return verify_junit_report(report, discovered, cases)
 
 
+def overlay_runtime(root, clean):
+    for name in RUNTIME:
+        lock = clean / name / "packages.lock.json"
+        accepted = lock.read_bytes() if lock.is_file() else None
+        shutil.rmtree(clean / name)
+        shutil.copytree(root / name, clean / name, ignore=shutil.ignore_patterns("bin", "obj", "packages.lock.json"))
+        if accepted is not None:
+            lock.write_bytes(accepted)
+
+
 def original_suite(root, base):
     with tempfile.TemporaryDirectory() as folder:
         clean = Path(folder).resolve()
@@ -79,9 +89,7 @@ def original_suite(root, base):
             target.write_bytes(blob(root, base, name))
         run(clean, "dotnet", "build", "-p:RestoreLockedMode=true")
         original = suite(clean, set())
-        for name in RUNTIME:
-            shutil.rmtree(clean / name)
-            shutil.copytree(root / name, clean / name, ignore=shutil.ignore_patterns("bin", "obj"))
+        overlay_runtime(root, clean)
         run(clean, "dotnet", "build", "--no-incremental", "-p:RestoreLockedMode=true")
         require(original == suite(clean, set()), "original test selection changed")
         return original

@@ -1,6 +1,7 @@
 """Inspect actual MSBuild items and restored NuGet metadata."""
 
 import json
+import re
 import subprocess
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -36,6 +37,12 @@ def licenses(assets, allowed):
             require(license_id in allowed and library.get("sha512") == checksum, f"unverified license for {name}")
 
 
+def package_version(value):
+    version = value[1:-1] if value.startswith("[") and value.endswith("]") else value
+    require(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version), f"expected a stable package version: {value}")
+    return version
+
+
 def evaluate(root, project, config, policy):
     data = output(root, "msbuild", project, "-getItem:ProjectReference,PackageReference",
                   "-getProperty:ProjectAssetsFile")
@@ -52,7 +59,7 @@ def evaluate(root, project, config, policy):
     require(set(direct) <= allowed & packages.keys(), f"{project}: unlisted package reference {direct}")
     assets = json.loads(Path(data["Properties"]["ProjectAssetsFile"]).read_bytes())
     for name in direct:
-        version = packages[name]
+        version = package_version(packages[name])
         require(f"{name}/{version}" in assets["libraries"], f"wrong version of {name}")
     licenses(assets, policy["licenses"])
 
