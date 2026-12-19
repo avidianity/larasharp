@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+using System.Threading.Channels;
 using System.Net;
 using System.Net.Sockets;
 using Larasharp.Host;
@@ -91,11 +91,16 @@ public sealed class HostPipelineTests
     {
         await using var app = TestApi.Create();
         using var api = await app.StartClientAsync();
-        using (await api.GetPathAsync("/v1/test-scope"))
-        using (await api.GetPathAsync("/v1/test-scope"))
-        {
-            Assert.Equal(2, app.Service<ConcurrentBag<ScopeProbe>>().Count);
-        }
+        var disposals = app.Service<Channel<ScopeProbe>>().Reader;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestApi.Cancellation);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        using var first = await api.GetPathAsync("/v1/test-scope");
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        var firstScope = await disposals.ReadAsync(timeout.Token);
+        using var second = await api.GetPathAsync("/v1/test-scope");
+        Assert.Equal(HttpStatusCode.OK, second.StatusCode);
+        Assert.NotSame(firstScope, await disposals.ReadAsync(timeout.Token));
+        Assert.False(disposals.TryRead(out _));
     }
 
     [Fact]

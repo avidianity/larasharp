@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Threading.Channels;
 using Larasharp.Host.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 
@@ -34,9 +35,9 @@ internal sealed class WidgetStore
 }
 
 /// <summary>A scoped service that records its disposal, to prove request scopes are cleaned up.</summary>
-internal sealed class ScopeProbe(ConcurrentBag<ScopeProbe> disposed) : IDisposable
+internal sealed class ScopeProbe(Channel<ScopeProbe> disposed) : IDisposable
 {
-    public void Dispose() => disposed.Add(this);
+    public void Dispose() => disposed.Writer.TryWrite(this);
 }
 
 /// <summary>Registers the test-only <c>/v1/test-*</c> routes. They exist only in the test host.</summary>
@@ -48,8 +49,8 @@ internal static class Widgets
         Services = collection =>
         {
             collection.AddSingleton(new WidgetStore());
-            collection.AddSingleton(new ConcurrentBag<ScopeProbe>());
-            collection.AddScoped(provider => new ScopeProbe(provider.GetRequiredService<ConcurrentBag<ScopeProbe>>()));
+            collection.AddSingleton(Channel.CreateUnbounded<ScopeProbe>());
+            collection.AddScoped(provider => new ScopeProbe(provider.GetRequiredService<Channel<ScopeProbe>>()));
             collection.AddRequestValidator(new CreateWidgetValidator());
             collection.AddRequestValidator(new WidgetPartValidator());
             collection.AddRequestValidator(new UpdateWidgetValidator());
