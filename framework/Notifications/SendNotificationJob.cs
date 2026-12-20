@@ -82,7 +82,8 @@ public sealed class SendNotificationJob : Job
                 return;
         }
         var format = new NotificationFormat(TimeZoneInfo.FindSystemTimeZoneById(Recipient.TimeZone));
-        var transport = (INotificationTransport)context.Runtime.Create(typeof(INotificationTransport));
+        var transport = services?.GetService<INotificationTransport>()
+            ?? (INotificationTransport)context.Runtime.Create(typeof(INotificationTransport));
         var channel = ResolveChannel(services ?? context.Runtime.Services);
         var delivery = channel.Render(notification, Recipient, format);
         if (!await NotificationTransports.TrySendAsync(transport, delivery, cancellationToken).ConfigureAwait(false))

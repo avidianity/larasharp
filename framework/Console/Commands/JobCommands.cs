@@ -79,9 +79,10 @@ public static class JobCommands
         if (ids is ["all"])
             return await RetryAllAsync(queue, output, error, cancellationToken).ConfigureAwait(false);
         var code = 0;
-        foreach (var id in ids.Distinct(StringComparer.Ordinal))
+        var seen = new HashSet<Guid>();
+        foreach (var id in ids)
         {
-            if (!await RetryIdAsync(queue, id, output, error, cancellationToken).ConfigureAwait(false))
+            if (!await RetryIdAsync(queue, id, seen, output, error, cancellationToken).ConfigureAwait(false))
                 code = 1;
         }
         return code;
@@ -215,37 +216,53 @@ public static class JobCommands
             await Line(error, "No retryable failed jobs found.", cancellationToken).ConfigureAwait(false);
             return 1;
         }
+        var code = 0;
         foreach (var job in found)
-            await RetryOneAsync(queue, job, output, cancellationToken).ConfigureAwait(false);
-        return 0;
+        {
+            if (!await RetryOneAsync(queue, job, output, error, cancellationToken).ConfigureAwait(false))
+                code = 1;
+        }
+        return code;
     }
 
     private static async Task<bool> RetryIdAsync(
-        QueueManager queue, string id, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+        QueueManager queue, string id, HashSet<Guid> seen, TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
         if (!Guid.TryParse(id, out var parsed))
         {
             await Line(error, $"Invalid failed job ID [{id}].", cancellationToken).ConfigureAwait(false);
             return false;
         }
+        if (!seen.Add(parsed))
+            return true;
         var found = await queue.Failed.ListAsync(parsed, cancellationToken).ConfigureAwait(false);
         if (found.Count == 0)
         {
             await Line(error, $"Unable to find failed job with ID [{parsed}].", cancellationToken).ConfigureAwait(false);
             return false;
         }
+        var ok = true;
         foreach (var job in found)
-            await RetryOneAsync(queue, job, output, cancellationToken).ConfigureAwait(false);
-        return true;
+        {
+            if (!await RetryOneAsync(queue, job, output, error, cancellationToken).ConfigureAwait(false))
+                ok = false;
+        }
+        return ok;
     }
 
-    private static async Task RetryOneAsync(QueueManager queue, FailedJob job, TextWriter output, CancellationToken cancellationToken)
+    private static async Task<bool> RetryOneAsync(
+        QueueManager queue, FailedJob job, TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
         var connection = queue.Connection(job.Connection);
         var payload = job.Payload with { Attempts = 0, RetryUntil = RefreshRetryUntil(queue, job.Payload) };
-        await queue.PushAsync(payload, connection, TimeSpan.Zero, cancellationToken).ConfigureAwait(false);
+        if (!await queue.PushAsync(payload, connection, TimeSpan.Zero, cancellationToken).ConfigureAwait(false))
+        {
+            await Line(error, $"Unable to retry failed job with ID [{job.Id}] because a unique lock is already held.", cancellationToken).ConfigureAwait(false);
+            return false;
+        }
         await queue.Failed.ForgetAsync(job.Id, cancellationToken).ConfigureAwait(false);
         await Line(output, $"Retrying {job.Id}.", cancellationToken).ConfigureAwait(false);
+        return true;
     }
 
     private static DateTimeOffset? RefreshRetryUntil(QueueManager queue, JobPayload payload)

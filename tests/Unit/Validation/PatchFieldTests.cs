@@ -152,6 +152,8 @@ public sealed class PatchFieldTests
                 services.AddTransient(_ => new NestedPatchController());
                 services.AddRequestValidator(new InlineValidator<NestedPatchController.UpdateOrderPatch>());
                 services.AddRequestValidator(new InlineValidator<NestedPatchController.WrappedOrderPatch>());
+                services.AddRequestValidator(new InlineValidator<NestedPatchController.MapOrderPatch>());
+                services.AddRequestValidator(new InlineValidator<NestedPatchController.PatchListOrderPatch>());
             },
         };
         var app = TestApi.Create(setup);
@@ -168,6 +170,69 @@ public sealed class PatchFieldTests
         var address = new NestedPatchController.AddressPatch(new PatchField<string>("Austin"), new PatchField<string?>(null));
         Assert.Equal("Austin", new NestedPatchController.UpdateOrderPatch(address, [address]).Address?.City.Value);
         Assert.Equal("Austin", new NestedPatchController.WrappedOrderPatch(new PatchField<NestedPatchController.AddressPatch>(address)).Address.Value?.City.Value);
+        Assert.Equal("Austin", new NestedPatchController.MapOrderPatch(new Dictionary<string, NestedPatchController.AddressPatch> { ["home"] = address }).Addresses?["home"].City.Value);
+        Assert.Equal("Austin", new NestedPatchController.PatchListOrderPatch([new PatchField<NestedPatchController.AddressPatch>(address)], [new PatchField<string>("a")]).Lines?[0].Value?.City.Value);
+    }
+
+    [Fact]
+    public async Task DictionaryNestedNonNullablePatchFieldReportsKeyPath()
+    {
+        var (status, body) = await SendNestedPatchAsync("/v1/nested-map-orders", """{"addresses":{"home":{"city":null}}}""");
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, status);
+        var errors = ErrorTests.Errors(body);
+        Assert.True(errors.ContainsKey("addresses.home.city"), body.ToJsonString());
+        Assert.False(errors.ContainsKey("addresses.0.value.city"), body.ToJsonString());
+    }
+
+    [Fact]
+    public async Task PatchFieldCollectionElementsUnwrapAndRejectNullElements()
+    {
+        var (nestedStatus, nestedBody) = await SendNestedPatchAsync("/v1/nested-patch-list-orders", """{"lines":[{"city":null}]}""");
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, nestedStatus);
+        var nestedErrors = ErrorTests.Errors(nestedBody);
+        Assert.True(nestedErrors.ContainsKey("lines.0.city"), nestedBody.ToJsonString());
+        Assert.False(nestedErrors.ContainsKey("lines.0.value.city"), nestedBody.ToJsonString());
+
+        var (nullLineStatus, nullLineBody) = await SendNestedPatchAsync("/v1/nested-patch-list-orders", """{"lines":[null]}""");
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, nullLineStatus);
+        Assert.True(ErrorTests.Errors(nullLineBody).ContainsKey("lines.0"), nullLineBody.ToJsonString());
+
+        var (nullTagStatus, nullTagBody) = await SendNestedPatchAsync("/v1/nested-patch-list-orders", """{"tags":["ok",null]}""");
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, nullTagStatus);
+        Assert.True(ErrorTests.Errors(nullTagBody).ContainsKey("tags.1"), nullTagBody.ToJsonString());
+    }
+
+    [Fact]
+    public async Task SecondCollectionElementAndExactMaxItemsBoundaryWork()
+    {
+        var (status, body) = await SendNestedPatchAsync("/v1/nested-orders", """{"lines":[{"city":"Austin"},{"city":null}]}""");
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, status);
+        Assert.True(ErrorTests.Errors(body).ContainsKey("lines.1.city"), body.ToJsonString());
+
+        var validator = new MaxItemsValidator<NullablePatchPayload, string[]?>(2);
+        var context = new ValidationContext<NullablePatchPayload>(new NullablePatchPayload(default, default, default, default));
+        Assert.True(validator.IsValid(context, ["a", "b"]));
+        Assert.False(validator.IsValid(context, ["a", "b", "c"]));
+
+        var arrayPayload = new ArrayAndIndexerPatch { Items = [new PatchField<string>(null)] };
+        var httpContext = new DefaultHttpContext
+        {
+            RequestServices = new ServiceCollection()
+                .AddSingleton<IValidator<ArrayAndIndexerPatch>>(new InlineValidator<ArrayAndIndexerPatch>())
+                .AddSingleton(Larasharp.Framework.Http.MessageCatalog.Load(AppContext.BaseDirectory))
+                .BuildServiceProvider(),
+        };
+        var error = await Assert.ThrowsAsync<Larasharp.Framework.Http.Exceptions.HttpException>(() =>
+            RequestValidation.ValidateAsync([(0, typeof(IValidator<ArrayAndIndexerPatch>))], _ => arrayPayload, httpContext));
+        Assert.True(error.Errors.ContainsKey("items.0"));
+    }
+
+    private sealed class ArrayAndIndexerPatch
+    {
+        private string? written;
+        public PatchField<string>[] Items { get; init; } = [];
+        public string WriteOnly { set => written = value; }
+        public string this[int index] => written ?? index.ToString(System.Globalization.CultureInfo.InvariantCulture);
     }
 
     private sealed class CyclicPatch

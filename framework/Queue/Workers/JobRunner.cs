@@ -222,7 +222,19 @@ internal sealed class JobRunner(QueueManager queue)
             counts.NewlyFinished ? options.Finally : null,
         };
         foreach (var callback in callbacks.OfType<JobPayload>())
-            await SendAsync(RefreshRetryUntil(callback), options.Connection, cancellationToken).ConfigureAwait(false);
+            await DispatchBatchCallbackAsync(callback, options.Connection, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task DispatchBatchCallbackAsync(JobPayload callback, string? connection, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await SendAsync(RefreshRetryUntil(callback), connection, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            JobsLog.WorkerError(Runtime.Logger, connection ?? "default", error);
+        }
     }
 
     private Task<bool> SendAsync(JobPayload payload, string? connection, CancellationToken cancellationToken) =>

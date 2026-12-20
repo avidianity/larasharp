@@ -21,6 +21,7 @@ namespace Larasharp.Framework.Validation;
 public static class RequestValidation
 {
     private static readonly ConcurrentDictionary<Type, PatchMember[]> PatchMembers = new();
+    private static readonly ConcurrentDictionary<Type, PatchAccessor> PatchAccessors = new();
 
     private static readonly HashSet<Type> LeafTypes =
     [
@@ -93,67 +94,89 @@ public static class RequestValidation
     {
         var existing = failures.Select(failure => ErrorTranslation.FieldKey(failure.PropertyName)).ToHashSet(StringComparer.Ordinal);
         var context = new PatchScan(existing, new HashSet<object>(ReferenceEqualityComparer.Instance), failures, messages);
-        ScanForNullPatches(value, string.Empty, context);
+        ScanValue(value, string.Empty, string.Empty, null, context);
     }
 
-    private static void ScanForNullPatches(object value, string prefix, PatchScan context)
+    private static void ScanValue(object value, string path, string label, NullabilityInfo? nullability, PatchScan context)
     {
         var type = value.GetType();
-        if (IsLeaf(type) || (!type.IsValueType && !context.Visited.Add(value)))
-            return;
-
-        if (value is IEnumerable items)
+        if (PatchFieldType.IsPatchField(type))
         {
-            ScanSequence(items, prefix, context);
+            ScanPatch(value, type, path, label, nullability, context);
             return;
         }
-
+        if (IsLeaf(type) || (!type.IsValueType && !context.Visited.Add(value)))
+            return;
+        if (value is IDictionary map)
+        {
+            ScanDictionary(map, path, nullability, context);
+            return;
+        }
+        if (value is IEnumerable items)
+        {
+            ScanSequence(items, path, label, nullability, context);
+            return;
+        }
         foreach (var member in PatchMembers.GetOrAdd(type, BuildPatchMembers))
         {
-            ScanMember(value, member, prefix, context);
+            if (member.Property.GetValue(value) is { } raw)
+                ScanValue(raw, JoinPath(path, member.Field), member.Field, member.Nullability, context);
         }
     }
 
-    private static void ScanSequence(IEnumerable items, string prefix, PatchScan context)
+    private static void ScanPatch(
+        object value, Type type, string path, string label, NullabilityInfo? nullability, PatchScan context)
     {
+        var accessor = PatchAccessors.GetOrAdd(type, BuildPatchAccessor);
+        if (!(bool)accessor.IsSet.GetValue(value)!)
+            return;
+
+        var inner = accessor.Value.GetValue(value);
+        var innerNullability = InnerNullability(nullability);
+        if (inner is not null)
+        {
+            ScanValue(inner, path, label, innerNullability, context);
+            return;
+        }
+
+        if (innerNullability is { ReadState: NullabilityState.NotNull } && context.Existing.Add(path))
+        {
+            var message = context.Messages.Format("http-validation.NotNullValidator", ("PropertyName", label.Replace('_', ' ')));
+            context.Failures.Add(new ValidationFailure(path, message));
+        }
+    }
+
+    private static void ScanDictionary(IDictionary map, string prefix, NullabilityInfo? nullability, PatchScan context)
+    {
+        var valueInfo = GenericArg(nullability, 1);
+        foreach (DictionaryEntry entry in map)
+        {
+            var key = Convert.ToString(entry.Key, CultureInfo.InvariantCulture)!;
+            if (entry.Value is not null)
+                ScanValue(entry.Value, JoinPath(prefix, key), key, valueInfo, context);
+        }
+    }
+
+    private static void ScanSequence(IEnumerable items, string prefix, string label, NullabilityInfo? nullability, PatchScan context)
+    {
+        var elementInfo = nullability is null ? null : nullability.ElementType ?? GenericArg(nullability, 0);
         var index = 0;
         foreach (var item in items)
         {
             if (item is not null)
-                ScanForNullPatches(item, JoinPath(prefix, index.ToString(CultureInfo.InvariantCulture)), context);
+                ScanValue(item, JoinPath(prefix, index.ToString(CultureInfo.InvariantCulture)), label, elementInfo, context);
             index++;
         }
     }
 
-    private static void ScanMember(object owner, PatchMember member, string prefix, PatchScan context)
-    {
-        var raw = member.Property.GetValue(owner);
-        if (raw is null)
-            return;
+    private static NullabilityInfo? InnerNullability(NullabilityInfo? nullability) => GenericArg(nullability, 0);
 
-        var path = JoinPath(prefix, member.Field);
-        if (!member.IsPatch)
-        {
-            ScanForNullPatches(raw, path, context);
-            return;
-        }
+    private static NullabilityInfo? GenericArg(NullabilityInfo? nullability, int index) =>
+        nullability is { GenericTypeArguments: var args } && index < args.Length ? args[index] : null;
 
-        if (!(bool)member.IsSet!.GetValue(raw)!)
-            return;
-
-        var inner = member.Value!.GetValue(raw);
-        if (inner is not null)
-        {
-            ScanForNullPatches(inner, path, context);
-            return;
-        }
-
-        if (member.NonNull && context.Existing.Add(path))
-        {
-            var message = context.Messages.Format("http-validation.NotNullValidator", ("PropertyName", member.Field.Replace('_', ' ')));
-            context.Failures.Add(new ValidationFailure(path, message));
-        }
-    }
+    private static PatchAccessor BuildPatchAccessor(Type type) => new(
+        type.GetProperty(nameof(PatchField<object>.IsSet))!,
+        type.GetProperty(nameof(PatchField<object>.Value))!);
 
     private static PatchMember[] BuildPatchMembers(Type type)
     {
@@ -173,21 +196,10 @@ public static class RequestValidation
     private static PatchMember? BuildPatchMember(PropertyInfo property, NullabilityInfoContext nullability)
     {
         var propertyType = property.PropertyType;
+        if (!PatchFieldType.IsPatchField(propertyType) && IsLeaf(propertyType))
+            return null;
         var field = JsonNamingPolicy.SnakeCaseLower.ConvertName(property.Name);
-        if (PatchFieldType.IsPatchField(propertyType))
-        {
-            var args = nullability.Create(property).GenericTypeArguments;
-            var nonNull = args.Length > 0 && args[0].ReadState == NullabilityState.NotNull;
-            return new PatchMember(
-                property,
-                field,
-                IsPatch: true,
-                nonNull,
-                propertyType.GetProperty(nameof(PatchField<object>.IsSet)),
-                propertyType.GetProperty(nameof(PatchField<object>.Value)));
-        }
-
-        return IsLeaf(propertyType) ? null : new PatchMember(property, field, IsPatch: false, NonNull: false, null, null);
+        return new PatchMember(property, field, nullability.Create(property));
     }
 
     private static string JoinPath(string prefix, string segment) =>
@@ -205,13 +217,9 @@ public static class RequestValidation
         List<ValidationFailure> Failures,
         MessageCatalog Messages);
 
-    private sealed record PatchMember(
-        PropertyInfo Property,
-        string Field,
-        bool IsPatch,
-        bool NonNull,
-        PropertyInfo? IsSet,
-        PropertyInfo? Value);
+    private sealed record PatchMember(PropertyInfo Property, string Field, NullabilityInfo Nullability);
+
+    private sealed record PatchAccessor(PropertyInfo IsSet, PropertyInfo Value);
 
     private static Dictionary<string, string[]> Errors(IEnumerable<ValidationFailure> failures) =>
         failures

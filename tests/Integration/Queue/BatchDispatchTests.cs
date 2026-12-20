@@ -199,6 +199,32 @@ public sealed class BatchDispatchTests
             Assert.Equal(1, harness.Journal.Entries.Count(entry => entry == "then:1"));
         });
 
+    [Trait("Category", "Integration")]
+    [Fact]
+    public Task FailingBatchCallbackDoesNotSkipFinallyOrJobFailedHook() =>
+        Harness.RunAsync(Harness.Sync, async harness =>
+        {
+            var queue = harness.Manager(new SyncQueueDriver());
+            await queue.BatchAsync(new BatchDispatch("sync-then-fails", [new RecordJob { Name = "ok" }])
+            {
+                Then = new FlakyJob { Name = "broken-then", MaxTries = 1, SucceedOnAttempt = 99 },
+                Finally = new RecordJob { Name = "finally-after-then" },
+            }, new DispatchOptions(), Token).ConfigureAwait(true);
+
+            Assert.Contains("ok:1", harness.Journal.Entries);
+            Assert.Contains("finally-after-then:1", harness.Journal.Entries);
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() => queue.BatchAsync(
+                new BatchDispatch("sync-catch-fails", [new FlakyJob { Name = "boom", MaxTries = 1, SucceedOnAttempt = 99 }])
+                {
+                    Catch = new FlakyJob { Name = "broken-catch", MaxTries = 1, SucceedOnAttempt = 99 },
+                    Finally = new RecordJob { Name = "finally-after-catch" },
+                }, new DispatchOptions(), Token)).ConfigureAwait(true);
+
+            Assert.Contains("finally-after-catch:1", harness.Journal.Entries);
+            Assert.Contains("failed:boom:boom broke", harness.Journal.Entries);
+        }, database: true);
+
     private static BatchDispatch CreateRetryableBatch(string name) =>
         new(name, [new FlakyJob { Name = "flaky", MaxTries = 1, SucceedOnAttempt = 2 }, new RecordJob { Name = "ok" }])
         {

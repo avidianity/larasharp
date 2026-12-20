@@ -107,6 +107,54 @@ public sealed class JobCommandsTests
     }
 
     [Fact]
+    public async Task RetryDeduplicatesEquivalentGuidFormats()
+    {
+        var (_, queue, driver, failedPayload) = await CreateFailedExpiringAsync(null, attempts: 1, retryUntil: null);
+        var lower = failedPayload.Id.ToString("d");
+        var upper = failedPayload.Id.ToString("D").ToUpperInvariant();
+        var compact = failedPayload.Id.ToString("N");
+
+        var (exit, output, error) = await RunWithAsync(queue, (q, stdout, stderr) =>
+            JobCommands.RetryAsync(q, [lower, upper, compact], stdout, stderr, Token));
+
+        Assert.Equal(0, exit);
+        Assert.Empty(error);
+        Assert.Single(driver.Payloads);
+        Assert.Contains(lower, output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task RetryPreservesFailedJobWhenUniqueLockBlocksPush()
+    {
+        var clock = new Clock();
+        var (queue, driver, failed) = CreateRetryHarness(clock);
+        var lockInfo = new Larasharp.Framework.Queue.Locks.JobLock("unique:k", "other", TimeSpan.FromMinutes(10));
+        Assert.True(await queue.Runtime.Atomics.LockAsync(lockInfo.Key, lockInfo.Owner, lockInfo.Ttl, Token));
+        var payload = CreateExpiringPayload(attempts: 1, retryUntil: null) with
+        {
+            Unique = new Larasharp.Framework.Queue.Locks.JobLock("unique:k", "retry-owner", TimeSpan.FromMinutes(10)),
+        };
+        await failed.LogAsync(new FailedJob(payload.Id, "fake", "default", payload, "boom", clock.Now()), Token);
+
+        var (exit, output, error) = await RunWithAsync(queue, (q, stdout, stderr) =>
+            JobCommands.RetryAsync(q, [payload.Id.ToString()], stdout, stderr, Token));
+
+        Assert.Equal(1, exit);
+        Assert.Empty(output);
+        Assert.Contains(payload.Id.ToString(), error, StringComparison.Ordinal);
+        Assert.Empty(driver.Payloads);
+        Assert.Single(await failed.ListAsync(payload.Id, Token));
+
+        var (allExit, allOutput, allError) = await RunWithAsync(queue, (q, stdout, stderr) =>
+            JobCommands.RetryAsync(q, ["all"], stdout, stderr, Token));
+
+        Assert.Equal(1, allExit);
+        Assert.Empty(allOutput);
+        Assert.Contains(payload.Id.ToString(), allError, StringComparison.Ordinal);
+        Assert.Single(await failed.ListAsync(payload.Id, Token));
+    }
+
+    [Fact]
     public async Task RetryRecomputesRetryUntilWhenStoredDeadlineIsNull()
     {
         var dispatchedAt = new DateTimeOffset(2031, 6, 1, 12, 0, 0, TimeSpan.Zero);

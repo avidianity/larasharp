@@ -391,6 +391,20 @@ public sealed class NotificationChannelTests
         });
         await Assert.ThrowsAsync<MissingMethodException>(() =>
             textJob.HandleAsync(new JobContext(textPayload, "sync", nullRuntime, token), token));
+
+        await using var validated = new ServiceCollection()
+            .AddScoped<INotificationTransport>(_ => transport)
+            .BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+        var scopedRuntime = new JobRuntime(new QueueSetup
+        {
+            Connections = [new QueueConnection("sync", new NullQueueDriver())],
+            Default = "sync",
+            Registry = registry,
+            Atomics = new MemoryAtomicStore(new Clock()),
+            Services = validated,
+        });
+        await textJob.HandleAsync(new JobContext(textPayload, "sync", scopedRuntime, token), token);
+        Assert.Equal(2, transport.Sent.Count);
     }
 
     private sealed class TransportOnlyProvider(INotificationTransport transport) : IServiceProvider
