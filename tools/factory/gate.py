@@ -91,6 +91,11 @@ def original_suite(root, base):
         original = suite(clean, set())
         overlay_runtime(root, clean)
         if (clean / "framework/Mail/Contracts/IMailTransport.cs").exists() and not (clean / "tests/Architecture/ModuleLayoutTests.cs").exists():
+            # xUnit includes both transport types in the names of the mailer selection cases.
+            for transport in ("SmtpMailTransport", "SendGridMailTransport"):
+                previous = f"typeof(Larasharp.Framework.Mail.{transport})"
+                current = f"typeof(Larasharp.Framework.Mail.Transports.{transport})"
+                original = {case.replace(previous, current) for case in original}
             # Import relocated types for the accepted suite during the namespace transition.
             namespaces = ("Authorization.Contracts", "Cache.Contracts", "Events.Contracts", "Filesystem.Contracts",
                           "Logging.Contracts", "Mail.Contracts", "Mail.Transports", "Notifications.Contracts",
