@@ -7,11 +7,11 @@ namespace Larasharp.Framework.Filesystem.Drivers;
 
 public sealed class LocalStorage : IFilesystemDriver, IHealthCheck
 {
-    private readonly DirectoryInfo root;
+    private readonly string root;
 
     public LocalStorage(string directory)
     {
-        root = Directory.CreateDirectory(directory);
+        root = Directory.CreateDirectory(directory).FullName;
         CheckRoot();
     }
 
@@ -23,8 +23,8 @@ public sealed class LocalStorage : IFilesystemDriver, IHealthCheck
 
     private bool RootAvailable()
     {
-        root.Refresh();
-        return root.Exists && !root.Attributes.HasFlag(FileAttributes.ReparsePoint);
+        var directory = new DirectoryInfo(root);
+        return directory.Exists && !directory.Attributes.HasFlag(FileAttributes.ReparsePoint);
     }
 
     private void CheckRoot()
@@ -38,7 +38,7 @@ public sealed class LocalStorage : IFilesystemDriver, IHealthCheck
     private string Resolve(string path)
     {
         CheckRoot();
-        var file = Path.Join(root.FullName, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(path))));
+        var file = Path.Join(root, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(path))));
         if (new FileInfo(file).LinkTarget != null)
         {
             throw new IOException("Storage files cannot be links.");
@@ -51,7 +51,7 @@ public sealed class LocalStorage : IFilesystemDriver, IHealthCheck
     {
         ArgumentNullException.ThrowIfNull(content);
         var target = Resolve(path);
-        var temp = Path.Join(root.FullName, Path.GetRandomFileName());
+        var temp = Path.Join(root, Path.GetRandomFileName());
         var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, true);
         try
         {
@@ -128,8 +128,17 @@ public sealed class LocalStorage : IFilesystemDriver, IHealthCheck
     {
         cancellationToken.ThrowIfCancellationRequested();
         var file = Resolve(path);
-        var exists = File.Exists(file);
-        File.Delete(file);
-        return Task.FromResult(exists);
+        var temp = Path.Join(root, Path.GetRandomFileName());
+        try
+        {
+            File.Move(file, temp);
+        }
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return Task.FromResult(false);
+        }
+
+        File.Delete(temp);
+        return Task.FromResult(true);
     }
 }

@@ -21,7 +21,9 @@ internal sealed class NotificationChannel(
 
     public Delivery Render(Notification notification, Recipient recipient, NotificationFormat format)
     {
-        var route = address(recipient) ?? throw new InvalidOperationException($"Recipient {recipient.Id} has no {name} address.");
+        var route = address(recipient);
+        if (string.IsNullOrWhiteSpace(route))
+            throw new InvalidOperationException($"Recipient {recipient.Id} has no {name} address.");
         var (subject, body) = render(notification, recipient, format);
         return new Delivery(JobRegistry.NameOf(notification.GetType()), name, recipient, route, subject, body);
     }

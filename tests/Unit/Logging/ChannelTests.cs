@@ -61,11 +61,7 @@ public sealed class ChannelTests
         using var handler = new Capture();
         using var client = new HttpClient(handler);
         var custom = new Recorder();
-        using var host = Build(fixture, $"LOG_STACK=probe,slack\nLOG_SLACK_LEVEL=error\nLOG_SLACK_WEBHOOK_URL={Webhook}", services =>
-        {
-            services.AddKeyedSingleton("slack", client);
-            services.AddKeyedSingleton<ILogDriver>("probe", custom);
-        });
+        using var host = BuildStack(fixture, $"LOG_STACK=probe,slack\nLOG_SLACK_LEVEL=error\nLOG_SLACK_WEBHOOK_URL={Webhook}", client, custom);
         await host.StartAsync(Token);
         Assert.Equal("***", host.Services.GetRequiredService<ApplicationOptions>().Display["LOG_SLACK_WEBHOOK_URL"]);
         var mail = host.Services.GetRequiredService<IMailTransport>();
@@ -90,11 +86,7 @@ public sealed class ChannelTests
         using var handler = new Capture { Fail = true };
         using var client = new HttpClient(handler);
         var custom = new Recorder();
-        using var host = Build(fixture, $"LOG_STACK=slack,probe\nLOG_SLACK_WEBHOOK_URL={Webhook}", services =>
-        {
-            services.AddKeyedSingleton("slack", client);
-            services.AddKeyedSingleton<ILogDriver>("probe", custom);
-        });
+        using var host = BuildStack(fixture, $"LOG_STACK=slack,probe\nLOG_SLACK_WEBHOOK_URL={Webhook}", client, custom);
         using var scope = host.Services.CreateScope();
         var log = scope.ServiceProvider.GetRequiredService<Log>();
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => log.WriteAsync(Severity.Error, "failed", Token));
@@ -138,6 +130,68 @@ public sealed class ChannelTests
             host.Services.GetRequiredKeyedService<IMailTransport>("sendgrid")).Message);
     }
 
+    [Fact]
+    public async Task StackAllowsMemberChannelMoreVerboseThanGlobalLevel()
+    {
+        using var fixture = new Fixture();
+        using var handler = new Capture();
+        using var client = new HttpClient(handler);
+        var custom = new Recorder();
+        using var host = BuildStack(fixture,
+            $"LOG_LEVEL=info\nLOG_STACK=probe,slack\nLOG_PROBE_LEVEL=debug\nLOG_SLACK_LEVEL=error\nLOG_SLACK_WEBHOOK_URL={Webhook}",
+            client, custom);
+        using var scope = host.Services.CreateScope();
+        var log = scope.ServiceProvider.GetRequiredService<Log>();
+        await log.WriteAsync(Severity.Debug, "verbose.event", Token);
+        Assert.Equal("verbose.event", Assert.Single(custom.Entries).EventName);
+        Assert.Empty(handler.Messages);
+        await log.WriteAsync(Severity.Error, "critical.event", Token);
+        Assert.Equal(2, custom.Entries.Count);
+        Assert.Equal("[Error] critical.event", Assert.Single(handler.Messages));
+    }
+
+    [Fact]
+    public async Task SlackDriverHandlesRejectedResponsesTimeoutAndCallerCancellation()
+    {
+        using var nonOkStatus = new Capture { Status = HttpStatusCode.InternalServerError, ResponseBody = "ok" };
+        var statusError = await AssertSlackErrorAsync<InvalidOperationException>(nonOkStatus, "bad.status", Token);
+        Assert.Contains("500", statusError.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(Webhook, statusError.ToString(), StringComparison.Ordinal);
+
+        using var badBody = new Capture { Status = HttpStatusCode.OK, ResponseBody = "invalid_payload" };
+        var bodyError = await AssertSlackErrorAsync<InvalidOperationException>(badBody, "bad.body", Token);
+        Assert.Contains("200", bodyError.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(Webhook, bodyError.ToString(), StringComparison.Ordinal);
+
+        using var timeoutHandler = new Capture { Timeout = true };
+        var timeoutError = await AssertSlackErrorAsync<InvalidOperationException>(timeoutHandler, "timed.out", Token);
+        Assert.Equal("Slack delivery failed.", timeoutError.Message);
+
+        using var source = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        using var cancelHandler = new Capture { CancelSource = source };
+        await AssertSlackErrorAsync<OperationCanceledException>(cancelHandler, "cancelled", source.Token);
+    }
+
+    private static IHost BuildStack(Fixture fixture, string settings, HttpClient client, Recorder custom) =>
+        Build(fixture, settings, services =>
+        {
+            services.AddKeyedSingleton("slack", client);
+            services.AddKeyedSingleton<ILogDriver>("probe", custom);
+        });
+
+    private static async Task<TException> AssertSlackErrorAsync<TException>(
+        Capture handler, string eventName, CancellationToken token)
+        where TException : Exception
+    {
+        using var fixture = new Fixture();
+        using var client = new HttpClient(handler);
+        using var host = Build(fixture, $"LOG_CHANNEL=slack\nLOG_SLACK_WEBHOOK_URL={Webhook}",
+            services => services.AddKeyedSingleton("slack", client));
+        using var scope = host.Services.CreateScope();
+        return await Assert.ThrowsAnyAsync<TException>(() =>
+            scope.ServiceProvider.GetRequiredService<Log>().WriteAsync(Severity.Error, eventName, token)).ConfigureAwait(false);
+    }
+
     private static IHost Build(Fixture fixture, string settings, Action<IServiceCollection>? customize = null)
     {
         File.AppendAllText(fixture.PathName, "\n" + settings);
@@ -161,6 +215,10 @@ public sealed class ChannelTests
     private sealed class Capture : HttpMessageHandler
     {
         internal bool Fail { get; init; }
+        internal bool Timeout { get; init; }
+        internal CancellationTokenSource? CancelSource { get; init; }
+        internal HttpStatusCode Status { get; init; } = HttpStatusCode.OK;
+        internal string ResponseBody { get; init; } = "ok";
         internal List<string> Messages { get; } = [];
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -169,9 +227,16 @@ public sealed class ChannelTests
             Assert.Equal(HttpMethod.Post, request.Method);
             if (Fail)
                 throw new HttpRequestException(Webhook);
+            if (Timeout)
+                throw new TaskCanceledException("Simulated timeout.");
+            if (CancelSource is not null)
+            {
+                await CancelSource.CancelAsync().ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
+            }
             var content = await request.Content!.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
             Messages.Add(JsonNode.Parse(content)!["text"]!.GetValue<string>());
-            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("ok") };
+            return new HttpResponseMessage(Status) { Content = new StringContent(ResponseBody) };
         }
     }
 }

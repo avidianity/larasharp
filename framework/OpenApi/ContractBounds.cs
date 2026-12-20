@@ -27,6 +27,7 @@ internal sealed class ContractBounds
             {
                 if (parameter["in"]?.ToString() == "query")
                 {
+                    bounds.visited.Clear();
                     bounds.Input(location + " " + key, parameter["schema"]);
                 }
             }

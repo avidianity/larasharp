@@ -4,6 +4,7 @@ using Larasharp.Framework.Cache.Contracts;
 using Larasharp.Tests.Support.Core;
 using Larasharp.Framework.Cache;
 using Larasharp.Framework.Cache.Drivers;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Xunit;
 using Npgsql;
 using StackExchange.Redis;
@@ -99,14 +100,31 @@ public sealed class CacheTests
         await two.KeyDeleteAsync("status");
     }
 
-    private static ServiceProvider RedisServices()
+    [Trait("Category", "Integration")]
+    [Fact(Skip = "Requires disposable service", SkipUnless = nameof(RedisEnabled))]
+    public async Task RedisHealthCheckReportsHealthy()
+    {
+        await using var provider = RedisServices(enableHealthCheck: true);
+        var health = provider.GetRequiredService<HealthCheckService>();
+        var report = await health.CheckHealthAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(HealthStatus.Healthy, report.Status);
+        Assert.Equal(HealthStatus.Healthy, report.Entries["redis"].Status);
+    }
+
+    private static ServiceProvider RedisServices(bool enableHealthCheck = false)
     {
         using var fixture = new Fixture();
         var settings = File.ReadAllText(fixture.PathName)
             .Replace("APP_NAME=Larasharp", $"APP_NAME={Guid.NewGuid():N}", StringComparison.Ordinal)
             .Replace("# REDIS_CONNECTION=localhost:6379", "REDIS_CONNECTION=" + Environment.GetEnvironmentVariable("DRIVER_REDIS"), StringComparison.Ordinal);
+        if (enableHealthCheck)
+        {
+            settings = settings.Replace("CACHE_STORE=array", "CACHE_STORE=redis", StringComparison.Ordinal);
+        }
+
         File.WriteAllText(fixture.PathName, settings);
         var services = new ServiceCollection();
+        services.AddLogging();
         new RedisServiceProvider(ApplicationOptions.Load(fixture.PathName)).Register(services);
         return services.BuildServiceProvider();
     }
@@ -132,6 +150,10 @@ public sealed class CacheTests
         var ttl = TimeSpan.FromMinutes(1);
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
             cache.PutAsync("key", "value", TimeSpan.Zero)).ConfigureAwait(true);
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+            cache.RememberAsync("key", TimeSpan.Zero, () => throw new InvalidOperationException())).ConfigureAwait(true);
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            backend.ExecuteAsync(new CacheOperation("data:" + scope, "key", "unknown", "", 0, 1000))).ConfigureAwait(true);
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             cache.RememberAsync("key", ttl, () => throw new InvalidOperationException())).ConfigureAwait(true);
         Assert.Null(await cache.GetAsync("key").ConfigureAwait(true));

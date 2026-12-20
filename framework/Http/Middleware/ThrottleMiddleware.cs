@@ -59,8 +59,17 @@ internal sealed class ThrottleMiddleware : IMiddleware, IDisposable
         var remaining = counters is null
             ? AcquireLocal(context, limit)
             : await AcquireSharedAsync(context, name, maximum, limit).ConfigureAwait(false);
+        var remainingText = remaining.ToString(CultureInfo.InvariantCulture);
         context.Response.Headers[LimitHeader] = limit;
-        context.Response.Headers[RemainingHeader] = remaining.ToString(CultureInfo.InvariantCulture);
+        context.Response.Headers[RemainingHeader] = remainingText;
+        context.Response.OnStarting(() =>
+        {
+            if (!context.Response.Headers.ContainsKey(LimitHeader))
+                context.Response.Headers[LimitHeader] = limit;
+            if (!context.Response.Headers.ContainsKey(RemainingHeader))
+                context.Response.Headers[RemainingHeader] = remainingText;
+            return Task.CompletedTask;
+        });
         await next(context).ConfigureAwait(false);
     }
 

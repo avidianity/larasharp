@@ -66,9 +66,7 @@ public sealed class SendGridMailTransportTests
     [Fact]
     public async Task RedactsNetworkErrors()
     {
-        using var handler = new Handler((_, _) => throw new HttpRequestException("test-key"));
-        using var client = new HttpClient(handler);
-        var error = await Assert.ThrowsAsync<HttpRequestException>(() => Transport(client).SendAsync(Message, Token));
+        var error = await SendFailureAsync<HttpRequestException>(new HttpRequestException("test-key"));
         Assert.DoesNotContain("test-key", error.ToString(), StringComparison.Ordinal);
     }
 
@@ -84,6 +82,21 @@ public sealed class SendGridMailTransportTests
         });
         using var client = new HttpClient(handler);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Transport(client).SendAsync(Message, source.Token));
+    }
+
+    [Fact]
+    public async Task MapsHttpClientTimeoutToTimeoutException()
+    {
+        var error = await SendFailureAsync<TimeoutException>(new TaskCanceledException("Simulated client timeout."));
+        Assert.Equal("SendGrid request timed out.", error.Message);
+    }
+
+    private static async Task<TException> SendFailureAsync<TException>(Exception thrown)
+        where TException : Exception
+    {
+        using var handler = new Handler((_, _) => throw thrown);
+        using var client = new HttpClient(handler);
+        return await Assert.ThrowsAsync<TException>(() => Transport(client).SendAsync(Message, Token)).ConfigureAwait(false);
     }
 
     private static SendGridMailTransport Transport(HttpClient client) =>

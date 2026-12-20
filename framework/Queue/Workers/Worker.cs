@@ -22,6 +22,8 @@ public sealed class Worker
         this.options = options;
         connection = queue.Connection(options.Connection);
         queues = options.Queues.Count > 0 ? options.Queues : [connection.Queue];
+        if (options.Timeout <= TimeSpan.Zero)
+            throw new ArgumentException("The worker timeout must be positive.", nameof(options));
         if (options.Timeout >= connection.RetryAfter)
             throw new ArgumentException(
                 $"The worker timeout must stay below retry_after ({connection.RetryAfter}) for {connection.Name}.", nameof(options));
@@ -50,9 +52,9 @@ public sealed class Worker
     {
         var time = queue.Runtime.Time;
         var started = time.GetUtcNow();
-        var restart = await queue.RestartSignalAsync(cancellationToken).ConfigureAwait(false);
+        var restart = await ReadRestartSignalAsync(cancellationToken).ConfigureAwait(false);
         var processed = 0;
-        WorkerStop? stop = null;
+        WorkerStop? stop = cancellationToken.IsCancellationRequested ? WorkerStop.Cancelled : null;
         while (stop is null)
         {
             var outcome = await StepAsync(cancellationToken).ConfigureAwait(false);
@@ -62,6 +64,23 @@ public sealed class Worker
         }
         JobsLog.Stopped(queue.Runtime.Logger, stop.Value);
         return stop.Value;
+    }
+
+    private async Task<RestartBaseline> ReadRestartSignalAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            return new RestartBaseline(true, await queue.RestartSignalAsync(cancellationToken).ConfigureAwait(false));
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return new RestartBaseline(false, null);
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            JobsLog.WorkerError(queue.Runtime.Logger, connection.Name, exception);
+            return new RestartBaseline(false, null);
+        }
     }
 
     private async Task<JobOutcome?> StepAsync(CancellationToken cancellationToken)
@@ -84,15 +103,43 @@ public sealed class Worker
     }
 
     private async Task<WorkerStop?> StopReasonAsync(
-        JobOutcome? outcome, long? restart, int processed, TimeSpan elapsed, CancellationToken cancellationToken)
+        JobOutcome? outcome, RestartBaseline restart, int processed, TimeSpan elapsed, CancellationToken cancellationToken)
     {
         if (outcome is null || cancellationToken.IsCancellationRequested)
             return WorkerStop.Cancelled;
         if (outcome == JobOutcome.TimedOut)
             return WorkerStop.TimedOut;
-        if (await queue.RestartSignalAsync(CancellationToken.None).ConfigureAwait(false) != restart)
+        if (await RestartedAsync(restart, cancellationToken).ConfigureAwait(false))
             return WorkerStop.Restart;
         return LimitReason(outcome.Value, processed, elapsed);
+    }
+
+    private async Task<bool> RestartedAsync(RestartBaseline restart, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var current = await queue.RestartSignalAsync(CancellationToken.None).ConfigureAwait(false);
+            return restart.Observe(current);
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            JobsLog.WorkerError(queue.Runtime.Logger, connection.Name, exception);
+            return false;
+        }
+    }
+
+    private sealed class RestartBaseline(bool initialized, long? value)
+    {
+        public bool Observe(long? current)
+        {
+            if (!initialized)
+            {
+                initialized = true;
+                value = current;
+                return false;
+            }
+            return current != value;
+        }
     }
 
     private WorkerStop? LimitReason(JobOutcome outcome, int processed, TimeSpan elapsed)

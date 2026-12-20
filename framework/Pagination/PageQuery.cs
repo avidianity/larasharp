@@ -48,8 +48,14 @@ public sealed class PageQuery
         ArgumentNullException.ThrowIfNull(context);
         var messages = context.RequestServices.GetRequiredService<MessageCatalog>();
         var query = context.Request.Query;
-        var perPage = ParsePerPage(query[PerPageField].ToString(), messages);
-        var (direction, key) = ParseCursor(query[CursorField].ToString(), messages);
+        var errors = new Dictionary<string, string[]>(StringComparer.Ordinal);
+        var perPage = ParsePerPage(query[PerPageField].ToString(), messages, errors);
+        var (direction, key) = ParseCursor(query[CursorField].ToString(), messages, errors);
+        if (errors.Count > 0)
+        {
+            throw HttpException.Validation(errors);
+        }
+
         return new PageQuery(perPage, direction, key);
     }
 
@@ -78,19 +84,23 @@ public sealed class PageQuery
         }
     }
 
-    private static int ParsePerPage(string value, MessageCatalog messages)
+    private static int ParsePerPage(string value, MessageCatalog messages, Dictionary<string, string[]> errors)
     {
         if (value.Length == 0)
         {
             return DefaultPerPage;
         }
 
-        return int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var perPage) && perPage is >= 1 and <= MaxPerPage
-            ? perPage
-            : throw Invalid(PerPageField, messages.Format(PerPageKey, ("Min", 1), ("Max", MaxPerPage)));
+        if (int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var perPage) && perPage is >= 1 and <= MaxPerPage)
+        {
+            return perPage;
+        }
+
+        errors[PerPageField] = [messages.Format(PerPageKey, ("Min", 1), ("Max", MaxPerPage))];
+        return DefaultPerPage;
     }
 
-    private static (string? Direction, JsonNode? Key) ParseCursor(string value, MessageCatalog messages)
+    private static (string? Direction, JsonNode? Key) ParseCursor(string value, MessageCatalog messages, Dictionary<string, string[]> errors)
     {
         if (value.Length == 0)
         {
@@ -100,7 +110,8 @@ public sealed class PageQuery
         var payload = value.Length <= MaxCursorLength ? Decode(value) : null;
         if (payload is not { Count: 1 } || payload.First() is not { Key: After or Before, Value: { } key } entry)
         {
-            throw Invalid(CursorField, messages.Get(CursorKey));
+            errors[CursorField] = [messages.Get(CursorKey)];
+            return (null, null);
         }
 
         return (entry.Key, key);

@@ -41,6 +41,8 @@ public sealed class CommandTests : IDisposable
     [InlineData("help make:module", "make:module {module}")]
     [InlineData("make:controller --help", "{module} {name}")]
     [InlineData("-h", "make:event")]
+    [InlineData("--help --help", "help {command?}")]
+    [InlineData("-h --help", "help {command?}")]
     public async Task ShowsRegisteredCommands(string input, string expected)
     {
         ArgumentNullException.ThrowIfNull(input);

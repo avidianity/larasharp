@@ -63,14 +63,15 @@ public sealed class Clock : TimeProvider
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
     {
         ArgumentNullException.ThrowIfNull(callback);
+        FrozenTimer timer;
         lock (gate)
         {
             if (frozen is null)
                 return base.CreateTimer(callback, state, dueTime, period);
-            var timer = new FrozenTimer(this, callback, state);
-            timer.Change(dueTime, period);
-            return timer;
+            timer = new FrozenTimer(this, callback, state);
         }
+        timer.Change(dueTime, period);
+        return timer;
     }
 
     public EntityId<T> NewId<T>() => new(Guid.CreateVersion7(Now()));
@@ -100,6 +101,7 @@ public sealed class Clock : TimeProvider
         {
             Validate(dueTime);
             Validate(period);
+            var fireNow = false;
             lock (clock.gate)
             {
                 if (disposed)
@@ -111,16 +113,35 @@ public sealed class Clock : TimeProvider
                     realtime = clock.CreateTimer(callback, state, dueTime, period);
                     return true;
                 }
-                interval = period;
-                if (dueTime == Timeout.InfiniteTimeSpan)
-                    clock.timers.Remove(this);
-                else
+                fireNow = Schedule(now, dueTime, period);
+            }
+            if (fireNow)
+                Fire();
+            return true;
+        }
+
+        private bool Schedule(DateTimeOffset now, TimeSpan dueTime, TimeSpan period)
+        {
+            interval = period;
+            if (dueTime == Timeout.InfiniteTimeSpan)
+            {
+                clock.timers.Remove(this);
+                return false;
+            }
+            if (dueTime == TimeSpan.Zero)
+            {
+                if (period > TimeSpan.Zero)
                 {
-                    Due = now.Add(dueTime);
+                    Due = now.Add(period);
                     clock.timers.Add(this);
                 }
+                else
+                    clock.timers.Remove(this);
                 return true;
             }
+            Due = now.Add(dueTime);
+            clock.timers.Add(this);
+            return false;
         }
 
         private static void Validate(TimeSpan value)
@@ -145,20 +166,20 @@ public sealed class Clock : TimeProvider
             Change(Due > now ? Due - now : TimeSpan.Zero, interval);
         }
 
-        public void Dispose()
+        public void Dispose() => Detach()?.Dispose();
+
+        public ValueTask DisposeAsync() => Detach()?.DisposeAsync() ?? ValueTask.CompletedTask;
+
+        private ITimer? Detach()
         {
             lock (clock.gate)
             {
                 disposed = true;
                 clock.timers.Remove(this);
-                realtime?.Dispose();
+                var timer = realtime;
+                realtime = null;
+                return timer;
             }
-        }
-
-        public ValueTask DisposeAsync()
-        {
-            Dispose();
-            return realtime?.DisposeAsync() ?? ValueTask.CompletedTask;
         }
     }
 }

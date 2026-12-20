@@ -147,6 +147,8 @@ public sealed class QueueManager
         ArgumentNullException.ThrowIfNull(job);
         var now = Runtime.Time.GetUtcNow();
         var timeout = job.Timeout;
+        if (timeout is { } limit && limit <= TimeSpan.Zero)
+            throw new ArgumentException("Job timeout must be positive.", nameof(job));
         var seconds = Math.Ceiling(timeout?.TotalSeconds ?? 0);
         if (seconds >= connection.RetryAfter.TotalSeconds || seconds > int.MaxValue)
             throw new ArgumentException($"Job timeout must stay below retry_after ({connection.RetryAfter}).", nameof(job));
@@ -169,25 +171,37 @@ public sealed class QueueManager
         };
     }
 
-    internal async Task<bool> SendAsync(JobPayload payload, QueueConnection connection, DispatchOptions options, CancellationToken cancellationToken)
+    internal async Task<bool> SendAsync(
+        JobPayload payload, QueueConnection connection, DispatchOptions options, CancellationToken cancellationToken,
+        JobLock? onReject = null)
     {
         var transaction = DatabaseTransaction.Current;
         if (transaction is not null && Defers(transaction, connection, options))
         {
             transaction.AfterCommit(DispatchPayloadAsync);
-            RegisterRollbackUnlocks(transaction, payload, includeUnique: false);
+            RegisterRollbackUnlocks(transaction, payload, includeUnique: false, onReject);
             return true;
         }
         if (transaction is not null)
-            RegisterRollbackUnlocks(transaction, payload, includeUnique: true);
+            RegisterRollbackUnlocks(transaction, payload, includeUnique: true, onReject);
         return await DispatchPayloadAsync(cancellationToken).ConfigureAwait(false);
 
         async Task<bool> DispatchPayloadAsync(CancellationToken token)
         {
-            var accepted = await PushAsync(payload, connection, options.Delay, token).ConfigureAwait(false);
+            bool accepted;
+            try
+            {
+                accepted = await PushAsync(payload, connection, options.Delay, token).ConfigureAwait(false);
+            }
+            catch (Exception error) when (!LockRollsBack(connection, error))
+            {
+                await UnlockLockAsync(onReject, CancellationToken.None).ConfigureAwait(false);
+                throw;
+            }
             if (!accepted)
             {
                 await UnlockLockAsync(payload.Overlap, CancellationToken.None).ConfigureAwait(false);
+                await UnlockLockAsync(onReject, CancellationToken.None).ConfigureAwait(false);
                 await Runner.CompleteBatchJobAsync(payload, token).ConfigureAwait(false);
             }
             return accepted;
@@ -199,31 +213,31 @@ public sealed class QueueManager
         if (payload.Unique is { } unique
             && !await Runtime.Atomics.LockAsync(unique.Key, unique.Owner, unique.Ttl, cancellationToken).ConfigureAwait(false))
             return false;
-        if (connection.Driver is SyncQueueDriver)
-            await Runtime.RunAsync(this, scoped => scoped.Runner.RunSyncAsync(payload, connection, cancellationToken))
-                .ConfigureAwait(false);
-        else
+        try
         {
-            try
-            {
+            if (connection.Driver is SyncQueueDriver)
+                await Runtime.RunAsync(this, scoped => scoped.Runner.RunSyncAsync(payload, connection, cancellationToken))
+                    .ConfigureAwait(false);
+            else
                 await connection.Driver.PushAsync(payload, Runtime.Time.GetUtcNow() + delay, cancellationToken).ConfigureAwait(false);
-            }
-            catch (Exception error) when (!LockRollsBack(connection, error))
-            {
-                await UnlockLockAsync(payload.Unique, CancellationToken.None).ConfigureAwait(false);
-                await UnlockLockAsync(payload.Overlap, CancellationToken.None).ConfigureAwait(false);
-                throw;
-            }
+        }
+        catch (Exception error) when (!LockRollsBack(connection, error))
+        {
+            await UnlockLockAsync(payload.Unique, CancellationToken.None).ConfigureAwait(false);
+            await UnlockLockAsync(payload.Overlap, CancellationToken.None).ConfigureAwait(false);
+            throw;
         }
         return true;
     }
 
-    private void RegisterRollbackUnlocks(DatabaseTransaction transaction, JobPayload payload, bool includeUnique)
+    private void RegisterRollbackUnlocks(DatabaseTransaction transaction, JobPayload payload, bool includeUnique, JobLock? onReject)
     {
         if (includeUnique && payload.Unique is { } unique)
             transaction.AfterRollback(token => Runtime.Atomics.UnlockAsync(unique.Key, unique.Owner, token));
         if (payload.Overlap is { } overlap)
             transaction.AfterRollback(token => Runtime.Atomics.UnlockAsync(overlap.Key, overlap.Owner, token));
+        if (onReject is not null)
+            transaction.AfterRollback(token => Runtime.Atomics.UnlockAsync(onReject.Key, onReject.Owner, token));
     }
 
     private Task UnlockLockAsync(JobLock? held, CancellationToken cancellationToken) =>
@@ -241,15 +255,16 @@ public sealed class QueueManager
     private static Task PublishBatchAsync(DatabaseBatchStore store, QueueConnection connection, DispatchOptions options,
         Func<DispatchOptions, CancellationToken, Task> publish, CancellationToken cancellationToken)
     {
-        if (connection.Driver is not DatabaseQueueDriver driver || !ReferenceEquals(driver.DataSource, store.DataSource))
-            return publish(options, cancellationToken);
-
-        if (DatabaseTransaction.Current is { } transaction && Defers(transaction, connection, options))
+        var sameSource = connection.Driver is DatabaseQueueDriver driver && ReferenceEquals(driver.DataSource, store.DataSource);
+        if (DatabaseTransaction.Current is { } transaction
+            && (Defers(transaction, connection, options) || !ReferenceEquals(transaction.DataSource, store.DataSource)))
         {
-            transaction.AfterCommit(PublishTransactionAsync);
+            transaction.AfterCommit(token => sameSource
+                ? PublishTransactionAsync(token)
+                : publish(options with { AfterCommit = false }, token));
             return Task.CompletedTask;
         }
-        return PublishTransactionAsync(cancellationToken);
+        return sameSource ? PublishTransactionAsync(cancellationToken) : publish(options, cancellationToken);
 
         Task PublishTransactionAsync(CancellationToken token) =>
             DatabaseTransaction.RunAsync(store.DataSource, _ => publish(options with { AfterCommit = false }, token), token);

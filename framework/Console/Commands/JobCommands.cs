@@ -70,18 +70,13 @@ public static class JobCommands
         ArgumentNullException.ThrowIfNull(ids);
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(error);
-        var targets = ids is ["all"] ? [null] : ids.Select(id => (Guid?)Guid.Parse(id)).ToList();
+        if (ids is ["all"])
+            return await RetryAllAsync(queue, output, error, cancellationToken).ConfigureAwait(false);
         var code = 0;
-        foreach (var target in targets)
+        foreach (var id in ids)
         {
-            var found = await queue.Failed.ListAsync(target, cancellationToken).ConfigureAwait(false);
-            if (found.Count == 0)
-            {
-                await Line(error, $"Unable to find failed job with ID [{target}].", cancellationToken).ConfigureAwait(false);
+            if (!await RetryIdAsync(queue, id, output, error, cancellationToken).ConfigureAwait(false))
                 code = 1;
-            }
-            foreach (var job in found)
-                await RetryOneAsync(queue, job, output, cancellationToken).ConfigureAwait(false);
         }
         return code;
     }
@@ -98,7 +93,12 @@ public static class JobCommands
         ArgumentNullException.ThrowIfNull(queue);
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(error);
-        if (await queue.Failed.ForgetAsync(Guid.Parse(id), cancellationToken).ConfigureAwait(false) == 0)
+        if (!Guid.TryParse(id, out var parsed))
+        {
+            await Line(error, $"Invalid failed job ID [{id}].", cancellationToken).ConfigureAwait(false);
+            return 1;
+        }
+        if (await queue.Failed.ForgetAsync(parsed, cancellationToken).ConfigureAwait(false) == 0)
         {
             await Line(error, $"No failed job matches the given ID [{id}].", cancellationToken).ConfigureAwait(false);
             return 1;
@@ -197,6 +197,39 @@ public static class JobCommands
 
     private static Task Line(TextWriter writer, string text, CancellationToken cancellationToken) =>
         writer.WriteLineAsync(text.AsMemory(), cancellationToken);
+
+    private static async Task<int> RetryAllAsync(
+        QueueManager queue, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+    {
+        var found = await queue.Failed.ListAsync(null, cancellationToken).ConfigureAwait(false);
+        if (found.Count == 0)
+        {
+            await Line(error, "No retryable failed jobs found.", cancellationToken).ConfigureAwait(false);
+            return 1;
+        }
+        foreach (var job in found)
+            await RetryOneAsync(queue, job, output, cancellationToken).ConfigureAwait(false);
+        return 0;
+    }
+
+    private static async Task<bool> RetryIdAsync(
+        QueueManager queue, string id, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(id, out var parsed))
+        {
+            await Line(error, $"Invalid failed job ID [{id}].", cancellationToken).ConfigureAwait(false);
+            return false;
+        }
+        var found = await queue.Failed.ListAsync(parsed, cancellationToken).ConfigureAwait(false);
+        if (found.Count == 0)
+        {
+            await Line(error, $"Unable to find failed job with ID [{parsed}].", cancellationToken).ConfigureAwait(false);
+            return false;
+        }
+        foreach (var job in found)
+            await RetryOneAsync(queue, job, output, cancellationToken).ConfigureAwait(false);
+        return true;
+    }
 
     private static async Task RetryOneAsync(QueueManager queue, FailedJob job, TextWriter output, CancellationToken cancellationToken)
     {

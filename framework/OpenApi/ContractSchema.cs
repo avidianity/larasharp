@@ -36,7 +36,7 @@ internal sealed record ContractSchema(JsonObject Value, string? Reference, IRead
 
         var members = (schema["anyOf"] ?? schema["oneOf"]) as JsonArray;
         var others = members?.Where(member => member?["type"]?.ToString() != "null").ToList() ?? [];
-        if (members is not null && others.Count == 1 && View(document, others[0]) is { } inner)
+        if (members is not null && members.Count > others.Count && others.Count == 1 && View(document, others[0]) is { } inner)
         {
             return inner with { Types = new HashSet<string>(inner.Types.Append("null"), StringComparer.Ordinal) };
         }

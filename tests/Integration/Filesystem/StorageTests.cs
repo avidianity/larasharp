@@ -77,6 +77,7 @@ public sealed class StorageTests
         await Assert.ThrowsAsync<ArgumentException>(() => disk.MoveAsync(path, path)).ConfigureAwait(true);
         var url = disk.Url(path);
         Assert.Null(await disk.OpenUrlAsync(url).ConfigureAwait(true));
+        Assert.Null(await disk.OpenUrlAsync(new Uri("https://example.org/files/a//b")).ConfigureAwait(true));
         var signed = disk.TemporaryUrl(path, TimeSpan.FromMinutes(1));
         using var download = await disk.OpenUrlAsync(signed).ConfigureAwait(true);
         Assert.NotNull(download);

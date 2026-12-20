@@ -2,6 +2,8 @@ using Larasharp.Framework.Validation.Contracts;
 using Larasharp.Framework.Validation;
 using System.Globalization;
 using System.Linq.Expressions;
+using System.Reflection;
+using System.Text.Json.Serialization.Metadata;
 using FluentValidation;
 using FluentValidation.Internal;
 using FluentValidation.Validators;
@@ -45,15 +47,47 @@ internal sealed class ValidationSchemaTransformer : IOpenApiSchemaTransformer
 
     private static async Task UnwrapOptionalsAsync(OpenApiSchema schema, OpenApiSchemaTransformerContext context, CancellationToken cancellationToken)
     {
+        var nullability = new NullabilityInfoContext();
         foreach (var property in context.JsonTypeInfo.Properties)
         {
             if (PatchFieldType.ValueType(property.PropertyType) is { } inner && schema.Properties is { } properties)
             {
                 var replacement = await context.GetOrCreateSchemaAsync(inner, null, cancellationToken).ConfigureAwait(false);
-                replacement.Type |= JsonSchemaType.Null;
-                properties[property.Name] = replacement;
+                properties[property.Name] = IsNullable(inner, property, nullability)
+                    ? MakeNullable(replacement)
+                    : replacement;
             }
         }
+    }
+
+    private static bool IsNullable(Type inner, JsonPropertyInfo property, NullabilityInfoContext nullability)
+    {
+        if (Nullable.GetUnderlyingType(inner) is not null)
+        {
+            return true;
+        }
+
+        if (property.AttributeProvider is PropertyInfo info)
+        {
+            var arguments = nullability.Create(info).GenericTypeArguments;
+            return arguments.Length > 0 && arguments[0].ReadState == NullabilityState.Nullable;
+        }
+
+        return false;
+    }
+
+    private static OpenApiSchema MakeNullable(OpenApiSchema replacement)
+    {
+        if (replacement.Type is { } type)
+        {
+            replacement.Type = type | JsonSchemaType.Null;
+            return replacement;
+        }
+
+        return new OpenApiSchema
+        {
+            AnyOf = [replacement, new OpenApiSchema { Type = JsonSchemaType.Null }],
+        };
     }
 
     private static void Apply(OpenApiSchema owner, string name, IOpenApiSchema property, IValidationRule rule)

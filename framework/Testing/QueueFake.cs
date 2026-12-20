@@ -8,6 +8,7 @@ namespace Larasharp.Framework.Testing;
 /// <param name="registry">The registry used to read jobs back.</param>
 public sealed class QueueFake(JobRegistry registry) : NullQueueDriver
 {
+    private readonly JobRegistry registry = registry ?? throw new ArgumentNullException(nameof(registry));
     private readonly Lock gate = new();
     private readonly List<(JobPayload Payload, DateTimeOffset AvailableAt)> pushed = [];
 
@@ -33,6 +34,8 @@ public sealed class QueueFake(JobRegistry registry) : NullQueueDriver
     /// <inheritdoc />
     public override Task PushAsync(JobPayload payload, DateTimeOffset availableAt, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(payload);
+        cancellationToken.ThrowIfCancellationRequested();
         lock (gate)
             pushed.Add((payload, availableAt));
         return Task.CompletedTask;

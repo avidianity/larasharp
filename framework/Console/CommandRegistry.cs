@@ -55,7 +55,12 @@ public sealed class CommandRegistry
         if (args.Length == 0)
             return List(new Arguments(), output);
         if (IsHelp(args[0]))
-            return Help(Find("help").Parse(args.Skip(1)), output);
+        {
+            var rest = args.Skip(1).ToArray();
+            return rest.TakeWhile(token => token != "--").Any(IsHelp)
+                ? Show("help", output)
+                : Help(Find("help").Parse(rest), output);
+        }
 
         var command = Find(args[0]);
         var tokens = args.Skip(1);

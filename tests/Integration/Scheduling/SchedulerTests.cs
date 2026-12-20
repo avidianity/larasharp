@@ -250,10 +250,20 @@ public sealed class SchedulerTests
 
     [Trait("Category", "Integration")]
     [Fact]
-    public Task ReleasesOverlapLockWhenTransactionRollsBackOrDeferredPushRejects() => Harness.QueueAsync(Harness.Database, async (harness, queue) =>
+    public Task ReleasesOverlapLockWhenTransactionRollsBackOrDeferredPushRejects() =>
+        VerifyDeferredLockReleaseAsync(oneServer: false);
+
+    [Trait("Category", "Integration")]
+    [Fact]
+    public Task ReleasesOneServerLockWhenTransactionRollsBackOrDeferredPushRejects() =>
+        VerifyDeferredLockReleaseAsync(oneServer: true);
+
+    private static Task VerifyDeferredLockReleaseAsync(bool oneServer) => Harness.QueueAsync(Harness.Database, async (harness, queue) =>
     {
         var schedule = new Schedule();
-        schedule.Job(new UniqueJob { Key = "tx-overlap" }, new DispatchOptions { AfterCommit = true }).WithoutOverlapping();
+        var scheduled = schedule.Job(new UniqueJob { Key = $"tx-lock-{oneServer}" }, new DispatchOptions { AfterCommit = true }).WithoutOverlapping();
+        if (oneServer)
+            scheduled.OnOneServer();
         var scheduler = new Scheduler(schedule, queue);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => DatabaseTransaction.RunAsync(harness.DataSource!, async _ =>
@@ -265,6 +275,8 @@ public sealed class SchedulerTests
         Assert.True(Assert.Single(await scheduler.RunAsync(Token).ConfigureAwait(true)).Dispatched);
         await scheduler.ClearLocksAsync(Token).ConfigureAwait(true);
 
+        if (oneServer)
+            harness.Time.Advance(TimeSpan.FromMinutes(1));
         await DatabaseTransaction.RunAsync(harness.DataSource!, async _ =>
         {
             Assert.True(Assert.Single(await scheduler.RunAsync(Token).ConfigureAwait(true)).Dispatched);

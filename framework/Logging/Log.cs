@@ -64,7 +64,7 @@ public sealed class Log
         ArgumentException.ThrowIfNullOrWhiteSpace(eventName);
         if (eventName.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('.' or '_' or '-')))
             throw new ArgumentException("Use a stable event name.", nameof(eventName));
-        if (severity > options.Levels[ChannelName])
+        if (ChannelName != "stack" && severity > options.Levels[ChannelName])
             return;
         var now = clock.Now();
         var line = JsonSerializer.Serialize(new

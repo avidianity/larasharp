@@ -27,19 +27,27 @@ public sealed class RuntimeBoundaryTests : IDisposable
     [Theory]
     [InlineData("queue:work null --queue=fast,slow --stop-when-empty", 0)]
     [InlineData("queue:work null --queue=fast --once", 0)]
+    [InlineData("queue:work null --backoff=1,5,10 --stop-when-empty", 0)]
+    [InlineData("queue:work null --backoff=1,-5 --stop-when-empty", 1)]
+    [InlineData("queue:work null --backoff=1,,5 --stop-when-empty", 1)]
+    [InlineData("queue:work null --backoff= --stop-when-empty", 1)]
     [InlineData("queue:work --timeout=0 --once", 1)]
     [InlineData("queue:work --max-jobs=bad --stop-when-empty", 1)]
     [InlineData("queue:retry bad-id", 1)]
     [InlineData("queue:retry all", 1)]
+    [InlineData("queue:forget bad-id", 1)]
     [InlineData("queue:forget 00000000-0000-0000-0000-000000000001", 1)]
     [InlineData("queue:flush", 0)]
     [InlineData("queue:restart", 0)]
     public async Task QueueCommandsReportWorkerAndFailedJobOutcomes(string input, int expected)
     {
+        using var output = new StringWriter(CultureInfo.InvariantCulture);
         using var error = new StringWriter(CultureInfo.InvariantCulture);
         ArgumentNullException.ThrowIfNull(input);
-        Assert.Equal(expected, await kernel.RunAsync(input.Split(' '), TextWriter.Null, error));
+        Assert.Equal(expected, await kernel.RunAsync(input.Split(' '), output, error));
         Assert.Equal(expected == 0 ? "" : RuntimeCommands.Message("failed"), error.ToString().Trim());
+        if (expected != 0)
+            Assert.Empty(output.ToString());
     }
 
     [Theory]

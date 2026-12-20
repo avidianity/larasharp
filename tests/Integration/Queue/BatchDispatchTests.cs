@@ -95,6 +95,38 @@ public sealed class BatchDispatchTests
             Assert.True(await queue.DispatchAsync(first, Token).ConfigureAwait(true));
         });
 
+    [Trait("Category", "Integration")]
+    [Theory]
+    [InlineData(Harness.Redis, false)]
+    [InlineData(Harness.Redis, true)]
+    [InlineData(Harness.Memory, false)]
+    [InlineData(Harness.Memory, true)]
+    public Task NonDatabaseBatchInsideTransactionDefersUntilCommit(string driver, bool commit) =>
+        Harness.RunAsync(driver, async harness =>
+        {
+            var queue = harness.Manager();
+            var batch = new BatchDispatch("deferred", [new RecordJob { Name = "one" }]);
+            var id = Guid.Empty;
+            async Task RunAsync() => await DatabaseTransaction.RunAsync(harness.DataSource!, async _ =>
+            {
+                id = await queue.BatchAsync(batch, new DispatchOptions(), Token).ConfigureAwait(true);
+                Assert.Null(await queue.Batches!.FindAsync(id, Token).ConfigureAwait(true));
+                if (!commit)
+                    throw new InvalidOperationException("roll back");
+            }, Token).ConfigureAwait(true);
+            if (commit)
+            {
+                await RunAsync().ConfigureAwait(true);
+                Assert.NotNull(await queue.Batches!.FindAsync(id, Token).ConfigureAwait(true));
+            }
+            else
+            {
+                await Assert.ThrowsAsync<InvalidOperationException>(RunAsync).ConfigureAwait(true);
+                await AssertNoBatchAsync(harness).ConfigureAwait(true);
+                Assert.Equal(0, await queue.SizeAsync(null, null, Token).ConfigureAwait(true));
+            }
+        }, database: true);
+
     private static async Task AssertNoBatchAsync(Harness harness)
     {
         var command = harness.DataSource!.CreateCommand("select count(*) from framework.job_batches");

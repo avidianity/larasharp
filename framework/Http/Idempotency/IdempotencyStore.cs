@@ -61,7 +61,8 @@ internal sealed class IdempotencyStore(
             }
             if (entry.Expired(time.GetUtcNow()))
             {
-                entries.TryRemove(new KeyValuePair<string, Entry>(key, entry));
+                if (entries.TryRemove(new KeyValuePair<string, Entry>(key, entry)))
+                    entry.Result.TrySetResult(null);
                 continue;
             }
 
@@ -91,6 +92,16 @@ internal sealed class IdempotencyStore(
         return Task.CompletedTask;
     }
 
+    /// <summary>Schedules an unfinished claim to expire after the store lifetime.</summary>
+    public void Abandon(Owner owner)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+        if (entries.TryGetValue(owner.Key, out var entry) && entry.Token == owner.Token)
+        {
+            entry.ExpireAt(time.GetUtcNow() + lifetime);
+        }
+    }
+
     /// <summary>Releases a key only when the action is known to be safe to retry.</summary>
     public Task ReleaseAsync(Owner owner)
     {
@@ -117,26 +128,28 @@ internal sealed class IdempotencyStore(
 
         foreach (var (key, entry) in entries)
         {
-            if (entry.Expired(now))
+            if (entry.Expired(now) && entries.TryRemove(new KeyValuePair<string, Entry>(key, entry)))
             {
-                entries.TryRemove(new KeyValuePair<string, Entry>(key, entry));
+                entry.Result.TrySetResult(null);
             }
         }
     }
 
     private sealed class Entry(string fingerprint)
     {
-        private DateTimeOffset expires;
+        private long expiresTicks = long.MaxValue;
         public Guid Token { get; } = Guid.NewGuid();
         public string Fingerprint { get; } = fingerprint;
         public TaskCompletionSource<StoredResponse?> Result { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public bool Expired(DateTimeOffset now) => Result.Task.IsCompletedSuccessfully && now >= expires;
+        public bool Expired(DateTimeOffset now) => now.UtcTicks >= Interlocked.Read(ref expiresTicks);
+
+        public void ExpireAt(DateTimeOffset deadline) => Interlocked.Exchange(ref expiresTicks, deadline.UtcTicks);
 
         public void Complete(StoredResponse response, DateTimeOffset deadline)
         {
-            expires = deadline;
-            Result.SetResult(response);
+            ExpireAt(deadline);
+            Result.TrySetResult(response);
         }
     }
 }

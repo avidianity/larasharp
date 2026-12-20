@@ -114,9 +114,9 @@ public sealed class StorageDisk
         }
 
         var path = url.AbsolutePath[origin.AbsolutePath.Length..];
-        return path.StartsWith('~', StringComparison.Ordinal)
+        return !IsValidPath(path)
             ? Task.FromResult<Stream?>(null)
-            : ReadAsync(Validate(path), url.Query.Length == 0, cancellationToken);
+            : ReadAsync(path, url.Query.Length == 0, cancellationToken);
     }
 
     private async Task<Stream?> ReadAsync(string path, bool publicOnly, CancellationToken token)
@@ -141,10 +141,13 @@ public sealed class StorageDisk
 
     private byte[] Sign(string resource) => HMACSHA256.HashData(signingKey, Encoding.UTF8.GetBytes(resource));
 
+    private static bool IsValidPath(string path) =>
+        !string.IsNullOrWhiteSpace(path) && path.Length <= 1024 && !path.Split('/').Any(InvalidSegment);
+
     private static string Validate(string path)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        if (path.Length > 1024 || path.Split('/').Any(InvalidSegment))
+        if (!IsValidPath(path))
         {
             throw new ArgumentException("Invalid storage path.", nameof(path));
         }

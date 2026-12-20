@@ -44,7 +44,7 @@ public sealed class EventDispatcher : IEventDispatcher
     {
         ArgumentNullException.ThrowIfNull(value);
         var concrete = value.GetType();
-        if (deferral.Value is { } scope && scope.Captures(concrete))
+        if (deferral.Value?.Match(concrete) is { } scope)
         {
             scope.Add(value);
             return Task.CompletedTask;
@@ -85,7 +85,7 @@ public sealed class EventDispatcher : IEventDispatcher
         ArgumentNullException.ThrowIfNull(work);
         ArgumentNullException.ThrowIfNull(events);
         var previous = deferral.Value;
-        var scope = new Deferral(events);
+        var scope = new Deferral(events, previous);
         deferral.Value = scope;
         try
         {
@@ -133,12 +133,15 @@ public sealed class EventDispatcher : IEventDispatcher
     private Task InvokeAsync(ListenerEntry entry, object value, CancellationToken cancellationToken) =>
         ListenerTypes.InvokeAsync(queue.Runtime.Create(entry.Listener), entry.Event, value, cancellationToken);
 
-    private sealed class Deferral(Type[] filter)
+    private sealed class Deferral(Type[] filter, Deferral? parent)
     {
         private readonly Lock gate = new();
         private readonly List<object> events = [];
 
-        public bool Captures(Type concrete) =>
+        public Deferral? Match(Type concrete) =>
+            Captures(concrete) ? this : parent?.Match(concrete);
+
+        private bool Captures(Type concrete) =>
             filter.Length == 0 || filter.Any(type => type.IsAssignableFrom(concrete));
 
         public void Add(object value)

@@ -99,4 +99,38 @@ public sealed class ClockTests
         clock.Freeze(DateTimeOffset.UnixEpoch);
         Assert.True(clock.GetElapsedTime(start) >= interval);
     }
+
+    [Fact]
+    public async Task DisposeAsyncAfterResumeDisposesRealTimeTimerCleanly()
+    {
+        var clock = new Clock();
+        clock.Freeze(DateTimeOffset.UnixEpoch);
+        var timer = clock.CreateTimer(_ => { }, null, TimeSpan.FromMinutes(1), Timeout.InfiniteTimeSpan);
+        clock.Resume();
+        await timer.DisposeAsync();
+        Assert.False(timer.Change(TimeSpan.FromSeconds(1), Timeout.InfiniteTimeSpan));
+        await timer.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task ZeroDueTimeWhileFrozenFiresImmediately()
+    {
+        var clock = new Clock();
+        clock.Freeze(DateTimeOffset.UnixEpoch);
+        var calls = 0;
+        await using var oneshot = clock.CreateTimer(_ => calls++, null, TimeSpan.Zero, Timeout.InfiniteTimeSpan);
+        Assert.Equal(1, calls);
+
+        using var cts = new CancellationTokenSource(TimeSpan.Zero, clock);
+        Assert.True(cts.IsCancellationRequested);
+
+        var tick = TimeSpan.FromSeconds(5);
+        var repeatingCalls = 0;
+        await using var repeating = clock.CreateTimer(_ => repeatingCalls++, null, tick, Timeout.InfiniteTimeSpan);
+        Assert.Equal(0, repeatingCalls);
+        Assert.True(repeating.Change(TimeSpan.Zero, tick));
+        Assert.Equal(1, repeatingCalls);
+        clock.Advance(tick);
+        Assert.Equal(2, repeatingCalls);
+    }
 }

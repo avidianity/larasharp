@@ -1,5 +1,6 @@
 using Larasharp.Framework.Cache.Contracts;
 using Larasharp.Framework.Cache;
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Tests.Support.Core;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
@@ -49,15 +50,50 @@ public sealed class DriverLifecycleTests
         Assert.Equal(1, secondary.Disposals);
     }
 
+    [Fact]
+    public async Task CancellingFirstCallerDoesNotPoisonConcurrentCaller()
+    {
+        using var probe = new Probe();
+        using var firstCancel = new CancellationTokenSource();
+        var first = DriverLifecycle.InitializeAsync(probe, firstCancel.Token);
+        var second = DriverLifecycle.InitializeAsync(probe, TestContext.Current.CancellationToken);
+
+        await firstCancel.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+
+        probe.Ready.SetResult();
+        await second.ConfigureAwait(true);
+        Assert.Equal(1, probe.Calls);
+    }
+
+    [Fact]
+    public async Task TransientInitializationFaultCanBeRetried()
+    {
+        using var probe = new Probe { FailuresRemaining = 1 };
+        var token = TestContext.Current.CancellationToken;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => DriverLifecycle.InitializeAsync(probe, token));
+        probe.Ready.SetResult();
+        await DriverLifecycle.InitializeAsync(probe, token);
+        Assert.Equal(2, probe.Calls);
+    }
+
     private sealed class Probe : ICacheDriver, IInitializable, IHealthCheck, IDisposable
     {
         internal TaskCompletionSource Ready { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal int Calls { get; private set; }
         internal int Disposals { get; private set; }
+        internal int FailuresRemaining { get; set; }
 
         public Task InitializeAsync(CancellationToken cancellationToken)
         {
             Calls++;
+            if (FailuresRemaining > 0)
+            {
+                FailuresRemaining--;
+                return Task.FromException(new InvalidOperationException("transient failure"));
+            }
+
             return Ready.Task.WaitAsync(cancellationToken);
         }
 

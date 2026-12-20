@@ -74,4 +74,54 @@ public sealed class AccessTests
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => access.DemandAsync("read", "private", token).AsTask());
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => access.DemandAsync("write", "maintenance", token).AsTask());
     }
+
+    [Fact]
+    public async Task RejectsInvalidActorAndDemandArguments()
+    {
+        Assert.Throws<ArgumentException>(() => new Actor(" "));
+        Assert.Throws<ArgumentException>(() => new Actor(""));
+        Assert.Throws<ArgumentNullException>(() => new Actor(null!));
+        Assert.Throws<ArgumentException>(() => new SystemActor(" "));
+        Assert.Throws<ArgumentNullException>(() => new SystemActor(null!));
+
+        await using var services = new ServiceCollection()
+            .AddKeyedSingleton<IPolicy<string>>("read", new Permissions())
+            .BuildServiceProvider();
+        var access = new Access(new Actor("caller"), new AllGrants(), services);
+        var token = TestContext.Current.CancellationToken;
+        await Assert.ThrowsAsync<ArgumentException>(() => access.DemandAsync(" ", "caller", token).AsTask());
+        await Assert.ThrowsAsync<ArgumentNullException>(() => access.DemandAsync(null!, "caller", token).AsTask());
+        await Assert.ThrowsAsync<ArgumentNullException>(() => access.DemandAsync<string>("read", null!, token).AsTask());
+    }
+
+    [Fact]
+    public async Task ForwardsCancellationTokenAndSkipsGrantsWithoutRegisteredPolicy()
+    {
+        var grants = new SpyGrants();
+        var policy = new Permissions();
+        await using var services = new ServiceCollection()
+            .AddKeyedSingleton<IPolicy<string>>("read", policy)
+            .BuildServiceProvider();
+        var access = new Access(new Actor("caller"), grants, services);
+        using var source = new CancellationTokenSource();
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => access.DemandAsync("missing", "caller", source.Token).AsTask());
+        Assert.Equal(0, grants.Calls);
+
+        await access.DemandAsync("read", "caller", source.Token);
+        Assert.Equal(1, grants.Calls);
+        Assert.Equal(source.Token, grants.LastToken);
+    }
+
+    private sealed class SpyGrants : IGrants
+    {
+        internal int Calls { get; private set; }
+        internal CancellationToken LastToken { get; private set; }
+
+        public ValueTask<bool> AllowsAsync(AccessActor actor, string permission, CancellationToken cancellationToken)
+        {
+            Calls++;
+            LastToken = cancellationToken;
+            return ValueTask.FromResult(true);
+        }
+    }
 }

@@ -22,11 +22,19 @@ public sealed class SchemaShapeTests
     [InlineData("oneOf")]
     public void NullableWrapperRetainsBoundsAndBothTypes(string keyword)
     {
-        var node = new JsonObject { [keyword] = JsonNode.Parse("""[{"type":"null"},{"type":"string","maxLength":8}]""") };
-        var schema = Assert.IsType<ContractSchema>(ContractSchema.View([], node));
+        var schema = ViewUnion(keyword, """[{"type":"null"},{"type":"string","maxLength":8}]""");
         Assert.Contains("null", schema.Types);
         Assert.Contains("string", schema.Types);
         Assert.Equal(8, schema.Number("maxLength"));
+    }
+
+    [Theory]
+    [InlineData("anyOf")]
+    [InlineData("oneOf")]
+    public void SingleElementNonNullUnionDoesNotAddNullType(string keyword)
+    {
+        var schema = ViewUnion(keyword, """[{"type":"string"}]""");
+        Assert.DoesNotContain("null", schema.Types);
     }
 
     [Theory]
@@ -71,4 +79,24 @@ public sealed class SchemaShapeTests
         Assert.Empty(ContractSchema.Operations([]));
         Assert.Empty(ContractSchema.Operations(new JsonObject { ["paths"] = new JsonObject { ["/items"] = null } }));
     }
+
+    [Fact]
+    public void SharedReferenceIsCheckedInBothBodyAndLaterQueryParameter()
+    {
+        var document = JsonNode.Parse("""
+            {
+              "components": {"schemas": {"Shared": {"type": "string"}}},
+              "paths": {
+                "/first": {"post": {"requestBody": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Shared"}}}}}},
+                "/second": {"get": {"parameters": [{"name": "filter", "in": "query", "schema": {"$ref": "#/components/schemas/Shared"}}]}}
+              }
+            }
+            """);
+        var issues = ContractBounds.Check(document!.AsObject());
+        Assert.Contains(new ContractIssue("POST /first body", ContractIssueKinds.Unbounded), issues);
+        Assert.Contains(new ContractIssue("GET /second query filter", ContractIssueKinds.Unbounded), issues);
+    }
+
+    private static ContractSchema ViewUnion(string keyword, string members) =>
+        Assert.IsType<ContractSchema>(ContractSchema.View([], new JsonObject { [keyword] = JsonNode.Parse(members) }));
 }

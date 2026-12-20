@@ -64,6 +64,41 @@ public sealed class EventDeferralTests
     });
 
     [Fact]
+    public Task NestedSelectiveDeferralsFlushAtMatchingScopesAndDiscardOnFailure() => Harness.RunAsync(Harness.Memory, async harness =>
+    {
+        var events = Dispatcher(harness);
+        await events.DeferAsync(async () =>
+        {
+            await events.DeferAsync(async () =>
+            {
+                await events.DeferAsync(async () =>
+                {
+                    await events.DispatchAsync(new Ticket(1), Token).ConfigureAwait(true);
+                    await events.DispatchAsync(new OrderShipped(2), Token).ConfigureAwait(true);
+                    await events.DispatchAsync(new DeferredOrder(3), Token).ConfigureAwait(true);
+                    await events.DispatchAsync(new CommittedOrder(4), Token).ConfigureAwait(true);
+                    Assert.Equal(["committed:4"], harness.Journal.Entries);
+                }, Token, typeof(DeferredOrder)).ConfigureAwait(true);
+                Assert.Equal(["committed:4", "after-commit:3", "immediate:3"], harness.Journal.Entries);
+            }, Token, typeof(OrderShipped)).ConfigureAwait(true);
+            Assert.Equal(["committed:4", "after-commit:3", "immediate:3", "audit:2"], harness.Journal.Entries);
+        }, Token, typeof(IReceipt)).ConfigureAwait(true);
+        Assert.Equal(["committed:4", "after-commit:3", "immediate:3", "audit:2", "inline:1"], harness.Journal.Entries);
+
+        var beforeFailure = harness.Journal.Entries.Count;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => events.DeferAsync(async () =>
+        {
+            await events.DeferAsync(async () =>
+            {
+                await events.DispatchAsync(new Ticket(7), Token).ConfigureAwait(true);
+                await events.DispatchAsync(new OrderShipped(8), Token).ConfigureAwait(true);
+                throw new InvalidOperationException("boom");
+            }, Token, typeof(OrderShipped)).ConfigureAwait(true);
+        }, Token, typeof(IReceipt))).ConfigureAwait(true);
+        Assert.Equal(beforeFailure, harness.Journal.Entries.Count);
+    });
+
+    [Fact]
     public Task SelectiveFakeForwardsUnselectedEventsAndEnforcesPrecedence() => Harness.RunAsync(Harness.Memory, async harness =>
     {
         var inner = Dispatcher(harness);

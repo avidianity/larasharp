@@ -20,12 +20,13 @@ public sealed class ExportTests
     {
         var packets = new ConcurrentQueue<byte[]>();
         var logs = new ConcurrentQueue<byte[]>();
+        var traces = new ConcurrentQueue<byte[]>();
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders();
         builder.WebHost.ConfigureKestrel(server => server.Listen(IPAddress.Loopback, 0,
             listen => listen.Protocols = HttpProtocols.Http2));
         await using var collector = builder.Build();
-        collector.Run(context => ReceiveAsync(context, packets, logs));
+        collector.Run(context => ReceiveAsync(context, packets, logs, traces));
         await collector.StartAsync(TestApi.Cancellation);
         await using var app = TestApi.Create();
         using (var telemetry = new TelemetryProvider(new TelemetryOptions(enabled, new Uri(collector.Urls.Single()))))
@@ -39,9 +40,25 @@ public sealed class ExportTests
         }
         Assert.Contains(logs, packet => packet.AsSpan().IndexOf("collector-probe"u8) >= 0);
         if (enabled)
+        {
             Assert.Contains(packets, HasForbiddenDenial);
+            Assert.NotEmpty(traces);
+        }
         else
+        {
             Assert.Empty(packets);
+            Assert.Empty(traces);
+        }
+    }
+
+    [Fact]
+    public async Task BootAsyncHonorsCancellationToken()
+    {
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+        await using var services = new ServiceCollection().BuildServiceProvider();
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            new TelemetryServiceProvider().BootAsync(services, cancelled.Token));
     }
 
     private static bool HasForbiddenDenial(byte[] packet)
@@ -52,7 +69,8 @@ public sealed class ExportTests
         return metric >= 0 && packet.AsSpan(metric).IndexOf(forbidden) >= 0;
     }
 
-    private static async Task ReceiveAsync(HttpContext context, ConcurrentQueue<byte[]> packets, ConcurrentQueue<byte[]> logs)
+    private static async Task ReceiveAsync(
+        HttpContext context, ConcurrentQueue<byte[]> packets, ConcurrentQueue<byte[]> logs, ConcurrentQueue<byte[]> traces)
     {
         using var body = new MemoryStream();
         await context.Request.Body.CopyToAsync(body, context.RequestAborted).ConfigureAwait(false);
@@ -60,6 +78,8 @@ public sealed class ExportTests
             packets.Enqueue(body.ToArray());
         if (context.Request.Path.Value?.EndsWith(".LogsService/Export", StringComparison.Ordinal) == true)
             logs.Enqueue(body.ToArray());
+        if (context.Request.Path.Value?.EndsWith(".TraceService/Export", StringComparison.Ordinal) == true)
+            traces.Enqueue(body.ToArray());
         context.Response.ContentType = "application/grpc";
         context.Response.DeclareTrailer("grpc-status");
         await context.Response.Body.WriteAsync(new byte[5], context.RequestAborted).ConfigureAwait(false);

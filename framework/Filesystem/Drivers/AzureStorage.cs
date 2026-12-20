@@ -26,27 +26,44 @@ public sealed class AzureStorage(BlobContainerClient container) : IFilesystemDri
         await container.GetBlobClient(path).UploadAsync(content, options, cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task<Stream?> GetAsync(string path, bool publicOnly, CancellationToken cancellationToken)
+    public Task<Stream?> GetAsync(string path, bool publicOnly, CancellationToken cancellationToken) =>
+        OpenAsync(container.GetBlobClient(path), publicOnly, retryOnPrecondition: publicOnly, cancellationToken);
+
+    private static async Task<Stream?> OpenAsync(BlobClient blob, bool publicOnly, bool retryOnPrecondition, CancellationToken cancellationToken)
     {
         try
         {
-            var blob = container.GetBlobClient(path);
-            var options = new BlobOpenReadOptions(false);
-            if (publicOnly)
-            {
-                var result = await blob.GetPropertiesAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
-                if (!result.Value.Metadata.TryGetValue("visibility", out var access) || access != "public")
-                    return null;
-                options.Conditions = new BlobRequestConditions { IfMatch = result.Value.ETag };
-            }
-
-            return await blob.OpenReadAsync(options, cancellationToken).ConfigureAwait(false);
+            var options = await ReadOptionsAsync(blob, publicOnly, cancellationToken).ConfigureAwait(false);
+            return options is null ? null : await blob.OpenReadAsync(options, cancellationToken).ConfigureAwait(false);
         }
         catch (Azure.RequestFailedException error) when (error.ErrorCode == "BlobNotFound")
         {
             return null;
         }
+        catch (Azure.RequestFailedException error) when (publicOnly && IsPreconditionFailure(error))
+        {
+            return retryOnPrecondition
+                ? await OpenAsync(blob, publicOnly, retryOnPrecondition: false, cancellationToken).ConfigureAwait(false)
+                : null;
+        }
     }
+
+    private static async Task<BlobOpenReadOptions?> ReadOptionsAsync(BlobClient blob, bool publicOnly, CancellationToken cancellationToken)
+    {
+        var options = new BlobOpenReadOptions(false);
+        if (!publicOnly)
+            return options;
+
+        var result = await blob.GetPropertiesAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+        if (!result.Value.Metadata.TryGetValue("visibility", out var access) || access != "public")
+            return null;
+
+        options.Conditions = new BlobRequestConditions { IfMatch = result.Value.ETag };
+        return options;
+    }
+
+    private static bool IsPreconditionFailure(Azure.RequestFailedException error) =>
+        error.ErrorCode == "ConditionNotMet" || error.Status == 412;
 
     public async Task<bool> ExistsAsync(string path, CancellationToken cancellationToken) =>
         (await container.GetBlobClient(path).ExistsAsync(cancellationToken).ConfigureAwait(false)).Value;

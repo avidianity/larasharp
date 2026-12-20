@@ -102,6 +102,25 @@ public sealed class RateLimitTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
+    [Fact]
+    public async Task RateLimitHeadersSurviveDownstreamHttpExceptions()
+    {
+        await using var app = TestApi.Create(Widgets.Setup(options => options.RateLimits["api"] = 5));
+        using var api = await app.StartClientAsync();
+
+        var expectedRemaining = 4;
+        foreach (var status in new[] { 404, 422, 500 })
+        {
+            using var response = await api.GetPathAsync("/v1/test-failures/" + status);
+            Assert.Equal(status, (int)response.StatusCode);
+            Assert.Equal("5", response.Headers.GetValues(ThrottleMiddleware.LimitHeader).Single());
+            Assert.Equal(
+                expectedRemaining.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                response.Headers.GetValues(ThrottleMiddleware.RemainingHeader).Single());
+            expectedRemaining--;
+        }
+    }
+
     private static async Task<HttpStatusCode> StatusAsync(HttpClient api, string user)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, new Uri("/health", UriKind.Relative));

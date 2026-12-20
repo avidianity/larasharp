@@ -177,5 +177,49 @@ public sealed class ErrorTests
         }
     }
 
+    [Fact]
+    public async Task WriteStatusCountsUnauthorizedAndForbiddenDenials()
+    {
+        using var listener = new System.Diagnostics.Metrics.MeterListener();
+        var denials = 0L;
+        listener.InstrumentPublished = (instrument, meter) =>
+        {
+            if (instrument.Meter.Name == ErrorReporter.MeterName)
+                meter.EnableMeasurementEvents(instrument);
+        };
+        listener.SetMeasurementEventCallback<long>((_, value, _, _) => Interlocked.Add(ref denials, value));
+        listener.Start();
+
+        await using var app = TestApi.Create();
+        var renderer = app.Service<ErrorRenderer>();
+        foreach (var status in new[] { 401, 403, 404 })
+        {
+            var context = new DefaultHttpContext();
+            context.Response.Body = new MemoryStream();
+            context.Response.StatusCode = status;
+            await renderer.WriteStatusAsync(context);
+        }
+
+        Assert.Equal(2, Interlocked.Read(ref denials));
+    }
+
+    [Fact]
+    public async Task ErrorReporterPrunesExpiredEntries()
+    {
+        var time = new ManualTime();
+        await using var app = TestApi.Create(Widgets.Setup(services: services =>
+            services.AddSingleton<TimeProvider>(time)));
+        var reporter = app.Service<ErrorReporter>();
+        var context = new DefaultHttpContext();
+
+        reporter.Report(context, new HttpException("first failure", new InvalidOperationException("one")));
+        reporter.Report(context, new HttpException("second failure", new InvalidOperationException("two")));
+        Assert.Equal(2, reporter.TrackedCount);
+
+        time.Advance(TimeSpan.FromMinutes(1));
+        reporter.Report(context, new HttpException("third failure", new InvalidOperationException("three")));
+        Assert.Equal(1, reporter.TrackedCount);
+    }
+
     internal static JsonObject Errors(JsonObject body) => body["errors"]?.AsObject() ?? [];
 }

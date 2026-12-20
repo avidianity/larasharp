@@ -3,11 +3,13 @@ using System.Globalization;
 
 namespace Larasharp.Framework.Logging;
 
-public sealed class LogFiles(string directory, Clock clock) : IDisposable
+public sealed class LogFiles(string directory, Clock clock, bool singleFile) : IDisposable
 {
     private const string Prefix = "larasharp-";
     private readonly SemaphoreSlim writer = new(1, 1);
     private DateOnly? lastCleanup;
+
+    public LogFiles(string directory, Clock clock) : this(directory, clock, false) { }
 
     public void Dispose() => writer.Dispose();
 
@@ -17,7 +19,7 @@ public sealed class LogFiles(string directory, Clock clock) : IDisposable
         try
         {
             Directory.CreateDirectory(directory);
-            var path = daily ? DailyPath(date) : Path.Combine(directory, "larasharp.log");
+            var path = daily ? DailyPath(date) : SinglePath();
             await File.AppendAllTextAsync(path, line + Environment.NewLine, token).ConfigureAwait(false);
             if (daily && lastCleanup != date)
                 Clean(date, retention);
@@ -28,9 +30,27 @@ public sealed class LogFiles(string directory, Clock clock) : IDisposable
         }
     }
 
-    public async Task PailAsync(TextWriter output, CancellationToken cancellationToken)
+    public Task PailAsync(TextWriter output, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(output);
+        return singleFile
+            ? PailSingleAsync(output, cancellationToken)
+            : PailDailyAsync(output, cancellationToken);
+    }
+
+    private async Task PailSingleAsync(TextWriter output, CancellationToken cancellationToken)
+    {
+        var path = SinglePath();
+        long offset = 0;
+        while (true)
+        {
+            offset = await DrainAsync(path, offset, output, cancellationToken).ConfigureAwait(false);
+            await Task.Delay(TimeSpan.FromMilliseconds(250), clock, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private async Task PailDailyAsync(TextWriter output, CancellationToken cancellationToken)
+    {
         var date = clock.Today();
         long offset = 0;
         while (true)
@@ -47,8 +67,19 @@ public sealed class LogFiles(string directory, Clock clock) : IDisposable
         }
     }
 
-    private static Task<long> DrainAsync(string path, long offset, TextWriter output, CancellationToken token) =>
-        File.Exists(path) ? CopyAsync(path, offset, output, token) : Task.FromResult(offset);
+    private static async Task<long> DrainAsync(string path, long offset, TextWriter output, CancellationToken token)
+    {
+        if (!File.Exists(path))
+            return offset;
+        try
+        {
+            return await CopyAsync(path, offset, output, token).ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return offset;
+        }
+    }
 
     private static async Task<long> CopyAsync(string path, long offset, TextWriter output, CancellationToken token)
     {
@@ -59,6 +90,8 @@ public sealed class LogFiles(string directory, Clock clock) : IDisposable
             await output.WriteLineAsync(line.AsMemory(), token).ConfigureAwait(false);
         return stream.Position;
     }
+
+    private string SinglePath() => Path.Combine(directory, "larasharp.log");
 
     private string DailyPath(DateOnly date) =>
         Path.Combine(directory, Prefix + date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + ".log");

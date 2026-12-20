@@ -47,6 +47,12 @@ public sealed class ArrayCache : ICacheDriver
                 var next = checked(long.Parse(entry.Value, CultureInfo.InvariantCulture) + 1);
                 operation = entry with { Value = next.ToString(CultureInfo.InvariantCulture) };
                 break;
+            case "put":
+            case "add":
+            case "increment":
+                break;
+            default:
+                throw new ArgumentException("Unknown cache operation.", nameof(operation));
         }
 
         entries[key] = operation;

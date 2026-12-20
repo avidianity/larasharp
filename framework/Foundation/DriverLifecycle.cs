@@ -17,11 +17,38 @@ internal sealed class DriverLifecycle
     private Task StartAsync(IInitializable driver, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
+        Task current;
+        TaskCompletionSource? started = null;
         lock (gate)
         {
             if (setup is null or { IsCanceled: true } or { IsFaulted: true })
-                setup = driver.InitializeAsync(token);
-            return setup.WaitAsync(token);
+            {
+                started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                setup = RunAsync(driver, started.Task);
+            }
+
+            current = setup;
+        }
+
+        started?.SetResult();
+        return current.WaitAsync(token);
+    }
+
+    private async Task RunAsync(IInitializable driver, Task started)
+    {
+        await started.ConfigureAwait(false);
+        try
+        {
+            await driver.InitializeAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+        catch
+        {
+            lock (gate)
+            {
+                setup = null;
+            }
+
+            throw;
         }
     }
 }

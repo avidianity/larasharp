@@ -61,6 +61,26 @@ public sealed class ContractTests
     }
 
     [Fact]
+    public async Task PatchFieldSchemaNullabilityMatchesInnerType()
+    {
+        await using var app = TestApi.Create();
+        var contract = await Contract.GenerateAsync(app.Services, TestApi.Cancellation);
+        var properties = contract["components"]!["schemas"]!["UpdateWidget"]!["properties"]!;
+
+        var quantity = Assert.IsType<ContractSchema>(ContractSchema.View(contract, properties["quantity"]));
+        Assert.Contains("integer", quantity.Types);
+        Assert.DoesNotContain("null", quantity.Types);
+
+        var name = Assert.IsType<ContractSchema>(ContractSchema.View(contract, properties["name"]));
+        Assert.Contains("string", name.Types);
+        Assert.DoesNotContain("null", name.Types);
+
+        var notes = Assert.IsType<ContractSchema>(ContractSchema.View(contract, properties["notes"]));
+        Assert.Contains("string", notes.Types);
+        Assert.Contains("null", notes.Types);
+    }
+
+    [Fact]
     public async Task RepeatedLengthAndItemRulesKeepTheTightestBounds()
     {
         var properties = await WidgetPropertiesAsync(validator =>

@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using Npgsql;
 
 namespace Larasharp.Framework.Database;
@@ -11,12 +12,15 @@ public sealed class DatabaseTransaction
     private static readonly AsyncLocal<DatabaseTransaction?> Active = new();
     private readonly List<Func<CancellationToken, Task>> committed = [];
     private readonly List<Func<CancellationToken, Task>> rolledBack = [];
+    private readonly Hooks hooks;
+    private bool completed;
 
-    private DatabaseTransaction(NpgsqlDataSource dataSource, NpgsqlConnection connection, NpgsqlTransaction transaction)
+    private DatabaseTransaction(NpgsqlDataSource dataSource, NpgsqlConnection connection, NpgsqlTransaction transaction, Hooks hooks)
     {
         DataSource = dataSource;
         Connection = connection;
         Transaction = transaction;
+        this.hooks = hooks;
     }
 
     /// <summary>Gets the transaction active in the current asynchronous flow, if any.</summary>
@@ -54,70 +58,124 @@ public sealed class DatabaseTransaction
         {
             var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
             await using (transaction.ConfigureAwait(false))
-                await new DatabaseTransaction(dataSource, connection, transaction).CompleteAsync(work, cancellationToken).ConfigureAwait(false);
+                await new DatabaseTransaction(dataSource, connection, transaction, Hooks.For(connection, transaction))
+                    .CompleteAsync(work, cancellationToken).ConfigureAwait(false);
         }
     }
 
     /// <summary>Registers a callback that runs after a successful commit.</summary>
     /// <param name="callback">The callback.</param>
-    public void AfterCommit(Func<CancellationToken, Task> callback) => committed.Add(callback);
+    public void AfterCommit(Func<CancellationToken, Task> callback)
+    {
+        ArgumentNullException.ThrowIfNull(callback);
+        EnsureActive();
+        committed.Add(callback);
+    }
 
     /// <summary>Registers a callback that runs after a rollback.</summary>
     /// <param name="callback">The callback.</param>
-    public void AfterRollback(Func<CancellationToken, Task> callback) => rolledBack.Add(callback);
+    public void AfterRollback(Func<CancellationToken, Task> callback)
+    {
+        ArgumentNullException.ThrowIfNull(callback);
+        EnsureActive();
+        rolledBack.Add(callback);
+    }
 
-    private async Task NestedAsync(Func<DatabaseTransaction, Task> work, CancellationToken cancellationToken)
+    internal static Task RunForTestAsync(Hooks hooks, Func<DatabaseTransaction, Task> work, CancellationToken cancellationToken) =>
+        new DatabaseTransaction(null!, null!, null!, hooks).CompleteAsync(work, cancellationToken);
+
+    internal async Task NestedAsync(Func<DatabaseTransaction, Task> work, CancellationToken cancellationToken)
     {
         var name = $"nested_{Guid.NewGuid():N}";
         var commitStart = committed.Count;
         var rollbackStart = rolledBack.Count;
-        await Transaction.SaveAsync(name, cancellationToken).ConfigureAwait(false);
+        await hooks.SaveAsync(name, cancellationToken).ConfigureAwait(false);
+        Exception? failure = null;
         try
         {
             await work(this).ConfigureAwait(false);
-            await Transaction.ReleaseAsync(name, cancellationToken).ConfigureAwait(false);
+            await hooks.ReleaseAsync(name, cancellationToken).ConfigureAwait(false);
         }
-        catch
+        catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            await Transaction.RollbackAsync(name, CancellationToken.None).ConfigureAwait(false);
-            await Transaction.ReleaseAsync(name, CancellationToken.None).ConfigureAwait(false);
-            var callbacks = rolledBack[rollbackStart..];
-            committed.RemoveRange(commitStart, committed.Count - commitStart);
-            rolledBack.RemoveRange(rollbackStart, callbacks.Count);
-            await RunAllAsync(callbacks, CancellationToken.None).ConfigureAwait(false);
-            throw;
+            failure = exception;
         }
+
+        if (failure is null)
+            return;
+
+        await SuppressAsync(() => hooks.RollbackSavepointAsync(name, CancellationToken.None)).ConfigureAwait(false);
+        await SuppressAsync(() => hooks.ReleaseAsync(name, CancellationToken.None)).ConfigureAwait(false);
+        var callbacks = rolledBack[rollbackStart..];
+        committed.RemoveRange(commitStart, committed.Count - commitStart);
+        rolledBack.RemoveRange(rollbackStart, callbacks.Count);
+        var errors = await CollectAsync(callbacks, CancellationToken.None).ConfigureAwait(false);
+        ThrowWithFailure(failure, errors);
+    }
+
+    private void EnsureActive()
+    {
+        if (completed)
+            throw new InvalidOperationException("Cannot register a callback after the transaction has completed.");
     }
 
     private async Task CompleteAsync(Func<DatabaseTransaction, Task> work, CancellationToken cancellationToken)
     {
         var previous = Active.Value;
         Active.Value = this;
+        Exception? failure = null;
+        var committing = false;
         try
         {
             await work(this).ConfigureAwait(false);
-            await Transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+            committing = true;
+            await hooks.CommitAsync(cancellationToken).ConfigureAwait(false);
         }
-        catch
+        catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            Active.Value = previous;
-            await Transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
-            await Connection.CloseAsync().ConfigureAwait(false);
-            await RunAllAsync(rolledBack, CancellationToken.None).ConfigureAwait(false);
-            throw;
+            failure = exception;
         }
         finally
         {
             Active.Value = previous;
+            completed = true;
         }
-        await Connection.CloseAsync().ConfigureAwait(false);
+
+        if (failure is not null)
+        {
+            await RollbackOuterAsync(failure, committing).ConfigureAwait(false);
+            return;
+        }
+
+        await hooks.CloseAsync().ConfigureAwait(false);
         await RunAllAsync(committed, cancellationToken).ConfigureAwait(false);
     }
 
-    private static async Task RunAllAsync(List<Func<CancellationToken, Task>> callbacks, CancellationToken cancellationToken)
+    private async Task RollbackOuterAsync(Exception failure, bool committing)
+    {
+        if (!committing && !hooks.IsCompleted())
+            await SuppressAsync(() => hooks.RollbackAsync(CancellationToken.None)).ConfigureAwait(false);
+        await SuppressAsync(hooks.CloseAsync).ConfigureAwait(false);
+        var errors = await CollectAsync(rolledBack, CancellationToken.None).ConfigureAwait(false);
+        ThrowWithFailure(failure, errors);
+    }
+
+    private static async Task SuppressAsync(Func<Task> action)
+    {
+        try
+        {
+            await action().ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            // Preserve the original transaction failure.
+        }
+    }
+
+    private static async Task<List<Exception>> CollectAsync(List<Func<CancellationToken, Task>> callbacks, CancellationToken cancellationToken)
     {
         List<Exception> errors = [];
-        foreach (var callback in callbacks)
+        foreach (var callback in callbacks.ToArray())
         {
             try
             {
@@ -128,9 +186,41 @@ public sealed class DatabaseTransaction
                 errors.Add(exception);
             }
         }
+        return errors;
+    }
+
+    private static async Task RunAllAsync(List<Func<CancellationToken, Task>> callbacks, CancellationToken cancellationToken)
+    {
+        var errors = await CollectAsync(callbacks, cancellationToken).ConfigureAwait(false);
         if (errors.Count == 1)
-            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(errors[0]);
+            ExceptionDispatchInfo.Throw(errors[0]);
         if (errors.Count > 1)
             throw new AggregateException(errors);
+    }
+
+    private static void ThrowWithFailure(Exception failure, List<Exception> callbackErrors)
+    {
+        if (callbackErrors.Count == 0)
+            ExceptionDispatchInfo.Throw(failure);
+        throw new AggregateException([failure, .. callbackErrors]);
+    }
+
+    internal sealed record Hooks(
+        Func<bool> IsCompleted,
+        Func<CancellationToken, Task> CommitAsync,
+        Func<CancellationToken, Task> RollbackAsync,
+        Func<Task> CloseAsync,
+        Func<string, CancellationToken, Task> SaveAsync,
+        Func<string, CancellationToken, Task> ReleaseAsync,
+        Func<string, CancellationToken, Task> RollbackSavepointAsync)
+    {
+        public static Hooks For(NpgsqlConnection connection, NpgsqlTransaction transaction) => new(
+            () => transaction.Connection is null,
+            transaction.CommitAsync,
+            transaction.RollbackAsync,
+            connection.CloseAsync,
+            transaction.SaveAsync,
+            transaction.ReleaseAsync,
+            transaction.RollbackAsync);
     }
 }

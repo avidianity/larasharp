@@ -13,9 +13,14 @@ public sealed class LoggingServiceProvider : IServiceProviderModule
     public void Register(IServiceCollection services)
     {
         services.AddLogging(builder => builder.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning));
-        services.AddSingleton(provider => new LogFiles(
-            Path.Combine(provider.GetRequiredService<IHostEnvironment>().ContentRootPath, "storage", "logs"),
-            provider.GetRequiredService<Clock>()));
+        services.AddSingleton(provider =>
+        {
+            var log = provider.GetRequiredService<ApplicationOptions>().Log;
+            return new LogFiles(
+                Path.Combine(provider.GetRequiredService<IHostEnvironment>().ContentRootPath, "storage", "logs"),
+                provider.GetRequiredService<Clock>(),
+                UsesSingleFile(log));
+        });
         foreach (var name in ApplicationOptions.Channels)
             services.TryAddKeyedSingleton<ILogDriver>(name, (provider, _) => LogDrivers.Create(name,
                 provider.GetRequiredService<ApplicationOptions>().Log, provider.GetRequiredService<LogFiles>(),
@@ -41,4 +46,10 @@ public sealed class LoggingServiceProvider : IServiceProviderModule
             _ = services.GetRequiredKeyedService<ILogDriver>(name);
         return Task.CompletedTask;
     }
+
+    private static bool UsesSingleFile(LogOptions options) =>
+        options.Channel == "single"
+        || (options.Channel == "stack"
+            && options.Stack.Contains("single", StringComparer.Ordinal)
+            && !options.Stack.Contains("daily", StringComparer.Ordinal));
 }

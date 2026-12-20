@@ -25,7 +25,7 @@ public sealed class EventFake : IEventDispatcher
     public EventFake(IEventDispatcher inner, params Type[] only)
     {
         ArgumentNullException.ThrowIfNull(inner);
-        ArgumentNullException.ThrowIfNull(only);
+        ValidateTypes(only, nameof(only));
         this.inner = inner;
         allowForward = true;
         included.AddRange(only);
@@ -33,7 +33,7 @@ public sealed class EventFake : IEventDispatcher
 
     private EventFake(Type[] only, bool allowForward)
     {
-        ArgumentNullException.ThrowIfNull(only);
+        ValidateTypes(only, nameof(only));
         this.allowForward = allowForward;
         included.AddRange(only);
     }
@@ -45,7 +45,7 @@ public sealed class EventFake : IEventDispatcher
     public static EventFake Only(IEventDispatcher inner, params Type[] events)
     {
         ArgumentNullException.ThrowIfNull(inner);
-        ArgumentNullException.ThrowIfNull(events);
+        ValidateTypes(events, nameof(events));
         if (events.Length == 0)
             throw new ArgumentException("Specify at least one event type to fake.", nameof(events));
         return new EventFake(inner, events);
@@ -58,7 +58,7 @@ public sealed class EventFake : IEventDispatcher
     public static EventFake Register(IServiceCollection services, params Type[] only)
     {
         ArgumentNullException.ThrowIfNull(services);
-        ArgumentNullException.ThrowIfNull(only);
+        ValidateTypes(only, nameof(only));
         var fake = new EventFake(only, allowForward: true);
         var existing = services.Where(item => item.ServiceType == typeof(IEventDispatcher) && !item.IsKeyedService).ToArray();
         foreach (var item in existing)
@@ -72,7 +72,7 @@ public sealed class EventFake : IEventDispatcher
     /// <returns>This fake.</returns>
     public EventFake Except(params Type[] events)
     {
-        ArgumentNullException.ThrowIfNull(events);
+        ValidateTypes(events, nameof(events));
         if (!allowForward)
             throw new InvalidOperationException("Selective event fakes require an inner dispatcher or DI registration.");
         lock (gate)
@@ -130,7 +130,11 @@ public sealed class EventFake : IEventDispatcher
         ArgumentNullException.ThrowIfNull(value);
         var concrete = value.GetType();
         if (!ShouldFake(concrete))
-            return target!.DispatchAsync(value, cancellationToken);
+        {
+            if (target is null)
+                throw new InvalidOperationException("Forwarding events requires resolving IEventDispatcher from DI or providing an inner dispatcher.");
+            return target.DispatchAsync(value, cancellationToken);
+        }
         if (concrete.IsDefined(typeof(AfterCommitAttribute), true) && DatabaseTransaction.Current is { } transaction)
         {
             transaction.AfterCommit(_ =>
@@ -158,6 +162,13 @@ public sealed class EventFake : IEventDispatcher
     {
         lock (gate)
             dispatched.Add(value);
+    }
+
+    private static void ValidateTypes(Type[] types, string paramName)
+    {
+        ArgumentNullException.ThrowIfNull(types, paramName);
+        if (types.Any(type => type is null))
+            throw new ArgumentException("Event types must not contain null elements.", paramName);
     }
 
     private sealed class Scoped(EventFake fake, IEventDispatcher inner) : IEventDispatcher

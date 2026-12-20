@@ -13,12 +13,15 @@ internal sealed partial class ErrorReporter : IDisposable
     /// <summary>The meter that carries HTTP framework metrics.</summary>
     public const string MeterName = "Larasharp.Http";
 
+    internal int TrackedCount => lastReported.Count;
+
     private readonly ConcurrentDictionary<string, DateTimeOffset> lastReported = new(StringComparer.Ordinal);
     private readonly ILogger<ErrorReporter> logger;
     private readonly TimeProvider time;
     private readonly TimeSpan window;
     private readonly Meter meter;
     private readonly Counter<long> denials;
+    private long nextSweep;
 
     public ErrorReporter(ILogger<ErrorReporter> logger, TimeProvider time, IOptions<HttpOptions> options, IMeterFactory meters)
     {
@@ -29,12 +32,17 @@ internal sealed partial class ErrorReporter : IDisposable
         denials = meter.CreateCounter<long>("http.server.denials", description: "Requests refused with 401 or 403.");
     }
 
+    public void ReportStatus(int status)
+    {
+        if (status is StatusCodes.Status401Unauthorized or StatusCodes.Status403Forbidden)
+        {
+            denials.Add(1, new KeyValuePair<string, object?>("status", status));
+        }
+    }
+
     public void Report(HttpContext context, HttpException error)
     {
-        if (error.Status is StatusCodes.Status401Unauthorized or StatusCodes.Status403Forbidden)
-        {
-            denials.Add(1, new KeyValuePair<string, object?>("status", error.Status));
-        }
+        ReportStatus(error.Status);
 
         if (error.Status < 500)
         {
@@ -54,6 +62,7 @@ internal sealed partial class ErrorReporter : IDisposable
     private bool ShouldReport(string fingerprint)
     {
         var now = time.GetUtcNow();
+        Sweep(now);
         var reported = false;
         lastReported.AddOrUpdate(
             fingerprint,
@@ -68,6 +77,25 @@ internal sealed partial class ErrorReporter : IDisposable
                 return reported ? now : last;
             });
         return reported;
+    }
+
+    private void Sweep(DateTimeOffset now)
+    {
+        var scheduled = Interlocked.Read(ref nextSweep);
+        var interval = window > TimeSpan.Zero ? window : TimeSpan.FromMinutes(1);
+        if (now.UtcTicks < scheduled ||
+            Interlocked.CompareExchange(ref nextSweep, (now + interval).UtcTicks, scheduled) != scheduled)
+        {
+            return;
+        }
+
+        foreach (var (key, last) in lastReported)
+        {
+            if (now - last >= window)
+            {
+                lastReported.TryRemove(new KeyValuePair<string, DateTimeOffset>(key, last));
+            }
+        }
     }
 
     [LoggerMessage(Level = LogLevel.Error, Message = "HTTP {Status} {Code} on {Route} for request {RequestId}")]

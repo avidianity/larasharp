@@ -18,34 +18,47 @@ internal static class IdempotentResponse
         using var buffer = new MemoryStream();
         context.Response.Body = buffer;
         var frameworkError = false;
+        var settled = false;
         try
         {
-            await next(context).ConfigureAwait(false);
-        }
-        catch (Exception error) when (error is not OperationCanceledException and not OutOfMemoryException)
-        {
-            var messages = context.RequestServices.GetRequiredService<MessageCatalog>();
-            if (ErrorTranslation.Translate(error, messages).Status == StatusCodes.Status422UnprocessableEntity)
+            try
             {
-                await store.ReleaseAsync(owner).ConfigureAwait(false);
-                throw;
+                await next(context).ConfigureAwait(false);
             }
-            frameworkError = true;
-            await context.RequestServices.GetRequiredService<ErrorRenderer>().WriteAsync(context, error).ConfigureAwait(false);
+            catch (Exception error) when (error is not OperationCanceledException and not OutOfMemoryException)
+            {
+                var messages = context.RequestServices.GetRequiredService<MessageCatalog>();
+                if (ErrorTranslation.Translate(error, messages).Status == StatusCodes.Status422UnprocessableEntity)
+                {
+                    await store.ReleaseAsync(owner).ConfigureAwait(false);
+                    settled = true;
+                    throw;
+                }
+                frameworkError = true;
+                await context.RequestServices.GetRequiredService<ErrorRenderer>().WriteAsync(context, error).ConfigureAwait(false);
+            }
+            finally
+            {
+                context.Response.Body = original;
+            }
+
+            var response = new StoredResponse(
+                context.Response.StatusCode,
+                context.Response.ContentType,
+                context.Response.Headers.Location.ToString() is { Length: > 0 } location ? location : null,
+                buffer.ToArray(), frameworkError,
+                context.Response.Headers.RetryAfter.ToString() is { Length: > 0 } retry ? retry : null);
+            await store.CompleteAsync(owner, response).ConfigureAwait(false);
+            settled = true;
+            await original.WriteAsync(response.Body, context.RequestAborted).ConfigureAwait(false);
         }
         finally
         {
-            context.Response.Body = original;
+            if (!settled)
+            {
+                store.Abandon(owner);
+            }
         }
-
-        var response = new StoredResponse(
-            context.Response.StatusCode,
-            context.Response.ContentType,
-            context.Response.Headers.Location.ToString() is { Length: > 0 } location ? location : null,
-            buffer.ToArray(), frameworkError,
-            context.Response.Headers.RetryAfter.ToString() is { Length: > 0 } retry ? retry : null);
-        await store.CompleteAsync(owner, response).ConfigureAwait(false);
-        await original.WriteAsync(response.Body, context.RequestAborted).ConfigureAwait(false);
     }
 
     public static Task WriteAsync(HttpContext context, StoredResponse response, bool replayed)

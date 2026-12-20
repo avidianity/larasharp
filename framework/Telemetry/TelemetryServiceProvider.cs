@@ -10,6 +10,7 @@ public sealed class TelemetryServiceProvider : IServiceProviderModule
 
     public Task BootAsync(IServiceProvider services, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         _ = services.GetRequiredService<TelemetryProvider>();
         return Task.CompletedTask;
     }

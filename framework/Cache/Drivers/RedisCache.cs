@@ -48,6 +48,11 @@ public sealed class RedisCache(IDatabase database) : ICacheDriver
     public async Task<string?> ExecuteAsync(CacheOperation operation)
     {
         ArgumentNullException.ThrowIfNull(operation);
+        if (operation.Verb is not ("put" or "add" or "increment" or "get" or "forget" or "release" or "clear"))
+        {
+            throw new ArgumentException("Unknown cache operation.", nameof(operation));
+        }
+
         var prefix = "framework:{" + operation.Scope + "}:";
         var kind = operation.Scope.StartsWith("locks:", StringComparison.Ordinal) ? "lease" : "data";
         var result = await database.ScriptEvaluateAsync(Script, [prefix + "values", prefix + "expiry"],

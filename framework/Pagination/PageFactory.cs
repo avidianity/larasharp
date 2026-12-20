@@ -36,18 +36,25 @@ public static class PageFactory
 
     /// <summary>Pages an in-memory sequence that is ordered ascending by a unique key.</summary>
     public static Page<T> Of<T, TKey>(IEnumerable<T> ordered, Func<T, TKey> key, PageQuery query, MessageCatalog messages)
-        where TKey : IComparable<TKey>
+        where TKey : IComparable<TKey> =>
+        Of(ordered, key, query, messages, comparer: null);
+
+    /// <summary>Pages an in-memory sequence that is ordered ascending by a unique key using the given comparer.</summary>
+    public static Page<T> Of<T, TKey>(IEnumerable<T> ordered, Func<T, TKey> key, PageQuery query, MessageCatalog messages, IComparer<TKey>? comparer)
     {
+        ArgumentNullException.ThrowIfNull(ordered);
+        ArgumentNullException.ThrowIfNull(key);
         ArgumentNullException.ThrowIfNull(query);
         if (!query.HasCursor)
         {
             return From(ordered.Take(query.PerPage + 1).ToList(), key, query);
         }
 
+        var active = comparer ?? (typeof(TKey) == typeof(string) ? (IComparer<TKey>)StringComparer.Ordinal : Comparer<TKey>.Default);
         var cursor = query.GetKey<TKey>(messages)!;
         var fetched = query.IsBackward
-            ? ordered.Where(row => key(row).CompareTo(cursor) < 0).Reverse().Take(query.PerPage + 1)
-            : ordered.Where(row => key(row).CompareTo(cursor) > 0).Take(query.PerPage + 1);
+            ? ordered.Where(row => active.Compare(key(row), cursor) < 0).Reverse().Take(query.PerPage + 1)
+            : ordered.Where(row => active.Compare(key(row), cursor) > 0).Take(query.PerPage + 1);
         return From(fetched.ToList(), key, query);
     }
 }

@@ -48,6 +48,7 @@ internal sealed class ErrorRenderer(
     public Task WriteStatusAsync(HttpContext context)
     {
         var status = context.Response.StatusCode;
+        reporter.ReportStatus(status);
         var code = ErrorCodes.ForStatus(status);
         return WriteBodyAsync(context, status, new ErrorBody(messages.Get(ErrorCodes.MessageKey(code)), code, context.TraceIdentifier));
     }

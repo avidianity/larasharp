@@ -20,9 +20,10 @@ public sealed class ThrottlesExceptions(string key, int maxExceptions, TimeSpan 
         ArgumentNullException.ThrowIfNull(proceed);
         var atomics = context.Runtime.Atomics;
         var counter = $"throttle:{key}";
+        var reset = $"{counter}:reset";
         if (await atomics.GetAsync(counter, context.CancellationToken).ConfigureAwait(false) >= maxExceptions)
         {
-            context.Release(window);
+            context.Release(await RemainingAsync(atomics, reset, context.Runtime.Time, context.CancellationToken).ConfigureAwait(false));
             return;
         }
         try
@@ -31,11 +32,26 @@ public sealed class ThrottlesExceptions(string key, int maxExceptions, TimeSpan 
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            await atomics.IncrementAsync(counter, window, CancellationToken.None).ConfigureAwait(false);
+            var count = await atomics.IncrementAsync(counter, window, CancellationToken.None).ConfigureAwait(false);
+            var remaining = Max(count.ResetAt - context.Runtime.Time.GetUtcNow());
+            if (remaining > TimeSpan.Zero)
+                await atomics.SetAsync(reset, count.ResetAt.ToUnixTimeMilliseconds(), remaining, CancellationToken.None).ConfigureAwait(false);
             context.Release(RetryAfter);
             return;
         }
         if (context.FailedWith is null && context.ReleaseDelay is null)
+        {
             await atomics.ForgetAsync(counter, CancellationToken.None).ConfigureAwait(false);
+            await atomics.ForgetAsync(reset, CancellationToken.None).ConfigureAwait(false);
+        }
     }
+
+    private async Task<TimeSpan> RemainingAsync(
+        IAtomicStore atomics, string reset, TimeProvider time, CancellationToken cancellationToken)
+    {
+        var resetAt = await atomics.GetAsync(reset, cancellationToken).ConfigureAwait(false);
+        return resetAt is { } ms ? Max(DateTimeOffset.FromUnixTimeMilliseconds(ms) - time.GetUtcNow()) : window;
+    }
+
+    private static TimeSpan Max(TimeSpan delay) => delay > TimeSpan.Zero ? delay : TimeSpan.Zero;
 }

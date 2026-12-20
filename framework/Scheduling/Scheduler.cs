@@ -22,10 +22,27 @@ public sealed class Scheduler(Schedule schedule, QueueManager queue)
     /// <summary>Dispatches every job due in the current UTC minute, once.</summary>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>One result per due job.</returns>
-    public async Task<IReadOnlyList<ScheduleRun>> RunAsync(CancellationToken cancellationToken)
+    public Task<IReadOnlyList<ScheduleRun>> RunAsync(CancellationToken cancellationToken) =>
+        RunMinuteAsync(FloorMinute(queue.Runtime.Time.GetUtcNow()), cancellationToken);
+
+    /// <summary>Runs a pass at the start of every minute until cancelled.</summary>
+    /// <param name="cancellationToken">Cancelled to stop.</param>
+    /// <returns>A task that completes when stopped.</returns>
+    public async Task WorkAsync(CancellationToken cancellationToken)
     {
-        var now = queue.Runtime.Time.GetUtcNow();
-        var minute = new DateTimeOffset(now.Year, now.Month, now.Day, now.Hour, now.Minute, 0, TimeSpan.Zero);
+        var time = queue.Runtime.Time;
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            var lastMinute = FloorMinute(time.GetUtcNow());
+            await RunMinuteAsync(lastMinute, cancellationToken).ConfigureAwait(false);
+            var next = lastMinute.AddMinutes(1);
+            if (!await WaitUntilAsync(next, time, cancellationToken).ConfigureAwait(false))
+                return;
+        }
+    }
+
+    private async Task<IReadOnlyList<ScheduleRun>> RunMinuteAsync(DateTimeOffset minute, CancellationToken cancellationToken)
+    {
         var runs = new List<ScheduleRun>();
         foreach (var job in schedule.Jobs.Where(job => job.Expression.IsDue(minute)))
         {
@@ -50,24 +67,23 @@ public sealed class Scheduler(Schedule schedule, QueueManager queue)
         return runs;
     }
 
-    /// <summary>Runs a pass at the start of every minute until cancelled.</summary>
-    /// <param name="cancellationToken">Cancelled to stop.</param>
-    /// <returns>A task that completes when stopped.</returns>
-    public async Task WorkAsync(CancellationToken cancellationToken)
+    private static DateTimeOffset FloorMinute(DateTimeOffset time) =>
+        new(time.Year, time.Month, time.Day, time.Hour, time.Minute, 0, TimeSpan.Zero);
+
+    private static async Task<bool> WaitUntilAsync(DateTimeOffset next, TimeProvider time, CancellationToken cancellationToken)
     {
-        var time = queue.Runtime.Time;
-        while (!cancellationToken.IsCancellationRequested)
+        while (true)
         {
-            await RunAsync(cancellationToken).ConfigureAwait(false);
-            var now = time.GetUtcNow();
-            var next = new DateTimeOffset(now.Year, now.Month, now.Day, now.Hour, now.Minute, 0, TimeSpan.Zero).AddMinutes(1);
+            var remaining = next - time.GetUtcNow();
+            if (remaining <= TimeSpan.Zero)
+                return true;
             try
             {
-                await Task.Delay(next - now, time, cancellationToken).ConfigureAwait(false);
+                await Task.Delay(remaining, time, cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
-                return;
+                return false;
             }
         }
     }
@@ -111,7 +127,7 @@ public sealed class Scheduler(Schedule schedule, QueueManager queue)
                 }
                 payload = payload with { Overlap = overlap };
             }
-            dispatched = await queue.SendAsync(payload, connection, job.Options, cancellationToken).ConfigureAwait(false);
+            dispatched = await queue.SendAsync(payload, connection, job.Options, cancellationToken, server).ConfigureAwait(false);
             releaseServer = !dispatched;
             return new ScheduleRun(job.Name, minute, dispatched, dispatched ? "" : "unique job pending");
         }

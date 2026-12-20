@@ -100,4 +100,24 @@ public sealed class ReplayTests
         Assert.Equal(HttpStatusCode.InternalServerError, crashedReplay.StatusCode);
         Assert.True(crashedReplay.Headers.Contains(IdempotencyMiddleware.ReplayedHeader));
     }
+
+    [Fact]
+    public async Task AbandonedClaimExpiresAfterLifetimeAndCanBeReclaimed()
+    {
+        var clock = new ManualTime();
+        await using var app = TestApi.Create(Widgets.Setup(
+            options => options.IdempotencyLifetime = TimeSpan.FromMinutes(5),
+            services => services.AddSingleton<TimeProvider>(clock)));
+        var store = app.Service<IdempotencyStore>();
+        var token = TestApi.Cancellation;
+
+        var owner = Assert.IsType<IdempotencyStore.Owner>(await store.ClaimAsync("abandoned", "first", token));
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            IdempotentResponse.RunAsync(new DefaultHttpContext(), _ => throw new OperationCanceledException(), store, owner));
+        Assert.IsType<IdempotencyStore.Mismatch>(await store.ClaimAsync("abandoned", "second", token));
+
+        clock.Advance(TimeSpan.FromMinutes(5));
+        var reclaimed = Assert.IsType<IdempotencyStore.Owner>(await store.ClaimAsync("abandoned", "second", token));
+        Assert.Equal("second", reclaimed.Fingerprint);
+    }
 }

@@ -37,7 +37,9 @@ public sealed class CacheStore
 
     public async Task<string> RememberAsync(string key, TimeSpan ttl, Func<Task<string>> factory)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
         ArgumentNullException.ThrowIfNull(factory);
+        ValidateTtl(ttl);
         var hit = await GetAsync(key).ConfigureAwait(false);
         if (hit != null)
         {
@@ -59,6 +61,15 @@ public sealed class CacheStore
         await RunAsync("release", key, owner, locks: true).ConfigureAwait(false) != null;
 
     public Task ClearAsync() => RunAsync("clear", "*");
+
+    private void ValidateTtl(TimeSpan ttl)
+    {
+        var now = clock();
+        if ((now + ttl).ToUnixTimeMilliseconds() <= now.ToUnixTimeMilliseconds())
+        {
+            throw new ArgumentOutOfRangeException(nameof(ttl));
+        }
+    }
 
     private async Task<string?> RunAsync(string verb, string key, string value = "", TimeSpan? ttl = null, bool locks = false)
     {

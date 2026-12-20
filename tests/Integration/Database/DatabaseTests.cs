@@ -1,6 +1,9 @@
+using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Database;
+using Larasharp.Tests.Support.Core;
 using Larasharp.Tests.Support.Database;
 using Dapper;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Npgsql;
 using Xunit;
 
@@ -129,5 +132,62 @@ public sealed class DatabaseTests
 
         static Task<int> WriteAsync(SqlSession session, string name) =>
             session.ExecuteAsync("audit", new { @event = name, succeeded = true });
+    }, Token);
+
+    [Trait("Category", "Integration")]
+    [Fact(SkipUnless = nameof(Configured), Skip = "Set TEST_DATABASE_URL to a disposable PostgreSQL server.")]
+    public Task DeferredCommitFailurePropagatesOriginalExceptionAndRunsRollbackCallbacks() => TemplateDatabase.RunAsync(Admin!, async database =>
+    {
+        var source = NpgsqlDataSource.Create(database);
+        await using var sourceLifetime = source.ConfigureAwait(true);
+        var setup = await source.OpenConnectionAsync(Token).ConfigureAwait(true);
+        await using (setup.ConfigureAwait(true))
+        {
+            await setup.ExecuteAsync("""
+                create table deferred_unique(id int primary key, code int unique deferrable initially deferred);
+                insert into deferred_unique values (1, 10);
+                """).ConfigureAwait(true);
+        }
+
+        var commitRan = false;
+        var rollbackRan = false;
+        var error = await Assert.ThrowsAsync<PostgresException>(() => DatabaseTransaction.RunAsync(source, async tx =>
+        {
+            tx.AfterCommit(_ =>
+            {
+                commitRan = true;
+                return Task.CompletedTask;
+            });
+            tx.AfterRollback(_ =>
+            {
+                rollbackRan = true;
+                return Task.CompletedTask;
+            });
+            await tx.Connection.ExecuteAsync("insert into deferred_unique values (2, 10)", transaction: tx.Transaction).ConfigureAwait(true);
+        }, Token)).ConfigureAwait(true);
+
+        Assert.Equal(PostgresErrorCodes.UniqueViolation, error.SqlState);
+        Assert.False(commitRan);
+        Assert.True(rollbackRan);
+    }, Token);
+
+    [Trait("Category", "Integration")]
+    [Fact(SkipUnless = nameof(Configured), Skip = "Set TEST_DATABASE_URL to a disposable PostgreSQL server.")]
+    public Task DatabaseHealthCheckExecutesSelectOne() => TemplateDatabase.RunAsync(Admin!, async database =>
+    {
+        var builder = new NpgsqlConnectionStringBuilder(database);
+        using var fixture = new Fixture();
+        await File.AppendAllTextAsync(fixture.PathName,
+            $"\nCACHE_STORE=database\nDB_HOST={builder.Host}\nDB_PORT={builder.Port}\nDB_DATABASE={builder.Database}\nDB_USERNAME={builder.Username}\nDB_PASSWORD={builder.Password}\n",
+            Token).ConfigureAwait(true);
+        var services = new ServiceCollection();
+        services.AddLogging();
+        new DatabaseServiceProvider(ApplicationOptions.Load(fixture.PathName)).Register(services);
+        var provider = services.BuildServiceProvider();
+        await using var providerLifetime = provider.ConfigureAwait(true);
+        var health = provider.GetRequiredService<HealthCheckService>();
+        var report = await health.CheckHealthAsync(Token).ConfigureAwait(true);
+        Assert.Equal(HealthStatus.Healthy, report.Status);
+        Assert.Equal(HealthStatus.Healthy, report.Entries["database"].Status);
     }, Token);
 }

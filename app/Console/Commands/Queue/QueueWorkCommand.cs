@@ -2,6 +2,7 @@ using Larasharp.Framework.Console;
 using Larasharp.Framework.Console.Commands;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Workers;
+using System.Globalization;
 
 namespace Larasharp.App.Console.Commands.Queue;
 
@@ -17,7 +18,7 @@ internal sealed class QueueWorkCommand(string root) : QueueCommand(root,
         Connection = args.Get("connection"),
         Queues = args.Get("queue")?.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries) ?? [],
         Tries = Number(args, "tries"),
-        Backoff = [TimeSpan.FromSeconds(Number(args, "backoff"))],
+        Backoff = Backoff(args),
         Timeout = TimeSpan.FromSeconds(Number(args, "timeout", 1)),
         Sleep = TimeSpan.FromSeconds(Number(args, "sleep")),
         Rest = TimeSpan.FromSeconds(Number(args, "rest")),
@@ -25,4 +26,15 @@ internal sealed class QueueWorkCommand(string root) : QueueCommand(root,
         MaxTime = TimeSpan.FromSeconds(Number(args, "max-time")),
         StopWhenEmpty = args.Has("once") || args.Has("stop-when-empty"),
     };
+
+    private static TimeSpan[] Backoff(Arguments args)
+    {
+        var raw = args.Get("backoff");
+        if (string.IsNullOrWhiteSpace(raw))
+            throw new ArgumentException("backoff", nameof(args));
+        return [.. raw.Split(',', StringSplitOptions.TrimEntries).Select(part =>
+            int.TryParse(part, NumberStyles.None, CultureInfo.InvariantCulture, out var seconds)
+                ? TimeSpan.FromSeconds(seconds)
+                : throw new ArgumentException("backoff", nameof(args)))];
+    }
 }
