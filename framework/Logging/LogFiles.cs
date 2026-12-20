@@ -31,21 +31,24 @@ public sealed class LogFiles(string directory, Clock clock) : IDisposable
     public async Task PailAsync(TextWriter output, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(output);
-        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(250));
         var date = clock.Today();
         long offset = 0;
-        do
+        while (true)
         {
             var today = clock.Today();
             if (today != date)
+            {
+                await DrainAsync(DailyPath(date), offset, output, cancellationToken).ConfigureAwait(false);
                 offset = 0;
-            date = today;
-            var path = DailyPath(date);
-            if (File.Exists(path))
-                offset = await CopyAsync(path, offset, output, cancellationToken).ConfigureAwait(false);
+                date = today;
+            }
+            offset = await DrainAsync(DailyPath(date), offset, output, cancellationToken).ConfigureAwait(false);
+            await Task.Delay(TimeSpan.FromMilliseconds(250), clock, cancellationToken).ConfigureAwait(false);
         }
-        while (await timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false));
     }
+
+    private static Task<long> DrainAsync(string path, long offset, TextWriter output, CancellationToken token) =>
+        File.Exists(path) ? CopyAsync(path, offset, output, token) : Task.FromResult(offset);
 
     private static async Task<long> CopyAsync(string path, long offset, TextWriter output, CancellationToken token)
     {

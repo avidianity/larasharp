@@ -37,13 +37,13 @@ public sealed class DatabaseBatchStore(NpgsqlDataSource dataSource, TimeProvider
         QueueSql.ExecuteAsync(dataSource, "batch_insert", cancellationToken, id, name, total,
             JsonSerializer.Serialize(options, PayloadJson.Options), time.GetUtcNow());
 
-    internal async Task<BatchCounts> RecordSuccessAsync(Guid id, CancellationToken cancellationToken) =>
+    internal async Task<BatchCounts?> RecordSuccessAsync(Guid id, CancellationToken cancellationToken) =>
         (await QueueSql.ListAsync(dataSource, "batch_success", Counts, cancellationToken, id, time.GetUtcNow())
-            .ConfigureAwait(false)).Single();
+            .ConfigureAwait(false)).SingleOrDefault();
 
-    internal async Task<BatchCounts> RecordFailureAsync(Guid id, Guid jobId, bool cancel, CancellationToken cancellationToken) =>
+    internal async Task<BatchCounts?> RecordFailureAsync(Guid id, Guid jobId, bool cancel, CancellationToken cancellationToken) =>
         (await QueueSql.ListAsync(dataSource, "batch_failure", Counts, cancellationToken,
-            id, jobId, cancel, time.GetUtcNow()).ConfigureAwait(false)).Single();
+            id, jobId, cancel, time.GetUtcNow()).ConfigureAwait(false)).SingleOrDefault();
 
     private static BatchCounts Counts(DbDataReader reader) => new(reader.GetInt32(0), reader.GetInt32(1));
 

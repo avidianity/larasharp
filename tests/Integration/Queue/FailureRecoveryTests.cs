@@ -177,4 +177,38 @@ public sealed class FailureRecoveryTests
             harness.Manager().BatchAsync(batch, new DispatchOptions(), Token)).ConfigureAwait(true);
         Assert.Equal(["control:1", "caught:1"], harness.Journal.Entries);
     }, database: true);
+
+    [Trait("Category", "Integration")]
+    [Fact]
+    public Task CancelledBatchSkipsThenCallbackAndRunsFinally() => Harness.QueueAsync(Harness.Database, async (harness, queue) =>
+    {
+        var id = await DispatchBatchAsync(queue, "cancelled", [new RecordJob { Name = "one" }, new RecordJob { Name = "two" }]).ConfigureAwait(true);
+        await queue.Batches!.CancelAsync(id, Token).ConfigureAwait(true);
+        await QueueDriverTests.DrainAsync(new Worker(queue, new WorkerOptions())).ConfigureAwait(true);
+        var cancelled = await queue.Batches.FindAsync(id, Token).ConfigureAwait(true);
+        Assert.NotNull(cancelled!.CancelledAt);
+        Assert.NotNull(cancelled.FinishedAt);
+        Assert.Equal(["one:1", "two:1", "finally:1"], harness.Journal.Entries);
+    });
+
+    [Trait("Category", "Integration")]
+    [Fact]
+    public Task MissingBatchRecordDoesNotCrashSuccessOrFailureHooks() => Harness.QueueAsync(Harness.Database, async (harness, queue) =>
+    {
+        var id = await DispatchBatchAsync(queue, "pruned", [new RecordJob { Name = "ok" }, new ControlJob { FailItself = true }]).ConfigureAwait(true);
+        await ExecuteAsync(harness, $"delete from framework.job_batches where id = '{id}'").ConfigureAwait(true);
+
+        var outcomes = await Harness.StepsAsync(new Worker(queue, new WorkerOptions()), 2).ConfigureAwait(true);
+        Assert.Equal([JobOutcome.Succeeded, JobOutcome.Failed], outcomes);
+        Assert.Equal(["ok:1", "control:1"], harness.Journal.Entries);
+        Assert.Equal(0, await queue.SizeAsync(null, null, Token).ConfigureAwait(true));
+    });
+
+    private static Task<Guid> DispatchBatchAsync(QueueManager queue, string name, Job[] jobs) =>
+        queue.BatchAsync(new BatchDispatch(name, jobs)
+        {
+            Then = new RecordJob { Name = "then" },
+            Catch = new RecordJob { Name = "catch" },
+            Finally = new RecordJob { Name = "finally" },
+        }, new DispatchOptions(), Token);
 }

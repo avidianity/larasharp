@@ -164,11 +164,9 @@ internal sealed class JobRunner(QueueManager queue)
 
     internal async Task CompleteBatchJobAsync(JobPayload payload, CancellationToken cancellationToken)
     {
-        if (payload.BatchId is { } batchId && Runtime.Batches is { } batches)
-        {
-            var counts = await batches.RecordSuccessAsync(batchId, cancellationToken).ConfigureAwait(false);
+        if (payload.BatchId is { } batchId && Runtime.Batches is { } batches
+            && await batches.RecordSuccessAsync(batchId, cancellationToken).ConfigureAwait(false) is { } counts)
             await BatchCallbacksAsync(batchId, counts.Pending == 0, false, counts, cancellationToken).ConfigureAwait(false);
-        }
     }
 
     private async Task FinishFailureAsync(
@@ -179,8 +177,8 @@ internal sealed class JobRunner(QueueManager queue)
         {
             var batch = await batches.FindAsync(batchId, cancellationToken).ConfigureAwait(false);
             var cancel = batch?.Options.AllowFailures != true;
-            var counts = await batches.RecordFailureAsync(batchId, payload.Id, cancel, cancellationToken).ConfigureAwait(false);
-            await BatchCallbacksAsync(batchId, false, counts.Failed == 1, counts, cancellationToken).ConfigureAwait(false);
+            if (await batches.RecordFailureAsync(batchId, payload.Id, cancel, cancellationToken).ConfigureAwait(false) is { } counts)
+                await BatchCallbacksAsync(batchId, false, counts.Failed == 1, counts, cancellationToken).ConfigureAwait(false);
         }
         if (payload.ChainCatch is { } onFailure)
             await SendAsync(onFailure, connection.Name, cancellationToken).ConfigureAwait(false);
@@ -197,7 +195,7 @@ internal sealed class JobRunner(QueueManager queue)
         var options = batch.Options;
         var callbacks = new[]
         {
-            then ? options.Then : null,
+            then && batch.CancelledAt is null ? options.Then : null,
             firstFailure ? options.Catch : null,
             counts.Pending - counts.Failed == 0 ? options.Finally : null,
         };
