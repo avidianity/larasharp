@@ -142,6 +142,10 @@ internal sealed class ContractComparison
 
         Properties(location, old, next, input);
         Schema(location + "[]", old.Value["items"], next.Value["items"], input);
+        if (old.Value["additionalProperties"] is JsonObject || next.Value["additionalProperties"] is JsonObject)
+        {
+            Schema(location + ".*", old.Value["additionalProperties"] as JsonObject, next.Value["additionalProperties"] as JsonObject, input);
+        }
     }
 
     private void MissingSchema(string location, JsonNode? before, JsonNode? after, bool input)

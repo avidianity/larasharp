@@ -228,4 +228,25 @@ public sealed class ContractTests
             folder.Delete(recursive: true);
         }
     }
+
+    [Fact]
+    public async Task UnwrapsPatchFieldsInsideCollectionsAndDictionaries()
+    {
+        await using var app = TestApi.Create(NestedPatchController.Setup());
+        var contract = await Contract.GenerateAsync(app.Services, TestApi.Cancellation);
+        var patchList = contract["components"]!["schemas"]!["PatchListOrderPatch"]!["properties"]!;
+        Assert.Equal("string", patchList["tags"]!["items"]!["type"]?.GetValue<string>());
+        Assert.Equal("string", patchList["codes"]!["items"]!["type"]?.GetValue<string>());
+        Assert.Equal("string", patchList["metadata"]!["additionalProperties"]!["type"]?.GetValue<string>());
+        var linesItems = ContractSchema.View(contract, patchList["lines"]!["items"]);
+        Assert.NotNull(linesItems);
+        Assert.Contains("object", linesItems.Types);
+        Assert.NotNull(linesItems.Properties?["city"]);
+
+        var bounds = ContractBounds.Check(contract);
+        Assert.Contains(bounds, issue => issue.Location.Contains("nested-patch-list-orders", StringComparison.Ordinal)
+            && issue.Location.Contains("tags[]", StringComparison.Ordinal));
+        Assert.Contains(bounds, issue => issue.Location.Contains("nested-map-orders", StringComparison.Ordinal)
+            && issue.Location.Contains("addresses.*", StringComparison.Ordinal));
+    }
 }

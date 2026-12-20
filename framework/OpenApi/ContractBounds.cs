@@ -57,6 +57,10 @@ internal sealed class ContractBounds
         }
 
         Input(location + "[]", schema.Value["items"]);
+        if (schema.Value["additionalProperties"] is JsonObject additional)
+        {
+            Input(location + ".*", additional);
+        }
     }
 
     private static bool IsBounded(ContractSchema schema)

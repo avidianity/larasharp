@@ -34,6 +34,8 @@ internal static class IdempotentResponse
                     settled = true;
                     throw;
                 }
+                buffer.SetLength(0);
+                context.Response.Headers.Clear();
                 frameworkError = true;
                 await context.RequestServices.GetRequiredService<ErrorRenderer>().WriteAsync(context, error).ConfigureAwait(false);
             }

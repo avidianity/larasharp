@@ -262,6 +262,58 @@ public sealed class SchemaShapeTests
         Assert.Contains(new ContractIssue("GET /nodes response 200.next", ContractIssueKinds.TypeChanged), issues);
     }
 
+    [Fact]
+    public void DictionaryAdditionalPropertiesAreCheckedForBoundsAndCompatibility()
+    {
+        var unbounded = JsonNode.Parse("""
+            {
+              "paths": {
+                "/labels": {
+                  "post": {
+                    "requestBody": {
+                      "content": {
+                        "application/json": {
+                          "schema": {
+                            "type": "object",
+                            "properties": {
+                              "tags": {"type": "object", "additionalProperties": {"type": "string"}}
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            """)!.AsObject();
+        Assert.Contains(new ContractIssue("POST /labels body.tags.*", ContractIssueKinds.Unbounded), ContractBounds.Check(unbounded));
+
+        var tightened = JsonNode.Parse("""
+            {
+              "paths": {
+                "/labels": {
+                  "post": {
+                    "requestBody": {
+                      "content": {
+                        "application/json": {
+                          "schema": {
+                            "type": "object",
+                            "properties": {
+                              "tags": {"type": "object", "additionalProperties": {"type": "integer"}}
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            """)!.AsObject();
+        Assert.Contains(new ContractIssue("POST /labels body.tags.*", ContractIssueKinds.TypeChanged), ContractComparison.Compare(unbounded, tightened));
+    }
+
     private static ContractSchema ViewUnion(string keyword, string members) =>
         Assert.IsType<ContractSchema>(ContractSchema.View([], new JsonObject { [keyword] = JsonNode.Parse(members) }));
 }

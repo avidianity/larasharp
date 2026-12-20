@@ -155,4 +155,43 @@ public sealed class ReplayTests
         _ = Assert.IsType<IdempotencyStore.Owner>(await store.ClaimAsync("third", "body", token));
         Assert.Equal(1, store.TrackedCount);
     }
+
+    [Fact]
+    public async Task PartialResponseWrittenBeforeExceptionIsClearedBeforeErrorRenderingAndReplay()
+    {
+        await using var app = TestApi.Create();
+        var store = app.Service<IdempotencyStore>();
+        var token = TestApi.Cancellation;
+        var owner = Assert.IsType<IdempotencyStore.Owner>(await store.ClaimAsync("partial-crash", "body", token));
+
+        using var firstBody = new MemoryStream();
+        var firstContext = new DefaultHttpContext
+        {
+            RequestServices = app.Services,
+            TraceIdentifier = "trace-first",
+        };
+        firstContext.Response.Body = firstBody;
+        await IdempotentResponse.RunAsync(firstContext, async ctx =>
+        {
+            await ctx.Response.Body.WriteAsync("partial"u8.ToArray(), token).ConfigureAwait(false);
+            throw new InvalidOperationException("mid-stream failure");
+        }, store, owner);
+
+        await AssertServerErrorAsync(firstBody, "trace-first", token);
+
+        var replayed = Assert.IsType<IdempotencyStore.Replay>(await store.ClaimAsync("partial-crash", "body", token));
+        using var replayBody = new MemoryStream();
+        var replayContext = new DefaultHttpContext { TraceIdentifier = "trace-replay" };
+        replayContext.Response.Body = replayBody;
+        await IdempotentResponse.WriteAsync(replayContext, replayed.Response, replayed: true);
+        await AssertServerErrorAsync(replayBody, "trace-replay", token);
+    }
+
+    private static async Task AssertServerErrorAsync(MemoryStream body, string expectedTrace, CancellationToken token)
+    {
+        body.Position = 0;
+        var json = (await System.Text.Json.Nodes.JsonNode.ParseAsync(body, cancellationToken: token).ConfigureAwait(false))!.AsObject();
+        Assert.Equal("server_error", json["code"]?.GetValue<string>());
+        Assert.Equal(expectedTrace, json["request_id"]?.GetValue<string>());
+    }
 }

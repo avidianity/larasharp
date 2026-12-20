@@ -3,7 +3,6 @@ using Larasharp.Framework.Validation;
 using System.Globalization;
 using System.Linq.Expressions;
 using System.Reflection;
-using System.Text.Json.Serialization.Metadata;
 using FluentValidation;
 using FluentValidation.Internal;
 using FluentValidation.Validators;
@@ -47,33 +46,87 @@ internal sealed class ValidationSchemaTransformer : IOpenApiSchemaTransformer
 
     private static async Task UnwrapOptionalsAsync(OpenApiSchema schema, OpenApiSchemaTransformerContext context, CancellationToken cancellationToken)
     {
+        if (schema.Properties is not { } properties)
+            return;
         var nullability = new NullabilityInfoContext();
         foreach (var property in context.JsonTypeInfo.Properties)
         {
-            if (PatchFieldType.ValueType(property.PropertyType) is { } inner && schema.Properties is { } properties)
+            if (!properties.TryGetValue(property.Name, out var current))
+                continue;
+            var info = property.AttributeProvider is PropertyInfo member ? nullability.Create(member) : null;
+            if (PatchFieldType.ValueType(property.PropertyType) is { } inner)
             {
-                var replacement = await context.GetOrCreateSchemaAsync(inner, null, cancellationToken).ConfigureAwait(false);
-                properties[property.Name] = IsNullable(inner, property, nullability)
-                    ? MakeNullable(replacement)
-                    : replacement;
+                properties[property.Name] = await UnwrappedSchemaAsync(inner, FirstGenericArg(info), context, cancellationToken).ConfigureAwait(false);
+                continue;
             }
+
+            await UnwrapContainerOptionalsAsync(current, property.PropertyType, info, context, cancellationToken).ConfigureAwait(false);
         }
     }
 
-    private static bool IsNullable(Type inner, JsonPropertyInfo property, NullabilityInfoContext nullability)
+    private static async Task UnwrapContainerOptionalsAsync(
+        IOpenApiSchema current,
+        Type propertyType,
+        NullabilityInfo? info,
+        OpenApiSchemaTransformerContext context,
+        CancellationToken cancellationToken)
     {
-        if (Nullable.GetUnderlyingType(inner) is not null)
+        if (current is not OpenApiSchema container)
+            return;
+        var (kind, elementType, elementInfo) = ContainerPatchElement(propertyType, info);
+        if (elementType is null)
+            return;
+        var unwrapped = await UnwrappedSchemaAsync(elementType, FirstGenericArg(elementInfo), context, cancellationToken).ConfigureAwait(false);
+        if (kind == ContainerKind.Sequence)
+            container.Items = unwrapped;
+        else
+            container.AdditionalProperties = unwrapped;
+    }
+
+    private static async Task<OpenApiSchema> UnwrappedSchemaAsync(
+        Type inner,
+        NullabilityInfo? innerInfo,
+        OpenApiSchemaTransformerContext context,
+        CancellationToken cancellationToken)
+    {
+        var replacement = await context.GetOrCreateSchemaAsync(inner, null, cancellationToken).ConfigureAwait(false);
+        var nullable = Nullable.GetUnderlyingType(inner) is not null || innerInfo?.ReadState == NullabilityState.Nullable;
+        return nullable ? MakeNullable(replacement) : replacement;
+    }
+
+    private static (ContainerKind Kind, Type? Inner, NullabilityInfo? PatchInfo) ContainerPatchElement(Type type, NullabilityInfo? info)
+    {
+        if (type.IsArray)
         {
-            return true;
+            var inner = type.GetElementType() is { } item ? PatchFieldType.ValueType(item) : null;
+            return inner is null ? default : (ContainerKind.Sequence, inner, info?.ElementType);
         }
 
-        if (property.AttributeProvider is PropertyInfo info)
-        {
-            var arguments = nullability.Create(info).GenericTypeArguments;
-            return arguments.Length > 0 && arguments[0].ReadState == NullabilityState.Nullable;
-        }
+        return type.IsGenericType ? GenericPatchElement(type.GetGenericArguments(), info) : default;
+    }
 
-        return false;
+    private static (ContainerKind Kind, Type? Inner, NullabilityInfo? PatchInfo) GenericPatchElement(Type[] args, NullabilityInfo? info)
+    {
+        var (kind, index) = args.Length switch
+        {
+            1 => (ContainerKind.Sequence, 0),
+            2 => (ContainerKind.Dictionary, 1),
+            _ => (ContainerKind.None, -1),
+        };
+        if (index < 0 || PatchFieldType.ValueType(args[index]) is not { } inner)
+            return default;
+        var patchInfo = info is { GenericTypeArguments: var genericArgs } && genericArgs.Length == args.Length ? genericArgs[index] : null;
+        return (kind, inner, patchInfo);
+    }
+
+    private static NullabilityInfo? FirstGenericArg(NullabilityInfo? info) =>
+        info is { GenericTypeArguments.Length: > 0 } ? info.GenericTypeArguments[0] : null;
+
+    private enum ContainerKind
+    {
+        None,
+        Sequence,
+        Dictionary,
     }
 
     private static OpenApiSchema MakeNullable(OpenApiSchema replacement)

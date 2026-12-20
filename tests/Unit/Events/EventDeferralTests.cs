@@ -162,6 +162,32 @@ public sealed class EventDeferralTests
                 events.DispatchAsync(new InlineCommittedOrder(3), Token)).ConfigureAwait(true);
         });
 
+    [Fact]
+    public Task MultiTypeDeferralAndQueuedInterfaceListenerWork() =>
+        Harness.RunAsync(Harness.Memory, async harness =>
+        {
+            harness.Register(typeof(AuditShipment), new AuditShipment(harness.Journal));
+            harness.Register(typeof(EmailShipment), new EmailShipment(harness.Journal, []));
+            harness.Register(typeof(InlineReceipt), new InlineReceipt(harness.Journal));
+            harness.Register(typeof(QueuedReceipt), new QueuedReceipt(harness.Journal));
+            var queue = harness.Manager(new FakeQueueDriver());
+            var events = new EventDispatcher(queue);
+
+            await events.DeferAsync(async () =>
+            {
+                await events.DispatchAsync(new OrderShipped(31), Token).ConfigureAwait(true);
+                await events.DispatchAsync(new Ticket(32), Token).ConfigureAwait(true);
+                Assert.Empty(harness.Journal.Entries);
+            }, Token, typeof(OrderShipped), typeof(Ticket)).ConfigureAwait(true);
+            Assert.Equal(["audit:31", "inline:32"], harness.Journal.Entries);
+
+            var worker = new Larasharp.Framework.Queue.Workers.Worker(queue, new Larasharp.Framework.Queue.Workers.WorkerOptions());
+            Assert.Equal(Larasharp.Framework.Queue.Workers.JobOutcome.Succeeded, await worker.RunNextAsync(Token).ConfigureAwait(true));
+            Assert.Equal(Larasharp.Framework.Queue.Workers.JobOutcome.Succeeded, await worker.RunNextAsync(Token).ConfigureAwait(true));
+            Assert.Contains("queued:32", harness.Journal.Entries);
+            Assert.Contains("email:31", harness.Journal.Entries);
+        });
+
     private static EventDispatcher Dispatcher(Harness harness)
     {
         harness.Register(typeof(AuditShipment), new AuditShipment(harness.Journal));

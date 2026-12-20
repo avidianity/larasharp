@@ -1,7 +1,6 @@
 using FluentValidation;
 using Larasharp.Framework.Http;
 using Larasharp.Framework.Http.Exceptions;
-using Larasharp.Framework.Http.Routing;
 using Larasharp.Framework.Validation;
 using Larasharp.Tests.Feature.Http;
 using Larasharp.Tests.Support.Http;
@@ -144,19 +143,7 @@ public sealed class PatchFieldTests
         string path,
         string json)
     {
-        var setup = new ApplicationBuilderOptions
-        {
-            Services = services =>
-            {
-                TestRoutes.Controllers(typeof(NestedPatchController))(services);
-                services.AddTransient(_ => new NestedPatchController());
-                services.AddRequestValidator(new InlineValidator<NestedPatchController.UpdateOrderPatch>());
-                services.AddRequestValidator(new InlineValidator<NestedPatchController.WrappedOrderPatch>());
-                services.AddRequestValidator(new InlineValidator<NestedPatchController.MapOrderPatch>());
-                services.AddRequestValidator(new InlineValidator<NestedPatchController.PatchListOrderPatch>());
-            },
-        };
-        var app = TestApi.Create(setup);
+        var app = TestApi.Create(NestedPatchController.Setup());
         await using var lifetime = app.ConfigureAwait(false);
         using var api = await app.StartClientAsync().ConfigureAwait(false);
         using var response = await api.SendJsonAsync(HttpMethod.Patch, path, json).ConfigureAwait(false);
