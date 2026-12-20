@@ -1,11 +1,12 @@
+using Larasharp.Framework.Database.Contracts;
+using System.Data.Common;
 using System.Runtime.ExceptionServices;
-using Npgsql;
 
 namespace Larasharp.Framework.Database;
 
 /// <summary>
-/// An ambient PostgreSQL transaction that queue writes join and that defers after-commit dispatches.
-/// The database driver stores jobs inside it, so a rollback discards them; other drivers wait for the commit.
+/// An ambient database transaction that queue writes join and that defers after-commit dispatches.
+/// Nested calls on the same data source share the transaction using savepoints.
 /// </summary>
 public sealed class DatabaseTransaction
 {
@@ -16,7 +17,7 @@ public sealed class DatabaseTransaction
     private int depth;
     private bool completed;
 
-    private DatabaseTransaction(NpgsqlDataSource dataSource, NpgsqlConnection connection, NpgsqlTransaction transaction, Hooks hooks)
+    private DatabaseTransaction(DbDataSource dataSource, DbConnection connection, DbTransaction transaction, Hooks hooks)
     {
         DataSource = dataSource;
         Connection = connection;
@@ -28,44 +29,57 @@ public sealed class DatabaseTransaction
     public static DatabaseTransaction? Current => Active.Value;
 
     /// <summary>Gets the data source the transaction belongs to.</summary>
-    public NpgsqlDataSource DataSource { get; }
+    public DbDataSource DataSource { get; }
 
     /// <summary>Gets the open connection.</summary>
-    public NpgsqlConnection Connection { get; }
+    public DbConnection Connection { get; }
 
     /// <summary>Gets the underlying transaction.</summary>
-    public NpgsqlTransaction Transaction { get; }
+    public DbTransaction Transaction { get; }
 
-    /// <summary>
-    /// Runs work in a transaction, commits it, then runs after-commit callbacks.
-    /// An exception during work rolls back and runs rollback callbacks. Nested calls on the same source use savepoints.
-    /// Callback errors propagate after all callbacks have run. A committed transaction stays committed.
-    /// </summary>
-    /// <param name="dataSource">The database.</param>
-    /// <param name="work">The work to run.</param>
-    /// <param name="cancellationToken">A cancellation token.</param>
-    /// <returns>A task that completes after the commit and its callbacks.</returns>
-    public static async Task RunAsync(NpgsqlDataSource dataSource, Func<DatabaseTransaction, Task> work, CancellationToken cancellationToken)
+    public static Task RunAsync(DbDataSource dataSource, Func<DatabaseTransaction, Task> work, CancellationToken cancellationToken) =>
+        RunAsync(dataSource, work, null, null, cancellationToken);
+
+    public static async Task RunAsync(
+        DbDataSource dataSource,
+        Func<DatabaseTransaction, Task> work,
+        TransactionOptions? options,
+        Func<Exception, bool>? isTransient,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(dataSource);
         ArgumentNullException.ThrowIfNull(work);
+        var resolved = options ?? TransactionOptions.Default;
+        resolved.Validate();
         if (Current is { } outer && ReferenceEquals(outer.DataSource, dataSource))
         {
             await outer.NestedAsync(work, cancellationToken).ConfigureAwait(false);
             return;
         }
-        var connection = await dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-        await using (connection.ConfigureAwait(false))
+        await RunWithRetriesAsync(
+            () => RunOuterAsync(dataSource, work, resolved, cancellationToken),
+            resolved,
+            isTransient,
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    public static async Task<T> RunAsync<T>(
+        DbDataSource dataSource,
+        Func<DatabaseTransaction, Task<T>> work,
+        TransactionOptions? options = null,
+        Func<Exception, bool>? isTransient = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(work);
+        T result = default!;
+        await RunAsync(dataSource, async tx =>
         {
-            var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
-            await using (transaction.ConfigureAwait(false))
-                await new DatabaseTransaction(dataSource, connection, transaction, Hooks.For(connection, transaction))
-                    .CompleteAsync(work, cancellationToken).ConfigureAwait(false);
-        }
+            result = await work(tx).ConfigureAwait(false);
+        }, options, isTransient, cancellationToken).ConfigureAwait(false);
+        return result;
     }
 
     /// <summary>Registers a callback that runs after a successful commit.</summary>
-    /// <param name="callback">The callback.</param>
     public void AfterCommit(Func<CancellationToken, Task> callback)
     {
         ArgumentNullException.ThrowIfNull(callback);
@@ -74,7 +88,6 @@ public sealed class DatabaseTransaction
     }
 
     /// <summary>Registers a callback that runs after a rollback.</summary>
-    /// <param name="callback">The callback.</param>
     public void AfterRollback(Func<CancellationToken, Task> callback)
     {
         ArgumentNullException.ThrowIfNull(callback);
@@ -85,8 +98,25 @@ public sealed class DatabaseTransaction
     internal static Task RunForTestAsync(Hooks hooks, Func<DatabaseTransaction, Task> work, CancellationToken cancellationToken) =>
         new DatabaseTransaction(null!, null!, null!, hooks).CompleteAsync(work, cancellationToken);
 
+    internal static Task RunForTestWithRetriesAsync(
+        Func<Hooks> hooksFactory,
+        Func<DatabaseTransaction, Task> work,
+        TransactionOptions options,
+        Func<Exception, bool> isTransient,
+        CancellationToken cancellationToken)
+    {
+        options.Validate();
+        return RunWithRetriesAsync(
+            () => new DatabaseTransaction(null!, null!, null!, hooksFactory()).CompleteAsync(work, cancellationToken),
+            options,
+            isTransient,
+            cancellationToken);
+    }
+
     internal async Task NestedAsync(Func<DatabaseTransaction, Task> work, CancellationToken cancellationToken)
     {
+        if (!hooks.SupportsSavepoints)
+            throw new NotSupportedException("The active database driver does not support nested savepoints.");
         var name = $"nested_{Guid.NewGuid():N}";
         var commitStart = committed.Count;
         var rollbackStart = rolledBack.Count;
@@ -117,6 +147,45 @@ public sealed class DatabaseTransaction
         rolledBack.RemoveRange(rollbackStart, callbacks.Count);
         var errors = await CollectAsync(OrderRollbacks(callbacks), CancellationToken.None).ConfigureAwait(false);
         ThrowWithFailure(failure, errors);
+    }
+
+    private static async Task RunOuterAsync(
+        DbDataSource dataSource,
+        Func<DatabaseTransaction, Task> work,
+        TransactionOptions options,
+        CancellationToken cancellationToken)
+    {
+        var connection = await dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using (connection.ConfigureAwait(false))
+        {
+            var transaction = options.IsolationLevel is { } level
+                ? await connection.BeginTransactionAsync(level, cancellationToken).ConfigureAwait(false)
+                : await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+            await using (transaction.ConfigureAwait(false))
+                await new DatabaseTransaction(dataSource, connection, transaction, Hooks.For(connection, transaction))
+                    .CompleteAsync(work, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task RunWithRetriesAsync(
+        Func<Task> attemptAction,
+        TransactionOptions options,
+        Func<Exception, bool>? isTransient,
+        CancellationToken cancellationToken)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await attemptAction().ConfigureAwait(false);
+                return;
+            }
+            catch (Exception exception) when (attempt < options.Attempts && isTransient is not null && isTransient(exception))
+            {
+                if (options.RetryDelay is { } delay && delay > TimeSpan.Zero)
+                    await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
+            }
+        }
     }
 
     private void EnsureActive()
@@ -221,13 +290,18 @@ public sealed class DatabaseTransaction
         Func<string, CancellationToken, Task> ReleaseAsync,
         Func<string, CancellationToken, Task> RollbackSavepointAsync)
     {
-        public static Hooks For(NpgsqlConnection connection, NpgsqlTransaction transaction) => new(
+        public bool SupportsSavepoints { get; init; } = true;
+
+        public static Hooks For(DbConnection connection, DbTransaction transaction) => new(
             () => transaction.Connection is null,
             transaction.CommitAsync,
             transaction.RollbackAsync,
             connection.CloseAsync,
             transaction.SaveAsync,
             transaction.ReleaseAsync,
-            transaction.RollbackAsync);
+            transaction.RollbackAsync)
+        {
+            SupportsSavepoints = transaction.SupportsSavepoints,
+        };
     }
 }

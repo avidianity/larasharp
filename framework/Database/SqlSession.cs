@@ -1,73 +1,68 @@
-using Dapper;
-using Npgsql;
+using Larasharp.Framework.Database.Contracts;
+using Larasharp.Framework.Database.Drivers;
+using System.Data.Common;
 
 namespace Larasharp.Framework.Database;
 
+/// <summary>Transactional SQL session carrying an actor and request identity for audit and history triggers.</summary>
 public sealed class SqlSession
 {
-    private readonly NpgsqlConnection connection;
-    private readonly NpgsqlTransaction transaction;
+    private static readonly PostgresDatabaseDriver DefaultDriver = new();
+    private readonly DatabaseConnection connection;
     private readonly CancellationToken cancellation;
-    private readonly string queries;
 
-    private SqlSession(NpgsqlConnection connection, NpgsqlTransaction transaction, string directory, CancellationToken cancellation)
+    private SqlSession(DatabaseConnection connection, CancellationToken cancellation)
     {
         this.connection = connection;
-        this.transaction = transaction;
         this.cancellation = cancellation;
-        queries = Path.Combine(directory, "queries");
     }
 
-    public static async Task<T> RunAsync<T>(NpgsqlDataSource source, string actor, string requestId,
-        Func<SqlSession, Task<T>> work, string? directory = null, CancellationToken cancellationToken = default)
+    public static Task<T> RunAsync<T>(
+        DbDataSource source,
+        string actor,
+        string requestId,
+        Func<SqlSession, Task<T>> work,
+        string? directory = null,
+        CancellationToken cancellationToken = default) =>
+        RunAsync(source, DefaultDriver, actor, requestId, work, directory, cancellationToken);
+
+    public static async Task<T> RunAsync<T>(
+        DbDataSource source,
+        IDatabaseDriver driver,
+        string actor,
+        string requestId,
+        Func<SqlSession, Task<T>> work,
+        string? directory = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(driver);
         ArgumentNullException.ThrowIfNull(work);
-        ArgumentException.ThrowIfNullOrWhiteSpace(actor);
-        ArgumentException.ThrowIfNullOrWhiteSpace(requestId);
-        var nested = ReferenceEquals(DatabaseTransaction.Current?.DataSource, source);
-        T result = default!;
-        await DatabaseTransaction.RunAsync(source, async current =>
+        var context = new DatabaseSessionContext(actor, requestId);
+        context.Validate();
+        var db = new DatabaseConnection("session", driver, source, source, sticky: true, directory, ownsSources: false);
+        await using (db.ConfigureAwait(false))
         {
-            var session = new SqlSession(current.Connection, current.Transaction,
-                directory ?? Path.Combine(AppContext.BaseDirectory, "database"), cancellationToken);
-            var previous = nested ? await session.ReadContextAsync().ConfigureAwait(false) : default;
-            await session.ExecuteAsync("context", new { actor, requestId }).ConfigureAwait(false);
-            result = await work(session).ConfigureAwait(false);
-            if (nested)
-                await session.ExecuteAsync("context", new { previous.Actor, previous.RequestId }).ConfigureAwait(false);
-        }, cancellationToken).ConfigureAwait(false);
-        return result;
+            var session = new SqlSession(db, cancellationToken);
+            return await db.WithContextAsync(context, _ => work(session), cancellationToken).ConfigureAwait(false);
+        }
     }
 
-    public Task<int> ExecuteAsync(string name, object? parameters = null) =>
-        ExecuteTextAsync(Read(name), parameters);
+    public Task<int> ExecuteAsync(string name, params (string Name, object? Value)[] parameters) =>
+        connection.ExecuteFileAsync(name, parameters, cancellation);
 
-    public Task<IEnumerable<T>> QueryAsync<T>(string name, object? parameters = null) =>
-        connection.QueryAsync<T>(Command(Read(name), parameters));
+    public Task<IReadOnlyList<T>> QueryAsync<T>(string name, Func<DbDataReader, T> map, params (string Name, object? Value)[] parameters) =>
+        connection.QueryFileAsync(name, map, parameters, cancellation);
 
-    internal Task<int> ExecuteTextAsync(string sql, object? parameters = null) =>
-        connection.ExecuteAsync(Command(sql, parameters));
+    public Task<int> ExecuteAsync(SqlQuery query) =>
+        connection.ExecuteAsync(query, cancellation);
 
-    private Task<(string? Actor, string? RequestId)> ReadContextAsync() =>
-        connection.QuerySingleAsync<(string?, string?)>(Command(Read("current_context"), null));
+    public Task<IReadOnlyList<T>> QueryAsync<T>(SqlQuery query, Func<DbDataReader, T> map) =>
+        connection.QueryAsync(query, map, cancellation);
 
-    private CommandDefinition Command(string sql, object? parameters) =>
-        new(sql, parameters, transaction, cancellationToken: cancellation);
+    internal Task<int> ExecuteTextAsync(string sql) =>
+        connection.ExecuteAsync(SqlQuery.Raw(sql), cancellation);
 
-    private string Read(string name) => ReadQuery(queries, name);
-
-    internal static string ReadQuery(string queriesDirectory, string name)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        if (Path.GetFileName(name) != name)
-            throw new ArgumentException("Expected a query name.", nameof(name));
-        var file = Path.Combine(queriesDirectory, name + ".sql");
-        if (File.Exists(file))
-            return File.ReadAllText(file);
-        using var stream = typeof(SqlSession).Assembly.GetManifestResourceStream($"Larasharp.Framework.Database.Queries.{name}.sql")
-            ?? throw new FileNotFoundException($"SQL query '{name}' was not found.", file);
-        using var reader = new StreamReader(stream);
-        return reader.ReadToEnd();
-    }
+    internal static string ReadQuery(string queriesDirectory, string name) =>
+        SqlFileCatalog.Read(queriesDirectory, name);
 }

@@ -173,9 +173,21 @@ public sealed class ApplicationOptions
         {
             if (!data.Keys.Any(key => key.StartsWith("DB_", StringComparison.Ordinal)))
                 return new("", 5432, "", "", new Secret(""));
-            return new(Get("DB_HOST"), Number("DB_PORT", 65535), Get("DB_DATABASE"), Get("DB_USERNAME"),
+            var driver = Has("DB_CONNECTION") ? Get("DB_CONNECTION") : "pgsql";
+            var readHosts = Has("DB_READ_HOSTS")
+                ? Array.AsReadOnly(Get("DB_READ_HOSTS").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+                : (IReadOnlyList<string>)[];
+            return new DatabaseOptions(Get("DB_HOST"), Number("DB_PORT", 65535), Get("DB_DATABASE"), Get("DB_USERNAME"),
                 new Secret(data.TryGetValue("DB_PASSWORD", out var password) && !string.IsNullOrWhiteSpace(password)
-                    ? Get("DB_PASSWORD") : ""));
+                    ? Get("DB_PASSWORD") : ""))
+            {
+                Driver = driver,
+                ReadHosts = readHosts,
+                Sticky = !Has("DB_STICKY") || Boolean("DB_STICKY"),
+                SslMode = Has("DB_SSLMODE") ? Get("DB_SSLMODE") : null,
+                CommandTimeoutSeconds = Has("DB_TIMEOUT") ? Number("DB_TIMEOUT", 3600) : null,
+                MaxPoolSize = Has("DB_MAX_POOL_SIZE") ? Number("DB_MAX_POOL_SIZE", 10000) : null,
+            };
         }
 
         internal string NotificationTransport(string mailer) => Has("NOTIFICATION_TRANSPORT")

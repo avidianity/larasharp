@@ -1,4 +1,5 @@
 using Larasharp.Framework.Cache.Contracts;
+using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Filesystem.Contracts;
 using Larasharp.Framework.Queue.Contracts;
 using Larasharp.App.Bootstrap;
@@ -38,6 +39,7 @@ public sealed class ExtensionTests
     public void DriversImplementTheirSubsystemContract()
     {
         CheckDrivers("Cache", typeof(ICacheDriver));
+        CheckDrivers("Database", typeof(IDatabaseDriver));
         CheckDrivers("Filesystem", typeof(IFilesystemDriver));
         CheckDrivers("Queue", typeof(IQueueDriver));
     }

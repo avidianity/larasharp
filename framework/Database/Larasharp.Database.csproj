@@ -9,7 +9,6 @@
     <ProjectReference Include="../Configuration/Larasharp.Configuration.csproj" />
     <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
     <ProjectReference Include="../Support/Larasharp.Support.csproj" />
-    <PackageReference Include="Dapper" />
     <PackageReference Include="Npgsql" />
     <InternalsVisibleTo Include="Larasharp.Queue" />
     <InternalsVisibleTo Include="Larasharp.Events" />

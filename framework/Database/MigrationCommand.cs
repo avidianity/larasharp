@@ -73,14 +73,17 @@ public static class MigrationCommand
 
     private static async Task<AppliedMigration[]> ReadAppliedAsync(SqlSession session, string command, int count)
     {
-        var exists = await session.QueryAsync<bool>("initialized").ConfigureAwait(false);
+        var exists = await session.QueryAsync("initialized", static reader => reader.GetBoolean(0)).ConfigureAwait(false);
         if (!exists.Single())
         {
             if (command == "migrate:status")
                 return [];
             await session.ExecuteAsync("bootstrap").ConfigureAwait(false);
         }
-        return (await session.QueryAsync<AppliedMigration>("applied", new { count }).ConfigureAwait(false)).ToArray();
+        return (await session.QueryAsync(
+            "applied",
+            static reader => new AppliedMigration(reader.GetString(0), reader.GetString(1), reader.GetInt32(2)),
+            ("count", count)).ConfigureAwait(false)).ToArray();
     }
 
     private static async Task InstallAsync(SqlSession session, IEnumerable<Migration> pending, int batch)
@@ -88,10 +91,14 @@ public static class MigrationCommand
         foreach (var file in pending)
         {
             await session.ExecuteTextAsync(file.Sql).ConfigureAwait(false);
-            await session.ExecuteAsync("record", new { file.Name, file.Checksum, batch }).ConfigureAwait(false);
+            await session.ExecuteAsync(
+                "record",
+                ("name", file.Name),
+                ("checksum", file.Checksum),
+                ("batch", batch)).ConfigureAwait(false);
         }
-        var uncovered = await session.QueryAsync<string>("uncovered").ConfigureAwait(false);
-        if (uncovered.Any())
+        var uncovered = await session.QueryAsync("uncovered", static reader => reader.GetString(0)).ConfigureAwait(false);
+        if (uncovered.Count > 0)
             throw new InvalidOperationException("Missing history triggers: " + string.Join(", ", uncovered));
     }
 

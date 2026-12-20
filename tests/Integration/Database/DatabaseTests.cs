@@ -1,8 +1,12 @@
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Database;
+using Larasharp.Framework.Database.Contracts;
+using Larasharp.Framework.Database.Drivers;
 using Larasharp.Tests.Support.Core;
 using Larasharp.Tests.Support.Database;
-using Dapper;
+using System.Data;
+using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Npgsql;
 using Xunit;
@@ -31,15 +35,11 @@ public sealed class DatabaseTests
         var settings = new NpgsqlConnectionStringBuilder(database) { Pooling = true, MaxPoolSize = 1 };
         var source = NpgsqlDataSource.Create(settings);
         await using var sourceLifetime = source.ConfigureAwait(true);
-        var setup = await source.OpenConnectionAsync(Token).ConfigureAwait(true);
-        await using (setup.ConfigureAwait(true))
-        {
-            await setup.ExecuteAsync("""
-                create table sample(id int primary key, value int, token_hash text, opaque text);
-                create trigger capture after insert or update or delete on sample
-                for each row execute function history.capture('opaque');
-                """).ConfigureAwait(true);
-        }
+        await ExecuteRawAsync(source, """
+            create table sample(id int primary key, value int, token_hash text, opaque text);
+            create trigger capture after insert or update or delete on sample
+            for each row execute function history.capture('opaque');
+            """).ConfigureAwait(true);
         var directory = Directory.CreateTempSubdirectory("test queries ");
         try
         {
@@ -55,12 +55,12 @@ public sealed class DatabaseTests
                 """, Token).ConfigureAwait(true);
             await SqlSession.RunAsync(source, "tester", "request", async session =>
             {
-                await session.ExecuteAsync("write", new { id = 7 }).ConfigureAwait(true);
-                return await session.ExecuteAsync("audit", new { @event = "access", succeeded = true }).ConfigureAwait(true);
+                await session.ExecuteAsync("write", ("id", 7)).ConfigureAwait(true);
+                return await session.ExecuteAsync("audit", ("event", "access"), ("succeeded", true)).ConfigureAwait(true);
             }, directory.FullName, Token).ConfigureAwait(true);
             await Assert.ThrowsAsync<InvalidOperationException>(() => SqlSession.RunAsync<int>(source, "other", "rollback", async session =>
             {
-                await session.ExecuteAsync("write", new { id = 8 }).ConfigureAwait(true);
+                await session.ExecuteAsync("write", ("id", 8)).ConfigureAwait(true);
                 throw new InvalidOperationException();
             }, directory.FullName, Token)).ConfigureAwait(true);
             await VerifyAsync(source).ConfigureAwait(true);
@@ -73,25 +73,25 @@ public sealed class DatabaseTests
 
     private static async Task VerifyAsync(NpgsqlDataSource source)
     {
-        var connection = await source.OpenConnectionAsync(Token).ConfigureAwait(true);
-        await using var connectionLifetime = connection.ConfigureAwait(true);
-        Assert.Equal(4, await connection.ExecuteScalarAsync<int>("""
+        var db = new DatabaseConnection("verify", new PostgresDatabaseDriver(), source, ownsSources: false);
+        await using var dbLifetime = db.ConfigureAwait(true);
+        Assert.Equal(4L, await db.ScalarAsync<long>(SqlQuery.Raw("""
             select count(*) from history.changes where actor='tester' and request_id='request'
             and record_id='7' and not (coalesce(before_row, after_row) ?| array['token_hash','opaque'])
-            """).ConfigureAwait(true));
-        Assert.Equal(2, await connection.ExecuteScalarAsync<int>("select value from sample where id=7").ConfigureAwait(true));
-        Assert.Equal(4, await connection.ExecuteScalarAsync<int>("select count(*) from history.changes").ConfigureAwait(true));
-        Assert.Equal(1, await connection.ExecuteScalarAsync<int>("""
+            """), Token).ConfigureAwait(true));
+        Assert.Equal(2, await db.ScalarAsync<int>($"select value from sample where id = {7}", Token).ConfigureAwait(true));
+        Assert.Equal(4L, await db.ScalarAsync<long>(SqlQuery.Raw("select count(*) from history.changes"), Token).ConfigureAwait(true));
+        Assert.Equal(1L, await db.ScalarAsync<long>(SqlQuery.Raw("""
             select count(*) from history.changes where action='UPDATE'
             and before_row->>'value'='1' and after_row->>'value'='2'
-            """).ConfigureAwait(true));
-        Assert.Equal(1, await connection.ExecuteScalarAsync<int>("""
+            """), Token).ConfigureAwait(true));
+        Assert.Equal(1L, await db.ScalarAsync<long>(SqlQuery.Raw("""
             select count(*) from security_audit where actor='tester' and request_id='request' and event='access'
-            """).ConfigureAwait(true));
-        var missingActor = await Assert.ThrowsAsync<PostgresException>(() => connection.ExecuteAsync("delete from sample")).ConfigureAwait(true);
+            """), Token).ConfigureAwait(true));
+        var missingActor = await Assert.ThrowsAsync<PostgresException>(() => db.ExecuteAsync(SqlQuery.Raw("delete from sample"), Token)).ConfigureAwait(true);
         Assert.Equal(PostgresErrorCodes.NotNullViolation, missingActor.SqlState);
         foreach (var sql in new[] { "truncate security_audit", "delete from security_audit", "update security_audit set succeeded=false" })
-            await Assert.ThrowsAsync<PostgresException>(() => connection.ExecuteAsync(sql)).ConfigureAwait(true);
+            await Assert.ThrowsAsync<PostgresException>(() => db.ExecuteAsync(SqlQuery.Raw(sql), Token)).ConfigureAwait(true);
     }
 
     [Trait("Category", "Integration")]
@@ -117,10 +117,12 @@ public sealed class DatabaseTests
             DatabaseTransaction.Current!.AfterCommit(_ => RecordAsync("commit"));
             return await WriteAsync(session, "fourth").ConfigureAwait(true);
         }, cancellationToken: Token).ConfigureAwait(true);
-        var connection = await source.OpenConnectionAsync(Token).ConfigureAwait(true);
-        await using var connectionLifetime = connection.ConfigureAwait(true);
-        var rows = await connection.QueryAsync<string>(
-            "select event || ':' || actor || ':' || request_id from security_audit order by event").ConfigureAwait(true);
+        var db = new DatabaseConnection("check", new PostgresDatabaseDriver(), source, ownsSources: false);
+        await using var dbLifetime = db.ConfigureAwait(true);
+        var rows = await db.QueryAsync(
+            SqlQuery.Raw("select event || ':' || actor || ':' || request_id from security_audit order by event"),
+            static reader => reader.GetString(0),
+            Token).ConfigureAwait(true);
         Assert.Equal(["first:a:outer", "fourth:a:outer", "second:b:inner", "third:a:outer"], rows);
         Assert.Equal(["rollback", "commit"], callbacks);
 
@@ -131,7 +133,7 @@ public sealed class DatabaseTests
         }
 
         static Task<int> WriteAsync(SqlSession session, string name) =>
-            session.ExecuteAsync("audit", new { @event = name, succeeded = true });
+            session.ExecuteAsync("audit", ("event", name), ("succeeded", true));
     }, Token);
 
     [Trait("Category", "Integration")]
@@ -140,14 +142,10 @@ public sealed class DatabaseTests
     {
         var source = NpgsqlDataSource.Create(database);
         await using var sourceLifetime = source.ConfigureAwait(true);
-        var setup = await source.OpenConnectionAsync(Token).ConfigureAwait(true);
-        await using (setup.ConfigureAwait(true))
-        {
-            await setup.ExecuteAsync("""
-                create table deferred_unique(id int primary key, code int unique deferrable initially deferred);
-                insert into deferred_unique values (1, 10);
-                """).ConfigureAwait(true);
-        }
+        await ExecuteRawAsync(source, """
+            create table deferred_unique(id int primary key, code int unique deferrable initially deferred);
+            insert into deferred_unique values (1, 10);
+            """).ConfigureAwait(true);
 
         var commitRan = false;
         var rollbackRan = false;
@@ -163,7 +161,10 @@ public sealed class DatabaseTests
                 rollbackRan = true;
                 return Task.CompletedTask;
             });
-            await tx.Connection.ExecuteAsync("insert into deferred_unique values (2, 10)", transaction: tx.Transaction).ConfigureAwait(true);
+            using var command = tx.Connection.CreateCommand();
+            command.Transaction = tx.Transaction;
+            command.CommandText = "insert into deferred_unique values (2, 10)";
+            await command.ExecuteNonQueryAsync(Token).ConfigureAwait(true);
         }, Token)).ConfigureAwait(true);
 
         Assert.Equal(PostgresErrorCodes.UniqueViolation, error.SqlState);
@@ -190,4 +191,75 @@ public sealed class DatabaseTests
         Assert.Equal(HealthStatus.Healthy, report.Status);
         Assert.Equal(HealthStatus.Healthy, report.Entries["database"].Status);
     }, Token);
+
+    [Trait("Category", "Integration")]
+    [Fact(SkipUnless = nameof(Configured), Skip = "Set TEST_DATABASE_URL to a disposable PostgreSQL server.")]
+    public Task DatabaseConnectionSupportsInterpolatedQueriesStreamingBatchingAndListeners() => TemplateDatabase.RunAsync(Admin!, async database =>
+    {
+        var drivers = new Dictionary<string, IDatabaseDriver>(StringComparer.Ordinal) { ["pgsql"] = new PostgresDatabaseDriver() };
+        var options = DatabaseConnectionOptions.FromConnectionString("default", "pgsql", database);
+        var manager = new DatabaseManager(drivers, options);
+        await using var managerLifetime = manager.ConfigureAwait(true);
+        var observed = new List<QueryExecuted>();
+        using var subscription = manager.Listen(observed.Add);
+        var db = manager.Connection();
+
+        await db.ExecuteAsync(SqlQuery.Raw("create table items(id int primary key, label text not null);"), Token).ConfigureAwait(true);
+        var batchCounts = await db.ExecuteBatchAsync([
+            SqlQuery.From($"insert into items(id, label) values ({1}, {"alpha"})"),
+            SqlQuery.From($"insert into items(id, label) values ({2}, {"beta"})"),
+            SqlQuery.From($"insert into items(id, label) values ({3}, {"gamma"})"),
+        ], Token).ConfigureAwait(true);
+        Assert.Equal([1, 1, 1], batchCounts);
+
+        var table = SqlQuery.Identifier("items");
+        var filter = SqlQuery.From($"id >= {2}");
+        var rows = await db.QueryAsync(
+            $"select id, label from {table} where {filter} order by id",
+            static r => (Id: r.GetInt32(0), Label: r.GetString(1)),
+            Token).ConfigureAwait(true);
+        Assert.Equal([(2, "beta"), (3, "gamma")], rows);
+
+        var single = await db.QuerySingleAsync($"select label from items where id = {1}", static r => r.GetString(0), Token).ConfigureAwait(true);
+        Assert.Equal("alpha", single);
+        Assert.Null(await db.QueryFirstOrDefaultAsync($"select label from items where id = {99}", static r => r.GetString(0), Token).ConfigureAwait(true));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            db.QuerySingleAsync(SqlQuery.Raw("select label from items"), static r => r.GetString(0), Token)).ConfigureAwait(true);
+
+        var streamed = new List<int>();
+        await foreach (var id in db.StreamAsync($"select id from items order by id", static r => r.GetInt32(0), Token).ConfigureAwait(true))
+            streamed.Add(id);
+        Assert.Equal([1, 2, 3], streamed);
+
+        var isolation = await db.TransactionAsync(async _ =>
+            await db.ScalarAsync<string>(SqlQuery.Raw("show transaction_isolation"), Token).ConfigureAwait(true),
+            new TransactionOptions(IsolationLevel.Serializable, Attempts: 2),
+            Token).ConfigureAwait(true);
+        Assert.Equal("serializable", isolation);
+
+        var rawCount = await db.WithRawConnectionAsync(async (conn, _, ct) =>
+        {
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "select count(*) from items";
+            return Convert.ToInt32(await cmd.ExecuteScalarAsync(ct).ConfigureAwait(true), CultureInfo.InvariantCulture);
+        }, useReadReplica: true, cancellationToken: Token).ConfigureAwait(true);
+        Assert.Equal(3, rawCount);
+
+        Assert.NotEmpty(observed);
+        Assert.All(observed, entry => Assert.Equal("pgsql", entry.DriverName));
+        Assert.Contains(observed, entry => entry.Succeeded && entry.ParameterCount == 1);
+    }, Token);
+
+    [SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities",
+        Justification = "Test helper executes static test fixture DDL.")]
+    private static async Task ExecuteRawAsync(NpgsqlDataSource source, string sql)
+    {
+        var connection = await source.OpenConnectionAsync(Token).ConfigureAwait(true);
+        await using (connection.ConfigureAwait(true))
+        {
+            using var command = connection.CreateCommand();
+            command.CommandText = sql;
+            await command.ExecuteNonQueryAsync(Token).ConfigureAwait(true);
+        }
+    }
 }

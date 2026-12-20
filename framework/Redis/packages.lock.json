@@ -39,7 +39,6 @@
       "larasharp.database": {
         "type": "Project",
         "dependencies": {
-          "Dapper": "[2.1.100, )",
           "Larasharp.Configuration": "[0.1.0, )",
           "Larasharp.Foundation": "[0.1.0, )",
           "Larasharp.Support": "[0.1.0, )",
@@ -75,12 +74,6 @@
       },
       "larasharp.support": {
         "type": "Project"
-      },
-      "Dapper": {
-        "type": "CentralTransitive",
-        "requested": "[2.1.100, )",
-        "resolved": "2.1.100",
-        "contentHash": "zKwgGfxkDIVLGU2WIsl57DwTgj17+fa5v0u2eiVMxU92GXN2fRIn2M8QMGtyGFrPSbVOYKgGFxAxEFL6CB9tTw=="
       },
       "dotenv.net": {
         "type": "CentralTransitive",

@@ -47,20 +47,32 @@ internal static class QueueSql
         reader.IsDBNull(ordinal) ? null : Time(reader, ordinal);
 
     private static async Task<T> RunAsync<T>(
-        NpgsqlDataSource source, string name, object?[] values, Func<NpgsqlBatch, Task<T>> run, CancellationToken cancellationToken)
+        NpgsqlDataSource source, string name, object?[] values, Func<DbBatch, Task<T>> run, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var batch = Joined(source) is { } transaction
-            ? new NpgsqlBatch(transaction.Connection, transaction.Transaction)
-            : source.CreateBatch();
+        var batch = CreateBatch(source);
         await using (batch.ConfigureAwait(false))
         {
-            var command = new NpgsqlBatchCommand(Text($"{name}.sql"));
+            var command = batch.CreateBatchCommand();
+            command.CommandText = Text($"{name}.sql");
             foreach (var value in values)
-                command.Parameters.Add(new NpgsqlParameter { Value = value ?? DBNull.Value });
+            {
+                var parameter = command.CreateParameter();
+                parameter.Value = value ?? DBNull.Value;
+                command.Parameters.Add(parameter);
+            }
             batch.BatchCommands.Add(command);
             return await run(batch).ConfigureAwait(false);
         }
+    }
+
+    private static DbBatch CreateBatch(NpgsqlDataSource source)
+    {
+        if (Joined(source) is not { } transaction)
+            return source.CreateBatch();
+        var batch = transaction.Connection.CreateBatch();
+        batch.Transaction = transaction.Transaction;
+        return batch;
     }
 
     private static DatabaseTransaction? Joined(NpgsqlDataSource source) =>

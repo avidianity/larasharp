@@ -1,5 +1,5 @@
 using Larasharp.Framework.Database;
-using Dapper;
+using System.Diagnostics.CodeAnalysis;
 using Npgsql;
 
 namespace Larasharp.Tests.Support.Database;
@@ -30,8 +30,12 @@ internal static class TemplateDatabase
         }
     }
 
+    [SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities",
+        Justification = "Test helper executes trusted DDL with GUID-generated database identifiers.")]
     private static async Task ExecuteAsync(NpgsqlConnection connection, string sql, CancellationToken cancellationToken)
     {
-        await connection.ExecuteAsync(new CommandDefinition(sql, cancellationToken: cancellationToken)).ConfigureAwait(true);
+        using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(true);
     }
 }

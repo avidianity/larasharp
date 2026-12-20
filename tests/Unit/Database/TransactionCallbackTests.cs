@@ -1,4 +1,5 @@
 using Larasharp.Framework.Database;
+using Larasharp.Framework.Database.Contracts;
 using Xunit;
 
 namespace Larasharp.Tests.Unit.Database;
@@ -230,6 +231,57 @@ public sealed class TransactionCallbackTests
         Assert.Equal(2, error.InnerExceptions.Count);
         Assert.IsType<InvalidOperationException>(error.InnerExceptions[0]);
         Assert.IsType<IOException>(error.InnerExceptions[1]);
+    }
+
+    [Fact]
+    public async Task RetriesTransientFailuresAndRejectsInvalidOptionsOrUnsupportedSavepoints()
+    {
+        var attempts = 0;
+        var committed = 0;
+        await DatabaseTransaction.RunForTestWithRetriesAsync(
+            () => DefaultHooks(),
+            tx =>
+            {
+                attempts++;
+                tx.AfterCommit(_ =>
+                {
+                    committed++;
+                    return Task.CompletedTask;
+                });
+                if (attempts < 3)
+                    throw new IOException("transient");
+                return Task.CompletedTask;
+            },
+            new TransactionOptions(Attempts: 3, RetryDelay: TimeSpan.FromMilliseconds(1)),
+            ex => ex is IOException,
+            Token);
+        Assert.Equal(3, attempts);
+        Assert.Equal(1, committed);
+
+        var nonTransientAttempts = 0;
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            DatabaseTransaction.RunForTestWithRetriesAsync(
+                () => DefaultHooks(),
+                _ =>
+                {
+                    nonTransientAttempts++;
+                    throw new InvalidOperationException("fatal");
+                },
+                new TransactionOptions(Attempts: 3),
+                ex => ex is IOException,
+                Token));
+        Assert.Equal(1, nonTransientAttempts);
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+            DatabaseTransaction.RunForTestWithRetriesAsync(() => DefaultHooks(), _ => Task.CompletedTask, new TransactionOptions(Attempts: 0), _ => true, Token));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+            DatabaseTransaction.RunForTestWithRetriesAsync(() => DefaultHooks(), _ => Task.CompletedTask, new TransactionOptions(RetryDelay: TimeSpan.FromMilliseconds(-1)), _ => true, Token));
+
+        var noSavepoints = DefaultHooks() with { SupportsSavepoints = false };
+        await DatabaseTransaction.RunForTestAsync(noSavepoints, async outer =>
+        {
+            await Assert.ThrowsAsync<NotSupportedException>(() => outer.NestedAsync(_ => Task.CompletedTask, Token)).ConfigureAwait(true);
+        }, Token);
     }
 
     private static async Task<(TException Error, bool CommitRan, bool RollbackRan)> RunFailingCommitAsync<TException>(

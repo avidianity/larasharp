@@ -138,12 +138,13 @@ internal sealed class Harness : IAsyncDisposable
 
     public static async Task InsertOrderAsync(DatabaseTransaction transaction, int id)
     {
-        var command = new NpgsqlCommand("insert into orders (id) values (@id)", transaction.Connection, transaction.Transaction);
-        await using (command.ConfigureAwait(true))
-        {
-            command.Parameters.AddWithValue("id", id);
-            await command.ExecuteNonQueryAsync(Token).ConfigureAwait(true);
-        }
+        using var command = transaction.Connection.CreateCommand();
+        command.Transaction = transaction.Transaction;
+        command.CommandText = "insert into orders (id) values ($1)";
+        var parameter = command.CreateParameter();
+        parameter.Value = id;
+        command.Parameters.Add(parameter);
+        await command.ExecuteNonQueryAsync(Token).ConfigureAwait(true);
     }
 
     public async ValueTask DisposeAsync()

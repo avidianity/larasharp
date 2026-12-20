@@ -1,0 +1,65 @@
+using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Support;
+
+namespace Larasharp.Framework.Database.Contracts;
+
+/// <summary>Connection settings for a named database connection.</summary>
+public sealed record DatabaseConnectionOptions(
+    string Name,
+    string Driver,
+    string Host,
+    int Port,
+    string Database,
+    string Username,
+    Secret Password)
+{
+    public string? ConnectionString { get; init; }
+    public string? ReadConnectionString { get; init; }
+    public IReadOnlyList<string> ReadHosts { get; init; } = [];
+    public bool Sticky { get; init; } = true;
+    public string? SslMode { get; init; }
+    public int? CommandTimeoutSeconds { get; init; }
+    public int? MaxPoolSize { get; init; }
+
+    public bool HasReadReplica =>
+        !string.IsNullOrWhiteSpace(ReadConnectionString) || ReadHosts.Count > 0;
+
+    public static DatabaseConnectionOptions FromConnectionString(
+        string name,
+        string driver,
+        string connectionString,
+        string? readConnectionString = null,
+        bool sticky = true)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentException.ThrowIfNullOrWhiteSpace(driver);
+        ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
+        return new DatabaseConnectionOptions(name, driver, "", 0, "", "", new Secret(""))
+        {
+            ConnectionString = connectionString,
+            ReadConnectionString = readConnectionString,
+            Sticky = sticky,
+        };
+    }
+
+    public static DatabaseConnectionOptions FromOptions(DatabaseOptions options, string name = "default")
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        return new DatabaseConnectionOptions(
+            name,
+            options.Driver,
+            options.Host,
+            options.Port,
+            options.Database,
+            options.Username,
+            options.Password)
+        {
+            ReadHosts = options.ReadHosts,
+            Sticky = options.Sticky,
+            SslMode = options.SslMode,
+            CommandTimeoutSeconds = options.CommandTimeoutSeconds,
+            MaxPoolSize = options.MaxPoolSize,
+        };
+    }
+}
