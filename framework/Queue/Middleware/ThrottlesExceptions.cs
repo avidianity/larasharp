@@ -35,6 +35,7 @@ public sealed class ThrottlesExceptions(string key, int maxExceptions, TimeSpan 
             context.Release(RetryAfter);
             return;
         }
-        await atomics.ForgetAsync(counter, CancellationToken.None).ConfigureAwait(false);
+        if (context.FailedWith is null && context.ReleaseDelay is null)
+            await atomics.ForgetAsync(counter, CancellationToken.None).ConfigureAwait(false);
     }
 }

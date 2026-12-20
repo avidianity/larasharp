@@ -90,6 +90,32 @@ public sealed class ContractComparisonTests
         Assert.Equal("{\n  \"a\": {\n    \"d\": [\n      3,\n      1\n    ],\n    \"required\": [\n      \"a\",\n      \"z\"\n    ]\n  },\n  \"b\": 1\n}\n", Contract.Serialize(document));
     }
 
+    [Fact]
+    public void ComparesInclusiveAndExclusiveNumericBoundsByEffectiveRange()
+    {
+        var exclusive = Patched(Input + "|count", """{"minimum":null,"exclusiveMinimum":1,"maximum":null,"exclusiveMaximum":10}""");
+        var inclusive = Fixture();
+
+        // Widening exclusiveMinimum: 1 -> minimum: 1 and exclusiveMaximum: 10 -> maximum: 10 is compatible.
+        Assert.Empty(ContractComparison.Compare(exclusive, inclusive));
+
+        // Tightening minimum: 1 -> exclusiveMinimum: 1 is breaking.
+        Assert.Contains(new ContractIssue("POST /v1/items body.count", ContractIssueKinds.Tightened),
+            ContractComparison.Compare(inclusive, Patched(Input + "|count", """{"minimum":null,"exclusiveMinimum":1}""")));
+
+        // Tightening maximum: 10 -> exclusiveMaximum: 10 is breaking.
+        Assert.Contains(new ContractIssue("POST /v1/items body.count", ContractIssueKinds.Tightened),
+            ContractComparison.Compare(inclusive, Patched(Input + "|count", """{"maximum":null,"exclusiveMaximum":10}""")));
+
+        // Tightening exclusiveMinimum: 1 -> minimum: 2 is breaking.
+        Assert.Contains(new ContractIssue("POST /v1/items body.count", ContractIssueKinds.Tightened),
+            ContractComparison.Compare(exclusive, Patched(Input + "|count", """{"minimum":2,"maximum":10}""")));
+
+        // Tightening exclusiveMaximum: 10 -> maximum: 9 is breaking.
+        Assert.Contains(new ContractIssue("POST /v1/items body.count", ContractIssueKinds.Tightened),
+            ContractComparison.Compare(exclusive, Patched(Input + "|count", """{"minimum":1,"maximum":9}""")));
+    }
+
     internal static JsonObject Fixture() => Contract.Read(Path.Combine(AppContext.BaseDirectory, "Http", "Fixtures", "contract-base.json"));
 
     /// <summary>Merges a JSON object into the node at a <c>|</c>-separated path; a <c>null</c> value removes the key.</summary>

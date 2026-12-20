@@ -20,7 +20,7 @@ internal sealed class RedisClaims(HttpRedis redis, TimeSpan lifetime)
             var value = await redis.Database.StringGetAsync(scoped).WaitAsync(cancellationToken).ConfigureAwait(false);
             if (value.IsNull)
             {
-                if (await redis.Database.StringSetAsync(scoped, pending, when: When.NotExists).ConfigureAwait(false))
+                if (await redis.Database.StringSetAsync(scoped, pending, lifetime, When.NotExists).ConfigureAwait(false))
                     return owner;
                 continue;
             }

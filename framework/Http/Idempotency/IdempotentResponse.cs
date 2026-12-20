@@ -22,13 +22,14 @@ internal static class IdempotentResponse
         {
             await next(context).ConfigureAwait(false);
         }
-        catch (HttpException error) when (error.Status == StatusCodes.Status422UnprocessableEntity)
+        catch (Exception error) when (error is not OperationCanceledException and not OutOfMemoryException)
         {
-            await store.ReleaseAsync(owner).ConfigureAwait(false);
-            throw;
-        }
-        catch (HttpException error)
-        {
+            var messages = context.RequestServices.GetRequiredService<MessageCatalog>();
+            if (ErrorTranslation.Translate(error, messages).Status == StatusCodes.Status422UnprocessableEntity)
+            {
+                await store.ReleaseAsync(owner).ConfigureAwait(false);
+                throw;
+            }
             frameworkError = true;
             await context.RequestServices.GetRequiredService<ErrorRenderer>().WriteAsync(context, error).ConfigureAwait(false);
         }

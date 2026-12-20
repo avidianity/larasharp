@@ -49,4 +49,29 @@ public sealed class MiddlewareTests
         await Harness.StepsAsync(worker, 1).ConfigureAwait(true);
         Assert.Equal("throttled:4", harness.Journal.Entries[^1]);
     });
+
+    [Fact]
+    public Task ThrottlesExceptionsKeepsCountWhenJobReleasesOrFailsExplicitly() => Harness.RunAsync(Harness.Memory, async harness =>
+    {
+        var queue = harness.Manager();
+        var atomics = queue.Runtime.Atomics;
+        var middleware = new Larasharp.Framework.Queue.Middleware.ThrottlesExceptions("explicit", 2, TimeSpan.FromMinutes(5));
+        var payload = queue.Package(new RecordJob { Name = "x" }, queue.Connection(null), null);
+
+        await middleware.HandleAsync(new Larasharp.Framework.Queue.JobContext(payload, "main", queue.Runtime, Harness.Token),
+            () => throw new InvalidOperationException("boom")).ConfigureAwait(true);
+        Assert.Equal(1, await atomics.GetAsync("throttle:explicit", Harness.Token).ConfigureAwait(true));
+
+        var released = new Larasharp.Framework.Queue.JobContext(payload, "main", queue.Runtime, Harness.Token);
+        await middleware.HandleAsync(released, () => { released.Release(TimeSpan.FromSeconds(5)); return Task.CompletedTask; }).ConfigureAwait(true);
+        Assert.Equal(1, await atomics.GetAsync("throttle:explicit", Harness.Token).ConfigureAwait(true));
+
+        var failed = new Larasharp.Framework.Queue.JobContext(payload, "main", queue.Runtime, Harness.Token);
+        await middleware.HandleAsync(failed, () => { failed.Fail(new InvalidOperationException("manual")); return Task.CompletedTask; }).ConfigureAwait(true);
+        Assert.Equal(1, await atomics.GetAsync("throttle:explicit", Harness.Token).ConfigureAwait(true));
+
+        var succeeded = new Larasharp.Framework.Queue.JobContext(payload, "main", queue.Runtime, Harness.Token);
+        await middleware.HandleAsync(succeeded, () => Task.CompletedTask).ConfigureAwait(true);
+        Assert.Null(await atomics.GetAsync("throttle:explicit", Harness.Token).ConfigureAwait(true));
+    });
 }

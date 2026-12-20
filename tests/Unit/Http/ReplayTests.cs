@@ -74,4 +74,30 @@ public sealed class ReplayTests
         var late = Assert.IsType<IdempotencyStore.Replay>(await waiter.ClaimAsync("pending", "body", token).ConfigureAwait(true));
         Assert.Equal(201, late.Response.Status);
     }
+
+    [Fact]
+    public async Task NonHttpExceptionsCompleteIdempotentClaimsInsteadOfWedgingThem()
+    {
+        var setup = new Larasharp.Framework.Http.Routing.ApplicationBuilderOptions
+        {
+            Options = options => options.IdempotencyWait = TimeSpan.FromMilliseconds(100),
+            Services = TestRoutes.Controllers(typeof(FailureController)),
+        };
+        await using var app = TestApi.Create(setup);
+        using var client = await app.StartClientAsync();
+
+        using var denied = await client.SendJsonAsync(HttpMethod.Post, "/v1/idempotent-denied", "{}", "denied-key");
+        using var deniedReplay = await client.SendJsonAsync(HttpMethod.Post, "/v1/idempotent-denied", "{}", "denied-key");
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, deniedReplay.StatusCode);
+        Assert.True(deniedReplay.Headers.Contains(IdempotencyMiddleware.ReplayedHeader));
+        Assert.NotEqual(denied.Headers.GetValues(RequestContext.RequestIdHeader).Single(),
+            deniedReplay.Headers.GetValues(RequestContext.RequestIdHeader).Single());
+
+        using var crashed = await client.SendJsonAsync(HttpMethod.Post, "/v1/idempotent-crash", "{}", "crash-key");
+        using var crashedReplay = await client.SendJsonAsync(HttpMethod.Post, "/v1/idempotent-crash", "{}", "crash-key");
+        Assert.Equal(HttpStatusCode.InternalServerError, crashed.StatusCode);
+        Assert.Equal(HttpStatusCode.InternalServerError, crashedReplay.StatusCode);
+        Assert.True(crashedReplay.Headers.Contains(IdempotencyMiddleware.ReplayedHeader));
+    }
 }

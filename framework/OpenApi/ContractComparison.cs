@@ -8,8 +8,8 @@ namespace Larasharp.Framework.OpenApi;
 /// </summary>
 internal sealed class ContractComparison
 {
-    private static readonly string[] UpperBounds = ["maxLength", "maxItems", "maximum", "exclusiveMaximum"];
-    private static readonly string[] LowerBounds = ["minLength", "minItems", "minimum", "exclusiveMinimum"];
+    private static readonly string[] UpperBounds = ["maxLength", "maxItems"];
+    private static readonly string[] LowerBounds = ["minLength", "minItems"];
 
     private readonly JsonObject released;
     private readonly JsonObject current;
@@ -177,11 +177,28 @@ internal sealed class ContractComparison
     {
         var tighter = UpperBounds.Any(name => next.Number(name) is { } bound && !(old.Number(name) <= bound))
             || LowerBounds.Any(name => next.Number(name) is { } bound && !(old.Number(name) >= bound))
+            || TighterBound(NumericBound(old, "minimum", "exclusiveMinimum"), NumericBound(next, "minimum", "exclusiveMinimum"), lower: true)
+            || TighterBound(NumericBound(old, "maximum", "exclusiveMaximum"), NumericBound(next, "maximum", "exclusiveMaximum"), lower: false)
             || next.Text("pattern") is { } pattern && pattern != old.Text("pattern");
         if (tighter)
         {
             Add(location, ContractIssueKinds.Tightened);
         }
+    }
+
+    private static (decimal Value, bool Exclusive)? NumericBound(ContractSchema schema, string inclusive, string exclusive) =>
+        schema.Number(exclusive) is { } strict ? (strict, true)
+        : schema.Number(inclusive) is { } bound ? (bound, false)
+        : null;
+
+    private static bool TighterBound((decimal Value, bool Exclusive)? old, (decimal Value, bool Exclusive)? next, bool lower)
+    {
+        if (next is not { } current)
+            return false;
+        if (old is not { } previous)
+            return true;
+        var order = current.Value.CompareTo(previous.Value);
+        return order == 0 ? current.Exclusive && !previous.Exclusive : lower ? order > 0 : order < 0;
     }
 
     private void Properties(string location, ContractSchema old, ContractSchema next, bool input)
