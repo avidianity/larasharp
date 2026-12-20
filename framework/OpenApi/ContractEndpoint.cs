@@ -17,7 +17,7 @@ internal static class ContractEndpoint
             .ExcludeFromDescription();
     }
 
-    private static async Task<string> PublishAsync(IServiceProvider services)
+    public static async Task<string> PublishAsync(IServiceProvider services)
     {
         var contract = await Contract.GenerateAsync(services, CancellationToken.None).ConfigureAwait(false);
         var version = services.GetRequiredService<IOptions<HttpOptions>>().Value.BuildVersion;

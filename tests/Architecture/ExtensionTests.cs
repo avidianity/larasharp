@@ -3,7 +3,6 @@ using Larasharp.Framework.Cache;
 using Larasharp.Framework.Console.Contracts;
 using Larasharp.Framework.Filesystem;
 using Larasharp.Framework.Foundation.Contracts;
-using Larasharp.Framework.Http.Contracts;
 using Larasharp.Framework.Queue.Drivers;
 using Larasharp.Framework.Console;
 using System.Runtime.CompilerServices;
@@ -47,8 +46,7 @@ public sealed class ExtensionTests
         {
             if (type.Name.EndsWith("Module", StringComparison.Ordinal))
                 CheckExtension(type, typeof(IModule));
-            if (type.Name.EndsWith("Endpoint", StringComparison.Ordinal))
-                CheckExtension(type, typeof(IEndpoint));
+            Assert.False(type.Name.EndsWith("Endpoint", StringComparison.Ordinal), type.FullName);
             if (type.Name.EndsWith("ServiceProvider", StringComparison.Ordinal))
                 CheckExtension(type, typeof(IServiceProviderModule));
             if (type.Name.EndsWith("Command", StringComparison.Ordinal))

@@ -1,4 +1,5 @@
 using Larasharp.App.Bootstrap;
+using Larasharp.Tests.Support.Http;
 using Larasharp.App.Console.Commands;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Console;
@@ -100,7 +101,7 @@ public sealed class RuntimeTests : IDisposable
         var batches = await Migrate().ConfigureAwait(true);
         Assert.Contains("history.sql", batches, StringComparison.Ordinal);
         Assert.Equal(batches, await Migrate().ConfigureAwait(true));
-        var app = Application.Create(["--urls", "http://127.0.0.1:0"], Root);
+        var app = Application.Create(["--urls", "http://127.0.0.1:0"], new ApplicationBuilderOptions { RootRoutes = TestRoutes.Map }, Root);
         await using var lifetime = app.ConfigureAwait(true);
         await app.StartAsync(token).ConfigureAwait(true);
         using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
@@ -191,7 +192,7 @@ public sealed class RuntimeTests : IDisposable
     public async Task DownloadsRequireValidSignaturesAndNeverLogThem()
     {
         EnvironmentFile.Initialize(Root);
-        await using var app = Application.Create([], Root);
+        await using var app = Application.Create([], new ApplicationBuilderOptions { RootRoutes = TestRoutes.Downloads }, Root);
         app.Urls.Add("http://127.0.0.1:0");
         var token = TestContext.Current.CancellationToken;
         await app.StartAsync(token);

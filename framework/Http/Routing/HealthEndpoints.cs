@@ -34,7 +34,7 @@ internal static class HealthEndpoints
         return (healthy, new Readiness(healthy ? "ok" : "unavailable", options.BuildVersion, entries));
     }
 
-    private static async Task<Results<Ok<Readiness>, JsonHttpResult<Readiness>>> ReadyAsync(
+    public static async Task<Results<Ok<Readiness>, JsonHttpResult<Readiness>>> ReadyAsync(
         HealthCheckService checks,
         IOptions<HttpOptions> options,
         CancellationToken cancellationToken)

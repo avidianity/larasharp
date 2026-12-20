@@ -46,10 +46,10 @@ internal static class Application
         {
             ApiRoutes.Map(v1, modules, endpoints);
             setup.Routes?.Invoke(v1);
-        }, root is null ? null : MapRuntime, root is null ? null : Providers.BindAsync);
+        }, root is null ? null : host => MapRuntime(host, setup.RootRoutes is null), root is null ? null : Providers.BindAsync, setup.RootRoutes);
     }
 
-    private static void MapRuntime(WebApplication app)
+    private static void MapRuntime(WebApplication app, bool defaults)
     {
         app.Use(async (context, next) =>
         {
@@ -58,6 +58,7 @@ internal static class Application
             log.WithContext("status", context.Response.StatusCode);
             await log.WriteAsync(Severity.Info, "http.completed").ConfigureAwait(false);
         });
-        SignedDownloadRoutes.Map(app);
+        if (defaults)
+            SignedDownloadRoutes.Map(app);
     }
 }

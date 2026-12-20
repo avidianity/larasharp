@@ -20,7 +20,7 @@ public static class HttpKernel
     /// Endpoints are registered before the host starts, so the contract and startup checks see every route.
     /// </summary>
     public static WebApplication UseHttpFramework(this WebApplication app, Action<RouteGroupBuilder> v1,
-        Action<WebApplication>? configure = null, Func<IServiceProvider, Func<Task>, Task>? bind = null)
+        Action<WebApplication>? configure = null, Func<IServiceProvider, Func<Task>, Task>? bind = null, Action<WebApplication>? rootRoutes = null)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(v1);
@@ -38,8 +38,13 @@ public static class HttpKernel
         if (bind is not null)
             app.Use((context, next) => bind(context.RequestServices, () => next(context)));
         app.Use(IdempotencyMiddleware.BufferAsync);
-        HealthEndpoints.Map(app);
-        ContractEndpoint.Map(app);
+        if (rootRoutes is null)
+        {
+            HealthEndpoints.Map(app);
+            ContractEndpoint.Map(app);
+        }
+        else
+            rootRoutes(app);
         v1(app.MapGroup(V1Prefix).ValidateRequests());
         app.UseEndpoints(static _ => { });
         return app;

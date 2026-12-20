@@ -108,8 +108,8 @@ public sealed class ContractTests
         foreach (var (api, version) in new[] { (olderApi, "1.4.1"), (newerApi, "1.4.2") })
         {
             using var health = await api.GetPathAsync("/health");
-            using var document = await api.GetPathAsync(ContractEndpoint.Route);
-            using var again = await api.GetPathAsync(ContractEndpoint.Route);
+            using var document = await api.GetPathAsync(TestRoutes.Document);
+            using var again = await api.GetPathAsync(TestRoutes.Document);
             var published = await TestApi.ReadAsync(document);
             Assert.Equal(version, (await TestApi.ReadAsync(health))["version"]?.GetValue<string>());
             Assert.Equal(version, document.Headers.GetValues("Larasharp-Version").Single());

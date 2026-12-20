@@ -8,7 +8,7 @@ internal static class SignedDownloadRoutes
     internal static void Map(WebApplication app) =>
         app.MapGet("/files/{**path}", DownloadAsync).ExcludeFromDescription();
 
-    private static async Task DownloadAsync(HttpContext context, StorageDisk disk, ApplicationOptions options)
+    internal static async Task DownloadAsync(HttpContext context, StorageDisk disk, ApplicationOptions options)
     {
         var request = context.Request;
         var target = options.FileOrigin.GetLeftPart(UriPartial.Authority) + request.Path + request.QueryString;
