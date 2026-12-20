@@ -55,7 +55,7 @@ def build_command(runner, output_dir, args):
 def collect(folder, args):
     subprocess.run(["dotnet", "tool", "install", "dotnet-stryker", "--version", VERSION,
                     "--tool-path", str(folder)], check=True)
-    subprocess.run(["dotnet", "build", "-p:RestoreLockedMode=true"], check=True)
+    subprocess.run(["dotnet", "build", "-p:RestoreLockedMode=true", "-p:ContinuousIntegrationBuild=false"], check=True)
     runner = folder / ("dotnet-stryker.exe" if os.name == "nt" else "dotnet-stryker")
     output_dir = folder / "out"
     subprocess.run(build_command(runner, output_dir, args), check=True)

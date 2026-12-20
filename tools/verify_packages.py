@@ -91,6 +91,8 @@ def run_installer_e2e(feed, version, scratch):
     env = os.environ.copy()
     env["NUGET_PACKAGES"] = str(nuget_cache)
     env["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1"
+    env["MSBUILDDISABLENODEREUSE"] = "1"
+    env["DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER"] = "1"
 
     run([
         "dotnet", "tool", "install", INSTALLER_ID,
@@ -136,7 +138,7 @@ def run_installer_e2e(feed, version, scratch):
 def main(argv=None):
     args = parse_args(argv)
     os.chdir(ROOT)
-    with tempfile.TemporaryDirectory(prefix="larasharp-pack-") as directory:
+    with tempfile.TemporaryDirectory(prefix="larasharp-pack-", ignore_cleanup_errors=True) as directory:
         scratch = Path(directory).resolve()
         feed = args.output.resolve() if args.output else scratch / "feed"
         feed.mkdir(parents=True, exist_ok=True)

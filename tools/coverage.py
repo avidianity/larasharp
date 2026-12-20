@@ -16,7 +16,7 @@ VERSION = "10.1.1"
 def collect(folder):
     subprocess.run(["dotnet", "tool", "install", "coverlet.console", "--version", VERSION,
                     "--tool-path", folder], check=True)
-    subprocess.run(["dotnet", "build", "-p:RestoreLockedMode=true"], check=True)
+    subprocess.run(["dotnet", "build", "-p:RestoreLockedMode=true", "-p:ContinuousIntegrationBuild=false"], check=True)
     runner = folder / ("coverlet.exe" if os.name == "nt" else "coverlet")
     assembly = "tests/bin/Debug/net11.0/Larasharp.Tests.dll"
     # Per-line Cobertura summaries can omit branches that share a source location.
