@@ -6,17 +6,34 @@ using System.Text.Json;
 
 namespace Larasharp.Framework.Logging;
 
-public sealed class Log(LogOptions options, Clock clock, LogFiles files, LogContext context, ILogger? exporter = null)
+public sealed class Log
 {
+    private readonly LogOptions options;
+    private readonly Clock clock;
+    private readonly LogContext context;
+    private readonly Func<string, ILogDriver> resolve;
+    private string ChannelName { get; init; }
+
+    public Log(LogOptions options, Clock clock, LogFiles files, LogContext context, ILogger? exporter = null)
+        : this(options ?? throw new ArgumentNullException(nameof(options)), clock, context, name => LogDrivers.Create(name, options, files, exporter)) { }
+
+    internal Log(LogOptions options, Clock clock, LogContext context, Func<string, ILogDriver> resolve)
+    {
+        this.options = options;
+        this.clock = clock;
+        this.context = context;
+        this.resolve = resolve;
+        ChannelName = options.Channel;
+    }
+
     private Dictionary<string, string> Shared { get; init; } = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> local = new(StringComparer.Ordinal);
-    private string channel = options.Channel;
 
     public Log Channel(string name)
     {
         if (!options.Levels.ContainsKey(name))
             throw new ArgumentOutOfRangeException(nameof(name));
-        return new(options, clock, files, context, exporter) { channel = name, Shared = Shared };
+        return new(options, clock, context, resolve) { ChannelName = name, Shared = Shared };
     }
 
     public void ShareContext(string key, object value) => Add(Shared, key, value);
@@ -30,7 +47,7 @@ public sealed class Log(LogOptions options, Clock clock, LogFiles files, LogCont
         ArgumentException.ThrowIfNullOrWhiteSpace(eventName);
         if (eventName.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('.' or '_' or '-')))
             throw new ArgumentException("Use a stable event name.", nameof(eventName));
-        if (severity > options.Levels[channel])
+        if (severity > options.Levels[ChannelName])
             return;
         var now = clock.Now();
         var line = JsonSerializer.Serialize(new
@@ -40,45 +57,16 @@ public sealed class Log(LogOptions options, Clock clock, LogFiles files, LogCont
             TraceId = Activity.Current?.TraceId.ToString(), SpanId = Activity.Current?.SpanId.ToString(),
             Shared, Context = local,
         });
-        IReadOnlyList<string> targets = channel == "stack" ? options.Stack : [channel];
-        foreach (var target in targets)
-            if (severity <= options.Levels[target])
-                await SendAsync(target, severity, DateOnly.FromDateTime(now.UtcDateTime), line, cancellationToken)
-                    .ConfigureAwait(false);
-    }
-
-    private Task SendAsync(string target, Severity severity, DateOnly date, string line, CancellationToken token)
-    {
-        switch (target)
-        {
-            case "null":
-                return Task.CompletedTask;
-            case "stderr":
-                return System.Console.Error.WriteLineAsync(line.AsMemory(), token);
-            case "otel":
-                var logger = exporter ?? throw new InvalidOperationException("Missing telemetry exporter.");
-                Export(logger, severity, line);
-                return Task.CompletedTask;
-            default:
-                return files.AppendAsync(target == "daily", date, options.DailyDays, line, token);
-        }
-    }
-
-    private static void Export(ILogger logger, Severity severity, string line)
-    {
-        var level = severity switch
-        {
-            <= Severity.Critical => LogLevel.Critical,
-            Severity.Error => LogLevel.Error,
-            Severity.Warning => LogLevel.Warning,
-            Severity.Debug => LogLevel.Debug,
-            _ => LogLevel.Information,
-        };
-        logger.Log(level, new EventId((int)severity), line, null, static (state, _) => state);
+        cancellationToken.ThrowIfCancellationRequested();
+        var driver = resolve(ChannelName);
+        await driver.WriteAsync(new LogEntry(now, severity, eventName, line), cancellationToken).ConfigureAwait(false);
     }
 
     private static bool Sensitive(string key) =>
         key.Contains("body", StringComparison.OrdinalIgnoreCase)
+        || key.Contains("webhook", StringComparison.OrdinalIgnoreCase)
+        || key.Contains("api_key", StringComparison.OrdinalIgnoreCase)
+        || key.Contains("apikey", StringComparison.OrdinalIgnoreCase)
         || key.Contains("password", StringComparison.OrdinalIgnoreCase)
         || key.Contains("secret", StringComparison.OrdinalIgnoreCase)
         || key.Contains("token", StringComparison.OrdinalIgnoreCase)

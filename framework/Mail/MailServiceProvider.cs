@@ -1,4 +1,5 @@
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Support;
 using Larasharp.Framework.Foundation.Contracts;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -11,6 +12,18 @@ public sealed class MailServiceProvider : IServiceProviderModule
     {
         services.TryAddKeyedSingleton<IMailTransport, ArrayMailTransport>("array");
         services.TryAddKeyedSingleton<IMailTransport, LogMailTransport>("log");
+        DeliveryClient.Register(services, "sendgrid");
+        services.TryAddKeyedSingleton<IMailTransport>("smtp", (provider, _) =>
+        {
+            var mail = provider.GetRequiredService<ApplicationOptions>().Mail;
+            return new SmtpMailTransport(mail.Smtp ?? throw new InvalidOperationException("MAIL_HOST"), mail.From!);
+        });
+        services.TryAddKeyedSingleton<IMailTransport>("sendgrid", (provider, _) =>
+        {
+            var mail = provider.GetRequiredService<ApplicationOptions>().Mail;
+            return new SendGridMailTransport(provider.GetRequiredKeyedService<HttpClient>("sendgrid"),
+                mail.SendGridApiKey ?? throw new InvalidOperationException("SENDGRID_API_KEY"), mail.From!);
+        });
         services.TryAddSingleton(provider => provider.GetRequiredKeyedService<IMailTransport>(
             provider.GetRequiredService<ApplicationOptions>().Mail.Mailer));
     }

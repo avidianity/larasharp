@@ -26,7 +26,7 @@ internal sealed class WidgetsController(WidgetStore store) : Larasharp.Framework
     }
 
     [HttpPost("test-sign-ins")]
-    [Throttle(RateLimitDefaults.SignIn)]
+    [Throttle("sign-in")]
     public IActionResult SignInUser() => NoContent();
 
     [HttpGet("test-slow")]

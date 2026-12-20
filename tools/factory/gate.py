@@ -90,6 +90,13 @@ def original_suite(root, base):
         run(clean, "dotnet", "build", "-p:RestoreLockedMode=true")
         original = suite(clean, set())
         overlay_runtime(root, clean)
+        if (clean / "framework/Mail/Contracts/IMailTransport.cs").exists() and not (clean / "tests/Architecture/ModuleLayoutTests.cs").exists():
+            # Import relocated types for the accepted suite during the namespace transition.
+            namespaces = ("Authorization.Contracts", "Cache.Contracts", "Events.Contracts", "Filesystem.Contracts",
+                          "Logging.Contracts", "Mail.Contracts", "Mail.Transports", "Notifications.Contracts",
+                          "Notifications.Messages", "Notifications.Transports", "Queue.Contracts", "Validation.Contracts")
+            (clean / "tests/RelocatedImports.cs").write_text("".join(
+                f"global using Larasharp.Framework.{name};\n" for name in namespaces))
         run(clean, "dotnet", "build", "--no-incremental", "-p:RestoreLockedMode=true")
         require(original == suite(clean, set()), "original test selection changed")
         return original

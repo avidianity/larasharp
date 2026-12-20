@@ -177,13 +177,10 @@ The worker sends the rendered `Delivery` to `INotificationTransport`.
 Mail deliveries also pass through `IMailTransport`, which accepts a plain `Email` independently of notifications.
 Text deliveries never reach the mail transport.
 
-`MAIL_MAILER` selects the built-in transports.
-
-- `log`, the default, logs the recipient, subject and rendered body without sending anything.
-  Use synthetic data with this driver and keep sensitive content out of logs.
-- `array` keeps messages in memory for tests.
-
-Neither built-in driver sends real messages.
+`MAIL_MAILER` selects `log`, `array`, `smtp`, `sendgrid` or a registered custom mailer.
+The [mail configuration guide](mail.md) describes each transport.
+Both notification transports forward email to the selected mailer.
+Use `MAIL_MAILER=array` or a fake to prevent real mail delivery in tests.
 Use `ArrayMailTransport.Sent` to inspect email and `ArrayTransport.SentTo<T>(recipient)` to inspect notifications.
 Register a singleton `MailFake` as `IMailTransport` to intercept direct email and mail notifications.
 Call `AssertSentTo(address)` or `AssertNothingSent()` on the fake.

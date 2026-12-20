@@ -25,8 +25,9 @@ Validate values when loading or changing them.
 
 ## Diagnostics
 
-Own one disposable `TelemetryProvider(config.Telemetry)` and one disposable `LogFiles("storage/logs", clock)` per process.
-Pass `telemetry.Logger` and the current `LogContext` to each request logger.
+The logging and telemetry providers own the file writer and exporter.
+Resolve `Log` in a request or command scope.
+See [logging](logging.md) for channel registration and configuration.
 Use stable event names such as `order.created` and only trusted diagnostic identifiers in context.
 Never pass request bodies, raw credentials or headers.
 Use `Secret` for sensitive values.

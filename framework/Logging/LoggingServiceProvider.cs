@@ -2,6 +2,8 @@ using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Support;
 using Larasharp.Framework.Telemetry;
+using Larasharp.Framework.Logging.Drivers;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Larasharp.Framework.Logging;
 
@@ -13,10 +15,29 @@ public sealed class LoggingServiceProvider : IServiceProviderModule
         services.AddSingleton(provider => new LogFiles(
             Path.Combine(provider.GetRequiredService<IHostEnvironment>().ContentRootPath, "storage", "logs"),
             provider.GetRequiredService<Clock>()));
+        foreach (var name in ApplicationOptions.Channels)
+            services.TryAddKeyedSingleton<ILogDriver>(name, (provider, _) => LogDrivers.Create(name,
+                provider.GetRequiredService<ApplicationOptions>().Log, provider.GetRequiredService<LogFiles>(),
+                name is "otel" or "opentelemetry" ? provider.GetRequiredService<TelemetryProvider>().Logger : null));
+        DeliveryClient.Register(services, "slack");
+        services.TryAddKeyedSingleton<ILogDriver>("slack", (provider, _) => new SlackLogDriver(
+            provider.GetRequiredKeyedService<HttpClient>("slack"),
+            provider.GetRequiredService<ApplicationOptions>().Log.SlackWebhook ?? throw new InvalidOperationException("LOG_SLACK_WEBHOOK_URL")));
+        services.TryAddKeyedSingleton<ILogDriver>("stack", (provider, _) => new StackLogDriver(
+            provider.GetRequiredService<ApplicationOptions>().Log, provider.GetRequiredKeyedService<ILogDriver>));
         services.AddScoped(provider => new Log(provider.GetRequiredService<ApplicationOptions>().Log,
-            provider.GetRequiredService<Clock>(), provider.GetRequiredService<LogFiles>(), new LogContext(
+            provider.GetRequiredService<Clock>(), new LogContext(
                 provider.GetRequiredService<IHttpContextAccessor>().HttpContext?.TraceIdentifier ?? Guid.NewGuid().ToString("N"),
                 typeof(LoggingServiceProvider).Assembly.GetName().Version!.ToString(3), "", null),
-            provider.GetRequiredService<TelemetryProvider>().Logger));
+            provider.GetRequiredKeyedService<ILogDriver>));
+    }
+
+    public Task BootAsync(IServiceProvider services, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var options = services.GetRequiredService<ApplicationOptions>().Log;
+        foreach (var name in options.Stack.Append(options.Channel))
+            _ = services.GetRequiredKeyedService<ILogDriver>(name);
+        return Task.CompletedTask;
     }
 }

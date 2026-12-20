@@ -13,15 +13,15 @@ public sealed class RateLimitTests
     public void TheStartingLimitsMatchTheDesign()
     {
         var limits = new HttpOptions().RateLimits;
-        Assert.Equal(300, limits[RateLimitDefaults.Api]);
-        Assert.Equal(10, limits[RateLimitDefaults.SignIn]);
-        Assert.Equal(30, limits[RateLimitDefaults.Uploads]);
+        Assert.Equal(300, limits["api"]);
+        Assert.Equal(10, limits["sign-in"]);
+        Assert.Equal(30, limits["uploads"]);
     }
 
     [Fact]
     public async Task EveryRouteCountsAgainstApiByDefault()
     {
-        await using var app = TestApi.Create(Widgets.Setup(options => options.RateLimits[RateLimitDefaults.Api] = 3));
+        await using var app = TestApi.Create(Widgets.Setup(options => options.RateLimits["api"] = 3));
         using var api = await app.StartClientAsync();
         var remaining = new List<string>();
         for (var attempt = 0; attempt < 3; attempt++)
@@ -43,7 +43,7 @@ public sealed class RateLimitTests
     [Fact]
     public async Task ANamedLimiterCountsSeparately()
     {
-        await using var app = TestApi.Create(Widgets.Setup(options => options.RateLimits[RateLimitDefaults.SignIn] = 1));
+        await using var app = TestApi.Create(Widgets.Setup(options => options.RateLimits["sign-in"] = 1));
         using var api = await app.StartClientAsync();
         using var first = await api.SendJsonAsync(HttpMethod.Post, "/v1/test-sign-ins");
         using var second = await api.SendJsonAsync(HttpMethod.Post, "/v1/test-sign-ins");
@@ -58,7 +58,7 @@ public sealed class RateLimitTests
     {
         await using var app = TestApi.Create(Widgets.Setup(options =>
         {
-            options.RateLimits[RateLimitDefaults.Api] = 1;
+            options.RateLimits["api"] = 1;
             options.Caller = context => context.Request.Headers["X-Test-User"].ToString();
         }));
         using var api = await app.StartClientAsync();
@@ -81,7 +81,7 @@ public sealed class RateLimitTests
     [Fact]
     public async Task CountsRestartWithTheProcess()
     {
-        var setup = Widgets.Setup(options => options.RateLimits[RateLimitDefaults.Api] = 1);
+        var setup = Widgets.Setup(options => options.RateLimits["api"] = 1);
         await using (var first = TestApi.Create(setup))
         {
             using var api = await first.StartClientAsync();

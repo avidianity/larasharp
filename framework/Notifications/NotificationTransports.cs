@@ -14,7 +14,7 @@ public static class NotificationTransports
     {
         "log" => new LogTransport(logger, mail),
         "array" => new ArrayTransport(mail),
-        _ => throw new ArgumentException($"Unsupported notification driver {driver}; real delivery is not available yet.", nameof(driver)),
+        _ => throw new ArgumentException($"Unsupported notification driver {driver}.", nameof(driver)),
     };
 
     internal static Task SendMailAsync(IMailTransport transport, Delivery delivery, CancellationToken cancellationToken) =>

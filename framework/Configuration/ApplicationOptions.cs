@@ -1,6 +1,7 @@
 using Larasharp.Framework.Support;
 using System.Collections.Frozen;
 using System.Globalization;
+using System.Net.Mail;
 using System.Security.Cryptography;
 using dotenv.net;
 
@@ -8,7 +9,7 @@ namespace Larasharp.Framework.Configuration;
 
 public sealed class ApplicationOptions
 {
-    private static readonly string[] Channels = ["daily", "single", "stderr", "otel", "null"];
+    internal static readonly string[] Channels = ["daily", "single", "stderr", "stdout", "otel", "opentelemetry", "null"];
 
     private ApplicationOptions(Values values)
     {
@@ -30,7 +31,7 @@ public sealed class ApplicationOptions
         if (FileOrigin.Scheme != Uri.UriSchemeHttps || !FileOrigin.AbsolutePath.EndsWith('/', StringComparison.Ordinal))
             throw new InvalidDataException("FILESYSTEM_URL");
         FileKey = ReadFileKey(values, App.Environment);
-        Mail = new(values.Get("MAIL_MAILER"));
+        Mail = ReadMail(values);
         NotificationTransport = values.NotificationTransport(Mail.Mailer);
         RateLimits = new(values.Number("RATE_LIMIT_PER_MINUTE", int.MaxValue));
         Telemetry = new(values.Boolean("OTEL_ENABLED"), values.Endpoint("OTEL_EXPORTER_OTLP_ENDPOINT"));
@@ -93,16 +94,71 @@ public sealed class ApplicationOptions
         return new(new Values(data));
     }
 
+    private static MailOptions ReadMail(Values values)
+    {
+        var name = values.Get("MAIL_MAILER");
+        var smtp = name == "smtp" || values.Has("MAIL_HOST");
+        var sendGrid = name == "sendgrid" || values.Has("SENDGRID_API_KEY");
+        if (!smtp && !sendGrid)
+            return new(name);
+        var from = values.Get("MAIL_FROM_ADDRESS");
+        if (!MailAddress.TryCreate(from, out var address) || address.Address != from || !from.Contains('@', StringComparison.Ordinal))
+            throw new InvalidDataException("MAIL_FROM_ADDRESS");
+        return new(name)
+        {
+            From = from,
+            Smtp = smtp ? ReadSmtp(values) : null,
+            SendGridApiKey = sendGrid ? new Secret(values.Get("SENDGRID_API_KEY")) : null,
+        };
+    }
+
+    private static SmtpOptions ReadSmtp(Values values)
+    {
+        var host = values.Get("MAIL_HOST");
+        if (Uri.CheckHostName(host) == UriHostNameType.Unknown)
+            throw new InvalidDataException("MAIL_HOST");
+        var port = values.Has("MAIL_PORT") ? values.Number("MAIL_PORT", 65535) : 587;
+        var tls = !values.Has("MAIL_STARTTLS") || values.Boolean("MAIL_STARTTLS");
+        var authenticate = values.Has("MAIL_USERNAME") || values.Has("MAIL_PASSWORD");
+        if (!tls && (authenticate || values.Get("APP_ENV") is not ("local" or "testing")))
+            throw new InvalidDataException("MAIL_STARTTLS");
+        if (!authenticate)
+            return new(host, port, tls);
+        return new(host, port, tls, values.Get("MAIL_USERNAME"), new Secret(values.Get("MAIL_PASSWORD")));
+    }
+
     private static LogOptions ReadLogging(Values values)
     {
         var stack = values.Get("LOG_STACK").Split(',', StringSplitOptions.TrimEntries);
-        if (stack.Except(Channels, StringComparer.Ordinal).Any())
+        if (stack.Distinct(StringComparer.Ordinal).Count() != stack.Length || stack.Contains("stack", StringComparer.Ordinal)
+            || stack.Any(name => !ValidChannel(name)))
             throw new InvalidDataException("LOG_STACK");
+        var channel = values.Get("LOG_CHANNEL");
+        if (!ValidChannel(channel))
+            throw new InvalidDataException("LOG_CHANNEL");
         var minimum = values.Level("LOG_LEVEL");
-        var levels = Channels.Append("stack").ToFrozenDictionary(name => name,
-            name => values.Level($"LOG_{name.ToUpperInvariant()}_LEVEL", minimum), StringComparer.Ordinal);
-        return new(values.Choice("LOG_CHANNEL", [.. Channels, "stack"]), Array.AsReadOnly(stack),
-            values.Number("LOG_DAILY_DAYS", 36500), levels);
+        var levels = Channels.Concat(stack).Append(channel).Append("slack").Append("stack")
+            .Distinct(StringComparer.Ordinal).ToFrozenDictionary(name => name,
+                name => values.Level($"LOG_{name.ToUpperInvariant()}_LEVEL", minimum), StringComparer.Ordinal);
+        var slack = channel == "slack" || stack.Contains("slack", StringComparer.Ordinal) || values.Has("LOG_SLACK_WEBHOOK_URL");
+        return new(channel, Array.AsReadOnly(stack), values.Number("LOG_DAILY_DAYS", 36500), levels)
+        {
+            SlackWebhook = slack ? ReadWebhook(values) : null,
+        };
+    }
+
+    private static bool ValidChannel(string name) => name.Length > 0 &&
+        name.All(character => char.IsAsciiLetterOrDigit(character) || character is '_' or '-');
+
+    private static Secret ReadWebhook(Values values)
+    {
+        const string key = "LOG_SLACK_WEBHOOK_URL";
+        var uri = values.Endpoint(key);
+        if (uri.Scheme != Uri.UriSchemeHttps || !uri.IsDefaultPort || uri.Host is not ("hooks.slack.com" or "hooks.slack-gov.com")
+            || !uri.AbsolutePath.StartsWith("/services/", StringComparison.Ordinal)
+            || uri.Segments.Length != 5 || uri.AbsolutePath.EndsWith('/', StringComparison.Ordinal))
+            throw new InvalidDataException(key);
+        return new Secret(uri.AbsoluteUri);
     }
 
     private sealed class Values(IDictionary<string, string> data)
@@ -127,7 +183,8 @@ public sealed class ApplicationOptions
         {
             if (!data.TryGetValue(key, out var value) || string.IsNullOrWhiteSpace(value))
                 throw new InvalidDataException(key);
-            Display[key] = key is "DB_PASSWORD" or "REDIS_CONNECTION" or "AZURE_STORAGE_CONNECTION" or "FILESYSTEM_KEY" ? "***" : value;
+            Display[key] = key is "DB_PASSWORD" or "REDIS_CONNECTION" or "AZURE_STORAGE_CONNECTION" or "FILESYSTEM_KEY"
+                or "MAIL_PASSWORD" or "SENDGRID_API_KEY" or "LOG_SLACK_WEBHOOK_URL" ? "***" : value;
             return value;
         }
 

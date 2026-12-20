@@ -11,6 +11,8 @@ public sealed class ArrayMailTransport : IMailTransport
 
     public Task SendAsync(Email email, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(email);
+        cancellationToken.ThrowIfCancellationRequested();
         sent.Enqueue(email);
         return Task.CompletedTask;
     }

@@ -32,7 +32,7 @@ The loader reads configuration from the file without expanding process variables
 Use `MAIL_MAILER` to select a keyed mail transport.
 Set `NOTIFICATION_TRANSPORT` separately to select the notification transport.
 When omitted, notifications use `array` for the array mailer and `log` otherwise.
-Both defaults are intended for local testing and do not deliver external messages.
+Both notification transports forward email through the [selected mailer](mail.md), including SMTP and SendGrid.
 
 
 Set `CACHE_STORE` to `array`, `null`, `database` or `redis`.
@@ -56,6 +56,7 @@ Unsigned requests can read only public files.
 Resolve `Clock`, `Log`, `CacheStore` and `StorageDisk` within a request or dependency injection scope.
 The host shares backends, log files and telemetry across requests.
 Completed requests log the status code as a string in `Context.status` without the URL or request body.
+See [logging](logging.md) for channel selection, stacks, Slack and custom destinations.
 Use severity names such as `info` or `warning` for `LOG_LEVEL` and channel overrides.
 Numeric levels are invalid.
 Use `LOG_CHANNEL=otel` to export logs and `OTEL_ENABLED=true` to export traces and metrics.

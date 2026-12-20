@@ -3,7 +3,7 @@ using Larasharp.Framework.Queue;
 
 namespace Larasharp.Framework.Notifications;
 
-/// <summary>The <c>log</c> driver and default: writes each message to the log and sends nothing.</summary>
+/// <summary>Routes email through the configured mailer and logs other notifications.</summary>
 /// <param name="logger">The log.</param>
 public sealed class LogTransport(ILogger logger, IMailTransport? mail = null) : INotificationTransport
 {

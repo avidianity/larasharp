@@ -41,7 +41,7 @@ public sealed class HostPipelineTests
     {
         var setup = Widgets.Setup(options =>
         {
-            options.RateLimits[RateLimitDefaults.Api] = 1;
+            options.RateLimits["api"] = 1;
             options.Caller = context => (string)context.Items["caller"]!;
         }) with
         {

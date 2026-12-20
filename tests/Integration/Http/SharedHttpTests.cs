@@ -78,7 +78,7 @@ public sealed class SharedHttpTests
             .Replace("CACHE_STORE=array", "CACHE_STORE=redis", StringComparison.Ordinal);
         await File.WriteAllTextAsync(fixture.PathName, settings + "\nREDIS_CONNECTION=" + address, TestApi.Cancellation).ConfigureAwait(true);
         var config = ApplicationOptions.Load(fixture.PathName);
-        var setup = Widgets.Setup(options => options.RateLimits[RateLimitDefaults.SignIn] = 1, services =>
+        var setup = Widgets.Setup(options => options.RateLimits["sign-in"] = 1, services =>
         {
             services.AddSingleton(config);
             new RedisServiceProvider(config).Register(services);

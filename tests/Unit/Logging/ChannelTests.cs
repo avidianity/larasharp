@@ -1,0 +1,138 @@
+using Larasharp.App.Bootstrap;
+using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Logging;
+using Larasharp.Framework.Mail;
+using Larasharp.Tests.Support.Core;
+using Microsoft.Extensions.Hosting;
+using System.Net;
+using System.Text.Json.Nodes;
+using Xunit;
+
+namespace Larasharp.Tests.Unit.Logging;
+
+public sealed class ChannelTests
+{
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+    private const string Webhook = "https://hooks.slack.com/services/team/channel/example";
+
+    [Theory]
+    [InlineData("LOG_STACK=daily,stack", "LOG_STACK")]
+    [InlineData("LOG_STACK=daily,daily", "LOG_STACK")]
+    [InlineData("LOG_CHANNEL=slack", "LOG_SLACK_WEBHOOK_URL")]
+    [InlineData("LOG_SLACK_WEBHOOK_URL=https://example.test/services/a/b/c", "LOG_SLACK_WEBHOOK_URL")]
+    [InlineData("MAIL_MAILER=smtp", "MAIL_FROM_ADDRESS")]
+    [InlineData("MAIL_FROM_ADDRESS=a@example.test\nMAIL_MAILER=sendgrid", "SENDGRID_API_KEY")]
+    [InlineData("MAIL_USERNAME=a\nMAIL_FROM_ADDRESS=a@example.test\nMAIL_HOST=localhost", "MAIL_PASSWORD")]
+    [InlineData("MAIL_STARTTLS=false\nMAIL_HOST=localhost\nMAIL_USERNAME=a\nMAIL_FROM_ADDRESS=a@example.test", "MAIL_STARTTLS")]
+    public void InvalidSettingsFailBeforeDelivery(string settings, string expected)
+    {
+        using var fixture = new Fixture();
+        File.AppendAllText(fixture.PathName, "\n" + settings);
+        Assert.Equal(expected, Assert.Throws<InvalidDataException>(() => ApplicationOptions.Load(fixture.PathName)).Message);
+    }
+
+    [Theory]
+    [InlineData("smtp", typeof(SmtpMailTransport))]
+    [InlineData("sendgrid", typeof(SendGridMailTransport))]
+    public async Task SelectsConfiguredMailerWithoutSending(string name, Type expected)
+    {
+        using var fixture = new Fixture();
+        var settings = $"MAIL_MAILER={name}\nMAIL_FROM_ADDRESS=sender@example.test\nMAIL_HOST=localhost\n" +
+            "MAIL_USERNAME=example\nMAIL_PASSWORD=private\nSENDGRID_API_KEY=private";
+        using var host = Build(fixture, settings);
+        await host.StartAsync(Token);
+        var options = host.Services.GetRequiredService<ApplicationOptions>();
+        Assert.Equal("***", options.Display["SENDGRID_API_KEY"]);
+        Assert.Equal("***", options.Display["MAIL_PASSWORD"]);
+        Assert.True(options.Mail.Smtp!.StartTls);
+        Assert.Equal(587, options.Mail.Smtp.Port);
+        Assert.IsType(expected, host.Services.GetRequiredService<IMailTransport>());
+        Assert.False(host.Services.GetRequiredKeyedService<SocketsHttpHandler>("sendgrid").AllowAutoRedirect);
+        await host.StopAsync(Token);
+    }
+
+    [Fact]
+    public async Task StackHonorsDriverThresholdsAndLogsOnlyMailMetadata()
+    {
+        using var fixture = new Fixture();
+        using var handler = new Capture();
+        using var client = new HttpClient(handler);
+        var custom = new Recorder();
+        using var host = Build(fixture, $"LOG_STACK=probe,slack\nLOG_SLACK_LEVEL=error\nLOG_SLACK_WEBHOOK_URL={Webhook}", services =>
+        {
+            services.AddKeyedSingleton("slack", client);
+            services.AddKeyedSingleton<ILogDriver>("probe", custom);
+        });
+        await host.StartAsync(Token);
+        Assert.Equal("***", host.Services.GetRequiredService<ApplicationOptions>().Display["LOG_SLACK_WEBHOOK_URL"]);
+        var mail = host.Services.GetRequiredService<IMailTransport>();
+        await mail.SendAsync(new Email("private@example.test", "private subject", "private content"), Token);
+        var recorded = Assert.Single(custom.Entries);
+        Assert.Equal("mail.logged", recorded.EventName);
+        Assert.DoesNotContain("private", recorded.Json, StringComparison.Ordinal);
+        Assert.Empty(handler.Messages);
+        using var scope = host.Services.CreateScope();
+        var log = scope.ServiceProvider.GetRequiredService<Log>();
+        log.WithContext("api_key", "private");
+        await log.WriteAsync(Severity.Error, "example.failed", Token);
+        Assert.Equal("[Error] example.failed", Assert.Single(handler.Messages));
+        Assert.DoesNotContain("private", custom.Entries.Last().Json, StringComparison.Ordinal);
+        await host.StopAsync(Token);
+    }
+
+    [Fact]
+    public async Task StackAttemptsOtherDriversWhenSlackFails()
+    {
+        using var fixture = new Fixture();
+        using var handler = new Capture { Fail = true };
+        using var client = new HttpClient(handler);
+        var custom = new Recorder();
+        using var host = Build(fixture, $"LOG_STACK=slack,probe\nLOG_SLACK_WEBHOOK_URL={Webhook}", services =>
+        {
+            services.AddKeyedSingleton("slack", client);
+            services.AddKeyedSingleton<ILogDriver>("probe", custom);
+        });
+        using var scope = host.Services.CreateScope();
+        var log = scope.ServiceProvider.GetRequiredService<Log>();
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => log.WriteAsync(Severity.Error, "failed", Token));
+        Assert.DoesNotContain(Webhook, error.ToString(), StringComparison.Ordinal);
+        Assert.Single(custom.Entries);
+    }
+
+    private static IHost Build(Fixture fixture, string settings, Action<IServiceCollection>? customize = null)
+    {
+        File.AppendAllText(fixture.PathName, "\n" + settings);
+        var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { ContentRootPath = fixture.Root });
+        Providers.Register(builder.Services, ApplicationOptions.Load(fixture.PathName), []);
+        customize?.Invoke(builder.Services);
+        return builder.Build();
+    }
+
+    private sealed class Recorder : ILogDriver
+    {
+        internal List<LogEntry> Entries { get; } = [];
+
+        public Task WriteAsync(LogEntry entry, CancellationToken cancellationToken)
+        {
+            Entries.Add(entry);
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class Capture : HttpMessageHandler
+    {
+        internal bool Fail { get; init; }
+        internal List<string> Messages { get; } = [];
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Assert.Equal(Webhook, request.RequestUri!.AbsoluteUri);
+            Assert.Equal(HttpMethod.Post, request.Method);
+            if (Fail)
+                throw new HttpRequestException(Webhook);
+            var content = await request.Content!.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            Messages.Add(JsonNode.Parse(content)!["text"]!.GetValue<string>());
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("ok") };
+        }
+    }
+}
