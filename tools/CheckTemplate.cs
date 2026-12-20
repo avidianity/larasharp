@@ -53,6 +53,10 @@ try
                 }
                 """);
             Run(folder, 0, "build", "--no-restore", "--disable-build-servers");
+            if (args.Contains("--codeint", StringComparer.Ordinal))
+            {
+                CheckExtensions(folder);
+            }
             Run(folder, 0, "run", "--no-build", "--project", host, "--", "app:read-totals");
             var listeners = Run(folder, 0, "run", "--no-build", "--project", host, "--", "event:list");
             if (!listeners.Contains("Demo.Listeners.Observe", StringComparison.Ordinal))
@@ -65,6 +69,21 @@ try
 finally
 {
     sandbox.Delete(recursive: true);
+}
+
+static void CheckExtensions(string folder)
+{
+    foreach (var (tool, arguments) in new[]
+    {
+        ("git", "init --quiet"), ("git", "add --all"), ("codeint", "check --ignore-baseline --format text"),
+    })
+    {
+        var start = new ProcessStartInfo(tool, arguments) { WorkingDirectory = folder, UseShellExecute = false };
+        using var command = Process.Start(start) ?? throw new InvalidOperationException(tool);
+        command.WaitForExit();
+        if (command.ExitCode != 0)
+            throw new InvalidOperationException($"{tool} failed with exit code {command.ExitCode}.");
+    }
 }
 
 static void CheckFiles(string folder, string name)

@@ -127,7 +127,7 @@ def verify(root, full, base):
         compare_suite(root, base, executed)
     if full:
         check_contract(root, base)
-        run(root, "dotnet", "run", "--file", "tools/CheckTemplate.cs")
+        run(root, "dotnet", "run", "--file", "tools/CheckTemplate.cs", "--", "--codeint")
         unchanged(root, head)
         print("Passed", [check for check in policy["checks"] if base or check != "baseline"])
 

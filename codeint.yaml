@@ -95,3 +95,13 @@ dependencies:
 
 policies:
   structural: [multiple-top-level-types, type-filename-mismatch, namespace-folder-mismatch]
+
+# Application extensions discovered at startup through their contracts.
+entry_points:
+  - app/Providers/*ServiceProvider.cs
+  - app/Console/Commands/*Command.cs
+  - app/Modules/*/*Module.cs
+  - app/Modules/*/Http/*/Endpoints/*Endpoint.cs
+  - app/Modules/*/Jobs/*Job.cs
+  - app/Modules/*/Listeners/*.cs
+  - app/Modules/*/Notifications/*.cs
