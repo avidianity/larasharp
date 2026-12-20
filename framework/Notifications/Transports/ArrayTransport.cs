@@ -5,7 +5,10 @@ using Larasharp.Framework.Queue;
 namespace Larasharp.Framework.Notifications.Transports;
 
 /// <summary>The <c>array</c> driver: keeps messages in memory for tests.</summary>
-public sealed class ArrayTransport(IMailTransport? mail = null) : INotificationTransport
+public sealed class ArrayTransport(
+    IMailTransport? mail = null,
+    INotificationStore? store = null,
+    TimeProvider? time = null) : INotificationTransport
 {
     private readonly Lock gate = new();
     private readonly List<Delivery> sent = [];
@@ -31,6 +34,8 @@ public sealed class ArrayTransport(IMailTransport? mail = null) : INotificationT
         if (mail is not null && delivery.Channel == Notification.Mail
             && !await NotificationTransports.SendMailAsync(mail, delivery, cancellationToken).ConfigureAwait(false))
             return false;
+        if (store is not null && delivery.Channel == Notification.Database)
+            _ = await NotificationTransports.SaveDatabaseAsync(store, delivery, time, cancellationToken).ConfigureAwait(false);
         lock (gate)
             sent.Add(delivery);
         return true;

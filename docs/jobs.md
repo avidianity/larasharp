@@ -190,9 +190,11 @@ Use `EventFake.Only`, `EventFake.Except` or `EventFake.Register` to intercept se
 
 ## Notifications
 
-A notification derives from `Notification`, picks channels in `Via`, and renders `ToMail` or `ToText`.
+A notification derives from `Notification`, picks channels in `Via`, and renders `ToMail`, `ToText` or `ToDatabase`.
+`MailMessage` accepts optional `HtmlBody`, `From`, `ReplyTo`, `Cc`, `Bcc`, `Attachments` and `Headers` that flow to `IMailTransport`.
 Override `DispatchFor(recipient, channel, defaults)` on a notification to customize the connection, queue, delay or `AfterCommit` setting per channel.
-`Notifier.SendAsync` validates every channel's connection before queueing one `SendNotificationJob` per channel.
+`INotifier` (`Notifier`) validates recipient IDs, IANA time zones, channel names and queue connections before queueing one `SendNotificationJob` per channel, supports batch sends across multiple recipients, and provides `SendNowAsync` for immediate inline delivery.
+Register an `INotificationStore` (such as `MemoryNotificationStore`) to persist `Notification.Database` deliveries with read tracking.
 Rendering formats dates in the recipient's IANA time zone.
 
 `NotificationServiceProvider` registers `INotificationChannel` by channel name.

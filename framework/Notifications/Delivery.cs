@@ -1,3 +1,5 @@
+using Larasharp.Framework.Mail;
+
 namespace Larasharp.Framework.Notifications;
 
 /// <summary>A rendered notification on its way to one channel.</summary>
@@ -7,4 +9,8 @@ namespace Larasharp.Framework.Notifications;
 /// <param name="Route">The address on that channel.</param>
 /// <param name="Subject">The subject, empty for text messages.</param>
 /// <param name="Body">The body.</param>
-public sealed record Delivery(string Notification, string Channel, Recipient Recipient, string Route, string Subject, string Body);
+public sealed record Delivery(string Notification, string Channel, Recipient Recipient, string Route, string Subject, string Body)
+{
+    /// <summary>Gets the full email payload when rendered from a rich <see cref="Messages.MailMessage"/>.</summary>
+    public Email? Email { get; init; }
+}

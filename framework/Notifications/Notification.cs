@@ -12,6 +12,9 @@ public abstract class Notification
     /// <summary>The text message channel name.</summary>
     public const string Text = "text";
 
+    /// <summary>The database persistence channel name.</summary>
+    public const string Database = "database";
+
     /// <summary>Gets the maximum attempts, or null to use the worker default. Zero means unlimited.</summary>
     protected internal virtual int? Tries => null;
 
@@ -58,4 +61,11 @@ public abstract class Notification
     /// <returns>The text message.</returns>
     public virtual TextMessage ToText(Recipient recipient, NotificationFormat format) =>
         throw new NotSupportedException($"{GetType().Name} has no text form.");
+
+    /// <summary>Renders the database notification payload.</summary>
+    /// <param name="recipient">The recipient.</param>
+    /// <param name="format">Formats values in the recipient's time zone.</param>
+    /// <returns>The database payload.</returns>
+    public virtual DatabaseMessage ToDatabase(Recipient recipient, NotificationFormat format) =>
+        throw new NotSupportedException($"{GetType().Name} has no database form.");
 }

@@ -14,10 +14,15 @@ public static class NotificationTransports
     /// <param name="logger">The log for the <c>log</c> driver.</param>
     /// <param name="mail">Optional email transport for the mail channel.</param>
     /// <returns>The transport.</returns>
-    public static INotificationTransport Create(string driver, ILogger logger, IMailTransport? mail = null) => driver switch
+    public static INotificationTransport Create(string driver, ILogger logger, IMailTransport? mail = null) =>
+        Create(driver, logger, mail, null, null);
+
+    /// <summary>Creates the driver with optional database notification store and clock.</summary>
+    public static INotificationTransport Create(
+        string driver, ILogger logger, IMailTransport? mail, INotificationStore? store, TimeProvider? time = null) => driver switch
     {
-        "log" => new LogTransport(logger, mail),
-        "array" => new ArrayTransport(mail),
+        "log" => new LogTransport(logger, mail, store, time),
+        "array" => new ArrayTransport(mail, store, time),
         _ => throw new ArgumentException($"Unsupported notification driver {driver}.", nameof(driver)),
     };
 
@@ -33,10 +38,19 @@ public static class NotificationTransports
 
     internal static async Task<bool> SendMailAsync(IMailTransport transport, Delivery delivery, CancellationToken cancellationToken)
     {
-        var email = new Email(delivery.Route, delivery.Subject, delivery.Body);
+        var email = delivery.Email ?? new Email(delivery.Route, delivery.Subject, delivery.Body);
         if (transport is MailTransport mailTransport)
             return await mailTransport.TrySendAsync(email, cancellationToken).ConfigureAwait(false);
         await transport.SendAsync(email, cancellationToken).ConfigureAwait(false);
+        return true;
+    }
+
+    internal static async Task<bool> SaveDatabaseAsync(
+        INotificationStore store, Delivery delivery, TimeProvider? time, CancellationToken cancellationToken)
+    {
+        var now = (time ?? TimeProvider.System).GetUtcNow();
+        var record = new StoredNotification(Guid.CreateVersion7(), delivery.Recipient.Id, delivery.Subject, delivery.Body, now);
+        await store.SaveAsync(record, cancellationToken).ConfigureAwait(false);
         return true;
     }
 }

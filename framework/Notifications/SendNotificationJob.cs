@@ -1,6 +1,3 @@
-using Larasharp.Framework.Events.Contracts;
-using Larasharp.Framework.Notifications.Channels;
-using Larasharp.Framework.Notifications.Contracts;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Support;
 using System.Text.Json.Serialization;
@@ -68,29 +65,10 @@ public sealed class SendNotificationJob : Job
         await DeliverAsync(context, context.Services, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task DeliverAsync(JobContext context, IServiceProvider? services, CancellationToken cancellationToken)
+    private Task DeliverAsync(JobContext context, IServiceProvider? services, CancellationToken cancellationToken)
     {
         var notification = (Notification)context.Runtime.Registry.Deserialize(Notification, Data);
-        var eligibility = services?.GetService<INotificationEligibility>();
-        if (eligibility is not null && !await eligibility.ShouldSendAsync(Recipient, notification, Channel, cancellationToken).ConfigureAwait(false))
-            return;
-        var events = services?.GetService<IEventDispatcher>();
-        if (events is not null)
-        {
-            var sending = new NotificationSending(Recipient, notification, Channel);
-            await events.DispatchAsync(sending, cancellationToken).ConfigureAwait(false);
-            if (sending.Cancelled)
-                return;
-        }
-        var format = new NotificationFormat(TimeZoneInfo.FindSystemTimeZoneById(Recipient.TimeZone));
-        var transport = services?.GetService<INotificationTransport>()
-            ?? (INotificationTransport)context.Runtime.Create(typeof(INotificationTransport));
-        var channel = ResolveChannel(services ?? context.Runtime.Services);
-        var delivery = channel.Render(notification, Recipient, format);
-        if (!await NotificationTransports.TrySendAsync(transport, delivery, cancellationToken).ConfigureAwait(false))
-            return;
-        if (events is not null)
-            await events.DispatchAsync(new NotificationSent(Recipient, notification, Channel, delivery), cancellationToken).ConfigureAwait(false);
+        return NotificationDeliveryPipeline.DeliverAsync(context.Runtime, services, Recipient, notification, Channel, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -99,19 +77,5 @@ public sealed class SendNotificationJob : Job
         ArgumentNullException.ThrowIfNull(context);
         var notification = (Notification)context.Runtime.Registry.Deserialize(Notification, Data);
         return notification.FailedAsync(context, exception, cancellationToken);
-    }
-
-    private INotificationChannel ResolveChannel(IServiceProvider? services)
-    {
-        if (services is IKeyedServiceProvider && services.GetKeyedService<INotificationChannel>(Channel) is { } channel)
-            return channel;
-
-        // Standalone queues may supply only an INotificationTransport.
-        return Channel switch
-        {
-            Notifications.Notification.Mail => NotificationChannel.Mail,
-            Notifications.Notification.Text => NotificationChannel.Text,
-            _ => throw new NotSupportedException($"Unknown notification channel {Channel}."),
-        };
     }
 }

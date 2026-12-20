@@ -1,69 +1,13 @@
-using System.Collections.Frozen;
-
 namespace Larasharp.Framework.Mail;
 
 /// <summary>An email message ready for delivery or queueing.</summary>
-public sealed record Email(string To, string Subject, string Body)
+public sealed record Email(string To, string Subject, string Body) : EmailContent(Subject, Body)
 {
-    private static readonly IReadOnlyDictionary<string, string> EmptyHeaders = FrozenDictionary<string, string>.Empty;
-
-    /// <summary>Gets an optional HTML body sent alongside the plain text body.</summary>
-    public string? HtmlBody { get; init; }
-
-    /// <summary>Gets an optional sender address overriding the transport's default sender.</summary>
-    public string? From { get; init; }
-
-    /// <summary>Gets an optional Reply-To address.</summary>
-    public string? ReplyTo { get; init; }
-
-    /// <summary>Gets optional CC recipient addresses.</summary>
-    public IReadOnlyList<string> Cc { get; init; } = [];
-
-    /// <summary>Gets optional BCC recipient addresses.</summary>
-    public IReadOnlyList<string> Bcc { get; init; } = [];
-
-    /// <summary>Gets optional file attachments.</summary>
-    public IReadOnlyList<EmailAttachment> Attachments { get; init; } = [];
-
-    /// <summary>Gets optional custom MIME headers.</summary>
-    public IReadOnlyDictionary<string, string> Headers { get; init; } = EmptyHeaders;
-
     /// <inheritdoc />
     public bool Equals(Email? other) =>
-        other is not null && ScalarFieldsEqual(other) && CollectionsEqual(other);
-
-    private bool ScalarFieldsEqual(Email other) =>
-        string.Equals(To, other.To, StringComparison.Ordinal)
-        && string.Equals(Subject, other.Subject, StringComparison.Ordinal)
-        && string.Equals(Body, other.Body, StringComparison.Ordinal)
-        && string.Equals(HtmlBody, other.HtmlBody, StringComparison.Ordinal)
-        && string.Equals(From, other.From, StringComparison.Ordinal)
-        && string.Equals(ReplyTo, other.ReplyTo, StringComparison.Ordinal);
-
-    private bool CollectionsEqual(Email other) =>
-        Cc.SequenceEqual(other.Cc, StringComparer.Ordinal)
-        && Bcc.SequenceEqual(other.Bcc, StringComparer.Ordinal)
-        && Attachments.SequenceEqual(other.Attachments)
-        && HeadersEqual(Headers, other.Headers);
+        other is not null && string.Equals(To, other.To, StringComparison.Ordinal) && base.Equals(other);
 
     /// <inheritdoc />
-    public override int GetHashCode()
-    {
-        var hash = new HashCode();
-        hash.Add(To, StringComparer.Ordinal);
-        hash.Add(Subject, StringComparer.Ordinal);
-        hash.Add(Body, StringComparer.Ordinal);
-        hash.Add(HtmlBody, StringComparer.Ordinal);
-        hash.Add(From, StringComparer.Ordinal);
-        hash.Add(ReplyTo, StringComparer.Ordinal);
-        hash.Add(Cc.Count);
-        hash.Add(Bcc.Count);
-        hash.Add(Attachments.Count);
-        hash.Add(Headers.Count);
-        return hash.ToHashCode();
-    }
-
-    private static bool HeadersEqual(IReadOnlyDictionary<string, string> left, IReadOnlyDictionary<string, string> right) =>
-        left.Count == right.Count
-        && left.All(pair => right.TryGetValue(pair.Key, out var value) && string.Equals(pair.Value, value, StringComparison.Ordinal));
+    public override int GetHashCode() =>
+        HashCode.Combine(base.GetHashCode(), StringComparer.Ordinal.GetHashCode(To));
 }

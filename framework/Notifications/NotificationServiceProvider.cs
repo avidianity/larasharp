@@ -16,13 +16,22 @@ public sealed class NotificationServiceProvider : IServiceProviderModule
     {
         services.TryAddKeyedSingleton<INotificationChannel>(Notification.Mail, NotificationChannel.Mail);
         services.TryAddKeyedSingleton<INotificationChannel>(Notification.Text, NotificationChannel.Text);
+        services.TryAddKeyedSingleton<INotificationChannel>(Notification.Database, NotificationChannel.Database);
         services.TryAddKeyedSingleton<INotificationTransport>("log", (provider, _) =>
-            new LogTransport(provider.GetRequiredService<ILogger<Notifier>>(), provider.GetRequiredService<IMailTransport>()));
+            new LogTransport(
+                provider.GetRequiredService<ILogger<Notifier>>(),
+                provider.GetRequiredService<IMailTransport>(),
+                provider.GetService<INotificationStore>(),
+                provider.GetService<TimeProvider>()));
         services.TryAddKeyedSingleton<INotificationTransport>("array", (provider, _) =>
-            new ArrayTransport(provider.GetRequiredService<IMailTransport>()));
+            new ArrayTransport(
+                provider.GetRequiredService<IMailTransport>(),
+                provider.GetService<INotificationStore>(),
+                provider.GetService<TimeProvider>()));
         services.TryAddSingleton(provider => provider.GetRequiredKeyedService<INotificationTransport>(
             provider.GetRequiredService<ApplicationOptions>().NotificationTransport));
         services.AddScoped(provider => new Notifier(provider.GetRequiredService<QueueManager>(), new DispatchOptions()));
+        services.TryAddScoped<INotifier>(provider => provider.GetRequiredService<Notifier>());
     }
 
     public Task BootAsync(IServiceProvider services, CancellationToken cancellationToken)

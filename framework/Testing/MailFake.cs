@@ -14,14 +14,8 @@ public sealed class MailFake : IMailTransport
     /// <summary>Replace every registered default and named mailer after application registration.</summary>
     public static MailFake Register(IServiceCollection services)
     {
-        ArgumentNullException.ThrowIfNull(services);
         var fake = new MailFake();
-        var transports = services.Where(item => item.ServiceType == typeof(IMailTransport)).ToArray();
-        foreach (var item in transports)
-            services.Remove(item);
-        foreach (var key in transports.Where(item => item.IsKeyedService).Select(item => item.ServiceKey).Distinct())
-            services.AddKeyedSingleton<IMailTransport>(key, (_, name) => new Named(fake, name));
-        services.AddSingleton<IMailTransport>(fake);
+        FakeRegistration.ReplaceService<IMailTransport>(services, fake, name => new Named(fake, name));
         return fake;
     }
 

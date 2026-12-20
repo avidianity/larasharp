@@ -1,0 +1,75 @@
+using Larasharp.Framework.Events.Contracts;
+using Larasharp.Framework.Notifications.Channels;
+using Larasharp.Framework.Notifications.Contracts;
+using Larasharp.Framework.Queue.Workers;
+
+namespace Larasharp.Framework.Notifications;
+
+internal static class NotificationDeliveryPipeline
+{
+    public static string[] ValidateAndResolveChannels(Recipient recipient, Notification notification)
+    {
+        ArgumentNullException.ThrowIfNull(recipient);
+        ArgumentException.ThrowIfNullOrWhiteSpace(recipient.Id, nameof(recipient));
+        ArgumentException.ThrowIfNullOrWhiteSpace(recipient.TimeZone, nameof(recipient));
+        _ = TimeZoneInfo.FindSystemTimeZoneById(recipient.TimeZone);
+        ArgumentNullException.ThrowIfNull(notification);
+        var via = notification.Via(recipient)
+            ?? throw new InvalidOperationException($"{notification.GetType().Name}.Via returned null.");
+        var channels = new List<string>(via.Count);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var channel in via)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(channel, nameof(notification));
+            if (seen.Add(channel))
+                channels.Add(channel);
+        }
+        return [.. channels];
+    }
+
+    public static async Task DeliverAsync(
+        JobRuntime runtime,
+        IServiceProvider? services,
+        Recipient recipient,
+        Notification notification,
+        string channel,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var eligibility = services?.GetService<INotificationEligibility>();
+        if (eligibility is not null && !await eligibility.ShouldSendAsync(recipient, notification, channel, cancellationToken).ConfigureAwait(false))
+            return;
+        var events = services?.GetService<IEventDispatcher>();
+        if (events is not null)
+        {
+            var sending = new NotificationSending(recipient, notification, channel);
+            await events.DispatchAsync(sending, cancellationToken).ConfigureAwait(false);
+            if (sending.Cancelled)
+                return;
+        }
+        var format = new NotificationFormat(TimeZoneInfo.FindSystemTimeZoneById(recipient.TimeZone));
+        var transport = services?.GetService<INotificationTransport>()
+            ?? (INotificationTransport)runtime.Create(typeof(INotificationTransport));
+        var renderer = ResolveChannel(services ?? runtime.Services, channel);
+        var delivery = renderer.Render(notification, recipient, format);
+        if (!await NotificationTransports.TrySendAsync(transport, delivery, cancellationToken).ConfigureAwait(false))
+            return;
+        if (events is not null)
+            await events.DispatchAsync(new NotificationSent(recipient, notification, channel, delivery), cancellationToken).ConfigureAwait(false);
+    }
+
+    private static INotificationChannel ResolveChannel(IServiceProvider? services, string channel)
+    {
+        if (services is IKeyedServiceProvider && services.GetKeyedService<INotificationChannel>(channel) is { } resolved)
+            return resolved;
+
+        // Standalone queues may supply only an INotificationTransport.
+        return channel switch
+        {
+            Notification.Mail => NotificationChannel.Mail,
+            Notification.Text => NotificationChannel.Text,
+            Notification.Database => NotificationChannel.Database,
+            _ => throw new NotSupportedException($"Unknown notification channel {channel}."),
+        };
+    }
+}
