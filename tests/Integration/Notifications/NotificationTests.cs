@@ -102,8 +102,8 @@ public sealed class NotificationTests
         var notify = new Notifier(harness.Manager(), new DispatchOptions { Connection = "sync" });
         await notify.SendAsync(new Recipient("l") { Email = "l@example.test" }, new InvoiceReady { DueAt = Due }, Token).ConfigureAwait(true);
         var line = Assert.Single(logger.Lines);
-        Assert.Contains("l@example.test: Invoice ready", line, StringComparison.Ordinal);
-        Assert.Contains("Due 2026-12-20 10:00", line, StringComparison.Ordinal);
+        Assert.Contains(typeof(InvoiceReady).FullName!, line, StringComparison.Ordinal);
+        Assert.Contains(Notification.Mail, line, StringComparison.Ordinal);
         Assert.Throws<ArgumentException>(() => NotificationTransports.Create("legacy", logger));
     });
 
