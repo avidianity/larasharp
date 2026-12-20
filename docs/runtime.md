@@ -29,6 +29,12 @@ The loader reads configuration from the file without expanding process variables
 
 ## Drivers and diagnostics
 
+Use `MAIL_MAILER` to select a keyed mail transport.
+Set `NOTIFICATION_TRANSPORT` separately to select the notification transport.
+When omitted, notifications use `array` for the array mailer and `log` otherwise.
+Both defaults are intended for local testing and do not deliver external messages.
+
+
 Set `CACHE_STORE` to `array`, `null`, `database` or `redis`.
 The database store initializes its cache table on startup.
 Supply a StackExchange.Redis configuration string in `REDIS_CONNECTION` for Redis.

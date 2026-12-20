@@ -34,6 +34,8 @@ Read the [runtime guide](docs/runtime.md) before enabling external services.
 
 ## Project layout
 
+See [the architecture guide](docs/architecture.md) for the provider lifecycle and extension points.
+
 Start with `app/Program.cs` for commands and `bootstrap/Application.cs` for HTTP startup.
 
 - `app/Modules` contains application features created by the [generators](docs/cli.md).

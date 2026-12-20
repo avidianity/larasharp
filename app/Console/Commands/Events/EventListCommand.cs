@@ -2,7 +2,7 @@ using Larasharp.Framework.Console;
 using Larasharp.Framework.Console.Commands;
 using Larasharp.Framework.Events;
 
-namespace Larasharp.App.Console.Commands;
+namespace Larasharp.App.Console.Commands.Events;
 
 internal sealed class EventListCommand(string root) : ScopedCommand<EventDispatcher>(root, "event:list")
 {

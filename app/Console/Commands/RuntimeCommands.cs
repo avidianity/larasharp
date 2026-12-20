@@ -1,3 +1,10 @@
+using Larasharp.App.Console.Commands.Logging;
+using Larasharp.App.Console.Commands.Events;
+using Larasharp.App.Console.Commands.Cache;
+using Larasharp.App.Console.Commands.Configuration;
+using Larasharp.App.Console.Commands.Database;
+using Larasharp.App.Console.Commands.Scheduling;
+using Larasharp.App.Console.Commands.Queue;
 using Larasharp.App.Bootstrap;
 using Larasharp.Framework.Console;
 using Larasharp.Framework.Console.Contracts;
@@ -20,19 +27,14 @@ internal static class RuntimeCommands
             line.Register(command.Signature, command.Description,
                 (args, output) => RunAsync(() => command.HandleAsync(args, output, CancellationToken.None)));
 
-        foreach (var type in typeof(RuntimeCommands).Assembly.GetTypes().Where(IsApplicationCommand))
+        foreach (var type in new ConsoleServiceProvider(typeof(RuntimeCommands).Assembly).CommandTypes)
         {
             var command = (ICommand)Activator.CreateInstance(type)!;
             line.Register(command.Signature, command.Description,
                 (args, output) => RunAsync(() => ConsoleHost.RunAsync(root,
-                    (_, token) => command.HandleAsync(args, output, token))));
+                    (services, token) => ((ICommand)services.GetRequiredService(type)).HandleAsync(args, output, token))));
         }
     }
-
-    private static bool IsApplicationCommand(Type type) =>
-        type is { IsClass: true, IsAbstract: false, ContainsGenericParameters: false }
-        && type.IsAssignableTo(typeof(ICommand)) && !type.IsAssignableTo(typeof(RuntimeCommand))
-        && type.GetConstructor(Type.EmptyTypes) is not null;
 
     private static RuntimeCommand[] BuiltIns(string root) =>
     [

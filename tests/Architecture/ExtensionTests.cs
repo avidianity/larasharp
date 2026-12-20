@@ -52,7 +52,7 @@ public sealed class ExtensionTests
             if (type.Name.EndsWith("ServiceProvider", StringComparison.Ordinal))
                 CheckExtension(type, typeof(IServiceProviderModule));
             if (type.Name.EndsWith("Command", StringComparison.Ordinal))
-                Assert.True(type.IsAssignableTo(typeof(ICommand)), type.FullName);
+                CheckCommand(type);
         }
     }
 
@@ -69,6 +69,13 @@ public sealed class ExtensionTests
     {
         var registry = CommandRegistry.Create(AppContext.BaseDirectory);
         Assert.Throws<ArgumentException>(() => registry.Register("list {x}", "Duplicate", (_, _) => Task.CompletedTask));
+    }
+
+    private static void CheckCommand(Type type)
+    {
+        Assert.True(type.IsAssignableTo(typeof(ICommand)), type.FullName);
+        if (!type.IsAssignableTo(typeof(Larasharp.App.Console.Commands.RuntimeCommand)))
+            Assert.NotNull(type.GetConstructor(Type.EmptyTypes));
     }
 
     private static void CheckExtension(Type type, Type contract)

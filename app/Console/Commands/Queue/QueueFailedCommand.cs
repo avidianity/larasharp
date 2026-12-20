@@ -2,10 +2,10 @@ using Larasharp.Framework.Console;
 using Larasharp.Framework.Console.Commands;
 using Larasharp.Framework.Queue;
 
-namespace Larasharp.App.Console.Commands;
+namespace Larasharp.App.Console.Commands.Queue;
 
-internal sealed class QueueFlushCommand(string root) : QueueCommand(root, "queue:flush")
+internal sealed class QueueFailedCommand(string root) : QueueCommand(root, "queue:failed")
 {
     protected override Task ExecuteAsync(QueueManager service, Arguments arguments, TextWriter output, CancellationToken token) =>
-        CheckAsync(JobCommands.PruneFailedAsync(service, null, output, token));
+        CheckAsync(JobCommands.FailedAsync(service, output, token));
 }

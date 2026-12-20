@@ -3,7 +3,7 @@ using Larasharp.Framework.Console.Commands;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Workers;
 
-namespace Larasharp.App.Console.Commands;
+namespace Larasharp.App.Console.Commands.Queue;
 
 internal sealed class QueueWorkCommand(string root) : QueueCommand(root,
     "queue:work {connection?} {--queue=} {--tries=1} {--backoff=0} {--timeout=60} {--sleep=3}" +

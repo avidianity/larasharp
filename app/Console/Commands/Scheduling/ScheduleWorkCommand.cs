@@ -1,7 +1,7 @@
 using Larasharp.Framework.Console;
 using Larasharp.Framework.Scheduling;
 
-namespace Larasharp.App.Console.Commands;
+namespace Larasharp.App.Console.Commands.Scheduling;
 
 internal sealed class ScheduleWorkCommand(string root) : ScopedCommand<Scheduler>(root, "schedule:work")
 {

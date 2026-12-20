@@ -1,7 +1,7 @@
 using Larasharp.Framework.Console;
 using Larasharp.Framework.Logging;
 
-namespace Larasharp.App.Console.Commands;
+namespace Larasharp.App.Console.Commands.Logging;
 
 internal sealed class PailCommand(string root) : ScopedCommand<LogFiles>(root, "pail")
 {

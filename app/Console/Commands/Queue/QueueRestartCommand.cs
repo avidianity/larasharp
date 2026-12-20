@@ -2,7 +2,7 @@ using Larasharp.Framework.Console;
 using Larasharp.Framework.Console.Commands;
 using Larasharp.Framework.Queue;
 
-namespace Larasharp.App.Console.Commands;
+namespace Larasharp.App.Console.Commands.Queue;
 
 internal sealed class QueueRestartCommand(string root) : QueueCommand(root, "queue:restart")
 {

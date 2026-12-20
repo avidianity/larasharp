@@ -1,3 +1,4 @@
+using Larasharp.Framework.Console;
 using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 
@@ -14,7 +15,7 @@ internal static class ConsoleHost
             ContentRootPath = root,
         });
         builder.Logging.AddFilter("Microsoft.Hosting.Lifetime", LogLevel.Warning);
-        Providers.Register(builder.Services, options, []);
+        Providers.Register(builder.Services, options, [new ConsoleServiceProvider(typeof(ConsoleHost).Assembly)]);
         foreach (var module in Discovery.Create<IModule>(typeof(ConsoleHost).Assembly))
             module.Register(builder.Services);
         using var host = builder.Build();

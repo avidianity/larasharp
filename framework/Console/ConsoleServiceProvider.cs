@@ -1,0 +1,21 @@
+using Larasharp.Framework.Console.Contracts;
+using Larasharp.Framework.Foundation.Contracts;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using System.Reflection;
+
+namespace Larasharp.Framework.Console;
+
+/// <summary>Discover application commands without starting a host just to display help.</summary>
+public sealed class ConsoleServiceProvider(Assembly application) : IServiceProviderModule
+{
+    public IEnumerable<Type> CommandTypes => application.GetTypes()
+        .Where(type => type.IsClass && !type.IsAbstract && !type.ContainsGenericParameters
+            && type.IsAssignableTo(typeof(ICommand)) && type.GetConstructor(Type.EmptyTypes) is not null)
+        .OrderBy(type => type.FullName, StringComparer.Ordinal);
+
+    public void Register(IServiceCollection services)
+    {
+        foreach (var type in CommandTypes)
+            services.TryAddScoped(type);
+    }
+}

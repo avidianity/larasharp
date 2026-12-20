@@ -1,7 +1,7 @@
 using Larasharp.Framework.Cache;
 using Larasharp.Framework.Console;
 
-namespace Larasharp.App.Console.Commands;
+namespace Larasharp.App.Console.Commands.Cache;
 
 internal sealed class CacheClearCommand(string root) : ScopedCommand<CacheStore>(root, "cache:clear")
 {

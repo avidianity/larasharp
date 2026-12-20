@@ -1,0 +1,86 @@
+# Application and framework architecture
+
+Start in `app/Program.cs` for the command line and `bootstrap/Application.cs` for HTTP.
+The application owns its entry points, configuration choices, extensions, schedules and routes.
+The framework owns reusable services and their default registrations.
+Only the tests can access framework internals.
+
+```mermaid
+flowchart TD
+    Program[app/Program.cs] --> Registry[Command registry]
+    Registry --> Local[Help, generators and setup]
+    Registry --> HTTP[bootstrap/Application.cs]
+    Registry --> CLI[bootstrap/ConsoleHost.cs]
+    HTTP --> Providers[bootstrap/Providers.cs]
+    CLI --> Providers
+    Config[config/AppConfig.cs] --> Providers
+    Providers --> Framework[Framework providers]
+    Framework --> App[Application providers and modules]
+    App --> Container[Build one native service container]
+    Container --> Boot[Boot providers in order]
+    Boot --> Preflight[HTTP preflight]
+    Boot --> Worker[Command or worker scope]
+    Preflight --> Request[Request scope]
+    Request --> Drivers[Named drivers and shared connections]
+    Worker --> Drivers
+```
+
+## Registering an extension
+
+Run `dotnet run --project app -- make:provider Payments` and rebuild.
+The generated `app/Providers/PaymentsServiceProvider.cs` implements `IServiceProviderModule`.
+The host finds concrete providers in its own assembly and orders them by fully qualified name.
+The registry rejects repeated provider types and closes registration before the host starts.
+
+Use `Register(IServiceCollection)` for service bindings.
+Register factories for dependencies whose construction requires other services.
+Do not construct a second container or resolve services during registration.
+Framework providers run first, so the application can replace the selected bindings.
+Override individual keyed drivers by registering the same key in the application.
+Queue connection names must be unique.
+
+Use `BootAsync(IServiceProvider, CancellationToken)` for work requiring the complete container.
+Its default implementation completes immediately.
+The host calls it on each original provider instance before starting the server or running the command.
+A failure stops startup.
+Use a new scope for scoped dependencies during boot.
+Let the container dispose services it creates.
+
+## Choosing where code belongs
+
+- Place application dependencies and overrides in `app/Providers`.
+- Put modules in `app/Modules` and implement `IModule`.
+- Add versioned endpoints with `IEndpoint` and keep application logic in actions.
+- Use `routes/ApiRoutes.cs` for versioned route composition and `routes/ConsoleRoutes.cs` for schedules.
+- Use `ICommand` for commands and the embedded stubs in `framework/Console/Stubs` for generators.
+- Use `ICacheDriver`, `IFilesystemDriver` or `IQueueDriver` to add a backend.
+- Register a keyed `IMailTransport` or `INotificationTransport` to customize delivery.
+- Put shared framework logic and its provider together under `framework/<Subsystem>`.
+
+The root configuration directory belongs to the application.
+The framework defines the typed options consumed by each provider.
+The application loads them from the private environment file and applies HTTP settings in `config/AppConfig.cs`.
+The sample file supplies defaults only for commands explicitly supporting them.
+
+## Runtime and verification
+
+The HTTP and console hosts share providers and create scopes for requests, commands and jobs.
+Help, generators and environment setup run without starting the runtime services.
+The contract command builds the HTTP routes without starting the server.
+The API keeps its original OpenAPI title and health schema to preserve the published contract.
+The job registry resolves legacy names only for explicitly registered types.
+
+The host shares connection pools, the clock, telemetry and driver instances.
+Request logs, stores, dispatchers and queue managers resolve within the current scope.
+Do not retain scoped objects after completing a request or job.
+The English validation catalog and field naming conventions are shared across hosts in a process.
+
+The readiness endpoint checks the default disk and required database and Redis connections.
+Local disk checks inspect the directory without writing files.
+The Azure check verifies that the container exists.
+Use `/health` for process liveness.
+
+The architecture tests check registration order, overrides, boot failure, dependency direction and extension contracts.
+Factory runs the accepted suite, the candidate suite and two independently generated applications.
+Its Cedar check generates all seven extension types and exercises the command, listener discovery and endpoint validation.
+The generated action returns 501 and its five feature tests deliberately fail until implemented.

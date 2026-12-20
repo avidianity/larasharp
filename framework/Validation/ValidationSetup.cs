@@ -31,14 +31,14 @@ internal static class ValidationSetup
         }
     }
 
-    /// <summary>Returns the JSON path of a rule's member, skipping the <c>Value</c> of an <see cref="Optional{T}"/>.</summary>
+    /// <summary>Returns the JSON path of a rule's member, skipping the <c>Value</c> of an <see cref="PatchField{T}"/>.</summary>
     public static string? FieldName(MemberInfo? member, LambdaExpression? expression)
     {
         var names = new List<string>();
         var current = expression?.Body as MemberExpression;
         while (current is not null)
         {
-            if (!OptionalType.IsOptional(current.Member.DeclaringType))
+            if (!PatchFieldType.IsPatchField(current.Member.DeclaringType))
             {
                 names.Insert(0, JsonNamingPolicy.SnakeCaseLower.ConvertName(current.Member.Name));
             }

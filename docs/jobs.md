@@ -18,7 +18,7 @@ Use `--max-jobs` or `--max-time` to bound the worker lifetime.
 The timeout, backoff, sleep, rest and maximum running time use seconds.
 The host creates a fresh dependency injection scope for each job.
 The host scans its assembly for jobs, notifications and listeners.
-Register scheduled jobs on the singleton `Schedule` during application boot.
+Register scheduled jobs in `routes/ConsoleRoutes.cs` during application boot.
 
 ## Connections and drivers
 
@@ -73,7 +73,7 @@ Payloads name types only through the `JobRegistry`, so a stored payload cannot l
 Laravel serializes the PHP object, including Eloquent models by ID.
 Here jobs carry plain JSON data, so a job should carry IDs and load fresh rows.
 
-## DispatchOptions, chains and batches
+## Dispatch, chains and batches
 
 ```csharp
 await queue.DispatchAsync(new SendReceipt { PaymentId = id }, new DispatchOptions { Queue = "mail", Delay = TimeSpan.FromMinutes(1) }, token);

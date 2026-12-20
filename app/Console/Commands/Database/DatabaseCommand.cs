@@ -2,7 +2,7 @@ using Larasharp.App.Bootstrap;
 using Larasharp.Framework.Console;
 using Larasharp.Framework.Database;
 
-namespace Larasharp.App.Console.Commands;
+namespace Larasharp.App.Console.Commands.Database;
 
 internal abstract class DatabaseCommand(string root, string signature) : RuntimeCommand(signature)
 {

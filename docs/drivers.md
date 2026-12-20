@@ -2,7 +2,7 @@
 
 Inject `CacheStore` and `StorageDisk` for the defaults selected by `CACHE_STORE` and `FILESYSTEM_DISK`.
 Inject `CacheManager` or `FilesystemManager` to select a named driver.
-The managers use the scoped clock and share each named driver within one application.
+The managers use the application clock and share each named driver within one application.
 Unknown names and missing dependencies raise `InvalidOperationException`.
 
 ```csharp

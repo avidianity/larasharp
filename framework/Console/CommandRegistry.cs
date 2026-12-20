@@ -21,7 +21,8 @@ public sealed class CommandRegistry
         ArgumentException.ThrowIfNullOrWhiteSpace(description);
         ArgumentNullException.ThrowIfNull(handle);
         var command = new Command(signature, description, handle);
-        commands.Add(command.Name, command);
+        if (!commands.TryAdd(command.Name, command))
+            throw new ArgumentException($"Duplicate command: {command.Name}", nameof(signature));
     }
 
     public async Task<int> RunAsync(string[] args, TextWriter output, TextWriter error)

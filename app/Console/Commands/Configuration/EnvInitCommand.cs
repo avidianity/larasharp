@@ -1,7 +1,7 @@
 using Larasharp.App.Bootstrap;
 using Larasharp.Framework.Console;
 
-namespace Larasharp.App.Console.Commands;
+namespace Larasharp.App.Console.Commands.Configuration;
 
 internal sealed class EnvInitCommand(string root) : RuntimeCommand("env:init")
 {

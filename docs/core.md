@@ -11,12 +11,11 @@ The sample groups keys by origin and has no shared secrets.
 
 ## Requests and jobs
 
-Create a fresh `Clock` and `Log` for each operation.
-Bind the six driver interfaces and those objects with `NamedServices` and call `ServiceScope.RunAsync(services, action)`.
-Use an application type alias for the six interface types in `ServiceScope.Current<...>()`.
+Inject scoped services through constructors or endpoint parameters.
+The container shares one clock and creates a fresh log for each scope.
+Use `ServiceScope.Services` for typed access within a bound request, console command or job.
 Scope exit invalidates captured bindings and restores the previous scope.
-The caller owns driver disposal and must await all work before leaving the scope.
-Inject other dependencies through constructors.
+Await all work before leaving a scope and let the host dispose the services it owns.
 
 Construct `Access` with the authenticated `Actor` or an explicit `SystemActor`, grant source and known permissions.
 Call `DemandAsync(permission, resource, policy, cancellationToken)` before accessing a resource.

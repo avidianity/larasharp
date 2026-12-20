@@ -2,7 +2,7 @@ using Larasharp.Framework.Console;
 using Larasharp.Framework.Queue;
 using System.Globalization;
 
-namespace Larasharp.App.Console.Commands;
+namespace Larasharp.App.Console.Commands.Queue;
 
 internal abstract class QueueCommand(string root, string signature) : ScopedCommand<QueueManager>(root, signature)
 {

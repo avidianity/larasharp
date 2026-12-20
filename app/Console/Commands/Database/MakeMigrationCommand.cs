@@ -1,7 +1,7 @@
 using Larasharp.Framework.Console;
 using Larasharp.Framework.Database;
 
-namespace Larasharp.App.Console.Commands;
+namespace Larasharp.App.Console.Commands.Database;
 
 internal sealed class MakeMigrationCommand(string root) : RuntimeCommand("make:migration {name}")
 {

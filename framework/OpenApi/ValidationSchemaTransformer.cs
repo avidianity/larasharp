@@ -12,7 +12,7 @@ namespace Larasharp.Framework.OpenApi;
 /// <summary>
 /// Writes each request validator's rules into the contract: <c>required</c>, lengths, ranges, patterns and item caps.
 /// Only unconditional rules mark a field required, so the validator alone decides <c>required</c>.
-/// Bounds come from unconditional rules and from rules on <see cref="Optional{T}"/> fields, whose only condition is presence.
+/// Bounds come from unconditional rules and from rules on <see cref="PatchField{T}"/> fields, whose only condition is presence.
 /// Request schemas also reject unknown fields.
 /// </summary>
 internal sealed class ValidationSchemaTransformer : IOpenApiSchemaTransformer
@@ -43,7 +43,7 @@ internal sealed class ValidationSchemaTransformer : IOpenApiSchemaTransformer
     {
         foreach (var property in context.JsonTypeInfo.Properties)
         {
-            if (OptionalType.ValueType(property.PropertyType) is { } inner && schema.Properties is { } properties)
+            if (PatchFieldType.ValueType(property.PropertyType) is { } inner && schema.Properties is { } properties)
             {
                 var replacement = await context.GetOrCreateSchemaAsync(inner, null, cancellationToken).ConfigureAwait(false);
                 replacement.Type |= JsonSchemaType.Null;
@@ -74,7 +74,7 @@ internal sealed class ValidationSchemaTransformer : IOpenApiSchemaTransformer
     private static (bool Required, bool Bounded) Effects(IValidationRule rule, IRuleComponent component)
     {
         var conditional = rule.HasCondition || rule.HasAsyncCondition || component.HasCondition || component.HasAsyncCondition;
-        var optional = rule.Expression?.Body is MemberExpression { Member.DeclaringType: var declaring } && OptionalType.IsOptional(declaring);
+        var optional = rule.Expression?.Body is MemberExpression { Member.DeclaringType: var declaring } && PatchFieldType.IsPatchField(declaring);
         var required = !conditional && !optional && !IsCollectionRule(rule) && IsPresenceRule(component.Validator);
         return (required, !conditional || optional);
     }

@@ -6,21 +6,10 @@ namespace Larasharp.Framework.Validation;
 /// <summary>Reads and writes <see cref="PatchField{T}"/> as its plain value.</summary>
 internal sealed class PatchFieldConverterFactory : JsonConverterFactory
 {
-    public override bool CanConvert(Type typeToConvert) => OptionalType.IsOptional(typeToConvert);
+    public override bool CanConvert(Type typeToConvert) => PatchFieldType.IsPatchField(typeToConvert);
 
     public override JsonConverter? CreateConverter(Type typeToConvert, JsonSerializerOptions options) =>
-        (JsonConverter?)Activator.CreateInstance((typeToConvert.GetGenericTypeDefinition() == typeof(Optional<>) ? typeof(LegacyConverter<>) : typeof(PatchFieldConverter<>)).MakeGenericType(typeToConvert.GetGenericArguments()[0]));
-
-    private sealed class LegacyConverter<T> : JsonConverter<Optional<T>>
-    {
-        public override bool HandleNull => true;
-
-        public override Optional<T> Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
-            new(new PatchFieldConverter<T>().Read(ref reader, typeof(PatchField<T>), options).Value);
-
-        public override void Write(Utf8JsonWriter writer, Optional<T> value, JsonSerializerOptions options) =>
-            JsonSerializer.Serialize(writer, value.Value, options);
-    }
+        (JsonConverter?)Activator.CreateInstance(typeof(PatchFieldConverter<>).MakeGenericType(typeToConvert.GetGenericArguments()[0]));
 
     private sealed class PatchFieldConverter<T> : JsonConverter<PatchField<T>>
     {
