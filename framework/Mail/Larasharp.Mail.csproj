@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Larasharp.Mail</PackageId>
+    <AssemblyName>Larasharp.Mail</AssemblyName>
+    <RootNamespace>Larasharp.Framework.Mail</RootNamespace>
+    <Description>Log, array, SMTP, and SendGrid email transports with sending/sent events for Larasharp.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Configuration/Larasharp.Configuration.csproj" />
+    <ProjectReference Include="../Events/Larasharp.Events.csproj" />
+    <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
+    <ProjectReference Include="../Logging/Larasharp.Logging.csproj" />
+    <ProjectReference Include="../Support/Larasharp.Support.csproj" />
+    <InternalsVisibleTo Include="Larasharp.Notifications" />
+    <InternalsVisibleTo Include="Larasharp.Testing" />
+    <InternalsVisibleTo Include="Larasharp.Framework" />
+  </ItemGroup>
+</Project>

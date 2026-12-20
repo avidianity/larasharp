@@ -83,6 +83,8 @@ def module_name(filename, root=ROOT):
     parts = relative.parts
     if len(parts) >= 2 and parts[0] == "framework":
         return parts[1]
+    if parts and parts[0] == "installer":
+        return "Installer"
     if parts and parts[0] in APP_FOLDERS:
         return "Application"
     return parts[0] if parts else "Unknown"

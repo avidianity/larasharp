@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "dependencies": {
+    "net11.0": {
+      "dotenv.net": {
+        "type": "Direct",
+        "requested": "[4.2.0, )",
+        "resolved": "4.2.0",
+        "contentHash": "3j0Vw0f8Hn0NQyXFqbURgNifPXL9hMLrNJ/f7+uOj8LGxlUdNCU5mErPa52UqHn8RocjUvMS/UnakCr4Fk8mMQ=="
+      },
+      "larasharp.foundation": {
+        "type": "Project",
+        "dependencies": {
+          "Larasharp.Support": "[0.1.0, )"
+        }
+      },
+      "larasharp.support": {
+        "type": "Project"
+      }
+    }
+  }
+}

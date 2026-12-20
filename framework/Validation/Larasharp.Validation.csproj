@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Larasharp.Validation</PackageId>
+    <AssemblyName>Larasharp.Validation</AssemblyName>
+    <RootNamespace>Larasharp.Framework.Validation</RootNamespace>
+    <Description>FluentValidation integration, PatchField&lt;T&gt; partial updates, and snake_case error mapping for Larasharp.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
+    <ProjectReference Include="../Http/Larasharp.Http.csproj" />
+    <ProjectReference Include="../Pagination/Larasharp.Pagination.csproj" />
+    <PackageReference Include="FluentValidation" />
+    <InternalsVisibleTo Include="Larasharp.OpenApi" />
+    <InternalsVisibleTo Include="Larasharp.Framework" />
+  </ItemGroup>
+</Project>

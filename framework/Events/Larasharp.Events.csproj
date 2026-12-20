@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Larasharp.Events</PackageId>
+    <AssemblyName>Larasharp.Events</AssemblyName>
+    <RootNamespace>Larasharp.Framework.Events</RootNamespace>
+    <Description>Inline, queued, deferred, and after-commit event dispatching for Larasharp.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Database/Larasharp.Database.csproj" />
+    <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
+    <ProjectReference Include="../Queue/Larasharp.Queue.csproj" />
+    <InternalsVisibleTo Include="Larasharp.Mail" />
+    <InternalsVisibleTo Include="Larasharp.Notifications" />
+    <InternalsVisibleTo Include="Larasharp.Console" />
+    <InternalsVisibleTo Include="Larasharp.Testing" />
+    <InternalsVisibleTo Include="Larasharp.Framework" />
+  </ItemGroup>
+</Project>

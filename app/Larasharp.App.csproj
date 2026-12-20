@@ -8,7 +8,7 @@
     <Compile Include="../config/**/*.cs" Link="Config/%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="../routes/**/*.cs" Link="Routes/%(RecursiveDir)%(Filename)%(Extension)" />
     <InternalsVisibleTo Include="Larasharp.Tests" />
-    <ProjectReference Include="../framework/Larasharp.Framework.csproj" />
+    <ProjectReference Include="../framework/Bootstrap/Larasharp.Framework.csproj" />
     <Content Include="../.env.example" Link=".env.example" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../contract/*.json" Link="contract/%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../lang/en/*.*" Link="lang/en/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

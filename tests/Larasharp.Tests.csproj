@@ -7,6 +7,8 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="xunit.v3" />
     <ProjectReference Include="../app/Larasharp.App.csproj" />
+    <ProjectReference Include="../framework/Testing/Larasharp.Testing.csproj" />
+    <ProjectReference Include="../installer/Larasharp.Installer.csproj" />
     <Using Include="Microsoft.AspNetCore.Builder" />
     <Using Include="Microsoft.AspNetCore.Http" />
     <Using Include="Microsoft.AspNetCore.Routing" />

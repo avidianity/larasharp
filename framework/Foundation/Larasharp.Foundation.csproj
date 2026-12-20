@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Larasharp.Foundation</PackageId>
+    <AssemblyName>Larasharp.Foundation</AssemblyName>
+    <RootNamespace>Larasharp.Framework.Foundation</RootNamespace>
+    <Description>Service provider lifecycle, module contracts, and driver initialization primitives for Larasharp.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Support/Larasharp.Support.csproj" />
+    <InternalsVisibleTo Include="Larasharp.Cache" />
+    <InternalsVisibleTo Include="Larasharp.Filesystem" />
+    <InternalsVisibleTo Include="Larasharp.Framework" />
+  </ItemGroup>
+</Project>

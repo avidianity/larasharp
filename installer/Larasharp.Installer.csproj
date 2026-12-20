@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>larasharp</ToolCommandName>
+    <PackageId>Larasharp.Installer</PackageId>
+    <AssemblyName>Larasharp.Installer</AssemblyName>
+    <RootNamespace>Larasharp.Installer</RootNamespace>
+    <VersionPrefix>0.1.0</VersionPrefix>
+    <Authors>John Michael Manlupig</Authors>
+    <Company>Avidianity</Company>
+    <Description>Laravel-style CLI installer for bootstrapping new Larasharp .NET applications.</Description>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/avidianity/larasharp</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/avidianity/larasharp.git</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageTags>larasharp;laravel;installer;cli;dotnet-tool;scaffold</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <Deterministic>true</Deterministic>
+    <ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
+    <IsPackable>true</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Larasharp.Tests" />
+    <None Include="../README.md" Pack="true" PackagePath="\" Visible="false" />
+    <EmbeddedResource Include="../app/**/*.cs" Exclude="../app/bin/**;../app/obj/**" LogicalName="starter/app/%(RecursiveDir)%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../bootstrap/**/*.cs" LogicalName="starter/bootstrap/%(RecursiveDir)%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../config/**/*.cs" LogicalName="starter/config/%(RecursiveDir)%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../routes/**/*.cs" LogicalName="starter/routes/%(RecursiveDir)%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../lang/en/*.*" LogicalName="starter/lang/en/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../contract/openapi.json" LogicalName="starter/contract/openapi.json" />
+    <EmbeddedResource Include="../.env.example" LogicalName="starter/.env.example" />
+    <EmbeddedResource Include="../global.json" LogicalName="starter/global.json" />
+  </ItemGroup>
+</Project>

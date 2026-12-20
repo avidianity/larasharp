@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Larasharp.Testing</PackageId>
+    <AssemblyName>Larasharp.Testing</AssemblyName>
+    <RootNamespace>Larasharp.Framework.Testing</RootNamespace>
+    <Description>Thread-safe test fakes for cache, database, events, filesystem, mail, notifications, and queues in Larasharp.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Cache/Larasharp.Cache.csproj" />
+    <ProjectReference Include="../Database/Larasharp.Database.csproj" />
+    <ProjectReference Include="../Events/Larasharp.Events.csproj" />
+    <ProjectReference Include="../Filesystem/Larasharp.Filesystem.csproj" />
+    <ProjectReference Include="../Mail/Larasharp.Mail.csproj" />
+    <ProjectReference Include="../Notifications/Larasharp.Notifications.csproj" />
+    <ProjectReference Include="../Queue/Larasharp.Queue.csproj" />
+  </ItemGroup>
+</Project>

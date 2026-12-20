@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Larasharp.OpenApi</PackageId>
+    <AssemblyName>Larasharp.OpenApi</AssemblyName>
+    <RootNamespace>Larasharp.Framework.OpenApi</RootNamespace>
+    <Description>OpenAPI 3.1 contract generation, validation schema transformation, bounds checking, and compatibility verification for Larasharp.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
+    <ProjectReference Include="../Http/Larasharp.Http.csproj" />
+    <ProjectReference Include="../Pagination/Larasharp.Pagination.csproj" />
+    <ProjectReference Include="../Validation/Larasharp.Validation.csproj" />
+    <PackageReference Include="FluentValidation" />
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+    <PackageReference Include="Microsoft.OpenApi" />
+    <InternalsVisibleTo Include="Larasharp.Framework" />
+  </ItemGroup>
+</Project>

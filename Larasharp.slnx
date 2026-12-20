@@ -1,5 +1,27 @@
 <Solution>
   <Project Path="app/Larasharp.App.csproj" />
-  <Project Path="framework/Larasharp.Framework.csproj" />
+  <Project Path="framework/Authorization/Larasharp.Authorization.csproj" />
+  <Project Path="framework/Bootstrap/Larasharp.Framework.csproj" />
+  <Project Path="framework/Cache/Larasharp.Cache.csproj" />
+  <Project Path="framework/Configuration/Larasharp.Configuration.csproj" />
+  <Project Path="framework/Console/Larasharp.Console.csproj" />
+  <Project Path="framework/Database/Larasharp.Database.csproj" />
+  <Project Path="framework/Events/Larasharp.Events.csproj" />
+  <Project Path="framework/Filesystem/Larasharp.Filesystem.csproj" />
+  <Project Path="framework/Foundation/Larasharp.Foundation.csproj" />
+  <Project Path="framework/Http/Larasharp.Http.csproj" />
+  <Project Path="framework/Logging/Larasharp.Logging.csproj" />
+  <Project Path="framework/Mail/Larasharp.Mail.csproj" />
+  <Project Path="framework/Notifications/Larasharp.Notifications.csproj" />
+  <Project Path="framework/OpenApi/Larasharp.OpenApi.csproj" />
+  <Project Path="framework/Pagination/Larasharp.Pagination.csproj" />
+  <Project Path="framework/Queue/Larasharp.Queue.csproj" />
+  <Project Path="framework/Redis/Larasharp.Redis.csproj" />
+  <Project Path="framework/Scheduling/Larasharp.Scheduling.csproj" />
+  <Project Path="framework/Support/Larasharp.Support.csproj" />
+  <Project Path="framework/Telemetry/Larasharp.Telemetry.csproj" />
+  <Project Path="framework/Testing/Larasharp.Testing.csproj" />
+  <Project Path="framework/Validation/Larasharp.Validation.csproj" />
+  <Project Path="installer/Larasharp.Installer.csproj" />
   <Project Path="tests/Larasharp.Tests.csproj" />
 </Solution>

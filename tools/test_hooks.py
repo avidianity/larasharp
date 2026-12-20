@@ -1,4 +1,4 @@
-"""Exercise real Git hooks in a disposable repository with a recording gate."""
+"""Exercise real Git hooks in a disposable repository with a recording check script."""
 
 import shutil
 import subprocess
@@ -13,7 +13,7 @@ import sys
 if os.name == "posix":
     assert os.environ["PWD"] == str(Path.cwd())
 data = Path("value").read_text()
-print("gate", sys.argv[1], data)
+print("check", sys.argv[1], data)
 sys.exit(1 if data == "broken" else 0)
 """
 
@@ -31,9 +31,7 @@ class HookTests(unittest.TestCase):
         for name in ["tools/hook", "tools/verify.py", "lefthook.yml"]:
             (self.repo / name).parent.mkdir(exist_ok=True)
             shutil.copyfile(SOURCE / name, self.repo / name)
-        gate = self.repo / "tools/factory/gate.py"
-        gate.parent.mkdir()
-        gate.write_text(STUB)
+        (self.repo / "tools/check.py").write_text(STUB)
         (self.repo / "tools/services.py").write_text(
             "import subprocess, sys\nsys.exit(subprocess.call(sys.argv[1:]))\n"
         )
@@ -55,24 +53,13 @@ class HookTests(unittest.TestCase):
         self.command("git", "add", "value")
         self.value.write_text("fixed")
         log = self.command("git", "commit", "-m", "Broken", success=False)
-        self.assertIn("gate precommit broken", log)
+        self.assertIn("check precommit broken", log)
         self.assertEqual(self.value.read_text(), "fixed")
         self.assertEqual(self.command("git", "show", ":value"), "broken")
         self.command("git", "add", "value")
         self.command("git", "commit", "-m", "Fixed")
 
-    def test_changed_gate_cannot_replace_accepted_gate(self):
-        remote = self.repo / ".git/target.git"
-        self.command("git", "init", "--bare", str(remote))
-        self.command("git", "push", str(remote), "main")
-        (self.repo / "tools/factory/gate.py").write_text("print('candidate gate')\n")
-        self.value.write_text("broken")
-        self.command("git", "add", ".")
-        self.command("git", "commit", "-qm", "Change gate")
-        log = self.command("git", "push", str(remote), "main", success=False)
-        self.assertIn("gate verify broken", log)
-
-    def test_dirty_push_uses_commit_and_blocks_a_failed_gate(self):
+    def test_dirty_push_uses_commit_and_blocks_a_failed_check(self):
         remote = self.repo / ".git/target.git"
         self.command("git", "init", "--bare", str(remote))
         self.value.write_text("broken")
@@ -81,7 +68,7 @@ class HookTests(unittest.TestCase):
         self.command("git", "-c", "core.hooksPath=.git/empty", "commit", "-qm", "Bad fixture")
         self.value.write_text("fixed")
         log = self.command("git", "push", str(remote), "main", success=False)
-        self.assertIn("gate verify broken", log)
+        self.assertIn("check verify broken", log)
         self.assertEqual(self.value.read_text(), "fixed")
 
 

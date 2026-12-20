@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Larasharp.Notifications</PackageId>
+    <AssemblyName>Larasharp.Notifications</AssemblyName>
+    <RootNamespace>Larasharp.Framework.Notifications</RootNamespace>
+    <Description>Multi-channel notification dispatch, eligibility checks, and delivery transports for Larasharp.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Configuration/Larasharp.Configuration.csproj" />
+    <ProjectReference Include="../Events/Larasharp.Events.csproj" />
+    <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
+    <ProjectReference Include="../Mail/Larasharp.Mail.csproj" />
+    <ProjectReference Include="../Queue/Larasharp.Queue.csproj" />
+    <ProjectReference Include="../Support/Larasharp.Support.csproj" />
+    <InternalsVisibleTo Include="Larasharp.Testing" />
+    <InternalsVisibleTo Include="Larasharp.Framework" />
+  </ItemGroup>
+</Project>

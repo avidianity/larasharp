@@ -69,6 +69,8 @@ boundaries:
       patterns: ["app/**", "routes/**", "bootstrap/**", "config/**"]
     platform:
       patterns: ["framework/**"]
+    installer:
+      patterns: ["installer/**"]
     tests:
       patterns: ["tests/**"]
     tooling:
@@ -78,8 +80,10 @@ boundaries:
       allow: [platform]
     - from: platform
       allow: []
+    - from: installer
+      allow: []
     - from: tests
-      allow: [host, platform]
+      allow: [host, platform, installer]
     - from: tooling
       allow: []
 file_size:

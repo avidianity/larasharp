@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Larasharp.Console</PackageId>
+    <AssemblyName>Larasharp.Console</AssemblyName>
+    <RootNamespace>Larasharp.Framework.Console</RootNamespace>
+    <Description>Laravel-style Artisan command parser, registry, runtime commands, and code generators for Larasharp.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Events/Larasharp.Events.csproj" />
+    <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
+    <ProjectReference Include="../Queue/Larasharp.Queue.csproj" />
+    <ProjectReference Include="../Scheduling/Larasharp.Scheduling.csproj" />
+    <InternalsVisibleTo Include="Larasharp.Framework" />
+    <EmbeddedResource Include="Stubs/*.stub" LogicalName="Larasharp.Framework.Console.Stubs.%(Filename).stub" />
+  </ItemGroup>
+</Project>

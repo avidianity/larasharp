@@ -1,5 +1,5 @@
 using FluentValidation;
-using Larasharp.Framework.Http.Routing;
+using Larasharp.Framework.Bootstrap;
 using Larasharp.Framework.OpenApi;
 using Larasharp.Framework.Validation;
 using Larasharp.Tests.Support.Http;

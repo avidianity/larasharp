@@ -4,7 +4,7 @@ using Larasharp.App.Routes;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Http;
 using Larasharp.Framework.Foundation.Contracts;
-using Larasharp.Framework.Http.Routing;
+using Larasharp.Framework.Bootstrap;
 using Larasharp.Framework.Logging;
 using Larasharp.Framework.OpenApi;
 using Larasharp.Framework.Validation;

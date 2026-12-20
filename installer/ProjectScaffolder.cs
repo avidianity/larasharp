@@ -1,0 +1,137 @@
+using System.Runtime.Versioning;
+using System.Security.AccessControl;
+using System.Security.Cryptography;
+using System.Security.Principal;
+
+namespace Larasharp.Installer;
+
+internal static class ProjectScaffolder
+{
+    private const string Prefix = "starter/";
+
+    public static (string TargetDirectory, string Namespace) ResolveTarget(string workingDirectory, string target)
+    {
+        var fullPath = target == "."
+            ? Path.GetFullPath(workingDirectory)
+            : Path.GetFullPath(Path.Combine(workingDirectory, target));
+        var rawName = Path.GetFileName(Path.TrimEndingDirectorySeparator(fullPath));
+        var ns = InstallerOptions.ToNamespace(rawName);
+        return (fullPath, ns);
+    }
+
+    public static async Task ScaffoldAsync(string targetDirectory, string appNamespace, InstallerOptions options)
+    {
+        if (Directory.Exists(targetDirectory) && Directory.EnumerateFileSystemEntries(targetDirectory).Any() && !options.Force)
+            throw new InvalidDataException($"Directory '{targetDirectory}' is not empty. Use --force to overwrite.");
+
+        Directory.CreateDirectory(targetDirectory);
+        var assembly = typeof(ProjectScaffolder).Assembly;
+        var resources = assembly.GetManifestResourceNames()
+            .Where(name => name.StartsWith(Prefix, StringComparison.Ordinal))
+            .OrderBy(name => name, StringComparer.Ordinal);
+
+        foreach (var resource in resources)
+        {
+            var relative = resource[Prefix.Length..].Replace('\\', '/');
+            using var stream = assembly.GetManifestResourceStream(resource)
+                ?? throw new InvalidDataException($"Missing embedded starter resource '{resource}'.");
+            using var reader = new StreamReader(stream);
+            var content = await reader.ReadToEndAsync().ConfigureAwait(false);
+            if (relative == ".env.example")
+                content = CustomizeEnv(content, appNamespace, options, generateKey: false);
+            else if (relative.EndsWith(".cs", StringComparison.Ordinal) || relative == "contract/openapi.json")
+                content = RewriteNamespaces(content, appNamespace);
+            await WriteFileAsync(targetDirectory, relative, content).ConfigureAwait(false);
+        }
+
+        await WriteProjectFilesAsync(targetDirectory, appNamespace, options).ConfigureAwait(false);
+    }
+
+    private static async Task WriteProjectFilesAsync(string targetDirectory, string ns, InstallerOptions options)
+    {
+        var envExample = await File.ReadAllTextAsync(Path.Combine(targetDirectory, ".env.example")).ConfigureAwait(false);
+        await WriteProtectedFileAsync(targetDirectory, ".env", CustomizeEnv(envExample, ns, options, generateKey: true)).ConfigureAwait(false);
+        await WriteFileAsync(targetDirectory, $"{ns}.slnx", ProjectTemplates.Solution(ns) + "\n").ConfigureAwait(false);
+        await WriteFileAsync(targetDirectory, "Directory.Build.props", ProjectTemplates.BuildProps() + "\n").ConfigureAwait(false);
+        await WriteFileAsync(targetDirectory, "Directory.Packages.props", ProjectTemplates.PackagesProps(options.FrameworkVersion) + "\n").ConfigureAwait(false);
+        await WriteFileAsync(targetDirectory, $"app/{ns}.App.csproj", ProjectTemplates.AppProject(ns) + "\n").ConfigureAwait(false);
+        await WriteFileAsync(targetDirectory, $"tests/{ns}.Tests.csproj", ProjectTemplates.TestsProject(ns) + "\n").ConfigureAwait(false);
+        await WriteFileAsync(targetDirectory, "tests/Support/Http/TestApi.cs", ProjectTemplates.TestApiHelper(ns) + "\n").ConfigureAwait(false);
+        await WriteFileAsync(targetDirectory, "tests/Feature/StarterTests.cs", ProjectTemplates.StarterTests(ns) + "\n").ConfigureAwait(false);
+        await WriteFileAsync(targetDirectory, ".gitignore", ProjectTemplates.GitIgnore() + "\n").ConfigureAwait(false);
+        await WriteFileAsync(targetDirectory, "README.md", ProjectTemplates.Readme(ns) + "\n").ConfigureAwait(false);
+        Directory.CreateDirectory(Path.Combine(targetDirectory, "database", "migrations"));
+        if (!string.IsNullOrWhiteSpace(options.Source))
+            await WriteFileAsync(targetDirectory, "NuGet.Config", ProjectTemplates.NuGetConfig(options.Source) + "\n").ConfigureAwait(false);
+    }
+
+    internal static string RewriteNamespaces(string content, string appNamespace) => content
+        .Replace("Larasharp.App", $"{appNamespace}.App", StringComparison.Ordinal)
+        .Replace("Larasharp.Tests", $"{appNamespace}.Tests", StringComparison.Ordinal);
+
+    internal static string CustomizeEnv(string template, string appNamespace, InstallerOptions options, bool generateKey)
+    {
+        var lines = new List<string>();
+        foreach (var raw in template.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n'))
+        {
+            if (options.Database == "none" && raw.StartsWith("DB_", StringComparison.Ordinal))
+                continue;
+            lines.Add(RewriteEnvLine(raw, appNamespace, options, generateKey));
+        }
+        return string.Join('\n', lines);
+    }
+
+    private static string RewriteEnvLine(string line, string appNamespace, InstallerOptions options, bool generateKey)
+    {
+        if (line.StartsWith("APP_NAME=", StringComparison.Ordinal))
+            return $"APP_NAME={appNamespace}";
+        if (line.StartsWith("CACHE_STORE=", StringComparison.Ordinal))
+            return $"CACHE_STORE={options.Cache}";
+        if (line.StartsWith("QUEUE_CONNECTION=", StringComparison.Ordinal))
+            return $"QUEUE_CONNECTION={options.Queue}";
+        if (line.StartsWith("MAIL_MAILER=", StringComparison.Ordinal))
+            return $"MAIL_MAILER={options.Mail}";
+        if (generateKey && line.StartsWith("FILESYSTEM_KEY=", StringComparison.Ordinal))
+            return $"FILESYSTEM_KEY={Convert.ToHexString(RandomNumberGenerator.GetBytes(32))}";
+        return line;
+    }
+
+    private static async Task WriteProtectedFileAsync(string root, string relative, string content)
+    {
+        var path = Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar));
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        if (File.Exists(path))
+            File.Delete(path);
+        using var stream = OperatingSystem.IsWindows()
+            ? OpenWindowsOwnerOnly(path)
+            : new FileStream(path, new FileStreamOptions
+            {
+                Mode = FileMode.CreateNew,
+                Access = FileAccess.Write,
+                Share = FileShare.None,
+                UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite,
+            });
+        using var writer = new StreamWriter(stream);
+        await writer.WriteAsync(content).ConfigureAwait(false);
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static FileStream OpenWindowsOwnerOnly(string path)
+    {
+        using var identity = WindowsIdentity.GetCurrent();
+        var user = identity.User ?? throw new UnauthorizedAccessException("Unable to determine current Windows user.");
+        var security = new FileSecurity();
+        security.SetOwner(user);
+        security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+        security.ResetAccessRule(new FileSystemAccessRule(user, FileSystemRights.FullControl, AccessControlType.Allow));
+        return FileSystemAclExtensions.Create(new FileInfo(path), FileMode.CreateNew, FileSystemRights.Write,
+            FileShare.None, 4096, FileOptions.None, security);
+    }
+
+    private static async Task WriteFileAsync(string root, string relative, string content)
+    {
+        var path = Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar));
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        await File.WriteAllTextAsync(path, content).ConfigureAwait(false);
+    }
+}

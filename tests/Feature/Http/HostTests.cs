@@ -1,6 +1,6 @@
 using Larasharp.App.Bootstrap;
 using Larasharp.Tests.Support.Http;
-using Larasharp.Framework.Http.Routing;
+using Larasharp.Framework.Bootstrap;
 using Larasharp.Framework.Support;
 using System.Net;
 using Xunit;

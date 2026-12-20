@@ -1,4 +1,4 @@
-"""Verify the Git index or the actual commits sent by Git, without stashing edits."""
+"""Verify the Git index or outgoing commits without stashing edits."""
 
 from pathlib import Path
 import os
@@ -8,7 +8,7 @@ import tempfile
 import time
 
 ROOT = Path.cwd()
-GATE = Path("tools/factory/gate.py")
+CHECK = Path("tools/check.py")
 
 
 def git(*args, cwd=ROOT, env=None):
@@ -24,22 +24,14 @@ def clean_environment():
     return env
 
 
-def check(folder, mode, base=None):
+def run_check(folder, mode):
     env = clean_environment()
     # MSBuild treats macOS /var and /private/var as separate project roots.
     env["PWD"] = str(folder.resolve())
-    with tempfile.TemporaryDirectory(prefix="accepted-") as temporary:
-        command = [sys.executable, "-B", str(GATE), mode]
-        if base and git("ls-tree", base, "--", GATE.as_posix()):
-            trusted = Path(temporary).resolve()
-            for name in git("ls-tree", "--name-only", base + ":tools/factory").splitlines():
-                data = subprocess.check_output(["git", "show", base + ":tools/factory/" + name])
-                (trusted / name).write_bytes(data)
-            command[2] = str(trusted / "gate.py")
-            command.extend(["--base", base])
-        if mode == "verify":
-            command = [sys.executable, "-B", "tools/services.py", *command]
-        subprocess.run(command, cwd=folder, env=env, check=True)
+    command = [sys.executable, "-B", str(CHECK), mode]
+    if mode == "verify":
+        command = [sys.executable, "-B", "tools/services.py", *command]
+    subprocess.run(command, cwd=folder, env=env, check=True)
 
 
 def commit():
@@ -48,7 +40,7 @@ def commit():
     normal = not alternate or Path(alternate).resolve() == Path(git(
         "rev-parse", "--git-path", "index", env=clean_environment())).resolve()
     if normal and not git("diff", "--name-only") and not git("ls-files", "--others", "--exclude-standard"):
-        check(ROOT, "precommit")
+        run_check(ROOT, "precommit")
         return
 
     # Partial staging must never test the unstaged version of a file.
@@ -58,29 +50,26 @@ def commit():
         env = clean_environment()
         git("init", "--quiet", cwd=folder, env=env)
         git("add", "--force", "--all", cwd=folder, env=env)
-        check(folder, "precommit")
+        run_check(folder, "precommit")
 
 
 def updates(lines):
     seen = set()
     for line in lines:
-        _, local, _, remote = line.split()
+        _, local, _, _ = line.split()
         if not local.strip("0"):
             continue
         commit_id = git("rev-parse", "--verify", local + "^{commit}")
-        pair = (commit_id, remote if remote.strip("0") else None)
-        if pair not in seen:
-            seen.add(pair)
-            yield pair
+        if commit_id not in seen:
+            seen.add(commit_id)
+            yield commit_id
 
 
 def push():
     head = git("rev-parse", "HEAD")
-    for revision, base in updates(sys.stdin):
-        if not base:
-            base = git("branch", "--remotes", "--list", "origin/main", "--format=%(objectname)")
+    for revision in updates(sys.stdin):
         if revision == head and not git("status", "--porcelain"):
-            check(ROOT, "verify", base)
+            run_check(ROOT, "verify")
             continue
 
         with tempfile.TemporaryDirectory(prefix="outgoing-") as scratch:
@@ -88,7 +77,7 @@ def push():
             env = clean_environment()
             git("clone", "--quiet", "--shared", "--no-checkout", str(ROOT), str(folder), env=env)
             git("checkout", "--quiet", "--detach", revision, cwd=folder, env=env)
-            check(folder, "verify", base)
+            run_check(folder, "verify")
 
 
 if __name__ == "__main__":

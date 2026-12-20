@@ -13,6 +13,7 @@ public sealed class CacheFake : ICacheDriver
 
     public async Task<string?> ExecuteAsync(CacheOperation operation)
     {
+        ArgumentNullException.ThrowIfNull(operation);
         var result = await cache.ExecuteAsync(operation).ConfigureAwait(false);
         if (operation.Verb is "put" or "forget")
             requests.Enqueue(operation);

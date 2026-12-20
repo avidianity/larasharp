@@ -1,10 +1,8 @@
-using Larasharp.Framework.Http.Exceptions;
-using Larasharp.Framework.Pagination;
-using Larasharp.Framework.Http.Routing;
-using Larasharp.Framework.OpenApi;
-using FluentValidation;
-using Microsoft.AspNetCore.Mvc.Controllers;
+using Larasharp.Framework.Http.Contracts;
 using Larasharp.Framework.Http.Controllers;
+using Larasharp.Framework.Http.Exceptions;
+using Larasharp.Framework.Http.Routing;
+using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
 
@@ -12,31 +10,29 @@ namespace Larasharp.Framework.Http.Middleware;
 
 /// <summary>
 /// Checks the application before the server listens: every message key exists, every route has a known limiter
-/// and validators for its inputs, and every dependency check passes. Any failure stops startup.
+/// and registered startup checks pass, and every dependency check passes. Any failure stops startup.
 /// </summary>
 internal sealed class Preflight(
     MessageCatalog messages,
     IServiceScopeFactory scopes,
     HealthCheckService checks,
-    IOptions<HttpOptions> options) : IHostedLifecycleService
+    IOptions<HttpOptions> options,
+    IEnumerable<IPreflightCheck> preflightChecks) : IHostedLifecycleService
 {
     internal IEndpointRouteBuilder? Routes { get; set; }
 
-    /// <summary>Every <c>lang/en</c> key the framework itself uses.</summary>
+    /// <summary>Every HTTP <c>lang/en</c> key the framework itself uses.</summary>
     public static IEnumerable<string> RequiredKeys =>
     [
         .. ErrorCodes.All.Select(ErrorCodes.MessageKey),
-        .. ContractIssueKinds.All.Select(ContractIssueKinds.MessageKey),
         ErrorRenderer.SummaryOneKey, ErrorRenderer.SummaryManyKey,
         ErrorTranslation.InvalidTypeKey, ErrorTranslation.UnknownFieldKey, ErrorTranslation.InvalidJsonKey,
-        "http-validation.NotNullValidator",
-        PageQuery.PerPageKey, PageQuery.CursorKey, IdempotencyMiddleware.RequiredKey, IdempotencyMiddleware.TooLongKey,
-        "http.contract_usage", "http.contract_written", "http.contract_stale", "http.contract_passed",
+        IdempotencyMiddleware.RequiredKey, IdempotencyMiddleware.TooLongKey,
     ];
 
     public async Task StartingAsync(CancellationToken cancellationToken)
     {
-        messages.Require(RequiredKeys);
+        messages.Require(RequiredKeys.Concat(preflightChecks.SelectMany(check => check.RequiredKeys)));
         ValidateRateLimits(options.Value);
 
         var routes = Routes ?? throw new InvalidOperationException("The HTTP kernel has not configured routing.");
@@ -51,11 +47,8 @@ internal sealed class Preflight(
 
         var scope = scopes.CreateAsyncScope();
         await using var lifetime = scope.ConfigureAwait(false);
-        var validators = scope.ServiceProvider.GetServices<IValidator>();
-        foreach (var component in validators.SelectMany(validator => validator.CreateDescriptor().Rules).SelectMany(rule => rule.Components))
-        {
-            component.GetUnformattedErrorMessage();
-        }
+        foreach (var check in preflightChecks)
+            await check.CheckAsync(scope.ServiceProvider, cancellationToken).ConfigureAwait(false);
 
         var (healthy, report) = await ReadinessCheck.CheckAsync(checks, options.Value, cancellationToken).ConfigureAwait(false);
         if (!healthy)

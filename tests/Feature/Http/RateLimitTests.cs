@@ -124,7 +124,7 @@ public sealed class RateLimitTests
     [Fact]
     public async Task MissingDefaultApiLimiterFailsFastAtPreflight()
     {
-        var setup = new Larasharp.Framework.Http.Routing.ApplicationBuilderOptions
+        var setup = new Larasharp.Framework.Bootstrap.ApplicationBuilderOptions
         {
             Options = options => options.RateLimits.Remove(HttpOptions.DefaultLimiter),
             Services = TestRoutes.Controllers(),
@@ -138,7 +138,7 @@ public sealed class RateLimitTests
     [InlineData(-5)]
     public async Task NonPositiveRateLimitFailsFastAtPreflight(int limit)
     {
-        var setup = new Larasharp.Framework.Http.Routing.ApplicationBuilderOptions
+        var setup = new Larasharp.Framework.Bootstrap.ApplicationBuilderOptions
         {
             Options = options => options.RateLimits[HttpOptions.DefaultLimiter] = limit,
             Services = TestRoutes.Controllers(),

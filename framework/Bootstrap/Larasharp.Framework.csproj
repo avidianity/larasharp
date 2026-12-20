@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Larasharp.Framework</PackageId>
+    <AssemblyName>Larasharp.Framework</AssemblyName>
+    <RootNamespace>Larasharp.Framework.Bootstrap</RootNamespace>
+    <Description>The complete Larasharp web and console framework for .NET, bundling all runtime modules and service bootstrap.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Support/Larasharp.Support.csproj" />
+    <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
+    <ProjectReference Include="../Authorization/Larasharp.Authorization.csproj" />
+    <ProjectReference Include="../Configuration/Larasharp.Configuration.csproj" />
+    <ProjectReference Include="../Database/Larasharp.Database.csproj" />
+    <ProjectReference Include="../Cache/Larasharp.Cache.csproj" />
+    <ProjectReference Include="../Filesystem/Larasharp.Filesystem.csproj" />
+    <ProjectReference Include="../Telemetry/Larasharp.Telemetry.csproj" />
+    <ProjectReference Include="../Logging/Larasharp.Logging.csproj" />
+    <ProjectReference Include="../Queue/Larasharp.Queue.csproj" />
+    <ProjectReference Include="../Events/Larasharp.Events.csproj" />
+    <ProjectReference Include="../Scheduling/Larasharp.Scheduling.csproj" />
+    <ProjectReference Include="../Mail/Larasharp.Mail.csproj" />
+    <ProjectReference Include="../Notifications/Larasharp.Notifications.csproj" />
+    <ProjectReference Include="../Console/Larasharp.Console.csproj" />
+    <ProjectReference Include="../Http/Larasharp.Http.csproj" />
+    <ProjectReference Include="../Redis/Larasharp.Redis.csproj" />
+    <ProjectReference Include="../Pagination/Larasharp.Pagination.csproj" />
+    <ProjectReference Include="../Validation/Larasharp.Validation.csproj" />
+    <ProjectReference Include="../OpenApi/Larasharp.OpenApi.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Larasharp.Scheduling</PackageId>
+    <AssemblyName>Larasharp.Scheduling</AssemblyName>
+    <RootNamespace>Larasharp.Framework.Scheduling</RootNamespace>
+    <Description>UTC cron scheduling with single-server and overlap locks for Larasharp.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
+    <ProjectReference Include="../Queue/Larasharp.Queue.csproj" />
+    <InternalsVisibleTo Include="Larasharp.Console" />
+    <InternalsVisibleTo Include="Larasharp.Framework" />
+  </ItemGroup>
+</Project>

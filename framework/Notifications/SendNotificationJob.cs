@@ -40,6 +40,7 @@ public sealed class SendNotificationJob : Job
     /// <inheritdoc />
     protected internal override DateTimeOffset? RetryUntil(DateTimeOffset now, JobRegistry registry)
     {
+        ArgumentNullException.ThrowIfNull(registry);
         var notification = Instance ?? (Notification)registry.Deserialize(Notification, Data);
         return notification.RetryUntil(now);
     }

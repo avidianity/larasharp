@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Larasharp.Http</PackageId>
+    <AssemblyName>Larasharp.Http</AssemblyName>
+    <RootNamespace>Larasharp.Framework.Http</RootNamespace>
+    <Description>Controller-first HTTP kernel, error rendering, rate limiting, idempotency, and preflight checks for Larasharp.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Authorization/Larasharp.Authorization.csproj" />
+    <ProjectReference Include="../Configuration/Larasharp.Configuration.csproj" />
+    <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
+    <ProjectReference Include="../Queue/Larasharp.Queue.csproj" />
+    <PackageReference Include="StackExchange.Redis" />
+    <InternalsVisibleTo Include="Larasharp.Pagination" />
+    <InternalsVisibleTo Include="Larasharp.Validation" />
+    <InternalsVisibleTo Include="Larasharp.OpenApi" />
+    <InternalsVisibleTo Include="Larasharp.Redis" />
+    <InternalsVisibleTo Include="Larasharp.Framework" />
+  </ItemGroup>
+</Project>

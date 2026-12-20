@@ -1,63 +1,30 @@
-# Check a release
+# Publishing releases
 
-Run these commands from the repository root with the pinned .NET SDK and Git.
-Fetch full history and all tags before deriving a version.
-Use a trusted checkout with no deployment credentials.
-The patch command runs code from the selected revision.
+Larasharp publishes 22 modular `Larasharp.*` library packages (with `.snupkg` symbols and SourceLink) and the `Larasharp.Installer` global .NET CLI tool to NuGet.org.
 
-```sh
-dotnet restore tools/release --locked-mode
-dotnet run --no-restore --project tools/release -- self-test
-dotnet run --no-restore --project tools/release -- version
-```
+## One-time NuGet.org Trusted Publishing setup
 
-The version starts at the highest reachable canonical tag such as `v1.2.3`, or at `v0.0.0` without tags.
-A tagged tip keeps its version.
-A breaking header such as `fix!:` or a `BREAKING CHANGE:` footer increments the major version.
-Otherwise a `feat:` or `feat(scope):` commit increments the minor version.
-Other changes increment the patch version.
-Only the largest increment applies.
+1. Sign in to NuGet.org and open **Trusted Publishing** from your profile menu.
+2. Add a policy for repository `avidianity/larasharp`, workflow `release.yml`, and package prefix `Larasharp.*`.
+3. Add repository variable `NUGET_USER` in GitHub Settings -> Secrets and variables -> Actions -> Variables with your NuGet.org username (not email).
 
-## Build a local image
+No static NuGet API key secret is needed.
+GitHub Actions exchanges a short-lived OIDC token via `NuGet/login@v1` immediately before pushing packages.
 
-Use Docker with Linux containers on Linux, macOS or Windows.
-Choose a lowercase local repository name and a clean checkout.
+## Cut a release
+
+Ensure `main` is green and clean, then create and push a SemVer tag:
 
 ```sh
-dotnet run --no-restore --project tools/release -- image sample-api
-docker run --rm --mount type=bind,source=/absolute/path/to/.env,target=/app/.env,readonly --cpus 1 --memory 256m -p 127.0.0.1:8080:8080 sample-api:v1.2.3 serve
+git tag -s v0.1.0 -m "Release v0.1.0"
+git push origin v0.1.0
 ```
 
-Replace the example image reference with the printed name.
-Use the absolute path to a private configuration file readable by the container's `app` user.
-Mount it read-only at `/app/.env` with mode `0600` or `0400`.
-Mount persistent storage at `/app/storage` if local files must survive container replacement.
-The command checks for an existing local tag before building and runs the host's command list.
-Serialize builds on a shared daemon because the local check cannot prevent concurrent writes.
-The image defaults to `serve` and accepts other registered host commands as arguments.
-Inspect the application version header on any HTTP response, including a 404.
-The Docker context admits project sources, lock files, build settings and English resources.
-Keep credentials out of those files and supply runtime configuration separately.
-CI builds locally after all three operating systems pass.
-It never publishes or deploys.
+`.github/workflows/release.yml` automatically:
 
-## Patch a supported line
+1. Runs the complete `.github/workflows/ci.yml` gate (checks, cross-platform tests, full integration suite, >90% per-module coverage and installer E2E).
+2. Packs all 22 library packages and `Larasharp.Installer` at the tag version (`0.1.0`) and runs the installer end-to-end smoke test against the exact release artifacts.
+3. Authenticates to NuGet.org using OIDC Trusted Publishing and pushes all `.nupkg` and `.snupkg` packages with `--skip-duplicate`.
+4. Computes `SHA256SUMS.txt` and publishes a GitHub Release with all package artifacts and auto-generated release notes.
 
-Update the local `main` branch first.
-Review the fix for compatibility and additive migrations.
-Use the latest tag on the target major and minor line.
-
-```sh
-dotnet run --no-restore --project tools/release -- release:patch abc1234 --from=v1.2.3
-```
-
-Replace `abc1234` with a nonbreaking `fix:` commit reachable from local `main`.
-The command cherry-picks the fix into a temporary detached worktree.
-It restores locked dependencies, builds the old solution and runs its test executable.
-After cleanup it creates the local tag `v1.2.4` only on success.
-It never moves an existing tag, checks out another branch in your workspace or pushes.
-
-Published applications include the contract snapshot and the non-secret environment example.
-Run commands from the publish directory and supply a private `.env` at runtime.
-The published CLI supports `contract:check` and omits source generators, `env:init` and `contract:generate`.
-Run those commands from the project checkout.
+You can also run a dry-run verification via `workflow_dispatch` with `publish_nuget=false`.

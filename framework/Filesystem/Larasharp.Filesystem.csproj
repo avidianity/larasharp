@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Larasharp.Filesystem</PackageId>
+    <AssemblyName>Larasharp.Filesystem</AssemblyName>
+    <RootNamespace>Larasharp.Framework.Filesystem</RootNamespace>
+    <Description>Local, memory, and Azure Blob storage disks with signed downloads for Larasharp.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Configuration/Larasharp.Configuration.csproj" />
+    <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
+    <ProjectReference Include="../Support/Larasharp.Support.csproj" />
+    <PackageReference Include="Azure.Storage.Blobs" />
+    <InternalsVisibleTo Include="Larasharp.Testing" />
+    <InternalsVisibleTo Include="Larasharp.Framework" />
+  </ItemGroup>
+</Project>

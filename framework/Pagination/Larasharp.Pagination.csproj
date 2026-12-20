@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Larasharp.Pagination</PackageId>
+    <AssemblyName>Larasharp.Pagination</AssemblyName>
+    <RootNamespace>Larasharp.Framework.Pagination</RootNamespace>
+    <Description>Cursor-based pagination primitives and ASP.NET Core query binding for Larasharp.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Http/Larasharp.Http.csproj" />
+    <InternalsVisibleTo Include="Larasharp.Validation" />
+    <InternalsVisibleTo Include="Larasharp.OpenApi" />
+    <InternalsVisibleTo Include="Larasharp.Framework" />
+  </ItemGroup>
+</Project>

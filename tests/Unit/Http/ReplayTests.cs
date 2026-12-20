@@ -78,7 +78,7 @@ public sealed class ReplayTests
     [Fact]
     public async Task NonHttpExceptionsCompleteIdempotentClaimsInsteadOfWedgingThem()
     {
-        var setup = new Larasharp.Framework.Http.Routing.ApplicationBuilderOptions
+        var setup = new Larasharp.Framework.Bootstrap.ApplicationBuilderOptions
         {
             Options = options => options.IdempotencyWait = TimeSpan.FromMilliseconds(100),
             Services = TestRoutes.Controllers(typeof(FailureController)),

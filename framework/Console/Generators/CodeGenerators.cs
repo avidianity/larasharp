@@ -35,10 +35,13 @@ internal static class CodeGenerators
             {
                 foreach (var parameter in parts.Skip(1))
                     Validate(args.Get(parameter[1..^1])!);
-                var files = generator.Render(args).ToList();
+                var (appNamespace, testNamespace) = ProjectRoot.Namespaces(root);
+                var files = generator is StubGenerator stub
+                    ? stub.Render(args, appNamespace, testNamespace).ToList()
+                    : generator.Render(args).ToList();
                 if (generator != ModuleProvider && args.Get("module") is not null)
                 {
-                    var provider = ModuleProvider.Render(args).Single();
+                    var provider = ModuleProvider.Render(args, appNamespace, testNamespace).Single();
                     if (!File.Exists(Path.Combine(root, provider.RelativePath)))
                         files.Insert(0, provider);
                 }

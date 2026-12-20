@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Larasharp.Queue</PackageId>
+    <AssemblyName>Larasharp.Queue</AssemblyName>
+    <RootNamespace>Larasharp.Framework.Queue</RootNamespace>
+    <Description>PostgreSQL, Redis, sync, and null job queues with workers, retries, unique locks, chains, and batches for Larasharp.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Configuration/Larasharp.Configuration.csproj" />
+    <ProjectReference Include="../Database/Larasharp.Database.csproj" />
+    <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
+    <ProjectReference Include="../Support/Larasharp.Support.csproj" />
+    <PackageReference Include="Npgsql" />
+    <PackageReference Include="StackExchange.Redis" />
+    <InternalsVisibleTo Include="Larasharp.Events" />
+    <InternalsVisibleTo Include="Larasharp.Scheduling" />
+    <InternalsVisibleTo Include="Larasharp.Console" />
+    <InternalsVisibleTo Include="Larasharp.Notifications" />
+    <InternalsVisibleTo Include="Larasharp.Http" />
+    <InternalsVisibleTo Include="Larasharp.Testing" />
+    <InternalsVisibleTo Include="Larasharp.Framework" />
+    <EmbeddedResource Include="Sql/*.sql" LogicalName="Larasharp.Framework.Queue.%(Filename).sql" />
+    <EmbeddedResource Include="Lua/*.lua" LogicalName="Larasharp.Framework.Queue.%(Filename).lua" />
+  </ItemGroup>
+</Project>

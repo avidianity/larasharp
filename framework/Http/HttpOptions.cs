@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Security.Claims;
 
 namespace Larasharp.Framework.Http;
@@ -8,7 +9,7 @@ public sealed class HttpOptions
     public const string DefaultLimiter = "api";
 
     /// <summary>The build version reported in health, headers and published contracts.</summary>
-    public string BuildVersion { get; set; } = typeof(HttpOptions).Assembly.GetName().Version!.ToString(3);
+    public string BuildVersion { get; set; } = (Assembly.GetEntryAssembly()?.GetName().Version ?? typeof(HttpOptions).Assembly.GetName().Version!).ToString(3);
 
     /// <summary>The response header that carries <see cref="BuildVersion"/>.</summary>
     public string VersionHeader { get; set; } = "Larasharp-Version";

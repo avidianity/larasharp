@@ -19,20 +19,25 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
         with:
           global-json-file: global.json
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.13'
       - name: Check upstream releases
         run: |
           npm install --prefix "$RUNNER_TEMP/bot" --ignore-scripts --no-audit --no-fund renovate@45.44.0
           export PATH="$RUNNER_TEMP/bot/node_modules/.bin:$PATH"
           renovate-config-validator --strict --no-global renovate.json
           renovate --platform=local --report-type=file --report-path="$RUNNER_TEMP/report.json"
-          python3 -B tools/factory/dependencies.py "$RUNNER_TEMP/report.json" >> "$GITHUB_STEP_SUMMARY"
+          python3 -B tools/dependencies.py "$RUNNER_TEMP/report.json" >> "$GITHUB_STEP_SUMMARY"
+      - name: Audit vulnerable and deprecated packages
+        run: |
+          dotnet restore --force-evaluate
+          python3 -B tools/check.py vulnerabilities
+          dotnet package list --deprecated --include-transitive >> "$GITHUB_STEP_SUMMARY"
       - run: python3 -B tools/install_checks.py
       - name: Test candidate versions in this checkout only
         run: |
-          dotnet restore --force-evaluate
-          # Factory verifies a clean commit. This runner has read-only repository access.
-          git add -u -- Directory.Packages.props app/packages.lock.json framework/packages.lock.json tests/packages.lock.json
-          if ! git diff --cached --quiet; then
-            git -c user.name=CI -c user.email=ci@localhost commit -m "Test weekly dependency candidates"
-          fi
-          python3 -B tools/services.py python3 -B tools/factory/gate.py verify
+          dotnet build --no-restore
+          codeint check --ignore-baseline --format text
+          python3 -B tools/services.py dotnet run --no-build --project tests
+          python3 -B tools/verify_packages.py

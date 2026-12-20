@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Larasharp.Configuration</PackageId>
+    <AssemblyName>Larasharp.Configuration</AssemblyName>
+    <RootNamespace>Larasharp.Framework.Configuration</RootNamespace>
+    <Description>Environment loading, secret-masked options, and strict configuration validation for Larasharp.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
+    <ProjectReference Include="../Support/Larasharp.Support.csproj" />
+    <PackageReference Include="dotenv.net" />
+    <InternalsVisibleTo Include="Larasharp.Cache" />
+    <InternalsVisibleTo Include="Larasharp.Database" />
+    <InternalsVisibleTo Include="Larasharp.Filesystem" />
+    <InternalsVisibleTo Include="Larasharp.Http" />
+    <InternalsVisibleTo Include="Larasharp.Logging" />
+    <InternalsVisibleTo Include="Larasharp.Mail" />
+    <InternalsVisibleTo Include="Larasharp.Notifications" />
+    <InternalsVisibleTo Include="Larasharp.Queue" />
+    <InternalsVisibleTo Include="Larasharp.Redis" />
+    <InternalsVisibleTo Include="Larasharp.Telemetry" />
+    <InternalsVisibleTo Include="Larasharp.Framework" />
+  </ItemGroup>
+</Project>

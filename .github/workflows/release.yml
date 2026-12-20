@@ -1,0 +1,85 @@
+name: Release
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: SemVer package version to publish (e.g. 0.1.0)
+        required: true
+        type: string
+      publish_nuget:
+        description: Push packages to NuGet.org via OIDC Trusted Publishing
+        required: false
+        default: true
+        type: boolean
+permissions:
+  contents: read
+jobs:
+  verify:
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: [verify]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.13'
+      - name: Resolve release version
+        id: version
+        env:
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if [ -n "$INPUT_VERSION" ]; then
+            ver="$INPUT_VERSION"
+          else
+            ver="${REF_NAME#v}"
+          fi
+          if ! [[ "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "Invalid SemVer version: $ver" >&2
+            exit 1
+          fi
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
+          echo "tag=v$ver" >> "$GITHUB_OUTPUT"
+      - name: Restore, pack, and verify release packages
+        run: |
+          dotnet restore --locked-mode
+          python -B tools/verify_packages.py --version "${{ steps.version.outputs.version }}" --output "$RUNNER_TEMP/packages"
+          (cd "$RUNNER_TEMP/packages" && sha256sum *.nupkg *.snupkg > SHA256SUMS.txt)
+      - name: Log in to NuGet.org (OIDC)
+        if: ${{ github.event_name == 'push' || inputs.publish_nuget }}
+        id: nuget_login
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        with:
+          user: ${{ vars.NUGET_USER || secrets.NUGET_USER }}
+      - name: Push packages and symbols to NuGet.org
+        if: ${{ github.event_name == 'push' || inputs.publish_nuget }}
+        run: |
+          dotnet nuget push "$RUNNER_TEMP/packages/*.nupkg" \
+            --api-key "${{ steps.nuget_login.outputs.NUGET_API_KEY }}" \
+            --source https://api.nuget.org/v3/index.json \
+            --skip-duplicate
+      - name: Publish GitHub Release
+        if: ${{ github.event_name == 'push' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ steps.version.outputs.tag }}" \
+            "$RUNNER_TEMP/packages"/*.nupkg \
+            "$RUNNER_TEMP/packages"/*.snupkg \
+            "$RUNNER_TEMP/packages/SHA256SUMS.txt" \
+            --title "Larasharp ${{ steps.version.outputs.tag }}" \
+            --generate-notes

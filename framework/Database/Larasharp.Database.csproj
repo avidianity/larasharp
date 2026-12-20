@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Larasharp.Database</PackageId>
+    <AssemblyName>Larasharp.Database</AssemblyName>
+    <RootNamespace>Larasharp.Framework.Database</RootNamespace>
+    <Description>Transactional PostgreSQL sessions, audit context, migrations, and seeding for Larasharp.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Configuration/Larasharp.Configuration.csproj" />
+    <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
+    <ProjectReference Include="../Support/Larasharp.Support.csproj" />
+    <PackageReference Include="Dapper" />
+    <PackageReference Include="Npgsql" />
+    <InternalsVisibleTo Include="Larasharp.Queue" />
+    <InternalsVisibleTo Include="Larasharp.Events" />
+    <InternalsVisibleTo Include="Larasharp.Testing" />
+    <InternalsVisibleTo Include="Larasharp.Framework" />
+    <Content Include="../../database/**/*.sql" Link="database/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Pack="true" PackagePath="content/database/%(RecursiveDir)%(Filename)%(Extension)" />
+    <None Include="buildTransitive/Larasharp.Database.props" Pack="true" PackagePath="buildTransitive/Larasharp.Database.props" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Larasharp.Authorization</PackageId>
+    <AssemblyName>Larasharp.Authorization</AssemblyName>
+    <RootNamespace>Larasharp.Framework.Authorization</RootNamespace>
+    <Description>Permission grants and resource policy authorization for Larasharp.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
+    <InternalsVisibleTo Include="Larasharp.Http" />
+    <InternalsVisibleTo Include="Larasharp.Logging" />
+    <InternalsVisibleTo Include="Larasharp.Framework" />
+  </ItemGroup>
+</Project>

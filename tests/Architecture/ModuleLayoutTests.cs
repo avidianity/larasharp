@@ -15,7 +15,7 @@ public sealed class ModuleLayoutTests
     [Fact]
     public void ContractsAndProvidersHaveDedicatedLocations()
     {
-        var types = typeof(IModule).Assembly.GetTypes().Where(type => !type.IsNested
+        var types = ExtensionTests.LoadFrameworkAssemblies().SelectMany(assembly => assembly.GetTypes()).Where(type => !type.IsNested
             && type.Namespace?.StartsWith(Framework, StringComparison.Ordinal) == true);
         foreach (var type in types)
         {
@@ -74,8 +74,9 @@ public sealed class ModuleLayoutTests
 
     private static void CheckImplementations<T>(string folder)
     {
-        var types = typeof(T).Assembly.GetTypes().Where(type => !type.IsAbstract && type.IsAssignableTo(typeof(T))
-            && type.Namespace != Framework + "Testing");
+        var types = ExtensionTests.LoadFrameworkAssemblies().SelectMany(assembly => assembly.GetTypes())
+            .Where(type => !type.IsAbstract && type.IsAssignableTo(typeof(T))
+                && type.Namespace != Framework + "Testing");
         Assert.NotEmpty(types);
         Assert.All(types, type => Assert.Equal(Framework + folder, type.Namespace));
     }

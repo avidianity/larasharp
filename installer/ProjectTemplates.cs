@@ -1,0 +1,197 @@
+namespace Larasharp.Installer;
+
+internal static class ProjectTemplates
+{
+    public static string Solution(string name) =>
+        $"""
+        <Solution>
+          <Project Path="app/{name}.App.csproj" />
+          <Project Path="tests/{name}.Tests.csproj" />
+        </Solution>
+        """;
+
+    public static string BuildProps() =>
+        """
+        <Project>
+          <PropertyGroup>
+            <TargetFramework>net11.0</TargetFramework>
+            <DefaultItemExcludes>$(DefaultItemExcludes);**/bin/**;**/obj/**</DefaultItemExcludes>
+            <Nullable>enable</Nullable>
+            <ImplicitUsings>enable</ImplicitUsings>
+            <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+            <AnalysisLevel>latest-all</AnalysisLevel>
+          </PropertyGroup>
+        </Project>
+        """;
+
+    public static string PackagesProps(string frameworkVersion) =>
+        $"""
+        <Project>
+          <PropertyGroup>
+            <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+          </PropertyGroup>
+          <ItemGroup>
+            <PackageVersion Include="Larasharp.Framework" Version="{frameworkVersion}" />
+            <PackageVersion Include="Larasharp.Testing" Version="{frameworkVersion}" />
+            <PackageVersion Include="xunit.v3" Version="4.0.4" />
+          </ItemGroup>
+        </Project>
+        """;
+
+    public static string AppProject(string name) =>
+        $"""
+        <Project Sdk="Microsoft.NET.Sdk.Web">
+          <PropertyGroup>
+            <RootNamespace>{name}.App</RootNamespace>
+            <UseAppHost>false</UseAppHost>
+          </PropertyGroup>
+          <ItemGroup>
+            <Compile Include="../bootstrap/**/*.cs" Link="Bootstrap/%(RecursiveDir)%(Filename)%(Extension)" />
+            <Compile Include="../config/**/*.cs" Link="Config/%(RecursiveDir)%(Filename)%(Extension)" />
+            <Compile Include="../routes/**/*.cs" Link="Routes/%(RecursiveDir)%(Filename)%(Extension)" />
+            <InternalsVisibleTo Include="{name}.Tests" />
+            <PackageReference Include="Larasharp.Framework" />
+            <Content Include="../.env.example" Link=".env.example" CopyToPublishDirectory="PreserveNewest" />
+            <Content Include="../contract/*.json" Link="contract/%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+            <Content Include="../lang/en/*.*" Link="lang/en/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+          </ItemGroup>
+        </Project>
+        """;
+
+    public static string TestsProject(string name) =>
+        $"""
+        <Project Sdk="Microsoft.NET.Sdk">
+          <PropertyGroup>
+            <OutputType>Exe</OutputType>
+            <RootNamespace>{name}.Tests</RootNamespace>
+          </PropertyGroup>
+          <ItemGroup>
+            <FrameworkReference Include="Microsoft.AspNetCore.App" />
+            <PackageReference Include="xunit.v3" />
+            <PackageReference Include="Larasharp.Testing" />
+            <ProjectReference Include="../app/{name}.App.csproj" />
+            <Using Include="Microsoft.AspNetCore.Builder" />
+            <Using Include="Microsoft.AspNetCore.Http" />
+            <Using Include="Microsoft.AspNetCore.Routing" />
+            <Using Include="Microsoft.Extensions.DependencyInjection" />
+            <Using Include="Microsoft.Extensions.Logging" />
+            <Content Include="../contract/*.json" Link="contract/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+          </ItemGroup>
+        </Project>
+        """;
+
+    public static string TestApiHelper(string name) =>
+        $$"""
+        using {{name}}.App.Bootstrap;
+        using Larasharp.Framework.Bootstrap;
+        using Xunit;
+
+        namespace {{name}}.Tests.Support.Http;
+
+        internal static class TestApi
+        {
+            public static CancellationToken Cancellation => TestContext.Current.CancellationToken;
+
+            public static WebApplication Create(ApplicationBuilderOptions? setup = null, string environment = "Testing")
+            {
+                var app = Application.Create(["--environment", environment, "--Logging:Console:LogLevel:Default=None"],
+                    setup ?? new ApplicationBuilderOptions());
+                app.Urls.Add("http://127.0.0.1:0");
+                return app;
+            }
+
+            public static async Task<HttpClient> StartClientAsync(this WebApplication app)
+            {
+                ArgumentNullException.ThrowIfNull(app);
+                await app.StartAsync(Cancellation).ConfigureAwait(false);
+                return new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+            }
+
+            public static Task<HttpResponseMessage> GetPathAsync(this HttpClient client, string path) =>
+                client.GetAsync(new Uri(path, UriKind.Relative), Cancellation);
+        }
+        """;
+
+    public static string StarterTests(string name) =>
+        $$"""
+        using {{name}}.App.Console;
+        using {{name}}.Tests.Support.Http;
+        using Larasharp.Framework.Console;
+        using System.Net;
+        using Xunit;
+
+        namespace {{name}}.Tests.Feature;
+
+        public sealed class StarterTests
+        {
+            [Fact]
+            public async Task UnknownRouteReturnsStructuredNotFound()
+            {
+                await using var app = TestApi.Create();
+                using var client = await app.StartClientAsync();
+                using var response = await client.GetPathAsync("/missing");
+                Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+            }
+
+            [Fact]
+            public async Task ConsoleKernelListsBuiltInCommands()
+            {
+                var kernel = new ConsoleKernel(AppContext.BaseDirectory);
+                using var output = new StringWriter();
+                using var error = new StringWriter();
+                Assert.Equal(0, await kernel.RunAsync(["list"], output, error));
+                Assert.Contains("serve", output.ToString(), StringComparison.Ordinal);
+                Assert.Empty(error.ToString());
+            }
+
+            [Fact]
+            public async Task AboutCommandReportsApplicationName()
+            {
+                var root = ProjectRoot.Find(AppContext.BaseDirectory);
+                var kernel = new ConsoleKernel(root);
+                using var output = new StringWriter();
+                using var error = new StringWriter();
+                Assert.Equal(0, await kernel.RunAsync(["about"], output, error));
+                Assert.Contains("{{name}}", output.ToString(), StringComparison.Ordinal);
+                Assert.Empty(error.ToString());
+            }
+        }
+        """;
+
+    public static string NuGetConfig(string source) =>
+        $"""
+        <?xml version="1.0" encoding="utf-8"?>
+        <configuration>
+          <packageSources>
+            <add key="larasharp-local" value="{System.Security.SecurityElement.Escape(source)}" />
+            <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
+          </packageSources>
+        </configuration>
+        """;
+
+    public static string GitIgnore() =>
+        """
+        bin/
+        obj/
+        .env
+        storage/
+        .vs/
+        *.user
+        """;
+
+    public static string Readme(string name) =>
+        $"""
+        # {name}
+
+        Built with [Larasharp](https://github.com/avidianity/larasharp).
+
+        ## Commands
+
+        ```bash
+        dotnet run --project app -- list
+        dotnet run --project app -- serve
+        dotnet run --project app -- make:controller Billing ReadInvoice
+        dotnet test
+        ```
+        """;
+}

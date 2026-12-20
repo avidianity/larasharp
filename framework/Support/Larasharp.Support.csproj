@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Larasharp.Support</PackageId>
+    <AssemblyName>Larasharp.Support</AssemblyName>
+    <RootNamespace>Larasharp.Framework.Support</RootNamespace>
+    <Description>Core primitives, clock, money, entity IDs, secrets, and HTTP delivery client for Larasharp.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Larasharp.Configuration" />
+    <InternalsVisibleTo Include="Larasharp.Logging" />
+    <InternalsVisibleTo Include="Larasharp.Mail" />
+    <InternalsVisibleTo Include="Larasharp.Notifications" />
+    <InternalsVisibleTo Include="Larasharp.Queue" />
+    <InternalsVisibleTo Include="Larasharp.Cache" />
+    <InternalsVisibleTo Include="Larasharp.Database" />
+    <InternalsVisibleTo Include="Larasharp.Filesystem" />
+    <InternalsVisibleTo Include="Larasharp.Foundation" />
+    <InternalsVisibleTo Include="Larasharp.Framework" />
+  </ItemGroup>
+</Project>

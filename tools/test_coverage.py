@@ -23,10 +23,11 @@ class CoverageTests(unittest.TestCase):
         self.assertTrue(coverage.check_module("Example", [89999, 100000, 0, 0, 1, 1]))
 
     def test_missing_or_empty_modules_cannot_pass(self):
-        with self.assertRaisesRegex(SystemExit, "Missing application"):
+        with self.assertRaisesRegex(SystemExit, "Missing package coverage"):
             coverage.check({})
+        empty = {name: {} for name in coverage.expected_assemblies()}
         with self.assertRaisesRegex(SystemExit, "Missing module"):
-            coverage.check({"Larasharp.App.dll": {}, "Larasharp.Framework.dll": {}})
+            coverage.check(empty)
         self.assertEqual(2, len(coverage.check_module("Example", [0] * 6)))
 
     def test_shared_source_locations_preserve_every_branch(self):

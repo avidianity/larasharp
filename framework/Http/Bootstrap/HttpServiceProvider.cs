@@ -3,7 +3,6 @@ using Larasharp.Framework.Http.Controllers;
 using Larasharp.Framework.Http.Exceptions;
 using Larasharp.Framework.Http.Idempotency;
 using Larasharp.Framework.Http.Middleware;
-using Larasharp.Framework.Validation;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Controllers;
@@ -32,13 +31,11 @@ public sealed class HttpServiceProvider(Action<HttpOptions>? configure) : IServi
             })
             .ConfigureApiBehaviorOptions(options =>
             {
-                options.InvalidModelStateResponseFactory = ControllerValidation.Invalid;
                 options.SuppressMapClientErrors = true;
             });
-        services.AddOptions<MvcOptions>().Configure<IServiceProvider>((options, provider) =>
+        services.AddOptions<MvcOptions>().Configure(options =>
         {
             options.SuppressImplicitRequiredAttributeForNonNullableReferenceTypes = true;
-            options.Conventions.Add(new ControllerValidation(provider));
         });
         services.AddOptions<KestrelServerOptions>().Configure<IOptions<HttpOptions>>((kestrel, http) =>
         {

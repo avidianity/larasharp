@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Larasharp.Redis</PackageId>
+    <AssemblyName>Larasharp.Redis</AssemblyName>
+    <RootNamespace>Larasharp.Framework.Redis</RootNamespace>
+    <Description>Redis connection multiplexer, scoped key-prefixed databases, and health checks for Larasharp.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Configuration/Larasharp.Configuration.csproj" />
+    <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
+    <ProjectReference Include="../Http/Larasharp.Http.csproj" />
+    <PackageReference Include="StackExchange.Redis" />
+    <InternalsVisibleTo Include="Larasharp.Framework" />
+  </ItemGroup>
+</Project>

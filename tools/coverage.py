@@ -1,4 +1,4 @@
-"""Measure the full application and framework suite, excluding SDK-generated files."""
+"""Measure the full application, framework, and installer suite, excluding SDK-generated files."""
 
 from collections import defaultdict
 from pathlib import Path
@@ -23,7 +23,8 @@ def collect(folder):
     report = folder / "coverage.json"
     subprocess.run([sys.executable, "-B", "tools/services.py", runner, assembly,
                     "--target", shutil.which("dotnet"), "--targetargs", assembly,
-                    "--include", "[Larasharp.*]*", "--exclude-by-file", "**/obj/**",
+                    "--include", "[Larasharp.*]*", "--exclude", "[Larasharp.Tests]*",
+                    "--exclude-by-file", "**/obj/**",
                     "--format", "json", "--output", report], check=True)
     return json.loads(report.read_bytes())
 
@@ -31,13 +32,23 @@ def collect(folder):
 def module_name(assembly, filename):
     if assembly == "Larasharp.App.dll":
         return "Application"
+    if assembly == "Larasharp.Installer.dll":
+        return "Installer"
     path = Path(filename).resolve().relative_to(ROOT / "framework")
     return path.parts[0]
 
 
+def expected_assemblies():
+    names = {"Larasharp.App.dll", "Larasharp.Installer.dll"}
+    for project in (ROOT / "framework").glob("*/*.csproj"):
+        names.add(f"{project.stem}.dll")
+    return names
+
+
 def breakdown(report):
-    if set(report) != {"Larasharp.App.dll", "Larasharp.Framework.dll"}:
-        sys.exit("Missing application or framework coverage.")
+    missing_assemblies = expected_assemblies() - set(report)
+    if missing_assemblies:
+        sys.exit("Missing package coverage: " + ", ".join(sorted(missing_assemblies)))
     groups = defaultdict(lambda: [0, 0, 0, 0, 0, 0])
     for assembly, files in report.items():
         for filename, classes in files.items():
@@ -63,7 +74,7 @@ def check(report):
     groups = breakdown(report)
     expected = {path.name for path in (ROOT / "framework").iterdir()
                 if path.is_dir() and path.name not in {"bin", "obj"} and any(path.rglob("*.cs"))}
-    missing = (expected | {"Application"}) - groups.keys()
+    missing = (expected | {"Application", "Installer"}) - groups.keys()
     if missing:
         sys.exit("Missing module coverage: " + ", ".join(sorted(missing)))
     failures = []

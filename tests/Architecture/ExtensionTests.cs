@@ -5,6 +5,7 @@ using Larasharp.App.Bootstrap;
 using Larasharp.Framework.Console.Contracts;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Console;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using Xunit;
 
@@ -12,14 +13,16 @@ namespace Larasharp.Tests.Architecture;
 
 public sealed class ExtensionTests
 {
-    private static readonly Type[] ApplicationTypes = Concrete(typeof(Application));
-    private static readonly Type[] FrameworkTypes = Concrete(typeof(IServiceProviderModule));
+    private static readonly Assembly[] FrameworkAssemblies = LoadFrameworkAssemblies();
+    private static readonly Type[] ApplicationTypes = Concrete(typeof(Application).Assembly);
+    private static readonly Type[] FrameworkTypes = FrameworkAssemblies.SelectMany(Concrete).ToArray();
 
     [Fact]
     public void FrameworkDoesNotReferenceTheApplication()
     {
-        var references = typeof(IServiceProviderModule).Assembly.GetReferencedAssemblies();
-        Assert.DoesNotContain(references, assembly => assembly.Name == typeof(Application).Assembly.GetName().Name);
+        var appName = typeof(Application).Assembly.GetName().Name;
+        foreach (var assembly in FrameworkAssemblies)
+            Assert.DoesNotContain(assembly.GetReferencedAssemblies(), reference => reference.Name == appName);
     }
 
     [Fact]
@@ -59,9 +62,12 @@ public sealed class ExtensionTests
     [Fact]
     public void ApplicationUsesPublicFrameworkApis()
     {
-        var friends = typeof(IServiceProviderModule).Assembly.GetCustomAttributes(typeof(InternalsVisibleToAttribute), false);
-        Assert.DoesNotContain(friends.Cast<InternalsVisibleToAttribute>(),
-            friend => friend.AssemblyName == typeof(Application).Assembly.GetName().Name);
+        var appName = typeof(Application).Assembly.GetName().Name;
+        foreach (var assembly in FrameworkAssemblies)
+        {
+            var friends = assembly.GetCustomAttributes(typeof(InternalsVisibleToAttribute), false);
+            Assert.DoesNotContain(friends.Cast<InternalsVisibleToAttribute>(), friend => friend.AssemblyName == appName);
+        }
     }
 
     [Fact]
@@ -94,7 +100,30 @@ public sealed class ExtensionTests
         Assert.All(drivers, type => Assert.True(type.IsAssignableTo(contract), type.FullName));
     }
 
-    private static Type[] Concrete(Type marker) => marker.Assembly.GetTypes()
+    internal static Assembly[] LoadFrameworkAssemblies()
+    {
+        var root = typeof(Larasharp.Framework.Bootstrap.ApplicationServices).Assembly;
+        var visited = new HashSet<string>(StringComparer.Ordinal);
+        var loaded = new List<Assembly>();
+        var queue = new Queue<Assembly>([root, typeof(Larasharp.Framework.Testing.CacheFake).Assembly]);
+        while (queue.Count > 0)
+        {
+            var current = queue.Dequeue();
+            var name = current.GetName().Name;
+            if (name is null || !name.StartsWith("Larasharp.", StringComparison.Ordinal) || name is "Larasharp.App" or "Larasharp.Tests" or "Larasharp.Installer" || !visited.Add(name))
+                continue;
+            loaded.Add(current);
+            foreach (var reference in current.GetReferencedAssemblies())
+            {
+                if (reference.Name?.StartsWith("Larasharp.", StringComparison.Ordinal) == true)
+                    queue.Enqueue(Assembly.Load(reference));
+            }
+        }
+
+        return [.. loaded];
+    }
+
+    private static Type[] Concrete(Assembly assembly) => assembly.GetTypes()
         .Where(type => type.IsClass && !type.IsAbstract && !type.IsNested && !type.ContainsGenericParameters
             && type.Namespace?.StartsWith("Larasharp.", StringComparison.Ordinal) == true).ToArray();
 }

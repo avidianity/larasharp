@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Larasharp.Telemetry</PackageId>
+    <AssemblyName>Larasharp.Telemetry</AssemblyName>
+    <RootNamespace>Larasharp.Framework.Telemetry</RootNamespace>
+    <Description>OpenTelemetry traces, metrics, and lazy OTLP log exporting for Larasharp.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Configuration/Larasharp.Configuration.csproj" />
+    <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
+    <PackageReference Include="OpenTelemetry" />
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
+    <InternalsVisibleTo Include="Larasharp.Logging" />
+    <InternalsVisibleTo Include="Larasharp.Framework" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,149 @@
+"""Pack all Larasharp NuGet packages and run an end-to-end installer smoke test."""
+
+import argparse
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import xml.etree.ElementTree as ET
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[1]
+INSTALLER_ID = "Larasharp.Installer"
+
+
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--version", default="0.1.0", help="Package version to pack and test")
+    parser.add_argument("--output", type=Path, help="Optional directory to keep packed .nupkg/.snupkg files")
+    parser.add_argument("--skip-e2e", action="store_true", help="Only pack and validate package metadata")
+    return parser.parse_args(argv)
+
+
+def expected_library_packages():
+    packages = []
+    for project in sorted((ROOT / "framework").glob("*/*.csproj")):
+        packages.append(project.stem)
+    return packages
+
+
+def run(command, cwd=ROOT, env=None):
+    subprocess.run(command, cwd=cwd, env=env, check=True)
+
+
+def require(condition, message):
+    if not condition:
+        sys.exit(message)
+
+
+def validate_nuspec(path, names, nuspec_bytes):
+    root = ET.fromstring(nuspec_bytes)
+    ns = {"n": root.tag.split("}")[0].strip("{")} if "}" in root.tag else {}
+    prefix = "n:" if ns else ""
+    metadata = root.find(f"{prefix}metadata", ns)
+    require(metadata is not None, f"Missing metadata in {path.name}.")
+    license_node = metadata.find(f"{prefix}license", ns)
+    readme_node = metadata.find(f"{prefix}readme", ns)
+    repo_node = metadata.find(f"{prefix}repository", ns)
+    require(license_node is not None and license_node.text == "MIT", f"Invalid license in {path.name}.")
+    require(readme_node is not None and readme_node.text == "README.md" and "README.md" in names,
+            f"Missing README.md in {path.name}.")
+    require(repo_node is not None and "avidianity/larasharp" in repo_node.attrib.get("url", ""),
+            f"Missing repository metadata in {path.name}.")
+
+
+def validate_nupkg(path, require_symbols):
+    with zipfile.ZipFile(path) as archive:
+        names = set(archive.namelist())
+        nuspecs = [name for name in names if name.endswith(".nuspec")]
+        if len(nuspecs) != 1:
+            sys.exit(f"Expected 1 nuspec in {path.name}, found {len(nuspecs)}.")
+        validate_nuspec(path, names, archive.read(nuspecs[0]))
+    if require_symbols and not path.with_suffix(".snupkg").is_file():
+        sys.exit(f"Missing symbol package {path.with_suffix('.snupkg').name}.")
+
+
+def pack_all(feed, version):
+    run([
+        "dotnet", "pack", "Larasharp.slnx", "-c", "Release", "--no-restore",
+        "-o", str(feed), f"-p:Version={version}",
+    ])
+    libraries = expected_library_packages()
+    for pkg in libraries:
+        nupkg = feed / f"{pkg}.{version}.nupkg"
+        if not nupkg.is_file():
+            sys.exit(f"Missing packed library package {nupkg.name}.")
+        validate_nupkg(nupkg, require_symbols=True)
+
+    installer_pkg = feed / f"{INSTALLER_ID}.{version}.nupkg"
+    if not installer_pkg.is_file():
+        sys.exit(f"Missing installer tool package {installer_pkg.name}.")
+    validate_nupkg(installer_pkg, require_symbols=False)
+    print(f"Packed and validated {len(libraries)} library packages + {INSTALLER_ID} ({version}).")
+
+
+def run_installer_e2e(feed, version, scratch):
+    tools_dir = scratch / "tools"
+    workspace = scratch / "workspace"
+    workspace.mkdir()
+    nuget_cache = scratch / "nuget-cache"
+    env = os.environ.copy()
+    env["NUGET_PACKAGES"] = str(nuget_cache)
+    env["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1"
+
+    run([
+        "dotnet", "tool", "install", INSTALLER_ID,
+        "--version", version,
+        "--add-source", str(feed),
+        "--tool-path", str(tools_dir),
+    ], env=env)
+
+    binary = tools_dir / ("larasharp.exe" if os.name == "nt" else "larasharp")
+    run([str(binary), "--version"], cwd=workspace, env=env)
+    run([
+        str(binary), "new", "DemoApp",
+        "--source", str(feed),
+        "--framework-version", version,
+        "--no-interaction",
+    ], cwd=workspace, env=env)
+
+    app_dir = workspace / "DemoApp"
+    run(["dotnet", "build", "--no-restore"], cwd=app_dir, env=env)
+    about = subprocess.check_output(
+        ["dotnet", "run", "--project", "app", "--no-build", "--", "about"],
+        cwd=app_dir, env=env, text=True,
+    )
+    if "DemoApp" not in about:
+        sys.exit(f"Expected DemoApp in about output, got: {about!r}")
+
+    run(["dotnet", "run", "--project", "app", "--no-build", "--", "contract:check"], cwd=app_dir, env=env)
+    run(["dotnet", "run", "--project", "tests", "--no-build"], cwd=app_dir, env=env)
+    run(["dotnet", "run", "--project", "app", "--no-build", "--", "make:controller", "Billing", "ReadInvoice"],
+        cwd=app_dir, env=env)
+
+    controller = app_dir / "app/Modules/Billing/Http/Controllers/ReadInvoiceController.cs"
+    if "namespace DemoApp.App.Modules.Billing.Http.Controllers;" not in controller.read_text(encoding="utf-8"):
+        sys.exit("Generated controller did not use DemoApp.App namespace.")
+
+    run(["dotnet", "build", "--no-restore"], cwd=app_dir, env=env)
+    run(["dotnet", "run", "--project", "app", "--no-build", "--", "contract:generate"], cwd=app_dir, env=env)
+    run(["dotnet", "run", "--project", "app", "--no-build", "--", "contract:check"], cwd=app_dir, env=env)
+    run(["dotnet", "run", "--project", "tests", "--no-build"], cwd=app_dir, env=env)
+    print("Installer end-to-end smoke test passed (DemoApp build, about, contract:check, make:controller, tests).")
+
+
+def main(argv=None):
+    args = parse_args(argv)
+    os.chdir(ROOT)
+    with tempfile.TemporaryDirectory(prefix="larasharp-pack-") as directory:
+        scratch = Path(directory).resolve()
+        feed = args.output.resolve() if args.output else scratch / "feed"
+        feed.mkdir(parents=True, exist_ok=True)
+        pack_all(feed, args.version)
+        if not args.skip_e2e:
+            run_installer_e2e(feed, args.version, scratch)
+
+
+if __name__ == "__main__":
+    main()
