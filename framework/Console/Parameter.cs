@@ -32,7 +32,7 @@ internal sealed record Parameter(string Name, bool Flag, bool Multiple, bool Req
         if (result.Has(Name))
             return;
         if (Required)
-            throw new InvalidDataException($"{CommandLine.Message("missing")}: {Name}");
+            throw new InvalidDataException($"{CommandRegistry.Message("missing")}: {Name}");
         if (Default is not null)
             result.Add(Name, Default);
     }

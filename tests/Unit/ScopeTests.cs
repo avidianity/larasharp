@@ -1,5 +1,5 @@
 using Larasharp.Framework.Bootstrap;
-using Larasharp.Tests.Support.Core;
+using Larasharp.Framework.Support;
 using Xunit;
 
 namespace Larasharp.Tests.Unit;
@@ -9,7 +9,7 @@ public sealed class ScopeTests
     [Fact(DisplayName = "LS-002__services")]
     public void NamedServicesStayClosed()
     {
-        var names = typeof(NamedServices<,,,,,>).GetProperties().Select(property => property.Name)
+        var names = typeof(ApplicationServices).GetProperties().Select(property => property.Name)
             .Order(StringComparer.Ordinal);
         Assert.Equal(["Cache", "Clock", "Config", "Event", "Log", "Mail", "Notify", "Queue", "Storage"], names);
     }
@@ -45,13 +45,13 @@ public sealed class ScopeTests
         Assert.Throws<InvalidOperationException>(Current);
     }
 
-    private static string Current() => ServiceScope.Current<string, string, string, string, string, string>().Cache;
+    private static string Current() => ServiceScope.Services.Clock.Today().Day == 1 ? "first" : "second";
 
     private static async Task RunAsync(string fake, Func<Task> action)
     {
-        using var fixture = new Fixture();
-        var services = new NamedServices<string, string, string, string, string, string>(
-            fixture.Clock, fixture.CreateLog(), fake, fake, fake, fake, fake, fake, fixture.Config);
-        await ServiceScope.RunAsync(services, action).ConfigureAwait(true);
+        var clock = new Clock();
+        clock.Freeze(new DateTimeOffset(2030, 1, fake == "first" ? 1 : 2, 0, 0, 0, TimeSpan.Zero));
+        using var services = new ServiceCollection().AddSingleton(clock).BuildServiceProvider();
+        await ServiceScope.RunAsync(new ApplicationServices(services), action).ConfigureAwait(true);
     }
 }

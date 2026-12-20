@@ -4,13 +4,17 @@ public static class ServiceScope
 {
     private static readonly AsyncLocal<Binding?> Active = new();
 
-    public static NamedServices<TCache, TQueue, TStorage, TMail, TNotify, TEvent>
+    public static ApplicationServices Services => Active.Value?.Services as ApplicationServices
+        ?? throw new InvalidOperationException("No active application scope.");
+
+    internal static NamedServices<TCache, TQueue, TStorage, TMail, TNotify, TEvent>
         Current<TCache, TQueue, TStorage, TMail, TNotify, TEvent>() =>
         Active.Value?.Services as NamedServices<TCache, TQueue, TStorage, TMail, TNotify, TEvent>
             ?? throw new InvalidOperationException("No matching active scope.");
 
-    public static async Task RunAsync<TCache, TQueue, TStorage, TMail, TNotify, TEvent>(
-        NamedServices<TCache, TQueue, TStorage, TMail, TNotify, TEvent> services,
+    public static Task RunAsync(ApplicationServices services, Func<Task> action) => RunAsync((object)services, action);
+
+    internal static async Task RunAsync(object services,
         Func<Task> action)
     {
         ArgumentNullException.ThrowIfNull(services);

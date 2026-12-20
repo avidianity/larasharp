@@ -1,7 +1,7 @@
 namespace Larasharp.Framework.Http;
 
 /// <summary>The named limiters every application starts with, in requests per minute.</summary>
-internal static class RateLimitDefaults
+public static class RateLimitDefaults
 {
     /// <summary>The limiter for every route that names none.</summary>
     public const string Api = "api";

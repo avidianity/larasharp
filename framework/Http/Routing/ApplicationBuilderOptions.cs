@@ -1,7 +1,7 @@
 namespace Larasharp.Framework.Http.Routing;
 
 /// <summary>Optional additions to the host, used by tests to register synthetic routes and services.</summary>
-internal sealed record ApplicationBuilderOptions
+public sealed record ApplicationBuilderOptions
 {
     /// <summary>Changes the HTTP framework settings.</summary>
     public Action<HttpOptions>? Options { get; init; }

@@ -24,7 +24,7 @@ internal static class ConsoleHost
         {
             var scope = host.Services.CreateAsyncScope();
             await using (scope.ConfigureAwait(false))
-                await action(scope.ServiceProvider, token).ConfigureAwait(false);
+                await Providers.BindAsync(scope.ServiceProvider, () => action(scope.ServiceProvider, token)).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {

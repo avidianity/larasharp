@@ -3,7 +3,7 @@ using Larasharp.Framework.Http;
 namespace Larasharp.Framework.Pagination;
 
 /// <summary>Builds cursor pages from rows ordered by a unique key.</summary>
-internal static class PageFactory
+public static class PageFactory
 {
     /// <summary>
     /// Builds a page from up to <c>PerPage + 1</c> rows fetched in query order:

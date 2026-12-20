@@ -12,7 +12,7 @@ namespace Larasharp.Framework.Validation;
 /// Runs each endpoint input's FluentValidation validator before the handler.
 /// An endpoint that takes a body or <c>[AsParameters]</c> input without a registered validator fails at startup.
 /// </summary>
-internal static class RequestValidation
+public static class RequestValidation
 {
     private static readonly HashSet<Type> FrameworkTypes =
     [
@@ -41,7 +41,7 @@ internal static class RequestValidation
         });
 
     /// <summary>Validates one value and throws a 422 error with every failure.</summary>
-    public static async Task ValidateAsync(IValidator validator, object value, CancellationToken cancellationToken)
+    internal static async Task ValidateAsync(IValidator validator, object value, CancellationToken cancellationToken)
     {
         var result = await validator.ValidateAsync(new ValidationContext<object>(value), cancellationToken).ConfigureAwait(false);
         if (!result.IsValid)

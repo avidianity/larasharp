@@ -1,7 +1,7 @@
 using System.Collections.Concurrent;
 using Microsoft.Extensions.Options;
 
-namespace Larasharp.Framework.Http.Middleware;
+namespace Larasharp.Framework.Http.Idempotency;
 
 /// <summary>
 /// Keeps the first response for each scoped idempotency key until the key expires.

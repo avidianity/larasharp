@@ -15,15 +15,19 @@ namespace Larasharp.Framework.Validation;
 internal static class ValidationSetup
 {
     private static readonly Lock Gate = new();
+    private static bool initialized;
 
     public static void Apply(MessageCatalog messages)
     {
         lock (Gate)
         {
+            if (initialized)
+                return;
             ValidatorOptions.Global.LanguageManager = new MessageLanguage(messages);
             ValidatorOptions.Global.PropertyNameResolver = (_, member, expression) => FieldName(member, expression);
             ValidatorOptions.Global.DisplayNameResolver = (_, member, expression) =>
                 FieldName(member, expression)?.Replace('_', ' ');
+            initialized = true;
         }
     }
 

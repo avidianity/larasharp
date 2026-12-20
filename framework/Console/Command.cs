@@ -46,7 +46,7 @@ internal sealed class Command
             else if (position < arguments.Count)
                 result.Add(arguments[position++].Name, token);
             else
-                throw new InvalidDataException(CommandLine.Message("extra"));
+                throw new InvalidDataException(CommandRegistry.Message("extra"));
         }
         foreach (var parameter in arguments.Concat(options.Values))
             parameter.Complete(result);
@@ -57,9 +57,9 @@ internal sealed class Command
     {
         var parts = iterator.Current.Split('=', 2);
         if (!parts[0].StartsWith("--", StringComparison.Ordinal) || !options.TryGetValue(parts[0][2..], out var option))
-            throw new InvalidDataException(CommandLine.Message("option"));
+            throw new InvalidDataException(CommandRegistry.Message("option"));
         if (option.Flag && parts.Length > 1)
-            throw new InvalidDataException(CommandLine.Message("flag"));
+            throw new InvalidDataException(CommandRegistry.Message("flag"));
         var value = option.Flag ? "true" : parts.ElementAtOrDefault(1) ?? NextValue(iterator);
         result.Add(option.Name, value, option.Multiple);
     }
@@ -67,7 +67,7 @@ internal sealed class Command
     private static string NextValue(IEnumerator<string> iterator)
     {
         if (!iterator.MoveNext() || iterator.Current.StartsWith("--", StringComparison.Ordinal))
-            throw new InvalidDataException(CommandLine.Message("value"));
+            throw new InvalidDataException(CommandRegistry.Message("value"));
         return iterator.Current;
     }
 }

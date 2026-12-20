@@ -21,7 +21,7 @@ public sealed class CommandTests : IDisposable
     [Fact]
     public async Task RegistersAndParsesCommands()
     {
-        var line = CommandLine.Create(root.FullName);
+        var line = CommandRegistry.Create(root.FullName);
         line.Register("inspect {key} {path?} {--dry} {--limit=10} {--tag=*}", "Inspect", (args, writer) =>
         {
             Assert.Equal("alpha", args.Get("key"));
@@ -44,7 +44,7 @@ public sealed class CommandTests : IDisposable
     public async Task ShowsRegisteredCommands(string input, string expected)
     {
         ArgumentNullException.ThrowIfNull(input);
-        Assert.Equal(0, await CommandLine.Create(root.FullName).RunAsync(input.Split(' '), output, error));
+        Assert.Equal(0, await CommandRegistry.Create(root.FullName).RunAsync(input.Split(' '), output, error));
         Assert.Contains(expected, output.ToString(), StringComparison.Ordinal);
         Assert.Empty(root.GetFileSystemInfos());
     }
@@ -56,7 +56,7 @@ public sealed class CommandTests : IDisposable
     [InlineData("make:migration", "{name}")]
     public async Task ShowsRuntimeSignaturesWithoutLoadingConfiguration(string command, string parameter)
     {
-        var line = CommandLine.Create(root.FullName);
+        var line = CommandRegistry.Create(root.FullName);
         RuntimeCommands.Register(line, root.FullName);
         Assert.Equal(0, await line.RunAsync(["help", command], output, error));
         Assert.Contains(parameter, output.ToString(), StringComparison.Ordinal);
@@ -79,7 +79,7 @@ public sealed class CommandTests : IDisposable
     [InlineData("inspect --limit=1 --limit=2")]
     public async Task RejectsInvalidInput(string input)
     {
-        var line = CommandLine.Create(root.FullName);
+        var line = CommandRegistry.Create(root.FullName);
         line.Register("inspect {--limit=} {--verbose}", "Inspect", (_, _) => Task.CompletedTask);
         ArgumentNullException.ThrowIfNull(input);
         Assert.Equal(1, await line.RunAsync(input.Split(' '), output, error));
@@ -100,7 +100,7 @@ public sealed class CommandTests : IDisposable
     [Fact(DisplayName = "LS-008__generators")]
     public async Task GeneratesSourcesAndFiveFailingTests()
     {
-        var line = CommandLine.Create(root.FullName);
+        var line = CommandRegistry.Create(root.FullName);
         Assert.Equal(0, await line.RunAsync(["make:module", "Demo"], output, error));
         Assert.Equal(0, await line.RunAsync(["make:event", "Demo", "Changed"], output, error));
         Assert.Equal(0, await line.RunAsync(["make:listener", "Demo", "Observe", "Changed"], output, error));
@@ -147,7 +147,7 @@ public sealed class CommandTests : IDisposable
     public async Task ExpandsNamesInGeneratedSources(string input, string fileName, string expected)
     {
         ArgumentNullException.ThrowIfNull(input);
-        Assert.Equal(0, await CommandLine.Create(root.FullName).RunAsync(input.Split(' '), output, error));
+        Assert.Equal(0, await CommandRegistry.Create(root.FullName).RunAsync(input.Split(' '), output, error));
         var file = Assert.Single(root.GetFiles(fileName, SearchOption.AllDirectories));
         var content = await File.ReadAllTextAsync(file.FullName, TestContext.Current.CancellationToken);
         Assert.Contains(expected, content, StringComparison.Ordinal);
@@ -159,7 +159,7 @@ public sealed class CommandTests : IDisposable
         var folder = root.CreateSubdirectory(Path.Combine("tests", "Feature", "Modules", "Demo"));
         var path = Path.Combine(folder.FullName, "ReadItemTests.cs");
         await File.WriteAllTextAsync(path, "existing", TestContext.Current.CancellationToken);
-        Assert.Equal(1, await CommandLine.Create(root.FullName).RunAsync(["make:endpoint", "Demo", "ReadItem"], output, error));
+        Assert.Equal(1, await CommandRegistry.Create(root.FullName).RunAsync(["make:endpoint", "Demo", "ReadItem"], output, error));
         Assert.Single(root.GetFiles("*", SearchOption.AllDirectories));
         Assert.Equal("existing", await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken));
     }

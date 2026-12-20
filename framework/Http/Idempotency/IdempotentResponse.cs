@@ -1,10 +1,11 @@
 using Larasharp.Framework.Http.Exceptions;
 
-namespace Larasharp.Framework.Http.Middleware;
+namespace Larasharp.Framework.Http.Idempotency;
 
 /// <summary>Runs an idempotent action once, captures its response, and replays stored responses.</summary>
 internal static class IdempotentResponse
 {
+    internal const string ReplayedHeader = "Idempotent-Replayed";
     public static async Task<object?> RunAsync(
         EndpointFilterInvocationContext invocation,
         EndpointFilterDelegate next,
@@ -56,7 +57,7 @@ internal static class IdempotentResponse
 
         if (replayed)
         {
-            context.Response.Headers[IdempotencyMiddleware.ReplayedHeader] = "true";
+            context.Response.Headers[ReplayedHeader] = "true";
         }
 
         return context.Response.Body.WriteAsync(response.Body, context.RequestAborted).AsTask();

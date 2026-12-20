@@ -24,12 +24,12 @@ internal static class CodeGenerators
             ("Tests", "tests/Feature/Modules/{{module}}/{{name}}Tests.cs")),
     ];
 
-    internal static void Register(CommandLine line, string root)
+    internal static void Register(CommandRegistry line, string root)
     {
         foreach (var generator in Generators)
         {
             var parts = generator.Signature.Split(' ');
-            line.Register(generator.Signature, CommandLine.Message(parts[0]), (args, output) =>
+            line.Register(generator.Signature, CommandRegistry.Message(parts[0]), (args, output) =>
             {
                 foreach (var parameter in parts.Skip(1))
                     Validate(args.Get(parameter[1..^1])!);
@@ -42,7 +42,7 @@ internal static class CodeGenerators
     {
         if (name.Length is < 1 or > 100 || !char.IsAsciiLetterUpper(name[0]) || !name.All(char.IsAsciiLetterOrDigit)
             || Reserved.Contains(name))
-            throw new InvalidDataException(CommandLine.Message("name"));
+            throw new InvalidDataException(CommandRegistry.Message("name"));
     }
 
     private static readonly HashSet<string> Reserved = new(StringComparer.OrdinalIgnoreCase)

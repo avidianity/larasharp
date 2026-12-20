@@ -6,7 +6,7 @@ namespace Larasharp.Framework.Validation;
 /// A <c>PATCH</c> field that tells an absent field from one sent as <c>null</c>.
 /// An absent field is left unchanged, a <c>null</c> field is cleared, and any other value replaces it.
 /// </summary>
-[JsonConverter(typeof(OptionalConverterFactory))]
+[JsonConverter(typeof(PatchFieldConverterFactory))]
 internal readonly record struct Optional<T>
 {
     public Optional(T? value)

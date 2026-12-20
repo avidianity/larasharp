@@ -1,3 +1,4 @@
+using Larasharp.Framework.Http.Idempotency;
 using Larasharp.Framework.Http.Exceptions;
 using System.Security.Cryptography;
 using Microsoft.Extensions.Options;
@@ -9,10 +10,10 @@ namespace Larasharp.Framework.Http.Middleware;
 /// Keys are scoped to the caller and the operation, and a changed request with the same key is refused.
 /// Every completed response is kept, including errors, so an uncertain outcome is never resubmitted blindly.
 /// </summary>
-internal static class IdempotencyMiddleware
+public static class IdempotencyMiddleware
 {
     public const string Header = "Idempotency-Key";
-    public const string ReplayedHeader = "Idempotent-Replayed";
+    public const string ReplayedHeader = IdempotentResponse.ReplayedHeader;
     public const string Field = "idempotency_key";
     public const int MaxKeyLength = 255;
     public const string KeyReusedCode = "idempotency_key_reused";
@@ -28,7 +29,7 @@ internal static class IdempotencyMiddleware
     }
 
     /// <summary>Keeps the body of opted-in requests readable after binding, so it can be fingerprinted.</summary>
-    public static Task BufferAsync(HttpContext context, RequestDelegate next)
+    internal static Task BufferAsync(HttpContext context, RequestDelegate next)
     {
         if (context.GetEndpoint()?.Metadata.GetMetadata<IdempotencyMetadata>() is not null)
         {

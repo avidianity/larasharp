@@ -1,3 +1,4 @@
+using Larasharp.Framework.Http.Idempotency;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Http.Exceptions;
 using Larasharp.Framework.Http.Middleware;
@@ -7,7 +8,7 @@ using Microsoft.Extensions.Options;
 
 namespace Larasharp.Framework.Http.Bootstrap;
 
-internal sealed class HttpServiceProvider(Action<HttpOptions>? configure) : IServiceProviderModule
+public sealed class HttpServiceProvider(Action<HttpOptions>? configure) : IServiceProviderModule
 {
     public void Register(IServiceCollection services)
     {
@@ -28,4 +29,5 @@ internal sealed class HttpServiceProvider(Action<HttpOptions>? configure) : ISer
         services.AddHealthChecks();
     }
 
+    public static void RegisterPreflight(IServiceCollection services) => services.AddHostedService<Preflight>();
 }

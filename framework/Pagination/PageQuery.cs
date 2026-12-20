@@ -13,7 +13,7 @@ namespace Larasharp.Framework.Pagination;
 /// The <c>per_page</c> and <c>cursor</c> query parameters of a list endpoint.
 /// Invalid values fail with 422 before the handler runs.
 /// </summary>
-internal sealed class PageQuery : IEndpointParameterMetadataProvider
+public sealed class PageQuery : IEndpointParameterMetadataProvider
 {
     public const int DefaultPerPage = 50;
     public const int MaxPerPage = 100;
@@ -46,6 +46,7 @@ internal sealed class PageQuery : IEndpointParameterMetadataProvider
 
     public static ValueTask<PageQuery?> BindAsync(HttpContext context)
     {
+        ArgumentNullException.ThrowIfNull(context);
         var messages = context.RequestServices.GetRequiredService<MessageCatalog>();
         var query = context.Request.Query;
         var perPage = ParsePerPage(query[PerPageField].ToString(), messages);

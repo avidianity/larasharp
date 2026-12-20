@@ -32,6 +32,7 @@ public sealed class ApplicationOptions
             throw new InvalidDataException("FILESYSTEM_URL");
         FileKey = ReadFileKey(values, App.Environment);
         Mail = new(values.Get("MAIL_MAILER"));
+        NotificationTransport = values.NotificationTransport(Mail.Mailer);
         RateLimits = new(values.Number("RATE_LIMIT_PER_MINUTE", int.MaxValue));
         Telemetry = new(values.Boolean("OTEL_ENABLED"), values.Endpoint("OTEL_EXPORTER_OTLP_ENDPOINT"));
         Log = ReadLogging(values);
@@ -66,6 +67,7 @@ public sealed class ApplicationOptions
     public CacheOptions Cache { get; }
     public StorageOptions Storage { get; }
     public MailOptions Mail { get; }
+    public string NotificationTransport { get; }
     public LogOptions Log { get; }
     public RateLimitOptions RateLimits { get; }
     public TelemetryOptions Telemetry { get; }
@@ -116,6 +118,9 @@ public sealed class ApplicationOptions
                 new Secret(data.TryGetValue("DB_PASSWORD", out var password) && !string.IsNullOrWhiteSpace(password)
                     ? Get("DB_PASSWORD") : ""));
         }
+
+        internal string NotificationTransport(string mailer) => Has("NOTIFICATION_TRANSPORT")
+            ? Get("NOTIFICATION_TRANSPORT") : mailer == "array" ? "array" : "log";
 
         internal bool Has(string key) => data.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value);
 

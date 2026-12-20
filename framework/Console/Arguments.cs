@@ -15,7 +15,7 @@ public sealed class Arguments
         if (!values.TryGetValue(name, out var items))
             values.Add(name, items = []);
         else if (!multiple)
-            throw new InvalidDataException($"{CommandLine.Message("duplicate")}: --{name}");
+            throw new InvalidDataException($"{CommandRegistry.Message("duplicate")}: --{name}");
         items.Add(value);
     }
 }

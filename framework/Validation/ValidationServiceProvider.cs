@@ -3,7 +3,7 @@ using Larasharp.Framework.Http;
 
 namespace Larasharp.Framework.Validation;
 
-internal sealed class ValidationServiceProvider : IServiceProviderModule
+public sealed class ValidationServiceProvider : IServiceProviderModule
 {
     public void Register(IServiceCollection services)
     {

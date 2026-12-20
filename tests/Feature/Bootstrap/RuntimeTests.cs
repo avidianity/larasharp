@@ -35,7 +35,7 @@ public sealed class RuntimeTests : IDisposable
     [Fact]
     public async Task CommandsProtectCredentialsAndNeverOverwriteConfiguration()
     {
-        var line = CommandLine.Create(Root);
+        var line = CommandRegistry.Create(Root);
         RuntimeCommands.Register(line, Root);
         using var output = new StringWriter(CultureInfo.InvariantCulture);
         using var error = new StringWriter(CultureInfo.InvariantCulture);
@@ -89,7 +89,7 @@ public sealed class RuntimeTests : IDisposable
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             File.Copy(file, target);
         }
-        var line = CommandLine.Create(Root);
+        var line = CommandRegistry.Create(Root);
         RuntimeCommands.Register(line, Root);
         async Task<string> Migrate()
         {
@@ -140,7 +140,7 @@ public sealed class RuntimeTests : IDisposable
     public async Task JobsUseLocalConfiguration()
     {
         EnvironmentFile.Initialize(Root);
-        var line = CommandLine.Create(Root);
+        var line = CommandRegistry.Create(Root);
         RuntimeCommands.Register(line, Root);
         using var output = new StringWriter(CultureInfo.InvariantCulture);
         foreach (var name in new[] { "event:list", "schedule:list", "schedule:run", "queue:failed" })

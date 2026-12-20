@@ -1,0 +1,25 @@
+using Larasharp.Framework.Cache;
+using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Events;
+using Larasharp.Framework.Filesystem;
+using Larasharp.Framework.Logging;
+using Larasharp.Framework.Mail;
+using Larasharp.Framework.Notifications;
+using Larasharp.Framework.Queue;
+using Larasharp.Framework.Support;
+
+namespace Larasharp.Framework.Bootstrap;
+
+/// <summary>Typed, lazy access to the services owned by the current dependency injection scope.</summary>
+public sealed class ApplicationServices(IServiceProvider services)
+{
+    public Clock Clock => services.GetRequiredService<Clock>();
+    public Log Log => services.GetRequiredService<Log>();
+    public CacheStore Cache => services.GetRequiredService<CacheStore>();
+    public QueueManager Queue => services.GetRequiredService<QueueManager>();
+    public StorageDisk Storage => services.GetRequiredService<StorageDisk>();
+    public IMailTransport Mail => services.GetRequiredService<IMailTransport>();
+    public Notifier Notify => services.GetRequiredService<Notifier>();
+    public IEventDispatcher Event => services.GetRequiredService<IEventDispatcher>();
+    public ApplicationOptions Config => services.GetRequiredService<ApplicationOptions>();
+}

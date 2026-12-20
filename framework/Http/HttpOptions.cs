@@ -3,7 +3,7 @@ using System.Security.Claims;
 namespace Larasharp.Framework.Http;
 
 /// <summary>Settings for the HTTP framework. The host maps configuration onto these values.</summary>
-internal sealed class HttpOptions
+public sealed class HttpOptions
 {
     /// <summary>The build version reported in health, headers and published contracts.</summary>
     public string BuildVersion { get; set; } = typeof(HttpOptions).Assembly.GetName().Version!.ToString(3);

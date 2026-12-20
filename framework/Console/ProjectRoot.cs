@@ -1,8 +1,8 @@
 namespace Larasharp.Framework.Console;
 
-internal static class ProjectRoot
+public static class ProjectRoot
 {
-    internal static string Find(string workingDirectory)
+    public static string Find(string workingDirectory)
     {
         for (var folder = new DirectoryInfo(workingDirectory); folder != null; folder = folder.Parent)
         {

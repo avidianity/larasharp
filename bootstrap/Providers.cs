@@ -28,6 +28,7 @@ internal static class Providers
         if (options is not null)
         {
             services.AddSingleton(JobDiscovery.Discover(typeof(AppServiceProvider).Assembly));
+            services.AddScoped<ApplicationServices>();
             services.AddSingleton<Func<IServiceProvider, Func<Task>, Task>>(BindAsync);
             registry.Register(services, new ConfigurationServiceProvider(options),
                 new DatabaseServiceProvider(options), new RedisServiceProvider(options),
@@ -43,11 +44,5 @@ internal static class Providers
     }
 
     internal static Task BindAsync(IServiceProvider provider, Func<Task> action) =>
-        ServiceScope.RunAsync(new NamedServices<CacheStore, QueueManager, StorageDisk, IMailTransport,
-            Notifier, IEventDispatcher>(
-                provider.GetRequiredService<Larasharp.Framework.Support.Clock>(), provider.GetRequiredService<Log>(),
-                provider.GetRequiredService<CacheStore>(), provider.GetRequiredService<QueueManager>(),
-                provider.GetRequiredService<StorageDisk>(), provider.GetRequiredService<IMailTransport>(),
-                provider.GetRequiredService<Notifier>(), provider.GetRequiredService<IEventDispatcher>(),
-                provider.GetRequiredService<ApplicationOptions>()), action);
+        ServiceScope.RunAsync(provider.GetRequiredService<ApplicationServices>(), action);
 }

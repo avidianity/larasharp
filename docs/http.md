@@ -76,7 +76,7 @@ List endpoints take `PageQuery` and return `Page<T>`, which writes records under
 Cursors are opaque, and a malformed cursor fails with 422.
 Build pages with `PageFactory.From` from rows fetched in key order, or `PageFactory.Of` for an in-memory sequence.
 
-A `PATCH` field of type `Optional<T>` tells an absent field from `null`.
+A `PATCH` field of type `PatchField<T>` tells an absent field from `null`.
 Write its rules against `.Value` with `.When(x => x.Field.IsSet)`; the contract still shows their bounds.
 
 `.Idempotent()` opts a `POST` in to the `Idempotency-Key` header, and `.Idempotent(required: true)` requires it.

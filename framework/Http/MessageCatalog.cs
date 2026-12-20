@@ -8,7 +8,7 @@ namespace Larasharp.Framework.Http;
 /// User-facing messages loaded from the JSON files in <c>lang/en</c>.
 /// A key is the file name and the entry name, such as <c>http.not_found</c>.
 /// </summary>
-internal sealed class MessageCatalog
+public sealed class MessageCatalog
 {
     private readonly FrozenDictionary<string, string> entries;
 

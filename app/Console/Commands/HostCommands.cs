@@ -25,7 +25,7 @@ internal sealed class HostCommands(string root)
         return RunContract(command, output);
     }
 
-    private string Snapshot(string? file) => Path.GetFullPath(file ?? Contract.SnapshotPath, root);
+    private string Snapshot(string? file) => Path.GetFullPath(file ?? ContractConsole.SnapshotPath, root);
 
     private static async Task RunContract(IReadOnlyList<string> command, TextWriter output)
     {

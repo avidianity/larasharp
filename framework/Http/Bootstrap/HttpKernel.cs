@@ -10,7 +10,7 @@ using Microsoft.AspNetCore.Diagnostics;
 namespace Larasharp.Framework.Http.Bootstrap;
 
 /// <summary>Registers the HTTP framework and builds its middleware pipeline in the documented order.</summary>
-internal static class HttpKernel
+public static class HttpKernel
 {
     /// <summary>The URL prefix of the first API version.</summary>
     public const string V1Prefix = "/v1";

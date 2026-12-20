@@ -7,7 +7,6 @@ using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Http;
 using Larasharp.Framework.Http.Bootstrap;
 using Larasharp.Framework.Http.Contracts;
-using Larasharp.Framework.Http.Middleware;
 using Larasharp.Framework.Http.Routing;
 using Larasharp.Framework.Logging;
 using Larasharp.Framework.OpenApi;
@@ -45,7 +44,7 @@ internal static class Application
         if (configuration is not null)
             services.Configure<HttpOptions>(http => AppConfig.ConfigureHttp(http, configuration));
         setup.Services?.Invoke(services);
-        services.AddHostedService<Preflight>();
+        HttpServiceProvider.RegisterPreflight(services);
         var app = builder.Build();
         return app.UseHttpFramework(v1 =>
         {

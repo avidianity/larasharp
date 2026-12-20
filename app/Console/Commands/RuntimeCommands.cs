@@ -14,7 +14,7 @@ internal static class RuntimeCommands
 
     internal static string Message(string name) => Messages[name];
 
-    internal static void Register(CommandLine line, string root)
+    internal static void Register(CommandRegistry line, string root)
     {
         foreach (var command in BuiltIns(root))
             line.Register(command.Signature, command.Description,

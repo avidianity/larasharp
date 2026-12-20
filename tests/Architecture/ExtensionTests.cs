@@ -5,6 +5,8 @@ using Larasharp.Framework.Filesystem;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Http.Contracts;
 using Larasharp.Framework.Queue.Drivers;
+using Larasharp.Framework.Console;
+using System.Runtime.CompilerServices;
 using Xunit;
 
 namespace Larasharp.Tests.Architecture;
@@ -52,6 +54,21 @@ public sealed class ExtensionTests
             if (type.Name.EndsWith("Command", StringComparison.Ordinal))
                 Assert.True(type.IsAssignableTo(typeof(ICommand)), type.FullName);
         }
+    }
+
+    [Fact]
+    public void ApplicationUsesPublicFrameworkApis()
+    {
+        var friends = typeof(IServiceProviderModule).Assembly.GetCustomAttributes(typeof(InternalsVisibleToAttribute), false);
+        Assert.DoesNotContain(friends.Cast<InternalsVisibleToAttribute>(),
+            friend => friend.AssemblyName == typeof(Application).Assembly.GetName().Name);
+    }
+
+    [Fact]
+    public void DuplicateCommandNamesFailBeforeDispatch()
+    {
+        var registry = CommandRegistry.Create(AppContext.BaseDirectory);
+        Assert.Throws<ArgumentException>(() => registry.Register("list {x}", "Duplicate", (_, _) => Task.CompletedTask));
     }
 
     private static void CheckExtension(Type type, Type contract)
