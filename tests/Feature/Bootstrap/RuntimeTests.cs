@@ -163,6 +163,7 @@ public sealed class RuntimeTests : IDisposable
         await File.WriteAllTextAsync(PathName, settings, token);
         var setup = new ApplicationBuilderOptions
         {
+            RoutePrefix = "/v1",
             Routes = routes => routes.MapGet("/failure", IResult () => throw new InvalidOperationException("test")),
         };
         await using var app = Application.Create(["--environment", "Development", "--urls", "http://127.0.0.1:0"], setup, Root);

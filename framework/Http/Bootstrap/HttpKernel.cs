@@ -4,16 +4,12 @@ using Larasharp.Framework.Http.Routing;
 using Larasharp.Framework.Validation;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Microsoft.AspNetCore.Diagnostics;
 
 namespace Larasharp.Framework.Http.Bootstrap;
 
 /// <summary>Builds the HTTP pipeline and delegates controller mapping to the application.</summary>
 public static class HttpKernel
 {
-    /// <summary>The URL prefix of the first API version.</summary>
-    public const string V1Prefix = "/v1";
-
     public static WebApplication UseHttpFramework(this WebApplication app, Action<WebApplication> routes,
         ApplicationBuilderOptions setup, Action<WebApplication>? configure = null,
         Func<IServiceProvider, Func<Task>, Task>? bind = null)
@@ -37,7 +33,7 @@ public static class HttpKernel
         app.Use(IdempotencyMiddleware.InvokeAsync);
         routes(app);
         setup.RootRoutes?.Invoke(app);
-        setup.Routes?.Invoke(app.MapGroup(V1Prefix).ValidateRequests());
+        setup.Routes?.Invoke(app.MapGroup(setup.RoutePrefix).ValidateRequests());
         app.UseEndpoints(static _ => { });
         return app;
     }

@@ -27,6 +27,7 @@ internal static class Widgets
             services?.Invoke(collection);
         },
         RootRoutes = TestRoutes.Map,
+        RoutePrefix = "/v1",
         Routes = Map,
     };
 

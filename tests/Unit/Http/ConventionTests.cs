@@ -145,6 +145,7 @@ public sealed class ConventionTests
         await using var app = TestApi.Create(new ApplicationBuilderOptions
         {
             Services = services => services.AddSingleton<TimeProvider>(time),
+            RoutePrefix = "/v1",
             Routes = group => group.MapPost("/slow", async () =>
             {
                 if (Interlocked.Increment(ref calls) == 1)

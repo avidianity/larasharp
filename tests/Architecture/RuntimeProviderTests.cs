@@ -5,7 +5,6 @@ using Larasharp.Framework.Cache.Drivers;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Mail;
 using Larasharp.Framework.Notifications;
-using Larasharp.Framework.Support;
 using Larasharp.Framework.Testing;
 using Larasharp.Tests.Support.Core;
 using Microsoft.Extensions.Hosting;
