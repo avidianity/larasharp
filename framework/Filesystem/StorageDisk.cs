@@ -15,8 +15,15 @@ public sealed class StorageDisk
 
     public StorageDisk(IFilesystemDriver backend, Uri origin, ReadOnlySpan<byte> signingKey, Func<DateTimeOffset> clock)
     {
+        ArgumentNullException.ThrowIfNull(backend);
         ArgumentNullException.ThrowIfNull(origin);
+        ArgumentNullException.ThrowIfNull(clock);
         ArgumentOutOfRangeException.ThrowIfLessThan(signingKey.Length, 32);
+        if (!origin.IsAbsoluteUri)
+        {
+            throw new ArgumentException("The file origin must be an absolute URI.", nameof(origin));
+        }
+
         if (origin.Scheme != Uri.UriSchemeHttps || !origin.AbsolutePath.EndsWith('/', StringComparison.Ordinal) ||
             origin.Query.Length + origin.Fragment.Length + origin.UserInfo.Length != 0)
         {

@@ -37,11 +37,15 @@ public sealed class SendNotificationJob : Job
     /// <inheritdoc />
     protected internal override DateTimeOffset? RetryUntil(DateTimeOffset now) => Instance?.RetryUntil(now);
 
-    internal DateTimeOffset? RefreshRetryUntil(DateTimeOffset now, JobRegistry registry)
+    /// <inheritdoc />
+    protected internal override DateTimeOffset? RetryUntil(DateTimeOffset now, JobRegistry registry)
     {
         var notification = Instance ?? (Notification)registry.Deserialize(Notification, Data);
         return notification.RetryUntil(now);
     }
+
+    internal DateTimeOffset? RefreshRetryUntil(DateTimeOffset now, JobRegistry registry) =>
+        RetryUntil(now, registry);
 
     /// <inheritdoc />
     public override async Task HandleAsync(JobContext context, CancellationToken cancellationToken)
@@ -56,7 +60,8 @@ public sealed class SendNotificationJob : Job
         {
             var scope = factory.CreateAsyncScope();
             await using var lifetime = scope.ConfigureAwait(false);
-            await DeliverAsync(context, scope.ServiceProvider, cancellationToken).ConfigureAwait(false);
+            await ActiveScope.RunAsync(scope.ServiceProvider, () => DeliverAsync(context, scope.ServiceProvider, cancellationToken))
+                .ConfigureAwait(false);
             return;
         }
         await DeliverAsync(context, context.Services, cancellationToken).ConfigureAwait(false);
@@ -80,7 +85,8 @@ public sealed class SendNotificationJob : Job
         var transport = (INotificationTransport)context.Runtime.Create(typeof(INotificationTransport));
         var channel = ResolveChannel(services ?? context.Runtime.Services);
         var delivery = channel.Render(notification, Recipient, format);
-        await transport.SendAsync(delivery, cancellationToken).ConfigureAwait(false);
+        if (!await NotificationTransports.TrySendAsync(transport, delivery, cancellationToken).ConfigureAwait(false))
+            return;
         if (events is not null)
             await events.DispatchAsync(new NotificationSent(Recipient, notification, Channel, delivery), cancellationToken).ConfigureAwait(false);
     }

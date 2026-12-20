@@ -38,6 +38,8 @@ public sealed class RuntimeBoundaryTests : IDisposable
     [InlineData("queue:forget bad-id", 1)]
     [InlineData("queue:forget 00000000-0000-0000-0000-000000000001", 1)]
     [InlineData("queue:flush", 0)]
+    [InlineData("queue:prune-failed --hours=0", 0)]
+    [InlineData("queue:prune-failed --hours=-1", 1)]
     [InlineData("queue:restart", 0)]
     public async Task QueueCommandsReportWorkerAndFailedJobOutcomes(string input, int expected)
     {

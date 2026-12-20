@@ -51,16 +51,7 @@ public sealed class WorkerLimitTests
     [Fact]
     public Task ContinuesPollingAfterTransientRestartSignalFailure() => Harness.RunAsync(Harness.Memory, async harness =>
     {
-        var atomics = new FlakyRestartStore(harness.CreateAtomics(), failReads: 2);
-        var queue = new QueueManager(new QueueSetup
-        {
-            Connections = [new QueueConnection("main", new NullQueueDriver())],
-            Default = "main",
-            Registry = JobDiscovery.Discover(typeof(Harness).Assembly),
-            Time = harness.Time,
-            Atomics = atomics,
-            Failed = new NullFailedJobStore(),
-        });
+        var queue = CreateFlakyRestartQueue(harness, failReads: 2);
         var sleep = TimeSpan.FromSeconds(3);
         var worker = new Worker(queue, new WorkerOptions { Sleep = sleep });
         var running = worker.RunAsync(Harness.Token);
@@ -170,6 +161,30 @@ public sealed class WorkerLimitTests
         var stop = await worker.RunAsync(Harness.Token).WaitAsync(TimeSpan.FromSeconds(5), Harness.Token).ConfigureAwait(true);
         Assert.Equal(WorkerStop.Limit, stop);
         Assert.Equal(["once:1"], harness.Journal.Entries);
+    });
+
+    [Fact]
+    public Task StopsWorkerWhenRestartBroadcastOccursWhileBaselineIsUninitialized() => Harness.RunAsync(Harness.Memory, async harness =>
+    {
+        var queue = CreateFlakyRestartQueue(harness, failReads: 2);
+        var sleep = TimeSpan.FromSeconds(3);
+        var running = new Worker(queue, new WorkerOptions { Sleep = sleep }).RunAsync(Harness.Token);
+        Assert.False(running.IsCompleted);
+
+        harness.Time.Advance(TimeSpan.FromSeconds(1));
+        await queue.RestartWorkersAsync(Harness.Token).ConfigureAwait(true);
+        harness.Time.Advance(sleep);
+        Assert.Equal(WorkerStop.Restart, await running.WaitAsync(TimeSpan.FromSeconds(5), Harness.Token).ConfigureAwait(true));
+    });
+
+    private static QueueManager CreateFlakyRestartQueue(Harness harness, int failReads) => new(new QueueSetup
+    {
+        Connections = [new QueueConnection("main", new NullQueueDriver())],
+        Default = "main",
+        Registry = JobDiscovery.Discover(typeof(Harness).Assembly),
+        Time = harness.Time,
+        Atomics = new FlakyRestartStore(harness.CreateAtomics(), failReads),
+        Failed = new NullFailedJobStore(),
     });
 
     private sealed class FlakyRestartStore(IAtomicStore inner, int failReads) : IAtomicStore

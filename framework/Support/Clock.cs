@@ -4,6 +4,7 @@ public sealed class Clock : TimeProvider
 {
     private readonly Lock gate = new();
     private readonly HashSet<FrozenTimer> timers = [];
+    private readonly HashSet<FrozenTimer> active = [];
     private DateTimeOffset? frozen;
     private long elapsedTicks;
     private long resumedAt = System.GetTimestamp();
@@ -37,11 +38,32 @@ public sealed class Clock : TimeProvider
 
     public void Freeze(DateTimeOffset instant)
     {
+        List<ITimer>? detached;
         lock (gate)
         {
             elapsedTicks = GetTimestamp();
-            frozen = instant.ToUniversalTime();
+            var now = instant.ToUniversalTime();
+            frozen = now;
+            detached = RefreezeActive(now);
         }
+
+        if (detached is null)
+            return;
+        foreach (var timer in detached)
+            timer.Dispose();
+    }
+
+    private List<ITimer>? RefreezeActive(DateTimeOffset now)
+    {
+        if (active.Count == 0)
+            return null;
+        var detached = new List<ITimer>(active.Count);
+        foreach (var timer in active.ToArray())
+        {
+            if (timer.Refreeze(now) is { } previous)
+                detached.Add(previous);
+        }
+        return detached;
     }
 
     public void Advance(TimeSpan duration)
@@ -98,12 +120,18 @@ public sealed class Clock : TimeProvider
         }
     }
 
+    private ITimer CreateSystemTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) =>
+        base.CreateTimer(callback, state, dueTime, period);
+
     private sealed class FrozenTimer(Clock clock, TimerCallback callback, object? state) : ITimer
     {
         private static readonly TimeSpan MaxDelay = TimeSpan.FromMilliseconds(uint.MaxValue - 1);
         private bool disposed;
         private TimeSpan interval;
         private ITimer? realtime;
+        private long generation;
+        private long armedAt;
+        private TimeSpan armedDue;
 
         internal DateTimeOffset Due { get; private set; }
 
@@ -112,29 +140,72 @@ public sealed class Clock : TimeProvider
             Validate(dueTime);
             Validate(period);
             var fireNow = false;
-            ITimer? previous = null;
+            ITimer? previous;
             lock (clock.gate)
             {
                 if (disposed)
                     return false;
+                generation++;
+                previous = realtime;
+                realtime = null;
                 if (clock.frozen is not { } now)
-                {
-                    if (realtime is not null)
-                        return realtime.Change(dueTime, period);
-                    realtime = clock.CreateTimer(callback, state, dueTime, period);
-                    return true;
-                }
-                if (realtime is not null)
-                {
-                    previous = realtime;
-                    realtime = null;
-                }
-                fireNow = Schedule(now, dueTime, period);
+                    ChangeRealtime(dueTime, period);
+                else
+                    fireNow = Schedule(now, dueTime, period);
             }
             previous?.Dispose();
             if (fireNow)
                 Fire();
             return true;
+        }
+
+        private void ChangeRealtime(TimeSpan dueTime, TimeSpan period)
+        {
+            clock.active.Remove(this);
+            interval = period;
+            if (dueTime != Timeout.InfiniteTimeSpan)
+                ArmRealtime(dueTime, period);
+        }
+
+        private void ArmRealtime(TimeSpan dueTime, TimeSpan period)
+        {
+            var token = ++generation;
+            armedAt = System.GetTimestamp();
+            armedDue = dueTime;
+            interval = period;
+            clock.active.Add(this);
+            realtime = clock.CreateSystemTimer(OnRealtimeTick, token, dueTime, period);
+        }
+
+        private void OnRealtimeTick(object? tokenBox)
+        {
+            var token = (long)tokenBox!;
+            lock (clock.gate)
+            {
+                if (disposed || generation != token || clock.frozen is not null)
+                    return;
+                if (interval > TimeSpan.Zero)
+                {
+                    armedAt = System.GetTimestamp();
+                    armedDue = interval;
+                }
+                else
+                    clock.active.Remove(this);
+            }
+            Fire();
+        }
+
+        internal ITimer? Refreeze(DateTimeOffset now)
+        {
+            clock.active.Remove(this);
+            generation++;
+            var previous = realtime;
+            realtime = null;
+            var elapsed = System.GetElapsedTime(armedAt);
+            var remaining = armedDue > elapsed ? armedDue - elapsed : TimeSpan.Zero;
+            Due = now.Add(remaining);
+            clock.timers.Add(this);
+            return previous;
         }
 
         private bool Schedule(DateTimeOffset now, TimeSpan dueTime, TimeSpan period)
@@ -183,7 +254,7 @@ public sealed class Clock : TimeProvider
             var remaining = Due > now ? Due - now : TimeSpan.Zero;
             if (remaining > MaxDelay)
                 remaining = MaxDelay;
-            Change(remaining, interval);
+            ArmRealtime(remaining, interval);
         }
 
         public void Dispose() => Detach()?.Dispose();
@@ -195,7 +266,9 @@ public sealed class Clock : TimeProvider
             lock (clock.gate)
             {
                 disposed = true;
+                generation++;
                 clock.timers.Remove(this);
+                clock.active.Remove(this);
                 var timer = realtime;
                 realtime = null;
                 return timer;

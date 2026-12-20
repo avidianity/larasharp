@@ -30,6 +30,12 @@ public abstract class Job
     /// <returns>The deadline, or null for none.</returns>
     protected internal virtual DateTimeOffset? RetryUntil(DateTimeOffset now) => null;
 
+    /// <summary>Returns the time after which no further attempt starts, using the registry for nested payloads.</summary>
+    /// <param name="now">The dispatch time.</param>
+    /// <param name="registry">The job registry.</param>
+    /// <returns>The deadline, or null for none.</returns>
+    protected internal virtual DateTimeOffset? RetryUntil(DateTimeOffset now, JobRegistry registry) => RetryUntil(now);
+
     /// <summary>Returns middleware that wraps each attempt, outermost first.</summary>
     /// <returns>The middleware list.</returns>
     protected internal virtual IReadOnlyList<IJobMiddleware> Middleware() => [];

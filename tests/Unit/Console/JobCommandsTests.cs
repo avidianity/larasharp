@@ -62,12 +62,8 @@ public sealed class JobCommandsTests
     [Fact]
     public async Task RetryRefreshesRetryUntilFromJobDefinition()
     {
-        var clock = new Clock();
         var dispatchedAt = new DateTimeOffset(2031, 6, 1, 12, 0, 0, TimeSpan.Zero);
-        clock.Freeze(dispatchedAt);
-        var (queue, driver, failed) = CreateRetryHarness(clock);
-        var failedPayload = CreateExpiringPayload(attempts: 3, retryUntil: dispatchedAt.AddMinutes(5));
-        await failed.LogAsync(new FailedJob(failedPayload.Id, "fake", "default", failedPayload, "expired", dispatchedAt), Token);
+        var (clock, queue, driver, failedPayload) = await CreateFailedExpiringAsync(dispatchedAt, attempts: 3, retryUntil: dispatchedAt.AddMinutes(5));
 
         clock.Advance(TimeSpan.FromHours(2));
         var (exit, _, error) = await RunWithAsync(queue, (q, stdout, stderr) =>
@@ -83,10 +79,7 @@ public sealed class JobCommandsTests
     [Fact]
     public async Task RetryReportsPartialFailureWhenOneIdIsMissing()
     {
-        var clock = new Clock();
-        var (queue, driver, failed) = CreateRetryHarness(clock);
-        var failedPayload = CreateExpiringPayload(attempts: 1, retryUntil: null);
-        await failed.LogAsync(new FailedJob(failedPayload.Id, "fake", "default", failedPayload, "boom", clock.Now()), Token);
+        var (_, queue, driver, failedPayload) = await CreateFailedExpiringAsync(null, attempts: 1, retryUntil: null);
         var missingId = Guid.NewGuid();
 
         var (exit, output, error) = await RunWithAsync(queue, (q, stdout, stderr) =>
@@ -96,6 +89,49 @@ public sealed class JobCommandsTests
         Assert.Single(driver.Payloads);
         Assert.Contains(failedPayload.Id.ToString(), output, StringComparison.Ordinal);
         Assert.Contains(missingId.ToString(), error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task RetryDeduplicatesRepeatedJobIds()
+    {
+        var (_, queue, driver, failedPayload) = await CreateFailedExpiringAsync(null, attempts: 1, retryUntil: null);
+        var id = failedPayload.Id.ToString();
+
+        var (exit, output, error) = await RunWithAsync(queue, (q, stdout, stderr) =>
+            JobCommands.RetryAsync(q, [id, id], stdout, stderr, Token));
+
+        Assert.Equal(0, exit);
+        Assert.Empty(error);
+        Assert.Single(driver.Payloads);
+        Assert.Contains(id, output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task RetryRecomputesRetryUntilWhenStoredDeadlineIsNull()
+    {
+        var dispatchedAt = new DateTimeOffset(2031, 6, 1, 12, 0, 0, TimeSpan.Zero);
+        var (clock, queue, driver, failedPayload) = await CreateFailedExpiringAsync(dispatchedAt, attempts: 1, retryUntil: null);
+
+        clock.Advance(TimeSpan.FromHours(1));
+        var (exit, _, error) = await RunWithAsync(queue, (q, stdout, stderr) =>
+            JobCommands.RetryAsync(q, [failedPayload.Id.ToString()], stdout, stderr, Token));
+
+        Assert.Equal(0, exit);
+        Assert.Empty(error);
+        var retried = Assert.Single(driver.Payloads);
+        Assert.Equal(clock.Now().AddMinutes(10), retried.RetryUntil);
+    }
+
+    private static async Task<(Clock Clock, QueueManager Queue, QueueFake Driver, JobPayload Payload)> CreateFailedExpiringAsync(
+        DateTimeOffset? freezeAt, int attempts, DateTimeOffset? retryUntil)
+    {
+        var clock = new Clock();
+        if (freezeAt is { } frozen)
+            clock.Freeze(frozen);
+        var (queue, driver, failed) = CreateRetryHarness(clock);
+        var payload = CreateExpiringPayload(attempts, retryUntil);
+        await failed.LogAsync(new FailedJob(payload.Id, "fake", "default", payload, "boom", clock.Now()), Token).ConfigureAwait(false);
+        return (clock, queue, driver, payload);
     }
 
     private static (QueueManager Queue, QueueFake Driver, InMemoryFailedJobStore Failed) CreateRetryHarness(Clock clock)

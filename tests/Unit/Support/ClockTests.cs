@@ -162,4 +162,72 @@ public sealed class ClockTests
         Assert.True(timer1.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan));
         Assert.True(timer2.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan));
     }
+
+    [Fact]
+    public async Task RefreezingAfterResumeMovesTimersBackToFrozenClock()
+    {
+        var clock = new Clock();
+        var start = DateTimeOffset.UnixEpoch;
+        clock.Freeze(start);
+        var calls = 0;
+        await using var timer = clock.CreateTimer(_ => Interlocked.Increment(ref calls), null, TimeSpan.FromMilliseconds(50), Timeout.InfiniteTimeSpan);
+        clock.Resume();
+        clock.Freeze(start);
+        Assert.Equal(1, clock.PendingTimerCount);
+
+        await Task.Delay(TimeSpan.FromMilliseconds(100), TestContext.Current.CancellationToken);
+        Assert.Equal(0, Volatile.Read(ref calls));
+
+        clock.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal(1, Volatile.Read(ref calls));
+        Assert.Equal(0, clock.PendingTimerCount);
+    }
+
+    [Fact]
+    public async Task PeriodicTimerSurvivesResumeThenRefreeze()
+    {
+        var clock = new Clock();
+        var start = DateTimeOffset.UnixEpoch;
+        clock.Freeze(start);
+        var calls = 0;
+        var interval = TimeSpan.FromMilliseconds(50);
+        await using var timer = clock.CreateTimer(_ => Interlocked.Increment(ref calls), null, interval, interval);
+        clock.Resume();
+        clock.Freeze(start);
+        Assert.Equal(1, clock.PendingTimerCount);
+
+        await Task.Delay(TimeSpan.FromMilliseconds(100), TestContext.Current.CancellationToken);
+        Assert.Equal(0, Volatile.Read(ref calls));
+
+        clock.Advance(interval);
+        Assert.Equal(1, Volatile.Read(ref calls));
+        clock.Advance(interval);
+        Assert.Equal(2, Volatile.Read(ref calls));
+        Assert.Equal(1, clock.PendingTimerCount);
+    }
+
+    [Fact]
+    public async Task ResumedPeriodicTimerTicksAndSupportsRealtimeChange()
+    {
+        var clock = new Clock();
+        var start = DateTimeOffset.UnixEpoch;
+        clock.Freeze(start);
+        var ticked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        var interval = TimeSpan.FromMilliseconds(15);
+        await using var timer = clock.CreateTimer(_ =>
+        {
+            Interlocked.Increment(ref calls);
+            ticked.TrySetResult();
+        }, null, TimeSpan.FromMinutes(5), interval);
+
+        clock.Resume();
+        Assert.True(timer.Change(TimeSpan.FromMilliseconds(10), interval));
+        await ticked.Task.WaitAsync(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken);
+        Assert.True(Volatile.Read(ref calls) >= 1);
+
+        Assert.True(timer.Change(TimeSpan.Zero, Timeout.InfiniteTimeSpan));
+        clock.Freeze(start);
+        Assert.True(clock.PendingTimerCount <= 1);
+    }
 }

@@ -29,6 +29,7 @@ internal sealed class Preflight(
         .. ContractIssueKinds.All.Select(ContractIssueKinds.MessageKey),
         ErrorRenderer.SummaryOneKey, ErrorRenderer.SummaryManyKey,
         ErrorTranslation.InvalidTypeKey, ErrorTranslation.UnknownFieldKey, ErrorTranslation.InvalidJsonKey,
+        "http-validation.NotNullValidator",
         PageQuery.PerPageKey, PageQuery.CursorKey, IdempotencyMiddleware.RequiredKey, IdempotencyMiddleware.TooLongKey,
         "http.contract_usage", "http.contract_written", "http.contract_stale", "http.contract_passed",
     ];
@@ -36,10 +37,7 @@ internal sealed class Preflight(
     public async Task StartingAsync(CancellationToken cancellationToken)
     {
         messages.Require(RequiredKeys);
-        if (!options.Value.RateLimits.ContainsKey(HttpOptions.DefaultLimiter))
-        {
-            throw new InvalidOperationException($"The default rate limiter '{HttpOptions.DefaultLimiter}' is not configured.");
-        }
+        ValidateRateLimits(options.Value);
 
         var routes = Routes ?? throw new InvalidOperationException("The HTTP kernel has not configured routing.");
         foreach (var endpoint in routes.DataSources.SelectMany(source => source.Endpoints))
@@ -76,4 +74,20 @@ internal sealed class Preflight(
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
     public Task StoppedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    private static void ValidateRateLimits(HttpOptions http)
+    {
+        if (!http.RateLimits.ContainsKey(HttpOptions.DefaultLimiter))
+        {
+            throw new InvalidOperationException($"The default rate limiter '{HttpOptions.DefaultLimiter}' is not configured.");
+        }
+
+        foreach (var (name, limit) in http.RateLimits)
+        {
+            if (limit <= 0)
+            {
+                throw new InvalidOperationException($"The rate limiter '{name}' must allow at least one request per minute.");
+            }
+        }
+    }
 }

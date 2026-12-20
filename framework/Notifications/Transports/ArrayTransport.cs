@@ -21,15 +21,19 @@ public sealed class ArrayTransport(IMailTransport? mail = null) : INotificationT
     }
 
     /// <inheritdoc />
-    public async Task SendAsync(Delivery delivery, CancellationToken cancellationToken)
+    public async Task SendAsync(Delivery delivery, CancellationToken cancellationToken) =>
+        _ = await TrySendAsync(delivery, cancellationToken).ConfigureAwait(false);
+
+    internal async Task<bool> TrySendAsync(Delivery delivery, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(delivery);
         cancellationToken.ThrowIfCancellationRequested();
         if (mail is not null && delivery.Channel == Notification.Mail
             && !await NotificationTransports.SendMailAsync(mail, delivery, cancellationToken).ConfigureAwait(false))
-            return;
+            return false;
         lock (gate)
             sent.Add(delivery);
+        return true;
     }
 
     /// <summary>Lists messages of one notification type sent to a recipient ID.</summary>

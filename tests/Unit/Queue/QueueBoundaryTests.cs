@@ -1,4 +1,8 @@
 using Larasharp.Framework.Bootstrap;
+using Larasharp.Framework.Notifications;
+using Larasharp.Framework.Notifications.Contracts;
+using Larasharp.Framework.Notifications.Messages;
+using Larasharp.Framework.Notifications.Transports;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Batches;
 using Larasharp.Framework.Queue.Drivers;
@@ -225,6 +229,69 @@ public sealed class QueueBoundaryTests
         Assert.Equal(JobOutcome.Released, await worker.RunNextAsync(Harness.Token).ConfigureAwait(true));
         Assert.Equal(["cancelled:1"], harness.Journal.Entries);
     });
+
+    [Fact]
+    public async Task ChainedSendNotificationJobEvaluatesRetryUntilAtDispatchTime()
+    {
+        var clock = new Clock();
+        clock.Freeze(new DateTimeOffset(2031, 5, 1, 12, 0, 0, TimeSpan.Zero));
+        var transport = new ArrayTransport();
+        var journal = new Journal();
+        await using var services = new ServiceCollection()
+            .AddSingleton<INotificationTransport>(transport)
+            .AddSingleton(journal)
+            .BuildServiceProvider();
+        var registry = new JobRegistry().Add(typeof(RecordJob), typeof(SendNotificationJob), typeof(ExpiringNotification));
+        var driver = new FakeQueueDriver();
+        var queue = new QueueManager(new QueueSetup
+        {
+            Connections = [new QueueConnection("main", driver)],
+            Default = "main",
+            Registry = registry,
+            Atomics = new MemoryAtomicStore(clock),
+            Time = clock,
+            Services = services,
+        });
+        var notification = new ExpiringNotification();
+        var sendJob = new SendNotificationJob
+        {
+            Channel = Notification.Text,
+            Recipient = new Recipient("user-chain") { Phone = "+15550100" },
+            Notification = JobRegistry.NameOf(typeof(ExpiringNotification)),
+            Data = JobRegistry.Serialize(notification),
+            Instance = notification,
+        };
+        await queue.ChainAsync([new RecordJob { Name = "first" }, sendJob], new DispatchOptions(), null, Harness.Token).ConfigureAwait(true);
+
+        clock.Advance(TimeSpan.FromMinutes(10));
+        var worker = new Worker(queue, new WorkerOptions());
+        Assert.Equal(JobOutcome.Succeeded, await worker.RunNextAsync(Harness.Token).ConfigureAwait(true));
+
+        var reserved = await driver.PopAsync(["default"], TimeSpan.FromMinutes(1), Harness.Token).ConfigureAwait(true);
+        Assert.NotNull(reserved);
+        Assert.Equal(clock.Now().AddMinutes(5), reserved.Payload.RetryUntil);
+    }
+
+    [Fact]
+    public Task BatchCallbackEvaluatesRetryUntilAtDispatchTime() => Harness.RunAsync(Harness.Memory, harness =>
+    {
+        var queue = harness.Manager(new FakeQueueDriver());
+        var callback = queue.Callback(new FlakyJob { Name = "cb", SucceedOnAttempt = 1, Deadline = true }, queue.Connection(null), null);
+        Assert.NotNull(callback);
+        Assert.Null(callback.RetryUntil);
+
+        harness.Time.Advance(TimeSpan.FromMinutes(5));
+        var refreshed = queue.Runner.RefreshRetryUntil(callback);
+        Assert.Equal(harness.Time.GetUtcNow().AddMinutes(2), refreshed.RetryUntil);
+        return Task.CompletedTask;
+    });
+
+    private sealed class ExpiringNotification : Notification
+    {
+        protected internal override DateTimeOffset? RetryUntil(DateTimeOffset now) => now.AddMinutes(5);
+        public override IReadOnlyList<string> Via(Recipient recipient) => [Text];
+        public override TextMessage ToText(Recipient recipient, NotificationFormat format) => new("Hi");
+    }
 
     private sealed class CancellingJob : Job
     {

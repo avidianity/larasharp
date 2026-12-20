@@ -135,11 +135,7 @@ public sealed class BatchDispatchTests
     public Task RetryingFailedBatchJobDeduplicatesFailuresAndClearsIdOnSuccess() =>
         Harness.QueueAsync(Harness.Database, async (_, queue) =>
         {
-            var batchId = await queue.BatchAsync(new BatchDispatch("retryable",
-                [new FlakyJob { Name = "flaky", MaxTries = 1, SucceedOnAttempt = 2 }, new RecordJob { Name = "ok" }])
-            {
-                AllowFailures = true,
-            }, new DispatchOptions(), Token).ConfigureAwait(true);
+            var batchId = await queue.BatchAsync(CreateRetryableBatch("retryable"), new DispatchOptions(), Token).ConfigureAwait(true);
             var worker = new Worker(queue, new WorkerOptions());
 
             Assert.Equal([JobOutcome.Failed, JobOutcome.Succeeded], await Harness.StepsAsync(worker, 2).ConfigureAwait(true));
@@ -149,9 +145,7 @@ public sealed class BatchDispatchTests
             Assert.Equal(1, afterFirstFailure.FailedJobs);
             var failedId = Assert.Single(afterFirstFailure.FailedJobIds);
 
-            using var output = new StringWriter();
-            using var error = new StringWriter();
-            Assert.Equal(0, await JobCommands.RetryAsync(queue, [failedId.ToString()], output, error, Token).ConfigureAwait(true));
+            await RetryFailedAsync(queue, failedId).ConfigureAwait(true);
             Assert.Equal(JobOutcome.Failed, await worker.RunNextAsync(Token).ConfigureAwait(true));
             var afterSecondFailure = await queue.Batches.FindAsync(batchId, Token).ConfigureAwait(true);
             Assert.NotNull(afterSecondFailure);
@@ -159,13 +153,7 @@ public sealed class BatchDispatchTests
             Assert.Equal(1, afterSecondFailure.FailedJobs);
             Assert.Equal([failedId], afterSecondFailure.FailedJobIds);
 
-            var failedRecord = Assert.Single(await queue.Failed.ListAsync(failedId, Token).ConfigureAwait(true));
-            var fixedPayload = failedRecord.Payload with
-            {
-                Attempts = 0,
-                Data = JobRegistry.Serialize(new FlakyJob { Name = "flaky", MaxTries = 1, SucceedOnAttempt = 1 }),
-            };
-            await queue.PushAsync(fixedPayload, queue.Connection(null), TimeSpan.Zero, Token).ConfigureAwait(true);
+            await PushFixedFlakyAsync(queue, failedId).ConfigureAwait(true);
             Assert.Equal(JobOutcome.Succeeded, await worker.RunNextAsync(Token).ConfigureAwait(true));
             var afterSuccess = await queue.Batches.FindAsync(batchId, Token).ConfigureAwait(true);
             Assert.NotNull(afterSuccess);
@@ -173,6 +161,67 @@ public sealed class BatchDispatchTests
             Assert.Equal(0, afterSuccess.FailedJobs);
             Assert.Empty(afterSuccess.FailedJobIds);
         });
+
+    [Trait("Category", "Integration")]
+    [Fact]
+    public Task RetriedBatchJobFiresCatchAndFinallyAtMostOnce() =>
+        Harness.QueueAsync(Harness.Database, async (harness, queue) =>
+        {
+            var batchId = await queue.BatchAsync(CreateRetryableBatch("callbacks") with
+            {
+                Then = new RecordJob { Name = "then" },
+                Catch = new RecordJob { Name = "catch" },
+                Finally = new RecordJob { Name = "finally" },
+            }, new DispatchOptions(), Token).ConfigureAwait(true);
+            var worker = new Worker(queue, new WorkerOptions());
+
+            Assert.Equal([JobOutcome.Failed, JobOutcome.Succeeded, JobOutcome.Succeeded, JobOutcome.Succeeded],
+                await Harness.StepsAsync(worker, 4).ConfigureAwait(true));
+            Assert.Equal(0, await queue.SizeAsync(null, null, Token).ConfigureAwait(true));
+            Assert.Equal(1, harness.Journal.Entries.Count(entry => entry == "catch:1"));
+            Assert.Equal(1, harness.Journal.Entries.Count(entry => entry == "finally:1"));
+            Assert.DoesNotContain("then:1", harness.Journal.Entries);
+
+            var batch = await queue.Batches!.FindAsync(batchId, Token).ConfigureAwait(true);
+            var failedId = Assert.Single(batch!.FailedJobIds);
+
+            await RetryFailedAsync(queue, failedId).ConfigureAwait(true);
+            Assert.Equal(JobOutcome.Failed, await worker.RunNextAsync(Token).ConfigureAwait(true));
+            Assert.Equal(0, await queue.SizeAsync(null, null, Token).ConfigureAwait(true));
+            Assert.Equal(1, harness.Journal.Entries.Count(entry => entry == "catch:1"));
+            Assert.Equal(1, harness.Journal.Entries.Count(entry => entry == "finally:1"));
+
+            await PushFixedFlakyAsync(queue, failedId).ConfigureAwait(true);
+            Assert.Equal([JobOutcome.Succeeded, JobOutcome.Succeeded], await Harness.StepsAsync(worker, 2).ConfigureAwait(true));
+            Assert.Equal(0, await queue.SizeAsync(null, null, Token).ConfigureAwait(true));
+            Assert.Equal(1, harness.Journal.Entries.Count(entry => entry == "catch:1"));
+            Assert.Equal(1, harness.Journal.Entries.Count(entry => entry == "finally:1"));
+            Assert.Equal(1, harness.Journal.Entries.Count(entry => entry == "then:1"));
+        });
+
+    private static BatchDispatch CreateRetryableBatch(string name) =>
+        new(name, [new FlakyJob { Name = "flaky", MaxTries = 1, SucceedOnAttempt = 2 }, new RecordJob { Name = "ok" }])
+        {
+            AllowFailures = true,
+        };
+
+    private static async Task RetryFailedAsync(QueueManager queue, Guid failedId)
+    {
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+        Assert.Equal(0, await JobCommands.RetryAsync(queue, [failedId.ToString()], output, error, Token).ConfigureAwait(true));
+    }
+
+    private static async Task PushFixedFlakyAsync(QueueManager queue, Guid failedId)
+    {
+        var failedRecord = Assert.Single(await queue.Failed.ListAsync(failedId, Token).ConfigureAwait(true));
+        var fixedPayload = failedRecord.Payload with
+        {
+            Attempts = 0,
+            Data = JobRegistry.Serialize(new FlakyJob { Name = "flaky", MaxTries = 1, SucceedOnAttempt = 1 }),
+        };
+        await queue.PushAsync(fixedPayload, queue.Connection(null), TimeSpan.Zero, Token).ConfigureAwait(true);
+    }
 
     [Trait("Category", "Integration")]
     [Fact]

@@ -45,7 +45,7 @@ public sealed class Worker
     {
         var time = queue.Runtime.Time;
         var started = time.GetUtcNow();
-        var restart = await ReadRestartSignalAsync(cancellationToken).ConfigureAwait(false);
+        var restart = await ReadRestartSignalAsync(started, cancellationToken).ConfigureAwait(false);
         var processed = 0;
         WorkerStop? stop = cancellationToken.IsCancellationRequested ? WorkerStop.Cancelled : null;
         while (stop is null)
@@ -69,20 +69,21 @@ public sealed class Worker
         return outcome;
     }
 
-    private async Task<RestartBaseline> ReadRestartSignalAsync(CancellationToken cancellationToken)
+    private async Task<RestartBaseline> ReadRestartSignalAsync(DateTimeOffset started, CancellationToken cancellationToken)
     {
+        var startedMs = started.ToUnixTimeMilliseconds();
         try
         {
-            return new RestartBaseline(true, await queue.RestartSignalAsync(cancellationToken).ConfigureAwait(false));
+            return new RestartBaseline(true, await queue.RestartSignalAsync(cancellationToken).ConfigureAwait(false), startedMs);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            return new RestartBaseline(false, null);
+            return new RestartBaseline(false, null, startedMs);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             JobsLog.WorkerError(queue.Runtime.Logger, connection.Name, exception);
-            return new RestartBaseline(false, null);
+            return new RestartBaseline(false, null, startedMs);
         }
     }
 
@@ -145,7 +146,7 @@ public sealed class Worker
 
     private readonly record struct StepOutcome(JobOutcome? Job, bool Processed, bool Errored);
 
-    private sealed class RestartBaseline(bool initialized, long? value)
+    private sealed class RestartBaseline(bool initialized, long? value, long startedMs)
     {
         public bool Observe(long? current)
         {
@@ -153,7 +154,7 @@ public sealed class Worker
             {
                 initialized = true;
                 value = current;
-                return false;
+                return current >= startedMs;
             }
             return current != value;
         }

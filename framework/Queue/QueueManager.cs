@@ -165,7 +165,7 @@ public sealed class QueueManager
             Backoff = job.Backoff?.Select(delay => (int)delay.TotalSeconds).ToList(),
             Timeout = timeout.HasValue ? (int)seconds : null,
             FailOnTimeout = job.FailOnTimeout,
-            RetryUntil = deferRetryUntil ? null : job.RetryUntil(now),
+            RetryUntil = deferRetryUntil ? null : job.RetryUntil(now, Runtime.Registry),
             Unique = job.UniqueId is { } unique ? new JobLock($"unique:{name}:{unique}", id.ToString(), job.UniqueFor) : null,
             CreatedAt = now,
         };
@@ -287,6 +287,6 @@ public sealed class QueueManager
             DatabaseTransaction.RunAsync(store.DataSource, _ => publish(options with { AfterCommit = false }, token), token);
     }
 
-    private JobPayload? Callback(Job? job, QueueConnection connection, string? queue) =>
-        job is null ? null : Package(job, connection, queue);
+    internal JobPayload? Callback(Job? job, QueueConnection connection, string? queue) =>
+        job is null ? null : Package(job, connection, queue, deferRetryUntil: true);
 }

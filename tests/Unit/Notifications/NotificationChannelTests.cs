@@ -1,4 +1,8 @@
+using Larasharp.Framework.Bootstrap;
+using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Events.Contracts;
+using Larasharp.Framework.Logging;
+using Larasharp.Framework.Logging.Contracts;
 using Larasharp.Framework.Mail;
 using Larasharp.Framework.Mail.Contracts;
 using Larasharp.Framework.Mail.Transports;
@@ -13,6 +17,7 @@ using Larasharp.Framework.Queue.Drivers;
 using Larasharp.Framework.Queue.Locks;
 using Larasharp.Framework.Queue.Workers;
 using Larasharp.Framework.Support;
+using System.Collections.Frozen;
 using Xunit;
 
 namespace Larasharp.Tests.Unit.Notifications;
@@ -212,7 +217,17 @@ public sealed class NotificationChannelTests
         Assert.Null(deserialized.Timeout);
         Assert.Null(deserialized.Backoff);
         Assert.Null(deserialized.RetryUntil(clock.Now()));
+        Assert.Equal(clock.Now().AddMinutes(15), deserialized.RetryUntil(clock.Now(), registry));
         Assert.Equal(clock.Now().AddMinutes(15), deserialized.RefreshRetryUntil(clock.Now(), registry));
+        var live = new SendNotificationJob
+        {
+            Channel = Notification.Text,
+            Recipient = recipient,
+            Notification = JobRegistry.NameOf(typeof(ConfiguredNotification)),
+            Data = "{}",
+            Instance = new ConfiguredNotification { Tag = "live" },
+        };
+        Assert.Equal(clock.Now().AddMinutes(15), live.RetryUntil(clock.Now(), registry));
         var context = new JobContext(pushed, "fake", manager.Runtime, token);
         await deserialized.FailedAsync(context, new InvalidOperationException("boom"), token);
         Assert.Equal("important", ConfiguredNotification.LastFailedTag);
@@ -221,6 +236,181 @@ public sealed class NotificationChannelTests
         var directTransport = new ArrayTransport(new StubMailTransport());
         await directTransport.SendAsync(new Delivery("Sample", Notification.Mail, recipient, "a@example.test", "Sub", "Body"), token);
         Assert.Single(directTransport.Sent);
+    }
+
+    [Theory]
+    [InlineData("array")]
+    [InlineData("log")]
+    public async Task SendNotificationJobSkipsNotificationSentWhenMailSendingCancelsDelivery(string driver)
+    {
+        var seen = new List<object>();
+        var registry = new JobRegistry().Add(typeof(SampleNotification), typeof(SendNotificationJob));
+        var collection = new ServiceCollection();
+        collection.AddSingleton<IEventDispatcher>(new InlineEventDispatcher(e =>
+        {
+            seen.Add(e);
+            if (e is MailSending sending)
+                sending.Cancel();
+        }));
+        collection.AddSingleton<IMailTransport>(sp => new ArrayMailTransport { Scopes = sp.GetRequiredService<IServiceScopeFactory>() });
+        collection.AddSingleton<INotificationTransport>(sp => NotificationTransports.Create(driver, NullLogger.Instance, sp.GetRequiredService<IMailTransport>()));
+        await using var services = collection.BuildServiceProvider();
+        var runtime = new JobRuntime(new QueueSetup
+        {
+            Connections = [new QueueConnection("sync", new NullQueueDriver())],
+            Default = "sync",
+            Registry = registry,
+            Atomics = new MemoryAtomicStore(new Clock()),
+            Services = services,
+        });
+        var job = new SendNotificationJob
+        {
+            Channel = Notification.Mail,
+            Recipient = new Recipient("user-9") { Email = "user@example.test" },
+            Notification = JobRegistry.NameOf(typeof(SampleNotification)),
+            Data = JobRegistry.Serialize(new SampleNotification()),
+        };
+        var payload = new JobPayload { Id = Guid.NewGuid(), Job = JobRegistry.NameOf(typeof(SendNotificationJob)), Data = JobRegistry.Serialize(job) };
+        var token = TestContext.Current.CancellationToken;
+
+        await job.HandleAsync(new JobContext(payload, "sync", runtime, token), token);
+
+        Assert.Equal(2, seen.Count);
+        Assert.IsType<NotificationSending>(seen[0]);
+        var mailSending = Assert.IsType<MailSending>(seen[1]);
+        Assert.True(mailSending.Cancelled);
+        Assert.DoesNotContain(seen, e => e is NotificationSent);
+    }
+
+    [Fact]
+    public async Task SendNotificationJobBindsActiveScopeSoSharedLogContextReachesLogMailTransport()
+    {
+        var entries = new List<LogEntry>();
+        var logDriver = new RecordingLogDriver(entries);
+        var logOptions = new LogOptions("single", ["single"], 1,
+            new Dictionary<string, Severity>(StringComparer.Ordinal) { ["single"] = Severity.Debug }.ToFrozenDictionary(StringComparer.Ordinal));
+        var clock = new Clock();
+        var registry = new JobRegistry().Add(typeof(SampleNotification), typeof(SendNotificationJob));
+        var scopeIds = new List<int>();
+        var collection = new ServiceCollection();
+        collection.AddScoped(_ => new Log(logOptions, clock, new LogContext("req-1", "1.0", "1.0", null), _ => logDriver));
+        collection.AddScoped<IEventDispatcher>(sp => new InlineEventDispatcher(e =>
+        {
+            var log = sp.GetRequiredService<Log>();
+            scopeIds.Add(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(log));
+            if (e is NotificationSending)
+                log.ShareContext("correlation", "notif-42");
+        }));
+        collection.AddSingleton<IMailTransport>(sp => new LogMailTransport(sp.GetRequiredService<IServiceScopeFactory>()));
+        collection.AddSingleton<INotificationTransport>(sp => new LogTransport(NullLogger.Instance, sp.GetRequiredService<IMailTransport>()));
+        await using var services = collection.BuildServiceProvider();
+        var runtime = new JobRuntime(new QueueSetup
+        {
+            Connections = [new QueueConnection("sync", new NullQueueDriver())],
+            Default = "sync",
+            Registry = registry,
+            Atomics = new MemoryAtomicStore(clock),
+            Services = services,
+        });
+        var job = new SendNotificationJob
+        {
+            Channel = Notification.Mail,
+            Recipient = new Recipient("user-10") { Email = "user@example.test" },
+            Notification = JobRegistry.NameOf(typeof(SampleNotification)),
+            Data = JobRegistry.Serialize(new SampleNotification()),
+        };
+        var payload = new JobPayload { Id = Guid.NewGuid(), Job = JobRegistry.NameOf(typeof(SendNotificationJob)), Data = JobRegistry.Serialize(job) };
+        var token = TestContext.Current.CancellationToken;
+
+        await job.HandleAsync(new JobContext(payload, "sync", runtime, token), token);
+
+        var entry = Assert.Single(entries);
+        Assert.Equal("mail.logged", entry.EventName);
+        Assert.Contains("notif-42", entry.Json, StringComparison.Ordinal);
+        Assert.True(scopeIds.Count >= 3);
+        Assert.Single(scopeIds.Distinct());
+    }
+
+    [Fact]
+    public async Task SendNotificationJobHandlesActiveScopeNullServicesAndKeyedChannel()
+    {
+        var registry = new JobRegistry().Add(typeof(SampleNotification), typeof(SendNotificationJob));
+        var transport = new ArrayTransport();
+        var token = TestContext.Current.CancellationToken;
+
+        await using var services = new ServiceCollection()
+            .AddSingleton<INotificationTransport>(transport)
+            .AddKeyedSingleton<INotificationChannel>("custom", new CustomChannel())
+            .BuildServiceProvider();
+        var runtime = new JobRuntime(new QueueSetup
+        {
+            Connections = [new QueueConnection("sync", new NullQueueDriver())],
+            Default = "sync",
+            Registry = registry,
+            Atomics = new MemoryAtomicStore(new Clock()),
+            Services = services,
+        });
+        var customJob = new SendNotificationJob
+        {
+            Channel = "custom",
+            Recipient = new Recipient("user-11") { Email = "user@example.test" },
+            Notification = JobRegistry.NameOf(typeof(SampleNotification)),
+            Data = JobRegistry.Serialize(new SampleNotification()),
+        };
+        var customPayload = new JobPayload { Id = Guid.NewGuid(), Job = JobRegistry.NameOf(typeof(SendNotificationJob)), Data = JobRegistry.Serialize(customJob) };
+        await ServiceScope.RunAsync(new ApplicationServices(services), () =>
+            customJob.HandleAsync(new JobContext(customPayload, "sync", runtime, token), token));
+        Assert.Equal("custom-route", Assert.Single(transport.Sent).Route);
+
+        var bareTransport = new ArrayTransport();
+        var bareRuntime = new JobRuntime(new QueueSetup
+        {
+            Connections = [new QueueConnection("sync", new NullQueueDriver())],
+            Default = "sync",
+            Registry = registry,
+            Atomics = new MemoryAtomicStore(new Clock()),
+            Services = new TransportOnlyProvider(bareTransport),
+        });
+        var textJob = new SendNotificationJob
+        {
+            Channel = Notification.Text,
+            Recipient = new Recipient("user-12") { Phone = "+15550100" },
+            Notification = JobRegistry.NameOf(typeof(SampleNotification)),
+            Data = JobRegistry.Serialize(new SampleNotification()),
+        };
+        var textPayload = new JobPayload { Id = Guid.NewGuid(), Job = JobRegistry.NameOf(typeof(SendNotificationJob)), Data = JobRegistry.Serialize(textJob) };
+        await textJob.HandleAsync(new JobContext(textPayload, "sync", bareRuntime, token), token);
+        Assert.Single(bareTransport.Sent);
+
+        var nullRuntime = new JobRuntime(new QueueSetup
+        {
+            Connections = [new QueueConnection("sync", new NullQueueDriver())],
+            Default = "sync",
+            Registry = registry,
+            Atomics = new MemoryAtomicStore(new Clock()),
+        });
+        await Assert.ThrowsAsync<MissingMethodException>(() =>
+            textJob.HandleAsync(new JobContext(textPayload, "sync", nullRuntime, token), token));
+    }
+
+    private sealed class TransportOnlyProvider(INotificationTransport transport) : IServiceProvider
+    {
+        public object? GetService(Type serviceType) => serviceType == typeof(INotificationTransport) ? transport : null;
+    }
+
+    private sealed class RecordingLogDriver(List<LogEntry> entries) : ILogDriver
+    {
+        public Task WriteAsync(LogEntry entry, CancellationToken cancellationToken)
+        {
+            entries.Add(entry);
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class CustomChannel : INotificationChannel
+    {
+        public Delivery Render(Notification notification, Recipient recipient, NotificationFormat format) =>
+            new(JobRegistry.NameOf(notification.GetType()), "custom", recipient, "custom-route", "", "custom-body");
     }
 
     private sealed class StubMailTransport : IMailTransport

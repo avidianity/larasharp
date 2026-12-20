@@ -7,22 +7,12 @@ public static class ServiceScope
     public static ApplicationServices Services => (ActiveScope.Current.Value as Binding)?.Services
         ?? throw new InvalidOperationException("No active application scope.");
 
-    public static async Task RunAsync(ApplicationServices services, Func<Task> action)
+    public static Task RunAsync(ApplicationServices services, Func<Task> action)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(action);
-        var previous = ActiveScope.Current.Value;
         var binding = new Binding(services);
-        ActiveScope.Current.Value = binding;
-        try
-        {
-            await action().ConfigureAwait(false);
-        }
-        finally
-        {
-            binding.Services = null;
-            ActiveScope.Current.Value = previous;
-        }
+        return ActiveScope.RunAsync(binding, () => binding.Services = null, action);
     }
 
     private sealed class Binding(ApplicationServices services) : ActiveScope

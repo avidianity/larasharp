@@ -165,7 +165,7 @@ internal sealed class JobRunner(QueueManager queue)
     {
         if (payload.BatchId is { } batchId && Runtime.Batches is { } batches
             && await batches.RecordSuccessAsync(batchId, payload.Id, cancellationToken).ConfigureAwait(false) is { } counts)
-            await BatchCallbacksAsync(batchId, counts.Pending == 0, false, counts, cancellationToken).ConfigureAwait(false);
+            await BatchCallbacksAsync(batchId, counts, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task FinishFailureAsync(
@@ -177,7 +177,7 @@ internal sealed class JobRunner(QueueManager queue)
             var batch = await batches.FindAsync(batchId, cancellationToken).ConfigureAwait(false);
             var cancel = batch?.Options.AllowFailures != true;
             if (await batches.RecordFailureAsync(batchId, payload.Id, cancel, cancellationToken).ConfigureAwait(false) is { } counts)
-                await BatchCallbacksAsync(batchId, false, counts.Failed == 1, counts, cancellationToken).ConfigureAwait(false);
+                await BatchCallbacksAsync(batchId, counts, cancellationToken).ConfigureAwait(false);
         }
         var catchFailure = await DispatchChainCatchAsync(payload.ChainCatch, connection.Name, cancellationToken).ConfigureAwait(false);
         if (job is not null)
@@ -202,25 +202,27 @@ internal sealed class JobRunner(QueueManager queue)
         }
     }
 
-    private JobPayload RefreshRetryUntil(JobPayload payload) =>
+    internal JobPayload RefreshRetryUntil(JobPayload payload) =>
         payload.RetryUntil is null && TryResolve(payload) is { } job
-            ? payload with { RetryUntil = job.RetryUntil(Runtime.Time.GetUtcNow()) }
+            ? payload with { RetryUntil = job.RetryUntil(Runtime.Time.GetUtcNow(), Runtime.Registry) }
             : payload;
 
-    private async Task BatchCallbacksAsync(Guid batchId, bool then, bool firstFailure, BatchCounts counts, CancellationToken cancellationToken)
+    private async Task BatchCallbacksAsync(Guid batchId, BatchCounts counts, CancellationToken cancellationToken)
     {
+        if (!counts.NewlyCompleted && !counts.FirstFailure && !counts.NewlyFinished)
+            return;
         var batch = await Runtime.Batches!.FindAsync(batchId, cancellationToken).ConfigureAwait(false);
         if (batch is null)
             return;
         var options = batch.Options;
         var callbacks = new[]
         {
-            then && batch.CancelledAt is null ? options.Then : null,
-            firstFailure ? options.Catch : null,
-            counts.Pending - counts.Failed == 0 ? options.Finally : null,
+            counts.NewlyCompleted && batch.CancelledAt is null ? options.Then : null,
+            counts.FirstFailure ? options.Catch : null,
+            counts.NewlyFinished ? options.Finally : null,
         };
         foreach (var callback in callbacks.OfType<JobPayload>())
-            await SendAsync(callback, options.Connection, cancellationToken).ConfigureAwait(false);
+            await SendAsync(RefreshRetryUntil(callback), options.Connection, cancellationToken).ConfigureAwait(false);
     }
 
     private Task<bool> SendAsync(JobPayload payload, string? connection, CancellationToken cancellationToken) =>

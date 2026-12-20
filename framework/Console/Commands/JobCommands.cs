@@ -1,6 +1,5 @@
 using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Events;
-using Larasharp.Framework.Notifications;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Workers;
 using Larasharp.Framework.Scheduling;
@@ -80,7 +79,7 @@ public static class JobCommands
         if (ids is ["all"])
             return await RetryAllAsync(queue, output, error, cancellationToken).ConfigureAwait(false);
         var code = 0;
-        foreach (var id in ids)
+        foreach (var id in ids.Distinct(StringComparer.Ordinal))
         {
             if (!await RetryIdAsync(queue, id, output, error, cancellationToken).ConfigureAwait(false))
                 code = 1;
@@ -251,16 +250,11 @@ public static class JobCommands
 
     private static DateTimeOffset? RefreshRetryUntil(QueueManager queue, JobPayload payload)
     {
-        if (payload.RetryUntil is null)
-            return null;
         var now = queue.Runtime.Time.GetUtcNow();
         try
         {
-            var instance = queue.Runtime.Registry.Deserialize(payload.Job, payload.Data);
-            if (instance is SendNotificationJob notificationJob)
-                return notificationJob.RefreshRetryUntil(now, queue.Runtime.Registry);
-            if (instance is Job job)
-                return job.RetryUntil(now);
+            if (queue.Runtime.Registry.Deserialize(payload.Job, payload.Data) is Job job)
+                return job.RetryUntil(now, queue.Runtime.Registry);
         }
         catch (Exception error) when (error is KeyNotFoundException or InvalidOperationException or JsonException)
         {

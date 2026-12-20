@@ -1,4 +1,7 @@
 using FluentValidation;
+using Larasharp.Framework.Http;
+using Larasharp.Framework.Http.Exceptions;
+using Larasharp.Framework.Http.Routing;
 using Larasharp.Framework.Validation;
 using Larasharp.Tests.Feature.Http;
 using Larasharp.Tests.Support.Http;
@@ -96,6 +99,82 @@ public sealed class PatchFieldTests
     {
         var context = new DefaultHttpContext();
         await RequestValidation.ValidateAsync([(0, typeof(IValidator<UpdateWidget>))], _ => null, context);
+    }
+
+    [Theory]
+    [InlineData("/v1/nested-orders", """{"address":{"city":null}}""", "address.city")]
+    [InlineData("/v1/nested-patch-orders", """{"address":{"city":null}}""", "address.city")]
+    [InlineData("/v1/nested-orders", """{"lines":[{"city":null}]}""", "lines.0.city")]
+    public async Task NestedNullNonNullablePatchFieldReturnsUnprocessableEntity(string path, string json, string field)
+    {
+        var (status, body) = await SendNestedPatchAsync(path, json);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, status);
+        Assert.Equal("The city field is required.", ErrorTests.Errors(body)[field]?[0]?.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task NestedNullablePatchFieldAllowsNull()
+    {
+        var (status, _) = await SendNestedPatchAsync("/v1/nested-orders", """{"address":{"notes":null}}""");
+        Assert.Equal(HttpStatusCode.OK, status);
+    }
+
+    [Fact]
+    public async Task CyclicObjectGraphTerminatesSafelyDuringPatchValidation()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton(MessageCatalog.Load(AppContext.BaseDirectory));
+        services.AddRequestValidator(new InlineValidator<CyclicPatch>());
+        await using var provider = services.BuildServiceProvider();
+        var context = new DefaultHttpContext { RequestServices = provider };
+
+        var valid = new CyclicPatch { Name = new PatchField<string>("ok") };
+        valid.Next = valid;
+        await RequestValidation.ValidateAsync([(0, typeof(IValidator<CyclicPatch>))], _ => valid, context);
+
+        var invalid = new CyclicPatch { Name = new PatchField<string>(null) };
+        invalid.Next = invalid;
+        var error = await Assert.ThrowsAsync<HttpException>(() =>
+            RequestValidation.ValidateAsync([(0, typeof(IValidator<CyclicPatch>))], _ => invalid, context));
+        Assert.Equal(StatusCodes.Status422UnprocessableEntity, error.Status);
+        Assert.True(error.Errors.ContainsKey("name"));
+    }
+
+    private static async Task<(HttpStatusCode Status, System.Text.Json.Nodes.JsonObject Body)> SendNestedPatchAsync(
+        string path,
+        string json)
+    {
+        var setup = new ApplicationBuilderOptions
+        {
+            Services = services =>
+            {
+                TestRoutes.Controllers(typeof(NestedPatchController))(services);
+                services.AddTransient(_ => new NestedPatchController());
+                services.AddRequestValidator(new InlineValidator<NestedPatchController.UpdateOrderPatch>());
+                services.AddRequestValidator(new InlineValidator<NestedPatchController.WrappedOrderPatch>());
+            },
+        };
+        var app = TestApi.Create(setup);
+        await using var lifetime = app.ConfigureAwait(false);
+        using var api = await app.StartClientAsync().ConfigureAwait(false);
+        using var response = await api.SendJsonAsync(HttpMethod.Patch, path, json).ConfigureAwait(false);
+        var body = await TestApi.ReadAsync(response).ConfigureAwait(false);
+        return (response.StatusCode, body);
+    }
+
+    [Fact]
+    public void NestedPatchRecordsHoldValues()
+    {
+        var address = new NestedPatchController.AddressPatch(new PatchField<string>("Austin"), new PatchField<string?>(null));
+        Assert.Equal("Austin", new NestedPatchController.UpdateOrderPatch(address, [address]).Address?.City.Value);
+        Assert.Equal("Austin", new NestedPatchController.WrappedOrderPatch(new PatchField<NestedPatchController.AddressPatch>(address)).Address.Value?.City.Value);
+    }
+
+    private sealed class CyclicPatch
+    {
+        public CyclicPatch? Next { get; set; }
+
+        public PatchField<string> Name { get; set; }
     }
 
     private sealed record NullablePatchPayload(

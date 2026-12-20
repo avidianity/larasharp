@@ -1,3 +1,4 @@
+using Larasharp.Framework.Database;
 using System.Data.Common;
 using System.Text.Json;
 using Npgsql;
@@ -37,15 +38,37 @@ public sealed class DatabaseBatchStore(NpgsqlDataSource dataSource, TimeProvider
         QueueSql.ExecuteAsync(dataSource, "batch_insert", cancellationToken, id, name, total,
             JsonSerializer.Serialize(options, PayloadJson.Options), time.GetUtcNow());
 
-    internal async Task<BatchCounts?> RecordSuccessAsync(Guid id, Guid jobId, CancellationToken cancellationToken) =>
-        (await QueueSql.ListAsync(dataSource, "batch_success", Counts, cancellationToken, id, jobId, time.GetUtcNow())
-            .ConfigureAwait(false)).SingleOrDefault();
+    internal Task<BatchCounts?> RecordSuccessAsync(Guid id, Guid jobId, CancellationToken cancellationToken) =>
+        RecordTransitionAsync(id, "batch_success", cancellationToken, id, jobId, time.GetUtcNow());
 
-    internal async Task<BatchCounts?> RecordFailureAsync(Guid id, Guid jobId, bool cancel, CancellationToken cancellationToken) =>
-        (await QueueSql.ListAsync(dataSource, "batch_failure", Counts, cancellationToken,
-            id, jobId, cancel, time.GetUtcNow()).ConfigureAwait(false)).SingleOrDefault();
+    internal Task<BatchCounts?> RecordFailureAsync(Guid id, Guid jobId, bool cancel, CancellationToken cancellationToken) =>
+        RecordTransitionAsync(id, "batch_failure", cancellationToken, id, jobId, cancel, time.GetUtcNow());
 
-    private static BatchCounts Counts(DbDataReader reader) => new(reader.GetInt32(0), reader.GetInt32(1));
+    private async Task<BatchCounts?> RecordTransitionAsync(
+        Guid id, string sql, CancellationToken cancellationToken, params object?[] parameters)
+    {
+        BatchCounts? result = null;
+        await DatabaseTransaction.RunAsync(dataSource, async _ =>
+        {
+            var prior = (await QueueSql.ListAsync(dataSource, "batch_lock", Snapshot, cancellationToken, id).ConfigureAwait(false))
+                .SingleOrDefault();
+            if (prior is null)
+                return;
+            var next = (await QueueSql.ListAsync(dataSource, sql, Snapshot, cancellationToken, parameters).ConfigureAwait(false)).Single();
+            result = new BatchCounts(
+                next.Pending,
+                next.Failed,
+                FirstFailure: prior.Failed == 0 && next.Failed == 1,
+                NewlyFinished: prior.Pending - prior.Failed > 0 && next.Pending - next.Failed == 0,
+                NewlyCompleted: prior.Pending > 0 && next.Pending == 0 && next.Failed == 0);
+        }, cancellationToken).ConfigureAwait(false);
+        return result;
+    }
+
+    private static BatchSnapshot Snapshot(DbDataReader reader) => new(
+        reader.GetInt32(0), reader.GetInt32(1), QueueSql.OptionalTime(reader, 2));
+
+    private sealed record BatchSnapshot(int Pending, int Failed, DateTimeOffset? FinishedAt);
 
     private static JobBatch Read(DbDataReader reader) => new(
         reader.GetGuid(0), reader.GetString(1), reader.GetInt32(2), reader.GetInt32(3), reader.GetInt32(4),

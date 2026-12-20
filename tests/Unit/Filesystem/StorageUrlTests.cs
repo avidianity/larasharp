@@ -49,4 +49,15 @@ public sealed class StorageUrlTests
         Assert.Equal(Origin + path, disk.Url(path).AbsoluteUri);
         Assert.Throws<ArgumentException>("path", () => disk.Url(path + "x"));
     }
+
+    [Fact]
+    public void RejectsNullDependenciesAndRelativeOrigin()
+    {
+        var key = new byte[32];
+        var origin = new Uri(Origin);
+        Assert.Throws<ArgumentNullException>("backend", () => new StorageDisk(null!, origin, key, () => DateTimeOffset.UnixEpoch));
+        Assert.Throws<ArgumentNullException>("origin", () => new StorageDisk(new MemoryStorage(), null!, key, () => DateTimeOffset.UnixEpoch));
+        Assert.Throws<ArgumentNullException>("clock", () => new StorageDisk(new MemoryStorage(), origin, key, null!));
+        Assert.Throws<ArgumentException>("origin", () => new StorageDisk(new MemoryStorage(), new Uri("/files/", UriKind.Relative), key, () => DateTimeOffset.UnixEpoch));
+    }
 }

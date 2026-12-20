@@ -9,13 +9,16 @@ namespace Larasharp.Framework.Notifications.Transports;
 public sealed class LogTransport(ILogger logger, IMailTransport? mail = null) : INotificationTransport
 {
     /// <inheritdoc />
-    public Task SendAsync(Delivery delivery, CancellationToken cancellationToken)
+    public async Task SendAsync(Delivery delivery, CancellationToken cancellationToken) =>
+        _ = await TrySendAsync(delivery, cancellationToken).ConfigureAwait(false);
+
+    internal Task<bool> TrySendAsync(Delivery delivery, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(delivery);
         cancellationToken.ThrowIfCancellationRequested();
         if (mail is not null && delivery.Channel == Notification.Mail)
             return NotificationTransports.SendMailAsync(mail, delivery, cancellationToken);
         JobsLog.Notification(logger, delivery.Notification, delivery.Channel, delivery.Route, delivery.Subject, delivery.Body);
-        return Task.CompletedTask;
+        return Task.FromResult(true);
     }
 }

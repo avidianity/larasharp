@@ -133,6 +133,20 @@ public sealed class RateLimitTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => app.StartClientAsync());
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-5)]
+    public async Task NonPositiveRateLimitFailsFastAtPreflight(int limit)
+    {
+        var setup = new Larasharp.Framework.Http.Routing.ApplicationBuilderOptions
+        {
+            Options = options => options.RateLimits[HttpOptions.DefaultLimiter] = limit,
+            Services = TestRoutes.Controllers(),
+        };
+        await using var app = TestApi.Create(setup);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => app.StartClientAsync());
+    }
+
     [Fact]
     public async Task ExpiredLocalRateLimitPartitionsAreEvicted()
     {

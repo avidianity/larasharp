@@ -21,6 +21,16 @@ public static class NotificationTransports
         _ => throw new ArgumentException($"Unsupported notification driver {driver}.", nameof(driver)),
     };
 
+    internal static async Task<bool> TrySendAsync(INotificationTransport transport, Delivery delivery, CancellationToken cancellationToken)
+    {
+        if (transport is ArrayTransport arrayTransport)
+            return await arrayTransport.TrySendAsync(delivery, cancellationToken).ConfigureAwait(false);
+        if (transport is LogTransport logTransport)
+            return await logTransport.TrySendAsync(delivery, cancellationToken).ConfigureAwait(false);
+        await transport.SendAsync(delivery, cancellationToken).ConfigureAwait(false);
+        return true;
+    }
+
     internal static async Task<bool> SendMailAsync(IMailTransport transport, Delivery delivery, CancellationToken cancellationToken)
     {
         var email = new Email(delivery.Route, delivery.Subject, delivery.Body);
