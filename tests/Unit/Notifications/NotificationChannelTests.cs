@@ -476,6 +476,10 @@ public sealed class NotificationChannelTests
             onDispatch(value);
             return Task.CompletedTask;
         }
+
+        public Task DeferAsync(Func<Task> work, CancellationToken cancellationToken, params Type[] events) => work();
+
+        public Task<TResult> DeferAsync<TResult>(Func<Task<TResult>> work, CancellationToken cancellationToken, params Type[] events) => work();
     }
 
     private sealed class SampleNotification : Notification

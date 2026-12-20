@@ -5,12 +5,12 @@ using Larasharp.Framework.Queue;
 namespace Larasharp.Framework.Events;
 
 /// <summary>
-/// The <c>Event</c> service. Listener discovery happens once at startup; the C# <c>event</c> keyword is not used.
+/// The <c>Event</c> service. Listener discovery happens once per registry; the C# <c>event</c> keyword is not used.
 /// </summary>
 public sealed class EventDispatcher : IEventDispatcher
 {
-    private readonly AsyncLocal<Deferral?> deferral = new();
-    private readonly ListenerEntry[] listeners;
+    private readonly EventDeferralScope deferral = new();
+    private readonly ListenerCatalog catalog;
     private readonly QueueManager queue;
 
     /// <summary>
@@ -22,34 +22,22 @@ public sealed class EventDispatcher : IEventDispatcher
     {
         ArgumentNullException.ThrowIfNull(queue);
         this.queue = queue;
-        listeners = queue.Runtime.Registry.Types
-            .SelectMany(type => ListenerTypes.EventsOf(type).Select(handled =>
-            {
-                var queued = type.IsDefined(typeof(ShouldQueueAttribute), false);
-                return new ListenerEntry(handled, type, queued)
-                {
-                    AfterCommit = queued || type.IsDefined(typeof(AfterCommitAttribute), true),
-                };
-            }))
-            .OrderBy(entry => entry.Event.FullName, StringComparer.Ordinal)
-            .ThenBy(entry => entry.Listener.FullName, StringComparer.Ordinal).ToArray();
+        catalog = ListenerCatalog.For(queue.Runtime.Registry);
     }
 
     /// <summary>Gets every registration ordered by event and listener name.</summary>
     public IReadOnlyList<ListenerEntry> Entries =>
-        Array.AsReadOnly(listeners);
+        Array.AsReadOnly(catalog.Entries);
 
     /// <inheritdoc />
     public Task DispatchAsync(object value, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(value);
-        var concrete = value.GetType();
-        if (deferral.Value?.Match(concrete) is { } scope)
-        {
-            scope.Add(value);
+        if (deferral.TryCapture(value))
             return Task.CompletedTask;
-        }
-        var entries = MatchEntries(concrete);
+        cancellationToken.ThrowIfCancellationRequested();
+        var concrete = value.GetType();
+        var entries = catalog.Match(concrete);
         Validate(entries, concrete);
         if (concrete.IsDefined(typeof(AfterCommitAttribute), true) && DatabaseTransaction.Current is { } transaction)
         {
@@ -59,54 +47,13 @@ public sealed class EventDispatcher : IEventDispatcher
         return DeliverAllAsync(entries, value, cancellationToken);
     }
 
-    /// <summary>Defers matching events until <paramref name="work"/> completes, then dispatches them in order.</summary>
-    /// <param name="work">The work to execute while deferring events.</param>
-    /// <param name="cancellationToken">A cancellation token for dispatching deferred events.</param>
-    /// <param name="events">Event types to defer, or empty to defer all events.</param>
-    /// <returns>A task that completes after deferred events have been dispatched.</returns>
-    public async Task DeferAsync(Func<Task> work, CancellationToken cancellationToken, params Type[] events)
-    {
-        ArgumentNullException.ThrowIfNull(work);
-        await DeferAsync(async () =>
-        {
-            await work().ConfigureAwait(false);
-            return true;
-        }, cancellationToken, events).ConfigureAwait(false);
-    }
+    /// <inheritdoc />
+    public Task DeferAsync(Func<Task> work, CancellationToken cancellationToken, params Type[] events) =>
+        deferral.DeferAsync(work, DispatchAsync, events, cancellationToken);
 
-    /// <summary>Defers matching events until <paramref name="work"/> completes, then dispatches them in order.</summary>
-    /// <typeparam name="TResult">The result type.</typeparam>
-    /// <param name="work">The work to execute while deferring events.</param>
-    /// <param name="cancellationToken">A cancellation token for dispatching deferred events.</param>
-    /// <param name="events">Event types to defer, or empty to defer all events.</param>
-    /// <returns>The result returned by <paramref name="work"/>.</returns>
-    public async Task<TResult> DeferAsync<TResult>(Func<Task<TResult>> work, CancellationToken cancellationToken, params Type[] events)
-    {
-        ArgumentNullException.ThrowIfNull(work);
-        ArgumentNullException.ThrowIfNull(events);
-        if (events.Any(type => type is null))
-            throw new ArgumentException("Event types must not contain null elements.", nameof(events));
-        var previous = deferral.Value;
-        var scope = new Deferral(events, previous);
-        deferral.Value = scope;
-        try
-        {
-            var result = await work().ConfigureAwait(false);
-            deferral.Value = previous;
-            foreach (var pending in scope.Snapshot())
-                await DispatchAsync(pending, cancellationToken).ConfigureAwait(false);
-            return result;
-        }
-        finally
-        {
-            deferral.Value = previous;
-        }
-    }
-
-    private ListenerEntry[] MatchEntries(Type concrete) =>
-        [.. listeners.Where(entry => entry.Event.IsAssignableFrom(concrete))
-            .OrderByDescending(entry => entry.Event == concrete)
-            .DistinctBy(entry => entry.Listener)];
+    /// <inheritdoc />
+    public Task<TResult> DeferAsync<TResult>(Func<Task<TResult>> work, CancellationToken cancellationToken, params Type[] events) =>
+        deferral.DeferAsync(work, DispatchAsync, events, cancellationToken);
 
     private void Validate(ListenerEntry[] entries, Type concrete)
     {
@@ -124,13 +71,16 @@ public sealed class EventDispatcher : IEventDispatcher
     private async Task DeliverAllAsync(ListenerEntry[] entries, object value, CancellationToken cancellationToken)
     {
         foreach (var entry in entries)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
             await DeliverAsync(entry, value, cancellationToken).ConfigureAwait(false);
+        }
     }
 
     private Task DeliverAsync(ListenerEntry entry, object value, CancellationToken cancellationToken)
     {
         if (entry.Queued)
-            return queue.DispatchAsync(QueuedListenerJob.For(entry, value), new DispatchOptions { AfterCommit = true }, cancellationToken);
+            return EnqueueAsync(entry, value, cancellationToken);
         if (entry.AfterCommit && DatabaseTransaction.Current is { } transaction)
         {
             transaction.AfterCommit(token => InvokeAsync(entry, value, token));
@@ -139,30 +89,33 @@ public sealed class EventDispatcher : IEventDispatcher
         return InvokeAsync(entry, value, cancellationToken);
     }
 
+    private Task EnqueueAsync(ListenerEntry entry, object value, CancellationToken cancellationToken)
+    {
+        TimeSpan? dynamicDelay = null;
+        IReadOnlyList<TimeSpan>? backoff = null;
+        if (entry.HasQueuedHooks)
+        {
+            var listener = queue.Runtime.Create(entry.Listener);
+            if (!ListenerTypes.ShouldQueue(listener, entry.Event, value))
+                return Task.CompletedTask;
+            dynamicDelay = ListenerTypes.Delay(listener, entry.Event, value);
+            backoff = ListenerTypes.Backoff(listener, entry.Event);
+        }
+
+        if (dynamicDelay < TimeSpan.Zero)
+            throw new ArgumentOutOfRangeException(nameof(value), dynamicDelay, "Queued listener delay must not be negative.");
+
+        var delay = dynamicDelay ?? (entry.QueueOptions is { DelaySeconds: > 0 } opts ? TimeSpan.FromSeconds(opts.DelaySeconds) : TimeSpan.Zero);
+        var options = new DispatchOptions
+        {
+            Connection = entry.Connection,
+            Queue = entry.Queue,
+            Delay = delay,
+            AfterCommit = entry.AfterCommit,
+        };
+        return queue.DispatchAsync(QueuedListenerJob.For(entry, value, backoff), options, cancellationToken);
+    }
+
     private Task InvokeAsync(ListenerEntry entry, object value, CancellationToken cancellationToken) =>
         ListenerTypes.InvokeAsync(queue.Runtime.Create(entry.Listener), entry.Event, value, cancellationToken);
-
-    private sealed class Deferral(Type[] filter, Deferral? parent)
-    {
-        private readonly Lock gate = new();
-        private readonly List<object> events = [];
-
-        public Deferral? Match(Type concrete) =>
-            Captures(concrete) ? this : parent?.Match(concrete);
-
-        private bool Captures(Type concrete) =>
-            filter.Length == 0 || filter.Any(type => type.IsAssignableFrom(concrete));
-
-        public void Add(object value)
-        {
-            lock (gate)
-                events.Add(value);
-        }
-
-        public object[] Snapshot()
-        {
-            lock (gate)
-                return [.. events];
-        }
-    }
 }

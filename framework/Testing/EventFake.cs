@@ -8,6 +8,7 @@ namespace Larasharp.Framework.Testing;
 public sealed class EventFake : IEventDispatcher
 {
     private readonly Lock gate = new();
+    private readonly EventDeferralScope deferral = new();
     private readonly List<object> dispatched = [];
     private readonly List<Type> included = [];
     private readonly List<Type> excluded = [];
@@ -84,6 +85,14 @@ public sealed class EventFake : IEventDispatcher
     public Task DispatchAsync(object value, CancellationToken cancellationToken) =>
         DispatchCoreAsync(value, inner, cancellationToken);
 
+    /// <inheritdoc />
+    public Task DeferAsync(Func<Task> work, CancellationToken cancellationToken, params Type[] events) =>
+        deferral.DeferAsync(work, DispatchAsync, events, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<TResult> DeferAsync<TResult>(Func<Task<TResult>> work, CancellationToken cancellationToken, params Type[] events) =>
+        deferral.DeferAsync(work, DispatchAsync, events, cancellationToken);
+
     /// <summary>Lists dispatched events of a type that match a filter.</summary>
     /// <typeparam name="T">The event type.</typeparam>
     /// <param name="filter">The filter, or null for all.</param>
@@ -128,6 +137,8 @@ public sealed class EventFake : IEventDispatcher
     private Task DispatchCoreAsync(object value, IEventDispatcher? target, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(value);
+        if (deferral.TryCapture(value))
+            return Task.CompletedTask;
         var concrete = value.GetType();
         if (!ShouldFake(concrete))
         {
@@ -176,5 +187,11 @@ public sealed class EventFake : IEventDispatcher
     {
         public Task DispatchAsync(object value, CancellationToken cancellationToken) =>
             fake.DispatchCoreAsync(value, inner, cancellationToken);
+
+        public Task DeferAsync(Func<Task> work, CancellationToken cancellationToken, params Type[] events) =>
+            fake.deferral.DeferAsync(work, DispatchAsync, events, cancellationToken);
+
+        public Task<TResult> DeferAsync<TResult>(Func<Task<TResult>> work, CancellationToken cancellationToken, params Type[] events) =>
+            fake.deferral.DeferAsync(work, DispatchAsync, events, cancellationToken);
     }
 }

@@ -176,8 +176,10 @@ A listener implements `IListener<TEvent>`.
 - A plain listener runs inside the request and is awaited.
 - An event or inline listener marked `[AfterCommit]` waits until the ambient `DatabaseTransaction` commits and skips on rollback.
 - A listener marked `[ShouldQueue]` is stored as a `QueuedListenerJob` holding the event's type name and JSON.
-  It is dispatched after the commit and must tolerate running twice.
-- `EventDispatcher.DeferAsync` buffers matching events while work runs and dispatches them in order only when the work succeeds.
+  It is dispatched after the commit by default (`AfterCommit = true`) and accepts optional `Connection`, `Queue`, `DelaySeconds`, `Tries`, `TimeoutSeconds` and `FailOnTimeout` settings.
+  Implement `IQueuedListener<TEvent>` for dynamic `ShouldQueue`, per-event `Delay`, retry `Backoff` and `FailedAsync` hooks.
+  Queued listeners must tolerate running twice.
+- `IEventDispatcher.DeferAsync` buffers matching events while work runs and dispatches them in order only when the work succeeds, while `[InlineEvent]` events always run immediately.
 
 Laravel marks queued listeners with the `ShouldQueue` interface.
 .NET analyzers reject empty marker interfaces, so this is an attribute.

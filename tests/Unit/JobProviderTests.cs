@@ -263,6 +263,10 @@ public sealed class JobProviderTests
                 Entries.Add("sent");
             return Task.CompletedTask;
         }
+
+        public Task DeferAsync(Func<Task> work, CancellationToken cancellationToken, params Type[] events) => work();
+
+        public Task<TResult> DeferAsync<TResult>(Func<Task<TResult>> work, CancellationToken cancellationToken, params Type[] events) => work();
     }
 
     private static ServiceCollection Services(string connection = "sync")

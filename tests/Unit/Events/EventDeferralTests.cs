@@ -125,16 +125,7 @@ public sealed class EventDeferralTests
     [Fact]
     public async Task RegisteredSelectiveFakeRespectsDiScopes()
     {
-        var services = new ServiceCollection();
-        services.AddLogging();
-        services.AddSingleton(TimeProvider.System);
-        services.AddSingleton(JobDiscovery.Discover(typeof(EventDeferralTests).Assembly));
-        services.AddSingleton<Func<IServiceProvider, Func<Task>, Task>>((_, run) => run());
-        services.AddSingleton<Journal>();
-        services.AddSingleton<HashSet<int>>();
-        services.AddSingleton(LocalOptions());
-        new QueueServiceProvider().Register(services);
-        new EventServiceProvider().Register(services);
+        var services = CreateEventServices();
         var fake = EventFake.Register(services).Except(typeof(OrderShipped));
 
         await using var root = services.BuildServiceProvider(validateScopes: true);
@@ -254,6 +245,21 @@ public sealed class EventDeferralTests
         harness.Register(typeof(CommittedOrderListener), new CommittedOrderListener(harness.Journal));
         harness.Register(typeof(QueuedInlineCommittedListener), new QueuedInlineCommittedListener(harness.Journal));
         return new EventDispatcher(harness.Manager());
+    }
+
+    internal static ServiceCollection CreateEventServices()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton(TimeProvider.System);
+        services.AddSingleton(JobDiscovery.Discover(typeof(EventDeferralTests).Assembly));
+        services.AddSingleton<Func<IServiceProvider, Func<Task>, Task>>((_, run) => run());
+        services.AddSingleton<Journal>();
+        services.AddSingleton<HashSet<int>>();
+        services.AddSingleton(LocalOptions());
+        new QueueServiceProvider().Register(services);
+        new EventServiceProvider().Register(services);
+        return services;
     }
 
     private static ApplicationOptions LocalOptions()

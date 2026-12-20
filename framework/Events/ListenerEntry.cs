@@ -8,4 +8,14 @@ public sealed record ListenerEntry(Type Event, Type Listener, bool Queued)
 {
     /// <summary>Gets a value indicating whether the listener waits for the ambient transaction to commit.</summary>
     public bool AfterCommit { get; init; }
+
+    /// <summary>Gets the configured queue connection for queued listeners, if any.</summary>
+    public string? Connection { get; init; }
+
+    /// <summary>Gets the configured queue name for queued listeners, if any.</summary>
+    public string? Queue { get; init; }
+
+    internal ShouldQueueAttribute? QueueOptions { get; init; }
+
+    internal bool HasQueuedHooks { get; init; }
 }

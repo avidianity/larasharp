@@ -8,4 +8,19 @@ public interface IEventDispatcher
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>A task that completes when inline listeners are done and queued listeners are dispatched.</returns>
     Task DispatchAsync(object value, CancellationToken cancellationToken);
+
+    /// <summary>Defers matching events until <paramref name="work"/> completes, then dispatches them in order.</summary>
+    /// <param name="work">The work to execute while deferring events.</param>
+    /// <param name="cancellationToken">A cancellation token for dispatching deferred events.</param>
+    /// <param name="events">Event types to defer, or empty to defer all non-inline events.</param>
+    /// <returns>A task that completes after deferred events have been dispatched.</returns>
+    Task DeferAsync(Func<Task> work, CancellationToken cancellationToken, params Type[] events);
+
+    /// <summary>Defers matching events until <paramref name="work"/> completes, then dispatches them in order.</summary>
+    /// <typeparam name="TResult">The result type.</typeparam>
+    /// <param name="work">The work to execute while deferring events.</param>
+    /// <param name="cancellationToken">A cancellation token for dispatching deferred events.</param>
+    /// <param name="events">Event types to defer, or empty to defer all non-inline events.</param>
+    /// <returns>The result returned by <paramref name="work"/>.</returns>
+    Task<TResult> DeferAsync<TResult>(Func<Task<TResult>> work, CancellationToken cancellationToken, params Type[] events);
 }

@@ -62,5 +62,9 @@ public sealed class FakeTests
     private sealed class DummyDispatcher : IEventDispatcher
     {
         public Task DispatchAsync(object value, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task DeferAsync(Func<Task> work, CancellationToken cancellationToken, params Type[] events) => work();
+
+        public Task<TResult> DeferAsync<TResult>(Func<Task<TResult>> work, CancellationToken cancellationToken, params Type[] events) => work();
     }
 }
