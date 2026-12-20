@@ -1,0 +1,43 @@
+"""Check the per-module policy independently of the .NET test suite."""
+
+import unittest
+from contextlib import redirect_stdout
+from io import StringIO
+
+import coverage
+
+
+class CoverageTests(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(redirect_stdout(StringIO()))
+
+    def test_exactly_ninety_fails_each_metric_independently(self):
+        for index, metric in enumerate(("lines", "branches", "methods")):
+            with self.subTest(metric=metric):
+                counts = [91, 100] * 3
+                counts[index * 2] = 90
+                self.assertEqual([f"Example {metric} (90/100)"], coverage.check_module("Example", counts))
+
+    def test_rounding_does_not_decide_the_result(self):
+        self.assertEqual([], coverage.check_module("Example", [90001, 100000, 0, 0, 1, 1]))
+        self.assertTrue(coverage.check_module("Example", [89999, 100000, 0, 0, 1, 1]))
+
+    def test_missing_or_empty_modules_cannot_pass(self):
+        with self.assertRaisesRegex(SystemExit, "Missing application"):
+            coverage.check({})
+        with self.assertRaisesRegex(SystemExit, "Missing module"):
+            coverage.check({"Larasharp.App.dll": {}, "Larasharp.Framework.dll": {}})
+        self.assertEqual(2, len(coverage.check_module("Example", [0] * 6)))
+
+    def test_shared_source_locations_preserve_every_branch(self):
+        counts = [0] * 6
+        for hits in [0, 3]:
+            coverage.add_method(counts, {
+                "Lines": {"12": hits},
+                "Branches": [{"Line": 12, "Hits": hits}, {"Line": 12, "Hits": 0}],
+            })
+        self.assertEqual([1, 2, 1, 4, 1, 2], counts)
+
+
+if __name__ == "__main__":
+    unittest.main()

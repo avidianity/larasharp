@@ -16,7 +16,12 @@ public sealed class SmtpMailTransportTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task PlainServerRequiresExplicitOptIn(bool requireTls)
+    public Task PlainServerRequiresExplicitOptIn(bool requireTls) => CheckServerAsync(requireTls, false);
+
+    [Fact]
+    public Task CredentialsAreNeverOfferedToPlainServers() => CheckServerAsync(true, true);
+
+    private static async Task CheckServerAsync(bool requireTls, bool authenticate)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(10));
@@ -24,10 +29,12 @@ public sealed class SmtpMailTransportTests
         listener.Start();
         var endpoint = (IPEndPoint)listener.LocalEndpoint;
         var options = new SmtpOptions(endpoint.Address.ToString(), endpoint.Port);
+        if (authenticate)
+            options = options with { Username = "buyer", Password = new("example") };
         if (!requireTls)
             options = options with { StartTls = false };
         var transport = new SmtpMailTransport(options, Sender);
-        await Task.WhenAll(ReceiveAsync(listener, requireTls, timeout.Token), VerifyAsync(transport, requireTls, timeout.Token));
+        await Task.WhenAll(ReceiveAsync(listener, requireTls, timeout.Token), VerifyAsync(transport, requireTls, timeout.Token)).ConfigureAwait(true);
     }
 
     private static async Task VerifyAsync(SmtpMailTransport transport, bool requireTls, CancellationToken token)
@@ -39,11 +46,20 @@ public sealed class SmtpMailTransportTests
     }
 
     [Fact]
-    public async Task RefusesCredentialsBeforeConnectingOverPlaintext()
+    public Task RefusesCredentialsBeforeConnectingOverPlaintext() =>
+        RejectCredentialsAsync(false, "buyer", "example");
+
+    [Theory]
+    [InlineData(true, null, "example")]
+    [InlineData(true, "buyer", null)]
+    public Task RefusesIncompleteCredentials(bool tls, string? user, string? password) =>
+        RejectCredentialsAsync(tls, user, password);
+
+    private static async Task RejectCredentialsAsync(bool tls, string? user, string? password)
     {
-        var options = new SmtpOptions(IPAddress.Loopback.ToString(), 25, false, "buyer", new("example"));
+        var options = new SmtpOptions(IPAddress.Loopback.ToString(), 25, tls, user, password is null ? null : new(password));
         var transport = new SmtpMailTransport(options, Sender);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => transport.SendAsync(Message, TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => transport.SendAsync(Message, TestContext.Current.CancellationToken)).ConfigureAwait(true);
     }
 
     private static async Task ReceiveAsync(TcpListener listener, bool requireTls, CancellationToken token)

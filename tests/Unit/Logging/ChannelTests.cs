@@ -122,6 +122,22 @@ public sealed class ChannelTests
         Assert.All(recorder.Entries, entry => Assert.DoesNotContain("private", entry.Json, StringComparison.Ordinal));
     }
 
+    [Fact]
+    public void ResolvesBuiltInDriversAndRejectsMissingDeliverySettings()
+    {
+        using var fixture = new Fixture();
+        using var host = Build(fixture, "LOG_STACK=stdout,stderr,otel,opentelemetry");
+        foreach (var channel in host.Services.GetRequiredService<ApplicationOptions>().Log.Stack)
+            Assert.Same(host.Services.GetRequiredKeyedService<ILogDriver>(channel),
+                host.Services.GetRequiredKeyedService<ILogDriver>(channel));
+        Assert.Equal("LOG_SLACK_WEBHOOK_URL", Assert.Throws<InvalidOperationException>(() =>
+            host.Services.GetRequiredKeyedService<ILogDriver>("slack")).Message);
+        Assert.Equal("MAIL_HOST", Assert.Throws<InvalidOperationException>(() =>
+            host.Services.GetRequiredKeyedService<IMailTransport>("smtp")).Message);
+        Assert.Equal("SENDGRID_API_KEY", Assert.Throws<InvalidOperationException>(() =>
+            host.Services.GetRequiredKeyedService<IMailTransport>("sendgrid")).Message);
+    }
+
     private static IHost Build(Fixture fixture, string settings, Action<IServiceCollection>? customize = null)
     {
         File.AppendAllText(fixture.PathName, "\n" + settings);

@@ -1,0 +1,85 @@
+using Larasharp.App.Bootstrap;
+using Larasharp.App.Console;
+using Larasharp.App.Console.Commands;
+using Larasharp.Framework.Console;
+using Npgsql;
+using StackExchange.Redis;
+using System.Globalization;
+using Xunit;
+
+namespace Larasharp.Tests.Feature.Console;
+
+public sealed class RuntimeBoundaryTests : IDisposable
+{
+    private readonly DirectoryInfo root = Directory.CreateTempSubdirectory("console boundary ");
+    private readonly ConsoleKernel kernel;
+
+    public RuntimeBoundaryTests()
+    {
+        var project = ProjectRoot.Find(AppContext.BaseDirectory);
+        File.Copy(Path.Combine(project, ".env.example"), Path.Combine(root.FullName, ".env.example"));
+        EnvironmentFile.Initialize(root.FullName);
+        kernel = new ConsoleKernel(root.FullName);
+    }
+
+    public void Dispose() => root.Delete(true);
+
+    [Theory]
+    [InlineData("queue:work null --queue=fast,slow --stop-when-empty", 0)]
+    [InlineData("queue:work null --queue=fast --once", 0)]
+    [InlineData("queue:work --timeout=0 --once", 1)]
+    [InlineData("queue:work --max-jobs=bad --stop-when-empty", 1)]
+    [InlineData("queue:retry bad-id", 1)]
+    [InlineData("queue:retry all", 1)]
+    [InlineData("queue:forget 00000000-0000-0000-0000-000000000001", 1)]
+    [InlineData("queue:flush", 0)]
+    [InlineData("queue:restart", 0)]
+    public async Task QueueCommandsReportWorkerAndFailedJobOutcomes(string input, int expected)
+    {
+        using var error = new StringWriter(CultureInfo.InvariantCulture);
+        ArgumentNullException.ThrowIfNull(input);
+        Assert.Equal(expected, await kernel.RunAsync(input.Split(' '), TextWriter.Null, error));
+        Assert.Equal(expected == 0 ? "" : RuntimeCommands.Message("failed"), error.ToString().Trim());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ServeRejectsMissingConfigurationBeforeBinding(bool explicitUrl)
+    {
+        File.Delete(Path.Combine(root.FullName, ".env"));
+        string[] input = explicitUrl ? ["serve", "--urls=http://127.0.0.1:0"] : ["serve"];
+        using var error = new StringWriter(CultureInfo.InvariantCulture);
+        Assert.Equal(1, await kernel.RunAsync(input, TextWriter.Null, error));
+        Assert.NotEmpty(error.ToString());
+    }
+
+    [Fact]
+    public async Task ExpectedServiceErrorsDoNotLeakDetailsAndUnexpectedFailuresPropagate()
+    {
+        Exception[] failures =
+        [
+            new UnauthorizedAccessException("private"),
+            new NpgsqlException("private"),
+            new RedisException("private"),
+            new TimeoutException("private"),
+            new OverflowException("private"),
+        ];
+        foreach (var failure in failures)
+        {
+            using var error = new StringWriter(CultureInfo.InvariantCulture);
+            using var writer = new FailingWriter(failure);
+            Assert.Equal(1, await kernel.RunAsync(["about"], writer, error));
+            Assert.Equal(RuntimeCommands.Message("failed"), error.ToString().Trim());
+        }
+
+        using var unexpected = new FailingWriter(new NotSupportedException());
+        await Assert.ThrowsAsync<NotSupportedException>(() => kernel.RunAsync(["about"], unexpected, TextWriter.Null));
+    }
+
+    private sealed class FailingWriter(Exception failure) : StringWriter(CultureInfo.InvariantCulture)
+    {
+        public override Task WriteLineAsync(ReadOnlyMemory<char> buffer, CancellationToken cancellationToken = default) =>
+            Task.FromException(failure);
+    }
+}

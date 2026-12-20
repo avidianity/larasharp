@@ -2,13 +2,12 @@
 
 from collections import defaultdict
 from pathlib import Path
+import json
 import os
-import re
 import shutil
 import subprocess
 import sys
 import tempfile
-import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = "10.1.1"
@@ -20,39 +19,72 @@ def collect(folder):
     subprocess.run(["dotnet", "build", "-p:RestoreLockedMode=true"], check=True)
     runner = folder / ("coverlet.exe" if os.name == "nt" else "coverlet")
     assembly = "tests/bin/Debug/net11.0/Larasharp.Tests.dll"
-    report = folder / "coverage.xml"
+    # Per-line Cobertura summaries can omit branches that share a source location.
+    report = folder / "coverage.json"
     subprocess.run([sys.executable, "-B", "tools/services.py", runner, assembly,
                     "--target", shutil.which("dotnet"), "--targetargs", assembly,
                     "--include", "[Larasharp.*]*", "--exclude-by-file", "**/obj/**",
-                    "--format", "cobertura", "--output", report], check=True)
-    return ET.parse(report).getroot()
+                    "--format", "json", "--output", report], check=True)
+    return json.loads(report.read_bytes())
+
+
+def module_name(assembly, filename):
+    if assembly == "Larasharp.App.dll":
+        return "Application"
+    path = Path(filename).resolve().relative_to(ROOT / "framework")
+    return path.parts[0]
 
 
 def breakdown(report):
-    groups = defaultdict(lambda: [0, 0, 0, 0])
-    for item in report.iter("class"):
-        path = Path(item.attrib["filename"])
-        name = path.parts[1] if path.parts[0] == "framework" else "Application"
-        counts = groups[name]
-        for line in item.findall("lines/line"):
-            counts[0] += int(line.attrib["hits"]) > 0
-            counts[1] += 1
-            match = re.search(r"\((\d+)/(\d+)\)", line.get("condition-coverage", ""))
-            if match:
-                counts[2] += int(match[1])
-                counts[3] += int(match[2])
+    if set(report) != {"Larasharp.App.dll", "Larasharp.Framework.dll"}:
+        sys.exit("Missing application or framework coverage.")
+    groups = defaultdict(lambda: [0, 0, 0, 0, 0, 0])
+    for assembly, files in report.items():
+        for filename, classes in files.items():
+            counts = groups[module_name(assembly, filename)]
+            for methods in classes.values():
+                for method in methods.values():
+                    add_method(counts, method)
     return groups
+
+
+def add_method(counts, method):
+    lines = method["Lines"].values()
+    branches = method["Branches"]
+    counts[0] += sum(hits > 0 for hits in lines)
+    counts[1] += len(lines)
+    counts[2] += sum(branch["Hits"] > 0 for branch in branches)
+    counts[3] += len(branches)
+    counts[4] += any(lines)
+    counts[5] += bool(lines)
 
 
 def check(report):
     groups = breakdown(report)
-    for name, (hits, lines, taken, branches) in sorted(groups.items()):
-        rate = f"{taken / branches:.2%}" if branches else "n/a"
-        print(f"{name:24} lines {hits / lines:.2%}  branches {rate}")
-    if {p.get("name") for p in report.iter("package")} != {"Larasharp.App", "Larasharp.Framework"}:
-        sys.exit("Missing application or framework coverage.")
-    if float(report.attrib["line-rate"]) < .90 or float(report.attrib["branch-rate"]) < .80:
-        sys.exit("Coverage requires 90% of lines and 80% of branches.")
+    expected = {path.name for path in (ROOT / "framework").iterdir()
+                if path.is_dir() and path.name not in {"bin", "obj"} and any(path.rglob("*.cs"))}
+    missing = (expected | {"Application"}) - groups.keys()
+    if missing:
+        sys.exit("Missing module coverage: " + ", ".join(sorted(missing)))
+    failures = []
+    for name, counts in sorted(groups.items()):
+        failures.extend(check_module(name, counts))
+    if failures:
+        sys.exit("Coverage must exceed 90% for each module: " + ", ".join(failures))
+
+
+def check_module(name, counts):
+    columns = []
+    failures = []
+    for metric, covered, total in zip(("lines", "branches", "methods"), counts[::2], counts[1::2]):
+        percent = f"{covered / total:.2%}" if total else "n/a"
+        columns.append(f"{metric} {percent}")
+        if not total and metric == "branches":
+            continue
+        if covered * 10 <= total * 9:
+            failures.append(f"{name} {metric} ({covered}/{total})")
+    print(f"{name:24} " + "  ".join(columns))
+    return failures
 
 
 if __name__ == "__main__":

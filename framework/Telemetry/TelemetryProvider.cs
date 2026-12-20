@@ -22,8 +22,10 @@ public sealed class TelemetryProvider : IDisposable
             exporter.Protocol = OtlpExportProtocol.Grpc;
         }
 
+        void ConfigureLogging(OpenTelemetryLoggerOptions logging) => logging.AddOtlpExporter(Configure);
+
         factory = LoggerFactory.Create(builder => builder.SetMinimumLevel(LogLevel.Trace)
-            .AddOpenTelemetry(logging => logging.AddOtlpExporter(Configure)));
+            .AddOpenTelemetry(ConfigureLogging));
         Logger = factory.CreateLogger("Larasharp");
         if (options.Enabled)
         {

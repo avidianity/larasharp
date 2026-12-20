@@ -21,6 +21,7 @@ public sealed class MemoryAtomicStoreTests
         await store.UnlockAsync("job", "first", token);
         Assert.False(await store.LockAsync("job", "third", ttl, token));
         await store.UnlockAsync("job", "second", token);
+        await store.UnlockAsync("job", "second", token);
         Assert.True(await store.LockAsync("job", "third", ttl, token));
     }
 

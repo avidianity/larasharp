@@ -46,6 +46,8 @@ Azurite runs only the Blob service and accepts newer SDK API versions.
 Run `python3 -B tools/coverage.py` to build with locked dependencies and run the complete suite with integration services.
 The script installs Coverlet Console 10.1.1 in a temporary directory and removes the tool and report on exit.
 It measures the application and framework assemblies, excluding generated files under `obj`.
-The full CI job requires 90% line coverage and 80% branch coverage across both assemblies combined.
-It also prints each module's results to help identify untested paths.
+The full CI job requires line, branch and method coverage strictly above 90% for each framework module and for the application.
+The check uses raw counts from Coverlet's native report before rounding.
+A module with no branches reports branch coverage as `n/a`.
+Missing assemblies, missing modules and empty line or method counts fail the check.
 Coverage runs separately from the fast commit hook.

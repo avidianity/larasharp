@@ -39,6 +39,7 @@ jobs:
       - run: python -B tools/install_checks.py
       - run: lefthook validate
       - run: python -B tools/test_hooks.py
+      - run: python -B tools/test_coverage.py
       - name: Verify candidate against accepted policy
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
