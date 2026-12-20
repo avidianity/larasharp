@@ -9,9 +9,11 @@ namespace Larasharp.Framework.Queue.Locks;
 /// <param name="prefix">The key prefix.</param>
 public sealed class RedisAtomicStore(IDatabase redis, TimeProvider time, string prefix = "atomics:") : IAtomicStore
 {
+    private static readonly TimeSpan MinimumTtl = TimeSpan.FromMilliseconds(1);
+
     /// <inheritdoc />
     public Task<bool> LockAsync(string key, string owner, TimeSpan ttl, CancellationToken cancellationToken) =>
-        redis.StringSetAsync(prefix + key, owner, ttl, When.NotExists);
+        redis.StringSetAsync(prefix + key, owner, ClampTtl(ttl), When.NotExists);
 
     /// <inheritdoc />
     public Task UnlockAsync(string key, string owner, CancellationToken cancellationToken) =>
@@ -20,8 +22,9 @@ public sealed class RedisAtomicStore(IDatabase redis, TimeProvider time, string 
     /// <inheritdoc />
     public async Task<AtomicCount> IncrementAsync(string key, TimeSpan window, CancellationToken cancellationToken)
     {
+        var windowMs = Math.Max(1L, (long)Math.Ceiling(window.TotalMilliseconds));
         var result = (RedisResult[])(await redis.ScriptEvaluateAsync(QueueSql.Text("increment.lua"),
-            [prefix + key], [(long)window.TotalMilliseconds]).ConfigureAwait(false))!;
+            [prefix + key], [windowMs]).ConfigureAwait(false))!;
         return new AtomicCount((long)result[0], time.GetUtcNow().AddMilliseconds((long)result[1]));
     }
 
@@ -30,9 +33,12 @@ public sealed class RedisAtomicStore(IDatabase redis, TimeProvider time, string 
 
     /// <inheritdoc />
     public Task SetAsync(string key, long value, TimeSpan ttl, CancellationToken cancellationToken) =>
-        redis.StringSetAsync(prefix + key, value, ttl);
+        redis.StringSetAsync(prefix + key, value, ClampTtl(ttl));
 
     /// <inheritdoc />
     public async Task<long?> GetAsync(string key, CancellationToken cancellationToken) =>
         (long?)await redis.StringGetAsync(prefix + key).ConfigureAwait(false);
+
+    private static TimeSpan ClampTtl(TimeSpan ttl) =>
+        ttl > TimeSpan.Zero && ttl < MinimumTtl ? MinimumTtl : ttl;
 }

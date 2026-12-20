@@ -147,6 +147,8 @@ public sealed class CommandTests : IDisposable
     [InlineData("make:controller OrderHistory ReadItem", "ReadItemController.cs", "order-history/read-item")]
     [InlineData("make:command ReadTotals", "ReadTotalsCommand.cs", "app:read-totals")]
     [InlineData("make:listener Demo Observe Changed", "Observe.cs", "IListener<Changed>")]
+    [InlineData("make:listener Billing OrderPlaced OrderPlaced", "OrderPlaced.cs", "IListener<Events.OrderPlaced>")]
+    [InlineData("make:listener Billing OrderPlaced OrderPlaced", "OrderPlaced.cs", "HandleAsync(Events.OrderPlaced message, CancellationToken cancellationToken)")]
     public async Task ExpandsNamesInGeneratedSources(string input, string fileName, string expected)
     {
         ArgumentNullException.ThrowIfNull(input);

@@ -1,5 +1,7 @@
 using Larasharp.Framework.Support;
+using System.Buffers;
 using System.Globalization;
+using System.Text;
 
 namespace Larasharp.Framework.Logging;
 
@@ -89,11 +91,36 @@ public sealed class LogFiles(string directory, Clock clock, bool singleFile) : I
     private static async Task<long> CopyAsync(string path, long offset, TextWriter output, CancellationToken token)
     {
         using var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        stream.Position = offset > stream.Length ? 0 : offset;
-        using var reader = new StreamReader(stream);
-        while (await reader.ReadLineAsync(token).ConfigureAwait(false) is { } line)
-            await output.WriteLineAsync(line.AsMemory(), token).ConfigureAwait(false);
-        return stream.Position;
+        var position = offset > stream.Length ? 0 : offset;
+        stream.Position = position;
+        var chunk = new byte[4096];
+        var pending = new ArrayBufferWriter<byte>();
+        int read;
+        while ((read = await stream.ReadAsync(chunk, token).ConfigureAwait(false)) > 0)
+        {
+            var start = 0;
+            for (var i = 0; i < read; i++)
+            {
+                if (chunk[i] != (byte)'\n')
+                    continue;
+                pending.Write(chunk.AsSpan(start, i - start));
+                position += pending.WrittenCount + 1;
+                var line = DecodeLine(pending.WrittenSpan);
+                pending.ResetWrittenCount();
+                await output.WriteLineAsync(line.AsMemory(), token).ConfigureAwait(false);
+                start = i + 1;
+            }
+            if (start < read)
+                pending.Write(chunk.AsSpan(start, read - start));
+        }
+        return position;
+    }
+
+    private static string DecodeLine(ReadOnlySpan<byte> bytes)
+    {
+        if (bytes.Length > 0 && bytes[^1] == (byte)'\r')
+            bytes = bytes[..^1];
+        return Encoding.UTF8.GetString(bytes);
     }
 
     private string SinglePath() => Path.Combine(directory, "larasharp.log");

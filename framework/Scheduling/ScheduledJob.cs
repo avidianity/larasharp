@@ -96,8 +96,8 @@ public sealed class ScheduledJob
     /// <returns>This entry.</returns>
     public ScheduledJob WithoutOverlapping(TimeSpan? expiresAfter = null)
     {
-        if (expiresAfter is { } expiry && expiry <= TimeSpan.Zero)
-            throw new ArgumentOutOfRangeException(nameof(expiresAfter), expiresAfter, "Overlap expiry must be positive.");
+        if (expiresAfter is { } expiry)
+            ArgumentOutOfRangeException.ThrowIfLessThan(expiry, TimeSpan.FromMilliseconds(1), nameof(expiresAfter));
         OverlapExpiry = expiresAfter ?? TimeSpan.FromHours(24);
         return this;
     }

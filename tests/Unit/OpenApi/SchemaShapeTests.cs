@@ -364,6 +364,86 @@ public sealed class SchemaShapeTests
         Assert.Contains("null", typed.Types);
     }
 
+    [Fact]
+    public void RepeatedReferenceSiblingsAreCheckedForBoundsAndCompatibility()
+    {
+        var unbounded = JsonNode.Parse("""
+            {
+              "components": {"schemas": {"Text": {"type": "string"}}},
+              "paths": {
+                "/notes": {
+                  "post": {
+                    "requestBody": {
+                      "content": {
+                        "application/json": {
+                          "schema": {
+                            "type": "object",
+                            "properties": {
+                              "first": {"$ref": "#/components/schemas/Text", "maxLength": 50},
+                              "second": {"$ref": "#/components/schemas/Text"}
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            """)!.AsObject();
+        Assert.Contains(new ContractIssue("POST /notes body.second", ContractIssueKinds.Unbounded), ContractBounds.Check(unbounded));
+
+        var released = JsonNode.Parse("""
+            {
+              "components": {"schemas": {"Text": {"type": "string"}}},
+              "paths": {
+                "/notes": {
+                  "post": {
+                    "requestBody": {
+                      "content": {
+                        "application/json": {
+                          "schema": {
+                            "type": "object",
+                            "properties": {
+                              "first": {"$ref": "#/components/schemas/Text", "maxLength": 50},
+                              "second": {"$ref": "#/components/schemas/Text", "maxLength": 50}
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            """)!.AsObject();
+        var tightened = JsonNode.Parse("""
+            {
+              "components": {"schemas": {"Text": {"type": "string"}}},
+              "paths": {
+                "/notes": {
+                  "post": {
+                    "requestBody": {
+                      "content": {
+                        "application/json": {
+                          "schema": {
+                            "type": "object",
+                            "properties": {
+                              "first": {"$ref": "#/components/schemas/Text", "maxLength": 50},
+                              "second": {"$ref": "#/components/schemas/Text", "maxLength": 20}
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            """)!.AsObject();
+        Assert.Contains(new ContractIssue("POST /notes body.second", ContractIssueKinds.Tightened), ContractComparison.Compare(released, tightened));
+    }
+
     private static ContractSchema ViewUnion(string keyword, string members) =>
         Assert.IsType<ContractSchema>(ContractSchema.View([], new JsonObject { [keyword] = JsonNode.Parse(members) }));
 }

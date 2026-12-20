@@ -24,10 +24,14 @@ internal sealed class StubGenerator(string signature, params (string Stub, strin
     {
         var module = arguments.Get("module") ?? string.Empty;
         var name = arguments.Get("name") ?? string.Empty;
+        var eventName = arguments.Get("event");
+        var eventType = eventName is not null && string.Equals(name, eventName, StringComparison.Ordinal)
+            ? $"Events.{eventName}"
+            : eventName;
         var slug = JsonNamingPolicy.KebabCaseLower;
         return template.Replace("{{module}}", module, StringComparison.Ordinal)
             .Replace("{{name}}", name, StringComparison.Ordinal)
-            .Replace("{{event}}", arguments.Get("event"), StringComparison.Ordinal)
+            .Replace("{{event}}", eventType, StringComparison.Ordinal)
             .Replace("{{moduleSlug}}", slug.ConvertName(module), StringComparison.Ordinal)
             .Replace("{{nameSlug}}", slug.ConvertName(name), StringComparison.Ordinal);
     }

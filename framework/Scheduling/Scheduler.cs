@@ -1,4 +1,5 @@
 using Larasharp.Framework.Queue;
+using Larasharp.Framework.Queue.Drivers;
 using Larasharp.Framework.Queue.Locks;
 using System.Globalization;
 
@@ -142,6 +143,8 @@ public sealed class Scheduler(Schedule schedule, QueueManager queue)
                 }
                 payload = payload with { Overlap = overlap };
             }
+            if (connection.Driver is SyncQueueDriver)
+                releaseServer = false;
             dispatched = await queue.SendAsync(payload, connection, job.Options, cancellationToken, server).ConfigureAwait(false);
             releaseServer = !dispatched;
             return new ScheduleRun(job.Name, minute, dispatched, dispatched ? "" : "unique job pending");

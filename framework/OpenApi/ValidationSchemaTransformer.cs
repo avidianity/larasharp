@@ -61,9 +61,11 @@ internal sealed class ValidationSchemaTransformer : IOpenApiSchemaTransformer
 
     private static OpenApiSchema? UnwrapObject(IOpenApiSchema schema) => schema switch
     {
-        OpenApiSchemaReference reference => reference.Target as OpenApiSchema,
+        OpenApiSchemaReference { Target: { } target } => UnwrapObject(target),
         OpenApiSchema { Properties: not null } direct => direct,
-        OpenApiSchema direct => (direct.AnyOf ?? direct.OneOf)?.OfType<OpenApiSchema>().FirstOrDefault(item => item.Type != JsonSchemaType.Null),
+        OpenApiSchema direct => (direct.AnyOf ?? direct.OneOf)?
+            .Select(UnwrapObject)
+            .FirstOrDefault(item => item is not null),
         _ => null,
     };
 
@@ -196,9 +198,27 @@ internal sealed class ValidationSchemaTransformer : IOpenApiSchemaTransformer
     private static (bool Required, bool Bounded) Effects(IValidationRule rule, IRuleComponent component)
     {
         var conditional = rule.HasCondition || rule.HasAsyncCondition || component.HasCondition || component.HasAsyncCondition;
-        var optional = rule.Expression?.Body is MemberExpression { Member.DeclaringType: var declaring } && PatchFieldType.IsPatchField(declaring);
+        var optional = IsPatchFieldExpression(rule.Expression?.Body);
         var required = !conditional && !optional && !IsCollectionRule(rule) && IsPresenceRule(component.Validator);
         return (required, !conditional || optional);
+    }
+
+    private static bool IsPatchFieldExpression(Expression? expression)
+    {
+        while (true)
+        {
+            if (expression is UnaryExpression { NodeType: ExpressionType.Convert } unary)
+            {
+                expression = unary.Operand;
+                continue;
+            }
+
+            if (expression is not MemberExpression member)
+                return false;
+            if (PatchFieldType.IsPatchField(member.Member.DeclaringType))
+                return true;
+            expression = member.Expression;
+        }
     }
 
     private static bool IsPresenceRule(IPropertyValidator validator) => validator is INotNullValidator or INotEmptyValidator;

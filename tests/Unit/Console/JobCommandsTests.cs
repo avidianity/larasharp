@@ -193,6 +193,66 @@ public sealed class JobCommandsTests
         Assert.Equal(retired.Id, remaining.Id);
     }
 
+    [Fact]
+    public async Task RetryBlocksWhenOverlapLockIsAlreadyHeld()
+    {
+        var clock = new Clock();
+        var (queue, driver, failed) = CreateRetryHarness(clock);
+        Assert.True(await queue.Runtime.Atomics.LockAsync("schedule-overlap:report", "active-run", TimeSpan.FromMinutes(10), Token));
+        var payload = CreateExpiringPayload(attempts: 1, retryUntil: null) with
+        {
+            Overlap = new JobLock("schedule-overlap:report", "retry-owner", TimeSpan.FromMinutes(10)),
+        };
+
+        var (exit, output, error) = await LogAndRetryAsync(queue, failed, clock, payload);
+
+        Assert.Equal(1, exit);
+        Assert.Empty(output);
+        Assert.Contains(payload.Id.ToString(), error, StringComparison.Ordinal);
+        Assert.Contains("overlap", error, StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(driver.Payloads);
+        Assert.Single(await failed.ListAsync(payload.Id, Token));
+    }
+
+    [Fact]
+    public async Task RetryAcquiresOverlapLockAndReleasesItWhenUniqueBlocksPush()
+    {
+        var clock = new Clock();
+        var (queue, driver, failed) = CreateRetryHarness(clock);
+        var overlapOnly = CreateExpiringPayload(attempts: 1, retryUntil: null) with
+        {
+            Overlap = new JobLock("schedule-overlap:sync", "retry-owner-1", TimeSpan.FromMinutes(10)),
+        };
+
+        var (exit, _, error) = await LogAndRetryAsync(queue, failed, clock, overlapOnly);
+
+        Assert.Equal(0, exit);
+        Assert.Empty(error);
+        Assert.Single(driver.Payloads);
+        Assert.False(await queue.Runtime.Atomics.LockAsync("schedule-overlap:sync", "other", TimeSpan.FromMinutes(10), Token));
+
+        Assert.True(await queue.Runtime.Atomics.LockAsync("unique:both", "other", TimeSpan.FromMinutes(10), Token));
+        var bothLocks = CreateExpiringPayload(attempts: 1, retryUntil: null) with
+        {
+            Unique = new JobLock("unique:both", "retry-owner-2", TimeSpan.FromMinutes(10)),
+            Overlap = new JobLock("schedule-overlap:both", "retry-owner-2", TimeSpan.FromMinutes(10)),
+        };
+
+        var (blockedExit, _, blockedError) = await LogAndRetryAsync(queue, failed, clock, bothLocks);
+
+        Assert.Equal(1, blockedExit);
+        Assert.Contains(bothLocks.Id.ToString(), blockedError, StringComparison.Ordinal);
+        Assert.True(await queue.Runtime.Atomics.LockAsync("schedule-overlap:both", "other", TimeSpan.FromMinutes(10), Token));
+    }
+
+    private static async Task<(int Exit, string Output, string Error)> LogAndRetryAsync(
+        QueueManager queue, InMemoryFailedJobStore failed, Clock clock, JobPayload payload)
+    {
+        await failed.LogAsync(new FailedJob(payload.Id, "fake", "default", payload, "boom", clock.Now()), Token).ConfigureAwait(false);
+        return await RunWithAsync(queue, (q, stdout, stderr) =>
+            JobCommands.RetryAsync(q, [payload.Id.ToString()], stdout, stderr, Token)).ConfigureAwait(false);
+    }
+
     private static async Task<(Clock Clock, QueueManager Queue, QueueFake Driver, JobPayload Payload)> CreateFailedExpiringAsync(
         DateTimeOffset? freezeAt, int attempts, DateTimeOffset? retryUntil)
     {

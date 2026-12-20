@@ -38,5 +38,12 @@ internal sealed class SchemaCasesController : Larasharp.Framework.Http.Controlle
 
     internal sealed record BillingAddress(string Street);
 
-    internal sealed record DottedOrderInput(ShippingAddress ShippingAddress, PatchField<BillingAddress?> Billing);
+    internal sealed record FallbackAddress(string Street);
+
+    internal sealed record DottedOrderInput(
+        ShippingAddress ShippingAddress,
+        FallbackAddress? FallbackAddress,
+        FallbackAddress? SecondaryFallback,
+        PatchField<BillingAddress?> Billing,
+        PatchField<int?> Priority);
 }

@@ -263,6 +263,72 @@ public sealed class LoggingTests
         Assert.Contains("single_channel_event", writer.ToString(), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task PailWaitsForNewlineBeforeEmittingPartialUtf8AndCrlfLines()
+    {
+        using var fixture = new Fixture();
+        var token = TestContext.Current.CancellationToken;
+        using var files = new LogFiles(fixture.Root, fixture.Clock, singleFile: true);
+        var logPath = Path.Combine(fixture.Root, "larasharp.log");
+
+        // Write one complete CRLF line followed by an incomplete line ending mid-UTF-8 character ('é' = 0xC3 0xA9).
+        var firstPart = "first_line\r\ncaf"u8.ToArray().Concat(new byte[] { 0xC3 }).ToArray();
+        await File.WriteAllBytesAsync(logPath, firstPart, token);
+
+        using var source = CancellationTokenSource.CreateLinkedTokenSource(token);
+        source.CancelAfter(TimeSpan.FromSeconds(2));
+        var seenFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var seenFinal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var emitted = new List<string>();
+        using var writer = new CollectingWriter(source, seenFirst, seenFinal, "second_complete", emitted);
+
+        var driver = DriveAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => files.PailAsync(writer, source.Token));
+        await driver.ConfigureAwait(true);
+
+        Assert.Equal(["first_line", "café 🚀", "second_complete"], emitted);
+
+        async Task DriveAsync()
+        {
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+            deadline.CancelAfter(TimeSpan.FromSeconds(5));
+            await seenFirst.Task.WaitAsync(deadline.Token).ConfigureAwait(false);
+            await WaitForTimerAsync(fixture.Clock, deadline.Token).ConfigureAwait(false);
+
+            // Poll once more while the trailing line is still incomplete; nothing new should be emitted.
+            fixture.Clock.Advance(TimeSpan.FromMilliseconds(250));
+            await WaitForTimerAsync(fixture.Clock, deadline.Token).ConfigureAwait(false);
+
+            var secondPart = new byte[] { 0xA9 }.Concat(" 🚀\r\nsecond_complete\n"u8.ToArray()).ToArray();
+            using (var stream = new FileStream(logPath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete))
+                await stream.WriteAsync(secondPart, deadline.Token).ConfigureAwait(false);
+
+            while (!seenFinal.Task.IsCompleted)
+            {
+                fixture.Clock.Advance(TimeSpan.FromMilliseconds(250));
+                await Task.Delay(1, deadline.Token).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private sealed class CollectingWriter(
+        CancellationTokenSource source, TaskCompletionSource first, TaskCompletionSource stop, string stopOn, List<string> lines)
+        : StringWriter(System.Globalization.CultureInfo.InvariantCulture)
+    {
+        public override async Task WriteLineAsync(ReadOnlyMemory<char> buffer, CancellationToken cancellationToken = default)
+        {
+            var text = buffer.ToString();
+            lines.Add(text);
+            await base.WriteLineAsync(buffer, cancellationToken).ConfigureAwait(false);
+            first.TrySetResult();
+            if (text.Contains(stopOn, StringComparison.Ordinal))
+            {
+                stop.TrySetResult();
+                await source.CancelAsync().ConfigureAwait(false);
+            }
+        }
+    }
+
     private sealed class RecordingWriter(
         CancellationTokenSource source, TaskCompletionSource first, TaskCompletionSource stop, string stopOn)
         : StringWriter(System.Globalization.CultureInfo.InvariantCulture)

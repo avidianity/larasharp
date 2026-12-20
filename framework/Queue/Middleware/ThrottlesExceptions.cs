@@ -5,11 +5,25 @@ namespace Larasharp.Framework.Queue.Middleware;
 /// After repeated exceptions, releases the job until the window ends instead of running it,
 /// like Laravel's <c>ThrottlesExceptions</c>.
 /// </summary>
-/// <param name="key">The throttle key.</param>
-/// <param name="maxExceptions">The exceptions allowed per window.</param>
-/// <param name="window">The window length.</param>
-public sealed class ThrottlesExceptions(string key, int maxExceptions, TimeSpan window) : IJobMiddleware
+public sealed class ThrottlesExceptions : IJobMiddleware
 {
+    private static readonly TimeSpan MinimumTtl = TimeSpan.FromMilliseconds(1);
+    private readonly string key;
+    private readonly int maxExceptions;
+    private readonly TimeSpan window;
+
+    /// <summary>Initializes a new instance of the <see cref="ThrottlesExceptions"/> class.</summary>
+    /// <param name="key">The throttle key.</param>
+    /// <param name="maxExceptions">The exceptions allowed per window.</param>
+    /// <param name="window">The window length.</param>
+    public ThrottlesExceptions(string key, int maxExceptions, TimeSpan window)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(window, MinimumTtl);
+        this.key = key;
+        this.maxExceptions = maxExceptions;
+        this.window = window;
+    }
+
     /// <summary>Gets the delay before a job that threw is retried.</summary>
     public TimeSpan RetryAfter { get; init; } = TimeSpan.Zero;
 
@@ -35,7 +49,10 @@ public sealed class ThrottlesExceptions(string key, int maxExceptions, TimeSpan 
             var count = await atomics.IncrementAsync(counter, window, CancellationToken.None).ConfigureAwait(false);
             var remaining = Max(count.ResetAt - context.Runtime.Time.GetUtcNow());
             if (remaining > TimeSpan.Zero)
-                await atomics.SetAsync(reset, count.ResetAt.ToUnixTimeMilliseconds(), remaining, CancellationToken.None).ConfigureAwait(false);
+            {
+                var ttl = remaining < MinimumTtl ? MinimumTtl : remaining;
+                await atomics.SetAsync(reset, count.ResetAt.ToUnixTimeMilliseconds(), ttl, CancellationToken.None).ConfigureAwait(false);
+            }
             context.Release(RetryAfter);
             return;
         }

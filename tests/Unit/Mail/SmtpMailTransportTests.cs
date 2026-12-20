@@ -64,6 +64,104 @@ public sealed class SmtpMailTransportTests
         Assert.Throws<ArgumentNullException>(() => new LogMailTransport(null!));
     }
 
+    [Theory]
+    [InlineData("Sender <sender@example.test>")]
+    [InlineData("not-an-email")]
+    [InlineData("   ")]
+    public void ConstructorRejectsInvalidOrDisplayNameSender(string sender)
+    {
+        var options = new SmtpOptions(IPAddress.Loopback.ToString(), 25, StartTls: false);
+        Assert.Throws<ArgumentException>(() => new SmtpMailTransport(options, sender));
+    }
+
+    [Fact]
+    public void ConstructorRejectsNullSender()
+    {
+        var options = new SmtpOptions(IPAddress.Loopback.ToString(), 25, StartTls: false);
+        Assert.Throws<ArgumentNullException>(() => new SmtpMailTransport(options, null!));
+    }
+
+    [Theory]
+    [InlineData("Buyer <buyer@example.test>")]
+    [InlineData("not-an-email")]
+    [InlineData("   ")]
+    public async Task SendRejectsInvalidOrDisplayNameRecipient(string recipient)
+    {
+        var options = new SmtpOptions(IPAddress.Loopback.ToString(), 25, StartTls: false);
+        var transport = new SmtpMailTransport(options, Sender);
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            transport.SendAsync(new Email(recipient, "Invoice", "Body"), TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task SendRejectsNullRecipient()
+    {
+        var options = new SmtpOptions(IPAddress.Loopback.ToString(), 25, StartTls: false);
+        var transport = new SmtpMailTransport(options, Sender);
+        await Assert.ThrowsAsync<ArgumentNullException>(() =>
+            transport.SendAsync(new Email(null!, "Invoice", "Body"), TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public void ConstructorRejectsNonPositiveTimeout()
+    {
+        var options = new SmtpOptions(IPAddress.Loopback.ToString(), 25, StartTls: false);
+        Assert.Throws<ArgumentOutOfRangeException>(() => new SmtpMailTransport(options, Sender, TimeSpan.Zero));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new SmtpMailTransport(options, Sender, TimeSpan.FromMilliseconds(-1)));
+    }
+
+    [Fact]
+    public Task ThrowsTimeoutExceptionWhenServerHangs() =>
+        WithHangingServerAsync(TimeSpan.FromMilliseconds(150), transport =>
+            Assert.ThrowsAsync<TimeoutException>(() => transport.SendAsync(Message, TestContext.Current.CancellationToken)));
+
+    [Fact]
+    public Task PropagatesCallerCancellationBeforeTimeout() =>
+        WithHangingServerAsync(TimeSpan.FromSeconds(10), async transport =>
+        {
+            using var caller = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+            caller.CancelAfter(TimeSpan.FromMilliseconds(100));
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                transport.SendAsync(Message, caller.Token)).ConfigureAwait(false);
+        });
+
+    private static async Task WithHangingServerAsync(TimeSpan timeout, Func<SmtpMailTransport, Task> assertAsync)
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var endpoint = (IPEndPoint)listener.LocalEndpoint;
+        using var stopServer = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var options = new SmtpOptions(endpoint.Address.ToString(), endpoint.Port, StartTls: false);
+        var transport = new SmtpMailTransport(options, Sender, timeout);
+
+        await Task.WhenAll(HoldConnectionAsync(listener, stopServer.Token), RunAndStopAsync()).ConfigureAwait(true);
+
+        async Task RunAndStopAsync()
+        {
+            try
+            {
+                await assertAsync(transport).ConfigureAwait(false);
+            }
+            finally
+            {
+                await stopServer.CancelAsync().ConfigureAwait(false);
+            }
+        }
+    }
+
+    private static async Task HoldConnectionAsync(TcpListener listener, CancellationToken token)
+    {
+        try
+        {
+            using var client = await listener.AcceptTcpClientAsync(token).ConfigureAwait(false);
+            await Task.Delay(Timeout.InfiniteTimeSpan, token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // Expected when test finishes.
+        }
+    }
+
     private static async Task RejectCredentialsAsync(bool tls, string? user, string? password)
     {
         var options = new SmtpOptions(IPAddress.Loopback.ToString(), 25, tls, user, password is null ? null : new(password));

@@ -33,6 +33,7 @@ public sealed class RuntimeBoundaryTests : IDisposable
     [InlineData("queue:work null --backoff= --stop-when-empty", 1)]
     [InlineData("queue:work --timeout=0 --once", 1)]
     [InlineData("queue:work --max-jobs=bad --stop-when-empty", 1)]
+    [InlineData("queue:work --once --max-jobs=notanumber", 1)]
     [InlineData("queue:retry bad-id", 1)]
     [InlineData("queue:retry all", 1)]
     [InlineData("queue:forget bad-id", 1)]

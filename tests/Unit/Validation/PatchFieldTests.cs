@@ -112,6 +112,26 @@ public sealed class PatchFieldTests
     }
 
     [Fact]
+    public void NestedJsonErrorPathPreservesOuterPatchFieldPrefix()
+    {
+        var objectError = Assert.Throws<JsonException>(() =>
+            JsonSerializer.Deserialize<NestedJsonErrorPatch>("""{"shippingAddress":{"city":123}}""", JsonOptions));
+        Assert.Equal("$.shippingAddress", objectError.Path);
+
+        var arrayError = Assert.Throws<JsonException>(() =>
+            JsonSerializer.Deserialize<NestedJsonErrorPatch>("""{"quantities":[1,"bad"]}""", JsonOptions));
+        Assert.Equal("$.quantities", arrayError.Path);
+
+        var baseConverterError = Assert.Throws<JsonException>(() =>
+            JsonSerializer.Deserialize<AnimalPatch>("""{"pet":123}""", AnimalJsonOptions));
+        Assert.Equal("$.pet", baseConverterError.Path);
+
+        var sample = new NestedJsonErrorPatch(new PatchField<AddressValue>(new AddressValue("Austin")), new PatchField<int[]>([1]));
+        Assert.Equal("Austin", sample.ShippingAddress.Value?.City);
+        Assert.Equal([1], sample.Quantities.Value!);
+    }
+
+    [Fact]
     public void MaxItemsValidatorAllowsNullCollection()
     {
         var validator = new MaxItemsValidator<NullablePatchPayload, string[]?>(3);
@@ -273,6 +293,10 @@ public sealed class PatchFieldTests
 
     private sealed record NullableHolder(int? Count);
 
+    private sealed record AddressValue(string City);
+
+    private sealed record NestedJsonErrorPatch(PatchField<AddressValue> ShippingAddress, PatchField<int[]> Quantities);
+
     private abstract record Animal(string Name);
 
     private sealed record Dog(string Name) : Animal(Name);
@@ -284,7 +308,9 @@ public sealed class PatchFieldTests
         public override bool CanConvert(Type typeToConvert) => typeof(Animal).IsAssignableFrom(typeToConvert);
 
         public override Animal Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
-            new Dog(reader.GetString() ?? "");
+            reader.TokenType == JsonTokenType.String
+                ? new Dog(reader.GetString() ?? "")
+                : throw new JsonException("The JSON value could not be converted to Animal.");
 
         public override void Write(Utf8JsonWriter writer, Animal value, JsonSerializerOptions options) =>
             writer.WriteStringValue(value.Name);

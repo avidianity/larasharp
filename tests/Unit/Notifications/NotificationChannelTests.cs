@@ -238,6 +238,26 @@ public sealed class NotificationChannelTests
         Assert.Single(directTransport.Sent);
     }
 
+    [Fact]
+    public async Task NotifierRejectsUnregisteredNotificationBeforeQueueing()
+    {
+        var registry = new JobRegistry().Add(typeof(SendNotificationJob));
+        var fakeQueue = new Larasharp.Framework.Testing.QueueFake(registry);
+        var manager = new QueueManager(new QueueSetup
+        {
+            Connections = [new QueueConnection("fake", fakeQueue)],
+            Default = "fake",
+            Registry = registry,
+            Atomics = new MemoryAtomicStore(new Clock()),
+        });
+        var notifier = new Notifier(manager, new DispatchOptions { Connection = "fake", Queue = "default" });
+        var recipient = new Recipient("user-unreg") { Email = "user@example.test", Phone = "+15550100" };
+
+        await Assert.ThrowsAsync<KeyNotFoundException>(() =>
+            notifier.SendAsync(recipient, new SampleNotification(), TestContext.Current.CancellationToken));
+        Assert.Empty(fakeQueue.Payloads);
+    }
+
     [Theory]
     [InlineData("array")]
     [InlineData("log")]

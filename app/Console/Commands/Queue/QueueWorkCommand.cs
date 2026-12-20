@@ -13,19 +13,23 @@ internal sealed class QueueWorkCommand(string root) : QueueCommand(root,
     protected override Task ExecuteAsync(QueueManager service, Arguments arguments, TextWriter output, CancellationToken token) =>
         CheckAsync(JobCommands.WorkAsync(service, WorkOptions(arguments), token));
 
-    private static WorkerOptions WorkOptions(Arguments args) => new()
+    private static WorkerOptions WorkOptions(Arguments args)
     {
-        Connection = args.Get("connection"),
-        Queues = args.Get("queue")?.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries) ?? [],
-        Tries = Number(args, "tries"),
-        Backoff = Backoff(args),
-        Timeout = TimeSpan.FromSeconds(Number(args, "timeout", 1)),
-        Sleep = TimeSpan.FromSeconds(Number(args, "sleep")),
-        Rest = TimeSpan.FromSeconds(Number(args, "rest")),
-        MaxJobs = args.Has("once") ? 1 : Number(args, "max-jobs"),
-        MaxTime = TimeSpan.FromSeconds(Number(args, "max-time")),
-        StopWhenEmpty = args.Has("once") || args.Has("stop-when-empty"),
-    };
+        var maxJobs = Number(args, "max-jobs");
+        return new()
+        {
+            Connection = args.Get("connection"),
+            Queues = args.Get("queue")?.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries) ?? [],
+            Tries = Number(args, "tries"),
+            Backoff = Backoff(args),
+            Timeout = TimeSpan.FromSeconds(Number(args, "timeout", 1)),
+            Sleep = TimeSpan.FromSeconds(Number(args, "sleep")),
+            Rest = TimeSpan.FromSeconds(Number(args, "rest")),
+            MaxJobs = args.Has("once") ? 1 : maxJobs,
+            MaxTime = TimeSpan.FromSeconds(Number(args, "max-time")),
+            StopWhenEmpty = args.Has("once") || args.Has("stop-when-empty"),
+        };
+    }
 
     private static TimeSpan[] Backoff(Arguments args)
     {

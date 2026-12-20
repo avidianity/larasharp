@@ -41,25 +41,41 @@ internal sealed class ContractBounds
 
     private void Input(string location, JsonNode? node)
     {
-        if (ContractSchema.View(document, node) is not { } schema || schema.Reference is { } name && !visited.Add(name))
+        if (ContractSchema.View(document, node) is not { } schema)
         {
             return;
         }
 
-        if (!IsBounded(schema))
+        var reference = schema.Reference;
+        if (reference is not null && !visited.Add(reference))
         {
-            issues.Add(new ContractIssue(location, ContractIssueKinds.Unbounded));
+            return;
         }
 
-        foreach (var (property, value) in schema.Properties ?? [])
+        try
         {
-            Input(location + "." + property, value);
-        }
+            if (!IsBounded(schema))
+            {
+                issues.Add(new ContractIssue(location, ContractIssueKinds.Unbounded));
+            }
 
-        Input(location + "[]", schema.Value["items"]);
-        if (schema.Value["additionalProperties"] is JsonObject additional)
+            foreach (var (property, value) in schema.Properties ?? [])
+            {
+                Input(location + "." + property, value);
+            }
+
+            Input(location + "[]", schema.Value["items"]);
+            if (schema.Value["additionalProperties"] is JsonObject additional)
+            {
+                Input(location + ".*", additional);
+            }
+        }
+        finally
         {
-            Input(location + ".*", additional);
+            if (reference is not null)
+            {
+                visited.Remove(reference);
+            }
         }
     }
 

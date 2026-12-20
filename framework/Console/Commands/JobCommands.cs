@@ -264,7 +264,27 @@ public static class JobCommands
             return false;
         }
         var payload = job.Payload with { Attempts = 0, RetryUntil = RefreshRetryUntil(queue, job.Payload) };
-        if (!await queue.PushAsync(payload, connection, TimeSpan.Zero, cancellationToken).ConfigureAwait(false))
+        var lockedOverlap = false;
+        if (payload.Overlap is { } overlap)
+        {
+            if (!await queue.Runtime.Atomics.LockAsync(overlap.Key, overlap.Owner, overlap.Ttl, cancellationToken).ConfigureAwait(false))
+            {
+                await Line(error, $"Unable to retry failed job with ID [{job.Id}] because an overlap lock is already held.", cancellationToken).ConfigureAwait(false);
+                return false;
+            }
+            lockedOverlap = true;
+        }
+        var pushed = false;
+        try
+        {
+            pushed = await queue.PushAsync(payload, connection, TimeSpan.Zero, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (lockedOverlap && !pushed)
+                await queue.UnlockAllAsync(CancellationToken.None, payload.Overlap).ConfigureAwait(false);
+        }
+        if (!pushed)
         {
             await Line(error, $"Unable to retry failed job with ID [{job.Id}] because a unique lock is already held.", cancellationToken).ConfigureAwait(false);
             return false;

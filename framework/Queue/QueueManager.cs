@@ -172,7 +172,7 @@ public sealed class QueueManager
         if (job.Tries is { } tries)
             ArgumentOutOfRangeException.ThrowIfNegative(tries, nameof(job));
         if (job.UniqueId is not null)
-            ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(job.UniqueFor, TimeSpan.Zero, nameof(job));
+            ArgumentOutOfRangeException.ThrowIfLessThan(job.UniqueFor, TimeSpan.FromMilliseconds(1), nameof(job));
         if (job.Timeout is not { } limit)
             return null;
         if (limit <= TimeSpan.Zero)
@@ -223,7 +223,8 @@ public sealed class QueueManager
             }
             catch (Exception error) when (!LockRollsBack(connection, error))
             {
-                await UnlockAllAsync(CancellationToken.None, onReject).ConfigureAwait(false);
+                if (connection.Driver is not SyncQueueDriver)
+                    await UnlockAllAsync(CancellationToken.None, onReject).ConfigureAwait(false);
                 throw;
             }
             if (!accepted)

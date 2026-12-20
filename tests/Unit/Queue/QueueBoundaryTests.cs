@@ -72,6 +72,51 @@ public sealed class QueueBoundaryTests
     });
 
     [Fact]
+    public Task RejectsSubMillisecondUniqueForWhenUnique() => Harness.QueueAsync(Harness.Memory, async (_, queue) =>
+    {
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>("job", () =>
+            queue.DispatchAsync(new ConfigurableJob { Key = "u-sub", UniqueDuration = TimeSpan.FromTicks(1) }, Harness.Token)).ConfigureAwait(true);
+    });
+
+    [Fact]
+    public void ThrottleAndRateLimitMiddlewareRejectSubMillisecondWindow()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>("window", () => new ThrottlesExceptions("k", 1, TimeSpan.Zero));
+        Assert.Throws<ArgumentOutOfRangeException>("window", () => new ThrottlesExceptions("k", 1, TimeSpan.FromTicks(1)));
+        Assert.Throws<ArgumentOutOfRangeException>("window", () => new RateLimited("k", 1, TimeSpan.Zero));
+        Assert.Throws<ArgumentOutOfRangeException>("window", () => new RateLimited("k", 1, TimeSpan.FromTicks(1)));
+    }
+
+    [Fact]
+    public async Task ThrottlesExceptionsClampsSubMillisecondRemainingTtl()
+    {
+        var clock = new Clock();
+        clock.Freeze(new DateTimeOffset(2026, 12, 20, 12, 0, 0, TimeSpan.Zero));
+        TimeSpan? capturedTtl = null;
+        var setup = new QueueSetup
+        {
+            Connections = [new QueueConnection("main", new NullQueueDriver())],
+            Default = "main",
+            Registry = new JobRegistry().Add(typeof(RecordJob)),
+            Time = clock,
+            Atomics = new CapturingSetAtomicStore(new MemoryAtomicStore(clock), clock, ttl => capturedTtl = ttl),
+        };
+        var runtime = new JobRuntime(setup);
+        var payload = new JobPayload
+        {
+            Id = Guid.NewGuid(),
+            Job = JobRegistry.NameOf(typeof(RecordJob)),
+            Data = JobRegistry.Serialize(new RecordJob { Name = "x" }),
+            CreatedAt = clock.Now(),
+        };
+        await new ThrottlesExceptions("subms", 2, TimeSpan.FromMinutes(1))
+            .HandleAsync(new JobContext(payload, "main", runtime, Harness.Token), () => throw new InvalidOperationException("boom"))
+            .ConfigureAwait(true);
+
+        Assert.Equal(TimeSpan.FromMilliseconds(1), capturedTtl);
+    }
+
+    [Fact]
     public Task RejectsNegativeTriesAndAllowsZeroForUnlimited() => Harness.QueueAsync(Harness.Memory, async (_, queue) =>
     {
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>("job", () =>
@@ -384,5 +429,29 @@ public sealed class QueueBoundaryTests
         protected internal override TimeSpan UniqueFor => UniqueDuration;
 
         public override Task HandleAsync(JobContext context, CancellationToken cancellationToken) => Task.CompletedTask;
+    }
+
+    private sealed class CapturingSetAtomicStore(MemoryAtomicStore inner, Clock clock, Action<TimeSpan> onSet) : Larasharp.Framework.Queue.Contracts.IAtomicStore
+    {
+        public Task<bool> LockAsync(string key, string owner, TimeSpan ttl, CancellationToken cancellationToken) =>
+            inner.LockAsync(key, owner, ttl, cancellationToken);
+
+        public Task UnlockAsync(string key, string owner, CancellationToken cancellationToken) =>
+            inner.UnlockAsync(key, owner, cancellationToken);
+
+        public Task<Larasharp.Framework.Queue.Contracts.AtomicCount> IncrementAsync(string key, TimeSpan window, CancellationToken cancellationToken) =>
+            Task.FromResult(new Larasharp.Framework.Queue.Contracts.AtomicCount(1, clock.GetUtcNow().AddTicks(500)));
+
+        public Task ForgetAsync(string key, CancellationToken cancellationToken) =>
+            inner.ForgetAsync(key, cancellationToken);
+
+        public Task SetAsync(string key, long value, TimeSpan ttl, CancellationToken cancellationToken)
+        {
+            onSet(ttl);
+            return inner.SetAsync(key, value, ttl, cancellationToken);
+        }
+
+        public Task<long?> GetAsync(string key, CancellationToken cancellationToken) =>
+            inner.GetAsync(key, cancellationToken);
     }
 }

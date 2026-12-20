@@ -130,11 +130,27 @@ internal sealed class ContractComparison
         }
 
         Types(location, old, next, input);
-        if (old.Reference is not null && !visited.Add(old.Reference + "|" + next.Reference + "|" + input))
+        var key = old.Reference is not null ? old.Reference + "|" + next.Reference + "|" + input : null;
+        if (key is not null && !visited.Add(key))
         {
             return;
         }
 
+        try
+        {
+            CompareSchemaBody(location, old, next, input);
+        }
+        finally
+        {
+            if (key is not null)
+            {
+                visited.Remove(key);
+            }
+        }
+    }
+
+    private void CompareSchemaBody(string location, ContractSchema old, ContractSchema next, bool input)
+    {
         if (input)
         {
             Bounds(location, old, next);

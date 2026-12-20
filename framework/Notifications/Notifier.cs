@@ -27,6 +27,8 @@ public sealed class Notifier(QueueManager queue, DispatchOptions options)
         ArgumentNullException.ThrowIfNull(recipient);
         ArgumentNullException.ThrowIfNull(notification);
         ArgumentNullException.ThrowIfNull(defaults);
+        var notificationName = JobRegistry.NameOf(notification.GetType());
+        _ = queue.Runtime.Registry.Resolve(notificationName);
         var dispatches = notification.Via(recipient)
             .Select(channel =>
             {
@@ -41,7 +43,7 @@ public sealed class Notifier(QueueManager queue, DispatchOptions options)
             {
                 Channel = channel,
                 Recipient = recipient,
-                Notification = JobRegistry.NameOf(notification.GetType()),
+                Notification = notificationName,
                 Data = JobRegistry.Serialize(notification),
                 Instance = notification,
             };
