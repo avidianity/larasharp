@@ -1,6 +1,4 @@
 using Larasharp.Framework.Console;
-using Larasharp.Framework.Foundation;
-using Larasharp.Framework.Foundation.Contracts;
 
 namespace Larasharp.App.Bootstrap;
 
@@ -16,8 +14,6 @@ internal static class ConsoleHost
         });
         builder.Logging.AddFilter("Microsoft.Hosting.Lifetime", LogLevel.Warning);
         Providers.Register(builder.Services, options, [new ConsoleServiceProvider(typeof(ConsoleHost).Assembly)]);
-        foreach (var module in Discovery.Create<IModule>(typeof(ConsoleHost).Assembly))
-            module.Register(builder.Services);
         using var host = builder.Build();
         var token = host.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping;
         await host.StartAsync(token).ConfigureAwait(false);

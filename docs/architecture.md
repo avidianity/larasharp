@@ -29,7 +29,10 @@ flowchart TD
 
 Run `dotnet run --project app -- make:provider Payments` and rebuild.
 The generated `app/Providers/PaymentsServiceProvider.cs` implements `IServiceProviderModule`.
-The host finds concrete providers in its own assembly and orders them by fully qualified name.
+The host discovers application providers and modules in its own assembly.
+It registers application providers first, then modules, ordering each group by fully qualified name.
+Each module is a provider through `IModule`, so it gets the same registration and boot phases in both hosts.
+HTTP calls `MapEndpoints` on the registered instance after building the container and before boot.
 The registry rejects repeated provider types and closes registration before the host starts.
 
 Use `Register(IServiceCollection)` for service bindings.

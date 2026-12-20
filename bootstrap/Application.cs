@@ -3,7 +3,6 @@ using Larasharp.App.Http.Endpoints;
 using Larasharp.App.Routes;
 using Larasharp.Framework.Config;
 using Larasharp.Framework.Foundation;
-using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Http;
 using Larasharp.Framework.Http.Bootstrap;
 using Larasharp.Framework.Http.Contracts;
@@ -33,12 +32,9 @@ internal static class Application
             EnvironmentName = configuration?.App.Environment,
         });
         var services = builder.Services;
-        Providers.Register(services, configuration,
+        var modules = Providers.Register(services, configuration,
             [new ValidationServiceProvider(), new HttpServiceProvider(setup.Options), new OpenApiServiceProvider()]);
-        var modules = Discovery.Create<IModule>(assembly).ToArray();
         var endpoints = Discovery.Create<IEndpoint>(assembly).ToArray();
-        foreach (var module in modules)
-            module.Register(services);
         foreach (var endpoint in endpoints)
             endpoint.Register(services);
         if (configuration is not null)

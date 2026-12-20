@@ -27,48 +27,85 @@ try
         Run(folder, 1, "run", "--no-build", "--project", host, "--", "invalid");
         if (name == "Cedar")
         {
-            foreach (var command in new[] { "make:provider Audit", "make:command ReadTotals", "make:job Demo SyncTotals", "make:module Demo", "make:event Demo Changed",
-                "make:listener Demo Observe Changed", "make:endpoint Demo ReadItem" })
-            {
-                Run(folder, 0, ["run", "--no-build", "--project", host, "--", .. command.Split(' ')]);
-            }
-            File.WriteAllText(Path.Combine(folder, "tests", "GeneratedRouteTests.cs"), """
-                using Cedar.Framework.Http.Routing;
-
-                using Cedar.Tests.Support.Http;
-                using Xunit;
-
-                namespace Cedar.Tests;
-
-                public sealed class GeneratedRouteTests
-                {
-                    [Fact]
-                    public async Task ValidatesGeneratedRoute()
-                    {
-                        await using var app = TestApi.Create(new ApplicationBuilderOptions());
-                        using var client = await app.StartClientAsync();
-                        using var response = await client.GetPathAsync("/v1/demo/read-item/" + Guid.Empty);
-                        Assert.Equal(System.Net.HttpStatusCode.UnprocessableEntity, response.StatusCode);
-                    }
-                }
-                """);
-            Run(folder, 0, "build", "--no-restore", "--disable-build-servers");
-            if (args.Contains("--codeint", StringComparer.Ordinal))
-            {
-                CheckExtensions(folder);
-            }
-            Run(folder, 0, "run", "--no-build", "--project", host, "--", "app:read-totals");
-            var listeners = Run(folder, 0, "run", "--no-build", "--project", host, "--", "event:list");
-            if (!listeners.Contains("Demo.Listeners.Observe", StringComparison.Ordinal))
-                throw new InvalidDataException("Generated listener was not registered.");
-            Run(folder, 0, "run", "--no-build", "--project", "tests",
-                "--", "-class", "Cedar.Tests.GeneratedRouteTests");
+            CheckGeneratedApplication(folder, host);
         }
     }
 }
 finally
 {
     sandbox.Delete(recursive: true);
+}
+
+void CheckGeneratedApplication(string folder, string host)
+{
+    foreach (var command in new[] { "make:provider Audit", "make:command ReadTotals", "make:job Demo SyncTotals", "make:module Demo", "make:event Demo Changed",
+        "make:listener Demo Observe Changed", "make:endpoint Demo ReadItem" })
+    {
+        Run(folder, 0, ["run", "--no-build", "--project", host, "--", .. command.Split(' ')]);
+    }
+    File.WriteAllText(Path.Combine(folder, "app", "Modules", "Demo", "ProbeModule.cs"), """
+        using Cedar.Framework.Foundation.Contracts;
+
+        namespace Cedar.App.Modules.Demo;
+
+        internal sealed class ProbeModule : IModule
+        {
+            public bool BootedAfterMapping { get; private set; }
+            private bool mapped;
+
+            public void Register(IServiceCollection services) => services.AddSingleton(this);
+
+            public void MapEndpoints(IEndpointRouteBuilder routes)
+            {
+                ArgumentNullException.ThrowIfNull(routes);
+                mapped = true;
+            }
+
+            public Task BootAsync(IServiceProvider services, CancellationToken cancellationToken)
+            {
+                if (services.GetServices<ProbeModule>().Single() != this)
+                    throw new InvalidOperationException("Module registered a different instance.");
+                BootedAfterMapping = mapped;
+                if (!mapped)
+                    System.Console.WriteLine(GetType().FullName);
+                return Task.CompletedTask;
+            }
+        }
+        """);
+    File.WriteAllText(Path.Combine(folder, "tests", "GeneratedRouteTests.cs"), """
+        using Cedar.Framework.Http.Routing;
+
+        using Cedar.Tests.Support.Http;
+        using Xunit;
+
+        namespace Cedar.Tests;
+
+        public sealed class GeneratedRouteTests
+        {
+            [Fact]
+            public async Task ValidatesGeneratedRoute()
+            {
+                await using var app = TestApi.Create(new ApplicationBuilderOptions());
+                using var client = await app.StartClientAsync();
+                Assert.True(app.Service<Cedar.App.Modules.Demo.ProbeModule>().BootedAfterMapping);
+                using var response = await client.GetPathAsync("/v1/demo/read-item/" + Guid.Empty);
+                Assert.Equal(System.Net.HttpStatusCode.UnprocessableEntity, response.StatusCode);
+            }
+        }
+        """);
+    Run(folder, 0, "build", "--no-restore", "--disable-build-servers");
+    if (args.Contains("--codeint", StringComparer.Ordinal))
+    {
+        CheckExtensions(folder);
+    }
+    var commandOutput = Run(folder, 0, "run", "--no-build", "--project", host, "--", "app:read-totals");
+    if (commandOutput.Split("Cedar.App.Modules.Demo.ProbeModule", StringSplitOptions.None).Length != 2)
+        throw new InvalidDataException("Expected exactly one console module boot.");
+    var listeners = Run(folder, 0, "run", "--no-build", "--project", host, "--", "event:list");
+    if (!listeners.Contains("Demo.Listeners.Observe", StringComparison.Ordinal))
+        throw new InvalidDataException("Generated listener was not registered.");
+    Run(folder, 0, "run", "--no-build", "--project", "tests",
+        "--", "-class", "Cedar.Tests.GeneratedRouteTests");
 }
 
 static void CheckExtensions(string folder)

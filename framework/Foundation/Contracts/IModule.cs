@@ -1,7 +1,6 @@
 namespace Larasharp.Framework.Foundation.Contracts;
 
-public interface IModule
+public interface IModule : IServiceProviderModule
 {
-    void Register(IServiceCollection services);
     void MapEndpoints(IEndpointRouteBuilder routes);
 }
