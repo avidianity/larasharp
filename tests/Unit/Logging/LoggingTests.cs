@@ -186,19 +186,26 @@ public sealed class LoggingTests
 
         async Task DriveAsync()
         {
-            await seenFirst.Task.WaitAsync(TimeSpan.FromSeconds(5), token).ConfigureAwait(false);
-            File.Delete(logPath);
-            fixture.Clock.Advance(TimeSpan.FromMilliseconds(250));
-            await Task.Delay(20, token).ConfigureAwait(false);
-            await File.WriteAllTextAsync(logPath, "recreated_line_one\nrecreated_line_two\n", token).ConfigureAwait(false);
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
             deadline.CancelAfter(TimeSpan.FromSeconds(5));
+            await seenFirst.Task.WaitAsync(deadline.Token).ConfigureAwait(false);
+            await WaitForTimerAsync(fixture.Clock, deadline.Token).ConfigureAwait(false);
+            File.Delete(logPath);
+            fixture.Clock.Advance(TimeSpan.FromMilliseconds(250));
+            await WaitForTimerAsync(fixture.Clock, deadline.Token).ConfigureAwait(false);
+            await File.WriteAllTextAsync(logPath, "recreated_line_one\nrecreated_line_two\n", deadline.Token).ConfigureAwait(false);
             while (!seenRecreated.Task.IsCompleted)
             {
                 fixture.Clock.Advance(TimeSpan.FromMilliseconds(250));
                 await Task.Delay(1, deadline.Token).ConfigureAwait(false);
             }
         }
+    }
+
+    private static async Task WaitForTimerAsync(Larasharp.Framework.Support.Clock clock, CancellationToken token)
+    {
+        while (clock.PendingTimerCount == 0)
+            await Task.Delay(1, token).ConfigureAwait(false);
     }
 
     private static async Task<Log> CreateLogWithSettingsAsync(Fixture fixture, string settings, CancellationToken token)

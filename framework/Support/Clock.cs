@@ -10,6 +10,15 @@ public sealed class Clock : TimeProvider
 
     public override long TimestampFrequency => TimeSpan.TicksPerSecond;
 
+    internal int PendingTimerCount
+    {
+        get
+        {
+            lock (gate)
+                return timers.Count;
+        }
+    }
+
     public override long GetTimestamp()
     {
         lock (gate)
