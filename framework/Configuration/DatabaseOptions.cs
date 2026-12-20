@@ -10,4 +10,5 @@ public sealed record DatabaseOptions(string Host, int Port, string Database, str
     public string? SslMode { get; init; }
     public int? CommandTimeoutSeconds { get; init; }
     public int? MaxPoolSize { get; init; }
+    public bool RequireHistoryTriggers { get; init; } = true;
 }

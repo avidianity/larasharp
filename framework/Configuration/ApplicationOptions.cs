@@ -173,22 +173,25 @@ public sealed class ApplicationOptions
         {
             if (!data.Keys.Any(key => key.StartsWith("DB_", StringComparison.Ordinal)))
                 return new("", 5432, "", "", new Secret(""));
-            var driver = Has("DB_CONNECTION") ? Get("DB_CONNECTION") : "pgsql";
-            var readHosts = Has("DB_READ_HOSTS")
-                ? Array.AsReadOnly(Get("DB_READ_HOSTS").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
-                : (IReadOnlyList<string>)[];
             return new DatabaseOptions(Get("DB_HOST"), Number("DB_PORT", 65535), Get("DB_DATABASE"), Get("DB_USERNAME"),
-                new Secret(data.TryGetValue("DB_PASSWORD", out var password) && !string.IsNullOrWhiteSpace(password)
-                    ? Get("DB_PASSWORD") : ""))
+                new Secret(OptionalString("DB_PASSWORD") ?? ""))
             {
-                Driver = driver,
-                ReadHosts = readHosts,
-                Sticky = !Has("DB_STICKY") || Boolean("DB_STICKY"),
-                SslMode = Has("DB_SSLMODE") ? Get("DB_SSLMODE") : null,
-                CommandTimeoutSeconds = Has("DB_TIMEOUT") ? Number("DB_TIMEOUT", 3600) : null,
-                MaxPoolSize = Has("DB_MAX_POOL_SIZE") ? Number("DB_MAX_POOL_SIZE", 10000) : null,
+                Driver = OptionalString("DB_CONNECTION") ?? "pgsql",
+                ReadHosts = OptionalList("DB_READ_HOSTS"),
+                Sticky = OptionalBool("DB_STICKY", fallback: true),
+                SslMode = OptionalString("DB_SSLMODE"),
+                CommandTimeoutSeconds = OptionalNumber("DB_TIMEOUT", 3600),
+                MaxPoolSize = OptionalNumber("DB_MAX_POOL_SIZE", 10000),
+                RequireHistoryTriggers = OptionalBool("DB_REQUIRE_HISTORY_TRIGGERS", fallback: true),
             };
         }
+
+        private string? OptionalString(string key) => Has(key) ? Get(key) : null;
+        private bool OptionalBool(string key, bool fallback) => Has(key) ? Boolean(key) : fallback;
+        private int? OptionalNumber(string key, int maximum) => Has(key) ? Number(key, maximum) : null;
+        private string[] OptionalList(string key) => Has(key)
+            ? Get(key).Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            : [];
 
         internal string NotificationTransport(string mailer) => Has("NOTIFICATION_TRANSPORT")
             ? Get("NOTIFICATION_TRANSPORT") : mailer == "array" ? "array" : "log";

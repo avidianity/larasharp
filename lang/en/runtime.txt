@@ -6,7 +6,11 @@ cache:clear Clear the configured application cache.
 make:migration Create a timestamped SQL migration.
 migrate Apply outstanding migrations.
 migrate:status Show migration batches and pending files.
+migrate:rollback Roll back the last migration batch.
+migrate:reset Roll back all applied migrations.
+migrate:refresh Roll back and re-run all migrations.
 migrate:fresh Rebuild a local or testing database.
+db:wipe Drop all schemas in a local or testing database.
 db:seed Seed a local or testing database.
 failed Runtime command failed. Check configuration, permissions and service availability.
 queue:work Process jobs until stopped or a limit is reached.

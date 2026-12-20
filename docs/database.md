@@ -1,71 +1,94 @@
-# PostgreSQL 19
+# Database
 
-Use an Npgsql connection string for one application database.
-Run migrations as the schema owner.
-Use a separate runtime role with only the required table privileges.
-Grant that role INSERT on security_audit and no write privileges on history or migrations.
-Keep schema ownership, TRUNCATE and trigger management away from runtime roles.
+`Larasharp.Database` is a reflection-free, Native-AOT-friendly database layer built on `System.Data.Common` (`DbDataSource`, `DbConnection`, `DbTransaction`, `DbBatch`, `DbDataReader`).
+PostgreSQL 19 (`Npgsql`) ships built-in under the `"pgsql"` driver.
+Future drivers (SQLite, MySQL, SQL Server) implement `IDatabaseDriver` and `IDatabaseMigrationDialect` and register through `services.AddDatabaseDriver<TDriver>("name")`.
 
-## Commands
+## Configuration
 
-Call `MigrationCommand.RunAsync(args, connectionString, environment, directory, cancellationToken)` in the host.
-Pass APP_ENV as environment and the database directory as directory.
-When omitted, the runner reads published SQL from the executable directory.
-The generator defaults to the working directory's database folder.
+Set `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, and `DB_PASSWORD` in `.env`.
+Optional settings:
 
-- `make:migration add_example` creates an empty UTC timestamped SQL file.
-- `migrate:status` lists applied batch numbers and pending files.
-- `migrate` runs all pending files and checks trigger coverage in one transaction under an advisory lock.
-- `db:seed` executes the development seed script.
-- `migrate:fresh` drops the public, framework and history schemas with CASCADE and runs all migrations again.
+- `DB_CONNECTION` - Driver name (default `pgsql`).
+- `DB_READ_HOSTS` - Comma-separated read replica hosts.
+- `DB_STICKY` - Pin reads to the write connection after a write in the same async flow (default `true`).
+- `DB_SSLMODE` - PostgreSQL `SslMode` value (such as `Require`, `VerifyFull`, `Prefer`).
+- `DB_TIMEOUT` - Command timeout in seconds.
+- `DB_MAX_POOL_SIZE` - Maximum pool size.
+- `DB_REQUIRE_HISTORY_TRIGGERS` - Enforce `history.capture()` triggers on public tables during `migrate` (default `true`).
 
-Only local and testing allow fresh and seed.
-Use fresh only on a disposable application database.
-A fresh migration also deletes queued jobs, failures, batches and database cache entries.
-Keep transaction control out of migration files.
-The runner computes SHA-256 over UTF-8 text with normalized line endings.
-Never edit, reorder or remove applied files.
-Add a new migration to correct earlier work.
+Run migrations as the schema owner and run the application under a least-privilege runtime role.
+Grant the runtime role `INSERT` on `security_audit` and no write privileges on `history` or `migrations`.
 
-## Queries and history
+## Queries, streaming, batching, and transactions
 
-Place parameterized statements in database/queries and pass the filename without its extension.
-Use trusted query names and pass input values through Dapper parameters.
+Resolve `IDatabaseConnection` (default connection) or `IDatabaseManager` (named connections and query listeners).
+Use interpolated `SqlQuery` strings so every interpolated value becomes a positional parameter (`$1, $2` on PostgreSQL, `@p0, @p1` on named-parameter drivers) and SQL injection is impossible by construction.
 
 ```csharp
-await SqlSession.RunAsync(source, actor, requestId, session =>
-    session.ExecuteAsync("audit", new { @event = "access.denied", succeeded = false }),
-    cancellationToken: token);
+var table = SqlQuery.Identifier("users");
+var filter = SqlQuery.From($"org_id = {orgId}");
+if (activeOnly)
+    filter = filter.Append($" and active = {true}");
+
+var users = await db.QueryAsync(
+    $"select id, email from {table} where {filter} order by id",
+    static r => new UserRow(r.GetGuid(0), r.GetString(1)),
+    cancellationToken);
 ```
 
-Use `session.QueryAsync<T>` for typed results.
-Each callback shares one transaction and cancellation token.
-Nested calls on the same data source share the transaction and use a savepoint.
-A nested session restores the caller's actor and request ID when it returns.
-If nested work throws, PostgreSQL rolls back to its savepoint.
-Only that scope's rollback callbacks run, and the scope loses its commit callbacks.
-Successful nested work keeps both sets of callbacks until the outer transaction finishes.
-An uncaught exception rolls back the entire transaction.
-Keep audit events fixed and free of user input.
-The audit table accepts no payload.
+Available operations on `IDatabaseConnection`:
 
-Give each application table in public an id and an unconditional row trigger.
+- `ExecuteAsync`, `ScalarAsync<T>`, `QueryAsync<T>`, `QueryFirstOrDefaultAsync<T>`, `QuerySingleAsync<T>`
+- `StreamAsync<T>` (`IAsyncEnumerable<T>` for large result sets)
+- `ExecuteBatchAsync` (uses `DbBatch` pipelining when supported by the driver)
+- `ExecuteFileAsync` and `QueryFileAsync<T>` (cached named `.sql` files from `database/queries` with embedded fallbacks)
+- `TransactionAsync` with `TransactionOptions(IsolationLevel, Attempts, RetryDelay)` for automatic retries on transient failures (PostgreSQL `40P01` deadlock and `40001` serialization failure)
+- `WithContextAsync(new DatabaseSessionContext(actor, requestId), ...)` for audit and history triggers
+- `WithRawConnectionAsync` as a zero-overhead escape hatch that still joins ambient `DatabaseTransaction` scopes
 
-```sql
-create trigger capture after insert or update or delete on example
-for each row execute function history.capture('sensitive_column');
+Nested `TransactionAsync` and `WithContextAsync` calls on the same data source share one transaction via savepoints, isolate nested `AfterCommit` and `AfterRollback` callbacks, and restore the outer session context on return.
+
+## Static SQL type safety with `sqlc`
+
+For compile-time schema verification of raw `.sql` queries against your SQL migrations, pair `Larasharp.Database` with `sqlc` and `sqlc-gen-csharp` (`Npgsql` driver).
+Run generated query classes through `WithRawConnectionAsync` so they participate in ambient transactions, `AfterCommit` hooks, and audit context:
+
+```csharp
+var invoice = await db.WithRawConnectionAsync(async (conn, tx, ct) =>
+{
+    var queries = new GeneratedQueries((NpgsqlConnection)conn, (NpgsqlTransaction?)tx);
+    return await queries.GetInvoiceByIdAsync(invoiceId, ct);
+}, useReadReplica: true, cancellationToken);
 ```
 
-List every confidential column as a trigger argument, including columns containing nested secrets.
-The trigger also excludes common secret and hash names.
-Only migrations, security_audit and the dedicated history schema sit outside public table history.
-History retains monthly UTC partitions indefinitely.
-Restore by inserting the deleted row's before_row values and supplying any omitted required fields.
-The insert produces its own history entry.
+## Migrations and seeding
 
-## Tests
+Call `MigrationRunner` directly or `MigrationCommand.RunAsync(args, connectionString, environment, directory, options, cancellationToken)`:
 
-Set TEST_DATABASE_URL to an Npgsql connection string for a disposable PostgreSQL 19 maintenance database.
-The test account needs CREATEDB.
-Each database test migrates an isolated template, clones it and removes both databases afterward.
-Without TEST_DATABASE_URL the database integration tests skip.
+- `make:migration add_example [--down]` creates a UTC timestamped SQL file (with optional `-- +migrate Up` / `-- +migrate Down` skeleton).
+- `migrate:status` lists applied batch numbers and pending files.
+- `migrate [--pretend] [--no-history-check]` runs pending migrations under an advisory lock and checks SHA-256 drift.
+- `migrate:rollback [--step=N] [--pretend]` rolls back the latest batch (or `N` migrations) using `-- +migrate Down`.
+- `migrate:reset [--pretend] [--force]` rolls back all applied migrations.
+- `migrate:refresh [--pretend] [--force]` resets and re-runs all migrations.
+- `migrate:fresh [--force]` wipes schemas and re-runs all migrations.
+- `db:wipe [--force]` drops application schemas.
+- `db:seed [--class=SeederName] [--force]` runs a registered `ISeeder` or `database/queries/seed.sql`.
+
+Add `-- +migrate NoTransaction` to any migration file that executes non-transactional PostgreSQL DDL such as `CREATE INDEX CONCURRENTLY` or `ALTER TYPE ... ADD VALUE`.
+Destructive commands require `local` or `testing` unless `--force` is passed.
+Never edit, reorder, or remove applied migration files.
+
+## Observability and testing
+
+Subscribe to `IDatabaseManager.Listen(Action<QueryExecuted>)` or `WhenQueryingForLongerThan(TimeSpan, Action<QueryExecuted>)`.
+`QueryExecuted` carries SQL text, parameter count, duration, and failure info; parameter values are never logged.
+
+In tests (`Larasharp.Testing`):
+
+- `DatabaseQueryRecorder` records executed queries and provides `AssertQueryCount`, `AssertNoFailures`, and `AssertExecuted`.
+- `SqlSchemaVerifier.VerifyAsync(connection, query, expectedColumns)` runs `CommandBehavior.SchemaOnly` (`Parse` + `Describe`) against a migrated test database to verify column names and CLR types without executing rows.
+
+Set `TEST_DATABASE_URL` to a disposable PostgreSQL 19 maintenance database (`CREATEDB` privilege) to run integration tests.
+Each test migrates an isolated template, clones it, and drops both databases afterward.

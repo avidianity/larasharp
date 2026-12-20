@@ -1,127 +1,104 @@
-using Larasharp.Framework.Support;
+using Larasharp.Framework.Database.Contracts;
+using Larasharp.Framework.Database.Drivers;
+using Larasharp.Framework.Database.Migrations;
+using System.Collections.Frozen;
 using System.Globalization;
-using System.Security.Cryptography;
-using System.Text;
-using Npgsql;
 
 namespace Larasharp.Framework.Database;
 
 public static class MigrationCommand
 {
-    private const string Stamp = "yyyyMMddHHmmss";
+    private static readonly FrozenDictionary<string, Func<MigrationRunner, MigrationOptions, CancellationToken, Task<string>>> Commands =
+        new Dictionary<string, Func<MigrationRunner, MigrationOptions, CancellationToken, Task<string>>>(StringComparer.Ordinal)
+        {
+            ["migrate"] = (runner, options, ct) => runner.MigrateAsync(options, ct),
+            ["migrate:status"] = (runner, _, ct) => runner.StatusAsync(ct),
+            ["migrate:rollback"] = (runner, options, ct) => runner.RollbackAsync(options, ct),
+            ["migrate:reset"] = (runner, options, ct) => runner.ResetAsync(options, ct),
+            ["migrate:refresh"] = (runner, options, ct) => runner.RefreshAsync(options, ct),
+            ["migrate:fresh"] = (runner, options, ct) => runner.FreshAsync(options, ct),
+            ["db:wipe"] = (runner, _, ct) => runner.WipeAsync(ct),
+            ["db:seed"] = (runner, options, ct) => runner.SeedAsync(options, ct),
+        }.ToFrozenDictionary(StringComparer.Ordinal);
 
-    public static async Task<string> RunAsync(string[] args, string connectionString, string? environment,
-        string? directory = null, CancellationToken cancellationToken = default)
+    private static readonly FrozenSet<string> Destructive =
+        new[] { "migrate:fresh", "db:wipe", "db:seed", "migrate:reset", "migrate:refresh" }
+            .ToFrozenSet(StringComparer.Ordinal);
+
+    public static Task<string> RunAsync(
+        string[] args,
+        string connectionString,
+        string? environment,
+        string? directory = null,
+        CancellationToken cancellationToken = default) =>
+        RunAsync(args, connectionString, environment, directory, options: null, cancellationToken);
+
+    public static async Task<string> RunAsync(
+        string[] args,
+        string connectionString,
+        string? environment,
+        string? directory,
+        MigrationOptions? options,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(args);
-        if (args is ["make:migration", var name])
-            return Create(Path.Combine(directory ?? "database", "migrations"), name);
+        if (args.Length == 0)
+            throw new ArgumentException("Unknown migration command.", nameof(args));
+        var command = args[0];
+        if (command == "make:migration")
+            return RunMakeMigration(args, directory);
+        var handler = ResolveHandler(args);
+        var parsed = ParseOptions(args, options);
+        EnsureEnvironmentAllowed(command, environment, parsed);
         directory ??= Path.Combine(AppContext.BaseDirectory, "database");
-        var folder = Path.Combine(directory, "migrations");
-        ValidateCommand(args, environment);
-        var source = NpgsqlDataSource.Create(connectionString);
-        await using var sourceLifetime = source.ConfigureAwait(false);
-        return await SqlSession.RunAsync(source, "migration", Guid.NewGuid().ToString("N"),
-            session => ApplyAsync(session, args[0], folder), directory, cancellationToken).ConfigureAwait(false);
+        var driver = new PostgresDatabaseDriver();
+        var connOptions = DatabaseConnectionOptions.FromConnectionString("migration", driver.Name, connectionString);
+        var source = driver.CreateDataSource(connOptions, useReadReplica: false);
+        var connection = new DatabaseConnection("migration", driver, source, directory: directory);
+        await using (connection.ConfigureAwait(false))
+            return await handler(new MigrationRunner(connection, directory), parsed, cancellationToken).ConfigureAwait(false);
     }
 
-    private static void ValidateCommand(string[] args, string? environment)
+    private static Func<MigrationRunner, MigrationOptions, CancellationToken, Task<string>> ResolveHandler(string[] args) =>
+        Commands.TryGetValue(args[0], out var handler)
+            ? handler
+            : throw new ArgumentException("Unknown migration command.", nameof(args));
+
+    private static void EnsureEnvironmentAllowed(string command, string? environment, MigrationOptions options)
     {
-        if (args is not ["migrate" or "migrate:status" or "migrate:fresh" or "db:seed"])
-            throw new ArgumentException("Unknown migration command.", nameof(args));
-        if (args[0] is "migrate:fresh" or "db:seed" && environment is not ("local" or "testing"))
+        if (Destructive.Contains(command) && !options.Force && environment is not ("local" or "testing"))
             throw new InvalidOperationException("Requires local or testing environment.");
     }
 
-    private static string Create(string folder, string name)
+    private static string RunMakeMigration(string[] args, string? directory)
     {
-        ValidateName(name);
-        Directory.CreateDirectory(folder);
-        var file = new Clock().Now().ToString(Stamp, CultureInfo.InvariantCulture) + "_" + name + ".sql";
-        using var stream = File.Open(Path.Combine(folder, file), FileMode.CreateNew);
-        return file;
+        if (args.Length is < 2 or > 3 || (args.Length == 3 && args[2] != "--down"))
+            throw new ArgumentException("Unknown migration command.", nameof(args));
+        return MigrationFile.Create(Path.Combine(directory ?? "database", "migrations"), args[1], includeDown: args.Length == 3);
     }
 
-    private static void ValidateName(string name)
+    private static MigrationOptions ParseOptions(string[] args, MigrationOptions? baseOptions)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        if (name.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '_'))
-            throw new ArgumentException("Use letters, digits and underscores.", nameof(name));
+        var current = baseOptions ?? MigrationOptions.Default;
+        for (var i = 1; i < args.Length; i++)
+            current = ApplyFlag(current, args[i]) ?? throw new ArgumentException("Unknown migration command.", nameof(args));
+        current.Validate();
+        return current;
     }
 
-    private static async Task<string> ApplyAsync(SqlSession session, string command, string folder)
+    private static MigrationOptions? ApplyFlag(MigrationOptions current, string flag)
     {
-        await session.ExecuteAsync("lock").ConfigureAwait(false);
-        if (command == "migrate:fresh")
-            await session.ExecuteAsync("fresh").ConfigureAwait(false);
-        if (command == "db:seed")
-        {
-            await session.ExecuteAsync("seed").ConfigureAwait(false);
-            return "Seeded";
-        }
-
-        var files = Directory.GetFiles(folder, "*.sql").Order(StringComparer.Ordinal).Select(Load).ToArray();
-        var applied = await ReadAppliedAsync(session, command, files.Length + 1).ConfigureAwait(false);
-        Verify(applied, files);
-        var batch = (applied.LastOrDefault()?.Batch ?? 0) + 1;
-        if (command != "migrate:status")
-            await InstallAsync(session, files.Skip(applied.Length), batch).ConfigureAwait(false);
-        return string.Join(Environment.NewLine, files.Select((file, index) =>
-            file.Name + " " + (applied.ElementAtOrDefault(index)?.Batch.ToString(CultureInfo.InvariantCulture)
-                ?? (command == "migrate:status" ? "pending" : batch.ToString(CultureInfo.InvariantCulture)))));
+        if (flag == "--pretend")
+            return current with { Pretend = true };
+        if (flag == "--force")
+            return current with { Force = true };
+        if (flag == "--no-history-check")
+            return current with { RequireHistoryTriggers = false };
+        if (flag.StartsWith("--step=", StringComparison.Ordinal)
+            && int.TryParse(flag["--step=".Length..], NumberStyles.None, CultureInfo.InvariantCulture, out var step))
+            return current with { Step = step };
+        if (flag.StartsWith("--class=", StringComparison.Ordinal) && flag.Length > "--class=".Length)
+            return current with { SeederClass = flag["--class=".Length..] };
+        return null;
     }
-
-    private static async Task<AppliedMigration[]> ReadAppliedAsync(SqlSession session, string command, int count)
-    {
-        var exists = await session.QueryAsync("initialized", static reader => reader.GetBoolean(0)).ConfigureAwait(false);
-        if (!exists.Single())
-        {
-            if (command == "migrate:status")
-                return [];
-            await session.ExecuteAsync("bootstrap").ConfigureAwait(false);
-        }
-        return (await session.QueryAsync(
-            "applied",
-            static reader => new AppliedMigration(reader.GetString(0), reader.GetString(1), reader.GetInt32(2)),
-            ("count", count)).ConfigureAwait(false)).ToArray();
-    }
-
-    private static async Task InstallAsync(SqlSession session, IEnumerable<Migration> pending, int batch)
-    {
-        foreach (var file in pending)
-        {
-            await session.ExecuteTextAsync(file.Sql).ConfigureAwait(false);
-            await session.ExecuteAsync(
-                "record",
-                ("name", file.Name),
-                ("checksum", file.Checksum),
-                ("batch", batch)).ConfigureAwait(false);
-        }
-        var uncovered = await session.QueryAsync("uncovered", static reader => reader.GetString(0)).ConfigureAwait(false);
-        if (uncovered.Count > 0)
-            throw new InvalidOperationException("Missing history triggers: " + string.Join(", ", uncovered));
-    }
-
-    private static Migration Load(string path)
-    {
-        var name = Path.GetFileName(path);
-        if (name.IndexOf('_', StringComparison.Ordinal) != Stamp.Length ||
-            !DateTime.TryParseExact(name.AsSpan(0, Stamp.Length), Stamp, CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
-            throw new InvalidDataException(name);
-        ValidateName(name[(Stamp.Length + 1)..^4]);
-        var sql = File.ReadAllText(path).ReplaceLineEndings("\n");
-        ArgumentException.ThrowIfNullOrWhiteSpace(sql);
-        return new(name, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(sql))), sql);
-    }
-
-    private static void Verify(AppliedMigration[] applied, Migration[] files)
-    {
-        for (var i = 0; i < applied.Length; i++)
-        {
-            if (i >= files.Length || applied[i].Name != files[i].Name || applied[i].Checksum != files[i].Checksum)
-                throw new InvalidDataException("Migration drift: " + applied[i].Name);
-        }
-    }
-
-    private sealed record Migration(string Name, string Checksum, string Sql);
 }

@@ -27,9 +27,10 @@ internal sealed class FakeDbDataSource(string label, bool canCreateBatch = true)
         return base.DisposeAsyncCore();
     }
 
-    internal sealed class FakeDriver(Func<DatabaseConnectionOptions, bool, FakeDbDataSource> factory) : IDatabaseDriver
+    internal sealed class FakeDriver(Func<DatabaseConnectionOptions, bool, FakeDbDataSource> factory, IDatabaseMigrationDialect? migrations = null) : IDatabaseDriver
     {
         public string Name => "fake";
+        public IDatabaseMigrationDialect Migrations => migrations ?? throw new NotSupportedException();
         public List<DatabaseSessionContext?> ContextHistory { get; } = [];
         public DatabaseSessionContext? CurrentContext { get; set; }
         public Func<Exception, bool>? TransientPredicate { get; set; }
@@ -245,9 +246,11 @@ internal sealed class FakeDbDataSource(string label, bool canCreateBatch = true)
         protected override void SetParameter(string parameterName, DbParameter value) => items[IndexOf(parameterName)] = value;
     }
 
-    private sealed class FakeReader(IReadOnlyList<object?> rows) : DbDataReader
+    private sealed class FakeReader(IReadOnlyList<object?> rows) : DbDataReader, IDbColumnSchemaGenerator
     {
         private int index = -1;
+        public System.Collections.ObjectModel.ReadOnlyCollection<DbColumn> GetColumnSchema() =>
+            new([new FakeColumn("value", typeof(object), allowNull: true)]);
         public override int FieldCount => 1;
         public override bool HasRows => rows.Count > 0;
         public override bool IsClosed => false;
@@ -279,5 +282,15 @@ internal sealed class FakeDbDataSource(string label, bool canCreateBatch = true)
         public override object GetValue(int ordinal) => rows[index] ?? DBNull.Value;
         public override int GetValues(object[] values) { values[0] = GetValue(0); return 1; }
         public override IEnumerator GetEnumerator() => new DbEnumerator(this);
+    }
+
+    private sealed class FakeColumn : DbColumn
+    {
+        public FakeColumn(string name, Type dataType, bool allowNull)
+        {
+            ColumnName = name;
+            DataType = dataType;
+            AllowDBNull = allowNull;
+        }
     }
 }

@@ -6,6 +6,7 @@ namespace Larasharp.Framework.Database.Contracts;
 public interface IDatabaseDriver
 {
     string Name { get; }
+    IDatabaseMigrationDialect Migrations { get; }
 
     DbDataSource CreateDataSource(DatabaseConnectionOptions options, bool useReadReplica = false);
 

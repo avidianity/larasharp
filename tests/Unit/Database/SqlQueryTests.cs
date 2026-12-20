@@ -75,6 +75,7 @@ public sealed class SqlQueryTests
     private sealed class NamedDriver : IDatabaseDriver
     {
         public string Name => "mysql-fake";
+        public IDatabaseMigrationDialect Migrations => throw new NotSupportedException();
         public DbDataSource CreateDataSource(DatabaseConnectionOptions options, bool useReadReplica = false) => throw new NotSupportedException();
         public string FormatParameter(int index) => $"@p{index}";
         public void BindParameter(DbParameter parameter, int index, object? value)

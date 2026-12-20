@@ -1,0 +1,233 @@
+using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Database;
+using Larasharp.Framework.Database.Contracts;
+using Larasharp.Framework.Database.Migrations;
+using Larasharp.Tests.Support.Core;
+using Larasharp.Tests.Support.Database;
+using Xunit;
+
+namespace Larasharp.Tests.Unit.Database;
+
+public sealed class MigrationRunnerTests
+{
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task ParsesMigrationDirectivesAndSupportsRollbackResetRefreshPretendNoTransactionAndSeeders()
+    {
+        var temp = Directory.CreateTempSubdirectory("larasharp-mig-");
+        try
+        {
+            var migrations = temp.CreateSubdirectory("migrations");
+            var queries = temp.CreateSubdirectory("queries");
+            await File.WriteAllTextAsync(Path.Combine(queries.FullName, "seed.sql"), "select 1;", Token).ConfigureAwait(true);
+
+            var dialect = new InMemoryDialect();
+            var seeded = new List<string>();
+            var seeders = new Dictionary<string, ISeeder>(StringComparer.Ordinal)
+            {
+                ["DatabaseSeeder"] = new RecordingSeeder("default", seeded),
+                ["UsersSeeder"] = new RecordingSeeder("users", seeded),
+            };
+            using var source = new FakeDbDataSource("mig");
+            var (db, runner) = CreateRunner(source, dialect, temp.FullName, seeders);
+            await using var dbLifetime = db.ConfigureAwait(true);
+
+            var firstPath = Path.Combine(migrations.FullName, "20260101000001_create_users.sql");
+            await File.WriteAllTextAsync(firstPath, """
+                -- +migrate Up
+                create table users(id int primary key);
+                -- +migrate Down
+                drop table users;
+                """, Token).ConfigureAwait(true);
+
+            var pretend = await runner.MigrateAsync(new MigrationOptions(Pretend: true), Token).ConfigureAwait(true);
+            Assert.Contains("-- [pretend] 20260101000001_create_users.sql", pretend, StringComparison.Ordinal);
+            Assert.Contains("pending", await runner.StatusAsync(Token).ConfigureAwait(true), StringComparison.Ordinal);
+            Assert.Equal("Nothing to rollback.", await runner.RollbackAsync(cancellationToken: Token).ConfigureAwait(true));
+
+            var appliedFirst = await runner.MigrateAsync(new MigrationOptions(RequireHistoryTriggers: false), Token).ConfigureAwait(true);
+            Assert.Contains("20260101000001_create_users.sql 1", appliedFirst, StringComparison.Ordinal);
+            Assert.Equal("Nothing to migrate.", await runner.MigrateAsync(new MigrationOptions(Pretend: true), Token).ConfigureAwait(true));
+
+            var secondPath = Path.Combine(migrations.FullName, "20260101000002_idx_users.sql");
+            await File.WriteAllTextAsync(secondPath, """
+                -- +migrate NoTransaction
+                -- +migrate Up
+                create index concurrently idx_users on users(id);
+                -- +migrate Down
+                drop index concurrently idx_users;
+                """, Token).ConfigureAwait(true);
+            var thirdPath = Path.Combine(migrations.FullName, "20260101000003_add_col.sql");
+            await File.WriteAllTextAsync(thirdPath, """
+                -- +migrate Up
+                alter table users add column email text;
+                -- +migrate Down
+                alter table users drop column email;
+                """, Token).ConfigureAwait(true);
+
+            var appliedSecond = await runner.MigrateAsync(new MigrationOptions(RequireHistoryTriggers: false), Token).ConfigureAwait(true);
+            Assert.Contains("20260101000002_idx_users.sql 2", appliedSecond, StringComparison.Ordinal);
+            Assert.Contains("20260101000003_add_col.sql 2", appliedSecond, StringComparison.Ordinal);
+            Assert.True(dialect.SessionLockCount >= 1);
+
+            var pretendRollback = await runner.RollbackAsync(new MigrationOptions(Pretend: true, Step: 1), Token).ConfigureAwait(true);
+            Assert.Contains("-- [pretend rollback] 20260101000003_add_col.sql", pretendRollback, StringComparison.Ordinal);
+
+            var stepRollback = await runner.RollbackAsync(new MigrationOptions(Step: 1), Token).ConfigureAwait(true);
+            Assert.Equal("Rolled back: 20260101000003_add_col.sql", stepRollback);
+            Assert.Equal(2, dialect.Applied.Count);
+
+            var batchRollback = await runner.RollbackAsync(cancellationToken: Token).ConfigureAwait(true);
+            Assert.Equal("Rolled back: 20260101000002_idx_users.sql", batchRollback);
+            Assert.Single(dialect.Applied);
+
+            var refreshed = await runner.RefreshAsync(new MigrationOptions(RequireHistoryTriggers: false), Token).ConfigureAwait(true);
+            Assert.Contains("Rolled back: 20260101000001_create_users.sql", refreshed, StringComparison.Ordinal);
+            Assert.Contains("20260101000003_add_col.sql 1", refreshed, StringComparison.Ordinal);
+
+            await runner.FreshAsync(new MigrationOptions(RequireHistoryTriggers: false), Token).ConfigureAwait(true);
+            Assert.True(dialect.WipedCount >= 1);
+
+            Assert.Equal("Seeded: UsersSeeder", await runner.SeedAsync(new MigrationOptions(SeederClass: "UsersSeeder"), Token).ConfigureAwait(true));
+            Assert.Equal("Seeded: DatabaseSeeder", await runner.SeedAsync(cancellationToken: Token).ConfigureAwait(true));
+            await Assert.ThrowsAsync<KeyNotFoundException>(() => runner.SeedAsync(new MigrationOptions(SeederClass: "Unknown"), Token)).ConfigureAwait(true);
+            Assert.Equal(["users", "default"], seeded);
+
+            var fallbackRunner = new MigrationRunner(db, temp.FullName);
+            Assert.Equal("Seeded", await fallbackRunner.SeedAsync(cancellationToken: Token).ConfigureAwait(true));
+
+            var downFile = runner.Create("with_down", includeDown: true);
+            var downText = await File.ReadAllTextAsync(Path.Combine(migrations.FullName, downFile), Token).ConfigureAwait(true);
+            Assert.Contains("-- +migrate Up", downText, StringComparison.Ordinal);
+            Assert.Contains("-- +migrate Down", downText, StringComparison.Ordinal);
+        }
+        finally
+        {
+            temp.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task RejectsMissingDownSectionsInvalidFilesAndUnsafeProductionFlags()
+    {
+        var temp = Directory.CreateTempSubdirectory("larasharp-mig-err-");
+        try
+        {
+            var migrations = temp.CreateSubdirectory("migrations");
+            var noUpPath = Path.Combine(migrations.FullName, "20260101000001_no_up.sql");
+            await File.WriteAllTextAsync(noUpPath, "-- +migrate Down\ndrop table x;", Token).ConfigureAwait(true);
+            Assert.Throws<InvalidDataException>(() => MigrationFile.Load(noUpPath));
+            File.Delete(noUpPath);
+
+            var badStamp = Path.Combine(migrations.FullName, "not_a_timestamp_test.sql");
+            await File.WriteAllTextAsync(badStamp, "select 1;", Token).ConfigureAwait(true);
+            Assert.Throws<InvalidDataException>(() => MigrationFile.Load(badStamp));
+            File.Delete(badStamp);
+
+            var forwardOnly = Path.Combine(migrations.FullName, "20260101000001_forward_only.sql");
+            await File.WriteAllTextAsync(forwardOnly, "create table x(id int);", Token).ConfigureAwait(true);
+            var dialect = new InMemoryDialect();
+            using var source = new FakeDbDataSource("mig");
+            var (db, runner) = CreateRunner(source, dialect, temp.FullName);
+            await using var dbLifetime = db.ConfigureAwait(true);
+
+            await runner.MigrateAsync(new MigrationOptions(RequireHistoryTriggers: false), Token).ConfigureAwait(true);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => runner.RollbackAsync(cancellationToken: Token)).ConfigureAwait(true);
+
+            await Assert.ThrowsAsync<ArgumentException>(() => MigrationCommand.RunAsync([], "", "local", temp.FullName, Token)).ConfigureAwait(true);
+            await Assert.ThrowsAsync<ArgumentException>(() => MigrationCommand.RunAsync(["migrate", "--bogus"], "", "local", temp.FullName, Token)).ConfigureAwait(true);
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => MigrationCommand.RunAsync(["migrate:rollback", "--step=0"], "", "local", temp.FullName, Token)).ConfigureAwait(true);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => MigrationCommand.RunAsync(["db:wipe"], "", "production", temp.FullName, Token)).ConfigureAwait(true);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => MigrationCommand.RunAsync(["migrate:reset"], "", "production", temp.FullName, Token)).ConfigureAwait(true);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => MigrationCommand.RunAsync(["migrate:refresh"], "", "production", temp.FullName, Token)).ConfigureAwait(true);
+            var created = await MigrationCommand.RunAsync(["make:migration", "add_notes", "--down"], "", "local", temp.FullName, Token).ConfigureAwait(true);
+            Assert.EndsWith("_add_notes.sql", created, StringComparison.Ordinal);
+
+            using var fixture = new Fixture();
+            await File.AppendAllTextAsync(fixture.PathName, """
+
+                DB_HOST=localhost
+                DB_PORT=5432
+                DB_DATABASE=app
+                DB_USERNAME=app
+                DB_PASSWORD=secret
+                DB_REQUIRE_HISTORY_TRIGGERS=false
+                """, Token).ConfigureAwait(true);
+            Assert.False(ApplicationOptions.Load(fixture.PathName).Database.RequireHistoryTriggers);
+        }
+        finally
+        {
+            temp.Delete(recursive: true);
+        }
+    }
+
+    private static (DatabaseConnection Connection, MigrationRunner Runner) CreateRunner(
+        FakeDbDataSource source,
+        InMemoryDialect dialect,
+        string directory,
+        IReadOnlyDictionary<string, ISeeder>? seeders = null)
+    {
+        var driver = new FakeDbDataSource.FakeDriver((_, _) => source, dialect);
+        var db = new DatabaseConnection("mig", driver, source, directory: directory, ownsSources: false);
+        return (db, new MigrationRunner(db, directory, seeders));
+    }
+
+    private sealed class RecordingSeeder(string name, List<string> log) : ISeeder
+    {
+        public Task SeedAsync(IDatabaseConnection connection, CancellationToken cancellationToken = default)
+        {
+            log.Add(name);
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class InMemoryDialect : IDatabaseMigrationDialect
+    {
+        public List<AppliedMigration> Applied { get; } = [];
+        public bool Initialized { get; private set; }
+        public int SessionLockCount { get; private set; }
+        public int WipedCount { get; private set; }
+
+        public Task AcquireTransactionLockAsync(IDatabaseConnection connection, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task WithSessionLockAsync(IDatabaseConnection connection, Func<CancellationToken, Task> work, CancellationToken cancellationToken = default)
+        {
+            SessionLockCount++;
+            return work(cancellationToken);
+        }
+
+        public Task<bool> IsInitializedAsync(IDatabaseConnection connection, CancellationToken cancellationToken = default) => Task.FromResult(Initialized);
+
+        public Task BootstrapAsync(IDatabaseConnection connection, CancellationToken cancellationToken = default)
+        {
+            Initialized = true;
+            return Task.CompletedTask;
+        }
+
+        public Task<IReadOnlyList<AppliedMigration>> ReadAppliedAsync(IDatabaseConnection connection, int limit, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<AppliedMigration>>(Applied.OrderBy(item => item.Name, StringComparer.Ordinal).Take(limit).ToArray());
+
+        public Task RecordAsync(IDatabaseConnection connection, AppliedMigration migration, CancellationToken cancellationToken = default)
+        {
+            Applied.Add(migration);
+            return Task.CompletedTask;
+        }
+
+        public Task RemoveAsync(IDatabaseConnection connection, string name, CancellationToken cancellationToken = default)
+        {
+            Applied.RemoveAll(item => item.Name == name);
+            return Task.CompletedTask;
+        }
+
+        public Task WipeAsync(IDatabaseConnection connection, CancellationToken cancellationToken = default)
+        {
+            WipedCount++;
+            Initialized = false;
+            Applied.Clear();
+            return Task.CompletedTask;
+        }
+
+        public Task VerifyAfterMigrateAsync(IDatabaseConnection connection, bool requireHistoryTriggers, CancellationToken cancellationToken = default) => Task.CompletedTask;
+    }
+}

@@ -295,7 +295,7 @@ public sealed class RuntimeTests : IDisposable
         await command.ExecuteNonQueryAsync(token).ConfigureAwait(true);
         var seed = Path.Combine(Root, "database", "queries", "seed.sql");
         await File.WriteAllTextAsync(seed, "insert into environment_sentinel values (1)", token).ConfigureAwait(true);
-        foreach (var name in new[] { "migrate:fresh", "db:seed" })
+        foreach (var name in new[] { "migrate:fresh", "db:wipe", "migrate:reset", "migrate:refresh", "db:seed" })
             Assert.Equal(1, (await ExecuteAsync(name, "production").ConfigureAwait(true)).Exit);
         command.CommandText = "select count(*) from environment_sentinel";
         Assert.Equal(0L, await command.ExecuteScalarAsync(token).ConfigureAwait(true));

@@ -1,0 +1,3 @@
+namespace Larasharp.App.Console.Commands.Database;
+
+internal sealed class MigrateRefreshCommand(string root) : DatabaseCommand(root, "migrate:refresh");

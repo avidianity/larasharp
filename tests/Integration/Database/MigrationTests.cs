@@ -1,5 +1,8 @@
 using Larasharp.Framework.Cache.Drivers;
 using Larasharp.Framework.Database;
+using Larasharp.Framework.Database.Contracts;
+using Larasharp.Framework.Database.Drivers;
+using Larasharp.Framework.Testing;
 using Larasharp.Tests.Support.Database;
 using Npgsql;
 using Xunit;
@@ -73,5 +76,79 @@ public sealed class MigrationTests
         var result = await MigrationCommand.RunAsync(["migrate"], database, "testing",
             cancellationToken: TestContext.Current.CancellationToken).ConfigureAwait(true);
         Assert.Contains("history.sql", result, StringComparison.Ordinal);
+    }
+
+    [Fact(SkipUnless = nameof(DatabaseTests.Configured), SkipType = typeof(DatabaseTests), Skip = "Requires PostgreSQL")]
+    public Task SupportsRollbackResetRefreshWipeNoTransactionAndSchemaVerification() =>
+        RunIsolatedAsync(VerifyExtendedMigrationsAsync);
+
+    private static async Task VerifyExtendedMigrationsAsync(string database)
+    {
+        var directory = Directory.CreateTempSubdirectory("migration ext ");
+        var token = TestContext.Current.CancellationToken;
+        Task<string> Run(params string[] args) =>
+            MigrationCommand.RunAsync(args, database, "testing", directory.FullName, token);
+
+        try
+        {
+            var migrations = directory.CreateSubdirectory("migrations");
+            var first = Path.Combine(migrations.FullName, "20260101000001_notes.sql");
+            await File.WriteAllTextAsync(first, """
+                -- +migrate Up
+                create table notes(id int primary key, title text not null, body text);
+                -- +migrate Down
+                drop table notes;
+                """, token).ConfigureAwait(true);
+
+            // Start from a clean schema without history triggers required.
+            Assert.Equal("Wiped", await Run("db:wipe").ConfigureAwait(true));
+            var pretend = await Run("migrate", "--pretend", "--no-history-check").ConfigureAwait(true);
+            Assert.Contains("-- [pretend] 20260101000001_notes.sql", pretend, StringComparison.Ordinal);
+            Assert.Contains("20260101000001_notes.sql 1", await Run("migrate", "--no-history-check").ConfigureAwait(true), StringComparison.Ordinal);
+
+            // Non-transactional DDL: CREATE INDEX CONCURRENTLY fails inside a transaction block.
+            var indexMigration = Path.Combine(migrations.FullName, "20260101000002_notes_title_idx.sql");
+            await File.WriteAllTextAsync(indexMigration, """
+                -- +migrate NoTransaction
+                -- +migrate Up
+                create index concurrently idx_notes_title on notes(title);
+                -- +migrate Down
+                drop index concurrently idx_notes_title;
+                """, token).ConfigureAwait(true);
+            Assert.Contains("20260101000002_notes_title_idx.sql 2", await Run("migrate", "--no-history-check").ConfigureAwait(true), StringComparison.Ordinal);
+
+            // Verify schema with CommandBehavior.SchemaOnly and DatabaseQueryRecorder.
+            var drivers = new Dictionary<string, IDatabaseDriver>(StringComparer.Ordinal) { ["pgsql"] = new PostgresDatabaseDriver() };
+            var manager = new DatabaseManager(drivers, DatabaseConnectionOptions.FromConnectionString("default", "pgsql", database));
+            await using (manager.ConfigureAwait(true))
+            {
+                using var recorder = new DatabaseQueryRecorder(manager);
+                var db = manager.Connection();
+                var columns = await SqlSchemaVerifier.VerifyAsync(
+                    db,
+                    $"select id, title, body from notes where id = {1}",
+                    [("id", typeof(int)), ("title", typeof(string)), ("body", typeof(string))],
+                    token).ConfigureAwait(true);
+                Assert.False(columns[0].AllowNull);
+                Assert.False(columns[1].AllowNull);
+                Assert.True(columns[2].AllowNull);
+
+                Assert.Equal(0L, await db.ScalarAsync<long>(SqlQuery.Raw("select count(*) from notes"), token).ConfigureAwait(true));
+                recorder.AssertQueryCount(1);
+                recorder.AssertNoFailures();
+                recorder.AssertExecuted("select count(*) from notes");
+            }
+
+            // Roll back non-transactional index, then refresh all migrations.
+            Assert.Equal("Rolled back: 20260101000002_notes_title_idx.sql", await Run("migrate:rollback").ConfigureAwait(true));
+            var refreshed = await Run("migrate:refresh", "--no-history-check").ConfigureAwait(true);
+            Assert.Contains("Rolled back: 20260101000001_notes.sql", refreshed, StringComparison.Ordinal);
+            Assert.Contains("20260101000002_notes_title_idx.sql 1", refreshed, StringComparison.Ordinal);
+            Assert.Contains("Rolled back: 20260101000002_notes_title_idx.sql", await Run("migrate:reset").ConfigureAwait(true), StringComparison.Ordinal);
+        }
+        finally
+        {
+            directory.Delete(true);
+        }
     }
 }

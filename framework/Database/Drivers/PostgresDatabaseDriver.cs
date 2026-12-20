@@ -1,4 +1,5 @@
 using Larasharp.Framework.Database.Contracts;
+using Larasharp.Framework.Database.Migrations;
 using System.Data.Common;
 using Npgsql;
 
@@ -7,7 +8,10 @@ namespace Larasharp.Framework.Database.Drivers;
 /// <summary>PostgreSQL database driver backed by Npgsql.</summary>
 public sealed class PostgresDatabaseDriver : IDatabaseDriver
 {
+    private static readonly PostgresMigrationDialect MigrationDialect = new();
+
     public string Name => "pgsql";
+    public IDatabaseMigrationDialect Migrations => MigrationDialect;
 
     public DbDataSource CreateDataSource(DatabaseConnectionOptions options, bool useReadReplica = false)
     {
