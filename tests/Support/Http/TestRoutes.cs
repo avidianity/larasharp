@@ -11,7 +11,7 @@ namespace Larasharp.Tests.Support.Http;
 
 internal static class TestRoutes
 {
-    internal const string Document = "/openapi/v1.json";
+    internal const string Document = "/test-document.json";
 
     internal static void Map(WebApplication app)
     {

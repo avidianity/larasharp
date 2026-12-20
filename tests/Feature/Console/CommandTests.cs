@@ -115,9 +115,9 @@ public sealed class CommandTests : IDisposable
             "app/Modules/Demo/Actions/ReadItemAction.cs",
             "app/Modules/Demo/DemoModule.cs",
             "app/Modules/Demo/Events/Changed.cs",
-            "app/Modules/Demo/Http/V1/Controllers/ReadItemController.cs",
-            "app/Modules/Demo/Http/V1/Requests/ReadItemRequest.cs",
-            "app/Modules/Demo/Http/V1/Validators/ReadItemValidator.cs",
+            "app/Modules/Demo/Http/Controllers/ReadItemController.cs",
+            "app/Modules/Demo/Http/Requests/ReadItemRequest.cs",
+            "app/Modules/Demo/Http/Validators/ReadItemValidator.cs",
             "app/Modules/Demo/Jobs/SyncTotalsJob.cs",
             "app/Modules/Demo/Listeners/Observe.cs",
             "app/Providers/PaymentsServiceProvider.cs",
@@ -142,7 +142,7 @@ public sealed class CommandTests : IDisposable
     }
 
     [Theory]
-    [InlineData("make:controller OrderHistory ReadItem", "ReadItemController.cs", "v1/order-history/read-item")]
+    [InlineData("make:controller OrderHistory ReadItem", "ReadItemController.cs", "order-history/read-item")]
     [InlineData("make:command ReadTotals", "ReadTotalsCommand.cs", "app:read-totals")]
     [InlineData("make:listener Demo Observe Changed", "Observe.cs", "IListener<Changed>")]
     public async Task ExpandsNamesInGeneratedSources(string input, string fileName, string expected)

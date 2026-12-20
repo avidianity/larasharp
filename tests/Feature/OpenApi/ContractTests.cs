@@ -114,7 +114,7 @@ public sealed class ContractTests
             Assert.Equal(version, (await TestApi.ReadAsync(health))["version"]?.GetValue<string>());
             Assert.Equal(version, document.Headers.GetValues("Larasharp-Version").Single());
             Assert.Equal(version, published["info"]?[Contract.BuildVersionExtension]?.GetValue<string>());
-            Assert.Equal(ContractConventions.DocumentName, published["info"]?["version"]?.GetValue<string>());
+            Assert.Equal(Larasharp.App.Config.OpenApiConfig.Document.Version, published["info"]?["version"]?.GetValue<string>());
             Assert.NotNull(published["paths"]?["/v1/test-widgets"]);
             Assert.Equal(published.ToJsonString(), (await TestApi.ReadAsync(again)).ToJsonString());
         }
@@ -126,7 +126,7 @@ public sealed class ContractTests
         var folder = Directory.CreateTempSubdirectory("contract command ");
         try
         {
-            var snapshot = Path.Combine(folder.FullName, "openapi.v1.json");
+            var snapshot = Path.Combine(folder.FullName, "openapi.json");
             using var output = new StringWriter();
             using var error = new StringWriter();
             Assert.Equal(0, await ContractCommand.RunAsync([ContractCommand.Generate, snapshot], output, error, TestApi.Cancellation));

@@ -12,7 +12,7 @@ public sealed class {{name}}Tests
     {
         await using var app = TestApi.Create(new ApplicationBuilderOptions());
         using var client = await app.StartClientAsync();
-        using var response = await client.GetPathAsync("/v1/{{moduleSlug}}/{{nameSlug}}/" + Guid.Empty);
+        using var response = await client.GetPathAsync("/{{moduleSlug}}/{{nameSlug}}/" + Guid.Empty);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
     }
 
@@ -21,7 +21,7 @@ public sealed class {{name}}Tests
     {
         await using var app = TestApi.Create(new ApplicationBuilderOptions());
         using var client = await app.StartClientAsync();
-        using var response = await client.GetPathAsync("/v1/{{moduleSlug}}/{{nameSlug}}/" + Guid.NewGuid());
+        using var response = await client.GetPathAsync("/{{moduleSlug}}/{{nameSlug}}/" + Guid.NewGuid());
         Assert.Equal(HttpStatusCode.NotImplemented, response.StatusCode);
     }
 }

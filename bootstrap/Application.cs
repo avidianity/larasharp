@@ -2,6 +2,7 @@ using Larasharp.App.Config;
 using Larasharp.App.Routes;
 using Larasharp.Framework.Config;
 using Larasharp.Framework.Http;
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Http.Bootstrap;
 using Larasharp.Framework.Http.Routing;
 using Larasharp.Framework.Logging;
@@ -29,8 +30,11 @@ internal static class Application
             EnvironmentName = configuration?.App.Environment,
         });
         var services = builder.Services;
-        Providers.Register(services, configuration,
-            [new ValidationServiceProvider(assembly), new HttpServiceProvider(setup.Options), new OpenApiServiceProvider()]);
+        var document = setup.OpenApi ?? OpenApiConfig.Document;
+        List<IServiceProviderModule> providers = [new ValidationServiceProvider(assembly), new HttpServiceProvider(setup.Options)];
+        if (root is null || document.RegisterInHttpHost)
+            providers.Add(new OpenApiServiceProvider(document));
+        Providers.Register(services, configuration, providers);
         if (configuration is not null)
             services.Configure<HttpOptions>(http => AppConfig.ConfigureHttp(http, configuration));
         setup.Services?.Invoke(services);

@@ -1,7 +1,7 @@
 {
   "info": {
     "title": "Larasharp.App",
-    "version": "v1"
+    "version": "current"
   },
   "openapi": "3.1.2",
   "paths": {}

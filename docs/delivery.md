@@ -93,6 +93,7 @@ For multiple cases, use a comma and a space between complete names.
 
 Every declared display name must execute exactly once and pass.
 Adding a unit requires no policy edit.
+The full gate runs Roslyn IDE0005 for unused C# imports alongside codeint.
 The full gate checks the OpenAPI snapshot and compares it with the accepted base when available.
 Use `contract:check --released <file>` for a separate release snapshot.
 

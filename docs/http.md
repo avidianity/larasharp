@@ -12,13 +12,13 @@ The following example uses the generated request and action in a project named C
 
 ```csharp
 using Cedar.App.Modules.Demo.Actions;
-using Cedar.App.Modules.Demo.Http.V1.Requests;
+using Cedar.App.Modules.Demo.Http.Requests;
 using Microsoft.AspNetCore.Mvc;
 using Controller = Cedar.Framework.Http.Controllers.Controller;
 
-namespace Cedar.App.Modules.Demo.Http.V1.Controllers;
+namespace Cedar.App.Modules.Demo.Http.Controllers;
 
-[Route("v1/demo/read-item")]
+[Route("demo/read-item")]
 internal sealed class ReadItemController : Controller
 {
     [HttpGet("{id:guid}")]
@@ -101,7 +101,8 @@ Use `MaxItems` for collection caps, because FluentValidation ships no collection
 
 ## API conventions
 
-Declare versioned controller routes with plural, hyphenated segments.
+Choose route prefixes and versioning in the application.
+The generated controller has no version prefix.
 List actions take `PageQuery` and return `Page<T>`, which writes records under `data` and paging facts under `meta`.
 
 ```json
@@ -133,11 +134,32 @@ Counts live in memory, so they restart with the process.
 
 ## Contract
 
-The OpenAPI 3.1 document is generated from the routes and validators.
+The command line can generate an offline document without enabling OpenAPI in the running HTTP host.
+The application owns the settings in `config/OpenApiConfig.cs`.
+The default document name is `api` and its version label is `current`.
+Neither value modifies a URL or creates an HTTP route.
+
+For example, a consumer can configure a named document and filter its contents.
+
+```csharp
+internal static OpenApiSettings Document { get; } = new("partners", "2027-04")
+{
+    Title = "Partner API",
+    RegisterInHttpHost = true,
+    Configure = options => options.ShouldInclude = description =>
+        description.RelativePath?.StartsWith("partners/", StringComparison.Ordinal) == true,
+};
+```
+
+`RegisterInHttpHost` defaults to false.
+Set it to true to resolve the document in a controller.
+Registering the services leaves publication, access control and the URL to the application.
+The optional `Configure` callback receives ASP.NET Core's `OpenApiOptions` after framework defaults.
+The default serialization format is OpenAPI 3.1.
 Validator rules become `required`, `minLength`, `maxLength`, `minimum`, `maximum`, `pattern`, `format` and `maxItems`.
 Conditional rules never mark a field required.
 
-`contract/openapi.v1.json` is the checked-in snapshot.
+`contract/openapi.json` is the checked-in snapshot.
 It has sorted keys, sorted `required` lists, LF line endings, no servers and no build version, so a build with the same routes writes the same bytes.
 `TheSnapshotMatchesTheProductionRoutes` fails when the routes change without a new snapshot.
 
@@ -160,7 +182,8 @@ contract:check [--snapshot file] [--released file]
 
 `HttpOptions.BuildVersion` appears in the version header and the published contract.
 The header name is `HttpOptions.VersionHeader`, which defaults to the application name followed by `-Version`.
-Use `PublishedContract.PublishAsync` to return a document with `info.x-build-version` from a controller you choose.
+Call `PublishedContract.PublishAsync(HttpContext.RequestServices, HttpContext.RequestAborted)` and return the resulting JSON with the `application/json` content type.
+The published copy includes `info.x-build-version`.
 
 ## Tests
 

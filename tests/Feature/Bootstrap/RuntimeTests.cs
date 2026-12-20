@@ -179,6 +179,22 @@ public sealed class RuntimeTests : IDisposable
     }
 
     [Fact]
+    public async Task RegisteringOpenApiServicesDoesNotPublishARoute()
+    {
+        EnvironmentFile.Initialize(Root);
+        var document = new Larasharp.Framework.OpenApi.OpenApiSettings("internal", "preview");
+        foreach (var enabled in new[] { false, true })
+        {
+            var setup = new ApplicationBuilderOptions { OpenApi = document with { RegisterInHttpHost = enabled } };
+            await using var app = Application.Create([], setup, Root);
+            var registration = app.Services.GetService<Larasharp.Framework.OpenApi.OpenApiSettings>();
+            Assert.Equal(enabled, registration is not null);
+            var routes = ((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints);
+            Assert.DoesNotContain(routes, route => route.DisplayName?.Contains("OpenApi", StringComparison.Ordinal) == true);
+        }
+    }
+
+    [Fact]
     public void ProductionRequiresDatabase()
     {
         EnvironmentFile.Initialize(Root);

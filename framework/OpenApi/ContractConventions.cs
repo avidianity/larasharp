@@ -7,18 +7,14 @@ namespace Larasharp.Framework.OpenApi;
 /// <summary>Document and operation transformers that keep the contract stable and complete.</summary>
 internal static class ContractConventions
 {
-    /// <summary>The OpenAPI document name and URL version.</summary>
-    public const string DocumentName = "v1";
-
-    /// <summary>Registers the v1 document with the framework's transformers.</summary>
-    public static IServiceCollection AddContract(this IServiceCollection services) =>
-        services.AddOpenApi(DocumentName, options =>
+    public static IServiceCollection AddContract(this IServiceCollection services, OpenApiSettings settings) =>
+        services.AddOpenApi(settings.Name, options =>
         {
             options.OpenApiVersion = OpenApiSpecVersion.OpenApi3_1;
-            options.AddDocumentTransformer(static (document, context, _) =>
+            options.AddDocumentTransformer((document, context, _) =>
             {
                 var environment = context.ApplicationServices.GetRequiredService<IHostEnvironment>();
-                document.Info = new OpenApiInfo { Title = environment.ApplicationName, Version = DocumentName };
+                document.Info = new OpenApiInfo { Title = settings.Title ?? environment.ApplicationName, Version = settings.Version };
                 document.Servers = [];
                 return Task.CompletedTask;
             });
@@ -36,6 +32,7 @@ internal static class ContractConventions
 
                 return Task.CompletedTask;
             });
+            settings.Configure?.Invoke(options);
         });
 
     private static void AddPageParameters(OpenApiOperation operation)

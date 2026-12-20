@@ -13,7 +13,7 @@ namespace Larasharp.Framework.OpenApi;
 internal static class Contract
 {
     /// <summary>The checked-in snapshot path, relative to the repository root.</summary>
-    public static readonly string SnapshotPath = Path.Combine("contract", "openapi." + ContractConventions.DocumentName + ".json");
+    public static readonly string SnapshotPath = Path.Combine("contract", "openapi.json");
 
     /// <summary>The extension that names the build in a published document.</summary>
     public const string BuildVersionExtension = "x-build-version";
@@ -28,9 +28,11 @@ internal static class Contract
     /// <summary>Generates the canonical contract from an application's routes.</summary>
     public static async Task<JsonObject> GenerateAsync(IServiceProvider services, CancellationToken cancellationToken)
     {
-        var provider = services.GetRequiredKeyedService<IOpenApiDocumentProvider>(ContractConventions.DocumentName);
+        var name = services.GetRequiredService<OpenApiSettings>().Name;
+        var provider = services.GetRequiredKeyedService<IOpenApiDocumentProvider>(name);
+        var options = services.GetRequiredService<Microsoft.Extensions.Options.IOptionsMonitor<OpenApiOptions>>().Get(name);
         var document = await provider.GetOpenApiDocumentAsync(cancellationToken).ConfigureAwait(false);
-        var json = await document.SerializeAsJsonAsync(OpenApiSpecVersion.OpenApi3_1, cancellationToken).ConfigureAwait(false);
+        var json = await document.SerializeAsJsonAsync(options.OpenApiVersion, cancellationToken).ConfigureAwait(false);
         return (JsonObject)Canonical(JsonNode.Parse(json)!);
     }
 

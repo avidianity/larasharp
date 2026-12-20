@@ -90,16 +90,6 @@ def original_suite(root, base):
         run(clean, "dotnet", "build", "-p:RestoreLockedMode=true")
         original = suite(clean, set())
         overlay_runtime(root, clean)
-        if (root / "contract/openapi.json").exists() and not (clean / "contract/openapi.json").exists():
-            # Translate the accepted generator's folder and URL assertions without dropping a test.
-            commands = clean / "tests/Feature/Console/CommandTests.cs"
-            commands.write_text(commands.read_text().replace("Http/V1/", "Http/").replace("v1/order-history/", "order-history/"))
-            original = {name.replace("v1/order-history/", "order-history/") for name in original}
-            previous = json.loads((clean / "contract/openapi.v1.json").read_bytes())
-            previous["info"]["version"] = "current"
-            (clean / "contract/openapi.json").write_text(json.dumps(previous))
-            contracts = clean / "tests/Feature/OpenApi/ContractTests.cs"
-            contracts.write_text(contracts.read_text().replace("ContractConventions.DocumentName", '"current"'))
         run(clean, "dotnet", "build", "--no-incremental", "-p:RestoreLockedMode=true")
         require(original == suite(clean, set()), "original test selection changed")
         return original
@@ -144,7 +134,7 @@ def verify(root, full, base):
 
 def check_contract(root, base):
     command = ("dotnet", "run", "--no-build", "--project", "app/Larasharp.App.csproj", "--", "contract:check")
-    snapshot = "contract/openapi.v1.json"
+    snapshot = "contract/openapi.json"
     if not base or snapshot not in files(root, base, "contract"):
         run(root, *command)
         return
@@ -155,7 +145,7 @@ def check_contract(root, base):
 
 
 def verify_code(root, cases, full):
-    with ThreadPoolExecutor(max_workers=1) as executor:
+    with ThreadPoolExecutor(max_workers=2) as executor:
         analysis = executor.submit(run, root, "codeint", "check", "--ignore-baseline", "--format", "text")
         imports = executor.submit(run, root, "dotnet", "format", "style", "Larasharp.slnx", "--no-restore",
                                   "--diagnostics", "IDE0005", "--severity", "hidden", "--verify-no-changes") if full else None

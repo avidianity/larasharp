@@ -6,7 +6,7 @@ namespace Larasharp.Framework.Console.Generators;
 internal static class CodeGenerators
 {
     private const string Module = "app/Modules/{{module}}/";
-    private const string Version = Module + "Http/V1/";
+    private const string Http = Module + "Http/";
 
     private static readonly IGenerator[] Generators =
     [
@@ -17,9 +17,9 @@ internal static class CodeGenerators
         new StubGenerator("make:event {module} {name}", ("Event", Module + "Events/{{name}}.cs")),
         new StubGenerator("make:listener {module} {name} {event}", ("Listener", Module + "Listeners/{{name}}.cs")),
         new StubGenerator("make:controller {module} {name}",
-            ("Controller", Version + "Controllers/{{name}}Controller.cs"),
-            ("Request", Version + "Requests/{{name}}Request.cs"),
-            ("Validator", Version + "Validators/{{name}}Validator.cs"),
+            ("Controller", Http + "Controllers/{{name}}Controller.cs"),
+            ("Request", Http + "Requests/{{name}}Request.cs"),
+            ("Validator", Http + "Validators/{{name}}Validator.cs"),
             ("Action", Module + "Actions/{{name}}Action.cs"),
             ("Tests", "tests/Feature/Modules/{{module}}/{{name}}Tests.cs")),
     ];

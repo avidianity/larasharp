@@ -26,6 +26,7 @@ dotnet run --no-build --project app -- serve --urls http://127.0.0.1:5080
 ```
 
 A fresh application exposes no routes.
+Choose URLs in controller attributes and configure OpenAPI independently in `config/OpenApiConfig.cs`.
 An HTTP 404 is expected until you add a controller.
 Stop the server before generating your first controller.
 

@@ -50,9 +50,9 @@ app/Modules/Demo/DemoModule.cs
 app/Modules/Demo/Events/Changed.cs
 app/Modules/Demo/Listeners/Observe.cs
 app/Modules/Demo/Jobs/SyncTotalsJob.cs
-app/Modules/Demo/Http/V1/Controllers/ReadItemController.cs
-app/Modules/Demo/Http/V1/Requests/ReadItemRequest.cs
-app/Modules/Demo/Http/V1/Validators/ReadItemValidator.cs
+app/Modules/Demo/Http/Controllers/ReadItemController.cs
+app/Modules/Demo/Http/Requests/ReadItemRequest.cs
+app/Modules/Demo/Http/Validators/ReadItemValidator.cs
 app/Modules/Demo/Actions/ReadItemAction.cs
 tests/Feature/Modules/Demo/ReadItemTests.cs
 ```
@@ -64,7 +64,7 @@ Run `app:read-totals` to try the command and `event:list` to check the listener.
 Implement the job and listener before dispatching either.
 Both placeholders throw to prevent unimplemented work from succeeding silently.
 
-The generated controller accepts `GET /v1/demo/read-item/{id:guid}`.
+The generated controller accepts `GET /demo/read-item/{id:guid}`.
 The controller declares the route with `[Route]` and `[HttpGet]`.
 The generated HTTP tests verify that an empty GUID returns 422 and a nonempty GUID reaches the placeholder action.
 Replace the 501 response and update the corresponding test when implementing the action.

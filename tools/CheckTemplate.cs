@@ -59,6 +59,7 @@ static void WriteEmptyHostTest(string folder, string name) =>
                     await using var app = Application.Create(["--urls", "http://127.0.0.1:0"], root);
                     using var client = await app.StartClientAsync();
                     Assert.Empty(app.Services.GetRequiredService<EndpointDataSource>().Endpoints);
+                    Assert.Null(app.Services.GetService<{{name}}.Framework.OpenApi.OpenApiSettings>());
                     foreach (var path in new[] { "/", "/health", "/health/ready", "/openapi/v1.json", "/files/probe" })
                     {
                         using var response = await client.GetPathAsync(path);
@@ -75,7 +76,7 @@ static void WriteEmptyHostTest(string folder, string name) =>
 
 static void CheckEmptyApi(string folder)
 {
-    var path = Path.Combine(folder, "contract", "openapi.v1.json");
+    var path = Path.Combine(folder, "contract", "openapi.json");
     using var document = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(path));
     if (document.RootElement.GetProperty("paths").EnumerateObject().Any())
         throw new InvalidDataException("Fresh applications must have an empty API contract.");
@@ -112,7 +113,6 @@ void CheckGeneratedApplication(string folder, string host)
         """);
     File.WriteAllText(Path.Combine(folder, "tests", "GeneratedRouteTests.cs"), """
         using Cedar.Framework.Http.Routing;
-
         using Cedar.Tests.Support.Http;
         using Xunit;
 
@@ -126,7 +126,7 @@ void CheckGeneratedApplication(string folder, string host)
                 await using var app = TestApi.Create(new ApplicationBuilderOptions());
                 using var client = await app.StartClientAsync();
                 Assert.True(app.Service<Cedar.App.Modules.Demo.ProbeModule>().Booted);
-                using var response = await client.GetPathAsync("/v1/demo/read-item/" + Guid.Empty);
+                using var response = await client.GetPathAsync("/demo/read-item/" + Guid.Empty);
                 Assert.Equal(System.Net.HttpStatusCode.UnprocessableEntity, response.StatusCode);
             }
         }
@@ -152,11 +152,11 @@ void CheckGeneratedApplication(string folder, string host)
 
 static void CheckControllerContract(string folder)
 {
-    var path = Path.Combine(folder, "contract", "openapi.v1.json");
+    var path = Path.Combine(folder, "contract", "openapi.json");
     using var document = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(path));
     var paths = document.RootElement.GetProperty("paths");
     var route = paths.EnumerateObject().Single();
-    if (route.Name != "/v1/demo/read-item/{id}" || !route.Value.TryGetProperty("get", out _))
+    if (route.Name != "/demo/read-item/{id}" || !route.Value.TryGetProperty("get", out _))
         throw new InvalidDataException("Expected only the generated controller action in OpenAPI.");
 }
 

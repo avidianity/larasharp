@@ -76,6 +76,8 @@ The HTTP and console hosts share providers and create scopes for requests, comma
 Help, generators and environment setup run without starting the runtime services.
 The contract command builds the HTTP routes without starting the server.
 A fresh application has no routes and an empty OpenAPI paths object.
+The application controls API documentation through `config/OpenApiConfig.cs`.
+The HTTP host registers OpenAPI services only when the application opts in.
 The job registry resolves legacy names only for explicitly registered types.
 
 The host shares connection pools, the clock, telemetry and driver instances.
