@@ -65,4 +65,33 @@ public sealed class FilesystemManagerTests
         public Task PutAsync(string path, Stream content, Visibility visibility, CancellationToken cancellationToken) =>
             storage.PutAsync(path, content, visibility, cancellationToken);
     }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(123456)]
+    public async Task MeasuresForwardOnlyDriverStreams(int length)
+    {
+        using var fixture = new Fixture();
+        using var content = new ForwardOnlyStream(new byte[length]);
+        var disk = new StorageDisk(new StreamDriver(content), fixture.Config.FileOrigin, new byte[32], fixture.Clock.Now);
+        Assert.Equal(length, await disk.SizeAsync("asset", TestContext.Current.CancellationToken));
+        Assert.False(content.CanRead);
+    }
+
+    private sealed class ForwardOnlyStream(byte[] bytes) : MemoryStream(bytes)
+    {
+        public override bool CanSeek => false;
+        public override long Length => throw new NotSupportedException();
+    }
+
+    private sealed class StreamDriver(Stream content) : IFilesystemDriver
+    {
+        public Task<Stream?> GetAsync(string path, bool publicOnly, CancellationToken cancellationToken) =>
+            Task.FromResult<Stream?>(content);
+
+        public Task<bool> ExistsAsync(string path, CancellationToken cancellationToken) => Task.FromResult(true);
+        public Task<bool> DeleteAsync(string path, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task PutAsync(string path, Stream content, Visibility visibility, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+    }
 }

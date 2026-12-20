@@ -151,6 +151,8 @@ A due job is pushed onto the queue, so it has retries and the failed-jobs list.
 A failed push releases the overlap and unique locks.
 The scheduler logs the error, reports `dispatch failed` and continues with later due jobs unless shutdown was requested.
 All times are UTC, and `CronExpression` accepts five standard fields.
+Steps larger than the field maximum wrap to a single offset within the whole field.
+For example, `*/61 * * * *` runs at minute 1 of every hour.
 
 `WithoutOverlapping` skips a due run until the previous run's job finishes or fails.
 `OnOneServer` lets one of several racing schedulers dispatch each due minute.

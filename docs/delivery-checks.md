@@ -29,3 +29,5 @@ notifications.AssertNothingSent();
 
 The fake driver records jobs without executing them.
 Use `notifications.SentTo<InvoiceReady>(buyer)` to check rendered deliveries after workers execute.
+Both fakes match recipients by `Recipient.Id` even when contact details or time zones change.
+Check `Delivery.Route` separately to verify the address used for delivery.

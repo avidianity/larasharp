@@ -5,6 +5,16 @@ public sealed class Clock : TimeProvider
     private readonly Lock gate = new();
     private readonly HashSet<FrozenTimer> timers = [];
     private DateTimeOffset? frozen;
+    private long elapsedTicks;
+    private long resumedAt = System.GetTimestamp();
+
+    public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+    public override long GetTimestamp()
+    {
+        lock (gate)
+            return frozen.HasValue ? elapsedTicks : elapsedTicks + System.GetElapsedTime(resumedAt).Ticks;
+    }
 
     public override DateTimeOffset GetUtcNow() => Now();
 
@@ -19,14 +29,20 @@ public sealed class Clock : TimeProvider
     public void Freeze(DateTimeOffset instant)
     {
         lock (gate)
+        {
+            elapsedTicks = GetTimestamp();
             frozen = instant.ToUniversalTime();
+        }
     }
 
     public void Advance(TimeSpan duration)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(duration, TimeSpan.Zero);
         lock (gate)
+        {
             frozen = (frozen ?? throw new InvalidOperationException("Freeze the clock first.")).Add(duration);
+            elapsedTicks += duration.Ticks;
+        }
 
         while (TakeDue() is { } timer)
             timer.Fire();
@@ -65,6 +81,7 @@ public sealed class Clock : TimeProvider
         {
             if (frozen is not { } now)
                 return;
+            resumedAt = System.GetTimestamp();
             frozen = null;
             foreach (var timer in timers.ToArray())
                 timer.Resume(now);

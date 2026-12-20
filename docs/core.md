@@ -29,6 +29,8 @@ Validate values when loading or changing them.
 
 Call `clock.Freeze(instant)` before creating test timers.
 Use `clock.Advance(duration)` to complete delays and run periodic callbacks due through the new instant.
+Use `clock.GetTimestamp()` and `clock.GetElapsedTime(start)` for durations that follow the frozen clock.
+Changing the wall clock with `Freeze` preserves elapsed time.
 Pass the same clock to delays and cancellation sources.
 `clock.Resume()` moves pending timers back to real time.
 Existing real-time timers keep running when the clock freezes.

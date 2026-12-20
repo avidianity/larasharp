@@ -59,4 +59,19 @@ public sealed class AccessTests
         public ValueTask<bool> AllowsAsync(AccessActor actor, string permission, CancellationToken cancellationToken)
             => ValueTask.FromResult(permission != "write");
     }
+
+    [Fact]
+    public async Task SystemOperationsRequireBothGrantsAndMatchingResources()
+    {
+        var policy = new Permissions();
+        await using var provider = new ServiceCollection()
+            .AddKeyedSingleton<IPolicy<string>>("read", policy)
+            .AddKeyedSingleton<IPolicy<string>>("write", policy)
+            .BuildServiceProvider();
+        var access = new Access(new SystemActor("maintenance"), policy, provider);
+        var token = TestContext.Current.CancellationToken;
+        await access.DemandAsync("read", "maintenance", token);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => access.DemandAsync("read", "private", token).AsTask());
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => access.DemandAsync("write", "maintenance", token).AsTask());
+    }
 }

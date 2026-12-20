@@ -20,7 +20,8 @@ internal sealed class Command
                 throw new ArgumentException(part, nameof(signature));
             if (part.StartsWith("{--", StringComparison.Ordinal))
                 options.Add(parameter.Name, parameter);
-            else if (arguments.LastOrDefault()?.Multiple == true)
+            else if (arguments.LastOrDefault() is { } previous &&
+                (previous.Multiple || (!previous.Required && parameter.Required)))
                 throw new ArgumentException(part, nameof(signature));
             else
                 arguments.Add(parameter);

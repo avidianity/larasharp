@@ -46,7 +46,15 @@ public sealed class StorageDisk
     public async Task<long?> SizeAsync(string path, CancellationToken cancellationToken = default)
     {
         using var content = await GetAsync(path, cancellationToken).ConfigureAwait(false);
-        return content?.Length;
+        if (content is null || content.CanSeek)
+            return content?.Length;
+
+        var buffer = new byte[16384];
+        long size = 0;
+        int count;
+        while ((count = await content.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) != 0)
+            size = checked(size + count);
+        return size;
     }
 
     /// <summary>Copies the payload and its visibility, returning false for a missing source.</summary>

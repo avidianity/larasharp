@@ -17,6 +17,21 @@ public sealed class NotificationTests
     private static CancellationToken Token => Harness.Token;
 
     [Fact]
+    public Task FindsDeliveriesByStableRecipientId() => Harness.RunAsync(Harness.Memory, async harness =>
+    {
+        var fake = new NotificationFake();
+        harness.Register(typeof(INotificationTransport), fake);
+        var notify = new Notifier(harness.Manager(), new DispatchOptions { Connection = "sync" });
+        var recipient = new Recipient("buyer") { Email = "original@example.test" };
+        await notify.SendAsync(recipient, new InvoiceReady { DueAt = Due }, Token).ConfigureAwait(true);
+
+        var updated = recipient with { Email = "updated@example.test", TimeZone = "Asia/Manila" };
+        var delivery = Assert.Single(fake.SentTo<InvoiceReady>(updated));
+        Assert.Equal(recipient.Email, delivery.Route);
+        Assert.Empty(fake.SentTo<InvoiceReady>(recipient with { Id = "other" }));
+    });
+
+    [Fact]
     public Task RevokesMailAfterDispatchAndKeepsText() => Harness.RunAsync(Harness.Memory, async harness =>
     {
         var recipient = new Recipient("buyer") { Email = "buyer@example.test", Phone = "+15550100" };
@@ -56,6 +71,8 @@ public sealed class NotificationTests
             .ConfigureAwait(true);
         Assert.Equal(["mail", "mail", "text"], fake.Pushed<SendNotificationJob>().Select(job => job.Channel));
         fake.AssertPushed<SendNotificationJob>(job => job.Recipient.Id == "b" && job.Channel == Notification.Text);
+        fake.AssertNotificationQueued<InvoiceReady>(new Recipient("b"), Notification.Text);
+        Assert.Throws<InvalidOperationException>(() => fake.AssertNotificationQueued<InvoiceReady>(new Recipient("a"), Notification.Text));
         Assert.Throws<InvalidOperationException>(fake.AssertNothingPushed);
     });
 

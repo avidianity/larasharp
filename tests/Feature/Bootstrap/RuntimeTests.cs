@@ -1,3 +1,4 @@
+using Larasharp.Framework.Bootstrap;
 using Larasharp.Framework.Notifications.Contracts;
 using Larasharp.Framework.Notifications.Transports;
 using Larasharp.App.Bootstrap;
@@ -301,5 +302,35 @@ public sealed class RuntimeTests : IDisposable
         Assert.Equal(0L, await command.ExecuteScalarAsync(token).ConfigureAwait(true));
         command.CommandText = "drop table environment_sentinel";
         await command.ExecuteNonQueryAsync(token).ConfigureAwait(true);
+    }
+
+    [Fact]
+    public async Task NestedBindingsRestoreTheCallerAfterAnException()
+    {
+        EnvironmentFile.Initialize(Root);
+        await using var app = Application.Create([], Root);
+        await using var first = app.Services.CreateAsyncScope();
+        await using var second = app.Services.CreateAsyncScope();
+        await Providers.BindAsync(first.ServiceProvider, async () =>
+        {
+            var outer = ServiceScope.Services;
+            Assert.Same(first.ServiceProvider.GetRequiredService<ApplicationServices>(), outer);
+            await Assert.ThrowsAsync<InvalidDataException>(() => Providers.BindAsync(second.ServiceProvider, () =>
+            {
+                var inner = ServiceScope.Services;
+                Assert.Same(outer.Clock, inner.Clock);
+                Assert.Same(outer.Config, inner.Config);
+                Assert.Same(outer.Mail, inner.Mail);
+                Assert.NotSame(outer.Queue, inner.Queue);
+                Assert.NotSame(outer.Log, inner.Log);
+                Assert.NotSame(outer.Event, inner.Event);
+                Assert.NotSame(outer.Notify, inner.Notify);
+                Assert.NotSame(outer.Storage, inner.Storage);
+                Assert.NotSame(outer.Cache, inner.Cache);
+                throw new InvalidDataException();
+            })).ConfigureAwait(true);
+            Assert.Same(outer, ServiceScope.Services);
+        });
+        Assert.Throws<InvalidOperationException>(() => ServiceScope.Services);
     }
 }

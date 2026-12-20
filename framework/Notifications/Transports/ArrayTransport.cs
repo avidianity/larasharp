@@ -30,11 +30,11 @@ public sealed class ArrayTransport(IMailTransport? mail = null) : INotificationT
             sent.Add(delivery);
     }
 
-    /// <summary>Lists messages of one notification type sent to a recipient.</summary>
+    /// <summary>Lists messages of one notification type sent to a recipient ID.</summary>
     /// <typeparam name="T">The notification type.</typeparam>
     /// <param name="recipient">The recipient.</param>
     /// <returns>The matching messages.</returns>
     public IReadOnlyList<Delivery> SentTo<T>(Recipient recipient)
         where T : Notification =>
-        [.. Sent.Where(delivery => delivery.Recipient == recipient && delivery.Notification == JobRegistry.NameOf(typeof(T)))];
+        [.. Sent.Where(delivery => delivery.Recipient.Id == recipient.Id && delivery.Notification == JobRegistry.NameOf(typeof(T)))];
 }

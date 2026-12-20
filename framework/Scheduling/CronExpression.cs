@@ -85,6 +85,12 @@ public sealed class CronExpression
             var (from, to) = range == "*" ? (min, max) : ParseRange(range, step > 1 ? max : null);
             if (from < min || to > max || from > to || step < 1)
                 throw new FormatException($"Invalid cron field: {field}");
+            // Oversized steps select one offset within the full field, even for an explicit range.
+            if (step > max)
+            {
+                allowed[min + step % (max - min + 1)] = true;
+                continue;
+            }
             for (var value = from; value <= to; value += step)
                 allowed[value] = true;
         }

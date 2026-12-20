@@ -116,7 +116,7 @@ public sealed class PageQuery
 
         try
         {
-            return JsonNode.Parse(bytes[..written]) as JsonObject;
+            return JsonNode.Parse(bytes[..written], documentOptions: new JsonDocumentOptions { AllowDuplicateProperties = false }) as JsonObject;
         }
         catch (JsonException)
         {

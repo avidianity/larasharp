@@ -82,4 +82,21 @@ public sealed class ClockTests
         Assert.True(timer.Change(never, never));
         clock.Resume();
     }
+
+    [Fact]
+    public void ElapsedTimeTracksFrozenTimeAcrossClockTransitions()
+    {
+        var clock = new Clock();
+        clock.Freeze(DateTimeOffset.UnixEpoch);
+        var start = clock.GetTimestamp();
+        var interval = TimeSpan.FromMinutes(1) + TimeSpan.FromTicks(1);
+        clock.Advance(interval);
+        Assert.Equal(interval, clock.GetElapsedTime(start));
+        clock.Freeze(DateTimeOffset.UnixEpoch);
+        Assert.Equal(interval, clock.GetElapsedTime(start));
+        clock.Resume();
+        Assert.True(clock.GetElapsedTime(start) >= interval);
+        clock.Freeze(DateTimeOffset.UnixEpoch);
+        Assert.True(clock.GetElapsedTime(start) >= interval);
+    }
 }

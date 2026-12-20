@@ -199,4 +199,14 @@ public sealed class CommandTests : IDisposable
         var line = CommandRegistry.Create(root.FullName);
         Assert.Throws<ArgumentException>(() => line.Register("send " + signature, "Send", (_, _) => Task.CompletedTask));
     }
+
+    [Theory]
+    [InlineData("{team?} {user}")]
+    [InlineData("{team?} {--dry} {users*}")]
+    [InlineData("{team=all} {user}")]
+    public void RequiredPositionalsCannotFollowOptionalOnes(string signature)
+    {
+        var line = CommandRegistry.Create(root.FullName);
+        Assert.Throws<ArgumentException>(() => line.Register("send " + signature, "Send", (_, _) => Task.CompletedTask));
+    }
 }

@@ -77,6 +77,7 @@ public sealed class ConventionTests
     [InlineData("per_page=101", "per_page")]
     [InlineData("per_page=abc", "per_page")]
     [InlineData("cursor=not-a-cursor!", "cursor")]
+    [InlineData("cursor=eyJhZnRlciI6MSwiYWZ0ZXIiOjJ9", "cursor")]
     [InlineData("cursor=eyJzaWRld2F5cyI6MX0", "cursor")]
     [InlineData("cursor=eyJhZnRlciI6Im5vdC1hLW51bWJlciJ9", "cursor")]
     public async Task MalformedPagingParametersFailValidation(string query, string field)

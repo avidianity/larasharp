@@ -46,9 +46,9 @@ public sealed class QueueFake(JobRegistry registry) : NullQueueDriver
         where T : Job =>
         FakeCheck.That(Pushed(filter).Count > 0, $"Expected {typeof(T).Name} to be pushed.");
 
-    /// <summary>Checks notification intent without rendering or delivering a message.</summary>
+    /// <summary>Checks notification intent by recipient ID without rendering or delivering a message.</summary>
     public void AssertNotificationQueued<T>(Recipient recipient, string channel) where T : Notification =>
-        AssertPushed<SendNotificationJob>(job => job.Recipient == recipient && job.Channel == channel
+        AssertPushed<SendNotificationJob>(job => job.Recipient.Id == recipient.Id && job.Channel == channel
             && job.Notification == JobRegistry.NameOf(typeof(T)));
 
     /// <summary>Throws if anything was pushed.</summary>

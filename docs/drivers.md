@@ -80,6 +80,7 @@ Dispose returned streams.
 Missing reads return null.
 Built-in disks expose seekable streams that start at payload byte zero.
 `SizeAsync(path)` returns payload bytes or null for a missing object.
+For forward-only streams it reads the entire payload with a bounded buffer.
 Custom drivers must expose stream length to support this method.
 `CopyAsync(source, destination)` preserves visibility and overwrites the destination.
 `MoveAsync(source, destination)` deletes the source after a successful copy.
