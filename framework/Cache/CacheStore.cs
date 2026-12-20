@@ -2,6 +2,7 @@ using Larasharp.Framework.Cache.Contracts;
 using Larasharp.Framework.Foundation;
 using System.Globalization;
 using System.Security.Cryptography;
+using System.Text.Json;
 
 namespace Larasharp.Framework.Cache;
 
@@ -21,20 +22,70 @@ public sealed class CacheStore
         this.clock = clock;
     }
 
+    public CacheStore Scoped(string segment)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(segment);
+        return new(backend, $"{scope}:{segment}", clock);
+    }
+
     public Task<string?> GetAsync(string key) => RunAsync("get", key);
 
+    public async Task<T?> GetAsync<T>(string key, JsonSerializerOptions? options = null) =>
+        Deserialize<T>(await GetAsync(key).ConfigureAwait(false), options);
+
+    public async Task<bool> HasAsync(string key) =>
+        await GetAsync(key).ConfigureAwait(false) is not null;
+
+    public async Task<bool> MissingAsync(string key) =>
+        await GetAsync(key).ConfigureAwait(false) is null;
+
     public Task PutAsync(string key, string value, TimeSpan ttl) => RunAsync("put", key, value, ttl);
+
+    public Task PutAsync<T>(string key, T value, TimeSpan ttl, JsonSerializerOptions? options = null) =>
+        PutAsync(key, JsonSerializer.Serialize(value, options), ttl);
 
     public async Task<bool> ForgetAsync(string key) =>
         await RunAsync("forget", key).ConfigureAwait(false) != null;
 
+    public Task<string?> PullAsync(string key) => RunAsync("forget", key);
+
+    public async Task<T?> PullAsync<T>(string key, JsonSerializerOptions? options = null) =>
+        Deserialize<T>(await PullAsync(key).ConfigureAwait(false), options);
+
     public async Task<bool> AddAsync(string key, string value, TimeSpan ttl) =>
         await RunAsync("add", key, value, ttl).ConfigureAwait(false) != null;
+
+    public Task<bool> AddAsync<T>(string key, T value, TimeSpan ttl, JsonSerializerOptions? options = null) =>
+        AddAsync(key, JsonSerializer.Serialize(value, options), ttl);
 
     public async Task<long> IncrementAsync(string key, TimeSpan ttl)
     {
         var result = await RunAsync("increment", key, "1", ttl).ConfigureAwait(false);
         return long.Parse(result ?? "0", CultureInfo.InvariantCulture);
+    }
+
+    public async Task<IReadOnlyDictionary<string, string?>> ManyAsync(IEnumerable<string> keys)
+    {
+        ArgumentNullException.ThrowIfNull(keys);
+        var values = new Dictionary<string, string?>(StringComparer.Ordinal);
+        foreach (var key in keys)
+            values[key] = await GetAsync(key).ConfigureAwait(false);
+        return values;
+    }
+
+    public async Task PutManyAsync(IEnumerable<KeyValuePair<string, string>> values, TimeSpan ttl)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+        ArgumentOutOfRangeException.ThrowIfLessThan(ttl, TimeSpan.FromMilliseconds(1));
+        foreach (var (key, value) in values)
+            await PutAsync(key, value, ttl).ConfigureAwait(false);
+    }
+
+    public async Task ForgetManyAsync(IEnumerable<string> keys)
+    {
+        ArgumentNullException.ThrowIfNull(keys);
+        foreach (var key in keys)
+            await ForgetAsync(key).ConfigureAwait(false);
     }
 
     public async Task<string> RememberAsync(string key, TimeSpan ttl, Func<Task<string>> factory)
@@ -44,13 +95,60 @@ public sealed class CacheStore
         ArgumentOutOfRangeException.ThrowIfLessThan(ttl, TimeSpan.FromMilliseconds(1));
         var hit = await GetAsync(key).ConfigureAwait(false);
         if (hit != null)
-        {
             return hit;
-        }
-
         var value = await factory().ConfigureAwait(false);
         await PutAsync(key, value, ttl).ConfigureAwait(false);
         return value;
+    }
+
+    public async Task<T> RememberAsync<T>(string key, TimeSpan ttl, Func<Task<T>> factory, JsonSerializerOptions? options = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
+        ArgumentNullException.ThrowIfNull(factory);
+        ArgumentOutOfRangeException.ThrowIfLessThan(ttl, TimeSpan.FromMilliseconds(1));
+        var raw = await GetAsync(key).ConfigureAwait(false);
+        if (raw is not null)
+            return JsonSerializer.Deserialize<T>(raw, options)!;
+        var value = await factory().ConfigureAwait(false);
+        await PutAsync(key, value, ttl, options).ConfigureAwait(false);
+        return value;
+    }
+
+    /// <summary>
+    /// Stale-while-revalidate caching: serves fresh hits directly, serves stale hits while refreshing
+    /// once under a single-flight lock, and computes synchronously on miss.
+    /// </summary>
+    public async Task<T> FlexibleAsync<T>(
+        string key,
+        TimeSpan freshTtl,
+        TimeSpan staleTtl,
+        Func<Task<T>> factory,
+        JsonSerializerOptions? options = null,
+        Action<Task>? onBackgroundRefresh = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
+        ArgumentNullException.ThrowIfNull(factory);
+        ArgumentOutOfRangeException.ThrowIfLessThan(freshTtl, TimeSpan.FromMilliseconds(1));
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(staleTtl, freshTtl);
+        var raw = await GetAsync(key).ConfigureAwait(false);
+        if (raw is not null)
+        {
+            var entry = JsonSerializer.Deserialize<FlexibleEntry<T>>(raw, options)!;
+            if (clock().ToUnixTimeMilliseconds() >= entry.FreshUntil)
+            {
+                var refresh = RefreshFlexibleAsync(key, freshTtl, staleTtl, factory, options);
+                onBackgroundRefresh?.Invoke(refresh);
+            }
+            return entry.Value;
+        }
+        return await ComputeAndStoreFlexibleAsync(key, freshTtl, staleTtl, factory, options).ConfigureAwait(false);
+    }
+
+    public CacheLock Lock(string key, TimeSpan ttl)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
+        ArgumentOutOfRangeException.ThrowIfLessThan(ttl, TimeSpan.FromMilliseconds(1));
+        return new(this, key, ttl);
     }
 
     public async Task<string?> AcquireAsync(string key, TimeSpan ttl)
@@ -63,6 +161,44 @@ public sealed class CacheStore
         await RunAsync("release", key, owner, locks: true).ConfigureAwait(false) != null;
 
     public Task ClearAsync() => RunAsync("clear", "*");
+
+    private async Task RefreshFlexibleAsync<T>(
+        string key,
+        TimeSpan freshTtl,
+        TimeSpan staleTtl,
+        Func<Task<T>> factory,
+        JsonSerializerOptions? options)
+    {
+        var lockKey = $"flexible:{key}";
+        var owner = await AcquireAsync(lockKey, staleTtl).ConfigureAwait(false);
+        if (owner is null)
+            return;
+        try
+        {
+            await ComputeAndStoreFlexibleAsync(key, freshTtl, staleTtl, factory, options).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            // Keep serving the stale entry when a background refresh fails.
+        }
+        finally
+        {
+            await ReleaseAsync(lockKey, owner).ConfigureAwait(false);
+        }
+    }
+
+    private async Task<T> ComputeAndStoreFlexibleAsync<T>(
+        string key,
+        TimeSpan freshTtl,
+        TimeSpan staleTtl,
+        Func<Task<T>> factory,
+        JsonSerializerOptions? options)
+    {
+        var value = await factory().ConfigureAwait(false);
+        var freshUntil = (clock() + freshTtl).ToUnixTimeMilliseconds();
+        await PutAsync(key, new FlexibleEntry<T>(freshUntil, value), staleTtl, options).ConfigureAwait(false);
+        return value;
+    }
 
     private async Task<string?> RunAsync(string verb, string key, string value = "", TimeSpan? ttl = null, bool locks = false)
     {
@@ -77,4 +213,9 @@ public sealed class CacheStore
         return await backend.ExecuteAsync(new CacheOperation((locks ? "locks:" : "data:") + scope, key, verb, value, start, end))
             .ConfigureAwait(false);
     }
+
+    private static T? Deserialize<T>(string? raw, JsonSerializerOptions? options) =>
+        raw is null ? default : JsonSerializer.Deserialize<T>(raw, options);
+
+    private sealed record FlexibleEntry<T>(long FreshUntil, T Value);
 }

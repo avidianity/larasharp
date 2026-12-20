@@ -290,6 +290,7 @@ public sealed class DatabaseManagerTests
         await using var providerLifetime = provider.ConfigureAwait(true);
         Assert.IsType<PostgresDatabaseDriver>(provider.GetRequiredKeyedService<IDatabaseDriver>("custom-pgsql"));
         Assert.NotNull(provider.GetRequiredService<IDatabaseManager>());
+        Assert.Same(provider.GetRequiredService<IDatabaseManager>(), new Larasharp.Framework.Bootstrap.ApplicationServices(provider).Database);
         Assert.NotNull(provider.GetRequiredService<NpgsqlDataSource>());
 
         using var customFixture = new Fixture();

@@ -1,3 +1,4 @@
+using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Events.Contracts;
 using Larasharp.Framework.Mail.Contracts;
 using Larasharp.Framework.Cache;
@@ -17,6 +18,7 @@ public sealed class ApplicationServices(IServiceProvider services)
     public Clock Clock => services.GetRequiredService<Clock>();
     public Log Log => services.GetRequiredService<Log>();
     public CacheStore Cache => services.GetRequiredService<CacheStore>();
+    public IDatabaseManager Database => services.GetRequiredService<IDatabaseManager>();
     public QueueManager Queue => services.GetRequiredService<QueueManager>();
     public StorageDisk Storage => services.GetRequiredService<StorageDisk>();
     public IMailTransport Mail => services.GetRequiredService<IMailTransport>();

@@ -1,0 +1,57 @@
+using System.Diagnostics;
+
+namespace Larasharp.Framework.Cache;
+
+/// <summary>Scoped distributed lock builder backed by <see cref="CacheStore"/>.</summary>
+public sealed class CacheLock
+{
+    private static readonly TimeSpan DefaultRetryInterval = TimeSpan.FromMilliseconds(25);
+    private readonly CacheStore store;
+    private readonly string key;
+    private readonly TimeSpan ttl;
+
+    internal CacheLock(CacheStore store, string key, TimeSpan ttl)
+    {
+        this.store = store;
+        this.key = key;
+        this.ttl = ttl;
+    }
+
+    public async Task<CacheLockHandle?> AcquireAsync()
+    {
+        var owner = await store.AcquireAsync(key, ttl).ConfigureAwait(false);
+        return owner is null ? null : new CacheLockHandle(store, key, owner);
+    }
+
+    public async Task<CacheLockHandle> BlockAsync(
+        TimeSpan waitTimeout,
+        TimeSpan? retryInterval = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(waitTimeout, TimeSpan.Zero);
+        var delay = retryInterval ?? DefaultRetryInterval;
+        ArgumentOutOfRangeException.ThrowIfLessThan(delay, TimeSpan.FromMilliseconds(1), nameof(retryInterval));
+        var started = Stopwatch.GetTimestamp();
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (await store.AcquireAsync(key, ttl).ConfigureAwait(false) is { } owner)
+                return new CacheLockHandle(store, key, owner);
+            if (Stopwatch.GetElapsedTime(started) >= waitTimeout)
+                throw new TimeoutException($"Timed out acquiring cache lock '{key}'.");
+            await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    public async Task<T> RunAsync<T>(
+        TimeSpan waitTimeout,
+        Func<CancellationToken, Task<T>> work,
+        TimeSpan? retryInterval = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(work);
+        var handle = await BlockAsync(waitTimeout, retryInterval, cancellationToken).ConfigureAwait(false);
+        await using (handle.ConfigureAwait(false))
+            return await work(cancellationToken).ConfigureAwait(false);
+    }
+}
