@@ -101,7 +101,7 @@ public sealed class RuntimeTests : IDisposable
         var batches = await Migrate().ConfigureAwait(true);
         Assert.Contains("history.sql", batches, StringComparison.Ordinal);
         Assert.Equal(batches, await Migrate().ConfigureAwait(true));
-        var app = Application.Create(["--urls", "http://127.0.0.1:0"], new ApplicationBuilderOptions { RootRoutes = TestRoutes.Map }, Root);
+        var app = Application.Create(["--urls", "http://127.0.0.1:0"], new ApplicationBuilderOptions { Services = TestRoutes.Controllers(typeof(HealthController)) }, Root);
         await using var lifetime = app.ConfigureAwait(true);
         await app.StartAsync(token).ConfigureAwait(true);
         using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
@@ -163,8 +163,7 @@ public sealed class RuntimeTests : IDisposable
         await File.WriteAllTextAsync(PathName, settings, token);
         var setup = new ApplicationBuilderOptions
         {
-            RoutePrefix = "/v1",
-            Routes = routes => routes.MapGet("/failure", IResult () => throw new InvalidOperationException("test")),
+            Services = TestRoutes.Controllers(typeof(FailureController)),
         };
         await using var app = Application.Create(["--environment", "Development", "--urls", "http://127.0.0.1:0"], setup, Root);
         await app.StartAsync(token);
@@ -209,7 +208,7 @@ public sealed class RuntimeTests : IDisposable
     public async Task DownloadsRequireValidSignaturesAndNeverLogThem()
     {
         EnvironmentFile.Initialize(Root);
-        await using var app = Application.Create([], new ApplicationBuilderOptions { RootRoutes = TestRoutes.Downloads }, Root);
+        await using var app = Application.Create([], new ApplicationBuilderOptions { Services = TestRoutes.Controllers(typeof(DownloadController)) }, Root);
         app.Urls.Add("http://127.0.0.1:0");
         var token = TestContext.Current.CancellationToken;
         await app.StartAsync(token);

@@ -18,14 +18,14 @@ public sealed class ValidationServiceProvider(Assembly application) : IServicePr
         {
             var contracts = validator.GetInterfaces().Where(type => type.IsGenericType
                 && type.GetGenericTypeDefinition() == typeof(IValidator<>));
-            services.AddSingleton(validator);
+            services.AddScoped(validator);
             foreach (var contract in contracts)
             {
                 if (services.Any(service => service.ServiceType == contract))
                     throw new InvalidOperationException($"Duplicate request validator for {contract}.");
-                services.AddSingleton(contract, provider => provider.GetRequiredService(validator));
+                services.AddScoped(contract, provider => provider.GetRequiredService(validator));
             }
-            services.AddSingleton(provider => (IValidator)provider.GetRequiredService(validator));
+            services.AddScoped(provider => (IValidator)provider.GetRequiredService(validator));
         }
     }
 }

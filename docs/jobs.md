@@ -82,6 +82,9 @@ var batchId = await queue.BatchAsync(new BatchDispatch("exports", jobs) { Then =
 ```
 
 A chain stops at the first job that fails and dispatches its failure job.
+On the `sync` connection, `context.Fail(exception)` runs the failure hooks and rethrows the exception to the caller.
+A batch counts a unique job skipped as a duplicate as complete, even when dispatch waits for commit.
+The original job keeps its lock.
 Laravel's batch callbacks are closures; here `Then`, `Catch` and `Finally` are jobs dispatched to the batch's connection.
 A failure cancels the batch unless `AllowFailures` is set.
 Jobs check `context.BatchCancelledAsync` to stop early.
@@ -95,6 +98,10 @@ Inside it:
 - The `database` driver writes the job in the same transaction, so a rollback discards it.
 - The `redis` driver, and any connection or dispatch with `AfterCommit`, pushes after the commit.
 - A rollback publishes nothing and frees any unique lock it took.
+
+After commit, callbacks run in registration order even if an earlier callback fails.
+The caller receives the exception or an `AggregateException` for multiple failures.
+The database changes stay committed.
 
 On `redis`, a crash between the commit and the push loses that one job.
 That is Laravel's accepted cost, and there is no outbox.
@@ -116,7 +123,9 @@ If the job used up its tries or sets `FailOnTimeout`, it is failed at once.
 Otherwise its reservation expires after `RetryAfter` and another worker retries it.
 The worker then stops with `WorkerStop.TimedOut`, and `JobCommands.WorkAsync` returns exit code 1 so the supervisor restarts the process.
 
-Failed jobs go to `failed_jobs` through `IFailedJobStore`.
+The worker records failures through `IFailedJobStore` before deleting the reserved job.
+If recording fails, the reservation expires normally and another worker can claim the job.
+When both stores share a PostgreSQL data source, the failure record and deletion commit together.
 
 ## Middleware
 

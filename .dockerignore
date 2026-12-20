@@ -20,3 +20,5 @@
 **/obj
 **/bin
 **/.env*
+!.env.example
+!contract/*.json

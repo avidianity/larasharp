@@ -1,7 +1,6 @@
 using Larasharp.Framework.Http;
 using Larasharp.Framework.Http.Exceptions;
 using System.Text.Json;
-using FluentValidation;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ApplicationModels;
 using Microsoft.AspNetCore.Mvc.Filters;
@@ -40,13 +39,13 @@ internal sealed class ControllerValidation(IServiceProvider services) : IActionM
         throw HttpException.Validation(errors);
     }
 
-    private sealed class Filter(string[] names, List<(int Index, IValidator Validator)> validators) : IAsyncActionFilter
+    private sealed class Filter(string[] names, List<(int Index, Type ValidatorType)> validators) : IAsyncActionFilter
     {
         public async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
         {
             await RequestValidation.ValidateAsync(validators,
                 index => context.ActionArguments.TryGetValue(names[index], out var value) ? value : null,
-                context.HttpContext.RequestAborted).ConfigureAwait(false);
+                context.HttpContext).ConfigureAwait(false);
             await next().ConfigureAwait(false);
         }
     }

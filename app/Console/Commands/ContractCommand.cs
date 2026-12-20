@@ -20,7 +20,7 @@ internal static class ContractCommand
         ArgumentNullException.ThrowIfNull(arguments);
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(error);
-        var app = Application.Create([]);
+        var app = Application.CreateContract();
         await using (app.ConfigureAwait(false))
         {
             return await ContractConsole.RunAsync(app.Services, [.. arguments], output, error, cancellationToken).ConfigureAwait(false);

@@ -1,26 +1,38 @@
+using Larasharp.Framework.OpenApi;
+using Larasharp.Framework.Http;
 using Larasharp.Framework.Filesystem;
 using Larasharp.Framework.Configuration;
-using Microsoft.Extensions.Diagnostics.HealthChecks;
-using Larasharp.Framework.Http;
-using Larasharp.Framework.Support;
 using Microsoft.Extensions.Options;
-using Larasharp.Framework.Http.Routing;
-using Larasharp.Framework.OpenApi;
+using Microsoft.AspNetCore.Mvc.ApplicationParts;
+using System.Reflection;
 
 namespace Larasharp.Tests.Support.Http;
 
 internal static class TestRoutes
 {
     internal const string Document = "/test-document.json";
+    internal static OpenApiSettings Settings { get; } = new("fixtures", "test");
 
-    internal static void Map(WebApplication app)
+    internal static Action<IServiceCollection> Controllers(params Type[] controllers) => services =>
     {
-        app.MapGet("/health", (IOptions<HttpOptions> options) => TypedResults.Ok(new HealthResponse("ok", options.Value.BuildVersion)));
-        app.MapGet("/health/ready", (HealthCheckService checks, IOptions<HttpOptions> options, CancellationToken token) => ReadinessCheck.ReadyAsync(checks, options, token));
-        var document = new Lazy<Task<string>>(() => PublishedContract.PublishAsync(app.Services));
-        app.MapGet(Document, async () => Results.Text(await document.Value.ConfigureAwait(false), "application/json"))
-            .ExcludeFromDescription();
-    }
+        services.AddTransient(provider => new HealthController(provider.GetRequiredService<IOptions<HttpOptions>>()));
+        services.AddTransient(provider => new DownloadController(provider.GetRequiredService<StorageDisk>(), provider.GetRequiredService<ApplicationOptions>()));
+        services.AddTransient(provider => new WidgetsController(provider.GetRequiredService<WidgetStore>()));
+        services.AddTransient(provider => new DocumentController(provider.GetRequiredService<Lazy<Task<string>>>()));
+        services.AddTransient(provider => new SlowController(provider.GetRequiredService<Func<Task>>()));
+        services.AddTransient(_ => new FailureController());
+        services.AddTransient(_ => new UnknownLimiterController());
+        services.AddTransient(_ => new UnvalidatedController());
+        services.AddControllers().ConfigureApplicationPartManager(manager =>
+        {
+            manager.ApplicationParts.Clear();
+            manager.ApplicationParts.Add(new FixturePart(controllers));
+        }).AddControllersAsServices();
+    };
 
-    internal static void Downloads(WebApplication app) => app.MapGet("/files/{**path}", (HttpContext context, StorageDisk disk, ApplicationOptions options) => SignedDownload.DownloadAsync(context, disk, options));
+    private sealed class FixturePart(Type[] controllers) : ApplicationPart, IApplicationPartTypeProvider
+    {
+        public override string Name => "Fixtures";
+        public IEnumerable<TypeInfo> Types => controllers.Select(controller => controller.GetTypeInfo());
+    }
 }

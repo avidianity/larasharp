@@ -23,10 +23,13 @@ internal sealed class ValidationSchemaTransformer : IOpenApiSchemaTransformer
         ArgumentNullException.ThrowIfNull(context);
         await UnwrapOptionalsAsync(schema, context, cancellationToken).ConfigureAwait(false);
         var type = context.JsonTypeInfo.Type;
-        if (context.ApplicationServices.GetService(typeof(IValidator<>).MakeGenericType(type)) is not IValidator validator)
-        {
+        var contract = typeof(IValidator<>).MakeGenericType(type);
+        if (!context.ApplicationServices.GetRequiredService<IServiceProviderIsService>().IsService(contract))
             return;
-        }
+
+        var scope = context.ApplicationServices.CreateAsyncScope();
+        await using var lifetime = scope.ConfigureAwait(false);
+        var validator = (IValidator)scope.ServiceProvider.GetRequiredService(contract);
 
         schema.AdditionalPropertiesAllowed = false;
         schema.Required = new SortedSet<string>(StringComparer.Ordinal);

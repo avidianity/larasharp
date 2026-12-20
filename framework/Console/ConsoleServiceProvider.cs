@@ -10,7 +10,7 @@ public sealed class ConsoleServiceProvider(Assembly application) : IServiceProvi
 {
     public IEnumerable<Type> CommandTypes => application.GetTypes()
         .Where(type => type.IsClass && !type.IsAbstract && !type.ContainsGenericParameters
-            && type.IsAssignableTo(typeof(ICommand)) && type.GetConstructor(Type.EmptyTypes) is not null)
+            && type.IsAssignableTo(typeof(ICommand)) && type.IsDefined(typeof(CommandSignatureAttribute), inherit: false))
         .OrderBy(type => type.FullName, StringComparer.Ordinal);
 
     public void Register(IServiceCollection services)

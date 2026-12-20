@@ -6,12 +6,13 @@ public sealed class CommandRegistry
 {
     private readonly SortedDictionary<string, Command> commands = new(StringComparer.Ordinal);
 
-    public static CommandRegistry Create(string root)
+    public static CommandRegistry Create(string root, bool source = true)
     {
         var line = new CommandRegistry();
         line.Register("list", Message("list"), line.List);
         line.Register("help {command?}", Message("help"), line.Help);
-        CodeGenerators.Register(line, root);
+        if (source)
+            CodeGenerators.Register(line, root);
         return line;
     }
 

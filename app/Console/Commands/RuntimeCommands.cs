@@ -9,6 +9,7 @@ using Larasharp.App.Bootstrap;
 using Larasharp.Framework.Console;
 using Larasharp.Framework.Console.Contracts;
 using Npgsql;
+using System.Reflection;
 using StackExchange.Redis;
 
 namespace Larasharp.App.Console.Commands;
@@ -21,15 +22,15 @@ internal static class RuntimeCommands
 
     internal static string Message(string name) => Messages[name];
 
-    internal static void Register(CommandRegistry line, string root)
+    internal static void Register(CommandRegistry line, string root, bool source = true)
     {
-        foreach (var command in BuiltIns(root))
+        foreach (var command in BuiltIns(root).Where(command => source || command is not (EnvInitCommand or MakeMigrationCommand)))
             line.Register(command.Signature, command.Description,
                 (args, output) => RunAsync(() => command.HandleAsync(args, output, CancellationToken.None)));
 
         foreach (var type in new ConsoleServiceProvider(typeof(RuntimeCommands).Assembly).CommandTypes)
         {
-            var command = (ICommand)Activator.CreateInstance(type)!;
+            var command = type.GetCustomAttribute<CommandSignatureAttribute>()!;
             line.Register(command.Signature, command.Description,
                 (args, output) => RunAsync(() => ConsoleHost.RunAsync(root,
                     (services, token) => ((ICommand)services.GetRequiredService(type)).HandleAsync(args, output, token))));

@@ -1,3 +1,4 @@
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Cache.Drivers;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Foundation.Contracts;
@@ -17,14 +18,15 @@ public sealed class CacheServiceProvider : IServiceProviderModule
             new PostgresCache(provider.GetRequiredService<NpgsqlDataSource>()));
         services.TryAddKeyedSingleton<ICacheDriver>("redis", (provider, _) =>
             new RedisCache(provider.GetRequiredService<ConnectionMultiplexer>().GetDatabase()));
+        services.AddTransient(provider => new DriverHealthCheck<ICacheDriver>(DefaultDriver(provider)));
+        services.AddHealthChecks().AddCheck<DriverHealthCheck<ICacheDriver>>("cache", timeout: TimeSpan.FromSeconds(5));
         services.AddScoped<CacheManager>();
         services.AddScoped(provider => provider.GetRequiredService<CacheManager>().Store());
     }
 
-    public Task BootAsync(IServiceProvider services, CancellationToken cancellationToken)
-    {
-        var name = services.GetRequiredService<ApplicationOptions>().Cache.Store;
-        return services.GetRequiredKeyedService<ICacheDriver>(name) is IInitializable driver
-            ? driver.InitializeAsync(cancellationToken) : Task.CompletedTask;
-    }
+    public Task BootAsync(IServiceProvider services, CancellationToken cancellationToken) =>
+        DriverLifecycle.InitializeAsync(DefaultDriver(services), cancellationToken);
+
+    private static ICacheDriver DefaultDriver(IServiceProvider services) =>
+        services.GetRequiredKeyedService<ICacheDriver>(services.GetRequiredService<ApplicationOptions>().Cache.Store);
 }

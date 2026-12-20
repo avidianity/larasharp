@@ -22,6 +22,8 @@ namespace Cedar.App.Modules.Demo.Http.Controllers;
 internal sealed class ReadItemController : Controller
 {
     [HttpGet("{id:guid}")]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    [ProducesResponseType(StatusCodes.Status501NotImplemented)]
     public IResult Get([FromRoute] ReadItemRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -52,7 +54,7 @@ Requests pass through these steps in order:
 6. MVC binds action arguments and runs the registered validators.
 7. The controller invokes its action and the middleware records the result.
 
-Register authentication and authorization between routing and the limiter when adding protected routes.
+Use `bootstrap/Middleware.cs` to register application middleware, including authentication and authorization, between routing and the limiter.
 
 Startup runs `Preflight` before the server listens.
 It fails when a message key is missing, a route names an unknown limiter, a body has no validator, or a health check fails.
@@ -119,7 +121,12 @@ Write its rules against `.Value` with `.When(x => x.Field.IsSet)`; the contract 
 `[Idempotent]` opts a `POST` in to the `Idempotency-Key` header, and `[Idempotent(required: true)]` requires it.
 Keys are scoped to the caller, method and route.
 The retention period starts when the handler completes.
-Keys live in memory and do not survive a restart or coordinate multiple replicas.
+With `CACHE_STORE=redis`, replicas sharing Redis, `APP_NAME` and `APP_ENV` share keys and responses.
+Redis keys contain hashes of caller and request identifiers, but cached response bodies can contain sensitive data.
+Protect Redis access accordingly.
+An unfinished claim expires after `HttpOptions.IdempotencyLifetime` (24 hours by default).
+Keep this longer than the longest action to avoid a second execution while the first is running.
+Other cache settings keep keys in process memory until expiry or restart.
 A repeated key replays the first response with `Idempotent-Replayed: true`, including an error such as 502.
 Concurrent requests with one key wait for the first one, and a key reused with a different request gets 409.
 
@@ -130,7 +137,8 @@ The application uses `RATE_LIMIT_PER_MINUTE` for `api`, initially 60.
 The framework defaults to 300 per minute without runtime configuration, 10 for `sign-in` and 30 for `uploads`.
 Counts are per caller: the user ID when signed in, otherwise the client address.
 Responses carry `X-RateLimit-Limit` and `X-RateLimit-Remaining`, and a refusal is a 429 with `Retry-After`.
-Counts live in memory, so they restart with the process.
+With `CACHE_STORE=redis`, replicas sharing Redis, `APP_NAME` and `APP_ENV` count requests in the same one-minute window.
+Other cache settings keep counts in process memory and reset them on restart.
 
 ## Contract
 

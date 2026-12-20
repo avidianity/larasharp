@@ -1,3 +1,4 @@
+using Larasharp.Framework.Http;
 using Larasharp.Framework.Http.Middleware;
 using Larasharp.Framework.Http.Routing;
 using Larasharp.Tests.Feature.Http;
@@ -144,17 +145,19 @@ public sealed class ConventionTests
         var calls = 0;
         await using var app = TestApi.Create(new ApplicationBuilderOptions
         {
-            Services = services => services.AddSingleton<TimeProvider>(time),
-            RoutePrefix = "/v1",
-            Routes = group => group.MapPost("/slow", async () =>
+            Services = services =>
             {
-                if (Interlocked.Increment(ref calls) == 1)
+                TestRoutes.Controllers(typeof(SlowController))(services);
+                services.AddSingleton<TimeProvider>(time);
+                services.AddSingleton<Func<Task>>(async () =>
                 {
-                    started.SetResult();
-                    await finish.Task.WaitAsync(TestApi.Cancellation).ConfigureAwait(false);
-                }
-                return TypedResults.Ok(1);
-            }).Idempotent(),
+                    if (Interlocked.Increment(ref calls) == 1)
+                    {
+                        started.SetResult();
+                        await finish.Task.WaitAsync(TestApi.Cancellation).ConfigureAwait(false);
+                    }
+                });
+            },
         });
         using var client = await app.StartClientAsync();
         async Task RetryAsync()
@@ -195,11 +198,17 @@ public sealed class ConventionTests
         using var api = await app.StartClientAsync();
         using var missing = await api.SendJsonAsync(HttpMethod.Post, "/v1/test-charges", """{"amount":10}""");
         Assert.True(ErrorTests.Errors(await TestApi.ReadAsync(missing)).ContainsKey(IdempotencyMiddleware.Field));
-        var first = await SendTextAsync(api, """{"amount":10}""", "charge-1", "/v1/test-charges");
-        var retry = await SendTextAsync(api, """{"amount":10}""", "charge-1", "/v1/test-charges");
-        Assert.Equal((HttpStatusCode.BadGateway, HttpStatusCode.BadGateway), (first.Status, retry.Status));
-        Assert.True(retry.Replayed);
+        const string Body = """{"amount":10}""";
+        const string Path = "/v1/test-charges";
+        using var first = await api.SendJsonAsync(HttpMethod.Post, Path, Body, "same");
+        Assert.Equal(HttpStatusCode.BadGateway, first.StatusCode);
+        using var retry = await api.SendJsonAsync(HttpMethod.Post, Path, Body, "same");
+        Assert.Equal(HttpStatusCode.BadGateway, retry.StatusCode);
+        Assert.True(retry.Headers.Contains(IdempotencyMiddleware.ReplayedHeader));
+        var current = retry.Headers.GetValues(RequestContext.RequestIdHeader).Single();
+        Assert.NotEqual(first.Headers.GetValues(RequestContext.RequestIdHeader).Single(), current);
         Assert.Equal(1, app.Service<WidgetStore>().Handled);
+        Assert.Equal(current, (await TestApi.ReadAsync(retry))["request_id"]?.GetValue<string>());
     }
 
     private static async Task<(HttpStatusCode Status, string Body, bool Replayed)> SendTextAsync(

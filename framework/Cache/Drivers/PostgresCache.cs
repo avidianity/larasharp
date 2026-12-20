@@ -1,3 +1,4 @@
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 using System.Collections.Concurrent;
 using Npgsql;
@@ -15,7 +16,7 @@ public sealed class PostgresCache(NpgsqlDataSource source) : ICacheDriver, IInit
         return await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    public Task InitializeAsync() => InitializeAsync(CancellationToken.None);
+    public Task InitializeAsync() => DriverLifecycle.InitializeAsync(this, CancellationToken.None);
 
     Task IInitializable.InitializeAsync(CancellationToken cancellationToken) => InitializeAsync(cancellationToken);
 

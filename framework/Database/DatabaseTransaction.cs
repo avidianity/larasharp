@@ -33,7 +33,8 @@ public sealed class DatabaseTransaction
 
     /// <summary>
     /// Runs work in a transaction, commits it, then runs after-commit callbacks.
-    /// An exception rolls back, runs rollback callbacks and propagates. A nested call joins the outer transaction.
+    /// An exception during work rolls back and runs rollback callbacks. A nested call joins the outer transaction.
+    /// Callback errors propagate after all callbacks have run. A committed transaction stays committed.
     /// </summary>
     /// <param name="dataSource">The database.</param>
     /// <param name="work">The work to run.</param>
@@ -90,7 +91,21 @@ public sealed class DatabaseTransaction
 
     private static async Task RunAllAsync(List<Func<CancellationToken, Task>> callbacks, CancellationToken cancellationToken)
     {
+        List<Exception> errors = [];
         foreach (var callback in callbacks)
-            await callback(cancellationToken).ConfigureAwait(false);
+        {
+            try
+            {
+                await callback(cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                errors.Add(exception);
+            }
+        }
+        if (errors.Count == 1)
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(errors[0]);
+        if (errors.Count > 1)
+            throw new AggregateException(errors);
     }
 }

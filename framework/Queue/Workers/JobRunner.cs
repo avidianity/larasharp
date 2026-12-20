@@ -1,3 +1,4 @@
+using Larasharp.Framework.Database;
 using Larasharp.Framework.Queue.Batches;
 using Larasharp.Framework.Queue.Drivers;
 using Larasharp.Framework.Queue.Failures;
@@ -18,6 +19,8 @@ internal sealed class JobRunner(QueueManager queue)
         try
         {
             await Invoke(job, context).ConfigureAwait(false);
+            if (context.FailedWith is { } failure)
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
         }
         catch (Exception exception)
         {
@@ -117,12 +120,21 @@ internal sealed class JobRunner(QueueManager queue)
         ReservedJob reserved, QueueConnection connection, Job? job, Exception exception, CancellationToken cancellationToken)
     {
         var payload = reserved.Payload;
-        await connection.Driver.DeleteAsync(reserved, cancellationToken).ConfigureAwait(false);
         var failed = new FailedJob(payload.Id, connection.Name, payload.Queue, payload, exception.ToString(), Runtime.Time.GetUtcNow());
-        await Runtime.Failed.LogAsync(failed, cancellationToken).ConfigureAwait(false);
+        if (connection.Driver is DatabaseQueueDriver driver && Runtime.Failed is DatabaseFailedJobStore store
+            && ReferenceEquals(driver.DataSource, store.DataSource))
+            await DatabaseTransaction.RunAsync(driver.DataSource, _ => RecordAsync(), cancellationToken).ConfigureAwait(false);
+        else
+            await RecordAsync().ConfigureAwait(false);
         JobsLog.Failed(Runtime.Logger, payload.Job, payload.Id, payload.Attempts, exception);
         await FinishFailureAsync(payload, connection, job ?? TryResolve(payload), exception, cancellationToken).ConfigureAwait(false);
         return JobOutcome.Failed;
+
+        async Task RecordAsync()
+        {
+            await Runtime.Failed.LogAsync(failed, cancellationToken).ConfigureAwait(false);
+            await connection.Driver.DeleteAsync(reserved, cancellationToken).ConfigureAwait(false);
+        }
     }
 
     private async Task FinishSuccessAsync(JobPayload payload, QueueConnection connection, CancellationToken cancellationToken)
@@ -132,12 +144,17 @@ internal sealed class JobRunner(QueueManager queue)
             var next = payload.Chain[0] with { Chain = [.. payload.Chain.Skip(1)], ChainCatch = payload.ChainCatch };
             await SendAsync(next, connection.Name, cancellationToken).ConfigureAwait(false);
         }
+        await CompleteBatchJobAsync(payload, cancellationToken).ConfigureAwait(false);
+        await UnlockAsync(payload, cancellationToken).ConfigureAwait(false);
+    }
+
+    internal async Task CompleteBatchJobAsync(JobPayload payload, CancellationToken cancellationToken)
+    {
         if (payload.BatchId is { } batchId && Runtime.Batches is { } batches)
         {
             var counts = await batches.RecordSuccessAsync(batchId, cancellationToken).ConfigureAwait(false);
             await BatchCallbacksAsync(batchId, counts.Pending == 0, false, counts, cancellationToken).ConfigureAwait(false);
         }
-        await UnlockAsync(payload, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task FinishFailureAsync(

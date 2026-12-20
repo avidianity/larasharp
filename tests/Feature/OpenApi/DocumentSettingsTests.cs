@@ -21,7 +21,7 @@ public sealed class DocumentSettingsTests
             OpenApi = settings,
             Services = services =>
             {
-                services.AddControllers().AddApplicationPart(typeof(ProbeController).Assembly);
+                TestRoutes.Controllers(typeof(ProbeController))(services);
                 services.AddSingleton<FluentValidation.IValidator<ProbeInput>>(new FluentValidation.InlineValidator<ProbeInput>());
             },
         });

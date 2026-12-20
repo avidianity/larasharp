@@ -11,6 +11,9 @@ public sealed record ApplicationBuilderOptions
     /// <summary>Registers extra services before the host is built.</summary>
     public Action<IServiceCollection>? Services { get; init; }
 
+    /// <summary>Registers application middleware after routing and before rate limiting.</summary>
+    public Action<IApplicationBuilder>? Middleware { get; init; }
+
     /// <summary>Maps test fixtures outside the optional group.</summary>
     public Action<WebApplication>? RootRoutes { get; init; }
 

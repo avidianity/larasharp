@@ -28,6 +28,18 @@ public sealed class ConsoleKernelTests : IDisposable
     }
 
     [Fact]
+    public async Task PublishedHostOnlyListsRuntimeCommands()
+    {
+        var kernel = new ConsoleKernel(root.FullName, source: false);
+        using var output = new StringWriter(CultureInfo.InvariantCulture);
+        Assert.Equal(0, await kernel.RunAsync(["list"], output, TextWriter.Null));
+        var list = output.ToString();
+        foreach (var name in new[] { "make:", "env:init", "contract:generate" })
+            Assert.DoesNotContain(name, list, StringComparison.Ordinal);
+        Assert.Contains("contract:check", list, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task InitializesEnvironmentBeforeRunningScopedCommands()
     {
         var source = ProjectRoot.Find(AppContext.BaseDirectory);

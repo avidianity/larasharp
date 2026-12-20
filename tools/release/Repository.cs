@@ -42,6 +42,7 @@ internal sealed partial class Repository(string root)
         }
         Run("docker", "build", "--build-arg", $"VERSION={tag[1..]}", "--tag", name, ".");
         Run("docker", "run", "--rm", "--memory", "256m", "--cpus", "1", name, "list");
+        Run("docker", "run", "--rm", "--memory", "256m", "--cpus", "1", name, "contract:check");
         Console.WriteLine(name);
     }
 
@@ -85,7 +86,7 @@ internal sealed partial class Repository(string root)
             throw new InvalidOperationException("Supply the latest tag on the line and a commit SHA.");
         }
         var fix = Git("rev-parse", "--verify", $"{commit}^{{commit}}");
-        Git("merge-base", "--is-ancestor", fix, "refs/heads/develop");
+        Git("merge-base", "--is-ancestor", fix, "refs/heads/main");
         if (Kind(Git("log", "-1", "--format=%B", fix)) != "fix")
         {
             throw new InvalidOperationException("Only nonbreaking fix commits qualify.");

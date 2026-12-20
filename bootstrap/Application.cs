@@ -1,6 +1,6 @@
 using Larasharp.App.Config;
 using Larasharp.App.Routes;
-using Larasharp.Framework.Config;
+using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Http;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Http.Bootstrap;
@@ -13,11 +13,20 @@ namespace Larasharp.App.Bootstrap;
 
 internal static class Application
 {
+    public static WebApplication CreateContract() => Build([], new ApplicationBuilderOptions(), null, includeDocument: true);
+
     public static WebApplication Create(string[] args) => Create(args, new ApplicationBuilderOptions());
 
-    public static WebApplication Create(string[] args, string root) => Create(args, new ApplicationBuilderOptions(), root);
+    public static WebApplication Create(string[] args, ApplicationBuilderOptions setup) =>
+        Build(args, setup, null, includeDocument: true);
 
-    public static WebApplication Create(string[] args, ApplicationBuilderOptions setup, string? root = null)
+    public static WebApplication Create(string[] args, string root) =>
+        Create(args, new ApplicationBuilderOptions { Middleware = Middleware.Register }, root);
+
+    public static WebApplication Create(string[] args, ApplicationBuilderOptions setup, string root) =>
+        Build(args, setup, root, includeDocument: (setup.OpenApi ?? OpenApiConfig.Document).RegisterInHttpHost);
+
+    private static WebApplication Build(string[] args, ApplicationBuilderOptions setup, string? root, bool includeDocument)
     {
         ArgumentNullException.ThrowIfNull(setup);
         var configuration = root is null ? null : EnvironmentFile.Load(root);
@@ -32,7 +41,7 @@ internal static class Application
         var services = builder.Services;
         var document = setup.OpenApi ?? OpenApiConfig.Document;
         List<IServiceProviderModule> providers = [new ValidationServiceProvider(assembly), new HttpServiceProvider(setup.Options)];
-        if (root is null || document.RegisterInHttpHost)
+        if (includeDocument)
             providers.Add(new OpenApiServiceProvider(document));
         Providers.Register(services, configuration, providers);
         if (configuration is not null)
@@ -50,7 +59,7 @@ internal static class Application
         {
             await next(context).ConfigureAwait(false);
             var log = context.RequestServices.GetRequiredService<Log>();
-            log.WithContext("status", context.Response.StatusCode);
+            log.WithStatus(context.Response.StatusCode);
             await log.WriteAsync(Severity.Info, "http.completed").ConfigureAwait(false);
         });
     }

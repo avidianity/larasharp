@@ -7,6 +7,8 @@ namespace Larasharp.Framework.Queue.Failures;
 /// <param name="dataSource">The database.</param>
 public sealed class DatabaseFailedJobStore(NpgsqlDataSource dataSource) : IFailedJobStore
 {
+    internal NpgsqlDataSource DataSource => dataSource;
+
     /// <inheritdoc />
     public Task LogAsync(FailedJob job, CancellationToken cancellationToken)
     {

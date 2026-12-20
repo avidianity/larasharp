@@ -3,7 +3,26 @@
   "identity": "Avidianity.Larasharp",
   "name": "Larasharp API",
   "shortName": "larasharp",
-  "sourceName": "Larasharp",
+  "forms": {
+    "lower": { "identifier": "lowerCase" },
+    "strip": { "identifier": "replace", "pattern": "_+", "replacement": "" },
+    "namespace": { "identifier": "chain", "steps": ["safe_namespace", "strip", "firstUpperCase"] }
+  },
+  "symbols": {
+    "lowerProject": {
+      "type": "derived",
+      "valueSource": "project",
+      "valueTransform": "lower",
+      "replaces": "larasharp"
+    },
+    "project": {
+      "type": "derived",
+      "valueSource": "name",
+      "valueTransform": "namespace",
+      "replaces": "Larasharp",
+      "fileRename": "Larasharp"
+    }
+  },
   "preferNameDirectory": true,
   "sources": [
     {

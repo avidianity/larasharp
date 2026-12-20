@@ -9,6 +9,8 @@ namespace Larasharp.App.Modules.{{module}}.Http.Controllers;
 internal sealed class {{name}}Controller : Controller
 {
     [HttpGet("{id:guid}")]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    [ProducesResponseType(StatusCodes.Status501NotImplemented)]
     public IResult Get([FromRoute] {{name}}Request request)
     {
         ArgumentNullException.ThrowIfNull(request);

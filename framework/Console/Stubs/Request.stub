@@ -1,6 +1,9 @@
+using Microsoft.AspNetCore.Mvc;
+
 namespace Larasharp.App.Modules.{{module}}.Http.Requests;
 
 internal sealed class {{name}}Request
 {
+    [FromRoute(Name = "id")]
     public Guid Id { get; init; }
 }

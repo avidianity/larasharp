@@ -43,7 +43,7 @@ It never publishes or deploys.
 
 ## Patch a supported line
 
-Update the local `develop` branch first.
+Update the local `main` branch first.
 Review the fix for compatibility and additive migrations.
 Use the latest tag on the target major and minor line.
 
@@ -51,8 +51,13 @@ Use the latest tag on the target major and minor line.
 dotnet run --no-restore --project tools/release -- release:patch abc1234 --from=v1.2.3
 ```
 
-Replace `abc1234` with a nonbreaking `fix:` commit reachable from local `develop`.
+Replace `abc1234` with a nonbreaking `fix:` commit reachable from local `main`.
 The command cherry-picks the fix into a temporary detached worktree.
 It restores locked dependencies, builds the old solution and runs its test executable.
 After cleanup it creates the local tag `v1.2.4` only on success.
 It never moves an existing tag, checks out another branch in your workspace or pushes.
+
+Published applications include the contract snapshot and the non-secret environment example.
+Run commands from the publish directory and supply a private `.env` at runtime.
+The published CLI supports `contract:check` and omits source generators, `env:init` and `contract:generate`.
+Run those commands from the project checkout.

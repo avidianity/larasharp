@@ -1,3 +1,4 @@
+using Larasharp.Framework.Foundation;
 using System.Globalization;
 using System.Security.Cryptography;
 
@@ -58,10 +59,11 @@ public sealed class CacheStore
 
     public Task ClearAsync() => RunAsync("clear", "*");
 
-    private Task<string?> RunAsync(string verb, string key, string value = "", TimeSpan? ttl = null, bool locks = false)
+    private async Task<string?> RunAsync(string verb, string key, string value = "", TimeSpan? ttl = null, bool locks = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
         ArgumentNullException.ThrowIfNull(value);
+        await DriverLifecycle.InitializeAsync(backend, CancellationToken.None).ConfigureAwait(false);
         var now = clock();
         var until = now + ttl.GetValueOrDefault();
         var start = now.ToUnixTimeMilliseconds();
@@ -71,6 +73,7 @@ public sealed class CacheStore
             throw new ArgumentOutOfRangeException(nameof(ttl));
         }
 
-        return backend.ExecuteAsync(new CacheOperation((locks ? "locks:" : "data:") + scope, key, verb, value, start, end));
+        return await backend.ExecuteAsync(new CacheOperation((locks ? "locks:" : "data:") + scope, key, verb, value, start, end))
+            .ConfigureAwait(false);
     }
 }

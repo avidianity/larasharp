@@ -1,6 +1,5 @@
 using Larasharp.App.Bootstrap;
 using Larasharp.Framework.Http;
-using Larasharp.Framework.Http.Middleware;
 using Larasharp.Framework.Http.Routing;
 using Larasharp.Tests.Support.Http;
 using System.Threading.Channels;
@@ -38,6 +37,31 @@ public sealed class HostPipelineTests
     }
 
     [Fact]
+    public async Task ApplicationMiddlewareRunsAfterRoutingBeforeCallerLimits()
+    {
+        var setup = Widgets.Setup(options =>
+        {
+            options.RateLimits[RateLimitDefaults.Api] = 1;
+            options.Caller = context => (string)context.Items["caller"]!;
+        }) with
+        {
+            Middleware = pipeline => pipeline.Use((context, next) =>
+            {
+                context.Items["caller"] = context.GetEndpoint()!.DisplayName!;
+                return next(context);
+            }),
+        };
+        await using var app = TestApi.Create(setup);
+        using var api = await app.StartClientAsync();
+        using var first = await api.GetPathAsync("/health");
+        using var other = await api.GetPathAsync("/health/ready");
+        using var duplicate = await api.GetPathAsync("/health");
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, other.StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, duplicate.StatusCode);
+    }
+
+    [Fact]
     public async Task ReadinessReportsEachDependency()
     {
         var check = new SwitchCheck(healthy: true);
@@ -72,7 +96,7 @@ public sealed class HostPipelineTests
     {
         await using var app = Application.Create(["--Logging:LogLevel:Default=None"], new ApplicationBuilderOptions
         {
-            Routes = v1 => v1.MapGet("/test-unknown", () => TypedResults.NoContent()).Throttle("missing"),
+            Services = TestRoutes.Controllers(typeof(UnknownLimiterController)),
         });
         var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => app.StartAsync(TestApi.Cancellation));
         Assert.Contains("missing", failure.Message, StringComparison.Ordinal);
@@ -81,11 +105,15 @@ public sealed class HostPipelineTests
     [Fact]
     public async Task ABodyWithoutAValidatorStopsStartup()
     {
-        await using var app = Application.Create(["--Logging:LogLevel:Default=None"], new ApplicationBuilderOptions
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
         {
-            Routes = v1 => v1.MapPost("/test-unvalidated", (Charge charge) => TypedResults.Ok(charge)),
+            var app = Application.Create(["--Logging:LogLevel:Default=None"], new ApplicationBuilderOptions
+            {
+                Services = TestRoutes.Controllers(typeof(UnvalidatedController)),
+            });
+            await using (app.ConfigureAwait(false))
+                await app.StartAsync(TestApi.Cancellation).ConfigureAwait(false);
         });
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => app.StartAsync(TestApi.Cancellation));
         Assert.Contains("without a registered validator", failure.Message, StringComparison.Ordinal);
     }
 

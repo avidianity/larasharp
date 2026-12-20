@@ -5,13 +5,13 @@ Use `dotnet run --project app -- help make:controller` to show a command signatu
 
 ## Commands
 
-Implement `ICommand` in a concrete host class with a public parameterless constructor.
+Implement `ICommand` in a concrete host class and inject dependencies through its public constructor.
 The host discovers commands on startup.
-Set `Signature` to a unique command name followed by its parameters.
-Set `Description` to the text shown in the command list.
+Use `CommandSignature` for discovery so listing commands never constructs their dependencies.
+The console host resolves the selected command in its own service scope.
 
 ```csharp
-public string Signature => "app:inspect {item} {path?} {--verbose} {--tag=*} {--limit=10}";
+[CommandSignature("app:inspect {item} {path?} {--verbose} {--tag=*} {--limit=10}", "Inspect an item")]
 ```
 
 Implement `HandleAsync(Arguments arguments, TextWriter output, CancellationToken cancellationToken)`.

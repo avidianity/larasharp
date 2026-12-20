@@ -15,7 +15,7 @@ namespace Larasharp.Framework.Http.Middleware;
 internal sealed class Preflight(
     MessageCatalog messages,
     EndpointDataSource endpoints,
-    IEnumerable<IValidator> validators,
+    IServiceScopeFactory scopes,
     HealthCheckService checks,
     IOptions<HttpOptions> options) : IHostedLifecycleService
 {
@@ -38,6 +38,9 @@ internal sealed class Preflight(
             ThrottleMiddleware.Check(endpoint, options.Value);
         }
 
+        var scope = scopes.CreateAsyncScope();
+        await using var lifetime = scope.ConfigureAwait(false);
+        var validators = scope.ServiceProvider.GetServices<IValidator>();
         foreach (var component in validators.SelectMany(validator => validator.CreateDescriptor().Rules).SelectMany(rule => rule.Components))
         {
             component.GetUnformattedErrorMessage();

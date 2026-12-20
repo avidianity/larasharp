@@ -28,7 +28,7 @@ public sealed class ApplicationOptions
             AzureContainer = values.Get("AZURE_STORAGE_CONTAINER");
         }
         FileOrigin = values.Endpoint("FILESYSTEM_URL");
-        if (FileOrigin.Scheme != Uri.UriSchemeHttps || FileOrigin.AbsolutePath != "/files/")
+        if (FileOrigin.Scheme != Uri.UriSchemeHttps || !FileOrigin.AbsolutePath.EndsWith('/', StringComparison.Ordinal))
             throw new InvalidDataException("FILESYSTEM_URL");
         FileKey = ReadFileKey(values, App.Environment);
         Mail = new(values.Get("MAIL_MAILER"));
@@ -156,7 +156,7 @@ public sealed class ApplicationOptions
                 return fallback.Value;
             var value = Get(key);
             return Enum.TryParse<Severity>(value, true, out var level)
-                && level.ToString().Equals(value, StringComparison.OrdinalIgnoreCase)
+                && value.Equals(Enum.GetName(level), StringComparison.OrdinalIgnoreCase)
                 ? level : throw new InvalidDataException(key);
         }
     }

@@ -1,3 +1,4 @@
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Filesystem.Drivers;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Foundation.Contracts;
@@ -10,7 +11,8 @@ public sealed class FilesystemServiceProvider : IServiceProviderModule
 {
     public void Register(IServiceCollection services)
     {
-        services.AddHealthChecks().AddCheck<FilesystemHealthCheck>("filesystem", timeout: TimeSpan.FromSeconds(5));
+        services.AddTransient(provider => new DriverHealthCheck<IFilesystemDriver>(DefaultDriver(provider)));
+        services.AddHealthChecks().AddCheck<DriverHealthCheck<IFilesystemDriver>>("filesystem", timeout: TimeSpan.FromSeconds(5));
         services.AddScoped<FilesystemManager>();
         services.AddScoped(provider => provider.GetRequiredService<FilesystemManager>().Disk());
         services.TryAddKeyedSingleton<IFilesystemDriver, MemoryStorage>("array");
@@ -24,10 +26,9 @@ public sealed class FilesystemServiceProvider : IServiceProviderModule
         });
     }
 
-    public Task BootAsync(IServiceProvider services, CancellationToken cancellationToken)
-    {
-        var name = services.GetRequiredService<ApplicationOptions>().Storage.Disk;
-        return services.GetRequiredKeyedService<IFilesystemDriver>(name) is IInitializable driver
-            ? driver.InitializeAsync(cancellationToken) : Task.CompletedTask;
-    }
+    public Task BootAsync(IServiceProvider services, CancellationToken cancellationToken) =>
+        DriverLifecycle.InitializeAsync(DefaultDriver(services), cancellationToken);
+
+    private static IFilesystemDriver DefaultDriver(IServiceProvider services) =>
+        services.GetRequiredKeyedService<IFilesystemDriver>(services.GetRequiredService<ApplicationOptions>().Storage.Disk);
 }

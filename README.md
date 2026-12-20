@@ -67,6 +67,9 @@ The test project references the host.
 The generated application owns its source and builds independently of this checkout.
 GitHub's template button copies the repository with the original names.
 Use the commands above to rename projects, namespaces and references automatically.
+Choose a name that starts with a letter.
+Spaces, hyphens and underscores are removed from project identifiers, so `Harbor-App` becomes `HarborApp`.
+Dots preserve namespace segments.
 
 ## Guides
 
@@ -79,7 +82,7 @@ Run `lefthook install` once after cloning to enable commit and push checks.
 The [delivery guide](docs/delivery.md) lists the required tools.
 
 Run `dotnet run --file tools/CheckTemplate.cs` from this checkout.
-It generates Cedar and Harbor in temporary directories, builds both and checks HTTP and command behavior.
+It generates Cedar and Harbor-App in temporary directories, builds both and checks HTTP and command behavior.
 
 ## License
 

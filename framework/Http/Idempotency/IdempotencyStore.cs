@@ -7,17 +7,20 @@ namespace Larasharp.Framework.Http.Idempotency;
 /// Keeps the first response for each scoped idempotency key until the key expires.
 /// Concurrent requests with the same key wait for the first one and replay its response.
 /// </summary>
-internal sealed class IdempotencyStore(TimeProvider time, IOptions<HttpOptions> options)
+internal sealed class IdempotencyStore(
+    TimeProvider time, IOptions<HttpOptions> options, HttpRedis? redis = null)
 {
     private readonly ConcurrentDictionary<string, Entry> entries = new(StringComparer.Ordinal);
     private readonly TimeSpan lifetime = options.Value.IdempotencyLifetime;
+    private readonly RedisClaims? shared = redis is not null
+        ? new RedisClaims(redis, options.Value.IdempotencyLifetime) : null;
     private long nextSweep;
 
     /// <summary>The outcome of claiming a key.</summary>
     internal abstract record Claim;
 
-    /// <summary>The caller owns the key and must run the action, then call <see cref="Complete"/> or <see cref="Release"/>.</summary>
-    internal sealed record Owner(string Key) : Claim;
+    /// <summary>The caller owns the key and must run the action, then call <see cref="CompleteAsync"/> or <see cref="ReleaseAsync"/>.</summary>
+    internal sealed record Owner(string Key, string Fingerprint, Guid Token) : Claim;
 
     /// <summary>The key already has a response for the same request.</summary>
     internal sealed record Replay(StoredResponse Response) : Claim;
@@ -27,6 +30,8 @@ internal sealed class IdempotencyStore(TimeProvider time, IOptions<HttpOptions> 
 
     public async Task<Claim> ClaimAsync(string key, string fingerprint, CancellationToken cancellationToken)
     {
+        if (shared is not null)
+            return await shared.ClaimAsync(key, fingerprint, cancellationToken).ConfigureAwait(false);
         Sweep();
         var candidate = new Entry(fingerprint);
         while (true)
@@ -34,7 +39,7 @@ internal sealed class IdempotencyStore(TimeProvider time, IOptions<HttpOptions> 
             var entry = entries.GetOrAdd(key, candidate);
             if (ReferenceEquals(entry, candidate))
             {
-                return new Owner(key);
+                return new Owner(key, fingerprint, candidate.Token);
             }
             if (entry.Expired(time.GetUtcNow()))
             {
@@ -56,23 +61,30 @@ internal sealed class IdempotencyStore(TimeProvider time, IOptions<HttpOptions> 
     }
 
     /// <summary>Keeps the response for the key and wakes requests waiting on it.</summary>
-    public void Complete(Owner owner, StoredResponse response)
+    public Task CompleteAsync(Owner owner, StoredResponse response)
     {
         ArgumentNullException.ThrowIfNull(owner);
-        if (entries.TryGetValue(owner.Key, out var entry))
+        if (shared is not null)
+            return shared.FinishAsync(owner, response);
+        if (entries.TryGetValue(owner.Key, out var entry) && entry.Token == owner.Token)
         {
             entry.Complete(response, time.GetUtcNow() + lifetime);
         }
+        return Task.CompletedTask;
     }
 
     /// <summary>Forgets the key after an unexpected failure, so waiting requests run the action themselves.</summary>
-    public void Release(Owner owner)
+    public Task ReleaseAsync(Owner owner)
     {
         ArgumentNullException.ThrowIfNull(owner);
-        if (entries.TryRemove(owner.Key, out var entry))
+        if (shared is not null)
+            return shared.FinishAsync(owner, null);
+        if (entries.TryGetValue(owner.Key, out var entry) && entry.Token == owner.Token
+            && entries.TryRemove(new KeyValuePair<string, Entry>(owner.Key, entry)))
         {
             entry.Result.TrySetResult(null);
         }
+        return Task.CompletedTask;
     }
 
     private void Sweep()
@@ -97,6 +109,7 @@ internal sealed class IdempotencyStore(TimeProvider time, IOptions<HttpOptions> 
     private sealed class Entry(string fingerprint)
     {
         private DateTimeOffset expires;
+        public Guid Token { get; } = Guid.NewGuid();
         public string Fingerprint { get; } = fingerprint;
         public TaskCompletionSource<StoredResponse?> Result { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 

@@ -24,8 +24,8 @@ public static class RequestValidation
     /// <summary>Registers the validator for one request type.</summary>
     public static IServiceCollection AddRequestValidator<TRequest, TValidator>(this IServiceCollection services)
         where TValidator : class, IValidator<TRequest> =>
-        services.AddSingleton<IValidator<TRequest>, TValidator>()
-            .AddSingleton<IValidator>(provider => provider.GetRequiredService<IValidator<TRequest>>());
+        services.AddScoped<IValidator<TRequest>, TValidator>()
+            .AddScoped<IValidator>(provider => provider.GetRequiredService<IValidator<TRequest>>());
 
     /// <summary>Registers a validator instance for one request type.</summary>
     public static IServiceCollection AddRequestValidator<TRequest>(this IServiceCollection services, IValidator<TRequest> validator) =>
@@ -50,17 +50,17 @@ public static class RequestValidation
         }
     }
 
-    internal static List<(int Index, IValidator Validator)> Validators(MethodInfo method, IServiceProvider services)
+    internal static List<(int Index, Type ValidatorType)> Validators(MethodInfo method, IServiceProvider services)
     {
         var isService = services.GetRequiredService<IServiceProviderIsService>();
-        var validators = new List<(int, IValidator)>();
+        var validators = new List<(int, Type)>();
         foreach (var parameter in method.GetParameters().Where(parameter => NeedsValidator(parameter, isService)))
         {
             var type = typeof(IValidator<>).MakeGenericType(parameter.ParameterType);
-            var validator = services.GetService(type) as IValidator
-                ?? throw new InvalidOperationException(
+            if (!isService.IsService(type))
+                throw new InvalidOperationException(
                     $"The endpoint {method.Name} takes {parameter.ParameterType.Name} without a registered validator.");
-            validators.Add((parameter.Position, validator));
+            validators.Add((parameter.Position, type));
         }
 
         return validators;
@@ -68,20 +68,20 @@ public static class RequestValidation
 
     private static async ValueTask<object?> ValidateAsync(
         EndpointFilterInvocationContext invocation,
-        List<(int Index, IValidator Validator)> validators,
+        List<(int Index, Type ValidatorType)> validators,
         EndpointFilterDelegate next)
     {
-        await ValidateAsync(validators, index => invocation.Arguments[index], invocation.HttpContext.RequestAborted).ConfigureAwait(false);
+        await ValidateAsync(validators, index => invocation.Arguments[index], invocation.HttpContext).ConfigureAwait(false);
         return await next(invocation).ConfigureAwait(false);
     }
 
     internal static async Task ValidateAsync(
-        List<(int Index, IValidator Validator)> validators,
+        List<(int Index, Type ValidatorType)> validators,
         Func<int, object?> argument,
-        CancellationToken cancellationToken)
+        HttpContext context)
     {
         var failures = new List<ValidationFailure>();
-        foreach (var (index, validator) in validators)
+        foreach (var (index, validatorType) in validators)
         {
             var value = argument(index);
             if (value is null)
@@ -89,7 +89,8 @@ public static class RequestValidation
                 continue;
             }
 
-            var result = await validator.ValidateAsync(new ValidationContext<object>(value), cancellationToken)
+            var validator = (IValidator)context.RequestServices.GetRequiredService(validatorType);
+            var result = await validator.ValidateAsync(new ValidationContext<object>(value), context.RequestAborted)
                 .ConfigureAwait(false);
             failures.AddRange(result.Errors);
         }

@@ -12,6 +12,8 @@ namespace Larasharp.Framework.Queue.Drivers;
 /// <param name="time">The clock used for availability and reservations.</param>
 public sealed class DatabaseQueueDriver(NpgsqlDataSource dataSource, TimeProvider time) : IQueueDriver
 {
+    internal NpgsqlDataSource DataSource => dataSource;
+
     /// <inheritdoc />
     public bool JoinsTransactions => true;
 

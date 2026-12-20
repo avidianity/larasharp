@@ -164,12 +164,20 @@ public sealed class QueueManager
         var afterCommit = options.AfterCommit ?? connection.AfterCommit;
         if (transaction is not null && (afterCommit || !connection.Driver.JoinsTransactions))
         {
-            transaction.AfterCommit(token => PushAsync(payload, connection, options.Delay, token));
+            transaction.AfterCommit(DispatchPayloadAsync);
             return true;
         }
         if (transaction is not null && payload.Unique is { } unique)
             transaction.AfterRollback(token => Runtime.Atomics.UnlockAsync(unique.Key, unique.Owner, token));
-        return await PushAsync(payload, connection, options.Delay, cancellationToken).ConfigureAwait(false);
+        return await DispatchPayloadAsync(cancellationToken).ConfigureAwait(false);
+
+        async Task<bool> DispatchPayloadAsync(CancellationToken token)
+        {
+            var accepted = await PushAsync(payload, connection, options.Delay, token).ConfigureAwait(false);
+            if (!accepted)
+                await Runner.CompleteBatchJobAsync(payload, token).ConfigureAwait(false);
+            return accepted;
+        }
     }
 
     internal async Task<bool> PushAsync(JobPayload payload, QueueConnection connection, TimeSpan delay, CancellationToken cancellationToken)

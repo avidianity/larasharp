@@ -1,6 +1,7 @@
-using Larasharp.Framework.Config;
+using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Support;
 using System.Diagnostics;
+using System.Globalization;
 using System.Text.Json;
 
 namespace Larasharp.Framework.Logging;
@@ -19,6 +20,8 @@ public sealed class Log(LogOptions options, Clock clock, LogFiles files, LogCont
     }
 
     public void ShareContext(string key, object value) => Add(Shared, key, value);
+
+    public void WithStatus(int status) => WithContext("status", status.ToString(CultureInfo.InvariantCulture));
 
     public void WithContext(string key, object value) => Add(local, key, value);
 

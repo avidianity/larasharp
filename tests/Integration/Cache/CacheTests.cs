@@ -1,3 +1,4 @@
+using Larasharp.Tests.Support.Core;
 using Larasharp.Framework.Cache;
 using Larasharp.Framework.Cache.Drivers;
 using Xunit;
@@ -16,6 +17,29 @@ public sealed class CacheTests
 
     public static bool DatabaseEnabled => Environment.GetEnvironmentVariable("DRIVER_POSTGRES") != null;
     public static bool RedisEnabled => Environment.GetEnvironmentVariable("DRIVER_REDIS") != null;
+
+    [Trait("Category", "Integration")]
+    [Fact(Skip = "Requires disposable service", SkipUnless = nameof(DatabaseEnabled))]
+    public async Task NamedDatabaseStoreWorksWithArrayDefault()
+    {
+        using var fixture = new Fixture();
+        Assert.Equal("array", fixture.Config.Cache.Store);
+        var services = new ServiceCollection();
+        services.AddSingleton(fixture.Config);
+        services.AddSingleton(fixture.Clock);
+        services.AddSingleton(_ => NpgsqlDataSource.Create(Environment.GetEnvironmentVariable("DRIVER_POSTGRES")!));
+        var module = new CacheServiceProvider();
+        module.Register(services);
+        await using var provider = services.BuildServiceProvider();
+        await module.BootAsync(provider, TestContext.Current.CancellationToken);
+        using var scope = provider.CreateScope();
+        var manager = scope.ServiceProvider.GetRequiredService<CacheManager>();
+        var key = Guid.NewGuid().ToString();
+        await manager.Store("database").PutAsync(key, "stored", TimeSpan.FromMinutes(1));
+        Assert.Equal("stored", await manager.Store("database").GetAsync(key));
+        Assert.Null(await manager.Store().GetAsync(key));
+        Assert.True(await manager.Store("database").ForgetAsync(key));
+    }
 
     [Trait("Category", "Integration")]
     [Fact(Skip = "Requires disposable service", SkipUnless = nameof(DatabaseEnabled))]

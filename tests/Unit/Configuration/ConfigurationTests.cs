@@ -6,6 +6,27 @@ namespace Larasharp.Tests.Unit.Configuration;
 
 public sealed class ConfigurationTests
 {
+    [Fact]
+    public void AcceptsCustomHttpsDownloadDirectory()
+    {
+        using var fixture = new Fixture();
+        var content = File.ReadAllText(fixture.PathName);
+        File.WriteAllText(fixture.PathName, content.Replace("/files/", "/private/downloads/", StringComparison.Ordinal));
+        Assert.Equal("/private/downloads/", ApplicationOptions.Load(fixture.PathName).FileOrigin.AbsolutePath);
+    }
+
+    [Theory]
+    [InlineData("LOG_LEVEL", "-1")]
+    [InlineData("LOG_DAILY_LEVEL", "8")]
+    [InlineData("LOG_SINGLE_LEVEL", "3")]
+    [InlineData("LOG_STACK_LEVEL", "Error,Warning")]
+    public void RequiresNamedLogLevels(string key, string level)
+    {
+        using var fixture = new Fixture();
+        File.AppendAllText(fixture.PathName, $"\n{key}={level}\n");
+        Assert.Equal(key, Assert.Throws<InvalidDataException>(() => ApplicationOptions.Load(fixture.PathName)).Message);
+    }
+
     [Fact(DisplayName = "LS-004__configuration")]
     public void ConfigurationFailsClosed()
     {

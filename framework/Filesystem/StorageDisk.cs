@@ -1,3 +1,4 @@
+using Larasharp.Framework.Foundation;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -29,18 +30,30 @@ public sealed class StorageDisk
 
     public static string GeneratePath(string directory) => Validate(Validate(directory) + "/" + Guid.NewGuid().ToString("N"));
 
-    public Task PutAsync(string path, Stream content, Visibility visibility = Visibility.Private,
-        CancellationToken cancellationToken = default) =>
-        backend.PutAsync(Validate(path), content, visibility, cancellationToken);
+    public async Task PutAsync(string path, Stream content, Visibility visibility = Visibility.Private,
+        CancellationToken cancellationToken = default)
+    {
+        Validate(path);
+        await DriverLifecycle.InitializeAsync(backend, cancellationToken).ConfigureAwait(false);
+        await backend.PutAsync(path, content, visibility, cancellationToken).ConfigureAwait(false);
+    }
 
     public Task<Stream?> GetAsync(string path, CancellationToken cancellationToken = default) =>
-        backend.GetAsync(Validate(path), false, cancellationToken);
+        ReadAsync(Validate(path), false, cancellationToken);
 
-    public Task<bool> ExistsAsync(string path, CancellationToken cancellationToken = default) =>
-        backend.ExistsAsync(Validate(path), cancellationToken);
+    public async Task<bool> ExistsAsync(string path, CancellationToken cancellationToken = default)
+    {
+        Validate(path);
+        await DriverLifecycle.InitializeAsync(backend, cancellationToken).ConfigureAwait(false);
+        return await backend.ExistsAsync(path, cancellationToken).ConfigureAwait(false);
+    }
 
-    public Task<bool> DeleteAsync(string path, CancellationToken cancellationToken = default) =>
-        backend.DeleteAsync(Validate(path), cancellationToken);
+    public async Task<bool> DeleteAsync(string path, CancellationToken cancellationToken = default)
+    {
+        Validate(path);
+        await DriverLifecycle.InitializeAsync(backend, cancellationToken).ConfigureAwait(false);
+        return await backend.DeleteAsync(path, cancellationToken).ConfigureAwait(false);
+    }
 
     public Uri Url(string path) => new(origin, Validate(path));
 
@@ -62,7 +75,13 @@ public sealed class StorageDisk
         }
 
         var path = url.AbsolutePath[origin.AbsolutePath.Length..];
-        return backend.GetAsync(Validate(path), url.Query.Length == 0, cancellationToken);
+        return ReadAsync(Validate(path), url.Query.Length == 0, cancellationToken);
+    }
+
+    private async Task<Stream?> ReadAsync(string path, bool publicOnly, CancellationToken token)
+    {
+        await DriverLifecycle.InitializeAsync(backend, token).ConfigureAwait(false);
+        return await backend.GetAsync(path, publicOnly, token).ConfigureAwait(false);
     }
 
     private bool ValidSignature(Uri url)

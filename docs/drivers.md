@@ -14,7 +14,11 @@ Use `cache.Store("scratch")` and `files.Disk("uploads")` in a service that recei
 Register a custom `ICacheDriver` or `IFilesystemDriver` the same way.
 Use only singleton-safe dependencies in driver constructors.
 The providers call `IInitializable.InitializeAsync` during boot for default drivers that implement it.
-Initialize any additional named driver that requires setup before using it.
+Named drivers initialize on first use through a store or disk.
+Concurrent operations share initialization for each instance.
+A later operation retries a failed or canceled initialization.
+The service container disposes drivers it creates when the application shuts down.
+If you register an existing instance, you own its disposal.
 Each application gets independent in-memory drivers.
 Register `ArrayCache` or `MemoryStorage` under the configured name to replace a default during testing.
 
@@ -30,7 +34,7 @@ Return the stored value for successful reads, writes and removals.
 Return null for misses, failed conditional operations and clears.
 Implement `add`, `increment` and owner-checked `release` atomically.
 
-The cache provider initializes PostgreSQL when `database` is the default store.
+PostgreSQL initializes at boot when `database` is the default store and on first use otherwise.
 PostgreSQL stores values and leases in the unlogged `framework.cache_entries` table.
 Schedule `PruneAsync(now)` to reclaim expired rows across scopes.
 The `redis` store requires Redis 7.4 or newer with hash field expiration and scripting.
@@ -80,12 +84,13 @@ Never expose the unrestricted `GetAsync` method through the public route.
 
 ## Readiness
 
-The `filesystem` check probes only the default disk and requests cancellation after five seconds.
+The `cache` and `filesystem` checks probe only the default store and disk.
+Each requests cancellation after five seconds.
 Local storage checks that its root exists and is not a link.
 It does not create temporary files or test write permissions.
 Azure checks whether the container exists.
 Custom drivers can implement `IHealthCheck` to participate.
-Drivers without a probe pass readiness when they resolve successfully.
+Drivers without a probe pass readiness after successful resolution and initialization.
 
 ## Fakes
 

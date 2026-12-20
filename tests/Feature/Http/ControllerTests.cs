@@ -113,11 +113,45 @@ public sealed class ControllerTests
         Assert.Equal(response.Headers.GetValues("X-Request-Id").Single(), body["request_id"]?.GetValue<string>());
     }
 
+    [Fact]
+    public async Task ValidatorsResolveDependenciesInTheRequestScope()
+    {
+        var requests = new List<ScopeProbe>();
+        await using var app = TestApi.Create(new ApplicationBuilderOptions
+        {
+            OpenApi = TestRoutes.Settings,
+            Services = services =>
+            {
+                TestRoutes.Controllers(typeof(ProbeController))(services);
+                services.AddSingleton(System.Threading.Channels.Channel.CreateUnbounded<ScopeProbe>());
+                services.AddScoped<ScopeProbe>();
+                services.AddScoped<IValidator<ProbeInput>>(provider =>
+                {
+                    var scope = provider.GetRequiredService<ScopeProbe>();
+                    var validator = new InlineValidator<ProbeInput>();
+                    validator.RuleFor(input => input.ItemId).Custom((_, _) => requests.Add(scope));
+                    return validator;
+                });
+            },
+        }, "Development");
+        using var api = await app.StartClientAsync();
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            using var response = await api.SendJsonAsync(HttpMethod.Post, "/probe/1", """{"item_id":2}""");
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        }
+        Assert.Equal(4, requests.Count);
+        Assert.Same(requests[0], requests[1]);
+        Assert.NotSame(requests[0], requests[2]);
+        Assert.Same(requests[2], requests[3]);
+    }
+
     private static WebApplication Create(bool register = true) => TestApi.Create(new ApplicationBuilderOptions
     {
+        OpenApi = TestRoutes.Settings,
         Services = services =>
         {
-            services.AddControllers().AddApplicationPart(typeof(ProbeController).Assembly);
+            TestRoutes.Controllers(typeof(ProbeController))(services);
             if (register)
             {
                 var validator = new InlineValidator<ProbeInput>();

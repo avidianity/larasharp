@@ -27,6 +27,7 @@ public static class HttpKernel
         });
         app.UseStatusCodePages(context => renderer.WriteStatusAsync(context.HttpContext));
         app.UseRouting();
+        setup.Middleware?.Invoke(app);
         app.UseMiddleware<ThrottleMiddleware>();
         if (bind is not null)
             app.Use((context, next) => bind(context.RequestServices, () => next(context)));

@@ -36,13 +36,15 @@ Both defaults are intended for local testing and do not deliver external message
 
 
 Set `CACHE_STORE` to `array`, `null`, `database` or `redis`.
-The database store initializes its cache table on startup.
+The database store initializes its cache table at startup when selected as the default.
+With another default, it initializes on first use through `CacheManager.Store("database")`.
 Supply a StackExchange.Redis configuration string in `REDIS_CONNECTION` for Redis.
 Set `FILESYSTEM_DISK` to `local`, `array` or `azure`.
 Local files live under `storage/app`.
 For Azure, configure `AZURE_STORAGE_CONNECTION` and `AZURE_STORAGE_CONTAINER` with a private container.
 
 Set `FILESYSTEM_URL` to the public HTTPS directory served by your own download controller.
+Match the route prefix and include a trailing slash, for example `https://example.org/private/downloads/`.
 Terminate TLS at the server or a trusted reverse proxy.
 Keep query strings out of proxy access logs.
 Use a distinct `FILESYSTEM_KEY` for each disk and environment.
@@ -53,5 +55,7 @@ Unsigned requests can read only public files.
 
 Resolve `Clock`, `Log`, `CacheStore` and `StorageDisk` within a request or dependency injection scope.
 The host shares backends, log files and telemetry across requests.
-Completed requests log the status code without the URL or request body.
+Completed requests log the status code as a string in `Context.status` without the URL or request body.
+Use severity names such as `info` or `warning` for `LOG_LEVEL` and channel overrides.
+Numeric levels are invalid.
 Use `LOG_CHANNEL=otel` to export logs and `OTEL_ENABLED=true` to export traces and metrics.

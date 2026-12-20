@@ -18,7 +18,7 @@ public sealed class ContractTests
     [Fact]
     public async Task TheSnapshotMatchesTheProductionRoutes()
     {
-        await using var app = Application.Create(["--Logging:LogLevel:Default=Warning"]);
+        await using var app = Application.CreateContract();
         var generated = await Contract.GenerateAsync(app.Services, TestApi.Cancellation);
         var snapshot = Contract.Read(Path.Combine(AppContext.BaseDirectory, Contract.SnapshotPath));
         Assert.True(JsonNode.DeepEquals(snapshot, generated), "Run contract:generate. Generated:\n" + Contract.Serialize(generated));
@@ -114,7 +114,7 @@ public sealed class ContractTests
             Assert.Equal(version, (await TestApi.ReadAsync(health))["version"]?.GetValue<string>());
             Assert.Equal(version, document.Headers.GetValues("Larasharp-Version").Single());
             Assert.Equal(version, published["info"]?[Contract.BuildVersionExtension]?.GetValue<string>());
-            Assert.Equal(Larasharp.App.Config.OpenApiConfig.Document.Version, published["info"]?["version"]?.GetValue<string>());
+            Assert.Equal(TestRoutes.Settings.Version, published["info"]?["version"]?.GetValue<string>());
             Assert.NotNull(published["paths"]?["/v1/test-widgets"]);
             Assert.Equal(published.ToJsonString(), (await TestApi.ReadAsync(again)).ToJsonString());
         }

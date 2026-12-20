@@ -1,4 +1,6 @@
 using Larasharp.Framework.Http.Exceptions;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace Larasharp.Framework.Http.Idempotency;
 
@@ -16,6 +18,7 @@ internal static class IdempotentResponse
         using var buffer = new MemoryStream();
         context.Response.Body = buffer;
         var completed = false;
+        var frameworkError = false;
         try
         {
             await next(context).ConfigureAwait(false);
@@ -23,6 +26,7 @@ internal static class IdempotentResponse
         }
         catch (HttpException error) when (error.Status != StatusCodes.Status422UnprocessableEntity)
         {
+            frameworkError = true;
             await context.RequestServices.GetRequiredService<ErrorRenderer>().WriteAsync(context, error).ConfigureAwait(false);
             completed = true;
         }
@@ -31,7 +35,7 @@ internal static class IdempotentResponse
             context.Response.Body = original;
             if (!completed)
             {
-                store.Release(owner);
+                await store.ReleaseAsync(owner).ConfigureAwait(false);
             }
         }
 
@@ -39,8 +43,8 @@ internal static class IdempotentResponse
             context.Response.StatusCode,
             context.Response.ContentType,
             context.Response.Headers.Location.ToString() is { Length: > 0 } location ? location : null,
-            buffer.ToArray());
-        store.Complete(owner, response);
+            buffer.ToArray(), frameworkError);
+        await store.CompleteAsync(owner, response).ConfigureAwait(false);
         await original.WriteAsync(response.Body, context.RequestAborted).ConfigureAwait(false);
     }
 
@@ -56,6 +60,12 @@ internal static class IdempotentResponse
         if (replayed)
         {
             context.Response.Headers[ReplayedHeader] = "true";
+            if (response.FrameworkError)
+            {
+                var error = JsonNode.Parse(response.Body)!.AsObject();
+                error["request_id"] = context.TraceIdentifier;
+                return JsonSerializer.SerializeAsync(context.Response.Body, error, cancellationToken: context.RequestAborted);
+            }
         }
 
         return context.Response.Body.WriteAsync(response.Body, context.RequestAborted).AsTask();

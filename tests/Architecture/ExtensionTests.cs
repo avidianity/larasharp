@@ -75,7 +75,10 @@ public sealed class ExtensionTests
     {
         Assert.True(type.IsAssignableTo(typeof(ICommand)), type.FullName);
         if (!type.IsAssignableTo(typeof(Larasharp.App.Console.Commands.RuntimeCommand)))
-            Assert.NotNull(type.GetConstructor(Type.EmptyTypes));
+        {
+            Assert.True(type.IsDefined(typeof(CommandSignatureAttribute), inherit: false), type.FullName);
+            Assert.Single(type.GetConstructors());
+        }
     }
 
     private static void CheckExtension(Type type, Type contract)

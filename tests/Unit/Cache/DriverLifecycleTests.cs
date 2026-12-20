@@ -1,0 +1,70 @@
+using Larasharp.Framework.Cache;
+using Larasharp.Framework.Foundation.Contracts;
+using Larasharp.Tests.Support.Core;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Xunit;
+
+namespace Larasharp.Tests.Unit.Cache;
+
+public sealed class DriverLifecycleTests
+{
+    [Fact]
+    public async Task BootAndReadinessUseOnlyDefaultAndConcurrentScopesShareNamedSetup()
+    {
+        using var fixture = new Fixture();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton(fixture.Config);
+        services.AddSingleton(fixture.Clock);
+        var module = new CacheServiceProvider();
+        module.Register(services);
+        services.AddCacheDriver<Probe>(fixture.Config.Cache.Store);
+        services.AddKeyedSingleton<ICacheDriver>("secondary", (_, _) => new Probe());
+        var token = TestContext.Current.CancellationToken;
+        Probe secondary;
+        using (var provider = services.BuildServiceProvider())
+        {
+            var primary = (Probe)provider.GetRequiredKeyedService<ICacheDriver>(fixture.Config.Cache.Store);
+            secondary = (Probe)provider.GetRequiredKeyedService<ICacheDriver>("secondary");
+            primary.Ready.SetResult();
+            await module.BootAsync(provider, token);
+            Assert.Equal(1, primary.Calls);
+            var report = await provider.GetRequiredService<HealthCheckService>().CheckHealthAsync(token);
+            Assert.Equal(HealthStatus.Unhealthy, report.Entries["cache"].Status);
+            Assert.Equal(1, primary.Calls);
+            Assert.Equal(0, secondary.Calls);
+            using var first = provider.CreateScope();
+            using var second = provider.CreateScope();
+            var read = first.ServiceProvider.GetRequiredService<CacheManager>().Store("secondary").GetAsync("key");
+            var other = second.ServiceProvider.GetRequiredService<CacheManager>().Store("secondary").GetAsync("key");
+            Assert.False(read.IsCompleted);
+            Assert.False(other.IsCompleted);
+            secondary.Ready.SetResult();
+            Assert.Equal("ok", await read.ConfigureAwait(true));
+            Assert.Equal("ok", await other.ConfigureAwait(true));
+            Assert.Equal(1, secondary.Calls);
+            Assert.Equal(0, secondary.Disposals);
+        }
+        Assert.Equal(1, secondary.Disposals);
+    }
+
+    private sealed class Probe : ICacheDriver, IInitializable, IHealthCheck, IDisposable
+    {
+        internal TaskCompletionSource Ready { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal int Calls { get; private set; }
+        internal int Disposals { get; private set; }
+
+        public Task InitializeAsync(CancellationToken cancellationToken)
+        {
+            Calls++;
+            return Ready.Task.WaitAsync(cancellationToken);
+        }
+
+        public Task<string?> ExecuteAsync(CacheOperation operation) => Task.FromResult<string?>("ok");
+
+        public Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default) =>
+            Task.FromResult(HealthCheckResult.Unhealthy());
+
+        public void Dispose() => Disposals++;
+    }
+}

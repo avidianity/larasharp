@@ -3,11 +3,9 @@ using Larasharp.Framework.Console.Contracts;
 
 namespace Larasharp.App.Console.Commands;
 
-internal sealed class {{name}}Command : ICommand
+[CommandSignature("app:{{nameSlug}}", nameof({{name}}Command))]
+internal sealed class {{name}}Command(TimeProvider clock) : ICommand
 {
-    public string Signature => "app:{{nameSlug}}";
-    public string Description => nameof({{name}}Command);
-
     public Task HandleAsync(Arguments arguments, TextWriter output, CancellationToken cancellationToken) =>
-        output.WriteLineAsync(Signature.AsMemory(), cancellationToken);
+        output.WriteLineAsync(clock.GetUtcNow().ToString("O", System.Globalization.CultureInfo.InvariantCulture).AsMemory(), cancellationToken);
 }

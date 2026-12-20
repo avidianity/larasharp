@@ -7,10 +7,10 @@ var sandbox = Directory.CreateTempSubdirectory("Template checks ");
 try
 {
     Run(root, 0, "new", "install", root);
-    foreach (var name in new[] { "Cedar", "Harbor" })
+    foreach (var (input, name) in new[] { ("Cedar", "Cedar"), ("Harbor-App", "HarborApp") })
     {
         var folder = Path.Combine(sandbox.FullName, name);
-        Run(root, 0, "new", "larasharp", "-n", name, "-o", folder, "--no-update-check");
+        Run(root, 0, "new", "larasharp", "-n", input, "-o", folder, "--no-update-check");
         CheckFiles(folder, name);
         WriteEmptyHostTest(folder, name);
         Run(folder, 0, "restore", "--locked-mode");
@@ -156,8 +156,16 @@ static void CheckControllerContract(string folder)
     using var document = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(path));
     var paths = document.RootElement.GetProperty("paths");
     var route = paths.EnumerateObject().Single();
-    if (route.Name != "/demo/read-item/{id}" || !route.Value.TryGetProperty("get", out _))
+    if (route.Name != "/demo/read-item/{id}" || route.Value.EnumerateObject().Single().Name != "get")
         throw new InvalidDataException("Expected only the generated controller action in OpenAPI.");
+    var action = route.Value.GetProperty("get");
+    var parameter = action.GetProperty("parameters").EnumerateArray().Single();
+    if (parameter.GetProperty("name").GetString() != "id" || parameter.GetProperty("in").GetString() != "path"
+        || !parameter.GetProperty("required").GetBoolean() || parameter.GetProperty("schema").GetProperty("format").GetString() != "uuid")
+        throw new InvalidDataException("The controller requires a UUID path parameter named id.");
+    var responses = action.GetProperty("responses").EnumerateObject().Select(response => response.Name).Order();
+    if (!responses.SequenceEqual(["422", "501"]))
+        throw new InvalidDataException("Expected the validation and placeholder response status codes.");
 }
 
 static void CheckExtensions(string folder)

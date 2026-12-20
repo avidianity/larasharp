@@ -1,5 +1,4 @@
 using Larasharp.Framework.Telemetry;
-using Larasharp.Framework.Config;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Logging;
 using Larasharp.Tests.Support.Core;
@@ -26,6 +25,8 @@ public sealed class LoggingTests
         var log = fixture.CreateLog();
         var token = TestContext.Current.CancellationToken;
         log.ShareContext("tenant", "shared");
+        log.WithStatus(201);
+        log.WithContext("unknown", 201);
         log.WithContext("operation", "local");
         log.WithContext("credential", fixture.Config.Database.Password);
         log.WithContext("requestBody", "payload");
@@ -35,6 +36,8 @@ public sealed class LoggingTests
         var lines = await File.ReadAllLinesAsync(path, token);
         Assert.Equal(7, lines.Length);
         Assert.Contains(trace.TraceId.ToString(), lines[0], StringComparison.Ordinal);
+        Assert.Contains("\"status\":\"201\"", lines[0], StringComparison.Ordinal);
+        Assert.Contains("\"unknown\":\"***\"", lines[0], StringComparison.Ordinal);
         Assert.Contains("caller", lines[0], StringComparison.Ordinal);
         Assert.Contains("local", lines[0], StringComparison.Ordinal);
         Assert.DoesNotContain("payload", lines[0], StringComparison.Ordinal);

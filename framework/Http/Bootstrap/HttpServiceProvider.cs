@@ -6,6 +6,7 @@ using Larasharp.Framework.Http.Middleware;
 using Larasharp.Framework.Validation;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.Options;
 
@@ -18,7 +19,12 @@ public sealed class HttpServiceProvider(Action<HttpOptions>? configure) : IServi
         services.AddOptions<HttpOptions>().Configure(options => configure?.Invoke(options));
         services.ConfigureHttpJsonOptions(options => HttpKernel.Json(options.SerializerOptions));
         services.AddControllers()
-            .ConfigureApplicationPartManager(manager => manager.FeatureProviders.Add(new InternalControllerFeatureProvider()))
+            .ConfigureApplicationPartManager(manager =>
+            {
+                var defaults = manager.FeatureProviders.Single(provider => provider.GetType() == typeof(ControllerFeatureProvider));
+                manager.FeatureProviders.Remove(defaults);
+                manager.FeatureProviders.Add(new InternalControllerFeatureProvider());
+            })
             .AddJsonOptions(options =>
             {
                 HttpKernel.Json(options.JsonSerializerOptions);

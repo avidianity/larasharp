@@ -25,7 +25,7 @@ internal static class Checks
     private static void CheckRepository(string root)
     {
         var repo = new Repository(root);
-        repo.Git("init", "-b", "develop");
+        repo.Git("init", "-b", "main");
         repo.Git("config", "user.name", "Release Test");
         repo.Git("config", "user.email", "test@example.invalid");
         repo.Git("config", "commit.gpgSign", "false");
@@ -63,7 +63,7 @@ internal static class Checks
         Commit("fix(parser): accept input", "return 0; // fixed");
         var fix = repo.Git("rev-parse", "HEAD");
         Reject(() => repo.Patch(fix, "v1.2.3"), "git merge-base failed");
-        repo.Git("branch", "-f", "develop", fix);
+        repo.Git("branch", "-f", "main", fix);
         Equal("v1.2.4", repo.Patch(fix, "v1.2.3"));
         Reject(() => repo.Patch(fix, "v1.2.3"), "Supply the latest tag");
         Equal(repo.Git("rev-parse", "v1.2.3"), repo.Git("rev-parse", "v1.2.4^"));
