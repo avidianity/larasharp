@@ -116,4 +116,65 @@ public sealed class FailureRecoveryTests
         await using (command.ConfigureAwait(true))
             await command.ExecuteNonQueryAsync(Token).ConfigureAwait(true);
     }
+
+    [Fact]
+    public Task RecoversBeforeThrowingFailureHook() => Harness.QueueAsync(Harness.Sync, async (harness, queue) =>
+    {
+        var job = new ControlJob { FailItself = true, FailureKey = "failure" };
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => queue.ChainAsync(
+            [job, new RecordJob { Name = "never" }], new DispatchOptions(), new RecordJob { Name = "caught" }, Token)).ConfigureAwait(true);
+        Assert.Equal("hook failed", error.Message);
+        Assert.Equal(["control:1", "caught:1"], harness.Journal.Entries);
+        Assert.True(await queue.DispatchAsync(new ControlJob { FailureKey = job.FailureKey }, Token).ConfigureAwait(true));
+    });
+
+    [Fact]
+    public Task RejectsSyncRelease() => Harness.QueueAsync(Harness.Sync, async (harness, queue) =>
+    {
+        await Assert.ThrowsAsync<InvalidOperationException>(() => queue.ChainAsync(
+            [new ControlJob { ReleaseOnce = true }, new RecordJob { Name = "never" }], new DispatchOptions(), null, Token)).ConfigureAwait(true);
+        Assert.Equal(["control:1"], harness.Journal.Entries);
+    });
+
+    [Trait("Category", "Integration")]
+    [Theory]
+    [InlineData(Harness.Sync)]
+    [InlineData(Harness.Database)]
+    [InlineData(Harness.Redis)]
+    public Task ChainsIdenticalUniqueJobs(string driver) => Harness.QueueAsync(driver, async (harness, queue) =>
+    {
+        var job = new UniqueJob { Key = "report" };
+        await queue.ChainAsync([job, job, new RecordJob { Name = "last" }], new DispatchOptions(), null, Token).ConfigureAwait(true);
+        if (driver != Harness.Sync)
+            await QueueDriverTests.DrainAsync(new Worker(queue, new WorkerOptions())).ConfigureAwait(true);
+        Assert.Equal(["unique:report", "unique:report", "last:1"], harness.Journal.Entries);
+    });
+
+    [Trait("Category", "Integration")]
+    [Fact]
+    public Task FailsChainWhenSuccessorIsPending() => Harness.QueueAsync(Harness.Database, async (harness, queue) =>
+    {
+        var job = new UniqueJob { Key = "pending" };
+        await queue.ChainAsync([new RecordJob { Name = "first" }, job], new DispatchOptions(),
+            new RecordJob { Name = "caught" }, Token).ConfigureAwait(true);
+        Assert.True(await queue.DispatchAsync(job, Token).ConfigureAwait(true));
+        var worker = new Worker(queue, new WorkerOptions());
+        Assert.Equal(JobOutcome.Failed, await worker.RunNextAsync(Token).ConfigureAwait(true));
+        await QueueDriverTests.DrainAsync(worker).ConfigureAwait(true);
+        Assert.Equal(["first:1", "unique:pending", "caught:1"], harness.Journal.Entries);
+    });
+
+    [Trait("Category", "Integration")]
+    [Fact]
+    public Task FailsReleasedSyncBatch() => Harness.RunAsync(Harness.Sync, async harness =>
+    {
+        var batch = new BatchDispatch("released", [new ControlJob { ReleaseOnce = true }])
+        {
+            Then = new RecordJob { Name = "never" },
+            Catch = new RecordJob { Name = "caught" },
+        };
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            harness.Manager().BatchAsync(batch, new DispatchOptions(), Token)).ConfigureAwait(true);
+        Assert.Equal(["control:1", "caught:1"], harness.Journal.Entries);
+    }, database: true);
 }

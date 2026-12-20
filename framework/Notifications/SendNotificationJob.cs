@@ -20,14 +20,17 @@ public sealed class SendNotificationJob : Job
     public required string Data { get; init; }
 
     /// <inheritdoc />
-    public override Task HandleAsync(JobContext context, CancellationToken cancellationToken)
+    public override async Task HandleAsync(JobContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
         var notification = (Notification)context.Runtime.Registry.Deserialize(Notification, Data);
+        var eligibility = context.Services?.GetService<INotificationEligibility>();
+        if (eligibility is not null && !await eligibility.ShouldSendAsync(Recipient, notification, Channel, cancellationToken).ConfigureAwait(false))
+            return;
         var format = new NotificationFormat(TimeZoneInfo.FindSystemTimeZoneById(Recipient.TimeZone));
         var transport = (INotificationTransport)context.Runtime.Create(typeof(INotificationTransport));
         var channel = ResolveChannel(context.Runtime.Services);
-        return transport.SendAsync(channel.Render(notification, Recipient, format), cancellationToken);
+        await transport.SendAsync(channel.Render(notification, Recipient, format), cancellationToken).ConfigureAwait(false);
     }
 
     private INotificationChannel ResolveChannel(IServiceProvider? services)

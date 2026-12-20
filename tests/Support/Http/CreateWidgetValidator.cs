@@ -12,7 +12,7 @@ internal sealed class CreateWidgetValidator : AbstractValidator<CreateWidget>
         RuleFor(widget => widget.Tags).MaxItems(5);
         RuleForEach(widget => widget.Tags).NotEmpty().MaximumLength(20);
         RuleFor(widget => widget.Parts).MaxItems(10);
-        RuleForEach(widget => widget.Parts).SetValidator(new WidgetPartValidator());
+        RuleForEach(widget => widget.Parts).NotNull().SetValidator(new WidgetPartValidator());
         RuleFor(widget => widget.Code).Matches("^[A-Z]{3}$").MaximumLength(3);
         RuleFor(widget => widget.Notes).MaximumLength(200);
         RuleFor(widget => widget.Notes).NotEmpty().When(widget => widget.Quantity > 100);

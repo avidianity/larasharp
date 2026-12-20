@@ -17,33 +17,32 @@ internal static class IdempotentResponse
         var original = context.Response.Body;
         using var buffer = new MemoryStream();
         context.Response.Body = buffer;
-        var completed = false;
         var frameworkError = false;
         try
         {
             await next(context).ConfigureAwait(false);
-            completed = true;
         }
-        catch (HttpException error) when (error.Status != StatusCodes.Status422UnprocessableEntity)
+        catch (HttpException error) when (error.Status == StatusCodes.Status422UnprocessableEntity)
+        {
+            await store.ReleaseAsync(owner).ConfigureAwait(false);
+            throw;
+        }
+        catch (HttpException error)
         {
             frameworkError = true;
             await context.RequestServices.GetRequiredService<ErrorRenderer>().WriteAsync(context, error).ConfigureAwait(false);
-            completed = true;
         }
         finally
         {
             context.Response.Body = original;
-            if (!completed)
-            {
-                await store.ReleaseAsync(owner).ConfigureAwait(false);
-            }
         }
 
         var response = new StoredResponse(
             context.Response.StatusCode,
             context.Response.ContentType,
             context.Response.Headers.Location.ToString() is { Length: > 0 } location ? location : null,
-            buffer.ToArray(), frameworkError);
+            buffer.ToArray(), frameworkError,
+            context.Response.Headers.RetryAfter.ToString() is { Length: > 0 } retry ? retry : null);
         await store.CompleteAsync(owner, response).ConfigureAwait(false);
         await original.WriteAsync(response.Body, context.RequestAborted).ConfigureAwait(false);
     }
@@ -56,6 +55,9 @@ internal static class IdempotentResponse
         {
             context.Response.Headers.Location = response.Location;
         }
+
+        if (response.RetryAfter is not null)
+            context.Response.Headers.RetryAfter = response.RetryAfter;
 
         if (replayed)
         {

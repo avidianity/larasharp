@@ -19,7 +19,16 @@ public sealed class ProviderRegistry
         {
             if (!registered.Add(module.GetType()))
                 throw new InvalidOperationException($"Duplicate provider: {module.GetType().FullName}");
-            module.Register(services);
+            try
+            {
+                module.Register(services);
+            }
+            catch
+            {
+                // The provider may already have changed the service collection.
+                sealedRegistry = true;
+                throw;
+            }
             providers.Add(module);
         }
     }

@@ -54,6 +54,9 @@ jobs:
             python -B tools/services.py python -B tools/factory/gate.py verify
           fi
 
+      - name: Check application and framework coverage
+        run: python -B tools/coverage.py
+
   image:
     needs: [template, full]
     runs-on: ubuntu-latest

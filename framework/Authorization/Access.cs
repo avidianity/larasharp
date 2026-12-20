@@ -2,40 +2,20 @@ using Larasharp.Framework.Authorization.Contracts;
 
 namespace Larasharp.Framework.Authorization;
 
-public sealed class Access
+public sealed class Access(AccessActor actor, IGrants grants, IServiceProvider services)
 {
-    private readonly AccessActor actor;
-    private readonly IGrants grants;
-    private readonly IServiceProvider? services;
-    private readonly IEnumerable<string>? permissions;
+    private readonly AccessActor actor = actor ?? throw new ArgumentNullException(nameof(actor));
+    private readonly IGrants grants = grants ?? throw new ArgumentNullException(nameof(grants));
+    private readonly IServiceProvider services = services ?? throw new ArgumentNullException(nameof(services));
 
-    public Access(AccessActor actor, IGrants grants, IServiceProvider services)
-    {
-        this.actor = actor ?? throw new ArgumentNullException(nameof(actor));
-        this.grants = grants ?? throw new ArgumentNullException(nameof(grants));
-        this.services = services ?? throw new ArgumentNullException(nameof(services));
-    }
-
-    public ValueTask DemandAsync<T>(string permission, T resource, CancellationToken cancellationToken = default)
-        where T : notnull => CheckAsync(permission, resource, services?.GetKeyedService<IPolicy<T>>(permission), cancellationToken);
-
-    private async ValueTask CheckAsync<T>(string permission, T resource, IPolicy<T>? policy, CancellationToken cancellationToken)
+    public async ValueTask DemandAsync<T>(string permission, T resource, CancellationToken cancellationToken = default)
         where T : notnull
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(permission);
         ArgumentNullException.ThrowIfNull(resource);
+        var policy = services.GetKeyedService<IPolicy<T>>(permission);
         if (policy is null || !await grants.AllowsAsync(actor, permission, cancellationToken).ConfigureAwait(false)
             || !policy.Allows(actor, resource))
             throw new UnauthorizedAccessException();
     }
-
-    internal Access(AccessActor actor, IGrants grants, IEnumerable<string> permissions)
-    {
-        this.actor = actor ?? throw new ArgumentNullException(nameof(actor));
-        this.grants = grants;
-        this.permissions = permissions;
-    }
-
-    internal ValueTask DemandAsync<T>(string permission, T resource, IPolicy<T> policy, CancellationToken cancellationToken)
-        where T : notnull => CheckAsync(permission, resource,
-            permissions?.Contains(permission, StringComparer.Ordinal) == true ? policy : null, cancellationToken);
 }

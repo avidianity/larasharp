@@ -14,6 +14,7 @@ public sealed class ContractComparisonTests
     public static TheoryData<string, string> Additions => new()
     {
         { "paths|/v1/items/{item}", """{"delete":{"responses":{"204":{"description":"Deleted"}}}}""" },
+        { "paths|/v1/items/{item}|get|responses|200|content", """{"text/plain":{"schema":{"type":"string"}}}""" },
         { Input, """{"note":{"type":"string","maxLength":200}}""" },
         { Output, """{"note":{"type":"string"}}""" },
         { Input + "|name", """{"maxLength":80}""" },
@@ -24,6 +25,8 @@ public sealed class ContractComparisonTests
     public static TheoryData<string, string, string, string> Breaks => new()
     {
         { "paths|/v1/items", """{"post":null}""", "POST /v1/items", ContractIssueKinds.Removed },
+        { "paths|/v1/items/{item}|get|responses|200", """{"content":null}""", "GET /v1/items/{item} response 200 application/json", ContractIssueKinds.Removed },
+        { "paths|/v1/items/{item}|get|responses|200|content|application/json", """{"schema":null}""", "GET /v1/items/{item} response 200", ContractIssueKinds.Removed },
         { Output, """{"name":null,"title":{"type":"string"}}""", "GET /v1/items/{item} response 200.name", ContractIssueKinds.Removed },
         { Input, """{"name":null,"title":{"type":"string","maxLength":50}}""", "POST /v1/items body.name", ContractIssueKinds.Removed },
         { Output + "|id", """{"type":"string","format":null}""", "GET /v1/items/{item} response 200.id", ContractIssueKinds.TypeChanged },
@@ -36,6 +39,16 @@ public sealed class ContractComparisonTests
         { "components|schemas|ItemInput", """{"required":["name","count"]}""", "POST /v1/items body.count", ContractIssueKinds.NewlyRequired },
         { "components|schemas|Item", """{"required":["id"]}""", "POST /v1/items response 201.name", ContractIssueKinds.NoLongerReturned },
     };
+
+    [Theory]
+    [InlineData("""{"required":false}""")]
+    [InlineData("""{"required":false,"content":null}""")]
+    public void RequiringAnExistingBodyBreaksClients(string patch)
+    {
+        var optional = Patched("paths|/v1/items|post|requestBody", patch);
+        Assert.Contains(new ContractIssue("POST /v1/items body", ContractIssueKinds.NewlyRequired),
+            ContractComparison.Compare(optional, Fixture()));
+    }
 
     [Fact]
     public void TheFixtureIsCompatibleWithItselfAndBounded()

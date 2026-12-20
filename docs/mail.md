@@ -47,3 +47,22 @@ Supply the corresponding settings even when another mailer is the default.
 Register custom transports with `services.AddKeyedSingleton<IMailTransport, ExampleTransport>("example")`.
 Use `MailFake` to intercept both direct mail and mail notifications in tests.
 Selecting the array notification transport alone does not prevent external mail delivery.
+
+## Testing named mailers
+
+Call `var fake = MailFake.Register(services);` after registering all transports and before building the service provider.
+This replaces the default mailer and every registered named mailer, including custom transports.
+Inspect `fake.Sent` for all messages or `fake.SentVia("smtp")` for explicit sends through the named transport.
+Registering only an unkeyed `IMailTransport` leaves named mailers live.
+
+## Submission events
+
+The built-in mailers registered by the provider dispatch `MailSending` before submission.
+An inline `IListener<MailSending>` can inspect `value.Email` and call `value.Cancel()` to skip submission.
+Only a successful submission raises `MailSent`.
+These events contain private message data and cannot use queued listeners.
+A listener exception propagates to the caller, including after submission.
+Avoid retrying accepted mail if a `MailSent` listener fails.
+The mail fake captures messages without running transport listeners.
+
+See [notification delivery checks](delivery-checks.md) for worker eligibility and queued assertions.

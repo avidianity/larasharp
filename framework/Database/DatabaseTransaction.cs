@@ -33,7 +33,7 @@ public sealed class DatabaseTransaction
 
     /// <summary>
     /// Runs work in a transaction, commits it, then runs after-commit callbacks.
-    /// An exception during work rolls back and runs rollback callbacks. A nested call joins the outer transaction.
+    /// An exception during work rolls back and runs rollback callbacks. Nested calls on the same source use savepoints.
     /// Callback errors propagate after all callbacks have run. A committed transaction stays committed.
     /// </summary>
     /// <param name="dataSource">The database.</param>
@@ -46,7 +46,7 @@ public sealed class DatabaseTransaction
         ArgumentNullException.ThrowIfNull(work);
         if (Current is { } outer && ReferenceEquals(outer.DataSource, dataSource))
         {
-            await work(outer).ConfigureAwait(false);
+            await outer.NestedAsync(work, cancellationToken).ConfigureAwait(false);
             return;
         }
         var connection = await dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
@@ -65,6 +65,29 @@ public sealed class DatabaseTransaction
     /// <summary>Registers a callback that runs after a rollback.</summary>
     /// <param name="callback">The callback.</param>
     public void AfterRollback(Func<CancellationToken, Task> callback) => rolledBack.Add(callback);
+
+    private async Task NestedAsync(Func<DatabaseTransaction, Task> work, CancellationToken cancellationToken)
+    {
+        var name = $"nested_{Guid.NewGuid():N}";
+        var commitStart = committed.Count;
+        var rollbackStart = rolledBack.Count;
+        await Transaction.SaveAsync(name, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await work(this).ConfigureAwait(false);
+            await Transaction.ReleaseAsync(name, cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            await Transaction.RollbackAsync(name, CancellationToken.None).ConfigureAwait(false);
+            await Transaction.ReleaseAsync(name, CancellationToken.None).ConfigureAwait(false);
+            var callbacks = rolledBack[rollbackStart..];
+            committed.RemoveRange(commitStart, committed.Count - commitStart);
+            rolledBack.RemoveRange(rollbackStart, callbacks.Count);
+            await RunAllAsync(callbacks, CancellationToken.None).ConfigureAwait(false);
+            throw;
+        }
+    }
 
     private async Task CompleteAsync(Func<DatabaseTransaction, Task> work, CancellationToken cancellationToken)
     {

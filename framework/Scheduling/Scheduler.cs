@@ -29,7 +29,18 @@ public sealed class Scheduler(Schedule schedule, QueueManager queue)
         var runs = new List<ScheduleRun>();
         foreach (var job in schedule.Jobs.Where(job => job.Expression.IsDue(minute)))
         {
-            var run = await RunOneAsync(job, minute, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            ScheduleRun run;
+            try
+            {
+                run = await RunOneAsync(job, minute, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException && !cancellationToken.IsCancellationRequested)
+            {
+                JobsLog.ScheduleFailed(queue.Runtime.Logger, job.Name, minute, exception);
+                runs.Add(new ScheduleRun(job.Name, minute, false, "dispatch failed"));
+                continue;
+            }
             if (run.Dispatched)
                 JobsLog.Scheduled(queue.Runtime.Logger, run.Name, minute);
             else
@@ -78,9 +89,16 @@ public sealed class Scheduler(Schedule schedule, QueueManager queue)
                 return new ScheduleRun(job.Name, minute, false, "previous run still going");
             payload = payload with { Overlap = overlap };
         }
-        var dispatched = await queue.SendAsync(payload, connection, job.Options, cancellationToken).ConfigureAwait(false);
-        if (!dispatched && payload.Overlap is { } held)
-            await atomics.UnlockAsync(held.Key, held.Owner, cancellationToken).ConfigureAwait(false);
+        var dispatched = false;
+        try
+        {
+            dispatched = await queue.SendAsync(payload, connection, job.Options, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (!dispatched && payload.Overlap is { } held)
+                await atomics.UnlockAsync(held.Key, held.Owner, CancellationToken.None).ConfigureAwait(false);
+        }
         return new ScheduleRun(job.Name, minute, dispatched, dispatched ? "" : "unique job pending");
     }
 }

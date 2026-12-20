@@ -17,11 +17,21 @@ Use `ServiceScope.Services` for typed access within a bound request, console com
 Scope exit invalidates captured bindings and restores the previous scope.
 Await all work before leaving a scope and let the host dispose the services it owns.
 
-Construct `Access` with the authenticated `Actor` or an explicit `SystemActor`, grant source and known permissions.
-Call `DemandAsync(permission, resource, policy, cancellationToken)` before accessing a resource.
+Register a policy for each resource type and operation with `services.AddKeyedScoped<IPolicy<Document>, ReadDocument>("read")`.
+Construct `Access` with the authenticated `Actor` or an explicit `SystemActor`, the grant source and the current scoped service provider.
+Call `await access.DemandAsync("read", document, cancellationToken)` before accessing the resource.
+A missing policy denies access even when the actor has the grant.
 Both actors require grants and a matching policy.
 Use `Setting<T>` to declare a name, default and permitted values.
 Validate values when loading or changing them.
+
+## Frozen time
+
+Call `clock.Freeze(instant)` before creating test timers.
+Use `clock.Advance(duration)` to complete delays and run periodic callbacks due through the new instant.
+Pass the same clock to delays and cancellation sources.
+`clock.Resume()` moves pending timers back to real time.
+Existing real-time timers keep running when the clock freezes.
 
 ## Diagnostics
 

@@ -17,6 +17,36 @@ public sealed class NotificationTests
     private static CancellationToken Token => Harness.Token;
 
     [Fact]
+    public Task RevokesMailAfterDispatchAndKeepsText() => Harness.RunAsync(Harness.Memory, async harness =>
+    {
+        var recipient = new Recipient("buyer") { Email = "buyer@example.test", Phone = "+15550100" };
+        var fake = new NotificationFake();
+        var eligibility = new Preferences();
+        harness.Register(typeof(INotificationTransport), fake);
+        harness.Register(typeof(INotificationEligibility), eligibility);
+        var queued = new QueueFake(JobDiscovery.Discover(typeof(Harness).Assembly));
+        var queue = harness.Manager(queued);
+        await new Notifier(queue, new DispatchOptions()).SendAsync(recipient, new InvoiceReady { DueAt = Due }, Token).ConfigureAwait(true);
+        queued.AssertNotificationQueued<InvoiceReady>(recipient, Notification.Mail);
+        queued.AssertNotificationQueued<InvoiceReady>(recipient, Notification.Text);
+        Assert.Throws<InvalidOperationException>(() => queued.AssertNotificationQueued<InvoiceReady>(recipient, "missing"));
+        fake.AssertNothingSent();
+
+        eligibility.MailEnabled = false;
+        foreach (var payload in queued.Payloads)
+            await queue.Runner.RunSyncAsync(payload, queue.Connection("sync"), Token).ConfigureAwait(true);
+        Assert.Equal(Notification.Text, Assert.Single(fake.SentTo<InvoiceReady>(recipient)).Channel);
+    });
+
+    private sealed class Preferences : INotificationEligibility
+    {
+        public bool MailEnabled { get; set; } = true;
+
+        public Task<bool> ShouldSendAsync(Recipient recipient, Notification notification, string channel, CancellationToken cancellationToken) =>
+            Task.FromResult(channel != Notification.Mail || MailEnabled);
+    }
+
+    [Fact]
     public Task QueuesOneJobPerChosenChannel() => Harness.RunAsync(Harness.Memory, async harness =>
     {
         var fake = new QueueFake(JobDiscovery.Discover(typeof(Harness).Assembly));

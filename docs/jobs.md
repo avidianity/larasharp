@@ -81,7 +81,11 @@ await queue.ChainAsync([new Import(), new Reindex()], new DispatchOptions(), onF
 var batchId = await queue.BatchAsync(new BatchDispatch("exports", jobs) { Then = new ExportsDone() }, new DispatchOptions(), token);
 ```
 
-A chain stops at the first job that fails and dispatches its failure job.
+A chain stops at the first job that fails and dispatches its failure job before calling the failed job's hook.
+A completed job releases its unique lock before dispatching the next job.
+If another pending job holds the successor's lock, the chain fails and runs recovery.
+The sync queue treats `context.Release(delay)` as an `InvalidOperationException` because it cannot retry later.
+This stops the chain and counts as a failure in a batch.
 On the `sync` connection, `context.Fail(exception)` runs the failure hooks and rethrows the exception to the caller.
 A batch counts a unique job skipped as a duplicate as complete, even when dispatch waits for commit.
 The original job keeps its lock.
@@ -144,6 +148,8 @@ schedule.Job<PruneOldLogs>().DailyAt("02:00").WithoutOverlapping().OnOneServer()
 
 `Scheduler.RunAsync` is `schedule:run`, `Scheduler.WorkAsync` is `schedule:work`, and `Scheduler.List` is `schedule:list`.
 A due job is pushed onto the queue, so it has retries and the failed-jobs list.
+A failed push releases the overlap and unique locks.
+The scheduler logs the error, reports `dispatch failed` and continues with later due jobs unless shutdown was requested.
 All times are UTC, and `CronExpression` accepts five standard fields.
 
 `WithoutOverlapping` skips a due run until the previous run's job finishes or fails.
@@ -182,7 +188,8 @@ The [mail configuration guide](mail.md) describes each transport.
 Both notification transports forward email to the selected mailer.
 Use `MAIL_MAILER=array` or a fake to prevent real mail delivery in tests.
 Use `ArrayMailTransport.Sent` to inspect email and `ArrayTransport.SentTo<T>(recipient)` to inspect notifications.
-Register a singleton `MailFake` as `IMailTransport` to intercept direct email and mail notifications.
+Call `MailFake.Register(services)` after registering transports to intercept both default and named mailers.
+Use [delivery checks](delivery-checks.md) to verify queued intent separately from transport delivery and enforce channel preferences at execution time.
 Call `AssertSentTo(address)` or `AssertNothingSent()` on the fake.
 To intercept notifications before mail delivery, register a singleton `NotificationFake` as `INotificationTransport`.
 Run the worker or use the sync queue before calling `AssertSentTo<T>(recipient)`.

@@ -16,7 +16,7 @@ internal static class TestRoutes
     internal static Action<IServiceCollection> Controllers(params Type[] controllers) => services =>
     {
         services.AddTransient(provider => new HealthController(provider.GetRequiredService<IOptions<HttpOptions>>()));
-        services.AddTransient(provider => new DownloadController(provider.GetRequiredService<StorageDisk>(), provider.GetRequiredService<ApplicationOptions>()));
+        services.AddTransient(provider => new DownloadController(provider.GetRequiredService<FilesystemManager>(), provider.GetRequiredService<ApplicationOptions>()));
         services.AddTransient(provider => new WidgetsController(provider.GetRequiredService<WidgetStore>()));
         services.AddTransient(provider => new DocumentController(provider.GetRequiredService<Lazy<Task<string>>>()));
         services.AddTransient(provider => new SlowController(provider.GetRequiredService<Func<Task>>()));

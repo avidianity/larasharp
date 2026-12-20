@@ -28,4 +28,11 @@ internal sealed class ControlJob : Job
         if (await context.BatchCancelledAsync(cancellationToken).ConfigureAwait(false))
             journal.Add("batch-cancelled");
     }
+
+    public string? FailureKey { get; init; }
+
+    protected internal override string? UniqueId => FailureKey;
+
+    public override Task FailedAsync(JobContext context, Exception exception, CancellationToken cancellationToken) =>
+        FailureKey is null ? Task.CompletedTask : throw new InvalidOperationException("hook failed");
 }

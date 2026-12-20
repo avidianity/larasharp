@@ -1,4 +1,3 @@
-using Larasharp.App.Bootstrap;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Console;
 
@@ -8,9 +7,7 @@ internal sealed class AboutCommand(string root) : RuntimeCommand("about")
 {
     public override Task HandleAsync(Arguments arguments, TextWriter output, CancellationToken cancellationToken)
     {
-        var options = File.Exists(Path.Combine(root, ".env"))
-            ? EnvironmentFile.Load(root)
-            : ApplicationOptions.LoadLocalDefaults(root);
-        return output.WriteLineAsync($"{options.App.Name} ({options.App.Environment})".AsMemory(), cancellationToken);
+        var options = EnvironmentSelection.Load(root, allowSample: true);
+        return output.WriteLineAsync($"{options.App.Name} ({options.App.Environment}) [{options.FileName}]".AsMemory(), cancellationToken);
     }
 }

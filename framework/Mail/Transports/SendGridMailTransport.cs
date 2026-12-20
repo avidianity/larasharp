@@ -1,4 +1,3 @@
-using Larasharp.Framework.Mail.Contracts;
 using System.Net;
 using System.Net.Http.Headers;
 using Larasharp.Framework.Support;
@@ -6,13 +5,12 @@ using Larasharp.Framework.Support;
 namespace Larasharp.Framework.Mail.Transports;
 
 /// <summary>Submits plain text mail to SendGrid. Configure the client with redirects disabled.</summary>
-public sealed class SendGridMailTransport(HttpClient client, Secret apiKey, string from) : IMailTransport
+public sealed class SendGridMailTransport(HttpClient client, Secret apiKey, string from) : MailTransport
 {
     private static readonly Uri Endpoint = new("https://api.sendgrid.com/v3/mail/send");
 
-    public async Task SendAsync(Email email, CancellationToken cancellationToken)
+    private protected override async Task DeliverAsync(Email email, IServiceProvider? services, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(email);
         using var request = new HttpRequestMessage(HttpMethod.Post, Endpoint);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey.Reveal());
         request.Content = JsonContent.Create(new

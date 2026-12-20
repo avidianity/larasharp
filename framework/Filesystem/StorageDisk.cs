@@ -42,6 +42,36 @@ public sealed class StorageDisk
     public Task<Stream?> GetAsync(string path, CancellationToken cancellationToken = default) =>
         ReadAsync(Validate(path), false, cancellationToken);
 
+    /// <summary>Returns the payload size in bytes, or null when the object is missing.</summary>
+    public async Task<long?> SizeAsync(string path, CancellationToken cancellationToken = default)
+    {
+        using var content = await GetAsync(path, cancellationToken).ConfigureAwait(false);
+        return content?.Length;
+    }
+
+    /// <summary>Copies the payload and its visibility, returning false for a missing source.</summary>
+    public async Task<bool> CopyAsync(string source, string destination, CancellationToken cancellationToken = default)
+    {
+        Validate(source);
+        Validate(destination);
+        if (source == destination)
+            throw new ArgumentException("Choose a different destination.", nameof(destination));
+
+        var accessible = await ReadAsync(source, true, cancellationToken).ConfigureAwait(false);
+        using var content = accessible ?? await GetAsync(source, cancellationToken).ConfigureAwait(false);
+        if (content is null)
+            return false;
+
+        var access = accessible is null ? Visibility.Private : Visibility.Public;
+        await PutAsync(destination, content, access, cancellationToken).ConfigureAwait(false);
+        return true;
+    }
+
+    /// <summary>Copies then deletes. Callers must serialize concurrent writes to the source.</summary>
+    public async Task<bool> MoveAsync(string source, string destination, CancellationToken cancellationToken = default) =>
+        await CopyAsync(source, destination, cancellationToken).ConfigureAwait(false)
+        && await DeleteAsync(source, cancellationToken).ConfigureAwait(false);
+
     public async Task<bool> ExistsAsync(string path, CancellationToken cancellationToken = default)
     {
         Validate(path);
@@ -76,7 +106,9 @@ public sealed class StorageDisk
         }
 
         var path = url.AbsolutePath[origin.AbsolutePath.Length..];
-        return ReadAsync(Validate(path), url.Query.Length == 0, cancellationToken);
+        return path.StartsWith('~', StringComparison.Ordinal)
+            ? Task.FromResult<Stream?>(null)
+            : ReadAsync(Validate(path), url.Query.Length == 0, cancellationToken);
     }
 
     private async Task<Stream?> ReadAsync(string path, bool publicOnly, CancellationToken token)

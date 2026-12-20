@@ -16,6 +16,8 @@ The console host resolves the selected command in its own service scope.
 
 Implement `HandleAsync(Arguments arguments, TextWriter output, CancellationToken cancellationToken)`.
 Read a scalar with `arguments.Get("item")`, check a flag with `arguments.Has("verbose")`, and read repeated values with `arguments.All("tag")`.
+Use `{users*}` for one or more values and `{users?*}` for zero or more.
+Only the final positional argument can repeat.
 Use `{path?}` for an optional trailing argument and `{--limit=}` for an option requiring a value when supplied.
 Use `{--limit=10}` to supply a default.
 Options accept `--tag one` and `--tag=two`.

@@ -5,7 +5,7 @@ namespace Larasharp.App.Config;
 
 internal static class AppConfig
 {
-    internal static ApplicationOptions Load(string root) => ApplicationOptions.Load(Path.Combine(root, ".env"));
+    internal static ApplicationOptions Load(string root) => EnvironmentSelection.Load(root);
 
     internal static void ConfigureHttp(HttpOptions http, ApplicationOptions settings) =>
         http.RateLimits[HttpOptions.DefaultLimiter] = settings.RateLimits.PerMinute;

@@ -36,11 +36,19 @@ Implement `add`, `increment` and owner-checked `release` atomically.
 
 PostgreSQL initializes at boot when `database` is the default store and on first use otherwise.
 PostgreSQL stores values and leases in the unlogged `framework.cache_entries` table.
-Schedule `PruneAsync(now)` to reclaim expired rows across scopes.
+A read removes an expired entry only if it remains expired when the delete runs.
+For keys never read again, schedule `PruneAsync(now)` hourly to reclaim expired rows across scopes.
 The `redis` store requires Redis 7.4 or newer with hash field expiration and scripting.
 It keeps each scope's values and deadlines in the same cluster slot.
 Use synchronized clocks on all clients.
 Redis also expires fields using server time.
+Redis lock acquisition and owner-checked release rely only on server expiration, even when client clocks disagree.
+
+When `REDIS_CONNECTION` is set, inject `StackExchange.Redis.IDatabase` for application keys.
+It prefixes keys with `application:<APP_NAME>:<APP_ENV>:`.
+Choose distinct application names when sharing a Redis database.
+The raw `ConnectionMultiplexer` bypasses this prefix.
+Cache and queue drivers manage their own namespaces.
 
 Use positive millisecond TTLs.
 `IncrementAsync` starts absent counters at one and preserves existing deadlines.
@@ -57,8 +65,12 @@ Keep durable invariants in the system of record.
 
 Construct `StorageDisk` with a backend, a distinct HTTPS directory URL ending in a slash, a random per-disk key of at least 32 bytes and a UTC clock delegate.
 Expose a download controller only for disks your application serves.
-Named disks use separate signing keys.
-Provide a distinct origin and route before serving files from another disk.
+The default disk keeps the configured origin.
+`FilesystemManager` derives separate signing keys and prefixes named disk paths with `~` and the escaped disk name.
+For example, map `/files/~array/{**path}` to `SignedDownload.DownloadAsync(HttpContext, files.Disk("array"), options)`.
+Map `/files/{**path}` to the default disk.
+Only route explicitly allowed names.
+Regenerate existing named disk links after changing routes.
 Custom drivers must enforce `publicOnly` on reads, even when the caller knows a private path.
 Use `GeneratePath` for new objects.
 Paths accept ASCII letters, digits, dots, underscores and hyphens in slash-separated segments.
@@ -66,6 +78,14 @@ Empty segments and dot traversal are invalid.
 Uploads read from the current stream position and leave the input open.
 Dispose returned streams.
 Missing reads return null.
+Built-in disks expose seekable streams that start at payload byte zero.
+`SizeAsync(path)` returns payload bytes or null for a missing object.
+Custom drivers must expose stream length to support this method.
+`CopyAsync(source, destination)` preserves visibility and overwrites the destination.
+`MoveAsync(source, destination)` deletes the source after a successful copy.
+Both return false for a missing source and reject identical paths.
+Moves are not atomic.
+Serialize source writes and handle a failed delete leaving both copies.
 
 Use a private Azure container and supply an authenticated `BlobContainerClient`.
 Keep local roots outside the web root in trusted directories writable only by the application.

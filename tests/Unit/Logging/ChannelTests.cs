@@ -102,6 +102,26 @@ public sealed class ChannelTests
         Assert.Single(custom.Entries);
     }
 
+    [Fact]
+    public async Task MailKeepsCorrelationOnlyInTheCallingScope()
+    {
+        using var fixture = new Fixture();
+        var recorder = new Recorder();
+        using var host = Build(fixture, "LOG_STACK=probe", services => services.AddKeyedSingleton<ILogDriver>("probe", recorder));
+        var mail = host.Services.GetRequiredService<IMailTransport>();
+        var email = new Email("private@example.test", "private subject", "private body");
+        using var scope = host.Services.CreateScope();
+        await Providers.BindAsync(scope.ServiceProvider, () =>
+        {
+            scope.ServiceProvider.GetRequiredService<Log>().ShareContext("operation", "import");
+            return mail.SendAsync(email, Token);
+        });
+        await mail.SendAsync(email, Token);
+        Assert.Contains("import", recorder.Entries[0].Json, StringComparison.Ordinal);
+        Assert.DoesNotContain("import", recorder.Entries[1].Json, StringComparison.Ordinal);
+        Assert.All(recorder.Entries, entry => Assert.DoesNotContain("private", entry.Json, StringComparison.Ordinal));
+    }
+
     private static IHost Build(Fixture fixture, string settings, Action<IServiceCollection>? customize = null)
     {
         File.AppendAllText(fixture.PathName, "\n" + settings);

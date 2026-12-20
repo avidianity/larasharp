@@ -31,15 +31,8 @@ public sealed class PostgresCache(NpgsqlDataSource source) : ICacheDriver, IInit
     {
         ArgumentNullException.ThrowIfNull(operation);
         var query = Query(operation);
-        using var command = source.CreateCommand(Sql(query));
+        using var command = CreateCommand(query, operation);
         var parameters = command.Parameters;
-        parameters.AddWithValue(operation.Scope);
-        if (query != "clear")
-        {
-            parameters.AddWithValue(operation.Key);
-            parameters.AddWithValue(operation.Now);
-        }
-
         if (query is "write" or "release")
         {
             parameters.AddWithValue(operation.Value);
@@ -51,7 +44,28 @@ public sealed class PostgresCache(NpgsqlDataSource source) : ICacheDriver, IInit
             parameters.AddWithValue(operation.Verb);
         }
 
-        return (string?)await command.ExecuteScalarAsync().ConfigureAwait(false);
+        var result = await command.ExecuteScalarAsync().ConfigureAwait(false);
+        if (query == "get" && result is DBNull)
+        {
+            using var cleanup = CreateCommand("expire", operation);
+            await cleanup.ExecuteNonQueryAsync().ConfigureAwait(false);
+            return null;
+        }
+        return (string?)result;
+    }
+
+    private NpgsqlCommand CreateCommand(string query, CacheOperation operation)
+    {
+        var command = source.CreateCommand(Sql(query));
+        var parameters = command.Parameters;
+        parameters.AddWithValue(operation.Scope);
+        if (query != "clear")
+        {
+            parameters.AddWithValue(operation.Key);
+            parameters.AddWithValue(operation.Now);
+        }
+
+        return command;
     }
 
     private static string Query(CacheOperation operation) => operation.Verb switch

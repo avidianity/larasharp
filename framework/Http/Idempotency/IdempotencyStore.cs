@@ -30,12 +30,30 @@ internal sealed class IdempotencyStore(
 
     public async Task<Claim> ClaimAsync(string key, string fingerprint, CancellationToken cancellationToken)
     {
-        if (shared is not null)
-            return await shared.ClaimAsync(key, fingerprint, cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        var wait = options.Value.IdempotencyWait;
+        ArgumentOutOfRangeException.ThrowIfLessThan(wait, TimeSpan.FromMilliseconds(1));
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(wait);
+        try
+        {
+            return await (shared is null
+                ? ClaimLocalAsync(key, fingerprint, deadline.Token)
+                : shared.ClaimAsync(key, fingerprint, deadline.Token)).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && deadline.IsCancellationRequested)
+        {
+            throw Exceptions.HttpException.ServiceUnavailable(TimeSpan.FromSeconds(1));
+        }
+    }
+
+    private async Task<Claim> ClaimLocalAsync(string key, string fingerprint, CancellationToken cancellationToken)
+    {
         Sweep();
         var candidate = new Entry(fingerprint);
         while (true)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var entry = entries.GetOrAdd(key, candidate);
             if (ReferenceEquals(entry, candidate))
             {
@@ -73,7 +91,7 @@ internal sealed class IdempotencyStore(
         return Task.CompletedTask;
     }
 
-    /// <summary>Forgets the key after an unexpected failure, so waiting requests run the action themselves.</summary>
+    /// <summary>Releases a key only when the action is known to be safe to retry.</summary>
     public Task ReleaseAsync(Owner owner)
     {
         ArgumentNullException.ThrowIfNull(owner);

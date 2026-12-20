@@ -1,3 +1,4 @@
+using Larasharp.Framework.Support;
 using Larasharp.Framework.Console.Commands;
 using Larasharp.Framework.Queue.Workers;
 using Larasharp.Tests.Support.Queue;
@@ -95,7 +96,7 @@ public sealed class WorkerTests
     [Fact]
     public Task TreatsImmediateCancellationAtDeadlineAsTimeout() => Harness.RunAsync(Harness.Database, async harness =>
     {
-        harness.Register(typeof(ManualClock), harness.Time);
+        harness.Register(typeof(Clock), harness.Time);
         var queue = harness.Manager();
         await Harness.DispatchAsync(queue, new SlowJob()).ConfigureAwait(true);
         var worker = new Worker(queue, new WorkerOptions());

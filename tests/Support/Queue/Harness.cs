@@ -1,3 +1,4 @@
+using Larasharp.Framework.Support;
 using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Bootstrap;
 using Larasharp.Framework.Database;
@@ -27,6 +28,7 @@ internal sealed class Harness : IAsyncDisposable
 
     private Harness(string driver)
     {
+        Time.Freeze(new DateTimeOffset(2026, 12, 20, 0, 0, 0, TimeSpan.Zero));
         Driver = driver;
         services[typeof(Journal)] = Journal;
     }
@@ -38,7 +40,7 @@ internal sealed class Harness : IAsyncDisposable
 
     public string Driver { get; }
 
-    public ManualClock Time { get; } = new(new DateTimeOffset(2026, 12, 20, 0, 0, 0, TimeSpan.Zero));
+    public Clock Time { get; } = new();
 
     public Journal Journal { get; } = new();
 

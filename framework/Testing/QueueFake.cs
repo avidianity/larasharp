@@ -1,3 +1,4 @@
+using Larasharp.Framework.Notifications;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Drivers;
 
@@ -44,6 +45,11 @@ public sealed class QueueFake(JobRegistry registry) : NullQueueDriver
     public void AssertPushed<T>(Func<T, bool>? filter = null)
         where T : Job =>
         FakeCheck.That(Pushed(filter).Count > 0, $"Expected {typeof(T).Name} to be pushed.");
+
+    /// <summary>Checks notification intent without rendering or delivering a message.</summary>
+    public void AssertNotificationQueued<T>(Recipient recipient, string channel) where T : Notification =>
+        AssertPushed<SendNotificationJob>(job => job.Recipient == recipient && job.Channel == channel
+            && job.Notification == JobRegistry.NameOf(typeof(T)));
 
     /// <summary>Throws if anything was pushed.</summary>
     public void AssertNothingPushed() => FakeCheck.That(Payloads.Count == 0, "Expected no queued jobs.");

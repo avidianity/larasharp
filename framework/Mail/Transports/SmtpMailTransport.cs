@@ -1,18 +1,15 @@
-using Larasharp.Framework.Mail.Contracts;
 using System.Net;
 using System.Net.Mail;
 using Larasharp.Framework.Configuration;
 
 namespace Larasharp.Framework.Mail.Transports;
 
-public sealed class SmtpMailTransport(SmtpOptions options, string from) : IMailTransport
+public sealed class SmtpMailTransport(SmtpOptions options, string from) : MailTransport
 {
     private readonly MailAddress sender = new(from);
 
-    public async Task SendAsync(Email email, CancellationToken cancellationToken)
+    private protected override async Task DeliverAsync(Email email, IServiceProvider? services, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(email);
-        cancellationToken.ThrowIfCancellationRequested();
         using var message = new MailMessage(sender, new MailAddress(email.To))
         {
             Subject = email.Subject,

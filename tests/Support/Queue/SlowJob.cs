@@ -1,3 +1,4 @@
+using Larasharp.Framework.Support;
 using Larasharp.Framework.Queue;
 
 namespace Larasharp.Tests.Support.Queue;
@@ -18,7 +19,7 @@ internal sealed class SlowJob : Job
     {
         var journal = Journals.Of(context);
         journal.Add($"slow:{context.Attempts}");
-        if (context.Services?.GetService(typeof(ManualClock)) is ManualClock clock)
+        if (context.Services?.GetService(typeof(Clock)) is Clock clock)
         {
             clock.Advance(TimeSpan.FromSeconds(5));
             cancellationToken.ThrowIfCancellationRequested();

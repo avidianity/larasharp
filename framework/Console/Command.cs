@@ -20,6 +20,8 @@ internal sealed class Command
                 throw new ArgumentException(part, nameof(signature));
             if (part.StartsWith("{--", StringComparison.Ordinal))
                 options.Add(parameter.Name, parameter);
+            else if (arguments.LastOrDefault()?.Multiple == true)
+                throw new ArgumentException(part, nameof(signature));
             else
                 arguments.Add(parameter);
         }
@@ -44,7 +46,12 @@ internal sealed class Command
             else if (!literal && token.StartsWith('-', StringComparison.Ordinal) && token.Length > 1)
                 ReadOption(iterator, result);
             else if (position < arguments.Count)
-                result.Add(arguments[position++].Name, token);
+            {
+                var argument = arguments[position];
+                result.Add(argument.Name, token, argument.Multiple);
+                if (!argument.Multiple)
+                    position++;
+            }
             else
                 throw new InvalidDataException(CommandRegistry.Message("extra"));
         }

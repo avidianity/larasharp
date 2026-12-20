@@ -25,6 +25,14 @@ internal sealed class WidgetsController(WidgetStore store) : Larasharp.Framework
         throw HttpException.BadGateway();
     }
 
+    [HttpPost("test-unavailable")]
+    [Idempotent]
+    public IActionResult Unavailable()
+    {
+        store.CountHandled();
+        throw HttpException.ServiceUnavailable(TimeSpan.FromSeconds(120));
+    }
+
     [HttpPost("test-sign-ins")]
     [Throttle("sign-in")]
     public IActionResult SignInUser() => NoContent();

@@ -40,3 +40,12 @@ The wrapper trusts each nonempty value and skips Docker entirely when all four a
 Missing PostgreSQL settings share one `postgres:19` container.
 Missing Redis and Azure settings start `redis:8-alpine` and `mcr.microsoft.com/azure-storage/azurite:latest` respectively.
 Azurite runs only the Blob service and accepts newer SDK API versions.
+
+## Coverage
+
+Run `python3 -B tools/coverage.py` to build with locked dependencies and run the complete suite with integration services.
+The script installs Coverlet Console 10.1.1 in a temporary directory and removes the tool and report on exit.
+It measures the application and framework assemblies, excluding generated files under `obj`.
+The full CI job requires 90% line coverage and 80% branch coverage across both assemblies combined.
+It also prints each module's results to help identify untested paths.
+Coverage runs separately from the fast commit hook.

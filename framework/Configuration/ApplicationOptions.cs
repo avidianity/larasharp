@@ -11,8 +11,9 @@ public sealed class ApplicationOptions
 {
     internal static readonly string[] Channels = ["daily", "single", "stderr", "stdout", "otel", "opentelemetry", "null"];
 
-    private ApplicationOptions(Values values)
+    private ApplicationOptions(Values values, string fileName)
     {
+        FileName = fileName;
         App = new(values.Get("APP_NAME"), values.Choice("APP_ENV", "local", "testing", "staging", "production"));
         Database = values.ReadDatabase();
         DatabaseConfigured = Database.Password.Reveal() is not ("" or "change-me");
@@ -55,6 +56,7 @@ public sealed class ApplicationOptions
         return new(key);
     }
 
+    public string FileName { get; }
     public bool DatabaseConfigured { get; }
     public Secret? RedisConnection { get; }
     public Secret? AzureConnection { get; }
@@ -91,7 +93,7 @@ public sealed class ApplicationOptions
     {
         var data = DotEnv.Read(new DotEnvOptions(ignoreExceptions: false, envFilePaths: [path],
             trimValues: true, overwriteExistingVars: true, supportVariableExpansion: false));
-        return new(new Values(data));
+        return new(new Values(data), Path.GetFileName(path));
     }
 
     private static MailOptions ReadMail(Values values)

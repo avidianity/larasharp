@@ -1,0 +1,68 @@
+using Larasharp.Framework.Logging;
+using Larasharp.Framework.Logging.Drivers;
+using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Telemetry;
+using Larasharp.Tests.Support.Http;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
+using System.Collections.Concurrent;
+using System.Net;
+using Xunit;
+
+namespace Larasharp.Tests.Feature.Telemetry;
+
+public sealed class ExportTests
+{
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ExportIncludesDenialWithStatusOnlyWhenEnabled(bool enabled)
+    {
+        var packets = new ConcurrentQueue<byte[]>();
+        var logs = new ConcurrentQueue<byte[]>();
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.Logging.ClearProviders();
+        builder.WebHost.ConfigureKestrel(server => server.Listen(IPAddress.Loopback, 0,
+            listen => listen.Protocols = HttpProtocols.Http2));
+        await using var collector = builder.Build();
+        collector.Run(context => ReceiveAsync(context, packets, logs));
+        await collector.StartAsync(TestApi.Cancellation);
+        await using var app = TestApi.Create();
+        using (var telemetry = new TelemetryProvider(new TelemetryOptions(enabled, new Uri(collector.Urls.Single()))))
+        {
+            var driver = new OpenTelemetryLogDriver(telemetry.Logger);
+            foreach (var level in Enum.GetValues<Severity>())
+                await driver.WriteAsync(new LogEntry(DateTimeOffset.UnixEpoch, level, "probe", "collector-probe"), TestApi.Cancellation);
+            using var client = await app.StartClientAsync();
+            using var response = await client.GetPathAsync("/v1/test-failures/403");
+            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        }
+        Assert.Contains(logs, packet => packet.AsSpan().IndexOf("collector-probe"u8) >= 0);
+        if (enabled)
+            Assert.Contains(packets, HasForbiddenDenial);
+        else
+            Assert.Empty(packets);
+    }
+
+    private static bool HasForbiddenDenial(byte[] packet)
+    {
+        // OTLP Sum data points encode integer attributes as AnyValue.int_value.
+        var metric = packet.AsSpan().IndexOf("http.server.denials"u8);
+        ReadOnlySpan<byte> forbidden = [.. "status"u8, 0x12, 0x03, 0x18, 0x93, 0x03];
+        return metric >= 0 && packet.AsSpan(metric).IndexOf(forbidden) >= 0;
+    }
+
+    private static async Task ReceiveAsync(HttpContext context, ConcurrentQueue<byte[]> packets, ConcurrentQueue<byte[]> logs)
+    {
+        using var body = new MemoryStream();
+        await context.Request.Body.CopyToAsync(body, context.RequestAborted).ConfigureAwait(false);
+        if (context.Request.Path.Value?.EndsWith(".MetricsService/Export", StringComparison.Ordinal) == true)
+            packets.Enqueue(body.ToArray());
+        if (context.Request.Path.Value?.EndsWith(".LogsService/Export", StringComparison.Ordinal) == true)
+            logs.Enqueue(body.ToArray());
+        context.Response.ContentType = "application/grpc";
+        context.Response.DeclareTrailer("grpc-status");
+        await context.Response.Body.WriteAsync(new byte[5], context.RequestAborted).ConfigureAwait(false);
+        context.Response.AppendTrailer("grpc-status", "0");
+    }
+}

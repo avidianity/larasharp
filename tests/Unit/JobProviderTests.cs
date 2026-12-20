@@ -17,6 +17,7 @@ using Larasharp.Tests.Support.Notifications;
 using Larasharp.Tests.Support.Queue;
 using StackExchange.Redis;
 using Xunit;
+using static Larasharp.Tests.Support.Events.ReceiptEvents;
 
 namespace Larasharp.Tests.Unit;
 
@@ -179,6 +180,89 @@ public sealed class JobProviderTests
         Assert.Equal(["audit:7", "email:7"], root.GetRequiredService<Journal>().Entries);
         Assert.NotSame(first.ServiceProvider.GetRequiredService<Scheduler>(), second.ServiceProvider.GetRequiredService<Scheduler>());
         Assert.Same(root.GetRequiredService<Schedule>(), first.ServiceProvider.GetRequiredService<Schedule>());
+    }
+
+    [Fact]
+    public async Task DispatchesEachMatchingListenerOnce()
+    {
+        var services = Services();
+        services.AddSingleton<Journal>();
+        services.AddScoped(provider => new InlineReceipt(provider.GetRequiredService<Journal>()));
+        services.AddScoped(provider => new QueuedReceipt(provider.GetRequiredService<Journal>()));
+        await using var root = services.BuildServiceProvider(validateScopes: true);
+        using var scope = root.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<IEventDispatcher>().DispatchAsync(new Receipt(42), Token);
+        Assert.Equal(["inline:42", "queued:42"], root.GetRequiredService<Journal>().Entries);
+    }
+
+    [Fact]
+    public async Task InterfaceOnlyPayloadsRoundTripAndInlineEventsStayLocal()
+    {
+        var services = Services();
+        services.AddSingleton<Journal>();
+        await using var root = services.BuildServiceProvider(validateScopes: true);
+        using var scope = root.CreateScope();
+        var events = scope.ServiceProvider.GetRequiredService<IEventDispatcher>();
+        await events.DispatchAsync(new Ticket(7), Token);
+        Assert.Equal(["inline:7", "queued:7"], root.GetRequiredService<Journal>().Entries);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => events.DispatchAsync(new PrivateTicket(8), Token));
+    }
+
+    [Fact]
+    public async Task FakeReplacesAllNamedAndDefaultMailersBeforeResolution()
+    {
+        var services = Services();
+        services.AddKeyedSingleton<IMailTransport>("custom", (_, _) => throw new InvalidOperationException("Unexpected transport"));
+        var fake = MailFake.Register(services);
+        await using var root = services.BuildServiceProvider(validateScopes: true);
+        var direct = new Email("support@example.test", "Direct", "Hello");
+        await root.GetRequiredService<IMailTransport>().SendAsync(direct, Token);
+        foreach (var name in new[] { "array", "log", "smtp", "sendgrid", "custom" })
+        {
+            var email = direct with { Subject = name };
+            await root.GetRequiredKeyedService<IMailTransport>(name).SendAsync(email, Token);
+            Assert.Equal(email, Assert.Single(fake.SentVia(name)));
+        }
+        using var scope = root.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<Notifier>().SendAsync(Buyer, Invoice, Token);
+        fake.AssertSentTo(Buyer.Email!);
+        Assert.Equal(7, fake.Sent.Count);
+    }
+
+    [Fact]
+    public async Task OnlyAcceptedMailRaisesSent()
+    {
+        var services = Services();
+        var events = new MailObserver();
+        services.AddSingleton<IEventDispatcher>(events);
+        await using var root = services.BuildServiceProvider(validateScopes: true);
+        var mail = root.GetRequiredKeyedService<IMailTransport>("array");
+        var email = new Email("support@example.test", "Direct", "Hello");
+        await mail.SendAsync(email with { Subject = "blocked" }, Token);
+        Assert.Empty(Assert.IsType<ArrayMailTransport>(mail).Sent);
+        await mail.SendAsync(email, Token);
+        Assert.Equal(email, Assert.Single(Assert.IsType<ArrayMailTransport>(mail).Sent));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            root.GetRequiredKeyedService<IMailTransport>("log").SendAsync(email, Token));
+        Assert.Equal(["sending", "sending", "sent", "sending"], events.Entries);
+    }
+
+    private sealed class MailObserver : IEventDispatcher
+    {
+        internal List<string> Entries { get; } = [];
+
+        public Task DispatchAsync(object value, CancellationToken cancellationToken)
+        {
+            if (value is MailSending sending)
+            {
+                Entries.Add("sending");
+                if (sending.Email.Subject == "blocked")
+                    sending.Cancel();
+            }
+            else if (value is MailSent)
+                Entries.Add("sent");
+            return Task.CompletedTask;
+        }
     }
 
     private static ServiceCollection Services(string connection = "sync")

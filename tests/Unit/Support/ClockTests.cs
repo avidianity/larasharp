@@ -24,4 +24,62 @@ public sealed class ClockTests
         Assert.Throws<ArgumentException>(() => new EntityId<Actor>(Guid.Empty));
         Assert.NotEqual(typeof(LegacyId<Actor>), typeof(LegacyId<SystemActor>));
     }
+
+    [Fact]
+    public async Task FrozenTimeControlsDelaysAndCancellation()
+    {
+        var clock = new Clock();
+        clock.Freeze(DateTimeOffset.UnixEpoch);
+        var minute = TimeSpan.FromMinutes(1);
+        var delay = Task.Delay(minute, clock, TestContext.Current.CancellationToken);
+        using var cancel = new CancellationTokenSource(minute * 2, clock);
+        clock.Advance(minute);
+        Assert.True(delay.IsCompletedSuccessfully);
+        await delay.ConfigureAwait(true);
+        Assert.False(cancel.IsCancellationRequested);
+        clock.Advance(minute);
+        Assert.True(cancel.IsCancellationRequested);
+    }
+
+    [Fact]
+    public async Task TimersRepeatChangeAndStop()
+    {
+        var clock = new Clock();
+        clock.Freeze(DateTimeOffset.UnixEpoch);
+        var tick = TimeSpan.FromSeconds(1);
+        var calls = 0;
+        var timer = clock.CreateTimer(_ => calls++, null, tick, tick);
+        clock.Advance(tick * 3);
+        Assert.Equal(3, calls);
+        Assert.True(timer.Change(tick, Timeout.InfiniteTimeSpan));
+        clock.Advance(tick * 2);
+        Assert.Equal(4, calls);
+        Assert.True(timer.Change(tick, tick));
+        await timer.DisposeAsync();
+        Assert.False(timer.Change(tick, tick));
+        clock.Advance(tick);
+        Assert.Equal(4, calls);
+        clock.Resume();
+        Assert.Throws<InvalidOperationException>(() => clock.Advance(tick));
+    }
+
+    [Fact]
+    public async Task ResumeTransfersPendingTimersToRealTime()
+    {
+        var clock = new Clock();
+        clock.Freeze(DateTimeOffset.UnixEpoch);
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var tick = TimeSpan.FromMilliseconds(10);
+        var never = Timeout.InfiniteTimeSpan;
+        await using var timer = clock.CreateTimer(_ => ready.TrySetResult(), null, tick, never);
+        Assert.Throws<ArgumentOutOfRangeException>(() => timer.Change(TimeSpan.FromSeconds(-2), never));
+        Assert.True(timer.Change(never, never));
+        clock.Advance(tick);
+        Assert.False(ready.Task.IsCompleted);
+        Assert.True(timer.Change(tick, never));
+        clock.Resume();
+        await ready.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Assert.True(timer.Change(never, never));
+        clock.Resume();
+    }
 }

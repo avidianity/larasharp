@@ -189,7 +189,18 @@ public sealed class QueueManager
             await Runtime.RunAsync(this, scoped => scoped.Runner.RunSyncAsync(payload, connection, cancellationToken))
                 .ConfigureAwait(false);
         else
-            await connection.Driver.PushAsync(payload, Runtime.Time.GetUtcNow() + delay, cancellationToken).ConfigureAwait(false);
+        {
+            try
+            {
+                await connection.Driver.PushAsync(payload, Runtime.Time.GetUtcNow() + delay, cancellationToken).ConfigureAwait(false);
+            }
+            catch
+            {
+                if (payload.Unique is { } held)
+                    await Runtime.Atomics.UnlockAsync(held.Key, held.Owner, CancellationToken.None).ConfigureAwait(false);
+                throw;
+            }
+        }
         return true;
     }
 

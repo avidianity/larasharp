@@ -12,19 +12,22 @@ public sealed class MailServiceProvider : IServiceProviderModule
 {
     public void Register(IServiceCollection services)
     {
-        services.TryAddKeyedSingleton<IMailTransport, ArrayMailTransport>("array");
+        services.TryAddKeyedSingleton<IMailTransport>("array", (provider, _) =>
+            new ArrayMailTransport { Scopes = provider.GetRequiredService<IServiceScopeFactory>() });
         services.TryAddKeyedSingleton<IMailTransport, LogMailTransport>("log");
         DeliveryClient.Register(services, "sendgrid");
         services.TryAddKeyedSingleton<IMailTransport>("smtp", (provider, _) =>
         {
             var mail = provider.GetRequiredService<ApplicationOptions>().Mail;
-            return new SmtpMailTransport(mail.Smtp ?? throw new InvalidOperationException("MAIL_HOST"), mail.From!);
+            return new SmtpMailTransport(mail.Smtp ?? throw new InvalidOperationException("MAIL_HOST"), mail.From!)
+            { Scopes = provider.GetRequiredService<IServiceScopeFactory>() };
         });
         services.TryAddKeyedSingleton<IMailTransport>("sendgrid", (provider, _) =>
         {
             var mail = provider.GetRequiredService<ApplicationOptions>().Mail;
             return new SendGridMailTransport(provider.GetRequiredKeyedService<HttpClient>("sendgrid"),
-                mail.SendGridApiKey ?? throw new InvalidOperationException("SENDGRID_API_KEY"), mail.From!);
+                mail.SendGridApiKey ?? throw new InvalidOperationException("SENDGRID_API_KEY"), mail.From!)
+            { Scopes = provider.GetRequiredService<IServiceScopeFactory>() };
         });
         services.TryAddSingleton(provider => provider.GetRequiredKeyedService<IMailTransport>(
             provider.GetRequiredService<ApplicationOptions>().Mail.Mailer));

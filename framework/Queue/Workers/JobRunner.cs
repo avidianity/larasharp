@@ -22,13 +22,20 @@ internal sealed class JobRunner(QueueManager queue)
             await Invoke(job, context).ConfigureAwait(false);
             if (context.FailedWith is { } failure)
                 System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
+            if (context.ReleaseDelay is not null)
+                throw new InvalidOperationException("The sync queue cannot release jobs for a later attempt.");
         }
         catch (Exception exception)
         {
             await FinishFailureAsync(attempt, connection, job, exception, cancellationToken).ConfigureAwait(false);
             throw;
         }
-        await FinishSuccessAsync(attempt, connection, cancellationToken).ConfigureAwait(false);
+        if (!await FinishSuccessAsync(attempt, connection, cancellationToken).ConfigureAwait(false))
+        {
+            var error = Refused(attempt);
+            await FinishFailureAsync(attempt, connection, job, error, cancellationToken).ConfigureAwait(false);
+            throw error;
+        }
     }
 
     public async Task<JobOutcome> RunAsync(
@@ -78,7 +85,8 @@ internal sealed class JobRunner(QueueManager queue)
             return await FailAsync(reserved, connection, job, failure, cancellationToken).ConfigureAwait(false);
         if (context.ReleaseDelay is { } delay)
             return await ReleaseAsync(reserved, connection, delay, null, cancellationToken).ConfigureAwait(false);
-        await FinishSuccessAsync(reserved.Payload, connection, cancellationToken).ConfigureAwait(false);
+        if (!await FinishSuccessAsync(reserved.Payload, connection, cancellationToken).ConfigureAwait(false))
+            return await FailAsync(reserved, connection, job, Refused(reserved.Payload), cancellationToken).ConfigureAwait(false);
         await connection.Driver.DeleteAsync(reserved, cancellationToken).ConfigureAwait(false);
         JobsLog.Processed(Runtime.Logger, reserved.Payload.Job, reserved.Payload.Id, reserved.Payload.Queue, reserved.Payload.Attempts);
         return JobOutcome.Succeeded;
@@ -138,15 +146,20 @@ internal sealed class JobRunner(QueueManager queue)
         }
     }
 
-    private async Task FinishSuccessAsync(JobPayload payload, QueueConnection connection, CancellationToken cancellationToken)
+    private static InvalidOperationException Refused(JobPayload payload) =>
+        new($"Chain successor {payload.Chain[0].Job} is already pending.");
+
+    private async Task<bool> FinishSuccessAsync(JobPayload payload, QueueConnection connection, CancellationToken cancellationToken)
     {
+        await UnlockAsync(payload, cancellationToken).ConfigureAwait(false);
         if (payload.Chain.Count > 0)
         {
             var next = payload.Chain[0] with { Chain = [.. payload.Chain.Skip(1)], ChainCatch = payload.ChainCatch };
-            await SendAsync(next, connection.Name, cancellationToken).ConfigureAwait(false);
+            if (!await SendAsync(next, connection.Name, cancellationToken).ConfigureAwait(false))
+                return false;
         }
         await CompleteBatchJobAsync(payload, cancellationToken).ConfigureAwait(false);
-        await UnlockAsync(payload, cancellationToken).ConfigureAwait(false);
+        return true;
     }
 
     internal async Task CompleteBatchJobAsync(JobPayload payload, CancellationToken cancellationToken)
@@ -161,6 +174,7 @@ internal sealed class JobRunner(QueueManager queue)
     private async Task FinishFailureAsync(
         JobPayload payload, QueueConnection connection, Job? job, Exception exception, CancellationToken cancellationToken)
     {
+        await UnlockAsync(payload, cancellationToken).ConfigureAwait(false);
         if (payload.BatchId is { } batchId && Runtime.Batches is { } batches)
         {
             var batch = await batches.FindAsync(batchId, cancellationToken).ConfigureAwait(false);
@@ -168,12 +182,11 @@ internal sealed class JobRunner(QueueManager queue)
             var counts = await batches.RecordFailureAsync(batchId, payload.Id, cancel, cancellationToken).ConfigureAwait(false);
             await BatchCallbacksAsync(batchId, false, counts.Failed == 1, counts, cancellationToken).ConfigureAwait(false);
         }
+        if (payload.ChainCatch is { } onFailure)
+            await SendAsync(onFailure, connection.Name, cancellationToken).ConfigureAwait(false);
         if (job is not null)
             await job.FailedAsync(new JobContext(payload, connection.Name, Runtime, cancellationToken), exception, cancellationToken)
                 .ConfigureAwait(false);
-        if (payload.ChainCatch is { } onFailure)
-            await SendAsync(onFailure, connection.Name, cancellationToken).ConfigureAwait(false);
-        await UnlockAsync(payload, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task BatchCallbacksAsync(Guid batchId, bool then, bool firstFailure, BatchCounts counts, CancellationToken cancellationToken)

@@ -15,6 +15,7 @@ using Larasharp.Tests.Integration.Database;
 using Larasharp.Tests.Support.Database;
 using Larasharp.Tests.Support.Notifications;
 using System.Globalization;
+using System.Diagnostics;
 using System.Net;
 using Npgsql;
 using Xunit;
@@ -100,6 +101,7 @@ public sealed class RuntimeTests : IDisposable
             Assert.Equal(0, await line.RunAsync(["migrate"], output, TextWriter.Null).ConfigureAwait(true));
             return output.ToString();
         }
+        await VerifyEnvironmentGuardAsync(connectionString, token).ConfigureAwait(true);
         var batches = await Migrate().ConfigureAwait(true);
         Assert.Contains("history.sql", batches, StringComparison.Ordinal);
         Assert.Equal(batches, await Migrate().ConfigureAwait(true));
@@ -226,9 +228,78 @@ public sealed class RuntimeTests : IDisposable
         Assert.Equal(HttpStatusCode.NotFound, invalid.StatusCode);
         var bytes = await client.GetByteArrayAsync(new Uri(url.PathAndQuery, UriKind.Relative), token);
         Assert.Equal(content.ToArray(), bytes);
+
+        var named = scope.ServiceProvider.GetRequiredService<FilesystemManager>().Disk("array");
+        using var other = new MemoryStream([8, 9]);
+        await named.PutAsync("private/item", other, Visibility.Public, token);
+        Assert.NotEqual(disk.Url("private/item"), named.Url("private/item"));
+        var target = new Uri(named.Url("private/item").PathAndQuery, UriKind.Relative);
+        Assert.Equal(other.ToArray(), await client.GetByteArrayAsync(target, token));
+        using var stillDenied = await client.GetAsync(new Uri(url.AbsolutePath, UriKind.Relative), token);
+        Assert.Equal(HttpStatusCode.NotFound, stillDenied.StatusCode);
         await app.StopAsync(token);
         var log = await File.ReadAllTextAsync(Assert.Single(Directory.GetFiles(Path.Combine(Root, "storage", "logs"))), token);
         Assert.Contains("http.completed", log, StringComparison.Ordinal);
         Assert.DoesNotContain("signature", log, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ProcessEnvironmentSelectsOnePrivateFileAndRejectsConflicts()
+    {
+        EnvironmentFile.Initialize(Root);
+        var selected = PathName + ".testing";
+        File.Move(PathName, selected);
+        var cancel = TestContext.Current.CancellationToken;
+        var settings = await File.ReadAllTextAsync(selected, cancel);
+        await File.WriteAllTextAsync(selected, settings.Replace("APP_ENV=local", "APP_ENV=testing", StringComparison.Ordinal), cancel);
+        EnvironmentFile.Initialize(Root);
+        var result = await ExecuteAsync("about", "testing");
+        Assert.Equal(0, result.Exit);
+        Assert.Contains("(testing) [.env.testing]", result.Output, StringComparison.Ordinal);
+        Assert.Contains("File: .env.testing", (await ExecuteAsync("config:show", "testing")).Output, StringComparison.Ordinal);
+        Assert.Equal(1, (await ExecuteAsync("about", "../local")).Exit);
+        Assert.Equal(1, (await ExecuteAsync("about", "production")).Exit);
+        Assert.Equal(1, (await ExecuteAsync("migrate:fresh", "production")).Exit);
+        Assert.Equal(1, (await ExecuteAsync("db:seed", "production")).Exit);
+        File.Delete(PathName);
+        Assert.Equal(1, (await ExecuteAsync("about", "production")).Exit);
+        Assert.Equal(0, (await ExecuteAsync("about", "local")).Exit);
+    }
+
+    private async Task<(int Exit, string Output)> ExecuteAsync(string command, string target)
+    {
+        var start = new ProcessStartInfo("dotnet")
+        {
+            ArgumentList = { typeof(EnvironmentFile).Assembly.Location, command },
+            WorkingDirectory = Root,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            Environment = { ["APP_ENV"] = target },
+        };
+        using var process = Process.Start(start)!;
+        var token = TestContext.Current.CancellationToken;
+        var output = process.StandardOutput.ReadToEndAsync(token);
+        var error = process.StandardError.ReadToEndAsync(token);
+        await process.WaitForExitAsync(token).ConfigureAwait(true);
+        return (process.ExitCode, await output.ConfigureAwait(true) + await error.ConfigureAwait(true));
+    }
+
+    private async Task VerifyEnvironmentGuardAsync(string connectionString, CancellationToken token)
+    {
+        var connection = new NpgsqlConnection(connectionString);
+        await using var lifetime = connection.ConfigureAwait(true);
+        await connection.OpenAsync(token).ConfigureAwait(true);
+        var command = new NpgsqlCommand("create table environment_sentinel(id integer)", connection);
+        await using var commandLifetime = command.ConfigureAwait(true);
+        await command.ExecuteNonQueryAsync(token).ConfigureAwait(true);
+        var seed = Path.Combine(Root, "database", "queries", "seed.sql");
+        await File.WriteAllTextAsync(seed, "insert into environment_sentinel values (1)", token).ConfigureAwait(true);
+        foreach (var name in new[] { "migrate:fresh", "db:seed" })
+            Assert.Equal(1, (await ExecuteAsync(name, "production").ConfigureAwait(true)).Exit);
+        command.CommandText = "select count(*) from environment_sentinel";
+        Assert.Equal(0L, await command.ExecuteScalarAsync(token).ConfigureAwait(true));
+        command.CommandText = "drop table environment_sentinel";
+        await command.ExecuteNonQueryAsync(token).ConfigureAwait(true);
     }
 }

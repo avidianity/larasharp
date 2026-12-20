@@ -38,7 +38,10 @@ public sealed class EventTests
         Assert.Equal(0, await JobCommands.EventListAsync(events, output, Token).ConfigureAwait(true));
         Assert.Equal(
             $"{typeof(OrderShipped).FullName}\t{typeof(AuditShipment).FullName}\tinline{Environment.NewLine}"
-            + $"{typeof(OrderShipped).FullName}\t{typeof(EmailShipment).FullName}\tqueued{Environment.NewLine}",
+            + $"{typeof(OrderShipped).FullName}\t{typeof(EmailShipment).FullName}\tqueued{Environment.NewLine}"
+            + $"{typeof(ReceiptEvents.IReceipt).FullName}\t{typeof(ReceiptEvents.InlineReceipt).FullName}\tinline{Environment.NewLine}"
+            + $"{typeof(ReceiptEvents.IReceipt).FullName}\t{typeof(ReceiptEvents.QueuedReceipt).FullName}\tqueued{Environment.NewLine}"
+            + $"{typeof(ReceiptEvents.Receipt).FullName}\t{typeof(ReceiptEvents.InlineReceipt).FullName}\tinline{Environment.NewLine}",
             output.ToString());
     });
 

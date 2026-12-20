@@ -57,3 +57,11 @@ Register a thread-safe singleton in an application provider with `services.AddKe
 Choose the name in `LOG_CHANNEL` or `LOG_STACK`.
 The host resolves configured destinations at startup.
 Use `LogEntry.Json` for the formatted record.
+
+## Context lifetime
+
+`log.Channel("single").WithContext("operation", "import")` also affects later lookups of `single` within that scope.
+Other channels keep their own context.
+Use `ShareContext` for fields that belong on all channels.
+The log mailer uses the active application scope in requests and jobs.
+Outside a bound application scope it creates a temporary scope for the send.

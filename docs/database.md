@@ -40,7 +40,12 @@ await SqlSession.RunAsync(source, actor, requestId, session =>
 
 Use `session.QueryAsync<T>` for typed results.
 Each callback shares one transaction and cancellation token.
-Exceptions roll back the transaction.
+Nested calls on the same data source share the transaction and use a savepoint.
+A nested session restores the caller's actor and request ID when it returns.
+If nested work throws, PostgreSQL rolls back to its savepoint.
+Only that scope's rollback callbacks run, and the scope loses its commit callbacks.
+Successful nested work keeps both sets of callbacks until the outer transaction finishes.
+An uncaught exception rolls back the entire transaction.
 Keep audit events fixed and free of user input.
 The audit table accepts no payload.
 

@@ -1,3 +1,5 @@
+using Larasharp.Framework.Queue;
+using Larasharp.Framework.Queue.Drivers;
 using Larasharp.Framework.Bootstrap;
 using Larasharp.Framework.Console.Commands;
 using Larasharp.Framework.Queue.Workers;
@@ -94,5 +96,59 @@ public sealed class SchedulerTests
         var schedule = new Schedule();
         schedule.Job(new FlakyJob { Name = "sync", MaxTries = 2, Delays = [0] }).WithoutOverlapping();
         return schedule;
+    }
+
+    [Fact]
+    public Task ContinuesAfterPushFailure() => Harness.RunAsync(Harness.Memory, async harness =>
+    {
+        var schedule = new Schedule();
+        schedule.Job(new UniqueJob { Key = "first" }).WithoutOverlapping();
+        schedule.Job(new RecordJob { Name = "later" }).EveryMinute();
+        var scheduler = new Scheduler(schedule, harness.Manager(new ThrowOnceDriver()));
+        using var shutdown = new CancellationTokenSource();
+        await shutdown.CancelAsync().ConfigureAwait(true);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => scheduler.RunAsync(shutdown.Token)).ConfigureAwait(true);
+        var runs = await scheduler.RunAsync(Token).ConfigureAwait(true);
+        Assert.False(runs[0].Dispatched);
+        Assert.True(runs[1].Dispatched);
+        harness.Time.Advance(TimeSpan.FromMinutes(1));
+        Assert.All(await scheduler.RunAsync(Token).ConfigureAwait(true), run => Assert.True(run.Dispatched));
+    });
+
+    private sealed class ThrowOnceDriver : NullQueueDriver
+    {
+        private int pushes;
+
+        public override Task PushAsync(JobPayload payload, DateTimeOffset availableAt, CancellationToken cancellationToken) =>
+            ++pushes == 1 ? throw new InvalidOperationException("push failed") : Task.CompletedTask;
+    }
+
+    [Fact]
+    public Task WorkUsesTheApplicationClockAndStopsDuringSleep() => Harness.RunAsync(Harness.Memory, async harness =>
+    {
+        var schedule = new Schedule();
+        schedule.Job(new RecordJob { Name = "minute" }).EveryMinute();
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var driver = new MinuteDriver(stop);
+        var scheduler = new Scheduler(schedule, harness.Manager(driver));
+        var work = scheduler.WorkAsync(stop.Token);
+        Assert.Equal(1, driver.Pushes);
+        harness.Time.Advance(TimeSpan.FromSeconds(59));
+        Assert.Equal(1, driver.Pushes);
+        harness.Time.Advance(TimeSpan.FromSeconds(1));
+        await work.WaitAsync(TimeSpan.FromSeconds(5), Token).ConfigureAwait(true);
+        Assert.Equal(2, driver.Pushes);
+    });
+
+    private sealed class MinuteDriver(CancellationTokenSource stop) : NullQueueDriver
+    {
+        public int Pushes { get; private set; }
+
+        public override Task PushAsync(JobPayload payload, DateTimeOffset availableAt, CancellationToken cancellationToken)
+        {
+            if (++Pushes == 2)
+                return stop.CancelAsync();
+            return Task.CompletedTask;
+        }
     }
 }

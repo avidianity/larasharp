@@ -15,7 +15,10 @@ public sealed class AccessTests
             .AddKeyedSingleton<IPolicy<string>>("write", policy)
             .BuildServiceProvider();
         Assert.Throws<ArgumentNullException>(() => new Access(null!, policy, services));
-        var access = new Access(new Actor("caller"), policy, services);
+        var actor = new Actor("caller");
+        Assert.Throws<ArgumentNullException>(() => new Access(actor, null!, services));
+        Assert.Throws<ArgumentNullException>(() => new Access(actor, policy, null!));
+        var access = new Access(actor, policy, services);
         var token = TestContext.Current.CancellationToken;
         await access.DemandAsync("read", "caller", token);
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => access.DemandAsync("write", "caller", token).AsTask());

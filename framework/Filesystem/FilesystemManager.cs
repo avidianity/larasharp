@@ -13,8 +13,12 @@ public sealed class FilesystemManager(IServiceProvider services, ApplicationOpti
         name ??= options.Storage.Disk;
         var driver = services.GetRequiredKeyedService<IFilesystemDriver>(name);
         var key = Convert.FromHexString(options.FileKey.Reveal());
+        var origin = options.FileOrigin;
         if (name != options.Storage.Disk)
+        {
             key = HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(name));
-        return new StorageDisk(driver, options.FileOrigin, key, clock.Now);
+            origin = new Uri(origin, "~" + Uri.EscapeDataString(name) + "/");
+        }
+        return new StorageDisk(driver, origin, key, clock.Now);
     }
 }

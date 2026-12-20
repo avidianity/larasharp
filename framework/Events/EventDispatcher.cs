@@ -8,7 +8,7 @@ namespace Larasharp.Framework.Events;
 /// </summary>
 public sealed class EventDispatcher : IEventDispatcher
 {
-    private readonly Dictionary<Type, ListenerEntry[]> listeners;
+    private readonly ListenerEntry[] listeners;
     private readonly QueueManager queue;
 
     /// <summary>
@@ -23,24 +23,28 @@ public sealed class EventDispatcher : IEventDispatcher
         listeners = queue.Runtime.Registry.Types
             .SelectMany(type => ListenerTypes.EventsOf(type).Select(handled =>
                 new ListenerEntry(handled, type, type.IsDefined(typeof(ShouldQueueAttribute), false))))
-            .GroupBy(entry => entry.Event)
-            .ToDictionary(group => group.Key, group => group.OrderBy(entry => entry.Listener.FullName, StringComparer.Ordinal).ToArray());
+            .OrderBy(entry => entry.Event.FullName, StringComparer.Ordinal)
+            .ThenBy(entry => entry.Listener.FullName, StringComparer.Ordinal).ToArray();
     }
 
     /// <summary>Gets every registration ordered by event and listener name.</summary>
     public IReadOnlyList<ListenerEntry> Entries =>
-        [.. listeners.Values.SelectMany(entries => entries).OrderBy(entry => entry.Event.FullName, StringComparer.Ordinal)];
+        Array.AsReadOnly(listeners);
 
     /// <inheritdoc />
     public async Task DispatchAsync(object value, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(value);
-        if (!listeners.TryGetValue(value.GetType(), out var entries))
-            return;
+        var concrete = value.GetType();
+        var entries = listeners.Where(entry => entry.Event.IsAssignableFrom(concrete))
+            .OrderByDescending(entry => entry.Event == concrete)
+            .DistinctBy(entry => entry.Listener);
         foreach (var entry in entries)
         {
+            if (entry.Queued && concrete.IsDefined(typeof(InlineEventAttribute), true))
+                throw new InvalidOperationException($"Cannot queue a listener for {concrete.Name}.");
             if (entry.Queued)
-                await queue.DispatchAsync(QueuedListenerJob.For(queue.Runtime.Registry, entry, value), new DispatchOptions { AfterCommit = true }, cancellationToken)
+                await queue.DispatchAsync(QueuedListenerJob.For(entry, value), new DispatchOptions { AfterCommit = true }, cancellationToken)
                     .ConfigureAwait(false);
             else
                 await ListenerTypes.InvokeAsync(queue.Runtime.Create(entry.Listener), entry.Event, value, cancellationToken)

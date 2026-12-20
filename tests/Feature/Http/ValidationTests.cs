@@ -1,3 +1,5 @@
+using FluentValidation;
+using Larasharp.Framework.Validation;
 using Larasharp.Tests.Support.Http;
 using System.Net;
 using System.Text.Json.Nodes;
@@ -27,6 +29,7 @@ public sealed class ValidationTests
     [InlineData("""{"name":"Bolt","quantity":5,"tags":["a","b","c","d","e","f"]}""", "tags", "The tags field must not have more than 5 items.")]
     [InlineData("""{"name":"Bolt","quantity":5,"tags":["ok",""]}""", "tags.1", "The tags field is required.")]
     [InlineData("""{"name":"Bolt","quantity":5,"parts":[{"sku":"A","count":1},{"count":1}]}""", "parts.1.sku", "The sku field is required.")]
+    [InlineData("""{"name":"Bolt","quantity":5,"parts":[null]}""", "parts.0", "The parts field is required.")]
     [InlineData("""{"name":"Bolt","quantity":500}""", "notes", "The notes field is required.")]
     [InlineData("""{"name":"Bolt","quantity":"5"}""", "quantity", "The quantity field has an invalid type.")]
     [InlineData("""{"name":"Bolt","quantity":5,"parts":[{"sku":"A","count":"x"}]}""", "parts.0.count", "The parts.0.count field has an invalid type.")]
@@ -72,5 +75,19 @@ public sealed class ValidationTests
             var body = await TestApi.ReadAsync(response).ConfigureAwait(false);
             return (response.StatusCode, body, app.Service<WidgetStore>().Handled);
         }
+    }
+
+    [Fact]
+    public async Task ValidatorDiscoverySharesEachInstanceWithinItsScopeAndRejectsDuplicates()
+    {
+        var services = new ServiceCollection();
+        var module = new ValidationServiceProvider(typeof(ChargeValidator).Assembly);
+        module.Register(services);
+        await using var provider = services.BuildServiceProvider();
+        await using var scope = provider.CreateAsyncScope();
+        var validator = scope.ServiceProvider.GetRequiredService<ChargeValidator>();
+        Assert.Same(validator, scope.ServiceProvider.GetRequiredService<IValidator<Charge>>());
+        Assert.Contains(validator, scope.ServiceProvider.GetServices<IValidator>());
+        Assert.Throws<InvalidOperationException>(() => module.Register(services));
     }
 }

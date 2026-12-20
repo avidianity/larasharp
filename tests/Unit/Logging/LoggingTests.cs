@@ -42,8 +42,10 @@ public sealed class LoggingTests
         Assert.Contains("local", lines[0], StringComparison.Ordinal);
         Assert.DoesNotContain("payload", lines[0], StringComparison.Ordinal);
         Assert.DoesNotContain("change-me", lines[0], StringComparison.Ordinal);
+        log.Channel("single").WithContext("operation", "import");
         await log.Channel("single").WriteAsync(Severity.Info, "sample", token);
         var single = await File.ReadAllTextAsync(Path.Combine(fixture.Root, "larasharp.log"), token);
+        Assert.Contains("import", single, StringComparison.Ordinal);
         Assert.Contains("shared", single, StringComparison.Ordinal);
         Assert.DoesNotContain("local", single, StringComparison.Ordinal);
         fixture.Clock.Advance(TimeSpan.FromDays(14));

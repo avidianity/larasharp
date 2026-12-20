@@ -85,4 +85,26 @@ public sealed class ProviderTests
         public Task BootAsync(IServiceProvider services, CancellationToken cancellationToken) =>
             throw new InvalidDataException("Boot failed.");
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FailedRegistrationInvalidatesRegistry(bool partial)
+    {
+        var services = new ServiceCollection();
+        var registry = new ProviderRegistry();
+        Assert.Throws<InvalidDataException>(() => registry.Register(services, new FailedRegistrationProvider(partial)));
+        Assert.Throws<InvalidOperationException>(() => registry.Register(services, new FirstProvider([])));
+        Assert.Throws<InvalidOperationException>(() => registry.Attach(services));
+    }
+
+    private sealed class FailedRegistrationProvider(bool partial) : IServiceProviderModule
+    {
+        public void Register(IServiceCollection services)
+        {
+            if (partial)
+                services.AddSingleton(new object());
+            throw new InvalidDataException();
+        }
+    }
 }

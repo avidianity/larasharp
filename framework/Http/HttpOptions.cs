@@ -19,6 +19,9 @@ public sealed class HttpOptions
     /// <summary>How long an idempotency key keeps its first response.</summary>
     public TimeSpan IdempotencyLifetime { get; set; } = TimeSpan.FromHours(24);
 
+    /// <summary>How long a duplicate request waits for the owner before returning 503.</summary>
+    public TimeSpan IdempotencyWait { get; set; } = TimeSpan.FromSeconds(5);
+
     /// <summary>How long the host waits for in-flight requests during shutdown.</summary>
     public TimeSpan ShutdownTimeout { get; set; } = TimeSpan.FromSeconds(30);
 

@@ -51,4 +51,17 @@ public sealed class ConsoleKernelTests : IDisposable
         Assert.Equal(0, await kernel.RunAsync(["env:init"], TextWriter.Null, TextWriter.Null));
         Assert.Equal(0, await kernel.RunAsync(["cache:clear"], TextWriter.Null, TextWriter.Null));
     }
+
+    [Fact]
+    public async Task ContractCommandsResolveFilesRelativeToTheProject()
+    {
+        var kernel = new ConsoleKernel(root.FullName);
+        using var error = new StringWriter(CultureInfo.InvariantCulture);
+        Assert.Equal(0, await kernel.RunAsync(["contract:generate", "api.json"], TextWriter.Null, error));
+        Assert.True(File.Exists(Path.Combine(root.FullName, "api.json")));
+        Assert.Equal(0, await kernel.RunAsync(["contract:check", "--snapshot=api.json", "--released=api.json"], TextWriter.Null, error));
+        Assert.Empty(error.ToString());
+        Assert.Equal(1, await kernel.RunAsync(["contract:check"], TextWriter.Null, error));
+        Assert.NotEmpty(error.ToString());
+    }
 }

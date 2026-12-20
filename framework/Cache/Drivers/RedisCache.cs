@@ -12,13 +12,24 @@ public sealed class RedisCache(IDatabase database) : ICacheDriver
             redis.call('DEL', data, times)
             return false
         end
+        local ttl = tonumber(expiry) - tonumber(now)
+        if ARGV[6] == 'lease' then
+            if verb == 'release' then
+                if redis.call('HGET', data, key) ~= value then return false end
+                redis.call('HDEL', data, key)
+                redis.call('HDEL', times, key)
+                return value
+            end
+            if redis.call('HSETNX', data, key, value) == 0 then return false end
+            redis.call('HPEXPIRE', data, ttl, 'FIELDS', 1, key)
+            return value
+        end
         local deadline = redis.call('HGET', times, key)
         local live = deadline and tonumber(deadline) > tonumber(now)
         local current = live and redis.call('HGET', data, key)
         if verb == 'get' then return current end
         if verb == 'add' and current then return false end
-        if verb == 'release' and current ~= value then return false end
-        if verb == 'release' or verb == 'forget' then
+        if verb == 'forget' then
             redis.call('HDEL', data, key)
             redis.call('HDEL', times, key)
             return current
@@ -29,7 +40,6 @@ public sealed class RedisCache(IDatabase database) : ICacheDriver
         end
         redis.call('HSET', data, key, value)
         redis.call('HSET', times, key, expiry)
-        local ttl = tonumber(expiry) - tonumber(now)
         redis.call('HPEXPIRE', data, ttl, 'FIELDS', 1, key)
         redis.call('HPEXPIRE', times, ttl, 'FIELDS', 1, key)
         return value
@@ -39,8 +49,9 @@ public sealed class RedisCache(IDatabase database) : ICacheDriver
     {
         ArgumentNullException.ThrowIfNull(operation);
         var prefix = "framework:{" + operation.Scope + "}:";
+        var kind = operation.Scope.StartsWith("locks:", StringComparison.Ordinal) ? "lease" : "data";
         var result = await database.ScriptEvaluateAsync(Script, [prefix + "values", prefix + "expiry"],
-            [operation.Key, operation.Verb, operation.Value, operation.Now, operation.Until]).ConfigureAwait(false);
+            [operation.Key, operation.Verb, operation.Value, operation.Now, operation.Until, kind]).ConfigureAwait(false);
         return (string?)result;
     }
 }

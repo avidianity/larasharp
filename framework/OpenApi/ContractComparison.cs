@@ -47,7 +47,7 @@ internal sealed class ContractComparison
     private void Operation(string location, JsonObject before, JsonObject after)
     {
         Parameters(location, before, after);
-        Body(location, ContractSchema.Body(before), after);
+        Body(location + " body", before["requestBody"], after["requestBody"]);
         var responses = after["responses"] as JsonObject ?? [];
         foreach (var (status, response) in before["responses"] as JsonObject ?? [])
         {
@@ -58,7 +58,7 @@ internal sealed class ContractComparison
                 continue;
             }
 
-            Root(at, ResponseSchema(response), ResponseSchema(next), input: false);
+            Content(at, response, next, input: false);
         }
     }
 
@@ -88,21 +88,25 @@ internal sealed class ContractComparison
         }
     }
 
-    private void Body(string location, JsonNode? before, JsonObject after)
+    private void Body(string location, JsonNode? before, JsonNode? after)
     {
-        var at = location + " body";
-        var next = ContractSchema.Body(after);
-        if (before is not null && next is null)
+        if (!IsTrue(before?["required"]) && IsTrue(after?["required"]))
+            Add(location, ContractIssueKinds.NewlyRequired);
+        if (before is not null && after is null)
+            Add(location, ContractIssueKinds.Removed);
+        else
+            Content(location, before, after, input: true);
+    }
+
+    private void Content(string location, JsonNode? before, JsonNode? after, bool input)
+    {
+        foreach (var (media, description) in before?["content"] as JsonObject ?? [])
         {
-            Add(at, ContractIssueKinds.Removed);
-        }
-        else if (before is null && next is not null && IsTrue(after["requestBody"]?["required"]))
-        {
-            Add(at, ContractIssueKinds.NewlyRequired);
-        }
-        else if (before is not null)
-        {
-            Root(at, before, next, input: true);
+            var at = location + " " + media;
+            if (after?["content"]?[media] is not { } next)
+                Add(at, ContractIssueKinds.Removed);
+            else
+                Root(media == "application/json" ? location : at, description?["schema"], next["schema"], input);
         }
     }
 
@@ -114,6 +118,12 @@ internal sealed class ContractComparison
 
     private void Schema(string location, JsonNode? before, JsonNode? after, bool input)
     {
+        if (before is null || after is null)
+        {
+            MissingSchema(location, before, after, input);
+            return;
+        }
+
         if (ContractSchema.View(released, before) is not { } old || ContractSchema.View(current, after) is not { } next)
         {
             return;
@@ -132,6 +142,14 @@ internal sealed class ContractComparison
 
         Properties(location, old, next, input);
         Schema(location + "[]", old.Value["items"], next.Value["items"], input);
+    }
+
+    private void MissingSchema(string location, JsonNode? before, JsonNode? after, bool input)
+    {
+        if (before is not null)
+            Add(location, ContractIssueKinds.Removed);
+        else if (input && after is not null)
+            Add(location, ContractIssueKinds.Tightened);
     }
 
     private void Types(string location, ContractSchema old, ContractSchema next, bool input)
@@ -189,8 +207,6 @@ internal sealed class ContractComparison
             Add(location + "." + name, kind);
         }
     }
-
-    private static JsonNode? ResponseSchema(JsonNode? response) => response?["content"]?["application/json"]?["schema"];
 
     private static bool IsTrue(JsonNode? node) => node?.GetValue<bool>() == true;
 

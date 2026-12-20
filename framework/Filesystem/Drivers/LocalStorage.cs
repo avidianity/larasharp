@@ -91,36 +91,31 @@ public sealed class LocalStorage : IFilesystemDriver, IHealthCheck
     public Task<Stream?> GetAsync(string path, bool publicOnly, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var file = Resolve(path);
+        return Task.FromResult<Stream?>(Open(Resolve(path), publicOnly));
+    }
+
+    private static PayloadStream? Open(string file, bool publicOnly)
+    {
+        FileStream? stream = null;
         try
         {
-            var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 81920, true);
-            return Task.FromResult<Stream?>(CheckVisibility(stream, publicOnly));
+            stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 81920, true);
+            var flag = stream.ReadByte();
+            if (flag != 1 && (flag != 0 || publicOnly))
+                return null;
+
+            var payload = new PayloadStream(stream);
+            stream = null;
+            return payload;
         }
         catch (FileNotFoundException)
         {
-            return Task.FromResult<Stream?>(null);
+            return null;
         }
-    }
-
-    private static FileStream? CheckVisibility(FileStream stream, bool publicOnly)
-    {
-        try
+        finally
         {
-            var flag = stream.ReadByte();
-            if (flag == 1 || (flag == 0 && !publicOnly))
-            {
-                return stream;
-            }
+            stream?.Dispose();
         }
-        catch
-        {
-            stream.Dispose();
-            throw;
-        }
-
-        stream.Dispose();
-        return null;
     }
 
     public Task<bool> ExistsAsync(string path, CancellationToken cancellationToken)

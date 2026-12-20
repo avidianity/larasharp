@@ -13,6 +13,7 @@ namespace Larasharp.Framework.Bootstrap;
 /// <summary>Typed, lazy access to the services owned by the current dependency injection scope.</summary>
 public sealed class ApplicationServices(IServiceProvider services)
 {
+    internal IServiceProvider Provider => services;
     public Clock Clock => services.GetRequiredService<Clock>();
     public Log Log => services.GetRequiredService<Log>();
     public CacheStore Cache => services.GetRequiredService<CacheStore>();

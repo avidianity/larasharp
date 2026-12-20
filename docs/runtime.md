@@ -7,7 +7,11 @@ The command creates `.env` exclusively with mode `0600` on Unix or an owner-only
 It generates a random 32-byte hexadecimal signing key and never overwrites an existing file.
 
 Run `env:init` before starting the server.
-Only `about` can read sample defaults without a private file.
+Without process `APP_ENV`, the host reads `.env`.
+Set `APP_ENV` to `local`, `testing`, `staging` or `production` to select `.env.<environment>` when present.
+The host falls back to `.env` and rejects any mismatch between the selected environment and file.
+No other process settings override the file.
+Only `about` can read sample defaults without a private file, and only for local use.
 Replace the sample database password and configure PostgreSQL before starting production.
 The server checks connectivity at startup in production.
 Local applications may omit all database settings unless they select a database driver.
@@ -15,8 +19,8 @@ The loader reads configuration from the file without expanding process variables
 
 ## Commands
 
-- `about` prints the application name and environment.
-- `config:show` lists parsed settings and masks passwords, connection strings and signing keys.
+- `about` prints the application name, environment and selected file name.
+- `config:show` identifies the selected file, lists parsed settings and masks passwords, connection strings and signing keys.
 - `pail` follows the UTC daily log in `storage/logs` until Ctrl+C.
 - `cache:clear` clears the selected cache for the application name and environment.
   An array cache lives only in its own process.

@@ -8,11 +8,18 @@ internal sealed record Parameter(string Name, bool Flag, bool Multiple, bool Req
             throw new ArgumentException(part, nameof(part));
         var option = part.StartsWith("{--", StringComparison.Ordinal);
         var pieces = part[(option ? 3 : 1)..^1].Split('=', 2);
+        var array = IsArray(option, pieces);
+        if (array)
+            pieces[0] = pieces[0][..^1];
         var optional = pieces[0].EndsWith('?', StringComparison.Ordinal);
         var name = optional ? pieces[0][..^1] : pieces[0];
         Validate(name, part, optional && (option || pieces.Length > 1));
-        return Create(name, option, optional, pieces.ElementAtOrDefault(1));
+        return array ? new(name, false, true, !optional, null)
+            : Create(name, option, optional, pieces.ElementAtOrDefault(1));
     }
+
+    private static bool IsArray(bool option, string[] pieces) =>
+        !option && pieces.Length == 1 && pieces[0].EndsWith('*', StringComparison.Ordinal);
 
     private static Parameter Create(string name, bool option, bool optional, string? value)
     {

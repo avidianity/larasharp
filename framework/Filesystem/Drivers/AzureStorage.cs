@@ -30,16 +30,17 @@ public sealed class AzureStorage(BlobContainerClient container) : IFilesystemDri
     {
         try
         {
-            var response = await container.GetBlobClient(path)
-                .DownloadStreamingAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
-            var blob = response.Value;
-            if (!publicOnly || (blob.Details.Metadata.TryGetValue("visibility", out var access) && access == "public"))
+            var blob = container.GetBlobClient(path);
+            var options = new BlobOpenReadOptions(false);
+            if (publicOnly)
             {
-                return blob.Content;
+                var result = await blob.GetPropertiesAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+                if (!result.Value.Metadata.TryGetValue("visibility", out var access) || access != "public")
+                    return null;
+                options.Conditions = new BlobRequestConditions { IfMatch = result.Value.ETag };
             }
 
-            blob.Dispose();
-            return null;
+            return await blob.OpenReadAsync(options, cancellationToken).ConfigureAwait(false);
         }
         catch (Azure.RequestFailedException error) when (error.ErrorCode == "BlobNotFound")
         {

@@ -1,3 +1,5 @@
+using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Redis;
 using Larasharp.Framework.Cache.Contracts;
 using Larasharp.Tests.Support.Core;
 using Larasharp.Framework.Cache;
@@ -50,7 +52,12 @@ public sealed class CacheTests
         var backend = new PostgresCache(source);
         await backend.InitializeAsync();
         await Contract(backend);
-        var cache = new CacheStore(backend, Guid.NewGuid().ToString(), () => DateTimeOffset.UnixEpoch);
+        var scope = Guid.NewGuid().ToString();
+        var cache = new CacheStore(backend, scope, () => DateTimeOffset.UnixEpoch);
+        await cache.PutAsync("once", "value", TimeSpan.FromSeconds(1));
+        var later = new CacheStore(backend, scope, () => DateTimeOffset.UnixEpoch.AddSeconds(1));
+        Assert.Null(await later.GetAsync("once"));
+        Assert.Null(await cache.GetAsync("once"));
         await cache.PutAsync("expired", "value", TimeSpan.FromSeconds(1));
         Assert.True(await backend.PruneAsync(DateTimeOffset.UnixEpoch.AddSeconds(1),
             TestContext.Current.CancellationToken) > 0);
@@ -61,7 +68,47 @@ public sealed class CacheTests
     public async Task RedisContract()
     {
         using var connection = await ConnectionMultiplexer.ConnectAsync(Environment.GetEnvironmentVariable("DRIVER_REDIS")!);
-        await Contract(new RedisCache(connection.GetDatabase()));
+        var backend = new RedisCache(connection.GetDatabase());
+        await Contract(backend);
+        using var other = await ConnectionMultiplexer.ConnectAsync(Environment.GetEnvironmentVariable("DRIVER_REDIS")!);
+        var scope = Guid.NewGuid().ToString();
+        var first = new CacheStore(backend, scope, () => DateTimeOffset.UnixEpoch);
+        var fast = new CacheStore(new RedisCache(other.GetDatabase()), scope, () => DateTimeOffset.UnixEpoch.AddSeconds(61));
+        var ttl = TimeSpan.FromMinutes(1);
+        var owner = await first.AcquireAsync("lease", ttl);
+        Assert.NotNull(owner);
+        Assert.Null(await fast.AcquireAsync("lease", ttl));
+        Assert.True(await first.ReleaseAsync("lease", owner));
+    }
+
+    [Trait("Category", "Integration")]
+    [Fact(Skip = "Requires disposable service", SkipUnless = nameof(RedisEnabled))]
+    public async Task IsolatesRedisApplicationKeys()
+    {
+        await using var first = RedisServices();
+        await using var second = RedisServices();
+        using var firstScope = first.CreateScope();
+        using var secondScope = second.CreateScope();
+        var one = firstScope.ServiceProvider.GetRequiredService<IDatabase>();
+        var two = secondScope.ServiceProvider.GetRequiredService<IDatabase>();
+        await one.StringSetAsync("status", "one", TimeSpan.FromMinutes(1));
+        await two.StringSetAsync("status", "two", TimeSpan.FromMinutes(1));
+        Assert.Equal("one", (string?)await one.StringGetAsync("status"));
+        Assert.Equal("two", (string?)await two.StringGetAsync("status"));
+        await one.KeyDeleteAsync("status");
+        await two.KeyDeleteAsync("status");
+    }
+
+    private static ServiceProvider RedisServices()
+    {
+        using var fixture = new Fixture();
+        var settings = File.ReadAllText(fixture.PathName)
+            .Replace("APP_NAME=Larasharp", $"APP_NAME={Guid.NewGuid():N}", StringComparison.Ordinal)
+            .Replace("# REDIS_CONNECTION=localhost:6379", "REDIS_CONNECTION=" + Environment.GetEnvironmentVariable("DRIVER_REDIS"), StringComparison.Ordinal);
+        File.WriteAllText(fixture.PathName, settings);
+        var services = new ServiceCollection();
+        new RedisServiceProvider(ApplicationOptions.Load(fixture.PathName)).Register(services);
+        return services.BuildServiceProvider();
     }
 
     [Fact]

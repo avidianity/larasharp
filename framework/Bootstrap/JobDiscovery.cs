@@ -15,8 +15,14 @@ public static class JobDiscovery
         ArgumentNullException.ThrowIfNull(assemblies);
         var registry = new JobRegistry();
         registry.Add(typeof(QueuedListenerJob), typeof(SendNotificationJob));
-        foreach (var type in assemblies.SelectMany(assembly => assembly.GetTypes()).Where(Concrete))
+        var candidates = assemblies.SelectMany(assembly => assembly.GetTypes()).Where(Concrete).ToArray();
+        foreach (var type in candidates)
             AddDiscovered(registry, type);
+
+        var contracts = candidates.Where(type => type.IsDefined(typeof(ShouldQueueAttribute), false))
+            .SelectMany(ListenerTypes.EventsOf).Where(type => !type.IsSealed).Distinct().ToArray();
+        foreach (var candidate in candidates.Where(type => contracts.Any(contract => contract.IsAssignableFrom(type))))
+            registry.Add(candidate);
         return registry;
     }
 

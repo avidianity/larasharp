@@ -1,6 +1,7 @@
 using Larasharp.Framework.Http;
 using Larasharp.Framework.Http.Middleware;
 using Larasharp.Framework.Http.Routing;
+using Larasharp.Framework.Pagination;
 using Larasharp.Tests.Feature.Http;
 using Larasharp.Tests.Support.Http;
 using System.Net;
@@ -11,6 +12,24 @@ namespace Larasharp.Tests.Unit.Http;
 
 public sealed class ConventionTests
 {
+    [Theory]
+    [InlineData(false, 372)]
+    [InlineData(true, 371)]
+    public async Task CursorAtTheLimitRoundTrips(bool backward, int length)
+    {
+        await using var app = TestApi.Create();
+        var key = new string('x', length);
+        var cursor = PageQuery.Encode(key, backward);
+        Assert.Equal(PageQuery.MaxCursorLength, cursor.Length);
+        var context = new DefaultHttpContext { RequestServices = app.Services };
+        context.Request.QueryString = QueryString.Create("cursor", cursor);
+        var page = PageQuery.Parse(context);
+        Assert.Equal(backward, page.IsBackward);
+        Assert.Equal(key, page.GetKey<string>(app.Service<MessageCatalog>()));
+        Assert.Throws<ArgumentOutOfRangeException>(() => PageQuery.Encode(key + "x", backward));
+        Assert.Throws<ArgumentNullException>(() => PageQuery.Encode<string?>(null, backward));
+    }
+
     [Fact]
     public async Task AnEmptyListHasDataAndMeta()
     {

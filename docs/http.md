@@ -94,6 +94,10 @@ A missing key stops startup, so English is the only language and there is no fal
 ## Validation
 
 The validation provider discovers one concrete FluentValidation validator per request type in the application assembly.
+Typed JSON binding runs before field validation.
+A conversion error can return 422 with only the binding failure, even when other fields violate rules.
+For required collection elements, use `RuleForEach(x => x.Parts).NotNull().SetValidator(new PartValidator())`.
+A child validator alone skips null elements.
 Register nested validators too, because the contract reads bounds from registered validators only.
 A controller action with an unvalidated complex request model fails at startup.
 
@@ -114,6 +118,9 @@ List actions take `PageQuery` and return `Page<T>`, which writes records under `
 
 `per_page` defaults to 50 and is capped at 100.
 Cursors are opaque, and a malformed cursor fails with 422.
+Use non-null keys whose serialized envelope fits 384 UTF-8 bytes (512 base64url characters).
+A plain ASCII string without escapes can contain 372 characters for forward pagination or 371 for backward pagination.
+`PageQuery.Encode` rejects oversized keys before producing a link.
 Build pages with `PageFactory.From` from rows fetched in key order, or `PageFactory.Of` for an in-memory sequence.
 
 A `PATCH` field of type `PatchField<T>` tells an absent field from `null`.
@@ -125,11 +132,21 @@ The retention period starts when the handler completes.
 With `CACHE_STORE=redis`, replicas sharing Redis, `APP_NAME` and `APP_ENV` share keys and responses.
 Redis keys contain hashes of caller and request identifiers, but cached response bodies can contain sensitive data.
 Protect Redis access accordingly.
-An unfinished claim expires after `HttpOptions.IdempotencyLifetime` (24 hours by default).
-Keep this longer than the longest action to avoid a second execution while the first is running.
-Other cache settings keep keys in process memory until expiry or restart.
-A repeated key replays the first response with `Idempotent-Replayed: true`, including an error such as 502.
-Concurrent requests with one key wait for the first one, and a key reused with a different request gets 409.
+Completed responses expire after `HttpOptions.IdempotencyLifetime` (24 hours by default).
+Replays retain the status, body, content type, `Location` and `Retry-After`, including on errors.
+They carry `Idempotent-Replayed: true` and a fresh request ID.
+Reusing the same key with different input returns 409.
+
+Concurrent duplicates wait up to `HttpOptions.IdempotencyWait` (five seconds by default) before returning 503 with `Retry-After: 1`.
+Timeout or cancellation of a duplicate leaves the owner free to finish.
+Validation failures release the key.
+Pending keys have no automatic expiry because a stalled or interrupted action may already have committed its effects.
+After an owner failure, stop the owner and reconcile the operation against durable records before retrying.
+Only after confirming the operation is safe to repeat, remove the matching pending Redis claim or restart the in-memory host.
+For Redis, the key is `http:{environment}:{SHA256(app name)}:claim:{SHA256(scope)}` with uppercase hex hashes.
+The scope joins the caller, method plus space plus raw route pattern, and key with newline characters.
+Memory claims disappear on restart.
+Use durable application constraints for effects that must survive lost claims.
 
 ## Rate limits
 

@@ -90,4 +90,44 @@ public sealed class DatabaseTests
         foreach (var sql in new[] { "truncate security_audit", "delete from security_audit", "update security_audit set succeeded=false" })
             await Assert.ThrowsAsync<PostgresException>(() => connection.ExecuteAsync(sql)).ConfigureAwait(true);
     }
+
+    [Trait("Category", "Integration")]
+    [Fact(SkipUnless = nameof(Configured), Skip = "Set TEST_DATABASE_URL to a disposable PostgreSQL server.")]
+    public Task RestoresNestedSessions() => TemplateDatabase.RunAsync(Admin!, async database =>
+    {
+        var source = NpgsqlDataSource.Create(database);
+        await using var sourceLifetime = source.ConfigureAwait(true);
+        var callbacks = new List<string>();
+        await SqlSession.RunAsync(source, "a", "outer", async session =>
+        {
+            await WriteAsync(session, "first").ConfigureAwait(true);
+            await SqlSession.RunAsync(source, "b", "inner", inner => WriteAsync(inner, "second"), cancellationToken: Token).ConfigureAwait(true);
+            await WriteAsync(session, "third").ConfigureAwait(true);
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                SqlSession.RunAsync<int>(source, "c", "failed", async inner =>
+                {
+                    DatabaseTransaction.Current!.AfterCommit(_ => RecordAsync("discard"));
+                    DatabaseTransaction.Current.AfterRollback(_ => RecordAsync("rollback"));
+                    await WriteAsync(inner, "discard").ConfigureAwait(true);
+                    throw new InvalidOperationException();
+                }, cancellationToken: Token)).ConfigureAwait(true);
+            DatabaseTransaction.Current!.AfterCommit(_ => RecordAsync("commit"));
+            return await WriteAsync(session, "fourth").ConfigureAwait(true);
+        }, cancellationToken: Token).ConfigureAwait(true);
+        var connection = await source.OpenConnectionAsync(Token).ConfigureAwait(true);
+        await using var connectionLifetime = connection.ConfigureAwait(true);
+        var rows = await connection.QueryAsync<string>(
+            "select event || ':' || actor || ':' || request_id from security_audit order by event").ConfigureAwait(true);
+        Assert.Equal(["first:a:outer", "fourth:a:outer", "second:b:inner", "third:a:outer"], rows);
+        Assert.Equal(["rollback", "commit"], callbacks);
+
+        Task RecordAsync(string value)
+        {
+            callbacks.Add(value);
+            return Task.CompletedTask;
+        }
+
+        static Task<int> WriteAsync(SqlSession session, string name) =>
+            session.ExecuteAsync("audit", new { @event = name, succeeded = true });
+    }, Token);
 }

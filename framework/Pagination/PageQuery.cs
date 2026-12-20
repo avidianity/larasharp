@@ -56,8 +56,12 @@ public sealed class PageQuery
     /// <summary>Encodes a cursor for the page after or before a key.</summary>
     public static string Encode<TKey>(TKey key, bool backward)
     {
-        var payload = new JsonObject { [backward ? Before : After] = JsonSerializer.SerializeToNode(key) };
-        return Base64Url.EncodeToString(JsonSerializer.SerializeToUtf8Bytes(payload));
+        ArgumentNullException.ThrowIfNull(key);
+        var value = JsonSerializer.SerializeToNode(key) ?? throw new ArgumentException("Cursor keys cannot serialize to null.", nameof(key));
+        var payload = new JsonObject { [backward ? Before : After] = value };
+        var cursor = Base64Url.EncodeToString(JsonSerializer.SerializeToUtf8Bytes(payload));
+        return cursor.Length <= MaxCursorLength ? cursor
+            : throw new ArgumentOutOfRangeException(nameof(key), "The encoded cursor exceeds 512 characters.");
     }
 
     /// <summary>Returns the cursor key as the type the list is ordered by, or fails with 422.</summary>

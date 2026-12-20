@@ -18,6 +18,12 @@ public sealed class SharedHttpTests
     private const string Body = """{"name":"Bolt","quantity":5}""";
 
     [Fact]
+    public Task ReplayedFailuresKeepRetryAfter() => WithHostsAsync(Unit.Http.ReplayTests.CheckRetryAsync);
+
+    [Fact]
+    public Task PendingClaimsSurviveWaiterTimeouts() => WithHostsAsync(Unit.Http.ReplayTests.CheckPendingAsync);
+
+    [Fact]
     public Task ReplaysAcrossHosts() => WithHostsAsync(async (first, second) =>
     {
         using var left = await first.StartClientAsync().ConfigureAwait(true);

@@ -1,6 +1,7 @@
 using Larasharp.Framework.Logging.Contracts;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Support;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
@@ -13,7 +14,7 @@ public sealed class Log
     private readonly Clock clock;
     private readonly LogContext context;
     private readonly Func<string, ILogDriver> resolve;
-    private string ChannelName { get; init; }
+    private string ChannelName { get; }
 
     public Log(LogOptions options, Clock clock, LogFiles files, LogContext context, ILogger? exporter = null)
         : this(options ?? throw new ArgumentNullException(nameof(options)), clock, context, name => LogDrivers.Create(name, options, files, exporter)) { }
@@ -25,16 +26,31 @@ public sealed class Log
         this.context = context;
         this.resolve = resolve;
         ChannelName = options.Channel;
+        Channels = new(StringComparer.Ordinal) { [ChannelName] = this };
+        Shared = new(StringComparer.Ordinal);
     }
 
-    private Dictionary<string, string> Shared { get; init; } = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, string> local = new(StringComparer.Ordinal);
+    private Log(Log parent, string channel)
+    {
+        options = parent.options;
+        clock = parent.clock;
+        context = parent.context;
+        resolve = parent.resolve;
+        ChannelName = channel;
+        Shared = parent.Shared;
+        Channels = parent.Channels;
+    }
+
+    private ConcurrentDictionary<string, string> Shared { get; }
+    private readonly ConcurrentDictionary<string, string> local = new(StringComparer.Ordinal);
+
+    private ConcurrentDictionary<string, Log> Channels { get; }
 
     public Log Channel(string name)
     {
         if (!options.Levels.ContainsKey(name))
             throw new ArgumentOutOfRangeException(nameof(name));
-        return new(options, clock, context, resolve) { ChannelName = name, Shared = Shared };
+        return Channels.GetOrAdd(name, key => new Log(this, key));
     }
 
     public void ShareContext(string key, object value) => Add(Shared, key, value);
@@ -73,7 +89,7 @@ public sealed class Log
         || key.Contains("token", StringComparison.OrdinalIgnoreCase)
         || key.Contains("authorization", StringComparison.OrdinalIgnoreCase);
 
-    private static void Add(Dictionary<string, string> target, string key, object value)
+    private static void Add(ConcurrentDictionary<string, string> target, string key, object value)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
         target[key] = value switch

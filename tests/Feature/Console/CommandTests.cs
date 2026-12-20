@@ -175,4 +175,28 @@ public sealed class CommandTests : IDisposable
         Assert.Single(root.GetFiles("*", SearchOption.AllDirectories));
         Assert.Equal("existing", await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken));
     }
+
+    [Theory]
+    [InlineData("{users*}", 1)]
+    [InlineData("{users?*}", 0)]
+    public async Task PositionalArraysRespectOptionsAndLiteralSeparator(string signature, int emptyExit)
+    {
+        var line = CommandRegistry.Create(root.FullName);
+        line.Register("send {team} " + signature + " {--dry}", "Send", (args, writer) =>
+            writer.WriteAsync(string.Join(',', args.All("users"))));
+        Assert.Equal(emptyExit, await line.RunAsync(["send", "team"], output, error));
+        Assert.Equal(0, await line.RunAsync(["send", "team", "one", "--dry", "two", "--", "-three"], output, error));
+        Assert.Equal("one,two,-three", output.ToString());
+    }
+
+    [Theory]
+    [InlineData("{users*} {extra}")]
+    [InlineData("{users?*} {extra?}")]
+    [InlineData("{users*=default}")]
+    [InlineData("{--users*}")]
+    public void RejectsAmbiguousArrays(string signature)
+    {
+        var line = CommandRegistry.Create(root.FullName);
+        Assert.Throws<ArgumentException>(() => line.Register("send " + signature, "Send", (_, _) => Task.CompletedTask));
+    }
 }
