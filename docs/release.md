@@ -6,7 +6,7 @@ Larasharp publishes 22 modular `Larasharp.*` library packages (with `.snupkg` sy
 
 1. Sign in to NuGet.org and open **Trusted Publishing** from your profile menu.
 2. Add a policy for repository `avidianity/larasharp`, workflow `release.yml`, and package prefix `Larasharp.*`.
-3. Add repository variable `NUGET_USER` in GitHub Settings -> Secrets and variables -> Actions -> Variables with your NuGet.org username (not email).
+3. Optionally override the default NuGet.org username (`avidianity`) by setting repository variable `NUGET_USER` in GitHub Settings -> Secrets and variables -> Actions -> Variables.
 
 No static NuGet API key secret is needed.
 GitHub Actions exchanges a short-lived OIDC token via `NuGet/login@v1` immediately before pushing packages.
