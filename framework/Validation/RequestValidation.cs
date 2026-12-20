@@ -1,4 +1,5 @@
 using Larasharp.Framework.Http.Exceptions;
+using Larasharp.Framework.Pagination;
 using System.IO.Pipelines;
 using System.Reflection;
 using System.Security.Claims;
@@ -9,8 +10,8 @@ using Microsoft.AspNetCore.Http.Metadata;
 namespace Larasharp.Framework.Validation;
 
 /// <summary>
-/// Runs each endpoint input's FluentValidation validator before the handler.
-/// An endpoint that takes a body or <c>[AsParameters]</c> input without a registered validator fails at startup.
+/// Runs request validators in the controller action scope.
+/// Controller actions with unvalidated request models fail at startup.
 /// </summary>
 public static class RequestValidation
 {
@@ -18,7 +19,7 @@ public static class RequestValidation
     [
         typeof(HttpContext), typeof(HttpRequest), typeof(HttpResponse), typeof(CancellationToken),
         typeof(ClaimsPrincipal), typeof(Stream), typeof(PipeReader), typeof(IFormFile), typeof(IFormFileCollection),
-        typeof(IFormCollection),
+        typeof(IFormCollection), typeof(PageQuery),
     ];
 
     /// <summary>Registers the validator for one request type.</summary>
@@ -30,25 +31,6 @@ public static class RequestValidation
     /// <summary>Registers a validator instance for one request type.</summary>
     public static IServiceCollection AddRequestValidator<TRequest>(this IServiceCollection services, IValidator<TRequest> validator) =>
         services.AddSingleton(validator).AddSingleton<IValidator>(validator);
-
-    /// <summary>Adds validation to every endpoint in the group.</summary>
-    public static TBuilder ValidateRequests<TBuilder>(this TBuilder builder)
-        where TBuilder : IEndpointConventionBuilder =>
-        builder.AddEndpointFilterFactory(static (context, next) =>
-        {
-            var validators = Validators(context.MethodInfo, context.ApplicationServices);
-            return validators.Count == 0 ? next : invocation => ValidateAsync(invocation, validators, next);
-        });
-
-    /// <summary>Validates one value and throws a 422 error with every failure.</summary>
-    internal static async Task ValidateAsync(IValidator validator, object value, CancellationToken cancellationToken)
-    {
-        var result = await validator.ValidateAsync(new ValidationContext<object>(value), cancellationToken).ConfigureAwait(false);
-        if (!result.IsValid)
-        {
-            throw HttpException.Validation(Errors(result.Errors));
-        }
-    }
 
     internal static List<(int Index, Type ValidatorType)> Validators(MethodInfo method, IServiceProvider services)
     {
@@ -64,15 +46,6 @@ public static class RequestValidation
         }
 
         return validators;
-    }
-
-    private static async ValueTask<object?> ValidateAsync(
-        EndpointFilterInvocationContext invocation,
-        List<(int Index, Type ValidatorType)> validators,
-        EndpointFilterDelegate next)
-    {
-        await ValidateAsync(validators, index => invocation.Arguments[index], invocation.HttpContext).ConfigureAwait(false);
-        return await next(invocation).ConfigureAwait(false);
     }
 
     internal static async Task ValidateAsync(
@@ -117,6 +90,5 @@ public static class RequestValidation
 
     private static bool IsSimple(Type type) =>
         type.IsPrimitive || type.IsEnum || type == typeof(string)
-        || type.GetMethod("TryParse", BindingFlags.Public | BindingFlags.Static, [typeof(string), type.MakeByRefType()]) is not null
-        || type.GetMethod("BindAsync", BindingFlags.Public | BindingFlags.Static) is not null;
+        || type.GetMethod("TryParse", BindingFlags.Public | BindingFlags.Static, [typeof(string), type.MakeByRefType()]) is not null;
 }

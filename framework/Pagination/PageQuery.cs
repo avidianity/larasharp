@@ -2,10 +2,8 @@ using Larasharp.Framework.Http;
 using Larasharp.Framework.Http.Exceptions;
 using System.Buffers.Text;
 using System.Globalization;
-using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Microsoft.AspNetCore.Http.Metadata;
 
 namespace Larasharp.Framework.Pagination;
 
@@ -14,7 +12,7 @@ namespace Larasharp.Framework.Pagination;
 /// Invalid values fail with 422 before the handler runs.
 /// </summary>
 [Microsoft.AspNetCore.Mvc.ModelBinder(typeof(PageQueryBinder))]
-public sealed class PageQuery : IEndpointParameterMetadataProvider
+public sealed class PageQuery
 {
     public const int DefaultPerPage = 50;
     public const int MaxPerPage = 100;
@@ -45,20 +43,14 @@ public sealed class PageQuery : IEndpointParameterMetadataProvider
 
     private JsonNode? Key { get; }
 
-    public static ValueTask<PageQuery?> BindAsync(HttpContext context)
+    internal static PageQuery Parse(HttpContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
         var messages = context.RequestServices.GetRequiredService<MessageCatalog>();
         var query = context.Request.Query;
         var perPage = ParsePerPage(query[PerPageField].ToString(), messages);
         var (direction, key) = ParseCursor(query[CursorField].ToString(), messages);
-        return ValueTask.FromResult<PageQuery?>(new PageQuery(perPage, direction, key));
-    }
-
-    public static void PopulateMetadata(ParameterInfo parameter, EndpointBuilder builder)
-    {
-        ArgumentNullException.ThrowIfNull(builder);
-        builder.Metadata.Add(new PaginationMetadata());
+        return new PageQuery(perPage, direction, key);
     }
 
     /// <summary>Encodes a cursor for the page after or before a key.</summary>

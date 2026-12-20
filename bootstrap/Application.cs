@@ -49,7 +49,7 @@ internal static class Application
         setup.Services?.Invoke(services);
         HttpServiceProvider.RegisterPreflight(services);
         var app = builder.Build();
-        return app.UseHttpFramework(ApiRoutes.Map, setup,
+        return app.UseHttpFramework(ApiRoutes.Map, setup.Middleware,
             root is null ? null : MapRuntime, root is null ? null : Providers.BindAsync);
     }
 

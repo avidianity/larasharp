@@ -40,7 +40,6 @@ public sealed class HttpServiceProvider(Action<HttpOptions>? configure) : IServi
             options.SuppressImplicitRequiredAttributeForNonNullableReferenceTypes = true;
             options.Conventions.Add(new ControllerValidation(provider));
         });
-        services.Configure<RouteHandlerOptions>(options => options.ThrowOnBadRequest = true);
         services.AddOptions<KestrelServerOptions>().Configure<IOptions<HttpOptions>>((kestrel, http) =>
         {
             kestrel.AddServerHeader = false;
@@ -55,5 +54,6 @@ public sealed class HttpServiceProvider(Action<HttpOptions>? configure) : IServi
         services.AddHealthChecks();
     }
 
-    public static void RegisterPreflight(IServiceCollection services) => services.AddHostedService<Preflight>();
+    public static void RegisterPreflight(IServiceCollection services) =>
+        services.AddSingleton<Preflight>().AddHostedService(provider => provider.GetRequiredService<Preflight>());
 }

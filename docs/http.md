@@ -57,6 +57,7 @@ Requests pass through these steps in order:
 Use `bootstrap/Middleware.cs` to register application middleware, including authentication and authorization, between routing and the limiter.
 
 Startup runs `Preflight` before the server listens.
+It rejects routes without a framework controller action, an attribute route and an explicit HTTP method.
 It fails when a message key is missing, a route names an unknown limiter, a body has no validator, or a health check fails.
 Call `ReadinessCheck.ReadyAsync` from a controller to report dependency health if needed.
 `HttpOptions.ShutdownTimeout` sets how long shutdown waits for requests in flight.

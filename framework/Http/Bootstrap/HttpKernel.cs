@@ -1,7 +1,5 @@
 using Larasharp.Framework.Http.Exceptions;
 using Larasharp.Framework.Http.Middleware;
-using Larasharp.Framework.Http.Routing;
-using Larasharp.Framework.Validation;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -11,10 +9,9 @@ namespace Larasharp.Framework.Http.Bootstrap;
 public static class HttpKernel
 {
     public static WebApplication UseHttpFramework(this WebApplication app, Action<WebApplication> routes,
-        ApplicationBuilderOptions setup, Action<WebApplication>? configure = null,
+        Action<IApplicationBuilder>? middleware = null, Action<WebApplication>? configure = null,
         Func<IServiceProvider, Func<Task>, Task>? bind = null)
     {
-        ArgumentNullException.ThrowIfNull(setup);
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(routes);
         var renderer = app.Services.GetRequiredService<ErrorRenderer>();
@@ -27,15 +24,14 @@ public static class HttpKernel
         });
         app.UseStatusCodePages(context => renderer.WriteStatusAsync(context.HttpContext));
         app.UseRouting();
-        setup.Middleware?.Invoke(app);
+        middleware?.Invoke(app);
         app.UseMiddleware<ThrottleMiddleware>();
         if (bind is not null)
             app.Use((context, next) => bind(context.RequestServices, () => next(context)));
         app.Use(IdempotencyMiddleware.InvokeAsync);
         routes(app);
-        setup.RootRoutes?.Invoke(app);
-        setup.Routes?.Invoke(app.MapGroup(setup.RoutePrefix).ValidateRequests());
         app.UseEndpoints(static _ => { });
+        app.Services.GetRequiredService<Preflight>().Routes = app;
         return app;
     }
 

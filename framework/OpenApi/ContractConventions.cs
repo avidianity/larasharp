@@ -25,7 +25,7 @@ internal static class ContractConventions
                 var page = action.Parameters.FirstOrDefault(parameter => parameter.ParameterType == typeof(PageQuery));
                 if (page is not null && operation.Parameters is { } parameters)
                     operation.Parameters = [.. parameters.Where(parameter => parameter.In != ParameterLocation.Query || parameter.Name != page.Name)];
-                if (page is not null || action.EndpointMetadata.OfType<PaginationMetadata>().Any())
+                if (page is not null)
                 {
                     AddPageParameters(operation);
                 }

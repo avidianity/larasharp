@@ -60,13 +60,14 @@ Let the container dispose services it creates.
 - Put modules in `app/Modules` and implement `IModule`.
 - Declare routes on classes derived from `Larasharp.Framework.Http.Controllers.Controller` and keep application logic in actions.
 - Use `routes/ApiRoutes.cs` for controller mapping and `routes/ConsoleRoutes.cs` for schedules.
-- Use `ICommand` for commands and the embedded stubs in `framework/Console/Stubs` for generators.
+- Register application middleware in `bootstrap/Middleware.cs` before caller-specific limits.
+- Use `ICommand` and `[CommandSignature]` for commands and the embedded stubs in `framework/Console/Stubs` for generators.
 - Use `ICacheDriver`, `IFilesystemDriver` or `IQueueDriver` to add a backend.
 - Register a keyed `IMailTransport` or `INotificationTransport` to customize delivery.
 - Put shared framework logic and its provider together under `framework/<Subsystem>`.
 
 The root configuration directory belongs to the application.
-The framework defines the typed options consumed by each provider.
+The framework defines all typed application options in `framework/Configuration`.
 The application loads them from the private environment file and applies HTTP settings in `config/AppConfig.cs`.
 The sample file supplies defaults only for commands explicitly supporting them.
 

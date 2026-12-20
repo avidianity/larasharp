@@ -20,13 +20,6 @@ public static class IdempotencyMiddleware
     public const string RequiredKey = "http-validation.IdempotencyKeyRequired";
     public const string TooLongKey = "http-validation.IdempotencyKeyTooLong";
 
-    /// <summary>Opts the routes in. A required key must be present on every request.</summary>
-    public static TBuilder Idempotent<TBuilder>(this TBuilder builder, bool required = false)
-        where TBuilder : IEndpointConventionBuilder
-    {
-        return builder.WithMetadata(new IdempotentAttribute(required));
-    }
-
     internal static async Task InvokeAsync(HttpContext context, RequestDelegate next)
     {
         var policy = context.GetEndpoint()?.Metadata.GetMetadata<IdempotentAttribute>();

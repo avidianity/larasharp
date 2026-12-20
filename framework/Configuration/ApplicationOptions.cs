@@ -1,4 +1,3 @@
-using Larasharp.Framework.Config;
 using Larasharp.Framework.Support;
 using System.Collections.Frozen;
 using System.Globalization;

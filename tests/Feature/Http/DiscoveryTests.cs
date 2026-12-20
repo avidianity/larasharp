@@ -10,6 +10,15 @@ namespace Larasharp.Tests.Feature.Http;
 public sealed class DiscoveryTests
 {
     [Fact]
+    public async Task StartupRejectsRoutesThatBypassControllerConventions()
+    {
+        await using var app = TestApi.Create(new ApplicationBuilderOptions());
+        app.MapGet("/unvalidated", () => Results.NoContent());
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => app.StartAsync(TestApi.Cancellation));
+        Assert.Contains("/unvalidated", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task MvcControllerAttributeAloneDoesNotPublishActions()
     {
         await using var app = TestApi.Create(new ApplicationBuilderOptions

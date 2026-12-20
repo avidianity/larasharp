@@ -3,6 +3,8 @@ using Larasharp.Framework.Pagination;
 using Larasharp.Framework.Http.Routing;
 using Larasharp.Framework.OpenApi;
 using FluentValidation;
+using Microsoft.AspNetCore.Mvc.Controllers;
+using Larasharp.Framework.Http.Controllers;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
 
@@ -14,11 +16,12 @@ namespace Larasharp.Framework.Http.Middleware;
 /// </summary>
 internal sealed class Preflight(
     MessageCatalog messages,
-    EndpointDataSource endpoints,
     IServiceScopeFactory scopes,
     HealthCheckService checks,
     IOptions<HttpOptions> options) : IHostedLifecycleService
 {
+    internal IEndpointRouteBuilder? Routes { get; set; }
+
     /// <summary>Every <c>lang/en</c> key the framework itself uses.</summary>
     public static IEnumerable<string> RequiredKeys =>
     [
@@ -33,8 +36,13 @@ internal sealed class Preflight(
     public async Task StartingAsync(CancellationToken cancellationToken)
     {
         messages.Require(RequiredKeys);
-        foreach (var endpoint in endpoints.Endpoints)
+        var routes = Routes ?? throw new InvalidOperationException("The HTTP kernel has not configured routing.");
+        foreach (var endpoint in routes.DataSources.SelectMany(source => source.Endpoints))
         {
+            var action = endpoint.Metadata.GetMetadata<ControllerActionDescriptor>();
+            if (action is null || !action.ControllerTypeInfo.IsAssignableTo(typeof(Controller))
+                || action.AttributeRouteInfo is null || endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods.Count is not > 0)
+                throw new InvalidOperationException($"Route {endpoint.DisplayName} requires a controller action with an explicit HTTP method and route.");
             ThrottleMiddleware.Check(endpoint, options.Value);
         }
 
