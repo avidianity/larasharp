@@ -180,17 +180,18 @@ public sealed class ErrorTests
     [Fact]
     public async Task WriteStatusCountsUnauthorizedAndForbiddenDenials()
     {
+        await using var app = TestApi.Create();
+        var meters = app.Service<System.Diagnostics.Metrics.IMeterFactory>();
         using var listener = new System.Diagnostics.Metrics.MeterListener();
         var denials = 0L;
         listener.InstrumentPublished = (instrument, meter) =>
         {
-            if (instrument.Meter.Name == ErrorReporter.MeterName)
+            if (instrument.Meter.Name == ErrorReporter.MeterName && ReferenceEquals(instrument.Meter.Scope, meters))
                 meter.EnableMeasurementEvents(instrument);
         };
         listener.SetMeasurementEventCallback<long>((_, value, _, _) => Interlocked.Add(ref denials, value));
         listener.Start();
 
-        await using var app = TestApi.Create();
         var renderer = app.Service<ErrorRenderer>();
         foreach (var status in new[] { 401, 403, 404 })
         {

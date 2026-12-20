@@ -8,6 +8,7 @@ namespace Larasharp.Framework.Filesystem.Drivers;
 public sealed class LocalStorage : IFilesystemDriver, IHealthCheck
 {
     private readonly string root;
+    private readonly Lock deleteGate = new();
 
     public LocalStorage(string directory)
     {
@@ -129,13 +130,16 @@ public sealed class LocalStorage : IFilesystemDriver, IHealthCheck
         cancellationToken.ThrowIfCancellationRequested();
         var file = Resolve(path);
         var temp = Path.Join(root, Path.GetRandomFileName());
-        try
+        lock (deleteGate)
         {
-            File.Move(file, temp);
-        }
-        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
-        {
-            return Task.FromResult(false);
+            try
+            {
+                File.Move(file, temp);
+            }
+            catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
+            {
+                return Task.FromResult(false);
+            }
         }
 
         File.Delete(temp);
