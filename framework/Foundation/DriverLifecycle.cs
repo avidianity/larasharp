@@ -25,6 +25,11 @@ internal sealed class DriverLifecycle
             {
                 started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 setup = RunAsync(driver, started.Task);
+                _ = setup.ContinueWith(
+                    static task => _ = task.Exception,
+                    CancellationToken.None,
+                    TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default);
             }
 
             current = setup;

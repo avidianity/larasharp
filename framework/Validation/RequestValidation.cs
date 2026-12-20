@@ -1,8 +1,11 @@
+using Larasharp.Framework.Http;
 using Larasharp.Framework.Http.Exceptions;
 using Larasharp.Framework.Pagination;
+using System.Collections.Concurrent;
 using System.IO.Pipelines;
 using System.Reflection;
 using System.Security.Claims;
+using System.Text.Json;
 using FluentValidation;
 using FluentValidation.Results;
 using Microsoft.AspNetCore.Http.Metadata;
@@ -15,6 +18,8 @@ namespace Larasharp.Framework.Validation;
 /// </summary>
 public static class RequestValidation
 {
+    private static readonly ConcurrentDictionary<Type, NonNullPatch[]> NonNullPatches = new();
+
     private static readonly HashSet<Type> FrameworkTypes =
     [
         typeof(HttpContext), typeof(HttpRequest), typeof(HttpResponse), typeof(CancellationToken),
@@ -66,6 +71,7 @@ public static class RequestValidation
             var result = await validator.ValidateAsync(new ValidationContext<object>(value), context.RequestAborted)
                 .ConfigureAwait(false);
             failures.AddRange(result.Errors);
+            AddNonNullPatchFailures(value, failures, context.RequestServices.GetRequiredService<MessageCatalog>());
         }
 
         if (failures.Count > 0)
@@ -73,6 +79,49 @@ public static class RequestValidation
             throw HttpException.Validation(Errors(failures));
         }
     }
+
+    private static void AddNonNullPatchFailures(object value, List<ValidationFailure> failures, MessageCatalog messages)
+    {
+        var patches = NonNullPatches.GetOrAdd(value.GetType(), FindNonNullPatches);
+        if (patches.Length == 0)
+            return;
+
+        var existing = failures.Select(failure => ErrorTranslation.FieldKey(failure.PropertyName)).ToHashSet(StringComparer.Ordinal);
+        foreach (var patch in patches)
+        {
+            if (existing.Contains(patch.Field) || patch.Property.GetValue(value) is not { } field)
+                continue;
+            if ((bool)patch.IsSet.GetValue(field)! && patch.Value.GetValue(field) is null)
+            {
+                var message = messages.Format("http-validation.NotNullValidator", ("PropertyName", patch.Field.Replace('_', ' ')));
+                failures.Add(new ValidationFailure(patch.Field, message));
+            }
+        }
+    }
+
+    private static NonNullPatch[] FindNonNullPatches(Type type)
+    {
+        var nullability = new NullabilityInfoContext();
+        var results = new List<NonNullPatch>();
+        foreach (var property in type.GetProperties(BindingFlags.Public | BindingFlags.Instance))
+        {
+            if (!PatchFieldType.IsPatchField(property.PropertyType))
+                continue;
+            var args = nullability.Create(property).GenericTypeArguments;
+            if (args.Length > 0 && args[0].ReadState == NullabilityState.NotNull)
+            {
+                results.Add(new NonNullPatch(
+                    property,
+                    JsonNamingPolicy.SnakeCaseLower.ConvertName(property.Name),
+                    property.PropertyType.GetProperty(nameof(PatchField<object>.IsSet))!,
+                    property.PropertyType.GetProperty(nameof(PatchField<object>.Value))!));
+            }
+        }
+
+        return [.. results];
+    }
+
+    private sealed record NonNullPatch(PropertyInfo Property, string Field, PropertyInfo IsSet, PropertyInfo Value);
 
     private static Dictionary<string, string[]> Errors(IEnumerable<ValidationFailure> failures) =>
         failures

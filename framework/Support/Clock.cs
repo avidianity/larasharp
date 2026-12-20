@@ -91,6 +91,7 @@ public sealed class Clock : TimeProvider
 
     private sealed class FrozenTimer(Clock clock, TimerCallback callback, object? state) : ITimer
     {
+        private static readonly TimeSpan MaxDelay = TimeSpan.FromMilliseconds(uint.MaxValue - 1);
         private bool disposed;
         private TimeSpan interval;
         private ITimer? realtime;
@@ -102,19 +103,26 @@ public sealed class Clock : TimeProvider
             Validate(dueTime);
             Validate(period);
             var fireNow = false;
+            ITimer? previous = null;
             lock (clock.gate)
             {
                 if (disposed)
                     return false;
-                if (realtime is not null)
-                    return realtime.Change(dueTime, period);
                 if (clock.frozen is not { } now)
                 {
+                    if (realtime is not null)
+                        return realtime.Change(dueTime, period);
                     realtime = clock.CreateTimer(callback, state, dueTime, period);
                     return true;
                 }
+                if (realtime is not null)
+                {
+                    previous = realtime;
+                    realtime = null;
+                }
                 fireNow = Schedule(now, dueTime, period);
             }
+            previous?.Dispose();
             if (fireNow)
                 Fire();
             return true;
@@ -163,7 +171,10 @@ public sealed class Clock : TimeProvider
         internal void Resume(DateTimeOffset now)
         {
             clock.timers.Remove(this);
-            Change(Due > now ? Due - now : TimeSpan.Zero, interval);
+            var remaining = Due > now ? Due - now : TimeSpan.Zero;
+            if (remaining > MaxDelay)
+                remaining = MaxDelay;
+            Change(remaining, interval);
         }
 
         public void Dispose() => Detach()?.Dispose();

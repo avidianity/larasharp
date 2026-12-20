@@ -35,14 +35,7 @@ public sealed class Worker
     public async Task<JobOutcome> RunNextAsync(CancellationToken cancellationToken)
     {
         var reserved = await connection.Driver.PopAsync(queues, connection.RetryAfter, cancellationToken).ConfigureAwait(false);
-        if (reserved is null)
-            return JobOutcome.None;
-        var outcome = JobOutcome.None;
-        await queue.Runtime.RunAsync(queue, async scoped =>
-        {
-            outcome = await scoped.Runner.RunAsync(reserved, connection, options, CancellationToken.None).ConfigureAwait(false);
-        }).ConfigureAwait(false);
-        return outcome;
+        return reserved is null ? JobOutcome.None : await RunReservedAsync(reserved).ConfigureAwait(false);
     }
 
     /// <summary>Processes jobs until shutdown, a restart signal, a limit or a timeout.</summary>
@@ -57,13 +50,23 @@ public sealed class Worker
         WorkerStop? stop = cancellationToken.IsCancellationRequested ? WorkerStop.Cancelled : null;
         while (stop is null)
         {
-            var outcome = await StepAsync(cancellationToken).ConfigureAwait(false);
-            processed += outcome is JobOutcome.None or null ? 0 : 1;
-            stop = await StopReasonAsync(outcome, restart, processed, time.GetUtcNow() - started, cancellationToken).ConfigureAwait(false)
-                ?? await PauseAsync(outcome, cancellationToken).ConfigureAwait(false);
+            var step = await StepAsync(cancellationToken).ConfigureAwait(false);
+            processed += step.Processed ? 1 : 0;
+            stop = await StopReasonAsync(step, restart, processed, time.GetUtcNow() - started, cancellationToken).ConfigureAwait(false)
+                ?? await PauseAsync(step, cancellationToken).ConfigureAwait(false);
         }
         JobsLog.Stopped(queue.Runtime.Logger, stop.Value);
         return stop.Value;
+    }
+
+    private async Task<JobOutcome> RunReservedAsync(Contracts.ReservedJob reserved)
+    {
+        var outcome = JobOutcome.None;
+        await queue.Runtime.RunAsync(queue, async scoped =>
+        {
+            outcome = await scoped.Runner.RunAsync(reserved, connection, options, CancellationToken.None).ConfigureAwait(false);
+        }).ConfigureAwait(false);
+        return outcome;
     }
 
     private async Task<RestartBaseline> ReadRestartSignalAsync(CancellationToken cancellationToken)
@@ -76,57 +79,71 @@ public sealed class Worker
         {
             return new RestartBaseline(false, null);
         }
-        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             JobsLog.WorkerError(queue.Runtime.Logger, connection.Name, exception);
             return new RestartBaseline(false, null);
         }
     }
 
-    private async Task<JobOutcome?> StepAsync(CancellationToken cancellationToken)
+    private async Task<StepOutcome> StepAsync(CancellationToken cancellationToken)
     {
         if (cancellationToken.IsCancellationRequested)
-            return null;
+            return new StepOutcome(null, false, false);
+        var ran = false;
         try
         {
-            return await RunNextAsync(cancellationToken).ConfigureAwait(false);
+            var reserved = await connection.Driver.PopAsync(queues, connection.RetryAfter, cancellationToken).ConfigureAwait(false);
+            if (reserved is null)
+                return new StepOutcome(JobOutcome.None, false, false);
+            ran = true;
+            var outcome = await RunReservedAsync(reserved).ConfigureAwait(false);
+            return new StepOutcome(outcome, true, false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            return null;
+            return new StepOutcome(null, ran, false);
         }
-        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             JobsLog.WorkerError(queue.Runtime.Logger, connection.Name, exception);
-            return JobOutcome.None;
+            return new StepOutcome(null, ran, !cancellationToken.IsCancellationRequested);
         }
     }
 
     private async Task<WorkerStop?> StopReasonAsync(
-        JobOutcome? outcome, RestartBaseline restart, int processed, TimeSpan elapsed, CancellationToken cancellationToken)
+        StepOutcome step, RestartBaseline restart, int processed, TimeSpan elapsed, CancellationToken cancellationToken)
     {
-        if (outcome is null || cancellationToken.IsCancellationRequested)
+        if (cancellationToken.IsCancellationRequested || (!step.Errored && step.Job is null))
             return WorkerStop.Cancelled;
-        if (outcome == JobOutcome.TimedOut)
+        if (step.Job == JobOutcome.TimedOut)
             return WorkerStop.TimedOut;
         if (await RestartedAsync(restart, cancellationToken).ConfigureAwait(false))
             return WorkerStop.Restart;
-        return LimitReason(outcome.Value, processed, elapsed);
+        if (cancellationToken.IsCancellationRequested)
+            return WorkerStop.Cancelled;
+        return LimitReason(step, processed, elapsed);
     }
 
     private async Task<bool> RestartedAsync(RestartBaseline restart, CancellationToken cancellationToken)
     {
         try
         {
-            var current = await queue.RestartSignalAsync(CancellationToken.None).ConfigureAwait(false);
+            var current = await queue.RestartSignalAsync(cancellationToken).ConfigureAwait(false);
             return restart.Observe(current);
         }
-        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return false;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             JobsLog.WorkerError(queue.Runtime.Logger, connection.Name, exception);
             return false;
         }
     }
+
+    private readonly record struct StepOutcome(JobOutcome? Job, bool Processed, bool Errored);
 
     private sealed class RestartBaseline(bool initialized, long? value)
     {
@@ -142,18 +159,18 @@ public sealed class Worker
         }
     }
 
-    private WorkerStop? LimitReason(JobOutcome outcome, int processed, TimeSpan elapsed)
+    private WorkerStop? LimitReason(StepOutcome step, int processed, TimeSpan elapsed)
     {
-        if (outcome == JobOutcome.None && options.StopWhenEmpty)
+        if (step.Job == JobOutcome.None && options.StopWhenEmpty)
             return WorkerStop.Empty;
         var jobLimit = options.MaxJobs > 0 && processed >= options.MaxJobs;
         var timeLimit = options.MaxTime > TimeSpan.Zero && elapsed >= options.MaxTime;
         return jobLimit || timeLimit ? WorkerStop.Limit : null;
     }
 
-    private async Task<WorkerStop?> PauseAsync(JobOutcome? outcome, CancellationToken cancellationToken)
+    private async Task<WorkerStop?> PauseAsync(StepOutcome step, CancellationToken cancellationToken)
     {
-        var pause = outcome == JobOutcome.None ? options.Sleep : options.Rest;
+        var pause = step.Errored || step.Job == JobOutcome.None ? options.Sleep : options.Rest;
         if (pause <= TimeSpan.Zero)
             return null;
         try

@@ -1,6 +1,9 @@
+using Larasharp.Framework.Console.Commands;
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Batches;
+using Larasharp.Framework.Queue.Drivers;
+using Larasharp.Framework.Queue.Workers;
 using Larasharp.Tests.Support.Queue;
 using Npgsql;
 using Xunit;
@@ -126,6 +129,73 @@ public sealed class BatchDispatchTests
                 Assert.Equal(0, await queue.SizeAsync(null, null, Token).ConfigureAwait(true));
             }
         }, database: true);
+
+    [Trait("Category", "Integration")]
+    [Fact]
+    public Task RetryingFailedBatchJobDeduplicatesFailuresAndClearsIdOnSuccess() =>
+        Harness.QueueAsync(Harness.Database, async (_, queue) =>
+        {
+            var batchId = await queue.BatchAsync(new BatchDispatch("retryable",
+                [new FlakyJob { Name = "flaky", MaxTries = 1, SucceedOnAttempt = 2 }, new RecordJob { Name = "ok" }])
+            {
+                AllowFailures = true,
+            }, new DispatchOptions(), Token).ConfigureAwait(true);
+            var worker = new Worker(queue, new WorkerOptions());
+
+            Assert.Equal([JobOutcome.Failed, JobOutcome.Succeeded], await Harness.StepsAsync(worker, 2).ConfigureAwait(true));
+            var afterFirstFailure = await queue.Batches!.FindAsync(batchId, Token).ConfigureAwait(true);
+            Assert.NotNull(afterFirstFailure);
+            Assert.Equal(1, afterFirstFailure.PendingJobs);
+            Assert.Equal(1, afterFirstFailure.FailedJobs);
+            var failedId = Assert.Single(afterFirstFailure.FailedJobIds);
+
+            using var output = new StringWriter();
+            using var error = new StringWriter();
+            Assert.Equal(0, await JobCommands.RetryAsync(queue, [failedId.ToString()], output, error, Token).ConfigureAwait(true));
+            Assert.Equal(JobOutcome.Failed, await worker.RunNextAsync(Token).ConfigureAwait(true));
+            var afterSecondFailure = await queue.Batches.FindAsync(batchId, Token).ConfigureAwait(true);
+            Assert.NotNull(afterSecondFailure);
+            Assert.Equal(1, afterSecondFailure.PendingJobs);
+            Assert.Equal(1, afterSecondFailure.FailedJobs);
+            Assert.Equal([failedId], afterSecondFailure.FailedJobIds);
+
+            var failedRecord = Assert.Single(await queue.Failed.ListAsync(failedId, Token).ConfigureAwait(true));
+            var fixedPayload = failedRecord.Payload with
+            {
+                Attempts = 0,
+                Data = JobRegistry.Serialize(new FlakyJob { Name = "flaky", MaxTries = 1, SucceedOnAttempt = 1 }),
+            };
+            await queue.PushAsync(fixedPayload, queue.Connection(null), TimeSpan.Zero, Token).ConfigureAwait(true);
+            Assert.Equal(JobOutcome.Succeeded, await worker.RunNextAsync(Token).ConfigureAwait(true));
+            var afterSuccess = await queue.Batches.FindAsync(batchId, Token).ConfigureAwait(true);
+            Assert.NotNull(afterSuccess);
+            Assert.Equal(0, afterSuccess.PendingJobs);
+            Assert.Equal(0, afterSuccess.FailedJobs);
+            Assert.Empty(afterSuccess.FailedJobIds);
+        });
+
+    [Trait("Category", "Integration")]
+    [Fact]
+    public Task RedisReleaseFencingReturnsZeroAfterReclamation() => Harness.RunAsync(Harness.Redis, async harness =>
+    {
+        var driver = new RedisQueueDriver(harness.RedisDatabase!, harness.Time, $"{harness.Schema}:queues:");
+        var queue = harness.Manager(driver, retryAfter: TimeSpan.FromSeconds(10));
+        await queue.DispatchAsync(new RecordJob { Name = "fenced" }, Token).ConfigureAwait(true);
+
+        var first = await driver.PopAsync(["default"], TimeSpan.FromSeconds(10), Token).ConfigureAwait(true);
+        Assert.NotNull(first);
+        harness.Time.Advance(TimeSpan.FromSeconds(11));
+
+        var reclaimed = await driver.PopAsync(["default"], TimeSpan.FromSeconds(10), Token).ConfigureAwait(true);
+        Assert.NotNull(reclaimed);
+        Assert.Equal(2, reclaimed.Payload.Attempts);
+
+        var fenced = (long)await harness.RedisDatabase!.ScriptEvaluateAsync(
+            QueueSql.Text("release.lua"),
+            [$"{harness.Schema}:queues:default:delayed", $"{harness.Schema}:queues:default:reserved"],
+            [first.Raw, harness.Time.GetUtcNow().AddSeconds(30).ToUnixTimeMilliseconds()]).ConfigureAwait(true);
+        Assert.Equal(0L, fenced);
+    });
 
     private static async Task AssertNoBatchAsync(Harness harness)
     {

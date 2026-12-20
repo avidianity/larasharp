@@ -4,6 +4,7 @@ using Larasharp.Framework.Queue.Batches;
 using Larasharp.Framework.Queue.Drivers;
 using Larasharp.Framework.Queue.Locks;
 using Larasharp.Framework.Queue.Middleware;
+using Larasharp.Framework.Queue.Workers;
 using Larasharp.Framework.Support;
 using Larasharp.Tests.Support.Queue;
 using System.Text.Json;
@@ -121,4 +122,116 @@ public sealed class QueueBoundaryTests
         await middleware.HandleAsync(recovered, () => Task.CompletedTask).ConfigureAwait(true);
         Assert.Null(recovered.ReleaseDelay);
     });
+
+    [Fact]
+    public Task ThrottlesExceptionsCountsDownstreamTaskCanceledAndFallsBackWhenResetMissing() => Harness.RunAsync(Harness.Memory, async harness =>
+    {
+        var queue = harness.Manager();
+        var window = TimeSpan.FromMinutes(5);
+        var middleware = new ThrottlesExceptions("downstream", 1, window);
+        var payload = queue.Package(new RecordJob { Name = "http" }, queue.Connection(null), null);
+
+        var first = new JobContext(payload, "main", queue.Runtime, Harness.Token);
+        await middleware.HandleAsync(first, () => throw new TaskCanceledException("http client timeout")).ConfigureAwait(true);
+        Assert.Equal(TimeSpan.Zero, first.ReleaseDelay);
+
+        await queue.Runtime.Atomics.ForgetAsync("throttle:downstream:reset", Harness.Token).ConfigureAwait(true);
+        var throttled = new JobContext(payload, "main", queue.Runtime, Harness.Token);
+        await middleware.HandleAsync(throttled, () => Task.CompletedTask).ConfigureAwait(true);
+        Assert.Equal(window, throttled.ReleaseDelay);
+    });
+
+    [Fact]
+    public Task ChainCatchFailureStillInvokesJobFailedHook() => Harness.RunAsync(Harness.Memory, async harness =>
+    {
+        var driver = new FakeQueueDriver
+        {
+            OnPush = payload => payload.Data.Contains("catch", StringComparison.Ordinal)
+                ? throw new IOException("catch dispatch failed")
+                : Task.CompletedTask,
+        };
+        var queue = harness.Manager(driver);
+        await queue.ChainAsync(
+            [new FlakyJob { Name = "primary", MaxTries = 1 }],
+            new DispatchOptions(),
+            new RecordJob { Name = "catch" },
+            Harness.Token).ConfigureAwait(true);
+        var worker = new Worker(queue, new WorkerOptions());
+
+        await Assert.ThrowsAsync<IOException>(() => worker.RunNextAsync(Harness.Token)).ConfigureAwait(true);
+        Assert.Contains("failed:primary:primary broke", harness.Journal.Entries);
+    });
+
+    [Fact]
+    public async Task UnlocksRemainingLocksWhenFirstUnlockThrows()
+    {
+        var time = new Clock();
+        var inner = new MemoryAtomicStore(time);
+        string? failKey = null;
+        var atomics = new DelegatingAtomicStore(inner)
+        {
+            OnUnlock = key => key == failKey ? throw new IOException($"unlock failed for {key}") : Task.CompletedTask,
+        };
+        var driver = new FakeQueueDriver { OnPush = _ => throw new InvalidOperationException("push failed") };
+        var queue = new QueueManager(new QueueSetup
+        {
+            Connections = [new QueueConnection("main", driver)],
+            Default = "main",
+            Registry = JobDiscovery.Discover(typeof(Harness).Assembly),
+            Time = time,
+            Atomics = atomics,
+        });
+        var connection = queue.Connection("main");
+        var payload = queue.Package(new UniqueJob { Key = "u1" }, connection, null) with
+        {
+            Overlap = new JobLock("overlap:u1", "owner-1", TimeSpan.FromMinutes(5)),
+        };
+        var onReject = new JobLock("server:u1", "owner-1", TimeSpan.FromMinutes(5));
+        Assert.True(await inner.LockAsync(payload.Overlap.Key, payload.Overlap.Owner, payload.Overlap.Ttl, Harness.Token).ConfigureAwait(true));
+        Assert.True(await inner.LockAsync(onReject.Key, onReject.Owner, onReject.Ttl, Harness.Token).ConfigureAwait(true));
+
+        failKey = payload.Unique!.Key;
+        await Assert.ThrowsAsync<IOException>(() =>
+            queue.SendAsync(payload, connection, new DispatchOptions(), Harness.Token, onReject)).ConfigureAwait(true);
+
+        Assert.True(await inner.LockAsync(payload.Overlap.Key, "other", TimeSpan.FromMinutes(5), Harness.Token).ConfigureAwait(true));
+        Assert.True(await inner.LockAsync(onReject.Key, "other", TimeSpan.FromMinutes(5), Harness.Token).ConfigureAwait(true));
+    }
+
+    [Fact]
+    public Task ChainedSuccessorEvaluatesRetryUntilAtDispatchTime() => Harness.RunAsync(Harness.Memory, async harness =>
+    {
+        var queue = harness.Manager(new FakeQueueDriver());
+        await queue.ChainAsync(
+            [new RecordJob { Name = "first" }, new FlakyJob { Name = "second", SucceedOnAttempt = 1, Deadline = true }],
+            new DispatchOptions(),
+            null,
+            Harness.Token).ConfigureAwait(true);
+
+        harness.Time.Advance(TimeSpan.FromMinutes(5));
+        var worker = new Worker(queue, new WorkerOptions());
+        Assert.Equal(JobOutcome.Succeeded, await worker.RunNextAsync(Harness.Token).ConfigureAwait(true));
+        Assert.Equal(JobOutcome.Succeeded, await worker.RunNextAsync(Harness.Token).ConfigureAwait(true));
+        Assert.Equal(["first:1", "second:1"], harness.Journal.Entries);
+    });
+
+    [Fact]
+    public Task UserThrownOperationCanceledExceptionRetriesInsteadOfTimingOut() => Harness.RunAsync(Harness.Memory, async harness =>
+    {
+        var queue = harness.Manager(new FakeQueueDriver());
+        await queue.DispatchAsync(new CancellingJob(), Harness.Token).ConfigureAwait(true);
+        var worker = new Worker(queue, new WorkerOptions { Tries = 2 });
+
+        Assert.Equal(JobOutcome.Released, await worker.RunNextAsync(Harness.Token).ConfigureAwait(true));
+        Assert.Equal(["cancelled:1"], harness.Journal.Entries);
+    });
+
+    private sealed class CancellingJob : Job
+    {
+        public override Task HandleAsync(JobContext context, CancellationToken cancellationToken)
+        {
+            Journals.Of(context).Add($"cancelled:{context.Attempts}");
+            throw new TaskCanceledException("downstream cancelled");
+        }
+    }
 }

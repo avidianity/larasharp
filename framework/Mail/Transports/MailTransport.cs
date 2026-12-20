@@ -9,29 +9,27 @@ public abstract class MailTransport : IMailTransport
 {
     internal IServiceScopeFactory? Scopes { get; init; }
 
-    public async Task SendAsync(Email email, CancellationToken cancellationToken)
+    public async Task SendAsync(Email email, CancellationToken cancellationToken) =>
+        _ = await TrySendAsync(email, cancellationToken).ConfigureAwait(false);
+
+    internal async Task<bool> TrySendAsync(Email email, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(email);
         cancellationToken.ThrowIfCancellationRequested();
         if (Scopes is null)
         {
             await DeliverAsync(email, null, cancellationToken).ConfigureAwait(false);
-            return;
+            return true;
         }
         if (ActiveScope.Current.Value?.Provider is { } current)
-        {
-            await SubmitAsync(current, email, cancellationToken).ConfigureAwait(false);
-            return;
-        }
+            return await SubmitAsync(current, email, cancellationToken).ConfigureAwait(false);
 
         var scope = Scopes.CreateAsyncScope();
         await using var lifetime = scope.ConfigureAwait(false);
-        var services = scope.ServiceProvider;
-        await SubmitAsync(services, email, cancellationToken)
-            .ConfigureAwait(false);
+        return await SubmitAsync(scope.ServiceProvider, email, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task SubmitAsync(IServiceProvider services, Email email, CancellationToken token)
+    private async Task<bool> SubmitAsync(IServiceProvider services, Email email, CancellationToken token)
     {
         var events = services.GetService<IEventDispatcher>();
         if (events is not null)
@@ -39,12 +37,13 @@ public abstract class MailTransport : IMailTransport
             var sending = new MailSending(email);
             await events.DispatchAsync(sending, token).ConfigureAwait(false);
             if (sending.Cancelled)
-                return;
+                return false;
         }
 
         await DeliverAsync(email, services, token).ConfigureAwait(false);
         if (events is not null)
             await events.DispatchAsync(new MailSent(email), token).ConfigureAwait(false);
+        return true;
     }
 
     private protected abstract Task DeliverAsync(Email email, IServiceProvider? services, CancellationToken cancellationToken);

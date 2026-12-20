@@ -121,6 +121,43 @@ public sealed class RateLimitTests
         }
     }
 
+    [Fact]
+    public async Task MissingDefaultApiLimiterFailsFastAtPreflight()
+    {
+        var setup = new Larasharp.Framework.Http.Routing.ApplicationBuilderOptions
+        {
+            Options = options => options.RateLimits.Remove(HttpOptions.DefaultLimiter),
+            Services = TestRoutes.Controllers(),
+        };
+        await using var app = TestApi.Create(setup);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => app.StartClientAsync());
+    }
+
+    [Fact]
+    public async Task ExpiredLocalRateLimitPartitionsAreEvicted()
+    {
+        var clock = new ManualTime();
+        await using var app = TestApi.Create(Widgets.Setup(
+            options =>
+            {
+                options.RateLimits["api"] = 1;
+                options.Caller = context => context.Request.Headers["X-Test-User"].ToString();
+            },
+            services => services.AddSingleton<TimeProvider>(clock)));
+        using var api = await app.StartClientAsync();
+        var throttle = app.Service<ThrottleMiddleware>();
+
+        Assert.Equal(HttpStatusCode.OK, await StatusAsync(api, "alice"));
+        Assert.Equal(HttpStatusCode.TooManyRequests, await StatusAsync(api, "alice"));
+        Assert.Equal(HttpStatusCode.OK, await StatusAsync(api, "bob"));
+        Assert.Equal(2, throttle.TrackedCount);
+
+        clock.Advance(TimeSpan.FromMinutes(1));
+        Assert.Equal(HttpStatusCode.OK, await StatusAsync(api, "charlie"));
+        Assert.Equal(1, throttle.TrackedCount);
+        Assert.Equal(HttpStatusCode.OK, await StatusAsync(api, "alice"));
+    }
+
     private static async Task<HttpStatusCode> StatusAsync(HttpClient api, string user)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, new Uri("/health", UriKind.Relative));

@@ -2,6 +2,7 @@ using Larasharp.Framework.Http.Routing;
 using Larasharp.Framework.Http;
 using Larasharp.Framework.Http.Exceptions;
 using Larasharp.Tests.Support.Http;
+using Microsoft.AspNetCore.Http.Features;
 using System.Net;
 using System.Text.Json.Nodes;
 using Xunit;
@@ -222,5 +223,73 @@ public sealed class ErrorTests
         Assert.Equal(1, reporter.TrackedCount);
     }
 
+    [Fact]
+    public async Task ValidationExceptionWithEmptyFieldMessagesRendersFallbackMessage()
+    {
+        await using var app = TestApi.Create();
+        var renderer = app.Service<ErrorRenderer>();
+        var context = new DefaultHttpContext();
+        var stream = new MemoryStream();
+        context.Response.Body = stream;
+
+        await renderer.WriteAsync(
+            context,
+            HttpException.Validation(new Dictionary<string, string[]>(StringComparer.Ordinal) { ["email"] = [] }));
+
+        stream.Position = 0;
+        var body = (await JsonNode.ParseAsync(stream, cancellationToken: TestApi.Cancellation))!.AsObject();
+        Assert.Equal(StatusCodes.Status422UnprocessableEntity, context.Response.StatusCode);
+        Assert.Equal("validation_failed", body["code"]?.GetValue<string>());
+        Assert.False(string.IsNullOrWhiteSpace(body["message"]?.GetValue<string>()));
+    }
+
+    [Fact]
+    public async Task TryHandleReturnsFalseWhenResponseHasStarted()
+    {
+        await using var app = TestApi.Create();
+        var renderer = app.Service<ErrorRenderer>();
+        var context = new DefaultHttpContext();
+        context.Features.Set<IHttpResponseFeature>(new StartedResponseFeature());
+
+        var handled = await renderer.TryHandleAsync(context, HttpException.NotFound(), TestApi.Cancellation);
+        Assert.False(handled);
+    }
+
+    [Fact]
+    public async Task ZeroErrorReportWindowReportsEveryServerErrorAndSweeps()
+    {
+        var time = new ManualTime();
+        using var logs = new LogCapture();
+        await using var app = TestApi.Create(Widgets.Setup(
+            options => options.ErrorReportWindow = TimeSpan.Zero,
+            services =>
+            {
+                services.AddSingleton<TimeProvider>(time);
+                services.AddSingleton<ILoggerProvider>(logs);
+            }));
+        var reporter = app.Service<ErrorReporter>();
+        var context = new DefaultHttpContext();
+        var error = new HttpException("boom", new InvalidOperationException("same"));
+
+        reporter.Report(context, error);
+        reporter.Report(context, error);
+        Assert.Equal(2, logs.Errors.Count(entry => entry.Contains("HTTP 500 server_error", StringComparison.Ordinal)));
+
+        time.Advance(TimeSpan.FromMinutes(1));
+        reporter.Report(context, new HttpException("other", new InvalidOperationException("different")));
+        Assert.Equal(1, reporter.TrackedCount);
+    }
+
     internal static JsonObject Errors(JsonObject body) => body["errors"]?.AsObject() ?? [];
+
+    private sealed class StartedResponseFeature : IHttpResponseFeature
+    {
+        public int StatusCode { get; set; } = StatusCodes.Status200OK;
+        public string? ReasonPhrase { get; set; }
+        public IHeaderDictionary Headers { get; set; } = new HeaderDictionary();
+        public Stream Body { get; set; } = Stream.Null;
+        public bool HasStarted => true;
+        public void OnStarting(Func<object, Task> callback, object state) { }
+        public void OnCompleted(Func<object, Task> callback, object state) { }
+    }
 }

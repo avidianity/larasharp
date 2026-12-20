@@ -36,6 +36,11 @@ internal sealed class Preflight(
     public async Task StartingAsync(CancellationToken cancellationToken)
     {
         messages.Require(RequiredKeys);
+        if (!options.Value.RateLimits.ContainsKey(HttpOptions.DefaultLimiter))
+        {
+            throw new InvalidOperationException($"The default rate limiter '{HttpOptions.DefaultLimiter}' is not configured.");
+        }
+
         var routes = Routes ?? throw new InvalidOperationException("The HTTP kernel has not configured routing.");
         foreach (var endpoint in routes.DataSources.SelectMany(source => source.Endpoints))
         {

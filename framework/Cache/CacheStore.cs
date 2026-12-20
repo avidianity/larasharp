@@ -13,7 +13,9 @@ public sealed class CacheStore
 
     public CacheStore(ICacheDriver backend, string scope, Func<DateTimeOffset> clock)
     {
+        ArgumentNullException.ThrowIfNull(backend);
         ArgumentException.ThrowIfNullOrWhiteSpace(scope);
+        ArgumentNullException.ThrowIfNull(clock);
         this.backend = backend;
         this.scope = scope;
         this.clock = clock;

@@ -6,6 +6,8 @@ namespace Larasharp.Framework.Scheduling;
 /// <summary>One scheduled job with its frequency and constraints.</summary>
 public sealed class ScheduledJob
 {
+    private static readonly string[] DailyAtFormats = ["HH:mm", "H:mm"];
+
     internal ScheduledJob(Job job, DispatchOptions options)
     {
         Job = job;
@@ -64,11 +66,11 @@ public sealed class ScheduledJob
     public ScheduledJob Daily() => Cron("0 0 * * *");
 
     /// <summary>Runs daily at a UTC time.</summary>
-    /// <param name="time">The time as <c>HH:mm</c>.</param>
+    /// <param name="time">The time as <c>HH:mm</c> or <c>H:mm</c>.</param>
     /// <returns>This entry.</returns>
     public ScheduledJob DailyAt(string time)
     {
-        var parsed = TimeOnly.ParseExact(time, "HH:mm", CultureInfo.InvariantCulture);
+        var parsed = TimeOnly.ParseExact(time, DailyAtFormats, CultureInfo.InvariantCulture);
         return Cron(string.Create(CultureInfo.InvariantCulture, $"{parsed.Minute} {parsed.Hour} * * *"));
     }
 
@@ -94,6 +96,8 @@ public sealed class ScheduledJob
     /// <returns>This entry.</returns>
     public ScheduledJob WithoutOverlapping(TimeSpan? expiresAfter = null)
     {
+        if (expiresAfter is { } expiry && expiry <= TimeSpan.Zero)
+            throw new ArgumentOutOfRangeException(nameof(expiresAfter), expiresAfter, "Overlap expiry must be positive.");
         OverlapExpiry = expiresAfter ?? TimeSpan.FromHours(24);
         return this;
     }

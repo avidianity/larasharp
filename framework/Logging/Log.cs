@@ -64,7 +64,7 @@ public sealed class Log
         ArgumentException.ThrowIfNullOrWhiteSpace(eventName);
         if (eventName.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('.' or '_' or '-')))
             throw new ArgumentException("Use a stable event name.", nameof(eventName));
-        if (ChannelName != "stack" && severity > options.Levels[ChannelName])
+        if (severity > options.Levels[ChannelName])
             return;
         var now = clock.Now();
         var line = JsonSerializer.Serialize(new
@@ -79,16 +79,14 @@ public sealed class Log
         await driver.WriteAsync(new LogEntry(now, severity, eventName, line), cancellationToken).ConfigureAwait(false);
     }
 
+    private static readonly string[] SensitiveKeys =
+    [
+        "body", "webhook", "api_key", "api-key", "apikey", "password", "secret",
+        "token", "authorization", "cookie", "credential", "private_key", "passphrase",
+    ];
+
     private static bool Sensitive(string key) =>
-        key.Contains("body", StringComparison.OrdinalIgnoreCase)
-        || key.Contains("webhook", StringComparison.OrdinalIgnoreCase)
-        || key.Contains("api_key", StringComparison.OrdinalIgnoreCase)
-        || key.Contains("api-key", StringComparison.OrdinalIgnoreCase)
-        || key.Contains("apikey", StringComparison.OrdinalIgnoreCase)
-        || key.Contains("password", StringComparison.OrdinalIgnoreCase)
-        || key.Contains("secret", StringComparison.OrdinalIgnoreCase)
-        || key.Contains("token", StringComparison.OrdinalIgnoreCase)
-        || key.Contains("authorization", StringComparison.OrdinalIgnoreCase);
+        SensitiveKeys.Any(term => key.Contains(term, StringComparison.OrdinalIgnoreCase));
 
     private static void Add(ConcurrentDictionary<string, string> target, string key, object value)
     {

@@ -29,8 +29,6 @@ public sealed class TransactionCallbackTests
         var completed = false;
         var rollbackCalls = 0;
         var closeCalls = 0;
-        var commitCallbackRan = false;
-        var rollbackCallbackRan = false;
         var hooks = DefaultHooks(
             isCompleted: () => completed,
             commitAsync: _ =>
@@ -49,21 +47,7 @@ public sealed class TransactionCallbackTests
                 return Task.CompletedTask;
             });
 
-        var error = await Assert.ThrowsAsync<InvalidDataException>(() =>
-            DatabaseTransaction.RunForTestAsync(hooks, tx =>
-            {
-                tx.AfterCommit(_ =>
-                {
-                    commitCallbackRan = true;
-                    return Task.CompletedTask;
-                });
-                tx.AfterRollback(_ =>
-                {
-                    rollbackCallbackRan = true;
-                    return Task.CompletedTask;
-                });
-                return Task.CompletedTask;
-            }, Token));
+        var (error, commitCallbackRan, rollbackCallbackRan) = await RunFailingCommitAsync<InvalidDataException>(hooks);
 
         Assert.Equal("deferred constraint violation", error.Message);
         Assert.Equal(0, rollbackCalls);
@@ -148,6 +132,128 @@ public sealed class TransactionCallbackTests
             events.Add(name);
             return Task.CompletedTask;
         }
+    }
+
+    [Fact]
+    public async Task CloseFailureAfterCommitStillRunsAfterCommitCallbacks()
+    {
+        var commitCallbackRan = false;
+        var hooks = DefaultHooks(closeAsync: () => throw new IOException("close failed"));
+
+        await DatabaseTransaction.RunForTestAsync(hooks, tx =>
+        {
+            tx.AfterCommit(_ =>
+            {
+                commitCallbackRan = true;
+                return Task.CompletedTask;
+            });
+            return Task.CompletedTask;
+        }, Token);
+
+        Assert.True(commitCallbackRan);
+    }
+
+    [Fact]
+    public async Task PreCommitFailureWhenTransactionIsNotCompletedRollsBack()
+    {
+        var rollbackCalls = 0;
+        var closeCalls = 0;
+        var hooks = DefaultHooks(
+            isCompleted: () => false,
+            commitAsync: _ => throw new OperationCanceledException("cancelled before commit"),
+            rollbackAsync: _ =>
+            {
+                rollbackCalls++;
+                return Task.CompletedTask;
+            },
+            closeAsync: () =>
+            {
+                closeCalls++;
+                return Task.CompletedTask;
+            });
+
+        var (_, commitCallbackRan, rollbackCallbackRan) = await RunFailingCommitAsync<OperationCanceledException>(hooks);
+
+        Assert.Equal(1, rollbackCalls);
+        Assert.Equal(1, closeCalls);
+        Assert.False(commitCallbackRan);
+        Assert.True(rollbackCallbackRan);
+    }
+
+    [Fact]
+    public async Task OuterRollbackRunsNestedSavepointRollbackCallbacksBeforeOuter()
+    {
+        var events = new List<string>();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            DatabaseTransaction.RunForTestAsync(DefaultHooks(), async outer =>
+            {
+                outer.AfterRollback(_ => RecordAsync("outer-1"));
+                await outer.NestedAsync(inner =>
+                {
+                    inner.AfterRollback(_ => RecordAsync("nested-1"));
+                    inner.AfterRollback(_ => RecordAsync("nested-2"));
+                    return Task.CompletedTask;
+                }, Token).ConfigureAwait(true);
+                outer.AfterRollback(_ => RecordAsync("outer-2"));
+                throw new InvalidOperationException("outer failed");
+            }, Token));
+
+        Assert.Equal(["nested-1", "nested-2", "outer-1", "outer-2"], events);
+
+        Task RecordAsync(string name)
+        {
+            events.Add(name);
+            return Task.CompletedTask;
+        }
+    }
+
+    [Fact]
+    public async Task MultipleFailingAfterCommitCallbacksThrowAggregateException()
+    {
+        var thirdRan = false;
+
+        var error = await Assert.ThrowsAsync<AggregateException>(() =>
+            DatabaseTransaction.RunForTestAsync(DefaultHooks(), tx =>
+            {
+                tx.AfterCommit(_ => throw new InvalidOperationException("first"));
+                tx.AfterCommit(_ => throw new IOException("second"));
+                tx.AfterCommit(_ =>
+                {
+                    thirdRan = true;
+                    return Task.CompletedTask;
+                });
+                return Task.CompletedTask;
+            }, Token));
+
+        Assert.True(thirdRan);
+        Assert.Equal(2, error.InnerExceptions.Count);
+        Assert.IsType<InvalidOperationException>(error.InnerExceptions[0]);
+        Assert.IsType<IOException>(error.InnerExceptions[1]);
+    }
+
+    private static async Task<(TException Error, bool CommitRan, bool RollbackRan)> RunFailingCommitAsync<TException>(
+        DatabaseTransaction.Hooks hooks)
+        where TException : Exception
+    {
+        var commitRan = false;
+        var rollbackRan = false;
+        var error = await Assert.ThrowsAsync<TException>(() =>
+            DatabaseTransaction.RunForTestAsync(hooks, tx =>
+            {
+                tx.AfterCommit(_ =>
+                {
+                    commitRan = true;
+                    return Task.CompletedTask;
+                });
+                tx.AfterRollback(_ =>
+                {
+                    rollbackRan = true;
+                    return Task.CompletedTask;
+                });
+                return Task.CompletedTask;
+            }, Token)).ConfigureAwait(true);
+        return (error, commitRan, rollbackRan);
     }
 
     private static DatabaseTransaction.Hooks DefaultHooks(

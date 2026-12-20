@@ -65,6 +65,37 @@ public sealed class CacheTests
     }
 
     [Trait("Category", "Integration")]
+    [Fact(Skip = "Requires disposable service", SkipUnless = nameof(DatabaseEnabled))]
+    public async Task DatabasePruneInitializesFreshSchema()
+    {
+        await using var source = NpgsqlDataSource.Create(Environment.GetEnvironmentVariable("DRIVER_POSTGRES")!);
+        using (var drop = source.CreateCommand("DROP TABLE IF EXISTS framework.cache_entries"))
+        {
+            await drop.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        }
+
+        var backend = new PostgresCache(source);
+        Assert.Equal(0, await backend.PruneAsync(DateTimeOffset.UnixEpoch, TestContext.Current.CancellationToken));
+    }
+
+    [Trait("Category", "Integration")]
+    [Fact(Skip = "Requires disposable service", SkipUnless = nameof(DatabaseEnabled))]
+    public async Task DatabaseForgetRemovesExpiredRow()
+    {
+        await using var source = NpgsqlDataSource.Create(Environment.GetEnvironmentVariable("DRIVER_POSTGRES")!);
+        var backend = new PostgresCache(source);
+        var scope = Guid.NewGuid().ToString();
+        var cache = new CacheStore(backend, scope, () => DateTimeOffset.UnixEpoch);
+        await cache.PutAsync("stale", "value", TimeSpan.FromSeconds(1));
+        var later = new CacheStore(backend, scope, () => DateTimeOffset.UnixEpoch.AddSeconds(1));
+        Assert.False(await later.ForgetAsync("stale"));
+        using var count = source.CreateCommand("SELECT COUNT(*) FROM framework.cache_entries WHERE scope = $1 AND key = $2");
+        count.Parameters.AddWithValue("data:" + scope);
+        count.Parameters.AddWithValue("stale");
+        Assert.Equal(0L, (long)(await count.ExecuteScalarAsync(TestContext.Current.CancellationToken))!);
+    }
+
+    [Trait("Category", "Integration")]
     [Fact(Skip = "Requires disposable service", SkipUnless = nameof(RedisEnabled))]
     public async Task RedisContract()
     {

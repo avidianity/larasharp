@@ -1,4 +1,5 @@
 using Larasharp.Framework.Mail.Contracts;
+using Larasharp.Framework.Mail.Transports;
 using Larasharp.Framework.Notifications.Contracts;
 using Larasharp.Framework.Notifications.Transports;
 using Larasharp.Framework.Mail;
@@ -20,6 +21,12 @@ public static class NotificationTransports
         _ => throw new ArgumentException($"Unsupported notification driver {driver}.", nameof(driver)),
     };
 
-    internal static Task SendMailAsync(IMailTransport transport, Delivery delivery, CancellationToken cancellationToken) =>
-        transport.SendAsync(new Email(delivery.Route, delivery.Subject, delivery.Body), cancellationToken);
+    internal static async Task<bool> SendMailAsync(IMailTransport transport, Delivery delivery, CancellationToken cancellationToken)
+    {
+        var email = new Email(delivery.Route, delivery.Subject, delivery.Body);
+        if (transport is MailTransport mailTransport)
+            return await mailTransport.TrySendAsync(email, cancellationToken).ConfigureAwait(false);
+        await transport.SendAsync(email, cancellationToken).ConfigureAwait(false);
+        return true;
+    }
 }

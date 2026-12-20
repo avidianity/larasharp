@@ -141,7 +141,8 @@ public sealed class ApplicationOptions
         var minimum = values.Level("LOG_LEVEL");
         var levels = Channels.Concat(stack).Append(channel).Append("slack").Append("stack")
             .Distinct(StringComparer.Ordinal).ToFrozenDictionary(name => name,
-                name => values.Level($"LOG_{name.ToUpperInvariant()}_LEVEL", minimum), StringComparer.Ordinal);
+                name => values.Level($"LOG_{name.ToUpperInvariant()}_LEVEL", name == "stack" ? Severity.Debug : minimum),
+                StringComparer.Ordinal);
         var slack = channel == "slack" || stack.Contains("slack", StringComparer.Ordinal) || values.Has("LOG_SLACK_WEBHOOK_URL");
         return new(channel, Array.AsReadOnly(stack), values.Number("LOG_DAILY_DAYS", 36500), levels)
         {
@@ -158,7 +159,8 @@ public sealed class ApplicationOptions
         var uri = values.Endpoint(key);
         if (uri.Scheme != Uri.UriSchemeHttps || !uri.IsDefaultPort || uri.Host is not ("hooks.slack.com" or "hooks.slack-gov.com")
             || !uri.AbsolutePath.StartsWith("/services/", StringComparison.Ordinal)
-            || uri.Segments.Length != 5 || uri.AbsolutePath.EndsWith('/', StringComparison.Ordinal))
+            || uri.Segments.Length != 5 || uri.AbsolutePath.EndsWith('/', StringComparison.Ordinal)
+            || uri.Segments.Skip(1).Any(segment => segment.Trim('/').Length == 0))
             throw new InvalidDataException(key);
         return new Secret(uri.AbsoluteUri);
     }
@@ -210,7 +212,7 @@ public sealed class ApplicationOptions
 
         internal Severity Level(string key, Severity? fallback = null)
         {
-            if (fallback.HasValue && !data.ContainsKey(key))
+            if (fallback.HasValue && !Has(key))
                 return fallback.Value;
             var value = Get(key);
             return Enum.TryParse<Severity>(value, true, out var level)

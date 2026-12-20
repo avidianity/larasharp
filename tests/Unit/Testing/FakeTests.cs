@@ -32,6 +32,16 @@ public sealed class FakeTests
     }
 
     [Fact]
+    public async Task EventFakeHonorsCancelledTokenWhenFaking()
+    {
+        var fake = new EventFake();
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+        await Assert.ThrowsAsync<OperationCanceledException>(() => fake.DispatchAsync(new SampleEvent(), cancelled.Token));
+        fake.AssertNothingDispatched();
+    }
+
+    [Fact]
     public async Task QueueFakeGuardsConstructorPayloadAndCancellation()
     {
         Assert.Throws<ArgumentNullException>(() => new QueueFake(null!));

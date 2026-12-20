@@ -42,6 +42,27 @@ public sealed class CacheStoreTests
         await Assert.ThrowsAsync<ArgumentException>("operation", () => cache.ExecuteAsync(operation));
     }
 
+    [Fact]
+    public void ConstructorRejectsNullBackendAndClock()
+    {
+        Assert.Throws<ArgumentNullException>("backend", () => new CacheStore(null!, "unit", () => DateTimeOffset.UnixEpoch));
+        Assert.Throws<ArgumentNullException>("clock", () => new CacheStore(new ArrayCache(), "unit", null!));
+    }
+
+    [Theory]
+    [InlineData("locks:unit", "get")]
+    [InlineData("locks:unit", "put")]
+    [InlineData("locks:unit", "forget")]
+    [InlineData("locks:unit", "increment")]
+    [InlineData("locks:unit", "clear")]
+    [InlineData("data:unit", "release")]
+    public async Task RedisCacheRejectsMismatchedVerbAndScope(string scope, string verb)
+    {
+        var cache = new RedisCache(null!);
+        var operation = new CacheOperation(scope, "key", verb, "value", 0, 1000);
+        await Assert.ThrowsAsync<ArgumentException>("operation", () => cache.ExecuteAsync(operation));
+    }
+
     private sealed class SpyCacheDriver(string? value) : ICacheDriver
     {
         public int Calls { get; private set; }

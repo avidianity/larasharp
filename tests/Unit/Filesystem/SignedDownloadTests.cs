@@ -1,0 +1,53 @@
+using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Filesystem;
+using Larasharp.Framework.Filesystem.Drivers;
+using Larasharp.Tests.Support.Core;
+using System.Text;
+using Xunit;
+
+namespace Larasharp.Tests.Unit.Filesystem;
+
+public sealed class SignedDownloadTests
+{
+    [Fact]
+    public async Task DownloadSupportsNonEmptyPathBase()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var fixture = new Fixture();
+        var updated = (await File.ReadAllTextAsync(fixture.PathName, token))
+            .Replace("FILESYSTEM_URL=https://localhost/files/", "FILESYSTEM_URL=https://example.org/app/files/", StringComparison.Ordinal);
+        await File.WriteAllTextAsync(fixture.PathName, updated, token);
+        var options = ApplicationOptions.Load(fixture.PathName);
+        var disk = new StorageDisk(new MemoryStorage(), options.FileOrigin, new byte[32], () => DateTimeOffset.UnixEpoch);
+        using var content = new MemoryStream(Encoding.UTF8.GetBytes("hello"));
+        await disk.PutAsync("docs/report.txt", content, Visibility.Private, token);
+        var url = disk.TemporaryUrl("docs/report.txt", TimeSpan.FromMinutes(5));
+
+        var context = new DefaultHttpContext();
+        context.Request.PathBase = "/app";
+        context.Request.Path = "/files/docs/report.txt";
+        context.Request.QueryString = new QueryString(url.Query);
+        using var body = new MemoryStream();
+        context.Response.Body = body;
+
+        await SignedDownload.DownloadAsync(context, disk, options);
+
+        Assert.Equal(StatusCodes.Status200OK, context.Response.StatusCode);
+        Assert.Equal("hello", Encoding.UTF8.GetString(body.ToArray()));
+    }
+
+    [Fact]
+    public async Task DownloadReturnsNotFoundForInvalidPath()
+    {
+        using var fixture = new Fixture();
+        var disk = new StorageDisk(new MemoryStorage(), fixture.Config.FileOrigin, new byte[32], () => DateTimeOffset.UnixEpoch);
+        var context = new DefaultHttpContext();
+        context.Request.Path = "/files/bad%20name";
+        using var body = new MemoryStream();
+        context.Response.Body = body;
+
+        await SignedDownload.DownloadAsync(context, disk, fixture.Config);
+
+        Assert.Equal(StatusCodes.Status404NotFound, context.Response.StatusCode);
+    }
+}

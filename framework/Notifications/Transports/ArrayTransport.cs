@@ -24,8 +24,10 @@ public sealed class ArrayTransport(IMailTransport? mail = null) : INotificationT
     public async Task SendAsync(Delivery delivery, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(delivery);
-        if (mail is not null && delivery.Channel == Notification.Mail)
-            await NotificationTransports.SendMailAsync(mail, delivery, cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (mail is not null && delivery.Channel == Notification.Mail
+            && !await NotificationTransports.SendMailAsync(mail, delivery, cancellationToken).ConfigureAwait(false))
+            return;
         lock (gate)
             sent.Add(delivery);
     }

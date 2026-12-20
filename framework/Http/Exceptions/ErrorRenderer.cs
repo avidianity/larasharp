@@ -55,13 +55,14 @@ internal sealed class ErrorRenderer(
 
     private string Message(HttpException error)
     {
-        if (error.Errors.Count == 0)
+        var all = error.Errors.Values.SelectMany(list => list ?? []).ToList();
+        if (all.Count == 0)
         {
             return messages.Get(error.MessageKey);
         }
 
-        var first = error.Errors.Values.First()[0];
-        var more = error.Errors.Values.Sum(list => list.Length) - 1;
+        var first = all[0];
+        var more = all.Count - 1;
         return more switch
         {
             0 => first,

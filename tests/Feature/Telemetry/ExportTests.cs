@@ -61,6 +61,19 @@ public sealed class ExportTests
             new TelemetryServiceProvider().BootAsync(services, cancelled.Token));
     }
 
+    [Fact]
+    public void PartialConstructorFailureDisposesCreatedProvidersAndRethrows()
+    {
+        var calls = 0;
+        var options = new TelemetryOptions(true, new Uri("http://127.0.0.1:4317"));
+        Assert.Throws<InvalidOperationException>(() => new TelemetryProvider(options, _ =>
+        {
+            if (++calls == 2)
+                throw new InvalidOperationException("trace exporter failed");
+        }));
+        Assert.Equal(2, calls);
+    }
+
     private static bool HasForbiddenDenial(byte[] packet)
     {
         // OTLP Sum data points encode integer attributes as AnyValue.int_value.

@@ -133,4 +133,33 @@ public sealed class ClockTests
         clock.Advance(tick);
         Assert.Equal(2, repeatingCalls);
     }
+
+    [Fact]
+    public async Task ChangeAfterResumeAndRefreezeReschedulesOnFrozenClock()
+    {
+        var clock = new Clock();
+        clock.Freeze(DateTimeOffset.UnixEpoch);
+        var calls = 0;
+        await using var timer = clock.CreateTimer(_ => calls++, null, TimeSpan.FromMinutes(10), Timeout.InfiniteTimeSpan);
+        clock.Resume();
+        clock.Freeze(DateTimeOffset.UnixEpoch);
+        Assert.True(timer.Change(TimeSpan.FromSeconds(5), Timeout.InfiniteTimeSpan));
+        Assert.Equal(0, calls);
+        clock.Advance(TimeSpan.FromSeconds(5));
+        Assert.Equal(1, calls);
+    }
+
+    [Fact]
+    public async Task ResumeAfterFreezingFarBackwardClampsOutOfRangeDelay()
+    {
+        var clock = new Clock();
+        var start = new DateTimeOffset(2031, 6, 1, 0, 0, 0, TimeSpan.Zero);
+        clock.Freeze(start);
+        await using var timer1 = clock.CreateTimer(_ => { }, null, TimeSpan.FromMinutes(1), Timeout.InfiniteTimeSpan);
+        await using var timer2 = clock.CreateTimer(_ => { }, null, TimeSpan.FromMinutes(2), Timeout.InfiniteTimeSpan);
+        clock.Freeze(start.AddDays(-60));
+        clock.Resume();
+        Assert.True(timer1.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan));
+        Assert.True(timer2.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan));
+    }
 }

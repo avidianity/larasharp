@@ -1,4 +1,8 @@
+using Larasharp.Framework.Events.Contracts;
+using Larasharp.Framework.Mail;
+using Larasharp.Framework.Mail.Contracts;
 using Larasharp.Framework.Mail.Transports;
+using Microsoft.Extensions.Logging.Abstractions;
 using Larasharp.Framework.Notifications;
 using Larasharp.Framework.Notifications.Channels;
 using Larasharp.Framework.Notifications.Contracts;
@@ -85,6 +89,169 @@ public sealed class NotificationChannelTests
         var context = new JobContext(payload, "sync", runtime, token);
         var error = await Assert.ThrowsAsync<NotSupportedException>(() => job.HandleAsync(context, token));
         Assert.Contains("carrier-pigeon", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task TransportsHonorCancelledTokensOnNonMailPaths()
+    {
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+        var delivery = new Delivery("sample", Notification.Text, new Recipient("user-5") { Phone = "+15550100" }, "+15550100", "", "Hi");
+
+        var arrayTransport = new ArrayTransport();
+        await Assert.ThrowsAsync<OperationCanceledException>(() => arrayTransport.SendAsync(delivery, cancelled.Token));
+        Assert.Empty(arrayTransport.Sent);
+
+        var logTransport = new LogTransport(NullLogger.Instance);
+        await Assert.ThrowsAsync<OperationCanceledException>(() => logTransport.SendAsync(delivery, cancelled.Token));
+    }
+
+    [Fact]
+    public async Task ArrayTransportDoesNotRecordMailCancelledByMailSending()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<IEventDispatcher>(new InlineEventDispatcher(e =>
+        {
+            if (e is MailSending sending)
+                sending.Cancel();
+        }));
+        await using var provider = services.BuildServiceProvider();
+
+        var mailTransport = new ArrayMailTransport { Scopes = provider.GetRequiredService<IServiceScopeFactory>() };
+        var notificationTransport = new ArrayTransport(mailTransport);
+        var delivery = new Delivery("sample", Notification.Mail, new Recipient("user-6") { Email = "user@example.test" }, "user@example.test", "Subj", "Body");
+
+        await notificationTransport.SendAsync(delivery, TestContext.Current.CancellationToken);
+        Assert.Empty(mailTransport.Sent);
+        Assert.Empty(notificationTransport.Sent);
+    }
+
+    [Fact]
+    public async Task DispatchesNotificationSendingAndSentEventsAndHonorsCancel()
+    {
+        var seen = new List<object>();
+        var cancel = false;
+        var transport = new ArrayTransport();
+        var registry = new JobRegistry().Add(typeof(SampleNotification), typeof(SendNotificationJob));
+        await using var services = new ServiceCollection()
+            .AddSingleton<INotificationTransport>(transport)
+            .AddSingleton<IEventDispatcher>(new InlineEventDispatcher(e =>
+            {
+                seen.Add(e);
+                if (cancel && e is NotificationSending sending)
+                    sending.Cancel();
+            }))
+            .BuildServiceProvider();
+        var setup = new QueueSetup
+        {
+            Connections = [new QueueConnection("sync", new NullQueueDriver())],
+            Default = "sync",
+            Registry = registry,
+            Atomics = new MemoryAtomicStore(new Clock()),
+            Services = services,
+        };
+        var runtime = new JobRuntime(setup);
+        var recipient = new Recipient("user-7") { Email = "user@example.test", Phone = "+15550100" };
+        var job = new SendNotificationJob
+        {
+            Channel = Notification.Text,
+            Recipient = recipient,
+            Notification = JobRegistry.NameOf(typeof(SampleNotification)),
+            Data = JobRegistry.Serialize(new SampleNotification()),
+        };
+        var payload = new JobPayload { Id = Guid.NewGuid(), Job = JobRegistry.NameOf(typeof(SendNotificationJob)), Data = JobRegistry.Serialize(job) };
+        var token = TestContext.Current.CancellationToken;
+        var context = new JobContext(payload, "sync", runtime, token);
+
+        await job.HandleAsync(context, token);
+        Assert.Single(transport.Sent);
+        Assert.Equal(2, seen.Count);
+        Assert.IsType<NotificationSending>(seen[0]);
+        var sent = Assert.IsType<NotificationSent>(seen[1]);
+        Assert.Equal(Notification.Text, sent.Channel);
+        Assert.Equal("user-7", sent.Recipient.Id);
+
+        seen.Clear();
+        cancel = true;
+        await job.HandleAsync(context, token);
+        Assert.Single(transport.Sent);
+        var cancelledEvent = Assert.IsType<NotificationSending>(Assert.Single(seen));
+        Assert.True(cancelledEvent.Cancelled);
+    }
+
+    [Fact]
+    public async Task ForwardsNotificationQueueHooksThroughSendNotificationJob()
+    {
+        var clock = new Clock();
+        clock.Freeze(new DateTimeOffset(2031, 5, 1, 12, 0, 0, TimeSpan.Zero));
+        var registry = new JobRegistry().Add(typeof(ConfiguredNotification), typeof(SendNotificationJob));
+        var fakeQueue = new Larasharp.Framework.Testing.QueueFake(registry);
+        var manager = new QueueManager(new QueueSetup
+        {
+            Connections = [new QueueConnection("fake", fakeQueue)],
+            Default = "fake",
+            Registry = registry,
+            Atomics = new MemoryAtomicStore(clock),
+            Time = clock,
+        });
+        var notifier = new Notifier(manager, new DispatchOptions { Connection = "fake", Queue = "default" });
+        var recipient = new Recipient("user-8") { Phone = "+15550100" };
+        var token = TestContext.Current.CancellationToken;
+
+        await notifier.SendAsync(recipient, new ConfiguredNotification { Tag = "important" }, token);
+
+        var pushed = Assert.Single(fakeQueue.Payloads);
+        Assert.Equal(5, pushed.MaxTries);
+        Assert.Equal(45, pushed.Timeout);
+        Assert.Equal([10, 30], pushed.Backoff);
+        Assert.Equal(clock.Now().AddMinutes(15), pushed.RetryUntil);
+
+        ConfiguredNotification.LastFailedTag = null;
+        var deserialized = (SendNotificationJob)registry.Deserialize(pushed.Job, pushed.Data);
+        Assert.Null(deserialized.Tries);
+        Assert.Null(deserialized.Timeout);
+        Assert.Null(deserialized.Backoff);
+        Assert.Null(deserialized.RetryUntil(clock.Now()));
+        Assert.Equal(clock.Now().AddMinutes(15), deserialized.RefreshRetryUntil(clock.Now(), registry));
+        var context = new JobContext(pushed, "fake", manager.Runtime, token);
+        await deserialized.FailedAsync(context, new InvalidOperationException("boom"), token);
+        Assert.Equal("important", ConfiguredNotification.LastFailedTag);
+        await new SampleNotification().FailedAsync(context, new InvalidOperationException("noop"), token);
+
+        var directTransport = new ArrayTransport(new StubMailTransport());
+        await directTransport.SendAsync(new Delivery("Sample", Notification.Mail, recipient, "a@example.test", "Sub", "Body"), token);
+        Assert.Single(directTransport.Sent);
+    }
+
+    private sealed class StubMailTransport : IMailTransport
+    {
+        public Task SendAsync(Email email, CancellationToken cancellationToken) => Task.CompletedTask;
+    }
+
+    private sealed class ConfiguredNotification : Notification
+    {
+        internal static string? LastFailedTag { get; set; }
+        public required string Tag { get; init; }
+        protected internal override int? Tries => 5;
+        protected internal override TimeSpan? Timeout => TimeSpan.FromSeconds(45);
+        protected internal override IReadOnlyList<TimeSpan>? Backoff => [TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(30)];
+        protected internal override DateTimeOffset? RetryUntil(DateTimeOffset now) => now.AddMinutes(15);
+        public override IReadOnlyList<string> Via(Recipient recipient) => [Text];
+        public override TextMessage ToText(Recipient recipient, NotificationFormat format) => new(Tag);
+        public override Task FailedAsync(JobContext context, Exception exception, CancellationToken cancellationToken)
+        {
+            LastFailedTag = Tag;
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class InlineEventDispatcher(Action<object> onDispatch) : IEventDispatcher
+    {
+        public Task DispatchAsync(object value, CancellationToken cancellationToken)
+        {
+            onDispatch(value);
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class SampleNotification : Notification

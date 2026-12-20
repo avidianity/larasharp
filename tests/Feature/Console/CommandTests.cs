@@ -211,4 +211,84 @@ public sealed class CommandTests : IDisposable
         var line = CommandRegistry.Create(root.FullName);
         Assert.Throws<ArgumentException>(() => line.Register("send " + signature, "Send", (_, _) => Task.CompletedTask));
     }
+
+    [Theory]
+    [InlineData("inspect {name} {--name}")]
+    [InlineData("inspect missing-braces")]
+    [InlineData("inspect {}")]
+    [InlineData("inspect {bad!name}")]
+    [InlineData("inspect {--opt?}")]
+    [InlineData("inspect {arg?=1}")]
+    public void RejectsMalformedOrDuplicateSignatureParameters(string signature)
+    {
+        var line = CommandRegistry.Create(root.FullName);
+        Assert.Throws<ArgumentException>(() => line.Register(signature, "Inspect", (_, _) => Task.CompletedTask));
+    }
+
+    [Fact]
+    public void RejectsDuplicateCommandRegistration()
+    {
+        var line = CommandRegistry.Create(root.FullName);
+        line.Register("custom:run", "First", (_, _) => Task.CompletedTask);
+        Assert.Throws<ArgumentException>(() => line.Register("custom:run", "Second", (_, _) => Task.CompletedTask));
+    }
+
+    [Fact]
+    public async Task DistinguishesSingleDashPositionalFromUnknownShortOptionAndOptionAfterValueFlag()
+    {
+        var line = CommandRegistry.Create(root.FullName);
+        line.Register("inspect {target?} {--limit=} {--verbose}", "Inspect", (args, writer) =>
+            writer.WriteAsync(args.Get("target") ?? ""));
+
+        Assert.Equal(0, await line.RunAsync(["inspect", "-"], output, error));
+        Assert.Equal("-", output.ToString());
+        Assert.Empty(error.ToString());
+
+        Assert.Equal(1, await line.RunAsync(["inspect", "-x"], output, error));
+        Assert.NotEmpty(error.ToString());
+
+        error.GetStringBuilder().Clear();
+        Assert.Equal(1, await line.RunAsync(["inspect", "--limit", "--verbose"], output, error));
+        Assert.NotEmpty(error.ToString());
+    }
+
+    [Fact]
+    public async Task GeneratorRejectsDirectoryAndSymlinkCollisionsAndRollsBackOnWriteFailure()
+    {
+        var line = CommandRegistry.Create(root.FullName);
+
+        // Directory collision at target file path
+        var dirCollision = root.CreateSubdirectory(Path.Combine("app", "Modules", "DirHit", "DirHitModule.cs"));
+        Assert.Equal(1, await line.RunAsync(["make:module", "DirHit"], output, error));
+        Assert.NotEmpty(error.ToString());
+        dirCollision.Delete(true);
+
+        // Symlink collision along parent path
+        var target = root.CreateSubdirectory("elsewhere");
+        var appDir = root.CreateSubdirectory("app");
+        var linkPath = Path.Combine(appDir.FullName, "Providers");
+        Directory.CreateSymbolicLink(linkPath, target.FullName);
+        error.GetStringBuilder().Clear();
+        Assert.Equal(1, await line.RunAsync(["make:provider", "Linked"], output, error));
+        Assert.NotEmpty(error.ToString());
+        Directory.Delete(linkPath);
+
+        // Rollback when writing a later file fails after creating earlier files
+        var actionsDir = root.CreateSubdirectory(Path.Combine("app", "Modules", "Rollback", "Actions"));
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(actionsDir.FullName, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+            try
+            {
+                error.GetStringBuilder().Clear();
+                Assert.Equal(1, await line.RunAsync(["make:controller", "Rollback", "Check"], output, error));
+                Assert.NotEmpty(error.ToString());
+                Assert.Empty(root.GetFiles("*.cs", SearchOption.AllDirectories));
+            }
+            finally
+            {
+                File.SetUnixFileMode(actionsDir.FullName, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+        }
+    }
 }

@@ -37,8 +37,8 @@ public sealed class DatabaseBatchStore(NpgsqlDataSource dataSource, TimeProvider
         QueueSql.ExecuteAsync(dataSource, "batch_insert", cancellationToken, id, name, total,
             JsonSerializer.Serialize(options, PayloadJson.Options), time.GetUtcNow());
 
-    internal async Task<BatchCounts?> RecordSuccessAsync(Guid id, CancellationToken cancellationToken) =>
-        (await QueueSql.ListAsync(dataSource, "batch_success", Counts, cancellationToken, id, time.GetUtcNow())
+    internal async Task<BatchCounts?> RecordSuccessAsync(Guid id, Guid jobId, CancellationToken cancellationToken) =>
+        (await QueueSql.ListAsync(dataSource, "batch_success", Counts, cancellationToken, id, jobId, time.GetUtcNow())
             .ConfigureAwait(false)).SingleOrDefault();
 
     internal async Task<BatchCounts?> RecordFailureAsync(Guid id, Guid jobId, bool cancel, CancellationToken cancellationToken) =>

@@ -8,7 +8,7 @@ namespace Larasharp.Framework.Filesystem.Drivers;
 public sealed class LocalStorage : IFilesystemDriver, IHealthCheck
 {
     private readonly string root;
-    private readonly Lock deleteGate = new();
+    private readonly Lock gate = new();
 
     public LocalStorage(string directory)
     {
@@ -62,7 +62,10 @@ public sealed class LocalStorage : IFilesystemDriver, IHealthCheck
                 await content.CopyToAsync(stream, cancellationToken).ConfigureAwait(false);
             }
 
-            Publish(temp, target);
+            lock (gate)
+            {
+                Publish(temp, target);
+            }
         }
         finally
         {
@@ -130,7 +133,7 @@ public sealed class LocalStorage : IFilesystemDriver, IHealthCheck
         cancellationToken.ThrowIfCancellationRequested();
         var file = Resolve(path);
         var temp = Path.Join(root, Path.GetRandomFileName());
-        lock (deleteGate)
+        lock (gate)
         {
             try
             {

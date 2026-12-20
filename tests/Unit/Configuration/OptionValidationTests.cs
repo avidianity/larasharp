@@ -64,11 +64,23 @@ public sealed class OptionValidationTests
     [InlineData("https://hooks.slack.com/webhook/a/b/c")]
     [InlineData("https://hooks.slack.com/services/a/b")]
     [InlineData("https://hooks.slack.com/services/a/b/c/")]
+    [InlineData("https://hooks.slack.com/services///x")]
+    [InlineData("https://hooks.slack.com/services/a//c")]
     public void RejectsMalformedSlackWebhook(string address)
     {
         using var fixture = new Fixture();
         File.AppendAllText(fixture.PathName, $"\nLOG_SLACK_WEBHOOK_URL={address}\n");
         var error = Assert.Throws<InvalidDataException>(() => ApplicationOptions.Load(fixture.PathName));
         Assert.Equal("LOG_SLACK_WEBHOOK_URL", error.Message);
+    }
+
+    [Fact]
+    public void EmptyOptionalChannelLevelFallsBackToGlobalLevel()
+    {
+        using var fixture = new Fixture();
+        File.AppendAllText(fixture.PathName, "\nLOG_LEVEL=warning\nLOG_DAILY_LEVEL=\nLOG_STACK_LEVEL=\n");
+        var options = ApplicationOptions.Load(fixture.PathName);
+        Assert.Equal(Severity.Warning, options.Log.Levels["daily"]);
+        Assert.Equal(Severity.Debug, options.Log.Levels["stack"]);
     }
 }

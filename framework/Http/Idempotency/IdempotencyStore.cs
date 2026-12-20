@@ -16,6 +16,8 @@ internal sealed class IdempotencyStore(
         ? new RedisClaims(redis, options.Value.IdempotencyLifetime) : null;
     private long nextSweep;
 
+    internal int TrackedCount => entries.Count;
+
     /// <summary>The outcome of claiming a key.</summary>
     internal abstract record Claim;
 
@@ -33,15 +35,15 @@ internal sealed class IdempotencyStore(
         cancellationToken.ThrowIfCancellationRequested();
         var wait = options.Value.IdempotencyWait;
         ArgumentOutOfRangeException.ThrowIfLessThan(wait, TimeSpan.FromMilliseconds(1));
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        deadline.CancelAfter(wait);
+        using var timeout = new CancellationTokenSource(wait, time);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
         try
         {
             return await (shared is null
                 ? ClaimLocalAsync(key, fingerprint, deadline.Token)
                 : shared.ClaimAsync(key, fingerprint, deadline.Token)).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && deadline.IsCancellationRequested)
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && timeout.IsCancellationRequested)
         {
             throw Exceptions.HttpException.ServiceUnavailable(TimeSpan.FromSeconds(1));
         }

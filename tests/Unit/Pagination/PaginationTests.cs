@@ -2,7 +2,9 @@ using Larasharp.Framework.Http;
 using Larasharp.Framework.Http.Exceptions;
 using Larasharp.Framework.Pagination;
 using Larasharp.Tests.Support.Http;
+using System.Buffers.Text;
 using System.Globalization;
+using System.Text;
 using Xunit;
 
 namespace Larasharp.Tests.Unit.Pagination;
@@ -85,6 +87,56 @@ public sealed class PaginationTests
         Assert.Empty(beforeStart.Data);
         Assert.Null(beforeStart.Meta.NextCursor);
         Assert.Null(beforeStart.Meta.PrevCursor);
+    }
+
+    [Fact]
+    public async Task OfRejectsNullMessagesOnFirstPage()
+    {
+        await using var app = TestApi.Create();
+        var query = ParseQuery(app.Services, "per_page=1");
+        Assert.Throws<ArgumentNullException>("messages", () => PageFactory.Of([1, 2], value => value, query, null!));
+    }
+
+    [Fact]
+    public void EncodeRejectsCursorExceedingMaxLength() =>
+        Assert.Throws<ArgumentOutOfRangeException>("key", () =>
+            PageQuery.Encode(new string('a', PageQuery.MaxCursorLength), backward: false));
+
+    [Fact]
+    public async Task RejectsDuplicatePerPageAndCursorQueryParameters()
+    {
+        await using var app = TestApi.Create();
+        var perPageError = Assert.Throws<HttpException>(() => ParseQuery(app.Services, "per_page=1&per_page=2"));
+        Assert.Equal(StatusCodes.Status422UnprocessableEntity, perPageError.Status);
+        Assert.True(perPageError.Errors.ContainsKey(PageQuery.PerPageField));
+
+        var cursor = PageQuery.Encode(1, backward: false);
+        var cursorError = Assert.Throws<HttpException>(() => ParseQuery(app.Services, $"cursor={cursor}&cursor={cursor}"));
+        Assert.Equal(StatusCodes.Status422UnprocessableEntity, cursorError.Status);
+        Assert.True(cursorError.Errors.ContainsKey(PageQuery.CursorField));
+    }
+
+    [Theory]
+    [InlineData("{\"after\":1,\"after\":2}")]
+    [InlineData("{\"after\":null}")]
+    public async Task RejectsDuplicateJsonPropertiesAndNullCursorValue(string json)
+    {
+        await using var app = TestApi.Create();
+        var encoded = Base64Url.EncodeToString(Encoding.UTF8.GetBytes(json));
+        var error = Assert.Throws<HttpException>(() => ParseQuery(app.Services, "cursor=" + encoded));
+        Assert.Equal(StatusCodes.Status422UnprocessableEntity, error.Status);
+        Assert.True(error.Errors.ContainsKey(PageQuery.CursorField));
+    }
+
+    [Fact]
+    public async Task RejectsCursorKeyTypeMismatch()
+    {
+        await using var app = TestApi.Create();
+        var messages = app.Service<MessageCatalog>();
+        var query = ParseQuery(app.Services, "per_page=2&cursor=" + PageQuery.Encode("not-an-int", backward: false));
+        var error = Assert.Throws<HttpException>(() => PageFactory.Of([1, 2, 3], value => value, query, messages));
+        Assert.Equal(StatusCodes.Status422UnprocessableEntity, error.Status);
+        Assert.True(error.Errors.ContainsKey(PageQuery.CursorField));
     }
 
     private static PageQuery ParseQuery(IServiceProvider services, string query)

@@ -12,6 +12,27 @@ public abstract class Notification
     /// <summary>The text message channel name.</summary>
     public const string Text = "text";
 
+    /// <summary>Gets the maximum attempts, or null to use the worker default. Zero means unlimited.</summary>
+    protected internal virtual int? Tries => null;
+
+    /// <summary>Gets the delays between attempts; the last delay repeats. Null uses the worker default.</summary>
+    protected internal virtual IReadOnlyList<TimeSpan>? Backoff => null;
+
+    /// <summary>Gets the time limit for one attempt, or null to use the worker default.</summary>
+    protected internal virtual TimeSpan? Timeout => null;
+
+    /// <summary>Returns the time after which no further attempt starts, evaluated at dispatch.</summary>
+    /// <param name="now">The dispatch time.</param>
+    /// <returns>The deadline, or null for none.</returns>
+    protected internal virtual DateTimeOffset? RetryUntil(DateTimeOffset now) => null;
+
+    /// <summary>Runs once after the notification job has failed for good.</summary>
+    /// <param name="context">The last attempt's context.</param>
+    /// <param name="exception">The last exception.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>A task that completes when the hook is done.</returns>
+    public virtual Task FailedAsync(JobContext context, Exception exception, CancellationToken cancellationToken) => Task.CompletedTask;
+
     /// <summary>Picks the channels for a recipient.</summary>
     /// <param name="recipient">The recipient.</param>
     /// <returns>Channel names from <see cref="Mail"/> and <see cref="Text"/>.</returns>

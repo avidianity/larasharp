@@ -73,6 +73,26 @@ public sealed class LoggingTests
     }
 
     [Fact]
+    public async Task RedactsCookieCredentialPrivateKeyAndPassphraseInContext()
+    {
+        using var fixture = new Fixture();
+        var log = fixture.CreateLog();
+        var token = TestContext.Current.CancellationToken;
+        var channel = log.Channel("single");
+        channel.WithContext("session_cookie", "raw-cookie-val");
+        channel.WithContext("user_credential", "raw-cred-val");
+        channel.WithContext("ssh_private_key", "raw-key-val");
+        channel.WithContext("key_passphrase", "raw-pass-val");
+        await channel.WriteAsync(Severity.Info, "sample", token);
+        var line = await File.ReadAllTextAsync(Path.Combine(fixture.Root, "larasharp.log"), token);
+        Assert.Contains("\"session_cookie\":\"***\"", line, StringComparison.Ordinal);
+        Assert.Contains("\"user_credential\":\"***\"", line, StringComparison.Ordinal);
+        Assert.Contains("\"ssh_private_key\":\"***\"", line, StringComparison.Ordinal);
+        Assert.Contains("\"key_passphrase\":\"***\"", line, StringComparison.Ordinal);
+        Assert.DoesNotContain("raw-", line, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task ChannelOverridesAndPail()
     {
         using var fixture = new Fixture();
@@ -122,6 +142,65 @@ public sealed class LoggingTests
         Assert.False(File.Exists(Path.Combine(fixture.Root, "larasharp-2031-02-02.log")));
     }
 
+    [Fact]
+    public async Task PailDailyDrainsIntermediateDaysAcrossMultiDayJump()
+    {
+        using var fixture = new Fixture();
+        var log = fixture.CreateLog();
+        await log.WriteAsync(Severity.Info, "day_one_entry", TestContext.Current.CancellationToken);
+        var entries = new[] { "day_two_entry", "day_three_entry" };
+        var output = await PailAcrossRolloverAsync(fixture, entries[^1], async () =>
+        {
+            foreach (var entry in entries)
+            {
+                fixture.Clock.Advance(TimeSpan.FromDays(1));
+                await log.WriteAsync(Severity.Info, entry, TestContext.Current.CancellationToken).ConfigureAwait(true);
+            }
+        }, TestContext.Current.CancellationToken);
+        Assert.Contains("day_one_entry", output, StringComparison.Ordinal);
+        foreach (var entry in entries)
+            Assert.Contains(entry, output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task PailResetsOffsetWhenFileDeletedAndRecreated()
+    {
+        using var fixture = new Fixture();
+        var token = TestContext.Current.CancellationToken;
+        using var files = new LogFiles(fixture.Root, fixture.Clock, singleFile: true);
+        var logPath = Path.Combine(fixture.Root, "larasharp.log");
+        await File.WriteAllTextAsync(logPath, "first_event_line_one\n", token);
+
+        using var source = CancellationTokenSource.CreateLinkedTokenSource(token);
+        source.CancelAfter(TimeSpan.FromSeconds(2));
+        var seenFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var seenRecreated = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var writer = new RecordingWriter(source, seenFirst, seenRecreated, "recreated_line_two");
+
+        var driver = DriveAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => files.PailAsync(writer, source.Token));
+        await driver.ConfigureAwait(true);
+        var output = writer.ToString();
+        Assert.Contains("recreated_line_one", output, StringComparison.Ordinal);
+        Assert.Contains("recreated_line_two", output, StringComparison.Ordinal);
+
+        async Task DriveAsync()
+        {
+            await seenFirst.Task.WaitAsync(TimeSpan.FromSeconds(5), token).ConfigureAwait(false);
+            File.Delete(logPath);
+            fixture.Clock.Advance(TimeSpan.FromMilliseconds(250));
+            await Task.Delay(20, token).ConfigureAwait(false);
+            await File.WriteAllTextAsync(logPath, "recreated_line_one\nrecreated_line_two\n", token).ConfigureAwait(false);
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+            deadline.CancelAfter(TimeSpan.FromSeconds(5));
+            while (!seenRecreated.Task.IsCompleted)
+            {
+                fixture.Clock.Advance(TimeSpan.FromMilliseconds(250));
+                await Task.Delay(1, deadline.Token).ConfigureAwait(false);
+            }
+        }
+    }
+
     private static async Task<Log> CreateLogWithSettingsAsync(Fixture fixture, string settings, CancellationToken token)
     {
         await File.AppendAllTextAsync(fixture.PathName, settings, token).ConfigureAwait(false);
@@ -133,6 +212,7 @@ public sealed class LoggingTests
         Fixture fixture, string stopEvent, Func<Task> triggerRollover, CancellationToken token)
     {
         using var source = CancellationTokenSource.CreateLinkedTokenSource(token);
+        source.CancelAfter(TimeSpan.FromSeconds(2));
         var seenFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var seenSecond = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var writer = new RecordingWriter(source, seenFirst, seenSecond, stopEvent);

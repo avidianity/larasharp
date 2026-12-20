@@ -1,9 +1,11 @@
 using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Events;
+using Larasharp.Framework.Notifications;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Workers;
 using Larasharp.Framework.Scheduling;
 using System.Globalization;
+using System.Text.Json;
 
 namespace Larasharp.Framework.Console.Commands;
 
@@ -70,6 +72,11 @@ public static class JobCommands
         ArgumentNullException.ThrowIfNull(ids);
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(error);
+        if (ids.Count == 0)
+        {
+            await Line(error, "No failed job IDs specified.", cancellationToken).ConfigureAwait(false);
+            return 1;
+        }
         if (ids is ["all"])
             return await RetryAllAsync(queue, output, error, cancellationToken).ConfigureAwait(false);
         var code = 0;
@@ -117,6 +124,8 @@ public static class JobCommands
     {
         ArgumentNullException.ThrowIfNull(queue);
         ArgumentNullException.ThrowIfNull(output);
+        if (olderThan is { } limit && limit < TimeSpan.Zero)
+            throw new ArgumentOutOfRangeException(nameof(olderThan), "Retention duration must be non-negative.");
         var deleted = olderThan is { } age
             ? await queue.Failed.PruneAsync(queue.Runtime.Time.GetUtcNow() - age, cancellationToken).ConfigureAwait(false)
             : await queue.Failed.ForgetAsync(null, cancellationToken).ConfigureAwait(false);
@@ -234,8 +243,29 @@ public static class JobCommands
     private static async Task RetryOneAsync(QueueManager queue, FailedJob job, TextWriter output, CancellationToken cancellationToken)
     {
         var connection = queue.Connection(job.Connection);
-        await queue.PushAsync(job.Payload with { Attempts = 0 }, connection, TimeSpan.Zero, cancellationToken).ConfigureAwait(false);
+        var payload = job.Payload with { Attempts = 0, RetryUntil = RefreshRetryUntil(queue, job.Payload) };
+        await queue.PushAsync(payload, connection, TimeSpan.Zero, cancellationToken).ConfigureAwait(false);
         await queue.Failed.ForgetAsync(job.Id, cancellationToken).ConfigureAwait(false);
         await Line(output, $"Retrying {job.Id}.", cancellationToken).ConfigureAwait(false);
+    }
+
+    private static DateTimeOffset? RefreshRetryUntil(QueueManager queue, JobPayload payload)
+    {
+        if (payload.RetryUntil is null)
+            return null;
+        var now = queue.Runtime.Time.GetUtcNow();
+        try
+        {
+            var instance = queue.Runtime.Registry.Deserialize(payload.Job, payload.Data);
+            if (instance is SendNotificationJob notificationJob)
+                return notificationJob.RefreshRetryUntil(now, queue.Runtime.Registry);
+            if (instance is Job job)
+                return job.RetryUntil(now);
+        }
+        catch (Exception error) when (error is KeyNotFoundException or InvalidOperationException or JsonException)
+        {
+            // Keep existing RetryUntil if the job type cannot be resolved or deserialized.
+        }
+        return payload.RetryUntil;
     }
 }

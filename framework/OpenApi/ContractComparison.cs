@@ -129,12 +129,12 @@ internal sealed class ContractComparison
             return;
         }
 
+        Types(location, old, next, input);
         if (old.Reference is not null && !visited.Add(old.Reference + "|" + next.Reference + "|" + input))
         {
             return;
         }
 
-        Types(location, old, next, input);
         if (input)
         {
             Bounds(location, old, next);

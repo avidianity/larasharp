@@ -151,6 +151,22 @@ public sealed class ChannelTests
     }
 
     [Fact]
+    public async Task ExplicitStackLevelGatesStackMembers()
+    {
+        using var fixture = new Fixture();
+        var custom = new Recorder();
+        using var host = Build(fixture,
+            "LOG_LEVEL=info\nLOG_STACK=probe\nLOG_PROBE_LEVEL=debug\nLOG_STACK_LEVEL=error",
+            services => services.AddKeyedSingleton<ILogDriver>("probe", custom));
+        using var scope = host.Services.CreateScope();
+        var log = scope.ServiceProvider.GetRequiredService<Log>();
+        await log.WriteAsync(Severity.Debug, "filtered.debug", Token);
+        await log.WriteAsync(Severity.Warning, "filtered.warning", Token);
+        await log.WriteAsync(Severity.Error, "allowed.error", Token);
+        Assert.Equal("allowed.error", Assert.Single(custom.Entries).EventName);
+    }
+
+    [Fact]
     public async Task SlackDriverHandlesRejectedResponsesTimeoutAndCallerCancellation()
     {
         using var nonOkStatus = new Capture { Status = HttpStatusCode.InternalServerError, ResponseBody = "ok" };

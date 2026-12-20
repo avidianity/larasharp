@@ -63,6 +63,16 @@ public sealed class RuntimeBoundaryTests : IDisposable
     }
 
     [Fact]
+    public async Task ServeRejectsInvalidUrls()
+    {
+        using var output = new StringWriter(CultureInfo.InvariantCulture);
+        using var error = new StringWriter(CultureInfo.InvariantCulture);
+        Assert.Equal(1, await kernel.RunAsync(["serve", "--urls=not-a-uri"], output, error));
+        Assert.Empty(output.ToString());
+        Assert.NotEmpty(error.ToString());
+    }
+
+    [Fact]
     public async Task ExpectedServiceErrorsDoNotLeakDetailsAndUnexpectedFailuresPropagate()
     {
         Exception[] failures =

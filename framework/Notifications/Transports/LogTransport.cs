@@ -12,6 +12,7 @@ public sealed class LogTransport(ILogger logger, IMailTransport? mail = null) : 
     public Task SendAsync(Delivery delivery, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(delivery);
+        cancellationToken.ThrowIfCancellationRequested();
         if (mail is not null && delivery.Channel == Notification.Mail)
             return NotificationTransports.SendMailAsync(mail, delivery, cancellationToken);
         JobsLog.Notification(logger, delivery.Notification, delivery.Channel, delivery.Route, delivery.Subject, delivery.Body);

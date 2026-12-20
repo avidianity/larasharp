@@ -11,8 +11,9 @@ public sealed class DatabaseTransaction
 {
     private static readonly AsyncLocal<DatabaseTransaction?> Active = new();
     private readonly List<Func<CancellationToken, Task>> committed = [];
-    private readonly List<Func<CancellationToken, Task>> rolledBack = [];
+    private readonly List<(int Level, Func<CancellationToken, Task> Callback)> rolledBack = [];
     private readonly Hooks hooks;
+    private int depth;
     private bool completed;
 
     private DatabaseTransaction(NpgsqlDataSource dataSource, NpgsqlConnection connection, NpgsqlTransaction transaction, Hooks hooks)
@@ -78,7 +79,7 @@ public sealed class DatabaseTransaction
     {
         ArgumentNullException.ThrowIfNull(callback);
         EnsureActive();
-        rolledBack.Add(callback);
+        rolledBack.Add((depth, callback));
     }
 
     internal static Task RunForTestAsync(Hooks hooks, Func<DatabaseTransaction, Task> work, CancellationToken cancellationToken) =>
@@ -90,6 +91,7 @@ public sealed class DatabaseTransaction
         var commitStart = committed.Count;
         var rollbackStart = rolledBack.Count;
         await hooks.SaveAsync(name, cancellationToken).ConfigureAwait(false);
+        depth++;
         Exception? failure = null;
         try
         {
@@ -100,6 +102,10 @@ public sealed class DatabaseTransaction
         {
             failure = exception;
         }
+        finally
+        {
+            depth--;
+        }
 
         if (failure is null)
             return;
@@ -109,7 +115,7 @@ public sealed class DatabaseTransaction
         var callbacks = rolledBack[rollbackStart..];
         committed.RemoveRange(commitStart, committed.Count - commitStart);
         rolledBack.RemoveRange(rollbackStart, callbacks.Count);
-        var errors = await CollectAsync(callbacks, CancellationToken.None).ConfigureAwait(false);
+        var errors = await CollectAsync(OrderRollbacks(callbacks), CancellationToken.None).ConfigureAwait(false);
         ThrowWithFailure(failure, errors);
     }
 
@@ -124,11 +130,9 @@ public sealed class DatabaseTransaction
         var previous = Active.Value;
         Active.Value = this;
         Exception? failure = null;
-        var committing = false;
         try
         {
             await work(this).ConfigureAwait(false);
-            committing = true;
             await hooks.CommitAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
@@ -143,22 +147,25 @@ public sealed class DatabaseTransaction
 
         if (failure is not null)
         {
-            await RollbackOuterAsync(failure, committing).ConfigureAwait(false);
+            await RollbackOuterAsync(failure).ConfigureAwait(false);
             return;
         }
 
-        await hooks.CloseAsync().ConfigureAwait(false);
+        await SuppressAsync(hooks.CloseAsync).ConfigureAwait(false);
         await RunAllAsync(committed, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task RollbackOuterAsync(Exception failure, bool committing)
+    private async Task RollbackOuterAsync(Exception failure)
     {
-        if (!committing && !hooks.IsCompleted())
+        if (!hooks.IsCompleted())
             await SuppressAsync(() => hooks.RollbackAsync(CancellationToken.None)).ConfigureAwait(false);
         await SuppressAsync(hooks.CloseAsync).ConfigureAwait(false);
-        var errors = await CollectAsync(rolledBack, CancellationToken.None).ConfigureAwait(false);
+        var errors = await CollectAsync(OrderRollbacks(rolledBack), CancellationToken.None).ConfigureAwait(false);
         ThrowWithFailure(failure, errors);
     }
+
+    private static IEnumerable<Func<CancellationToken, Task>> OrderRollbacks(List<(int Level, Func<CancellationToken, Task> Callback)> callbacks) =>
+        callbacks.OrderByDescending(entry => entry.Level).Select(entry => entry.Callback);
 
     private static async Task SuppressAsync(Func<Task> action)
     {
@@ -172,7 +179,7 @@ public sealed class DatabaseTransaction
         }
     }
 
-    private static async Task<List<Exception>> CollectAsync(List<Func<CancellationToken, Task>> callbacks, CancellationToken cancellationToken)
+    private static async Task<List<Exception>> CollectAsync(IEnumerable<Func<CancellationToken, Task>> callbacks, CancellationToken cancellationToken)
     {
         List<Exception> errors = [];
         foreach (var callback in callbacks.ToArray())

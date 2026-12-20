@@ -30,7 +30,7 @@ public sealed class ThrottlesExceptions(string key, int maxExceptions, TimeSpan 
         {
             await proceed().ConfigureAwait(false);
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        catch (Exception exception) when (exception is not OutOfMemoryException && !context.CancellationToken.IsCancellationRequested)
         {
             var count = await atomics.IncrementAsync(counter, window, CancellationToken.None).ConfigureAwait(false);
             var remaining = Max(count.ResetAt - context.Runtime.Time.GetUtcNow());

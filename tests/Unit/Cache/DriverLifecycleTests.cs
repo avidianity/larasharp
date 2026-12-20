@@ -78,12 +78,62 @@ public sealed class DriverLifecycleTests
         Assert.Equal(2, probe.Calls);
     }
 
+    [Fact]
+    public async Task CancelledSoleCallerFaultResetsSetupAndObservesBackgroundException()
+    {
+        var sentinel = new InvalidOperationException("background init failure");
+        var unobserved = new List<Exception>();
+        void Handler(object? sender, UnobservedTaskExceptionEventArgs args)
+        {
+            if (args.Exception.InnerExceptions.Contains(sentinel))
+            {
+                unobserved.Add(sentinel);
+                args.SetObserved();
+            }
+        }
+
+        TaskScheduler.UnobservedTaskException += Handler;
+        try
+        {
+            using var probe = new Probe();
+            var firstReady = probe.Ready;
+            await CancelAndFaultAsync(probe, firstReady, sentinel);
+
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+
+            Assert.Empty(unobserved);
+
+            probe.ResetReady();
+            probe.Ready.SetResult();
+            await DriverLifecycle.InitializeAsync(probe, TestContext.Current.CancellationToken);
+            Assert.Equal(2, probe.Calls);
+        }
+        finally
+        {
+            TaskScheduler.UnobservedTaskException -= Handler;
+        }
+    }
+
+    private static async Task CancelAndFaultAsync(Probe probe, TaskCompletionSource firstReady, Exception fault)
+    {
+        using var cancel = new CancellationTokenSource();
+        var pending = DriverLifecycle.InitializeAsync(probe, cancel.Token);
+        await cancel.CancelAsync().ConfigureAwait(false);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending).ConfigureAwait(false);
+        firstReady.SetException(fault);
+        await Task.Delay(50).ConfigureAwait(false);
+    }
+
     private sealed class Probe : ICacheDriver, IInitializable, IHealthCheck, IDisposable
     {
-        internal TaskCompletionSource Ready { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal TaskCompletionSource Ready { get; private set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal int Calls { get; private set; }
         internal int Disposals { get; private set; }
         internal int FailuresRemaining { get; set; }
+
+        internal void ResetReady() => Ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public Task InitializeAsync(CancellationToken cancellationToken)
         {

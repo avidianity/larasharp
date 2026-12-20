@@ -52,8 +52,17 @@ public sealed class SmtpMailTransportTests
     [Theory]
     [InlineData(true, null, "example")]
     [InlineData(true, "buyer", null)]
+    [InlineData(true, "   ", "example")]
+    [InlineData(true, "buyer", "   ")]
     public Task RefusesIncompleteCredentials(bool tls, string? user, string? password) =>
         RejectCredentialsAsync(tls, user, password);
+
+    [Fact]
+    public void ConstructorsRejectNullDependencies()
+    {
+        Assert.Throws<ArgumentNullException>(() => new SmtpMailTransport(null!, Sender));
+        Assert.Throws<ArgumentNullException>(() => new LogMailTransport(null!));
+    }
 
     private static async Task RejectCredentialsAsync(bool tls, string? user, string? password)
     {

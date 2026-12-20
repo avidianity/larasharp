@@ -3,7 +3,6 @@ using Larasharp.Framework.Database;
 using Larasharp.Framework.Queue.Batches;
 using Larasharp.Framework.Queue.Drivers;
 using Larasharp.Framework.Queue.Failures;
-using Larasharp.Framework.Queue.Locks;
 
 namespace Larasharp.Framework.Queue.Workers;
 
@@ -154,7 +153,7 @@ internal sealed class JobRunner(QueueManager queue)
         await UnlockAsync(payload, cancellationToken).ConfigureAwait(false);
         if (payload.Chain.Count > 0)
         {
-            var next = payload.Chain[0] with { Chain = [.. payload.Chain.Skip(1)], ChainCatch = payload.ChainCatch };
+            var next = RefreshRetryUntil(payload.Chain[0]) with { Chain = [.. payload.Chain.Skip(1)], ChainCatch = payload.ChainCatch };
             if (!await SendAsync(next, connection.Name, cancellationToken).ConfigureAwait(false))
                 return false;
         }
@@ -165,7 +164,7 @@ internal sealed class JobRunner(QueueManager queue)
     internal async Task CompleteBatchJobAsync(JobPayload payload, CancellationToken cancellationToken)
     {
         if (payload.BatchId is { } batchId && Runtime.Batches is { } batches
-            && await batches.RecordSuccessAsync(batchId, cancellationToken).ConfigureAwait(false) is { } counts)
+            && await batches.RecordSuccessAsync(batchId, payload.Id, cancellationToken).ConfigureAwait(false) is { } counts)
             await BatchCallbacksAsync(batchId, counts.Pending == 0, false, counts, cancellationToken).ConfigureAwait(false);
     }
 
@@ -180,12 +179,33 @@ internal sealed class JobRunner(QueueManager queue)
             if (await batches.RecordFailureAsync(batchId, payload.Id, cancel, cancellationToken).ConfigureAwait(false) is { } counts)
                 await BatchCallbacksAsync(batchId, false, counts.Failed == 1, counts, cancellationToken).ConfigureAwait(false);
         }
-        if (payload.ChainCatch is { } onFailure)
-            await SendAsync(onFailure, connection.Name, cancellationToken).ConfigureAwait(false);
+        var catchFailure = await DispatchChainCatchAsync(payload.ChainCatch, connection.Name, cancellationToken).ConfigureAwait(false);
         if (job is not null)
             await job.FailedAsync(new JobContext(payload, connection.Name, Runtime, cancellationToken), exception, cancellationToken)
                 .ConfigureAwait(false);
+        if (catchFailure is not null)
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(catchFailure);
     }
+
+    private async Task<Exception?> DispatchChainCatchAsync(JobPayload? onFailure, string connection, CancellationToken cancellationToken)
+    {
+        if (onFailure is null)
+            return null;
+        try
+        {
+            await SendAsync(RefreshRetryUntil(onFailure), connection, cancellationToken).ConfigureAwait(false);
+            return null;
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            return error;
+        }
+    }
+
+    private JobPayload RefreshRetryUntil(JobPayload payload) =>
+        payload.RetryUntil is null && TryResolve(payload) is { } job
+            ? payload with { RetryUntil = job.RetryUntil(Runtime.Time.GetUtcNow()) }
+            : payload;
 
     private async Task BatchCallbacksAsync(Guid batchId, bool then, bool firstFailure, BatchCounts counts, CancellationToken cancellationToken)
     {
@@ -206,11 +226,8 @@ internal sealed class JobRunner(QueueManager queue)
     private Task<bool> SendAsync(JobPayload payload, string? connection, CancellationToken cancellationToken) =>
         queue.SendAsync(payload, queue.Connection(connection), new DispatchOptions(), cancellationToken);
 
-    private async Task UnlockAsync(JobPayload payload, CancellationToken cancellationToken)
-    {
-        foreach (var held in new[] { payload.Unique, payload.Overlap }.OfType<JobLock>())
-            await Runtime.Atomics.UnlockAsync(held.Key, held.Owner, cancellationToken).ConfigureAwait(false);
-    }
+    private Task UnlockAsync(JobPayload payload, CancellationToken cancellationToken) =>
+        queue.UnlockAllAsync(cancellationToken, payload.Unique, payload.Overlap);
 
     private bool Exhausted(JobPayload payload, WorkerOptions options, int attempts)
     {

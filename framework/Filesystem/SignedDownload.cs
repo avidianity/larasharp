@@ -10,21 +10,13 @@ public static class SignedDownload
         ArgumentNullException.ThrowIfNull(disk);
         ArgumentNullException.ThrowIfNull(options);
         var request = context.Request;
-        var target = options.FileOrigin.GetLeftPart(UriPartial.Authority) + request.Path + request.QueryString;
+        var target = options.FileOrigin.GetLeftPart(UriPartial.Authority) + request.PathBase + request.Path + request.QueryString;
         if (!Uri.TryCreate(target, UriKind.Absolute, out var url))
         {
             context.Response.StatusCode = StatusCodes.Status404NotFound;
             return;
         }
-        Stream? stream;
-        try
-        {
-            stream = await disk.OpenUrlAsync(url, context.RequestAborted).ConfigureAwait(false);
-        }
-        catch (ArgumentException)
-        {
-            stream = null;
-        }
+        var stream = await disk.OpenUrlAsync(url, context.RequestAborted).ConfigureAwait(false);
         if (stream is null)
         {
             context.Response.StatusCode = StatusCodes.Status404NotFound;

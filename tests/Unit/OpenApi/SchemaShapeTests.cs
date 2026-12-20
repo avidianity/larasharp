@@ -97,6 +97,171 @@ public sealed class SchemaShapeTests
         Assert.Contains(new ContractIssue("GET /second query filter", ContractIssueKinds.Unbounded), issues);
     }
 
+    [Fact]
+    public void SharedReferenceInputNullabilityTighteningOnSecondPropertyIsDetected()
+    {
+        var released = JsonNode.Parse("""
+            {
+              "components": {"schemas": {"Address": {"type": "object", "properties": {"city": {"type": "string"}}}}},
+              "paths": {
+                "/orders": {
+                  "post": {
+                    "requestBody": {
+                      "content": {
+                        "application/json": {
+                          "schema": {
+                            "type": "object",
+                            "properties": {
+                              "billing_address": {"$ref": "#/components/schemas/Address"},
+                              "shipping_address": {"anyOf": [{"$ref": "#/components/schemas/Address"}, {"type": "null"}]}
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            """)!.AsObject();
+        var current = JsonNode.Parse("""
+            {
+              "components": {"schemas": {"Address": {"type": "object", "properties": {"city": {"type": "string"}}}}},
+              "paths": {
+                "/orders": {
+                  "post": {
+                    "requestBody": {
+                      "content": {
+                        "application/json": {
+                          "schema": {
+                            "type": "object",
+                            "properties": {
+                              "billing_address": {"$ref": "#/components/schemas/Address"},
+                              "shipping_address": {"$ref": "#/components/schemas/Address"}
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            """)!.AsObject();
+
+        var issues = ContractComparison.Compare(released, current);
+        Assert.Contains(new ContractIssue("POST /orders body.shipping_address", ContractIssueKinds.TypeChanged), issues);
+    }
+
+    [Fact]
+    public void SharedReferenceOutputNullabilityWideningOnSecondPropertyIsDetected()
+    {
+        var released = JsonNode.Parse("""
+            {
+              "components": {"schemas": {"Address": {"type": "object", "properties": {"city": {"type": "string"}}}}},
+              "paths": {
+                "/orders": {
+                  "get": {
+                    "responses": {
+                      "200": {
+                        "content": {
+                          "application/json": {
+                            "schema": {
+                              "type": "object",
+                              "properties": {
+                                "billing_address": {"$ref": "#/components/schemas/Address"},
+                                "shipping_address": {"$ref": "#/components/schemas/Address"}
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            """)!.AsObject();
+        var current = JsonNode.Parse("""
+            {
+              "components": {"schemas": {"Address": {"type": "object", "properties": {"city": {"type": "string"}}}}},
+              "paths": {
+                "/orders": {
+                  "get": {
+                    "responses": {
+                      "200": {
+                        "content": {
+                          "application/json": {
+                            "schema": {
+                              "type": "object",
+                              "properties": {
+                                "billing_address": {"$ref": "#/components/schemas/Address"},
+                                "shipping_address": {"anyOf": [{"$ref": "#/components/schemas/Address"}, {"type": "null"}]}
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            """)!.AsObject();
+
+        var issues = ContractComparison.Compare(released, current);
+        Assert.Contains(new ContractIssue("GET /orders response 200.shipping_address", ContractIssueKinds.TypeChanged), issues);
+    }
+
+    [Fact]
+    public void CyclicReferenceComparisonTerminatesAndDetectsNullabilityChange()
+    {
+        var released = JsonNode.Parse("""
+            {
+              "components": {"schemas": {"Node": {"type": "object", "properties": {"next": {"$ref": "#/components/schemas/Node"}}}}},
+              "paths": {
+                "/nodes": {
+                  "get": {
+                    "responses": {
+                      "200": {
+                        "content": {
+                          "application/json": {
+                            "schema": {"$ref": "#/components/schemas/Node"}
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            """)!.AsObject();
+        var widened = JsonNode.Parse("""
+            {
+              "components": {"schemas": {"Node": {"type": "object", "properties": {"next": {"anyOf": [{"$ref": "#/components/schemas/Node"}, {"type": "null"}]}}}}},
+              "paths": {
+                "/nodes": {
+                  "get": {
+                    "responses": {
+                      "200": {
+                        "content": {
+                          "application/json": {
+                            "schema": {"$ref": "#/components/schemas/Node"}
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            """)!.AsObject();
+
+        Assert.Empty(ContractComparison.Compare(released, released));
+        var issues = ContractComparison.Compare(released, widened);
+        Assert.Contains(new ContractIssue("GET /nodes response 200.next", ContractIssueKinds.TypeChanged), issues);
+    }
+
     private static ContractSchema ViewUnion(string keyword, string members) =>
         Assert.IsType<ContractSchema>(ContractSchema.View([], new JsonObject { [keyword] = JsonNode.Parse(members) }));
 }

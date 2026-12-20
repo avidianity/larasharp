@@ -43,6 +43,7 @@ public sealed class Notifier(QueueManager queue, DispatchOptions options)
                 Recipient = recipient,
                 Notification = JobRegistry.NameOf(notification.GetType()),
                 Data = JobRegistry.Serialize(notification),
+                Instance = notification,
             };
             await queue.DispatchAsync(job, dispatch, cancellationToken).ConfigureAwait(false);
         }

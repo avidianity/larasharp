@@ -9,9 +9,17 @@ internal sealed class HostCommands(string root)
     internal async Task Serve(Arguments arguments, TextWriter output)
     {
         var urls = arguments.Get("urls");
-        using var app = Application.Create(urls is null ? [] : ["--urls", urls], root);
-        await app.StartAsync().ConfigureAwait(false);
-        await app.WaitForShutdownAsync().ConfigureAwait(false);
+        try
+        {
+            var app = Application.Create(urls is null ? [] : ["--urls", urls], root);
+            await using var lifetime = app.ConfigureAwait(false);
+            await app.StartAsync().ConfigureAwait(false);
+            await app.WaitForShutdownAsync().ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is FormatException or InvalidOperationException)
+        {
+            throw new InvalidDataException(error.Message, error);
+        }
     }
 
     internal Task Generate(Arguments arguments, TextWriter output) =>

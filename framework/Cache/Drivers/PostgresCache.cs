@@ -12,6 +12,7 @@ public sealed class PostgresCache(NpgsqlDataSource source) : ICacheDriver, IInit
 
     public async Task<int> PruneAsync(DateTimeOffset now, CancellationToken cancellationToken = default)
     {
+        await DriverLifecycle.InitializeAsync(this, cancellationToken).ConfigureAwait(false);
         using var command = source.CreateCommand(Sql("prune"));
         command.Parameters.AddWithValue(now.ToUnixTimeMilliseconds());
         return await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);

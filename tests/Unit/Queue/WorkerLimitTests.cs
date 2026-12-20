@@ -74,6 +74,104 @@ public sealed class WorkerLimitTests
         Assert.Equal(WorkerStop.Restart, await running.WaitAsync(TimeSpan.FromSeconds(5), Harness.Token).ConfigureAwait(true));
     });
 
+    [Fact]
+    public Task StopWhenEmptySurvivesTransientPopError() => Harness.RunAsync(Harness.Memory, async harness =>
+    {
+        var failures = 0;
+        var driver = new FakeQueueDriver
+        {
+            OnPop = () => failures++ < 1 ? throw new IOException("transient pop failure") : Task.CompletedTask,
+        };
+        var queue = harness.Manager(driver);
+        await queue.DispatchAsync(new RecordJob { Name = "after-error" }, Harness.Token).ConfigureAwait(true);
+        var sleep = TimeSpan.FromSeconds(3);
+        var worker = new Worker(queue, new WorkerOptions { StopWhenEmpty = true, Sleep = sleep });
+
+        var running = worker.RunAsync(Harness.Token);
+        Assert.False(running.IsCompleted);
+        Assert.Empty(harness.Journal.Entries);
+
+        harness.Time.Advance(sleep);
+        Assert.Equal(WorkerStop.Empty, await running.WaitAsync(TimeSpan.FromSeconds(5), Harness.Token).ConfigureAwait(true));
+        Assert.Equal(["after-error:1"], harness.Journal.Entries);
+    });
+
+    [Fact]
+    public Task ConcurrentShutdownWithDriverAndStoreExceptionsReturnsCancelled() => Harness.RunAsync(Harness.Memory, async harness =>
+    {
+        using var driverStop = CancellationTokenSource.CreateLinkedTokenSource(Harness.Token);
+        var driverQueue = harness.Manager(new FakeQueueDriver
+        {
+            OnPop = async () =>
+            {
+                await driverStop.CancelAsync().ConfigureAwait(false);
+                throw new IOException("driver error during shutdown");
+            },
+        });
+        var driverResult = await new Worker(driverQueue, new WorkerOptions())
+            .RunAsync(driverStop.Token)
+            .WaitAsync(TimeSpan.FromSeconds(5), Harness.Token).ConfigureAwait(true);
+        Assert.Equal(WorkerStop.Cancelled, driverResult);
+
+        using var storeStop = CancellationTokenSource.CreateLinkedTokenSource(Harness.Token);
+        var storeQueue = new QueueManager(new QueueSetup
+        {
+            Connections = [new QueueConnection("main", new NullQueueDriver())],
+            Default = "main",
+            Registry = JobDiscovery.Discover(typeof(Harness).Assembly),
+            Time = harness.Time,
+            Atomics = new DelegatingAtomicStore(harness.CreateAtomics())
+            {
+                OnGet = async key =>
+                {
+                    if (key == "queue:restart")
+                    {
+                        await storeStop.CancelAsync().ConfigureAwait(false);
+                        throw new IOException("store error during shutdown");
+                    }
+                },
+            },
+            Failed = new NullFailedJobStore(),
+        });
+        var storeResult = await new Worker(storeQueue, new WorkerOptions())
+            .RunAsync(storeStop.Token)
+            .WaitAsync(TimeSpan.FromSeconds(5), Harness.Token).ConfigureAwait(true);
+        Assert.Equal(WorkerStop.Cancelled, storeResult);
+    });
+
+    [Fact]
+    public Task RestPausesBetweenProcessedJobs() => Harness.RunAsync(Harness.Memory, async harness =>
+    {
+        var queue = harness.Manager(new FakeQueueDriver());
+        await Harness.DispatchAsync(queue, new RecordJob { Name = "first" }, new RecordJob { Name = "second" }).ConfigureAwait(true);
+        var rest = TimeSpan.FromSeconds(4);
+        var worker = new Worker(queue, new WorkerOptions { StopWhenEmpty = true, Rest = rest });
+
+        var running = worker.RunAsync(Harness.Token);
+        Assert.Equal(["first:1"], harness.Journal.Entries);
+        Assert.False(running.IsCompleted);
+
+        harness.Time.Advance(rest);
+        Assert.Equal(["first:1", "second:1"], harness.Journal.Entries);
+        Assert.False(running.IsCompleted);
+
+        harness.Time.Advance(rest);
+        Assert.Equal(WorkerStop.Empty, await running.WaitAsync(TimeSpan.FromSeconds(5), Harness.Token).ConfigureAwait(true));
+    });
+
+    [Fact]
+    public Task CountsProcessedJobWhenDeleteThrows() => Harness.RunAsync(Harness.Memory, async harness =>
+    {
+        var driver = new FakeQueueDriver { OnDelete = _ => throw new IOException("delete failed") };
+        var queue = harness.Manager(driver);
+        await queue.DispatchAsync(new RecordJob { Name = "once" }, Harness.Token).ConfigureAwait(true);
+        var worker = new Worker(queue, new WorkerOptions { MaxJobs = 1 });
+
+        var stop = await worker.RunAsync(Harness.Token).WaitAsync(TimeSpan.FromSeconds(5), Harness.Token).ConfigureAwait(true);
+        Assert.Equal(WorkerStop.Limit, stop);
+        Assert.Equal(["once:1"], harness.Journal.Entries);
+    });
+
     private sealed class FlakyRestartStore(IAtomicStore inner, int failReads) : IAtomicStore
     {
         private int reads;

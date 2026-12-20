@@ -45,6 +45,7 @@ public static class PageFactory
         ArgumentNullException.ThrowIfNull(ordered);
         ArgumentNullException.ThrowIfNull(key);
         ArgumentNullException.ThrowIfNull(query);
+        ArgumentNullException.ThrowIfNull(messages);
         if (!query.HasCursor)
         {
             return From(ordered.Take(query.PerPage + 1).ToList(), key, query);

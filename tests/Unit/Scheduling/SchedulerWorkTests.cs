@@ -62,6 +62,76 @@ public sealed class SchedulerWorkTests
         Assert.Equal(2, driver.Pushes);
     }
 
+    [Fact]
+    public Task WorkCancelsCleanlyBetweenDueJobsAndOnConcurrentFailure() => Harness.RunAsync(Harness.Memory, async harness =>
+    {
+        harness.Time.Freeze(new DateTimeOffset(2026, 12, 20, 0, 0, 0, TimeSpan.Zero));
+        var betweenSchedule = new Schedule();
+        betweenSchedule.Job(new RecordJob { Name = "first" }).EveryMinute();
+        betweenSchedule.Job(new RecordJob { Name = "second" }).EveryMinute();
+        using var betweenStop = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var betweenDriver = new CountingDriver(betweenStop, stopAt: 1);
+        await new Scheduler(betweenSchedule, harness.Manager(betweenDriver))
+            .WorkAsync(betweenStop.Token)
+            .WaitAsync(TimeSpan.FromSeconds(2), Token).ConfigureAwait(true);
+        Assert.Equal(1, betweenDriver.Pushes);
+
+        var failSchedule = new Schedule();
+        failSchedule.Job(new RecordJob { Name = "failing" }).EveryMinute();
+        using var failStop = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        await new Scheduler(failSchedule, harness.Manager(new CancelAndThrowPushDriver(failStop)))
+            .WorkAsync(failStop.Token)
+            .WaitAsync(TimeSpan.FromSeconds(2), Token).ConfigureAwait(true);
+    });
+
+    [Fact]
+    public async Task ReleaseLocksUnlocksServerWhenOverlapUnlockThrows()
+    {
+        var clock = new Clock();
+        clock.Freeze(new DateTimeOffset(2026, 12, 20, 0, 0, 0, TimeSpan.Zero));
+        var inner = new MemoryAtomicStore(clock);
+        var atomics = new DelegatingAtomicStore(inner)
+        {
+            OnUnlock = key => key.StartsWith("schedule-overlap:", StringComparison.Ordinal)
+                ? throw new IOException("overlap unlock failed")
+                : Task.CompletedTask,
+        };
+        var queue = new QueueManager(new QueueSetup
+        {
+            Connections = [new QueueConnection("main", new FakeQueueDriver { OnPush = _ => throw new IOException("push failed") })],
+            Default = "main",
+            Registry = JobDiscovery.Discover(typeof(Harness).Assembly),
+            Time = clock,
+            Atomics = atomics,
+            Failed = new NullFailedJobStore(),
+        });
+        var schedule = new Schedule();
+        schedule.Job(new RecordJob { Name = "guarded" }).Named("guarded").EveryMinute().WithoutOverlapping().OnOneServer();
+
+        var runs = await new Scheduler(schedule, queue).RunAsync(Token).ConfigureAwait(true);
+        Assert.Single(runs);
+        Assert.False(runs[0].Dispatched);
+        Assert.True(await inner.LockAsync("schedule:guarded:202612200000", "other", TimeSpan.FromHours(1), Token).ConfigureAwait(true));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void WithoutOverlappingRejectsNonPositiveExpiry(int seconds)
+    {
+        var schedule = new Schedule();
+        var job = schedule.Job(new RecordJob { Name = "bad" });
+        Assert.Throws<ArgumentOutOfRangeException>("expiresAfter", () => job.WithoutOverlapping(TimeSpan.FromSeconds(seconds)));
+    }
+
+    [Fact]
+    public void DailyAtAcceptsSingleDigitHour()
+    {
+        var schedule = new Schedule();
+        var job = schedule.Job(new RecordJob { Name = "morning" }).DailyAt("9:00");
+        Assert.Equal("0 9 * * *", job.Expression.Text);
+    }
+
     private sealed class BoundaryCrossingDriver(Clock clock, CancellationTokenSource stop) : NullQueueDriver
     {
         public int Pushes { get; private set; }
@@ -99,6 +169,15 @@ public sealed class SchedulerWorkTests
                 return inner.CreateTimer(callback, state, dueTime - earlyBy, period);
             }
             return inner.CreateTimer(callback, state, dueTime, period);
+        }
+    }
+
+    private sealed class CancelAndThrowPushDriver(CancellationTokenSource stop) : NullQueueDriver
+    {
+        public override async Task PushAsync(JobPayload payload, DateTimeOffset availableAt, CancellationToken cancellationToken)
+        {
+            await stop.CancelAsync().ConfigureAwait(false);
+            throw new IOException("push failed during shutdown");
         }
     }
 }

@@ -56,9 +56,14 @@ public sealed class LogFiles(string directory, Clock clock, bool singleFile) : I
         while (true)
         {
             var today = clock.Today();
-            if (today != date)
+            while (date < today)
             {
                 await DrainAsync(DailyPath(date), offset, output, cancellationToken).ConfigureAwait(false);
+                offset = 0;
+                date = date.AddDays(1);
+            }
+            if (today < date)
+            {
                 offset = 0;
                 date = today;
             }
@@ -70,14 +75,14 @@ public sealed class LogFiles(string directory, Clock clock, bool singleFile) : I
     private static async Task<long> DrainAsync(string path, long offset, TextWriter output, CancellationToken token)
     {
         if (!File.Exists(path))
-            return offset;
+            return 0;
         try
         {
             return await CopyAsync(path, offset, output, token).ConfigureAwait(false);
         }
         catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
         {
-            return offset;
+            return 0;
         }
     }
 

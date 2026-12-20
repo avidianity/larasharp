@@ -77,13 +77,13 @@ public sealed class QueueManager
         ArgumentNullException.ThrowIfNull(jobs);
         ArgumentNullException.ThrowIfNull(options);
         var connection = Connection(options.Connection);
-        var payloads = jobs.Select(job => Package(job, connection, options.Queue)).ToList();
+        var payloads = jobs.Select((job, index) => Package(job, connection, options.Queue, deferRetryUntil: index > 0)).ToList();
         if (payloads.Count == 0)
             throw new ArgumentException("A chain needs at least one job.", nameof(jobs));
         var first = payloads[0] with
         {
             Chain = payloads[1..],
-            ChainCatch = onFailure is null ? null : Package(onFailure, connection, options.Queue),
+            ChainCatch = onFailure is null ? null : Package(onFailure, connection, options.Queue, deferRetryUntil: true),
         };
         return SendAsync(first, connection, options, cancellationToken);
     }
@@ -142,7 +142,7 @@ public sealed class QueueManager
     internal Task<long?> RestartSignalAsync(CancellationToken cancellationToken) =>
         Runtime.Atomics.GetAsync(RestartKey, cancellationToken);
 
-    internal JobPayload Package(Job job, QueueConnection connection, string? queue)
+    internal JobPayload Package(Job job, QueueConnection connection, string? queue, bool deferRetryUntil = false)
     {
         ArgumentNullException.ThrowIfNull(job);
         var now = Runtime.Time.GetUtcNow();
@@ -165,7 +165,7 @@ public sealed class QueueManager
             Backoff = job.Backoff?.Select(delay => (int)delay.TotalSeconds).ToList(),
             Timeout = timeout.HasValue ? (int)seconds : null,
             FailOnTimeout = job.FailOnTimeout,
-            RetryUntil = job.RetryUntil(now),
+            RetryUntil = deferRetryUntil ? null : job.RetryUntil(now),
             Unique = job.UniqueId is { } unique ? new JobLock($"unique:{name}:{unique}", id.ToString(), job.UniqueFor) : null,
             CreatedAt = now,
         };
@@ -195,13 +195,12 @@ public sealed class QueueManager
             }
             catch (Exception error) when (!LockRollsBack(connection, error))
             {
-                await UnlockLockAsync(onReject, CancellationToken.None).ConfigureAwait(false);
+                await UnlockAllAsync(CancellationToken.None, onReject).ConfigureAwait(false);
                 throw;
             }
             if (!accepted)
             {
-                await UnlockLockAsync(payload.Overlap, CancellationToken.None).ConfigureAwait(false);
-                await UnlockLockAsync(onReject, CancellationToken.None).ConfigureAwait(false);
+                await UnlockAllAsync(CancellationToken.None, payload.Overlap, onReject).ConfigureAwait(false);
                 await Runner.CompleteBatchJobAsync(payload, token).ConfigureAwait(false);
             }
             return accepted;
@@ -223,11 +222,32 @@ public sealed class QueueManager
         }
         catch (Exception error) when (!LockRollsBack(connection, error))
         {
-            await UnlockLockAsync(payload.Unique, CancellationToken.None).ConfigureAwait(false);
-            await UnlockLockAsync(payload.Overlap, CancellationToken.None).ConfigureAwait(false);
+            await UnlockAllAsync(CancellationToken.None, payload.Unique, payload.Overlap).ConfigureAwait(false);
             throw;
         }
         return true;
+    }
+
+    internal async Task UnlockAllAsync(CancellationToken cancellationToken, params JobLock?[] locks)
+    {
+        List<Exception>? errors = null;
+        foreach (var held in locks)
+        {
+            if (held is null)
+                continue;
+            try
+            {
+                await Runtime.Atomics.UnlockAsync(held.Key, held.Owner, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception error) when (error is not OutOfMemoryException)
+            {
+                (errors ??= []).Add(error);
+            }
+        }
+        if (errors is [var single])
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(single);
+        if (errors is { Count: > 1 })
+            throw new AggregateException(errors);
     }
 
     private void RegisterRollbackUnlocks(DatabaseTransaction transaction, JobPayload payload, bool includeUnique, JobLock? onReject)
@@ -239,9 +259,6 @@ public sealed class QueueManager
         if (onReject is not null)
             transaction.AfterRollback(token => Runtime.Atomics.UnlockAsync(onReject.Key, onReject.Owner, token));
     }
-
-    private Task UnlockLockAsync(JobLock? held, CancellationToken cancellationToken) =>
-        held is null ? Task.CompletedTask : Runtime.Atomics.UnlockAsync(held.Key, held.Owner, cancellationToken);
 
     private static bool Defers(DatabaseTransaction transaction, QueueConnection connection, DispatchOptions options) =>
         (options.AfterCommit ?? connection.AfterCommit) || !connection.Driver.JoinsTransactions

@@ -120,4 +120,39 @@ public sealed class ReplayTests
         var reclaimed = Assert.IsType<IdempotencyStore.Owner>(await store.ClaimAsync("abandoned", "second", token));
         Assert.Equal("second", reclaimed.Fingerprint);
     }
+
+    [Fact]
+    public async Task IdempotencyWaitExpiresUsingInjectedTimeProvider()
+    {
+        var clock = new ManualTime();
+        var store = new IdempotencyStore(clock, Options.Create(new HttpOptions { IdempotencyWait = TimeSpan.FromSeconds(30) }));
+        var token = TestApi.Cancellation;
+
+        _ = Assert.IsType<IdempotencyStore.Owner>(await store.ClaimAsync("wait-key", "body", token));
+        var waiting = store.ClaimAsync("wait-key", "body", token);
+        Assert.False(waiting.IsCompleted);
+
+        clock.Advance(TimeSpan.FromSeconds(30));
+        var failure = await Assert.ThrowsAsync<HttpException>(() => waiting.WaitAsync(TimeSpan.FromSeconds(2), token));
+        Assert.Equal(StatusCodes.Status503ServiceUnavailable, failure.Status);
+        Assert.Equal("1", failure.Headers["Retry-After"]);
+    }
+
+    [Fact]
+    public async Task PeriodicSweepEvictsExpiredIdempotencyEntries()
+    {
+        var clock = new ManualTime();
+        var store = new IdempotencyStore(clock, Options.Create(new HttpOptions { IdempotencyLifetime = TimeSpan.FromMinutes(1) }));
+        var token = TestApi.Cancellation;
+
+        var first = Assert.IsType<IdempotencyStore.Owner>(await store.ClaimAsync("first", "body", token));
+        var second = Assert.IsType<IdempotencyStore.Owner>(await store.ClaimAsync("second", "body", token));
+        await store.CompleteAsync(first, new StoredResponse(200, null, null, []));
+        await store.CompleteAsync(second, new StoredResponse(200, null, null, []));
+        Assert.Equal(2, store.TrackedCount);
+
+        clock.Advance(TimeSpan.FromMinutes(1));
+        _ = Assert.IsType<IdempotencyStore.Owner>(await store.ClaimAsync("third", "body", token));
+        Assert.Equal(1, store.TrackedCount);
+    }
 }

@@ -135,6 +135,7 @@ public sealed class EventFake : IEventDispatcher
                 throw new InvalidOperationException("Forwarding events requires resolving IEventDispatcher from DI or providing an inner dispatcher.");
             return target.DispatchAsync(value, cancellationToken);
         }
+        cancellationToken.ThrowIfCancellationRequested();
         if (concrete.IsDefined(typeof(AfterCommitAttribute), true) && DatabaseTransaction.Current is { } transaction)
         {
             transaction.AfterCommit(_ =>

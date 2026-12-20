@@ -34,7 +34,16 @@ public sealed class Scheduler(Schedule schedule, QueueManager queue)
         while (!cancellationToken.IsCancellationRequested)
         {
             var lastMinute = FloorMinute(time.GetUtcNow());
-            await RunMinuteAsync(lastMinute, cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await RunMinuteAsync(lastMinute, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+            if (cancellationToken.IsCancellationRequested)
+                return;
             var next = lastMinute.AddMinutes(1);
             if (!await WaitUntilAsync(next, time, cancellationToken).ConfigureAwait(false))
                 return;
@@ -52,10 +61,16 @@ public sealed class Scheduler(Schedule schedule, QueueManager queue)
             {
                 run = await RunOneAsync(job, minute, cancellationToken).ConfigureAwait(false);
             }
-            catch (Exception exception) when (exception is not OutOfMemoryException && !cancellationToken.IsCancellationRequested)
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
             {
                 JobsLog.ScheduleFailed(queue.Runtime.Logger, job.Name, minute, exception);
                 runs.Add(new ScheduleRun(job.Name, minute, false, "dispatch failed"));
+                if (cancellationToken.IsCancellationRequested)
+                    return runs;
                 continue;
             }
             if (run.Dispatched)
@@ -148,11 +163,6 @@ public sealed class Scheduler(Schedule schedule, QueueManager queue)
             : null;
     }
 
-    private async Task ReleaseLocksAsync(JobLock? overlap, JobLock? server)
-    {
-        if (overlap is not null)
-            await queue.Runtime.Atomics.UnlockAsync(overlap.Key, overlap.Owner, CancellationToken.None).ConfigureAwait(false);
-        if (server is not null)
-            await queue.Runtime.Atomics.UnlockAsync(server.Key, server.Owner, CancellationToken.None).ConfigureAwait(false);
-    }
+    private Task ReleaseLocksAsync(JobLock? overlap, JobLock? server) =>
+        queue.UnlockAllAsync(CancellationToken.None, overlap, server);
 }
