@@ -107,6 +107,13 @@ public sealed class CacheTests
         var owner = await cache.AcquireAsync("key", ttl).ConfigureAwait(true);
         Assert.NotNull(owner);
         Assert.Null(await cache.AcquireAsync("key", ttl).ConfigureAwait(true));
+        if (backend is RedisCache)
+        {
+            Assert.True(await cache.ReleaseAsync("key", owner).ConfigureAwait(true));
+            owner = await cache.AcquireAsync("key", TimeSpan.FromMilliseconds(1)).ConfigureAwait(true);
+            Assert.NotNull(owner);
+            await Task.Delay(TimeSpan.FromMilliseconds(20), TestContext.Current.CancellationToken).ConfigureAwait(true);
+        }
         now += ttl;
         var replacement = await cache.AcquireAsync("key", ttl).ConfigureAwait(true);
         Assert.NotNull(replacement);

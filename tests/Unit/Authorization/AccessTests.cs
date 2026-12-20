@@ -10,13 +10,43 @@ public sealed class AccessTests
     public async Task AuthorizationRequiresAnIdentityGrantAndMatchingResource()
     {
         var policy = new Permissions();
-        Assert.Throws<ArgumentNullException>(() => new Access(null!, policy, ["read"]));
-        var access = new Access(new Actor("caller"), policy, ["read", "write"]);
+        await using var services = new ServiceCollection()
+            .AddKeyedSingleton<IPolicy<string>>("read", policy)
+            .AddKeyedSingleton<IPolicy<string>>("write", policy)
+            .BuildServiceProvider();
+        Assert.Throws<ArgumentNullException>(() => new Access(null!, policy, services));
+        var access = new Access(new Actor("caller"), policy, services);
         var token = TestContext.Current.CancellationToken;
-        await access.DemandAsync("read", "caller", policy, token);
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => access.DemandAsync("write", "caller", policy, token).AsTask());
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => access.DemandAsync("read", "other", policy, token).AsTask());
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => access.DemandAsync("unknown", "caller", policy, token).AsTask());
+        await access.DemandAsync("read", "caller", token);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => access.DemandAsync("write", "caller", token).AsTask());
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => access.DemandAsync("read", "other", token).AsTask());
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => access.DemandAsync("unknown", "caller", token).AsTask());
+    }
+
+    [Fact]
+    public async Task GrantsCannotSubstituteTheReadPolicyForLockedWrites()
+    {
+        await using var services = new ServiceCollection()
+            .AddKeyedSingleton<IPolicy<string>>("read", new Permissions())
+            .AddKeyedSingleton<IPolicy<string>>("write", new LockedPolicy())
+            .BuildServiceProvider();
+        var access = new Access(new Actor("caller"), new AllGrants(), services);
+        var token = TestContext.Current.CancellationToken;
+        await access.DemandAsync("read", "caller", token);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => access.DemandAsync("write", "caller", token).AsTask());
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => access.DemandAsync("read", 123, token).AsTask());
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => access.DemandAsync("unknown", "caller", token).AsTask());
+    }
+
+    private sealed class AllGrants : IGrants
+    {
+        public ValueTask<bool> AllowsAsync(AccessActor actor, string permission, CancellationToken cancellationToken)
+            => ValueTask.FromResult(true);
+    }
+
+    private sealed class LockedPolicy : IPolicy<string>
+    {
+        public bool Allows(AccessActor actor, string resource) => false;
     }
 
     private sealed class Permissions : IGrants, IPolicy<string>
