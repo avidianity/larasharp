@@ -80,10 +80,9 @@ public sealed class RedisQueueDriver : IQueueDriver
     /// <inheritdoc />
     public async Task<long> SizeAsync(string queue, CancellationToken cancellationToken)
     {
-        var redis = database();
-        var ready = await redis.ListLengthAsync(Ready(queue)).ConfigureAwait(false);
-        var delayed = await redis.SortedSetLengthAsync(Delayed(queue)).ConfigureAwait(false);
-        return ready + delayed + await redis.SortedSetLengthAsync(Reserved(queue)).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        return (long)await database().ScriptEvaluateAsync(QueueSql.Text("size.lua"),
+            [Ready(queue), Delayed(queue), Reserved(queue)]).ConfigureAwait(false);
     }
 
     /// <inheritdoc />

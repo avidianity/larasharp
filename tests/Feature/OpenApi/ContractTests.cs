@@ -63,22 +63,65 @@ public sealed class ContractTests
     [Fact]
     public async Task RepeatedLengthAndItemRulesKeepTheTightestBounds()
     {
-        await using var app = TestApi.Create(Widgets.Setup(services: services =>
+        var properties = await WidgetPropertiesAsync(validator =>
         {
-            var validator = new InlineValidator<CreateWidget>();
             validator.RuleFor(widget => widget.Name).Length(3, 8).Length(1, 20);
             validator.RuleFor(widget => widget.Notes).MaximumLength(0);
             validator.RuleFor(widget => widget.Code).MaximumLength(8).MinimumLength(2);
             validator.RuleFor(widget => widget.Tags).MaxItems(2).MaxItems(5);
-            services.AddSingleton<IValidator<CreateWidget>>(validator);
-        }));
-        var contract = await Contract.GenerateAsync(app.Services, TestApi.Cancellation);
-        var properties = contract["components"]!["schemas"]!["CreateWidget"]!["properties"]!;
+        });
         Assert.Equal(3, properties["name"]!["minLength"]!.GetValue<int>());
         Assert.Equal(8, properties["name"]!["maxLength"]!.GetValue<int>());
         Assert.Equal(8, properties["code"]!["maxLength"]!.GetValue<int>());
         Assert.Equal(0, properties["notes"]!["maxLength"]!.GetValue<int>());
         Assert.Equal(2, properties["tags"]!["maxItems"]!.GetValue<int>());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task NumericBoundsIntersectRegardlessOfRuleOrder(bool rangeFirst)
+    {
+        var properties = await WidgetPropertiesAsync(validator =>
+        {
+            var quantity = validator.RuleFor(widget => widget.Quantity);
+            if (rangeFirst)
+                quantity.InclusiveBetween(-4, 8).ExclusiveBetween(-5, 9);
+            quantity.GreaterThanOrEqualTo(-10).LessThanOrEqualTo(6).GreaterThan(-7).LessThan(7);
+            if (!rangeFirst)
+                quantity.InclusiveBetween(-4, 8).ExclusiveBetween(-5, 9);
+        });
+        var quantity = properties["quantity"]!;
+        Assert.Equal(-4, quantity["minimum"]!.GetValue<int>());
+        Assert.Equal(6, quantity["maximum"]!.GetValue<int>());
+        Assert.Null(quantity["exclusiveMinimum"]);
+        Assert.Null(quantity["exclusiveMaximum"]);
+    }
+
+    [Fact]
+    public async Task StrictComparisonsWinTiesAndDatesStayStrings()
+    {
+        var properties = await WidgetPropertiesAsync(validator =>
+        {
+            validator.RuleFor(widget => widget.Quantity).GreaterThan(0).InclusiveBetween(0, 10).LessThan(10);
+            validator.RuleFor(widget => widget.AvailableOn).GreaterThan(new DateOnly(2030, 1, 1));
+        });
+        Assert.Equal(0, properties["quantity"]!["exclusiveMinimum"]!.GetValue<int>());
+        Assert.Equal(10, properties["quantity"]!["exclusiveMaximum"]!.GetValue<int>());
+        Assert.Null(properties["available_on"]!["exclusiveMinimum"]);
+    }
+
+    private static async Task<JsonNode> WidgetPropertiesAsync(Action<InlineValidator<CreateWidget>> configure)
+    {
+        var app = TestApi.Create(Widgets.Setup(services: services =>
+        {
+            var validator = new InlineValidator<CreateWidget>();
+            configure(validator);
+            services.AddSingleton<IValidator<CreateWidget>>(validator);
+        }));
+        await using var lifetime = app.ConfigureAwait(true);
+        var contract = await Contract.GenerateAsync(app.Services, TestApi.Cancellation).ConfigureAwait(true);
+        return contract["components"]!["schemas"]!["CreateWidget"]!["properties"]!;
     }
 
     [Fact]

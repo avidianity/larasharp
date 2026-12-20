@@ -9,7 +9,9 @@ internal sealed class SlowJob : Job
 
     public bool FailFast { get; init; }
 
-    protected internal override TimeSpan? Timeout => TimeSpan.FromSeconds(5);
+    public TimeSpan Limit { get; init; } = TimeSpan.FromSeconds(5);
+
+    protected internal override TimeSpan? Timeout => Limit;
 
     protected internal override bool FailOnTimeout => FailFast;
 

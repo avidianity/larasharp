@@ -31,12 +31,18 @@ public sealed class RateLimitTests
             Assert.Equal("3", response.Headers.GetValues(ThrottleMiddleware.LimitHeader).Single());
         }
 
+        var clock = app.Service<TimeProvider>();
+        var before = clock.GetUtcNow().ToUnixTimeSeconds();
         using var refused = await api.GetPathAsync("/v1/test-widgets");
         var body = await TestApi.ReadAsync(refused);
         Assert.Equal(["2", "1", "0"], remaining);
         Assert.Equal(HttpStatusCode.TooManyRequests, refused.StatusCode);
         Assert.Equal("too_many_requests", body["code"]?.GetValue<string>());
-        Assert.InRange(int.Parse(refused.Headers.GetValues("Retry-After").Single(), System.Globalization.CultureInfo.InvariantCulture), 1, 60);
+        var culture = System.Globalization.CultureInfo.InvariantCulture;
+        var delay = int.Parse(refused.Headers.GetValues("Retry-After").Single(), culture);
+        Assert.InRange(delay, 1, 60);
+        var reset = long.Parse(refused.Headers.GetValues("X-RateLimit-Reset").Single(), culture);
+        Assert.InRange(reset, before + delay, clock.GetUtcNow().ToUnixTimeSeconds() + delay);
         Assert.Equal("0", refused.Headers.GetValues(ThrottleMiddleware.RemainingHeader).Single());
     }
 

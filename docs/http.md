@@ -154,7 +154,8 @@ Every route counts against `api` unless its controller or action declares `[Thro
 The application uses `RATE_LIMIT_PER_MINUTE` for `api`, initially 60.
 The framework defaults to 300 per minute without runtime configuration, 10 for `sign-in` and 30 for `uploads`.
 Counts are per caller: the user ID when signed in, otherwise the client address.
-Responses carry `X-RateLimit-Limit` and `X-RateLimit-Remaining`, and a refusal is a 429 with `Retry-After`.
+Responses carry `X-RateLimit-Limit` and `X-RateLimit-Remaining`.
+A 429 response includes `Retry-After` in seconds and `X-RateLimit-Reset` as a Unix timestamp.
 With `CACHE_STORE=redis`, replicas sharing Redis, `APP_NAME` and `APP_ENV` count requests in the same one-minute window.
 Other cache settings keep counts in process memory and reset them on restart.
 

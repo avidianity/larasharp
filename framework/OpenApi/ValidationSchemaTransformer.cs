@@ -89,10 +89,10 @@ internal sealed class ValidationSchemaTransformer : IOpenApiSchemaTransformer
     {
         switch (validator)
         {
-            case IBetweenValidator between:
+            case IBetweenValidator between when Numeric(schema):
                 Range(schema, between.From, between.To, exclusive: validator is not IInclusiveBetweenValidator);
                 break;
-            case IComparisonValidator { ValueToCompare: { } value } comparison:
+            case IComparisonValidator { ValueToCompare: { } value } comparison when Numeric(schema):
                 Compare(schema, comparison.Comparison, Number(value));
                 break;
             default:
@@ -131,36 +131,40 @@ internal sealed class ValidationSchemaTransformer : IOpenApiSchemaTransformer
             schema.MinLength = Math.Max(schema.MinLength ?? 0, length.Min);
     }
 
+    private static bool Numeric(OpenApiSchema schema) =>
+        (schema.Type.GetValueOrDefault() & (JsonSchemaType.Number | JsonSchemaType.Integer)) != 0;
+
     private static void Range(OpenApiSchema schema, object from, object to, bool exclusive)
     {
-        if (exclusive)
-        {
-            schema.ExclusiveMinimum = Number(from);
-            schema.ExclusiveMaximum = Number(to);
-            return;
-        }
-
-        schema.Minimum = Number(from);
-        schema.Maximum = Number(to);
+        Compare(schema, exclusive ? Comparison.GreaterThan : Comparison.GreaterThanOrEqual, Number(from));
+        Compare(schema, exclusive ? Comparison.LessThan : Comparison.LessThanOrEqual, Number(to));
     }
 
     private static void Compare(OpenApiSchema schema, Comparison comparison, string value)
     {
-        switch (comparison)
-        {
-            case Comparison.GreaterThanOrEqual:
-                schema.Minimum = value;
-                break;
-            case Comparison.GreaterThan:
-                schema.ExclusiveMinimum = value;
-                break;
-            case Comparison.LessThanOrEqual:
-                schema.Maximum = value;
-                break;
-            case Comparison.LessThan:
-                schema.ExclusiveMaximum = value;
-                break;
-        }
+        var exclusive = comparison is Comparison.GreaterThan or Comparison.LessThan;
+        var bounds = BoundValues(value, exclusive);
+        if (comparison is Comparison.GreaterThan or Comparison.GreaterThanOrEqual
+            && Tighter(value, schema.ExclusiveMinimum ?? schema.Minimum, true, exclusive))
+            (schema.Minimum, schema.ExclusiveMinimum) = bounds;
+        if (comparison is Comparison.LessThan or Comparison.LessThanOrEqual
+            && Tighter(value, schema.ExclusiveMaximum ?? schema.Maximum, false, exclusive))
+            (schema.Maximum, schema.ExclusiveMaximum) = bounds;
+    }
+
+    private static (string? Inclusive, string? Exclusive) BoundValues(string value, bool exclusive) =>
+        exclusive ? (null, value) : (value, null);
+
+    private static bool Tighter(string value, string? current, bool lower, bool exclusive)
+    {
+        if (current is null)
+            return true;
+        var culture = CultureInfo.InvariantCulture;
+        var order = double.Parse(value, culture).CompareTo(double.Parse(current, culture));
+        if (order == 0 && decimal.TryParse(value, NumberStyles.Float, culture, out var next)
+            && decimal.TryParse(current, NumberStyles.Float, culture, out var previous))
+            order = next.CompareTo(previous);
+        return order == 0 ? exclusive : lower == (order > 0);
     }
 
     private static string Number(object value) => Convert.ToString(value, CultureInfo.InvariantCulture)!;

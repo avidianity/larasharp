@@ -96,8 +96,10 @@ public sealed class HttpException : Exception
     public static HttpException FromStatus(int status, Exception? innerException = null) =>
         new(status, ErrorCodes.ForStatus(status), innerException: innerException);
 
+    internal static int RetrySeconds(TimeSpan delay) => Math.Max(1, (int)Math.Ceiling(delay.TotalSeconds));
+
     private static Dictionary<string, string> RetryAfter(TimeSpan delay) => new(StringComparer.Ordinal)
     {
-        ["Retry-After"] = Math.Max(1, (int)Math.Ceiling(delay.TotalSeconds)).ToString(CultureInfo.InvariantCulture),
+        ["Retry-After"] = RetrySeconds(delay).ToString(CultureInfo.InvariantCulture),
     };
 }

@@ -16,6 +16,21 @@ public sealed class QueueDriverTests
 
     private static CancellationToken Token => Harness.Token;
 
+    [Fact]
+    public Task RedisCountsEachJobOnceDuringConcurrentReservations() => Harness.QueueAsync(Harness.Redis, async (_, queue) =>
+    {
+        var driver = queue.Connection(null).Driver;
+        for (var attempt = 0; attempt < 12; attempt++)
+        {
+            await queue.DispatchAsync(new RecordJob { Name = "moving" }, Token).ConfigureAwait(true);
+            var count = driver.SizeAsync("default", Token);
+            var job = await driver.PopAsync(["default"], TimeSpan.FromMinutes(1), Token).ConfigureAwait(true);
+            Assert.Equal(1, await count.ConfigureAwait(true));
+            Assert.NotNull(job);
+            await driver.DeleteAsync(job, Token).ConfigureAwait(true);
+        }
+    });
+
     [Theory, MemberData(nameof(Harness.Durable), MemberType = typeof(Harness))]
     public Task StoresReservesAndDeletesInOrder(string driver) => Harness.QueueAsync(driver, async (_, queue) =>
     {

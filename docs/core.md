@@ -22,6 +22,8 @@ Construct `Access` with the authenticated `Actor` or an explicit `SystemActor`, 
 Call `await access.DemandAsync("read", document, cancellationToken)` before accessing the resource.
 A missing policy denies access even when the actor has the grant.
 Both actors require grants and a matching policy.
+The HTTP kernel translates denials from `Access.DemandAsync` to 403.
+Unrelated `UnauthorizedAccessException` failures remain server errors.
 Use `Setting<T>` to declare a name, default and permitted values.
 Validate values when loading or changing them.
 

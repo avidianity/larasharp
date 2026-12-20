@@ -146,7 +146,9 @@ public sealed class QueueManager
     {
         ArgumentNullException.ThrowIfNull(job);
         var now = Runtime.Time.GetUtcNow();
-        if (job.Timeout >= connection.RetryAfter)
+        var timeout = job.Timeout;
+        var seconds = Math.Ceiling(timeout?.TotalSeconds ?? 0);
+        if (seconds >= connection.RetryAfter.TotalSeconds || seconds > int.MaxValue)
             throw new ArgumentException($"Job timeout must stay below retry_after ({connection.RetryAfter}).", nameof(job));
         var id = Guid.CreateVersion7(now);
         var name = JobRegistry.NameOf(job.GetType());
@@ -159,7 +161,7 @@ public sealed class QueueManager
             Queue = queue ?? connection.Queue,
             MaxTries = job.Tries,
             Backoff = job.Backoff?.Select(delay => (int)delay.TotalSeconds).ToList(),
-            Timeout = job.Timeout is { } timeout ? (int)Math.Ceiling(timeout.TotalSeconds) : null,
+            Timeout = timeout.HasValue ? (int)seconds : null,
             FailOnTimeout = job.FailOnTimeout,
             RetryUntil = job.RetryUntil(now),
             Unique = job.UniqueId is { } unique ? new JobLock($"unique:{name}:{unique}", id.ToString(), job.UniqueFor) : null,
@@ -170,8 +172,7 @@ public sealed class QueueManager
     internal async Task<bool> SendAsync(JobPayload payload, QueueConnection connection, DispatchOptions options, CancellationToken cancellationToken)
     {
         var transaction = DatabaseTransaction.Current;
-        var afterCommit = options.AfterCommit ?? connection.AfterCommit;
-        if (transaction is not null && (afterCommit || !connection.Driver.JoinsTransactions))
+        if (transaction is not null && Defers(transaction, connection, options))
         {
             transaction.AfterCommit(DispatchPayloadAsync);
             return true;
@@ -213,6 +214,10 @@ public sealed class QueueManager
         return true;
     }
 
+    private static bool Defers(DatabaseTransaction transaction, QueueConnection connection, DispatchOptions options) =>
+        (options.AfterCommit ?? connection.AfterCommit) || !connection.Driver.JoinsTransactions
+        || (connection.Driver is DatabaseQueueDriver driver && !ReferenceEquals(transaction.DataSource, driver.DataSource));
+
     private bool LockRollsBack(QueueConnection connection, Exception error) =>
         error is Npgsql.PostgresException && connection.Driver is DatabaseQueueDriver driver
         && Runtime.Atomics is DatabaseAtomicStore locks && ReferenceEquals(driver.DataSource, locks.DataSource)
@@ -224,7 +229,7 @@ public sealed class QueueManager
         if (connection.Driver is not DatabaseQueueDriver driver || !ReferenceEquals(driver.DataSource, store.DataSource))
             return publish(options, cancellationToken);
 
-        if (DatabaseTransaction.Current is { } transaction && (options.AfterCommit ?? connection.AfterCommit))
+        if (DatabaseTransaction.Current is { } transaction && Defers(transaction, connection, options))
         {
             transaction.AfterCommit(PublishTransactionAsync);
             return Task.CompletedTask;

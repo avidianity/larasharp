@@ -1,3 +1,4 @@
+using Larasharp.Framework.Http.Routing;
 using Larasharp.Framework.Http;
 using Larasharp.Framework.Http.Exceptions;
 using Larasharp.Tests.Support.Http;
@@ -9,6 +10,23 @@ namespace Larasharp.Tests.Feature.Http;
 
 public sealed class ErrorTests
 {
+    [Theory]
+    [InlineData("/v1/denied", HttpStatusCode.Forbidden, "forbidden")]
+    [InlineData("/v1/file-error", HttpStatusCode.InternalServerError, "server_error")]
+    public async Task OnlyPolicyDenialsBecomeForbidden(string path, HttpStatusCode expected, string code)
+    {
+        await using var app = TestApi.Create(new ApplicationBuilderOptions
+        {
+            Services = TestRoutes.Controllers(typeof(FailureController)),
+        });
+        using var api = await app.StartClientAsync();
+        using var response = await api.GetPathAsync(path);
+        var body = await TestApi.ReadAsync(response);
+        Assert.Equal(expected, response.StatusCode);
+        Assert.Equal(code, body["code"]?.GetValue<string>());
+        Assert.DoesNotContain("private", body.ToJsonString(), StringComparison.OrdinalIgnoreCase);
+    }
+
     [Theory]
     [InlineData(401, "unauthenticated", "Unauthenticated.")]
     [InlineData(403, "forbidden", "This action is unauthorized.")]

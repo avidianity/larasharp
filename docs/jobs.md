@@ -104,7 +104,8 @@ Other drivers cannot roll back earlier deliveries if a later push fails.
 `DatabaseTransaction.RunAsync(dataSource, work, token)` opens an ambient PostgreSQL transaction.
 Inside it:
 
-- The `database` driver writes the job in the same transaction, so a rollback discards it.
+- The `database` driver joins the transaction when both use the same data source instance.
+- A queue on a different data source waits for commit.
 - The `redis` driver, and any connection or dispatch with `AfterCommit`, pushes after the commit.
 - A rollback publishes nothing and frees any unique lock it took.
 
@@ -125,6 +126,7 @@ Use `SqlSession.RunAsync` to share the transaction with application writes and t
 - The worker finishes the current job before it honors cancellation or a restart signal.
 - `QueueManager.RestartWorkersAsync` is `queue:restart`; it stores a timestamp in the atomic store.
 - The worker and every job timeout must stay below the connection's `RetryAfter`, or construction throws.
+  Job timeouts round up to whole seconds before this check.
 
 PHP kills a worker process when a job passes its timeout.
 .NET cannot stop a running task, so the worker cancels the job's token and stops waiting.

@@ -1,3 +1,4 @@
+using Larasharp.Framework.Authorization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -14,6 +15,7 @@ internal static partial class ErrorTranslation
     public static HttpException Translate(Exception exception, MessageCatalog messages) => exception switch
     {
         HttpException http => http,
+        UnauthorizedAccessException denied when Access.IsDenial(denied) => HttpException.Forbidden(),
         BadHttpRequestException { InnerException: JsonException json } => Json(json, messages),
         BadHttpRequestException bad => HttpException.FromStatus(bad.StatusCode, bad),
         _ => new HttpException(exception.Message, exception),

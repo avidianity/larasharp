@@ -83,8 +83,12 @@ internal sealed class ThrottleMiddleware : IMiddleware, IDisposable
         return maximum - count.Value;
     }
 
-    private static HttpException Refused(string limit, TimeSpan delay) =>
-        HttpException.TooManyRequests(delay, [new(LimitHeader, limit), new(RemainingHeader, "0")]);
+    private HttpException Refused(string limit, TimeSpan delay)
+    {
+        var reset = clock.GetUtcNow().ToUnixTimeSeconds() + HttpException.RetrySeconds(delay);
+        return HttpException.TooManyRequests(delay,
+            [new(LimitHeader, limit), new(RemainingHeader, "0"), new("X-RateLimit-Reset", reset.ToString(CultureInfo.InvariantCulture))]);
+    }
 
     private static string LimiterName(HttpContext context) =>
         context.GetEndpoint()?.Metadata.GetMetadata<ThrottleAttribute>()?.Name ?? HttpOptions.DefaultLimiter;

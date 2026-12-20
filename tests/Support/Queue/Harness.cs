@@ -161,7 +161,7 @@ internal sealed class Harness : IAsyncDisposable
         }
     }
 
-    private static string Setting(string name)
+    internal static string Setting(string name)
     {
         var value = Environment.GetEnvironmentVariable(name);
         Assert.SkipWhen(string.IsNullOrEmpty(value), $"Set {name} to a disposable server to run this test.");

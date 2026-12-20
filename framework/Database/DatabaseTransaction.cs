@@ -102,6 +102,7 @@ public sealed class DatabaseTransaction
         {
             Active.Value = previous;
             await Transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+            await Connection.CloseAsync().ConfigureAwait(false);
             await RunAllAsync(rolledBack, CancellationToken.None).ConfigureAwait(false);
             throw;
         }
@@ -109,6 +110,7 @@ public sealed class DatabaseTransaction
         {
             Active.Value = previous;
         }
+        await Connection.CloseAsync().ConfigureAwait(false);
         await RunAllAsync(committed, cancellationToken).ConfigureAwait(false);
     }
 
