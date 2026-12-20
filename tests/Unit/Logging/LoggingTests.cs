@@ -100,7 +100,8 @@ public sealed class LoggingTests
 
         using var source = CancellationTokenSource.CreateLinkedTokenSource(token);
         var seenFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var writer = new RecordingWriter(source, seenFirst, "day_two_first");
+        var seenSecond = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var writer = new RecordingWriter(source, seenFirst, seenSecond, "day_two_first");
         var advance = AdvanceAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => fixture.Files.PailAsync(writer, source.Token));
         await advance.ConfigureAwait(true);
@@ -113,13 +114,20 @@ public sealed class LoggingTests
         {
             await seenFirst.Task.WaitAsync(TimeSpan.FromSeconds(5), token).ConfigureAwait(true);
             await log.WriteAsync(Severity.Info, "day_one_late", token).ConfigureAwait(true);
-            fixture.Clock.Advance(TimeSpan.FromDays(1));
+            fixture.Clock.Advance(TimeSpan.FromHours(1));
             await log.WriteAsync(Severity.Info, "day_two_first", token).ConfigureAwait(true);
-            fixture.Clock.Advance(TimeSpan.FromMilliseconds(250));
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+            deadline.CancelAfter(TimeSpan.FromSeconds(5));
+            while (!seenSecond.Task.IsCompleted)
+            {
+                fixture.Clock.Advance(TimeSpan.FromMilliseconds(250));
+                await Task.Delay(1, deadline.Token).ConfigureAwait(true);
+            }
         }
     }
 
-    private sealed class RecordingWriter(CancellationTokenSource source, TaskCompletionSource first, string stopOn)
+    private sealed class RecordingWriter(
+        CancellationTokenSource source, TaskCompletionSource first, TaskCompletionSource stop, string stopOn)
         : StringWriter(System.Globalization.CultureInfo.InvariantCulture)
     {
         public override async Task WriteLineAsync(ReadOnlyMemory<char> buffer, CancellationToken cancellationToken = default)
@@ -127,7 +135,10 @@ public sealed class LoggingTests
             await base.WriteLineAsync(buffer, cancellationToken).ConfigureAwait(false);
             first.TrySetResult();
             if (buffer.Span.Contains(stopOn, StringComparison.Ordinal))
+            {
+                stop.TrySetResult();
                 await source.CancelAsync().ConfigureAwait(false);
+            }
         }
     }
 
