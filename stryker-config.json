@@ -1,0 +1,31 @@
+{
+  "stryker-config": {
+    "solution": "Larasharp.slnx",
+    "test-runner": "mtp",
+    "coverage-analysis": "perTest",
+    "mutation-level": "Standard",
+    "break-on-initial-test-failure": true,
+    "mutate": [
+      "**/*.cs",
+      "!**/obj/**",
+      "!**/bin/**"
+    ],
+    "ignore-methods": [
+      "ConfigureAwait"
+    ],
+    "reporters": [
+      "Progress",
+      "Html",
+      "Json"
+    ],
+    "thresholds": {
+      "high": 80,
+      "low": 60,
+      "break": 0
+    },
+    "since": {
+      "enabled": false,
+      "target": "origin/main"
+    }
+  }
+}

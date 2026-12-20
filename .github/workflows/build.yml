@@ -40,6 +40,7 @@ jobs:
       - run: lefthook validate
       - run: python -B tools/test_hooks.py
       - run: python -B tools/test_coverage.py
+      - run: python -B tools/test_mutation.py
       - name: Verify candidate against accepted policy
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}

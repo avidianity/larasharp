@@ -1,0 +1,65 @@
+name: Mutation testing
+on:
+  pull_request:
+  schedule:
+    - cron: '17 3 * * 0'
+  workflow_dispatch:
+    inputs:
+      module:
+        description: Optional framework module to mutate (empty for all)
+        required: false
+        default: ''
+      since:
+        description: Optional git ref for incremental mutation testing
+        required: false
+        default: ''
+      fast:
+        description: Run unit tests only without Docker services
+        type: boolean
+        required: false
+        default: false
+permissions:
+  contents: read
+jobs:
+  mutate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.13'
+      - run: python -B tools/test_mutation.py
+      - name: Run Stryker.NET
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          INPUT_MODULE: ${{ inputs.module }}
+          INPUT_SINCE: ${{ inputs.since }}
+          INPUT_FAST: ${{ inputs.fast }}
+        run: |
+          args=()
+          if [ -n "$INPUT_MODULE" ]; then
+            args+=(--module "$INPUT_MODULE")
+          fi
+          if [ -n "$INPUT_SINCE" ]; then
+            args+=(--since "$INPUT_SINCE")
+          elif [ "$EVENT_NAME" = "pull_request" ] && [ -n "$PR_BASE" ]; then
+            args+=(--since "$PR_BASE")
+          fi
+          if [ "$INPUT_FAST" = "true" ]; then
+            args+=(--fast)
+          fi
+          python -B tools/mutation.py "${args[@]}" | tee "$RUNNER_TEMP/mutation.txt"
+          {
+            echo "## Mutation testing summary"
+            echo ""
+            echo '```text'
+            cat "$RUNNER_TEMP/mutation.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

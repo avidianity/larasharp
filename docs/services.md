@@ -51,3 +51,11 @@ The check uses raw counts from Coverlet's native report before rounding.
 A module with no branches reports branch coverage as `n/a`.
 Missing assemblies, missing modules and empty line or method counts fail the check.
 Coverage runs separately from the fast commit hook.
+
+## Mutation testing
+
+Run `python3 -B tools/mutation.py` to install Stryker.NET 5.2.0 in a temporary directory, build with locked dependencies and run mutation testing against `Larasharp.slnx` using [stryker-config.json](../stryker-config.json) and the Microsoft Testing Platform (`mtp`) runner.
+By default the script runs the complete suite with integration services and removes the temporary tool and reports on exit.
+Use `--module <Name>` (repeatable) or `--mutate <glob>` to target specific framework modules, `--since <git-ref>` to mutate only changed files, and `--fast` to skip Docker integration services and integration tests.
+Pass `--min-score <percent>` to fail when any tested module drops below that score, `--report StrykerOutput/mutation-report.json` to save the Stryker JSON report inside the repository for `codeint check --mutation-report StrykerOutput/mutation-report.json`, and `--html <path>` to save the HTML report.
+The `Mutation testing` workflow runs incremental mutation testing on pull requests, runs a full suite weekly and supports manual dispatch with module or fast options.
