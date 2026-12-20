@@ -5,7 +5,7 @@ Generate a standalone application with one executable, a framework library and a
 
 Start locally without a database.
 Add PostgreSQL migrations, Redis caching or Azure Blob Storage through configuration.
-The template includes strict analyzers, locked dependencies and a command line for generating modules and endpoints.
+The template includes strict analyzers, locked dependencies and a command line for generating modules and controllers.
 
 ## Create an application
 
@@ -25,7 +25,17 @@ dotnet run --no-build --project app -- env:init
 dotnet run --no-build --project app -- serve --urls http://127.0.0.1:5080
 ```
 
-Open [the health endpoint](http://127.0.0.1:5080/health) to check the running version.
+A fresh application exposes no routes.
+An HTTP 404 is expected until you add a controller.
+Stop the server before generating your first controller.
+
+```text
+dotnet run --project app -- make:controller Demo ReadItem
+dotnet run --project app -- contract:generate
+dotnet run --project tests
+```
+
+The [controller guide](docs/http.md) explains where to put routes, validation and actions.
 Use `list` in place of `serve` to see available commands.
 
 The `env:init` command creates a private `.env` with a random signing key.
@@ -40,7 +50,7 @@ Start with `app/Program.cs` for commands and `bootstrap/Application.cs` for HTTP
 
 - `app/Modules` contains application features created by the [generators](docs/cli.md).
 - `app/Providers` registers application-specific services and overrides.
-- `routes/ApiRoutes.cs` maps versioned modules and endpoints.
+- `routes/ApiRoutes.cs` maps attribute-routed controllers.
 - `routes/ConsoleRoutes.cs` defines application schedules.
 - `config` loads typed settings from `.env`.
 - `framework` contains reusable HTTP, database, storage, queue and console code.

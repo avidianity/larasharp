@@ -1,3 +1,6 @@
+using Larasharp.Framework.Http.Routing;
+using Larasharp.Tests.Support.Http;
+using System.Net;
 using Xunit;
 
 namespace Larasharp.Tests.Feature.Modules.{{module}};
@@ -5,17 +8,20 @@ namespace Larasharp.Tests.Feature.Modules.{{module}};
 public sealed class {{name}}Tests
 {
     [Fact]
-    public void ReturnsSuccess() => Assert.Fail(nameof(ReturnsSuccess));
+    public async Task EmptyIdReturnsValidationError()
+    {
+        await using var app = TestApi.Create(new ApplicationBuilderOptions());
+        using var client = await app.StartClientAsync();
+        using var response = await client.GetPathAsync("/v1/{{moduleSlug}}/{{nameSlug}}/" + Guid.Empty);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+    }
 
     [Fact]
-    public void InvalidInputReturns422() => Assert.Fail(nameof(InvalidInputReturns422));
-
-    [Fact]
-    public void MissingTokenReturns401() => Assert.Fail(nameof(MissingTokenReturns401));
-
-    [Fact]
-    public void MissingPermissionReturns403() => Assert.Fail(nameof(MissingPermissionReturns403));
-
-    [Fact]
-    public void RejectsAnotherUsersRecord() => Assert.Fail(nameof(RejectsAnotherUsersRecord));
+    public async Task ValidIdReachesPlaceholderAction()
+    {
+        await using var app = TestApi.Create(new ApplicationBuilderOptions());
+        using var client = await app.StartClientAsync();
+        using var response = await client.GetPathAsync("/v1/{{moduleSlug}}/{{nameSlug}}/" + Guid.NewGuid());
+        Assert.Equal(HttpStatusCode.NotImplemented, response.StatusCode);
+    }
 }

@@ -7,7 +7,8 @@ Only the tests can access framework internals.
 
 ```mermaid
 flowchart TD
-    Program[app/Program.cs] --> Registry[Command registry]
+    Program[app/Program.cs] --> Kernel[ConsoleKernel]
+    Kernel --> Registry[Command registry]
     Registry --> Local[Help, generators and setup]
     Registry --> HTTP[bootstrap/Application.cs]
     Registry --> CLI[bootstrap/ConsoleHost.cs]
@@ -17,7 +18,10 @@ flowchart TD
     Providers --> Framework[Framework providers]
     Framework --> App[Application providers and modules]
     App --> Container[Build one native service container]
-    Container --> Boot[Boot providers in order]
+    Container --> Pipeline[HttpKernel builds the HTTP pipeline]
+    Pipeline --> Controllers[Map controller actions]
+    Controllers --> Boot[Boot providers in order]
+    Container -->|Console| Boot
     Boot --> Preflight[HTTP preflight]
     Boot --> Worker[Command or worker scope]
     Preflight --> Request[Request scope]
@@ -32,7 +36,8 @@ The generated `app/Providers/PaymentsServiceProvider.cs` implements `IServicePro
 The host discovers application providers and modules in its own assembly.
 It registers application providers first, then modules, ordering each group by fully qualified name.
 Each module is a provider through `IModule`, so it gets the same registration and boot phases in both hosts.
-HTTP calls `MapEndpoints` on the registered instance after building the container and before boot.
+Modules register dependencies and boot services.
+The HTTP kernel maps controller actions independently of module registration.
 The registry rejects repeated provider types and closes registration before the host starts.
 
 Use `Register(IServiceCollection)` for service bindings.
@@ -53,8 +58,8 @@ Let the container dispose services it creates.
 
 - Place application dependencies and overrides in `app/Providers`.
 - Put modules in `app/Modules` and implement `IModule`.
-- Add versioned endpoints with `IEndpoint` and keep application logic in actions.
-- Use `routes/ApiRoutes.cs` for versioned route composition and `routes/ConsoleRoutes.cs` for schedules.
+- Declare routes on classes derived from `Larasharp.Framework.Http.Controllers.Controller` and keep application logic in actions.
+- Use `routes/ApiRoutes.cs` for controller mapping and `routes/ConsoleRoutes.cs` for schedules.
 - Use `ICommand` for commands and the embedded stubs in `framework/Console/Stubs` for generators.
 - Use `ICacheDriver`, `IFilesystemDriver` or `IQueueDriver` to add a backend.
 - Register a keyed `IMailTransport` or `INotificationTransport` to customize delivery.
@@ -70,7 +75,7 @@ The sample file supplies defaults only for commands explicitly supporting them.
 The HTTP and console hosts share providers and create scopes for requests, commands and jobs.
 Help, generators and environment setup run without starting the runtime services.
 The contract command builds the HTTP routes without starting the server.
-The API keeps its original OpenAPI title and health schema to preserve the published contract.
+A fresh application has no routes and an empty OpenAPI paths object.
 The job registry resolves legacy names only for explicitly registered types.
 
 The host shares connection pools, the clock, telemetry and driver instances.
@@ -78,12 +83,12 @@ Request logs, stores, dispatchers and queue managers resolve within the current 
 Do not retain scoped objects after completing a request or job.
 The English validation catalog and field naming conventions are shared across hosts in a process.
 
-The readiness endpoint checks the default disk and required database and Redis connections.
+Startup checks the default disk and required database and Redis connections.
 Local disk checks inspect the directory without writing files.
 The Azure check verifies that the container exists.
-Use `/health` for process liveness.
+Expose readiness through a controller only if your deployment needs an HTTP probe.
 
 The architecture tests check registration order, overrides, boot failure, dependency direction and extension contracts.
 Factory runs the accepted suite, the candidate suite and two independently generated applications.
-Its Cedar check generates all seven extension types and exercises the command, listener discovery and endpoint validation.
-The generated action returns 501 and its five feature tests deliberately fail until implemented.
+Its Cedar check generates all seven extension types and exercises the command, listener discovery and controller validation.
+Generated feature tests exercise validation and the 501 placeholder over HTTP.

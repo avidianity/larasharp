@@ -1,7 +1,43 @@
 # HTTP framework
 
 The host in `framework/Http` gives every application the same request pipeline, error shape, validation, list format, limits and contract checks.
-The model is Laravel's API style, adapted to ASP.NET Core minimal APIs.
+A fresh application exposes zero routes.
+The framework does not publish health, readiness, OpenAPI or file URLs.
+
+## Controllers
+
+Run `dotnet run --project app -- make:controller Demo ReadItem` and rebuild.
+The generator writes a controller, request, validator, action and two HTTP tests.
+The following example uses the generated request and action in a project named Cedar.
+
+```csharp
+using Cedar.App.Modules.Demo.Actions;
+using Cedar.App.Modules.Demo.Http.V1.Requests;
+using Microsoft.AspNetCore.Mvc;
+using Controller = Cedar.Framework.Http.Controllers.Controller;
+
+namespace Cedar.App.Modules.Demo.Http.V1.Controllers;
+
+[Route("v1/demo/read-item")]
+internal sealed class ReadItemController : Controller
+{
+    [HttpGet("{id:guid}")]
+    public IResult Get([FromRoute] ReadItemRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return ReadItemAction.Handle(request.Id, HttpContext.RequestAborted);
+    }
+}
+```
+
+The abstract base class applies `[ApiController]` without imposing a URL prefix.
+Declare each route and HTTP verb explicitly.
+Use constructor injection for services and `[FromBody]`, `[FromQuery]` or `[FromRoute]` for request models.
+The application discovers concrete controllers in its assembly, including internal controllers.
+`routes/ApiRoutes.cs` calls `MapControllers()` once.
+A module can register services without defining any routes.
+After adding or changing routes, run `dotnet run --project app -- contract:generate` before running the suite.
+Replace the action's 501 placeholder and update its success test together.
 
 ## Pipeline
 
@@ -10,17 +46,17 @@ Requests pass through these steps in order:
 
 1. `RequestContext` gives the request a new UUID v7 ID and adds `X-Request-Id` and the version header to every response.
 2. The exception handler and status code pages turn every failure into the standard error body.
-3. Routing picks the endpoint.
+3. Routing selects the controller action.
 4. `ThrottleMiddleware` applies the route's named limiter.
-5. Opted-in idempotent requests keep their body readable for fingerprinting.
-6. On `/v1` routes, `RequestValidation` runs each input's validator before the handler.
-7. `IdempotencyMiddleware` replays or records the response, then the handler runs.
+5. `IdempotencyMiddleware` fingerprints opted-in requests and replays matching responses.
+6. MVC binds action arguments and runs the registered validators.
+7. The controller invokes its action and the middleware records the result.
 
 Register authentication and authorization between routing and the limiter when adding protected routes.
 
 Startup runs `Preflight` before the server listens.
 It fails when a message key is missing, a route names an unknown limiter, a body has no validator, or a health check fails.
-`/health` answers while the process runs, and `/health/ready` runs every registered health check and answers 503 when one fails.
+Call `ReadinessCheck.ReadyAsync` from a controller to report dependency health if needed.
 `HttpOptions.ShutdownTimeout` sets how long shutdown waits for requests in flight.
 
 ## Errors
@@ -54,9 +90,9 @@ A missing key stops startup, so English is the only language and there is no fal
 
 ## Validation
 
-Register one FluentValidation validator per request type with `AddRequestValidator`.
+The validation provider discovers one concrete FluentValidation validator per request type in the application assembly.
 Register nested validators too, because the contract reads bounds from registered validators only.
-Every `/v1` endpoint that takes a body or `[AsParameters]` input without a validator fails at startup.
+A controller action with an unvalidated complex request model fails at startup.
 
 JSON uses snake_case names, strict numbers and enums as snake_case strings.
 Unknown fields, wrong types and invalid dates fail with 422 and a field error keyed by JSON path.
@@ -65,8 +101,8 @@ Use `MaxItems` for collection caps, because FluentValidation ships no collection
 
 ## API conventions
 
-Map routes on the `/v1` group with plural, hyphenated segments.
-List endpoints take `PageQuery` and return `Page<T>`, which writes records under `data` and paging facts under `meta`.
+Declare versioned controller routes with plural, hyphenated segments.
+List actions take `PageQuery` and return `Page<T>`, which writes records under `data` and paging facts under `meta`.
 
 ```json
 { "data": [], "meta": { "per_page": 50, "next_cursor": null, "prev_cursor": null } }
@@ -79,7 +115,7 @@ Build pages with `PageFactory.From` from rows fetched in key order, or `PageFact
 A `PATCH` field of type `PatchField<T>` tells an absent field from `null`.
 Write its rules against `.Value` with `.When(x => x.Field.IsSet)`; the contract still shows their bounds.
 
-`.Idempotent()` opts a `POST` in to the `Idempotency-Key` header, and `.Idempotent(required: true)` requires it.
+`[Idempotent]` opts a `POST` in to the `Idempotency-Key` header, and `[Idempotent(required: true)]` requires it.
 Keys are scoped to the caller, method and route.
 The retention period starts when the handler completes.
 Keys live in memory and do not survive a restart or coordinate multiple replicas.
@@ -88,7 +124,7 @@ Concurrent requests with one key wait for the first one, and a key reused with a
 
 ## Rate limits
 
-Every route counts against `api` unless it calls `.Throttle("name")`.
+Every route counts against `api` unless its controller or action declares `[Throttle("name")]`.
 The application uses `RATE_LIMIT_PER_MINUTE` for `api`, initially 60.
 The framework defaults to 300 per minute without runtime configuration, 10 for `sign-in` and 30 for `uploads`.
 Counts are per caller: the user ID when signed in, otherwise the client address.
@@ -122,9 +158,9 @@ contract:check [--snapshot file] [--released file]
 
 ## Versions
 
-`HttpOptions.BuildVersion` is reported by `/health`, the version header and the published contract.
+`HttpOptions.BuildVersion` appears in the version header and the published contract.
 The header name is `HttpOptions.VersionHeader`, which defaults to the application name followed by `-Version`.
-`/openapi/v1.json` serves the snapshot document with the build version in `info.x-build-version`, so each build publishes its own immutable document.
+Use `PublishedContract.PublishAsync` to return a document with `info.x-build-version` from a controller you choose.
 
 ## Tests
 

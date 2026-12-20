@@ -43,7 +43,7 @@ internal sealed class Preflight(
             component.GetUnformattedErrorMessage();
         }
 
-        var (healthy, report) = await HealthEndpoints.CheckAsync(checks, options.Value, cancellationToken).ConfigureAwait(false);
+        var (healthy, report) = await ReadinessCheck.CheckAsync(checks, options.Value, cancellationToken).ConfigureAwait(false);
         if (!healthy)
         {
             var failed = report.Checks.Where(check => check.Value != "ok").Select(check => check.Key);

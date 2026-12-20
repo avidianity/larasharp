@@ -12,10 +12,12 @@ try
         var folder = Path.Combine(sandbox.FullName, name);
         Run(root, 0, "new", "larasharp", "-n", name, "-o", folder, "--no-update-check");
         CheckFiles(folder, name);
+        WriteEmptyHostTest(folder, name);
         Run(folder, 0, "restore", "--locked-mode");
         Run(folder, 0, "build", "--no-restore", "--disable-build-servers");
         Run(folder, 0, "run", "--no-build", "--project", "tests");
         var host = "app";
+        CheckEmptyApi(folder);
         Run(folder, 0, "run", "--no-build", "--project", host, "--", "env:init");
         Run(folder, 0, "run", "--no-build", "--project", host, "--", "about");
         Run(folder, 0, "run", "--no-build", "--project", host, "--", "contract:check");
@@ -36,10 +38,54 @@ finally
     sandbox.Delete(recursive: true);
 }
 
+static void WriteEmptyHostTest(string folder, string name) =>
+    File.WriteAllText(Path.Combine(folder, "tests", "EmptyHostTests.cs"), $$"""
+        using {{name}}.App.Bootstrap;
+        using {{name}}.Framework.Console;
+        using {{name}}.Tests.Support.Http;
+        using Xunit;
+
+        namespace {{name}}.Tests;
+
+        public sealed class EmptyHostTests
+        {
+            [Fact]
+            public async Task NoImplicitRoutes()
+            {
+                var root = ProjectRoot.Find(AppContext.BaseDirectory);
+                EnvironmentFile.Initialize(root);
+                try
+                {
+                    await using var app = Application.Create(["--urls", "http://127.0.0.1:0"], root);
+                    using var client = await app.StartClientAsync();
+                    Assert.Empty(app.Services.GetRequiredService<EndpointDataSource>().Endpoints);
+                    foreach (var path in new[] { "/", "/health", "/health/ready", "/openapi/v1.json", "/files/probe" })
+                    {
+                        using var response = await client.GetPathAsync(path);
+                        Assert.Equal(System.Net.HttpStatusCode.NotFound, response.StatusCode);
+                    }
+                }
+                finally
+                {
+                    File.Delete(Path.Combine(root, ".env"));
+                }
+            }
+        }
+        """);
+
+static void CheckEmptyApi(string folder)
+{
+    var path = Path.Combine(folder, "contract", "openapi.v1.json");
+    using var document = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(path));
+    if (document.RootElement.GetProperty("paths").EnumerateObject().Any())
+        throw new InvalidDataException("Fresh applications must have an empty API contract.");
+}
+
 void CheckGeneratedApplication(string folder, string host)
 {
+    File.Delete(Path.Combine(folder, "tests", "EmptyHostTests.cs"));
     foreach (var command in new[] { "make:provider Audit", "make:command ReadTotals", "make:job Demo SyncTotals", "make:module Demo", "make:event Demo Changed",
-        "make:listener Demo Observe Changed", "make:endpoint Demo ReadItem" })
+        "make:listener Demo Observe Changed", "make:controller Demo ReadItem" })
     {
         Run(folder, 0, ["run", "--no-build", "--project", host, "--", .. command.Split(' ')]);
     }
@@ -50,23 +96,15 @@ void CheckGeneratedApplication(string folder, string host)
 
         internal sealed class ProbeModule : IModule
         {
-            public bool BootedAfterMapping { get; private set; }
-            private bool mapped;
-
+            public bool Booted { get; private set; }
             public void Register(IServiceCollection services) => services.AddSingleton(this);
-
-            public void MapEndpoints(IEndpointRouteBuilder routes)
-            {
-                ArgumentNullException.ThrowIfNull(routes);
-                mapped = true;
-            }
 
             public Task BootAsync(IServiceProvider services, CancellationToken cancellationToken)
             {
                 if (services.GetServices<ProbeModule>().Single() != this)
                     throw new InvalidOperationException("Module registered a different instance.");
-                BootedAfterMapping = mapped;
-                if (!mapped)
+                Booted = true;
+                if (services.GetService<IWebHostEnvironment>() is null)
                     System.Console.WriteLine(GetType().FullName);
                 return Task.CompletedTask;
             }
@@ -87,7 +125,7 @@ void CheckGeneratedApplication(string folder, string host)
             {
                 await using var app = TestApi.Create(new ApplicationBuilderOptions());
                 using var client = await app.StartClientAsync();
-                Assert.True(app.Service<Cedar.App.Modules.Demo.ProbeModule>().BootedAfterMapping);
+                Assert.True(app.Service<Cedar.App.Modules.Demo.ProbeModule>().Booted);
                 using var response = await client.GetPathAsync("/v1/demo/read-item/" + Guid.Empty);
                 Assert.Equal(System.Net.HttpStatusCode.UnprocessableEntity, response.StatusCode);
             }
@@ -98,6 +136,8 @@ void CheckGeneratedApplication(string folder, string host)
     {
         CheckExtensions(folder);
     }
+    Run(folder, 0, "run", "--no-build", "--project", host, "--", "contract:generate");
+    Run(folder, 0, "run", "--no-build", "--project", host, "--", "contract:check");
     var commandOutput = Run(folder, 0, "run", "--no-build", "--project", host, "--", "app:read-totals");
     if (commandOutput.Split("Cedar.App.Modules.Demo.ProbeModule", StringSplitOptions.None).Length != 2)
         throw new InvalidDataException("Expected exactly one console module boot.");
@@ -105,7 +145,7 @@ void CheckGeneratedApplication(string folder, string host)
     if (!listeners.Contains("Demo.Listeners.Observe", StringComparison.Ordinal))
         throw new InvalidDataException("Generated listener was not registered.");
     Run(folder, 0, "run", "--no-build", "--project", "tests",
-        "--", "-class", "Cedar.Tests.GeneratedRouteTests");
+        "--", "-class", "Cedar.Tests.GeneratedRouteTests", "-class", "Cedar.Tests.Feature.Modules.Demo.ReadItemTests");
 }
 
 static void CheckExtensions(string folder)

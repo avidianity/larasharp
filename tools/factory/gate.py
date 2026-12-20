@@ -9,7 +9,6 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from controller_transition import adapt_tests, controller_names, empty_contract
 from projects import check_projects, output
 from proof import require, requirements, verify_junit_report
 from risk import approval, classify, violations
@@ -91,9 +90,6 @@ def original_suite(root, base):
         run(clean, "dotnet", "build", "-p:RestoreLockedMode=true")
         original = suite(clean, set())
         overlay_runtime(root, clean)
-        if not (root / "framework/Console/Stubs/Endpoint.stub").exists():
-            adapt_tests(clean)
-            original = {controller_names(name) for name in original}
         run(clean, "dotnet", "build", "--no-incremental", "-p:RestoreLockedMode=true")
         require(original == suite(clean, set()), "original test selection changed")
         return original
@@ -144,10 +140,7 @@ def check_contract(root, base):
         return
     with tempfile.TemporaryDirectory() as folder:
         previous = Path(folder) / "accepted.json"
-        data = blob(root, base, snapshot)
-        if not (root / "framework/Console/Stubs/Endpoint.stub").exists():
-            data = empty_contract(data)
-        previous.write_bytes(data)
+        previous.write_bytes(blob(root, base, snapshot))
         run(root, *command, "--released", str(previous))
 
 

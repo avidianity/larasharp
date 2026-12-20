@@ -23,7 +23,7 @@ internal static partial class ErrorTranslation
     public static string FieldKey(string path) =>
         Indexer().Replace(path, ".$1").TrimStart('$').TrimStart('.');
 
-    private static HttpException Json(JsonException json, MessageCatalog messages)
+    internal static HttpException Json(JsonException json, MessageCatalog messages)
     {
         var field = FieldKey(json.Path ?? string.Empty);
         if (field.Length > 0 && UnknownProperty().IsMatch(json.Message))

@@ -35,7 +35,7 @@ Mount persistent storage at `/app/storage` if local files must survive container
 The command checks for an existing local tag before building and runs the host's command list.
 Serialize builds on a shared daemon because the local check cannot prevent concurrent writes.
 The image defaults to `serve` and accepts other registered host commands as arguments.
-Check `/health` for the numeric build version.
+Inspect the application version header on any HTTP response, including a 404.
 The Docker context admits project sources, lock files, build settings and English resources.
 Keep credentials out of those files and supply runtime configuration separately.
 CI builds locally after all three operating systems pass.

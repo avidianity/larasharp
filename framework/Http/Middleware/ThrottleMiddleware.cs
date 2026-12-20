@@ -37,7 +37,7 @@ internal sealed class ThrottleMiddleware : IMiddleware, IDisposable
     /// <summary>Fails when a route names a limiter that is not configured.</summary>
     public static void Check(Endpoint endpoint, HttpOptions options)
     {
-        var name = endpoint.Metadata.GetMetadata<ThrottleMetadata>()?.Name ?? RateLimitDefaults.Api;
+        var name = endpoint.Metadata.GetMetadata<ThrottleAttribute>()?.Name ?? RateLimitDefaults.Api;
         if (!options.RateLimits.ContainsKey(name))
         {
             throw new InvalidOperationException($"The route {endpoint.DisplayName} uses the unknown limiter '{name}'.");
@@ -63,5 +63,5 @@ internal sealed class ThrottleMiddleware : IMiddleware, IDisposable
     public void Dispose() => limiter.Dispose();
 
     private static string LimiterName(HttpContext context) =>
-        context.GetEndpoint()?.Metadata.GetMetadata<ThrottleMetadata>()?.Name ?? RateLimitDefaults.Api;
+        context.GetEndpoint()?.Metadata.GetMetadata<ThrottleAttribute>()?.Name ?? RateLimitDefaults.Api;
 }

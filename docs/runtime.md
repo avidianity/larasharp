@@ -42,12 +42,13 @@ Set `FILESYSTEM_DISK` to `local`, `array` or `azure`.
 Local files live under `storage/app`.
 For Azure, configure `AZURE_STORAGE_CONNECTION` and `AZURE_STORAGE_CONTAINER` with a private container.
 
-Set `FILESYSTEM_URL` to the public HTTPS origin ending in `/files/`.
+Set `FILESYSTEM_URL` to the public HTTPS directory served by your own download controller.
 Terminate TLS at the server or a trusted reverse proxy.
 Keep query strings out of proxy access logs.
 Use a distinct `FILESYSTEM_KEY` for each disk and environment.
 Inject `StorageDisk` and call `TemporaryUrl` to share a private file until its deadline.
-The download route returns 404 for missing files and invalid signatures.
+No download route is registered by default.
+Call `SignedDownload.DownloadAsync(HttpContext, disk, options)` from a controller action to stream the file or return 404 for missing files and invalid signatures.
 Unsigned requests can read only public files.
 
 Resolve `Clock`, `Log`, `CacheStore` and `StorageDisk` within a request or dependency injection scope.

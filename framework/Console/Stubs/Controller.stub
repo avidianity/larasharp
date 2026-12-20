@@ -1,0 +1,17 @@
+using Larasharp.App.Modules.{{module}}.Actions;
+using Larasharp.App.Modules.{{module}}.Http.V1.Requests;
+using Microsoft.AspNetCore.Mvc;
+using Controller = Larasharp.Framework.Http.Controllers.Controller;
+
+namespace Larasharp.App.Modules.{{module}}.Http.V1.Controllers;
+
+[Route("v1/{{moduleSlug}}/{{nameSlug}}")]
+internal sealed class {{name}}Controller : Controller
+{
+    [HttpGet("{id:guid}")]
+    public IResult Get([FromRoute] {{name}}Request request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return {{name}}Action.Handle(request.Id, HttpContext.RequestAborted);
+    }
+}

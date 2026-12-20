@@ -5,6 +5,4 @@ namespace Larasharp.App.Modules.{{module}};
 internal sealed class {{module}}Module : IModule
 {
     public void Register(IServiceCollection services) => ArgumentNullException.ThrowIfNull(services);
-
-    public void MapEndpoints(IEndpointRouteBuilder routes) => ArgumentNullException.ThrowIfNull(routes);
 }

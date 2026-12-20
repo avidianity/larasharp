@@ -20,7 +20,7 @@ namespace Larasharp.App.Bootstrap;
 
 internal static class Providers
 {
-    internal static IModule[] Register(IServiceCollection services, ApplicationOptions? options,
+    internal static void Register(IServiceCollection services, ApplicationOptions? options,
         IEnumerable<IServiceProviderModule> additional)
     {
         var registry = new ProviderRegistry();
@@ -44,7 +44,6 @@ internal static class Providers
         var modules = application.OfType<IModule>().ToArray();
         registry.Register(services, modules);
         registry.Attach(services);
-        return modules;
     }
 
     internal static Task BindAsync(IServiceProvider provider, Func<Task> action) =>

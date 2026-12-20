@@ -13,6 +13,7 @@ namespace Larasharp.Framework.Pagination;
 /// The <c>per_page</c> and <c>cursor</c> query parameters of a list endpoint.
 /// Invalid values fail with 422 before the handler runs.
 /// </summary>
+[Microsoft.AspNetCore.Mvc.ModelBinder(typeof(PageQueryBinder))]
 public sealed class PageQuery : IEndpointParameterMetadataProvider
 {
     public const int DefaultPerPage = 50;

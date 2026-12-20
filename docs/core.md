@@ -11,7 +11,7 @@ The sample groups keys by origin and has no shared secrets.
 
 ## Requests and jobs
 
-Inject scoped services through constructors or endpoint parameters.
+Inject scoped services through controller constructors or action parameters marked with `[FromServices]`.
 The container shares one clock and creates a fresh log for each scope.
 Use `ServiceScope.Services` for typed access within a bound request, console command or job.
 Scope exit invalidates captured bindings and restores the previous scope.

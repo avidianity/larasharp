@@ -2,5 +2,9 @@ namespace Larasharp.App.Modules.{{module}}.Actions;
 
 internal static class {{name}}Action
 {
-    internal static IResult Handle(Guid id) => Results.StatusCode(StatusCodes.Status501NotImplemented);
+    internal static IResult Handle(Guid id, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Results.StatusCode(StatusCodes.Status501NotImplemented);
+    }
 }

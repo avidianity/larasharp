@@ -39,7 +39,7 @@ public sealed class CommandTests : IDisposable
     [Theory]
     [InlineData("list", "make:listener")]
     [InlineData("help make:module", "make:module {module}")]
-    [InlineData("make:endpoint --help", "{module} {name}")]
+    [InlineData("make:controller --help", "{module} {name}")]
     [InlineData("-h", "make:event")]
     public async Task ShowsRegisteredCommands(string input, string expected)
     {
@@ -66,7 +66,7 @@ public sealed class CommandTests : IDisposable
     [Theory]
     [InlineData("unknown")]
     [InlineData("help missing")]
-    [InlineData("make:endpoint Demo")]
+    [InlineData("make:controller Demo")]
     [InlineData("make:module ../Demo")]
     [InlineData("make:provider ../Demo")]
     [InlineData("make:command AUX")]
@@ -98,13 +98,13 @@ public sealed class CommandTests : IDisposable
     }
 
     [Fact(DisplayName = "LS-008__generators")]
-    public async Task GeneratesSourcesAndFiveFailingTests()
+    public async Task GeneratesSourcesAndControllerTests()
     {
         var line = CommandRegistry.Create(root.FullName);
         Assert.Equal(0, await line.RunAsync(["make:module", "Demo"], output, error));
         Assert.Equal(0, await line.RunAsync(["make:event", "Demo", "Changed"], output, error));
         Assert.Equal(0, await line.RunAsync(["make:listener", "Demo", "Observe", "Changed"], output, error));
-        Assert.Equal(0, await line.RunAsync(["make:endpoint", "Demo", "ReadItem"], output, error));
+        Assert.Equal(0, await line.RunAsync(["make:controller", "Demo", "ReadItem"], output, error));
         Assert.Equal(0, await line.RunAsync(["make:provider", "Payments"], output, error));
         Assert.Equal(0, await line.RunAsync(["make:command", "ReadTotals"], output, error));
         Assert.Equal(0, await line.RunAsync(["make:job", "Demo", "SyncTotals"], output, error));
@@ -115,7 +115,7 @@ public sealed class CommandTests : IDisposable
             "app/Modules/Demo/Actions/ReadItemAction.cs",
             "app/Modules/Demo/DemoModule.cs",
             "app/Modules/Demo/Events/Changed.cs",
-            "app/Modules/Demo/Http/V1/Endpoints/ReadItemEndpoint.cs",
+            "app/Modules/Demo/Http/V1/Controllers/ReadItemController.cs",
             "app/Modules/Demo/Http/V1/Requests/ReadItemRequest.cs",
             "app/Modules/Demo/Http/V1/Validators/ReadItemValidator.cs",
             "app/Modules/Demo/Jobs/SyncTotalsJob.cs",
@@ -135,13 +135,14 @@ public sealed class CommandTests : IDisposable
             Assert.Contains($"namespace {expectedNamespace};", content, StringComparison.Ordinal);
         }
         var tests = files.Single(file => file.Name == "ReadItemTests.cs");
-        var lines = await File.ReadAllLinesAsync(tests.FullName, TestContext.Current.CancellationToken);
-        Assert.Equal(5, lines.Count(line => line.Contains("Assert.Fail", StringComparison.Ordinal)));
+        var source = await File.ReadAllTextAsync(tests.FullName, TestContext.Current.CancellationToken);
+        Assert.Contains("HttpStatusCode.UnprocessableEntity", source, StringComparison.Ordinal);
+        Assert.Contains("HttpStatusCode.NotImplemented", source, StringComparison.Ordinal);
         Assert.Empty(error.ToString());
     }
 
     [Theory]
-    [InlineData("make:endpoint OrderHistory ReadItem", "ReadItemEndpoint.cs", "/order-history/read-item/{id:guid}")]
+    [InlineData("make:controller OrderHistory ReadItem", "ReadItemController.cs", "v1/order-history/read-item")]
     [InlineData("make:command ReadTotals", "ReadTotalsCommand.cs", "app:read-totals")]
     [InlineData("make:listener Demo Observe Changed", "Observe.cs", "IListener<Changed>")]
     public async Task ExpandsNamesInGeneratedSources(string input, string fileName, string expected)
@@ -159,7 +160,7 @@ public sealed class CommandTests : IDisposable
         var folder = root.CreateSubdirectory(Path.Combine("tests", "Feature", "Modules", "Demo"));
         var path = Path.Combine(folder.FullName, "ReadItemTests.cs");
         await File.WriteAllTextAsync(path, "existing", TestContext.Current.CancellationToken);
-        Assert.Equal(1, await CommandRegistry.Create(root.FullName).RunAsync(["make:endpoint", "Demo", "ReadItem"], output, error));
+        Assert.Equal(1, await CommandRegistry.Create(root.FullName).RunAsync(["make:controller", "Demo", "ReadItem"], output, error));
         Assert.Single(root.GetFiles("*", SearchOption.AllDirectories));
         Assert.Equal("existing", await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken));
     }

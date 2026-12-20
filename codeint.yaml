@@ -101,7 +101,10 @@ entry_points:
   - app/Providers/*ServiceProvider.cs
   - app/Console/Commands/*Command.cs
   - app/Modules/*/*Module.cs
-  - app/Modules/*/Http/*/Endpoints/*Endpoint.cs
+  - app/Modules/*/Http/*/Controllers/*Controller.cs
+  - app/Modules/*/Http/*/Validators/*Validator.cs
+  - app/Http/Controllers/*Controller.cs
+  - app/Http/Validators/*Validator.cs
   - app/Modules/*/Jobs/*Job.cs
   - app/Modules/*/Listeners/*.cs
   - app/Modules/*/Notifications/*.cs

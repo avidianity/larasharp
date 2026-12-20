@@ -1,0 +1,42 @@
+using Larasharp.App.Console;
+using Larasharp.Framework.Console;
+using System.Globalization;
+using Xunit;
+
+namespace Larasharp.Tests.Feature.Console;
+
+public sealed class ConsoleKernelTests : IDisposable
+{
+    private readonly DirectoryInfo root = Directory.CreateTempSubdirectory("kernel ");
+
+    public void Dispose() => root.Delete(true);
+
+    [Fact]
+    public async Task ListsAllCommandGroupsAndShowsHelpBeforeSetup()
+    {
+        var kernel = new ConsoleKernel(root.FullName);
+        using var output = new StringWriter(CultureInfo.InvariantCulture);
+        using var error = new StringWriter(CultureInfo.InvariantCulture);
+        Assert.Equal(0, await kernel.RunAsync([], output, error));
+        var list = output.ToString();
+        foreach (var name in new[] { "make:command", "queue:work", "contract:generate", "contract:check", "serve" })
+            Assert.Contains(name, list, StringComparison.Ordinal);
+        Assert.Equal(0, await kernel.RunAsync(["serve", "--help"], output, error));
+        Assert.Contains("serve {--urls=}", output.ToString(), StringComparison.Ordinal);
+        Assert.Empty(error.ToString());
+        Assert.Empty(root.GetFileSystemInfos());
+    }
+
+    [Fact]
+    public async Task InitializesEnvironmentBeforeRunningScopedCommands()
+    {
+        var source = ProjectRoot.Find(AppContext.BaseDirectory);
+        File.Copy(Path.Combine(source, ".env.example"), Path.Combine(root.FullName, ".env.example"));
+        var kernel = new ConsoleKernel(root.FullName);
+        using var error = new StringWriter(CultureInfo.InvariantCulture);
+        Assert.Equal(1, await kernel.RunAsync(["cache:clear"], TextWriter.Null, error));
+        Assert.NotEmpty(error.ToString());
+        Assert.Equal(0, await kernel.RunAsync(["env:init"], TextWriter.Null, TextWriter.Null));
+        Assert.Equal(0, await kernel.RunAsync(["cache:clear"], TextWriter.Null, TextWriter.Null));
+    }
+}

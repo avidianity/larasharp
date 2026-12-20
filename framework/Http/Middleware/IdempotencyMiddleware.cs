@@ -24,46 +24,40 @@ public static class IdempotencyMiddleware
     public static TBuilder Idempotent<TBuilder>(this TBuilder builder, bool required = false)
         where TBuilder : IEndpointConventionBuilder
     {
-        builder.WithMetadata(new IdempotencyMetadata(required));
-        return builder.AddEndpointFilter(static (invocation, next) => InvokeAsync(invocation, next));
+        return builder.WithMetadata(new IdempotentAttribute(required));
     }
 
-    /// <summary>Keeps the body of opted-in requests readable after binding, so it can be fingerprinted.</summary>
-    internal static Task BufferAsync(HttpContext context, RequestDelegate next)
+    internal static async Task InvokeAsync(HttpContext context, RequestDelegate next)
     {
-        if (context.GetEndpoint()?.Metadata.GetMetadata<IdempotencyMetadata>() is not null)
+        var policy = context.GetEndpoint()?.Metadata.GetMetadata<IdempotentAttribute>();
+        if (policy is null || ReadKey(context, policy.Required) is not { } key)
         {
-            context.Request.EnableBuffering();
+            await next(context).ConfigureAwait(false);
+            return;
         }
 
-        return next(context);
-    }
-
-    private static async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext invocation, EndpointFilterDelegate next)
-    {
-        var context = invocation.HttpContext;
-        var key = ReadKey(context);
-        if (key is null)
-        {
-            return await next(invocation).ConfigureAwait(false);
-        }
-
+        context.Request.EnableBuffering();
         var store = context.RequestServices.GetRequiredService<IdempotencyStore>();
-        var claim = await store.ClaimAsync(Scope(context, key), await FingerprintAsync(context).ConfigureAwait(false), context.RequestAborted)
-            .ConfigureAwait(false);
-        return claim switch
+        var fingerprint = await FingerprintAsync(context).ConfigureAwait(false);
+        context.Request.Body.Position = 0;
+        var claim = await store.ClaimAsync(Scope(context, key), fingerprint, context.RequestAborted).ConfigureAwait(false);
+        switch (claim)
         {
-            IdempotencyStore.Replay replay => new ReplayResult(replay.Response),
-            IdempotencyStore.Owner owner => await IdempotentResponse.RunAsync(invocation, next, store, owner).ConfigureAwait(false),
-            _ => throw HttpException.Conflict(KeyReusedCode),
-        };
+            case IdempotencyStore.Replay replay:
+                await IdempotentResponse.WriteAsync(context, replay.Response, replayed: true).ConfigureAwait(false);
+                break;
+            case IdempotencyStore.Owner owner:
+                await IdempotentResponse.RunAsync(context, next, store, owner).ConfigureAwait(false);
+                break;
+            default:
+                throw HttpException.Conflict(KeyReusedCode);
+        }
     }
 
-    private static string? ReadKey(HttpContext context)
+    private static string? ReadKey(HttpContext context, bool required)
     {
         var messages = context.RequestServices.GetRequiredService<MessageCatalog>();
         var key = context.Request.Headers[Header].ToString();
-        var required = context.GetEndpoint()?.Metadata.GetMetadata<IdempotencyMetadata>()?.Required ?? false;
         if (key.Length == 0)
         {
             return required ? throw Invalid(messages.Get(RequiredKey)) : null;
@@ -99,9 +93,4 @@ public static class IdempotencyMiddleware
 
     private static HttpException Invalid(string message) =>
         HttpException.Validation(new Dictionary<string, string[]>(StringComparer.Ordinal) { [Field] = [message] });
-
-    private sealed class ReplayResult(StoredResponse response) : IResult
-    {
-        public Task ExecuteAsync(HttpContext httpContext) => IdempotentResponse.WriteAsync(httpContext, response, replayed: true);
-    }
 }

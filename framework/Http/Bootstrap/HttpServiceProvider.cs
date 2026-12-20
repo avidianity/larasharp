@@ -1,3 +1,6 @@
+using Larasharp.Framework.Http.Controllers;
+using Larasharp.Framework.Validation;
+using Microsoft.AspNetCore.Mvc;
 using Larasharp.Framework.Http.Idempotency;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Http.Exceptions;
@@ -14,6 +17,23 @@ public sealed class HttpServiceProvider(Action<HttpOptions>? configure) : IServi
     {
         services.AddOptions<HttpOptions>().Configure(options => configure?.Invoke(options));
         services.ConfigureHttpJsonOptions(options => HttpKernel.Json(options.SerializerOptions));
+        services.AddControllers()
+            .ConfigureApplicationPartManager(manager => manager.FeatureProviders.Add(new InternalControllerFeatureProvider()))
+            .AddJsonOptions(options =>
+            {
+                HttpKernel.Json(options.JsonSerializerOptions);
+                options.AllowInputFormatterExceptionMessages = false;
+            })
+            .ConfigureApiBehaviorOptions(options =>
+            {
+                options.InvalidModelStateResponseFactory = ControllerValidation.Invalid;
+                options.SuppressMapClientErrors = true;
+            });
+        services.AddOptions<MvcOptions>().Configure<IServiceProvider>((options, provider) =>
+        {
+            options.SuppressImplicitRequiredAttributeForNonNullableReferenceTypes = true;
+            options.Conventions.Add(new ControllerValidation(provider));
+        });
         services.Configure<RouteHandlerOptions>(options => options.ThrowOnBadRequest = true);
         services.AddOptions<KestrelServerOptions>().Configure<IOptions<HttpOptions>>((kestrel, http) =>
         {

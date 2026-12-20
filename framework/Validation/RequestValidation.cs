@@ -36,7 +36,7 @@ public static class RequestValidation
         where TBuilder : IEndpointConventionBuilder =>
         builder.AddEndpointFilterFactory(static (context, next) =>
         {
-            var validators = Validators(context);
+            var validators = Validators(context.MethodInfo, context.ApplicationServices);
             return validators.Count == 0 ? next : invocation => ValidateAsync(invocation, validators, next);
         });
 
@@ -50,17 +50,16 @@ public static class RequestValidation
         }
     }
 
-    private static List<(int Index, IValidator Validator)> Validators(EndpointFilterFactoryContext context)
+    internal static List<(int Index, IValidator Validator)> Validators(MethodInfo method, IServiceProvider services)
     {
-        var services = context.ApplicationServices;
         var isService = services.GetRequiredService<IServiceProviderIsService>();
         var validators = new List<(int, IValidator)>();
-        foreach (var parameter in context.MethodInfo.GetParameters().Where(parameter => NeedsValidator(parameter, isService)))
+        foreach (var parameter in method.GetParameters().Where(parameter => NeedsValidator(parameter, isService)))
         {
             var type = typeof(IValidator<>).MakeGenericType(parameter.ParameterType);
             var validator = services.GetService(type) as IValidator
                 ?? throw new InvalidOperationException(
-                    $"The endpoint {context.MethodInfo.Name} takes {parameter.ParameterType.Name} without a registered validator.");
+                    $"The endpoint {method.Name} takes {parameter.ParameterType.Name} without a registered validator.");
             validators.Add((parameter.Position, validator));
         }
 
@@ -72,16 +71,25 @@ public static class RequestValidation
         List<(int Index, IValidator Validator)> validators,
         EndpointFilterDelegate next)
     {
+        await ValidateAsync(validators, index => invocation.Arguments[index], invocation.HttpContext.RequestAborted).ConfigureAwait(false);
+        return await next(invocation).ConfigureAwait(false);
+    }
+
+    internal static async Task ValidateAsync(
+        List<(int Index, IValidator Validator)> validators,
+        Func<int, object?> argument,
+        CancellationToken cancellationToken)
+    {
         var failures = new List<ValidationFailure>();
         foreach (var (index, validator) in validators)
         {
-            var value = invocation.Arguments[index];
+            var value = argument(index);
             if (value is null)
             {
                 continue;
             }
 
-            var result = await validator.ValidateAsync(new ValidationContext<object>(value), invocation.HttpContext.RequestAborted)
+            var result = await validator.ValidateAsync(new ValidationContext<object>(value), cancellationToken)
                 .ConfigureAwait(false);
             failures.AddRange(result.Errors);
         }
@@ -90,8 +98,6 @@ public static class RequestValidation
         {
             throw HttpException.Validation(Errors(failures));
         }
-
-        return await next(invocation).ConfigureAwait(false);
     }
 
     private static Dictionary<string, string[]> Errors(IEnumerable<ValidationFailure> failures) =>

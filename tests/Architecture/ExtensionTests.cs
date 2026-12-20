@@ -47,6 +47,8 @@ public sealed class ExtensionTests
             if (type.Name.EndsWith("Module", StringComparison.Ordinal))
                 CheckExtension(type, typeof(IModule));
             Assert.False(type.Name.EndsWith("Endpoint", StringComparison.Ordinal), type.FullName);
+            if (type.Name.EndsWith("Controller", StringComparison.Ordinal))
+                Assert.True(type.IsAssignableTo(typeof(Larasharp.Framework.Http.Controllers.Controller)), type.FullName);
             if (type.Name.EndsWith("ServiceProvider", StringComparison.Ordinal))
                 CheckExtension(type, typeof(IServiceProviderModule));
             if (type.Name.EndsWith("Command", StringComparison.Ordinal))

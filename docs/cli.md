@@ -1,7 +1,7 @@
 # Command line
 
 Run `dotnet run --project app -- list` from the solution root.
-Use `dotnet run --project app -- help make:endpoint` to show a command signature.
+Use `dotnet run --project app -- help make:controller` to show a command signature.
 
 ## Commands
 
@@ -35,7 +35,7 @@ make:module Demo
 make:event Demo Changed
 make:listener Demo Observe Changed
 make:job Demo SyncTotals
-make:endpoint Demo ReadItem
+make:controller Demo ReadItem
 ```
 
 Use ASCII PascalCase names with at most 100 letters and digits.
@@ -50,7 +50,7 @@ app/Modules/Demo/DemoModule.cs
 app/Modules/Demo/Events/Changed.cs
 app/Modules/Demo/Listeners/Observe.cs
 app/Modules/Demo/Jobs/SyncTotalsJob.cs
-app/Modules/Demo/Http/V1/Endpoints/ReadItemEndpoint.cs
+app/Modules/Demo/Http/V1/Controllers/ReadItemController.cs
 app/Modules/Demo/Http/V1/Requests/ReadItemRequest.cs
 app/Modules/Demo/Http/V1/Validators/ReadItemValidator.cs
 app/Modules/Demo/Actions/ReadItemAction.cs
@@ -64,6 +64,7 @@ Run `app:read-totals` to try the command and `event:list` to check the listener.
 Implement the job and listener before dispatching either.
 Both placeholders throw to prevent unimplemented work from succeeding silently.
 
-The generated endpoint accepts `GET /v1/demo/read-item/{id:guid}`.
-FluentValidation rejects the empty GUID.
-Replace the placeholder 501 response and five failing tests before shipping.
+The generated controller accepts `GET /v1/demo/read-item/{id:guid}`.
+The controller declares the route with `[Route]` and `[HttpGet]`.
+The generated HTTP tests verify that an empty GUID returns 422 and a nonempty GUID reaches the placeholder action.
+Replace the 501 response and update the corresponding test when implementing the action.

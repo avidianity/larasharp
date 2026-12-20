@@ -1,3 +1,6 @@
 namespace Larasharp.App.Modules.{{module}}.Http.V1.Requests;
 
-internal sealed record {{name}}Request(Guid Id);
+internal sealed class {{name}}Request
+{
+    public Guid Id { get; init; }
+}

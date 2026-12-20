@@ -6,23 +6,22 @@ namespace Larasharp.Framework.Http.Idempotency;
 internal static class IdempotentResponse
 {
     internal const string ReplayedHeader = "Idempotent-Replayed";
-    public static async Task<object?> RunAsync(
-        EndpointFilterInvocationContext invocation,
-        EndpointFilterDelegate next,
+    public static async Task RunAsync(
+        HttpContext context,
+        RequestDelegate next,
         IdempotencyStore store,
         IdempotencyStore.Owner owner)
     {
-        var context = invocation.HttpContext;
         var original = context.Response.Body;
         using var buffer = new MemoryStream();
         context.Response.Body = buffer;
         var completed = false;
         try
         {
-            await ExecuteAsync(invocation, next).ConfigureAwait(false);
+            await next(context).ConfigureAwait(false);
             completed = true;
         }
-        catch (HttpException error)
+        catch (HttpException error) when (error.Status != StatusCodes.Status422UnprocessableEntity)
         {
             await context.RequestServices.GetRequiredService<ErrorRenderer>().WriteAsync(context, error).ConfigureAwait(false);
             completed = true;
@@ -43,7 +42,6 @@ internal static class IdempotentResponse
             buffer.ToArray());
         store.Complete(owner, response);
         await original.WriteAsync(response.Body, context.RequestAborted).ConfigureAwait(false);
-        return Results.Empty;
     }
 
     public static Task WriteAsync(HttpContext context, StoredResponse response, bool replayed)
@@ -61,18 +59,5 @@ internal static class IdempotentResponse
         }
 
         return context.Response.Body.WriteAsync(response.Body, context.RequestAborted).AsTask();
-    }
-
-    private static async Task ExecuteAsync(EndpointFilterInvocationContext invocation, EndpointFilterDelegate next)
-    {
-        var value = await next(invocation).ConfigureAwait(false);
-        var result = value switch
-        {
-            IResult typed => typed,
-            null => Results.Empty,
-            string text => Results.Text(text),
-            _ => Results.Json(value),
-        };
-        await result.ExecuteAsync(invocation.HttpContext).ConfigureAwait(false);
     }
 }

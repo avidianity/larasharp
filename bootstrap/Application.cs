@@ -1,11 +1,8 @@
 using Larasharp.App.Config;
-using Larasharp.App.Http.Endpoints;
 using Larasharp.App.Routes;
 using Larasharp.Framework.Config;
-using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Http;
 using Larasharp.Framework.Http.Bootstrap;
-using Larasharp.Framework.Http.Contracts;
 using Larasharp.Framework.Http.Routing;
 using Larasharp.Framework.Logging;
 using Larasharp.Framework.OpenApi;
@@ -32,24 +29,18 @@ internal static class Application
             EnvironmentName = configuration?.App.Environment,
         });
         var services = builder.Services;
-        var modules = Providers.Register(services, configuration,
-            [new ValidationServiceProvider(), new HttpServiceProvider(setup.Options), new OpenApiServiceProvider()]);
-        var endpoints = Discovery.Create<IEndpoint>(assembly).ToArray();
-        foreach (var endpoint in endpoints)
-            endpoint.Register(services);
+        Providers.Register(services, configuration,
+            [new ValidationServiceProvider(assembly), new HttpServiceProvider(setup.Options), new OpenApiServiceProvider()]);
         if (configuration is not null)
             services.Configure<HttpOptions>(http => AppConfig.ConfigureHttp(http, configuration));
         setup.Services?.Invoke(services);
         HttpServiceProvider.RegisterPreflight(services);
         var app = builder.Build();
-        return app.UseHttpFramework(v1 =>
-        {
-            ApiRoutes.Map(v1, modules, endpoints);
-            setup.Routes?.Invoke(v1);
-        }, root is null ? null : host => MapRuntime(host, setup.RootRoutes is null), root is null ? null : Providers.BindAsync, setup.RootRoutes);
+        return app.UseHttpFramework(ApiRoutes.Map, setup,
+            root is null ? null : MapRuntime, root is null ? null : Providers.BindAsync);
     }
 
-    private static void MapRuntime(WebApplication app, bool defaults)
+    private static void MapRuntime(WebApplication app)
     {
         app.Use(async (context, next) =>
         {
@@ -58,7 +49,5 @@ internal static class Application
             log.WithContext("status", context.Response.StatusCode);
             await log.WriteAsync(Severity.Info, "http.completed").ConfigureAwait(false);
         });
-        if (defaults)
-            SignedDownloadRoutes.Map(app);
     }
 }
