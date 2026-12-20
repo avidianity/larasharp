@@ -55,11 +55,19 @@ public sealed class SqlSession
     private CommandDefinition Command(string sql, object? parameters) =>
         new(sql, parameters, transaction, cancellationToken: cancellation);
 
-    private string Read(string name)
+    private string Read(string name) => ReadQuery(queries, name);
+
+    internal static string ReadQuery(string queriesDirectory, string name)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         if (Path.GetFileName(name) != name)
             throw new ArgumentException("Expected a query name.", nameof(name));
-        return File.ReadAllText(Path.Combine(queries, name + ".sql"));
+        var file = Path.Combine(queriesDirectory, name + ".sql");
+        if (File.Exists(file))
+            return File.ReadAllText(file);
+        using var stream = typeof(SqlSession).Assembly.GetManifestResourceStream($"Larasharp.Framework.Database.Queries.{name}.sql")
+            ?? throw new FileNotFoundException($"SQL query '{name}' was not found.", file);
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
     }
 }

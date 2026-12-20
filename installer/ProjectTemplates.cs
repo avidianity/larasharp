@@ -54,6 +54,7 @@ internal static class ProjectTemplates
             <Content Include="../.env.example" Link=".env.example" CopyToPublishDirectory="PreserveNewest" />
             <Content Include="../contract/*.json" Link="contract/%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
             <Content Include="../lang/en/*.*" Link="lang/en/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+            <Content Include="../database/**/*.sql" Link="database/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
           </ItemGroup>
         </Project>
         """;
@@ -76,6 +77,7 @@ internal static class ProjectTemplates
             <Using Include="Microsoft.Extensions.DependencyInjection" />
             <Using Include="Microsoft.Extensions.Logging" />
             <Content Include="../contract/*.json" Link="contract/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+            <Content Include="../database/**/*.sql" Link="database/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
           </ItemGroup>
         </Project>
         """;

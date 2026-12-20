@@ -123,6 +123,13 @@ def run_installer_e2e(feed, version, scratch):
     run(["dotnet", "run", "--project", "tests", "--no-build"], cwd=app_dir, env=env)
     run(["dotnet", "run", "--project", "app", "--no-build", "--", "make:controller", "Billing", "ReadInvoice"],
         cwd=app_dir, env=env)
+    run(["dotnet", "run", "--project", "app", "--no-build", "--", "make:migration", "create_invoices"],
+        cwd=app_dir, env=env)
+
+    migrations = list((app_dir / "database/migrations").glob("*_create_invoices.sql"))
+    require(len(migrations) == 1, "make:migration did not create create_invoices migration.")
+    require((app_dir / "database/migrations/20260101000000_history.sql").is_file(), "Missing starter history migration.")
+    require((app_dir / "database/queries/lock.sql").is_file(), "Missing starter database queries.")
 
     controller = app_dir / "app/Modules/Billing/Http/Controllers/ReadInvoiceController.cs"
     if "namespace DemoApp.App.Modules.Billing.Http.Controllers;" not in controller.read_text(encoding="utf-8"):

@@ -71,6 +71,9 @@ public sealed class InstallerTests : IDisposable
         Assert.True(File.Exists(Path.Combine(appDir, "MyShop.slnx")));
         Assert.True(File.Exists(Path.Combine(appDir, "app", "MyShop.App.csproj")));
         Assert.True(File.Exists(Path.Combine(appDir, "tests", "MyShop.Tests.csproj")));
+        Assert.True(File.Exists(Path.Combine(appDir, "database", "migrations", "20260101000000_history.sql")));
+        Assert.True(File.Exists(Path.Combine(appDir, "database", "migrations", "20260101000001_jobs.sql")));
+        Assert.True(File.Exists(Path.Combine(appDir, "database", "queries", "lock.sql")));
         Assert.Contains("Larasharp.Framework\" Version=\"2.3.4\"", await File.ReadAllTextAsync(Path.Combine(appDir, "Directory.Packages.props"), TestContext.Current.CancellationToken), StringComparison.Ordinal);
         Assert.Contains("/tmp/feed", await File.ReadAllTextAsync(Path.Combine(appDir, "NuGet.Config"), TestContext.Current.CancellationToken), StringComparison.Ordinal);
         Assert.Contains("namespace MyShop.App.Bootstrap;", await File.ReadAllTextAsync(Path.Combine(appDir, "bootstrap", "Application.cs"), TestContext.Current.CancellationToken), StringComparison.Ordinal);

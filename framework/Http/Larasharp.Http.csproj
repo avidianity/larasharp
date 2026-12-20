@@ -16,5 +16,6 @@
     <InternalsVisibleTo Include="Larasharp.OpenApi" />
     <InternalsVisibleTo Include="Larasharp.Redis" />
     <InternalsVisibleTo Include="Larasharp.Framework" />
+    <EmbeddedResource Include="../../lang/en/*.json" LogicalName="Larasharp.Framework.Http.Lang.%(Filename).json" />
   </ItemGroup>
 </Project>

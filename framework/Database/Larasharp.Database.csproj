@@ -15,7 +15,6 @@
     <InternalsVisibleTo Include="Larasharp.Events" />
     <InternalsVisibleTo Include="Larasharp.Testing" />
     <InternalsVisibleTo Include="Larasharp.Framework" />
-    <Content Include="../../database/**/*.sql" Link="database/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Pack="true" PackagePath="content/database/%(RecursiveDir)%(Filename)%(Extension)" />
-    <None Include="buildTransitive/Larasharp.Database.props" Pack="true" PackagePath="buildTransitive/Larasharp.Database.props" />
+    <EmbeddedResource Include="../../database/queries/*.sql" LogicalName="Larasharp.Framework.Database.Queries.%(Filename).sql" />
   </ItemGroup>
 </Project>

@@ -43,11 +43,30 @@ public sealed class CommandRegistry
         }
     }
 
-    public static string Message(string key)
+    public static string Message(string key) => Message(key, AppContext.BaseDirectory);
+
+    internal static string Message(string key, string baseDirectory)
     {
-        var path = Path.Combine(AppContext.BaseDirectory, "lang", "en", "cli.txt");
         var prefix = key + " ";
-        return File.ReadLines(path).First(line => line.StartsWith(prefix, StringComparison.Ordinal))[prefix.Length..];
+        var path = Path.Combine(baseDirectory, "lang", "en", "cli.txt");
+        if (File.Exists(path) && FindMessage(File.ReadLines(path), prefix) is { } disk)
+            return disk;
+        using var stream = typeof(CommandRegistry).Assembly.GetManifestResourceStream("Larasharp.Framework.Console.cli.txt")!;
+        using var reader = new StreamReader(stream);
+        return FindMessage(ReadAllLines(reader), prefix)
+            ?? throw new KeyNotFoundException($"Missing CLI message key '{key}'.");
+    }
+
+    private static string? FindMessage(IEnumerable<string> lines, string prefix)
+    {
+        var match = lines.FirstOrDefault(line => line.StartsWith(prefix, StringComparison.Ordinal));
+        return match is null ? null : match[prefix.Length..];
+    }
+
+    private static IEnumerable<string> ReadAllLines(TextReader reader)
+    {
+        while (reader.ReadLine() is { } line)
+            yield return line;
     }
 
     private Task Dispatch(string[] args, TextWriter output)

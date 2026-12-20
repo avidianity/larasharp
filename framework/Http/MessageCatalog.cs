@@ -5,11 +5,13 @@ using System.Text.Json;
 namespace Larasharp.Framework.Http;
 
 /// <summary>
-/// User-facing messages loaded from the JSON files in <c>lang/en</c>.
+/// User-facing messages loaded from built-in defaults and overridden by JSON files in <c>lang/en</c>.
 /// A key is the file name and the entry name, such as <c>http.not_found</c>.
 /// </summary>
 public sealed class MessageCatalog
 {
+    private const string ResourcePrefix = "Larasharp.Framework.Http.Lang.";
+    private const string ResourceSuffix = ".json";
     private readonly FrozenDictionary<string, string> entries;
 
     private MessageCatalog(FrozenDictionary<string, string> entries) => this.entries = entries;
@@ -17,23 +19,45 @@ public sealed class MessageCatalog
     /// <summary>Every loaded key.</summary>
     public IEnumerable<string> Keys => entries.Keys;
 
-    /// <summary>Loads every JSON message file in the English language folder.</summary>
+    /// <summary>Loads built-in English defaults and overlays every JSON message file in <c>lang/en</c> if present.</summary>
     public static MessageCatalog Load(string root)
     {
-        var folder = Path.Combine(root, "lang", "en");
         var entries = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var file in Directory.EnumerateFiles(folder, "*.json"))
-        {
-            var prefix = Path.GetFileNameWithoutExtension(file) + ".";
-            var values = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(file))
-                ?? throw new InvalidDataException($"The message file {file} is empty.");
-            foreach (var (key, value) in values)
-            {
-                entries.Add(prefix + key, value);
-            }
-        }
-
+        LoadEmbedded(entries);
+        var folder = Path.Combine(root, "lang", "en");
+        if (Directory.Exists(folder))
+            LoadDirectory(folder, entries);
         return new MessageCatalog(entries.ToFrozenDictionary(StringComparer.Ordinal));
+    }
+
+    private static void LoadEmbedded(Dictionary<string, string> entries)
+    {
+        var assembly = typeof(MessageCatalog).Assembly;
+        foreach (var name in assembly.GetManifestResourceNames().OrderBy(n => n, StringComparer.Ordinal))
+        {
+            if (!name.StartsWith(ResourcePrefix, StringComparison.Ordinal) || !name.EndsWith(ResourceSuffix, StringComparison.Ordinal))
+                continue;
+            var stem = name[ResourcePrefix.Length..^ResourceSuffix.Length];
+            using var stream = assembly.GetManifestResourceStream(name)!;
+            Merge(stream, name, stem + ".", entries);
+        }
+    }
+
+    private static void LoadDirectory(string folder, Dictionary<string, string> entries)
+    {
+        foreach (var file in Directory.EnumerateFiles(folder, "*.json").OrderBy(f => f, StringComparer.Ordinal))
+        {
+            using var stream = File.OpenRead(file);
+            Merge(stream, file, Path.GetFileNameWithoutExtension(file) + ".", entries);
+        }
+    }
+
+    private static void Merge(Stream stream, string source, string prefix, Dictionary<string, string> entries)
+    {
+        var values = JsonSerializer.Deserialize<Dictionary<string, string>>(stream)
+            ?? throw new InvalidDataException($"The message file {source} is empty.");
+        foreach (var (key, value) in values)
+            entries[prefix + key] = value;
     }
 
     /// <summary>Returns the message for a key and fails when the key is missing.</summary>
