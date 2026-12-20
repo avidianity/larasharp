@@ -69,7 +69,8 @@ public static class IdempotencyMiddleware
     private static async Task<string> FingerprintAsync(HttpContext context)
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        hash.AppendData(System.Text.Encoding.UTF8.GetBytes(context.Request.Path + context.Request.QueryString + "\n"));
+        hash.AppendData(System.Text.Encoding.UTF8.GetBytes(
+            context.Request.Path + context.Request.QueryString + "\n" + (context.Request.ContentType ?? "") + "\n"));
         if (context.Request.Body.CanSeek)
         {
             context.Request.Body.Position = 0;

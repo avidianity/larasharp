@@ -41,7 +41,7 @@ public sealed class CacheStore
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
         ArgumentNullException.ThrowIfNull(factory);
-        ValidateTtl(ttl);
+        ArgumentOutOfRangeException.ThrowIfLessThan(ttl, TimeSpan.FromMilliseconds(1));
         var hit = await GetAsync(key).ConfigureAwait(false);
         if (hit != null)
         {
@@ -64,29 +64,16 @@ public sealed class CacheStore
 
     public Task ClearAsync() => RunAsync("clear", "*");
 
-    private void ValidateTtl(TimeSpan ttl)
-    {
-        var now = clock();
-        if ((now + ttl).ToUnixTimeMilliseconds() <= now.ToUnixTimeMilliseconds())
-        {
-            throw new ArgumentOutOfRangeException(nameof(ttl));
-        }
-    }
-
     private async Task<string?> RunAsync(string verb, string key, string value = "", TimeSpan? ttl = null, bool locks = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
         ArgumentNullException.ThrowIfNull(value);
+        if (ttl is { } duration)
+            ArgumentOutOfRangeException.ThrowIfLessThan(duration, TimeSpan.FromMilliseconds(1), nameof(ttl));
         await DriverLifecycle.InitializeAsync(backend, CancellationToken.None).ConfigureAwait(false);
         var now = clock();
-        var until = now + ttl.GetValueOrDefault();
         var start = now.ToUnixTimeMilliseconds();
-        var end = until.ToUnixTimeMilliseconds();
-        if (ttl.HasValue && end <= start)
-        {
-            throw new ArgumentOutOfRangeException(nameof(ttl));
-        }
-
+        var end = (now + ttl.GetValueOrDefault()).ToUnixTimeMilliseconds();
         return await backend.ExecuteAsync(new CacheOperation((locks ? "locks:" : "data:") + scope, key, verb, value, start, end))
             .ConfigureAwait(false);
     }

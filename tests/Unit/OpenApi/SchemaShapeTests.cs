@@ -314,6 +314,56 @@ public sealed class SchemaShapeTests
         Assert.Contains(new ContractIssue("POST /labels body.tags.*", ContractIssueKinds.TypeChanged), ContractComparison.Compare(unbounded, tightened));
     }
 
+    [Fact]
+    public void ViewFollowsChainedRefsAndNullableUnionTargetsWithCycleGuard()
+    {
+        var document = JsonNode.Parse("""
+            {
+              "components": {
+                "schemas": {
+                  "Alias": {"$ref": "#/components/schemas/NullableName"},
+                  "NullableName": {"anyOf": [{"$ref": "#/components/schemas/Name"}, {"type": "null"}]},
+                  "Name": {"type": "string", "maxLength": 40},
+                  "LoopA": {"$ref": "#/components/schemas/LoopB"},
+                  "LoopB": {"$ref": "#/components/schemas/LoopA"}
+                }
+              }
+            }
+            """)!.AsObject();
+
+        var resolved = Assert.IsType<ContractSchema>(ContractSchema.View(document, JsonNode.Parse("""{"$ref":"#/components/schemas/Alias"}""")));
+        Assert.Contains("string", resolved.Types);
+        Assert.Contains("null", resolved.Types);
+        Assert.Equal(40, resolved.Number("maxLength"));
+
+        var cyclic = Assert.IsType<ContractSchema>(ContractSchema.View(document, JsonNode.Parse("""{"$ref":"#/components/schemas/LoopA"}""")));
+        Assert.NotNull(cyclic);
+    }
+
+    [Fact]
+    public void ViewMergesOpenApi31SiblingsOverResolvedTarget()
+    {
+        var document = JsonNode.Parse("""
+            {
+              "components": {
+                "schemas": {
+                  "BaseText": {"type": "string", "maxLength": 100, "description": "base"}
+                }
+              }
+            }
+            """)!.AsObject();
+
+        var node = JsonNode.Parse("""{"$ref":"#/components/schemas/BaseText","maxLength":25,"description":"override"}""");
+        var resolved = Assert.IsType<ContractSchema>(ContractSchema.View(document, node));
+
+        Assert.Contains("string", resolved.Types);
+        Assert.Equal(25, resolved.Number("maxLength"));
+        Assert.Equal("override", resolved.Text("description"));
+
+        var typed = Assert.IsType<ContractSchema>(ContractSchema.View(document, JsonNode.Parse("""{"$ref":"#/components/schemas/BaseText","type":["string","null"]}""")));
+        Assert.Contains("null", typed.Types);
+    }
+
     private static ContractSchema ViewUnion(string keyword, string members) =>
         Assert.IsType<ContractSchema>(ContractSchema.View([], new JsonObject { [keyword] = JsonNode.Parse(members) }));
 }

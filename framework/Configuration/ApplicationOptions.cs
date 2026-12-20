@@ -104,7 +104,7 @@ public sealed class ApplicationOptions
         if (!smtp && !sendGrid)
             return new(name);
         var from = values.Get("MAIL_FROM_ADDRESS");
-        if (!MailAddress.TryCreate(from, out var address) || address.Address != from || !from.Contains('@', StringComparison.Ordinal))
+        if (!MailAddress.TryCreate(from, out var address) || address.Address != from)
             throw new InvalidDataException("MAIL_FROM_ADDRESS");
         return new(name)
         {

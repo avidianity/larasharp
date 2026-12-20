@@ -19,29 +19,64 @@ internal sealed record ContractSchema(JsonObject Value, string? Reference, IRead
             ? number
             : null;
 
-    /// <summary>Views a schema node, following one <c>$ref</c> and unwrapping <c>anyOf</c> or <c>oneOf</c> with <c>null</c>.</summary>
-    public static ContractSchema? View(JsonObject document, JsonNode? node)
-    {
-        if (node is not JsonObject schema)
-        {
-            return null;
-        }
+    /// <summary>Views a schema node, following <c>$ref</c> chains, merging OpenAPI 3.1 siblings, and unwrapping <c>anyOf</c> or <c>oneOf</c> with <c>null</c>.</summary>
+    public static ContractSchema? View(JsonObject document, JsonNode? node) =>
+        View(document, node, new HashSet<string>(StringComparer.Ordinal));
 
+    private static ContractSchema? View(JsonObject document, JsonNode? node, HashSet<string> visited) =>
+        node is JsonObject schema ? ViewObject(document, schema, visited) : null;
+
+    private static ContractSchema ViewObject(JsonObject document, JsonObject schema, HashSet<string> visited)
+    {
         if (schema["$ref"]?.GetValue<string>() is { } reference)
         {
-            var name = reference[(reference.LastIndexOf('/', StringComparison.Ordinal) + 1)..];
-            var target = document["components"]?["schemas"]?[name] as JsonObject ?? [];
-            return new ContractSchema(target, name, TypesOf(target));
+            return ViewReference(document, schema, reference, visited);
         }
 
         var members = (schema["anyOf"] ?? schema["oneOf"]) as JsonArray;
         var others = members?.Where(member => member?["type"]?.ToString() != "null").ToList() ?? [];
-        if (members is not null && members.Count > others.Count && others.Count == 1 && View(document, others[0]) is { } inner)
+        if (members is not null && members.Count > others.Count && others.Count == 1 && View(document, others[0], visited) is { } inner)
         {
             return inner with { Types = new HashSet<string>(inner.Types.Append("null"), StringComparer.Ordinal) };
         }
 
         return new ContractSchema(schema, null, TypesOf(schema));
+    }
+
+    private static ContractSchema ViewReference(JsonObject document, JsonObject schema, string reference, HashSet<string> visited)
+    {
+        var name = reference[(reference.LastIndexOf('/', StringComparison.Ordinal) + 1)..];
+        var baseSchema = visited.Add(name) && document["components"]?["schemas"]?[name] is JsonObject target
+            ? ViewObject(document, target, visited)
+            : new ContractSchema([], name, new HashSet<string>(StringComparer.Ordinal));
+
+        var merged = MergeSiblings(baseSchema.Value, schema);
+        var types = schema.ContainsKey("type") ? TypesOf(merged) : baseSchema.Types;
+        return new ContractSchema(merged, baseSchema.Reference ?? name, types);
+    }
+
+    private static JsonObject MergeSiblings(JsonObject target, JsonObject referenceNode)
+    {
+        if (referenceNode.Count <= 1)
+        {
+            return target;
+        }
+
+        var merged = new JsonObject();
+        foreach (var (key, value) in target)
+        {
+            merged[key] = value?.DeepClone();
+        }
+
+        foreach (var (key, value) in referenceNode)
+        {
+            if (key != "$ref")
+            {
+                merged[key] = value?.DeepClone();
+            }
+        }
+
+        return merged;
     }
 
     /// <summary>Returns the JSON request body schema of an operation.</summary>

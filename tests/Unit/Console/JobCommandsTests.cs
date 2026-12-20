@@ -170,6 +170,29 @@ public sealed class JobCommandsTests
         Assert.Equal(clock.Now().AddMinutes(10), retried.RetryUntil);
     }
 
+    [Fact]
+    public async Task RetryAllSkipsUnknownConnectionAndContinuesRemainingJobs()
+    {
+        var clock = new Clock();
+        var (queue, driver, failed) = CreateRetryHarness(clock);
+        var retired = CreateExpiringPayload(attempts: 1, retryUntil: null);
+        var valid = CreateExpiringPayload(attempts: 1, retryUntil: null);
+        await failed.LogAsync(new FailedJob(retired.Id, "retired", "default", retired, "boom", clock.Now()), Token);
+        await failed.LogAsync(new FailedJob(valid.Id, "fake", "default", valid, "boom", clock.Now()), Token);
+
+        var (exit, output, error) = await RunWithAsync(queue, (q, stdout, stderr) =>
+            JobCommands.RetryAsync(q, ["all"], stdout, stderr, Token));
+
+        Assert.Equal(1, exit);
+        Assert.Contains(retired.Id.ToString(), error, StringComparison.Ordinal);
+        Assert.Contains("retired", error, StringComparison.Ordinal);
+        Assert.Contains(valid.Id.ToString(), output, StringComparison.Ordinal);
+        var pushed = Assert.Single(driver.Payloads);
+        Assert.Equal(valid.Id, pushed.Id);
+        var remaining = Assert.Single(await failed.ListAsync(null, Token));
+        Assert.Equal(retired.Id, remaining.Id);
+    }
+
     private static async Task<(Clock Clock, QueueManager Queue, QueueFake Driver, JobPayload Payload)> CreateFailedExpiringAsync(
         DateTimeOffset? freezeAt, int attempts, DateTimeOffset? retryUntil)
     {

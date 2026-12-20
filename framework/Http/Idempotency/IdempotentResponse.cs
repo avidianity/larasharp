@@ -1,4 +1,5 @@
 using Larasharp.Framework.Http.Exceptions;
+using Microsoft.Extensions.Primitives;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -15,6 +16,10 @@ internal static class IdempotentResponse
         IdempotencyStore.Owner owner)
     {
         var original = context.Response.Body;
+        var originalHeaders = context.Response.Headers.ToDictionary(
+            pair => pair.Key,
+            pair => pair.Value,
+            StringComparer.OrdinalIgnoreCase);
         using var buffer = new MemoryStream();
         context.Response.Body = buffer;
         var frameworkError = false;
@@ -35,13 +40,25 @@ internal static class IdempotentResponse
                     throw;
                 }
                 buffer.SetLength(0);
-                context.Response.Headers.Clear();
+                RestoreHeaders(context.Response.Headers, originalHeaders);
                 frameworkError = true;
                 await context.RequestServices.GetRequiredService<ErrorRenderer>().WriteAsync(context, error).ConfigureAwait(false);
             }
             finally
             {
                 context.Response.Body = original;
+            }
+
+            if (context.Response.StatusCode == StatusCodes.Status415UnsupportedMediaType)
+            {
+                await store.ReleaseAsync(owner).ConfigureAwait(false);
+                settled = true;
+                if (buffer.Length > 0)
+                {
+                    await original.WriteAsync(buffer.ToArray(), context.RequestAborted).ConfigureAwait(false);
+                }
+
+                return;
             }
 
             var response = new StoredResponse(
@@ -87,5 +104,28 @@ internal static class IdempotentResponse
         }
 
         return context.Response.Body.WriteAsync(response.Body, context.RequestAborted).AsTask();
+    }
+
+    private static void RestoreHeaders(IHeaderDictionary headers, Dictionary<string, StringValues> snapshot)
+    {
+        foreach (var key in headers.Keys.ToList())
+        {
+            if (!snapshot.TryGetValue(key, out var original))
+            {
+                headers.Remove(key);
+            }
+            else if (headers[key] != original)
+            {
+                headers[key] = original;
+            }
+        }
+
+        foreach (var (key, value) in snapshot)
+        {
+            if (!headers.ContainsKey(key))
+            {
+                headers[key] = value;
+            }
+        }
     }
 }

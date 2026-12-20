@@ -103,7 +103,10 @@ public sealed class NotificationTests
         await notify.SendAsync(new Recipient("l") { Email = "l@example.test" }, new InvoiceReady { DueAt = Due }, Token).ConfigureAwait(true);
         var line = Assert.Single(logger.Lines);
         Assert.Contains(typeof(InvoiceReady).FullName!, line, StringComparison.Ordinal);
-        Assert.Contains(Notification.Mail, line, StringComparison.Ordinal);
+        Assert.Contains("via mail", line, StringComparison.Ordinal);
+        Assert.DoesNotContain("l@example.test", line, StringComparison.Ordinal);
+        Assert.DoesNotContain("Invoice ready", line, StringComparison.Ordinal);
+        Assert.DoesNotContain("Due 2026-12-20 10:00", line, StringComparison.Ordinal);
         Assert.Throws<ArgumentException>(() => NotificationTransports.Create("legacy", logger));
     });
 

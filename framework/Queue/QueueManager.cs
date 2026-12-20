@@ -146,12 +146,8 @@ public sealed class QueueManager
     {
         ArgumentNullException.ThrowIfNull(job);
         var now = Runtime.Time.GetUtcNow();
-        var timeout = job.Timeout;
-        if (timeout is { } limit && limit <= TimeSpan.Zero)
-            throw new ArgumentException("Job timeout must be positive.", nameof(job));
-        var seconds = Math.Ceiling(timeout?.TotalSeconds ?? 0);
-        if (seconds >= connection.RetryAfter.TotalSeconds || seconds > int.MaxValue)
-            throw new ArgumentException($"Job timeout must stay below retry_after ({connection.RetryAfter}).", nameof(job));
+        var timeout = ValidateJob(job, connection);
+        var backoff = BackoffSeconds(job.Backoff, nameof(job));
         var id = Guid.CreateVersion7(now);
         var name = JobRegistry.NameOf(job.GetType());
         _ = Runtime.Registry.Resolve(name);
@@ -162,13 +158,45 @@ public sealed class QueueManager
             Data = JobRegistry.Serialize(job),
             Queue = queue ?? connection.Queue,
             MaxTries = job.Tries,
-            Backoff = job.Backoff?.Select(delay => (int)delay.TotalSeconds).ToList(),
-            Timeout = timeout.HasValue ? (int)seconds : null,
+            Backoff = backoff,
+            Timeout = timeout,
             FailOnTimeout = job.FailOnTimeout,
             RetryUntil = deferRetryUntil ? null : job.RetryUntil(now, Runtime.Registry),
             Unique = job.UniqueId is { } unique ? new JobLock($"unique:{name}:{unique}", id.ToString(), job.UniqueFor) : null,
             CreatedAt = now,
         };
+    }
+
+    private static int? ValidateJob(Job job, QueueConnection connection)
+    {
+        if (job.Tries is { } tries)
+            ArgumentOutOfRangeException.ThrowIfNegative(tries, nameof(job));
+        if (job.UniqueId is not null)
+            ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(job.UniqueFor, TimeSpan.Zero, nameof(job));
+        if (job.Timeout is not { } limit)
+            return null;
+        if (limit <= TimeSpan.Zero)
+            throw new ArgumentException("Job timeout must be positive.", nameof(job));
+        var seconds = Math.Ceiling(limit.TotalSeconds);
+        if (seconds >= connection.RetryAfter.TotalSeconds || seconds > int.MaxValue)
+            throw new ArgumentException($"Job timeout must stay below retry_after ({connection.RetryAfter}).", nameof(job));
+        return (int)seconds;
+    }
+
+    private static List<int>? BackoffSeconds(IReadOnlyList<TimeSpan>? backoff, string paramName)
+    {
+        if (backoff is null)
+            return null;
+        var seconds = new List<int>(backoff.Count);
+        foreach (var delay in backoff)
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(delay, TimeSpan.Zero, paramName);
+            var rounded = Math.Ceiling(delay.TotalSeconds);
+            if (rounded > int.MaxValue)
+                throw new ArgumentOutOfRangeException(paramName, delay, "Job backoff delay is too large.");
+            seconds.Add((int)rounded);
+        }
+        return seconds;
     }
 
     internal async Task<bool> SendAsync(

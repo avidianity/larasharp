@@ -37,12 +37,35 @@ internal sealed class ValidationSchemaTransformer : IOpenApiSchemaTransformer
         schema.Required = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var rule in validator.CreateDescriptor().Rules)
         {
-            if (rule.PropertyName is { } name && schema.Properties?.TryGetValue(name, out var property) == true)
+            if (rule.PropertyName is { } name && ResolveTarget(schema, name) is var (owner, leaf, property))
             {
-                Apply(schema, name, property, rule);
+                Apply(owner, leaf, property, rule);
             }
         }
     }
+
+    private static (OpenApiSchema Owner, string Leaf, IOpenApiSchema Property)? ResolveTarget(OpenApiSchema root, string path)
+    {
+        var segments = path.Split('.');
+        var owner = root;
+        for (var i = 0; i < segments.Length - 1; i++)
+        {
+            if (owner.Properties is not { } current || !current.TryGetValue(segments[i], out var next) || UnwrapObject(next) is not { } nested)
+                return null;
+            owner = nested;
+        }
+
+        var leaf = segments[^1];
+        return owner.Properties is { } properties && properties.TryGetValue(leaf, out var property) ? (owner, leaf, property) : null;
+    }
+
+    private static OpenApiSchema? UnwrapObject(IOpenApiSchema schema) => schema switch
+    {
+        OpenApiSchemaReference reference => reference.Target as OpenApiSchema,
+        OpenApiSchema { Properties: not null } direct => direct,
+        OpenApiSchema direct => (direct.AnyOf ?? direct.OneOf)?.OfType<OpenApiSchema>().FirstOrDefault(item => item.Type != JsonSchemaType.Null),
+        _ => null,
+    };
 
     private static async Task UnwrapOptionalsAsync(OpenApiSchema schema, OpenApiSchemaTransformerContext context, CancellationToken cancellationToken)
     {
@@ -73,14 +96,22 @@ internal sealed class ValidationSchemaTransformer : IOpenApiSchemaTransformer
     {
         if (current is not OpenApiSchema container)
             return;
-        var (kind, elementType, elementInfo) = ContainerPatchElement(propertyType, info);
+        var (kind, elementType, elementInfo) = ContainerElement(propertyType, info);
         if (elementType is null)
             return;
-        var unwrapped = await UnwrappedSchemaAsync(elementType, FirstGenericArg(elementInfo), context, cancellationToken).ConfigureAwait(false);
-        if (kind == ContainerKind.Sequence)
-            container.Items = unwrapped;
-        else
-            container.AdditionalProperties = unwrapped;
+        if (PatchFieldType.ValueType(elementType) is { } inner)
+        {
+            var unwrapped = await UnwrappedSchemaAsync(inner, FirstGenericArg(elementInfo), context, cancellationToken).ConfigureAwait(false);
+            if (kind == ContainerKind.Sequence)
+                container.Items = unwrapped;
+            else
+                container.AdditionalProperties = unwrapped;
+            return;
+        }
+
+        var child = kind == ContainerKind.Sequence ? container.Items : container.AdditionalProperties;
+        if (child is not null)
+            await UnwrapContainerOptionalsAsync(child, elementType, elementInfo, context, cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task<OpenApiSchema> UnwrappedSchemaAsync(
@@ -89,35 +120,34 @@ internal sealed class ValidationSchemaTransformer : IOpenApiSchemaTransformer
         OpenApiSchemaTransformerContext context,
         CancellationToken cancellationToken)
     {
-        var replacement = await context.GetOrCreateSchemaAsync(inner, null, cancellationToken).ConfigureAwait(false);
-        var nullable = Nullable.GetUnderlyingType(inner) is not null || innerInfo?.ReadState == NullabilityState.Nullable;
+        var underlying = Nullable.GetUnderlyingType(inner);
+        var targetType = underlying ?? inner;
+        var replacement = await context.GetOrCreateSchemaAsync(targetType, null, cancellationToken).ConfigureAwait(false);
+        await UnwrapContainerOptionalsAsync(replacement, targetType, innerInfo, context, cancellationToken).ConfigureAwait(false);
+        var nullable = underlying is not null || innerInfo?.ReadState == NullabilityState.Nullable;
         return nullable ? MakeNullable(replacement) : replacement;
     }
 
-    private static (ContainerKind Kind, Type? Inner, NullabilityInfo? PatchInfo) ContainerPatchElement(Type type, NullabilityInfo? info)
+    private static (ContainerKind Kind, Type? Element, NullabilityInfo? ElementInfo) ContainerElement(Type type, NullabilityInfo? info)
     {
-        if (type.IsArray)
-        {
-            var inner = type.GetElementType() is { } item ? PatchFieldType.ValueType(item) : null;
-            return inner is null ? default : (ContainerKind.Sequence, inner, info?.ElementType);
-        }
-
-        return type.IsGenericType ? GenericPatchElement(type.GetGenericArguments(), info) : default;
-    }
-
-    private static (ContainerKind Kind, Type? Inner, NullabilityInfo? PatchInfo) GenericPatchElement(Type[] args, NullabilityInfo? info)
-    {
-        var (kind, index) = args.Length switch
-        {
-            1 => (ContainerKind.Sequence, 0),
-            2 => (ContainerKind.Dictionary, 1),
-            _ => (ContainerKind.None, -1),
-        };
-        if (index < 0 || PatchFieldType.ValueType(args[index]) is not { } inner)
+        if (type.IsArray && type.GetElementType() is { } item)
+            return (ContainerKind.Sequence, item, info?.ElementType);
+        if (type == typeof(string))
             return default;
-        var patchInfo = info is { GenericTypeArguments: var genericArgs } && genericArgs.Length == args.Length ? genericArgs[index] : null;
-        return (kind, inner, patchInfo);
+        if (FindInterface(type, typeof(IDictionary<,>), typeof(IReadOnlyDictionary<,>)) is { } dictionary)
+            return (ContainerKind.Dictionary, dictionary.GetGenericArguments()[1], GenericArgInfo(type, info, 1, 2));
+        if (FindInterface(type, typeof(IEnumerable<>)) is { } sequence)
+            return (ContainerKind.Sequence, sequence.GetGenericArguments()[0], GenericArgInfo(type, info, 0, 1));
+        return default;
     }
+
+    private static Type? FindInterface(Type type, params Type[] definitions) =>
+        type.IsInterface && type.IsGenericType && definitions.Contains(type.GetGenericTypeDefinition())
+            ? type
+            : type.GetInterfaces().FirstOrDefault(iface => iface.IsGenericType && definitions.Contains(iface.GetGenericTypeDefinition()));
+
+    private static NullabilityInfo? GenericArgInfo(Type type, NullabilityInfo? info, int index, int expectedArity) =>
+        type.IsGenericType && info is { GenericTypeArguments: var args } && args.Length == expectedArity ? args[index] : null;
 
     private static NullabilityInfo? FirstGenericArg(NullabilityInfo? info) =>
         info is { GenericTypeArguments.Length: > 0 } ? info.GenericTypeArguments[0] : null;
@@ -131,16 +161,17 @@ internal sealed class ValidationSchemaTransformer : IOpenApiSchemaTransformer
 
     private static OpenApiSchema MakeNullable(OpenApiSchema replacement)
     {
-        if (replacement.Type is { } type)
+        if (replacement.Enum is { Count: > 0 } || replacement.Type is null || replacement.Type.Value.HasFlag(JsonSchemaType.Object))
         {
-            replacement.Type = type | JsonSchemaType.Null;
-            return replacement;
+            return new OpenApiSchema
+            {
+                AnyOf = [replacement, new OpenApiSchema { Type = JsonSchemaType.Null }],
+            };
         }
 
-        return new OpenApiSchema
-        {
-            AnyOf = [replacement, new OpenApiSchema { Type = JsonSchemaType.Null }],
-        };
+        var copy = (OpenApiSchema)replacement.CreateShallowCopy();
+        copy.Type = replacement.Type.Value | JsonSchemaType.Null;
+        return copy;
     }
 
     private static void Apply(OpenApiSchema owner, string name, IOpenApiSchema property, IValidationRule rule)
@@ -151,7 +182,7 @@ internal sealed class ValidationSchemaTransformer : IOpenApiSchemaTransformer
             var (required, bounded) = Effects(rule, component);
             if (required)
             {
-                owner.Required!.Add(name);
+                (owner.Required ??= new SortedSet<string>(StringComparer.Ordinal)).Add(name);
             }
 
             if (bounded && target is OpenApiSchema schema)

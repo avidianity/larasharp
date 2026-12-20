@@ -35,9 +35,24 @@ public sealed class ProviderRegistry
 
     public void Attach(IServiceCollection services)
     {
+        ArgumentNullException.ThrowIfNull(services);
         if (sealedRegistry)
             throw new InvalidOperationException("Provider registration is closed.");
         sealedRegistry = true;
-        services.AddHostedService(provider => new ProviderStartup(provider, providers));
+        var descriptor = ServiceDescriptor.Singleton<IHostedService>(provider => new ProviderStartup(provider, providers));
+        var firstHostedService = -1;
+        for (var i = 0; i < services.Count; i++)
+        {
+            if (services[i].ServiceType == typeof(IHostedService))
+            {
+                firstHostedService = i;
+                break;
+            }
+        }
+
+        if (firstHostedService >= 0)
+            services.Insert(firstHostedService, descriptor);
+        else
+            services.Add(descriptor);
     }
 }

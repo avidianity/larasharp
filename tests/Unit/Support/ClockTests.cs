@@ -230,4 +230,41 @@ public sealed class ClockTests
         clock.Freeze(start);
         Assert.True(clock.PendingTimerCount <= 1);
     }
+
+    [Theory]
+    [InlineData(0x00)]
+    [InlineData(0xC0)]
+    public void EntityIdRejectsVersion7WithInvalidVariant(byte variantMask)
+    {
+        var bytes = Guid.CreateVersion7().ToByteArray(bigEndian: true);
+        bytes[8] = (byte)((bytes[8] & 0x0F) | variantMask);
+        var invalid = new Guid(bytes, bigEndian: true);
+        Assert.Equal(7, invalid.Version);
+        Assert.Throws<ArgumentException>(() => new EntityId<Actor>(invalid));
+    }
+
+    [Fact]
+    public async Task UnfrozenClockCreatesRealTimeTimerAndFrozenTimerValidatesUpperBoundAndSyncDispose()
+    {
+        var clock = new Clock();
+        var fired = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using (var realtime = clock.CreateTimer(_ => fired.TrySetResult(), null, TimeSpan.FromMilliseconds(10), Timeout.InfiniteTimeSpan))
+        {
+            await fired.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        }
+
+        clock.Freeze(DateTimeOffset.UnixEpoch);
+        var tooLarge = TimeSpan.FromMilliseconds((double)uint.MaxValue);
+        using var frozen = clock.CreateTimer(_ => { }, null, TimeSpan.FromSeconds(5), Timeout.InfiniteTimeSpan);
+        Assert.Throws<ArgumentOutOfRangeException>(() => frozen.Change(tooLarge, Timeout.InfiniteTimeSpan));
+        Assert.Throws<ArgumentOutOfRangeException>(() => frozen.Change(TimeSpan.FromSeconds(1), tooLarge));
+        frozen.Dispose();
+        Assert.Equal(0, clock.PendingTimerCount);
+        Assert.False(frozen.Change(TimeSpan.FromSeconds(1), Timeout.InfiniteTimeSpan));
+
+        var resumed = clock.CreateTimer(_ => { }, null, TimeSpan.FromMinutes(1), Timeout.InfiniteTimeSpan);
+        clock.Resume();
+        resumed.Dispose();
+        Assert.False(resumed.Change(TimeSpan.FromSeconds(1), Timeout.InfiniteTimeSpan));
+    }
 }

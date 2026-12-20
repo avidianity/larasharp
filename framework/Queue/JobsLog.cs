@@ -31,6 +31,6 @@ internal static partial class JobsLog
     [LoggerMessage(Level = LogLevel.Information, Message = "Skipped {Name} at {Minute}: {Reason}")]
     public static partial void Skipped(ILogger logger, string name, DateTimeOffset minute, string reason);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Notification {Notification} via {Channel} to {Route}: {Subject}\n{Body}")]
-    public static partial void Notification(ILogger logger, string notification, string channel, string route, string subject, string body);
+    [LoggerMessage(Level = LogLevel.Information, Message = "Notification {Notification} via {Channel}")]
+    public static partial void Notification(ILogger logger, string notification, string channel);
 }

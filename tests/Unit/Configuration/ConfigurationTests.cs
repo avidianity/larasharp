@@ -45,4 +45,16 @@ public sealed class ConfigurationTests
         File.Delete(path);
         Assert.Throws<FileNotFoundException>(() => ApplicationOptions.Load(path));
     }
+
+    [Theory]
+    [InlineData("FILESYSTEM_KEY=zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz", "FILESYSTEM_KEY")]
+    [InlineData("LOG_STACK=daily,daily", "LOG_STACK")]
+    [InlineData("LOG_STACK=daily,stack", "LOG_STACK")]
+    [InlineData("LOG_SLACK_WEBHOOK_URL=http://hooks.slack.com/services/team/channel/example", "LOG_SLACK_WEBHOOK_URL")]
+    public void RejectsInvalidFilesystemKeyLogStackAndNonHttpsSlackWebhook(string setting, string expectedKey)
+    {
+        using var fixture = new Fixture();
+        File.AppendAllText(fixture.PathName, $"\n{setting}\n");
+        Assert.Equal(expectedKey, Assert.Throws<InvalidDataException>(() => ApplicationOptions.Load(fixture.PathName)).Message);
+    }
 }

@@ -253,7 +253,16 @@ public static class JobCommands
     private static async Task<bool> RetryOneAsync(
         QueueManager queue, FailedJob job, TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
-        var connection = queue.Connection(job.Connection);
+        QueueConnection connection;
+        try
+        {
+            connection = queue.Connection(job.Connection);
+        }
+        catch (ArgumentException)
+        {
+            await Line(error, $"Unable to retry failed job with ID [{job.Id}] because queue connection [{job.Connection}] is not configured.", cancellationToken).ConfigureAwait(false);
+            return false;
+        }
         var payload = job.Payload with { Attempts = 0, RetryUntil = RefreshRetryUntil(queue, job.Payload) };
         if (!await queue.PushAsync(payload, connection, TimeSpan.Zero, cancellationToken).ConfigureAwait(false))
         {

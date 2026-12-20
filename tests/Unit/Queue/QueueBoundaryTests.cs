@@ -60,6 +60,69 @@ public sealed class QueueBoundaryTests
             queue.DispatchAsync(new SlowJob { Limit = TimeSpan.FromSeconds(seconds) }, Harness.Token)).ConfigureAwait(true);
     });
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-5)]
+    public Task RejectsNonPositiveUniqueForWhenUnique(int seconds) => Harness.QueueAsync(Harness.Memory, async (_, queue) =>
+    {
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>("job", () =>
+            queue.DispatchAsync(new ConfigurableJob { Key = "u", UniqueDuration = TimeSpan.FromSeconds(seconds) }, Harness.Token)).ConfigureAwait(true);
+        Assert.True(await queue.DispatchAsync(
+            new ConfigurableJob { UniqueDuration = TimeSpan.FromSeconds(seconds) }, Harness.Token).ConfigureAwait(true));
+    });
+
+    [Fact]
+    public Task RejectsNegativeTriesAndAllowsZeroForUnlimited() => Harness.QueueAsync(Harness.Memory, async (_, queue) =>
+    {
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>("job", () =>
+            queue.DispatchAsync(new ConfigurableJob { CustomTries = -1 }, Harness.Token)).ConfigureAwait(true);
+        Assert.True(await queue.DispatchAsync(new ConfigurableJob { CustomTries = 0 }, Harness.Token).ConfigureAwait(true));
+    });
+
+    [Fact]
+    public Task ValidatesAndRoundsUpBackoffDelays() => Harness.QueueAsync(Harness.Memory, async (_, queue) =>
+    {
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>("job", () =>
+            queue.DispatchAsync(new ConfigurableJob { CustomBackoff = [TimeSpan.FromMilliseconds(-1)] }, Harness.Token)).ConfigureAwait(true);
+
+        var payload = queue.Package(
+            new ConfigurableJob { CustomBackoff = [TimeSpan.Zero, TimeSpan.FromMilliseconds(250), TimeSpan.FromMilliseconds(1500)] },
+            queue.Connection(null),
+            null);
+        Assert.Equal([0, 1, 2], payload.Backoff);
+    });
+
+    [Fact]
+    public async Task UnlockAllThrowsAggregateExceptionWhenMultipleUnlocksFail()
+    {
+        var time = new Clock();
+        var inner = new MemoryAtomicStore(time);
+        var atomics = new DelegatingAtomicStore(inner)
+        {
+            OnUnlock = key => key.StartsWith("fail:", StringComparison.Ordinal)
+                ? throw new IOException($"unlock failed for {key}")
+                : Task.CompletedTask,
+        };
+        var queue = new QueueManager(new QueueSetup
+        {
+            Connections = [new QueueConnection("main", new FakeQueueDriver())],
+            Default = "main",
+            Registry = JobDiscovery.Discover(typeof(Harness).Assembly),
+            Time = time,
+            Atomics = atomics,
+        });
+        var first = new JobLock("fail:one", "owner-1", TimeSpan.FromMinutes(5));
+        var healthy = new JobLock("ok:two", "owner-2", TimeSpan.FromMinutes(5));
+        var second = new JobLock("fail:three", "owner-3", TimeSpan.FromMinutes(5));
+        Assert.True(await inner.LockAsync(healthy.Key, healthy.Owner, healthy.Ttl, Harness.Token).ConfigureAwait(true));
+
+        var error = await Assert.ThrowsAsync<AggregateException>(() =>
+            queue.UnlockAllAsync(Harness.Token, first, healthy, second)).ConfigureAwait(true);
+        Assert.Equal(2, error.InnerExceptions.Count);
+        Assert.All(error.InnerExceptions, innerError => Assert.IsType<IOException>(innerError));
+        Assert.True(await inner.LockAsync(healthy.Key, "other", TimeSpan.FromMinutes(5), Harness.Token).ConfigureAwait(true));
+    }
+
     [Fact]
     public async Task ReleasesUniqueAndOverlapLocksWhenSyncScopeOrDeserializationFails()
     {
@@ -300,5 +363,26 @@ public sealed class QueueBoundaryTests
             Journals.Of(context).Add($"cancelled:{context.Attempts}");
             throw new TaskCanceledException("downstream cancelled");
         }
+    }
+
+    private sealed class ConfigurableJob : Job
+    {
+        public int? CustomTries { get; init; }
+
+        public IReadOnlyList<TimeSpan>? CustomBackoff { get; init; }
+
+        public string? Key { get; init; }
+
+        public TimeSpan UniqueDuration { get; init; } = TimeSpan.FromMinutes(1);
+
+        protected internal override int? Tries => CustomTries;
+
+        protected internal override IReadOnlyList<TimeSpan>? Backoff => CustomBackoff;
+
+        protected internal override string? UniqueId => Key;
+
+        protected internal override TimeSpan UniqueFor => UniqueDuration;
+
+        public override Task HandleAsync(JobContext context, CancellationToken cancellationToken) => Task.CompletedTask;
     }
 }

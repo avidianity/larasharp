@@ -14,6 +14,14 @@ namespace Larasharp.Tests.Unit.Validation;
 public sealed class PatchFieldTests
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    private static readonly JsonSerializerOptions AnimalJsonOptions = CreateAnimalJsonOptions();
+
+    private static JsonSerializerOptions CreateAnimalJsonOptions()
+    {
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        options.Converters.Add(new BaseAnimalConverter());
+        return options;
+    }
 
     [Fact]
     public void NullJsonValueDeserializesForNullablePatchFields()
@@ -78,10 +86,29 @@ public sealed class PatchFieldTests
     public void FieldNameHandlesUnaryAndNullExpressions()
     {
         Expression<Func<UpdateWidget, object?>> boxed = widget => widget.Quantity;
+        Expression<Func<UpdateWidget, object?>> boxedValue = widget => widget.Quantity.Value;
         var member = typeof(UpdateWidget).GetProperty(nameof(UpdateWidget.Quantity));
+        var valueMember = typeof(PatchField<int>).GetProperty(nameof(PatchField<int>.Value));
+        Expression<Func<NullablePatchPayload, int>> nullablePatchValue = payload => payload.Number.Value!.Value;
+        Expression<Func<NullableHolder, int>> nullableValue = holder => holder.Count!.Value;
 
         Assert.Equal("quantity", ValidationSetup.FieldName(member, boxed));
+        Assert.Equal("quantity", ValidationSetup.FieldName(valueMember, boxedValue));
         Assert.Null(ValidationSetup.FieldName(null, boxed));
+        Assert.Equal("number", ValidationSetup.FieldName(null, nullablePatchValue));
+        Assert.Equal("count", ValidationSetup.FieldName(null, nullableValue));
+        Assert.Equal(1, new NullableHolder(1).Count);
+    }
+
+    [Fact]
+    public void PatchFieldDeserializesWithBaseTypeConverter()
+    {
+        var payload = JsonSerializer.Deserialize<AnimalPatch>("""{"pet":"rex"}""", AnimalJsonOptions);
+
+        Assert.NotNull(payload);
+        Assert.True(payload.Pet.IsSet);
+        Assert.Equal("rex", payload.Pet.Value?.Name);
+        Assert.Equal("rex", new AnimalPatch(new PatchField<Dog>(new Dog("rex"))).Pet.Value?.Name);
     }
 
     [Fact]
@@ -91,6 +118,15 @@ public sealed class PatchFieldTests
         var context = new ValidationContext<NullablePatchPayload>(new NullablePatchPayload(default, default, default, default));
 
         Assert.True(validator.IsValid(context, null));
+    }
+
+    [Fact]
+    public void MaxItemsValidatorRejectsNegativeAndHandlesIntMaxValue()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => new MaxItemsValidator<NullablePatchPayload, string[]?>(-1));
+        var validator = new MaxItemsValidator<NullablePatchPayload, string[]?>(int.MaxValue);
+        var context = new ValidationContext<NullablePatchPayload>(new NullablePatchPayload(default, default, default, default));
+        Assert.True(validator.IsValid(context, ["a"]));
     }
 
     [Fact]
@@ -234,4 +270,23 @@ public sealed class PatchFieldTests
         PatchField<string[]?> Tags,
         PatchField<WidgetPart?> Part,
         PatchField<string?> Notes);
+
+    private sealed record NullableHolder(int? Count);
+
+    private abstract record Animal(string Name);
+
+    private sealed record Dog(string Name) : Animal(Name);
+
+    private sealed record AnimalPatch(PatchField<Dog> Pet);
+
+    private sealed class BaseAnimalConverter : System.Text.Json.Serialization.JsonConverter<Animal>
+    {
+        public override bool CanConvert(Type typeToConvert) => typeof(Animal).IsAssignableFrom(typeToConvert);
+
+        public override Animal Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+            new Dog(reader.GetString() ?? "");
+
+        public override void Write(Utf8JsonWriter writer, Animal value, JsonSerializerOptions options) =>
+            writer.WriteStringValue(value.Name);
+    }
 }

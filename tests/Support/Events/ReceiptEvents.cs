@@ -9,6 +9,7 @@ internal static class ReceiptEvents
 {
     internal interface IReceipt { int Id { get; } }
     internal sealed record Ticket(int Id) : IReceipt;
+    internal readonly record struct StructReceipt(int Id) : IReceipt;
     [InlineEvent]
     internal sealed record PrivateTicket(int Id) : IReceipt;
     internal sealed record Receipt(int Id) : IReceipt;

@@ -24,7 +24,14 @@ internal sealed class PatchFieldConverterFactory : JsonConverterFactory
                     : throw new JsonException($"The JSON value could not be converted to {typeof(T)}.");
             }
 
-            return new(((JsonConverter<T>)options.GetConverter(typeof(T))).Read(ref reader, typeof(T), options));
+            try
+            {
+                return new(JsonSerializer.Deserialize<T>(ref reader, options));
+            }
+            catch (JsonException error) when (error.Path is null or "$")
+            {
+                throw new JsonException(error.Message, error);
+            }
         }
 
         public override void Write(Utf8JsonWriter writer, PatchField<T> value, JsonSerializerOptions options) =>

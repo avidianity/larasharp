@@ -188,6 +188,61 @@ public sealed class EventDeferralTests
             Assert.Contains("email:31", harness.Journal.Entries);
         });
 
+    [Fact]
+    public Task DiscoversAndDispatchesStructEventsInlineAndQueued() =>
+        Harness.RunAsync(Harness.Memory, async harness =>
+        {
+            var registry = JobDiscovery.Discover(typeof(EventDeferralTests).Assembly);
+            Assert.Equal(typeof(StructReceipt), registry.Resolve(JobRegistry.NameOf(typeof(StructReceipt))));
+
+            harness.Register(typeof(InlineReceipt), new InlineReceipt(harness.Journal));
+            harness.Register(typeof(QueuedReceipt), new QueuedReceipt(harness.Journal));
+            var queue = harness.Manager(new FakeQueueDriver());
+            var events = new EventDispatcher(queue);
+
+            await events.DispatchAsync(new StructReceipt(41), Token).ConfigureAwait(true);
+            Assert.Equal(["inline:41"], harness.Journal.Entries);
+
+            var worker = new Larasharp.Framework.Queue.Workers.Worker(queue, new Larasharp.Framework.Queue.Workers.WorkerOptions());
+            Assert.Equal(Larasharp.Framework.Queue.Workers.JobOutcome.Succeeded, await worker.RunNextAsync(Token).ConfigureAwait(true));
+            Assert.Equal(["inline:41", "queued:41"], harness.Journal.Entries);
+        });
+
+    [Fact]
+    public Task DeferAsyncRejectsNullEventTypes() =>
+        Harness.RunAsync(Harness.Memory, async harness =>
+        {
+            var events = Dispatcher(harness);
+            await Assert.ThrowsAsync<ArgumentException>("events", () =>
+                events.DeferAsync(() => Task.CompletedTask, Token, typeof(OrderShipped), null!)).ConfigureAwait(true);
+            await Assert.ThrowsAsync<ArgumentException>("events", () =>
+                events.DeferAsync(() => Task.FromResult(1), Token, [null!])).ConfigureAwait(true);
+            await Assert.ThrowsAsync<ArgumentNullException>("events", () =>
+                events.DeferAsync(() => Task.FromResult(1), Token, (Type[])null!)).ConfigureAwait(true);
+        });
+
+    [Fact]
+    public async Task DispatchFailsEagerlyForUnregisteredQueuedEventAndContract()
+    {
+        await AssertRejectedAsync([typeof(QueuedListenerJob), typeof(QueuedReceipt), typeof(IReceipt)], 51).ConfigureAwait(true);
+        await AssertRejectedAsync([typeof(QueuedListenerJob), typeof(QueuedReceipt), typeof(Ticket)], 52).ConfigureAwait(true);
+
+        static async Task AssertRejectedAsync(Type[] registered, int id)
+        {
+            var queue = new QueueManager(new QueueSetup
+            {
+                Connections = [new QueueConnection("main", new FakeQueueDriver())],
+                Default = "main",
+                Registry = new JobRegistry().Add(registered),
+                Atomics = new Larasharp.Framework.Queue.Locks.MemoryAtomicStore(new Larasharp.Framework.Support.Clock()),
+            });
+            var dispatcher = new EventDispatcher(queue);
+            await Assert.ThrowsAsync<KeyNotFoundException>(() =>
+                dispatcher.DispatchAsync(new Ticket(id), Token)).ConfigureAwait(true);
+            Assert.Equal(0, await queue.SizeAsync(null, null, Token).ConfigureAwait(true));
+        }
+    }
+
     private static EventDispatcher Dispatcher(Harness harness)
     {
         harness.Register(typeof(AuditShipment), new AuditShipment(harness.Journal));

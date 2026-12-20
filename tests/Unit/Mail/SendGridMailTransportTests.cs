@@ -91,6 +91,25 @@ public sealed class SendGridMailTransportTests
         Assert.Equal("SendGrid request timed out.", error.Message);
     }
 
+    [Fact]
+    public async Task ValidatesConstructorArgumentsAndRecipientBeforeSending()
+    {
+        using var handler = new Handler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.Accepted)));
+        using var client = new HttpClient(handler);
+        var key = new Secret("test-key");
+
+        Assert.Throws<ArgumentNullException>(() => new SendGridMailTransport(null!, key, "sales@example.test"));
+        Assert.Throws<ArgumentNullException>(() => new SendGridMailTransport(client, null!, "sales@example.test"));
+        Assert.Throws<ArgumentNullException>(() => new SendGridMailTransport(client, key, null!));
+        Assert.Throws<ArgumentException>(() => new SendGridMailTransport(client, key, "   "));
+
+        var transport = Transport(client);
+        await Assert.ThrowsAsync<ArgumentNullException>(() => transport.SendAsync(new Email(null!, "Subject", "Body"), Token));
+        await Assert.ThrowsAsync<ArgumentException>(() => transport.SendAsync(new Email("   ", "Subject", "Body"), Token));
+        await Assert.ThrowsAsync<ArgumentException>(() => transport.SendAsync(new Email("not-an-email", "Subject", "Body"), Token));
+        Assert.Equal(0, handler.Calls);
+    }
+
     private static async Task<TException> SendFailureAsync<TException>(Exception thrown)
         where TException : Exception
     {

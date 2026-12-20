@@ -23,6 +23,11 @@ internal sealed class ErrorRenderer(
             return false;
         }
 
+        if (exception is OperationCanceledException && httpContext.RequestAborted.IsCancellationRequested)
+        {
+            return true;
+        }
+
         await WriteAsync(httpContext, exception).ConfigureAwait(false);
         return true;
     }

@@ -33,6 +33,12 @@ internal sealed class Command
     internal string Description { get; }
     internal Func<Arguments, TextWriter, Task> Handle { get; }
 
+    internal bool TakesValue(string token) =>
+        token.StartsWith("--", StringComparison.Ordinal)
+        && !token.Contains('=', StringComparison.Ordinal)
+        && options.TryGetValue(token[2..], out var option)
+        && !option.Flag;
+
     internal Arguments Parse(IEnumerable<string> tokens)
     {
         var result = new Arguments();

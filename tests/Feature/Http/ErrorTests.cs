@@ -256,6 +256,26 @@ public sealed class ErrorTests
     }
 
     [Fact]
+    public async Task TryHandleReturnsTrueWithoutLoggingWhenClientDisconnects()
+    {
+        using var logs = new LogCapture();
+        await using var app = TestApi.Create(Widgets.Setup(services: services =>
+            services.AddSingleton<ILoggerProvider>(logs)));
+        var renderer = app.Service<ErrorRenderer>();
+        using var aborted = new CancellationTokenSource();
+        await aborted.CancelAsync();
+        var body = new MemoryStream();
+        var context = new DefaultHttpContext { RequestAborted = aborted.Token };
+        context.Response.Body = body;
+
+        var handled = await renderer.TryHandleAsync(context, new OperationCanceledException(aborted.Token), TestApi.Cancellation);
+
+        Assert.True(handled);
+        Assert.Empty(logs.Errors);
+        Assert.Equal(0, body.Length);
+    }
+
+    [Fact]
     public async Task ZeroErrorReportWindowReportsEveryServerErrorAndSweeps()
     {
         var time = new ManualTime();

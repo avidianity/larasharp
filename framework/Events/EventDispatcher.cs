@@ -84,6 +84,8 @@ public sealed class EventDispatcher : IEventDispatcher
     {
         ArgumentNullException.ThrowIfNull(work);
         ArgumentNullException.ThrowIfNull(events);
+        if (events.Any(type => type is null))
+            throw new ArgumentException("Event types must not contain null elements.", nameof(events));
         var previous = deferral.Value;
         var scope = new Deferral(events, previous);
         deferral.Value = scope;
@@ -106,10 +108,17 @@ public sealed class EventDispatcher : IEventDispatcher
             .OrderByDescending(entry => entry.Event == concrete)
             .DistinctBy(entry => entry.Listener)];
 
-    private static void Validate(ListenerEntry[] entries, Type concrete)
+    private void Validate(ListenerEntry[] entries, Type concrete)
     {
         if (concrete.IsDefined(typeof(InlineEventAttribute), true) && entries.Any(entry => entry.Queued))
             throw new InvalidOperationException($"Cannot queue a listener for {concrete.Name}.");
+        foreach (var entry in entries)
+        {
+            if (!entry.Queued)
+                continue;
+            _ = queue.Runtime.Registry.Resolve(JobRegistry.NameOf(concrete));
+            _ = queue.Runtime.Registry.Resolve(JobRegistry.NameOf(entry.Event));
+        }
     }
 
     private async Task DeliverAllAsync(ListenerEntry[] entries, object value, CancellationToken cancellationToken)

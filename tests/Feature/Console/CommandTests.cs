@@ -253,6 +253,34 @@ public sealed class CommandTests : IDisposable
     }
 
     [Fact]
+    public async Task HelpTokenAsOptionValueIsConsumedInsteadOfPrintingHelp()
+    {
+        var line = CommandRegistry.Create(root.FullName);
+        line.Register("echo {--prefix=} {--dry}", "Echo prefix", (args, writer) =>
+            writer.WriteAsync(args.Get("prefix") ?? ""));
+
+        Assert.Equal(0, await line.RunAsync(["echo", "--prefix", "-h"], output, error));
+        Assert.Equal("-h", output.ToString());
+        Assert.Empty(error.ToString());
+
+        output.GetStringBuilder().Clear();
+        Assert.Equal(1, await line.RunAsync(["echo", "--prefix", "--help"], output, error));
+        Assert.Empty(output.ToString());
+        Assert.NotEmpty(error.ToString());
+
+        output.GetStringBuilder().Clear();
+        error.GetStringBuilder().Clear();
+        Assert.Equal(0, await line.RunAsync(["echo", "--dry", "-h"], output, error));
+        Assert.Contains("Echo prefix", output.ToString(), StringComparison.Ordinal);
+        Assert.Empty(error.ToString());
+
+        output.GetStringBuilder().Clear();
+        Assert.Equal(0, await line.RunAsync(["echo", "--prefix", "ok", "--help"], output, error));
+        Assert.Contains("Echo prefix", output.ToString(), StringComparison.Ordinal);
+        Assert.Empty(error.ToString());
+    }
+
+    [Fact]
     public async Task GeneratorRejectsDirectoryAndSymlinkCollisionsAndRollsBackOnWriteFailure()
     {
         var line = CommandRegistry.Create(root.FullName);

@@ -20,6 +20,11 @@ public sealed class LogTransportTests
         Assert.Empty(logger.Lines);
         await transport.SendAsync(mail with { Channel = Notification.Text, Route = "1234" }, token);
         Assert.Equal(new Email(mail.Route, mail.Subject, mail.Body), Assert.Single(mailer.Sent));
-        Assert.Contains(Notification.Text, Assert.Single(logger.Lines), StringComparison.Ordinal);
+        var line = Assert.Single(logger.Lines);
+        Assert.Contains(mail.Notification, line, StringComparison.Ordinal);
+        Assert.Contains(Notification.Text, line, StringComparison.Ordinal);
+        Assert.DoesNotContain("1234", line, StringComparison.Ordinal);
+        Assert.DoesNotContain(mail.Subject, line, StringComparison.Ordinal);
+        Assert.DoesNotContain(mail.Body, line, StringComparison.Ordinal);
     }
 }

@@ -162,22 +162,13 @@ public sealed class ReplayTests
         await using var app = TestApi.Create();
         var store = app.Service<IdempotencyStore>();
         var token = TestApi.Cancellation;
-        var owner = Assert.IsType<IdempotencyStore.Owner>(await store.ClaimAsync("partial-crash", "body", token));
-
-        using var firstBody = new MemoryStream();
-        var firstContext = new DefaultHttpContext
-        {
-            RequestServices = app.Services,
-            TraceIdentifier = "trace-first",
-        };
-        firstContext.Response.Body = firstBody;
-        await IdempotentResponse.RunAsync(firstContext, async ctx =>
+        var (_, firstBody) = await RunCapturedIdempotentErrorAsync(app, store, "partial-crash", "trace-first", null, async ctx =>
         {
             await ctx.Response.Body.WriteAsync("partial"u8.ToArray(), token).ConfigureAwait(false);
             throw new InvalidOperationException("mid-stream failure");
-        }, store, owner);
-
-        await AssertServerErrorAsync(firstBody, "trace-first", token);
+        }, token);
+        await using (firstBody)
+            await AssertServerErrorAsync(firstBody, "trace-first", token);
 
         var replayed = Assert.IsType<IdempotencyStore.Replay>(await store.ClaimAsync("partial-crash", "body", token));
         using var replayBody = new MemoryStream();
@@ -185,6 +176,89 @@ public sealed class ReplayTests
         replayContext.Response.Body = replayBody;
         await IdempotentResponse.WriteAsync(replayContext, replayed.Response, replayed: true);
         await AssertServerErrorAsync(replayBody, "trace-replay", token);
+    }
+
+    [Fact]
+    public async Task DifferentContentTypeWithSameBodyAndKeyIsRejectedAsMismatch()
+    {
+        await using var app = TestApi.Create();
+        using var client = await app.StartClientAsync();
+
+        using var first = await client.SendJsonAsync(HttpMethod.Post, "/v1/test-unavailable", "{}", "ct-key");
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, first.StatusCode);
+
+        using var secondRequest = new HttpRequestMessage(HttpMethod.Post, "/v1/test-unavailable")
+        {
+            Content = new StringContent("{}", System.Text.Encoding.UTF8, "text/plain"),
+        };
+        secondRequest.Headers.Add(IdempotencyMiddleware.Header, "ct-key");
+        using var second = await client.SendAsync(secondRequest, TestApi.Cancellation);
+
+        Assert.Equal(HttpStatusCode.Conflict, second.StatusCode);
+        Assert.Equal(IdempotencyMiddleware.KeyReusedCode, (await TestApi.ReadAsync(second))["code"]?.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task UnsupportedMediaTypeReleasesIdempotencyClaim()
+    {
+        await using var app = TestApi.Create();
+        using var client = await app.StartClientAsync();
+
+        using var badRequest = new HttpRequestMessage(HttpMethod.Post, "/v1/test-charges")
+        {
+            Content = new StringContent("""{"amount":10}""", System.Text.Encoding.UTF8, "text/plain"),
+        };
+        badRequest.Headers.Add(IdempotencyMiddleware.Header, "ct-415");
+        using var rejected = await client.SendAsync(badRequest, TestApi.Cancellation);
+        Assert.Equal(HttpStatusCode.UnsupportedMediaType, rejected.StatusCode);
+
+        using var retry = await client.SendJsonAsync(HttpMethod.Post, "/v1/test-charges", """{"amount":10}""", "ct-415");
+        Assert.Equal(HttpStatusCode.BadGateway, retry.StatusCode);
+        Assert.False(retry.Headers.Contains(IdempotencyMiddleware.ReplayedHeader));
+    }
+
+    [Fact]
+    public async Task ExceptionPreservesOuterMiddlewareHeadersWhileClearingHandlerHeaders()
+    {
+        await using var app = TestApi.Create();
+        var store = app.Service<IdempotencyStore>();
+        var token = TestApi.Cancellation;
+        var (context, body) = await RunCapturedIdempotentErrorAsync(
+            app,
+            store,
+            "outer-headers",
+            "trace-outer",
+            ctx => ctx.Response.Headers["Access-Control-Allow-Origin"] = "https://example.com",
+            ctx =>
+            {
+                ctx.Response.Headers["X-Handler-Temp"] = "leak";
+                throw new InvalidOperationException("boom");
+            },
+            token);
+        await using (body)
+        {
+            Assert.Equal("https://example.com", context.Response.Headers["Access-Control-Allow-Origin"].ToString());
+            Assert.False(context.Response.Headers.ContainsKey("X-Handler-Temp"));
+            await AssertServerErrorAsync(body, "trace-outer", token);
+        }
+    }
+
+    private static async Task<(DefaultHttpContext Context, MemoryStream Body)> RunCapturedIdempotentErrorAsync(
+        WebApplication app,
+        IdempotencyStore store,
+        string key,
+        string traceId,
+        Action<HttpContext>? prepare,
+        RequestDelegate next,
+        CancellationToken token)
+    {
+        var owner = Assert.IsType<IdempotencyStore.Owner>(await store.ClaimAsync(key, "body", token).ConfigureAwait(false));
+        var body = new MemoryStream();
+        var context = new DefaultHttpContext { RequestServices = app.Services, TraceIdentifier = traceId };
+        context.Response.Body = body;
+        prepare?.Invoke(context);
+        await IdempotentResponse.RunAsync(context, next, store, owner).ConfigureAwait(false);
+        return (context, body);
     }
 
     private static async Task AssertServerErrorAsync(MemoryStream body, string expectedTrace, CancellationToken token)

@@ -74,6 +74,28 @@ public sealed class ExportTests
         Assert.Equal(2, calls);
     }
 
+    [Fact]
+    public void DisabledTelemetryDoesNotInitializeOtlpLogExporterUntilRequested()
+    {
+        var calls = 0;
+        var options = new TelemetryOptions(false, new Uri("http://127.0.0.1:4317"));
+        using (var telemetry = new TelemetryProvider(options, _ => calls++))
+        {
+            Assert.Equal(0, calls);
+        }
+        Assert.Equal(0, calls);
+
+        using (var telemetry = new TelemetryProvider(options, _ => calls++))
+        {
+            Assert.Equal(0, calls);
+            Assert.NotNull(telemetry.Logger);
+            Assert.Equal(1, calls);
+        }
+
+        using var defaults = new TelemetryProvider(options);
+        Assert.NotNull(defaults.Logger);
+    }
+
     private static bool HasForbiddenDenial(byte[] packet)
     {
         // OTLP Sum data points encode integer attributes as AnyValue.int_value.

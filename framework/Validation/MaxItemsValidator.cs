@@ -6,12 +6,18 @@ using FluentValidation.Validators;
 namespace Larasharp.Framework.Validation;
 
 /// <summary>Fails when a collection holds more than a fixed number of items.</summary>
-internal sealed class MaxItemsValidator<T, TCollection>(int max) : PropertyValidator<T, TCollection>, IMaxItemsValidator
+internal sealed class MaxItemsValidator<T, TCollection> : PropertyValidator<T, TCollection>, IMaxItemsValidator
     where TCollection : IEnumerable?
 {
+    public MaxItemsValidator(int max)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(max);
+        Max = max;
+    }
+
     public override string Name => "MaxItemsValidator";
 
-    public int Max { get; } = max;
+    public int Max { get; }
 
     public override bool IsValid(ValidationContext<T> context, TCollection value)
     {
@@ -21,9 +27,19 @@ internal sealed class MaxItemsValidator<T, TCollection>(int max) : PropertyValid
             return true;
         }
 
-        var count = value.Cast<object?>().Take(Max + 1).Count();
         context.MessageFormatter.AppendArgument("MaxItems", Max);
-        return count <= Max;
+        var count = 0;
+        foreach (var _ in value)
+        {
+            if (count == Max)
+            {
+                return false;
+            }
+
+            count++;
+        }
+
+        return true;
     }
 
     protected override string GetDefaultMessageTemplate(string errorCode) => Localized(errorCode, Name);

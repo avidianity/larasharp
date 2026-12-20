@@ -225,6 +225,39 @@ public sealed class BatchDispatchTests
             Assert.Contains("failed:boom:boom broke", harness.Journal.Entries);
         }, database: true);
 
+    [Trait("Category", "Integration")]
+    [Fact]
+    public Task AutoCancelledBatchSetsFinishedAtWhileOtherJobsRemainPending() =>
+        Harness.QueueAsync(Harness.Database, async (harness, queue) =>
+        {
+            var batchId = await queue.BatchAsync(new BatchDispatch(
+                "auto-cancel",
+                [new FlakyJob { Name = "boom", MaxTries = 1, SucceedOnAttempt = 99 }, new RecordJob { Name = "later" }])
+            {
+                AllowFailures = false,
+                Catch = new RecordJob { Name = "catch" },
+                Finally = new RecordJob { Name = "finally" },
+            }, new DispatchOptions(), Token).ConfigureAwait(true);
+            var worker = new Worker(queue, new WorkerOptions());
+
+            Assert.Equal(JobOutcome.Failed, await worker.RunNextAsync(Token).ConfigureAwait(true));
+            var afterFailure = await queue.Batches!.FindAsync(batchId, Token).ConfigureAwait(true);
+            Assert.NotNull(afterFailure);
+            Assert.NotNull(afterFailure.CancelledAt);
+            Assert.NotNull(afterFailure.FinishedAt);
+            Assert.Equal(2, afterFailure.PendingJobs);
+            Assert.Equal(1, afterFailure.FailedJobs);
+            Assert.DoesNotContain("finally:1", harness.Journal.Entries);
+
+            Assert.Equal([JobOutcome.Succeeded, JobOutcome.Succeeded, JobOutcome.Succeeded],
+                await Harness.StepsAsync(worker, 3).ConfigureAwait(true));
+            Assert.Equal(1, harness.Journal.Entries.Count(entry => entry == "catch:1"));
+            Assert.Equal(1, harness.Journal.Entries.Count(entry => entry == "finally:1"));
+
+            var pruned = await queue.Batches.PruneAsync(afterFailure.FinishedAt.Value.AddSeconds(1), Token).ConfigureAwait(true);
+            Assert.Equal(1, pruned);
+        });
+
     private static BatchDispatch CreateRetryableBatch(string name) =>
         new(name, [new FlakyJob { Name = "flaky", MaxTries = 1, SucceedOnAttempt = 2 }, new RecordJob { Name = "ok" }])
         {

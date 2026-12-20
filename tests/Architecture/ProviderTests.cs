@@ -107,4 +107,46 @@ public sealed class ProviderTests
             throw new InvalidDataException();
         }
     }
+
+    [Fact]
+    public async Task ProviderBootCompletesBeforeProviderHostedLifecycleServiceStarts()
+    {
+        var log = new List<string>();
+        var builder = Host.CreateApplicationBuilder();
+        var registry = new ProviderRegistry();
+        registry.Register(builder.Services, new LifecycleProvider(log));
+        registry.Attach(builder.Services);
+        using var host = builder.Build();
+        var token = TestContext.Current.CancellationToken;
+        await host.StartAsync(token);
+        Assert.Equal(["boot", "starting"], log);
+        await host.StopAsync(token);
+    }
+
+    private sealed class LifecycleProvider(List<string> log) : IServiceProviderModule
+    {
+        public void Register(IServiceCollection services) =>
+            services.AddHostedService(_ => new RecordingLifecycleService(log));
+
+        public Task BootAsync(IServiceProvider services, CancellationToken cancellationToken)
+        {
+            log.Add("boot");
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class RecordingLifecycleService(List<string> log) : IHostedLifecycleService
+    {
+        public Task StartingAsync(CancellationToken cancellationToken)
+        {
+            log.Add("starting");
+            return Task.CompletedTask;
+        }
+
+        public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task StartedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task StoppingAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task StoppedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+    }
 }

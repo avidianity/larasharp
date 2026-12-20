@@ -64,9 +64,28 @@ public sealed class CommandRegistry
 
         var command = Find(args[0]);
         var tokens = args.Skip(1);
-        if (tokens.TakeWhile(token => token != "--").Any(IsHelp))
+        if (HasHelp(command, tokens))
             return Show(command.Name, output);
         return command.Handle(command.Parse(tokens), output);
+    }
+
+    private static bool HasHelp(Command command, IEnumerable<string> tokens)
+    {
+        var expectValue = false;
+        foreach (var token in tokens)
+        {
+            if (expectValue)
+            {
+                expectValue = false;
+                continue;
+            }
+            if (token == "--")
+                return false;
+            if (IsHelp(token))
+                return true;
+            expectValue = command.TakesValue(token);
+        }
+        return false;
     }
 
     private static bool IsHelp(string token) => token is "-h" or "--help";

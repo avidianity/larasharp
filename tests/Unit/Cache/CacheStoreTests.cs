@@ -26,6 +26,24 @@ public sealed class CacheStoreTests
     }
 
     [Fact]
+    public async Task RejectsSubMillisecondTtlRegardlessOfClockPhase()
+    {
+        var driver = new SpyCacheDriver("cached");
+        var cache = new CacheStore(driver, "unit", () => DateTimeOffset.UnixEpoch.AddTicks(9000));
+        var subMillisecond = TimeSpan.FromTicks(2000);
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>("ttl", () => cache.PutAsync("key", "value", subMillisecond));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>("ttl", () => cache.AddAsync("key", "value", subMillisecond));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>("ttl", () => cache.IncrementAsync("key", subMillisecond));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>("ttl", () => cache.RememberAsync("key", subMillisecond, () => Task.FromResult("fresh")));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>("ttl", () => cache.AcquireAsync("key", subMillisecond));
+        Assert.Equal(0, driver.Calls);
+
+        await cache.PutAsync("key", "value", TimeSpan.FromMilliseconds(1));
+        Assert.Equal(1, driver.Calls);
+    }
+
+    [Fact]
     public async Task ArrayCacheRejectsUnknownVerb()
     {
         var cache = new ArrayCache();

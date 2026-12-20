@@ -1,16 +1,34 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Mail;
 using Larasharp.Framework.Support;
 
 namespace Larasharp.Framework.Mail.Transports;
 
 /// <summary>Submits plain text mail to SendGrid. Configure the client with redirects disabled.</summary>
-public sealed class SendGridMailTransport(HttpClient client, Secret apiKey, string from) : MailTransport
+public sealed class SendGridMailTransport : MailTransport
 {
     private static readonly Uri Endpoint = new("https://api.sendgrid.com/v3/mail/send");
+    private readonly HttpClient client;
+    private readonly Secret apiKey;
+    private readonly string from;
+
+    public SendGridMailTransport(HttpClient client, Secret apiKey, string from)
+    {
+        ArgumentNullException.ThrowIfNull(client);
+        ArgumentNullException.ThrowIfNull(apiKey);
+        ArgumentException.ThrowIfNullOrWhiteSpace(from);
+        this.client = client;
+        this.apiKey = apiKey;
+        this.from = from;
+    }
 
     private protected override async Task DeliverAsync(Email email, IServiceProvider? services, CancellationToken cancellationToken)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(email.To);
+        if (!MailAddress.TryCreate(email.To, out var recipient) || recipient.Address != email.To)
+            throw new ArgumentException("Recipient email address is invalid.", nameof(email));
+
         using var request = new HttpRequestMessage(HttpMethod.Post, Endpoint);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey.Reveal());
         request.Content = JsonContent.Create(new

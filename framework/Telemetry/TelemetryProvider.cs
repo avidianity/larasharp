@@ -9,7 +9,7 @@ namespace Larasharp.Framework.Telemetry;
 
 public sealed class TelemetryProvider : IDisposable
 {
-    private readonly ILoggerFactory factory;
+    private readonly Lazy<(ILoggerFactory Factory, ILogger Logger)> otlpLogs;
     private readonly TracerProvider? traces;
     private readonly MeterProvider? metrics;
 
@@ -28,13 +28,9 @@ public sealed class TelemetryProvider : IDisposable
             configure?.Invoke(exporter);
         }
 
-        void ConfigureLogging(OpenTelemetryLoggerOptions logging) => logging.AddOtlpExporter(Configure);
-
-        factory = LoggerFactory.Create(builder => builder.SetMinimumLevel(LogLevel.Trace)
-            .AddOpenTelemetry(ConfigureLogging));
+        otlpLogs = new(() => CreateLogs(Configure));
         try
         {
-            Logger = factory.CreateLogger("Larasharp");
             if (options.Enabled)
             {
                 traces = Sdk.CreateTracerProviderBuilder().AddSource("Larasharp", "Microsoft.AspNetCore")
@@ -50,12 +46,20 @@ public sealed class TelemetryProvider : IDisposable
         }
     }
 
-    public ILogger Logger { get; }
+    public ILogger Logger => otlpLogs.Value.Logger;
 
     public void Dispose()
     {
         metrics?.Dispose();
         traces?.Dispose();
-        factory.Dispose();
+        if (otlpLogs.IsValueCreated)
+            otlpLogs.Value.Factory.Dispose();
+    }
+
+    private static (ILoggerFactory Factory, ILogger Logger) CreateLogs(Action<OtlpExporterOptions> configure)
+    {
+        var factory = LoggerFactory.Create(builder => builder.SetMinimumLevel(LogLevel.Trace)
+            .AddOpenTelemetry(logging => logging.AddOtlpExporter(configure)));
+        return (factory, factory.CreateLogger("Larasharp"));
     }
 }

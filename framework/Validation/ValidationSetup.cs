@@ -31,24 +31,40 @@ internal static class ValidationSetup
         }
     }
 
-    /// <summary>Returns the JSON path of a rule's member, skipping the <c>Value</c> of an <see cref="PatchField{T}"/>.</summary>
+    /// <summary>Returns the JSON path of a rule's member, skipping the <c>Value</c> of an <see cref="PatchField{T}"/> or <see cref="Nullable{T}"/>.</summary>
     public static string? FieldName(MemberInfo? member, LambdaExpression? expression)
     {
         var names = new List<string>();
-        var current = expression?.Body as MemberExpression;
+        var current = member is not null ? UnwrapMember(expression?.Body) : expression?.Body as MemberExpression;
         while (current is not null)
         {
-            if (!PatchFieldType.IsPatchField(current.Member.DeclaringType))
+            if (!IsWrapperValue(current.Member))
             {
                 names.Insert(0, JsonNamingPolicy.SnakeCaseLower.ConvertName(current.Member.Name));
             }
 
-            current = current.Expression as MemberExpression;
+            current = UnwrapMember(current.Expression);
         }
 
         return names.Count > 0 ? string.Join('.', names)
             : member is null ? null : JsonNamingPolicy.SnakeCaseLower.ConvertName(member.Name);
     }
+
+    private static MemberExpression? UnwrapMember(Expression? expression)
+    {
+        while (expression is UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked } unary)
+        {
+            expression = unary.Operand;
+        }
+
+        return expression as MemberExpression;
+    }
+
+    private static bool IsWrapperValue(MemberInfo member) =>
+        PatchFieldType.IsPatchField(member.DeclaringType)
+        || (member.Name == nameof(Nullable<int>.Value)
+            && member.DeclaringType is { } declaring
+            && Nullable.GetUnderlyingType(declaring) is not null);
 
     private sealed class MessageLanguage(MessageCatalog messages) : ILanguageManager
     {

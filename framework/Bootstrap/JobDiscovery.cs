@@ -34,5 +34,6 @@ public static class JobDiscovery
             registry.Add(type, handled);
     }
 
-    private static bool Concrete(Type type) => type is { IsAbstract: false, IsGenericTypeDefinition: false, IsClass: true };
+    private static bool Concrete(Type type) =>
+        type is { IsAbstract: false, IsGenericTypeDefinition: false, IsEnum: false } and ({ IsClass: true } or { IsValueType: true });
 }
