@@ -11,14 +11,21 @@ public sealed class Access(AccessActor actor, IGrants grants, IServiceProvider s
 
     internal static bool IsDenial(UnauthorizedAccessException exception) => exception.Data.Contains(Denial);
 
+    internal static void MarkDenial(UnauthorizedAccessException exception) => exception.Data[Denial] = true;
+
+    public IGate Gate => new Gate(actor, services, grants);
+
     public async ValueTask DemandAsync<T>(string permission, T resource, CancellationToken cancellationToken = default)
         where T : notnull
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(permission);
-        ArgumentNullException.ThrowIfNull(resource);
-        var policy = services.GetKeyedService<IPolicy<T>>(permission);
-        if (policy is null || !await grants.AllowsAsync(actor, permission, cancellationToken).ConfigureAwait(false)
-            || !policy.Allows(actor, resource))
-            throw new UnauthorizedAccessException { Data = { [Denial] = true } };
+        await Gate.AuthorizeAsync(permission, resource, cancellationToken).ConfigureAwait(false);
     }
+
+    public ValueTask<bool> AllowsAsync<T>(string permission, T resource, CancellationToken cancellationToken = default)
+        where T : notnull =>
+        Gate.AllowsAsync(permission, resource, cancellationToken);
+
+    public ValueTask<AuthorizationResponse> InspectAsync<T>(string permission, T resource, CancellationToken cancellationToken = default)
+        where T : notnull =>
+        Gate.InspectAsync(permission, resource, cancellationToken);
 }

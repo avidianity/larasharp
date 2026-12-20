@@ -21,9 +21,10 @@ public sealed class AccessTests
         var access = new Access(actor, policy, services);
         var token = TestContext.Current.CancellationToken;
         await access.DemandAsync("read", "caller", token);
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => access.DemandAsync("write", "caller", token).AsTask());
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => access.DemandAsync("read", "other", token).AsTask());
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => access.DemandAsync("unknown", "caller", token).AsTask());
+        var denied = await Assert.ThrowsAsync<AuthorizationException>(() => access.DemandAsync("write", "caller", token).AsTask());
+        Assert.IsAssignableFrom<UnauthorizedAccessException>(denied);
+        await Assert.ThrowsAsync<AuthorizationException>(() => access.DemandAsync("read", "other", token).AsTask());
+        await Assert.ThrowsAsync<AuthorizationException>(() => access.DemandAsync("unknown", "caller", token).AsTask());
     }
 
     [Fact]
@@ -36,9 +37,9 @@ public sealed class AccessTests
         var access = new Access(new Actor("caller"), new AllGrants(), services);
         var token = TestContext.Current.CancellationToken;
         await access.DemandAsync("read", "caller", token);
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => access.DemandAsync("write", "caller", token).AsTask());
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => access.DemandAsync("read", 123, token).AsTask());
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => access.DemandAsync("unknown", "caller", token).AsTask());
+        await Assert.ThrowsAsync<AuthorizationException>(() => access.DemandAsync("write", "caller", token).AsTask());
+        await Assert.ThrowsAsync<AuthorizationException>(() => access.DemandAsync("read", 123, token).AsTask());
+        await Assert.ThrowsAsync<AuthorizationException>(() => access.DemandAsync("unknown", "caller", token).AsTask());
     }
 
     private sealed class AllGrants : IGrants
@@ -71,8 +72,8 @@ public sealed class AccessTests
         var access = new Access(new SystemActor("maintenance"), policy, provider);
         var token = TestContext.Current.CancellationToken;
         await access.DemandAsync("read", "maintenance", token);
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => access.DemandAsync("read", "private", token).AsTask());
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => access.DemandAsync("write", "maintenance", token).AsTask());
+        await Assert.ThrowsAsync<AuthorizationException>(() => access.DemandAsync("read", "private", token).AsTask());
+        await Assert.ThrowsAsync<AuthorizationException>(() => access.DemandAsync("write", "maintenance", token).AsTask());
     }
 
     [Fact]
@@ -104,7 +105,7 @@ public sealed class AccessTests
             .BuildServiceProvider();
         var access = new Access(new Actor("caller"), grants, services);
         using var source = new CancellationTokenSource();
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => access.DemandAsync("missing", "caller", source.Token).AsTask());
+        await Assert.ThrowsAsync<AuthorizationException>(() => access.DemandAsync("missing", "caller", source.Token).AsTask());
         Assert.Equal(0, grants.Calls);
 
         await access.DemandAsync("read", "caller", source.Token);
