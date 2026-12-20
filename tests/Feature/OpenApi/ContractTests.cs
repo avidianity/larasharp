@@ -1,3 +1,5 @@
+using FluentValidation;
+using Larasharp.Framework.Validation;
 using Larasharp.App.Bootstrap;
 using Larasharp.App.Console.Commands;
 using Larasharp.Framework.Pagination;
@@ -56,6 +58,27 @@ public sealed class ContractTests
         Assert.Null(update["required"]);
         Assert.Equal(50, update["properties"]!["name"]!["maxLength"]!.GetValue<int>());
         Assert.Empty(ContractBounds.Check(contract));
+    }
+
+    [Fact]
+    public async Task RepeatedLengthAndItemRulesKeepTheTightestBounds()
+    {
+        await using var app = TestApi.Create(Widgets.Setup(services: services =>
+        {
+            var validator = new InlineValidator<CreateWidget>();
+            validator.RuleFor(widget => widget.Name).Length(3, 8).Length(1, 20);
+            validator.RuleFor(widget => widget.Notes).MaximumLength(0);
+            validator.RuleFor(widget => widget.Code).MaximumLength(8).MinimumLength(2);
+            validator.RuleFor(widget => widget.Tags).MaxItems(2).MaxItems(5);
+            services.AddSingleton<IValidator<CreateWidget>>(validator);
+        }));
+        var contract = await Contract.GenerateAsync(app.Services, TestApi.Cancellation);
+        var properties = contract["components"]!["schemas"]!["CreateWidget"]!["properties"]!;
+        Assert.Equal(3, properties["name"]!["minLength"]!.GetValue<int>());
+        Assert.Equal(8, properties["name"]!["maxLength"]!.GetValue<int>());
+        Assert.Equal(8, properties["code"]!["maxLength"]!.GetValue<int>());
+        Assert.Equal(0, properties["notes"]!["maxLength"]!.GetValue<int>());
+        Assert.Equal(2, properties["tags"]!["maxItems"]!.GetValue<int>());
     }
 
     [Fact]

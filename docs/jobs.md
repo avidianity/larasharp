@@ -93,6 +93,11 @@ Laravel's batch callbacks are closures; here `Then`, `Catch` and `Finally` are j
 A failure cancels the batch unless `AllowFailures` is set.
 Jobs check `context.BatchCancelledAsync` to stop early.
 Batches need a `DatabaseBatchStore`.
+Chains and batches require at least one job.
+The queue validates every job before publishing the first.
+When the PostgreSQL queue and batch store share a data source, the batch and its jobs commit together.
+With deferred dispatch, that transaction starts after the caller commits.
+Other drivers cannot roll back earlier deliveries if a later push fails.
 
 ## Transactions
 
@@ -151,6 +156,7 @@ A due job is pushed onto the queue, so it has retries and the failed-jobs list.
 A failed push releases the overlap and unique locks.
 The scheduler logs the error, reports `dispatch failed` and continues with later due jobs unless shutdown was requested.
 All times are UTC, and `CronExpression` accepts five standard fields.
+Use steps with a wildcard or a range, such as `*/15` or `5-59/15`.
 Steps larger than the field maximum wrap to a single offset within the whole field.
 For example, `*/61 * * * *` runs at minute 1 of every hour.
 

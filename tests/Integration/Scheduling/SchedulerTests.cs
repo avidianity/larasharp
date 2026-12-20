@@ -41,6 +41,16 @@ public sealed class SchedulerTests
     public void RejectsInvalidExpressions(string expression) =>
         Assert.Throws<FormatException>(() => CronExpression.Parse(expression));
 
+    [Theory]
+    [InlineData("5/1 * * * *")]
+    [InlineData("5/15 * * * *")]
+    [InlineData("0 1,9/2 * * *")]
+    public void RejectsStepsOnSingleNumbersWhenScheduling(string expression)
+    {
+        var job = new Schedule().Job(new RecordJob { Name = "invalid" });
+        Assert.Throws<FormatException>(() => job.Cron(expression));
+    }
+
     [Fact]
     public Task DispatchesDueJobsThroughConsecutiveMinutes() => Harness.RunAsync(Harness.Memory, async harness =>
     {

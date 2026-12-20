@@ -9,6 +9,8 @@ namespace Larasharp.Framework.Queue.Batches;
 /// <param name="time">The clock.</param>
 public sealed class DatabaseBatchStore(NpgsqlDataSource dataSource, TimeProvider time)
 {
+    internal NpgsqlDataSource DataSource => dataSource;
+
     /// <summary>Finds a batch.</summary>
     /// <param name="id">The batch ID.</param>
     /// <param name="cancellationToken">A cancellation token.</param>

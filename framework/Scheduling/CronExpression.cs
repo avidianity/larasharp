@@ -4,7 +4,7 @@ namespace Larasharp.Framework.Scheduling;
 
 /// <summary>
 /// A five-field cron expression in UTC: minute, hour, day of month, month and day of week.
-/// Fields accept <c>*</c>, numbers, ranges, lists and steps. When both day fields are restricted, either may match.
+/// Fields accept <c>*</c>, numbers, ranges, lists and steps on wildcards or ranges. When both day fields are restricted, either may match.
 /// </summary>
 public sealed class CronExpression
 {
@@ -82,7 +82,7 @@ public sealed class CronExpression
         foreach (var item in field.Split(','))
         {
             var (range, step) = SplitStep(item);
-            var (from, to) = range == "*" ? (min, max) : ParseRange(range, step > 1 ? max : null);
+            var (from, to) = range == "*" ? (min, max) : ParseRange(range);
             if (from < min || to > max || from > to || step < 1)
                 throw new FormatException($"Invalid cron field: {field}");
             // Oversized steps select one offset within the full field, even for an explicit range.
@@ -100,16 +100,21 @@ public sealed class CronExpression
     private static (string Range, int Step) SplitStep(string item)
     {
         var slash = item.IndexOf('/', StringComparison.Ordinal);
-        return slash < 0 ? (item, 1) : (item[..slash], Number(item[(slash + 1)..]));
+        if (slash < 0)
+            return (item, 1);
+        var range = item[..slash];
+        if (range != "*" && !range.Contains('-', StringComparison.Ordinal))
+            throw new FormatException($"Invalid cron step: {item}");
+        return (range, Number(item[(slash + 1)..]));
     }
 
-    private static (int From, int To) ParseRange(string range, int? openEnd)
+    private static (int From, int To) ParseRange(string range)
     {
         var dash = range.IndexOf('-', StringComparison.Ordinal);
         if (dash >= 0)
             return (Number(range[..dash]), Number(range[(dash + 1)..]));
         var value = Number(range);
-        return (value, openEnd ?? value);
+        return (value, value);
     }
 
     private static int Number(string text) =>

@@ -106,14 +106,13 @@ internal sealed class ValidationSchemaTransformer : IOpenApiSchemaTransformer
         switch (validator)
         {
             case ILengthValidator length:
-                schema.MaxLength = length.Max > 0 ? length.Max : schema.MaxLength;
-                schema.MinLength = length.Min > 0 ? length.Min : schema.MinLength;
+                BoundLength(schema, length);
                 break;
             case INotEmptyValidator when schema.Type?.HasFlag(JsonSchemaType.String) == true:
                 schema.MinLength ??= 1;
                 break;
             case IMaxItemsValidator items:
-                schema.MaxItems = items.Max;
+                schema.MaxItems = Math.Min(schema.MaxItems ?? int.MaxValue, items.Max);
                 break;
             case IRegularExpressionValidator pattern:
                 schema.Pattern = pattern.Expression;
@@ -122,6 +121,14 @@ internal sealed class ValidationSchemaTransformer : IOpenApiSchemaTransformer
                 schema.Format = "email";
                 break;
         }
+    }
+
+    private static void BoundLength(OpenApiSchema schema, ILengthValidator length)
+    {
+        if (length.Max >= 0)
+            schema.MaxLength = Math.Min(schema.MaxLength ?? int.MaxValue, length.Max);
+        if (length.Min > 0)
+            schema.MinLength = Math.Max(schema.MinLength ?? 0, length.Min);
     }
 
     private static void Range(OpenApiSchema schema, object from, object to, bool exclusive)

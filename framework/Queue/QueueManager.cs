@@ -78,6 +78,8 @@ public sealed class QueueManager
         ArgumentNullException.ThrowIfNull(options);
         var connection = Connection(options.Connection);
         var payloads = jobs.Select(job => Package(job, connection, options.Queue)).ToList();
+        if (payloads.Count == 0)
+            throw new ArgumentException("A chain needs at least one job.", nameof(jobs));
         var first = payloads[0] with
         {
             Chain = payloads[1..],
@@ -106,11 +108,18 @@ public sealed class QueueManager
             Catch = Callback(batch.Catch, connection, options.Queue),
             Finally = Callback(batch.Finally, connection, options.Queue),
         };
-        await store.CreateAsync(id, batch.Name, batch.Jobs.Count, settings, cancellationToken).ConfigureAwait(false);
-        foreach (var job in batch.Jobs)
-            await SendAsync(Package(job, connection, options.Queue) with { BatchId = id }, connection, options, cancellationToken)
-                .ConfigureAwait(false);
+        var payloads = batch.Jobs.Select(job => Package(job, connection, options.Queue) with { BatchId = id }).ToArray();
+        if (payloads.Length == 0)
+            throw new ArgumentException("A batch needs at least one job.", nameof(batch));
+        await PublishBatchAsync(store, connection, options, PublishAsync, cancellationToken).ConfigureAwait(false);
         return id;
+
+        async Task PublishAsync(DispatchOptions dispatch, CancellationToken token)
+        {
+            await store.CreateAsync(id, batch.Name, payloads.Length, settings, token).ConfigureAwait(false);
+            foreach (var payload in payloads)
+                await SendAsync(payload, connection, dispatch, token).ConfigureAwait(false);
+        }
     }
 
     /// <summary>Counts jobs on a queue.</summary>
@@ -194,7 +203,7 @@ public sealed class QueueManager
             {
                 await connection.Driver.PushAsync(payload, Runtime.Time.GetUtcNow() + delay, cancellationToken).ConfigureAwait(false);
             }
-            catch
+            catch (Exception error) when (!LockRollsBack(connection, error))
             {
                 if (payload.Unique is { } held)
                     await Runtime.Atomics.UnlockAsync(held.Key, held.Owner, CancellationToken.None).ConfigureAwait(false);
@@ -202,6 +211,28 @@ public sealed class QueueManager
             }
         }
         return true;
+    }
+
+    private bool LockRollsBack(QueueConnection connection, Exception error) =>
+        error is Npgsql.PostgresException && connection.Driver is DatabaseQueueDriver driver
+        && Runtime.Atomics is DatabaseAtomicStore locks && ReferenceEquals(driver.DataSource, locks.DataSource)
+        && ReferenceEquals(driver.DataSource, DatabaseTransaction.Current?.DataSource);
+
+    private static Task PublishBatchAsync(DatabaseBatchStore store, QueueConnection connection, DispatchOptions options,
+        Func<DispatchOptions, CancellationToken, Task> publish, CancellationToken cancellationToken)
+    {
+        if (connection.Driver is not DatabaseQueueDriver driver || !ReferenceEquals(driver.DataSource, store.DataSource))
+            return publish(options, cancellationToken);
+
+        if (DatabaseTransaction.Current is { } transaction && (options.AfterCommit ?? connection.AfterCommit))
+        {
+            transaction.AfterCommit(PublishTransactionAsync);
+            return Task.CompletedTask;
+        }
+        return PublishTransactionAsync(cancellationToken);
+
+        Task PublishTransactionAsync(CancellationToken token) =>
+            DatabaseTransaction.RunAsync(store.DataSource, _ => publish(options with { AfterCommit = false }, token), token);
     }
 
     private JobPayload? Callback(Job? job, QueueConnection connection, string? queue) =>

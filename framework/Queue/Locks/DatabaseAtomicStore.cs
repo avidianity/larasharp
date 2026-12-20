@@ -8,6 +8,8 @@ namespace Larasharp.Framework.Queue.Locks;
 /// <param name="time">The clock used for expiry.</param>
 public sealed class DatabaseAtomicStore(NpgsqlDataSource dataSource, TimeProvider time) : IAtomicStore
 {
+    internal NpgsqlDataSource DataSource => dataSource;
+
     /// <inheritdoc />
     public async Task<bool> LockAsync(string key, string owner, TimeSpan ttl, CancellationToken cancellationToken)
     {

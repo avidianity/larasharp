@@ -83,6 +83,7 @@ public sealed class Log
         key.Contains("body", StringComparison.OrdinalIgnoreCase)
         || key.Contains("webhook", StringComparison.OrdinalIgnoreCase)
         || key.Contains("api_key", StringComparison.OrdinalIgnoreCase)
+        || key.Contains("api-key", StringComparison.OrdinalIgnoreCase)
         || key.Contains("apikey", StringComparison.OrdinalIgnoreCase)
         || key.Contains("password", StringComparison.OrdinalIgnoreCase)
         || key.Contains("secret", StringComparison.OrdinalIgnoreCase)

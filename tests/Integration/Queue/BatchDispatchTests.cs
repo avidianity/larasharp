@@ -1,0 +1,104 @@
+using Larasharp.Framework.Database;
+using Larasharp.Framework.Queue;
+using Larasharp.Framework.Queue.Batches;
+using Larasharp.Tests.Support.Queue;
+using Npgsql;
+using Xunit;
+
+namespace Larasharp.Tests.Integration.Queue;
+
+public sealed class BatchDispatchTests
+{
+    private static CancellationToken Token => Harness.Token;
+
+    [Fact]
+    public Task RejectsEmptyChainBeforeDispatch() => Harness.QueueAsync(Harness.Memory, async (_, queue) =>
+    {
+        await Assert.ThrowsAsync<ArgumentException>("jobs", () =>
+            queue.ChainAsync([], new DispatchOptions(), null, Token)).ConfigureAwait(true);
+    });
+
+    [Trait("Category", "Integration")]
+    [Fact]
+    public Task RejectsEmptyBatchWithoutCreatingAnUnfinishableRecord() =>
+        Harness.QueueAsync(Harness.Database, async (harness, queue) =>
+        {
+            await Assert.ThrowsAsync<ArgumentException>("batch", () =>
+                queue.BatchAsync(new BatchDispatch("empty", []), new DispatchOptions(), Token)).ConfigureAwait(true);
+            await AssertNoBatchAsync(harness).ConfigureAwait(true);
+        });
+
+    [Trait("Category", "Integration")]
+    [Theory]
+    [InlineData(Harness.Database)]
+    [InlineData(Harness.Redis)]
+    [InlineData(Harness.Sync)]
+    public Task InvalidSecondJobDoesNotPublishFirst(string driver) => Harness.RunAsync(driver, async harness =>
+    {
+        var queue = harness.Manager(retryAfter: TimeSpan.FromSeconds(5));
+        var batch = new BatchDispatch("invalid", [new RecordJob { Name = "first" }, new SlowJob()]);
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            queue.BatchAsync(batch, new DispatchOptions(), Token)).ConfigureAwait(true);
+        Assert.Empty(harness.Journal.Entries);
+        Assert.Equal(0, await queue.SizeAsync(null, null, Token).ConfigureAwait(true));
+        await AssertNoBatchAsync(harness).ConfigureAwait(true);
+    }, database: true);
+
+    [Trait("Category", "Integration")]
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public Task DatabaseRejectsWholeBatchOnSecondInsertFailure(bool nested, bool deferred) =>
+        Harness.QueueAsync(Harness.Database, async (harness, queue) =>
+        {
+            var source = harness.DataSource!;
+            var command = source.CreateCommand("""
+                alter table framework.jobs add constraint refuse_second
+                check (payload->>'data' not like '%second%')
+                """);
+            await using var lifetime = command.ConfigureAwait(true);
+            await command.ExecuteNonQueryAsync(Token).ConfigureAwait(true);
+            var first = new UniqueJob { Key = "report" };
+            var batch = new BatchDispatch("reports", [first, new UniqueJob { Key = "second" }]);
+            async Task RejectAsync()
+            {
+                var failure = await Assert.ThrowsAsync<PostgresException>(() =>
+                    queue.BatchAsync(batch, new DispatchOptions(), Token)).ConfigureAwait(true);
+                Assert.Equal(PostgresErrorCodes.CheckViolation, failure.SqlState);
+            }
+            if (deferred)
+            {
+                var failure = await Assert.ThrowsAsync<PostgresException>(() =>
+                    DatabaseTransaction.RunAsync(source, async transaction =>
+                    {
+                        await Harness.InsertOrderAsync(transaction, 1).ConfigureAwait(true);
+                        var id = await queue.BatchAsync(batch, new DispatchOptions { AfterCommit = true }, Token).ConfigureAwait(true);
+                        Assert.Null(await queue.Batches!.FindAsync(id, Token).ConfigureAwait(true));
+                    }, Token)).ConfigureAwait(true);
+                Assert.Equal(PostgresErrorCodes.CheckViolation, failure.SqlState);
+                Assert.Equal(1, await harness.CountOrdersAsync().ConfigureAwait(true));
+            }
+            else if (nested)
+            {
+                await DatabaseTransaction.RunAsync(source, async transaction =>
+                {
+                    await RejectAsync().ConfigureAwait(true);
+                    await Harness.InsertOrderAsync(transaction, 1).ConfigureAwait(true);
+                }, Token).ConfigureAwait(true);
+                Assert.Equal(1, await harness.CountOrdersAsync().ConfigureAwait(true));
+            }
+            else
+                await RejectAsync().ConfigureAwait(true);
+            Assert.Equal(0, await queue.SizeAsync(null, null, Token).ConfigureAwait(true));
+            await AssertNoBatchAsync(harness).ConfigureAwait(true);
+            Assert.True(await queue.DispatchAsync(first, Token).ConfigureAwait(true));
+        });
+
+    private static async Task AssertNoBatchAsync(Harness harness)
+    {
+        var command = harness.DataSource!.CreateCommand("select count(*) from framework.job_batches");
+        await using var lifetime = command.ConfigureAwait(true);
+        Assert.Equal(0L, await command.ExecuteScalarAsync(Token).ConfigureAwait(true));
+    }
+}

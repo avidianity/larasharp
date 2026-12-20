@@ -55,6 +55,22 @@ public sealed class LoggingTests
     }
 
     [Fact]
+    public async Task RedactsApiKeyHeadersInSharedAndLocalContext()
+    {
+        using var fixture = new Fixture();
+        var log = fixture.CreateLog();
+        var token = TestContext.Current.CancellationToken;
+        log.ShareContext("X-API-Key", "shared-credential");
+        var channel = log.Channel("single");
+        channel.WithContext("api-key", "local-credential");
+        await channel.WriteAsync(Severity.Info, "sample", token);
+        var line = await File.ReadAllTextAsync(Path.Combine(fixture.Root, "larasharp.log"), token);
+        Assert.Contains("\"X-API-Key\":\"***\"", line, StringComparison.Ordinal);
+        Assert.Contains("\"api-key\":\"***\"", line, StringComparison.Ordinal);
+        Assert.DoesNotContain("credential", line, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task ChannelOverridesAndPail()
     {
         using var fixture = new Fixture();
