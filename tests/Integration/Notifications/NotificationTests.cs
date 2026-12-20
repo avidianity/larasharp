@@ -1,8 +1,10 @@
 using Larasharp.Framework.Notifications.Contracts;
 using Larasharp.Framework.Notifications.Transports;
 using Larasharp.Framework.Bootstrap;
+using Larasharp.Framework.Database;
 using Larasharp.Framework.Notifications;
 using Larasharp.Framework.Queue;
+using Larasharp.Framework.Queue.Failures;
 using Larasharp.Framework.Testing;
 using Larasharp.Tests.Support.Notifications;
 using Larasharp.Tests.Support.Queue;
@@ -103,5 +105,79 @@ public sealed class NotificationTests
         Assert.Contains("l@example.test: Invoice ready", line, StringComparison.Ordinal);
         Assert.Contains("Due 2026-12-20 10:00", line, StringComparison.Ordinal);
         Assert.Throws<ArgumentException>(() => NotificationTransports.Create("legacy", logger));
+    });
+
+    [Fact]
+    public Task RoutesEachChannelWithItsOwnConnectionQueueDelayAndDefaults() => Harness.RunAsync(Harness.Memory, async harness =>
+    {
+        var registry = JobDiscovery.Discover(typeof(Harness).Assembly);
+        var mailDriver = new QueueFake(registry);
+        var smsDriver = new QueueFake(registry);
+        var queue = new QueueManager(new QueueSetup
+        {
+            Connections =
+            [
+                new QueueConnection("mail-conn", mailDriver),
+                new QueueConnection("sms-conn", smsDriver),
+            ],
+            Default = "mail-conn",
+            Registry = registry,
+            Time = harness.Time,
+            Atomics = harness.CreateAtomics(),
+            Failed = new NullFailedJobStore(),
+        });
+        var notifier = new Notifier(queue, new DispatchOptions { Connection = "mail-conn", Queue = "fallback" });
+        var recipient = new Recipient("buyer") { Email = "buyer@example.test", Phone = "+15550100" };
+        var alert = new RoutedAlert
+        {
+            MailQueue = "emails",
+            MailDelay = TimeSpan.FromMinutes(2),
+            TextConnection = "sms-conn",
+            TextQueue = "texts",
+            TextDelay = TimeSpan.FromSeconds(30),
+        };
+
+        await notifier.SendAsync(recipient, alert, Token).ConfigureAwait(true);
+
+        var mailPayload = Assert.Single(mailDriver.Payloads);
+        Assert.Equal("emails", mailPayload.Queue);
+        Assert.Equal(harness.Time.GetUtcNow() + TimeSpan.FromMinutes(2), mailDriver.AvailableAt(mailPayload.Id));
+        var smsPayload = Assert.Single(smsDriver.Payloads);
+        Assert.Equal("texts", smsPayload.Queue);
+        Assert.Equal(harness.Time.GetUtcNow() + TimeSpan.FromSeconds(30), smsDriver.AvailableAt(smsPayload.Id));
+
+        await notifier.SendAsync(recipient, new RoutedAlert { ReturnNullForText = true },
+            new DispatchOptions { Connection = "sms-conn", Queue = "custom" }, Token).ConfigureAwait(true);
+        Assert.Equal(3, smsDriver.Payloads.Count);
+        Assert.Equal("custom", smsDriver.Payloads[^1].Queue);
+
+        var invalid = new RoutedAlert { MailQueue = "emails", TextConnection = "missing" };
+        await Assert.ThrowsAsync<ArgumentException>(() => notifier.SendAsync(recipient, invalid, Token)).ConfigureAwait(true);
+        Assert.Single(mailDriver.Payloads);
+    });
+
+    [Trait("Category", "Integration")]
+    [Fact]
+    public Task HonorsPerChannelAfterCommitWithinDatabaseTransactions() => Harness.QueueAsync(Harness.Database, async (harness, queue) =>
+    {
+        var notifier = new Notifier(queue, new DispatchOptions());
+        var recipient = new Recipient("buyer") { Email = "buyer@example.test", Phone = "+15550100" };
+        var alert = new RoutedAlert
+        {
+            MailQueue = "emails",
+            MailAfterCommit = false,
+            TextQueue = "texts",
+            TextAfterCommit = true,
+        };
+
+        await DatabaseTransaction.RunAsync(harness.DataSource!, async _ =>
+        {
+            await notifier.SendAsync(recipient, alert, Token).ConfigureAwait(true);
+            Assert.Equal(1, await queue.SizeAsync("emails", null, Token).ConfigureAwait(true));
+            Assert.Equal(0, await queue.SizeAsync("texts", null, Token).ConfigureAwait(true));
+        }, Token).ConfigureAwait(true);
+
+        Assert.Equal(1, await queue.SizeAsync("emails", null, Token).ConfigureAwait(true));
+        Assert.Equal(1, await queue.SizeAsync("texts", null, Token).ConfigureAwait(true));
     });
 }

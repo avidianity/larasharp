@@ -7,6 +7,8 @@ Dispatch invokes each listener class once.
 An exact match wins, then the first matching contract in ordinal full-name order.
 Queued listeners store the concrete payload type separately from the subscription.
 Include concrete event types in the assemblies scanned by `JobDiscovery.Discover` or explicitly register them in `JobRegistry`.
+Mark an event or inline listener with `[AfterCommit]` to run it only after an ambient transaction commits, or wrap work in `EventDispatcher.DeferAsync` to buffer events until the work succeeds.
+Use `EventFake.Register(services, typeof(OrderShipped))` or `.Except(...)` to fake selected events across DI scopes while letting unselected events execute their real listeners.
 
 ## Notification preferences
 

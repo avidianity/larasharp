@@ -153,9 +153,11 @@ var schedule = new Schedule();
 schedule.Job<PruneOldLogs>().DailyAt("02:00").WithoutOverlapping().OnOneServer();
 ```
 
-`Scheduler.RunAsync` is `schedule:run`, `Scheduler.WorkAsync` is `schedule:work`, and `Scheduler.List` is `schedule:list`.
+`Scheduler.RunAsync` is `schedule:run`, `Scheduler.WorkAsync` is `schedule:work`, `Scheduler.List` is `schedule:list`, and `Scheduler.ClearLocksAsync` is `schedule:clear-cache`.
 A due job is pushed onto the queue, so it has retries and the failed-jobs list.
-A failed push releases the overlap and unique locks.
+A failed push releases the overlap, one-server and unique locks so another scheduler or retry can recover in the same minute.
+Rolling back an ambient transaction releases any overlap lock acquired inside it.
+Run `schedule:clear-cache` to remove stuck overlap locks after a hard worker crash.
 The scheduler logs the error, reports `dispatch failed` and continues with later due jobs unless shutdown was requested.
 All times are UTC, and `CronExpression` accepts five standard fields.
 Use steps with a wildcard or a range, such as `*/15` or `5-59/15`.
@@ -172,19 +174,23 @@ A listener implements `IListener<TEvent>`.
 `EventDispatcher` builds its table from the startup registry, and the C# `event` keyword is not used.
 
 - A plain listener runs inside the request and is awaited.
+- An event or inline listener marked `[AfterCommit]` waits until the ambient `DatabaseTransaction` commits and skips on rollback.
 - A listener marked `[ShouldQueue]` is stored as a `QueuedListenerJob` holding the event's type name and JSON.
   It is dispatched after the commit and must tolerate running twice.
+- `EventDispatcher.DeferAsync` buffers matching events while work runs and dispatches them in order only when the work succeeds.
 
 Laravel marks queued listeners with the `ShouldQueue` interface.
 .NET analyzers reject empty marker interfaces, so this is an attribute.
 
 Listeners and transports come from the queue's `IServiceProvider` when registered there, otherwise from a parameterless constructor.
-Tests use `EventFake` with `AssertDispatched` and `AssertNotDispatched`.
+Tests use `EventFake` with `AssertDispatched`, `AssertDispatchedTimes`, `AssertNotDispatched` and `AssertNothingDispatched`.
+Use `EventFake.Only`, `EventFake.Except` or `EventFake.Register` to intercept selected events while forwarding the rest to the real dispatcher.
 
 ## Notifications
 
 A notification derives from `Notification`, picks channels in `Via`, and renders `ToMail` or `ToText`.
-`Notifier.SendAsync` queues one `SendNotificationJob` per channel.
+Override `DispatchFor(recipient, channel, defaults)` on a notification to customize the connection, queue, delay or `AfterCommit` setting per channel.
+`Notifier.SendAsync` validates every channel's connection before queueing one `SendNotificationJob` per channel.
 Rendering formats dates in the recipient's IANA time zone.
 
 `NotificationServiceProvider` registers `INotificationChannel` by channel name.
@@ -219,6 +225,7 @@ Each handler writes to the given writers and returns 0 on success or 1 on failur
 | `queue:flush`, `queue:prune-failed --hours` | `PruneFailedAsync` |
 | `schedule:run` | `ScheduleRunAsync` |
 | `schedule:list` | `ScheduleListAsync` |
+| `schedule:clear-cache` | `ScheduleClearCacheAsync` |
 | `event:list` | `EventListAsync` |
 
 `schedule:work` calls `Scheduler.WorkAsync` directly.

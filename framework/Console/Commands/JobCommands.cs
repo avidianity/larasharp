@@ -134,11 +134,8 @@ public static class JobCommands
         ArgumentNullException.ThrowIfNull(scheduler);
         ArgumentNullException.ThrowIfNull(output);
         var runs = await scheduler.RunAsync(cancellationToken).ConfigureAwait(false);
-        if (runs.Count == 0)
-            await Line(output, "No scheduled jobs are ready to run.", cancellationToken).ConfigureAwait(false);
-        foreach (var run in runs)
-            await Line(output, run.Dispatched ? $"Dispatched {run.Name}." : $"Skipped {run.Name}: {run.Reason}.", cancellationToken).ConfigureAwait(false);
-        return 0;
+        return await LinesAsync(output, runs, "No scheduled jobs are ready to run.",
+            run => run.Dispatched ? $"Dispatched {run.Name}." : $"Skipped {run.Name}: {run.Reason}.", cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Runs <c>schedule:list</c>.</summary>
@@ -156,6 +153,20 @@ public static class JobCommands
         return 0;
     }
 
+    /// <summary>Runs <c>schedule:clear-cache</c>.</summary>
+    /// <param name="scheduler">The scheduler.</param>
+    /// <param name="output">Standard output.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>0.</returns>
+    public static async Task<int> ScheduleClearCacheAsync(Scheduler scheduler, TextWriter output, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(scheduler);
+        ArgumentNullException.ThrowIfNull(output);
+        var cleared = await scheduler.ClearLocksAsync(cancellationToken).ConfigureAwait(false);
+        return await LinesAsync(output, cleared, "No scheduled overlap locks configured.",
+            name => $"Cleared overlap lock for {name}.", cancellationToken).ConfigureAwait(false);
+    }
+
     /// <summary>Runs <c>event:list</c>.</summary>
     /// <param name="events">The dispatcher.</param>
     /// <param name="output">Standard output.</param>
@@ -167,7 +178,17 @@ public static class JobCommands
         ArgumentNullException.ThrowIfNull(output);
         foreach (var entry in events.Entries)
             await Row(output, [entry.Event.FullName, entry.Listener.FullName,
-                entry.Queued ? "queued" : "inline"], cancellationToken).ConfigureAwait(false);
+                entry.Queued ? "queued" : entry.AfterCommit ? "after-commit" : "inline"], cancellationToken).ConfigureAwait(false);
+        return 0;
+    }
+
+    private static async Task<int> LinesAsync<T>(
+        TextWriter writer, IReadOnlyList<T> items, string empty, Func<T, string> format, CancellationToken cancellationToken)
+    {
+        if (items.Count == 0)
+            await Line(writer, empty, cancellationToken).ConfigureAwait(false);
+        foreach (var item in items)
+            await Line(writer, format(item), cancellationToken).ConfigureAwait(false);
         return 0;
     }
 

@@ -72,33 +72,71 @@ public sealed class Scheduler(Schedule schedule, QueueManager queue)
         }
     }
 
+    /// <summary>Clears stored overlap locks for scheduled jobs, like Laravel's <c>schedule:clear-cache</c>.</summary>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>The scheduled job names whose overlap locks were cleared.</returns>
+    public async Task<IReadOnlyList<string>> ClearLocksAsync(CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(schedule);
+        ArgumentNullException.ThrowIfNull(queue);
+        var names = schedule.Jobs.Where(job => job.OverlapExpiry is not null)
+            .Select(job => job.Name)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        foreach (var name in names)
+            await queue.Runtime.Atomics.ForgetAsync($"schedule-overlap:{name}", cancellationToken).ConfigureAwait(false);
+        return names;
+    }
+
     private async Task<ScheduleRun> RunOneAsync(ScheduledJob job, DateTimeOffset minute, CancellationToken cancellationToken)
     {
         var atomics = queue.Runtime.Atomics;
         var connection = queue.Connection(job.Options.Connection);
         var payload = queue.Package(job.Job, connection, job.Options.Queue);
         var owner = payload.Id.ToString();
-        var stamp = minute.ToString("yyyyMMddHHmm", CultureInfo.InvariantCulture);
-        if (job.OneServer && !await atomics.LockAsync($"schedule:{job.Name}:{stamp}", owner, TimeSpan.FromHours(1), cancellationToken)
-                .ConfigureAwait(false))
+        var server = await ClaimServerAsync(job, minute, owner, cancellationToken).ConfigureAwait(false);
+        if (job.OneServer && server is null)
             return new ScheduleRun(job.Name, minute, false, "another scheduler ran it");
-        if (job.OverlapExpiry is { } expiry)
-        {
-            var overlap = new JobLock($"schedule-overlap:{job.Name}", owner, expiry);
-            if (!await atomics.LockAsync(overlap.Key, owner, expiry, cancellationToken).ConfigureAwait(false))
-                return new ScheduleRun(job.Name, minute, false, "previous run still going");
-            payload = payload with { Overlap = overlap };
-        }
         var dispatched = false;
+        var releaseServer = true;
         try
         {
+            if (job.OverlapExpiry is { } expiry)
+            {
+                var overlap = new JobLock($"schedule-overlap:{job.Name}", owner, expiry);
+                if (!await atomics.LockAsync(overlap.Key, overlap.Owner, expiry, cancellationToken).ConfigureAwait(false))
+                {
+                    releaseServer = false;
+                    return new ScheduleRun(job.Name, minute, false, "previous run still going");
+                }
+                payload = payload with { Overlap = overlap };
+            }
             dispatched = await queue.SendAsync(payload, connection, job.Options, cancellationToken).ConfigureAwait(false);
+            releaseServer = !dispatched;
+            return new ScheduleRun(job.Name, minute, dispatched, dispatched ? "" : "unique job pending");
         }
         finally
         {
-            if (!dispatched && payload.Overlap is { } held)
-                await atomics.UnlockAsync(held.Key, held.Owner, CancellationToken.None).ConfigureAwait(false);
+            await ReleaseLocksAsync(dispatched ? null : payload.Overlap, releaseServer ? server : null).ConfigureAwait(false);
         }
-        return new ScheduleRun(job.Name, minute, dispatched, dispatched ? "" : "unique job pending");
+    }
+
+    private async Task<JobLock?> ClaimServerAsync(ScheduledJob job, DateTimeOffset minute, string owner, CancellationToken cancellationToken)
+    {
+        if (!job.OneServer)
+            return null;
+        var stamp = minute.ToString("yyyyMMddHHmm", CultureInfo.InvariantCulture);
+        var claimed = new JobLock($"schedule:{job.Name}:{stamp}", owner, TimeSpan.FromHours(1));
+        return await queue.Runtime.Atomics.LockAsync(claimed.Key, claimed.Owner, claimed.Ttl, cancellationToken).ConfigureAwait(false)
+            ? claimed
+            : null;
+    }
+
+    private async Task ReleaseLocksAsync(JobLock? overlap, JobLock? server)
+    {
+        if (overlap is not null)
+            await queue.Runtime.Atomics.UnlockAsync(overlap.Key, overlap.Owner, CancellationToken.None).ConfigureAwait(false);
+        if (server is not null)
+            await queue.Runtime.Atomics.UnlockAsync(server.Key, server.Owner, CancellationToken.None).ConfigureAwait(false);
     }
 }

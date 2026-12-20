@@ -1,0 +1,158 @@
+using Larasharp.Framework.Bootstrap;
+using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Console;
+using Larasharp.Framework.Events;
+using Larasharp.Framework.Events.Contracts;
+using Larasharp.Framework.Queue;
+using Larasharp.Framework.Testing;
+using Larasharp.Tests.Support.Events;
+using Larasharp.Tests.Support.Queue;
+using Xunit;
+using static Larasharp.Tests.Support.Events.DeferredEvents;
+using static Larasharp.Tests.Support.Events.ReceiptEvents;
+
+namespace Larasharp.Tests.Unit.Events;
+
+public sealed class EventDeferralTests
+{
+    private static CancellationToken Token => Harness.Token;
+
+    [Fact]
+    public Task DefersAllAndSelectedEventsUntilWorkSucceeds() => Harness.RunAsync(Harness.Memory, async harness =>
+    {
+        var events = Dispatcher(harness);
+        var result = await events.DeferAsync(async () =>
+        {
+            await events.DispatchAsync(new OrderShipped(1), Token).ConfigureAwait(true);
+            await events.DispatchAsync(new Ticket(2), Token).ConfigureAwait(true);
+            Assert.Empty(harness.Journal.Entries);
+            return "ok";
+        }, Token).ConfigureAwait(true);
+        Assert.Equal("ok", result);
+        Assert.Equal(["audit:1", "inline:2"], harness.Journal.Entries);
+
+        await events.DeferAsync(async () =>
+        {
+            await events.DispatchAsync(new OrderShipped(3), Token).ConfigureAwait(true);
+            await events.DispatchAsync(new Ticket(4), Token).ConfigureAwait(true);
+            Assert.Equal(["audit:1", "inline:2", "inline:4"], harness.Journal.Entries);
+        }, Token, typeof(OrderShipped)).ConfigureAwait(true);
+        Assert.Equal(["audit:1", "inline:2", "inline:4", "audit:3"], harness.Journal.Entries);
+    });
+
+    [Fact]
+    public Task DiscardsDeferredEventsOnFailureAndSupportsNestingAndInterfaces() => Harness.RunAsync(Harness.Memory, async harness =>
+    {
+        var events = Dispatcher(harness);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => events.DeferAsync(async () =>
+        {
+            await events.DispatchAsync(new OrderShipped(1), Token).ConfigureAwait(true);
+            throw new InvalidOperationException("abort");
+        }, Token)).ConfigureAwait(true);
+        Assert.Empty(harness.Journal.Entries);
+
+        await events.DeferAsync(async () =>
+        {
+            await events.DeferAsync(async () =>
+            {
+                await events.DispatchAsync(new Ticket(5), Token).ConfigureAwait(true);
+                await events.DispatchAsync(new OrderShipped(6), Token).ConfigureAwait(true);
+            }, Token).ConfigureAwait(true);
+            Assert.Equal(["audit:6"], harness.Journal.Entries);
+        }, Token, typeof(IReceipt)).ConfigureAwait(true);
+        Assert.Equal(["audit:6", "inline:5"], harness.Journal.Entries);
+    });
+
+    [Fact]
+    public Task SelectiveFakeForwardsUnselectedEventsAndEnforcesPrecedence() => Harness.RunAsync(Harness.Memory, async harness =>
+    {
+        var inner = Dispatcher(harness);
+        var only = EventFake.Only(inner, typeof(OrderShipped));
+        only.AssertNothingDispatched();
+        await only.DispatchAsync(new OrderShipped(10), Token).ConfigureAwait(true);
+        await only.DispatchAsync(new Ticket(11), Token).ConfigureAwait(true);
+        only.AssertDispatchedTimes<OrderShipped>(1, shipped => shipped.OrderId == 10);
+        only.AssertNotDispatched<Ticket>();
+        Assert.Equal(["inline:11"], harness.Journal.Entries);
+        Assert.Throws<InvalidOperationException>(only.AssertNothingDispatched);
+        Assert.Throws<InvalidOperationException>(() => only.AssertDispatchedTimes<OrderShipped>(2));
+        Assert.Throws<ArgumentException>(() => EventFake.Only(inner));
+        Assert.Throws<InvalidOperationException>(() => new EventFake().Except(typeof(OrderShipped)));
+
+        var mixed = EventFake.Only(inner, typeof(IReceipt)).Except(typeof(Receipt));
+        await mixed.DispatchAsync(new Ticket(12), Token).ConfigureAwait(true);
+        await mixed.DispatchAsync(new Receipt(13), Token).ConfigureAwait(true);
+        mixed.AssertDispatchedTimes<Ticket>(1);
+        mixed.AssertNotDispatched<Receipt>();
+        Assert.Equal(["inline:11", "inline:13"], harness.Journal.Entries);
+    });
+
+    [Fact]
+    public async Task RegisteredSelectiveFakeRespectsDiScopes()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton(TimeProvider.System);
+        services.AddSingleton(JobDiscovery.Discover(typeof(EventDeferralTests).Assembly));
+        services.AddSingleton<Func<IServiceProvider, Func<Task>, Task>>((_, run) => run());
+        services.AddSingleton<Journal>();
+        services.AddSingleton<HashSet<int>>();
+        services.AddSingleton(LocalOptions());
+        new QueueServiceProvider().Register(services);
+        new EventServiceProvider().Register(services);
+        var fake = EventFake.Register(services).Except(typeof(OrderShipped));
+
+        await using var root = services.BuildServiceProvider(validateScopes: true);
+        using (var scope = root.CreateScope())
+        {
+            var events = scope.ServiceProvider.GetRequiredService<IEventDispatcher>();
+            await events.DispatchAsync(new OrderShipped(21), Token).ConfigureAwait(true);
+            await events.DispatchAsync(new Ticket(22), Token).ConfigureAwait(true);
+        }
+
+        fake.AssertNotDispatched<OrderShipped>();
+        fake.AssertDispatchedTimes<Ticket>(1, ticket => ticket.Id == 22);
+        Assert.Equal(["audit:21", "email:21"], root.GetRequiredService<Journal>().Entries);
+    }
+
+    [Fact]
+    public Task RunsAfterCommitListenersImmediatelyOutsideTransactionsAndValidatesInlineEvents() =>
+        Harness.RunAsync(Harness.Memory, async harness =>
+        {
+            var events = Dispatcher(harness);
+            await events.DispatchAsync(new DeferredOrder(1), Token).ConfigureAwait(true);
+            await events.DispatchAsync(new CommittedOrder(2), Token).ConfigureAwait(true);
+            Assert.Equal(["after-commit:1", "immediate:1", "committed:2"], harness.Journal.Entries);
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                events.DispatchAsync(new InlineCommittedOrder(3), Token)).ConfigureAwait(true);
+        });
+
+    private static EventDispatcher Dispatcher(Harness harness)
+    {
+        harness.Register(typeof(AuditShipment), new AuditShipment(harness.Journal));
+        harness.Register(typeof(EmailShipment), new EmailShipment(harness.Journal, []));
+        harness.Register(typeof(InlineReceipt), new InlineReceipt(harness.Journal));
+        harness.Register(typeof(QueuedReceipt), new QueuedReceipt(harness.Journal));
+        harness.Register(typeof(AfterCommitOrderListener), new AfterCommitOrderListener(harness.Journal));
+        harness.Register(typeof(ImmediateOrderListener), new ImmediateOrderListener(harness.Journal));
+        harness.Register(typeof(CommittedOrderListener), new CommittedOrderListener(harness.Journal));
+        harness.Register(typeof(QueuedInlineCommittedListener), new QueuedInlineCommittedListener(harness.Journal));
+        return new EventDispatcher(harness.Manager());
+    }
+
+    private static ApplicationOptions LocalOptions()
+    {
+        var root = ProjectRoot.Find(AppContext.BaseDirectory);
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var defaults = File.ReadAllText(Path.Combine(root, ".env.example"));
+            File.WriteAllText(Path.Combine(directory.FullName, ".env.example"), defaults + "\nREDIS_CONNECTION=localhost");
+            return ApplicationOptions.LoadLocalDefaults(directory.FullName);
+        }
+        finally
+        {
+            directory.Delete(true);
+        }
+    }
+}

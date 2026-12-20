@@ -175,17 +175,21 @@ public sealed class QueueManager
         if (transaction is not null && Defers(transaction, connection, options))
         {
             transaction.AfterCommit(DispatchPayloadAsync);
+            RegisterRollbackUnlocks(transaction, payload, includeUnique: false);
             return true;
         }
-        if (transaction is not null && payload.Unique is { } unique)
-            transaction.AfterRollback(token => Runtime.Atomics.UnlockAsync(unique.Key, unique.Owner, token));
+        if (transaction is not null)
+            RegisterRollbackUnlocks(transaction, payload, includeUnique: true);
         return await DispatchPayloadAsync(cancellationToken).ConfigureAwait(false);
 
         async Task<bool> DispatchPayloadAsync(CancellationToken token)
         {
             var accepted = await PushAsync(payload, connection, options.Delay, token).ConfigureAwait(false);
             if (!accepted)
+            {
+                await UnlockLockAsync(payload.Overlap, CancellationToken.None).ConfigureAwait(false);
                 await Runner.CompleteBatchJobAsync(payload, token).ConfigureAwait(false);
+            }
             return accepted;
         }
     }
@@ -206,13 +210,24 @@ public sealed class QueueManager
             }
             catch (Exception error) when (!LockRollsBack(connection, error))
             {
-                if (payload.Unique is { } held)
-                    await Runtime.Atomics.UnlockAsync(held.Key, held.Owner, CancellationToken.None).ConfigureAwait(false);
+                await UnlockLockAsync(payload.Unique, CancellationToken.None).ConfigureAwait(false);
+                await UnlockLockAsync(payload.Overlap, CancellationToken.None).ConfigureAwait(false);
                 throw;
             }
         }
         return true;
     }
+
+    private void RegisterRollbackUnlocks(DatabaseTransaction transaction, JobPayload payload, bool includeUnique)
+    {
+        if (includeUnique && payload.Unique is { } unique)
+            transaction.AfterRollback(token => Runtime.Atomics.UnlockAsync(unique.Key, unique.Owner, token));
+        if (payload.Overlap is { } overlap)
+            transaction.AfterRollback(token => Runtime.Atomics.UnlockAsync(overlap.Key, overlap.Owner, token));
+    }
+
+    private Task UnlockLockAsync(JobLock? held, CancellationToken cancellationToken) =>
+        held is null ? Task.CompletedTask : Runtime.Atomics.UnlockAsync(held.Key, held.Owner, cancellationToken);
 
     private static bool Defers(DatabaseTransaction transaction, QueueConnection connection, DispatchOptions options) =>
         (options.AfterCommit ?? connection.AfterCommit) || !connection.Driver.JoinsTransactions

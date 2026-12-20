@@ -9,7 +9,7 @@ namespace Larasharp.Framework.Testing;
 public sealed class QueueFake(JobRegistry registry) : NullQueueDriver
 {
     private readonly Lock gate = new();
-    private readonly List<JobPayload> pushed = [];
+    private readonly List<(JobPayload Payload, DateTimeOffset AvailableAt)> pushed = [];
 
     /// <summary>Gets the pushed payloads in order.</summary>
     public IReadOnlyList<JobPayload> Payloads
@@ -17,15 +17,24 @@ public sealed class QueueFake(JobRegistry registry) : NullQueueDriver
         get
         {
             lock (gate)
-                return [.. pushed];
+                return [.. pushed.Select(item => item.Payload)];
         }
+    }
+
+    /// <summary>Gets the scheduled availability time for a pushed payload.</summary>
+    /// <param name="payloadId">The pushed payload ID.</param>
+    /// <returns>When the job becomes available.</returns>
+    public DateTimeOffset AvailableAt(Guid payloadId)
+    {
+        lock (gate)
+            return pushed.Single(item => item.Payload.Id == payloadId).AvailableAt;
     }
 
     /// <inheritdoc />
     public override Task PushAsync(JobPayload payload, DateTimeOffset availableAt, CancellationToken cancellationToken)
     {
         lock (gate)
-            pushed.Add(payload);
+            pushed.Add((payload, availableAt));
         return Task.CompletedTask;
     }
 

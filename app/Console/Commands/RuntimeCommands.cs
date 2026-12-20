@@ -46,7 +46,7 @@ internal static class RuntimeCommands
         new QueueWorkCommand(root), new QueueRestartCommand(root), new QueueFailedCommand(root),
         new QueueRetryCommand(root), new QueueForgetCommand(root), new QueueFlushCommand(root),
         new QueuePruneFailedCommand(root), new ScheduleListCommand(root), new ScheduleRunCommand(root),
-        new ScheduleWorkCommand(root),
+        new ScheduleWorkCommand(root), new ScheduleClearCacheCommand(root),
     ];
 
     private static async Task RunAsync(Func<Task> run)

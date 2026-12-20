@@ -149,7 +149,7 @@ public sealed class RuntimeTests : IDisposable
         var line = CommandRegistry.Create(Root);
         RuntimeCommands.Register(line, Root);
         using var output = new StringWriter(CultureInfo.InvariantCulture);
-        foreach (var name in new[] { "event:list", "schedule:list", "schedule:run", "queue:failed" })
+        foreach (var name in new[] { "event:list", "schedule:list", "schedule:run", "schedule:clear-cache", "queue:failed" })
             Assert.Equal(0, await line.RunAsync([name], output, TextWriter.Null));
         Assert.Contains("No scheduled jobs", output.ToString(), StringComparison.Ordinal);
         Assert.Contains("No failed jobs", output.ToString(), StringComparison.Ordinal);

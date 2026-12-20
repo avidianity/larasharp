@@ -1,5 +1,8 @@
+using Larasharp.Framework.Database;
 using Larasharp.Framework.Queue;
+using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Queue.Drivers;
+using Larasharp.Framework.Queue.Failures;
 using Larasharp.Framework.Bootstrap;
 using Larasharp.Framework.Console.Commands;
 using Larasharp.Framework.Queue.Workers;
@@ -164,5 +167,122 @@ public sealed class SchedulerTests
                 return stop.CancelAsync();
             return Task.CompletedTask;
         }
+    }
+
+    [Fact]
+    public Task ReleasesOneServerAndOverlapLocksWhenDispatchFailsOrSkips() => Harness.RunAsync(Harness.Memory, async harness =>
+    {
+        var schedule = new Schedule();
+        schedule.Job(new UniqueJob { Key = "same-minute" }).WithoutOverlapping().OnOneServer();
+        var driver = new ThrowOnceDriver();
+        var scheduler = new Scheduler(schedule, harness.Manager(driver));
+
+        var failed = Assert.Single(await scheduler.RunAsync(Token).ConfigureAwait(true));
+        Assert.Equal("dispatch failed", failed.Reason);
+
+        var recovered = Assert.Single(await scheduler.RunAsync(Token).ConfigureAwait(true));
+        Assert.True(recovered.Dispatched);
+
+        var blocked = Assert.Single(await scheduler.RunAsync(Token).ConfigureAwait(true));
+        Assert.Equal("another scheduler ran it", blocked.Reason);
+
+        harness.Time.Advance(TimeSpan.FromMinutes(1));
+        var overlapping = Assert.Single(await scheduler.RunAsync(Token).ConfigureAwait(true));
+        Assert.Equal("previous run still going", overlapping.Reason);
+        var secondServer = Assert.Single(await scheduler.RunAsync(Token).ConfigureAwait(true));
+        Assert.Equal("another scheduler ran it", secondServer.Reason);
+
+        using var clearOutput = new StringWriter();
+        Assert.Equal(0, await JobCommands.ScheduleClearCacheAsync(scheduler, clearOutput, Token).ConfigureAwait(true));
+        Assert.Contains("Cleared overlap lock for", clearOutput.ToString(), StringComparison.Ordinal);
+
+        harness.Time.Advance(TimeSpan.FromMinutes(1));
+        var pending = Assert.Single(await scheduler.RunAsync(Token).ConfigureAwait(true));
+        Assert.Equal("unique job pending", pending.Reason);
+
+        using var emptyOutput = new StringWriter();
+        var plain = new Schedule();
+        plain.Job(new RecordJob { Name = "plain" }).EveryMinute();
+        Assert.Equal(0, await JobCommands.ScheduleClearCacheAsync(new Scheduler(plain, harness.Manager()), emptyOutput, Token).ConfigureAwait(true));
+        Assert.Contains("No scheduled overlap locks configured.", emptyOutput.ToString(), StringComparison.Ordinal);
+    });
+
+    [Fact]
+    public Task ReleasesOneServerLockWhenOverlapLockThrows() => Harness.RunAsync(Harness.Memory, async harness =>
+    {
+        var atomics = new ThrowSecondLockStore(harness.CreateAtomics());
+        var queue = new QueueManager(new QueueSetup
+        {
+            Connections = [new QueueConnection("main", new NullQueueDriver())],
+            Default = "main",
+            Registry = JobDiscovery.Discover(typeof(Harness).Assembly),
+            Time = harness.Time,
+            Atomics = atomics,
+            Failed = new NullFailedJobStore(),
+        });
+        var schedule = new Schedule();
+        schedule.Job(new RecordJob { Name = "fragile" }).WithoutOverlapping().OnOneServer();
+        var scheduler = new Scheduler(schedule, queue);
+
+        var first = Assert.Single(await scheduler.RunAsync(Token).ConfigureAwait(true));
+        Assert.Equal("dispatch failed", first.Reason);
+        var retry = Assert.Single(await scheduler.RunAsync(Token).ConfigureAwait(true));
+        Assert.True(retry.Dispatched);
+    });
+
+    [Trait("Category", "Integration")]
+    [Theory]
+    [MemberData(nameof(Harness.Durable), MemberType = typeof(Harness))]
+    public Task ClearsStuckOverlapLocksOnDurableStores(string driver) => Harness.QueueAsync(driver, async (harness, queue) =>
+    {
+        var schedule = new Schedule();
+        schedule.Job(new RecordJob { Name = "stuck" }).WithoutOverlapping();
+        var scheduler = new Scheduler(schedule, queue);
+
+        Assert.True(Assert.Single(await scheduler.RunAsync(Token).ConfigureAwait(true)).Dispatched);
+        harness.Time.Advance(TimeSpan.FromMinutes(1));
+        Assert.Equal("previous run still going", Assert.Single(await scheduler.RunAsync(Token).ConfigureAwait(true)).Reason);
+
+        var cleared = await scheduler.ClearLocksAsync(Token).ConfigureAwait(true);
+        Assert.Single(cleared);
+        Assert.True(Assert.Single(await scheduler.RunAsync(Token).ConfigureAwait(true)).Dispatched);
+    });
+
+    [Trait("Category", "Integration")]
+    [Fact]
+    public Task ReleasesOverlapLockWhenTransactionRollsBackOrDeferredPushRejects() => Harness.QueueAsync(Harness.Database, async (harness, queue) =>
+    {
+        var schedule = new Schedule();
+        schedule.Job(new UniqueJob { Key = "tx-overlap" }, new DispatchOptions { AfterCommit = true }).WithoutOverlapping();
+        var scheduler = new Scheduler(schedule, queue);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => DatabaseTransaction.RunAsync(harness.DataSource!, async _ =>
+        {
+            Assert.True(Assert.Single(await scheduler.RunAsync(Token).ConfigureAwait(true)).Dispatched);
+            throw new InvalidOperationException("rollback");
+        }, Token)).ConfigureAwait(true);
+
+        Assert.True(Assert.Single(await scheduler.RunAsync(Token).ConfigureAwait(true)).Dispatched);
+        await scheduler.ClearLocksAsync(Token).ConfigureAwait(true);
+
+        await DatabaseTransaction.RunAsync(harness.DataSource!, async _ =>
+        {
+            Assert.True(Assert.Single(await scheduler.RunAsync(Token).ConfigureAwait(true)).Dispatched);
+        }, Token).ConfigureAwait(true);
+        Assert.Equal("unique job pending", Assert.Single(await scheduler.RunAsync(Token).ConfigureAwait(true)).Reason);
+    });
+
+    private sealed class ThrowSecondLockStore(IAtomicStore inner) : IAtomicStore
+    {
+        private int attempts;
+
+        public Task<bool> LockAsync(string key, string owner, TimeSpan ttl, CancellationToken cancellationToken) =>
+            ++attempts == 2 ? throw new IOException("lock store failed") : inner.LockAsync(key, owner, ttl, cancellationToken);
+
+        public Task UnlockAsync(string key, string owner, CancellationToken cancellationToken) => inner.UnlockAsync(key, owner, cancellationToken);
+        public Task<AtomicCount> IncrementAsync(string key, TimeSpan window, CancellationToken cancellationToken) => inner.IncrementAsync(key, window, cancellationToken);
+        public Task ForgetAsync(string key, CancellationToken cancellationToken) => inner.ForgetAsync(key, cancellationToken);
+        public Task SetAsync(string key, long value, TimeSpan ttl, CancellationToken cancellationToken) => inner.SetAsync(key, value, ttl, cancellationToken);
+        public Task<long?> GetAsync(string key, CancellationToken cancellationToken) => inner.GetAsync(key, cancellationToken);
     }
 }

@@ -19,4 +19,5 @@ queue:prune-failed Delete failed jobs older than the specified hours.
 schedule:list List scheduled jobs and their next run.
 schedule:run Dispatch jobs due this minute.
 schedule:work Run the scheduler until stopped.
+schedule:clear-cache Clear stored overlap locks for scheduled jobs.
 event:list List discovered listeners.
