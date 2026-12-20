@@ -22,7 +22,7 @@ public sealed class DatabaseTests
     [Fact(DisplayName = "LS-010__production_guard")]
     public async Task ProductionRejectsDestructiveCommands()
     {
-        foreach (var command in new[] { "migrate:fresh", "db:seed" })
+        foreach (var command in new[] { "migrate:rollback", "migrate:reset", "migrate:refresh", "migrate:fresh", "db:wipe", "db:seed" })
             await Assert.ThrowsAsync<InvalidOperationException>(() => MigrationCommand.RunAsync([command], "", "production", cancellationToken: Token));
     }
 

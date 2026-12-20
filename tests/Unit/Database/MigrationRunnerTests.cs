@@ -109,6 +109,84 @@ public sealed class MigrationRunnerTests
     }
 
     [Fact]
+    public async Task KeepsTransactionalBatchingAfterHistoricalNoTransactionSupportsPretendRefreshAndLocksRollback()
+    {
+        var temp = Directory.CreateTempSubdirectory("larasharp-mig-bugs-");
+        try
+        {
+            var migrations = temp.CreateSubdirectory("migrations");
+            var dialect = new InMemoryDialect();
+            using var source = new FakeDbDataSource("mig");
+            var (db, runner) = CreateRunner(source, dialect, temp.FullName);
+            await using var dbLifetime = db.ConfigureAwait(true);
+
+            await File.WriteAllTextAsync(Path.Combine(migrations.FullName, "20260101000001_idx.sql"), """
+                -- +migrate NoTransaction
+                -- +migrate Up
+                create index concurrently idx_a on t(id);
+                -- +migrate Down
+                drop index concurrently idx_a;
+                """, Token).ConfigureAwait(true);
+
+            await runner.MigrateAsync(new MigrationOptions(RequireHistoryTriggers: false), Token).ConfigureAwait(true);
+            var locksAfterFirst = dialect.SessionLockCount;
+            Assert.Equal(1, locksAfterFirst);
+
+            await File.WriteAllTextAsync(Path.Combine(migrations.FullName, "20260101000002_add_col.sql"), """
+                -- +migrate Up
+                alter table t add column name text;
+                -- +migrate Down
+                alter table t drop column name;
+                """, Token).ConfigureAwait(true);
+
+            // Second migration is transactional; historical NoTransaction must not force session-lock mode.
+            await runner.MigrateAsync(new MigrationOptions(RequireHistoryTriggers: false), Token).ConfigureAwait(true);
+            Assert.Equal(locksAfterFirst, dialect.SessionLockCount);
+            Assert.True(dialect.TransactionLockCount >= 1);
+
+            // Pretend refresh previews both rollback and up SQL without mutating state.
+            var pretendRefresh = await runner.RefreshAsync(new MigrationOptions(Pretend: true), Token).ConfigureAwait(true);
+            Assert.Contains("-- [pretend rollback] 20260101000002_add_col.sql", pretendRefresh, StringComparison.Ordinal);
+            Assert.Contains("-- [pretend] 20260101000001_idx.sql", pretendRefresh, StringComparison.Ordinal);
+            Assert.Contains("-- [pretend] 20260101000002_add_col.sql", pretendRefresh, StringComparison.Ordinal);
+            Assert.Equal(2, dialect.Applied.Count);
+
+            // Pretend fresh must not wipe the database.
+            var wipesBefore = dialect.WipedCount;
+            var pretendFresh = await runner.FreshAsync(new MigrationOptions(Pretend: true), Token).ConfigureAwait(true);
+            Assert.Equal(wipesBefore, dialect.WipedCount);
+            Assert.Contains("-- [pretend] 20260101000002_add_col.sql", pretendFresh, StringComparison.Ordinal);
+            Assert.Equal(2, dialect.Applied.Count);
+
+            // Rollback must read applied state only after acquiring the lock (no TOCTOU read before lock).
+            dialect.ReadsBeforeLock = 0;
+            dialect.InLock = false;
+            await runner.RollbackAsync(new MigrationOptions(Step: 1), Token).ConfigureAwait(true);
+            Assert.Equal(0, dialect.ReadsBeforeLock);
+            Assert.Single(dialect.Applied);
+
+            // PostgresMigrationDialect.WithSessionLockAsync must not mask work failure when unlock fails.
+            using var brokenLockSource = new FakeDbDataSource("lock")
+            {
+                FailureProvider = sql => sql.Contains("pg_advisory_unlock", StringComparison.Ordinal)
+                    ? new IOException("unlock failed")
+                    : null,
+            };
+            var lockDriver = new FakeDbDataSource.FakeDriver((_, _) => brokenLockSource);
+            var lockConn = new DatabaseConnection("lock", lockDriver, brokenLockSource, ownsSources: false);
+            await using var lockConnLifetime = lockConn.ConfigureAwait(true);
+            var pgDialect = new PostgresMigrationDialect();
+            var workError = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                pgDialect.WithSessionLockAsync(lockConn, _ => throw new InvalidOperationException("original work failure"), Token)).ConfigureAwait(true);
+            Assert.Equal("original work failure", workError.Message);
+        }
+        finally
+        {
+            temp.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task RejectsMissingDownSectionsInvalidFilesAndUnsafeProductionFlags()
     {
         var temp = Directory.CreateTempSubdirectory("larasharp-mig-err-");
@@ -139,6 +217,7 @@ public sealed class MigrationRunnerTests
             await Assert.ThrowsAsync<ArgumentException>(() => MigrationCommand.RunAsync(["migrate", "--bogus"], "", "local", temp.FullName, Token)).ConfigureAwait(true);
             await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => MigrationCommand.RunAsync(["migrate:rollback", "--step=0"], "", "local", temp.FullName, Token)).ConfigureAwait(true);
             await Assert.ThrowsAsync<InvalidOperationException>(() => MigrationCommand.RunAsync(["db:wipe"], "", "production", temp.FullName, Token)).ConfigureAwait(true);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => MigrationCommand.RunAsync(["migrate:rollback"], "", "production", temp.FullName, Token)).ConfigureAwait(true);
             await Assert.ThrowsAsync<InvalidOperationException>(() => MigrationCommand.RunAsync(["migrate:reset"], "", "production", temp.FullName, Token)).ConfigureAwait(true);
             await Assert.ThrowsAsync<InvalidOperationException>(() => MigrationCommand.RunAsync(["migrate:refresh"], "", "production", temp.FullName, Token)).ConfigureAwait(true);
             var created = await MigrationCommand.RunAsync(["make:migration", "add_notes", "--down"], "", "local", temp.FullName, Token).ConfigureAwait(true);
@@ -187,14 +266,30 @@ public sealed class MigrationRunnerTests
         public List<AppliedMigration> Applied { get; } = [];
         public bool Initialized { get; private set; }
         public int SessionLockCount { get; private set; }
+        public int TransactionLockCount { get; private set; }
         public int WipedCount { get; private set; }
+        public bool InLock { get; set; }
+        public int ReadsBeforeLock { get; set; }
 
-        public Task AcquireTransactionLockAsync(IDatabaseConnection connection, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task AcquireTransactionLockAsync(IDatabaseConnection connection, CancellationToken cancellationToken = default)
+        {
+            TransactionLockCount++;
+            InLock = true;
+            return Task.CompletedTask;
+        }
 
-        public Task WithSessionLockAsync(IDatabaseConnection connection, Func<CancellationToken, Task> work, CancellationToken cancellationToken = default)
+        public async Task WithSessionLockAsync(IDatabaseConnection connection, Func<CancellationToken, Task> work, CancellationToken cancellationToken = default)
         {
             SessionLockCount++;
-            return work(cancellationToken);
+            InLock = true;
+            try
+            {
+                await work(cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                InLock = false;
+            }
         }
 
         public Task<bool> IsInitializedAsync(IDatabaseConnection connection, CancellationToken cancellationToken = default) => Task.FromResult(Initialized);
@@ -205,8 +300,12 @@ public sealed class MigrationRunnerTests
             return Task.CompletedTask;
         }
 
-        public Task<IReadOnlyList<AppliedMigration>> ReadAppliedAsync(IDatabaseConnection connection, int limit, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<AppliedMigration>>(Applied.OrderBy(item => item.Name, StringComparer.Ordinal).Take(limit).ToArray());
+        public Task<IReadOnlyList<AppliedMigration>> ReadAppliedAsync(IDatabaseConnection connection, int limit, CancellationToken cancellationToken = default)
+        {
+            if (!InLock)
+                ReadsBeforeLock++;
+            return Task.FromResult<IReadOnlyList<AppliedMigration>>(Applied.OrderBy(item => item.Name, StringComparer.Ordinal).Take(limit).ToArray());
+        }
 
         public Task RecordAsync(IDatabaseConnection connection, AppliedMigration migration, CancellationToken cancellationToken = default)
         {

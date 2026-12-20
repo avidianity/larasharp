@@ -15,15 +15,33 @@ internal sealed class FakeDbDataSource(string label, bool canCreateBatch = true)
     public Func<string, object?>? ScalarProvider { get; set; }
     public Func<string, Exception?>? FailureProvider { get; set; }
     public bool SupportsSavepoints { get; set; } = true;
+    public Func<Exception>? DisposeFailure { get; set; }
     public bool Disposed { get; private set; }
+    public int CreatedConnections { get; private set; }
+    public int DisposedConnections { get; private set; }
+    public int CreatedCommands { get; private set; }
+    public int DisposedCommands { get; private set; }
 
     public override string ConnectionString => $"Fake={Label}";
 
-    protected override DbConnection CreateDbConnection() => new FakeConnection(this, canCreateBatch);
+    protected override DbConnection CreateDbConnection()
+    {
+        CreatedConnections++;
+        return new FakeConnection(this, canCreateBatch);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+            Disposed = true;
+        base.Dispose(disposing);
+    }
 
     protected override ValueTask DisposeAsyncCore()
     {
         Disposed = true;
+        if (DisposeFailure?.Invoke() is { } failure)
+            return ValueTask.FromException(failure);
         return base.DisposeAsyncCore();
     }
 
@@ -64,6 +82,7 @@ internal sealed class FakeDbDataSource(string label, bool canCreateBatch = true)
     private sealed class FakeConnection(FakeDbDataSource source, bool canCreateBatch) : DbConnection
     {
         private ConnectionState state = ConnectionState.Closed;
+        private bool connectionDisposed;
 
         [AllowNull]
         public override string ConnectionString { get; set; } = source.ConnectionString;
@@ -77,8 +96,22 @@ internal sealed class FakeDbDataSource(string label, bool canCreateBatch = true)
         public override void Close() => state = ConnectionState.Closed;
         public override void ChangeDatabase(string databaseName) { }
         protected override DbTransaction BeginDbTransaction(IsolationLevel isolationLevel) => new FakeTransaction(this, isolationLevel, source.SupportsSavepoints);
-        protected override DbCommand CreateDbCommand() => new FakeCommand(source, this);
+        protected override DbCommand CreateDbCommand()
+        {
+            source.CreatedCommands++;
+            return new FakeCommand(source, this);
+        }
         protected override DbBatch CreateDbBatch() => new FakeBatch(source);
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && !connectionDisposed)
+            {
+                connectionDisposed = true;
+                source.DisposedConnections++;
+            }
+            base.Dispose(disposing);
+        }
     }
 
     private sealed class FakeTransaction(DbConnection connection, IsolationLevel isolationLevel, bool supportsSavepoints) : DbTransaction
@@ -97,6 +130,7 @@ internal sealed class FakeDbDataSource(string label, bool canCreateBatch = true)
     private sealed class FakeCommand(FakeDbDataSource source, DbConnection connection) : DbCommand
     {
         private readonly FakeParameterCollection parameters = new();
+        private bool commandDisposed;
 
         [AllowNull]
         public override string CommandText { get; set; } = "";
@@ -137,6 +171,16 @@ internal sealed class FakeDbDataSource(string label, bool canCreateBatch = true)
             source.ExecutedParameters.Add(parameters.Values);
             if (source.FailureProvider?.Invoke(CommandText) is { } failure)
                 throw failure;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && !commandDisposed)
+            {
+                commandDisposed = true;
+                source.DisposedCommands++;
+            }
+            base.Dispose(disposing);
         }
     }
 

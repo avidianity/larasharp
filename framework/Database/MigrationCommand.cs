@@ -22,7 +22,7 @@ public static class MigrationCommand
         }.ToFrozenDictionary(StringComparer.Ordinal);
 
     private static readonly FrozenSet<string> Destructive =
-        new[] { "migrate:fresh", "db:wipe", "db:seed", "migrate:reset", "migrate:refresh" }
+        new[] { "migrate:rollback", "migrate:fresh", "db:wipe", "db:seed", "migrate:reset", "migrate:refresh" }
             .ToFrozenSet(StringComparer.Ordinal);
 
     public static Task<string> RunAsync(
@@ -31,7 +31,16 @@ public static class MigrationCommand
         string? environment,
         string? directory = null,
         CancellationToken cancellationToken = default) =>
-        RunAsync(args, connectionString, environment, directory, options: null, cancellationToken);
+        RunAsync(args, connectionString, environment, directory, options: null, seeders: null, cancellationToken);
+
+    public static Task<string> RunAsync(
+        string[] args,
+        string connectionString,
+        string? environment,
+        string? directory,
+        MigrationOptions? options,
+        CancellationToken cancellationToken = default) =>
+        RunAsync(args, connectionString, environment, directory, options, seeders: null, cancellationToken);
 
     public static async Task<string> RunAsync(
         string[] args,
@@ -39,6 +48,7 @@ public static class MigrationCommand
         string? environment,
         string? directory,
         MigrationOptions? options,
+        IReadOnlyDictionary<string, ISeeder>? seeders,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(args);
@@ -56,7 +66,7 @@ public static class MigrationCommand
         var source = driver.CreateDataSource(connOptions, useReadReplica: false);
         var connection = new DatabaseConnection("migration", driver, source, directory: directory);
         await using (connection.ConfigureAwait(false))
-            return await handler(new MigrationRunner(connection, directory), parsed, cancellationToken).ConfigureAwait(false);
+            return await handler(new MigrationRunner(connection, directory, seeders), parsed, cancellationToken).ConfigureAwait(false);
     }
 
     private static Func<MigrationRunner, MigrationOptions, CancellationToken, Task<string>> ResolveHandler(string[] args) =>

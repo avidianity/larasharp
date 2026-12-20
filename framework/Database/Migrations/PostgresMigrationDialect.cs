@@ -26,15 +26,28 @@ public sealed class PostgresMigrationDialect : IDatabaseMigrationDialect
                 acquire.CommandText = AcquireSessionLockSql;
                 await acquire.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
             }
+            Exception? failure = null;
             try
             {
                 await work(cancellationToken).ConfigureAwait(false);
             }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                failure = exception;
+                throw;
+            }
             finally
             {
-                using var release = lockConnection.CreateCommand();
-                release.CommandText = ReleaseSessionLockSql;
-                await release.ExecuteNonQueryAsync(CancellationToken.None).ConfigureAwait(false);
+                try
+                {
+                    using var release = lockConnection.CreateCommand();
+                    release.CommandText = ReleaseSessionLockSql;
+                    await release.ExecuteNonQueryAsync(CancellationToken.None).ConfigureAwait(false);
+                }
+                catch (Exception exception) when (failure is not null && exception is not OutOfMemoryException)
+                {
+                    // Preserve the original work failure when the lock connection is broken.
+                }
             }
         }
     }

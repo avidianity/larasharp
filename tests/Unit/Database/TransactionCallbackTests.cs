@@ -284,6 +284,33 @@ public sealed class TransactionCallbackTests
         }, Token);
     }
 
+    [Fact]
+    public async Task DoesNotRetryCommittedTransactionWhenAfterCommitThrowsTransientError()
+    {
+        var workRuns = 0;
+        var commitRuns = 0;
+        var error = await Assert.ThrowsAsync<IOException>(() =>
+            DatabaseTransaction.RunForTestWithRetriesAsync(
+                () => DefaultHooks(commitAsync: _ =>
+                {
+                    commitRuns++;
+                    return Task.CompletedTask;
+                }),
+                tx =>
+                {
+                    workRuns++;
+                    tx.AfterCommit(_ => throw new IOException("transient after-commit failure"));
+                    return Task.CompletedTask;
+                },
+                new TransactionOptions(Attempts: 3),
+                ex => ex is IOException,
+                Token)).ConfigureAwait(true);
+
+        Assert.Equal("transient after-commit failure", error.Message);
+        Assert.Equal(1, workRuns);
+        Assert.Equal(1, commitRuns);
+    }
+
     private static async Task<(TException Error, bool CommitRan, bool RollbackRan)> RunFailingCommitAsync<TException>(
         DatabaseTransaction.Hooks hooks)
         where TException : Exception

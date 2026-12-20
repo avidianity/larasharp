@@ -13,7 +13,7 @@ public sealed class DatabaseManager : IDatabaseManager
     private readonly ConcurrentDictionary<string, DatabaseConnectionOptions> configurations = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, Lazy<DatabaseConnection>> connections = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<Guid, Action<QueryExecuted>> listeners = new();
-    private bool disposed;
+    private int disposed;
 
     public DatabaseManager(
         IServiceProvider services,
@@ -44,19 +44,27 @@ public sealed class DatabaseManager : IDatabaseManager
     public void AddConnection(DatabaseConnectionOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
-        ObjectDisposedException.ThrowIf(disposed, this);
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
         if (!configurations.TryAdd(options.Name, options))
             throw new InvalidOperationException($"Database connection '{options.Name}' is already registered.");
     }
 
     public IDatabaseConnection Connection(string? name = null)
     {
-        ObjectDisposedException.ThrowIf(disposed, this);
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
         var key = string.IsNullOrWhiteSpace(name) ? defaultConnection : name;
         if (!configurations.TryGetValue(key, out var options))
             throw new KeyNotFoundException($"Database connection '{key}' is not configured.");
         var lazy = connections.GetOrAdd(key, _ => new Lazy<DatabaseConnection>(() => BuildConnection(options)));
-        return lazy.Value;
+        try
+        {
+            return lazy.Value;
+        }
+        catch
+        {
+            connections.TryRemove(new KeyValuePair<string, Lazy<DatabaseConnection>>(key, lazy));
+            throw;
+        }
     }
 
     public IDisposable Listen(Action<QueryExecuted> listener)
@@ -79,27 +87,31 @@ public sealed class DatabaseManager : IDatabaseManager
         });
     }
 
-    public async ValueTask DisposeAsync()
+    public ValueTask DisposeAsync()
     {
-        if (disposed)
-            return;
-        disposed = true;
-        foreach (var lazy in connections.Values)
-        {
-            if (lazy.IsValueCreated)
-                await lazy.Value.DisposeAsync().ConfigureAwait(false);
-        }
+        if (Interlocked.Exchange(ref disposed, 1) != 0)
+            return ValueTask.CompletedTask;
+        var created = connections.Values.Where(lazy => lazy.IsValueCreated).Select(lazy => lazy.Value).ToArray();
         connections.Clear();
+        return SqlCommandExecutor.DisposeAllAsync(created);
     }
 
     private DatabaseConnection BuildConnection(DatabaseConnectionOptions options)
     {
         var driver = ResolveDriver(options.Driver);
         var writeSource = driver.CreateDataSource(options, useReadReplica: false);
-        var readSource = options.HasReadReplica
-            ? driver.CreateDataSource(options, useReadReplica: true)
-            : writeSource;
-        return new DatabaseConnection(options.Name, driver, writeSource, readSource, options.Sticky, directory, Emit);
+        try
+        {
+            var readSource = options.HasReadReplica
+                ? driver.CreateDataSource(options, useReadReplica: true)
+                : writeSource;
+            return new DatabaseConnection(options.Name, driver, writeSource, readSource, options.Sticky, directory, Emit);
+        }
+        catch
+        {
+            writeSource.Dispose();
+            throw;
+        }
     }
 
     private IDatabaseDriver ResolveDriver(string driverName)

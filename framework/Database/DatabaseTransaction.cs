@@ -56,11 +56,12 @@ public sealed class DatabaseTransaction
             await outer.NestedAsync(work, cancellationToken).ConfigureAwait(false);
             return;
         }
-        await RunWithRetriesAsync(
+        var afterCommit = await RunWithRetriesAsync(
             () => RunOuterAsync(dataSource, work, resolved, cancellationToken),
             resolved,
             isTransient,
             cancellationToken).ConfigureAwait(false);
+        await RunAllAsync(afterCommit, cancellationToken).ConfigureAwait(false);
     }
 
     public static async Task<T> RunAsync<T>(
@@ -95,10 +96,14 @@ public sealed class DatabaseTransaction
         rolledBack.Add((depth, callback));
     }
 
-    internal static Task RunForTestAsync(Hooks hooks, Func<DatabaseTransaction, Task> work, CancellationToken cancellationToken) =>
-        new DatabaseTransaction(null!, null!, null!, hooks).CompleteAsync(work, cancellationToken);
+    internal static async Task RunForTestAsync(Hooks hooks, Func<DatabaseTransaction, Task> work, CancellationToken cancellationToken)
+    {
+        var afterCommit = await new DatabaseTransaction(null!, null!, null!, hooks)
+            .CompleteAsync(work, cancellationToken).ConfigureAwait(false);
+        await RunAllAsync(afterCommit, cancellationToken).ConfigureAwait(false);
+    }
 
-    internal static Task RunForTestWithRetriesAsync(
+    internal static async Task RunForTestWithRetriesAsync(
         Func<Hooks> hooksFactory,
         Func<DatabaseTransaction, Task> work,
         TransactionOptions options,
@@ -106,11 +111,12 @@ public sealed class DatabaseTransaction
         CancellationToken cancellationToken)
     {
         options.Validate();
-        return RunWithRetriesAsync(
+        var afterCommit = await RunWithRetriesAsync(
             () => new DatabaseTransaction(null!, null!, null!, hooksFactory()).CompleteAsync(work, cancellationToken),
             options,
             isTransient,
-            cancellationToken);
+            cancellationToken).ConfigureAwait(false);
+        await RunAllAsync(afterCommit, cancellationToken).ConfigureAwait(false);
     }
 
     internal async Task NestedAsync(Func<DatabaseTransaction, Task> work, CancellationToken cancellationToken)
@@ -149,7 +155,7 @@ public sealed class DatabaseTransaction
         ThrowWithFailure(failure, errors);
     }
 
-    private static async Task RunOuterAsync(
+    private static async Task<List<Func<CancellationToken, Task>>> RunOuterAsync(
         DbDataSource dataSource,
         Func<DatabaseTransaction, Task> work,
         TransactionOptions options,
@@ -162,13 +168,13 @@ public sealed class DatabaseTransaction
                 ? await connection.BeginTransactionAsync(level, cancellationToken).ConfigureAwait(false)
                 : await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
             await using (transaction.ConfigureAwait(false))
-                await new DatabaseTransaction(dataSource, connection, transaction, Hooks.For(connection, transaction))
+                return await new DatabaseTransaction(dataSource, connection, transaction, Hooks.For(connection, transaction))
                     .CompleteAsync(work, cancellationToken).ConfigureAwait(false);
         }
     }
 
-    private static async Task RunWithRetriesAsync(
-        Func<Task> attemptAction,
+    private static async Task<T> RunWithRetriesAsync<T>(
+        Func<Task<T>> attemptAction,
         TransactionOptions options,
         Func<Exception, bool>? isTransient,
         CancellationToken cancellationToken)
@@ -177,8 +183,7 @@ public sealed class DatabaseTransaction
         {
             try
             {
-                await attemptAction().ConfigureAwait(false);
-                return;
+                return await attemptAction().ConfigureAwait(false);
             }
             catch (Exception exception) when (attempt < options.Attempts && isTransient is not null && isTransient(exception))
             {
@@ -194,7 +199,7 @@ public sealed class DatabaseTransaction
             throw new InvalidOperationException("Cannot register a callback after the transaction has completed.");
     }
 
-    private async Task CompleteAsync(Func<DatabaseTransaction, Task> work, CancellationToken cancellationToken)
+    private async Task<List<Func<CancellationToken, Task>>> CompleteAsync(Func<DatabaseTransaction, Task> work, CancellationToken cancellationToken)
     {
         var previous = Active.Value;
         Active.Value = this;
@@ -215,13 +220,10 @@ public sealed class DatabaseTransaction
         }
 
         if (failure is not null)
-        {
             await RollbackOuterAsync(failure).ConfigureAwait(false);
-            return;
-        }
 
         await SuppressAsync(hooks.CloseAsync).ConfigureAwait(false);
-        await RunAllAsync(committed, cancellationToken).ConfigureAwait(false);
+        return committed;
     }
 
     private async Task RollbackOuterAsync(Exception failure)

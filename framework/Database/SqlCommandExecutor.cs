@@ -1,6 +1,7 @@
 using Larasharp.Framework.Database.Contracts;
 using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.ExceptionServices;
 
 namespace Larasharp.Framework.Database;
 
@@ -104,5 +105,91 @@ internal static class SqlCommandExecutor
             results[i] = await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         }
         return results;
+    }
+
+    internal static async Task<IReadOnlyList<T>> ReadRowsAsync<T>(DbDataReader reader, Func<DbDataReader, T> map, CancellationToken cancellationToken)
+    {
+        var rows = new List<T>();
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            rows.Add(map(reader));
+        return rows;
+    }
+
+    internal static async Task<(DbConnection?, DbCommand, DbDataReader)> OpenStreamAsync(
+        IDatabaseDriver driver,
+        DatabaseTransaction? active,
+        DbDataSource source,
+        string sql,
+        IReadOnlyList<object?> parameters,
+        CancellationToken cancellationToken)
+    {
+        var opened = active is null ? await source.OpenConnectionAsync(cancellationToken).ConfigureAwait(false) : null;
+        try
+        {
+            var command = CreateCommand(active?.Connection ?? opened!, active?.Transaction, sql,
+                cmd => BindPositional(driver, cmd, parameters));
+            try
+            {
+                var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+                return (opened, command, reader);
+            }
+            catch
+            {
+                command.Dispose();
+                throw;
+            }
+        }
+        catch
+        {
+            if (opened is not null)
+                await opened.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    internal static async ValueTask DisposeAllAsync(IEnumerable<IAsyncDisposable> resources)
+    {
+        List<Exception>? errors = null;
+        foreach (var resource in resources)
+        {
+            try
+            {
+                await resource.DisposeAsync().ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                (errors ??= []).Add(exception);
+            }
+        }
+        if (errors is { Count: 1 })
+            ExceptionDispatchInfo.Throw(errors[0]);
+        if (errors is { Count: > 1 })
+            throw new AggregateException(errors);
+    }
+
+    internal static async Task<T> CaptureAsync<T>(Func<Task<T>> action, Action<Exception> onError)
+    {
+        try
+        {
+            return await action().ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            onError(exception);
+            throw;
+        }
+    }
+
+    internal static T Capture<T>(Func<T> action, Action<Exception> onError)
+    {
+        try
+        {
+            return action();
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            onError(exception);
+            throw;
+        }
     }
 }

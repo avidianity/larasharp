@@ -141,14 +141,33 @@ public sealed class MigrationTests
 
             // Roll back non-transactional index, then refresh all migrations.
             Assert.Equal("Rolled back: 20260101000002_notes_title_idx.sql", await Run("migrate:rollback").ConfigureAwait(true));
+            var pretendRefresh = await Run("migrate:refresh", "--pretend", "--no-history-check").ConfigureAwait(true);
+            Assert.Contains("-- [pretend rollback] 20260101000001_notes.sql", pretendRefresh, StringComparison.Ordinal);
+            Assert.Contains("-- [pretend] 20260101000002_notes_title_idx.sql", pretendRefresh, StringComparison.Ordinal);
             var refreshed = await Run("migrate:refresh", "--no-history-check").ConfigureAwait(true);
             Assert.Contains("Rolled back: 20260101000001_notes.sql", refreshed, StringComparison.Ordinal);
             Assert.Contains("20260101000002_notes_title_idx.sql 1", refreshed, StringComparison.Ordinal);
+
+            var seeded = await MigrationCommand.RunAsync(
+                ["db:seed", "--class=NotesSeeder"],
+                database,
+                "testing",
+                directory.FullName,
+                options: null,
+                seeders: new Dictionary<string, ISeeder>(StringComparer.Ordinal) { ["NotesSeeder"] = new NotesSeeder() },
+                token).ConfigureAwait(true);
+            Assert.Equal("Seeded: NotesSeeder", seeded);
             Assert.Contains("Rolled back: 20260101000002_notes_title_idx.sql", await Run("migrate:reset").ConfigureAwait(true), StringComparison.Ordinal);
         }
         finally
         {
             directory.Delete(true);
         }
+    }
+
+    private sealed class NotesSeeder : ISeeder
+    {
+        public Task SeedAsync(IDatabaseConnection connection, CancellationToken cancellationToken = default) =>
+            connection.ExecuteAsync($"insert into notes(id, title, body) values ({1}, {"hello"}, {"world"})", cancellationToken);
     }
 }

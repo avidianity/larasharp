@@ -309,4 +309,90 @@ public sealed class DatabaseManagerTests
         await using var customLifetime = customProvider.ConfigureAwait(true);
         Assert.Null(customProvider.GetService<NpgsqlDataSource>());
     }
+
+    [Fact]
+    public async Task DisposesConnectionAndCommandWhenStreamOpenFailsAndPreservesStickyWritesAcrossBatchAndRaw()
+    {
+        using var writeSource = new FakeDbDataSource("write") { ScalarProvider = _ => 22 };
+        using var readSource = new FakeDbDataSource("read")
+        {
+            ScalarProvider = _ => 11,
+            FailureProvider = sql => sql.Contains("fail_stream", StringComparison.Ordinal) ? new IOException("stream boom") : null,
+        };
+        var driver = new FakeDbDataSource.FakeDriver((_, useReadReplica) => useReadReplica ? readSource : writeSource);
+
+        var streamDb = new DatabaseConnection("stream", driver, writeSource, readSource, sticky: true, ownsSources: false);
+        await using var streamDbLifetime = streamDb.ConfigureAwait(true);
+        await Assert.ThrowsAsync<IOException>(async () =>
+        {
+            await foreach (var _ in streamDb.StreamAsync($"select fail_stream", static r => r.GetInt32(0), Token).ConfigureAwait(true))
+            {
+            }
+        }).ConfigureAwait(true);
+        Assert.Equal(readSource.CreatedConnections, readSource.DisposedConnections);
+        Assert.Equal(readSource.CreatedCommands, readSource.DisposedCommands);
+
+        var batchDb = new DatabaseConnection("batch", driver, writeSource, readSource, sticky: true, ownsSources: false);
+        await using var batchDbLifetime = batchDb.ConfigureAwait(true);
+        Assert.Equal(11, await batchDb.ScalarAsync<int>($"select before_batch", Token).ConfigureAwait(true));
+        await batchDb.ExecuteBatchAsync([SqlQuery.From($"insert into t values ({1})")], Token).ConfigureAwait(true);
+        Assert.Equal(22, await batchDb.ScalarAsync<int>($"select after_batch", Token).ConfigureAwait(true));
+
+        var rawDb = new DatabaseConnection("raw", driver, writeSource, readSource, sticky: true, ownsSources: false);
+        await using var rawDbLifetime = rawDb.ConfigureAwait(true);
+        Assert.Equal(11, await rawDb.ScalarAsync<int>($"select before_raw", Token).ConfigureAwait(true));
+        await rawDb.WithRawConnectionAsync((_, _, _) => Task.FromResult(1), useReadReplica: false, Token).ConfigureAwait(true);
+        Assert.Equal(22, await rawDb.ScalarAsync<int>($"select after_raw", Token).ConfigureAwait(true));
+    }
+
+    [Fact]
+    public async Task DisposesWriteSourceOnReplicaBuildFailureDoesNotCacheBuildErrorsAndIsolatesDisposalErrors()
+    {
+        FakeDbDataSource? firstWrite = null;
+        using var secondWrite = new FakeDbDataSource("write-2");
+        using var secondRead = new FakeDbDataSource("read-2");
+        var attempt = 0;
+        var driver = new FakeDbDataSource.FakeDriver((_, useReadReplica) =>
+        {
+            if (!useReadReplica)
+            {
+                attempt++;
+                if (attempt == 1)
+                {
+                    firstWrite = new FakeDbDataSource("write-1");
+                    return firstWrite;
+                }
+                return secondWrite;
+            }
+            if (attempt == 1)
+                throw new InvalidOperationException("replica unavailable");
+            return secondRead;
+        });
+
+        var manager = new DatabaseManager(
+            new Dictionary<string, IDatabaseDriver>(StringComparer.Ordinal) { ["fake"] = driver },
+            DatabaseConnectionOptions.FromConnectionString("default", "fake", "w", "r"));
+        await using var managerLifetime = manager.ConfigureAwait(true);
+
+        Assert.Throws<InvalidOperationException>(() => manager.Connection());
+        Assert.NotNull(firstWrite);
+        Assert.True(firstWrite.Disposed);
+
+        var recovered = manager.Connection();
+        Assert.Same(secondWrite, recovered.WriteSource);
+        Assert.Same(secondRead, recovered.ReadSource);
+
+        secondWrite.DisposeFailure = () => new IOException("write dispose failed");
+        secondRead.DisposeFailure = () => new InvalidOperationException("read dispose failed");
+        var aggregate = await Assert.ThrowsAsync<AggregateException>(() => manager.DisposeAsync().AsTask()).ConfigureAwait(true);
+        Assert.Equal(2, aggregate.InnerExceptions.Count);
+        Assert.True(secondWrite.Disposed);
+        Assert.True(secondRead.Disposed);
+
+        using var singleFail = new FakeDbDataSource("single-fail") { DisposeFailure = () => new IOException("single dispose failed") };
+        var singleDb = new DatabaseConnection("single-fail", driver, singleFail, ownsSources: true);
+        await using (singleDb.ConfigureAwait(true))
+            await Assert.ThrowsAsync<IOException>(() => singleDb.DisposeAsync().AsTask()).ConfigureAwait(true);
+        Assert.True(singleFail.Disposed);
+    }
 }
