@@ -1,0 +1,75 @@
+name: Bug report
+description: Report broken behavior or a regression in a Larasharp package or installer.
+title: "[Bug]: "
+labels:
+  - "type: bug"
+  - "status: triage"
+body:
+  - type: dropdown
+    id: packages
+    attributes:
+      label: Affected packages
+      description: Select all packages affected by this issue.
+      multiple: true
+      options:
+        - Larasharp.Authorization
+        - Larasharp.Cache
+        - Larasharp.Configuration
+        - Larasharp.Console
+        - Larasharp.Database
+        - Larasharp.Events
+        - Larasharp.Filesystem
+        - Larasharp.Foundation
+        - Larasharp.Framework
+        - Larasharp.Http
+        - Larasharp.Installer
+        - Larasharp.Logging
+        - Larasharp.Mail
+        - Larasharp.Notifications
+        - Larasharp.OpenApi
+        - Larasharp.Pagination
+        - Larasharp.Queue
+        - Larasharp.Redis
+        - Larasharp.Scheduling
+        - Larasharp.Support
+        - Larasharp.Telemetry
+        - Larasharp.Testing
+        - Larasharp.Validation
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Package and .NET SDK version
+      placeholder: e.g. Larasharp.Database 0.1.0, .NET 11.0.101
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      multiple: true
+      options:
+        - Linux
+        - macOS
+        - Windows
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the actual behavior and what you expected instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Minimal reproduction
+      description: Include steps, code snippet, or stack trace needed to reproduce the issue.
+    validations:
+      required: true

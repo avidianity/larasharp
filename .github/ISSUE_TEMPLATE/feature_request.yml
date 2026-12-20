@@ -1,0 +1,55 @@
+name: Feature or enhancement
+description: Propose a new capability, enhancement, or Laravel parity addition.
+title: "[Feature]: "
+labels:
+  - "type: feature"
+  - "status: triage"
+body:
+  - type: dropdown
+    id: packages
+    attributes:
+      label: Target packages
+      description: Select all packages this proposal affects.
+      multiple: true
+      options:
+        - Larasharp.Authorization
+        - Larasharp.Cache
+        - Larasharp.Configuration
+        - Larasharp.Console
+        - Larasharp.Database
+        - Larasharp.Events
+        - Larasharp.Filesystem
+        - Larasharp.Foundation
+        - Larasharp.Framework
+        - Larasharp.Http
+        - Larasharp.Installer
+        - Larasharp.Logging
+        - Larasharp.Mail
+        - Larasharp.Notifications
+        - Larasharp.OpenApi
+        - Larasharp.Pagination
+        - Larasharp.Queue
+        - Larasharp.Redis
+        - Larasharp.Scheduling
+        - Larasharp.Support
+        - Larasharp.Telemetry
+        - Larasharp.Testing
+        - Larasharp.Validation
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: Explain what you are trying to build and what is missing or hard today.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed API or behavior
+      description: Share an example C# API, CLI command, or Laravel counterpart if applicable.
+    validations:
+      required: true

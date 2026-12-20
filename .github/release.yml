@@ -1,0 +1,38 @@
+changelog:
+  exclude:
+    labels:
+      - status: duplicate
+      - status: invalid
+      - status: wontfix
+  categories:
+    - title: Breaking Changes
+      labels:
+        - breaking-change
+    - title: Security
+      labels:
+        - type: security
+    - title: New Features
+      labels:
+        - type: feature
+    - title: Enhancements
+      labels:
+        - type: enhancement
+        - type: performance
+    - title: Bug Fixes
+      labels:
+        - type: bug
+        - regression
+    - title: Documentation
+      labels:
+        - type: docs
+    - title: Maintenance and Testing
+      labels:
+        - type: cleanup
+        - type: testing
+        - type: chore
+    - title: Dependencies
+      labels:
+        - type: dependencies
+    - title: Other Changes
+      labels:
+        - "*"
