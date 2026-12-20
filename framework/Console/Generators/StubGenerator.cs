@@ -25,8 +25,9 @@ internal sealed class StubGenerator(string signature, params (string Stub, strin
         var module = arguments.Get("module") ?? string.Empty;
         var name = arguments.Get("name") ?? string.Empty;
         var eventName = arguments.Get("event");
-        var eventType = eventName is not null && string.Equals(name, eventName, StringComparison.Ordinal)
-            ? $"Events.{eventName}"
+        var eventType = eventName is null ? null
+            : string.Equals(name, "Events", StringComparison.Ordinal) ? $"Larasharp.App.Modules.{module}.Events.{eventName}"
+            : string.Equals(name, eventName, StringComparison.Ordinal) ? $"Events.{eventName}"
             : eventName;
         var slug = JsonNamingPolicy.KebabCaseLower;
         return template.Replace("{{module}}", module, StringComparison.Ordinal)

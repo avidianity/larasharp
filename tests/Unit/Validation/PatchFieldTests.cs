@@ -15,11 +15,20 @@ public sealed class PatchFieldTests
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private static readonly JsonSerializerOptions AnimalJsonOptions = CreateAnimalJsonOptions();
+    private static readonly JsonSerializerOptions SentinelJsonOptions = CreateSentinelJsonOptions();
 
     private static JsonSerializerOptions CreateAnimalJsonOptions()
     {
         var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
         options.Converters.Add(new BaseAnimalConverter());
+        return options;
+    }
+
+    private static JsonSerializerOptions CreateSentinelJsonOptions()
+    {
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        options.Converters.Add(new SentinelNumberConverter());
+        options.Converters.Add(new SentinelTextConverter());
         return options;
     }
 
@@ -109,6 +118,19 @@ public sealed class PatchFieldTests
         Assert.True(payload.Pet.IsSet);
         Assert.Equal("rex", payload.Pet.Value?.Name);
         Assert.Equal("rex", new AnimalPatch(new PatchField<Dog>(new Dog("rex"))).Pet.Value?.Name);
+    }
+
+    [Fact]
+    public void NullJsonValueDelegatesToCustomConvertersWithHandleNullTrue()
+    {
+        var payload = JsonSerializer.Deserialize<SentinelPatch>("""{"number":null,"text":null}""", SentinelJsonOptions);
+
+        Assert.NotNull(payload);
+        Assert.True(payload.Number.IsSet);
+        Assert.Equal(new SentinelNumber(-1), payload.Number.Value);
+        Assert.True(payload.Text.IsSet);
+        Assert.Equal("missing", payload.Text.Value?.Value);
+        Assert.Equal(1, new SentinelPatch(new PatchField<SentinelNumber>(new SentinelNumber(1)), new PatchField<SentinelText>(new SentinelText("a"))).Number.Value.Value);
     }
 
     [Fact]
@@ -314,5 +336,33 @@ public sealed class PatchFieldTests
 
         public override void Write(Utf8JsonWriter writer, Animal value, JsonSerializerOptions options) =>
             writer.WriteStringValue(value.Name);
+    }
+
+    private readonly record struct SentinelNumber(int Value);
+
+    private sealed record SentinelText(string Value);
+
+    private sealed record SentinelPatch(PatchField<SentinelNumber> Number, PatchField<SentinelText> Text);
+
+    private sealed class SentinelNumberConverter : System.Text.Json.Serialization.JsonConverter<SentinelNumber>
+    {
+        public override bool HandleNull => true;
+
+        public override SentinelNumber Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+            reader.TokenType == JsonTokenType.Null ? new SentinelNumber(-1) : new SentinelNumber(reader.GetInt32());
+
+        public override void Write(Utf8JsonWriter writer, SentinelNumber value, JsonSerializerOptions options) =>
+            writer.WriteNumberValue(value.Value);
+    }
+
+    private sealed class SentinelTextConverter : System.Text.Json.Serialization.JsonConverter<SentinelText>
+    {
+        public override bool HandleNull => true;
+
+        public override SentinelText Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+            reader.TokenType == JsonTokenType.Null ? new SentinelText("missing") : new SentinelText(reader.GetString() ?? "");
+
+        public override void Write(Utf8JsonWriter writer, SentinelText value, JsonSerializerOptions options) =>
+            writer.WriteStringValue(value.Value);
     }
 }

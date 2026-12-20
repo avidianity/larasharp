@@ -59,15 +59,19 @@ internal sealed class ValidationSchemaTransformer : IOpenApiSchemaTransformer
         return owner.Properties is { } properties && properties.TryGetValue(leaf, out var property) ? (owner, leaf, property) : null;
     }
 
-    private static OpenApiSchema? UnwrapObject(IOpenApiSchema schema) => schema switch
-    {
-        OpenApiSchemaReference { Target: { } target } => UnwrapObject(target),
-        OpenApiSchema { Properties: not null } direct => direct,
-        OpenApiSchema direct => (direct.AnyOf ?? direct.OneOf)?
-            .Select(UnwrapObject)
-            .FirstOrDefault(item => item is not null),
-        _ => null,
-    };
+    internal static OpenApiSchema? UnwrapObject(IOpenApiSchema schema) =>
+        UnwrapObject(schema, new HashSet<IOpenApiSchema>(ReferenceEqualityComparer.Instance));
+
+    private static OpenApiSchema? UnwrapObject(IOpenApiSchema schema, HashSet<IOpenApiSchema> visited) =>
+        !visited.Add(schema) ? null : schema switch
+        {
+            OpenApiSchemaReference { Target: { } target } => UnwrapObject(target, visited),
+            OpenApiSchema { Properties: not null } direct => direct,
+            OpenApiSchema direct => (direct.AnyOf ?? direct.OneOf)?
+                .Select(item => UnwrapObject(item, visited))
+                .FirstOrDefault(item => item is not null),
+            _ => null,
+        };
 
     private static async Task UnwrapOptionalsAsync(OpenApiSchema schema, OpenApiSchemaTransformerContext context, CancellationToken cancellationToken)
     {

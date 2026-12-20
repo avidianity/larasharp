@@ -298,9 +298,12 @@ public sealed class BatchDispatchTests
         Assert.NotNull(reclaimed);
         Assert.Equal(2, reclaimed.Payload.Attempts);
 
-        var fenced = (long)await harness.RedisDatabase!.ScriptEvaluateAsync(
+        var delayedKey = $"{harness.Schema}:queues:{{default}}:delayed";
+        var reservedKey = $"{harness.Schema}:queues:{{default}}:reserved";
+        Assert.True(await harness.RedisDatabase!.KeyExistsAsync(reservedKey).ConfigureAwait(true));
+        var fenced = (long)await harness.RedisDatabase.ScriptEvaluateAsync(
             QueueSql.Text("release.lua"),
-            [$"{harness.Schema}:queues:default:delayed", $"{harness.Schema}:queues:default:reserved"],
+            [delayedKey, reservedKey],
             [first.Raw, harness.Time.GetUtcNow().AddSeconds(30).ToUnixTimeMilliseconds()]).ConfigureAwait(true);
         Assert.Equal(0L, fenced);
     });

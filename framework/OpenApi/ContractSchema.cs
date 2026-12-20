@@ -19,6 +19,35 @@ internal sealed record ContractSchema(JsonObject Value, string? Reference, IRead
             ? number
             : null;
 
+    public BoundNumber? Bound(string name)
+    {
+        if (Value[name] is not { } node)
+        {
+            return null;
+        }
+
+        var text = node.ToString();
+        if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) || !double.IsFinite(value))
+        {
+            return null;
+        }
+
+        return new BoundNumber(
+            value,
+            decimal.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var exact) ? exact : null);
+    }
+
+    public readonly record struct BoundNumber(double Value, decimal? Exact) : IComparable<BoundNumber>
+    {
+        public int CompareTo(BoundNumber other)
+        {
+            var order = Value.CompareTo(other.Value);
+            return order == 0 && Exact is { } left && other.Exact is { } right
+                ? left.CompareTo(right)
+                : order;
+        }
+    }
+
     /// <summary>Views a schema node, following <c>$ref</c> chains, merging OpenAPI 3.1 siblings, and unwrapping <c>anyOf</c> or <c>oneOf</c> with <c>null</c>.</summary>
     public static ContractSchema? View(JsonObject document, JsonNode? node) =>
         View(document, node, new HashSet<string>(StringComparer.Ordinal));

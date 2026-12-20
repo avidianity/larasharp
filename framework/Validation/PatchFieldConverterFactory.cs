@@ -19,6 +19,11 @@ internal sealed class PatchFieldConverterFactory : JsonConverterFactory
         {
             if (reader.TokenType == JsonTokenType.Null)
             {
+                if (options.GetConverter(typeof(T)) is JsonConverter<T> { HandleNull: true } nullHandler)
+                {
+                    return new(nullHandler.Read(ref reader, typeof(T), options));
+                }
+
                 return default(T) is null
                     ? new PatchField<T>(default)
                     : throw new JsonException($"The JSON value could not be converted to {typeof(T)}.");

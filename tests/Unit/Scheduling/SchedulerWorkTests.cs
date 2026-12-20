@@ -1,4 +1,5 @@
 using Larasharp.Framework.Bootstrap;
+using Larasharp.Framework.Database;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Drivers;
 using Larasharp.Framework.Queue.Failures;
@@ -6,6 +7,7 @@ using Larasharp.Framework.Queue.Locks;
 using Larasharp.Framework.Scheduling;
 using Larasharp.Framework.Support;
 using Larasharp.Tests.Support.Queue;
+using Npgsql;
 using Xunit;
 
 namespace Larasharp.Tests.Unit.Scheduling;
@@ -130,6 +132,98 @@ public sealed class SchedulerWorkTests
         var schedule = new Schedule();
         var job = schedule.Job(new RecordJob { Name = "morning" }).DailyAt("9:00");
         Assert.Equal("0 9 * * *", job.Expression.Text);
+    }
+
+    [Fact]
+    public async Task RunOneSkipsReleaseLocksWhenLockRollsBackWithAbortedTransaction()
+    {
+        var clock = new Clock();
+        clock.Freeze(new DateTimeOffset(2026, 12, 20, 0, 0, 0, TimeSpan.Zero));
+        var inner = new MemoryAtomicStore(clock);
+        var unlockCalls = 0;
+        var atomics = new DelegatingAtomicStore(inner)
+        {
+            OnUnlock = _ =>
+            {
+                unlockCalls++;
+                throw new PostgresException("current transaction is aborted", "ERROR", "ERROR", "25P02");
+            },
+        };
+        var logger = new RecordingLogger();
+        var originalError = new PostgresException("check violation", "ERROR", "ERROR", "23514");
+        var queue = new QueueManager(new QueueSetup
+        {
+            Connections = [new QueueConnection("main", new FakeQueueDriver { OnPush = _ => throw originalError })],
+            Default = "main",
+            Registry = JobDiscovery.Discover(typeof(Harness).Assembly),
+            Time = clock,
+            Atomics = atomics,
+            Failed = new NullFailedJobStore(),
+            Logger = logger,
+        })
+        {
+            LockRollsBackOverride = (_, error) => ReferenceEquals(error, originalError),
+        };
+        var schedule = new Schedule();
+        schedule.Job(new RecordJob { Name = "aborted" }).Named("aborted").EveryMinute().WithoutOverlapping().OnOneServer();
+
+        var runs = await new Scheduler(schedule, queue).RunAsync(Token).ConfigureAwait(true);
+
+        var run = Assert.Single(runs);
+        Assert.False(run.Dispatched);
+        Assert.Equal("dispatch failed", run.Reason);
+        Assert.Equal(0, unlockCalls);
+        var logged = Assert.Single(logger.Exceptions);
+        var postgres = Assert.IsType<PostgresException>(logged);
+        Assert.Equal("23514", postgres.SqlState);
+    }
+
+    [Fact]
+    public async Task LockRollsBackMatchesOnlySharedPostgresTransaction()
+    {
+        var clock = new Clock();
+        var queue = new QueueManager(new QueueSetup
+        {
+            Connections = [new QueueConnection("db", new DatabaseQueueDriver(null!, clock))],
+            Default = "db",
+            Registry = JobDiscovery.Discover(typeof(Harness).Assembly),
+            Time = clock,
+            Atomics = new DatabaseAtomicStore(null!, clock),
+            Failed = new NullFailedJobStore(),
+        });
+        var connection = queue.Connection("db");
+        var pgError = new PostgresException("boom", "ERROR", "ERROR", "23514");
+        var hooks = new DatabaseTransaction.Hooks(
+            () => false,
+            _ => Task.CompletedTask,
+            _ => Task.CompletedTask,
+            () => Task.CompletedTask,
+            (_, _) => Task.CompletedTask,
+            (_, _) => Task.CompletedTask,
+            (_, _) => Task.CompletedTask);
+
+        Assert.False(queue.LockRollsBack(connection, new InvalidOperationException("not pg")));
+        await DatabaseTransaction.RunForTestAsync(hooks, _ =>
+        {
+            Assert.True(queue.LockRollsBack(connection, pgError));
+            Assert.False(queue.LockRollsBack(connection, new InvalidOperationException("not pg")));
+            return Task.CompletedTask;
+        }, Token).ConfigureAwait(true);
+    }
+
+    private sealed class RecordingLogger : ILogger
+    {
+        public List<Exception> Exceptions { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (exception is not null)
+                Exceptions.Add(exception);
+        }
     }
 
     private sealed class BoundaryCrossingDriver(Clock clock, CancellationTokenSource stop) : NullQueueDriver

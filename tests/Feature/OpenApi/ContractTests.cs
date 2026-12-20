@@ -220,8 +220,15 @@ public sealed class ContractTests
             await File.WriteAllTextAsync(snapshot, "{}", TestApi.Cancellation);
             Assert.Equal(1, await ContractCommand.RunAsync([ContractCommand.Check, "--snapshot", snapshot], output, error, TestApi.Cancellation));
             Assert.Equal(1, await ContractCommand.RunAsync(["contract:unknown"], output, error, TestApi.Cancellation));
+            Assert.Equal(1, await ContractCommand.RunAsync([ContractCommand.Check, "--unknown", snapshot], output, error, TestApi.Cancellation));
+            Assert.Equal(1, await ContractCommand.RunAsync([ContractCommand.Check, "--snapshot"], output, error, TestApi.Cancellation));
+            Assert.Equal(1, await ContractCommand.RunAsync([ContractCommand.Check, "--snapshot", Path.Combine(folder.FullName, "missing.json")], output, error, TestApi.Cancellation));
             Assert.Contains("does not match the routes", error.ToString(), StringComparison.Ordinal);
             Assert.Contains("Wrote", output.ToString(), StringComparison.Ordinal);
+
+            var nonObject = Path.Combine(folder.FullName, "array.json");
+            await File.WriteAllTextAsync(nonObject, "[]", TestApi.Cancellation);
+            Assert.Throws<InvalidDataException>(() => Contract.Read(nonObject));
         }
         finally
         {

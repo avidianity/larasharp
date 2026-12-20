@@ -293,10 +293,13 @@ public sealed class QueueManager
         (options.AfterCommit ?? connection.AfterCommit) || !connection.Driver.JoinsTransactions
         || (connection.Driver is DatabaseQueueDriver driver && !ReferenceEquals(transaction.DataSource, driver.DataSource));
 
-    private bool LockRollsBack(QueueConnection connection, Exception error) =>
-        error is Npgsql.PostgresException && connection.Driver is DatabaseQueueDriver driver
-        && Runtime.Atomics is DatabaseAtomicStore locks && ReferenceEquals(driver.DataSource, locks.DataSource)
-        && ReferenceEquals(driver.DataSource, DatabaseTransaction.Current?.DataSource);
+    internal Func<QueueConnection, Exception, bool>? LockRollsBackOverride { get; init; }
+
+    internal bool LockRollsBack(QueueConnection connection, Exception error) =>
+        LockRollsBackOverride?.Invoke(connection, error)
+        ?? (error is Npgsql.PostgresException && connection.Driver is DatabaseQueueDriver driver
+            && Runtime.Atomics is DatabaseAtomicStore locks && ReferenceEquals(driver.DataSource, locks.DataSource)
+            && ReferenceEquals(driver.DataSource, DatabaseTransaction.Current?.DataSource));
 
     private static Task PublishBatchAsync(DatabaseBatchStore store, QueueConnection connection, DispatchOptions options,
         Func<DispatchOptions, CancellationToken, Task> publish, CancellationToken cancellationToken)

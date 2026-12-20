@@ -158,11 +158,34 @@ internal sealed class ContractComparison
 
         Properties(location, old, next, input);
         Schema(location + "[]", old.Value["items"], next.Value["items"], input);
-        if (old.Value["additionalProperties"] is JsonObject || next.Value["additionalProperties"] is JsonObject)
+        AdditionalProperties(location, old, next, input);
+    }
+
+    private void AdditionalProperties(string location, ContractSchema old, ContractSchema next, bool input)
+    {
+        var (before, beforeSchema) = AdditionalPropertyState(old.Value["additionalProperties"]);
+        var (after, afterSchema) = AdditionalPropertyState(next.Value["additionalProperties"]);
+        var at = location + ".*";
+        if (beforeSchema is not null && afterSchema is not null)
         {
-            Schema(location + ".*", old.Value["additionalProperties"] as JsonObject, next.Value["additionalProperties"] as JsonObject, input);
+            Schema(at, beforeSchema, afterSchema, input);
+        }
+        else if (input && after < before)
+        {
+            Add(at, ContractIssueKinds.Tightened);
+        }
+        else if (!input && after > before)
+        {
+            Add(at, ContractIssueKinds.TypeChanged);
         }
     }
+
+    private static (int Rank, JsonObject? Schema) AdditionalPropertyState(JsonNode? node) => node switch
+    {
+        JsonObject schema => (1, schema),
+        JsonValue value when value.TryGetValue<bool>(out var allowed) && !allowed => (0, null),
+        _ => (2, null),
+    };
 
     private void MissingSchema(string location, JsonNode? before, JsonNode? after, bool input)
     {
@@ -175,7 +198,7 @@ internal sealed class ContractComparison
     private void Types(string location, ContractSchema old, ContractSchema next, bool input)
     {
         var compatible = input ? Widens(old.Types, next.Types) : Widens(next.Types, old.Types);
-        if (!compatible || old.Text("format") != next.Text("format"))
+        if (!compatible || old.Text("format") != next.Text("format") || !input && !Widens(Values(next), Values(old)))
         {
             Add(location, ContractIssueKinds.TypeChanged);
         }
@@ -197,8 +220,8 @@ internal sealed class ContractComparison
     {
         var tighter = UpperBounds.Any(name => next.Number(name) is { } bound && !(old.Number(name) <= bound))
             || LowerBounds.Any(name => next.Number(name) is { } bound && !(old.Number(name) >= bound))
-            || TighterBound(NumericBound(old, "minimum", "exclusiveMinimum"), NumericBound(next, "minimum", "exclusiveMinimum"), lower: true)
-            || TighterBound(NumericBound(old, "maximum", "exclusiveMaximum"), NumericBound(next, "maximum", "exclusiveMaximum"), lower: false)
+            || TighterBound(NumericBound(old, "minimum", "exclusiveMinimum", lower: true), NumericBound(next, "minimum", "exclusiveMinimum", lower: true), lower: true)
+            || TighterBound(NumericBound(old, "maximum", "exclusiveMaximum", lower: false), NumericBound(next, "maximum", "exclusiveMaximum", lower: false), lower: false)
             || next.Text("pattern") is { } pattern && pattern != old.Text("pattern");
         if (tighter)
         {
@@ -206,12 +229,16 @@ internal sealed class ContractComparison
         }
     }
 
-    private static (decimal Value, bool Exclusive)? NumericBound(ContractSchema schema, string inclusive, string exclusive) =>
-        schema.Number(exclusive) is { } strict ? (strict, true)
-        : schema.Number(inclusive) is { } bound ? (bound, false)
-        : null;
+    private static (ContractSchema.BoundNumber Value, bool Exclusive)? NumericBound(ContractSchema schema, string inclusive, string exclusive, bool lower) =>
+        (schema.Bound(inclusive), schema.Bound(exclusive)) switch
+        {
+            ({ } inc, { } exc) => TighterBound((inc, false), (exc, true), lower) ? (exc, true) : (inc, false),
+            ({ } inc, null) => (inc, false),
+            (null, { } exc) => (exc, true),
+            _ => null,
+        };
 
-    private static bool TighterBound((decimal Value, bool Exclusive)? old, (decimal Value, bool Exclusive)? next, bool lower)
+    private static bool TighterBound((ContractSchema.BoundNumber Value, bool Exclusive)? old, (ContractSchema.BoundNumber Value, bool Exclusive)? next, bool lower)
     {
         if (next is not { } current)
             return false;

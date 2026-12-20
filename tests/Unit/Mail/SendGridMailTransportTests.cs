@@ -102,6 +102,8 @@ public sealed class SendGridMailTransportTests
         Assert.Throws<ArgumentNullException>(() => new SendGridMailTransport(client, null!, "sales@example.test"));
         Assert.Throws<ArgumentNullException>(() => new SendGridMailTransport(client, key, null!));
         Assert.Throws<ArgumentException>(() => new SendGridMailTransport(client, key, "   "));
+        Assert.Throws<ArgumentException>(() => new SendGridMailTransport(client, key, "not-an-email"));
+        Assert.Throws<ArgumentException>(() => new SendGridMailTransport(client, key, "Sales <sales@example.test>"));
 
         var transport = Transport(client);
         await Assert.ThrowsAsync<ArgumentNullException>(() => transport.SendAsync(new Email(null!, "Subject", "Body"), Token));

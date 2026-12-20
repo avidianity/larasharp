@@ -88,6 +88,15 @@ public sealed class QueueBoundaryTests
     }
 
     [Fact]
+    public void WithoutOverlappingRejectsSubMillisecondExpireAfter()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>("value", () => new WithoutOverlapping("k") { ExpireAfter = TimeSpan.Zero });
+        Assert.Throws<ArgumentOutOfRangeException>("value", () => new WithoutOverlapping("k") { ExpireAfter = TimeSpan.FromSeconds(-1) });
+        Assert.Throws<ArgumentOutOfRangeException>("value", () => new WithoutOverlapping("k") { ExpireAfter = TimeSpan.FromTicks(1) });
+        Assert.Equal(TimeSpan.FromMilliseconds(1), new WithoutOverlapping("k") { ExpireAfter = TimeSpan.FromMilliseconds(1) }.ExpireAfter);
+    }
+
+    [Fact]
     public async Task ThrottlesExceptionsClampsSubMillisecondRemainingTtl()
     {
         var clock = new Clock();

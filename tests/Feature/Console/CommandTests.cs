@@ -149,6 +149,9 @@ public sealed class CommandTests : IDisposable
     [InlineData("make:listener Demo Observe Changed", "Observe.cs", "IListener<Changed>")]
     [InlineData("make:listener Billing OrderPlaced OrderPlaced", "OrderPlaced.cs", "IListener<Events.OrderPlaced>")]
     [InlineData("make:listener Billing OrderPlaced OrderPlaced", "OrderPlaced.cs", "HandleAsync(Events.OrderPlaced message, CancellationToken cancellationToken)")]
+    [InlineData("make:listener Billing Events Events", "Events.cs", "IListener<Larasharp.App.Modules.Billing.Events.Events>")]
+    [InlineData("make:listener Billing Events Events", "Events.cs", "HandleAsync(Larasharp.App.Modules.Billing.Events.Events message, CancellationToken cancellationToken)")]
+    [InlineData("make:listener Billing Events OrderPlaced", "Events.cs", "IListener<Larasharp.App.Modules.Billing.Events.OrderPlaced>")]
     public async Task ExpandsNamesInGeneratedSources(string input, string fileName, string expected)
     {
         ArgumentNullException.ThrowIfNull(input);

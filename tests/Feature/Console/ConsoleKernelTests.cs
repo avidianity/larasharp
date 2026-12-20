@@ -64,4 +64,22 @@ public sealed class ConsoleKernelTests : IDisposable
         Assert.Equal(1, await kernel.RunAsync(["contract:check"], TextWriter.Null, error));
         Assert.NotEmpty(error.ToString());
     }
+
+    [Theory]
+    [InlineData("contract:generate", "")]
+    [InlineData("contract:generate", "   ")]
+    [InlineData("contract:check", "--snapshot=")]
+    [InlineData("contract:check", "--snapshot=   ")]
+    [InlineData("contract:check", "--released=")]
+    [InlineData("contract:check", "--released=   ")]
+    public async Task ContractCommandsRejectEmptyOrWhitespacePaths(string command, string argument)
+    {
+        var kernel = new ConsoleKernel(root.FullName);
+        using var output = new StringWriter(CultureInfo.InvariantCulture);
+        using var error = new StringWriter(CultureInfo.InvariantCulture);
+        Assert.Equal(1, await kernel.RunAsync([command, argument], output, error));
+        Assert.Empty(output.ToString());
+        Assert.Contains("Path must not be empty.", error.ToString(), StringComparison.Ordinal);
+        Assert.Empty(root.GetFileSystemInfos());
+    }
 }

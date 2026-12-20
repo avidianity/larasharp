@@ -89,9 +89,9 @@ public sealed class RedisQueueDriver : IQueueDriver
     public Task ClearAsync(string queue, CancellationToken cancellationToken) =>
         database().KeyDeleteAsync([Ready(queue), Delayed(queue), Reserved(queue)]);
 
-    private RedisKey Ready(string queue) => $"{prefix}{queue}";
+    private RedisKey Ready(string queue) => $"{prefix}{{{queue}}}";
 
-    private RedisKey Delayed(string queue) => $"{prefix}{queue}:delayed";
+    private RedisKey Delayed(string queue) => $"{prefix}{{{queue}}}:delayed";
 
-    private RedisKey Reserved(string queue) => $"{prefix}{queue}:reserved";
+    private RedisKey Reserved(string queue) => $"{prefix}{{{queue}}}:reserved";
 }

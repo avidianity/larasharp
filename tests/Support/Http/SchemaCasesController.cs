@@ -15,6 +15,9 @@ internal sealed class SchemaCasesController : Larasharp.Framework.Http.Controlle
     [HttpPost("dotted")]
     public OkObjectResult Dotted(DottedOrderInput input) => Ok(input);
 
+    [HttpPatch("rules")]
+    public OkObjectResult Rules(RuleShapeInput input) => Ok(input);
+
     internal enum StatusKind
     {
         Active,
@@ -32,7 +35,14 @@ internal sealed class SchemaCasesController : Larasharp.Framework.Http.Controlle
         Pair<string, PatchField<string>>? Pair,
         PatchField<IReadOnlyList<PatchField<string>>> PatchList,
         IReadOnlyList<IReadOnlyList<PatchField<string>>>? NestedList,
-        IReadOnlyDictionary<string, PatchField<IReadOnlyList<PatchField<string>>>>? NestedMap);
+        IReadOnlyDictionary<string, PatchField<IReadOnlyList<PatchField<string>>>>? NestedMap,
+        IEnumerable<PatchField<string>>? DirectSequence,
+        IDictionary<string, PatchField<string>>? DirectMap);
+
+    internal sealed record RuleShapeInput(
+        string Email,
+        decimal Amount,
+        PatchField<int> Converted);
 
     internal sealed record ShippingAddress(string Street);
 

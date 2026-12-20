@@ -94,5 +94,5 @@ internal sealed class ContractBounds
         || Has(schema, "minimum", "exclusiveMinimum") && Has(schema, "maximum", "exclusiveMaximum");
 
     private static bool Has(ContractSchema schema, string inclusive, string exclusive) =>
-        schema.Number(inclusive) is not null || schema.Number(exclusive) is not null;
+        schema.Bound(inclusive) is not null || schema.Bound(exclusive) is not null;
 }

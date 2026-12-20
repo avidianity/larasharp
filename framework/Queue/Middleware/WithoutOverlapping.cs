@@ -5,11 +5,21 @@ namespace Larasharp.Framework.Queue.Middleware;
 /// <param name="key">The overlap key.</param>
 public sealed class WithoutOverlapping(string key) : IJobMiddleware
 {
+    private TimeSpan expireAfter = TimeSpan.FromHours(1);
+
     /// <summary>Gets the delay before a blocked job is retried.</summary>
     public TimeSpan ReleaseAfter { get; init; } = TimeSpan.Zero;
 
     /// <summary>Gets how long the lock lasts if the worker dies.</summary>
-    public TimeSpan ExpireAfter { get; init; } = TimeSpan.FromHours(1);
+    public TimeSpan ExpireAfter
+    {
+        get => expireAfter;
+        init
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(value, TimeSpan.FromMilliseconds(1));
+            expireAfter = value;
+        }
+    }
 
     /// <inheritdoc />
     public async Task HandleAsync(JobContext context, Func<Task> proceed)

@@ -122,21 +122,25 @@ public sealed class Scheduler(Schedule schedule, QueueManager queue)
 
     private async Task<ScheduleRun> RunOneAsync(ScheduledJob job, DateTimeOffset minute, CancellationToken cancellationToken)
     {
-        var atomics = queue.Runtime.Atomics;
         var connection = queue.Connection(job.Options.Connection);
         var payload = queue.Package(job.Job, connection, job.Options.Queue);
-        var owner = payload.Id.ToString();
-        var server = await ClaimServerAsync(job, minute, owner, cancellationToken).ConfigureAwait(false);
+        var server = await ClaimServerAsync(job, minute, payload.Id.ToString(), cancellationToken).ConfigureAwait(false);
         if (job.OneServer && server is null)
             return new ScheduleRun(job.Name, minute, false, "another scheduler ran it");
+        return await DispatchClaimedAsync(job, minute, connection, payload, server, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<ScheduleRun> DispatchClaimedAsync(
+        ScheduledJob job, DateTimeOffset minute, QueueConnection connection, JobPayload payload, JobLock? server, CancellationToken cancellationToken)
+    {
         var dispatched = false;
         var releaseServer = true;
+        var releaseLocks = true;
         try
         {
             if (job.OverlapExpiry is { } expiry)
             {
-                var overlap = new JobLock($"schedule-overlap:{job.Name}", owner, expiry);
-                if (!await atomics.LockAsync(overlap.Key, overlap.Owner, expiry, cancellationToken).ConfigureAwait(false))
+                if (await ClaimOverlapAsync(job, payload.Id.ToString(), expiry, cancellationToken).ConfigureAwait(false) is not { } overlap)
                 {
                     releaseServer = false;
                     return new ScheduleRun(job.Name, minute, false, "previous run still going");
@@ -149,10 +153,24 @@ public sealed class Scheduler(Schedule schedule, QueueManager queue)
             releaseServer = !dispatched;
             return new ScheduleRun(job.Name, minute, dispatched, dispatched ? "" : "unique job pending");
         }
+        catch (Exception error) when (queue.LockRollsBack(connection, error))
+        {
+            releaseLocks = false;
+            throw;
+        }
         finally
         {
-            await ReleaseLocksAsync(dispatched ? null : payload.Overlap, releaseServer ? server : null).ConfigureAwait(false);
+            if (releaseLocks)
+                await ReleaseLocksAsync(dispatched ? null : payload.Overlap, releaseServer ? server : null).ConfigureAwait(false);
         }
+    }
+
+    private async Task<JobLock?> ClaimOverlapAsync(ScheduledJob job, string owner, TimeSpan expiry, CancellationToken cancellationToken)
+    {
+        var overlap = new JobLock($"schedule-overlap:{job.Name}", owner, expiry);
+        return await queue.Runtime.Atomics.LockAsync(overlap.Key, overlap.Owner, expiry, cancellationToken).ConfigureAwait(false)
+            ? overlap
+            : null;
     }
 
     private async Task<JobLock?> ClaimServerAsync(ScheduledJob job, DateTimeOffset minute, string owner, CancellationToken cancellationToken)

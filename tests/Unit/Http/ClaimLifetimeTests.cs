@@ -42,4 +42,27 @@ public sealed class ClaimLifetimeTests
         await store.CompleteAsync(next, new StoredResponse(500, null, null, []));
         Assert.IsType<IdempotencyStore.Owner>(await store.ClaimAsync("key", "last", token));
     }
+
+    [Fact]
+    public async Task ExpiredEntryEvictionWakesWaitingDuplicate()
+    {
+        var time = new ManualTime();
+        var store = new IdempotencyStore(time, Options.Create(new HttpOptions
+        {
+            IdempotencyLifetime = TimeSpan.FromMinutes(1),
+            IdempotencyWait = TimeSpan.FromMinutes(5),
+        }));
+        var token = TestApi.Cancellation;
+
+        var owner = Assert.IsType<IdempotencyStore.Owner>(await store.ClaimAsync("evict-key", "body", token));
+        var waiting = store.ClaimAsync("evict-key", "body", token);
+        Assert.False(waiting.IsCompleted);
+
+        store.Abandon(owner);
+        time.Advance(TimeSpan.FromMinutes(1));
+        _ = Assert.IsType<IdempotencyStore.Owner>(await store.ClaimAsync("other-key", "body", token));
+
+        var next = Assert.IsType<IdempotencyStore.Owner>(await waiting.WaitAsync(TimeSpan.FromSeconds(2), token));
+        Assert.NotEqual(owner.Token, next.Token);
+    }
 }

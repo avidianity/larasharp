@@ -116,6 +116,86 @@ public sealed class ContractComparisonTests
             ContractComparison.Compare(exclusive, Patched(Input + "|count", """{"minimum":1,"maximum":9}""")));
     }
 
+    [Theory]
+    [InlineData("components|schemas|ItemInput", "POST /v1/items body.*", ContractIssueKinds.Tightened, true)]
+    [InlineData("components|schemas|Item", "GET /v1/items/{item} response 200.*", ContractIssueKinds.TypeChanged, false)]
+    public void AdditionalPropertiesTransitionsRespectInputAndOutputDirection(
+        string schemaPath,
+        string location,
+        string expectedKind,
+        bool breakingWhenTightening)
+    {
+        var allowAny = Patched(schemaPath, """{"additionalProperties":null}""");
+        var allowTrue = Patched(schemaPath, """{"additionalProperties":true}""");
+        var disallow = Patched(schemaPath, """{"additionalProperties":false}""");
+        var typed = Patched(schemaPath, """{"additionalProperties":{"type":"string","maxLength":10}}""");
+
+        var tightening = new[] { (allowAny, disallow), (allowTrue, typed), (typed, disallow) };
+        var widening = new[] { (disallow, typed), (disallow, allowAny), (typed, allowAny) };
+
+        foreach (var (before, after) in breakingWhenTightening ? tightening : widening)
+        {
+            AssertIssue(before, after, location, expectedKind);
+        }
+
+        foreach (var (before, after) in breakingWhenTightening ? widening : tightening)
+        {
+            Assert.Empty(ContractComparison.Compare(before, after));
+        }
+    }
+
+    [Fact]
+    public void OutputEnumWideningBreaksClientsWhileNarrowingPasses()
+    {
+        var narrow = Patched(Output + "|name", """{"enum":["a","b"]}""");
+        var wide = Patched(Output + "|name", """{"enum":["a","b","c"]}""");
+        var unconstrained = Fixture();
+
+        AssertIssue(narrow, wide, "GET /v1/items/{item} response 200.name", ContractIssueKinds.TypeChanged);
+        AssertIssue(narrow, unconstrained, "GET /v1/items/{item} response 200.name", ContractIssueKinds.TypeChanged);
+        Assert.Empty(ContractComparison.Compare(wide, narrow));
+        Assert.Empty(ContractComparison.Compare(unconstrained, narrow));
+    }
+
+    [Fact]
+    public void DualInclusiveAndExclusiveBoundsPickTheTighterBound()
+    {
+        var tighterInclusive = Patched(Input + "|count", """{"minimum":10,"exclusiveMinimum":5,"maximum":20,"exclusiveMaximum":25}""");
+        Assert.Empty(ContractComparison.Compare(tighterInclusive, Patched(Input + "|count", """{"minimum":8,"maximum":20}""")));
+        Assert.Empty(ContractComparison.Compare(tighterInclusive, Patched(Input + "|count", """{"minimum":10,"maximum":22}""")));
+        AssertIssue(tighterInclusive, Patched(Input + "|count", """{"minimum":11,"maximum":20}"""), "POST /v1/items body.count", ContractIssueKinds.Tightened);
+        AssertIssue(tighterInclusive, Patched(Input + "|count", """{"minimum":10,"maximum":19}"""), "POST /v1/items body.count", ContractIssueKinds.Tightened);
+    }
+
+    [Fact]
+    public void NumericBoundsBeyondDecimalRangeAreParsedForBoundsAndComparison()
+    {
+        var wide = Patched(Input + "|count", """{"type":"number","minimum":-1e30,"maximum":1e30}""");
+        var tighter = Patched(Input + "|count", """{"type":"number","minimum":-1e29,"maximum":1e30}""");
+
+        Assert.Empty(ContractBounds.Check(wide));
+        AssertIssue(wide, tighter, "POST /v1/items body.count", ContractIssueKinds.Tightened);
+        Assert.Empty(ContractComparison.Compare(tighter, wide));
+    }
+
+    [Theory]
+    [InlineData("name", "minLength", 2, 4)]
+    [InlineData("tags", "minItems", 1, 3)]
+    public void LowerBoundsTighteningFailsAndLooseningPasses(string field, string keyword, int low, int high)
+    {
+        var withLow = Patched(Input + "|" + field, $$"""{"{{keyword}}":{{low}}}""");
+        var withHigh = Patched(Input + "|" + field, $$"""{"{{keyword}}":{{high}}}""");
+        var location = "POST /v1/items body." + field;
+
+        AssertIssue(Fixture(), withLow, location, ContractIssueKinds.Tightened);
+        AssertIssue(withLow, withHigh, location, ContractIssueKinds.Tightened);
+        Assert.Empty(ContractComparison.Compare(withHigh, withLow));
+        Assert.Empty(ContractComparison.Compare(withLow, Fixture()));
+    }
+
+    private static void AssertIssue(JsonObject before, JsonObject after, string location, string kind) =>
+        Assert.Contains(new ContractIssue(location, kind), ContractComparison.Compare(before, after));
+
     internal static JsonObject Fixture() => Contract.Read(Path.Combine(AppContext.BaseDirectory, "Http", "Fixtures", "contract-base.json"));
 
     /// <summary>Merges a JSON object into the node at a <c>|</c>-separated path; a <c>null</c> value removes the key.</summary>

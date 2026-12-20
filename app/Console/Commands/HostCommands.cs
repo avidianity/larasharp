@@ -29,11 +29,18 @@ internal sealed class HostCommands(string root)
     {
         List<string> command = [ContractCommand.Check, "--snapshot", Snapshot(arguments.Get("snapshot"))];
         if (arguments.Get("released") is { } released)
-            command.AddRange(["--released", Path.GetFullPath(released, root)]);
+            command.AddRange(["--released", ResolvePath(released)]);
         return RunContract(command, output);
     }
 
-    private string Snapshot(string? file) => Path.GetFullPath(file ?? ContractConsole.SnapshotPath, root);
+    private string Snapshot(string? file) => ResolvePath(file ?? ContractConsole.SnapshotPath);
+
+    private string ResolvePath(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            throw new InvalidDataException("Path must not be empty.");
+        return Path.GetFullPath(path, root);
+    }
 
     private static async Task RunContract(IReadOnlyList<string> command, TextWriter output)
     {

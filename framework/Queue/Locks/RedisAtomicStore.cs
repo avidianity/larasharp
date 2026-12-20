@@ -22,6 +22,7 @@ public sealed class RedisAtomicStore(IDatabase redis, TimeProvider time, string 
     /// <inheritdoc />
     public async Task<AtomicCount> IncrementAsync(string key, TimeSpan window, CancellationToken cancellationToken)
     {
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(window, TimeSpan.Zero);
         var windowMs = Math.Max(1L, (long)Math.Ceiling(window.TotalMilliseconds));
         var result = (RedisResult[])(await redis.ScriptEvaluateAsync(QueueSql.Text("increment.lua"),
             [prefix + key], [windowMs]).ConfigureAwait(false))!;
@@ -39,6 +40,9 @@ public sealed class RedisAtomicStore(IDatabase redis, TimeProvider time, string 
     public async Task<long?> GetAsync(string key, CancellationToken cancellationToken) =>
         (long?)await redis.StringGetAsync(prefix + key).ConfigureAwait(false);
 
-    private static TimeSpan ClampTtl(TimeSpan ttl) =>
-        ttl > TimeSpan.Zero && ttl < MinimumTtl ? MinimumTtl : ttl;
+    private static TimeSpan ClampTtl(TimeSpan ttl)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(ttl, TimeSpan.Zero);
+        return ttl < MinimumTtl ? MinimumTtl : ttl;
+    }
 }

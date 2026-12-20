@@ -175,7 +175,13 @@ public sealed class ReplayTests
         var replayContext = new DefaultHttpContext { TraceIdentifier = "trace-replay" };
         replayContext.Response.Body = replayBody;
         await IdempotentResponse.WriteAsync(replayContext, replayed.Response, replayed: true);
+        Assert.True(replayContext.Response.Headers.ContainsKey(IdempotencyMiddleware.ReplayedHeader));
         await AssertServerErrorAsync(replayBody, "trace-replay", token);
+
+        var nonReplayContext = new DefaultHttpContext { TraceIdentifier = "trace-direct" };
+        nonReplayContext.Response.Body = new MemoryStream();
+        await IdempotentResponse.WriteAsync(nonReplayContext, replayed.Response, replayed: false);
+        Assert.False(nonReplayContext.Response.Headers.ContainsKey(IdempotencyMiddleware.ReplayedHeader));
     }
 
     [Fact]
@@ -228,9 +234,15 @@ public sealed class ReplayTests
             store,
             "outer-headers",
             "trace-outer",
-            ctx => ctx.Response.Headers["Access-Control-Allow-Origin"] = "https://example.com",
             ctx =>
             {
+                ctx.Response.Headers["Access-Control-Allow-Origin"] = "https://example.com";
+                ctx.Response.Headers["X-Outer-Keep"] = "original";
+            },
+            ctx =>
+            {
+                ctx.Response.Headers["Access-Control-Allow-Origin"] = "https://mutated.example";
+                ctx.Response.Headers.Remove("X-Outer-Keep");
                 ctx.Response.Headers["X-Handler-Temp"] = "leak";
                 throw new InvalidOperationException("boom");
             },
@@ -238,9 +250,33 @@ public sealed class ReplayTests
         await using (body)
         {
             Assert.Equal("https://example.com", context.Response.Headers["Access-Control-Allow-Origin"].ToString());
+            Assert.Equal("original", context.Response.Headers["X-Outer-Keep"].ToString());
             Assert.False(context.Response.Headers.ContainsKey("X-Handler-Temp"));
             await AssertServerErrorAsync(body, "trace-outer", token);
         }
+    }
+
+    [Fact]
+    public async Task UnsupportedMediaTypeWithBodyForwardsResponseAndReleasesClaim()
+    {
+        await using var app = TestApi.Create();
+        var store = app.Service<IdempotencyStore>();
+        var token = TestApi.Cancellation;
+        var owner = Assert.IsType<IdempotencyStore.Owner>(await store.ClaimAsync("body-415", "first", token));
+        using var body = new MemoryStream();
+        var context = new DefaultHttpContext { RequestServices = app.Services };
+        context.Response.Body = body;
+
+        await IdempotentResponse.RunAsync(context, async ctx =>
+        {
+            ctx.Response.StatusCode = StatusCodes.Status415UnsupportedMediaType;
+            await ctx.Response.Body.WriteAsync("""{"code":"unsupported_media_type"}"""u8.ToArray(), token).ConfigureAwait(false);
+        }, store, owner);
+
+        body.Position = 0;
+        using var reader = new StreamReader(body);
+        Assert.Equal("""{"code":"unsupported_media_type"}""", await reader.ReadToEndAsync(token));
+        Assert.IsType<IdempotencyStore.Owner>(await store.ClaimAsync("body-415", "second", token));
     }
 
     private static async Task<(DefaultHttpContext Context, MemoryStream Body)> RunCapturedIdempotentErrorAsync(

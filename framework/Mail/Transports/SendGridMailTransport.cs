@@ -18,6 +18,8 @@ public sealed class SendGridMailTransport : MailTransport
         ArgumentNullException.ThrowIfNull(client);
         ArgumentNullException.ThrowIfNull(apiKey);
         ArgumentException.ThrowIfNullOrWhiteSpace(from);
+        if (!MailAddress.TryCreate(from, out var parsed) || parsed.Address != from)
+            throw new ArgumentException("Sender email address is invalid.", nameof(from));
         this.client = client;
         this.apiKey = apiKey;
         this.from = from;

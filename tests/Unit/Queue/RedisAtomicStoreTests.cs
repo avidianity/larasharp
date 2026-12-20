@@ -34,6 +34,24 @@ public class RedisAtomicStoreTests : DispatchProxy
         Assert.Equal(1, count2.Value);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public async Task RejectsNonPositiveTtlAndWindow(int seconds)
+    {
+        var clock = new Clock();
+        var database = Create<IDatabase, RedisAtomicStoreTests>();
+        var recorder = (RedisAtomicStoreTests)(object)database;
+        var store = new RedisAtomicStore(database, clock);
+        var duration = TimeSpan.FromSeconds(seconds);
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>("ttl", () => store.LockAsync("lock-key", "owner-1", duration, Token));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>("ttl", () => store.SetAsync("set-key", 42, duration, Token));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>("window", () => store.IncrementAsync("inc-key", duration, Token));
+        Assert.Empty(recorder.stringSetExpiries);
+        Assert.Empty(recorder.incrementWindowsMs);
+    }
+
     protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
     {
         if (targetMethod?.Name == nameof(IDatabase.StringSetAsync) && args is not null)
