@@ -8,11 +8,13 @@ internal static class CodeGenerators
     private const string Module = "app/Modules/{{module}}/";
     private const string Http = Module + "Http/";
 
+    private static readonly StubGenerator ModuleProvider = new("make:module {module}", ("Module", Module + "{{module}}Module.cs"));
+
     private static readonly IGenerator[] Generators =
     [
         new StubGenerator("make:provider {name}", ("Provider", "app/Providers/{{name}}ServiceProvider.cs")),
         new StubGenerator("make:command {name}", ("Command", "app/Console/Commands/{{name}}Command.cs")),
-        new StubGenerator("make:module {module}", ("Module", Module + "{{module}}Module.cs")),
+        ModuleProvider,
         new StubGenerator("make:job {module} {name}", ("Job", Module + "Jobs/{{name}}Job.cs")),
         new StubGenerator("make:event {module} {name}", ("Event", Module + "Events/{{name}}.cs")),
         new StubGenerator("make:listener {module} {name} {event}", ("Listener", Module + "Listeners/{{name}}.cs")),
@@ -33,7 +35,14 @@ internal static class CodeGenerators
             {
                 foreach (var parameter in parts.Skip(1))
                     Validate(args.Get(parameter[1..^1])!);
-                return Generate(root, generator.Render(args).ToArray(), output);
+                var files = generator.Render(args).ToList();
+                if (generator != ModuleProvider && args.Get("module") is not null)
+                {
+                    var provider = ModuleProvider.Render(args).Single();
+                    if (!File.Exists(Path.Combine(root, provider.RelativePath)))
+                        files.Insert(0, provider);
+                }
+                return Generate(root, files, output);
             });
         }
     }
@@ -51,7 +60,7 @@ internal static class CodeGenerators
         "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
     };
 
-    private static async Task Generate(string root, SourceFile[] files, TextWriter output)
+    private static async Task Generate(string root, List<SourceFile> files, TextWriter output)
     {
         foreach (var file in files)
             file.Check(root);

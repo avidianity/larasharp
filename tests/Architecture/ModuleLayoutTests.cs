@@ -1,0 +1,82 @@
+using Larasharp.App.Bootstrap;
+using Larasharp.Framework.Foundation.Contracts;
+using Larasharp.Framework.Logging.Contracts;
+using Larasharp.Framework.Mail.Contracts;
+using Larasharp.Framework.Notifications.Contracts;
+using Xunit;
+
+namespace Larasharp.Tests.Architecture;
+
+public sealed class ModuleLayoutTests
+{
+    private const string Framework = "Larasharp.Framework.";
+    private const string Modules = "Larasharp.App.Modules.";
+
+    [Fact]
+    public void ContractsAndProvidersHaveDedicatedLocations()
+    {
+        var types = typeof(IModule).Assembly.GetTypes().Where(type => !type.IsNested
+            && type.Namespace?.StartsWith(Framework, StringComparison.Ordinal) == true);
+        foreach (var type in types)
+        {
+            var subsystem = type.Namespace![Framework.Length..].Split('.')[0];
+            var root = Framework + subsystem;
+            if (type.IsInterface)
+                Assert.Equal(root + ".Contracts", type.Namespace);
+            if (type.Name.EndsWith("ServiceProvider", StringComparison.Ordinal))
+            {
+                Assert.Equal(subsystem == "Http" ? root + ".Bootstrap" : root, type.Namespace);
+                var name = subsystem switch { "Events" => "Event", "Notifications" => "Notification", _ => subsystem };
+                Assert.Equal(name + "ServiceProvider", type.Name);
+            }
+        }
+    }
+
+    [Fact]
+    public void BackendsLiveInTheirSubsystem()
+    {
+        CheckImplementations<ILogDriver>("Logging.Drivers");
+        CheckImplementations<IMailTransport>("Mail.Transports");
+        CheckImplementations<INotificationTransport>("Notifications.Transports");
+        CheckImplementations<INotificationChannel>("Notifications.Channels");
+    }
+
+    [Fact]
+    public void EachApplicationModuleOwnsOneProvider()
+    {
+        var modules = typeof(Application).Assembly.GetTypes()
+            .Where(type => !type.IsNested && type.Namespace?.StartsWith(Modules, StringComparison.Ordinal) == true)
+            .GroupBy(type => type.Namespace![Modules.Length..].Split('.')[0], StringComparer.Ordinal);
+        foreach (var module in modules)
+        {
+            var provider = Assert.Single(module, type => type.IsAssignableTo(typeof(IModule)));
+            Assert.Equal(Modules + module.Key, provider.Namespace);
+            Assert.Equal(module.Key + "Module", provider.Name);
+            foreach (var type in module)
+                CheckApplicationType(type, Modules + module.Key);
+        }
+    }
+
+    private static void CheckApplicationType(Type type, string root)
+    {
+        var folder = type.Name switch
+        {
+            var name when name.EndsWith("Controller", StringComparison.Ordinal) => "Http.Controllers",
+            var name when name.EndsWith("Request", StringComparison.Ordinal) => "Http.Requests",
+            var name when name.EndsWith("Validator", StringComparison.Ordinal) => "Http.Validators",
+            var name when name.EndsWith("Action", StringComparison.Ordinal) => "Actions",
+            var name when name.EndsWith("Job", StringComparison.Ordinal) => "Jobs",
+            _ => null,
+        };
+        if (folder is not null)
+            Assert.Equal(root + "." + folder, type.Namespace);
+    }
+
+    private static void CheckImplementations<T>(string folder)
+    {
+        var types = typeof(T).Assembly.GetTypes().Where(type => !type.IsAbstract && type.IsAssignableTo(typeof(T))
+            && type.Namespace != Framework + "Testing");
+        Assert.NotEmpty(types);
+        Assert.All(types, type => Assert.Equal(Framework + folder, type.Namespace));
+    }
+}

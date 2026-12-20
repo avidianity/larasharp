@@ -56,6 +56,8 @@ Let the container dispose services it creates.
 
 ## Choosing where code belongs
 
+Follow the [module layout rules](modules.md) for folder names, namespace boundaries and provider ownership.
+
 - Place application dependencies and overrides in `app/Providers`.
 - Put modules in `app/Modules` and implement `IModule`.
 - Declare routes on classes derived from `Larasharp.Framework.Http.Controllers.Controller` and keep application logic in actions.

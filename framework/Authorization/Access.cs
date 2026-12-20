@@ -1,3 +1,4 @@
+using Larasharp.Framework.Authorization.Contracts;
 using System.Collections.Frozen;
 
 namespace Larasharp.Framework.Authorization;

@@ -27,6 +27,8 @@ Success returns 0.
 ## Generators
 
 Pass these arguments to the host from the solution root.
+Feature generators create a missing module provider automatically and preserve an existing one.
+See the [module layout rules](modules.md).
 
 ```text
 make:provider Payments

@@ -85,24 +85,27 @@ static void CheckEmptyApi(string folder)
 void CheckGeneratedApplication(string folder, string host)
 {
     File.Delete(Path.Combine(folder, "tests", "EmptyHostTests.cs"));
-    foreach (var command in new[] { "make:provider Audit", "make:command ReadTotals", "make:job Demo SyncTotals", "make:module Demo", "make:event Demo Changed",
+    foreach (var command in new[] { "make:provider Audit", "make:command ReadTotals", "make:module Demo", "make:job Demo SyncTotals", "make:event Demo Changed",
         "make:listener Demo Observe Changed", "make:controller Demo ReadItem" })
     {
         Run(folder, 0, ["run", "--no-build", "--project", host, "--", .. command.Split(' ')]);
     }
-    File.WriteAllText(Path.Combine(folder, "app", "Modules", "Demo", "ProbeModule.cs"), """
+    var module = Path.Combine(folder, "app", "Modules", "Demo", "DemoModule.cs");
+    if (!File.ReadAllText(module).Contains("class DemoModule : IModule", StringComparison.Ordinal))
+        throw new InvalidDataException("Expected a generated module provider.");
+    File.WriteAllText(module, """
         using Cedar.Framework.Foundation.Contracts;
 
         namespace Cedar.App.Modules.Demo;
 
-        internal sealed class ProbeModule : IModule
+        internal sealed class DemoModule : IModule
         {
             public bool Booted { get; private set; }
             public void Register(IServiceCollection services) => services.AddSingleton(this);
 
             public Task BootAsync(IServiceProvider services, CancellationToken cancellationToken)
             {
-                if (services.GetServices<ProbeModule>().Single() != this)
+                if (services.GetServices<DemoModule>().Single() != this)
                     throw new InvalidOperationException("Module registered a different instance.");
                 Booted = true;
                 if (services.GetService<IWebHostEnvironment>() is null)
@@ -125,7 +128,7 @@ void CheckGeneratedApplication(string folder, string host)
             {
                 await using var app = TestApi.Create(new ApplicationBuilderOptions());
                 using var client = await app.StartClientAsync();
-                Assert.True(app.Service<Cedar.App.Modules.Demo.ProbeModule>().Booted);
+                Assert.True(app.Service<Cedar.App.Modules.Demo.DemoModule>().Booted);
                 using var response = await client.GetPathAsync("/demo/read-item/" + Guid.Empty);
                 Assert.Equal(System.Net.HttpStatusCode.UnprocessableEntity, response.StatusCode);
             }
@@ -140,14 +143,14 @@ void CheckGeneratedApplication(string folder, string host)
     Run(folder, 0, "run", "--no-build", "--project", host, "--", "contract:check");
     CheckControllerContract(folder);
     var commandOutput = Run(folder, 0, "run", "--no-build", "--project", host, "--", "app:read-totals");
-    if (commandOutput.Split("Cedar.App.Modules.Demo.ProbeModule", StringSplitOptions.None).Length != 2)
+    if (commandOutput.Split("Cedar.App.Modules.Demo.DemoModule", StringSplitOptions.None).Length != 2)
         throw new InvalidDataException("Expected exactly one console module boot.");
     var listeners = Run(folder, 0, "run", "--no-build", "--project", host, "--", "event:list");
     if (!listeners.Contains("Demo.Listeners.Observe", StringComparison.Ordinal))
         throw new InvalidDataException("Generated listener was not registered.");
     Run(folder, 0, "run", "--no-build", "--project", "tests",
         "--", "-class", "Cedar.Tests.GeneratedRouteTests", "-class", "Cedar.Tests.Feature.Modules.Demo.ReadItemTests",
-        "-class", "Cedar.Tests.Architecture.HttpArchitectureTests");
+        "-class", "Cedar.Tests.Architecture.HttpArchitectureTests", "-class", "Cedar.Tests.Architecture.ModuleLayoutTests");
 }
 
 static void CheckControllerContract(string folder)
@@ -189,7 +192,7 @@ static void CheckFiles(string folder, string name)
     [
         name + ".slnx", ".env.example", "codeint.yaml", "app/" + name + ".App.csproj",
         "framework/" + name + ".Framework.csproj", "tests/" + name + ".Tests.csproj",
-        "routes/ApiRoutes.cs", "routes/ConsoleRoutes.cs", "config/AppConfig.cs",
+        "routes/ApiRoutes.cs", "routes/ConsoleRoutes.cs", "config/AppConfig.cs", "docs/modules.md",
     ];
     foreach (var entry in required)
     {

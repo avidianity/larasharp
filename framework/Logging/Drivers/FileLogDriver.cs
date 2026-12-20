@@ -1,3 +1,4 @@
+using Larasharp.Framework.Logging.Contracts;
 namespace Larasharp.Framework.Logging.Drivers;
 
 internal sealed class FileLogDriver(LogFiles files, bool daily, int retention) : ILogDriver

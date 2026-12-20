@@ -5,6 +5,8 @@ namespace Larasharp.Framework.Http;
 /// <summary>Settings for the HTTP framework. The host maps configuration onto these values.</summary>
 public sealed class HttpOptions
 {
+    public const string DefaultLimiter = "api";
+
     /// <summary>The build version reported in health, headers and published contracts.</summary>
     public string BuildVersion { get; set; } = typeof(HttpOptions).Assembly.GetName().Version!.ToString(3);
 
@@ -24,7 +26,12 @@ public sealed class HttpOptions
     public TimeSpan ErrorReportWindow { get; set; } = TimeSpan.FromMinutes(1);
 
     /// <summary>Requests per minute for each named limiter.</summary>
-    public IDictionary<string, int> RateLimits { get; } = RateLimitDefaults.Create();
+    public IDictionary<string, int> RateLimits { get; } = new Dictionary<string, int>(StringComparer.Ordinal)
+    {
+        [DefaultLimiter] = 300,
+        ["sign-in"] = 10,
+        ["uploads"] = 30,
+    };
 
     /// <summary>
     /// Returns the key that identifies the caller for rate limits and idempotency keys.

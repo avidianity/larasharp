@@ -1,4 +1,4 @@
-using Larasharp.Framework.Events;
+using Larasharp.Framework.Events.Contracts;
 
 namespace Larasharp.Framework.Testing;
 

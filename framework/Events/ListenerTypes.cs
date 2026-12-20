@@ -1,3 +1,4 @@
+using Larasharp.Framework.Events.Contracts;
 using System.Reflection;
 
 namespace Larasharp.Framework.Events;

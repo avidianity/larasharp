@@ -1,3 +1,4 @@
+using Larasharp.Framework.Queue.Contracts;
 namespace Larasharp.Framework.Queue.Drivers;
 
 /// <summary>The <c>null</c> driver: it discards every job.</summary>

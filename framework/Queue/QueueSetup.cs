@@ -1,6 +1,6 @@
+using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Queue.Batches;
 using Larasharp.Framework.Queue.Failures;
-using Larasharp.Framework.Queue.Locks;
 using Larasharp.Framework.Support;
 using Microsoft.Extensions.Logging.Abstractions;
 

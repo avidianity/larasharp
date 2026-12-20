@@ -1,6 +1,5 @@
+using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Queue.Batches;
-using Larasharp.Framework.Queue.Failures;
-using Larasharp.Framework.Queue.Locks;
 
 namespace Larasharp.Framework.Queue.Workers;
 

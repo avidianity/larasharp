@@ -155,6 +155,17 @@ public sealed class CommandTests : IDisposable
     }
 
     [Fact]
+    public async Task GeneratorsCreateTheModuleProviderOnce()
+    {
+        var line = CommandRegistry.Create(root.FullName);
+        Assert.Equal(0, await line.RunAsync(["make:job", "Demo", "First"], output, error));
+        var provider = Assert.Single(root.GetFiles("DemoModule.cs", SearchOption.AllDirectories));
+        await File.AppendAllTextAsync(provider.FullName, "// retained", TestContext.Current.CancellationToken);
+        Assert.Equal(0, await line.RunAsync(["make:controller", "Demo", "Second"], output, error));
+        Assert.EndsWith("// retained", await File.ReadAllTextAsync(provider.FullName, TestContext.Current.CancellationToken), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task RejectsCollisionsBeforeWritingAnyFile()
     {
         var folder = root.CreateSubdirectory(Path.Combine("tests", "Feature", "Modules", "Demo"));

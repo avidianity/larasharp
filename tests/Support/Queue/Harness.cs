@@ -1,3 +1,4 @@
+using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Bootstrap;
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Queue;

@@ -1,3 +1,4 @@
+using Larasharp.Framework.Logging.Contracts;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Logging.Drivers;
 

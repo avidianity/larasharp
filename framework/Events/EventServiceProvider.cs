@@ -1,3 +1,4 @@
+using Larasharp.Framework.Events.Contracts;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Queue;
 using Microsoft.Extensions.DependencyInjection.Extensions;

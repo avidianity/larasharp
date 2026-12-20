@@ -1,3 +1,4 @@
+using Larasharp.Framework.Queue.Contracts;
 using System.Data.Common;
 using Npgsql;
 

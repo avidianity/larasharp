@@ -1,4 +1,4 @@
-using Larasharp.Framework.Queue.Drivers;
+using Larasharp.Framework.Queue.Contracts;
 
 namespace Larasharp.Framework.Queue;
 

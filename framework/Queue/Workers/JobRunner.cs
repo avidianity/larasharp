@@ -1,3 +1,4 @@
+using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Queue.Batches;
 using Larasharp.Framework.Queue.Drivers;

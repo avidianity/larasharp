@@ -1,6 +1,6 @@
+using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Events;
 using Larasharp.Framework.Queue;
-using Larasharp.Framework.Queue.Failures;
 using Larasharp.Framework.Queue.Workers;
 using Larasharp.Framework.Scheduling;
 using System.Globalization;

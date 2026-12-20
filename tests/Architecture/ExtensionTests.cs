@@ -1,9 +1,9 @@
+using Larasharp.Framework.Cache.Contracts;
+using Larasharp.Framework.Filesystem.Contracts;
+using Larasharp.Framework.Queue.Contracts;
 using Larasharp.App.Bootstrap;
-using Larasharp.Framework.Cache;
 using Larasharp.Framework.Console.Contracts;
-using Larasharp.Framework.Filesystem;
 using Larasharp.Framework.Foundation.Contracts;
-using Larasharp.Framework.Queue.Drivers;
 using Larasharp.Framework.Console;
 using System.Runtime.CompilerServices;
 using Xunit;
@@ -89,8 +89,7 @@ public sealed class ExtensionTests
 
     private static void CheckDrivers(string subsystem, Type contract)
     {
-        var drivers = FrameworkTypes.Where(type => type.Namespace == $"Larasharp.Framework.{subsystem}.Drivers"
-            && type.Name != nameof(ReservedJob));
+        var drivers = FrameworkTypes.Where(type => type.Namespace == $"Larasharp.Framework.{subsystem}.Drivers");
         Assert.NotEmpty(drivers);
         Assert.All(drivers, type => Assert.True(type.IsAssignableTo(contract), type.FullName));
     }

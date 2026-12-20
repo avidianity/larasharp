@@ -1,3 +1,4 @@
+using Larasharp.Framework.Cache.Contracts;
 namespace Larasharp.Framework.Cache;
 
 public static class CacheDriverExtensions

@@ -1,3 +1,4 @@
+using Larasharp.Framework.Queue.Contracts;
 using StackExchange.Redis;
 
 namespace Larasharp.Framework.Queue.Drivers;

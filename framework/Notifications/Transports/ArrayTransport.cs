@@ -1,0 +1,40 @@
+using Larasharp.Framework.Mail.Contracts;
+using Larasharp.Framework.Notifications.Contracts;
+using Larasharp.Framework.Queue;
+
+namespace Larasharp.Framework.Notifications.Transports;
+
+/// <summary>The <c>array</c> driver: keeps messages in memory for tests.</summary>
+public sealed class ArrayTransport(IMailTransport? mail = null) : INotificationTransport
+{
+    private readonly Lock gate = new();
+    private readonly List<Delivery> sent = [];
+
+    /// <summary>Gets the delivered messages in order.</summary>
+    public IReadOnlyList<Delivery> Sent
+    {
+        get
+        {
+            lock (gate)
+                return [.. sent];
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task SendAsync(Delivery delivery, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(delivery);
+        if (mail is not null && delivery.Channel == Notification.Mail)
+            await NotificationTransports.SendMailAsync(mail, delivery, cancellationToken).ConfigureAwait(false);
+        lock (gate)
+            sent.Add(delivery);
+    }
+
+    /// <summary>Lists messages of one notification type sent to a recipient.</summary>
+    /// <typeparam name="T">The notification type.</typeparam>
+    /// <param name="recipient">The recipient.</param>
+    /// <returns>The matching messages.</returns>
+    public IReadOnlyList<Delivery> SentTo<T>(Recipient recipient)
+        where T : Notification =>
+        [.. Sent.Where(delivery => delivery.Recipient == recipient && delivery.Notification == JobRegistry.NameOf(typeof(T)))];
+}

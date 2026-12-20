@@ -1,3 +1,4 @@
+using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Middleware;
 

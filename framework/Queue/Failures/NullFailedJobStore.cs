@@ -1,3 +1,4 @@
+using Larasharp.Framework.Queue.Contracts;
 namespace Larasharp.Framework.Queue.Failures;
 
 /// <summary>Discards failed jobs, like Laravel's <c>null</c> failed driver.</summary>

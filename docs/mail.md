@@ -40,6 +40,8 @@ Consider possible duplicate delivery before retrying an uncertain result.
 
 ## Named transports
 
+Import `Larasharp.Framework.Mail.Contracts` for the interface and `Larasharp.Framework.Mail.Transports` for the implementations.
+
 Resolve a configured transport explicitly with `services.GetRequiredKeyedService<IMailTransport>("smtp")`.
 Supply the corresponding settings even when another mailer is the default.
 Register custom transports with `services.AddKeyedSingleton<IMailTransport, ExampleTransport>("example")`.

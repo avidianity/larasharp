@@ -1,3 +1,4 @@
+using Larasharp.Framework.Cache.Contracts;
 using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 using System.Collections.Concurrent;

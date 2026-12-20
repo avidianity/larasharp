@@ -50,6 +50,8 @@ Keep the webhook secret and remember that Slack delivery adds network latency to
 
 ## Custom destinations
 
+Import `Larasharp.Framework.Logging.Contracts` for the interface and `Larasharp.Framework.Logging` for the event record.
+
 Implement `ILogDriver.WriteAsync(LogEntry, CancellationToken)`.
 Register a thread-safe singleton in an application provider with `services.AddKeyedSingleton<ILogDriver, AuditDriver>("audit")`.
 Choose the name in `LOG_CHANNEL` or `LOG_STACK`.

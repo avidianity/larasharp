@@ -1,3 +1,4 @@
+using Larasharp.Framework.Cache.Contracts;
 using StackExchange.Redis;
 
 namespace Larasharp.Framework.Cache.Drivers;

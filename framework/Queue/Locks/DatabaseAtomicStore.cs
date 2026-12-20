@@ -1,3 +1,4 @@
+using Larasharp.Framework.Queue.Contracts;
 using Npgsql;
 
 namespace Larasharp.Framework.Queue.Locks;

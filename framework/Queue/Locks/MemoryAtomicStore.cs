@@ -1,3 +1,4 @@
+using Larasharp.Framework.Queue.Contracts;
 namespace Larasharp.Framework.Queue.Locks;
 
 /// <summary>Keeps atomics in process memory, for the <c>sync</c> driver and tests.</summary>

@@ -1,5 +1,5 @@
 using Larasharp.App.Modules.{{module}}.Events;
-using Larasharp.Framework.Events;
+using Larasharp.Framework.Events.Contracts;
 
 namespace Larasharp.App.Modules.{{module}}.Listeners;
 

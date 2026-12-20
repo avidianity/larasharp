@@ -1,3 +1,4 @@
+using Larasharp.Framework.Events.Contracts;
 using Larasharp.Framework.Events;
 using Larasharp.Tests.Support.Queue;
 

@@ -1,5 +1,5 @@
+using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Queue;
-using Larasharp.Framework.Queue.Drivers;
 
 namespace Larasharp.Tests.Support.Events;
 

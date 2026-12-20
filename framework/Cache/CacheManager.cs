@@ -1,3 +1,4 @@
+using Larasharp.Framework.Cache.Contracts;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Support;
 

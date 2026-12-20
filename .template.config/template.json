@@ -26,7 +26,7 @@
   "preferNameDirectory": true,
   "sources": [
     {
-      "include": [".gitignore", ".gitattributes", "*.props", "*.slnx", "global.json", "codeint.yaml", "LICENSE", "lang/**/*.txt", "lang/**/*.json", "tests/**/*.json", ".env.example", "database/**/*.sql", "framework/**/*.sql", "framework/**/*.lua", "framework/**/*.stub", "bootstrap/**/*.cs", "contract/**/*.json", "Dockerfile", ".dockerignore", "app/**/*.cs", "config/**/*.cs", "routes/**/*.cs", "framework/**/*.cs", "tests/**/*.cs", "**/*.csproj", "**/packages.lock.json"],
+      "include": [".gitignore", ".gitattributes", "*.props", "*.slnx", "global.json", "codeint.yaml", "LICENSE", "docs/modules.md", "lang/**/*.txt", "lang/**/*.json", "tests/**/*.json", ".env.example", "database/**/*.sql", "framework/**/*.sql", "framework/**/*.lua", "framework/**/*.stub", "bootstrap/**/*.cs", "contract/**/*.json", "Dockerfile", ".dockerignore", "app/**/*.cs", "config/**/*.cs", "routes/**/*.cs", "framework/**/*.cs", "tests/**/*.cs", "**/*.csproj", "**/packages.lock.json"],
       "exclude": [
         ".git/**", ".template.config/**", ".github/**", "**/bin/**", "**/obj/**",
         "**/.env", "**/TestResults/**", "README.md", "tools/**", ".DS_Store"

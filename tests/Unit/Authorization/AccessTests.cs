@@ -1,3 +1,4 @@
+using Larasharp.Framework.Authorization.Contracts;
 using Larasharp.Framework.Authorization;
 using Xunit;
 

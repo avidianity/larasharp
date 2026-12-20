@@ -1,0 +1,46 @@
+# Module layout
+
+Follow Laravel's separation of application code, framework services and replaceable implementations.
+Use the same folder names and namespace casing across modules.
+Every C# file declares one top-level type with the same name as the file.
+The namespace follows the project root and relative folder, including linked application folders.
+Create a folder only when it contains code or resources.
+
+## Framework subsystems
+
+- Start each subsystem in `framework/<Subsystem>/`.
+  Keep its public entry point, manager and service provider at that root.
+  Name providers after the singular subsystem, such as `NotificationServiceProvider`.
+  Keep the HTTP kernel and provider together in `Http/Bootstrap/` so routing and validation never depend on host composition.
+  Use a provider when the subsystem registers services.
+  Do not add empty managers or providers to value-only libraries.
+- Put interfaces in `Contracts/`, including interfaces used by drivers, listeners, middleware and transports.
+  Use the C# `I` prefix.
+  Keep value types that define a driver contract, such as queue reservations, with the contract.
+  Put concrete storage, queue, cache and logging backends in `Drivers/`.
+  Put concrete delivery backends in `Transports/`, notification renderers in `Channels/` and notification payloads in `Messages/`.
+- Keep middleware in `Middleware/`, controllers in `Controllers/` and exception types and renderers in `Exceptions/`.
+  Group other related implementations by responsibility, such as `Workers/`, `Locks/`, `Batches/` and `Failures/`.
+  Keep SQL, Lua and generator resources in the owning subsystem's `Sql/`, `Lua/` and `Stubs/` folders.
+- Register bindings in `Register` and perform startup checks in `BootAsync`.
+  Resolve the selected implementation through its contract.
+  Keep typed environment settings in `framework/Configuration/` and application choices in `config/`.
+  Keep reusable test doubles in `framework/Testing/`.
+  Framework code never references the application.
+
+## Application modules
+
+- Application-wide providers belong in `app/Providers/`.
+  Put each feature in `app/Modules/<Name>/` with a single `<Name>Module.cs` implementing `IModule`.
+  This type is the feature's service provider.
+  Do not register the same module through a second provider.
+- Put use cases in `Actions/`, controller actions in `Http/Controllers/`, input models in `Http/Requests/` and validators in `Http/Validators/`.
+  Use `Events/`, `Listeners/`, `Jobs/`, `Mail/`, `Notifications/` and `Policies/` as needed.
+  Reuse the framework's contract and implementation folder conventions for module-local extensions.
+- Put host commands in `app/Console/Commands/`, host composition in `bootstrap/` and route or schedule registration in `routes/`.
+  Map only application controllers with explicit methods and attribute routes.
+  The framework ships no endpoints or URL version prefix.
+- Mirror feature paths under `tests/Feature/Modules/<Name>/`.
+  Group unit and integration tests by subsystem under `tests/Unit/` and `tests/Integration/`.
+  Keep test fixtures in `tests/Support/` and structural rules in `tests/Architecture/`.
+  Update generators, tests and documentation together when changing these conventions.

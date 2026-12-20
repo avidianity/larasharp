@@ -1,3 +1,4 @@
+using Larasharp.Framework.Queue.Contracts;
 namespace Larasharp.Framework.Queue.Middleware;
 
 /// <summary>Releases the job when a shared limit is used up, like Laravel's <c>RateLimited</c>.</summary>
