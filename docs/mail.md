@@ -8,7 +8,9 @@ Both direct mail and queued mail notifications use the selected transport.
 await mail.SendAsync(new Email("reader@example.test", "Welcome", "Hello"), cancellationToken);
 ```
 
-Messages contain one recipient, a subject and a plain text body.
+Messages require a bare recipient address, a non-empty single-line subject and a plain text body.
+Set optional `HtmlBody`, `From`, `ReplyTo`, `Cc`, `Bcc`, `Attachments` and `Headers` on `Email` for multipart HTML, extra recipients, Base64-encoded attachments and custom MIME headers.
+All built-in transports validate addresses, headers and attachments before submission.
 The `log` default records an informational `mail.logged` event through the configured log channel.
 It omits the recipient, subject and body.
 Use `array` to capture complete messages in memory for tests.
@@ -42,7 +44,8 @@ Consider possible duplicate delivery before retrying an uncertain result.
 
 Import `Larasharp.Framework.Mail.Contracts` for the interface and `Larasharp.Framework.Mail.Transports` for the implementations.
 
-Resolve a configured transport explicitly with `services.GetRequiredKeyedService<IMailTransport>("smtp")`.
+Resolve a configured transport explicitly with `IMailManager.Mailer("smtp")` or `services.GetRequiredKeyedService<IMailTransport>("smtp")`.
+Use `IMailManager.QueueAsync(email, cancellationToken)` or `QueueAsync(email, options, mailer, cancellationToken)` to queue standalone email through `SendEmailJob`.
 Supply the corresponding settings even when another mailer is the default.
 Register custom transports with `services.AddKeyedSingleton<IMailTransport, ExampleTransport>("example")`.
 Use `MailFake` to intercept both direct mail and mail notifications in tests.
@@ -52,7 +55,7 @@ Selecting the array notification transport alone does not prevent external mail 
 
 Call `var fake = MailFake.Register(services);` after registering all transports and before building the service provider.
 This replaces the default mailer and every registered named mailer, including custom transports.
-Inspect `fake.Sent` for all messages or `fake.SentVia("smtp")` for explicit sends through the named transport.
+Inspect `fake.Sent` for all messages, `fake.SentVia("smtp")` for explicit sends through the named transport, or use `AssertSentTo`, `AssertNotSentTo`, `AssertSentTimes` and `AssertNothingSent`.
 Registering only an unkeyed `IMailTransport` leaves named mailers live.
 
 ## Submission events

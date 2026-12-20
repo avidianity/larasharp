@@ -169,7 +169,8 @@ public sealed class SmtpMailTransportTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => transport.SendAsync(Message, TestContext.Current.CancellationToken)).ConfigureAwait(true);
     }
 
-    private static async Task ReceiveAsync(TcpListener listener, bool requireTls, CancellationToken token)
+    internal static async Task RunSmtpSessionAsync(
+        TcpListener listener, Func<StreamReader, StreamWriter, Task> handle, CancellationToken token)
     {
         using var connection = await listener.AcceptTcpClientAsync(token).ConfigureAwait(false);
         using var stream = connection.GetStream();
@@ -178,30 +179,36 @@ public sealed class SmtpMailTransportTests
         await writer.WriteLineAsync("220 localhost").ConfigureAwait(false);
         Assert.StartsWith("EHLO ", await reader.ReadLineAsync(token).ConfigureAwait(false), StringComparison.Ordinal);
         await writer.WriteLineAsync("250 localhost").ConfigureAwait(false);
-        if (requireTls)
-        {
-            try
-            {
-                var command = await reader.ReadLineAsync(token).ConfigureAwait(false);
-                Assert.True(command is null or "QUIT");
-            }
-            catch (IOException error) when (error.InnerException is SocketException { SocketErrorCode: SocketError.ConnectionReset })
-            {
-                // A client refusing plaintext can reset the connection instead of sending QUIT.
-            }
-            return;
-        }
-        Assert.Equal($"MAIL FROM:<{Sender}>", await reader.ReadLineAsync(token).ConfigureAwait(false));
-        await writer.WriteLineAsync("250 OK").ConfigureAwait(false);
-        Assert.Equal($"RCPT TO:<{Message.To}>", await reader.ReadLineAsync(token).ConfigureAwait(false));
-        await writer.WriteLineAsync("250 OK").ConfigureAwait(false);
-        Assert.Equal("DATA", await reader.ReadLineAsync(token).ConfigureAwait(false));
-        await writer.WriteLineAsync("354 Continue").ConfigureAwait(false);
-        var lines = new List<string>();
-        while (await reader.ReadLineAsync(token).ConfigureAwait(false) is { } line && line != ".")
-            lines.Add(line);
-        Assert.Contains($"Subject: {Message.Subject}", lines);
-        Assert.Contains(Message.Body, lines);
-        await writer.WriteLineAsync("250 OK").ConfigureAwait(false);
+        await handle(reader, writer).ConfigureAwait(false);
     }
+
+    private static Task ReceiveAsync(TcpListener listener, bool requireTls, CancellationToken token) =>
+        RunSmtpSessionAsync(listener, async (reader, writer) =>
+        {
+            if (requireTls)
+            {
+                try
+                {
+                    var command = await reader.ReadLineAsync(token).ConfigureAwait(false);
+                    Assert.True(command is null or "QUIT");
+                }
+                catch (IOException error) when (error.InnerException is SocketException { SocketErrorCode: SocketError.ConnectionReset })
+                {
+                    // A client refusing plaintext can reset the connection instead of sending QUIT.
+                }
+                return;
+            }
+            Assert.Equal($"MAIL FROM:<{Sender}>", await reader.ReadLineAsync(token).ConfigureAwait(false));
+            await writer.WriteLineAsync("250 OK").ConfigureAwait(false);
+            Assert.Equal($"RCPT TO:<{Message.To}>", await reader.ReadLineAsync(token).ConfigureAwait(false));
+            await writer.WriteLineAsync("250 OK").ConfigureAwait(false);
+            Assert.Equal("DATA", await reader.ReadLineAsync(token).ConfigureAwait(false));
+            await writer.WriteLineAsync("354 Continue").ConfigureAwait(false);
+            var lines = new List<string>();
+            while (await reader.ReadLineAsync(token).ConfigureAwait(false) is { } line && line != ".")
+                lines.Add(line);
+            Assert.Contains($"Subject: {Message.Subject}", lines);
+            Assert.Contains(Message.Body, lines);
+            await writer.WriteLineAsync("250 OK").ConfigureAwait(false);
+        }, token);
 }

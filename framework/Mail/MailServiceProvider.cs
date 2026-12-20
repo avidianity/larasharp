@@ -19,18 +19,23 @@ public sealed class MailServiceProvider : IServiceProviderModule
         services.TryAddKeyedSingleton<IMailTransport>("smtp", (provider, _) =>
         {
             var mail = provider.GetRequiredService<ApplicationOptions>().Mail;
-            return new SmtpMailTransport(mail.Smtp ?? throw new InvalidOperationException("MAIL_HOST"), mail.From!)
+            return new SmtpMailTransport(
+                mail.Smtp ?? throw new InvalidOperationException("MAIL_HOST"),
+                mail.From ?? throw new InvalidOperationException("MAIL_FROM_ADDRESS"))
             { Scopes = provider.GetRequiredService<IServiceScopeFactory>() };
         });
         services.TryAddKeyedSingleton<IMailTransport>("sendgrid", (provider, _) =>
         {
             var mail = provider.GetRequiredService<ApplicationOptions>().Mail;
-            return new SendGridMailTransport(provider.GetRequiredKeyedService<HttpClient>("sendgrid"),
-                mail.SendGridApiKey ?? throw new InvalidOperationException("SENDGRID_API_KEY"), mail.From!)
+            return new SendGridMailTransport(
+                provider.GetRequiredKeyedService<HttpClient>("sendgrid"),
+                mail.SendGridApiKey ?? throw new InvalidOperationException("SENDGRID_API_KEY"),
+                mail.From ?? throw new InvalidOperationException("MAIL_FROM_ADDRESS"))
             { Scopes = provider.GetRequiredService<IServiceScopeFactory>() };
         });
         services.TryAddSingleton(provider => provider.GetRequiredKeyedService<IMailTransport>(
             provider.GetRequiredService<ApplicationOptions>().Mail.Mailer));
+        services.TryAddScoped<IMailManager, MailManager>();
     }
 
     public Task BootAsync(IServiceProvider services, CancellationToken cancellationToken)

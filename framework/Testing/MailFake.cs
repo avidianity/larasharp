@@ -33,18 +33,33 @@ public sealed class MailFake : IMailTransport
 
     private Task RecordAsync(object? mailer, Email email, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(email);
+        MailValidator.Validate(email);
         cancellationToken.ThrowIfCancellationRequested();
         messages.Enqueue((mailer, email));
         return Task.CompletedTask;
     }
 
     public void AssertSentTo(string address, Func<Email, bool>? filter = null) =>
-        FakeCheck.That(Sent.Any(email => email.To == address && (filter is null || filter(email))),
+        FakeCheck.That(Sent.Any(email => HasRecipient(email, address) && (filter is null || filter(email))),
             $"Expected mail for {address}.");
+
+    public void AssertNotSentTo(string address, Func<Email, bool>? filter = null) =>
+        FakeCheck.That(!Sent.Any(email => HasRecipient(email, address) && (filter is null || filter(email))),
+            $"Unexpected mail for {address}.");
+
+    public void AssertSentTimes(int times, Func<Email, bool>? filter = null)
+    {
+        var count = Sent.Count(email => filter is null || filter(email));
+        FakeCheck.That(count == times, $"Expected {times} mail message(s), found {count}.");
+    }
 
     public void AssertNothingSent() =>
         FakeCheck.That(Sent.Count == 0, "Expected no mail.");
+
+    private static bool HasRecipient(Email email, string address) =>
+        string.Equals(email.To, address, StringComparison.OrdinalIgnoreCase)
+        || email.Cc.Any(item => string.Equals(item, address, StringComparison.OrdinalIgnoreCase))
+        || email.Bcc.Any(item => string.Equals(item, address, StringComparison.OrdinalIgnoreCase));
 
     private sealed class Named(MailFake fake, object? mailer) : IMailTransport
     {

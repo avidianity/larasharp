@@ -247,7 +247,7 @@ public sealed class EventDeferralTests
         return new EventDispatcher(harness.Manager());
     }
 
-    internal static ServiceCollection CreateEventServices()
+    internal static ServiceCollection CreateEventServices(string extra = "")
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -256,20 +256,20 @@ public sealed class EventDeferralTests
         services.AddSingleton<Func<IServiceProvider, Func<Task>, Task>>((_, run) => run());
         services.AddSingleton<Journal>();
         services.AddSingleton<HashSet<int>>();
-        services.AddSingleton(LocalOptions());
+        services.AddSingleton(LocalOptions(extra));
         new QueueServiceProvider().Register(services);
         new EventServiceProvider().Register(services);
         return services;
     }
 
-    private static ApplicationOptions LocalOptions()
+    internal static ApplicationOptions LocalOptions(string extra = "")
     {
         var root = ProjectRoot.Find(AppContext.BaseDirectory);
         var directory = Directory.CreateTempSubdirectory();
         try
         {
             var defaults = File.ReadAllText(Path.Combine(root, ".env.example"));
-            File.WriteAllText(Path.Combine(directory.FullName, ".env.example"), defaults + "\nREDIS_CONNECTION=localhost");
+            File.WriteAllText(Path.Combine(directory.FullName, ".env.example"), defaults + "\nREDIS_CONNECTION=localhost\n" + extra);
             return ApplicationOptions.LoadLocalDefaults(directory.FullName);
         }
         finally

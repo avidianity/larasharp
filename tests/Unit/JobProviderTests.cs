@@ -4,9 +4,6 @@ using Larasharp.Framework.Mail.Transports;
 using Larasharp.Framework.Notifications.Contracts;
 using Larasharp.Framework.Notifications.Transports;
 using Larasharp.Framework.Bootstrap;
-using Larasharp.Framework.Configuration;
-using Larasharp.Framework.Console;
-using Larasharp.Framework.Events;
 using Larasharp.Framework.Mail;
 using Larasharp.Framework.Notifications;
 using Larasharp.Framework.Queue;
@@ -269,38 +266,13 @@ public sealed class JobProviderTests
         public Task<TResult> DeferAsync<TResult>(Func<Task<TResult>> work, CancellationToken cancellationToken, params Type[] events) => work();
     }
 
-    private static ServiceCollection Services(string connection = "sync")
+    internal static ServiceCollection Services(string connection = "sync")
     {
-        var services = new ServiceCollection();
-        services.AddLogging();
-        services.AddSingleton(TimeProvider.System);
-        services.AddSingleton(JobDiscovery.Discover(typeof(JobProviderTests).Assembly));
-        services.AddSingleton<Func<IServiceProvider, Func<Task>, Task>>((_, run) => run());
-        services.AddSingleton(Options(connection));
-        new QueueServiceProvider().Register(services);
+        var services = Larasharp.Tests.Unit.Events.EventDeferralTests.CreateEventServices(
+            $"MAIL_MAILER=array\nQUEUE_CONNECTION={connection}");
         new SchedulingServiceProvider().Register(services);
-        new EventServiceProvider().Register(services);
         new MailServiceProvider().Register(services);
         new NotificationServiceProvider().Register(services);
         return services;
-    }
-
-    private static ApplicationOptions Options(string connection)
-    {
-        var root = ProjectRoot.Find(AppContext.BaseDirectory);
-        var directory = Directory.CreateTempSubdirectory();
-        try
-        {
-            var defaults = File.ReadAllText(Path.Combine(root, ".env.example"));
-            File.WriteAllText(Path.Combine(directory.FullName, ".env.example"),
-                defaults.Replace("MAIL_MAILER=log", "MAIL_MAILER=array", StringComparison.Ordinal)
-                    .Replace("QUEUE_CONNECTION=sync", $"QUEUE_CONNECTION={connection}", StringComparison.Ordinal)
-                    + "\nREDIS_CONNECTION=localhost");
-            return ApplicationOptions.LoadLocalDefaults(directory.FullName);
-        }
-        finally
-        {
-            directory.Delete(true);
-        }
     }
 }

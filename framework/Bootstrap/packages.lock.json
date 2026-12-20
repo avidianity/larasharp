@@ -188,6 +188,7 @@
           "Larasharp.Events": "[0.1.0, )",
           "Larasharp.Foundation": "[0.1.0, )",
           "Larasharp.Logging": "[0.1.0, )",
+          "Larasharp.Queue": "[0.1.0, )",
           "Larasharp.Support": "[0.1.0, )"
         }
       },

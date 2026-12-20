@@ -1,4 +1,5 @@
 using Larasharp.Framework.Events;
+using Larasharp.Framework.Mail;
 using Larasharp.Framework.Notifications;
 using Larasharp.Framework.Queue;
 using System.Reflection;
@@ -14,7 +15,7 @@ public static class JobDiscovery
     {
         ArgumentNullException.ThrowIfNull(assemblies);
         var registry = new JobRegistry();
-        registry.Add(typeof(QueuedListenerJob), typeof(SendNotificationJob));
+        registry.Add(typeof(QueuedListenerJob), typeof(SendEmailJob), typeof(SendNotificationJob));
         var candidates = assemblies.SelectMany(assembly => assembly.GetTypes()).Where(Concrete).ToArray();
         foreach (var type in candidates)
             AddDiscovered(registry, type);

@@ -10,6 +10,7 @@
     <ProjectReference Include="../Events/Larasharp.Events.csproj" />
     <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
     <ProjectReference Include="../Logging/Larasharp.Logging.csproj" />
+    <ProjectReference Include="../Queue/Larasharp.Queue.csproj" />
     <ProjectReference Include="../Support/Larasharp.Support.csproj" />
     <InternalsVisibleTo Include="Larasharp.Notifications" />
     <InternalsVisibleTo Include="Larasharp.Testing" />

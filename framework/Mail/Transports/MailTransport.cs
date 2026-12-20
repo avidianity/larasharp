@@ -14,7 +14,7 @@ public abstract class MailTransport : IMailTransport
 
     internal async Task<bool> TrySendAsync(Email email, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(email);
+        MailValidator.Validate(email);
         cancellationToken.ThrowIfCancellationRequested();
         if (Scopes is null)
         {
