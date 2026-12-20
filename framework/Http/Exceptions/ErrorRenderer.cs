@@ -63,7 +63,7 @@ internal sealed class ErrorRenderer(
         var all = error.Errors.Values.SelectMany(list => list ?? []).ToList();
         if (all.Count == 0)
         {
-            return messages.Get(error.MessageKey);
+            return error.UserMessage ?? messages.Get(error.MessageKey);
         }
 
         var first = all[0];

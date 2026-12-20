@@ -49,6 +49,9 @@ public sealed class HttpException : Exception
     /// <summary>The <c>lang/en</c> key of the message shown to the user.</summary>
     public string MessageKey { get; }
 
+    /// <summary>An optional explicit user-facing message that overrides <see cref="MessageKey"/>.</summary>
+    public string? UserMessage { get; private init; }
+
     /// <summary>Field errors keyed by JSON path, such as <c>parts.0.sku</c>.</summary>
     public IReadOnlyDictionary<string, string[]> Errors { get; private init; } = NoErrors;
 
@@ -95,6 +98,16 @@ public sealed class HttpException : Exception
     /// <summary>An error for a status that has no factory, such as 413 from the server.</summary>
     public static HttpException FromStatus(int status, Exception? innerException = null) =>
         new(status, ErrorCodes.ForStatus(status), innerException: innerException);
+
+    internal static HttpException Authorization(int status, string? code, string? message)
+    {
+        var fallbackCode = ErrorCodes.ForStatus(status);
+        var resolvedCode = string.IsNullOrWhiteSpace(code) ? fallbackCode : code;
+        return new(status, resolvedCode, ErrorCodes.MessageKey(fallbackCode))
+        {
+            UserMessage = string.IsNullOrWhiteSpace(message) ? null : message,
+        };
+    }
 
     internal static int RetrySeconds(TimeSpan delay) => Math.Max(1, (int)Math.Ceiling(delay.TotalSeconds));
 

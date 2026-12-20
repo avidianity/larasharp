@@ -1,7 +1,6 @@
 using Larasharp.Framework.Database.Contracts;
 using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
-using System.Runtime.ExceptionServices;
 
 namespace Larasharp.Framework.Database;
 
@@ -145,26 +144,6 @@ internal static class SqlCommandExecutor
                 await opened.DisposeAsync().ConfigureAwait(false);
             throw;
         }
-    }
-
-    internal static async ValueTask DisposeAllAsync(IEnumerable<IAsyncDisposable> resources)
-    {
-        List<Exception>? errors = null;
-        foreach (var resource in resources)
-        {
-            try
-            {
-                await resource.DisposeAsync().ConfigureAwait(false);
-            }
-            catch (Exception exception) when (exception is not OutOfMemoryException)
-            {
-                (errors ??= []).Add(exception);
-            }
-        }
-        if (errors is { Count: 1 })
-            ExceptionDispatchInfo.Throw(errors[0]);
-        if (errors is { Count: > 1 })
-            throw new AggregateException(errors);
     }
 
     internal static async Task<T> CaptureAsync<T>(Func<Task<T>> action, Action<Exception> onError)

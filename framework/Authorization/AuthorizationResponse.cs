@@ -1,15 +1,27 @@
 namespace Larasharp.Framework.Authorization;
 
 /// <summary>Structured authorization decision carrying optional denial reason, code, and HTTP status.</summary>
-public sealed record AuthorizationResponse(bool Allowed, string? Message = null, string? Code = null, int? Status = null)
+public sealed record AuthorizationResponse
 {
-    private static readonly AuthorizationResponse AllowedDefault = new(true);
-    private static readonly AuthorizationResponse DeniedDefault = new(false);
+    private static readonly AuthorizationResponse AllowedDefault = new(true, null, null, null);
+    private static readonly AuthorizationResponse DeniedDefault = new(false, null, null, null);
 
+    private AuthorizationResponse(bool allowed, string? message, string? code, int? status)
+    {
+        Allowed = allowed;
+        Message = message;
+        Code = code;
+        Status = status;
+    }
+
+    public bool Allowed { get; }
+    public string? Message { get; }
+    public string? Code { get; }
+    public int? Status { get; }
     public bool Denied => !Allowed;
 
     public static AuthorizationResponse Allow(string? message = null, string? code = null) =>
-        message is null && code is null ? AllowedDefault : new(true, message, code);
+        message is null && code is null ? AllowedDefault : new(true, message, code, null);
 
     public static AuthorizationResponse Deny(string? message = null, string? code = null, int? status = null)
     {

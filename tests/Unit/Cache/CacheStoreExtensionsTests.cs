@@ -1,5 +1,7 @@
 using Larasharp.Framework.Cache;
+using Larasharp.Framework.Cache.Contracts;
 using Larasharp.Framework.Cache.Drivers;
+using System.Diagnostics;
 using Xunit;
 
 namespace Larasharp.Tests.Unit.Cache;
@@ -152,6 +154,13 @@ public sealed class CacheStoreExtensionsTests
         var result = await cacheLock.RunAsync(TimeSpan.FromSeconds(2), _ => Task.FromResult("done"), TimeSpan.FromMilliseconds(5), Token).ConfigureAwait(true);
         await releaseTask.ConfigureAwait(true);
         Assert.Equal("done", result);
+        var ran = false;
+        await cacheLock.RunAsync(TimeSpan.FromSeconds(1), _ =>
+        {
+            ran = true;
+            return Task.CompletedTask;
+        }, TimeSpan.FromMilliseconds(5), Token).ConfigureAwait(true);
+        Assert.True(ran);
         Assert.True(first.Released);
         Assert.False(await first.ReleaseAsync().ConfigureAwait(true));
 
@@ -159,6 +168,66 @@ public sealed class CacheStoreExtensionsTests
         var second = await cacheLock.AcquireAsync().ConfigureAwait(true);
         Assert.NotNull(second);
         await second.DisposeAsync().ConfigureAwait(true);
+    }
+
+    [Fact]
+    public async Task FlexibleSwallowsLockFailuresAndCacheLockCapsSleepToRemainingTimeout()
+    {
+        var now = DateTimeOffset.UnixEpoch.AddHours(1);
+        var inner = new ArrayCache();
+        var failAcquire = false;
+        var failRelease = false;
+        var driver = new FaultingLockDriver(inner, () => failAcquire, () => failRelease);
+        var store = new CacheStore(driver, "app:flex-err", () => now);
+        var fresh = TimeSpan.FromSeconds(10);
+        var stale = TimeSpan.FromSeconds(60);
+
+        Assert.Equal(10, await store.FlexibleAsync("k", fresh, stale, () => Task.FromResult(10)).ConfigureAwait(true));
+        now = now.AddSeconds(15);
+
+        failAcquire = true;
+        Task? acquireRefresh = null;
+        Assert.Equal(10, await store.FlexibleAsync("k", fresh, stale, () => Task.FromResult(20),
+            onBackgroundRefresh: t => acquireRefresh = t).ConfigureAwait(true));
+        Assert.NotNull(acquireRefresh);
+        await acquireRefresh.ConfigureAwait(true);
+        Assert.True(acquireRefresh.IsCompletedSuccessfully);
+
+        failAcquire = false;
+        failRelease = true;
+        Task? releaseRefresh = null;
+        Assert.Equal(10, await store.FlexibleAsync("k", fresh, stale, () => Task.FromResult(30),
+            onBackgroundRefresh: t => releaseRefresh = t).ConfigureAwait(true));
+        Assert.NotNull(releaseRefresh);
+        await releaseRefresh.ConfigureAwait(true);
+        Assert.True(releaseRefresh.IsCompletedSuccessfully);
+
+        failRelease = false;
+        var cacheLock = store.Lock("short-wait", TimeSpan.FromSeconds(10));
+        var held = await cacheLock.AcquireAsync().ConfigureAwait(true);
+        Assert.NotNull(held);
+        await using (held.ConfigureAwait(true))
+        {
+            var started = Stopwatch.GetTimestamp();
+            await Assert.ThrowsAsync<TimeoutException>(() =>
+                cacheLock.BlockAsync(TimeSpan.FromMilliseconds(25), TimeSpan.FromMilliseconds(400), Token)).ConfigureAwait(true);
+            Assert.True(Stopwatch.GetElapsedTime(started) < TimeSpan.FromMilliseconds(250));
+        }
+    }
+
+    private sealed class FaultingLockDriver(ArrayCache inner, Func<bool> failAcquire, Func<bool> failRelease) : ICacheDriver
+    {
+        public Task<string?> ExecuteAsync(CacheOperation operation)
+        {
+            if (operation.Scope.StartsWith("locks:", StringComparison.Ordinal))
+            {
+                if (operation.Verb == "add" && failAcquire())
+                    throw new IOException("lock acquire boom");
+                if (operation.Verb == "release" && failRelease())
+                    throw new IOException("lock release boom");
+            }
+            return inner.ExecuteAsync(operation);
+        }
     }
 
     private sealed record Profile(int Id, string Name);

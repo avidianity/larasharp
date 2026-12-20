@@ -37,6 +37,18 @@ public abstract class RedisLimiter<TSelf>
         return (TSelf)this;
     }
 
+    public Task RunAsync(Func<CancellationToken, Task> work, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(work);
+        return RunAsync(async ct =>
+        {
+            await work(ct).ConfigureAwait(false);
+            return 0;
+        }, cancellationToken);
+    }
+
+    public abstract Task<T> RunAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken cancellationToken = default);
+
     private protected TSelf WithCapacity(int value, string parameterName)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(value, 1, parameterName);
@@ -64,9 +76,11 @@ public abstract class RedisLimiter<TSelf>
             cancellationToken.ThrowIfCancellationRequested();
             if (await tryAcquire().ConfigureAwait(false))
                 return;
-            if (Stopwatch.GetElapsedTime(started) >= blockFor)
+            var elapsed = Stopwatch.GetElapsedTime(started);
+            if (elapsed >= blockFor)
                 throw new TimeoutException(timeoutMessage);
-            await Task.Delay(retryInterval, cancellationToken).ConfigureAwait(false);
+            var remaining = blockFor - elapsed;
+            await Task.Delay(remaining < retryInterval ? remaining : retryInterval, cancellationToken).ConfigureAwait(false);
         }
     }
 }

@@ -34,7 +34,7 @@ public sealed class RedisThrottle : RedisLimiter<RedisThrottle>
         return (int)result == 1;
     }
 
-    public async Task<T> RunAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken cancellationToken = default)
+    public override async Task<T> RunAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(work);
         await WaitUntilAcquiredAsync(TryAcquireAsync, $"Rate limit exceeded for '{Key}'.", cancellationToken).ConfigureAwait(false);

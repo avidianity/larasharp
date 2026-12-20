@@ -3,6 +3,7 @@ using Larasharp.Framework.Authorization.Contracts;
 using Larasharp.Framework.Http;
 using Larasharp.Framework.Http.Exceptions;
 using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
 using Xunit;
 
 namespace Larasharp.Tests.Unit.Authorization;
@@ -136,6 +137,32 @@ public sealed class GateTests
 
         var gone = ErrorTranslation.Translate(new AuthorizationException(AuthorizationResponse.DenyWithStatus(410)), messages);
         Assert.Equal(StatusCodes.Status410Gone, gone.Status);
+
+        Assert.Empty(typeof(AuthorizationResponse).GetConstructors(BindingFlags.Public | BindingFlags.Instance));
+        Assert.Throws<ArgumentException>(() => new AuthorizationException(AuthorizationResponse.Allow()));
+
+        var custom = ErrorTranslation.Translate(
+            new AuthorizationException(AuthorizationResponse.DenyWithStatus(402, "Upgrade plan.", "payment_required")),
+            messages);
+        Assert.Equal(402, custom.Status);
+        Assert.Equal("payment_required", custom.Code);
+        Assert.Equal("Upgrade plan.", custom.UserMessage);
+    }
+
+    [Fact]
+    public async Task AuthorizationServiceProviderRegistersScopedGate()
+    {
+        var services = new ServiceCollection();
+        new AuthorizationServiceProvider().Register(services);
+        services.AddScoped<AccessActor>(_ => new Actor("alice"));
+        services.AddGateAbility("edit-billing", (actor, _) => ValueTask.FromResult(
+            actor.Name == "alice" ? AuthorizationResponse.Allow() : AuthorizationResponse.Deny()));
+        var provider = services.BuildServiceProvider();
+        await using var lifetime = provider.ConfigureAwait(true);
+
+        using var scope = provider.CreateScope();
+        var gate = scope.ServiceProvider.GetRequiredService<IGate>();
+        Assert.True(await gate.AllowsAsync("edit-billing", Token).ConfigureAwait(true));
     }
 
     private sealed record Document(string Owner);

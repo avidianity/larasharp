@@ -24,6 +24,8 @@ public sealed class AuthorizationException : UnauthorizedAccessException
         : base(response?.Message ?? "This action is unauthorized.")
     {
         ArgumentNullException.ThrowIfNull(response);
+        if (response.Allowed)
+            throw new ArgumentException("AuthorizationException requires a denied response.", nameof(response));
         Response = response;
         Access.MarkDenial(this);
     }

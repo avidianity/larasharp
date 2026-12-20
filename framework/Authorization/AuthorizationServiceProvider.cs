@@ -1,8 +1,14 @@
+using Larasharp.Framework.Authorization.Contracts;
 using Larasharp.Framework.Foundation.Contracts;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Larasharp.Framework.Authorization;
 
 public sealed class AuthorizationServiceProvider : IServiceProviderModule
 {
-    public void Register(IServiceCollection services) => services.AddAuthorization();
+    public void Register(IServiceCollection services)
+    {
+        services.AddAuthorization();
+        services.TryAddScoped<IGate>(provider => new Gate(provider.GetRequiredService<AccessActor>(), provider));
+    }
 }

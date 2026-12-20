@@ -15,7 +15,7 @@ public sealed class RedisFunnel : RedisLimiter<RedisFunnel>
 
     public RedisFunnel ReleaseAfter(TimeSpan duration) => WithDuration(duration, nameof(duration));
 
-    public async Task<T> RunAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken cancellationToken = default)
+    public override async Task<T> RunAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(work);
         var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
@@ -36,24 +36,26 @@ public sealed class RedisFunnel : RedisLimiter<RedisFunnel>
 
     private async Task<bool> TryAcquireSlotAsync(string token, long ttlMs)
     {
-        var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        var result = await Connection.EvaluateAsync(AcquireScript, [Key], [nowMs, Capacity, nowMs + ttlMs, token, ttlMs])
+        var result = await Connection.EvaluateAsync(AcquireScript, [Key], [Capacity, token, ttlMs])
             .ConfigureAwait(false);
         return (int)result == 1;
     }
 
     private const string AcquireScript = """
-        local now = tonumber(ARGV[1])
-        local limit = tonumber(ARGV[2])
-        local expiresAt = tonumber(ARGV[3])
-        local token = ARGV[4]
-        local ttlMs = tonumber(ARGV[5])
+        local t = redis.call('TIME')
+        local now = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
+        local limit = tonumber(ARGV[1])
+        local token = ARGV[2]
+        local ttlMs = tonumber(ARGV[3])
         redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now)
         if redis.call('ZCARD', KEYS[1]) >= limit then
             return 0
         end
-        redis.call('ZADD', KEYS[1], expiresAt, token)
-        redis.call('PEXPIRE', KEYS[1], ttlMs)
+        redis.call('ZADD', KEYS[1], now + ttlMs, token)
+        local currentTtl = redis.call('PTTL', KEYS[1])
+        if currentTtl < ttlMs then
+            redis.call('PEXPIRE', KEYS[1], ttlMs)
+        end
         return 1
         """;
 

@@ -1,4 +1,5 @@
 using Larasharp.Framework.Database.Contracts;
+using Larasharp.Framework.Foundation;
 using System.Data.Common;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
@@ -224,7 +225,7 @@ public sealed class DatabaseConnection : IDatabaseConnection
         IAsyncDisposable[] sources = ReferenceEquals(ReadSource, WriteSource)
             ? [WriteSource]
             : [WriteSource, ReadSource];
-        return SqlCommandExecutor.DisposeAllAsync(sources);
+        return DriverLifecycle.DisposeAllAsync(sources);
     }
 
     private Task<T> RunReadAsync<T>(SqlQuery query, Func<DbDataReader, Task<T>> read, CancellationToken cancellationToken)

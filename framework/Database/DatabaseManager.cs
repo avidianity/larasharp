@@ -1,4 +1,5 @@
 using Larasharp.Framework.Database.Contracts;
+using Larasharp.Framework.Foundation;
 using System.Collections.Concurrent;
 
 namespace Larasharp.Framework.Database;
@@ -93,7 +94,7 @@ public sealed class DatabaseManager : IDatabaseManager
             return ValueTask.CompletedTask;
         var created = connections.Values.Where(lazy => lazy.IsValueCreated).Select(lazy => lazy.Value).ToArray();
         connections.Clear();
-        return SqlCommandExecutor.DisposeAllAsync(created);
+        return DriverLifecycle.DisposeAllAsync(created);
     }
 
     private DatabaseConnection BuildConnection(DatabaseConnectionOptions options)

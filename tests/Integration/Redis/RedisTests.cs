@@ -161,6 +161,33 @@ public sealed class RedisTests
         Assert.Equal("first", await holder.ConfigureAwait(true));
         Assert.Equal("second", await waiter.ConfigureAwait(true));
 
+        // Non-generic RunAsync overloads on both throttle and funnel.
+        var throttleRan = false;
+        await redis.Throttle("void-throttle").Allow(1).Every(TimeSpan.FromSeconds(1))
+            .RunAsync(_ => { throttleRan = true; return Task.CompletedTask; }, Token).ConfigureAwait(true);
+        Assert.True(throttleRan);
+
+        var funnelRan = false;
+        await redis.Funnel("void-funnel").Limit(1).ReleaseAfter(TimeSpan.FromSeconds(5))
+            .RunAsync(_ => { funnelRan = true; return Task.CompletedTask; }, Token).ConfigureAwait(true);
+        Assert.True(funnelRan);
+
+        // A shorter concurrent ReleaseAfter must not shorten an existing longer funnel key TTL.
+        var ttlEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var ttlRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var longSlot = redis.Funnel("ttl-preserve").Limit(2).ReleaseAfter(TimeSpan.FromSeconds(30)).RunAsync(async _ =>
+        {
+            ttlEntered.SetResult();
+            await ttlRelease.Task.ConfigureAwait(false);
+        }, Token);
+        await ttlEntered.Task.WaitAsync(TimeSpan.FromSeconds(2), Token).ConfigureAwait(true);
+        await redis.Funnel("ttl-preserve").Limit(2).ReleaseAfter(TimeSpan.FromSeconds(1)).RunAsync(_ => Task.CompletedTask, Token).ConfigureAwait(true);
+        var remainingTtl = await redis.TimeToLiveAsync("funnel:{ttl-preserve}").ConfigureAwait(true);
+        ttlRelease.SetResult();
+        await longSlot.ConfigureAwait(true);
+        Assert.NotNull(remainingTtl);
+        Assert.True(remainingTtl > TimeSpan.FromSeconds(10));
+
         // ServiceProvider registers IRedisManager and IRedisConnection sharing the multiplexer.
         using var fixture = new Fixture();
         var settings = (await File.ReadAllTextAsync(fixture.PathName, Token).ConfigureAwait(true))

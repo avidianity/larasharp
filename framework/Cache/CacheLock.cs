@@ -37,10 +37,26 @@ public sealed class CacheLock
             cancellationToken.ThrowIfCancellationRequested();
             if (await store.AcquireAsync(key, ttl).ConfigureAwait(false) is { } owner)
                 return new CacheLockHandle(store, key, owner);
-            if (Stopwatch.GetElapsedTime(started) >= waitTimeout)
+            var elapsed = Stopwatch.GetElapsedTime(started);
+            if (elapsed >= waitTimeout)
                 throw new TimeoutException($"Timed out acquiring cache lock '{key}'.");
-            await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
+            var remaining = waitTimeout - elapsed;
+            await Task.Delay(remaining < delay ? remaining : delay, cancellationToken).ConfigureAwait(false);
         }
+    }
+
+    public Task RunAsync(
+        TimeSpan waitTimeout,
+        Func<CancellationToken, Task> work,
+        TimeSpan? retryInterval = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(work);
+        return RunAsync(waitTimeout, async ct =>
+        {
+            await work(ct).ConfigureAwait(false);
+            return 0;
+        }, retryInterval, cancellationToken);
     }
 
     public async Task<T> RunAsync<T>(

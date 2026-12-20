@@ -1,5 +1,6 @@
 using Larasharp.Framework.Foundation.Contracts;
 using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 
 namespace Larasharp.Framework.Foundation;
 
@@ -13,6 +14,26 @@ internal sealed class DriverLifecycle
         driver is IInitializable initializable
             ? Drivers.GetOrCreateValue(initializable).StartAsync(initializable, token)
             : Task.CompletedTask;
+
+    internal static async ValueTask DisposeAllAsync(IEnumerable<IAsyncDisposable> resources)
+    {
+        List<Exception>? errors = null;
+        foreach (var resource in resources)
+        {
+            try
+            {
+                await resource.DisposeAsync().ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                (errors ??= []).Add(exception);
+            }
+        }
+        if (errors is { Count: 1 })
+            ExceptionDispatchInfo.Throw(errors[0]);
+        if (errors is { Count: > 1 })
+            throw new AggregateException(errors);
+    }
 
     private Task StartAsync(IInitializable driver, CancellationToken token)
     {

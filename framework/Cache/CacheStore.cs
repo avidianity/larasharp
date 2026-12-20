@@ -170,20 +170,31 @@ public sealed class CacheStore
         JsonSerializerOptions? options)
     {
         var lockKey = $"flexible:{key}";
-        var owner = await AcquireAsync(lockKey, staleTtl).ConfigureAwait(false);
-        if (owner is null)
-            return;
+        string? owner = null;
         try
         {
+            owner = await AcquireAsync(lockKey, staleTtl).ConfigureAwait(false);
+            if (owner is null)
+                return;
             await ComputeAndStoreFlexibleAsync(key, freshTtl, staleTtl, factory, options).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            // Keep serving the stale entry when a background refresh fails.
+            // Keep serving the stale entry when a background refresh or lock operation fails.
         }
         finally
         {
-            await ReleaseAsync(lockKey, owner).ConfigureAwait(false);
+            if (owner is not null)
+            {
+                try
+                {
+                    await ReleaseAsync(lockKey, owner).ConfigureAwait(false);
+                }
+                catch (Exception exception) when (exception is not OutOfMemoryException)
+                {
+                    // Ignore lock release failures; TTL expiry cleans up the lock.
+                }
+            }
         }
     }
 

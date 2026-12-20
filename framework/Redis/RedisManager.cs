@@ -1,3 +1,4 @@
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Redis.Contracts;
 using StackExchange.Redis;
 
@@ -10,7 +11,7 @@ public sealed class RedisManager : IRedisManager
     private readonly string defaultName;
     private readonly Func<string, IConnectionMultiplexer> openMultiplexer;
     private readonly Dictionary<string, Entry> entries = new(StringComparer.Ordinal);
-    private bool disposed;
+    private int disposed;
 
     public RedisManager(
         RedisConnectionOptions defaultOptions,
@@ -38,7 +39,7 @@ public sealed class RedisManager : IRedisManager
         options.Validate();
         lock (sync)
         {
-            ObjectDisposedException.ThrowIf(disposed, this);
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
             if (!entries.TryAdd(options.Name, new Entry(options)))
                 throw new InvalidOperationException($"Redis connection '{options.Name}' is already registered.");
         }
@@ -46,44 +47,67 @@ public sealed class RedisManager : IRedisManager
 
     public IRedisConnection Connection(string? name = null)
     {
+        Entry entry;
         lock (sync)
         {
-            ObjectDisposedException.ThrowIf(disposed, this);
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
             var target = string.IsNullOrWhiteSpace(name) ? defaultName : name;
-            if (!entries.TryGetValue(target, out var entry))
+            if (!entries.TryGetValue(target, out entry!))
                 throw new KeyNotFoundException($"Redis connection '{target}' is not configured.");
-            if (entry.Connection is null)
+        }
+
+        if (Volatile.Read(ref entry.Connection) is { } existing)
+            return existing;
+
+        lock (entry.Sync)
+        {
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
+            if (entry.Connection is { } cached)
+                return cached;
+            var multiplexer = openMultiplexer(entry.Options.ConnectionString);
+            if (Volatile.Read(ref disposed) != 0)
             {
-                var multiplexer = openMultiplexer(entry.Options.ConnectionString);
-                entry.Multiplexer = multiplexer;
-                entry.Connection = new RedisConnection(entry.Options.Name, multiplexer, entry.Options.Database, entry.Options.KeyPrefix ?? "");
-                entry.Owned = true;
+                multiplexer.Dispose();
+                throw new ObjectDisposedException(nameof(RedisManager));
             }
-            return entry.Connection;
+            entry.Multiplexer = multiplexer;
+            entry.Owned = true;
+            var created = new RedisConnection(entry.Options.Name, multiplexer, entry.Options.Database, entry.Options.KeyPrefix ?? "");
+            Volatile.Write(ref entry.Connection, created);
+            return created;
         }
     }
 
-    public async ValueTask DisposeAsync()
+    public ValueTask DisposeAsync()
     {
-        IConnectionMultiplexer[] owned;
+        if (Interlocked.Exchange(ref disposed, 1) != 0)
+            return ValueTask.CompletedTask;
+        Entry[] snapshot;
         lock (sync)
         {
-            if (disposed)
-                return;
-            disposed = true;
-            owned = entries.Values.Where(entry => entry.Owned && entry.Multiplexer is not null)
-                .Select(entry => entry.Multiplexer!).ToArray();
+            snapshot = [.. entries.Values];
             entries.Clear();
         }
-        foreach (var multiplexer in owned)
-            await multiplexer.DisposeAsync().ConfigureAwait(false);
+
+        List<IAsyncDisposable> owned = [];
+        foreach (var entry in snapshot)
+        {
+            lock (entry.Sync)
+            {
+                if (entry.Owned && entry.Multiplexer is not null)
+                    owned.Add(entry.Multiplexer);
+                entry.Multiplexer = null;
+            }
+        }
+        return DriverLifecycle.DisposeAllAsync(owned);
     }
 
     private sealed class Entry(RedisConnectionOptions options)
     {
+        public Lock Sync { get; } = new();
         public RedisConnectionOptions Options { get; } = options;
         public IConnectionMultiplexer? Multiplexer { get; set; }
-        public RedisConnection? Connection { get; set; }
+        public RedisConnection? Connection;
         public bool Owned { get; set; }
     }
 }

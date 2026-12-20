@@ -1,3 +1,4 @@
+using Larasharp.Framework.Authorization;
 using Larasharp.Framework.Bootstrap;
 using Larasharp.Framework.Http;
 using Larasharp.Framework.Http.Exceptions;
@@ -241,6 +242,26 @@ public sealed class ErrorTests
         Assert.Equal(StatusCodes.Status422UnprocessableEntity, context.Response.StatusCode);
         Assert.Equal("validation_failed", body["code"]?.GetValue<string>());
         Assert.False(string.IsNullOrWhiteSpace(body["message"]?.GetValue<string>()));
+    }
+
+    [Fact]
+    public async Task AuthorizationExceptionRendersCustomStatusCodeAndMessage()
+    {
+        await using var app = TestApi.Create();
+        var renderer = app.Service<ErrorRenderer>();
+        var context = new DefaultHttpContext();
+        var stream = new MemoryStream();
+        context.Response.Body = stream;
+
+        await renderer.WriteAsync(
+            context,
+            new AuthorizationException(AuthorizationResponse.DenyWithStatus(402, "Upgrade plan.", "payment_required")));
+
+        stream.Position = 0;
+        var body = (await JsonNode.ParseAsync(stream, cancellationToken: TestApi.Cancellation))!.AsObject();
+        Assert.Equal(402, context.Response.StatusCode);
+        Assert.Equal("payment_required", body["code"]?.GetValue<string>());
+        Assert.Equal("Upgrade plan.", body["message"]?.GetValue<string>());
     }
 
     [Fact]

@@ -15,8 +15,8 @@ internal static partial class ErrorTranslation
     public static HttpException Translate(Exception exception, MessageCatalog messages) => exception switch
     {
         HttpException http => http,
-        AuthorizationException { Response.Status: StatusCodes.Status404NotFound } => HttpException.NotFound(),
-        AuthorizationException { Response.Status: { } status } => HttpException.FromStatus(status),
+        AuthorizationException { Response: var response } =>
+            HttpException.Authorization(response.Status ?? StatusCodes.Status403Forbidden, response.Code, response.Message),
         UnauthorizedAccessException denied when Access.IsDenial(denied) => HttpException.Forbidden(),
         BadHttpRequestException { InnerException: JsonException json } => Json(json, messages),
         BadHttpRequestException bad => HttpException.FromStatus(bad.StatusCode, bad),
