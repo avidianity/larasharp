@@ -26,6 +26,7 @@ internal static class Widgets
             collection.AddRequestValidator(new ChargeValidator());
             services?.Invoke(collection);
         },
+        RootRoutes = TestRoutes.Map,
         Routes = Map,
     };
 

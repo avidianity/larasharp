@@ -8,7 +8,7 @@ using Microsoft.AspNetCore.Diagnostics;
 
 namespace Larasharp.Framework.Http.Bootstrap;
 
-/// <summary>Registers the HTTP framework and builds its middleware pipeline in the documented order.</summary>
+/// <summary>Builds the HTTP pipeline and delegates controller mapping to the application.</summary>
 public static class HttpKernel
 {
     /// <summary>The URL prefix of the first API version.</summary>

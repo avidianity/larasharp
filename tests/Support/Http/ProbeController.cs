@@ -6,6 +6,9 @@ namespace Larasharp.Tests.Support.Http;
 
 internal sealed class ProbeController : Larasharp.Framework.Http.Controllers.Controller
 {
+    [HttpGet("/probe/missing")]
+    public IActionResult Missing() => NotFound();
+
     [HttpGet("/probe/pages")]
     public IActionResult Pages(Larasharp.Framework.Pagination.PageQuery page) =>
         Ok(new { page!.PerPage });

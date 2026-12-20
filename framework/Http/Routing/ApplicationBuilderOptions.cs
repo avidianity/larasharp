@@ -9,6 +9,7 @@ public sealed record ApplicationBuilderOptions
     /// <summary>Registers extra services before the host is built.</summary>
     public Action<IServiceCollection>? Services { get; init; }
 
+    /// <summary>Maps test fixtures outside the versioned group.</summary>
     public Action<WebApplication>? RootRoutes { get; init; }
 
     /// <summary>Maps extra routes on the <c>/v1</c> group.</summary>

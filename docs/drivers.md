@@ -52,7 +52,7 @@ Keep durable invariants in the system of record.
 ## Storage
 
 Construct `StorageDisk` with a backend, a distinct HTTPS directory URL ending in a slash, a random per-disk key of at least 32 bytes and a UTC clock delegate.
-Only the default disk has a built-in download route.
+Expose a download controller only for disks your application serves.
 Named disks use separate signing keys.
 Provide a distinct origin and route before serving files from another disk.
 Custom drivers must enforce `publicOnly` on reads, even when the caller knows a private path.

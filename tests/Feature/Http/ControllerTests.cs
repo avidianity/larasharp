@@ -101,6 +101,18 @@ public sealed class ControllerTests
         Assert.Equal(100, parameters["query per_page"]["schema"]!["maximum"]!.GetValue<int>());
     }
 
+    [Fact]
+    public async Task EmptyControllerErrorsUseTheFrameworkEnvelope()
+    {
+        await using var app = Create();
+        using var client = await app.StartClientAsync();
+        using var response = await client.GetPathAsync("/probe/missing");
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        var body = await TestApi.ReadAsync(response);
+        Assert.Equal("not_found", body["code"]?.GetValue<string>());
+        Assert.Equal(response.Headers.GetValues("X-Request-Id").Single(), body["request_id"]?.GetValue<string>());
+    }
+
     private static WebApplication Create(bool register = true) => TestApi.Create(new ApplicationBuilderOptions
     {
         Services = services =>

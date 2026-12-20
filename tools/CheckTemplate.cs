@@ -138,6 +138,7 @@ void CheckGeneratedApplication(string folder, string host)
     }
     Run(folder, 0, "run", "--no-build", "--project", host, "--", "contract:generate");
     Run(folder, 0, "run", "--no-build", "--project", host, "--", "contract:check");
+    CheckControllerContract(folder);
     var commandOutput = Run(folder, 0, "run", "--no-build", "--project", host, "--", "app:read-totals");
     if (commandOutput.Split("Cedar.App.Modules.Demo.ProbeModule", StringSplitOptions.None).Length != 2)
         throw new InvalidDataException("Expected exactly one console module boot.");
@@ -145,7 +146,18 @@ void CheckGeneratedApplication(string folder, string host)
     if (!listeners.Contains("Demo.Listeners.Observe", StringComparison.Ordinal))
         throw new InvalidDataException("Generated listener was not registered.");
     Run(folder, 0, "run", "--no-build", "--project", "tests",
-        "--", "-class", "Cedar.Tests.GeneratedRouteTests", "-class", "Cedar.Tests.Feature.Modules.Demo.ReadItemTests");
+        "--", "-class", "Cedar.Tests.GeneratedRouteTests", "-class", "Cedar.Tests.Feature.Modules.Demo.ReadItemTests",
+        "-class", "Cedar.Tests.Architecture.HttpArchitectureTests");
+}
+
+static void CheckControllerContract(string folder)
+{
+    var path = Path.Combine(folder, "contract", "openapi.v1.json");
+    using var document = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(path));
+    var paths = document.RootElement.GetProperty("paths");
+    var route = paths.EnumerateObject().Single();
+    if (route.Name != "/v1/demo/read-item/{id}" || !route.Value.TryGetProperty("get", out _))
+        throw new InvalidDataException("Expected only the generated controller action in OpenAPI.");
 }
 
 static void CheckExtensions(string folder)
