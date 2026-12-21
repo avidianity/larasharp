@@ -216,14 +216,40 @@ public static class JobCommands
     }
 
     /// <summary>Runs <c>event:list</c>.</summary>
-    public static async Task<int> EventListAsync(EventDispatcher events, TextWriter output, CancellationToken cancellationToken)
+    public static Task<int> EventListAsync(EventDispatcher events, TextWriter output, CancellationToken cancellationToken) =>
+        EventListAsync(events, null, output, cancellationToken);
+
+    /// <summary>Runs <c>event:list</c> with an optional case-insensitive event name filter.</summary>
+    public static async Task<int> EventListAsync(
+        EventDispatcher events, string? eventFilter, TextWriter output, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(events);
         ArgumentNullException.ThrowIfNull(output);
+        var filter = string.IsNullOrWhiteSpace(eventFilter) ? null : eventFilter.Trim();
         foreach (var entry in events.Entries)
-            await Row(output, [entry.Event.FullName, entry.Listener.FullName,
-                entry.Queued ? "queued" : entry.AfterCommit ? "after-commit" : "inline"], cancellationToken).ConfigureAwait(false);
+        {
+            if (filter is not null
+                && !entry.Event.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)
+                && (entry.Event.FullName is null || !entry.Event.FullName.Contains(filter, StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+            await Row(output, [entry.Event.FullName, entry.Listener.FullName, FormatListenerMode(entry)], cancellationToken).ConfigureAwait(false);
+        }
         return 0;
+    }
+
+    private static string FormatListenerMode(ListenerEntry entry)
+    {
+        if (!entry.Queued)
+            return entry.AfterCommit ? "after-commit" : "inline";
+        return (entry.Connection, entry.Queue) switch
+        {
+            ({ Length: > 0 } conn, { Length: > 0 } q) => $"queued ({conn}:{q})",
+            ({ Length: > 0 } conn, _) => $"queued ({conn})",
+            (_, { Length: > 0 } q) => $"queued ({q})",
+            _ => "queued",
+        };
     }
 
     private static async Task<bool> MonitorTargetAsync(

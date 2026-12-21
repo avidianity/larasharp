@@ -193,19 +193,22 @@ A listener implements `IListener<TEvent>`.
 `EventDispatcher` builds its table from the startup registry, and the C# `event` keyword is not used.
 
 - A plain listener runs inside the request and is awaited.
+- An event implementing `IStoppableEvent` halts propagation to subsequent listeners once `IsPropagationStopped` becomes true.
 - An event or inline listener marked `[AfterCommit]` waits until the ambient `DatabaseTransaction` commits and skips on rollback.
 - A listener marked `[ShouldQueue]` is stored as a `QueuedListenerJob` holding the event's type name and JSON.
-  It is dispatched after the commit by default (`AfterCommit = true`) and accepts optional `Connection`, `Queue`, `DelaySeconds`, `Tries`, `TimeoutSeconds` and `FailOnTimeout` settings.
-  Implement `IQueuedListener<TEvent>` for dynamic `ShouldQueue`, per-event `Delay`, retry `Backoff` and `FailedAsync` hooks.
+  It is dispatched after the commit by default (`AfterCommit = true`) and accepts optional `Connection`, `Queue`, `DelaySeconds`, `Tries`, `MaxExceptions`, `TimeoutSeconds` and `FailOnTimeout` settings.
+  Implement `IQueuedListener<TEvent>` for dynamic `ShouldQueue`, `ViaConnection`, `ViaQueue`, `Delay`, `Backoff`, `RetryUntil`, `Middleware` and `FailedAsync` hooks.
   Queued listeners must tolerate running twice.
+- Implement `IEventSubscriber` (registered in DI or passed to `EventDispatcher.Subscribe`) to group handlers for multiple events, or register runtime/wildcard handlers with `Listen<TEvent>(...)` and `Listen("Order*", ...)`.
+- `IEventDispatcher.DispatchIfAsync` and `DispatchUnlessAsync` conditionally dispatch events.
 - `IEventDispatcher.DeferAsync` buffers matching events while work runs and dispatches them in order only when the work succeeds, while `[InlineEvent]` events always run immediately.
 
 Laravel marks queued listeners with the `ShouldQueue` interface.
 .NET analyzers reject empty marker interfaces, so this is an attribute.
 
 Listeners and transports come from the queue's `IServiceProvider` when registered there, otherwise from a parameterless constructor.
-Tests use `EventFake` with `AssertDispatched`, `AssertDispatchedTimes`, `AssertDispatchedCount`, `AssertNotDispatched`, and `AssertNothingDispatched`.
-Use `EventFake.Only`, `EventFake.Except` or `EventFake.Register` to intercept selected events while forwarding the rest to the real dispatcher.
+Tests use `EventFake` with `AssertDispatched`, `AssertDispatchedOnce`, `AssertDispatchedTimes`, `AssertNotDispatched`, `AssertDispatchedCount`, `AssertNothingDispatched`, `AssertListening<TEvent, TListener>`, `FakeForAsync`, `WithoutFakingAsync`, and `Reset`.
+Use `EventFake.Only`, `EventFake.Except`, `EventFake.Register`, or `EventFake.RegisterScoped` to intercept selected events while forwarding the rest to the real dispatcher.
 
 ## Notifications
 
@@ -260,7 +263,7 @@ Each handler writes to the given writers and returns 0 on success or 1 on failur
 | `schedule:test [--name]` | `ScheduleCommands.TestAsync` |
 | `schedule:interrupt` | `ScheduleCommands.InterruptAsync` |
 | `schedule:clear-cache` | `JobCommands.ScheduleClearCacheAsync` |
-| `event:list` | `EventListAsync` |
+| `event:list [--event]` | `EventListAsync` |
 
 `queue:retry` accepts multiple failed job IDs separated by spaces or commas, and accepts `--queue` to filter failed jobs by queue name.
 When the failed job store shares transactions with the target queue driver, `RetryAsync` pushes the retried job and forgets the failed record atomically in one transaction.

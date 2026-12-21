@@ -5,6 +5,7 @@ using Larasharp.Framework.Queue.Workers;
 using Larasharp.Framework.Testing;
 using Larasharp.Tests.Support.Events;
 using Larasharp.Tests.Support.Queue;
+using Larasharp.Tests.Unit.Events;
 using Xunit;
 
 namespace Larasharp.Tests.Integration.Events;
@@ -49,12 +50,18 @@ public sealed class EventTests
             + $"{typeof(EventOverhaulFixtures.InlineGateEvent).FullName}\t{typeof(EventOverhaulFixtures.InlineGateListener).FullName}\tinline{Environment.NewLine}"
             + $"{typeof(EventOverhaulFixtures.NegativeBackoffEvent).FullName}\t{typeof(EventOverhaulFixtures.NegativeBackoffListener).FullName}\tqueued{Environment.NewLine}"
             + $"{typeof(EventOverhaulFixtures.PlainFailEvent).FullName}\t{typeof(EventOverhaulFixtures.PlainFailingQueuedListener).FullName}\tqueued{Environment.NewLine}"
-            + $"{typeof(EventOverhaulFixtures.QueuedOptionEvent).FullName}\t{typeof(EventOverhaulFixtures.ConfigurableQueuedListener).FullName}\tqueued{Environment.NewLine}"
+            + $"{typeof(EventOverhaulFixtures.QueuedOptionEvent).FullName}\t{typeof(EventOverhaulFixtures.ConfigurableQueuedListener).FullName}\tqueued (secondary:emails){Environment.NewLine}"
             + $"{typeof(OrderShipped).FullName}\t{typeof(AuditShipment).FullName}\tinline{Environment.NewLine}"
             + $"{typeof(OrderShipped).FullName}\t{typeof(EmailShipment).FullName}\tqueued{Environment.NewLine}"
             + $"{typeof(ReceiptEvents.IReceipt).FullName}\t{typeof(ReceiptEvents.InlineReceipt).FullName}\tinline{Environment.NewLine}"
             + $"{typeof(ReceiptEvents.IReceipt).FullName}\t{typeof(ReceiptEvents.QueuedReceipt).FullName}\tqueued{Environment.NewLine}"
-            + $"{typeof(ReceiptEvents.Receipt).FullName}\t{typeof(ReceiptEvents.InlineReceipt).FullName}\tinline{Environment.NewLine}",
+            + $"{typeof(ReceiptEvents.Receipt).FullName}\t{typeof(ReceiptEvents.InlineReceipt).FullName}\tinline{Environment.NewLine}"
+            + $"{typeof(EventLaravel13ParityTests.FormatSampleEvent).FullName}\t{typeof(EventLaravel13ParityTests.ConnectionOnlyQueuedListener).FullName}\tqueued (vip){Environment.NewLine}"
+            + $"{typeof(EventLaravel13ParityTests.FormatSampleEvent).FullName}\t{typeof(EventLaravel13ParityTests.QueueOnlyQueuedListener).FullName}\tqueued (alerts){Environment.NewLine}"
+            + $"{typeof(EventLaravel13ParityTests.LateAddedEvent).FullName}\t{typeof(EventLaravel13ParityTests.LateAddedListener).FullName}\tinline{Environment.NewLine}"
+            + $"{typeof(EventLaravel13ParityTests.RichQueuedEvent).FullName}\t{typeof(EventLaravel13ParityTests.RichQueuedListener).FullName}\tqueued (main:default){Environment.NewLine}"
+            + $"{typeof(EventLaravel13ParityTests.StoppableSignal).FullName}\t{typeof(EventLaravel13ParityTests.StoppableFirstListener).FullName}\tinline{Environment.NewLine}"
+            + $"{typeof(EventLaravel13ParityTests.StoppableSignal).FullName}\t{typeof(EventLaravel13ParityTests.StoppableSecondListener).FullName}\tinline{Environment.NewLine}",
             output.ToString());
     });
 

@@ -1,6 +1,6 @@
-using Larasharp.Framework.Database;
 using Larasharp.Framework.Events;
 using Larasharp.Framework.Events.Contracts;
+using Larasharp.Framework.Foundation;
 
 namespace Larasharp.Framework.Testing;
 
@@ -9,15 +9,18 @@ public sealed class EventFake : IEventDispatcher
 {
     private readonly Lock gate = new();
     private readonly EventDeferralScope deferral = new();
+    private readonly AsyncLocal<OverrideMode> modeOverride = new();
     private readonly List<object> dispatched = [];
     private readonly List<Type> included = [];
     private readonly List<Type> excluded = [];
     private readonly IEventDispatcher? inner;
     private readonly bool allowForward;
+    private readonly bool fakeByDefault;
 
     /// <summary>Initializes a new instance of the <see cref="EventFake"/> class that fakes every event.</summary>
     public EventFake()
     {
+        fakeByDefault = true;
     }
 
     /// <summary>Initializes a selective fake wrapping an inner dispatcher.</summary>
@@ -29,20 +32,19 @@ public sealed class EventFake : IEventDispatcher
         ValidateTypes(only, nameof(only));
         this.inner = inner;
         allowForward = true;
+        fakeByDefault = true;
         included.AddRange(only);
     }
 
-    private EventFake(Type[] only, bool allowForward)
+    private EventFake(Type[] only, bool allowForward, bool fakeByDefault)
     {
         ValidateTypes(only, nameof(only));
         this.allowForward = allowForward;
+        this.fakeByDefault = fakeByDefault;
         included.AddRange(only);
     }
 
     /// <summary>Creates a fake that intercepts only the specified event types and forwards all others.</summary>
-    /// <param name="inner">The dispatcher that receives non-faked events.</param>
-    /// <param name="events">The event types to fake.</param>
-    /// <returns>The selective fake.</returns>
     public static EventFake Only(IEventDispatcher inner, params Type[] events)
     {
         ArgumentNullException.ThrowIfNull(inner);
@@ -53,24 +55,14 @@ public sealed class EventFake : IEventDispatcher
     }
 
     /// <summary>Replaces <see cref="IEventDispatcher"/> in DI with a scope-safe fake that can forward non-faked events.</summary>
-    /// <param name="services">The service collection after event registration.</param>
-    /// <param name="only">Event types to fake, or empty to fake every event unless excluded with <see cref="Except(Type[])"/>.</param>
-    /// <returns>The shared fake recorder.</returns>
-    public static EventFake Register(IServiceCollection services, params Type[] only)
-    {
-        ArgumentNullException.ThrowIfNull(services);
-        ValidateTypes(only, nameof(only));
-        var fake = new EventFake(only, allowForward: true);
-        var existing = services.Where(item => item.ServiceType == typeof(IEventDispatcher) && !item.IsKeyedService).ToArray();
-        foreach (var item in existing)
-            services.Remove(item);
-        services.AddScoped<IEventDispatcher>(provider => new Scoped(fake, provider.GetService<EventDispatcher>()));
-        return fake;
-    }
+    public static EventFake Register(IServiceCollection services, params Type[] only) =>
+        RegisterCore(services, only, fakeByDefault: true);
+
+    /// <summary>Replaces <see cref="IEventDispatcher"/> in DI with a pass-through recorder that fakes only inside <see cref="FakeForAsync(Func{Task})"/>.</summary>
+    public static EventFake RegisterScoped(IServiceCollection services, params Type[] only) =>
+        RegisterCore(services, only, fakeByDefault: false);
 
     /// <summary>Excludes event types from faking so they dispatch to the real dispatcher.</summary>
-    /// <param name="events">The event types to forward instead of faking.</param>
-    /// <returns>This fake.</returns>
     public EventFake Except(params Type[] events)
     {
         ValidateTypes(events, nameof(events));
@@ -80,6 +72,25 @@ public sealed class EventFake : IEventDispatcher
             excluded.AddRange(events);
         return this;
     }
+
+    /// <summary>Clears all recorded events from this fake.</summary>
+    public void Reset()
+    {
+        lock (gate)
+            dispatched.Clear();
+    }
+
+    /// <summary>Enables faking for the duration of <paramref name="work"/>, like Laravel's <c>Event::fakeFor()</c>.</summary>
+    public Task FakeForAsync(Func<Task> work) => RunWithModeAsync(OverrideMode.ForceFake, work);
+
+    /// <summary>Enables faking for the duration of <paramref name="work"/> and returns its result.</summary>
+    public Task<TResult> FakeForAsync<TResult>(Func<Task<TResult>> work) => RunWithModeAsync(OverrideMode.ForceFake, work);
+
+    /// <summary>Temporarily forwards all events to the real dispatcher for the duration of <paramref name="work"/>.</summary>
+    public Task WithoutFakingAsync(Func<Task> work) => RunWithModeAsync(OverrideMode.BypassFake, work);
+
+    /// <summary>Temporarily forwards all events to the real dispatcher for the duration of <paramref name="work"/> and returns its result.</summary>
+    public Task<TResult> WithoutFakingAsync<TResult>(Func<Task<TResult>> work) => RunWithModeAsync(OverrideMode.BypassFake, work);
 
     /// <inheritdoc />
     public Task DispatchAsync(object value, CancellationToken cancellationToken) =>
@@ -94,9 +105,6 @@ public sealed class EventFake : IEventDispatcher
         deferral.DeferAsync(work, DispatchAsync, events, cancellationToken);
 
     /// <summary>Lists dispatched events of a type that match a filter.</summary>
-    /// <typeparam name="T">The event type.</typeparam>
-    /// <param name="filter">The filter, or null for all.</param>
-    /// <returns>The matching events.</returns>
     public IReadOnlyList<T> Dispatched<T>(Func<T, bool>? filter = null)
     {
         lock (gate)
@@ -104,15 +112,14 @@ public sealed class EventFake : IEventDispatcher
     }
 
     /// <summary>Throws unless a matching event was dispatched.</summary>
-    /// <typeparam name="T">The event type.</typeparam>
-    /// <param name="filter">The filter, or null for any.</param>
     public void AssertDispatched<T>(Func<T, bool>? filter = null) =>
         FakeCheck.That(Dispatched(filter).Count > 0, $"Expected {typeof(T).Name} to be dispatched.");
 
+    /// <summary>Throws unless a matching event was dispatched exactly once.</summary>
+    public void AssertDispatchedOnce<T>(Func<T, bool>? filter = null) =>
+        AssertDispatchedTimes(1, filter);
+
     /// <summary>Throws unless matching events were dispatched the exact number of times.</summary>
-    /// <typeparam name="T">The event type.</typeparam>
-    /// <param name="times">The expected dispatch count.</param>
-    /// <param name="filter">The filter, or null for any.</param>
     public void AssertDispatchedTimes<T>(int times, Func<T, bool>? filter = null)
     {
         var count = Dispatched(filter).Count;
@@ -120,13 +127,21 @@ public sealed class EventFake : IEventDispatcher
     }
 
     /// <summary>Throws if a matching event was dispatched.</summary>
-    /// <typeparam name="T">The event type.</typeparam>
-    /// <param name="filter">The filter, or null for any.</param>
     public void AssertNotDispatched<T>(Func<T, bool>? filter = null) =>
         FakeCheck.That(Dispatched(filter).Count == 0, $"Unexpected {typeof(T).Name} was dispatched.");
 
+    /// <summary>Throws unless <typeparamref name="TListener"/> is registered to handle <typeparamref name="TEvent"/>.</summary>
+    public void AssertListening<TEvent, TListener>(EventDispatcher? dispatcher = null)
+        where TEvent : class
+    {
+        var target = dispatcher ?? inner as EventDispatcher
+            ?? throw new InvalidOperationException("AssertListening requires an EventDispatcher argument or an inner EventDispatcher.");
+        var listening = target.Entries.Any(entry =>
+            entry.Event.IsAssignableFrom(typeof(TEvent)) && entry.Listener == typeof(TListener));
+        FakeCheck.That(listening, $"Expected {typeof(TListener).Name} to listen for {typeof(TEvent).Name}.");
+    }
+
     /// <summary>Throws unless the exact total number of events were recorded by the fake.</summary>
-    /// <param name="count">The expected total event count.</param>
     public void AssertDispatchedCount(int count)
     {
         int actual;
@@ -144,6 +159,43 @@ public sealed class EventFake : IEventDispatcher
         FakeCheck.That(count == 0, $"Expected no events, found {count}.");
     }
 
+    private static EventFake RegisterCore(IServiceCollection services, Type[] only, bool fakeByDefault)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ValidateTypes(only, nameof(only));
+        var fake = new EventFake(only, allowForward: true, fakeByDefault);
+        var existing = services.Where(item => item.ServiceType == typeof(IEventDispatcher) && !item.IsKeyedService).ToArray();
+        foreach (var item in existing)
+            services.Remove(item);
+        services.AddScoped<IEventDispatcher>(provider => new Scoped(fake, provider.GetService<EventDispatcher>()));
+        return fake;
+    }
+
+    private Task<bool> RunWithModeAsync(OverrideMode mode, Func<Task> work)
+    {
+        ArgumentNullException.ThrowIfNull(work);
+        return RunWithModeAsync(mode, async () =>
+        {
+            await work().ConfigureAwait(false);
+            return true;
+        });
+    }
+
+    private async Task<TResult> RunWithModeAsync<TResult>(OverrideMode mode, Func<Task<TResult>> work)
+    {
+        ArgumentNullException.ThrowIfNull(work);
+        var previous = modeOverride.Value;
+        modeOverride.Value = mode;
+        try
+        {
+            return await work().ConfigureAwait(false);
+        }
+        finally
+        {
+            modeOverride.Value = previous;
+        }
+    }
+
     private Task DispatchCoreAsync(object value, IEventDispatcher? target, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(value);
@@ -157,7 +209,7 @@ public sealed class EventFake : IEventDispatcher
             return target.DispatchAsync(value, cancellationToken);
         }
         cancellationToken.ThrowIfCancellationRequested();
-        if (concrete.IsDefined(typeof(AfterCommitAttribute), true) && DatabaseTransaction.Current is { } transaction)
+        if (concrete.IsDefined(typeof(AfterCommitAttribute), true) && AmbientTransaction.Current is { } transaction)
         {
             transaction.AfterCommit(token =>
             {
@@ -173,6 +225,11 @@ public sealed class EventFake : IEventDispatcher
 
     private bool ShouldFake(Type concrete)
     {
+        var currentMode = modeOverride.Value;
+        if (currentMode == OverrideMode.BypassFake)
+            return false;
+        if (currentMode == OverrideMode.None && !fakeByDefault)
+            return false;
         lock (gate)
         {
             if (excluded.Any(type => type.IsAssignableFrom(concrete)))
@@ -192,6 +249,13 @@ public sealed class EventFake : IEventDispatcher
         ArgumentNullException.ThrowIfNull(types, paramName);
         if (types.Any(type => type is null))
             throw new ArgumentException("Event types must not contain null elements.", paramName);
+    }
+
+    private enum OverrideMode
+    {
+        None,
+        ForceFake,
+        BypassFake,
     }
 
     private sealed class Scoped(EventFake fake, IEventDispatcher? inner) : IEventDispatcher

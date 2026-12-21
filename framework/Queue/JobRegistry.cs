@@ -11,9 +11,12 @@ public sealed class JobRegistry
     private const string Root = "Larasharp.";
     private readonly Dictionary<string, Type> aliases = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Type> types = new(StringComparer.Ordinal);
+    private int version;
 
     /// <summary>Gets every registered type.</summary>
     public IEnumerable<Type> Types => types.Values;
+
+    internal int Version => Volatile.Read(ref version);
 
     /// <summary>Registers types explicitly.</summary>
     /// <param name="registered">The types to add.</param>
@@ -28,6 +31,7 @@ public sealed class JobRegistry
             if (LegacyName(name) is { } alias)
                 aliases[alias] = type;
         }
+        Interlocked.Increment(ref version);
         return this;
     }
 

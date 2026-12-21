@@ -1,4 +1,5 @@
 using Larasharp.Framework.Events.Contracts;
+using Larasharp.Framework.Queue.Contracts;
 using System.Collections.Concurrent;
 
 namespace Larasharp.Framework.Events;
@@ -21,11 +22,23 @@ internal static class ListenerTypes
     public static bool ShouldQueue(object listener, Type handled, object value) =>
         InvokerFor(handled).ShouldQueue(listener, value);
 
+    public static string? ViaConnection(object listener, Type handled, object value) =>
+        InvokerFor(handled).ViaConnection(listener, value);
+
+    public static string? ViaQueue(object listener, Type handled, object value) =>
+        InvokerFor(handled).ViaQueue(listener, value);
+
     public static TimeSpan? Delay(object listener, Type handled, object value) =>
         InvokerFor(handled).Delay(listener, value);
 
     public static IReadOnlyList<TimeSpan>? Backoff(object listener, Type handled) =>
         InvokerFor(handled).Backoff(listener);
+
+    public static DateTimeOffset? RetryUntil(object listener, Type handled, object value, DateTimeOffset now) =>
+        InvokerFor(handled).RetryUntil(listener, value, now);
+
+    public static IReadOnlyList<IJobMiddleware> Middleware(object listener, Type handled, object value) =>
+        InvokerFor(handled).Middleware(listener, value);
 
     public static Task FailedAsync(object listener, Type handled, object value, Exception exception, CancellationToken cancellationToken) =>
         InvokerFor(handled).FailedAsync(listener, value, exception, cancellationToken);
@@ -38,8 +51,12 @@ internal static class ListenerTypes
     {
         Task InvokeAsync(object listener, object value, CancellationToken cancellationToken);
         bool ShouldQueue(object listener, object value);
+        string? ViaConnection(object listener, object value);
+        string? ViaQueue(object listener, object value);
         TimeSpan? Delay(object listener, object value);
         IReadOnlyList<TimeSpan>? Backoff(object listener);
+        DateTimeOffset? RetryUntil(object listener, object value, DateTimeOffset now);
+        IReadOnlyList<IJobMiddleware> Middleware(object listener, object value);
         Task FailedAsync(object listener, object value, Exception exception, CancellationToken cancellationToken);
     }
 
@@ -52,11 +69,25 @@ internal static class ListenerTypes
         public bool ShouldQueue(object listener, object value) =>
             ((IQueuedListener<TEvent>)listener).ShouldQueue((TEvent)value);
 
+        public string? ViaConnection(object listener, object value) =>
+            ((IQueuedListener<TEvent>)listener).ViaConnection((TEvent)value);
+
+        public string? ViaQueue(object listener, object value) =>
+            ((IQueuedListener<TEvent>)listener).ViaQueue((TEvent)value);
+
         public TimeSpan? Delay(object listener, object value) =>
             ((IQueuedListener<TEvent>)listener).Delay((TEvent)value);
 
         public IReadOnlyList<TimeSpan>? Backoff(object listener) =>
             ((IQueuedListener<TEvent>)listener).Backoff;
+
+        public DateTimeOffset? RetryUntil(object listener, object value, DateTimeOffset now) =>
+            ((IQueuedListener<TEvent>)listener).RetryUntil((TEvent)value, now);
+
+        public IReadOnlyList<IJobMiddleware> Middleware(object listener, object value) =>
+            listener is IQueuedListener<TEvent> queued
+                ? queued.Middleware((TEvent)value)
+                : [];
 
         public Task FailedAsync(object listener, object value, Exception exception, CancellationToken cancellationToken) =>
             listener is IQueuedListener<TEvent> queued

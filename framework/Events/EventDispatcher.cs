@@ -5,16 +5,16 @@ using Larasharp.Framework.Queue;
 namespace Larasharp.Framework.Events;
 
 /// <summary>
-/// The <c>Event</c> service. Listener discovery happens once per registry; the C# <c>event</c> keyword is not used.
+/// The <c>Event</c> service. Listener discovery happens once per registry version; the C# <c>event</c> keyword is not used.
 /// </summary>
 public sealed class EventDispatcher : IEventDispatcher
 {
     private readonly EventDeferralScope deferral = new();
-    private readonly ListenerCatalog catalog;
+    private readonly RuntimeListeners runtimeListeners = new();
     private readonly QueueManager queue;
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="EventDispatcher"/> class from the registry's listeners.
+    /// Initializes a new instance of the <see cref="EventDispatcher"/> class from the registry's listeners and DI subscribers.
     /// Listeners come from the queue's services when registered there, otherwise from their parameterless constructor.
     /// </summary>
     /// <param name="queue">The queue for queued listeners.</param>
@@ -22,12 +22,78 @@ public sealed class EventDispatcher : IEventDispatcher
     {
         ArgumentNullException.ThrowIfNull(queue);
         this.queue = queue;
-        catalog = ListenerCatalog.For(queue.Runtime.Registry);
+        if (queue.Runtime.Services?.GetService(typeof(IEnumerable<IEventSubscriber>)) is IEnumerable<IEventSubscriber> subscribers)
+        {
+            foreach (var subscriber in subscribers)
+                subscriber.Subscribe(this);
+        }
     }
 
-    /// <summary>Gets every registration ordered by event and listener name.</summary>
+    /// <summary>Gets every discovered registration ordered by event and listener name.</summary>
     public IReadOnlyList<ListenerEntry> Entries =>
-        Array.AsReadOnly(catalog.Entries);
+        Array.AsReadOnly(Catalog.Entries);
+
+    private ListenerCatalog Catalog => ListenerCatalog.For(queue.Runtime.Registry);
+
+    /// <summary>Registers a runtime async closure listener for <typeparamref name="TEvent"/>.</summary>
+    public EventDispatcher Listen<TEvent>(Func<TEvent, CancellationToken, Task> handler)
+        where TEvent : class
+    {
+        runtimeListeners.AddTyped(handler);
+        return this;
+    }
+
+    /// <summary>Registers a runtime synchronous closure listener for <typeparamref name="TEvent"/>.</summary>
+    public EventDispatcher Listen<TEvent>(Action<TEvent> handler)
+        where TEvent : class
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        return Listen<TEvent>((value, _) => { handler(value); return Task.CompletedTask; });
+    }
+
+    /// <summary>Registers a wildcard listener matching event short or full type names using <c>*</c>.</summary>
+    public EventDispatcher Listen(string pattern, Func<string, object, CancellationToken, Task> handler)
+    {
+        runtimeListeners.AddWildcard(pattern, handler);
+        return this;
+    }
+
+    /// <summary>Registers all handlers defined by <paramref name="subscriber"/>.</summary>
+    public EventDispatcher Subscribe(IEventSubscriber subscriber)
+    {
+        ArgumentNullException.ThrowIfNull(subscriber);
+        subscriber.Subscribe(this);
+        return this;
+    }
+
+    /// <summary>Removes runtime closure listeners registered for <typeparamref name="TEvent"/>.</summary>
+    public EventDispatcher Forget<TEvent>()
+        where TEvent : class => Forget(typeof(TEvent));
+
+    /// <summary>Removes runtime closure listeners registered for <paramref name="eventType"/>.</summary>
+    public EventDispatcher Forget(Type eventType)
+    {
+        runtimeListeners.RemoveTyped(eventType);
+        return this;
+    }
+
+    /// <summary>Removes all registered wildcard listeners.</summary>
+    public EventDispatcher ForgetWildcards()
+    {
+        runtimeListeners.ClearWildcards();
+        return this;
+    }
+
+    /// <summary>Checks whether any discovered or runtime listener matches <typeparamref name="TEvent"/>.</summary>
+    public bool HasListeners<TEvent>()
+        where TEvent : class => HasListeners(typeof(TEvent));
+
+    /// <summary>Checks whether any discovered or runtime listener matches <paramref name="eventType"/>.</summary>
+    public bool HasListeners(Type eventType)
+    {
+        ArgumentNullException.ThrowIfNull(eventType);
+        return Catalog.Match(eventType).Length > 0 || runtimeListeners.HasMatch(eventType);
+    }
 
     /// <inheritdoc />
     public Task DispatchAsync(object value, CancellationToken cancellationToken)
@@ -37,14 +103,14 @@ public sealed class EventDispatcher : IEventDispatcher
             return Task.CompletedTask;
         cancellationToken.ThrowIfCancellationRequested();
         var concrete = value.GetType();
-        var entries = catalog.Match(concrete);
+        var entries = Catalog.Match(concrete);
         Validate(entries, concrete);
         if (concrete.IsDefined(typeof(AfterCommitAttribute), true) && AmbientTransaction.Current is { } transaction)
         {
-            transaction.AfterCommit(token => DeliverAllAsync(entries, value, token));
+            transaction.AfterCommit(token => DeliverAllAsync(entries, concrete, value, token));
             return Task.CompletedTask;
         }
-        return DeliverAllAsync(entries, value, cancellationToken);
+        return DeliverAllAsync(entries, concrete, value, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -68,13 +134,18 @@ public sealed class EventDispatcher : IEventDispatcher
         }
     }
 
-    private async Task DeliverAllAsync(ListenerEntry[] entries, object value, CancellationToken cancellationToken)
+    private async Task DeliverAllAsync(ListenerEntry[] entries, Type concrete, object value, CancellationToken cancellationToken)
     {
         foreach (var entry in entries)
         {
+            if (value is IStoppableEvent { IsPropagationStopped: true })
+                return;
             cancellationToken.ThrowIfCancellationRequested();
             await DeliverAsync(entry, value, cancellationToken).ConfigureAwait(false);
         }
+        if (value is IStoppableEvent { IsPropagationStopped: true })
+            return;
+        await runtimeListeners.DeliverAsync(concrete, value, cancellationToken).ConfigureAwait(false);
     }
 
     private Task DeliverAsync(ListenerEntry entry, object value, CancellationToken cancellationToken)
@@ -91,15 +162,21 @@ public sealed class EventDispatcher : IEventDispatcher
 
     private Task EnqueueAsync(ListenerEntry entry, object value, CancellationToken cancellationToken)
     {
+        string? dynamicConnection = null;
+        string? dynamicQueue = null;
         TimeSpan? dynamicDelay = null;
         IReadOnlyList<TimeSpan>? backoff = null;
+        DateTimeOffset? retryUntil = null;
         if (entry.HasQueuedHooks)
         {
             var listener = queue.Runtime.Create(entry.Listener);
             if (!ListenerTypes.ShouldQueue(listener, entry.Event, value))
                 return Task.CompletedTask;
+            dynamicConnection = ListenerTypes.ViaConnection(listener, entry.Event, value);
+            dynamicQueue = ListenerTypes.ViaQueue(listener, entry.Event, value);
             dynamicDelay = ListenerTypes.Delay(listener, entry.Event, value);
             backoff = ListenerTypes.Backoff(listener, entry.Event);
+            retryUntil = ListenerTypes.RetryUntil(listener, entry.Event, value, queue.Runtime.Time.GetUtcNow());
         }
 
         if (dynamicDelay < TimeSpan.Zero)
@@ -108,12 +185,12 @@ public sealed class EventDispatcher : IEventDispatcher
         var delay = dynamicDelay ?? (entry.QueueOptions is { DelaySeconds: > 0 } opts ? TimeSpan.FromSeconds(opts.DelaySeconds) : TimeSpan.Zero);
         var options = new DispatchOptions
         {
-            Connection = entry.Connection,
-            Queue = entry.Queue,
+            Connection = dynamicConnection ?? entry.Connection,
+            Queue = dynamicQueue ?? entry.Queue,
             Delay = delay,
             AfterCommit = entry.AfterCommit,
         };
-        return queue.DispatchAsync(QueuedListenerJob.For(entry, value, backoff), options, cancellationToken);
+        return queue.DispatchAsync(QueuedListenerJob.For(entry, value, backoff, retryUntil), options, cancellationToken);
     }
 
     private Task InvokeAsync(ListenerEntry entry, object value, CancellationToken cancellationToken) =>

@@ -6,6 +6,7 @@ public sealed class ShouldQueueAttribute : Attribute
 {
     private int delaySeconds;
     private int tries = -1;
+    private int maxExceptions;
     private int timeoutSeconds;
 
     /// <summary>Gets the queue connection name, or null for the default connection.</summary>
@@ -36,6 +37,17 @@ public sealed class ShouldQueueAttribute : Attribute
         }
     }
 
+    /// <summary>Gets the maximum unhandled exceptions before the listener fails, or 0 for no separate limit.</summary>
+    public int MaxExceptions
+    {
+        get => maxExceptions;
+        init
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(value, 1);
+            maxExceptions = value;
+        }
+    }
+
     /// <summary>Gets the per-attempt timeout in seconds, or 0 to use the worker default.</summary>
     public int TimeoutSeconds
     {
@@ -54,6 +66,8 @@ public sealed class ShouldQueueAttribute : Attribute
     public bool AfterCommit { get; init; } = true;
 
     internal int? ResolvedTries => tries >= 0 ? tries : null;
+
+    internal int? ResolvedMaxExceptions => maxExceptions > 0 ? maxExceptions : null;
 
     internal int? ResolvedTimeoutSeconds => timeoutSeconds > 0 ? timeoutSeconds : null;
 }
