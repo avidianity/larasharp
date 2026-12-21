@@ -2,53 +2,77 @@ using Larasharp.Framework.Authorization.Contracts;
 
 namespace Larasharp.Framework.Authorization;
 
-/// <summary>Service registration helpers for abilities, resource policies, and global gate hooks.</summary>
+/// <summary>Service registration helpers for abilities, resource policies, global gate hooks, and authorization options.</summary>
 public static class AuthorizationExtensions
 {
+    public static IServiceCollection ConfigureAuthorization(this IServiceCollection services, Action<AuthorizationOptions> configure)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(configure);
+        var existing = services.LastOrDefault(d => d.ServiceType == typeof(AuthorizationOptions))?.ImplementationInstance as AuthorizationOptions;
+        var options = existing ?? new AuthorizationOptions();
+        configure(options);
+        if (existing is null)
+            services.AddSingleton(options);
+        return services;
+    }
+
     public static IServiceCollection AddGateAbility<TAbility>(this IServiceCollection services, string ability)
         where TAbility : class, IGateAbility =>
-        RegisterKeyed<IGateAbility, TAbility>(services, ability);
+        RegisterKeyedScoped<IGateAbility, TAbility>(services, ability);
 
     public static IServiceCollection AddGateAbility(
         this IServiceCollection services,
         string ability,
-        Func<AccessActor, CancellationToken, ValueTask<AuthorizationResponse>> handler)
+        Func<AccessActor, CancellationToken, ValueTask<AuthorizationResponse>> handler,
+        bool allowGuests = false)
     {
         ArgumentNullException.ThrowIfNull(handler);
-        return RegisterKeyed<IGateAbility>(services, ability, new DelegateAbility(handler));
+        return RegisterKeyedSingleton<IGateAbility>(services, ability, new DelegateAbility(handler, allowGuests));
     }
 
     public static IServiceCollection AddPolicy<TResource, TPolicy>(this IServiceCollection services, string ability)
         where TPolicy : class, IPolicy<TResource> =>
-        RegisterKeyed<IPolicy<TResource>, TPolicy>(services, ability);
+        RegisterKeyedScoped<IPolicy<TResource>, TPolicy>(services, ability);
 
     public static IServiceCollection AddPolicy<TResource>(
         this IServiceCollection services,
         string ability,
-        Func<AccessActor, TResource, bool> handler)
+        Func<AccessActor, TResource, bool> handler,
+        bool allowGuests = false)
     {
         ArgumentNullException.ThrowIfNull(handler);
-        return RegisterKeyed<IPolicy<TResource>>(services, ability, new DelegatePolicy<TResource>(handler));
+        return RegisterKeyedSingleton<IPolicy<TResource>>(services, ability, new DelegatePolicy<TResource>(handler, allowGuests));
     }
 
     public static IServiceCollection AddAsyncPolicy<TResource, TPolicy>(this IServiceCollection services, string ability)
         where TPolicy : class, IAsyncPolicy<TResource> =>
-        RegisterKeyed<IAsyncPolicy<TResource>, TPolicy>(services, ability);
+        RegisterKeyedScoped<IAsyncPolicy<TResource>, TPolicy>(services, ability);
 
     public static IServiceCollection AddAsyncPolicy<TResource>(
         this IServiceCollection services,
         string ability,
-        Func<AccessActor, TResource, CancellationToken, ValueTask<AuthorizationResponse>> handler)
+        Func<AccessActor, TResource, CancellationToken, ValueTask<AuthorizationResponse>> handler,
+        bool allowGuests = false)
     {
         ArgumentNullException.ThrowIfNull(handler);
-        return RegisterKeyed<IAsyncPolicy<TResource>>(services, ability, new DelegateAsyncPolicy<TResource>(handler));
+        return RegisterKeyedSingleton<IAsyncPolicy<TResource>>(services, ability, new DelegateAsyncPolicy<TResource>(handler, allowGuests));
+    }
+
+    public static IServiceCollection AddResourcePolicy<TResource, TPolicy>(this IServiceCollection services)
+        where TResource : notnull
+        where TPolicy : class, IResourcePolicy<TResource>
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.AddScoped<IResourcePolicy<TResource>, TPolicy>();
+        return services;
     }
 
     public static IServiceCollection AddGateHook<THook>(this IServiceCollection services)
         where THook : class, IGateHook
     {
         ArgumentNullException.ThrowIfNull(services);
-        services.AddSingleton<IGateHook, THook>();
+        services.AddScoped<IGateHook, THook>();
         return services;
     }
 
@@ -72,17 +96,17 @@ public static class AuthorizationExtensions
         return services;
     }
 
-    private static IServiceCollection RegisterKeyed<TService, TImplementation>(IServiceCollection services, string ability)
+    private static IServiceCollection RegisterKeyedScoped<TService, TImplementation>(IServiceCollection services, string ability)
         where TService : class
         where TImplementation : class, TService
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentException.ThrowIfNullOrWhiteSpace(ability);
-        services.AddKeyedSingleton<TService, TImplementation>(ability);
+        services.AddKeyedScoped<TService, TImplementation>(ability);
         return services;
     }
 
-    private static IServiceCollection RegisterKeyed<TService>(IServiceCollection services, string ability, TService instance)
+    private static IServiceCollection RegisterKeyedSingleton<TService>(IServiceCollection services, string ability, TService instance)
         where TService : class
     {
         ArgumentNullException.ThrowIfNull(services);
@@ -91,20 +115,27 @@ public static class AuthorizationExtensions
         return services;
     }
 
-    private sealed class DelegateAbility(Func<AccessActor, CancellationToken, ValueTask<AuthorizationResponse>> handler) : IGateAbility
+    private sealed class DelegateAbility(Func<AccessActor, CancellationToken, ValueTask<AuthorizationResponse>> handler, bool allowGuests) : IGateAbility
     {
+        public bool AllowsGuests => allowGuests;
+
         public ValueTask<AuthorizationResponse> AuthorizeAsync(AccessActor actor, CancellationToken cancellationToken = default) =>
             handler(actor, cancellationToken);
     }
 
-    private sealed class DelegatePolicy<TResource>(Func<AccessActor, TResource, bool> handler) : IPolicy<TResource>
+    private sealed class DelegatePolicy<TResource>(Func<AccessActor, TResource, bool> handler, bool allowGuests) : IPolicy<TResource>
     {
+        public bool AllowsGuests => allowGuests;
+
         public bool Allows(AccessActor actor, TResource resource) => handler(actor, resource);
     }
 
     private sealed class DelegateAsyncPolicy<TResource>(
-        Func<AccessActor, TResource, CancellationToken, ValueTask<AuthorizationResponse>> handler) : IAsyncPolicy<TResource>
+        Func<AccessActor, TResource, CancellationToken, ValueTask<AuthorizationResponse>> handler,
+        bool allowGuests) : IAsyncPolicy<TResource>
     {
+        public bool AllowsGuests => allowGuests;
+
         public ValueTask<AuthorizationResponse> AuthorizeAsync(AccessActor actor, TResource resource, CancellationToken cancellationToken = default) =>
             handler(actor, resource, cancellationToken);
     }

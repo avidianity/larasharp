@@ -9,4 +9,7 @@ public abstract class AccessActor
     }
 
     public string Name { get; }
+
+    /// <summary>True when this actor represents an unauthenticated guest caller.</summary>
+    public bool IsGuest => this is GuestActor;
 }

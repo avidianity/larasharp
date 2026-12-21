@@ -17,12 +17,9 @@ Use `ServiceScope.Services` for typed access within a bound request, console com
 Scope exit invalidates captured bindings and restores the previous scope.
 Await all work before leaving a scope and let the host dispose the services it owns.
 
-Register a policy for each resource type and operation with `services.AddKeyedScoped<IPolicy<Document>, ReadDocument>("read")`.
-Construct `Access` with the authenticated `Actor` or an explicit `SystemActor`, the grant source and the current scoped service provider.
-Call `await access.DemandAsync("read", document, cancellationToken)` before accessing the resource.
-A missing policy denies access even when the actor has the grant.
-Both actors require grants and a matching policy.
-The HTTP kernel translates denials from `Access.DemandAsync` to 403.
+See [authorization](authorization.md) for gates, cohesive `ResourcePolicy<T>` classes, `[UsePolicy]`, guest handling, `[Can]` filters, and custom denial responses.
+Register keyed policies with `services.AddPolicy<Document, ReadDocument>("read")` or multi-action policies with `services.AddResourcePolicy<Document, DocumentPolicy>()`.
+The HTTP kernel translates `AuthorizationException` and `Access.DemandAsync` denials to 403, 404, or the configured HTTP status code.
 Unrelated `UnauthorizedAccessException` failures remain server errors.
 Use `Setting<T>` to declare a name, default and permitted values.
 Validate values when loading or changing them.

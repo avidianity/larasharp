@@ -1,3 +1,4 @@
+using Larasharp.Framework.Authorization;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Http.Client;
 using Larasharp.Framework.Http.ContentNegotiation;
@@ -18,6 +19,7 @@ public sealed class HttpServiceProvider(Action<HttpOptions>? configure) : IServi
 {
     public void Register(IServiceCollection services)
     {
+        new AuthorizationServiceProvider().Register(services);
         services.AddOptions<HttpOptions>().Configure(options => configure?.Invoke(options));
         services.ConfigureHttpJsonOptions(options => HttpKernel.Json(options.SerializerOptions));
         services.AddControllers()
