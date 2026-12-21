@@ -15,7 +15,7 @@ using Xunit;
 
 namespace Larasharp.Tests.Unit.Console;
 
-public sealed class QueueCliParityTests
+public sealed class QueueCliCommandsTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
     private static readonly DateTimeOffset BaseTime = new(2031, 6, 1, 12, 0, 0, TimeSpan.Zero);
@@ -257,7 +257,7 @@ public sealed class QueueCliParityTests
     [Fact]
     public async Task AppQueueCommandsExposeSignaturesRunThroughKernelAndPreserveDiagnostics()
     {
-        var root = Directory.CreateTempSubdirectory("queue cli parity ");
+        var root = Directory.CreateTempSubdirectory("queue cli commands ");
         try
         {
             var project = ProjectRoot.Find(AppContext.BaseDirectory);

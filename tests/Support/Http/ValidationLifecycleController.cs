@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace Larasharp.Tests.Support.Http;
 
 [Route("v1/lifecycle-test")]
-internal sealed class LifecycleEndpointController(ICollection<string> trace) : Larasharp.Framework.Http.Controllers.Controller
+internal sealed class ValidationLifecycleController(ICollection<string> trace) : Larasharp.Framework.Http.Controllers.Controller
 {
     [HttpPost]
     public OkObjectResult Handle(LifecycleOrderPayload payload)

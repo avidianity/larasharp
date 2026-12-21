@@ -1,6 +1,6 @@
 namespace Larasharp.Framework.Authorization.Contracts;
 
-/// <summary>Laravel 13 authorization gate supporting abilities, sync/async/resource policies, guest checks, hooks, inline checks, and responses.</summary>
+/// <summary>Authorization gate supporting abilities, sync/async/resource policies, guest checks, hooks, inline checks, and responses.</summary>
 public interface IGate
 {
     /// <summary>The current actor (or <see cref="GuestActor.Instance"/> for unauthenticated callers).</summary>

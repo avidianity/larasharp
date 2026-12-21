@@ -31,20 +31,20 @@ public sealed class FormRequestLifecycleTests
         var requestValidator = services.GetRequiredService<IRequestValidator>();
         var ct = TestContext.Current.CancellationToken;
 
-        var valid = new LifecycleEndpointController.LifecycleOrderPayload { Authorized = true, Code = "  ab-12  " };
+        var valid = new ValidationLifecycleController.LifecycleOrderPayload { Authorized = true, Code = "  ab-12  " };
         var okErrors = await requestValidator.ValidateAsync(valid, ct);
         Assert.Empty(okErrors);
         Assert.Equal("AB-12", valid.Code);
         Assert.Equal(["authorize", "prepare", "after", "passed"], steps);
 
         steps.Clear();
-        var afterInvalid = new LifecycleEndpointController.LifecycleOrderPayload { Authorized = true, Code = "BLOCKED" };
+        var afterInvalid = new ValidationLifecycleController.LifecycleOrderPayload { Authorized = true, Code = "BLOCKED" };
         var afterErrors = await requestValidator.ValidateAsync(afterInvalid, ct);
         Assert.Equal(["The code is blocked."], afterErrors["code"]);
         Assert.Equal(["authorize", "prepare", "after"], steps);
 
         steps.Clear();
-        var denied = new LifecycleEndpointController.LifecycleOrderPayload { Authorized = false, Code = "OK" };
+        var denied = new ValidationLifecycleController.LifecycleOrderPayload { Authorized = false, Code = "OK" };
         var forbidden = await Assert.ThrowsAsync<HttpException>(() => requestValidator.ValidateAsync(denied, ct));
         Assert.Equal(StatusCodes.Status403Forbidden, forbidden.Status);
         Assert.Equal("Custom forbidden.", forbidden.UserMessage);
@@ -88,10 +88,10 @@ public sealed class FormRequestLifecycleTests
         {
             Services = services =>
             {
-                TestRoutes.Controllers(typeof(LifecycleEndpointController))(services);
+                TestRoutes.Controllers(typeof(ValidationLifecycleController))(services);
                 services.AddSingleton<ICollection<string>>(trace);
-                services.AddTransient(_ => new LifecycleEndpointController(trace));
-                services.AddRequestValidator<LifecycleEndpointController.LifecycleOrderPayload>(new OrderLifecycleValidator(trace));
+                services.AddTransient(_ => new ValidationLifecycleController(trace));
+                services.AddRequestValidator<ValidationLifecycleController.LifecycleOrderPayload>(new OrderLifecycleValidator(trace));
             },
         });
         await using var lifetime = app.ConfigureAwait(false);
@@ -108,7 +108,7 @@ public sealed class FormRequestLifecycleTests
         Assert.Equal(["authorize", "prepare", "after", "passed", "action"], trace);
     }
 
-    private sealed class OrderLifecycleValidator : RequestValidatorBase<LifecycleEndpointController.LifecycleOrderPayload>
+    private sealed class OrderLifecycleValidator : RequestValidatorBase<ValidationLifecycleController.LifecycleOrderPayload>
     {
         private readonly List<string> steps;
 
@@ -126,7 +126,7 @@ public sealed class FormRequestLifecycleTests
         protected override string AuthorizationFailureMessage => "Custom forbidden.";
 
         protected override ValueTask<bool> AuthorizeAsync(
-            LifecycleEndpointController.LifecycleOrderPayload value,
+            ValidationLifecycleController.LifecycleOrderPayload value,
             HttpContext? httpContext,
             CancellationToken cancellationToken)
         {
@@ -134,7 +134,7 @@ public sealed class FormRequestLifecycleTests
             return ValueTask.FromResult(value.Authorized);
         }
 
-        protected override ValueTask PrepareAsync(LifecycleEndpointController.LifecycleOrderPayload value, CancellationToken cancellationToken)
+        protected override ValueTask PrepareAsync(ValidationLifecycleController.LifecycleOrderPayload value, CancellationToken cancellationToken)
         {
             steps.Add("prepare");
             value.Code = value.Code.Trim().ToUpperInvariant();
@@ -142,7 +142,7 @@ public sealed class FormRequestLifecycleTests
         }
 
         protected override ValueTask AfterAsync(
-            LifecycleEndpointController.LifecycleOrderPayload value,
+            ValidationLifecycleController.LifecycleOrderPayload value,
             ValidationErrors errors,
             CancellationToken cancellationToken)
         {
@@ -157,7 +157,7 @@ public sealed class FormRequestLifecycleTests
         }
 
         protected override ValueTask PassedValidationAsync(
-            LifecycleEndpointController.LifecycleOrderPayload value,
+            ValidationLifecycleController.LifecycleOrderPayload value,
             HttpContext? httpContext,
             CancellationToken cancellationToken)
         {

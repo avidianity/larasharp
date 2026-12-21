@@ -3,7 +3,7 @@ using Larasharp.Framework.Validation.Validators;
 namespace Larasharp.Framework.Validation;
 
 /// <summary>
-/// Fluent builder for Laravel 13 <c>Rule::date()</c> constraints:
+/// Fluent builder for date and timestamp validation constraints:
 /// <c>after</c>, <c>after_or_equal</c>, <c>before</c>, <c>before_or_equal</c>, <c>date_equals</c>, <c>between</c>,
 /// and <see cref="TimeProvider"/>-aware <c>today</c>/<c>beforeToday</c>/<c>afterToday</c>/<c>past</c>/<c>future</c>.
 /// </summary>

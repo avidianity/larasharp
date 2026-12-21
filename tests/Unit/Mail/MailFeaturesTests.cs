@@ -20,7 +20,7 @@ using Xunit;
 
 namespace Larasharp.Tests.Unit.Mail;
 
-public sealed class MailLaravel13ParityTests
+public sealed class MailFeaturesTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -271,7 +271,7 @@ public sealed class MailLaravel13ParityTests
         {
             Connections = [new QueueConnection("main", driver)],
             Default = "main",
-            Registry = JobDiscovery.Discover(typeof(MailLaravel13ParityTests).Assembly),
+            Registry = JobDiscovery.Discover(typeof(MailFeaturesTests).Assembly),
             Atomics = new MemoryAtomicStore(clock),
             Failed = new NullFailedJobStore(),
             Time = clock,
@@ -344,7 +344,7 @@ public sealed class MailLaravel13ParityTests
             {
                 Connections = [new QueueConnection("main", retryDriver)],
                 Default = "main",
-                Registry = JobDiscovery.Discover(typeof(MailLaravel13ParityTests).Assembly),
+                Registry = JobDiscovery.Discover(typeof(MailFeaturesTests).Assembly),
                 Atomics = new MemoryAtomicStore(clock),
                 Failed = new NullFailedJobStore(),
                 Time = clock,

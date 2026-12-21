@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace Larasharp.Tests.Support.Http;
 
 [Route("v1/auth-test")]
-internal sealed class AuthorizationEndpointController : Larasharp.Framework.Http.Controllers.Controller
+internal sealed class AuthorizationController : Larasharp.Framework.Http.Controllers.Controller
 {
     [HttpGet("reports")]
     [Can("view-reports")]

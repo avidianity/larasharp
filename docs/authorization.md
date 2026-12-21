@@ -1,6 +1,6 @@
 # Authorization
 
-Larasharp models Laravel 13 authorization with `IGate`, `Gate`, keyed abilities, cohesive `ResourcePolicy<T>` classes, `[UsePolicy]`, guest handling, global hooks, and HTTP `[Can]` filters.
+Larasharp provides authorization with `IGate`, `Gate`, keyed abilities, cohesive `ResourcePolicy<T>` classes, `[UsePolicy]`, guest handling, global hooks, and HTTP `[Can]` filters.
 
 ## Actors and guests
 
@@ -38,7 +38,7 @@ Configure the fallback denial response globally with `services.ConfigureAuthoriz
 ## Inline checks and hooks
 
 Use `AllowIf`, `AllowIfAsync`, `DenyIf`, and `DenyIfAsync` for one-off checks that throw `AuthorizationException` on failure.
-Inline checks intentionally bypass global `IGateHook` before and after hooks, matching Laravel 13.
+Inline checks intentionally bypass global `IGateHook` before and after hooks.
 Register global hooks with `AddGateHook<THook>()`, `AddGateBefore(...)`, or `AddGateAfter(...)`.
 When an `IGrants` service is registered, grants must allow the ability before any ability handler or policy runs.
 

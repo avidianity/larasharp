@@ -474,7 +474,7 @@ public sealed class QueueCoreHardeningTests
     }
 
     [Fact]
-    public async Task Laravel13AttributesRoutingForwardingAndClearWorkWithPrecedence()
+    public async Task JobAttributesRoutingForwardingAndClearWorkWithPrecedence()
     {
         Assert.Throws<ArgumentException>(() => new ConnectionAttribute(" "));
         Assert.Throws<ArgumentException>(() => new QueueAttribute(" "));

@@ -1,6 +1,6 @@
 namespace Larasharp.Framework.Authorization;
 
-/// <summary>Declares the <see cref="Contracts.IResourcePolicy{T}"/> implementation for a resource type (Laravel 13 <c>#[UsePolicy]</c>).</summary>
+/// <summary>Declares the <see cref="Contracts.IResourcePolicy{T}"/> implementation for a resource type.</summary>
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct, AllowMultiple = false, Inherited = true)]
 public sealed class UsePolicyAttribute : Attribute
 {

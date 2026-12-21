@@ -56,12 +56,12 @@ public sealed class EventTests
             + $"{typeof(ReceiptEvents.IReceipt).FullName}\t{typeof(ReceiptEvents.InlineReceipt).FullName}\tinline{Environment.NewLine}"
             + $"{typeof(ReceiptEvents.IReceipt).FullName}\t{typeof(ReceiptEvents.QueuedReceipt).FullName}\tqueued{Environment.NewLine}"
             + $"{typeof(ReceiptEvents.Receipt).FullName}\t{typeof(ReceiptEvents.InlineReceipt).FullName}\tinline{Environment.NewLine}"
-            + $"{typeof(EventLaravel13ParityTests.FormatSampleEvent).FullName}\t{typeof(EventLaravel13ParityTests.ConnectionOnlyQueuedListener).FullName}\tqueued (vip){Environment.NewLine}"
-            + $"{typeof(EventLaravel13ParityTests.FormatSampleEvent).FullName}\t{typeof(EventLaravel13ParityTests.QueueOnlyQueuedListener).FullName}\tqueued (alerts){Environment.NewLine}"
-            + $"{typeof(EventLaravel13ParityTests.LateAddedEvent).FullName}\t{typeof(EventLaravel13ParityTests.LateAddedListener).FullName}\tinline{Environment.NewLine}"
-            + $"{typeof(EventLaravel13ParityTests.RichQueuedEvent).FullName}\t{typeof(EventLaravel13ParityTests.RichQueuedListener).FullName}\tqueued (main:default){Environment.NewLine}"
-            + $"{typeof(EventLaravel13ParityTests.StoppableSignal).FullName}\t{typeof(EventLaravel13ParityTests.StoppableFirstListener).FullName}\tinline{Environment.NewLine}"
-            + $"{typeof(EventLaravel13ParityTests.StoppableSignal).FullName}\t{typeof(EventLaravel13ParityTests.StoppableSecondListener).FullName}\tinline{Environment.NewLine}",
+            + $"{typeof(EventDispatcherFeaturesTests.FormatSampleEvent).FullName}\t{typeof(EventDispatcherFeaturesTests.ConnectionOnlyQueuedListener).FullName}\tqueued (vip){Environment.NewLine}"
+            + $"{typeof(EventDispatcherFeaturesTests.FormatSampleEvent).FullName}\t{typeof(EventDispatcherFeaturesTests.QueueOnlyQueuedListener).FullName}\tqueued (alerts){Environment.NewLine}"
+            + $"{typeof(EventDispatcherFeaturesTests.LateAddedEvent).FullName}\t{typeof(EventDispatcherFeaturesTests.LateAddedListener).FullName}\tinline{Environment.NewLine}"
+            + $"{typeof(EventDispatcherFeaturesTests.RichQueuedEvent).FullName}\t{typeof(EventDispatcherFeaturesTests.RichQueuedListener).FullName}\tqueued (main:default){Environment.NewLine}"
+            + $"{typeof(EventDispatcherFeaturesTests.StoppableSignal).FullName}\t{typeof(EventDispatcherFeaturesTests.StoppableFirstListener).FullName}\tinline{Environment.NewLine}"
+            + $"{typeof(EventDispatcherFeaturesTests.StoppableSignal).FullName}\t{typeof(EventDispatcherFeaturesTests.StoppableSecondListener).FullName}\tinline{Environment.NewLine}",
             output.ToString());
     });
 

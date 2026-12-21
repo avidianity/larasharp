@@ -4,7 +4,7 @@ using System.Globalization;
 
 namespace Larasharp.Framework.Validation;
 
-/// <summary>Laravel 13 date, date-format, and fluent <c>Date(...)</c> validation rules.</summary>
+/// <summary>Date, date-format, and fluent <c>Date(...)</c> validation rules.</summary>
 public static class DateRules
 {
     /// <summary>Fails when a non-null string cannot be parsed as a valid date or timestamp.</summary>
@@ -17,14 +17,14 @@ public static class DateRules
         (rule ?? throw new ArgumentNullException(nameof(rule)))
             .SetValidator(new DateFormatValidator<T>(formats));
 
-    /// <summary>Applies fluent Laravel 13 <c>Rule::date()</c> constraints to a non-nullable date/time property.</summary>
+    /// <summary>Applies fluent date constraints to a non-nullable date/time property.</summary>
     public static IRuleBuilderOptions<T, TDate> Date<T, TDate>(
         this IRuleBuilder<T, TDate> rule,
         Action<DateRule<T, TDate>> configure)
         where TDate : struct, IComparable<TDate> =>
         BuildRule(rule, configure);
 
-    /// <summary>Applies fluent Laravel 13 <c>Rule::date()</c> constraints to a nullable date/time property.</summary>
+    /// <summary>Applies fluent date constraints to a nullable date/time property.</summary>
     public static IRuleBuilderOptions<T, TDate?> Date<T, TDate>(
         this IRuleBuilder<T, TDate?> rule,
         Action<DateRule<T, TDate>> configure)

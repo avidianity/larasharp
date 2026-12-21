@@ -12,7 +12,7 @@ using Xunit;
 
 namespace Larasharp.Tests.Unit.Scheduling;
 
-public sealed class ScheduleLaravel13ParityTests
+public sealed class ScheduleFrequencyTests
 {
     private static CancellationToken Token => Harness.Token;
 
@@ -65,7 +65,7 @@ public sealed class ScheduleLaravel13ParityTests
     }
 
     [Fact]
-    public void AllLaravel13FrequencyAndDayHelpersProduceExpectedExpressions()
+    public void FrequencyAndDayHelpersProduceExpectedExpressions()
     {
         var s = new Schedule();
         Assert.Equal(1, s.Job<ControlJob>().EverySecond().RepeatSeconds);

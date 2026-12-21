@@ -7,9 +7,9 @@ using Xunit;
 
 namespace Larasharp.Tests.Unit.Validation;
 
-public sealed class Laravel13RulesParityTests
+public sealed class ExtendedValidationRulesTests
 {
-    public Laravel13RulesParityTests()
+    public ExtendedValidationRulesTests()
     {
         ValidationSetup.Apply(MessageCatalog.Load(AppContext.BaseDirectory));
     }
@@ -176,7 +176,7 @@ public sealed class Laravel13RulesParityTests
     }
 
     [Fact]
-    public void AcceptanceComparisonPresenceProhibitionAndCollectionRulesMatchLaravel13()
+    public void AcceptanceComparisonPresenceProhibitionAndCollectionRulesValidateInputs()
     {
         var validator = new BehaviorValidator();
 

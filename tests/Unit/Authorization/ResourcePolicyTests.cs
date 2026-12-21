@@ -5,7 +5,7 @@ using Xunit;
 
 namespace Larasharp.Tests.Unit.Authorization;
 
-public sealed class Laravel13AuthorizationTests
+public sealed class ResourcePolicyTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -149,7 +149,7 @@ public sealed class Laravel13AuthorizationTests
     }
 
     [Fact]
-    public async Task CheckInlineAllowIfDenyIfDefaultDenialAndIntrospectionMatchLaravel13()
+    public async Task CheckInlineAllowIfDenyIfDefaultDenialAndIntrospectionWork()
     {
         var hookCalls = 0;
         var services = new ServiceCollection()

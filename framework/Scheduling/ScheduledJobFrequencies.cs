@@ -2,7 +2,7 @@ using System.Globalization;
 
 namespace Larasharp.Framework.Scheduling;
 
-/// <summary>Laravel 13 frequency, calendar, day-of-week, time-window, and environment helpers for <see cref="ScheduledJob"/>.</summary>
+/// <summary>Frequency, calendar, day-of-week, time-window, and environment helpers for <see cref="ScheduledJob"/>.</summary>
 public static class ScheduledJobFrequencies
 {
     public static ScheduledJob EverySeconds(this ScheduledJob job, int seconds)

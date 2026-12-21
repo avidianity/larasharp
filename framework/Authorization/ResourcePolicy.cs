@@ -3,7 +3,7 @@ using Larasharp.Framework.Authorization.Contracts;
 namespace Larasharp.Framework.Authorization;
 
 /// <summary>
-/// Base class for cohesive Laravel 13 resource policies supporting <c>viewAny</c>, <c>view</c>, <c>create</c>,
+/// Base class for cohesive resource policies supporting <c>viewAny</c>, <c>view</c>, <c>create</c>,
 /// <c>update</c>, <c>delete</c>, <c>restore</c>, <c>forceDelete</c>, custom abilities, and a per-policy <see cref="BeforeAsync"/> hook.
 /// </summary>
 public abstract class ResourcePolicy<T> : IResourcePolicy<T>

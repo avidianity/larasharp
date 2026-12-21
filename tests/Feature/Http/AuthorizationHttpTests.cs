@@ -18,11 +18,11 @@ public sealed class AuthorizationHttpTests
         {
             Services = services =>
             {
-                TestRoutes.Controllers(typeof(AuthorizationEndpointController))(services);
+                TestRoutes.Controllers(typeof(AuthorizationController))(services);
                 services.AddScoped<AccessActor>(_ => currentActor.Current ?? GuestActor.Instance);
                 services.AddGateAbility("view-reports", (actor, _) => ValueTask.FromResult(
                     actor.Name == "alice" ? AuthorizationResponse.Allow() : AuthorizationResponse.Deny("Reports restricted.")));
-                services.AddResourcePolicy<AuthorizationEndpointController.InvoiceResource, InvoicePolicy>();
+                services.AddResourcePolicy<AuthorizationController.InvoiceResource, InvoicePolicy>();
             },
         });
         await using var lifetime = app.ConfigureAwait(false);
@@ -70,7 +70,7 @@ public sealed class AuthorizationHttpTests
     }
 
     [SuppressMessage("Performance", "CA1812:Avoid uninstantiated internal classes", Justification = "Instantiated by DI.")]
-    private sealed class InvoicePolicy : ResourcePolicy<AuthorizationEndpointController.InvoiceResource>
+    private sealed class InvoicePolicy : ResourcePolicy<AuthorizationController.InvoiceResource>
     {
         public override ValueTask<AuthorizationResponse?> ViewAnyAsync(AccessActor actor, CancellationToken cancellationToken = default) =>
             ValueTask.FromResult<AuthorizationResponse?>(actor.Name == "alice" ? Allow() : Deny());
@@ -80,7 +80,7 @@ public sealed class AuthorizationHttpTests
 
         public override ValueTask<AuthorizationResponse?> ViewAsync(
             AccessActor actor,
-            AuthorizationEndpointController.InvoiceResource resource,
+            AuthorizationController.InvoiceResource resource,
             CancellationToken cancellationToken = default) =>
             ValueTask.FromResult<AuthorizationResponse?>(actor.Name == resource.Owner ? Allow() : DenyAsNotFound());
     }

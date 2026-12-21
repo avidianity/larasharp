@@ -18,7 +18,7 @@ using Xunit;
 
 namespace Larasharp.Tests.Unit.Events;
 
-public sealed class EventLaravel13ParityTests
+public sealed class EventDispatcherFeaturesTests
 {
     private static CancellationToken Token => Harness.Token;
 

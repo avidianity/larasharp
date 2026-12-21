@@ -17,7 +17,7 @@ using Xunit;
 
 namespace Larasharp.Tests.Unit.Notifications;
 
-public sealed class NotificationLaravel13ParityTests
+public sealed class NotificationFeaturesTests
 {
     private static readonly DateTimeOffset Now = new(2026, 12, 20, 12, 0, 0, TimeSpan.Zero);
     private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -83,7 +83,7 @@ public sealed class NotificationLaravel13ParityTests
         {
             Connections = [new QueueConnection("main", primary), new QueueConnection("fast", fast)],
             Default = "main",
-            Registry = JobDiscovery.Discover(typeof(NotificationLaravel13ParityTests).Assembly),
+            Registry = JobDiscovery.Discover(typeof(NotificationFeaturesTests).Assembly),
             Atomics = new MemoryAtomicStore(clock),
             Failed = new NullFailedJobStore(),
             Time = clock,
@@ -214,7 +214,7 @@ public sealed class NotificationLaravel13ParityTests
         {
             Connections = [new QueueConnection("main", driver)],
             Default = "main",
-            Registry = JobDiscovery.Discover(typeof(NotificationLaravel13ParityTests).Assembly),
+            Registry = JobDiscovery.Discover(typeof(NotificationFeaturesTests).Assembly),
             Atomics = new MemoryAtomicStore(clock),
             Failed = new NullFailedJobStore(),
             Time = clock,

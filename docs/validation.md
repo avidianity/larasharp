@@ -41,7 +41,7 @@ internal sealed class UpdateWidgetValidator : AbstractValidator<UpdateWidget>
 
 ## Form Request lifecycle
 
-Subclass `RequestValidatorBase<T>` (an `AbstractValidator<T>` discovered automatically by `ValidationServiceProvider`) to use Laravel 13 Form Request lifecycle hooks:
+Subclass `RequestValidatorBase<T>` (an `AbstractValidator<T>` discovered automatically by `ValidationServiceProvider`) to use Form Request lifecycle hooks:
 
 - `AuthorizeAsync(value, httpContext, ct)` runs first and throws HTTP 403 (`AuthorizationFailureMessage`) when it returns `false`.
 - `PrepareAsync(value, ct)` normalizes or mutates input before rules execute.
@@ -51,7 +51,7 @@ Subclass `RequestValidatorBase<T>` (an `AbstractValidator<T>` discovered automat
 
 ## Larasharp rules
 
-Import `Larasharp.Framework.Validation` to use Laravel 13 rules alongside FluentValidation's built-in rules:
+Import `Larasharp.Framework.Validation` to use built-in rules alongside FluentValidation's rules:
 
 - Collection and dictionary rules (`CollectionRules`): `MaxItems`, `MinItems`, `ExactItems`, `ItemsBetween`, `UniqueItems`, `Contains`, `DoesntContain`, `HasAnyKey` (`in_array_keys`), `HasAllKeys` (`required_array_keys`).
 - Format and string rules (`FormatRules`): `Url(requireHttps)` / `Url(params string[] schemes)`, `ActiveUrlAsync`, `Uuid()` / `Uuid(version)`, `Ulid`, `IpAddress`, `Ipv4`, `Ipv6`, `Alpha(asciiOnly?)`, `AlphaNumeric(asciiOnly?)`, `AlphaDash(asciiOnly?)`, `Ascii`, `Lowercase`, `Uppercase`, `HexColor`, `MacAddress`, `Json`, `Timezone`, `StartsWith`, `DoesntStartWith`, `EndsWith`, `DoesntEndWith`, `NotMatches`.

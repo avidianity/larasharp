@@ -68,7 +68,7 @@ Use `protected internal override` in the host to customize job behavior.
 - `Middleware()` wraps each attempt.
 - `FailedAsync` runs once after the job fails for good.
 
-You can also declare static job defaults with Laravel 13-style attributes directly on a `Job` subclass: `[Connection]`, `[Queue]`, `[Tries]`, `[MaxExceptions]`, `[Timeout]`, `[Backoff]`, `[FailOnTimeout]` and `[UniqueFor]`.
+You can also declare static job defaults with attributes directly on a `Job` subclass: `[Connection]`, `[Queue]`, `[Tries]`, `[MaxExceptions]`, `[Timeout]`, `[Backoff]`, `[FailOnTimeout]` and `[UniqueFor]`.
 Explicit `DispatchOptions` values override attribute defaults at dispatch time.
 
 A job can call `context.Release(delay)` or `context.Fail(exception)` from inside `HandleAsync`.
