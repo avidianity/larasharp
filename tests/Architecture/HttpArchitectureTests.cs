@@ -1,5 +1,6 @@
 using Larasharp.App.Bootstrap;
 using Larasharp.Framework.Http.Controllers;
+using Larasharp.Framework.Redis;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using Xunit;
 
@@ -20,5 +21,17 @@ public sealed class HttpArchitectureTests
             Assert.NotNull(action.AttributeRouteInfo);
             Assert.NotEmpty(route.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods ?? []);
         }
+    }
+
+    [Fact]
+    public void HttpAndRedisPackagesRemainDecoupled()
+    {
+        var httpReferences = typeof(Controller).Assembly.GetReferencedAssemblies().Select(name => name.Name).ToArray();
+        Assert.DoesNotContain("StackExchange.Redis", httpReferences);
+        Assert.DoesNotContain("Larasharp.Queue", httpReferences);
+        Assert.DoesNotContain("Larasharp.Redis", httpReferences);
+
+        var redisReferences = typeof(RedisServiceProvider).Assembly.GetReferencedAssemblies().Select(name => name.Name).ToArray();
+        Assert.DoesNotContain("Larasharp.Http", redisReferences);
     }
 }

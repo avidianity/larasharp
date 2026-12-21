@@ -1,4 +1,5 @@
 using Larasharp.Framework.Http;
+using Larasharp.Framework.Http.Contracts;
 using Larasharp.Framework.Http.Middleware;
 using Larasharp.Tests.Support.Http;
 using System.Net;
@@ -170,6 +171,37 @@ public sealed class RateLimitTests
         Assert.Equal(HttpStatusCode.OK, await StatusAsync(api, "charlie"));
         Assert.Equal(1, throttle.TrackedCount);
         Assert.Equal(HttpStatusCode.OK, await StatusAsync(api, "alice"));
+    }
+
+    [Fact]
+    public async Task CustomThrottleStoreReplacesDefaultMemoryLimiter()
+    {
+        var clock = new ManualTime();
+        var custom = new FixedThrottleStore(clock);
+        await using var app = TestApi.Create(Widgets.Setup(
+            options => options.RateLimits["api"] = 1,
+            services =>
+            {
+                services.AddSingleton<TimeProvider>(clock);
+                services.AddSingleton<IThrottleStore>(custom);
+            }));
+        using var api = await app.StartClientAsync();
+        Assert.Equal(0, app.Service<ThrottleMiddleware>().TrackedCount);
+        Assert.Equal(HttpStatusCode.OK, await StatusAsync(api, "alice"));
+        Assert.Equal(HttpStatusCode.TooManyRequests, await StatusAsync(api, "alice"));
+        Assert.Equal(2, custom.Calls);
+    }
+
+    private sealed class FixedThrottleStore(TimeProvider time) : IThrottleStore
+    {
+        public int Calls { get; private set; }
+
+        public ValueTask<(long Count, DateTimeOffset ResetAt)> IncrementAsync(
+            string limiter,
+            string caller,
+            TimeSpan window,
+            CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(((long)++Calls, time.GetUtcNow() + window));
     }
 
     private static async Task<HttpStatusCode> StatusAsync(HttpClient api, string user)

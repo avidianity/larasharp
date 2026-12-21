@@ -1,3 +1,4 @@
+using Larasharp.Framework.Http.Contracts;
 using Larasharp.Framework.Http.Exceptions;
 using Microsoft.Extensions.Primitives;
 using System.Text.Json;
@@ -13,7 +14,7 @@ internal static class IdempotentResponse
         HttpContext context,
         RequestDelegate next,
         IdempotencyStore store,
-        IdempotencyStore.Owner owner)
+        IdempotencyOwner owner)
     {
         var original = context.Response.Body;
         var originalHeaders = context.Response.Headers.ToDictionary(
@@ -74,9 +75,19 @@ internal static class IdempotentResponse
         finally
         {
             if (!settled)
-            {
-                store.Abandon(owner);
-            }
+                await AbandonSafelyAsync(store, owner).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task AbandonSafelyAsync(IdempotencyStore store, IdempotencyOwner owner)
+    {
+        try
+        {
+            await store.AbandonAsync(owner).ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            // Keep the original request failure if abandonment cleanup cannot reach a backing store.
         }
     }
 
@@ -97,7 +108,7 @@ internal static class IdempotentResponse
             context.Response.Headers[ReplayedHeader] = "true";
             if (response.FrameworkError)
             {
-                var error = JsonNode.Parse(response.Body)!.AsObject();
+                var error = JsonNode.Parse(response.Body.Span)!.AsObject();
                 error["request_id"] = context.TraceIdentifier;
                 return JsonSerializer.SerializeAsync(context.Response.Body, error, cancellationToken: context.RequestAborted);
             }

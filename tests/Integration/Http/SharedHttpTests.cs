@@ -1,6 +1,8 @@
+using Larasharp.Framework.Bootstrap;
+using Larasharp.Framework.Bootstrap.Http;
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Http.Contracts;
 using Larasharp.Framework.Redis;
-using Larasharp.Framework.Http;
 using Larasharp.Framework.Http.Middleware;
 using Larasharp.Framework.Http.Idempotency;
 using Larasharp.Tests.Support.Core;
@@ -64,15 +66,20 @@ public sealed class SharedHttpTests
         var left = first.Service<IdempotencyStore>();
         var right = second.Service<IdempotencyStore>();
         var token = TestApi.Cancellation;
-        var original = Assert.IsType<IdempotencyStore.Owner>(await left.ClaimAsync("order", "first", token).ConfigureAwait(true));
+        var original = Assert.IsType<IdempotencyOwner>(await left.ClaimAsync("order", "first", token).ConfigureAwait(true));
+        await left.AbandonAsync(original).ConfigureAwait(true);
+        var abandonedTtl = await first.Service<HttpRedis>().Database.KeyTimeToLiveAsync(original.Key).ConfigureAwait(true);
+        Assert.NotNull(abandonedTtl);
+        Assert.True(abandonedTtl.Value > TimeSpan.Zero);
         await left.ReleaseAsync(original).ConfigureAwait(true);
-        var current = Assert.IsType<IdempotencyStore.Owner>(await right.ClaimAsync("order", "second", token).ConfigureAwait(true));
+        var current = Assert.IsType<IdempotencyOwner>(await right.ClaimAsync("order", "second", token).ConfigureAwait(true));
         var ttl = await first.Service<HttpRedis>().Database.KeyTimeToLiveAsync(current.Key).ConfigureAwait(true);
         Assert.NotNull(ttl);
         Assert.True(ttl.Value > TimeSpan.Zero);
-        await left.CompleteAsync(original, new StoredResponse(200, null, null, [])).ConfigureAwait(true);
+        await left.AbandonAsync(original).ConfigureAwait(true);
+        await left.CompleteAsync(original, new StoredResponse(200, null, null, ReadOnlyMemory<byte>.Empty)).ConfigureAwait(true);
         await left.ReleaseAsync(original).ConfigureAwait(true);
-        Assert.IsType<IdempotencyStore.Mismatch>(await left.ClaimAsync("order", "first", token).ConfigureAwait(true));
+        Assert.IsType<IdempotencyMismatch>(await left.ClaimAsync("order", "first", token).ConfigureAwait(true));
         await right.ReleaseAsync(current).ConfigureAwait(true);
     });
 
@@ -91,6 +98,7 @@ public sealed class SharedHttpTests
         {
             services.AddSingleton(config);
             new RedisServiceProvider(config).Register(services);
+            new BootstrapServiceProvider(config).Register(services);
         });
         var first = TestApi.Create(setup);
         await using (first.ConfigureAwait(true))

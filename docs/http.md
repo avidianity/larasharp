@@ -143,13 +143,13 @@ Reusing the same key with different input returns 409.
 Concurrent duplicates wait up to `HttpOptions.IdempotencyWait` (five seconds by default) before returning 503 with `Retry-After: 1`.
 Timeout or cancellation of a duplicate leaves the owner free to finish.
 Validation failures release the key.
-Pending keys have no automatic expiry because a stalled or interrupted action may already have committed its effects.
-After an owner failure, stop the owner and reconcile the operation against durable records before retrying.
-Only after confirming the operation is safe to repeat, remove the matching pending Redis claim or restart the in-memory host.
+Abandoned or unfinished claims expire after `HttpOptions.IdempotencyLifetime` so a crashed or interrupted owner does not wedge a key permanently while still guarding against blind immediate retries.
+After an owner failure, reconcile the operation against durable records before retrying.
 For Redis, the key is `http:{environment}:{SHA256(app name)}:claim:{SHA256(scope)}` with uppercase hex hashes.
 The scope joins the caller, method plus space plus raw route pattern, and key with newline characters.
 Memory claims disappear on restart.
 Use durable application constraints for effects that must survive lost claims.
+Register custom `IThrottleStore` or `IIdempotencyClaimStore` services to replace the default in-memory stores without depending on Redis.
 
 ## Rate limits
 

@@ -1,6 +1,5 @@
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Foundation.Contracts;
-using Larasharp.Framework.Http;
 using Larasharp.Framework.Redis.Contracts;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using StackExchange.Redis;
@@ -23,8 +22,6 @@ public sealed class RedisServiceProvider(ApplicationOptions options) : IServiceP
         services.AddSingleton<IRedisManager>(provider => provider.GetRequiredService<RedisManager>());
         services.AddSingleton<IRedisConnection>(provider => provider.GetRequiredService<IRedisManager>().Connection());
         services.AddScoped(provider => provider.GetRequiredService<ConnectionMultiplexer>().GetDatabase().WithKeyPrefix(prefix));
-        if (options.Cache.Store == "redis")
-            services.AddSingleton(provider => HttpRedis.Create(options, provider.GetRequiredService<ConnectionMultiplexer>()));
         if (options.Cache.Store == "redis" || options.Queue.Connection == "redis")
             services.AddHealthChecks().AddCheck<RedisHealthCheck>("redis", timeout: TimeSpan.FromSeconds(5));
     }

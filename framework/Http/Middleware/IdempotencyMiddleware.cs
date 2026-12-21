@@ -1,3 +1,4 @@
+using Larasharp.Framework.Http.Contracts;
 using Larasharp.Framework.Http.Idempotency;
 using Larasharp.Framework.Http.Exceptions;
 using System.Security.Cryptography;
@@ -36,10 +37,10 @@ public static class IdempotencyMiddleware
         var claim = await store.ClaimAsync(Scope(context, key), fingerprint, context.RequestAborted).ConfigureAwait(false);
         switch (claim)
         {
-            case IdempotencyStore.Replay replay:
+            case IdempotencyReplay replay:
                 await IdempotentResponse.WriteAsync(context, replay.Response, replayed: true).ConfigureAwait(false);
                 break;
-            case IdempotencyStore.Owner owner:
+            case IdempotencyOwner owner:
                 await IdempotentResponse.RunAsync(context, next, store, owner).ConfigureAwait(false);
                 break;
             default:

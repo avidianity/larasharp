@@ -8,7 +8,6 @@
   <ItemGroup>
     <ProjectReference Include="../Configuration/Larasharp.Configuration.csproj" />
     <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
-    <ProjectReference Include="../Http/Larasharp.Http.csproj" />
     <PackageReference Include="StackExchange.Redis" />
     <InternalsVisibleTo Include="Larasharp.Framework" />
   </ItemGroup>

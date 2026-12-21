@@ -32,6 +32,7 @@ internal static class Providers
             services.AddSingleton<Func<IServiceProvider, Func<Task>, Task>>(BindAsync);
             registry.Register(services, new ConfigurationServiceProvider(options),
                 new DatabaseServiceProvider(options), new RedisServiceProvider(options),
+                new BootstrapServiceProvider(options),
                 new TelemetryServiceProvider(), new LoggingServiceProvider(),
                 new CacheServiceProvider(), new FilesystemServiceProvider(),
                 new QueueServiceProvider(), new EventServiceProvider(), new MailServiceProvider(),

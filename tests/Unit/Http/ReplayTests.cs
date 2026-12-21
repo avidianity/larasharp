@@ -1,4 +1,5 @@
 using Larasharp.Framework.Http;
+using Larasharp.Framework.Http.Contracts;
 using Larasharp.Framework.Http.Exceptions;
 using Larasharp.Framework.Http.Idempotency;
 using Larasharp.Framework.Http.Middleware;
@@ -17,11 +18,11 @@ public sealed class ReplayTests
         await using var app = TestApi.Create();
         var store = app.Service<IdempotencyStore>();
         var token = TestApi.Cancellation;
-        var owner = Assert.IsType<IdempotencyStore.Owner>(await store.ClaimAsync("charge", "original", token));
+        var owner = Assert.IsType<IdempotencyOwner>(await store.ClaimAsync("charge", "original", token));
         var context = new DefaultHttpContext();
         await Assert.ThrowsAsync<OperationCanceledException>(() =>
             IdempotentResponse.RunAsync(context, _ => throw new OperationCanceledException(), store, owner));
-        Assert.IsType<IdempotencyStore.Mismatch>(await store.ClaimAsync("charge", "new", token));
+        Assert.IsType<IdempotencyMismatch>(await store.ClaimAsync("charge", "new", token));
     }
 
     [Fact]
@@ -56,12 +57,12 @@ public sealed class ReplayTests
     {
         var ownerStore = first.Service<IdempotencyStore>();
         var settings = Options.Create(new HttpOptions { IdempotencyWait = TimeSpan.FromMilliseconds(100) });
-        var waiter = new IdempotencyStore(second.Service<TimeProvider>(), settings, second.Services.GetService<HttpRedis>());
+        var waiter = new IdempotencyStore(second.Service<TimeProvider>(), settings, second.Services.GetService<IIdempotencyClaimStore>());
         if (ReferenceEquals(first, second))
             ownerStore = waiter;
 
         var token = TestApi.Cancellation;
-        var owner = Assert.IsType<IdempotencyStore.Owner>(await ownerStore.ClaimAsync("pending", "body", token).ConfigureAwait(true));
+        var owner = Assert.IsType<IdempotencyOwner>(await ownerStore.ClaimAsync("pending", "body", token).ConfigureAwait(true));
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(token);
         var waiting = waiter.ClaimAsync("pending", "body", cancel.Token);
         await cancel.CancelAsync().ConfigureAwait(true);
@@ -70,8 +71,8 @@ public sealed class ReplayTests
         var failure = await Assert.ThrowsAsync<HttpException>(() => waiter.ClaimAsync("pending", "body", token)).ConfigureAwait(true);
         Assert.Equal(503, failure.Status);
         Assert.Equal("1", failure.Headers["Retry-After"]);
-        await ownerStore.CompleteAsync(owner, new StoredResponse(201, null, null, [])).ConfigureAwait(true);
-        var late = Assert.IsType<IdempotencyStore.Replay>(await waiter.ClaimAsync("pending", "body", token).ConfigureAwait(true));
+        await ownerStore.CompleteAsync(owner, new StoredResponse(201, null, null, ReadOnlyMemory<byte>.Empty)).ConfigureAwait(true);
+        var late = Assert.IsType<IdempotencyReplay>(await waiter.ClaimAsync("pending", "body", token).ConfigureAwait(true));
         Assert.Equal(201, late.Response.Status);
     }
 
@@ -111,13 +112,13 @@ public sealed class ReplayTests
         var store = app.Service<IdempotencyStore>();
         var token = TestApi.Cancellation;
 
-        var owner = Assert.IsType<IdempotencyStore.Owner>(await store.ClaimAsync("abandoned", "first", token));
+        var owner = Assert.IsType<IdempotencyOwner>(await store.ClaimAsync("abandoned", "first", token));
         await Assert.ThrowsAsync<OperationCanceledException>(() =>
             IdempotentResponse.RunAsync(new DefaultHttpContext(), _ => throw new OperationCanceledException(), store, owner));
-        Assert.IsType<IdempotencyStore.Mismatch>(await store.ClaimAsync("abandoned", "second", token));
+        Assert.IsType<IdempotencyMismatch>(await store.ClaimAsync("abandoned", "second", token));
 
         clock.Advance(TimeSpan.FromMinutes(5));
-        var reclaimed = Assert.IsType<IdempotencyStore.Owner>(await store.ClaimAsync("abandoned", "second", token));
+        var reclaimed = Assert.IsType<IdempotencyOwner>(await store.ClaimAsync("abandoned", "second", token));
         Assert.Equal("second", reclaimed.Fingerprint);
     }
 
@@ -128,7 +129,7 @@ public sealed class ReplayTests
         var store = new IdempotencyStore(clock, Options.Create(new HttpOptions { IdempotencyWait = TimeSpan.FromSeconds(30) }));
         var token = TestApi.Cancellation;
 
-        _ = Assert.IsType<IdempotencyStore.Owner>(await store.ClaimAsync("wait-key", "body", token));
+        _ = Assert.IsType<IdempotencyOwner>(await store.ClaimAsync("wait-key", "body", token));
         var waiting = store.ClaimAsync("wait-key", "body", token);
         Assert.False(waiting.IsCompleted);
 
@@ -145,14 +146,14 @@ public sealed class ReplayTests
         var store = new IdempotencyStore(clock, Options.Create(new HttpOptions { IdempotencyLifetime = TimeSpan.FromMinutes(1) }));
         var token = TestApi.Cancellation;
 
-        var first = Assert.IsType<IdempotencyStore.Owner>(await store.ClaimAsync("first", "body", token));
-        var second = Assert.IsType<IdempotencyStore.Owner>(await store.ClaimAsync("second", "body", token));
-        await store.CompleteAsync(first, new StoredResponse(200, null, null, []));
-        await store.CompleteAsync(second, new StoredResponse(200, null, null, []));
+        var first = Assert.IsType<IdempotencyOwner>(await store.ClaimAsync("first", "body", token));
+        var second = Assert.IsType<IdempotencyOwner>(await store.ClaimAsync("second", "body", token));
+        await store.CompleteAsync(first, new StoredResponse(200, null, null, ReadOnlyMemory<byte>.Empty));
+        await store.CompleteAsync(second, new StoredResponse(200, null, null, ReadOnlyMemory<byte>.Empty));
         Assert.Equal(2, store.TrackedCount);
 
         clock.Advance(TimeSpan.FromMinutes(1));
-        _ = Assert.IsType<IdempotencyStore.Owner>(await store.ClaimAsync("third", "body", token));
+        _ = Assert.IsType<IdempotencyOwner>(await store.ClaimAsync("third", "body", token));
         Assert.Equal(1, store.TrackedCount);
     }
 
@@ -170,7 +171,7 @@ public sealed class ReplayTests
         await using (firstBody)
             await AssertServerErrorAsync(firstBody, "trace-first", token);
 
-        var replayed = Assert.IsType<IdempotencyStore.Replay>(await store.ClaimAsync("partial-crash", "body", token));
+        var replayed = Assert.IsType<IdempotencyReplay>(await store.ClaimAsync("partial-crash", "body", token));
         using var replayBody = new MemoryStream();
         var replayContext = new DefaultHttpContext { TraceIdentifier = "trace-replay" };
         replayContext.Response.Body = replayBody;
@@ -262,7 +263,7 @@ public sealed class ReplayTests
         await using var app = TestApi.Create();
         var store = app.Service<IdempotencyStore>();
         var token = TestApi.Cancellation;
-        var owner = Assert.IsType<IdempotencyStore.Owner>(await store.ClaimAsync("body-415", "first", token));
+        var owner = Assert.IsType<IdempotencyOwner>(await store.ClaimAsync("body-415", "first", token));
         using var body = new MemoryStream();
         var context = new DefaultHttpContext { RequestServices = app.Services };
         context.Response.Body = body;
@@ -276,7 +277,7 @@ public sealed class ReplayTests
         body.Position = 0;
         using var reader = new StreamReader(body);
         Assert.Equal("""{"code":"unsupported_media_type"}""", await reader.ReadToEndAsync(token));
-        Assert.IsType<IdempotencyStore.Owner>(await store.ClaimAsync("body-415", "second", token));
+        Assert.IsType<IdempotencyOwner>(await store.ClaimAsync("body-415", "second", token));
     }
 
     private static async Task<(DefaultHttpContext Context, MemoryStream Body)> RunCapturedIdempotentErrorAsync(
@@ -288,7 +289,7 @@ public sealed class ReplayTests
         RequestDelegate next,
         CancellationToken token)
     {
-        var owner = Assert.IsType<IdempotencyStore.Owner>(await store.ClaimAsync(key, "body", token).ConfigureAwait(false));
+        var owner = Assert.IsType<IdempotencyOwner>(await store.ClaimAsync(key, "body", token).ConfigureAwait(false));
         var body = new MemoryStream();
         var context = new DefaultHttpContext { RequestServices = app.Services, TraceIdentifier = traceId };
         context.Response.Body = body;
