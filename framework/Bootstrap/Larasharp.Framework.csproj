@@ -31,6 +31,8 @@
     <ProjectReference Include="../Pagination/Larasharp.Pagination.csproj" />
     <ProjectReference Include="../Validation/Larasharp.Validation.csproj" />
     <ProjectReference Include="../OpenApi/Larasharp.OpenApi.csproj" />
+    <PackageReference Include="Npgsql" />
     <PackageReference Include="StackExchange.Redis" />
+    <EmbeddedResource Include="Sql/*.sql" LogicalName="Larasharp.Framework.Bootstrap.%(Filename).sql" />
   </ItemGroup>
 </Project>

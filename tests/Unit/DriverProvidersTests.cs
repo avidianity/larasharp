@@ -1,11 +1,16 @@
+using Larasharp.Framework.Bootstrap;
+using Larasharp.Framework.Bootstrap.Http;
 using Larasharp.Framework.Cache;
 using Larasharp.Framework.Cache.Contracts;
 using Larasharp.Framework.Cache.Drivers;
+using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Filesystem;
 using Larasharp.Framework.Filesystem.Contracts;
 using Larasharp.Framework.Filesystem.Drivers;
 using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
+using Larasharp.Framework.Http;
+using Larasharp.Framework.Http.Contracts;
 using Larasharp.Framework.Logging.Contracts;
 using Larasharp.Framework.Logging.Drivers;
 using Larasharp.Framework.Queue;
@@ -16,6 +21,7 @@ using Larasharp.Framework.Queue.Failures;
 using Larasharp.Framework.Queue.Locks;
 using Larasharp.Framework.Support;
 using Larasharp.Framework.Telemetry;
+using Larasharp.Tests.Support.Core;
 using Larasharp.Tests.Unit.Events;
 using Npgsql;
 using StackExchange.Redis;
@@ -162,6 +168,25 @@ public sealed class DriverProvidersTests
         Assert.IsType<OpenTelemetryLogDriver>(opentelemetry);
         await Assert.ThrowsAsync<ArgumentNullException>(() =>
             otel.WriteAsync(null!, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task BootstrapServiceProviderRegistersPostgresHttpStoresForDatabaseCache()
+    {
+        using var fixture = new Fixture();
+        await File.AppendAllTextAsync(fixture.PathName, "\nCACHE_STORE=database\nDB_PASSWORD=secret\n", TestContext.Current.CancellationToken);
+        var options = ApplicationOptions.Load(fixture.PathName);
+        var services = new ServiceCollection();
+        await using var dataSource = NpgsqlDataSource.Create("Host=127.0.0.1;Port=1;Database=test;Username=test");
+        services.AddSingleton(dataSource);
+        services.AddSingleton<TimeProvider>(new Clock());
+        services.AddOptions<HttpOptions>();
+        new BootstrapServiceProvider(options).Register(services);
+        await using var provider = services.BuildServiceProvider();
+
+        Assert.IsType<PostgresThrottleStore>(provider.GetRequiredService<IThrottleStore>());
+        Assert.IsType<PostgresIdempotencyClaimStore>(provider.GetRequiredService<IIdempotencyClaimStore>());
+        Assert.Throws<InvalidOperationException>(() => HttpPostgres.Sql("missing"));
     }
 
     private sealed class FakeTransaction(object? resource) : ITransactionContext

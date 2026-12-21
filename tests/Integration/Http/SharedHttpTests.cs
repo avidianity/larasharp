@@ -1,13 +1,17 @@
 using Larasharp.Framework.Bootstrap;
 using Larasharp.Framework.Bootstrap.Http;
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Database;
 using Larasharp.Framework.Http.Contracts;
 using Larasharp.Framework.Redis;
 using Larasharp.Framework.Http.Middleware;
 using Larasharp.Framework.Http.Idempotency;
+using Larasharp.Framework.Support;
 using Larasharp.Tests.Support.Core;
 using Larasharp.Tests.Support.Http;
+using System.Globalization;
 using System.Net;
+using Npgsql;
 using StackExchange.Redis;
 using Xunit;
 
@@ -19,14 +23,20 @@ public sealed class SharedHttpTests
     private const string Path = "/v1/test-widgets";
     private const string Body = """{"name":"Bolt","quantity":5}""";
 
-    [Fact]
-    public Task ReplayedFailuresKeepRetryAfter() => WithHostsAsync(Unit.Http.ReplayTests.CheckRetryAsync);
+    [Theory]
+    [InlineData("redis")]
+    [InlineData("database")]
+    public Task ReplayedFailuresKeepRetryAfter(string store) => WithHostsAsync(store, Unit.Http.ReplayTests.CheckRetryAsync);
 
-    [Fact]
-    public Task PendingClaimsSurviveWaiterTimeouts() => WithHostsAsync(Unit.Http.ReplayTests.CheckPendingAsync);
+    [Theory]
+    [InlineData("redis")]
+    [InlineData("database")]
+    public Task PendingClaimsSurviveWaiterTimeouts(string store) => WithHostsAsync(store, Unit.Http.ReplayTests.CheckPendingAsync);
 
-    [Fact]
-    public Task ReplaysAcrossHosts() => WithHostsAsync(async (first, second) =>
+    [Theory]
+    [InlineData("redis")]
+    [InlineData("database")]
+    public Task ReplaysAcrossHosts(string store) => WithHostsAsync(store, async (first, second) =>
     {
         using var left = await first.StartClientAsync().ConfigureAwait(true);
         using var right = await second.StartClientAsync().ConfigureAwait(true);
@@ -45,8 +55,10 @@ public sealed class SharedHttpTests
         Assert.Equal(HttpStatusCode.Conflict, changed.StatusCode);
     });
 
-    [Fact]
-    public Task SharesNamedLimitsAcrossHosts() => WithHostsAsync(async (first, second) =>
+    [Theory]
+    [InlineData("redis")]
+    [InlineData("database")]
+    public Task SharesNamedLimitsAcrossHosts(string store) => WithHostsAsync(store, async (first, second) =>
     {
         using var left = await first.StartClientAsync().ConfigureAwait(true);
         using var right = await second.StartClientAsync().ConfigureAwait(true);
@@ -60,22 +72,20 @@ public sealed class SharedHttpTests
         Assert.Equal(HttpStatusCode.OK, other.StatusCode);
     });
 
-    [Fact]
-    public Task ReleasedOwnerCannotOverwriteNewClaim() => WithHostsAsync(async (first, second) =>
+    [Theory]
+    [InlineData("redis")]
+    [InlineData("database")]
+    public Task ReleasedOwnerCannotOverwriteNewClaim(string store) => WithHostsAsync(store, async (first, second) =>
     {
         var left = first.Service<IdempotencyStore>();
         var right = second.Service<IdempotencyStore>();
         var token = TestApi.Cancellation;
         var original = Assert.IsType<IdempotencyOwner>(await left.ClaimAsync("order", "first", token).ConfigureAwait(true));
         await left.AbandonAsync(original).ConfigureAwait(true);
-        var abandonedTtl = await first.Service<HttpRedis>().Database.KeyTimeToLiveAsync(original.Key).ConfigureAwait(true);
-        Assert.NotNull(abandonedTtl);
-        Assert.True(abandonedTtl.Value > TimeSpan.Zero);
+        Assert.True(await RemainingTtlAsync(store, first, original.Key).ConfigureAwait(true) > TimeSpan.Zero);
         await left.ReleaseAsync(original).ConfigureAwait(true);
         var current = Assert.IsType<IdempotencyOwner>(await right.ClaimAsync("order", "second", token).ConfigureAwait(true));
-        var ttl = await first.Service<HttpRedis>().Database.KeyTimeToLiveAsync(current.Key).ConfigureAwait(true);
-        Assert.NotNull(ttl);
-        Assert.True(ttl.Value > TimeSpan.Zero);
+        Assert.True(await RemainingTtlAsync(store, first, current.Key).ConfigureAwait(true) > TimeSpan.Zero);
         await left.AbandonAsync(original).ConfigureAwait(true);
         await left.CompleteAsync(original, new StoredResponse(200, null, null, ReadOnlyMemory<byte>.Empty)).ConfigureAwait(true);
         await left.ReleaseAsync(original).ConfigureAwait(true);
@@ -83,21 +93,72 @@ public sealed class SharedHttpTests
         await right.ReleaseAsync(current).ConfigureAwait(true);
     });
 
-    private static async Task WithHostsAsync(Func<WebApplication, WebApplication, Task> test)
+    [Fact]
+    public async Task PostgresStoresResetExpiredWindowsAndReclaimExpiredClaims()
     {
-        var address = Environment.GetEnvironmentVariable("DRIVER_REDIS");
-        Assert.SkipWhen(string.IsNullOrEmpty(address), "Requires disposable Redis");
+        var connection = Environment.GetEnvironmentVariable("DRIVER_POSTGRES");
+        Assert.SkipWhen(string.IsNullOrEmpty(connection), "Requires disposable PostgreSQL");
+        await using var dataSource = NpgsqlDataSource.Create(connection);
+        var clock = new Clock();
+        clock.Freeze(new DateTimeOffset(2031, 6, 1, 0, 0, 0, TimeSpan.Zero));
+        var postgres = new HttpPostgres(dataSource, $"http:test:{Guid.NewGuid():N}:");
+        var throttle = new PostgresThrottleStore(postgres, clock);
+        var claims = new PostgresIdempotencyClaimStore(postgres, clock, TimeSpan.FromMinutes(1));
+        var token = TestApi.Cancellation;
+        try
+        {
+            var first = await throttle.IncrementAsync("api", "caller", TimeSpan.FromSeconds(10), token).ConfigureAwait(true);
+            var second = await throttle.IncrementAsync("api", "caller", TimeSpan.FromSeconds(10), token).ConfigureAwait(true);
+            Assert.Equal(1, first.Count);
+            Assert.Equal(2, second.Count);
+            Assert.Equal(first.ResetAt, second.ResetAt);
+            clock.Advance(TimeSpan.FromSeconds(10));
+            var reset = await throttle.IncrementAsync("api", "caller", TimeSpan.FromSeconds(10), token).ConfigureAwait(true);
+            Assert.Equal(1, reset.Count);
+
+            var owner = Assert.IsType<IdempotencyOwner>(await claims.ClaimAsync("job", "fp-1", token).ConfigureAwait(true));
+            clock.Advance(TimeSpan.FromMinutes(1));
+            var reclaimed = Assert.IsType<IdempotencyOwner>(await claims.ClaimAsync("job", "fp-2", token).ConfigureAwait(true));
+            Assert.NotEqual(owner.Token, reclaimed.Token);
+            await claims.ReleaseAsync(reclaimed).ConfigureAwait(true);
+        }
+        finally
+        {
+            await ClearPostgresAsync(postgres).ConfigureAwait(true);
+        }
+    }
+
+    private static async Task<TimeSpan> RemainingTtlAsync(string store, WebApplication host, string key)
+    {
+        if (store == "redis")
+        {
+            var ttl = await host.Service<HttpRedis>().Database.KeyTimeToLiveAsync(key).ConfigureAwait(true);
+            Assert.NotNull(ttl);
+            return ttl.Value;
+        }
+        var postgres = host.Service<HttpPostgres>();
+        using var command = postgres.DataSource.CreateCommand(
+            "SELECT expires FROM framework.cache_entries WHERE scope = $1 AND key = $2");
+        command.Parameters.AddWithValue(postgres.ClaimScope);
+        command.Parameters.AddWithValue(key);
+        var expires = (long)(await command.ExecuteScalarAsync(TestApi.Cancellation).ConfigureAwait(true))!;
+        return DateTimeOffset.FromUnixTimeMilliseconds(expires) - host.Service<TimeProvider>().GetUtcNow();
+    }
+
+    private static async Task WithHostsAsync(string store, Func<WebApplication, WebApplication, Task> test)
+    {
+        var envKey = store == "redis" ? "DRIVER_REDIS" : "DRIVER_POSTGRES";
+        var address = Environment.GetEnvironmentVariable(envKey);
+        Assert.SkipWhen(string.IsNullOrEmpty(address), $"Requires disposable {store}");
         using var fixture = new Fixture();
-        var name = Guid.NewGuid().ToString("N");
-        var settings = (await File.ReadAllTextAsync(fixture.PathName, TestApi.Cancellation).ConfigureAwait(true))
-            .Replace("APP_NAME=" + fixture.Config.App.Name, "APP_NAME=" + name, StringComparison.Ordinal)
-            .Replace("CACHE_STORE=array", "CACHE_STORE=redis", StringComparison.Ordinal);
-        await File.WriteAllTextAsync(fixture.PathName, settings + "\nREDIS_CONNECTION=" + address, TestApi.Cancellation).ConfigureAwait(true);
-        var config = ApplicationOptions.Load(fixture.PathName);
+        var config = await LoadStoreConfigAsync(fixture, store, address!).ConfigureAwait(true);
         var setup = Widgets.Setup(options => options.RateLimits["sign-in"] = 1, services =>
         {
             services.AddSingleton(config);
-            new RedisServiceProvider(config).Register(services);
+            if (store == "redis")
+                new RedisServiceProvider(config).Register(services);
+            else
+                new DatabaseServiceProvider(config).Register(services);
             new BootstrapServiceProvider(config).Register(services);
         });
         var first = TestApi.Create(setup);
@@ -112,17 +173,53 @@ public sealed class SharedHttpTests
                 }
                 finally
                 {
-                    await ClearAsync(first.Service<ConnectionMultiplexer>(), config).ConfigureAwait(true);
+                    if (store == "redis")
+                        await ClearRedisAsync(first.Service<ConnectionMultiplexer>(), config).ConfigureAwait(true);
+                    else
+                        await ClearPostgresAsync(first.Service<HttpPostgres>()).ConfigureAwait(true);
                 }
             }
         }
     }
 
-    private static async Task ClearAsync(ConnectionMultiplexer connection, ApplicationOptions config)
+    private static async Task<ApplicationOptions> LoadStoreConfigAsync(Fixture fixture, string store, string address)
+    {
+        var name = Guid.NewGuid().ToString("N");
+        var settings = (await File.ReadAllTextAsync(fixture.PathName, TestApi.Cancellation).ConfigureAwait(true))
+            .Replace("APP_NAME=" + fixture.Config.App.Name, "APP_NAME=" + name, StringComparison.Ordinal)
+            .Replace("CACHE_STORE=array", "CACHE_STORE=" + store, StringComparison.Ordinal);
+        if (store == "redis")
+        {
+            await File.WriteAllTextAsync(fixture.PathName, settings + "\nREDIS_CONNECTION=" + address, TestApi.Cancellation).ConfigureAwait(true);
+        }
+        else
+        {
+            var builder = new NpgsqlConnectionStringBuilder(address);
+            var lines = string.Join('\n',
+                $"DB_HOST={builder.Host}",
+                $"DB_PORT={builder.Port.ToString(CultureInfo.InvariantCulture)}",
+                $"DB_DATABASE={builder.Database}",
+                $"DB_USERNAME={builder.Username}",
+                $"DB_PASSWORD={builder.Password}");
+            await File.WriteAllTextAsync(fixture.PathName, settings + "\n" + lines, TestApi.Cancellation).ConfigureAwait(true);
+        }
+        return ApplicationOptions.Load(fixture.PathName);
+    }
+
+    private static async Task ClearRedisAsync(ConnectionMultiplexer connection, ApplicationOptions config)
     {
         var redis = HttpRedis.Create(config, connection);
         var server = connection.GetServers()[0];
         await foreach (var key in server.KeysAsync(pattern: redis.Prefix + "*").ConfigureAwait(true))
             await redis.Database.KeyDeleteAsync(key).ConfigureAwait(true);
+    }
+
+    private static async Task ClearPostgresAsync(HttpPostgres postgres)
+    {
+        using var command = postgres.DataSource.CreateCommand(
+            "DELETE FROM framework.cache_entries WHERE scope = $1 OR scope = $2");
+        command.Parameters.AddWithValue(postgres.LimitScope);
+        command.Parameters.AddWithValue(postgres.ClaimScope);
+        await command.ExecuteNonQueryAsync(TestApi.Cancellation).ConfigureAwait(true);
     }
 }

@@ -6,7 +6,9 @@ using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Http;
 using Larasharp.Framework.Http.Contracts;
 using Larasharp.Framework.Queue;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
+using Npgsql;
 using StackExchange.Redis;
 
 namespace Larasharp.Framework.Bootstrap;
@@ -22,14 +24,40 @@ public sealed class BootstrapServiceProvider(ApplicationOptions options) : IServ
         new PostgresQueueServiceProvider().Register(services);
         new RedisQueueServiceProvider().Register(services);
 
-        if (options.RedisConnection is null || options.Cache.Store != "redis")
+        if (options.RedisConnection is not null && options.Cache.Store == "redis")
+        {
+            RegisterHttpStores(
+                services,
+                provider => HttpRedis.Create(options, provider.GetRequiredService<ConnectionMultiplexer>()),
+                static (redis, time) => new RedisThrottleStore(redis, time),
+                static (redis, _, lifetime) => new RedisIdempotencyClaimStore(redis, lifetime));
             return;
-        services.AddSingleton(provider => HttpRedis.Create(options, provider.GetRequiredService<ConnectionMultiplexer>()));
-        services.AddSingleton<IThrottleStore>(provider =>
-            new RedisThrottleStore(provider.GetRequiredService<HttpRedis>(), provider.GetRequiredService<TimeProvider>()));
-        services.AddSingleton<IIdempotencyClaimStore>(provider =>
-            new RedisIdempotencyClaimStore(
-                provider.GetRequiredService<HttpRedis>(),
-                provider.GetRequiredService<IOptions<HttpOptions>>().Value.IdempotencyLifetime));
+        }
+
+        if (options.DatabaseConfigured && options.Cache.Store == "database")
+        {
+            RegisterHttpStores(
+                services,
+                provider => HttpPostgres.Create(options, provider.GetRequiredService<NpgsqlDataSource>()),
+                static (postgres, time) => new PostgresThrottleStore(postgres, time),
+                static (postgres, time, lifetime) => new PostgresIdempotencyClaimStore(postgres, time, lifetime));
+        }
+    }
+
+    private static void RegisterHttpStores<TBackend>(
+        IServiceCollection services,
+        Func<IServiceProvider, TBackend> createBackend,
+        Func<TBackend, TimeProvider, IThrottleStore> createThrottle,
+        Func<TBackend, TimeProvider, TimeSpan, IIdempotencyClaimStore> createClaim)
+        where TBackend : class
+    {
+        services.AddSingleton(createBackend);
+        services.TryAddSingleton(provider => createThrottle(
+            provider.GetRequiredService<TBackend>(),
+            provider.GetRequiredService<TimeProvider>()));
+        services.TryAddSingleton(provider => createClaim(
+            provider.GetRequiredService<TBackend>(),
+            provider.GetRequiredService<TimeProvider>(),
+            provider.GetRequiredService<IOptions<HttpOptions>>().Value.IdempotencyLifetime));
     }
 }

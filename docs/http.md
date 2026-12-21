@@ -132,9 +132,9 @@ Write its rules against `.Value` with `.When(x => x.Field.IsSet)`; the contract 
 `[Idempotent]` opts a `POST` in to the `Idempotency-Key` header, and `[Idempotent(required: true)]` requires it.
 Keys are scoped to the caller, method and route.
 The retention period starts when the handler completes.
-With `CACHE_STORE=redis`, replicas sharing Redis, `APP_NAME` and `APP_ENV` share keys and responses.
-Redis keys contain hashes of caller and request identifiers, but cached response bodies can contain sensitive data.
-Protect Redis access accordingly.
+With `CACHE_STORE=redis` or `CACHE_STORE=database`, replicas sharing Redis or PostgreSQL, `APP_NAME` and `APP_ENV` share keys and responses.
+Shared keys contain hashes of caller and request identifiers, but cached response bodies can contain sensitive data.
+Protect Redis and PostgreSQL access accordingly.
 Completed responses expire after `HttpOptions.IdempotencyLifetime` (24 hours by default).
 Replays retain the status, body, content type, `Location` and `Retry-After`, including on errors.
 They carry `Idempotent-Replayed: true` and a fresh request ID.
@@ -146,6 +146,7 @@ Validation failures release the key.
 Abandoned or unfinished claims expire after `HttpOptions.IdempotencyLifetime` so a crashed or interrupted owner does not wedge a key permanently while still guarding against blind immediate retries.
 After an owner failure, reconcile the operation against durable records before retrying.
 For Redis, the key is `http:{environment}:{SHA256(app name)}:claim:{SHA256(scope)}` with uppercase hex hashes.
+For PostgreSQL, claims live in `framework.cache_entries` under scope `http:{environment}:{SHA256(app name)}:claim` with key `{SHA256(scope)}`.
 The scope joins the caller, method plus space plus raw route pattern, and key with newline characters.
 Memory claims disappear on restart.
 Use durable application constraints for effects that must survive lost claims.
@@ -159,7 +160,7 @@ The framework defaults to 300 per minute without runtime configuration, 10 for `
 Counts are per caller: the user ID when signed in, otherwise the client address.
 Responses carry `X-RateLimit-Limit` and `X-RateLimit-Remaining`.
 A 429 response includes `Retry-After` in seconds and `X-RateLimit-Reset` as a Unix timestamp.
-With `CACHE_STORE=redis`, replicas sharing Redis, `APP_NAME` and `APP_ENV` count requests in the same one-minute window.
+With `CACHE_STORE=redis` or `CACHE_STORE=database`, replicas sharing Redis or PostgreSQL, `APP_NAME` and `APP_ENV` count requests in the same one-minute window.
 Other cache settings keep counts in process memory and reset them on restart.
 
 ## Contract
