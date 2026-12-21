@@ -389,7 +389,8 @@
         "dependencies": {
           "Larasharp.Authorization": "[0.1.0, )",
           "Larasharp.Configuration": "[0.1.0, )",
-          "Larasharp.Foundation": "[0.1.0, )"
+          "Larasharp.Foundation": "[0.1.0, )",
+          "Toon.Format": "[1.0.0, )"
         }
       },
       "larasharp.installer": {
@@ -503,6 +504,7 @@
           "Larasharp.Database": "[0.1.0, )",
           "Larasharp.Events": "[0.1.0, )",
           "Larasharp.Filesystem": "[0.1.0, )",
+          "Larasharp.Http": "[0.1.0, )",
           "Larasharp.Mail": "[0.1.0, )",
           "Larasharp.Notifications": "[0.1.0, )",
           "Larasharp.Queue": "[0.1.0, )"
@@ -572,6 +574,12 @@
         "dependencies": {
           "OpenTelemetry": "1.22.0"
         }
+      },
+      "Toon.Format": {
+        "type": "CentralTransitive",
+        "requested": "[1.0.0, )",
+        "resolved": "1.0.0",
+        "contentHash": "LUraK8XwRdDWaRjrlRfqO1eJ2gJPRsgjSNfeFT3gNmfjPSkSJ8PZlWh8ZT2kjPSecYSgkG2+VyHEqokQ4iGQ+A=="
       }
     }
   }

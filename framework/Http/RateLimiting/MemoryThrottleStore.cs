@@ -16,6 +16,7 @@ internal sealed class MemoryThrottleStore(TimeProvider time) : IThrottleStore
         TimeSpan window,
         CancellationToken cancellationToken = default)
     {
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(window, TimeSpan.Zero);
         cancellationToken.ThrowIfCancellationRequested();
         var now = time.GetUtcNow();
         Sweep(now, window);

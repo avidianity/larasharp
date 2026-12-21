@@ -11,7 +11,8 @@ public sealed class FailureMappingTests
     [Theory]
     [InlineData(413, "payload_too_large")]
     [InlineData(418, "bad_request")]
-    [InlineData(504, "server_error")]
+    [InlineData(504, "gateway_timeout")]
+    [InlineData(507, "server_error")]
     public async Task ServerRejectionsKeepStatusAndCause(int status, string code)
     {
         await using var app = TestApi.Create();

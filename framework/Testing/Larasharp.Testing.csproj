@@ -10,6 +10,7 @@
     <ProjectReference Include="../Database/Larasharp.Database.csproj" />
     <ProjectReference Include="../Events/Larasharp.Events.csproj" />
     <ProjectReference Include="../Filesystem/Larasharp.Filesystem.csproj" />
+    <ProjectReference Include="../Http/Larasharp.Http.csproj" />
     <ProjectReference Include="../Mail/Larasharp.Mail.csproj" />
     <ProjectReference Include="../Notifications/Larasharp.Notifications.csproj" />
     <ProjectReference Include="../Queue/Larasharp.Queue.csproj" />

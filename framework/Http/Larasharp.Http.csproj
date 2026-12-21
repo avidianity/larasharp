@@ -6,6 +6,7 @@
     <Description>Controller-first HTTP kernel, error rendering, rate limiting, idempotency, and preflight checks for Larasharp.</Description>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Toon.Format" />
     <ProjectReference Include="../Authorization/Larasharp.Authorization.csproj" />
     <ProjectReference Include="../Configuration/Larasharp.Configuration.csproj" />
     <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />

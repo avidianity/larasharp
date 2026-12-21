@@ -26,6 +26,11 @@ internal sealed class ThrottleMiddleware(
     /// <summary>Fails when a route names a limiter that is not configured.</summary>
     public static void Check(Endpoint endpoint, HttpOptions options)
     {
+        if (endpoint.Metadata.GetMetadata<DisableThrottleAttribute>() is not null)
+        {
+            return;
+        }
+
         var name = endpoint.Metadata.GetMetadata<ThrottleAttribute>()?.Name ?? HttpOptions.DefaultLimiter;
         if (!options.RateLimits.ContainsKey(name))
         {
@@ -35,13 +40,23 @@ internal sealed class ThrottleMiddleware(
 
     public async Task InvokeAsync(HttpContext context, RequestDelegate next)
     {
+        if (context.GetEndpoint()?.Metadata.GetMetadata<DisableThrottleAttribute>() is not null)
+        {
+            await next(context).ConfigureAwait(false);
+            return;
+        }
+
         var name = LimiterName(context);
-        var maximum = options.RateLimits[name];
+        if (!options.RateLimits.TryGetValue(name, out var maximum))
+        {
+            throw new InvalidOperationException($"The rate limiter '{name}' is not configured.");
+        }
+
         var limit = maximum.ToString(CultureInfo.InvariantCulture);
         var (count, resetAt) = await backend.IncrementAsync(name, options.Caller(context), Window, context.RequestAborted)
             .ConfigureAwait(false);
         if (count > maximum)
-            throw Refused(limit, resetAt - clock.GetUtcNow());
+            throw Refused(limit, resetAt, resetAt - clock.GetUtcNow());
 
         var remainingText = (maximum - count).ToString(CultureInfo.InvariantCulture);
         context.Response.Headers[LimitHeader] = limit;
@@ -57,9 +72,9 @@ internal sealed class ThrottleMiddleware(
         await next(context).ConfigureAwait(false);
     }
 
-    private HttpException Refused(string limit, TimeSpan delay)
+    private HttpException Refused(string limit, DateTimeOffset resetAt, TimeSpan delay)
     {
-        var reset = clock.GetUtcNow().ToUnixTimeSeconds() + HttpException.RetrySeconds(delay);
+        var reset = Math.Max(resetAt.ToUnixTimeSeconds(), clock.GetUtcNow().ToUnixTimeSeconds() + 1);
         return HttpException.TooManyRequests(delay,
             [new(LimitHeader, limit), new(RemainingHeader, "0"), new("X-RateLimit-Reset", reset.ToString(CultureInfo.InvariantCulture))]);
     }

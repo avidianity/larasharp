@@ -1,3 +1,4 @@
+using System.Net;
 using System.Reflection;
 using System.Security.Claims;
 
@@ -38,16 +39,25 @@ public sealed class HttpOptions
     };
 
     /// <summary>
+    /// Optional reverse-proxy forwarded headers configuration. When null, forwarded headers are ignored.
+    /// </summary>
+    public Action<ForwardedHeadersOptions>? ForwardedHeaders { get; set; }
+
+    /// <summary>
     /// Returns the key that identifies the caller for rate limits and idempotency keys.
     /// An authenticated user is identified by user ID, an anonymous caller by address.
     /// </summary>
     public Func<HttpContext, string> Caller { get; set; } = DefaultCaller;
 
+    internal static IPAddress? NormalizeIp(IPAddress? address) =>
+        address is { IsIPv4MappedToIPv6: true } ? address.MapToIPv4() : address;
+
     private static string DefaultCaller(HttpContext context)
     {
-        var user = context.User.FindFirstValue(ClaimTypes.NameIdentifier);
+        var user = context.User.FindFirstValue(ClaimTypes.NameIdentifier)
+            ?? context.User.FindFirstValue("sub");
         return user is null
-            ? "anonymous:" + context.Connection.RemoteIpAddress
+            ? "anonymous:" + NormalizeIp(context.Connection.RemoteIpAddress)
             : "user:" + user;
     }
 }

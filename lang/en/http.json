@@ -12,6 +12,7 @@
   "server_error": "Server Error",
   "bad_gateway": "Bad Gateway",
   "service_unavailable": "Service Unavailable",
+  "gateway_timeout": "Gateway Timeout",
   "idempotency_key_reused": "This idempotency key was already used for a different request.",
   "contract_removed": "removed",
   "contract_type_changed": "type or format changed",

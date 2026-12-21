@@ -20,6 +20,7 @@ public static class IdempotencyMiddleware
     public const string KeyReusedCode = "idempotency_key_reused";
     public const string RequiredKey = "http-validation.IdempotencyKeyRequired";
     public const string TooLongKey = "http-validation.IdempotencyKeyTooLong";
+    public const string InvalidKey = "http-validation.IdempotencyKeyInvalid";
 
     internal static async Task InvokeAsync(HttpContext context, RequestDelegate next)
     {
@@ -30,7 +31,8 @@ public static class IdempotencyMiddleware
             return;
         }
 
-        context.Request.EnableBuffering();
+        var maxBytes = context.RequestServices.GetRequiredService<IOptions<HttpOptions>>().Value.MaxRequestBodyBytes;
+        context.Request.EnableBuffering(bufferThreshold: (int)Math.Clamp(maxBytes, 32 * 1024, 128 * 1024));
         var store = context.RequestServices.GetRequiredService<IdempotencyStore>();
         var fingerprint = await FingerprintAsync(context).ConfigureAwait(false);
         context.Request.Body.Position = 0;
@@ -51,14 +53,38 @@ public static class IdempotencyMiddleware
     private static string? ReadKey(HttpContext context, bool required)
     {
         var messages = context.RequestServices.GetRequiredService<MessageCatalog>();
-        var key = context.Request.Headers[Header].ToString();
-        if (key.Length == 0)
+        var values = context.Request.Headers[Header];
+        if (values.Count == 0)
         {
-            return required ? throw Invalid(messages.Get(RequiredKey)) : null;
+            return MissingKey(messages, required);
         }
 
-        return key.Length <= MaxKeyLength ? key : throw Invalid(messages.Format(TooLongKey, ("MaxLength", MaxKeyLength)));
+        if (values.Count > 1)
+        {
+            throw Invalid(messages.Get(InvalidKey));
+        }
+
+        var raw = values[0] ?? string.Empty;
+        if (raw.Length == 0)
+        {
+            return MissingKey(messages, required);
+        }
+
+        if (IsInvalidKey(raw))
+        {
+            throw Invalid(messages.Get(InvalidKey));
+        }
+
+        return raw.Length <= MaxKeyLength
+            ? raw
+            : throw Invalid(messages.Format(TooLongKey, ("MaxLength", MaxKeyLength)));
     }
+
+    private static string? MissingKey(MessageCatalog messages, bool required) =>
+        required ? throw Invalid(messages.Get(RequiredKey)) : null;
+
+    private static bool IsInvalidKey(string raw) =>
+        string.IsNullOrWhiteSpace(raw) || raw.Any(static ch => ch < 0x20 || ch == 0x7F);
 
     private static string Scope(HttpContext context, string key)
     {

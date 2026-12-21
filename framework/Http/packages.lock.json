@@ -2,6 +2,12 @@
   "version": 2,
   "dependencies": {
     "net11.0": {
+      "Toon.Format": {
+        "type": "Direct",
+        "requested": "[1.0.0, )",
+        "resolved": "1.0.0",
+        "contentHash": "LUraK8XwRdDWaRjrlRfqO1eJ2gJPRsgjSNfeFT3gNmfjPSkSJ8PZlWh8ZT2kjPSecYSgkG2+VyHEqokQ4iGQ+A=="
+      },
       "larasharp.authorization": {
         "type": "Project",
         "dependencies": {

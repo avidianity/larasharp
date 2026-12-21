@@ -1,6 +1,7 @@
 using Larasharp.Framework.Authorization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Toon.Format;
 
 namespace Larasharp.Framework.Http.Exceptions;
 
@@ -10,6 +11,7 @@ internal static partial class ErrorTranslation
     public const string InvalidTypeKey = "http-validation.InvalidType";
     public const string UnknownFieldKey = "http-validation.UnknownField";
     public const string InvalidJsonKey = "http-validation.InvalidJson";
+    public const string InvalidToonKey = "http-validation.InvalidToon";
 
     /// <summary>Returns the HTTP error for an exception; anything unknown becomes a 500.</summary>
     public static HttpException Translate(Exception exception, MessageCatalog messages) => exception switch
@@ -18,7 +20,9 @@ internal static partial class ErrorTranslation
         AuthorizationException { Response: var response } =>
             HttpException.Authorization(response.Status ?? StatusCodes.Status403Forbidden, response.Code, response.Message),
         UnauthorizedAccessException denied when Access.IsDenial(denied) => HttpException.Forbidden(),
+        ToonFormatException => Field("body", messages.Get(InvalidToonKey)),
         BadHttpRequestException { InnerException: JsonException json } => Json(json, messages),
+        BadHttpRequestException { InnerException: ToonFormatException } => Field("body", messages.Get(InvalidToonKey)),
         BadHttpRequestException bad => HttpException.FromStatus(bad.StatusCode, bad),
         _ => new HttpException(exception.Message, exception),
     };

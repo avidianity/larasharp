@@ -1,4 +1,7 @@
 using Larasharp.Framework.Foundation.Contracts;
+using Larasharp.Framework.Http.Client;
+using Larasharp.Framework.Http.ContentNegotiation;
+using Larasharp.Framework.Http.Contracts;
 using Larasharp.Framework.Http.Controllers;
 using Larasharp.Framework.Http.Exceptions;
 using Larasharp.Framework.Http.Idempotency;
@@ -33,9 +36,11 @@ public sealed class HttpServiceProvider(Action<HttpOptions>? configure) : IServi
             {
                 options.SuppressMapClientErrors = true;
             });
-        services.AddOptions<MvcOptions>().Configure(options =>
+        services.AddOptions<MvcOptions>().Configure<IOptions<JsonOptions>>((options, json) =>
         {
             options.SuppressImplicitRequiredAttributeForNonNullableReferenceTypes = true;
+            options.InputFormatters.Add(new ToonInputFormatter(json.Value.JsonSerializerOptions));
+            options.OutputFormatters.Add(new ToonOutputFormatter(json.Value.JsonSerializerOptions));
         });
         services.AddOptions<KestrelServerOptions>().Configure<IOptions<HttpOptions>>((kestrel, http) =>
         {
@@ -47,7 +52,10 @@ public sealed class HttpServiceProvider(Action<HttpOptions>? configure) : IServi
         services.AddSingleton<ErrorRenderer>();
         services.AddSingleton<IExceptionHandler>(provider => provider.GetRequiredService<ErrorRenderer>());
         services.AddSingleton<ThrottleMiddleware>();
+        services.AddSingleton<NegotiationMiddleware>();
         services.AddSingleton<IdempotencyStore>();
+        services.AddHttpClient();
+        services.AddSingleton<IHttpClient, LarasharpHttpClient>();
         services.AddHealthChecks();
     }
 

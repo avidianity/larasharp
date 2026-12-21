@@ -15,7 +15,15 @@ public static class ReadinessCheck
         var healthy = report.Status == HealthStatus.Healthy;
         var entries = report.Entries
             .OrderBy(entry => entry.Key, StringComparer.Ordinal)
-            .ToDictionary(entry => entry.Key, entry => entry.Value.Status == HealthStatus.Healthy ? "ok" : "failed", StringComparer.Ordinal);
+            .ToDictionary(
+                entry => entry.Key,
+                entry => entry.Value.Status switch
+                {
+                    HealthStatus.Healthy => "ok",
+                    HealthStatus.Degraded => "degraded",
+                    _ => "failed",
+                },
+                StringComparer.Ordinal);
         return (healthy, new Readiness(healthy ? "ok" : "unavailable", options.BuildVersion, entries));
     }
 

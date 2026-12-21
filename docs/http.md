@@ -33,6 +33,8 @@ internal sealed class ReadItemController : Controller
 ```
 
 The abstract base class applies `[ApiController]` without imposing a URL prefix.
+It exposes `RequestId`, `ClientIp`, `BearerToken`, `AbortIf` and `AbortUnless` helpers on top of `ControllerBase`.
+The same request helpers (`RequestId()`, `ClientIp()`, `BearerToken()`, `ExpectsJson()`) are also available as `HttpContext` extension methods.
 Declare each route and HTTP verb explicitly.
 Use constructor injection for services and `[FromBody]`, `[FromQuery]` or `[FromRoute]` for request models.
 The application discovers concrete controllers in its assembly, including internal controllers.
@@ -46,27 +48,31 @@ Replace the action's 501 placeholder and update its success test together.
 `Application.Create` registers the HTTP providers and builds the pipeline with `UseHttpFramework`.
 Requests pass through these steps in order:
 
-1. `RequestContext` gives the request a new UUID v7 ID and adds `X-Request-Id` and the version header to every response.
-2. The exception handler and status code pages turn every failure into the standard error body.
-3. Routing selects the controller action.
-4. `ThrottleMiddleware` applies the route's named limiter.
-5. `IdempotencyMiddleware` fingerprints opted-in requests and replays matching responses.
-6. MVC binds action arguments and runs the registered validators.
-7. The controller invokes its action and the middleware records the result.
+1. Optional `UseForwardedHeaders` runs first when `HttpOptions.ForwardedHeaders` is configured.
+2. `RequestContext` gives the request a new UUID v7 ID and adds `X-Request-Id`, `X-Content-Type-Options: nosniff` and the version header to every response.
+3. The exception handler and status code pages turn every failure into the standard error body.
+4. `NegotiationMiddleware` negotiates `Accept` between JSON and TOON and transcodes JSON responses when the caller prefers TOON.
+5. Routing selects the controller action.
+6. `ThrottleMiddleware` applies the route's named limiter unless `[DisableThrottle]` is present.
+7. `IdempotencyMiddleware` fingerprints opted-in requests and replays matching responses.
+8. MVC binds action arguments (from JSON or TOON) and runs the registered validators.
+9. The controller invokes its action and the middleware records the result.
 
 Use `bootstrap/Middleware.cs` to register application middleware, including authentication and authorization, between routing and the limiter.
 
 Startup runs `Preflight` before the server listens.
 It rejects routes without a framework controller action, an attribute route and an explicit HTTP method.
-It fails when a message key is missing, a route names an unknown limiter, a body has no validator, or a health check fails.
-Call `ReadinessCheck.ReadyAsync` from a controller to report dependency health if needed.
+It fails when a message key is missing, `HttpOptions` bounds are invalid, a route names an unknown limiter, a body has no validator, or a health check fails.
+Call `ReadinessCheck.ReadyAsync` from a controller to report dependency health (`ok`, `degraded`, or `failed`) if needed.
 `HttpOptions.ShutdownTimeout` sets how long shutdown waits for requests in flight.
 
 ## Errors
 
 Code throws `HttpException`, and only `ErrorRenderer` writes error responses.
-Use the factories: `Unauthenticated`, `Forbidden`, `NotFound`, `Conflict`, `Validation`, `TooManyRequests`, `BadGateway` and `ServiceUnavailable`.
-Any other exception becomes a 500.
+Use the factories: `BadRequest`, `Unauthenticated`, `Forbidden`, `NotFound`, `Conflict`, `Validation`, `TooManyRequests`, `BadGateway`, `ServiceUnavailable` and `GatewayTimeout`.
+`BadRequest`, `Unauthenticated`, `Forbidden`, `NotFound` and `Conflict` accept an optional explicit user-facing message that overrides the default catalog text.
+Any other exception becomes a 500, except client-aborted cancellations which record status 499 without writing a body.
+`HEAD` error responses keep the error status and content type with an empty body.
 
 ```json
 {
@@ -82,8 +88,25 @@ Any other exception becomes a 500.
 
 Unknown routes, wrong methods, oversized bodies and wrong content types use the same shape.
 A 500 says `Server Error`; only the `Development` environment adds `exception`, `file`, `line` and `trace`.
-Every 5xx is logged with route and request ID, and identical errors are logged once per `ErrorReportWindow`.
+Every 5xx is logged with route and request ID, and identical errors are logged once per `ErrorReportWindow` (capped at 4096 tracked fingerprints per window).
 401 and 403 responses increment the `http.server.denials` counter on the `Larasharp.Http` meter.
+
+## Content negotiation and TOON
+
+Responses default to `application/json; charset=utf-8` for `Accept: application/json`, `*/*`, or omitted `Accept` headers.
+When a client or AI agent prefers `text/toon` or `application/toon` in `Accept`, controller results (`ObjectResult`, `IResult` and `TypedResults`) and `ErrorRenderer` responses serialize as `text/toon; charset=utf-8` with `Vary: Accept`.
+Non-JSON responses such as binary file downloads and streams are never transcoded.
+Requests carrying `Content-Type: text/toon` or `application/toon` decode through the same `snake_case`, strict-number, string-enum, `PatchField<T>` and unmapped-member rules as JSON.
+Malformed TOON fails with 422 using the `validation.invalid_toon` message key.
+
+## HTTP client
+
+`HttpServiceProvider` registers `IHttpClient` backed by `IHttpClientFactory` for outbound HTTP calls.
+Chain immutable request builders with `BaseUrl`, `WithHeader`, `WithHeaders`, `WithToken`, `WithBasicAuth`, `WithQuery`, `Accept`, `AcceptJson`, `AcceptToon`, `AsJson`, `AsToon`, `AsForm`, `WithBody`, `WithContent`, `Timeout`, `Retry` and `Throw`.
+Send requests with `GetAsync`, `PostAsync`, `PutAsync`, `PatchAsync`, `DeleteAsync` or `SendAsync`.
+`HttpClientResponse` exposes status flags (`Successful`, `Ok`, `Created`, `NoContent`, `Redirect`, `Failed`, `ClientError`, `ServerError`), `Header`, `Body`, `Bytes`, `Json<T>`, `JsonNode`, `Toon<T>`, `ToonNode`, `Data<T>` (auto-selecting TOON or JSON from `ContentType`) and `Throw`.
+Retries honor `Retry-After` headers (capped at 60 seconds), rebuild request content on each attempt and support custom retry predicates.
+In tests, call `FakeHttpClient.Register(services)` from `Larasharp.Testing` to stub URL patterns (`Respond`, `RespondJson`, `RespondToon`, `RespondText`, `RespondSequence`, `Throw`) and assert recorded traffic (`AssertSent`, `AssertNotSent`, `AssertSentCount`, `AssertNothingSent`).
 
 ## MessageCatalog
 
@@ -143,7 +166,10 @@ Reusing the same key with different input returns 409.
 
 Concurrent duplicates wait up to `HttpOptions.IdempotencyWait` (five seconds by default) before returning 503 with `Retry-After: 1`.
 Timeout or cancellation of a duplicate leaves the owner free to finish.
-Validation failures release the key.
+Validation and authentication failures (401, 403, 415 and 422) release the key so corrected retries can proceed.
+Empty responses such as 204 skip body writes on both capture and replay.
+Replays of TOON framework errors rewrite `request_id` in the TOON payload just like JSON errors.
+`Idempotency-Key` rejects blank values, control characters, duplicate headers and keys longer than 255 characters with 422.
 Abandoned or unfinished claims expire after `HttpOptions.IdempotencyLifetime` so a crashed or interrupted owner does not wedge a key permanently while still guarding against blind immediate retries.
 After an owner failure, reconcile the operation against durable records before retrying.
 For Redis, the key is `http:{environment}:{SHA256(app name)}:claim:{SHA256(scope)}` with uppercase hex hashes.
@@ -155,10 +181,10 @@ Register custom `IThrottleStore` or `IIdempotencyClaimStore` services to replace
 
 ## Rate limits
 
-Every route counts against `api` unless its controller or action declares `[Throttle("name")]`.
+Every route counts against `api` unless its controller or action declares `[Throttle("name")]` or opts out with `[DisableThrottle]`.
 The application uses `RATE_LIMIT_PER_MINUTE` for `api`, initially 60.
 The framework defaults to 300 per minute without runtime configuration, 10 for `sign-in` and 30 for `uploads`.
-Counts are per caller: the user ID when signed in, otherwise the client address.
+Counts are per caller: the user ID (`NameIdentifier` or JWT `sub` claim) when signed in, otherwise the normalized client IP address (unmapping IPv4-mapped IPv6 addresses).
 Responses carry `X-RateLimit-Limit` and `X-RateLimit-Remaining`.
 A 429 response includes `Retry-After` in seconds and `X-RateLimit-Reset` as a Unix timestamp.
 With `CACHE_STORE=redis` or `CACHE_STORE=database`, replicas sharing Redis or PostgreSQL, `APP_NAME` and `APP_ENV` count requests in the same one-minute window.

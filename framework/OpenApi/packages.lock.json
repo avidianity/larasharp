@@ -48,7 +48,8 @@
         "dependencies": {
           "Larasharp.Authorization": "[0.1.0, )",
           "Larasharp.Configuration": "[0.1.0, )",
-          "Larasharp.Foundation": "[0.1.0, )"
+          "Larasharp.Foundation": "[0.1.0, )",
+          "Toon.Format": "[1.0.0, )"
         }
       },
       "larasharp.pagination": {
@@ -74,6 +75,12 @@
         "requested": "[4.2.0, )",
         "resolved": "4.2.0",
         "contentHash": "3j0Vw0f8Hn0NQyXFqbURgNifPXL9hMLrNJ/f7+uOj8LGxlUdNCU5mErPa52UqHn8RocjUvMS/UnakCr4Fk8mMQ=="
+      },
+      "Toon.Format": {
+        "type": "CentralTransitive",
+        "requested": "[1.0.0, )",
+        "resolved": "1.0.0",
+        "contentHash": "LUraK8XwRdDWaRjrlRfqO1eJ2gJPRsgjSNfeFT3gNmfjPSkSJ8PZlWh8ZT2kjPSecYSgkG2+VyHEqokQ4iGQ+A=="
       }
     }
   }

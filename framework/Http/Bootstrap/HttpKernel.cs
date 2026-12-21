@@ -1,5 +1,7 @@
+using Larasharp.Framework.Http.ContentNegotiation;
 using Larasharp.Framework.Http.Exceptions;
 using Larasharp.Framework.Http.Middleware;
+using Microsoft.Extensions.Options;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -15,6 +17,13 @@ public static class HttpKernel
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(routes);
         var renderer = app.Services.GetRequiredService<ErrorRenderer>();
+        if (app.Services.GetRequiredService<IOptions<HttpOptions>>().Value.ForwardedHeaders is { } configureForwarded)
+        {
+            var forwardedOptions = new ForwardedHeadersOptions();
+            configureForwarded(forwardedOptions);
+            app.UseForwardedHeaders(forwardedOptions);
+        }
+
         app.UseMiddleware<RequestContext>();
         configure?.Invoke(app);
         app.UseExceptionHandler(new ExceptionHandlerOptions
@@ -23,6 +32,7 @@ public static class HttpKernel
             SuppressDiagnosticsCallback = static _ => true,
         });
         app.UseStatusCodePages(context => renderer.WriteStatusAsync(context.HttpContext));
+        app.UseMiddleware<NegotiationMiddleware>();
         app.UseRouting();
         middleware?.Invoke(app);
         app.UseMiddleware<ThrottleMiddleware>();

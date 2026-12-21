@@ -88,12 +88,12 @@ public sealed class ReplayTests
         using var client = await app.StartClientAsync();
 
         using var denied = await client.SendJsonAsync(HttpMethod.Post, "/v1/idempotent-denied", "{}", "denied-key");
-        using var deniedReplay = await client.SendJsonAsync(HttpMethod.Post, "/v1/idempotent-denied", "{}", "denied-key");
+        using var deniedRetry = await client.SendJsonAsync(HttpMethod.Post, "/v1/idempotent-denied", "{}", "denied-key");
         Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, deniedReplay.StatusCode);
-        Assert.True(deniedReplay.Headers.Contains(IdempotencyMiddleware.ReplayedHeader));
+        Assert.Equal(HttpStatusCode.Forbidden, deniedRetry.StatusCode);
+        Assert.False(deniedRetry.Headers.Contains(IdempotencyMiddleware.ReplayedHeader));
         Assert.NotEqual(denied.Headers.GetValues(RequestContext.RequestIdHeader).Single(),
-            deniedReplay.Headers.GetValues(RequestContext.RequestIdHeader).Single());
+            deniedRetry.Headers.GetValues(RequestContext.RequestIdHeader).Single());
 
         using var crashed = await client.SendJsonAsync(HttpMethod.Post, "/v1/idempotent-crash", "{}", "crash-key");
         using var crashedReplay = await client.SendJsonAsync(HttpMethod.Post, "/v1/idempotent-crash", "{}", "crash-key");

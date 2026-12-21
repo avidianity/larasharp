@@ -13,9 +13,12 @@ internal sealed partial class ErrorReporter : IDisposable
     /// <summary>The meter that carries HTTP framework metrics.</summary>
     public const string MeterName = "Larasharp.Http";
 
+    internal const int MaxTracked = 4096;
+
     internal int TrackedCount => lastReported.Count;
 
     private readonly ConcurrentDictionary<string, DateTimeOffset> lastReported = new(StringComparer.Ordinal);
+    private readonly Lock insertGate = new();
     private readonly ILogger<ErrorReporter> logger;
     private readonly TimeProvider time;
     private readonly TimeSpan window;
@@ -63,20 +66,58 @@ internal sealed partial class ErrorReporter : IDisposable
     {
         var now = time.GetUtcNow();
         Sweep(now);
-        var reported = false;
-        lastReported.AddOrUpdate(
-            fingerprint,
-            _ =>
+        if (TryRefreshExisting(fingerprint, now, out var reported))
+        {
+            return reported;
+        }
+
+        lock (insertGate)
+        {
+            if (TryRefreshExisting(fingerprint, now, out reported))
+            {
+                return reported;
+            }
+
+            if (AtCapacity(now))
+            {
+                return true;
+            }
+
+            lastReported[fingerprint] = now;
+            return true;
+        }
+    }
+
+    private bool TryRefreshExisting(string fingerprint, DateTimeOffset now, out bool reported)
+    {
+        while (lastReported.TryGetValue(fingerprint, out var last))
+        {
+            if (now - last < window)
+            {
+                reported = false;
+                return true;
+            }
+
+            if (lastReported.TryUpdate(fingerprint, now, last))
             {
                 reported = true;
-                return now;
-            },
-            (_, last) =>
-            {
-                reported = now - last >= window;
-                return reported ? now : last;
-            });
-        return reported;
+                return true;
+            }
+        }
+
+        reported = false;
+        return false;
+    }
+
+    private bool AtCapacity(DateTimeOffset now)
+    {
+        if (lastReported.Count < MaxTracked)
+        {
+            return false;
+        }
+
+        EvictExpired(now);
+        return lastReported.Count >= MaxTracked;
     }
 
     private void Sweep(DateTimeOffset now)
@@ -89,6 +130,11 @@ internal sealed partial class ErrorReporter : IDisposable
             return;
         }
 
+        EvictExpired(now);
+    }
+
+    private void EvictExpired(DateTimeOffset now)
+    {
         foreach (var (key, last) in lastReported)
         {
             if (now - last >= window)

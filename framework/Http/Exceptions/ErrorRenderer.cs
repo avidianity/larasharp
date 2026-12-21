@@ -1,4 +1,6 @@
+using Larasharp.Framework.Http.ContentNegotiation;
 using System.Diagnostics;
+using System.Text;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http.Json;
 using Microsoft.Extensions.Options;
@@ -25,6 +27,7 @@ internal sealed class ErrorRenderer(
 
         if (exception is OperationCanceledException && httpContext.RequestAborted.IsCancellationRequested)
         {
+            httpContext.Response.StatusCode = 499;
             return true;
         }
 
@@ -52,6 +55,11 @@ internal sealed class ErrorRenderer(
     /// <summary>Writes the standard body for an error status that has no body yet, such as an unknown route.</summary>
     public Task WriteStatusAsync(HttpContext context)
     {
+        if (context.Response.HasStarted)
+        {
+            return Task.CompletedTask;
+        }
+
         var status = context.Response.StatusCode;
         reporter.ReportStatus(status);
         var code = ErrorCodes.ForStatus(status);
@@ -96,7 +104,27 @@ internal sealed class ErrorRenderer(
 
     private Task WriteBodyAsync(HttpContext context, int status, ErrorBody body)
     {
+        var format = MediaTypes.Negotiate(context.Request);
         context.Response.StatusCode = status;
+        if (format == ResponseFormat.Toon)
+        {
+            MediaTypes.AppendVaryAccept(context.Response.Headers);
+        }
+
+        if (HttpMethods.IsHead(context.Request.Method))
+        {
+            context.Response.ContentType = format == ResponseFormat.Toon ? MediaTypes.ToonUtf8 : MediaTypes.JsonUtf8;
+            return Task.CompletedTask;
+        }
+
+        if (format == ResponseFormat.Toon)
+        {
+            var bytes = Encoding.UTF8.GetBytes(ToonCodec.Encode(body, json.Value.SerializerOptions));
+            context.Response.ContentType = MediaTypes.ToonUtf8;
+            context.Response.ContentLength = bytes.Length;
+            return context.Response.Body.WriteAsync(bytes, context.RequestAborted).AsTask();
+        }
+
         return context.Response.WriteAsJsonAsync(body, json.Value.SerializerOptions, context.RequestAborted);
     }
 }

@@ -16,6 +16,7 @@ internal static class ErrorCodes
     public const string ServerError = "server_error";
     public const string BadGateway = "bad_gateway";
     public const string ServiceUnavailable = "service_unavailable";
+    public const string GatewayTimeout = "gateway_timeout";
 
     private static readonly Dictionary<int, string> ByStatus = new()
     {
@@ -32,6 +33,7 @@ internal static class ErrorCodes
         [StatusCodes.Status500InternalServerError] = ServerError,
         [StatusCodes.Status502BadGateway] = BadGateway,
         [StatusCodes.Status503ServiceUnavailable] = ServiceUnavailable,
+        [StatusCodes.Status504GatewayTimeout] = GatewayTimeout,
     };
 
     /// <summary>Every code that has a status, for the startup message check.</summary>

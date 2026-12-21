@@ -11,6 +11,9 @@ internal sealed class RequestContext(RequestDelegate next, IOptions<HttpOptions>
     /// <summary>The response header that carries the request ID.</summary>
     public const string RequestIdHeader = "X-Request-Id";
 
+    /// <summary>The response header that prevents MIME-type sniffing.</summary>
+    public const string ContentTypeOptionsHeader = "X-Content-Type-Options";
+
     public Task InvokeAsync(HttpContext context)
     {
         context.TraceIdentifier = Guid.CreateVersion7().ToString();
@@ -20,6 +23,7 @@ internal sealed class RequestContext(RequestDelegate next, IOptions<HttpOptions>
                 var (context, options) = ((HttpContext, HttpOptions))state;
                 context.Response.Headers[RequestIdHeader] = context.TraceIdentifier;
                 context.Response.Headers[options.VersionHeader] = options.BuildVersion;
+                context.Response.Headers[ContentTypeOptionsHeader] = "nosniff";
                 return Task.CompletedTask;
             },
             (context, options.Value));

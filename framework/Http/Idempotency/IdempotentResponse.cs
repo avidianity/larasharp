@@ -1,3 +1,4 @@
+using Larasharp.Framework.Http.ContentNegotiation;
 using Larasharp.Framework.Http.Contracts;
 using Larasharp.Framework.Http.Exceptions;
 using Microsoft.Extensions.Primitives;
@@ -34,7 +35,7 @@ internal static class IdempotentResponse
             catch (Exception error) when (error is not OperationCanceledException and not OutOfMemoryException)
             {
                 var messages = context.RequestServices.GetRequiredService<MessageCatalog>();
-                if (ErrorTranslation.Translate(error, messages).Status == StatusCodes.Status422UnprocessableEntity)
+                if (ShouldReleaseOnError(ErrorTranslation.Translate(error, messages).Status))
                 {
                     await store.ReleaseAsync(owner).ConfigureAwait(false);
                     settled = true;
@@ -50,7 +51,7 @@ internal static class IdempotentResponse
                 context.Response.Body = original;
             }
 
-            if (context.Response.StatusCode == StatusCodes.Status415UnsupportedMediaType)
+            if (ShouldReleaseOnStatus(context.Response.StatusCode))
             {
                 await store.ReleaseAsync(owner).ConfigureAwait(false);
                 settled = true;
@@ -70,7 +71,10 @@ internal static class IdempotentResponse
                 context.Response.Headers.RetryAfter.ToString() is { Length: > 0 } retry ? retry : null);
             await store.CompleteAsync(owner, response).ConfigureAwait(false);
             settled = true;
-            await original.WriteAsync(response.Body, context.RequestAborted).ConfigureAwait(false);
+            if (!response.Body.IsEmpty)
+            {
+                await original.WriteAsync(response.Body, context.RequestAborted).ConfigureAwait(false);
+            }
         }
         finally
         {
@@ -108,14 +112,32 @@ internal static class IdempotentResponse
             context.Response.Headers[ReplayedHeader] = "true";
             if (response.FrameworkError)
             {
+                if (MediaTypes.IsToon(response.ContentType))
+                {
+                    var rewritten = ToonCodec.RewriteRequestId(response.Body, context.TraceIdentifier);
+                    return context.Response.Body.WriteAsync(rewritten, context.RequestAborted).AsTask();
+                }
+
                 var error = JsonNode.Parse(response.Body.Span)!.AsObject();
                 error["request_id"] = context.TraceIdentifier;
                 return JsonSerializer.SerializeAsync(context.Response.Body, error, cancellationToken: context.RequestAborted);
             }
         }
 
-        return context.Response.Body.WriteAsync(response.Body, context.RequestAborted).AsTask();
+        return response.Body.IsEmpty
+            ? Task.CompletedTask
+            : context.Response.Body.WriteAsync(response.Body, context.RequestAborted).AsTask();
     }
+
+    private static bool ShouldReleaseOnError(int status) =>
+        status is StatusCodes.Status401Unauthorized
+            or StatusCodes.Status403Forbidden
+            or StatusCodes.Status422UnprocessableEntity;
+
+    private static bool ShouldReleaseOnStatus(int status) =>
+        status is StatusCodes.Status401Unauthorized
+            or StatusCodes.Status403Forbidden
+            or StatusCodes.Status415UnsupportedMediaType;
 
     private static void RestoreHeaders(IHeaderDictionary headers, Dictionary<string, StringValues> snapshot)
     {

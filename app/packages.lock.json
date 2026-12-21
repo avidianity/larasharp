@@ -219,7 +219,8 @@
         "dependencies": {
           "Larasharp.Authorization": "[0.1.0, )",
           "Larasharp.Configuration": "[0.1.0, )",
-          "Larasharp.Foundation": "[0.1.0, )"
+          "Larasharp.Foundation": "[0.1.0, )",
+          "Toon.Format": "[1.0.0, )"
         }
       },
       "larasharp.logging": {
@@ -403,6 +404,12 @@
           "RESPite": "3.6.0",
           "System.IO.Hashing": "10.0.16"
         }
+      },
+      "Toon.Format": {
+        "type": "CentralTransitive",
+        "requested": "[1.0.0, )",
+        "resolved": "1.0.0",
+        "contentHash": "LUraK8XwRdDWaRjrlRfqO1eJ2gJPRsgjSNfeFT3gNmfjPSkSJ8PZlWh8ZT2kjPSecYSgkG2+VyHEqokQ4iGQ+A=="
       }
     }
   }

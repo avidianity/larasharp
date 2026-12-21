@@ -58,15 +58,21 @@ public sealed class HttpException : Exception
     /// <summary>Extra response headers, such as <c>Retry-After</c>.</summary>
     public IReadOnlyDictionary<string, string> Headers { get; private init; } = new Dictionary<string, string>();
 
-    public static HttpException Unauthenticated() => new(StatusCodes.Status401Unauthorized, ErrorCodes.Unauthenticated);
+    public static HttpException BadRequest(string? message = null, string code = ErrorCodes.BadRequest) =>
+        new(StatusCodes.Status400BadRequest, code) { UserMessage = NormalizeMessage(message) };
 
-    public static HttpException Forbidden() => new(StatusCodes.Status403Forbidden, ErrorCodes.Forbidden);
+    public static HttpException Unauthenticated(string? message = null) =>
+        new(StatusCodes.Status401Unauthorized, ErrorCodes.Unauthenticated) { UserMessage = NormalizeMessage(message) };
 
-    public static HttpException NotFound() => new(StatusCodes.Status404NotFound, ErrorCodes.NotFound);
+    public static HttpException Forbidden(string? message = null) =>
+        new(StatusCodes.Status403Forbidden, ErrorCodes.Forbidden) { UserMessage = NormalizeMessage(message) };
+
+    public static HttpException NotFound(string? message = null) =>
+        new(StatusCodes.Status404NotFound, ErrorCodes.NotFound) { UserMessage = NormalizeMessage(message) };
 
     /// <summary>A conflict with current state. Pass a specific code and message key when clients need to tell conflicts apart.</summary>
-    public static HttpException Conflict(string code = ErrorCodes.Conflict, string? messageKey = null) =>
-        new(StatusCodes.Status409Conflict, code, messageKey);
+    public static HttpException Conflict(string code = ErrorCodes.Conflict, string? messageKey = null, string? message = null) =>
+        new(StatusCodes.Status409Conflict, code, messageKey) { UserMessage = NormalizeMessage(message) };
 
     /// <summary>Failed validation with field errors keyed by JSON path.</summary>
     public static HttpException Validation(IReadOnlyDictionary<string, string[]> errors, string code = ErrorCodes.ValidationFailed) =>
@@ -95,6 +101,10 @@ public sealed class HttpException : Exception
             Headers = retryAfter is { } delay ? RetryAfter(delay) : new Dictionary<string, string>(),
         };
 
+    /// <summary>An upstream service did not respond in time.</summary>
+    public static HttpException GatewayTimeout(Exception? innerException = null) =>
+        new(StatusCodes.Status504GatewayTimeout, ErrorCodes.GatewayTimeout, innerException: innerException);
+
     /// <summary>An error for a status that has no factory, such as 413 from the server.</summary>
     public static HttpException FromStatus(int status, Exception? innerException = null) =>
         new(status, ErrorCodes.ForStatus(status), innerException: innerException);
@@ -105,11 +115,14 @@ public sealed class HttpException : Exception
         var resolvedCode = string.IsNullOrWhiteSpace(code) ? fallbackCode : code;
         return new(status, resolvedCode, ErrorCodes.MessageKey(fallbackCode))
         {
-            UserMessage = string.IsNullOrWhiteSpace(message) ? null : message,
+            UserMessage = NormalizeMessage(message),
         };
     }
 
     internal static int RetrySeconds(TimeSpan delay) => Math.Max(1, (int)Math.Ceiling(delay.TotalSeconds));
+
+    private static string? NormalizeMessage(string? message) =>
+        string.IsNullOrWhiteSpace(message) ? null : message;
 
     private static Dictionary<string, string> RetryAfter(TimeSpan delay) => new(StringComparer.Ordinal)
     {

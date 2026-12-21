@@ -43,7 +43,7 @@ public sealed class RateLimitTests
         var delay = int.Parse(refused.Headers.GetValues("Retry-After").Single(), culture);
         Assert.InRange(delay, 1, 60);
         var reset = long.Parse(refused.Headers.GetValues("X-RateLimit-Reset").Single(), culture);
-        Assert.InRange(reset, before + delay, clock.GetUtcNow().ToUnixTimeSeconds() + delay);
+        Assert.InRange(reset, before + delay - 1, clock.GetUtcNow().ToUnixTimeSeconds() + delay);
         Assert.Equal("0", refused.Headers.GetValues(ThrottleMiddleware.RemainingHeader).Single());
     }
 

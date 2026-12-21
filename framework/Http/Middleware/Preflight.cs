@@ -26,14 +26,14 @@ internal sealed class Preflight(
     [
         .. ErrorCodes.All.Select(ErrorCodes.MessageKey),
         ErrorRenderer.SummaryOneKey, ErrorRenderer.SummaryManyKey,
-        ErrorTranslation.InvalidTypeKey, ErrorTranslation.UnknownFieldKey, ErrorTranslation.InvalidJsonKey,
-        IdempotencyMiddleware.RequiredKey, IdempotencyMiddleware.TooLongKey,
+        ErrorTranslation.InvalidTypeKey, ErrorTranslation.UnknownFieldKey, ErrorTranslation.InvalidJsonKey, ErrorTranslation.InvalidToonKey,
+        IdempotencyMiddleware.RequiredKey, IdempotencyMiddleware.TooLongKey, IdempotencyMiddleware.InvalidKey,
     ];
 
     public async Task StartingAsync(CancellationToken cancellationToken)
     {
         messages.Require(RequiredKeys.Concat(preflightChecks.SelectMany(check => check.RequiredKeys)));
-        ValidateRateLimits(options.Value);
+        ValidateOptions(options.Value);
 
         var routes = Routes ?? throw new InvalidOperationException("The HTTP kernel has not configured routing.");
         foreach (var endpoint in routes.DataSources.SelectMany(source => source.Endpoints))
@@ -67,6 +67,26 @@ internal sealed class Preflight(
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
     public Task StoppedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    private static void ValidateOptions(HttpOptions http)
+    {
+        Require(http.MaxRequestBodyBytes > 0, "HttpOptions.MaxRequestBodyBytes must be greater than zero.");
+        Require(http.IdempotencyLifetime > TimeSpan.Zero, "HttpOptions.IdempotencyLifetime must be greater than zero.");
+        Require(http.IdempotencyWait > TimeSpan.Zero, "HttpOptions.IdempotencyWait must be greater than zero.");
+        Require(http.ShutdownTimeout > TimeSpan.Zero, "HttpOptions.ShutdownTimeout must be greater than zero.");
+        Require(http.ErrorReportWindow >= TimeSpan.Zero, "HttpOptions.ErrorReportWindow must not be negative.");
+        Require(!string.IsNullOrWhiteSpace(http.VersionHeader), "HttpOptions.VersionHeader must not be empty.");
+        Require(http.Caller is not null, "HttpOptions.Caller must not be null.");
+        ValidateRateLimits(http);
+    }
+
+    private static void Require(bool condition, string message)
+    {
+        if (!condition)
+        {
+            throw new InvalidOperationException(message);
+        }
+    }
 
     private static void ValidateRateLimits(HttpOptions http)
     {
