@@ -1,6 +1,7 @@
+using Larasharp.Framework.Notifications;
 using Larasharp.Framework.Notifications.Contracts;
 using Larasharp.Framework.Notifications.Transports;
-using Larasharp.Framework.Notifications;
+using Larasharp.Framework.Queue;
 
 namespace Larasharp.Framework.Testing;
 
@@ -13,33 +14,70 @@ public sealed class NotificationFake : INotificationTransport
     public IReadOnlyList<Delivery> Sent => messages.Sent;
 
     /// <summary>Replaces all registered default and named notification transports with a shared fake.</summary>
-    public static NotificationFake Register(IServiceCollection services)
-    {
-        var fake = new NotificationFake();
-        FakeRegistration.ReplaceService<INotificationTransport>(services, fake, _ => fake);
-        return fake;
-    }
+    public static NotificationFake Register(IServiceCollection services) =>
+        FakeRegistration.RegisterShared<INotificationTransport, NotificationFake>(services, new());
 
+    /// <inheritdoc />
     public Task SendAsync(Delivery delivery, CancellationToken cancellationToken) =>
         messages.SendAsync(delivery, cancellationToken);
 
-    public IReadOnlyList<Delivery> SentTo<T>(Recipient recipient) where T : Notification =>
-        messages.SentTo<T>(recipient);
+    /// <summary>Lists deliveries of one notification type across all recipients.</summary>
+    public IReadOnlyList<Delivery> SentOf<T>(Func<Delivery, bool>? filter = null)
+        where T : Notification
+    {
+        var name = JobRegistry.NameOf(typeof(T));
+        return [.. messages.Sent.Where(delivery => delivery.Notification == name && (filter is null || filter(delivery)))];
+    }
 
-    public void AssertSentTo<T>(Recipient recipient, Func<Delivery, bool>? filter = null) where T : Notification =>
+    /// <summary>Lists deliveries of one notification type sent to a recipient ID.</summary>
+    public IReadOnlyList<Delivery> SentTo<T>(Recipient recipient)
+        where T : Notification
+    {
+        ArgumentNullException.ThrowIfNull(recipient);
+        return messages.SentTo<T>(recipient);
+    }
+
+    /// <summary>Throws unless a matching notification was sent to the recipient.</summary>
+    public void AssertSentTo<T>(Recipient recipient, Func<Delivery, bool>? filter = null)
+        where T : Notification =>
         FakeCheck.That(SentTo<T>(recipient).Any(delivery => filter is null || filter(delivery)),
             $"Expected {typeof(T).Name} for {recipient}.");
 
-    public void AssertNotSentTo<T>(Recipient recipient, Func<Delivery, bool>? filter = null) where T : Notification =>
+    /// <summary>Throws if a matching notification was sent to the recipient.</summary>
+    public void AssertNotSentTo<T>(Recipient recipient, Func<Delivery, bool>? filter = null)
+        where T : Notification =>
         FakeCheck.That(!SentTo<T>(recipient).Any(delivery => filter is null || filter(delivery)),
             $"Unexpected {typeof(T).Name} for {recipient}.");
 
-    public void AssertSentTimes<T>(Recipient recipient, int times, Func<Delivery, bool>? filter = null) where T : Notification
+    /// <summary>Throws if a matching notification was sent to any recipient.</summary>
+    public void AssertNotSent<T>(Func<Delivery, bool>? filter = null)
+        where T : Notification =>
+        FakeCheck.That(SentOf<T>(filter).Count == 0, $"Unexpected {typeof(T).Name} delivery.");
+
+    /// <summary>Throws unless matching notifications were sent to the recipient the exact number of times.</summary>
+    public void AssertSentTimes<T>(Recipient recipient, int times, Func<Delivery, bool>? filter = null)
+        where T : Notification
     {
         var count = SentTo<T>(recipient).Count(delivery => filter is null || filter(delivery));
         FakeCheck.That(count == times, $"Expected {times} {typeof(T).Name} delivery(s) for {recipient}, found {count}.");
     }
 
+    /// <summary>Throws unless matching notifications were sent across all recipients the exact number of times.</summary>
+    public void AssertSentTimes<T>(int times, Func<Delivery, bool>? filter = null)
+        where T : Notification
+    {
+        var count = SentOf<T>(filter).Count;
+        FakeCheck.That(count == times, $"Expected {times} {typeof(T).Name} delivery(s), found {count}.");
+    }
+
+    /// <summary>Throws unless the exact total number of deliveries were captured.</summary>
+    public void AssertCount(int expected)
+    {
+        var actual = messages.Sent.Count;
+        FakeCheck.That(actual == expected, $"Expected {expected} notification delivery(s), found {actual}.");
+    }
+
+    /// <summary>Throws if any notification was delivered.</summary>
     public void AssertNothingSent() =>
         FakeCheck.That(messages.Sent.Count == 0, "Expected no notifications.");
 }

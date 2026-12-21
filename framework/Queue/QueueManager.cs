@@ -34,7 +34,7 @@ public sealed class QueueManager
     public IFailedJobStore Failed => Runtime.Failed;
 
     /// <summary>Gets the batch store, if configured.</summary>
-    public DatabaseBatchStore? Batches => Runtime.Batches;
+    public IBatchStore? Batches => Runtime.Batches;
 
     internal JobRuntime Runtime { get; }
 
@@ -301,12 +301,15 @@ public sealed class QueueManager
             && Runtime.Atomics is DatabaseAtomicStore locks && ReferenceEquals(driver.DataSource, locks.DataSource)
             && ReferenceEquals(driver.DataSource, DatabaseTransaction.Current?.DataSource));
 
-    private static Task PublishBatchAsync(DatabaseBatchStore store, QueueConnection connection, DispatchOptions options,
+    private static Task PublishBatchAsync(IBatchStore store, QueueConnection connection, DispatchOptions options,
         Func<DispatchOptions, CancellationToken, Task> publish, CancellationToken cancellationToken)
     {
-        var sameSource = connection.Driver is DatabaseQueueDriver driver && ReferenceEquals(driver.DataSource, store.DataSource);
+        var dbStore = store as DatabaseBatchStore;
+        var sameSource = dbStore is not null && connection.Driver is DatabaseQueueDriver driver
+            && ReferenceEquals(driver.DataSource, dbStore.DataSource);
         if (DatabaseTransaction.Current is { } transaction
-            && (Defers(transaction, connection, options) || !ReferenceEquals(transaction.DataSource, store.DataSource)))
+            && (Defers(transaction, connection, options)
+                || (dbStore is not null && !ReferenceEquals(transaction.DataSource, dbStore.DataSource))))
         {
             transaction.AfterCommit(token => sameSource
                 ? PublishTransactionAsync(token)
@@ -316,7 +319,7 @@ public sealed class QueueManager
         return sameSource ? PublishTransactionAsync(cancellationToken) : publish(options, cancellationToken);
 
         Task PublishTransactionAsync(CancellationToken token) =>
-            DatabaseTransaction.RunAsync(store.DataSource, _ => publish(options with { AfterCommit = false }, token), token);
+            DatabaseTransaction.RunAsync(dbStore!.DataSource, _ => publish(options with { AfterCommit = false }, token), token);
     }
 
     internal JobPayload? Callback(Job? job, QueueConnection connection, string? queue) =>

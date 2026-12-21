@@ -33,4 +33,19 @@ public sealed class MemoryStorage : IFilesystemDriver
         cancellationToken.ThrowIfCancellationRequested();
         return Task.FromResult(files.TryRemove(path, out _));
     }
+
+    internal IReadOnlyList<string> Paths => [.. files.Keys.Order(StringComparer.Ordinal)];
+
+    internal bool TryGet(string path, out byte[] content, out Visibility visibility)
+    {
+        if (files.TryGetValue(path, out var entry))
+        {
+            content = entry.Content;
+            visibility = entry.Access;
+            return true;
+        }
+        content = [];
+        visibility = Visibility.Private;
+        return false;
+    }
 }

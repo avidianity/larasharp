@@ -92,7 +92,7 @@ The original job keeps its lock.
 Laravel's batch callbacks are closures; here `Then`, `Catch` and `Finally` are jobs dispatched to the batch's connection.
 A failure cancels the batch unless `AllowFailures` is set.
 Jobs check `context.BatchCancelledAsync` to stop early.
-Batches need a `DatabaseBatchStore`.
+Batches need an `IBatchStore` (`DatabaseBatchStore` in production or `QueueFake` in tests).
 Chains and batches require at least one job.
 The queue validates every job before publishing the first.
 When the PostgreSQL queue and batch store share a data source, the batch and its jobs commit together.
@@ -192,7 +192,7 @@ Laravel marks queued listeners with the `ShouldQueue` interface.
 .NET analyzers reject empty marker interfaces, so this is an attribute.
 
 Listeners and transports come from the queue's `IServiceProvider` when registered there, otherwise from a parameterless constructor.
-Tests use `EventFake` with `AssertDispatched`, `AssertDispatchedTimes`, `AssertNotDispatched` and `AssertNothingDispatched`.
+Tests use `EventFake` with `AssertDispatched`, `AssertDispatchedTimes`, `AssertDispatchedCount`, `AssertNotDispatched`, and `AssertNothingDispatched`.
 Use `EventFake.Only`, `EventFake.Except` or `EventFake.Register` to intercept selected events while forwarding the rest to the real dispatcher.
 
 ## Notifications
@@ -217,8 +217,9 @@ Use `MAIL_MAILER=array` or a fake to prevent real mail delivery in tests.
 Use `ArrayMailTransport.Sent` to inspect email and `ArrayTransport.SentTo<T>(recipient)` to inspect notifications.
 Call `MailFake.Register(services)` after registering transports to intercept both default and named mailers.
 Use [delivery checks](delivery-checks.md) to verify queued intent separately from transport delivery and enforce channel preferences at execution time.
-Call `AssertSentTo(address)` or `AssertNothingSent()` on the fake.
-To intercept notifications before mail delivery, register a singleton `NotificationFake` as `INotificationTransport`.
+Call `AssertSent`, `AssertNotSent`, `AssertSentVia`, `AssertSentTo`, `AssertNotSentTo`, `AssertSentTimes`, or `AssertNothingSent` on the mail fake.
+To intercept notifications before mail delivery, call `NotificationFake.Register(services)` after registering transports.
+To record pushed jobs, chains, and batches without executing workers or requiring PostgreSQL, call `QueueFake.Register(services)`.
 Run the worker or use the sync queue before calling `AssertSentTo<T>(recipient)`.
 
 ## Command handlers

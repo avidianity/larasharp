@@ -22,6 +22,7 @@ public sealed class DatabaseTestingHelpersTests
         await using var managerLifetime = manager.ConfigureAwait(true);
 
         using var recorder = new DatabaseQueryRecorder(manager);
+        recorder.AssertNoQueries();
         var db = manager.Connection();
         await db.ExecuteAsync($"insert into orders values ({1})", Token).ConfigureAwait(true);
         await db.ScalarAsync<int>($"select {1}", Token).ConfigureAwait(true);
@@ -32,8 +33,11 @@ public sealed class DatabaseTestingHelpersTests
         recorder.AssertQueryCount(2);
         recorder.AssertNoFailures();
         recorder.AssertExecuted("insert into orders");
+        recorder.AssertNotExecuted("delete from orders");
+        Assert.Throws<InvalidOperationException>(recorder.AssertNoQueries);
         Assert.Throws<InvalidOperationException>(() => recorder.AssertQueryCount(1));
         Assert.Throws<InvalidOperationException>(() => recorder.AssertExecuted("delete from orders"));
+        Assert.Throws<InvalidOperationException>(() => recorder.AssertNotExecuted("insert into orders"));
 
         source.FailureProvider = _ => new IOException("disk full");
         await Assert.ThrowsAsync<IOException>(() => db.ScalarAsync<int>($"select {2}", Token)).ConfigureAwait(true);

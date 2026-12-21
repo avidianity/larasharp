@@ -1,5 +1,4 @@
 using Larasharp.Framework.Queue.Contracts;
-using Larasharp.Framework.Queue.Batches;
 using Larasharp.Framework.Queue.Failures;
 using Larasharp.Framework.Support;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -31,7 +30,7 @@ public sealed record QueueSetup
     public IFailedJobStore Failed { get; init; } = new NullFailedJobStore();
 
     /// <summary>Gets the batch store, required for batches.</summary>
-    public DatabaseBatchStore? Batches { get; init; }
+    public IBatchStore? Batches { get; init; }
 
     /// <summary>Gets the services handed to jobs and listeners.</summary>
     public IServiceProvider? Services { get; init; }

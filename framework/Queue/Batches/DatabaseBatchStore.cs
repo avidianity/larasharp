@@ -1,4 +1,5 @@
 using Larasharp.Framework.Database;
+using Larasharp.Framework.Queue.Contracts;
 using System.Data.Common;
 using System.Text.Json;
 using Npgsql;
@@ -8,7 +9,7 @@ namespace Larasharp.Framework.Queue.Batches;
 /// <summary>Stores batches in the PostgreSQL <c>job_batches</c> table.</summary>
 /// <param name="dataSource">The database.</param>
 /// <param name="time">The clock.</param>
-public sealed class DatabaseBatchStore(NpgsqlDataSource dataSource, TimeProvider time)
+public sealed class DatabaseBatchStore(NpgsqlDataSource dataSource, TimeProvider time) : IBatchStore
 {
     internal NpgsqlDataSource DataSource => dataSource;
 
@@ -34,14 +35,14 @@ public sealed class DatabaseBatchStore(NpgsqlDataSource dataSource, TimeProvider
     public Task<int> PruneAsync(DateTimeOffset before, CancellationToken cancellationToken) =>
         QueueSql.ExecuteAsync(dataSource, "batch_prune", cancellationToken, before);
 
-    internal Task CreateAsync(Guid id, string name, int total, BatchOptions options, CancellationToken cancellationToken) =>
+    Task IBatchStore.CreateAsync(Guid id, string name, int total, BatchOptions options, CancellationToken cancellationToken) =>
         QueueSql.ExecuteAsync(dataSource, "batch_insert", cancellationToken, id, name, total,
             JsonSerializer.Serialize(options, PayloadJson.Options), time.GetUtcNow());
 
-    internal Task<BatchCounts?> RecordSuccessAsync(Guid id, Guid jobId, CancellationToken cancellationToken) =>
+    Task<BatchCounts?> IBatchStore.RecordSuccessAsync(Guid id, Guid jobId, CancellationToken cancellationToken) =>
         RecordTransitionAsync(id, "batch_success", cancellationToken, id, jobId, time.GetUtcNow());
 
-    internal Task<BatchCounts?> RecordFailureAsync(Guid id, Guid jobId, bool cancel, CancellationToken cancellationToken) =>
+    Task<BatchCounts?> IBatchStore.RecordFailureAsync(Guid id, Guid jobId, bool cancel, CancellationToken cancellationToken) =>
         RecordTransitionAsync(id, "batch_failure", cancellationToken, id, jobId, cancel, time.GetUtcNow());
 
     private async Task<BatchCounts?> RecordTransitionAsync(

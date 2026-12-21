@@ -32,6 +32,9 @@ public sealed class QueueServiceProvider : IServiceProviderModule
         return Task.CompletedTask;
     }
 
+    internal static string DefaultConnection(IServiceProvider provider) =>
+        provider.GetService<ApplicationOptions>()?.Queue.Connection ?? "sync";
+
     private static QueueSetup CreateQueueSetup(IServiceProvider provider)
     {
         var options = provider.GetRequiredService<ApplicationOptions>();

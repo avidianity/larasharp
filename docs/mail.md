@@ -55,7 +55,7 @@ Selecting the array notification transport alone does not prevent external mail 
 
 Call `var fake = MailFake.Register(services);` after registering all transports and before building the service provider.
 This replaces the default mailer and every registered named mailer, including custom transports.
-Inspect `fake.Sent` for all messages, `fake.SentVia("smtp")` for explicit sends through the named transport, or use `AssertSentTo`, `AssertNotSentTo`, `AssertSentTimes` and `AssertNothingSent`.
+Inspect `fake.Sent` for all messages, `fake.SentVia("smtp")` for explicit sends through the named transport, or use `AssertSent`, `AssertNotSent`, `AssertSentVia`, `AssertSentTo`, `AssertNotSentTo`, `AssertSentTimes`, and `AssertNothingSent`.
 Registering only an unkeyed `IMailTransport` leaves named mailers live.
 
 ## Submission events

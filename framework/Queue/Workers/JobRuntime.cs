@@ -1,5 +1,4 @@
 using Larasharp.Framework.Queue.Contracts;
-using Larasharp.Framework.Queue.Batches;
 
 namespace Larasharp.Framework.Queue.Workers;
 
@@ -13,7 +12,7 @@ internal sealed class JobRuntime(QueueSetup setup)
 
     public IFailedJobStore Failed => setup.Failed;
 
-    public DatabaseBatchStore? Batches => setup.Batches;
+    public IBatchStore? Batches => setup.Batches;
 
     public IServiceProvider? Services => setup.Services;
 

@@ -1,6 +1,9 @@
 using Larasharp.Framework.Events.Contracts;
+using Larasharp.Framework.Mail;
+using Larasharp.Framework.Notifications;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Testing;
+using Larasharp.Tests.Support.Notifications;
 using Xunit;
 
 namespace Larasharp.Tests.Unit.Testing;
@@ -17,6 +20,25 @@ public sealed class FakeTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => fake.DispatchAsync(new SampleEvent(), Token));
         await fake.DispatchAsync(new OtherEvent(), Token);
         fake.AssertDispatched<OtherEvent>();
+        fake.AssertDispatchedCount(1);
+        Assert.Throws<InvalidOperationException>(() => fake.AssertDispatchedCount(2));
+    }
+
+    [Fact]
+    public async Task EventFakeRegisterWorksWithoutEventServiceProviderWhenFakingAllEvents()
+    {
+        var services = new ServiceCollection();
+        var fake = EventFake.Register(services);
+        await using var root = services.BuildServiceProvider(validateScopes: true);
+        using var scope = root.CreateScope();
+        var dispatcher = scope.ServiceProvider.GetRequiredService<IEventDispatcher>();
+
+        await dispatcher.DispatchAsync(new SampleEvent(), Token);
+        fake.AssertDispatched<SampleEvent>();
+        fake.AssertDispatchedCount(1);
+
+        fake.Except(typeof(OtherEvent));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => dispatcher.DispatchAsync(new OtherEvent(), Token));
     }
 
     [Fact]
@@ -39,6 +61,71 @@ public sealed class FakeTests
         await cancelled.CancelAsync();
         await Assert.ThrowsAsync<OperationCanceledException>(() => fake.DispatchAsync(new SampleEvent(), cancelled.Token));
         fake.AssertNothingDispatched();
+    }
+
+    [Fact]
+    public async Task MailFakeSupportsSentNotSentAndSentViaAssertions()
+    {
+        var services = JobProviderTests.Services();
+        var fake = MailFake.Register(services);
+        await using var root = services.BuildServiceProvider(validateScopes: true);
+
+        fake.AssertNotSent();
+        Assert.Throws<InvalidOperationException>(() => fake.AssertSent());
+
+        var welcome = new Email("user@example.test", "Welcome", "Hello");
+        await root.GetRequiredKeyedService<Framework.Mail.Contracts.IMailTransport>("smtp").SendAsync(welcome, Token);
+
+        fake.AssertSent();
+        fake.AssertSent(mail => mail.Subject == "Welcome");
+        fake.AssertNotSent(mail => mail.Subject == "Other");
+        fake.AssertSentVia("smtp");
+        fake.AssertSentVia("smtp", mail => mail.To == "user@example.test");
+
+        Action[] invalidAssertions =
+        [
+            () => fake.AssertNotSent(),
+            () => fake.AssertSent(mail => mail.Subject == "Other"),
+            () => fake.AssertSentVia("log"),
+        ];
+        foreach (var check in invalidAssertions)
+            Assert.Throws<InvalidOperationException>(check);
+
+        Action[] invalidArguments =
+        [
+            () => _ = fake.SentVia("  "),
+            () => fake.AssertSentTo("  "),
+            () => fake.AssertNotSentTo("  "),
+        ];
+        foreach (var check in invalidArguments)
+            Assert.Throws<ArgumentException>(check);
+    }
+
+    [Fact]
+    public async Task NotificationFakeSupportsTypedCrossRecipientAndCountAssertions()
+    {
+        var fake = new NotificationFake();
+        var alice = new Recipient("alice") { Email = "alice@example.test" };
+        var bob = new Recipient("bob") { Email = "bob@example.test" };
+        var deliveryA = new Delivery(JobRegistry.NameOf(typeof(InvoiceReady)), Notification.Mail, alice, alice.Email!, "Sub", "Body");
+        var deliveryB = new Delivery(JobRegistry.NameOf(typeof(InvoiceReady)), Notification.Text, bob, "+15550100", "", "Body");
+
+        fake.AssertCount(0);
+        fake.AssertNotSent<InvoiceReady>();
+        Assert.Throws<ArgumentNullException>(() => fake.SentTo<InvoiceReady>(null!));
+
+        await fake.SendAsync(deliveryA, Token);
+        await fake.SendAsync(deliveryB, Token);
+
+        Assert.Equal(2, fake.SentOf<InvoiceReady>().Count);
+        fake.AssertCount(2);
+        fake.AssertSentTimes<InvoiceReady>(2);
+        fake.AssertSentTimes<InvoiceReady>(1, item => item.Channel == Notification.Mail);
+        fake.AssertNotSent<InvoiceReady>(item => item.Channel == Notification.Database);
+
+        Assert.Throws<InvalidOperationException>(() => fake.AssertCount(1));
+        Assert.Throws<InvalidOperationException>(() => fake.AssertSentTimes<InvoiceReady>(3));
+        Assert.Throws<InvalidOperationException>(() => fake.AssertNotSent<InvoiceReady>());
     }
 
     [Fact]

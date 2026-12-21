@@ -20,16 +20,18 @@ Without a registration, workers deliver all requested channels.
 
 ## Testing queued notifications
 
-Use `QueueFake` as the queue driver and `NotificationFake` as the notification transport.
+Call `QueueFake.Register(services)` to replace queue connections and batch storage in DI, and `NotificationFake.Register(services)` to replace default and named notification transports.
 After requesting an invoice notification, check each queued channel separately.
 
 ```csharp
 queue.AssertNotificationQueued<InvoiceReady>(buyer, Notification.Mail);
 queue.AssertNotificationQueued<InvoiceReady>(buyer, Notification.Text);
+queue.AssertNotificationNotQueued<InvoiceReady>(buyer, Notification.Database);
 notifications.AssertNothingSent();
 ```
 
-The fake driver records jobs without executing them.
-Use `notifications.SentTo<InvoiceReady>(buyer)` to check rendered deliveries after workers execute.
+The fake driver records jobs, chains, and batches without executing them.
+Use `QueueFake` assertions such as `AssertPushed`, `AssertPushedTimes`, `AssertNotPushed`, `AssertPushedOn`, `AssertPushedOnConnection`, `AssertPushedDelayed`, `AssertChained`, `AssertPushedWithChain`, `AssertPushedWithoutChain`, `AssertBatched`, `AssertBatchCount`, and `AssertNothingBatched`.
+Use `notifications.SentTo<InvoiceReady>(buyer)`, `SentOf<InvoiceReady>()`, `AssertSentTo`, `AssertNotSentTo`, `AssertNotSent`, `AssertSentTimes`, `AssertCount`, and `AssertNothingSent` to check rendered deliveries after workers execute.
 Both fakes match recipients by `Recipient.Id` even when contact details or time zones change.
 Check `Delivery.Route` separately to verify the address used for delivery.

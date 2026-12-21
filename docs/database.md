@@ -87,7 +87,7 @@ Subscribe to `IDatabaseManager.Listen(Action<QueryExecuted>)` or `WhenQueryingFo
 
 In tests (`Larasharp.Testing`):
 
-- `DatabaseQueryRecorder` records executed queries and provides `AssertQueryCount`, `AssertNoFailures`, and `AssertExecuted`.
+- `DatabaseQueryRecorder` records executed queries and provides `AssertQueryCount`, `AssertNoQueries`, `AssertNoFailures`, `AssertExecuted`, and `AssertNotExecuted`.
 - `SqlSchemaVerifier.VerifyAsync(connection, query, expectedColumns)` runs `CommandBehavior.SchemaOnly` (`Parse` + `Describe`) against a migrated test database to verify column names and CLR types without executing rows.
 
 Set `TEST_DATABASE_URL` to a disposable PostgreSQL 19 maintenance database (`CREATEDB` privilege) to run integration tests.

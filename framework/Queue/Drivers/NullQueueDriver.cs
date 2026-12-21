@@ -21,8 +21,8 @@ public class NullQueueDriver : IQueueDriver
     public Task ReleaseAsync(ReservedJob job, DateTimeOffset availableAt, CancellationToken cancellationToken) => Task.CompletedTask;
 
     /// <inheritdoc />
-    public Task<long> SizeAsync(string queue, CancellationToken cancellationToken) => Task.FromResult(0L);
+    public virtual Task<long> SizeAsync(string queue, CancellationToken cancellationToken) => Task.FromResult(0L);
 
     /// <inheritdoc />
-    public Task ClearAsync(string queue, CancellationToken cancellationToken) => Task.CompletedTask;
+    public virtual Task ClearAsync(string queue, CancellationToken cancellationToken) => Task.CompletedTask;
 }

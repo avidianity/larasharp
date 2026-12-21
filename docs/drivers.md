@@ -115,10 +115,11 @@ Drivers without a probe pass readiness after successful resolution and initializ
 
 ## Fakes
 
-Register `CacheFake` or `FilesystemFake` under the configured name, then resolve the same keyed instance for assertions.
-`CacheFake.AssertPut(key, value)` checks write history, even after expiry or removal.
-Use `AssertForgotten(key)` for forget requests and `AssertNothingPut()` for absence of puts.
-`FilesystemFake.AssertExistsAsync(path)` and `AssertMissingAsync(path)` check current file state.
+Call `CacheFake.Register(services)` or `FilesystemFake.Register(services)` after driver registration to replace all default and named drivers with an in-memory fake, or pass a store or disk name (`CacheFake.Register(services, "redis")`, `FilesystemFake.Register(services, "uploads")`) to fake one driver.
+`CacheFake` records full operation history (`Operations`) across puts, adds, increments, forgets, clears, and locks, even after expiry or removal.
+Use `AssertPut`, `AssertPutTimes`, `AssertNotPut`, `AssertAdded`, `AssertNotAdded`, `AssertIncremented`, `AssertForgotten`, `AssertNotForgotten`, `AssertCleared`, `AssertLocked`, `AssertLockReleased`, and `AssertNothingPut`.
+Call `fake.Scoped(segment)` to narrow assertions to a nested `CacheStore.Scoped(segment)` scope while keeping the parent fake's full history.
+`FilesystemFake` provides `Files`, `AssertExistsAsync` (presence, UTF-8 text, or bytes), `AssertVisibilityAsync`, `AssertMissingAsync`, `AssertDirectoryEmpty`, `AssertEmpty`, and `AssertCount`.
 
 ## Contract tests
 

@@ -64,7 +64,7 @@ public sealed class EventFake : IEventDispatcher
         var existing = services.Where(item => item.ServiceType == typeof(IEventDispatcher) && !item.IsKeyedService).ToArray();
         foreach (var item in existing)
             services.Remove(item);
-        services.AddScoped<IEventDispatcher>(provider => new Scoped(fake, provider.GetRequiredService<EventDispatcher>()));
+        services.AddScoped<IEventDispatcher>(provider => new Scoped(fake, provider.GetService<EventDispatcher>()));
         return fake;
     }
 
@@ -125,6 +125,16 @@ public sealed class EventFake : IEventDispatcher
     public void AssertNotDispatched<T>(Func<T, bool>? filter = null) =>
         FakeCheck.That(Dispatched(filter).Count == 0, $"Unexpected {typeof(T).Name} was dispatched.");
 
+    /// <summary>Throws unless the exact total number of events were recorded by the fake.</summary>
+    /// <param name="count">The expected total event count.</param>
+    public void AssertDispatchedCount(int count)
+    {
+        int actual;
+        lock (gate)
+            actual = dispatched.Count;
+        FakeCheck.That(actual == count, $"Expected {count} event(s), found {actual}.");
+    }
+
     /// <summary>Throws if any event was recorded by the fake.</summary>
     public void AssertNothingDispatched()
     {
@@ -149,8 +159,9 @@ public sealed class EventFake : IEventDispatcher
         cancellationToken.ThrowIfCancellationRequested();
         if (concrete.IsDefined(typeof(AfterCommitAttribute), true) && DatabaseTransaction.Current is { } transaction)
         {
-            transaction.AfterCommit(_ =>
+            transaction.AfterCommit(token =>
             {
+                token.ThrowIfCancellationRequested();
                 Record(value);
                 return Task.CompletedTask;
             });
@@ -183,7 +194,7 @@ public sealed class EventFake : IEventDispatcher
             throw new ArgumentException("Event types must not contain null elements.", paramName);
     }
 
-    private sealed class Scoped(EventFake fake, IEventDispatcher inner) : IEventDispatcher
+    private sealed class Scoped(EventFake fake, IEventDispatcher? inner) : IEventDispatcher
     {
         public Task DispatchAsync(object value, CancellationToken cancellationToken) =>
             fake.DispatchCoreAsync(value, inner, cancellationToken);
