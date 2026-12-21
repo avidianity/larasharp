@@ -29,7 +29,10 @@ internal sealed class ControllerValidation(IServiceProvider services) : IActionM
             if (entry.Errors[0].Exception is JsonException json)
                 throw ErrorTranslation.Json(json, messages);
 
-            var field = JsonNamingPolicy.SnakeCaseLower.ConvertName(ErrorTranslation.FieldKey(key));
+            var keyPath = ErrorTranslation.FieldKey(key);
+            var field = keyPath.Length == 0
+                ? string.Empty
+                : string.Join('.', keyPath.Split('.').Select(JsonNamingPolicy.SnakeCaseLower.ConvertName));
             if (field.Length == 0)
                 errors["body"] = [messages.Get(ErrorTranslation.InvalidJsonKey)];
             else

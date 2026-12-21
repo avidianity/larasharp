@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Linq.Expressions;
 using System.Reflection;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using FluentValidation;
 using FluentValidation.Resources;
 
@@ -15,21 +16,40 @@ namespace Larasharp.Framework.Validation;
 internal static class ValidationSetup
 {
     private static readonly Lock Gate = new();
-    private static bool initialized;
+    private static readonly AsyncLocal<MessageCatalog?> Scoped = new();
+    private static MessageLanguage? language;
 
     public static void Apply(MessageCatalog messages)
     {
+        ArgumentNullException.ThrowIfNull(messages);
         lock (Gate)
         {
-            if (initialized)
+            if (language is not null)
+            {
+                language.Update(messages);
                 return;
-            ValidatorOptions.Global.LanguageManager = new MessageLanguage(messages);
+            }
+
+            language = new MessageLanguage(messages);
+            ValidatorOptions.Global.LanguageManager = language;
             ValidatorOptions.Global.PropertyNameResolver = (_, member, expression) => FieldName(member, expression);
             ValidatorOptions.Global.DisplayNameResolver = (_, member, expression) =>
                 FieldName(member, expression)?.Replace('_', ' ');
-            initialized = true;
         }
     }
+
+    public static IDisposable UseCatalog(MessageCatalog messages)
+    {
+        ArgumentNullException.ThrowIfNull(messages);
+        var previous = Scoped.Value;
+        Scoped.Value = messages;
+        return new CatalogScope(previous);
+    }
+
+    /// <summary>Returns the JSON property name for a member, honoring <see cref="JsonPropertyNameAttribute"/> before snake_case conversion.</summary>
+    public static string MemberJsonName(MemberInfo member) =>
+        member.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name
+        ?? JsonNamingPolicy.SnakeCaseLower.ConvertName(member.Name);
 
     /// <summary>Returns the JSON path of a rule's member, skipping the <c>Value</c> of an <see cref="PatchField{T}"/> or <see cref="Nullable{T}"/>.</summary>
     public static string? FieldName(MemberInfo? member, LambdaExpression? expression)
@@ -40,14 +60,14 @@ internal static class ValidationSetup
         {
             if (!IsWrapperValue(current.Member))
             {
-                names.Insert(0, JsonNamingPolicy.SnakeCaseLower.ConvertName(current.Member.Name));
+                names.Insert(0, MemberJsonName(current.Member));
             }
 
             current = UnwrapMember(current.Expression);
         }
 
         return names.Count > 0 ? string.Join('.', names)
-            : member is null ? null : JsonNamingPolicy.SnakeCaseLower.ConvertName(member.Name);
+            : member is null ? null : MemberJsonName(member);
     }
 
     private static MemberExpression? UnwrapMember(Expression? expression)
@@ -68,10 +88,20 @@ internal static class ValidationSetup
 
     private sealed class MessageLanguage(MessageCatalog messages) : ILanguageManager
     {
+        private volatile MessageCatalog current = messages;
+
         public bool Enabled { get; set; } = true;
 
         public CultureInfo? Culture { get; set; } = CultureInfo.GetCultureInfo("en");
 
-        public string GetString(string key, CultureInfo? culture = null) => messages.Get("http-validation." + key);
+        public void Update(MessageCatalog catalog) => current = catalog;
+
+        public string GetString(string key, CultureInfo? culture = null) =>
+            (Scoped.Value ?? current).Get("http-validation." + key);
+    }
+
+    private sealed class CatalogScope(MessageCatalog? previous) : IDisposable
+    {
+        public void Dispose() => Scoped.Value = previous;
     }
 }

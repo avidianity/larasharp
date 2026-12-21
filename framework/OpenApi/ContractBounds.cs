@@ -8,7 +8,7 @@ namespace Larasharp.Framework.OpenApi;
 /// </summary>
 internal sealed class ContractBounds
 {
-    private static readonly HashSet<string> FixedFormats = new(["date", "date-time", "time", "uuid"], StringComparer.Ordinal);
+    private static readonly HashSet<string> FixedFormats = new(["date", "date-time", "time", "uuid", "ipv4", "ipv6"], StringComparer.Ordinal);
 
     private readonly JsonObject document;
     private readonly List<ContractIssue> issues = [];

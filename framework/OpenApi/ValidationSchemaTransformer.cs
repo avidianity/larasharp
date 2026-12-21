@@ -1,6 +1,4 @@
-using Larasharp.Framework.Validation.Contracts;
 using Larasharp.Framework.Validation;
-using System.Globalization;
 using System.Linq.Expressions;
 using System.Reflection;
 using FluentValidation;
@@ -193,7 +191,7 @@ internal sealed class ValidationSchemaTransformer : IOpenApiSchemaTransformer
 
             if (bounded && target is OpenApiSchema schema)
             {
-                Bound(schema, component.Validator);
+                ValidationSchemaBounds.Apply(schema, component.Validator);
             }
         }
     }
@@ -226,90 +224,6 @@ internal sealed class ValidationSchemaTransformer : IOpenApiSchemaTransformer
     }
 
     private static bool IsPresenceRule(IPropertyValidator validator) => validator is INotNullValidator or INotEmptyValidator;
-
-    private static void Bound(OpenApiSchema schema, IPropertyValidator validator)
-    {
-        switch (validator)
-        {
-            case IBetweenValidator between when Numeric(schema):
-                Range(schema, between.From, between.To, exclusive: validator is not IInclusiveBetweenValidator);
-                break;
-            case IComparisonValidator { ValueToCompare: { } value } comparison when Numeric(schema):
-                Compare(schema, comparison.Comparison, Number(value));
-                break;
-            default:
-                BoundText(schema, validator);
-                break;
-        }
-    }
-
-    private static void BoundText(OpenApiSchema schema, IPropertyValidator validator)
-    {
-        switch (validator)
-        {
-            case ILengthValidator length:
-                BoundLength(schema, length);
-                break;
-            case INotEmptyValidator when schema.Type?.HasFlag(JsonSchemaType.String) == true:
-                schema.MinLength ??= 1;
-                break;
-            case IMaxItemsValidator items:
-                schema.MaxItems = Math.Min(schema.MaxItems ?? int.MaxValue, items.Max);
-                break;
-            case IRegularExpressionValidator pattern:
-                schema.Pattern = pattern.Expression;
-                break;
-            case IEmailValidator:
-                schema.Format = "email";
-                break;
-        }
-    }
-
-    private static void BoundLength(OpenApiSchema schema, ILengthValidator length)
-    {
-        if (length.Max >= 0)
-            schema.MaxLength = Math.Min(schema.MaxLength ?? int.MaxValue, length.Max);
-        if (length.Min > 0)
-            schema.MinLength = Math.Max(schema.MinLength ?? 0, length.Min);
-    }
-
-    private static bool Numeric(OpenApiSchema schema) =>
-        (schema.Type.GetValueOrDefault() & (JsonSchemaType.Number | JsonSchemaType.Integer)) != 0;
-
-    private static void Range(OpenApiSchema schema, object from, object to, bool exclusive)
-    {
-        Compare(schema, exclusive ? Comparison.GreaterThan : Comparison.GreaterThanOrEqual, Number(from));
-        Compare(schema, exclusive ? Comparison.LessThan : Comparison.LessThanOrEqual, Number(to));
-    }
-
-    private static void Compare(OpenApiSchema schema, Comparison comparison, string value)
-    {
-        var exclusive = comparison is Comparison.GreaterThan or Comparison.LessThan;
-        var bounds = BoundValues(value, exclusive);
-        if (comparison is Comparison.GreaterThan or Comparison.GreaterThanOrEqual
-            && Tighter(value, schema.ExclusiveMinimum ?? schema.Minimum, true, exclusive))
-            (schema.Minimum, schema.ExclusiveMinimum) = bounds;
-        if (comparison is Comparison.LessThan or Comparison.LessThanOrEqual
-            && Tighter(value, schema.ExclusiveMaximum ?? schema.Maximum, false, exclusive))
-            (schema.Maximum, schema.ExclusiveMaximum) = bounds;
-    }
-
-    private static (string? Inclusive, string? Exclusive) BoundValues(string value, bool exclusive) =>
-        exclusive ? (null, value) : (value, null);
-
-    private static bool Tighter(string value, string? current, bool lower, bool exclusive)
-    {
-        if (current is null)
-            return true;
-        var culture = CultureInfo.InvariantCulture;
-        var order = double.Parse(value, culture).CompareTo(double.Parse(current, culture));
-        if (order == 0 && decimal.TryParse(value, NumberStyles.Float, culture, out var next)
-            && decimal.TryParse(current, NumberStyles.Float, culture, out var previous))
-            order = next.CompareTo(previous);
-        return order == 0 ? exclusive : lower == (order > 0);
-    }
-
-    private static string Number(object value) => Convert.ToString(value, CultureInfo.InvariantCulture)!;
 
     private static bool IsCollectionRule(IValidationRule rule) =>
         rule.GetType().GetInterfaces().Any(type => type.IsGenericType && type.GetGenericTypeDefinition() == typeof(ICollectionRule<,>));

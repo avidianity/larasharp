@@ -1,5 +1,6 @@
 using Larasharp.Framework.Validation;
 using Microsoft.AspNetCore.Mvc;
+using System.Text.Json.Serialization;
 
 namespace Larasharp.Tests.Support.Http;
 
@@ -17,6 +18,9 @@ internal sealed class SchemaCasesController : Larasharp.Framework.Http.Controlle
 
     [HttpPatch("rules")]
     public OkObjectResult Rules(RuleShapeInput input) => Ok(input);
+
+    [HttpPatch("extended")]
+    public OkObjectResult Extended(ExtendedRulesInput input) => Ok(input);
 
     internal enum StatusKind
     {
@@ -56,4 +60,18 @@ internal sealed class SchemaCasesController : Larasharp.Framework.Http.Controlle
         FallbackAddress? SecondaryFallback,
         PatchField<BillingAddress?> Billing,
         PatchField<int?> Priority);
+
+    internal sealed record ExtendedRulesInput(
+        string[] Tags,
+        string[] ExactTags,
+        string[] RangeTags,
+        string Website,
+        string TraceId,
+        string SourceIpv4,
+        string SourceIpv6,
+        string Role,
+        int Priority,
+        string Code,
+        PatchField<string> Label,
+        [property: JsonPropertyName("x-api-key")] string ApiKey);
 }

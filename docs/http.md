@@ -93,7 +93,8 @@ A missing key stops startup, so English is the only language and there is no fal
 
 ## Validation
 
-The validation provider discovers one concrete FluentValidation validator per request type in the application assembly.
+See [validation.md](validation.md) for the full rule reference, `IRequestValidator`, `PatchField<T>`, and OpenAPI mapping.
+The validation provider discovers one concrete FluentValidation validator per request type in the configured assemblies.
 Typed JSON binding runs before field validation.
 A conversion error can return 422 with only the binding failure, even when other fields violate rules.
 For required collection elements, use `RuleForEach(x => x.Parts).NotNull().SetValidator(new PartValidator())`.

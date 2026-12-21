@@ -222,7 +222,8 @@ internal sealed class ContractComparison
             || LowerBounds.Any(name => next.Number(name) is { } bound && !(old.Number(name) >= bound))
             || TighterBound(NumericBound(old, "minimum", "exclusiveMinimum", lower: true), NumericBound(next, "minimum", "exclusiveMinimum", lower: true), lower: true)
             || TighterBound(NumericBound(old, "maximum", "exclusiveMaximum", lower: false), NumericBound(next, "maximum", "exclusiveMaximum", lower: false), lower: false)
-            || next.Text("pattern") is { } pattern && pattern != old.Text("pattern");
+            || next.Text("pattern") is { } pattern && pattern != old.Text("pattern")
+            || IsTrue(next.Value["uniqueItems"]) && !IsTrue(old.Value["uniqueItems"]);
         if (tighter)
         {
             Add(location, ContractIssueKinds.Tightened);
