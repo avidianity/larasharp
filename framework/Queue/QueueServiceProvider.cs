@@ -56,6 +56,7 @@ public sealed class QueueServiceProvider : IServiceProviderModule
                 ?? new NullFailedJobStore(),
             Batches = provider.GetService<IBatchStore>()
                 ?? backends.Select(backend => backend.CreateBatchStore(provider)).FirstOrDefault(store => store is not null),
+            Observers = provider.GetServices<IQueueObserver>().ToArray(),
             Logger = provider.GetRequiredService<ILogger<QueueManager>>(),
             RunInScope = action => RunJobAsync(provider, action),
         };
@@ -80,17 +81,81 @@ public sealed class QueueServiceProvider : IServiceProviderModule
             if (backend.PreferredAtomicConnection is null && backend.CreateAtomics(provider) is { } fallback)
                 return fallback;
         }
-        return new MemoryAtomicStore(time);
+        var secondary = backends
+            .Where(backend => backend.PreferredAtomicConnection is not null
+                && !string.Equals(backend.PreferredAtomicConnection, defaultConnection, StringComparison.Ordinal))
+            .ToArray();
+        return secondary.Length > 0
+            ? new LazyAtomicStore(provider, secondary, time)
+            : new MemoryAtomicStore(time);
+    }
+
+    private sealed class LazyAtomicStore(IServiceProvider provider, IQueueBackend[] backends, TimeProvider time) : IAtomicStore
+    {
+        private readonly Lazy<IAtomicStore> inner = new(() => Resolve(provider, backends, time));
+
+        public Task<bool> LockAsync(string key, string owner, TimeSpan ttl, CancellationToken cancellationToken) =>
+            inner.Value.LockAsync(key, owner, ttl, cancellationToken);
+
+        public Task UnlockAsync(string key, string owner, CancellationToken cancellationToken) =>
+            inner.Value.UnlockAsync(key, owner, cancellationToken);
+
+        public Task<AtomicCount> IncrementAsync(string key, TimeSpan window, CancellationToken cancellationToken) =>
+            inner.Value.IncrementAsync(key, window, cancellationToken);
+
+        public Task ForgetAsync(string key, CancellationToken cancellationToken) =>
+            inner.Value.ForgetAsync(key, cancellationToken);
+
+        public Task SetAsync(string key, long value, TimeSpan ttl, CancellationToken cancellationToken) =>
+            inner.Value.SetAsync(key, value, ttl, cancellationToken);
+
+        public Task<long?> GetAsync(string key, CancellationToken cancellationToken) =>
+            inner.Value.GetAsync(key, cancellationToken);
+
+        public Task<int> PruneAsync(DateTimeOffset before, CancellationToken cancellationToken) =>
+            inner.Value.PruneAsync(before, cancellationToken);
+
+        private static IAtomicStore Resolve(IServiceProvider provider, IQueueBackend[] backends, TimeProvider time)
+        {
+            foreach (var backend in backends)
+            {
+                if (backend.CreateAtomics(provider) is { } store)
+                    return store;
+            }
+            return new MemoryAtomicStore(time);
+        }
     }
 
     private static async Task RunJobAsync(IServiceProvider provider, Func<QueueManager, Task> action)
     {
         var scope = provider.CreateAsyncScope();
-        await using (scope.ConfigureAwait(false))
+        Task? deferred = null;
+        try
         {
             var services = scope.ServiceProvider;
+            var scopedQueue = services.GetRequiredService<QueueManager>();
             var bind = services.GetRequiredService<Func<IServiceProvider, Func<Task>, Task>>();
-            await bind(services, () => action(services.GetRequiredService<QueueManager>())).ConfigureAwait(false);
+            await bind(services, () => action(scopedQueue)).ConfigureAwait(false);
+            deferred = scopedQueue.Runtime.DeferredWork;
+        }
+        finally
+        {
+            if (deferred is { IsCompleted: false })
+                _ = DisposeWhenCompleteAsync(deferred, scope);
+            else
+                await scope.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
+    private static async Task DisposeWhenCompleteAsync(Task work, AsyncServiceScope scope)
+    {
+        try
+        {
+            await work.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        }
+        finally
+        {
+            await scope.DisposeAsync().ConfigureAwait(false);
         }
     }
 }

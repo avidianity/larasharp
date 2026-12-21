@@ -10,6 +10,9 @@ public abstract class Job
     /// <summary>Gets the maximum attempts, or null to use the worker default. Zero means unlimited.</summary>
     protected internal virtual int? Tries => null;
 
+    /// <summary>Gets the maximum unhandled exceptions before the job fails, or null for no separate exception limit.</summary>
+    protected internal virtual int? MaxExceptions => null;
+
     /// <summary>Gets the delays between attempts; the last delay repeats. Null uses the worker default.</summary>
     protected internal virtual IReadOnlyList<TimeSpan>? Backoff => null;
 
@@ -24,6 +27,9 @@ public abstract class Job
 
     /// <summary>Gets how long the uniqueness lock lasts when the job never finishes.</summary>
     protected internal virtual TimeSpan UniqueFor => TimeSpan.FromHours(1);
+
+    /// <summary>Gets a value indicating whether the uniqueness lock is released when processing begins.</summary>
+    protected internal virtual bool UniqueUntilProcessing => false;
 
     /// <summary>Returns the time after which no further attempt starts, evaluated at dispatch.</summary>
     /// <param name="now">The dispatch time.</param>

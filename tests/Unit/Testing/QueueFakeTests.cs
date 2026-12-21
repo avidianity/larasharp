@@ -1,4 +1,6 @@
 using Larasharp.Framework.Bootstrap;
+using Larasharp.Framework.Foundation;
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Notifications;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Batches;
@@ -242,5 +244,249 @@ public sealed class QueueFakeTests
         using var minimalScope = minimalRoot.CreateScope();
         await minimalScope.ServiceProvider.GetRequiredService<QueueManager>().DispatchAsync(new RecordJob { Name = "min" }, Token);
         minimalFake.AssertPushed<RecordJob>(job => job.Name == "min");
+    }
+
+    [Fact]
+    public async Task QueueFakeRegisterReplacesIBatchStoreInDi()
+    {
+        var services = JobProviderTests.Services("sync");
+        var clock = new Clock();
+        clock.Freeze(Now);
+        services.AddSingleton<TimeProvider>(clock);
+        services.AddSingleton<IBatchStore>(new QueueFake(JobDiscovery.Discover(typeof(QueueFakeTests).Assembly)));
+
+        var fake = QueueFake.Register(services);
+        await using var root = services.BuildServiceProvider(validateScopes: true);
+        var injectedStore = root.GetRequiredService<IBatchStore>();
+        Assert.Same(fake, injectedStore);
+
+        using var scope = root.CreateScope();
+        var queue = scope.ServiceProvider.GetRequiredService<QueueManager>();
+        var batchId = await queue.BatchAsync(new BatchDispatch("direct", [new RecordJob { Name = "a" }]), new DispatchOptions(), Token);
+        var found = await injectedStore.FindAsync(batchId, Token);
+        Assert.NotNull(found);
+        Assert.Equal("direct", found.Name);
+        Assert.Equal(Now, found.CreatedAt);
+    }
+
+    [Fact]
+    public async Task FakeBatchStoreMatchesDatabaseSemanticsForCancelDeduplicationSuccessPruneAndAddJobs()
+    {
+        var clock = new Clock();
+        clock.Freeze(Now);
+        var registry = JobDiscovery.Discover(typeof(QueueFakeTests).Assembly);
+        var fake = new QueueFake(registry, null, clock);
+        IBatchStore store = fake;
+
+        // Cancel sets both CancelledAt and FinishedAt, and PruneAsync protects active cancelled batches with PendingJobs > FailedJobs.
+        var activeCancelId = Guid.NewGuid();
+        await store.CreateAsync(activeCancelId, "active-cancel", 2, new BatchOptions(), Token);
+        await fake.CancelAsync(activeCancelId, Token);
+        var afterCancel = await fake.FindAsync(activeCancelId, Token);
+        Assert.NotNull(afterCancel);
+        Assert.Equal(Now, afterCancel.CancelledAt);
+        Assert.Equal(Now, afterCancel.FinishedAt);
+        Assert.Equal(0, await fake.PruneAsync(Now.AddSeconds(1), Token));
+
+        // AddJobs rejects missing, cancelled, and finished batches, and rejects <= 0 counts.
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => fake.AddJobsAsync(activeCancelId, 0, Token));
+        Assert.Null(await fake.AddJobsAsync(Guid.NewGuid(), 1, Token));
+        Assert.Null(await fake.AddJobsAsync(activeCancelId, 1, Token));
+
+        // Active batch accepts AddJobsAsync.
+        var growId = Guid.NewGuid();
+        await store.CreateAsync(growId, "grow", 2, new BatchOptions(), Token);
+        var grown = await fake.AddJobsAsync(growId, 3, Token);
+        Assert.NotNull(grown);
+        Assert.Equal(5, grown.TotalJobs);
+        Assert.Equal(5, grown.PendingJobs);
+
+        // RecordFailureAsync deduplicates jobId and only finishes on cancel or when pending - failed == 0.
+        var dedupId = Guid.NewGuid();
+        var failedJobId = Guid.NewGuid();
+        await store.CreateAsync(dedupId, "dedup", 2, new BatchOptions(), Token);
+        var firstFail = await store.RecordFailureAsync(dedupId, failedJobId, cancel: false, Token);
+        Assert.NotNull(firstFail);
+        Assert.Equal(1, firstFail.Failed);
+        Assert.True(firstFail.FirstFailure);
+        Assert.False(firstFail.NewlyFinished);
+
+        var dupFail = await store.RecordFailureAsync(dedupId, failedJobId, cancel: false, Token);
+        Assert.NotNull(dupFail);
+        Assert.Equal(1, dupFail.Failed);
+        Assert.False(dupFail.FirstFailure);
+        Assert.False(dupFail.NewlyFinished);
+        Assert.Single((await fake.FindAsync(dedupId, Token))!.FailedJobIds);
+
+        // Retried job succeeding removes jobId from FailedJobIds and decrements FailedJobs.
+        var retrySuccess = await store.RecordSuccessAsync(dedupId, failedJobId, Token);
+        Assert.NotNull(retrySuccess);
+        Assert.Equal(1, retrySuccess.Pending);
+        Assert.Equal(0, retrySuccess.Failed);
+        Assert.False(retrySuccess.NewlyCompleted);
+        Assert.Empty((await fake.FindAsync(dedupId, Token))!.FailedJobIds);
+
+        var finalSuccess = await store.RecordSuccessAsync(dedupId, Guid.NewGuid(), Token);
+        Assert.NotNull(finalSuccess);
+        Assert.Equal(0, finalSuccess.Pending);
+        Assert.True(finalSuccess.NewlyCompleted);
+        Assert.True(finalSuccess.NewlyFinished);
+        Assert.Null(await fake.AddJobsAsync(dedupId, 1, Token));
+
+        // Extra success clamps PendingJobs at 0 and does not fire NewlyCompleted or NewlyFinished again.
+        var extraSuccess = await store.RecordSuccessAsync(dedupId, Guid.NewGuid(), Token);
+        Assert.NotNull(extraSuccess);
+        Assert.Equal(0, extraSuccess.Pending);
+        Assert.False(extraSuccess.NewlyCompleted);
+        Assert.False(extraSuccess.NewlyFinished);
+        Assert.Equal(1, await fake.PruneAsync(Now.AddSeconds(1), Token));
+    }
+
+    [Fact]
+    public async Task AssertPushedDelayedUsesPushTimeNotAfterCommitDispatchTime()
+    {
+        var clock = new Clock();
+        clock.Freeze(Now);
+        var services = JobProviderTests.Services("sync");
+        services.AddSingleton<TimeProvider>(clock);
+        var fake = QueueFake.Register(services);
+        await using var provider = services.BuildServiceProvider(validateScopes: true);
+        using var deferredScope = provider.CreateScope();
+        var deferredQueue = deferredScope.ServiceProvider.GetRequiredService<QueueManager>();
+
+        var tx = new DeferredTransaction();
+        using (AmbientTransaction.Enter(tx))
+        {
+            await deferredQueue.DispatchAsync(new RecordJob { Name = "immediate" }, new DispatchOptions { AfterCommit = true }, Token);
+            await deferredQueue.DispatchAsync(new RecordJob { Name = "delayed" }, new DispatchOptions { AfterCommit = true, Delay = TimeSpan.FromSeconds(30) }, Token);
+        }
+
+        clock.Advance(TimeSpan.FromMinutes(5));
+        await tx.CommitAsync(Token);
+
+        Assert.Throws<InvalidOperationException>(() => fake.AssertPushedDelayed<RecordJob>(job => job.Name == "immediate"));
+        Assert.Throws<InvalidOperationException>(() => fake.AssertPushedDelayed<RecordJob>(TimeSpan.FromSeconds(1), job => job.Name == "immediate"));
+        fake.AssertPushedDelayed<RecordJob>(job => job.Name == "delayed");
+        fake.AssertPushedDelayed<RecordJob>(TimeSpan.FromSeconds(30), job => job.Name == "delayed");
+        Assert.Throws<InvalidOperationException>(() => fake.AssertPushedDelayed<RecordJob>(TimeSpan.FromSeconds(31), job => job.Name == "delayed"));
+    }
+
+    [Fact]
+    public async Task SelectiveFakingWithOnlyAndExceptForwardsNonFakedJobs()
+    {
+        var services = JobProviderTests.Services("sync");
+        var journal = new Journal();
+        services.AddSingleton(journal);
+        var customDriver = new RecordingDriver();
+        services.AddSingleton(new QueueConnection("custom", customDriver));
+
+        var fake = QueueFake.Register(services).Except(typeof(RecordJob));
+        await using var root = services.BuildServiceProvider(validateScopes: true);
+        using var scope = root.CreateScope();
+        var queue = scope.ServiceProvider.GetRequiredService<QueueManager>();
+
+        await queue.DispatchAsync(new ControlJob(), Token);
+        await queue.DispatchAsync(new RecordJob { Name = "ran-sync" }, Token);
+        await queue.DispatchAsync(new RecordJob { Name = "forwarded-custom" }, new DispatchOptions { Connection = "custom" }, Token);
+
+        fake.AssertPushed<ControlJob>();
+        fake.AssertNotPushed<RecordJob>();
+        Assert.Contains("ran-sync:1", journal.Entries);
+        Assert.Single(customDriver.Pushed);
+
+        // Only() on standalone QueueFake forwards non-matching jobs to inner driver.
+        var registry = JobDiscovery.Discover(typeof(QueueFakeTests).Assembly);
+        var inner = new RecordingDriver();
+        var onlyFake = new QueueFake(registry, inner).Only(typeof(ControlJob));
+        var standaloneQueue = new QueueManager(new QueueSetup
+        {
+            Connections = [new QueueConnection("main", onlyFake)],
+            Default = "main",
+            Registry = registry,
+            Atomics = new MemoryAtomicStore(TimeProvider.System),
+        });
+        await standaloneQueue.DispatchAsync(new ControlJob(), Token);
+        await standaloneQueue.DispatchAsync(new RecordJob { Name = "to-inner" }, Token);
+        onlyFake.AssertPushed<ControlJob>();
+        onlyFake.AssertNotPushed<RecordJob>();
+        Assert.Single(inner.Pushed);
+
+        // Only() without inner driver ignores non-faked jobs cleanly.
+        var isolatedFake = new QueueFake(registry).Only(typeof(ControlJob));
+        var isolatedQueue = new QueueManager(new QueueSetup
+        {
+            Connections = [new QueueConnection("main", isolatedFake)],
+            Default = "main",
+            Registry = registry,
+            Atomics = new MemoryAtomicStore(TimeProvider.System),
+        });
+        await isolatedQueue.DispatchAsync(new RecordJob { Name = "ignored" }, Token);
+        isolatedFake.AssertNothingPushed();
+
+        Assert.Throws<ArgumentException>(() => isolatedFake.Only());
+        Assert.Throws<ArgumentNullException>(() => isolatedFake.Only(null!));
+        Assert.Throws<ArgumentException>(() => isolatedFake.Only([null!]));
+        Assert.Throws<ArgumentException>(() => isolatedFake.Except([null!]));
+    }
+
+    [Fact]
+    public async Task AssertPushedWithChainSupportsPayloadAndTypedPredicates()
+    {
+        var services = JobProviderTests.Services("sync");
+        var fake = QueueFake.Register(services);
+        await using var root = services.BuildServiceProvider(validateScopes: true);
+        using var scope = root.CreateScope();
+        var queue = scope.ServiceProvider.GetRequiredService<QueueManager>();
+
+        await queue.ChainAsync(
+            [new RecordJob { Name = "step-1" }, new ControlJob(), new FlakyJob { Name = "step-3" }],
+            new DispatchOptions { Queue = "pipeline" },
+            null,
+            Token);
+
+        fake.AssertPushedWithChain<RecordJob>(
+            first => first.Name == "step-1",
+            payload => payload.Queue == "pipeline",
+            fake.MatchesJob<FlakyJob>(job => job.Name == "step-3"));
+        fake.AssertPushedWithChain<RecordJob>(
+            first => first.Name == "step-1",
+            fake.MatchesJob<ControlJob>(),
+            fake.MatchesJob<FlakyJob>());
+
+        Assert.Throws<InvalidOperationException>(() => fake.AssertPushedWithChain<RecordJob>(
+            first => first.Name == "step-1",
+            fake.MatchesJob<ControlJob>(),
+            fake.MatchesJob<FlakyJob>(job => job.Name == "wrong")));
+        Assert.Throws<InvalidOperationException>(() => fake.AssertPushedWithChain<RecordJob>(
+            first => first.Name == "step-1",
+            fake.MatchesJob<ControlJob>()));
+        Assert.Throws<ArgumentNullException>(() => fake.AssertPushedWithChain<RecordJob>((Func<RecordJob, bool>)null!, _ => true));
+        Assert.Throws<ArgumentException>(() => fake.AssertPushedWithChain<RecordJob>(_ => true));
+        Assert.Throws<ArgumentException>(() => fake.AssertPushedWithChain<RecordJob>(_ => true, [null!]));
+    }
+
+    private sealed class DeferredTransaction : ITransactionContext
+    {
+        private readonly List<Func<CancellationToken, Task>> callbacks = [];
+        public object? Resource => this;
+        public void AfterCommit(Func<CancellationToken, Task> callback) => callbacks.Add(callback);
+        public void AfterRollback(Func<CancellationToken, Task> callback) { }
+
+        public async Task CommitAsync(CancellationToken token)
+        {
+            foreach (var callback in callbacks)
+                await callback(token).ConfigureAwait(false);
+        }
+    }
+
+    private sealed class RecordingDriver : NullQueueDriver
+    {
+        public List<JobPayload> Pushed { get; } = [];
+
+        public override Task PushAsync(JobPayload payload, DateTimeOffset availableAt, CancellationToken cancellationToken)
+        {
+            Pushed.Add(payload);
+            return Task.CompletedTask;
+        }
     }
 }

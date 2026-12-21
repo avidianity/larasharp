@@ -34,6 +34,19 @@ public interface IQueueDriver
     /// <returns>A task that completes when the job is deleted.</returns>
     Task DeleteAsync(ReservedJob job, CancellationToken cancellationToken);
 
+    /// <summary>Deletes a reserved job if this reservation still owns it, returning whether it was deleted.</summary>
+    /// <param name="job">The reserved job.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>True when this reservation owned and deleted the job.</returns>
+    Task<bool> DeleteOwnedAsync(ReservedJob job, CancellationToken cancellationToken) =>
+        DeleteAndReturnAsync(job, cancellationToken);
+
+    private async Task<bool> DeleteAndReturnAsync(ReservedJob job, CancellationToken cancellationToken)
+    {
+        await DeleteAsync(job, cancellationToken).ConfigureAwait(false);
+        return true;
+    }
+
     /// <summary>Returns a reserved job to its queue if this reservation still owns it.</summary>
     /// <param name="job">The reserved job.</param>
     /// <param name="availableAt">When it becomes available again.</param>

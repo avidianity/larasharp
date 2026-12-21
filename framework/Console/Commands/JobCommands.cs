@@ -1,10 +1,8 @@
-using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Events;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Workers;
 using Larasharp.Framework.Scheduling;
 using System.Globalization;
-using System.Text.Json;
 
 namespace Larasharp.Framework.Console.Commands;
 
@@ -15,10 +13,6 @@ namespace Larasharp.Framework.Console.Commands;
 public static class JobCommands
 {
     /// <summary>Runs <c>queue:work</c> until shutdown, restart, a limit or a timeout.</summary>
-    /// <param name="queue">The queue.</param>
-    /// <param name="options">The worker options.</param>
-    /// <param name="cancellationToken">Cancelled on SIGTERM to stop after the current job.</param>
-    /// <returns>1 when a job timed out and the process must exit, otherwise 0.</returns>
     public static async Task<int> WorkAsync(QueueManager queue, WorkerOptions options, CancellationToken cancellationToken)
     {
         var stop = await new Worker(queue, options).RunAsync(cancellationToken).ConfigureAwait(false);
@@ -26,10 +20,6 @@ public static class JobCommands
     }
 
     /// <summary>Runs <c>queue:restart</c>.</summary>
-    /// <param name="queue">The queue.</param>
-    /// <param name="output">Standard output.</param>
-    /// <param name="cancellationToken">A cancellation token.</param>
-    /// <returns>0.</returns>
     public static async Task<int> RestartAsync(QueueManager queue, TextWriter output, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(queue);
@@ -40,10 +30,6 @@ public static class JobCommands
     }
 
     /// <summary>Runs <c>queue:failed</c>: one tab-separated line per failed job, oldest first.</summary>
-    /// <param name="queue">The queue.</param>
-    /// <param name="output">Standard output.</param>
-    /// <param name="cancellationToken">A cancellation token.</param>
-    /// <returns>0.</returns>
     public static async Task<int> FailedAsync(QueueManager queue, TextWriter output, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(queue);
@@ -58,43 +44,16 @@ public static class JobCommands
     }
 
     /// <summary>Runs <c>queue:retry</c>: pushes failed jobs back with their attempts reset, then forgets them.</summary>
-    /// <param name="queue">The queue.</param>
-    /// <param name="ids">Failed job IDs, or <c>all</c>.</param>
-    /// <param name="output">Standard output.</param>
-    /// <param name="error">Standard error.</param>
-    /// <param name="cancellationToken">A cancellation token.</param>
-    /// <returns>1 when an ID is unknown, otherwise 0.</returns>
-    public static async Task<int> RetryAsync(
-        QueueManager queue, IReadOnlyList<string> ids, TextWriter output, TextWriter error, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(queue);
-        ArgumentNullException.ThrowIfNull(ids);
-        ArgumentNullException.ThrowIfNull(output);
-        ArgumentNullException.ThrowIfNull(error);
-        if (ids.Count == 0)
-        {
-            await Line(error, "No failed job IDs specified.", cancellationToken).ConfigureAwait(false);
-            return 1;
-        }
-        if (ids is ["all"])
-            return await RetryAllAsync(queue, output, error, cancellationToken).ConfigureAwait(false);
-        var code = 0;
-        var seen = new HashSet<Guid>();
-        foreach (var id in ids)
-        {
-            if (!await RetryIdAsync(queue, id, seen, output, error, cancellationToken).ConfigureAwait(false))
-                code = 1;
-        }
-        return code;
-    }
+    public static Task<int> RetryAsync(
+        QueueManager queue, IReadOnlyList<string> ids, TextWriter output, TextWriter error, CancellationToken cancellationToken) =>
+        QueueRetryCommands.RetryAsync(queue, ids, null, output, error, cancellationToken);
+
+    /// <summary>Runs <c>queue:retry</c> with an optional queue name filter.</summary>
+    public static Task<int> RetryAsync(
+        QueueManager queue, IReadOnlyList<string> ids, string? queueName, TextWriter output, TextWriter error, CancellationToken cancellationToken) =>
+        QueueRetryCommands.RetryAsync(queue, ids, queueName, output, error, cancellationToken);
 
     /// <summary>Runs <c>queue:forget</c>.</summary>
-    /// <param name="queue">The queue.</param>
-    /// <param name="id">The failed job ID.</param>
-    /// <param name="output">Standard output.</param>
-    /// <param name="error">Standard error.</param>
-    /// <param name="cancellationToken">A cancellation token.</param>
-    /// <returns>1 when the ID is unknown, otherwise 0.</returns>
     public static async Task<int> ForgetAsync(QueueManager queue, string id, TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(queue);
@@ -115,11 +74,6 @@ public static class JobCommands
     }
 
     /// <summary>Runs <c>queue:flush</c>, or <c>queue:prune-failed</c> when <paramref name="olderThan"/> is set.</summary>
-    /// <param name="queue">The queue.</param>
-    /// <param name="olderThan">Keep failures newer than this, or null to delete all.</param>
-    /// <param name="output">Standard output.</param>
-    /// <param name="cancellationToken">A cancellation token.</param>
-    /// <returns>0.</returns>
     public static async Task<int> PruneFailedAsync(QueueManager queue, TimeSpan? olderThan, TextWriter output, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(queue);
@@ -133,11 +87,104 @@ public static class JobCommands
         return 0;
     }
 
+    /// <summary>Runs <c>queue:clear</c>: deletes every queued job from the target queue.</summary>
+    public static Task<int> ClearAsync(
+        QueueManager queue, string? connection, string? queueName, TextWriter output, CancellationToken cancellationToken) =>
+        ClearAsync(queue, connection, queueName, output, output, cancellationToken);
+
+    /// <summary>Runs <c>queue:clear</c> with separate output and error writers.</summary>
+    public static async Task<int> ClearAsync(
+        QueueManager queue, string? connection, string? queueName, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(queue);
+        ArgumentNullException.ThrowIfNull(output);
+        ArgumentNullException.ThrowIfNull(error);
+        if (!QueueRetryCommands.TryConnection(queue, connection, out var target))
+        {
+            await Line(error, $"Unknown queue connection [{connection}].", cancellationToken).ConfigureAwait(false);
+            return 1;
+        }
+        var targetQueue = string.IsNullOrWhiteSpace(queueName) ? target.Queue : queueName;
+        await target.Driver.ClearAsync(targetQueue, cancellationToken).ConfigureAwait(false);
+        await Line(output, $"Cleared queue [{targetQueue}] on connection [{target.Name}].", cancellationToken).ConfigureAwait(false);
+        return 0;
+    }
+
+    /// <summary>Runs <c>queue:prune-batches</c>: deletes finished batches older than <paramref name="olderThan"/>.</summary>
+    public static async Task<int> PruneBatchesAsync(
+        QueueManager queue, TimeSpan olderThan, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(queue);
+        ArgumentNullException.ThrowIfNull(output);
+        ArgumentNullException.ThrowIfNull(error);
+        if (olderThan < TimeSpan.Zero)
+            throw new ArgumentOutOfRangeException(nameof(olderThan), "Retention duration must be non-negative.");
+        if (queue.Batches is null)
+        {
+            await Line(error, "No batch store is configured.", cancellationToken).ConfigureAwait(false);
+            return 1;
+        }
+        var deleted = await queue.Batches.PruneAsync(queue.Runtime.Time.GetUtcNow() - olderThan, cancellationToken).ConfigureAwait(false);
+        await Line(output, string.Create(CultureInfo.InvariantCulture, $"{deleted} batches pruned."), cancellationToken).ConfigureAwait(false);
+        return 0;
+    }
+
+    /// <summary>Runs <c>queue:monitor</c>: prints queue sizes and returns 1 when any queue exceeds <paramref name="max"/>.</summary>
+    public static async Task<int> MonitorAsync(
+        QueueManager queue, IReadOnlyList<string> targets, long max, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(queue);
+        ArgumentNullException.ThrowIfNull(targets);
+        ArgumentNullException.ThrowIfNull(output);
+        ArgumentNullException.ThrowIfNull(error);
+        if (max < 0)
+            throw new ArgumentOutOfRangeException(nameof(max), "Maximum queue size must be non-negative.");
+        if (targets.Count == 0)
+        {
+            await Line(error, "No queues specified to monitor.", cancellationToken).ConfigureAwait(false);
+            return 1;
+        }
+        var code = 0;
+        foreach (var raw in targets)
+        {
+            if (!await MonitorTargetAsync(queue, raw, max, output, error, cancellationToken).ConfigureAwait(false))
+                code = 1;
+        }
+        return code;
+    }
+
+    /// <summary>Runs <c>queue:retry-batch</c>: retries every failed job recorded on the specified batch.</summary>
+    public static async Task<int> RetryBatchAsync(
+        QueueManager queue, string batchId, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(queue);
+        ArgumentNullException.ThrowIfNull(output);
+        ArgumentNullException.ThrowIfNull(error);
+        if (queue.Batches is null)
+        {
+            await Line(error, "No batch store is configured.", cancellationToken).ConfigureAwait(false);
+            return 1;
+        }
+        if (!Guid.TryParse(batchId, out var parsed))
+        {
+            await Line(error, $"Invalid batch ID [{batchId}].", cancellationToken).ConfigureAwait(false);
+            return 1;
+        }
+        var batch = await queue.Batches.FindAsync(parsed, cancellationToken).ConfigureAwait(false);
+        if (batch is null)
+        {
+            await Line(error, $"Unable to find batch with ID [{parsed}].", cancellationToken).ConfigureAwait(false);
+            return 1;
+        }
+        if (batch.FailedJobIds.Count == 0)
+        {
+            await Line(output, $"Batch [{parsed}] has no failed jobs to retry.", cancellationToken).ConfigureAwait(false);
+            return 0;
+        }
+        return await RetryAsync(queue, [.. batch.FailedJobIds.Select(id => id.ToString())], null, output, error, cancellationToken).ConfigureAwait(false);
+    }
+
     /// <summary>Runs <c>schedule:run</c>: one pass for the current minute.</summary>
-    /// <param name="scheduler">The scheduler.</param>
-    /// <param name="output">Standard output.</param>
-    /// <param name="cancellationToken">A cancellation token.</param>
-    /// <returns>0.</returns>
     public static async Task<int> ScheduleRunAsync(Scheduler scheduler, TextWriter output, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(scheduler);
@@ -148,10 +195,6 @@ public static class JobCommands
     }
 
     /// <summary>Runs <c>schedule:list</c>.</summary>
-    /// <param name="scheduler">The scheduler.</param>
-    /// <param name="output">Standard output.</param>
-    /// <param name="cancellationToken">A cancellation token.</param>
-    /// <returns>0.</returns>
     public static async Task<int> ScheduleListAsync(Scheduler scheduler, TextWriter output, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(scheduler);
@@ -163,10 +206,6 @@ public static class JobCommands
     }
 
     /// <summary>Runs <c>schedule:clear-cache</c>.</summary>
-    /// <param name="scheduler">The scheduler.</param>
-    /// <param name="output">Standard output.</param>
-    /// <param name="cancellationToken">A cancellation token.</param>
-    /// <returns>0.</returns>
     public static async Task<int> ScheduleClearCacheAsync(Scheduler scheduler, TextWriter output, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(scheduler);
@@ -177,10 +216,6 @@ public static class JobCommands
     }
 
     /// <summary>Runs <c>event:list</c>.</summary>
-    /// <param name="events">The dispatcher.</param>
-    /// <param name="output">Standard output.</param>
-    /// <param name="cancellationToken">A cancellation token.</param>
-    /// <returns>0.</returns>
     public static async Task<int> EventListAsync(EventDispatcher events, TextWriter output, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(events);
@@ -189,6 +224,40 @@ public static class JobCommands
             await Row(output, [entry.Event.FullName, entry.Listener.FullName,
                 entry.Queued ? "queued" : entry.AfterCommit ? "after-commit" : "inline"], cancellationToken).ConfigureAwait(false);
         return 0;
+    }
+
+    private static async Task<bool> MonitorTargetAsync(
+        QueueManager queue, string raw, long max, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+    {
+        if (!TryParseTarget(raw, out var connectionName, out var queueName))
+        {
+            await Line(error, $"Invalid queue monitor target [{raw}].", cancellationToken).ConfigureAwait(false);
+            return false;
+        }
+        if (!QueueRetryCommands.TryConnection(queue, connectionName, out var target))
+        {
+            await Line(error, $"Unknown queue connection [{connectionName}].", cancellationToken).ConfigureAwait(false);
+            return false;
+        }
+        var size = await queue.SizeAsync(queueName, target.Name, cancellationToken).ConfigureAwait(false);
+        var alert = size > max;
+        await Row(output, [target.Name, queueName, size.ToString(CultureInfo.InvariantCulture), alert ? "ALERT" : "OK"], cancellationToken).ConfigureAwait(false);
+        return !alert;
+    }
+
+    private static bool TryParseTarget(string raw, out string? connection, out string queueName)
+    {
+        var trimmed = (raw ?? string.Empty).Trim();
+        var colon = trimmed.IndexOf(':', StringComparison.Ordinal);
+        if (colon < 0)
+        {
+            connection = null;
+            queueName = trimmed;
+            return queueName.Length > 0;
+        }
+        connection = trimmed[..colon].Trim();
+        queueName = trimmed[(colon + 1)..].Trim();
+        return connection.Length > 0 && queueName.Length > 0;
     }
 
     private static async Task<int> LinesAsync<T>(
@@ -206,106 +275,4 @@ public static class JobCommands
 
     private static Task Line(TextWriter writer, string text, CancellationToken cancellationToken) =>
         writer.WriteLineAsync(text.AsMemory(), cancellationToken);
-
-    private static async Task<int> RetryAllAsync(
-        QueueManager queue, TextWriter output, TextWriter error, CancellationToken cancellationToken)
-    {
-        var found = await queue.Failed.ListAsync(null, cancellationToken).ConfigureAwait(false);
-        if (found.Count == 0)
-        {
-            await Line(error, "No retryable failed jobs found.", cancellationToken).ConfigureAwait(false);
-            return 1;
-        }
-        var code = 0;
-        foreach (var job in found)
-        {
-            if (!await RetryOneAsync(queue, job, output, error, cancellationToken).ConfigureAwait(false))
-                code = 1;
-        }
-        return code;
-    }
-
-    private static async Task<bool> RetryIdAsync(
-        QueueManager queue, string id, HashSet<Guid> seen, TextWriter output, TextWriter error, CancellationToken cancellationToken)
-    {
-        if (!Guid.TryParse(id, out var parsed))
-        {
-            await Line(error, $"Invalid failed job ID [{id}].", cancellationToken).ConfigureAwait(false);
-            return false;
-        }
-        if (!seen.Add(parsed))
-            return true;
-        var found = await queue.Failed.ListAsync(parsed, cancellationToken).ConfigureAwait(false);
-        if (found.Count == 0)
-        {
-            await Line(error, $"Unable to find failed job with ID [{parsed}].", cancellationToken).ConfigureAwait(false);
-            return false;
-        }
-        var ok = true;
-        foreach (var job in found)
-        {
-            if (!await RetryOneAsync(queue, job, output, error, cancellationToken).ConfigureAwait(false))
-                ok = false;
-        }
-        return ok;
-    }
-
-    private static async Task<bool> RetryOneAsync(
-        QueueManager queue, FailedJob job, TextWriter output, TextWriter error, CancellationToken cancellationToken)
-    {
-        QueueConnection connection;
-        try
-        {
-            connection = queue.Connection(job.Connection);
-        }
-        catch (ArgumentException)
-        {
-            await Line(error, $"Unable to retry failed job with ID [{job.Id}] because queue connection [{job.Connection}] is not configured.", cancellationToken).ConfigureAwait(false);
-            return false;
-        }
-        var payload = job.Payload with { Attempts = 0, RetryUntil = RefreshRetryUntil(queue, job.Payload) };
-        var lockedOverlap = false;
-        if (payload.Overlap is { } overlap)
-        {
-            if (!await queue.Runtime.Atomics.LockAsync(overlap.Key, overlap.Owner, overlap.Ttl, cancellationToken).ConfigureAwait(false))
-            {
-                await Line(error, $"Unable to retry failed job with ID [{job.Id}] because an overlap lock is already held.", cancellationToken).ConfigureAwait(false);
-                return false;
-            }
-            lockedOverlap = true;
-        }
-        var pushed = false;
-        try
-        {
-            pushed = await queue.PushAsync(payload, connection, TimeSpan.Zero, cancellationToken).ConfigureAwait(false);
-        }
-        finally
-        {
-            if (lockedOverlap && !pushed)
-                await queue.UnlockAllAsync(CancellationToken.None, payload.Overlap).ConfigureAwait(false);
-        }
-        if (!pushed)
-        {
-            await Line(error, $"Unable to retry failed job with ID [{job.Id}] because a unique lock is already held.", cancellationToken).ConfigureAwait(false);
-            return false;
-        }
-        await queue.Failed.ForgetAsync(job.Id, cancellationToken).ConfigureAwait(false);
-        await Line(output, $"Retrying {job.Id}.", cancellationToken).ConfigureAwait(false);
-        return true;
-    }
-
-    private static DateTimeOffset? RefreshRetryUntil(QueueManager queue, JobPayload payload)
-    {
-        var now = queue.Runtime.Time.GetUtcNow();
-        try
-        {
-            if (queue.Runtime.Registry.Deserialize(payload.Job, payload.Data) is Job job)
-                return job.RetryUntil(now, queue.Runtime.Registry);
-        }
-        catch (Exception error) when (error is KeyNotFoundException or InvalidOperationException or JsonException)
-        {
-            // Keep existing RetryUntil if the job type cannot be resolved or deserialized.
-        }
-        return payload.RetryUntil;
-    }
 }

@@ -77,4 +77,40 @@ public sealed class MemoryAtomicStoreTests
         Assert.Equal(1, store.Count);
         Assert.Equal(99, await store.GetAsync("fresh", token));
     }
+
+    [Fact]
+    public async Task ValidatesPositiveDurationsHonorsCancellationAndPrunesExpiredEntries()
+    {
+        var clock = new Clock();
+        clock.Freeze(DateTimeOffset.UnixEpoch);
+        var store = new MemoryAtomicStore(clock);
+        var token = TestContext.Current.CancellationToken;
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => store.LockAsync("k", "o", TimeSpan.Zero, token));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => store.LockAsync("k", "o", TimeSpan.FromSeconds(-1), token));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => store.SetAsync("k", 1, TimeSpan.Zero, token));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => store.SetAsync("k", 1, TimeSpan.FromMilliseconds(-5), token));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => store.IncrementAsync("k", TimeSpan.Zero, token));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => store.IncrementAsync("k", TimeSpan.FromSeconds(-2), token));
+
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+        await Assert.ThrowsAsync<OperationCanceledException>(() => store.LockAsync("k", "o", TimeSpan.FromSeconds(1), cancelled.Token));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => store.UnlockAsync("k", "o", cancelled.Token));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => store.IncrementAsync("k", TimeSpan.FromSeconds(1), cancelled.Token));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => store.ForgetAsync("k", cancelled.Token));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => store.SetAsync("k", 1, TimeSpan.FromSeconds(1), cancelled.Token));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => store.GetAsync("k", cancelled.Token));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => store.PruneAsync(clock.Now(), cancelled.Token));
+
+        await store.SetAsync("short", 1, TimeSpan.FromSeconds(5), token);
+        await store.SetAsync("medium", 2, TimeSpan.FromSeconds(10), token);
+        await store.SetAsync("long", 3, TimeSpan.FromSeconds(30), token);
+
+        Assert.Equal(2, await store.PruneAsync(DateTimeOffset.UnixEpoch.AddSeconds(10), token));
+        Assert.Equal(1, store.Count);
+        Assert.Null(await store.GetAsync("short", token));
+        Assert.Null(await store.GetAsync("medium", token));
+        Assert.Equal(3, await store.GetAsync("long", token));
+    }
 }

@@ -10,33 +10,25 @@ namespace Larasharp.Tests.Unit.Queue;
 
 public class RedisQueueDriverTests : DispatchProxy
 {
+    private static readonly DateTimeOffset FixedNow = new(2026, 12, 20, 12, 0, 0, TimeSpan.Zero);
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     private readonly List<string> singleKeys = [];
     private readonly List<string[]> multiKeys = [];
+    private bool removeResult = true;
+    private RedisValue popValue = RedisValue.Null;
 
     [Fact]
     public async Task UsesRedisClusterHashTagsForAllQueueKeys()
     {
-        var now = new DateTimeOffset(2026, 12, 20, 12, 0, 0, TimeSpan.Zero);
-        var clock = new Clock();
-        clock.Freeze(now);
-        var driver = CreateDriver(clock, "app:queues:", out var recorder);
-        var payload = new JobPayload
-        {
-            Id = Guid.NewGuid(),
-            Job = "example",
-            Data = "{}",
-            Queue = "emails",
-            CreatedAt = now,
-        };
-        var reserved = new ReservedJob(payload, PayloadJson.Write(payload), 0, now);
+        var (driver, recorder, reserved) = CreateFixture();
 
-        await driver.PushAsync(payload, now, Token);
-        await driver.PushAsync(payload, now.AddSeconds(10), Token);
+        await driver.PushAsync(reserved.Payload, FixedNow, Token);
+        await driver.PushAsync(reserved.Payload, FixedNow.AddSeconds(10), Token);
         _ = await driver.PopAsync(["emails"], TimeSpan.FromSeconds(30), Token);
         await driver.DeleteAsync(reserved, Token);
-        await driver.ReleaseAsync(reserved, now.AddSeconds(5), Token);
+        await driver.ReleaseAsync(reserved, FixedNow.AddSeconds(5), Token);
         _ = await driver.SizeAsync("emails", Token);
         await driver.ClearAsync("emails", Token);
 
@@ -56,11 +48,73 @@ public class RedisQueueDriverTests : DispatchProxy
             recorder.multiKeys);
     }
 
-    private static RedisQueueDriver CreateDriver(TimeProvider clock, string prefix, out RedisQueueDriverTests recorder)
+    [Fact]
+    public async Task DeleteOwnedReportsWhetherReservationWasRemoved()
     {
+        var (driver, recorder, reserved) = CreateFixture();
+
+        recorder.removeResult = true;
+        Assert.True(await driver.DeleteOwnedAsync(reserved, Token));
+
+        recorder.removeResult = false;
+        Assert.False(await driver.DeleteOwnedAsync(reserved, Token));
+    }
+
+    [Theory]
+    [InlineData("not-json")]
+    [InlineData("{}")]
+    [InlineData("null")]
+    public async Task PopWrapsCorruptOuterJsonInSentinelPayload(string raw)
+    {
+        var (driver, recorder, _) = CreateFixture();
+        recorder.popValue = raw;
+
+        var reserved = await driver.PopAsync(["emails"], TimeSpan.FromSeconds(30), Token);
+
+        Assert.NotNull(reserved);
+        Assert.Equal("__corrupt_payload__", reserved.Payload.Job);
+        Assert.Equal(raw, reserved.Payload.Data);
+        Assert.Equal(raw, reserved.Raw);
+        Assert.Equal("emails", reserved.Payload.Queue);
+        Assert.Equal(1, reserved.Payload.Attempts);
+        Assert.Equal(1, reserved.Payload.MaxTries);
+        Assert.NotEqual(Guid.Empty, reserved.Payload.Id);
+    }
+
+    [Fact]
+    public async Task HonoursPreCancelledTokenBeforeCallingRedis()
+    {
+        var (driver, recorder, reserved) = CreateFixture();
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() => driver.PushAsync(reserved.Payload, FixedNow, cts.Token));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => driver.PopAsync(["emails"], TimeSpan.FromSeconds(30), cts.Token));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => driver.DeleteAsync(reserved, cts.Token));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => driver.DeleteOwnedAsync(reserved, cts.Token));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => driver.ReleaseAsync(reserved, FixedNow, cts.Token));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => driver.SizeAsync("emails", cts.Token));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => driver.ClearAsync("emails", cts.Token));
+        Assert.Empty(recorder.singleKeys);
+        Assert.Empty(recorder.multiKeys);
+    }
+
+    private static (RedisQueueDriver Driver, RedisQueueDriverTests Recorder, ReservedJob Reserved) CreateFixture()
+    {
+        var clock = new Clock();
+        clock.Freeze(FixedNow);
         var database = Create<IDatabase, RedisQueueDriverTests>();
-        recorder = (RedisQueueDriverTests)(object)database;
-        return new RedisQueueDriver(database, clock, prefix);
+        var recorder = (RedisQueueDriverTests)(object)database;
+        var payload = new JobPayload
+        {
+            Id = Guid.NewGuid(),
+            Job = "example",
+            Data = "{}",
+            Queue = "emails",
+            CreatedAt = FixedNow,
+        };
+        var reserved = new ReservedJob(payload, PayloadJson.Write(payload), 0, FixedNow);
+        return (new RedisQueueDriver(database, clock, "app:queues:"), recorder, reserved);
     }
 
     protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
@@ -74,18 +128,13 @@ public class RedisQueueDriverTests : DispatchProxy
                 singleKeys.Add(((RedisKey)args[0]!).ToString());
                 return Task.FromResult(1L);
             case nameof(IDatabase.SortedSetAddAsync):
-            case nameof(IDatabase.SortedSetRemoveAsync):
                 singleKeys.Add(((RedisKey)args[0]!).ToString());
                 return Task.FromResult(true);
+            case nameof(IDatabase.SortedSetRemoveAsync):
+                singleKeys.Add(((RedisKey)args[0]!).ToString());
+                return Task.FromResult(removeResult);
             case nameof(IDatabase.ScriptEvaluateAsync):
-            {
-                var keys = args.OfType<RedisKey[]>().First();
-                multiKeys.Add([.. keys.Select(key => key.ToString())]);
-                var script = (string)args[0]!;
-                if (script.Contains("llen", StringComparison.Ordinal))
-                    return Task.FromResult(RedisResult.Create(0L));
-                return Task.FromResult(RedisResult.Create(RedisValue.Null));
-            }
+                return HandleScript(args);
             case nameof(IDatabase.KeyDeleteAsync):
             {
                 var keys = args.OfType<RedisKey[]>().First();
@@ -95,5 +144,17 @@ public class RedisQueueDriverTests : DispatchProxy
             default:
                 throw new NotSupportedException($"Unexpected IDatabase call: {targetMethod.Name}");
         }
+    }
+
+    private Task<RedisResult> HandleScript(object?[] args)
+    {
+        var keys = args.OfType<RedisKey[]>().First();
+        multiKeys.Add([.. keys.Select(key => key.ToString())]);
+        var script = (string)args[0]!;
+        if (script.Contains("llen", StringComparison.Ordinal))
+            return Task.FromResult(RedisResult.Create(0L));
+        if (script.Contains("lpop", StringComparison.Ordinal))
+            return Task.FromResult(RedisResult.Create(popValue));
+        return Task.FromResult(RedisResult.Create(RedisValue.Null));
     }
 }

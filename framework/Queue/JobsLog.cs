@@ -7,6 +7,9 @@ internal static partial class JobsLog
     [LoggerMessage(Level = LogLevel.Information, Message = "Processed {Job} {Id} on {Queue} in attempt {Attempt}")]
     public static partial void Processed(ILogger logger, string job, Guid id, string queue, int attempt);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Skipped post-processing for {Job} {Id} on {Queue} (attempt {Attempt}): reservation ownership was lost")]
+    public static partial void LostOwnership(ILogger logger, string job, Guid id, string queue, int attempt);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "Released {Job} {Id} after attempt {Attempt} for {Delay}")]
     public static partial void Released(ILogger logger, string job, Guid id, int attempt, TimeSpan delay, Exception? exception);
 

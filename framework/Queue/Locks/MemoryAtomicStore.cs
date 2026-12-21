@@ -23,6 +23,8 @@ public sealed class MemoryAtomicStore(TimeProvider time) : IAtomicStore
     /// <inheritdoc />
     public Task<bool> LockAsync(string key, string owner, TimeSpan ttl, CancellationToken cancellationToken)
     {
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(ttl, TimeSpan.Zero);
+        cancellationToken.ThrowIfCancellationRequested();
         lock (gate)
         {
             var now = time.GetUtcNow();
@@ -36,6 +38,7 @@ public sealed class MemoryAtomicStore(TimeProvider time) : IAtomicStore
     /// <inheritdoc />
     public Task UnlockAsync(string key, string owner, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         lock (gate)
         {
             var now = time.GetUtcNow();
@@ -48,6 +51,8 @@ public sealed class MemoryAtomicStore(TimeProvider time) : IAtomicStore
     /// <inheritdoc />
     public Task<AtomicCount> IncrementAsync(string key, TimeSpan window, CancellationToken cancellationToken)
     {
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(window, TimeSpan.Zero);
+        cancellationToken.ThrowIfCancellationRequested();
         lock (gate)
         {
             var now = time.GetUtcNow();
@@ -61,6 +66,7 @@ public sealed class MemoryAtomicStore(TimeProvider time) : IAtomicStore
     /// <inheritdoc />
     public Task ForgetAsync(string key, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         lock (gate)
             entries.Remove(key);
         return Task.CompletedTask;
@@ -69,6 +75,8 @@ public sealed class MemoryAtomicStore(TimeProvider time) : IAtomicStore
     /// <inheritdoc />
     public Task SetAsync(string key, long value, TimeSpan ttl, CancellationToken cancellationToken)
     {
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(ttl, TimeSpan.Zero);
+        cancellationToken.ThrowIfCancellationRequested();
         lock (gate)
         {
             var now = time.GetUtcNow();
@@ -80,8 +88,34 @@ public sealed class MemoryAtomicStore(TimeProvider time) : IAtomicStore
     /// <inheritdoc />
     public Task<long?> GetAsync(string key, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         lock (gate)
             return Task.FromResult(Live(key, time.GetUtcNow())?.Value);
+    }
+
+    /// <inheritdoc />
+    public Task<int> PruneAsync(DateTimeOffset before, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        lock (gate)
+        {
+            var removed = 0;
+            var earliest = DateTimeOffset.MaxValue;
+            foreach (var pair in entries.ToArray())
+            {
+                if (pair.Value.ExpiresAt <= before)
+                {
+                    entries.Remove(pair.Key);
+                    removed++;
+                }
+                else if (pair.Value.ExpiresAt < earliest)
+                {
+                    earliest = pair.Value.ExpiresAt;
+                }
+            }
+            nextExpiry = earliest;
+            return Task.FromResult(removed);
+        }
     }
 
     private Entry? Live(string key, DateTimeOffset now)

@@ -1,3 +1,5 @@
+using Larasharp.Framework.Queue.Events;
+
 namespace Larasharp.Framework.Queue.Workers;
 
 /// <summary>
@@ -18,10 +20,16 @@ public sealed class Worker
     {
         ArgumentNullException.ThrowIfNull(queue);
         ArgumentNullException.ThrowIfNull(options);
+        ValidateOptions(options);
         this.queue = queue;
         this.options = options;
         connection = queue.Connection(options.Connection);
         queues = options.Queues.Count > 0 ? options.Queues : [connection.Queue];
+        foreach (var name in queues)
+        {
+            if (string.IsNullOrWhiteSpace(name))
+                throw new ArgumentException("Queue names must not be empty or whitespace.", nameof(options));
+        }
         if (options.Timeout <= TimeSpan.Zero)
             throw new ArgumentException("The worker timeout must be positive.", nameof(options));
         if (options.Timeout >= connection.RetryAfter)
@@ -52,11 +60,29 @@ public sealed class Worker
         {
             var step = await StepAsync(cancellationToken).ConfigureAwait(false);
             processed += step.Processed ? 1 : 0;
-            stop = await StopReasonAsync(step, restart, processed, time.GetUtcNow() - started, cancellationToken).ConfigureAwait(false)
-                ?? await PauseAsync(step, cancellationToken).ConfigureAwait(false);
+            var elapsed = time.GetUtcNow() - started;
+            stop = await StopReasonAsync(step, restart, processed, elapsed, cancellationToken).ConfigureAwait(false)
+                ?? await PauseAsync(step, started, elapsed, cancellationToken).ConfigureAwait(false);
         }
         JobsLog.Stopped(queue.Runtime.Logger, stop.Value);
+        await queue.Runtime.NotifyAsync(
+            connection.Name,
+            (observer, token) => observer.OnWorkerStoppingAsync(new WorkerStoppingEvent(connection.Name, stop.Value), token),
+            CancellationToken.None).ConfigureAwait(false);
         return stop.Value;
+    }
+
+    private static void ValidateOptions(WorkerOptions options)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(options.Tries, nameof(options));
+        ArgumentOutOfRangeException.ThrowIfNegative(options.MaxJobs, nameof(options));
+        ArgumentOutOfRangeException.ThrowIfLessThan(options.MaxTime, TimeSpan.Zero, nameof(options));
+        ArgumentOutOfRangeException.ThrowIfLessThan(options.Sleep, TimeSpan.Zero, nameof(options));
+        ArgumentOutOfRangeException.ThrowIfLessThan(options.Rest, TimeSpan.Zero, nameof(options));
+        ArgumentNullException.ThrowIfNull(options.Backoff, nameof(options));
+        foreach (var delay in options.Backoff)
+            ArgumentOutOfRangeException.ThrowIfLessThan(delay, TimeSpan.Zero, nameof(options));
+        ArgumentNullException.ThrowIfNull(options.Queues, nameof(options));
     }
 
     private async Task<JobOutcome> RunReservedAsync(Contracts.ReservedJob reserved)
@@ -169,14 +195,25 @@ public sealed class Worker
         return jobLimit || timeLimit ? WorkerStop.Limit : null;
     }
 
-    private async Task<WorkerStop?> PauseAsync(StepOutcome step, CancellationToken cancellationToken)
+    private async Task<WorkerStop?> PauseAsync(
+        StepOutcome step, DateTimeOffset started, TimeSpan elapsed, CancellationToken cancellationToken)
     {
         var pause = step.Errored || step.Job == JobOutcome.None ? options.Sleep : options.Rest;
+        if (options.MaxTime > TimeSpan.Zero)
+        {
+            var remaining = options.MaxTime - elapsed;
+            if (remaining <= TimeSpan.Zero)
+                return WorkerStop.Limit;
+            if (pause > remaining)
+                pause = remaining;
+        }
         if (pause <= TimeSpan.Zero)
             return null;
         try
         {
             await Task.Delay(pause, queue.Runtime.Time, cancellationToken).ConfigureAwait(false);
+            if (options.MaxTime > TimeSpan.Zero && queue.Runtime.Time.GetUtcNow() - started >= options.MaxTime)
+                return WorkerStop.Limit;
             return null;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

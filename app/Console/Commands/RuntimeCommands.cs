@@ -45,9 +45,10 @@ internal static class RuntimeCommands
         new MigrateFreshCommand(root), new DbWipeCommand(root), new SeedCommand(root),
         new CacheClearCommand(root), new PailCommand(root), new EventListCommand(root),
         new QueueWorkCommand(root), new QueueRestartCommand(root), new QueueFailedCommand(root),
-        new QueueRetryCommand(root), new QueueForgetCommand(root), new QueueFlushCommand(root),
-        new QueuePruneFailedCommand(root), new ScheduleListCommand(root), new ScheduleRunCommand(root),
-        new ScheduleWorkCommand(root), new ScheduleClearCacheCommand(root),
+        new QueueRetryCommand(root), new QueueRetryBatchCommand(root), new QueueForgetCommand(root),
+        new QueueFlushCommand(root), new QueuePruneFailedCommand(root), new QueueClearCommand(root),
+        new QueuePruneBatchesCommand(root), new QueueMonitorCommand(root), new ScheduleListCommand(root),
+        new ScheduleRunCommand(root), new ScheduleWorkCommand(root), new ScheduleClearCacheCommand(root),
     ];
 
     private static async Task RunAsync(Func<Task> run)

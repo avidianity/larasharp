@@ -5,7 +5,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Larasharp.Framework.Queue;
 
-/// <summary>Everything <see cref="Queue"/> needs: connections, stores, clock and services.</summary>
+/// <summary>Everything <see cref="QueueManager"/> needs: connections, stores, clock and services.</summary>
 public sealed record QueueSetup
 {
     /// <summary>Gets the named connections.</summary>
@@ -36,6 +36,9 @@ public sealed record QueueSetup
     public IServiceProvider? Services { get; init; }
 
     public Func<Func<QueueManager, Task>, Task>? RunInScope { get; init; }
+
+    /// <summary>Gets the lifecycle observers notified for job and worker events.</summary>
+    public IReadOnlyList<IQueueObserver> Observers { get; init; } = [];
 
     /// <summary>Gets the logger.</summary>
     public ILogger Logger { get; init; } = NullLogger.Instance;

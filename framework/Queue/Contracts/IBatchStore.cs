@@ -41,6 +41,9 @@ public interface IBatchStore
 
     internal Task CreateAsync(Guid id, string name, int total, BatchOptions options, CancellationToken cancellationToken);
 
+    internal Task<JobBatch?> AddAsync(Guid id, int additionalJobs, CancellationToken cancellationToken) =>
+        Task.FromResult<JobBatch?>(null);
+
     internal Task<BatchCounts?> RecordSuccessAsync(Guid id, Guid jobId, CancellationToken cancellationToken);
 
     internal Task<BatchCounts?> RecordFailureAsync(Guid id, Guid jobId, bool cancel, CancellationToken cancellationToken);

@@ -50,11 +50,19 @@ public sealed class JobContext
 
     /// <summary>Puts the job back on the queue after the attempt; this counts as an attempt.</summary>
     /// <param name="delay">The delay before it becomes available.</param>
-    public void Release(TimeSpan delay) => ReleaseDelay = delay;
+    public void Release(TimeSpan delay)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(delay, TimeSpan.Zero);
+        ReleaseDelay = delay;
+    }
 
     /// <summary>Fails the job for good after the attempt.</summary>
     /// <param name="exception">The reason.</param>
-    public void Fail(Exception exception) => FailedWith = exception;
+    public void Fail(Exception exception)
+    {
+        ArgumentNullException.ThrowIfNull(exception);
+        FailedWith = exception;
+    }
 
     /// <summary>Gets a value indicating whether the job's batch was cancelled.</summary>
     /// <param name="cancellationToken">A cancellation token.</param>
@@ -65,5 +73,16 @@ public sealed class JobContext
             return false;
         var batch = await Runtime.Batches.FindAsync(id, cancellationToken).ConfigureAwait(false);
         return batch?.CancelledAt is not null;
+    }
+
+    /// <summary>Adds more jobs to the current job's batch.</summary>
+    /// <param name="jobs">The jobs to add.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>The updated batch, or null when the job has no batch or the batch is closed.</returns>
+    public Task<Batches.JobBatch?> AddToBatchAsync(IReadOnlyList<Job> jobs, CancellationToken cancellationToken)
+    {
+        if (Payload.BatchId is not { } batchId || Runtime.Queue is null)
+            return Task.FromResult<Batches.JobBatch?>(null);
+        return Runtime.Queue.AddToBatchAsync(batchId, jobs, new DispatchOptions { Connection = Connection }, cancellationToken);
     }
 }

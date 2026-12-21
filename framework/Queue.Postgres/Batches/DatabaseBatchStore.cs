@@ -37,6 +37,18 @@ public sealed class DatabaseBatchStore(NpgsqlDataSource dataSource, TimeProvider
     public Task<int> PruneAsync(DateTimeOffset before, CancellationToken cancellationToken) =>
         QueueSql.ExecuteAsync(dataSource, "batch_prune", cancellationToken, before);
 
+    /// <summary>Atomically adds jobs to an open, uncancelled, unfinished batch.</summary>
+    /// <param name="id">The batch ID.</param>
+    /// <param name="additionalJobs">The number of jobs to add.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>The updated batch, or null if missing, cancelled, or finished.</returns>
+    public async Task<JobBatch?> AddJobsAsync(Guid id, int additionalJobs, CancellationToken cancellationToken)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(additionalJobs, 0);
+        return (await QueueSql.ListAsync(dataSource, "batch_add", Read, cancellationToken, id, additionalJobs)
+            .ConfigureAwait(false)).SingleOrDefault();
+    }
+
     /// <inheritdoc />
     public bool JoinsTransaction(ITransactionContext transaction)
     {
@@ -58,6 +70,9 @@ public sealed class DatabaseBatchStore(NpgsqlDataSource dataSource, TimeProvider
     Task IBatchStore.CreateAsync(Guid id, string name, int total, BatchOptions options, CancellationToken cancellationToken) =>
         QueueSql.ExecuteAsync(dataSource, "batch_insert", cancellationToken, id, name, total,
             JsonSerializer.Serialize(options, PayloadJson.Options), time.GetUtcNow());
+
+    Task<JobBatch?> IBatchStore.AddAsync(Guid id, int additionalJobs, CancellationToken cancellationToken) =>
+        AddJobsAsync(id, additionalJobs, cancellationToken);
 
     Task<BatchCounts?> IBatchStore.RecordSuccessAsync(Guid id, Guid jobId, CancellationToken cancellationToken) =>
         RecordTransitionAsync(id, "batch_success", cancellationToken, id, jobId, time.GetUtcNow());

@@ -49,11 +49,21 @@ public sealed class ThrottlesExceptions : IJobMiddleware
         ArgumentNullException.ThrowIfNull(proceed);
         var atomics = context.Runtime.Atomics;
         var counter = $"throttle:{key}";
-        var reset = $"{counter}:reset";
         if (await atomics.GetAsync(counter, context.CancellationToken).ConfigureAwait(false) >= maxExceptions)
         {
-            context.Release(await RemainingAsync(atomics, reset, context.Runtime.Time, context.CancellationToken).ConfigureAwait(false));
-            return;
+            if (!context.CanRelease)
+            {
+                context.Fail(new InvalidOperationException($"Job {context.Payload.Job} is throttled on '{key}'."));
+                return;
+            }
+            var current = await atomics.IncrementAsync(counter, window, context.CancellationToken).ConfigureAwait(false);
+            if (current.Value > maxExceptions)
+            {
+                context.Release(Max(current.ResetAt - context.Runtime.Time.GetUtcNow()));
+                return;
+            }
+            if (current.Value == 1)
+                await atomics.ForgetAsync(counter, CancellationToken.None).ConfigureAwait(false);
         }
         try
         {
@@ -61,41 +71,20 @@ public sealed class ThrottlesExceptions : IJobMiddleware
         }
         catch (Exception exception) when (ShouldThrottle(exception, context.CancellationToken))
         {
-            await RecordExceptionAsync(atomics, counter, reset, context.Runtime.Time).ConfigureAwait(false);
+            await atomics.IncrementAsync(counter, window, CancellationToken.None).ConfigureAwait(false);
             if (!context.CanRelease || context.IsFinalAttempt)
                 throw;
             context.Release(RetryAfter);
             return;
         }
         if (context.FailedWith is null && context.ReleaseDelay is null)
-        {
             await atomics.ForgetAsync(counter, CancellationToken.None).ConfigureAwait(false);
-            await atomics.ForgetAsync(reset, CancellationToken.None).ConfigureAwait(false);
-        }
     }
 
     private bool ShouldThrottle(Exception exception, CancellationToken cancellationToken) =>
         exception is not OutOfMemoryException
         && !cancellationToken.IsCancellationRequested
         && (When is null || When(exception));
-
-    private async Task RecordExceptionAsync(IAtomicStore atomics, string counter, string reset, TimeProvider time)
-    {
-        var count = await atomics.IncrementAsync(counter, window, CancellationToken.None).ConfigureAwait(false);
-        var remaining = Max(count.ResetAt - time.GetUtcNow());
-        if (remaining > TimeSpan.Zero)
-        {
-            var ttl = remaining < MinimumTtl ? MinimumTtl : remaining;
-            await atomics.SetAsync(reset, count.ResetAt.ToUnixTimeMilliseconds(), ttl, CancellationToken.None).ConfigureAwait(false);
-        }
-    }
-
-    private async Task<TimeSpan> RemainingAsync(
-        IAtomicStore atomics, string reset, TimeProvider time, CancellationToken cancellationToken)
-    {
-        var resetAt = await atomics.GetAsync(reset, cancellationToken).ConfigureAwait(false);
-        return resetAt is { } ms ? Max(DateTimeOffset.FromUnixTimeMilliseconds(ms) - time.GetUtcNow()) : window;
-    }
 
     private static TimeSpan Max(TimeSpan delay) => delay > TimeSpan.Zero ? delay : TimeSpan.Zero;
 }

@@ -123,7 +123,7 @@ public sealed class FailureRecoveryTests
         var job = new ControlJob { FailItself = true, FailureKey = "failure" };
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => queue.ChainAsync(
             [job, new RecordJob { Name = "never" }], new DispatchOptions(), new RecordJob { Name = "caught" }, Token)).ConfigureAwait(true);
-        Assert.Equal("hook failed", error.Message);
+        Assert.Equal("gave up", error.Message);
         Assert.Equal(["control:1", "caught:1"], harness.Journal.Entries);
         Assert.True(await queue.DispatchAsync(new ControlJob { FailureKey = job.FailureKey }, Token).ConfigureAwait(true));
     });

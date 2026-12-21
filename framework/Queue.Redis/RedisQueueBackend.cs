@@ -14,27 +14,26 @@ internal sealed class RedisQueueBackend : IQueueBackend
     {
         if (!HasRedis(services))
             return null;
-        var prefix = Prefix(services);
-        return new QueueConnection("redis", new RedisQueueDriver(
-            () => services.GetRequiredService<ConnectionMultiplexer>().GetDatabase(),
-            services.GetRequiredService<TimeProvider>(),
-            prefix + "queues:"));
+        var options = services.GetRequiredService<ApplicationOptions>();
+        var prefix = Prefix(options) + "queues:";
+        var time = services.GetRequiredService<TimeProvider>();
+        var driver = string.Equals(options.Queue.Connection, "redis", StringComparison.Ordinal)
+            ? new RedisQueueDriver(services.GetRequiredService<ConnectionMultiplexer>().GetDatabase(), time, prefix)
+            : new RedisQueueDriver(() => services.GetRequiredService<ConnectionMultiplexer>().GetDatabase(), time, prefix);
+        return new QueueConnection("redis", driver);
     }
 
     public IAtomicStore? CreateAtomics(IServiceProvider services) =>
         HasRedis(services)
             ? new RedisAtomicStore(
-                services.GetRequiredService<ConnectionMultiplexer>().GetDatabase(),
+                () => services.GetRequiredService<ConnectionMultiplexer>().GetDatabase(),
                 services.GetRequiredService<TimeProvider>(),
-                Prefix(services) + "atomics:")
+                Prefix(services.GetRequiredService<ApplicationOptions>()) + "atomics:")
             : null;
 
     private static bool HasRedis(IServiceProvider services) =>
         services.GetRequiredService<IServiceProviderIsService>().IsService(typeof(ConnectionMultiplexer));
 
-    private static string Prefix(IServiceProvider services)
-    {
-        var options = services.GetRequiredService<ApplicationOptions>();
-        return options.App.Name + ":" + options.App.Environment + ":";
-    }
+    private static string Prefix(ApplicationOptions options) =>
+        options.App.Name + ":" + options.App.Environment + ":";
 }

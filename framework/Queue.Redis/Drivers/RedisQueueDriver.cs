@@ -1,11 +1,12 @@
 using Larasharp.Framework.Queue.Contracts;
 using StackExchange.Redis;
+using System.Text.Json;
 
 namespace Larasharp.Framework.Queue.Drivers;
 
 /// <summary>
 /// The <c>redis</c> driver, using Laravel's layout: a ready list, a delayed sorted set and a reserved sorted set per queue.
-/// It cannot join a PostgreSQL transaction, so <see cref="Queue"/> defers its pushes until the commit.
+/// It cannot join a PostgreSQL transaction, so <see cref="QueueManager"/> defers its pushes until the commit.
 /// A crash between that commit and the push loses the job, which is the accepted Laravel trade-off.
 /// </summary>
 public sealed class RedisQueueDriver : IQueueDriver
@@ -33,6 +34,7 @@ public sealed class RedisQueueDriver : IQueueDriver
     public Task PushAsync(JobPayload payload, DateTimeOffset availableAt, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(payload);
+        cancellationToken.ThrowIfCancellationRequested();
         var raw = PayloadJson.Write(payload);
         return availableAt > time.GetUtcNow()
             ? database().SortedSetAddAsync(Delayed(payload.Queue), raw, availableAt.ToUnixTimeMilliseconds())
@@ -43,6 +45,7 @@ public sealed class RedisQueueDriver : IQueueDriver
     public async Task<ReservedJob?> PopAsync(IReadOnlyList<string> queues, TimeSpan retryAfter, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(queues);
+        cancellationToken.ThrowIfCancellationRequested();
         var redis = database();
         var now = time.GetUtcNow();
         foreach (var queue in queues)
@@ -55,16 +58,21 @@ public sealed class RedisQueueDriver : IQueueDriver
             if (!reserved.IsNull)
             {
                 var raw = (string)reserved!;
-                return new ReservedJob(PayloadJson.Read(raw), raw, 0, now);
+                return new ReservedJob(ParsePayload(raw, queue, now), raw, 0, now);
             }
         }
         return null;
     }
 
     /// <inheritdoc />
-    public Task DeleteAsync(ReservedJob job, CancellationToken cancellationToken)
+    public Task DeleteAsync(ReservedJob job, CancellationToken cancellationToken) =>
+        DeleteOwnedAsync(job, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<bool> DeleteOwnedAsync(ReservedJob job, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(job);
+        cancellationToken.ThrowIfCancellationRequested();
         return database().SortedSetRemoveAsync(Reserved(job.Payload.Queue), job.Raw);
     }
 
@@ -72,6 +80,7 @@ public sealed class RedisQueueDriver : IQueueDriver
     public Task ReleaseAsync(ReservedJob job, DateTimeOffset availableAt, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(job);
+        cancellationToken.ThrowIfCancellationRequested();
         var queue = job.Payload.Queue;
         return database().ScriptEvaluateAsync(QueueLua.Text("release.lua"),
             [Delayed(queue), Reserved(queue)], [job.Raw, availableAt.ToUnixTimeMilliseconds()]);
@@ -86,8 +95,32 @@ public sealed class RedisQueueDriver : IQueueDriver
     }
 
     /// <inheritdoc />
-    public Task ClearAsync(string queue, CancellationToken cancellationToken) =>
-        database().KeyDeleteAsync([Ready(queue), Delayed(queue), Reserved(queue)]);
+    public Task ClearAsync(string queue, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return database().KeyDeleteAsync([Ready(queue), Delayed(queue), Reserved(queue)]);
+    }
+
+    private static JobPayload ParsePayload(string raw, string queue, DateTimeOffset now)
+    {
+        try
+        {
+            return PayloadJson.Read(raw);
+        }
+        catch (JsonException)
+        {
+            return new JobPayload
+            {
+                Id = Guid.CreateVersion7(now),
+                Job = "__corrupt_payload__",
+                Data = raw,
+                Queue = queue,
+                Attempts = 1,
+                MaxTries = 1,
+                CreatedAt = now,
+            };
+        }
+    }
 
     private RedisKey Ready(string queue) => $"{prefix}{{{queue}}}";
 

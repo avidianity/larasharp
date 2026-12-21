@@ -18,8 +18,36 @@ internal sealed class JobRuntime(QueueSetup setup)
 
     public ILogger Logger => setup.Logger;
 
+    public IReadOnlyList<IQueueObserver> Observers => setup.Observers;
+
+    internal QueueManager? Queue { get; set; }
+
+    internal Task? DeferredWork { get; private set; }
+
+    internal void DeferDisposal(Task work) =>
+        DeferredWork = DeferredWork is null ? work : Task.WhenAll(DeferredWork, work);
+
     public Task RunAsync(QueueManager queue, Func<QueueManager, Task> action) =>
         setup.RunInScope is null ? action(queue) : setup.RunInScope(action);
+
+    public async Task NotifyAsync(
+        string connection, Func<IQueueObserver, CancellationToken, Task> notify, CancellationToken cancellationToken)
+    {
+        var observers = setup.Observers;
+        if (observers.Count == 0)
+            return;
+        foreach (var observer in observers)
+        {
+            try
+            {
+                await notify(observer, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception error) when (error is not OutOfMemoryException)
+            {
+                JobsLog.WorkerError(Logger, connection, error);
+            }
+        }
+    }
 
     /// <summary>Creates a listener or transport from the services, or from its parameterless constructor.</summary>
     public object Create(Type type) => Services?.GetService(type) ?? Activator.CreateInstance(type)

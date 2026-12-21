@@ -28,6 +28,12 @@ public sealed record JobPayload
     /// <summary>Gets the maximum attempts, or null for the worker default.</summary>
     public int? MaxTries { get; init; }
 
+    /// <summary>Gets the maximum unhandled exceptions before failing, or null for no separate limit.</summary>
+    public int? MaxExceptions { get; init; }
+
+    /// <summary>Gets the unhandled exceptions recorded so far for this payload.</summary>
+    public int Exceptions { get; init; }
+
     /// <summary>Gets the backoff in whole seconds, or null for the worker default.</summary>
     public IReadOnlyList<int>? Backoff { get; init; }
 
@@ -42,6 +48,9 @@ public sealed record JobPayload
 
     /// <summary>Gets the uniqueness lock key and owner, when the job is unique.</summary>
     public JobLock? Unique { get; init; }
+
+    /// <summary>Gets a value indicating whether the uniqueness lock is released when processing starts.</summary>
+    public bool UniqueUntilProcessing { get; init; }
 
     /// <summary>Gets the scheduler overlap lock key and owner, when scheduled without overlapping.</summary>
     public JobLock? Overlap { get; init; }

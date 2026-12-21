@@ -119,7 +119,7 @@ internal sealed class Harness : IAsyncDisposable
         Database => new DatabaseQueueDriver(DataSource!, Time),
         Redis => new RedisQueueDriver(RedisDatabase!, Time, $"{Schema}:queues:"),
         Sync => new SyncQueueDriver(),
-        _ => new NullQueueDriver(),
+        _ => new FakeQueueDriver(),
     };
 
     public IAtomicStore CreateAtomics() => Driver switch

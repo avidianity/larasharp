@@ -1,0 +1,103 @@
+using Larasharp.Framework.Foundation.Contracts;
+using Larasharp.Framework.Queue;
+using Larasharp.Framework.Queue.Batches;
+using Larasharp.Framework.Queue.Drivers;
+using Larasharp.Framework.Queue.Locks;
+using Larasharp.Framework.Support;
+using Larasharp.Tests.Unit.Events;
+using Npgsql;
+using StackExchange.Redis;
+using Xunit;
+
+namespace Larasharp.Tests.Unit.Queue;
+
+public sealed class QueueDriversHardeningTests
+{
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task LockRollsBackCoversNpgsqlAndCancellationErrorsInSameTransaction()
+    {
+        var clock = new Clock();
+        await using var primary = CreateDataSource("primary");
+        await using var secondary = CreateDataSource("secondary");
+        var driver = new DatabaseQueueDriver(primary, clock);
+        var matchingTx = new StubTransaction(primary);
+        var sameAtomics = new DatabaseAtomicStore(primary, clock);
+
+        Exception[] rollingBack =
+        [
+            new PostgresException("unique violation", "ERROR", "ERROR", "23505"),
+            new NpgsqlException("connection broken"),
+            new OperationCanceledException("cancelled"),
+            new TaskCanceledException("task cancelled"),
+        ];
+        Assert.All(rollingBack, error => Assert.True(driver.LockRollsBack(sameAtomics, matchingTx, error)));
+
+        Assert.False(driver.LockRollsBack(sameAtomics, matchingTx, new InvalidOperationException()));
+        Assert.False(driver.LockRollsBack(new MemoryAtomicStore(clock), matchingTx, rollingBack[1]));
+        Assert.False(driver.LockRollsBack(new DatabaseAtomicStore(secondary, clock), matchingTx, rollingBack[1]));
+        Assert.False(driver.LockRollsBack(sameAtomics, new StubTransaction(secondary), rollingBack[2]));
+        Assert.False(driver.LockRollsBack(sameAtomics, null, rollingBack[2]));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public async Task DatabaseAtomicStoreRejectsNonPositiveTtlAndWindow(int seconds)
+    {
+        await using var dataSource = CreateDataSource("atomics");
+        var store = new DatabaseAtomicStore(dataSource, new Clock());
+        var duration = TimeSpan.FromSeconds(seconds);
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>("ttl", () => store.LockAsync("k", "o", duration, Token));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>("ttl", () => store.SetAsync("k", 1, duration, Token));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>("window", () => store.IncrementAsync("k", duration, Token));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-3)]
+    public async Task DatabaseBatchStoreAddJobsRejectsNonPositiveCount(int additionalJobs)
+    {
+        await using var dataSource = CreateDataSource("batches");
+        var store = new DatabaseBatchStore(dataSource, new Clock());
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(nameof(additionalJobs), () =>
+            store.AddJobsAsync(Guid.NewGuid(), additionalJobs, Token));
+    }
+
+    [Fact]
+    public async Task RedisQueueBackendCreatesLazyAtomicStoreWithoutDialingAtStartup()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton(EventDeferralTests.LocalOptions("QUEUE_CONNECTION=sync"));
+        services.AddSingleton<TimeProvider>(new Clock());
+        var dialCount = 0;
+        services.AddSingleton<ConnectionMultiplexer>(_ =>
+        {
+            dialCount++;
+            throw new IOException("Redis unavailable");
+        });
+
+        await using var provider = services.BuildServiceProvider();
+        var atomics = new RedisQueueBackend().CreateAtomics(provider);
+
+        Assert.IsType<RedisAtomicStore>(atomics);
+        Assert.Equal(0, dialCount);
+        await Assert.ThrowsAsync<IOException>(() => atomics.GetAsync("ping", Token));
+        Assert.Equal(1, dialCount);
+    }
+
+    private static NpgsqlDataSource CreateDataSource(string database) =>
+        NpgsqlDataSource.Create($"Host=127.0.0.1;Port=1;Database={database};Username=test");
+
+    private sealed class StubTransaction(object? resource) : ITransactionContext
+    {
+        public object? Resource => resource;
+
+        public void AfterCommit(Func<CancellationToken, Task> callback) { }
+
+        public void AfterRollback(Func<CancellationToken, Task> callback) { }
+    }
+}

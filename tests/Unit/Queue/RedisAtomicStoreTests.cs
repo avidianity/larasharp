@@ -1,3 +1,4 @@
+using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Locks;
 using Larasharp.Framework.Support;
 using StackExchange.Redis;
@@ -12,6 +13,8 @@ public class RedisAtomicStoreTests : DispatchProxy
 
     private readonly List<Expiration?> stringSetExpiries = [];
     private readonly List<long> incrementWindowsMs = [];
+    private int calls;
+    private long? forcedTtlMs;
 
     [Fact]
     public async Task ClampsSubMillisecondTtlAndWindowToAtLeastOneMillisecond()
@@ -52,8 +55,67 @@ public class RedisAtomicStoreTests : DispatchProxy
         Assert.Empty(recorder.incrementWindowsMs);
     }
 
+    [Fact]
+    public async Task LazyFactoryDefersResolutionAndValidatesNulls()
+    {
+        Assert.Throws<ArgumentNullException>(() => new RedisAtomicStore((IDatabase)null!));
+        Assert.Throws<ArgumentNullException>(() => new RedisAtomicStore((Func<IDatabase>)null!));
+
+        var database = Create<IDatabase, RedisAtomicStoreTests>();
+        var factoryCalls = 0;
+        var store = new RedisAtomicStore(() =>
+        {
+            factoryCalls++;
+            return database;
+        });
+
+        Assert.Equal(0, factoryCalls);
+        Assert.Equal(7L, await store.GetAsync("counter", Token));
+        Assert.Equal(1, factoryCalls);
+    }
+
+    [Theory]
+    [InlineData(-1L)]
+    [InlineData(-2L)]
+    public async Task ClampsNegativeTtlFromIncrementLuaToZero(long returnedTtl)
+    {
+        var now = new DateTimeOffset(2026, 12, 20, 12, 0, 0, TimeSpan.Zero);
+        var clock = new Clock();
+        clock.Freeze(now);
+        var database = Create<IDatabase, RedisAtomicStoreTests>();
+        var recorder = (RedisAtomicStoreTests)(object)database;
+        recorder.forcedTtlMs = returnedTtl;
+        var store = new RedisAtomicStore(database, clock);
+
+        var count = await store.IncrementAsync("key", TimeSpan.FromSeconds(10), Token);
+
+        Assert.Equal(1L, count.Value);
+        Assert.Equal(now, count.ResetAt);
+        Assert.Contains("ttl < 0", QueueLua.Text("increment.lua"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task HonoursPreCancelledTokenBeforeCallingRedis()
+    {
+        var clock = new Clock();
+        var database = Create<IDatabase, RedisAtomicStoreTests>();
+        var recorder = (RedisAtomicStoreTests)(object)database;
+        var store = new RedisAtomicStore(database, clock);
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() => store.LockAsync("k", "o", TimeSpan.FromSeconds(5), cts.Token));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => store.UnlockAsync("k", "o", cts.Token));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => store.IncrementAsync("k", TimeSpan.FromSeconds(5), cts.Token));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => store.ForgetAsync("k", cts.Token));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => store.SetAsync("k", 1, TimeSpan.FromSeconds(5), cts.Token));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => store.GetAsync("k", cts.Token));
+        Assert.Equal(0, recorder.calls);
+    }
+
     protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
     {
+        calls++;
         if (targetMethod?.Name == nameof(IDatabase.StringSetAsync) && args is not null)
         {
             var expiry = args.Select(arg => arg switch
@@ -65,11 +127,14 @@ public class RedisAtomicStoreTests : DispatchProxy
             stringSetExpiries.Add(expiry);
             return Task.FromResult(true);
         }
+        if (targetMethod?.Name == nameof(IDatabase.StringGetAsync))
+            return Task.FromResult((RedisValue)7L);
         if (targetMethod?.Name == nameof(IDatabase.ScriptEvaluateAsync) && args is not null)
         {
             var values = args.OfType<RedisValue[]>().First();
             incrementWindowsMs.Add((long)values[0]);
-            RedisResult[] result = [RedisResult.Create(1L), RedisResult.Create((long)values[0])];
+            var ttl = forcedTtlMs ?? (long)values[0];
+            RedisResult[] result = [RedisResult.Create(1L), RedisResult.Create(ttl)];
             return Task.FromResult(RedisResult.Create(result));
         }
         throw new NotSupportedException($"Unexpected IDatabase call: {targetMethod?.Name}");

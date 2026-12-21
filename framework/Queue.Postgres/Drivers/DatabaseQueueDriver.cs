@@ -3,6 +3,7 @@ using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Queue.Locks;
 using System.Data.Common;
+using System.Text.Json;
 using Npgsql;
 
 namespace Larasharp.Framework.Queue.Drivers;
@@ -29,7 +30,7 @@ public sealed class DatabaseQueueDriver(NpgsqlDataSource dataSource, TimeProvide
 
     /// <inheritdoc />
     public bool LockRollsBack(IAtomicStore atomics, ITransactionContext? transaction, Exception exception) =>
-        exception is PostgresException
+        exception is NpgsqlException or OperationCanceledException
         && atomics is DatabaseAtomicStore locks
         && ReferenceEquals(dataSource, locks.DataSource)
         && ReferenceEquals(dataSource, transaction?.Resource);
@@ -57,10 +58,15 @@ public sealed class DatabaseQueueDriver(NpgsqlDataSource dataSource, TimeProvide
     }
 
     /// <inheritdoc />
-    public Task DeleteAsync(ReservedJob job, CancellationToken cancellationToken)
+    public Task DeleteAsync(ReservedJob job, CancellationToken cancellationToken) =>
+        DeleteOwnedAsync(job, cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<bool> DeleteOwnedAsync(ReservedJob job, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(job);
-        return QueueSql.ExecuteAsync(dataSource, "queue_delete", cancellationToken, job.Id, job.ReservedAt);
+        return await QueueSql.ExecuteAsync(dataSource, "queue_delete", cancellationToken, job.Id, job.ReservedAt)
+            .ConfigureAwait(false) > 0;
     }
 
     /// <inheritdoc />
@@ -82,19 +88,40 @@ public sealed class DatabaseQueueDriver(NpgsqlDataSource dataSource, TimeProvide
     private async Task<ReservedJob?> ReserveAsync(string queue, TimeSpan retryAfter, CancellationToken cancellationToken)
     {
         var now = time.GetUtcNow();
-        ReservedJob? reserved = null;
-        await DatabaseTransaction.RunAsync(dataSource, async _ =>
-        {
-            if (await QueueSql.ScalarAsync(dataSource, "queue_next", cancellationToken, queue, now, now - retryAfter).ConfigureAwait(false) is long id)
-                reserved = (await QueueSql.ListAsync(dataSource, "queue_reserve", Reserve, cancellationToken, id, now).ConfigureAwait(false)).Single();
-        }, cancellationToken).ConfigureAwait(false);
-        return reserved;
+        var rows = await QueueSql.ListAsync(
+            dataSource, "queue_pop", Reserve, cancellationToken, queue, now, now - retryAfter).ConfigureAwait(false);
+        return rows.SingleOrDefault();
     }
 
     private static ReservedJob Reserve(DbDataReader reader)
     {
+        var id = reader.GetInt64(0);
+        var queue = reader.GetString(1);
         var raw = reader.GetString(2);
-        var payload = PayloadJson.Read(raw) with { Attempts = reader.GetInt32(3), Queue = reader.GetString(1) };
-        return new ReservedJob(payload, raw, reader.GetInt64(0), QueueSql.Time(reader, 4));
+        var attempts = reader.GetInt32(3);
+        var reservedAt = QueueSql.Time(reader, 4);
+        var payload = ParsePayload(raw, queue, attempts, reservedAt);
+        return new ReservedJob(payload, raw, id, reservedAt);
+    }
+
+    private static JobPayload ParsePayload(string raw, string queue, int attempts, DateTimeOffset now)
+    {
+        try
+        {
+            return PayloadJson.Read(raw) with { Attempts = attempts, Queue = queue };
+        }
+        catch (JsonException)
+        {
+            return new JobPayload
+            {
+                Id = Guid.CreateVersion7(now),
+                Job = "__corrupt_payload__",
+                Data = raw,
+                Queue = queue,
+                Attempts = attempts,
+                MaxTries = 1,
+                CreatedAt = now,
+            };
+        }
     }
 }

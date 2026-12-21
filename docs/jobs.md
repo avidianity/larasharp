@@ -48,11 +48,12 @@ For a standalone queue, build a `QueueManager` from a `QueueSetup` that names co
 | `null` | `NullQueueDriver` | Discards every job |
 
 The jobs migration creates `jobs`, `failed_jobs`, `job_batches` and `job_atomics`.
-The SQL and Lua live as embedded files under `framework/Queue/Sql` and `framework/Queue/Lua`.
+The SQL and Lua live as embedded files under `framework/Queue.Postgres/Sql` and `framework/Queue.Redis/Lua`.
 Queue tables live in the `framework` schema and use the same PostgreSQL data source as application queries.
 
 Each `QueueConnection` sets its default queue, its `RetryAfter` and its `AfterCommit` flag.
 A reservation older than `RetryAfter` becomes available to another worker, so a dead worker's job is redelivered.
+Use `QueueManager.Route` or `QueueManager.Forward` to route specific job types to a connection or queue without repeating `DispatchOptions` at every call site.
 
 ## Jobs
 
@@ -60,11 +61,15 @@ A job derives from `Job` and implements `HandleAsync`.
 The queue serializes public properties to JSON.
 Use `protected internal override` in the host to customize job behavior.
 
-- `Tries`, `Backoff`, `Timeout` and `FailOnTimeout` control retries.
+- `Tries`, `MaxExceptions`, `Backoff`, `Timeout` and `FailOnTimeout` control retries and failure bounds.
 - `RetryUntil(now)` sets a deadline that replaces `Tries`, as in Laravel.
-- `UniqueId` and `UniqueFor` drop a second dispatch while the first is pending.
+- `UniqueId`, `UniqueFor` and `UniqueUntilProcessing` prevent duplicate dispatches while a job is queued or running.
+  When `UniqueUntilProcessing` is set, the unique lock releases as soon as a worker starts processing the job.
 - `Middleware()` wraps each attempt.
 - `FailedAsync` runs once after the job fails for good.
+
+You can also declare static job defaults with Laravel 13-style attributes directly on a `Job` subclass: `[Connection]`, `[Queue]`, `[Tries]`, `[MaxExceptions]`, `[Timeout]`, `[Backoff]`, `[FailOnTimeout]` and `[UniqueFor]`.
+Explicit `DispatchOptions` values override attribute defaults at dispatch time.
 
 A job can call `context.Release(delay)` or `context.Fail(exception)` from inside `HandleAsync`.
 Payloads name types only through the `JobRegistry`, so a stored payload cannot load an arbitrary type.
@@ -92,6 +97,7 @@ The original job keeps its lock.
 Laravel's batch callbacks are closures; here `Then`, `Catch` and `Finally` are jobs dispatched to the batch's connection.
 A failure cancels the batch unless `AllowFailures` is set.
 Jobs check `context.BatchCancelledAsync` to stop early.
+Call `AddToBatchAsync` to append additional jobs to an active, uncancelled, unfinished batch.
 Batches need an `IBatchStore` (`DatabaseBatchStore` in production or `QueueFake` in tests).
 Chains and batches require at least one job.
 The queue validates every job before publishing the first.
@@ -137,10 +143,13 @@ The worker then stops with `WorkerStop.TimedOut`, and `JobCommands.WorkAsync` re
 The worker records failures through `IFailedJobStore` before deleting the reserved job.
 If recording fails, the reservation expires normally and another worker can claim the job.
 When both stores share a PostgreSQL data source, the failure record and deletion commit together.
+Implement `IQueueObserver` or enable `QueueMetrics` to observe job lifecycle transitions, durations, retries and failures.
 
 ## Middleware
 
 - `WithoutOverlapping(key)` releases the job while another job with the same key runs.
+  Call `DontRelease()` on `WithoutOverlapping` to drop overlapping attempts instead of releasing them back to the queue.
+- `Skip` bypasses job execution cleanly when its condition matches.
 - `RateLimited(key, maxAttempts, window)` releases the job until the window ends.
 - `ThrottlesExceptions(key, maxExceptions, window)` stops running a job that keeps throwing until the window ends.
   Set `When` to throttle only matching exceptions.
@@ -220,6 +229,10 @@ Use [delivery checks](delivery-checks.md) to verify queued intent separately fro
 Call `AssertSent`, `AssertNotSent`, `AssertSentVia`, `AssertSentTo`, `AssertNotSentTo`, `AssertSentTimes`, or `AssertNothingSent` on the mail fake.
 To intercept notifications before mail delivery, call `NotificationFake.Register(services)` after registering transports.
 To record pushed jobs, chains, and batches without executing workers or requiring PostgreSQL, call `QueueFake.Register(services)`.
+`QueueFake.Register(services)` also replaces `IBatchStore` in dependency injection so services injecting `IBatchStore` directly use the fake.
+Use `QueueFake.Only(types)` or `QueueFake.Except(types)` to fake selected job types while forwarding all others to the underlying driver.
+Use `AssertPushedDelayed<T>()` or `AssertPushedDelayed<T>(minimumDelay)` to assert queued delays based on actual push time rather than transaction start time.
+Use `AssertPushedWithChain<TFirst>(firstPredicate, chainPredicates)` with `MatchesJob<T>(filter)` to assert properties on chained jobs in order.
 Run the worker or use the sync queue before calling `AssertSentTo<T>(recipient)`.
 
 ## Command handlers
@@ -232,13 +245,21 @@ Each handler writes to the given writers and returns 0 on success or 1 on failur
 | `queue:work` | `WorkAsync` |
 | `queue:restart` | `RestartAsync` |
 | `queue:failed` | `FailedAsync` |
-| `queue:retry <id> \| all` | `RetryAsync` |
+| `queue:retry <id...> \| all [--queue]` | `RetryAsync` |
+| `queue:retry-batch <id>` | `RetryBatchAsync` |
 | `queue:forget <id>` | `ForgetAsync` |
 | `queue:flush`, `queue:prune-failed --hours` | `PruneFailedAsync` |
+| `queue:clear [connection] [--queue]` | `ClearAsync` |
+| `queue:prune-batches [--hours]` | `PruneBatchesAsync` |
+| `queue:monitor <queues> [--max]` | `MonitorAsync` |
 | `schedule:run` | `ScheduleRunAsync` |
 | `schedule:list` | `ScheduleListAsync` |
 | `schedule:clear-cache` | `ScheduleClearCacheAsync` |
 | `event:list` | `EventListAsync` |
+
+`queue:retry` accepts multiple failed job IDs separated by spaces or commas, and accepts `--queue` to filter failed jobs by queue name.
+When the failed job store shares transactions with the target queue driver, `RetryAsync` pushes the retried job and forgets the failed record atomically in one transaction.
+`queue:monitor` prints tab-separated `connection`, `queue`, `size` and `OK` or `ALERT` status rows and returns exit code 1 when any queue exceeds `--max`.
 
 `schedule:work` calls `Scheduler.WorkAsync` directly.
 No worker or scheduler loop runs inside the API process.

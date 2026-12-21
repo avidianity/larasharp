@@ -1,7 +1,7 @@
 namespace Larasharp.Framework.Queue.Drivers;
 
 /// <summary>
-/// The <c>sync</c> driver: <see cref="Queue"/> runs each job at once in the caller, once, ignoring delay.
+/// The <c>sync</c> driver: <see cref="QueueManager"/> runs each job at once in the caller, once, ignoring delay.
 /// A failure runs the job's failed hook and propagates to the caller, as in Laravel.
 /// </summary>
 public sealed class SyncQueueDriver : NullQueueDriver

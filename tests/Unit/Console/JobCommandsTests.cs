@@ -291,7 +291,7 @@ public sealed class JobCommandsTests
         RetryUntil = retryUntil,
     };
 
-    private static async Task<(int Exit, string Output, string Error)> RunWithAsync(
+    internal static async Task<(int Exit, string Output, string Error)> RunWithAsync(
         QueueManager queue, Func<QueueManager, StringWriter, StringWriter, Task<int>> command)
     {
         using var output = new StringWriter(CultureInfo.InvariantCulture);
@@ -337,7 +337,7 @@ public sealed class JobCommandsTests
             Task.Delay(TimeSpan.FromSeconds(10), cancellationToken);
     }
 
-    private sealed class InMemoryFailedJobStore : IFailedJobStore
+    internal class InMemoryFailedJobStore : IFailedJobStore
     {
         private readonly List<FailedJob> jobs = [];
 
@@ -350,7 +350,7 @@ public sealed class JobCommandsTests
         public Task<IReadOnlyList<FailedJob>> ListAsync(Guid? id, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<FailedJob>>(id is null ? [.. jobs] : [.. jobs.Where(item => item.Id == id)]);
 
-        public Task<int> ForgetAsync(Guid? id, CancellationToken cancellationToken) =>
+        public virtual Task<int> ForgetAsync(Guid? id, CancellationToken cancellationToken) =>
             Task.FromResult(id is null ? ClearAll() : jobs.RemoveAll(item => item.Id == id));
 
         public Task<int> PruneAsync(DateTimeOffset before, CancellationToken cancellationToken) =>

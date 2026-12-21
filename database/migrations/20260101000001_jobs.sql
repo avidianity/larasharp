@@ -8,8 +8,8 @@ create table if not exists framework.jobs (
     available_at timestamptz not null,
     created_at timestamptz not null
 );
-create index if not exists jobs_queue_available on framework.jobs (queue, available_at) where reserved_at is null;
-create index if not exists jobs_queue_reserved on framework.jobs (queue, reserved_at) where reserved_at is not null;
+create index if not exists jobs_queue_available on framework.jobs (queue, available_at, id) where reserved_at is null;
+create index if not exists jobs_queue_reserved on framework.jobs (queue, reserved_at, id) where reserved_at is not null;
 
 create table if not exists framework.failed_jobs (
     id bigint generated always as identity primary key,
@@ -42,3 +42,4 @@ create table if not exists framework.job_atomics (
     value bigint not null default 0,
     expires_at timestamptz not null
 );
+create index if not exists job_atomics_expires_at on framework.job_atomics (expires_at);

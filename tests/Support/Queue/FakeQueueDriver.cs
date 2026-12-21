@@ -13,6 +13,10 @@ internal sealed class FakeQueueDriver : IQueueDriver
 
     public Func<ReservedJob, Task>? OnDelete { get; init; }
 
+    public Func<ReservedJob, Task<bool>>? OnDeleteOwned { get; init; }
+
+    public bool RequeueOnRelease { get; init; }
+
     public bool JoinsTransactions => false;
 
     public async Task PushAsync(JobPayload payload, DateTimeOffset availableAt, CancellationToken cancellationToken)
@@ -36,9 +40,26 @@ internal sealed class FakeQueueDriver : IQueueDriver
     public Task DeleteAsync(ReservedJob job, CancellationToken cancellationToken) =>
         OnDelete is not null ? OnDelete(job) : Task.CompletedTask;
 
-    public Task ReleaseAsync(ReservedJob job, DateTimeOffset availableAt, CancellationToken cancellationToken) => Task.CompletedTask;
+    public async Task<bool> DeleteOwnedAsync(ReservedJob job, CancellationToken cancellationToken)
+    {
+        if (OnDeleteOwned is not null)
+            return await OnDeleteOwned(job).ConfigureAwait(false);
+        await DeleteAsync(job, cancellationToken).ConfigureAwait(false);
+        return true;
+    }
+
+    public Task ReleaseAsync(ReservedJob job, DateTimeOffset availableAt, CancellationToken cancellationToken)
+    {
+        if (RequeueOnRelease)
+            pending.Enqueue(job.Payload);
+        return Task.CompletedTask;
+    }
 
     public Task<long> SizeAsync(string queue, CancellationToken cancellationToken) => Task.FromResult<long>(pending.Count);
 
-    public Task ClearAsync(string queue, CancellationToken cancellationToken) => Task.CompletedTask;
+    public Task ClearAsync(string queue, CancellationToken cancellationToken)
+    {
+        pending.Clear();
+        return Task.CompletedTask;
+    }
 }

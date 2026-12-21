@@ -47,4 +47,10 @@ public interface IAtomicStore
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>The value, or null when missing or expired.</returns>
     Task<long?> GetAsync(string key, CancellationToken cancellationToken);
+
+    /// <summary>Deletes expired entries at or before a cutoff.</summary>
+    /// <param name="before">The cutoff.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>The number deleted.</returns>
+    Task<int> PruneAsync(DateTimeOffset before, CancellationToken cancellationToken) => Task.FromResult(0);
 }

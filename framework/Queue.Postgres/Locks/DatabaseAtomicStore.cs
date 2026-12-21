@@ -13,6 +13,7 @@ public sealed class DatabaseAtomicStore(NpgsqlDataSource dataSource, TimeProvide
     /// <inheritdoc />
     public async Task<bool> LockAsync(string key, string owner, TimeSpan ttl, CancellationToken cancellationToken)
     {
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(ttl, TimeSpan.Zero);
         var now = time.GetUtcNow();
         var taken = await QueueSql.ScalarAsync(dataSource, "atomic_lock", cancellationToken,
             key, owner, now + ttl, now).ConfigureAwait(false);
@@ -26,6 +27,7 @@ public sealed class DatabaseAtomicStore(NpgsqlDataSource dataSource, TimeProvide
     /// <inheritdoc />
     public async Task<AtomicCount> IncrementAsync(string key, TimeSpan window, CancellationToken cancellationToken)
     {
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(window, TimeSpan.Zero);
         var now = time.GetUtcNow();
         var rows = await QueueSql.ListAsync(dataSource, "atomic_increment",
             reader => new AtomicCount(reader.GetInt64(0), QueueSql.Time(reader, 1)), cancellationToken,
@@ -38,12 +40,22 @@ public sealed class DatabaseAtomicStore(NpgsqlDataSource dataSource, TimeProvide
         QueueSql.ExecuteAsync(dataSource, "atomic_forget", cancellationToken, key);
 
     /// <inheritdoc />
-    public Task SetAsync(string key, long value, TimeSpan ttl, CancellationToken cancellationToken) =>
-        QueueSql.ExecuteAsync(dataSource, "atomic_set", cancellationToken,
+    public Task SetAsync(string key, long value, TimeSpan ttl, CancellationToken cancellationToken)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(ttl, TimeSpan.Zero);
+        return QueueSql.ExecuteAsync(dataSource, "atomic_set", cancellationToken,
             key, value, time.GetUtcNow() + ttl);
+    }
 
     /// <inheritdoc />
     public async Task<long?> GetAsync(string key, CancellationToken cancellationToken) =>
         (long?)await QueueSql.ScalarAsync(dataSource, "atomic_get", cancellationToken,
             key, time.GetUtcNow()).ConfigureAwait(false);
+
+    /// <summary>Deletes expired atomics whose expiry is at or before <paramref name="before"/>.</summary>
+    /// <param name="before">The cutoff.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>The number deleted.</returns>
+    public Task<int> PruneAsync(DateTimeOffset before, CancellationToken cancellationToken) =>
+        QueueSql.ExecuteAsync(dataSource, "atomic_prune", cancellationToken, before.ToUniversalTime());
 }

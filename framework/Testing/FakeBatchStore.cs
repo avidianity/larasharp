@@ -34,8 +34,16 @@ internal sealed class FakeBatchStore : IBatchStore
         lock (gate)
         {
             var index = batches.FindIndex(batch => batch.Id == id);
-            if (index >= 0 && batches[index].CancelledAt is null)
-                batches[index] = batches[index] with { CancelledAt = time.GetUtcNow() };
+            if (index >= 0)
+            {
+                var prior = batches[index];
+                var now = time.GetUtcNow();
+                batches[index] = prior with
+                {
+                    CancelledAt = prior.CancelledAt ?? now,
+                    FinishedAt = prior.FinishedAt ?? now,
+                };
+            }
         }
         return Task.CompletedTask;
     }
@@ -44,7 +52,30 @@ internal sealed class FakeBatchStore : IBatchStore
     {
         cancellationToken.ThrowIfCancellationRequested();
         lock (gate)
-            return Task.FromResult(batches.RemoveAll(batch => batch.FinishedAt is { } finished && finished < before));
+            return Task.FromResult(batches.RemoveAll(batch =>
+                batch.FinishedAt is { } finished && finished < before && batch.PendingJobs <= batch.FailedJobs));
+    }
+
+    internal Task<JobBatch?> AddJobsAsync(Guid id, int additionalJobs, CancellationToken cancellationToken)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(additionalJobs, 0);
+        cancellationToken.ThrowIfCancellationRequested();
+        lock (gate)
+        {
+            var index = batches.FindIndex(batch => batch.Id == id);
+            if (index < 0)
+                return Task.FromResult<JobBatch?>(null);
+            var prior = batches[index];
+            if (prior.CancelledAt is not null || prior.FinishedAt is not null)
+                return Task.FromResult<JobBatch?>(null);
+            var updated = prior with
+            {
+                TotalJobs = prior.TotalJobs + additionalJobs,
+                PendingJobs = prior.PendingJobs + additionalJobs,
+            };
+            batches[index] = updated;
+            return Task.FromResult<JobBatch?>(updated);
+        }
     }
 
     Task IBatchStore.CreateAsync(Guid id, string name, int total, BatchOptions options, CancellationToken cancellationToken)
@@ -55,16 +86,31 @@ internal sealed class FakeBatchStore : IBatchStore
         return Task.CompletedTask;
     }
 
+    Task<JobBatch?> IBatchStore.AddAsync(Guid id, int additionalJobs, CancellationToken cancellationToken) =>
+        AddJobsAsync(id, additionalJobs, cancellationToken);
+
     Task<BatchCounts?> IBatchStore.RecordSuccessAsync(Guid id, Guid jobId, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         return Task.FromResult(Transition(id, prior =>
         {
-            var pending = prior.PendingJobs - 1;
-            var finished = prior.PendingJobs - prior.FailedJobs > 0 && pending - prior.FailedJobs == 0;
-            var completed = prior.PendingJobs > 0 && pending == 0 && prior.FailedJobs == 0;
-            var updated = prior with { PendingJobs = pending, FinishedAt = finished ? time.GetUtcNow() : prior.FinishedAt };
-            return (updated, new BatchCounts(pending, prior.FailedJobs, false, finished, completed));
+            var pending = Math.Max(prior.PendingJobs - 1, 0);
+            var wasFailed = prior.FailedJobIds.Contains(jobId);
+            var failed = wasFailed ? Math.Max(prior.FailedJobs - 1, 0) : prior.FailedJobs;
+            IReadOnlyList<Guid> failedIds = wasFailed
+                ? [.. prior.FailedJobIds.Where(existing => existing != jobId)]
+                : prior.FailedJobIds;
+            var newlyFinished = prior.PendingJobs - prior.FailedJobs > 0 && pending - failed == 0;
+            var newlyCompleted = prior.PendingJobs > 0 && pending == 0 && failed == 0;
+            var finishedAt = prior.FinishedAt ?? (pending - failed <= 0 ? time.GetUtcNow() : null);
+            var updated = prior with
+            {
+                PendingJobs = pending,
+                FailedJobs = failed,
+                FailedJobIds = failedIds,
+                FinishedAt = finishedAt,
+            };
+            return (updated, new BatchCounts(pending, failed, false, newlyFinished, newlyCompleted));
         }));
     }
 
@@ -73,17 +119,20 @@ internal sealed class FakeBatchStore : IBatchStore
         cancellationToken.ThrowIfCancellationRequested();
         return Task.FromResult(Transition(id, prior =>
         {
-            var failed = prior.FailedJobs + 1;
-            var finished = prior.PendingJobs - prior.FailedJobs > 0 && prior.PendingJobs - failed == 0;
+            var alreadyFailed = prior.FailedJobIds.Contains(jobId);
+            var failed = alreadyFailed ? prior.FailedJobs : prior.FailedJobs + 1;
+            IReadOnlyList<Guid> failedIds = alreadyFailed ? prior.FailedJobIds : [.. prior.FailedJobIds, jobId];
+            var newlyFinished = prior.PendingJobs - prior.FailedJobs > 0 && prior.PendingJobs - failed == 0;
             var now = time.GetUtcNow();
+            var finishedAt = prior.FinishedAt ?? (cancel || prior.PendingJobs - failed <= 0 ? now : null);
             var updated = prior with
             {
                 FailedJobs = failed,
-                FailedJobIds = [.. prior.FailedJobIds, jobId],
+                FailedJobIds = failedIds,
                 CancelledAt = cancel && prior.CancelledAt is null ? now : prior.CancelledAt,
-                FinishedAt = finished ? now : prior.FinishedAt,
+                FinishedAt = finishedAt,
             };
-            return (updated, new BatchCounts(prior.PendingJobs, failed, prior.FailedJobs == 0 && failed == 1, finished, false));
+            return (updated, new BatchCounts(prior.PendingJobs, failed, prior.FailedJobs == 0 && failed == 1, newlyFinished, false));
         }));
     }
 

@@ -8,6 +8,7 @@ public sealed class WithoutOverlapping : IJobMiddleware
     private readonly string key;
     private TimeSpan releaseAfter = TimeSpan.Zero;
     private TimeSpan expireAfter = TimeSpan.FromHours(1);
+    private bool dontRelease;
 
     /// <summary>Initializes a new instance of the <see cref="WithoutOverlapping"/> class.</summary>
     /// <param name="key">The overlap key.</param>
@@ -15,6 +16,14 @@ public sealed class WithoutOverlapping : IJobMiddleware
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
         this.key = key;
+    }
+
+    /// <summary>Configures the middleware to discard blocked attempts instead of releasing them.</summary>
+    /// <returns>This middleware instance.</returns>
+    public WithoutOverlapping DontRelease()
+    {
+        dontRelease = true;
+        return this;
     }
 
     /// <summary>Gets the delay before a blocked job is retried.</summary>
@@ -49,7 +58,8 @@ public sealed class WithoutOverlapping : IJobMiddleware
         var owner = $"{context.Payload.Id}:{context.Attempts}";
         if (!await atomics.LockAsync(lockKey, owner, ExpireAfter, context.CancellationToken).ConfigureAwait(false))
         {
-            context.Release(ReleaseAfter);
+            if (!dontRelease)
+                context.Release(ReleaseAfter);
             return;
         }
         try

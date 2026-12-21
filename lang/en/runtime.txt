@@ -16,10 +16,14 @@ failed Runtime command failed. Check configuration, permissions and service avai
 queue:work Process jobs until stopped or a limit is reached.
 queue:restart Ask workers to finish their current job and exit.
 queue:failed List failed jobs.
-queue:retry Retry a failed job by ID or all failed jobs.
+queue:retry Retry failed jobs by ID, queue, or all failed jobs.
+queue:retry-batch Retry the failed jobs for a batch.
 queue:forget Delete one failed job.
 queue:flush Delete all failed jobs.
 queue:prune-failed Delete failed jobs older than the specified hours.
+queue:clear Delete all jobs from the specified queue.
+queue:prune-batches Delete finished job batches older than the specified hours.
+queue:monitor Monitor the size of the specified queues.
 schedule:list List scheduled jobs and their next run.
 schedule:run Dispatch jobs due this minute.
 schedule:work Run the scheduler until stopped.

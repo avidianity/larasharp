@@ -1,0 +1,238 @@
+using Larasharp.Framework.Queue;
+using Larasharp.Framework.Queue.Batches;
+using Larasharp.Framework.Queue.Contracts;
+using Larasharp.Framework.Queue.Drivers;
+using Larasharp.Framework.Queue.Failures;
+using Larasharp.Framework.Queue.Locks;
+using Larasharp.Framework.Queue.Workers;
+using Larasharp.Tests.Support.Queue;
+using Xunit;
+
+namespace Larasharp.Tests.Integration.Queue;
+
+[Trait("Category", "Integration")]
+public sealed class PostgresQueueHardeningTests
+{
+    private static CancellationToken Token => Harness.Token;
+
+    [Fact]
+    public Task BatchPruneSkipsInFlightCancelledBatchUntilRemainingJobsSettle() =>
+        Harness.QueueAsync(Harness.Database, async (harness, queue) =>
+        {
+            var batchId = await queue.BatchAsync(
+                new BatchDispatch("in-flight", [new ControlJob(), new ControlJob()]),
+                new DispatchOptions(),
+                Token).ConfigureAwait(true);
+
+            await queue.Batches!.CancelAsync(batchId, Token).ConfigureAwait(true);
+            var cancelled = await queue.Batches.FindAsync(batchId, Token).ConfigureAwait(true);
+            Assert.NotNull(cancelled?.CancelledAt);
+            Assert.NotNull(cancelled.FinishedAt);
+
+            var cutoff = cancelled.FinishedAt.Value.AddHours(1);
+            Assert.Equal(0, await queue.Batches.PruneAsync(cutoff, Token).ConfigureAwait(true));
+            Assert.NotNull(await queue.Batches.FindAsync(batchId, Token).ConfigureAwait(true));
+
+            var worker = new Worker(queue, new WorkerOptions());
+            Assert.Equal([JobOutcome.Succeeded, JobOutcome.Succeeded], await Harness.StepsAsync(worker, 2).ConfigureAwait(true));
+            Assert.Equal(2, harness.Journal.Entries.Count(entry => entry == "batch-cancelled"));
+
+            Assert.Equal(1, await queue.Batches.PruneAsync(cutoff, Token).ConfigureAwait(true));
+            Assert.Null(await queue.Batches.FindAsync(batchId, Token).ConfigureAwait(true));
+        });
+
+    [Fact]
+    public Task BatchAddJobsIncrementsAtomicallyAndRejectsClosedOrMissingBatches() =>
+        Harness.QueueAsync(Harness.Database, async (harness, queue) =>
+        {
+            var batches = new DatabaseBatchStore(harness.DataSource!, harness.Time);
+            Assert.Null(await batches.AddJobsAsync(Guid.NewGuid(), 2, Token).ConfigureAwait(true));
+
+            var openId = await queue.BatchAsync(
+                new BatchDispatch("open", [new RecordJob { Name = "a" }]),
+                new DispatchOptions(),
+                Token).ConfigureAwait(true);
+            var added = await Task.WhenAll(
+                batches.AddJobsAsync(openId, 2, Token),
+                batches.AddJobsAsync(openId, 3, Token)).ConfigureAwait(true);
+            Assert.All(added, Assert.NotNull);
+            var current = await batches.FindAsync(openId, Token).ConfigureAwait(true);
+            Assert.Equal((6, 6), (current!.TotalJobs, current.PendingJobs));
+
+            await batches.CancelAsync(openId, Token).ConfigureAwait(true);
+            Assert.Null(await batches.AddJobsAsync(openId, 1, Token).ConfigureAwait(true));
+
+            var finishedId = await queue.BatchAsync(
+                new BatchDispatch("done", [new RecordJob { Name = "ok" }]),
+                new DispatchOptions(),
+                Token).ConfigureAwait(true);
+            await QueueDriverTests.DrainAsync(new Worker(queue, new WorkerOptions())).ConfigureAwait(true);
+            Assert.Null(await batches.AddJobsAsync(finishedId, 1, Token).ConfigureAwait(true));
+        });
+
+    [Theory]
+    [InlineData(Harness.Database)]
+    [InlineData(Harness.Redis)]
+    public Task DeleteOwnedReturnsTrueForActiveOwnerAndFalseAfterReclamation(string driverName) =>
+        Harness.QueueAsync(driverName, async (harness, queue) =>
+        {
+            var driver = queue.Connection(null).Driver;
+            await queue.DispatchAsync(new RecordJob { Name = "owned" }, Token).ConfigureAwait(true);
+            var stale = (await driver.PopAsync(["default"], TimeSpan.FromSeconds(10), Token).ConfigureAwait(true))!;
+            harness.Time.Advance(TimeSpan.FromSeconds(11));
+            var active = (await driver.PopAsync(["default"], TimeSpan.FromSeconds(10), Token).ConfigureAwait(true))!;
+
+            Assert.False(await DeleteOwnedAsync(driver, stale).ConfigureAwait(true));
+            Assert.Equal(1, await driver.SizeAsync("default", Token).ConfigureAwait(true));
+            Assert.True(await DeleteOwnedAsync(driver, active).ConfigureAwait(true));
+            Assert.False(await DeleteOwnedAsync(driver, active).ConfigureAwait(true));
+            Assert.Equal(0, await driver.SizeAsync("default", Token).ConfigureAwait(true));
+        });
+
+    [Theory]
+    [InlineData(Harness.Database, "{}")]
+    [InlineData(Harness.Redis, "not-json")]
+    public Task CorruptOuterPayloadFailsCleanlyWithoutWedgingQueue(string driverName, string corruptRaw) =>
+        Harness.QueueAsync(driverName, async (harness, queue) =>
+        {
+            if (driverName == Harness.Database)
+            {
+                var now = harness.Time.GetUtcNow();
+                await ExecuteAsync(harness,
+                    $"insert into framework.jobs (queue, payload, attempts, available_at, created_at) values ('default', '{corruptRaw}'::jsonb, 0, '{now:O}', '{now:O}')")
+                    .ConfigureAwait(true);
+            }
+            else
+            {
+                await harness.RedisDatabase!.ListRightPushAsync($"{harness.Schema}:queues:{{default}}", corruptRaw).ConfigureAwait(true);
+            }
+            await Harness.DispatchAsync(queue, new RecordJob { Name = "healthy" }).ConfigureAwait(true);
+
+            var worker = new Worker(queue, new WorkerOptions());
+            Assert.Equal([JobOutcome.Failed, JobOutcome.Succeeded, JobOutcome.None],
+                await Harness.StepsAsync(worker, 3).ConfigureAwait(true));
+
+            var failed = Assert.Single(await queue.Failed.ListAsync(null, Token).ConfigureAwait(true));
+            Assert.Equal("__corrupt_payload__", failed.Payload.Job);
+            Assert.Equal(corruptRaw, failed.Payload.Data);
+            Assert.Equal(["healthy:1"], harness.Journal.Entries);
+            Assert.Equal(0, await queue.SizeAsync(null, null, Token).ConfigureAwait(true));
+        });
+
+    [Fact]
+    public Task DatabaseAtomicStorePrunesExpiredRowsAndHasExpiryIndex() =>
+        Harness.QueueAsync(Harness.Database, async (harness, _) =>
+        {
+            var store = new DatabaseAtomicStore(harness.DataSource!, harness.Time);
+            Assert.True(await store.LockAsync("expired-lock", "a", TimeSpan.FromSeconds(5), Token).ConfigureAwait(true));
+            await store.SetAsync("expired-val", 1, TimeSpan.FromSeconds(10), Token).ConfigureAwait(true);
+            await store.SetAsync("live-val", 2, TimeSpan.FromSeconds(60), Token).ConfigureAwait(true);
+
+            var cutoff = harness.Time.GetUtcNow().AddSeconds(10).ToOffset(TimeSpan.FromHours(5));
+            Assert.Equal(2, await store.PruneAsync(cutoff, Token).ConfigureAwait(true));
+            Assert.Equal(2L, await store.GetAsync("live-val", Token).ConfigureAwait(true));
+            Assert.Null(await store.GetAsync("expired-val", Token).ConfigureAwait(true));
+
+            var indexDef = await ScalarStringAsync(harness,
+                "select indexdef from pg_indexes where schemaname = 'framework' and indexname = 'job_atomics_expires_at'")
+                .ConfigureAwait(true);
+            Assert.Contains("expires_at", indexDef, StringComparison.Ordinal);
+        });
+
+    [Fact]
+    public Task RedisIncrementLuaRestoresMissingTtlOnPersistentKey() =>
+        Harness.QueueAsync(Harness.Redis, async (harness, _) =>
+        {
+            var redis = harness.RedisDatabase!;
+            var store = new RedisAtomicStore(redis, harness.Time, $"{harness.Schema}:atomics:");
+            var fullKey = $"{harness.Schema}:atomics:persistent";
+            await redis.StringSetAsync(fullKey, 5).ConfigureAwait(true);
+            Assert.Null(await redis.KeyTimeToLiveAsync(fullKey).ConfigureAwait(true));
+
+            var first = await store.IncrementAsync("persistent", TimeSpan.FromSeconds(30), Token).ConfigureAwait(true);
+            var ttl = await redis.KeyTimeToLiveAsync(fullKey).ConfigureAwait(true);
+            Assert.Equal(6L, first.Value);
+            Assert.True(first.ResetAt > harness.Time.GetUtcNow());
+            Assert.NotNull(ttl);
+            Assert.True(ttl.Value > TimeSpan.Zero && ttl.Value <= TimeSpan.FromSeconds(30));
+
+            var second = await store.IncrementAsync("persistent", TimeSpan.FromSeconds(30), Token).ConfigureAwait(true);
+            Assert.Equal(7L, second.Value);
+        });
+
+    [Fact]
+    public Task PostgresStoresNormalizeNonUtcDateTimeOffsetsAndUpdateFailedConflictColumns() =>
+        Harness.QueueAsync(Harness.Database, async (harness, _) =>
+        {
+            var driver = new DatabaseQueueDriver(harness.DataSource!, harness.Time);
+            var failed = new DatabaseFailedJobStore(harness.DataSource!);
+            var batches = new DatabaseBatchStore(harness.DataSource!, harness.Time);
+            var nonUtc = harness.Time.GetUtcNow().ToOffset(TimeSpan.FromHours(8));
+            var payload = new JobPayload { Id = Guid.NewGuid(), Job = "example", Data = "{}", CreatedAt = nonUtc };
+
+            await driver.PushAsync(payload, nonUtc, Token).ConfigureAwait(true);
+            var reserved = await driver.PopAsync(["default"], TimeSpan.FromSeconds(30), Token).ConfigureAwait(true);
+            Assert.NotNull(reserved);
+            await driver.ReleaseAsync(reserved with { ReservedAt = reserved.ReservedAt.ToOffset(TimeSpan.FromHours(-5)) },
+                nonUtc.AddSeconds(5), Token).ConfigureAwait(true);
+
+            var firstFail = new FailedJob(payload.Id, "conn-a", "queue-a", payload, "first", nonUtc);
+            var secondFail = new FailedJob(payload.Id, "conn-b", "queue-b", payload, "second", nonUtc.AddMinutes(1));
+            await failed.LogAsync(firstFail, Token).ConfigureAwait(true);
+            await failed.LogAsync(secondFail, Token).ConfigureAwait(true);
+            var stored = Assert.Single(await failed.ListAsync(payload.Id, Token).ConfigureAwait(true));
+            Assert.Equal(("conn-b", "queue-b", "second"), (stored.Connection, stored.Queue, stored.Exception));
+            Assert.Equal(1, await failed.PruneAsync(nonUtc.AddMinutes(2), Token).ConfigureAwait(true));
+            Assert.Equal(0, await batches.PruneAsync(nonUtc, Token).ConfigureAwait(true));
+
+            var availableIdx = await ScalarStringAsync(harness,
+                "select indexdef from pg_indexes where schemaname = 'framework' and indexname = 'jobs_queue_available'")
+                .ConfigureAwait(true);
+            var reservedIdx = await ScalarStringAsync(harness,
+                "select indexdef from pg_indexes where schemaname = 'framework' and indexname = 'jobs_queue_reserved'")
+                .ConfigureAwait(true);
+            Assert.Contains("(queue, available_at, id)", availableIdx, StringComparison.Ordinal);
+            Assert.Contains("(queue, reserved_at, id)", reservedIdx, StringComparison.Ordinal);
+        });
+
+    [Fact]
+    public Task PostgresQueueManagerAddToBatchDispatchesAddedJobsAndFiresThen() =>
+        Harness.QueueAsync(Harness.Database, async (harness, queue) =>
+        {
+            var batchId = await queue.BatchAsync(new BatchDispatch("dynamic", [new RecordJob { Name = "first" }])
+            {
+                Then = new RecordJob { Name = "then" },
+            }, new DispatchOptions(), Token).ConfigureAwait(true);
+
+            var added = await queue.AddToBatchAsync(batchId, [new RecordJob { Name = "second" }], null, Token).ConfigureAwait(true);
+            Assert.NotNull(added);
+            Assert.Equal(2, added.TotalJobs);
+            Assert.Equal(2, added.PendingJobs);
+
+            var worker = new Worker(queue, new WorkerOptions());
+            Assert.Equal([JobOutcome.Succeeded, JobOutcome.Succeeded, JobOutcome.Succeeded],
+                await Harness.StepsAsync(worker, 3).ConfigureAwait(true));
+            Assert.Equal(["first:1", "second:1", "then:1"], harness.Journal.Entries);
+
+            var finished = await queue.Batches!.FindAsync(batchId, Token).ConfigureAwait(true);
+            Assert.NotNull(finished?.FinishedAt);
+            Assert.Null(await queue.AddToBatchAsync(batchId, [new RecordJob { Name = "late" }], null, Token).ConfigureAwait(true));
+        });
+
+    private static Task<bool> DeleteOwnedAsync(IQueueDriver driver, ReservedJob job) =>
+        driver.DeleteOwnedAsync(job, Token);
+
+    private static async Task ExecuteAsync(Harness harness, string sql)
+    {
+        var command = harness.DataSource!.CreateCommand(sql);
+        await using (command.ConfigureAwait(true))
+            await command.ExecuteNonQueryAsync(Token).ConfigureAwait(true);
+    }
+
+    private static async Task<string> ScalarStringAsync(Harness harness, string sql)
+    {
+        var command = harness.DataSource!.CreateCommand(sql);
+        await using (command.ConfigureAwait(true))
+            return (string)(await command.ExecuteScalarAsync(Token).ConfigureAwait(true))!;
+    }
+}

@@ -58,7 +58,12 @@ internal static class QueueSql
             foreach (var value in values)
             {
                 var parameter = command.CreateParameter();
-                parameter.Value = value ?? DBNull.Value;
+                parameter.Value = value switch
+                {
+                    null => DBNull.Value,
+                    DateTimeOffset timestamp => timestamp.ToUniversalTime(),
+                    _ => value,
+                };
                 command.Parameters.Add(parameter);
             }
             batch.BatchCommands.Add(command);

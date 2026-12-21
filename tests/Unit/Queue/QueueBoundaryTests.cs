@@ -97,18 +97,18 @@ public sealed class QueueBoundaryTests
     }
 
     [Fact]
-    public async Task ThrottlesExceptionsClampsSubMillisecondRemainingTtl()
+    public async Task ThrottlesExceptionsUsesSingleCounterKeyWithoutSeparateResetWrite()
     {
         var clock = new Clock();
         clock.Freeze(new DateTimeOffset(2026, 12, 20, 12, 0, 0, TimeSpan.Zero));
-        TimeSpan? capturedTtl = null;
+        var setCalls = 0;
         var setup = new QueueSetup
         {
             Connections = [new QueueConnection("main", new NullQueueDriver())],
             Default = "main",
             Registry = new JobRegistry().Add(typeof(RecordJob)),
             Time = clock,
-            Atomics = new CapturingSetAtomicStore(new MemoryAtomicStore(clock), clock, ttl => capturedTtl = ttl),
+            Atomics = new CapturingSetAtomicStore(new MemoryAtomicStore(clock), clock, _ => setCalls++),
         };
         var runtime = new JobRuntime(setup);
         var payload = new JobPayload
@@ -118,11 +118,11 @@ public sealed class QueueBoundaryTests
             Data = JobRegistry.Serialize(new RecordJob { Name = "x" }),
             CreatedAt = clock.Now(),
         };
-        await new ThrottlesExceptions("subms", 2, TimeSpan.FromMinutes(1))
+        await new ThrottlesExceptions("single-key", 2, TimeSpan.FromMinutes(1))
             .HandleAsync(new JobContext(payload, "main", runtime, Harness.Token), () => throw new InvalidOperationException("boom"))
             .ConfigureAwait(true);
 
-        Assert.Equal(TimeSpan.FromMilliseconds(1), capturedTtl);
+        Assert.Equal(0, setCalls);
     }
 
     [Fact]
@@ -245,7 +245,7 @@ public sealed class QueueBoundaryTests
     });
 
     [Fact]
-    public Task ThrottlesExceptionsCountsDownstreamTaskCanceledAndFallsBackWhenResetMissing() => Harness.RunAsync(Harness.Memory, async harness =>
+    public Task ThrottlesExceptionsCountsDownstreamTaskCanceledAndReleasesForRemainingWindow() => Harness.RunAsync(Harness.Memory, async harness =>
     {
         var queue = harness.Manager();
         var window = TimeSpan.FromMinutes(5);
@@ -256,10 +256,10 @@ public sealed class QueueBoundaryTests
         await middleware.HandleAsync(first, () => throw new TaskCanceledException("http client timeout")).ConfigureAwait(true);
         Assert.Equal(TimeSpan.Zero, first.ReleaseDelay);
 
-        await queue.Runtime.Atomics.ForgetAsync("throttle:downstream:reset", Harness.Token).ConfigureAwait(true);
+        harness.Time.Advance(TimeSpan.FromMinutes(2));
         var throttled = new JobContext(payload, "main", queue.Runtime, Harness.Token);
         await middleware.HandleAsync(throttled, () => Task.CompletedTask).ConfigureAwait(true);
-        Assert.Equal(window, throttled.ReleaseDelay);
+        Assert.Equal(TimeSpan.FromMinutes(3), throttled.ReleaseDelay);
     });
 
     [Fact]
