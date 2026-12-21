@@ -1,5 +1,6 @@
 using Larasharp.App.Bootstrap;
 using Larasharp.Framework.Console;
+using System.Globalization;
 
 namespace Larasharp.App.Console.Commands;
 
@@ -19,5 +20,15 @@ internal abstract class ScopedCommand<T>(string root, string signature) : Runtim
     {
         if (await operation.ConfigureAwait(false) != 0)
             throw new InvalidOperationException();
+    }
+
+    protected static async Task CheckErrorAsync(Func<TextWriter, Task<int>> operation)
+    {
+        using var error = new StringWriter(CultureInfo.InvariantCulture);
+        if (await operation(error).ConfigureAwait(false) != 0)
+        {
+            var message = error.ToString().Trim();
+            throw new InvalidOperationException(message.Length > 0 ? message : null);
+        }
     }
 }

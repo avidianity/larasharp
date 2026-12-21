@@ -28,4 +28,6 @@ schedule:list List scheduled jobs and their next run.
 schedule:run Dispatch jobs due this minute.
 schedule:work Run the scheduler until stopped.
 schedule:clear-cache Clear stored overlap locks for scheduled jobs.
+schedule:test Run a scheduled job immediately without waiting for its schedule.
+schedule:interrupt Ask running schedule workers and sub-minute runs to stop.
 event:list List discovered listeners.

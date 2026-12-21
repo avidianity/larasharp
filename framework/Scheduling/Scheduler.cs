@@ -5,108 +5,93 @@ using System.Globalization;
 
 namespace Larasharp.Framework.Scheduling;
 
-/// <summary>Runs <c>schedule:run</c> and <c>schedule:work</c>: due jobs are pushed onto the queue, never run here.</summary>
+/// <summary>Runs <c>schedule:run</c>, <c>schedule:work</c>, <c>schedule:test</c>, and <c>schedule:interrupt</c>.</summary>
 /// <param name="schedule">The schedule.</param>
 /// <param name="queue">The queue.</param>
 public sealed class Scheduler(Schedule schedule, QueueManager queue)
 {
-    /// <summary>Lists scheduled jobs with their next due minute.</summary>
-    /// <returns>The entries.</returns>
-    public IReadOnlyList<ScheduleEntry> List()
+    /// <summary>Lists scheduled entries with their next due time in UTC.</summary>
+    public IReadOnlyList<ScheduleEntry> List() => List(sortByNext: false, displayTimeZone: null);
+
+    /// <summary>Lists scheduled entries, optionally sorted by next due time and converted to <paramref name="displayTimeZone"/>.</summary>
+    public IReadOnlyList<ScheduleEntry> List(bool sortByNext, TimeZoneInfo? displayTimeZone = null)
     {
         ArgumentNullException.ThrowIfNull(schedule);
         ArgumentNullException.ThrowIfNull(queue);
         var now = queue.Runtime.Time.GetUtcNow();
-        return [.. schedule.Jobs.Select(job => new ScheduleEntry(job.Expression.Text, job.Name, job.Expression.Next(now, job.Zone)))];
+        IEnumerable<ScheduleEntry> entries = schedule.Jobs.Select(job =>
+        {
+            var next = job.NextDue(now);
+            if (next is { } due && displayTimeZone is not null)
+                next = TimeZoneInfo.ConvertTime(due, displayTimeZone);
+            return new ScheduleEntry(job.DisplayExpression, job.Name, next) { Description = job.TaskDescription };
+        });
+        if (sortByNext)
+            entries = entries.OrderBy(entry => entry.Next ?? DateTimeOffset.MaxValue);
+        return [.. entries];
     }
 
-    /// <summary>Dispatches every job due in the current UTC minute, once.</summary>
-    /// <param name="cancellationToken">A cancellation token.</param>
-    /// <returns>One result per due job.</returns>
-    public Task<IReadOnlyList<ScheduleRun>> RunAsync(CancellationToken cancellationToken) =>
-        RunMinuteAsync(FloorMinute(queue.Runtime.Time.GetUtcNow()), cancellationToken);
+    /// <summary>Dispatches every task due in the current minute, looping across sub-minute ticks when configured.</summary>
+    public async Task<IReadOnlyList<ScheduleRun>> RunAsync(CancellationToken cancellationToken)
+    {
+        var now = queue.Runtime.Time.GetUtcNow();
+        var minute = ScheduleObservability.FloorMinute(now);
+        if (!HasSubMinuteTasks())
+            return await RunJobsAsync(schedule.Jobs.Where(job => job.IsDueAt(minute)), minute, ignoreFilters: false, cancellationToken).ConfigureAwait(false);
 
-    /// <summary>Runs a pass at the start of every minute until cancelled.</summary>
-    /// <param name="cancellationToken">Cancelled to stop.</param>
-    /// <returns>A task that completes when stopped.</returns>
+        var baseline = await ScheduleObservability.ReadInterruptAsync(queue, cancellationToken).ConfigureAwait(false);
+        return await RunMinuteWithSubMinuteAsync(now, minute, baseline, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Immediately runs a single scheduled entry by name, like Laravel's <c>schedule:test</c>.</summary>
+    public async Task<ScheduleRun?> TestAsync(string name, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        var target = schedule.Jobs.FirstOrDefault(job => string.Equals(job.Name, name.Trim(), StringComparison.Ordinal));
+        if (target is null)
+            return null;
+        var tick = ScheduleObservability.FloorSecond(queue.Runtime.Time.GetUtcNow());
+        var runs = await RunJobsAsync([target], tick, ignoreFilters: true, cancellationToken).ConfigureAwait(false);
+        return runs[0];
+    }
+
+    /// <summary>Signals running <c>schedule:work</c> and sub-minute <c>schedule:run</c> loops to stop gracefully.</summary>
+    public Task InterruptAsync(CancellationToken cancellationToken)
+    {
+        var stamp = queue.Runtime.Time.GetUtcNow().ToUnixTimeMilliseconds();
+        return queue.Runtime.Atomics.SetAsync(ScheduleObservability.InterruptKey, stamp, TimeSpan.FromHours(24), cancellationToken);
+    }
+
+    /// <summary>Runs a pass at the start of every minute until cancelled or interrupted.</summary>
     public async Task WorkAsync(CancellationToken cancellationToken)
     {
         var time = queue.Runtime.Time;
+        var baseline = await ScheduleObservability.ReadInterruptAsync(queue, cancellationToken).ConfigureAwait(false);
         while (!cancellationToken.IsCancellationRequested)
         {
-            var lastMinute = FloorMinute(time.GetUtcNow());
+            if (await ScheduleObservability.IsInterruptedAsync(queue, baseline, cancellationToken).ConfigureAwait(false))
+                return;
+            var now = time.GetUtcNow();
+            var lastMinute = ScheduleObservability.FloorMinute(now);
             try
             {
-                await RunMinuteAsync(lastMinute, cancellationToken).ConfigureAwait(false);
+                if (HasSubMinuteTasks())
+                    await RunMinuteWithSubMinuteAsync(now, lastMinute, baseline, cancellationToken).ConfigureAwait(false);
+                else
+                    await RunJobsAsync(schedule.Jobs.Where(job => job.IsDueAt(lastMinute)), lastMinute, ignoreFilters: false, cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
                 return;
             }
-            if (cancellationToken.IsCancellationRequested)
+            if (cancellationToken.IsCancellationRequested || await ScheduleObservability.IsInterruptedAsync(queue, baseline, cancellationToken).ConfigureAwait(false))
                 return;
-            var next = lastMinute.AddMinutes(1);
-            if (!await WaitUntilAsync(next, time, cancellationToken).ConfigureAwait(false))
+            if (!await ScheduleObservability.WaitUntilAsync(lastMinute.AddMinutes(1), time, cancellationToken).ConfigureAwait(false))
                 return;
-        }
-    }
-
-    private async Task<IReadOnlyList<ScheduleRun>> RunMinuteAsync(DateTimeOffset minute, CancellationToken cancellationToken)
-    {
-        var runs = new List<ScheduleRun>();
-        foreach (var job in schedule.Jobs.Where(job => job.Expression.IsDue(minute, job.Zone)))
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            ScheduleRun run;
-            try
-            {
-                run = await RunOneAsync(job, minute, cancellationToken).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception exception) when (exception is not OutOfMemoryException)
-            {
-                JobsLog.ScheduleFailed(queue.Runtime.Logger, job.Name, minute, exception);
-                runs.Add(new ScheduleRun(job.Name, minute, false, "dispatch failed"));
-                if (cancellationToken.IsCancellationRequested)
-                    return runs;
-                continue;
-            }
-            if (run.Dispatched)
-                JobsLog.Scheduled(queue.Runtime.Logger, run.Name, minute);
-            else
-                JobsLog.Skipped(queue.Runtime.Logger, run.Name, minute, run.Reason);
-            runs.Add(run);
-        }
-        return runs;
-    }
-
-    private static DateTimeOffset FloorMinute(DateTimeOffset time) =>
-        new(time.Year, time.Month, time.Day, time.Hour, time.Minute, 0, TimeSpan.Zero);
-
-    private static async Task<bool> WaitUntilAsync(DateTimeOffset next, TimeProvider time, CancellationToken cancellationToken)
-    {
-        while (true)
-        {
-            var remaining = next - time.GetUtcNow();
-            if (remaining <= TimeSpan.Zero)
-                return true;
-            try
-            {
-                await Task.Delay(remaining, time, cancellationToken).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                return false;
-            }
         }
     }
 
     /// <summary>Clears stored overlap locks for scheduled jobs, like Laravel's <c>schedule:clear-cache</c>.</summary>
-    /// <param name="cancellationToken">A cancellation token.</param>
-    /// <returns>The scheduled job names whose overlap locks were cleared.</returns>
     public async Task<IReadOnlyList<string>> ClearLocksAsync(CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(schedule);
@@ -120,27 +105,98 @@ public sealed class Scheduler(Schedule schedule, QueueManager queue)
         return names;
     }
 
-    private async Task<ScheduleRun> RunOneAsync(ScheduledJob job, DateTimeOffset minute, CancellationToken cancellationToken)
+    private bool HasSubMinuteTasks() => schedule.Jobs.Any(job => job.RepeatSeconds is not null);
+
+    private async Task<IReadOnlyList<ScheduleRun>> RunMinuteWithSubMinuteAsync(
+        DateTimeOffset startedAt, DateTimeOffset minute, long? interruptBaseline, CancellationToken cancellationToken)
     {
-        if (!await job.ShouldRunAsync(queue.Runtime.Services, cancellationToken).ConfigureAwait(false))
-            return new ScheduleRun(job.Name, minute, false, "skipped by filter");
+        var time = queue.Runtime.Time;
+        var minuteJobs = schedule.Jobs.Where(job => job.RepeatSeconds is null && job.IsDueAt(minute));
+        var runs = new List<ScheduleRun>(await RunJobsAsync(minuteJobs, minute, ignoreFilters: false, cancellationToken).ConfigureAwait(false));
+        var subMinuteJobs = schedule.Jobs.Where(job => job.RepeatSeconds is not null).ToArray();
+        var minuteEnd = minute.AddMinutes(1);
+        var tick = ScheduleObservability.FloorSecond(startedAt);
+        while (tick < minuteEnd && !cancellationToken.IsCancellationRequested)
+        {
+            if (await ScheduleObservability.IsInterruptedAsync(queue, interruptBaseline, cancellationToken).ConfigureAwait(false))
+                return runs;
+            var due = subMinuteJobs.Where(job => job.IsDueAt(tick));
+            runs.AddRange(await RunJobsAsync(due, tick, ignoreFilters: false, cancellationToken).ConfigureAwait(false));
+            var nextTick = ScheduleObservability.NextSubMinuteTick(subMinuteJobs, tick, minuteEnd);
+            if (nextTick >= minuteEnd)
+                break;
+            if (!await ScheduleObservability.WaitUntilAsync(nextTick, time, cancellationToken).ConfigureAwait(false))
+                return runs;
+            tick = ScheduleObservability.FloorSecond(time.GetUtcNow());
+        }
+        return runs;
+    }
+
+    private async Task<IReadOnlyList<ScheduleRun>> RunJobsAsync(
+        IEnumerable<ScheduledJob> jobs, DateTimeOffset tick, bool ignoreFilters, CancellationToken cancellationToken)
+    {
+        var runs = new List<ScheduleRun>();
+        foreach (var job in jobs)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var started = queue.Runtime.Time.GetTimestamp();
+            ScheduleRun run;
+            try
+            {
+                run = await RunOneAsync(job, tick, ignoreFilters, started, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                var elapsed = queue.Runtime.Time.GetElapsedTime(started);
+                await job.RunOnFailureAsync(queue.Runtime.Services, exception, queue.Runtime.Logger, tick, cancellationToken).ConfigureAwait(false);
+                await job.RunAfterAsync(queue.Runtime.Services, queue.Runtime.Logger, tick, cancellationToken).ConfigureAwait(false);
+                await ScheduleObservability.NotifyFailedAsync(queue, job, tick, elapsed, exception, cancellationToken).ConfigureAwait(false);
+                JobsLog.ScheduleFailed(queue.Runtime.Logger, job.Name, tick, exception);
+                runs.Add(new ScheduleRun(job.Name, tick, false, "dispatch failed"));
+                if (cancellationToken.IsCancellationRequested)
+                    return runs;
+                continue;
+            }
+            if (run.Dispatched)
+            {
+                JobsLog.Scheduled(queue.Runtime.Logger, run.Name, tick);
+            }
+            else
+            {
+                await ScheduleObservability.NotifySkippedAsync(queue, job, tick, run.Reason, cancellationToken).ConfigureAwait(false);
+                JobsLog.Skipped(queue.Runtime.Logger, run.Name, tick, run.Reason);
+            }
+            runs.Add(run);
+        }
+        return runs;
+    }
+
+    private async Task<ScheduleRun> RunOneAsync(
+        ScheduledJob job, DateTimeOffset tick, bool ignoreFilters, long started, CancellationToken cancellationToken)
+    {
+        if (!ignoreFilters && !await job.ShouldRunAsync(queue.Runtime.Services, tick, cancellationToken).ConfigureAwait(false))
+            return new ScheduleRun(job.Name, tick, false, "skipped by filter");
         if (job.Callback is { } callback)
-            return await RunInlineAsync(job, minute, callback, cancellationToken).ConfigureAwait(false);
+            return await RunInlineAsync(job, tick, callback, started, cancellationToken).ConfigureAwait(false);
         var connection = queue.Connection(job.Options.Connection);
-        var payload = queue.Package(job.Job!, connection, job.Options.Queue);
-        var server = await ClaimServerAsync(job, minute, payload.Id.ToString(), cancellationToken).ConfigureAwait(false);
+        var payload = queue.Package(job.JobFactory!(), connection, job.Options.Queue);
+        var server = await ClaimServerAsync(job, tick, payload.Id.ToString(), cancellationToken).ConfigureAwait(false);
         if (job.OneServer && server is null)
-            return new ScheduleRun(job.Name, minute, false, "another scheduler ran it");
-        return await DispatchClaimedAsync(job, minute, connection, payload, server, cancellationToken).ConfigureAwait(false);
+            return new ScheduleRun(job.Name, tick, false, "another scheduler ran it");
+        return await DispatchClaimedAsync(job, tick, connection, payload, server, started, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<ScheduleRun> RunInlineAsync(
-        ScheduledJob job, DateTimeOffset minute, Func<IServiceProvider?, CancellationToken, Task> callback, CancellationToken cancellationToken)
+        ScheduledJob job, DateTimeOffset tick, Func<IServiceProvider?, CancellationToken, Task> callback, long started, CancellationToken cancellationToken)
     {
         var owner = Guid.CreateVersion7(queue.Runtime.Time.GetUtcNow()).ToString();
-        var server = await ClaimServerAsync(job, minute, owner, cancellationToken).ConfigureAwait(false);
+        var server = await ClaimServerAsync(job, tick, owner, cancellationToken).ConfigureAwait(false);
         if (job.OneServer && server is null)
-            return new ScheduleRun(job.Name, minute, false, "another scheduler ran it");
+            return new ScheduleRun(job.Name, tick, false, "another scheduler ran it");
         JobLock? overlap = null;
         var releaseServer = true;
         try
@@ -151,13 +207,20 @@ public sealed class Scheduler(Schedule schedule, QueueManager queue)
                 if (overlap is null)
                 {
                     releaseServer = false;
-                    return new ScheduleRun(job.Name, minute, false, "previous run still going");
+                    return new ScheduleRun(job.Name, tick, false, "previous run still going");
                 }
             }
             releaseServer = false;
-            await queue.Runtime.RunAsync(queue, scoped => callback(scoped.Runtime.Services, cancellationToken))
-                .ConfigureAwait(false);
-            return new ScheduleRun(job.Name, minute, true, "");
+            await ScheduleObservability.NotifyStartingAsync(queue, job, tick, cancellationToken).ConfigureAwait(false);
+            await queue.Runtime.RunAsync(queue, async scoped =>
+            {
+                await job.RunBeforeAsync(scoped.Runtime.Services, cancellationToken).ConfigureAwait(false);
+                await callback(scoped.Runtime.Services, cancellationToken).ConfigureAwait(false);
+                await job.RunOnSuccessAsync(scoped.Runtime.Services, queue.Runtime.Logger, tick, cancellationToken).ConfigureAwait(false);
+                await job.RunAfterAsync(scoped.Runtime.Services, queue.Runtime.Logger, tick, cancellationToken).ConfigureAwait(false);
+            }).ConfigureAwait(false);
+            await ScheduleObservability.NotifyFinishedAsync(queue, job, tick, queue.Runtime.Time.GetElapsedTime(started), cancellationToken).ConfigureAwait(false);
+            return new ScheduleRun(job.Name, tick, true, "");
         }
         finally
         {
@@ -166,7 +229,7 @@ public sealed class Scheduler(Schedule schedule, QueueManager queue)
     }
 
     private async Task<ScheduleRun> DispatchClaimedAsync(
-        ScheduledJob job, DateTimeOffset minute, QueueConnection connection, JobPayload payload, JobLock? server, CancellationToken cancellationToken)
+        ScheduledJob job, DateTimeOffset tick, QueueConnection connection, JobPayload payload, JobLock? server, long started, CancellationToken cancellationToken)
     {
         var dispatched = false;
         var releaseServer = true;
@@ -178,15 +241,23 @@ public sealed class Scheduler(Schedule schedule, QueueManager queue)
                 if (await ClaimOverlapAsync(job, payload.Id.ToString(), expiry, cancellationToken).ConfigureAwait(false) is not { } overlap)
                 {
                     releaseServer = false;
-                    return new ScheduleRun(job.Name, minute, false, "previous run still going");
+                    return new ScheduleRun(job.Name, tick, false, "previous run still going");
                 }
                 payload = payload with { Overlap = overlap };
             }
+            await ScheduleObservability.NotifyStartingAsync(queue, job, tick, cancellationToken).ConfigureAwait(false);
+            await job.RunBeforeAsync(queue.Runtime.Services, cancellationToken).ConfigureAwait(false);
             if (connection.Driver is SyncQueueDriver)
                 releaseServer = false;
             dispatched = await queue.SendAsync(payload, connection, job.Options, cancellationToken, server).ConfigureAwait(false);
             releaseServer = !dispatched;
-            return new ScheduleRun(job.Name, minute, dispatched, dispatched ? "" : "unique job pending");
+            if (dispatched)
+            {
+                await job.RunOnSuccessAsync(queue.Runtime.Services, queue.Runtime.Logger, tick, cancellationToken).ConfigureAwait(false);
+                await job.RunAfterAsync(queue.Runtime.Services, queue.Runtime.Logger, tick, cancellationToken).ConfigureAwait(false);
+                await ScheduleObservability.NotifyFinishedAsync(queue, job, tick, queue.Runtime.Time.GetElapsedTime(started), cancellationToken).ConfigureAwait(false);
+            }
+            return new ScheduleRun(job.Name, tick, dispatched, dispatched ? "" : "unique job pending");
         }
         catch (Exception error) when (queue.LockRollsBack(connection, error))
         {
@@ -208,12 +279,14 @@ public sealed class Scheduler(Schedule schedule, QueueManager queue)
             : null;
     }
 
-    private async Task<JobLock?> ClaimServerAsync(ScheduledJob job, DateTimeOffset minute, string owner, CancellationToken cancellationToken)
+    private async Task<JobLock?> ClaimServerAsync(ScheduledJob job, DateTimeOffset tick, string owner, CancellationToken cancellationToken)
     {
         if (!job.OneServer)
             return null;
-        var stamp = minute.ToString("yyyyMMddHHmm", CultureInfo.InvariantCulture);
-        var claimed = new JobLock($"schedule:{job.Name}:{stamp}", owner, TimeSpan.FromHours(1));
+        var isSubMinute = job.RepeatSeconds is not null;
+        var stamp = tick.ToString(isSubMinute ? "yyyyMMddHHmmss" : "yyyyMMddHHmm", CultureInfo.InvariantCulture);
+        var ttl = isSubMinute ? TimeSpan.FromMinutes(2) : TimeSpan.FromHours(1);
+        var claimed = new JobLock($"schedule:{job.Name}:{stamp}", owner, ttl);
         return await queue.Runtime.Atomics.LockAsync(claimed.Key, claimed.Owner, claimed.Ttl, cancellationToken).ConfigureAwait(false)
             ? claimed
             : null;

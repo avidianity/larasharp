@@ -18,14 +18,49 @@ public sealed class Schedule
     public ScheduledJob Job(Job job, DispatchOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(job);
-        return Add(new ScheduledJob(job, options ?? new DispatchOptions()));
+        return Add(new ScheduledJob(JobRegistry.NameOf(job.GetType()), () => job, options ?? new DispatchOptions()));
     }
 
-    /// <summary>Schedules a job created with its parameterless constructor.</summary>
+    /// <summary>Schedules a job created fresh on each due tick by <paramref name="factory"/>.</summary>
+    /// <typeparam name="T">The job type.</typeparam>
+    /// <param name="factory">Creates the job instance for each scheduled run.</param>
+    /// <param name="options">Where to dispatch it.</param>
+    /// <returns>The entry, for frequency and constraints.</returns>
+    public ScheduledJob Job<T>(Func<T> factory, DispatchOptions? options = null)
+        where T : Job
+    {
+        ArgumentNullException.ThrowIfNull(factory);
+        return Add(new ScheduledJob(JobRegistry.NameOf(typeof(T)), () => factory() ?? throw new InvalidOperationException($"Job factory for {typeof(T).Name} returned null."), options ?? new DispatchOptions()));
+    }
+
+    /// <summary>Schedules a job created fresh on each due tick with its parameterless constructor.</summary>
     /// <typeparam name="T">The job type.</typeparam>
     /// <returns>The entry, for frequency and constraints.</returns>
     public ScheduledJob Job<T>()
-        where T : Job, new() => Job(new T());
+        where T : Job, new() => Job(() => new T());
+
+    /// <summary>Schedules a job created fresh on each due tick with custom dispatch options.</summary>
+    /// <typeparam name="T">The job type.</typeparam>
+    /// <param name="options">Where to dispatch it.</param>
+    /// <returns>The entry, for frequency and constraints.</returns>
+    public ScheduledJob Job<T>(DispatchOptions options)
+        where T : Job, new()
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        return Job(() => new T(), options);
+    }
+
+    /// <summary>Schedules a job onto a specific queue and optional connection.</summary>
+    /// <typeparam name="T">The job type.</typeparam>
+    /// <param name="queue">The target queue name.</param>
+    /// <param name="connection">The optional connection name.</param>
+    /// <returns>The entry, for frequency and constraints.</returns>
+    public ScheduledJob Job<T>(string queue, string? connection = null)
+        where T : Job, new()
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(queue);
+        return Job(() => new T(), new DispatchOptions { Queue = queue.Trim(), Connection = connection });
+    }
 
     /// <summary>Schedules an inline async callback that runs in a fresh DI scope whenever due.</summary>
     /// <param name="name">The entry name used for locks and listings.</param>

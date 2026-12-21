@@ -21,14 +21,4 @@ internal abstract class QueueCommand(string root, string signature) : ScopedComm
         var value = args.Get(key);
         return string.IsNullOrWhiteSpace(value) ? throw new ArgumentException(key, nameof(args)) : value;
     }
-
-    protected static async Task CheckErrorAsync(Func<TextWriter, Task<int>> operation)
-    {
-        using var error = new StringWriter(CultureInfo.InvariantCulture);
-        if (await operation(error).ConfigureAwait(false) != 0)
-        {
-            var message = error.ToString().Trim();
-            throw new InvalidOperationException(message.Length > 0 ? message : null);
-        }
-    }
 }

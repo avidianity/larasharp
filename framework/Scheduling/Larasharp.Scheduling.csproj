@@ -3,7 +3,7 @@
     <PackageId>Larasharp.Scheduling</PackageId>
     <AssemblyName>Larasharp.Scheduling</AssemblyName>
     <RootNamespace>Larasharp.Framework.Scheduling</RootNamespace>
-    <Description>UTC cron scheduling with single-server and overlap locks for Larasharp.</Description>
+    <Description>Laravel 13-style cron and sub-minute scheduling with time zones, hooks, observers, and single-server/overlap locks for Larasharp.</Description>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />

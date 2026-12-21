@@ -3,17 +3,22 @@ using System.Globalization;
 
 namespace Larasharp.Framework.Scheduling;
 
-/// <summary>One scheduled job, callback, or command with its frequency and constraints.</summary>
+/// <summary>One scheduled job, callback, or command with its frequency, constraints, and lifecycle hooks.</summary>
 public sealed class ScheduledJob
 {
-    private static readonly string[] DailyAtFormats = ["HH:mm", "H:mm"];
-    private readonly List<Func<IServiceProvider?, CancellationToken, Task<bool>>> filters = [];
+    private static readonly string[] TimeFormats = ["HH:mm", "H:mm"];
 
-    internal ScheduledJob(Job job, DispatchOptions options)
+    private readonly List<Func<IServiceProvider?, DateTimeOffset, CancellationToken, Task<bool>>> filters = [];
+    private readonly List<Func<IServiceProvider?, CancellationToken, Task>> beforeHooks = [];
+    private readonly List<Func<IServiceProvider?, CancellationToken, Task>> afterHooks = [];
+    private readonly List<Func<IServiceProvider?, CancellationToken, Task>> successHooks = [];
+    private readonly List<Func<IServiceProvider?, Exception, CancellationToken, Task>> failureHooks = [];
+
+    internal ScheduledJob(string name, Func<Job> jobFactory, DispatchOptions options)
     {
-        Job = job;
+        Name = name;
+        JobFactory = jobFactory;
         Options = options;
-        Name = JobRegistry.NameOf(job.GetType());
     }
 
     internal ScheduledJob(string name, Func<IServiceProvider?, CancellationToken, Task> callback)
@@ -29,75 +34,82 @@ public sealed class ScheduledJob
     /// <summary>Gets the name used for locks and listings.</summary>
     public string Name { get; private set; }
 
-    /// <summary>Gets the time zone in which <see cref="Expression"/> is evaluated. Defaults to UTC.</summary>
+    /// <summary>Gets an optional human-readable description shown in listings.</summary>
+    public string? TaskDescription { get; private set; }
+
+    /// <summary>Gets the time zone in which <see cref="Expression"/> and time windows are evaluated. Defaults to UTC.</summary>
     public TimeZoneInfo Zone { get; private set; } = TimeZoneInfo.Utc;
 
     /// <summary>Gets the lock lifetime when overlap prevention is on, or null when off.</summary>
     public TimeSpan? OverlapExpiry { get; private set; }
 
-    /// <summary>Gets a value indicating whether only one scheduler may dispatch each due minute.</summary>
+    /// <summary>Gets a value indicating whether only one scheduler may run each due tick.</summary>
     public bool OneServer { get; private set; }
 
-    internal Job? Job { get; }
+    /// <summary>Gets the sub-minute interval in seconds when configured, or null for minute-granularity schedules.</summary>
+    public int? RepeatSeconds { get; private set; }
+
+    internal bool LastDayOfMonthOnly { get; private set; }
+
+    internal Func<Job>? JobFactory { get; }
 
     internal Func<IServiceProvider?, CancellationToken, Task>? Callback { get; }
 
     internal DispatchOptions Options { get; }
 
-    /// <summary>Sets a cron expression.</summary>
-    /// <param name="expression">The five-field expression.</param>
-    /// <returns>This entry.</returns>
+    internal string DisplayExpression =>
+        RepeatSeconds is { } seconds
+            ? string.Create(CultureInfo.InvariantCulture, $"{Expression.Text} (every {seconds}s)")
+            : Expression.Text;
+
+    /// <summary>Sets a cron expression or standard <c>@</c> macro.</summary>
     public ScheduledJob Cron(string expression)
     {
         Expression = CronExpression.Parse(expression);
+        RepeatSeconds = null;
+        LastDayOfMonthOnly = false;
         return this;
     }
 
     /// <summary>Runs every minute.</summary>
-    /// <returns>This entry.</returns>
-    public ScheduledJob EveryMinute() => Cron("* * * * *");
+    public ScheduledJob EveryMinute() => Splice([(0, "*")], resetSubMinute: true, resetLastDay: true);
 
     /// <summary>Runs every five minutes.</summary>
-    /// <returns>This entry.</returns>
-    public ScheduledJob EveryFiveMinutes() => Cron("*/5 * * * *");
+    public ScheduledJob EveryFiveMinutes() => Splice([(0, "*/5")], resetSubMinute: true);
 
     /// <summary>Runs every fifteen minutes.</summary>
-    /// <returns>This entry.</returns>
-    public ScheduledJob EveryFifteenMinutes() => Cron("*/15 * * * *");
+    public ScheduledJob EveryFifteenMinutes() => Splice([(0, "*/15")], resetSubMinute: true);
 
     /// <summary>Runs at the start of every hour.</summary>
-    /// <returns>This entry.</returns>
-    public ScheduledJob Hourly() => Cron("0 * * * *");
+    public ScheduledJob Hourly() => Splice([(0, "0")], resetSubMinute: true);
 
-    /// <summary>Runs every hour at a minute.</summary>
-    /// <param name="minute">The minute, 0 to 59.</param>
-    /// <returns>This entry.</returns>
-    public ScheduledJob HourlyAt(int minute) => Cron(string.Create(CultureInfo.InvariantCulture, $"{minute} * * * *"));
+    /// <summary>Runs every hour at a specific minute (0 to 59).</summary>
+    public ScheduledJob HourlyAt(int minute)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(minute);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(minute, 59);
+        return Splice([(0, minute.ToString(CultureInfo.InvariantCulture))], resetSubMinute: true);
+    }
 
     /// <summary>Runs at midnight in the entry's time zone.</summary>
-    /// <returns>This entry.</returns>
-    public ScheduledJob Daily() => Cron("0 0 * * *");
+    public ScheduledJob Daily() => Splice([(0, "0"), (1, "0")], resetSubMinute: true);
 
-    /// <summary>Runs daily at a time in the entry's time zone.</summary>
-    /// <param name="time">The time as <c>HH:mm</c> or <c>H:mm</c>.</param>
-    /// <returns>This entry.</returns>
+    /// <summary>Runs daily at a time (<c>HH:mm</c> or <c>H:mm</c>) in the entry's time zone.</summary>
     public ScheduledJob DailyAt(string time)
     {
-        var parsed = TimeOnly.ParseExact(time, DailyAtFormats, CultureInfo.InvariantCulture);
-        return Cron(string.Create(CultureInfo.InvariantCulture, $"{parsed.Minute} {parsed.Hour} * * *"));
+        var parsed = ParseTime(time);
+        return Splice(
+            [(0, parsed.Minute.ToString(CultureInfo.InvariantCulture)), (1, parsed.Hour.ToString(CultureInfo.InvariantCulture))],
+            resetSubMinute: true);
     }
 
     /// <summary>Runs at midnight on Sunday in the entry's time zone.</summary>
-    /// <returns>This entry.</returns>
-    public ScheduledJob Weekly() => Cron("0 0 * * 0");
+    public ScheduledJob Weekly() => Splice([(0, "0"), (1, "0"), (4, "0")], resetSubMinute: true);
 
     /// <summary>Runs at midnight on the first day of each month in the entry's time zone.</summary>
-    /// <returns>This entry.</returns>
-    public ScheduledJob Monthly() => Cron("0 0 1 * *");
+    public ScheduledJob Monthly() => Splice([(0, "0"), (1, "0"), (2, "1")], resetSubMinute: true, resetLastDay: true);
 
     /// <summary>Evaluates the schedule in the given IANA or system time zone.</summary>
-    /// <param name="timeZoneId">The time zone identifier, such as <c>America/New_York</c>.</param>
-    /// <returns>This entry.</returns>
     public ScheduledJob Timezone(string timeZoneId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(timeZoneId);
@@ -105,8 +117,6 @@ public sealed class ScheduledJob
     }
 
     /// <summary>Evaluates the schedule in the given time zone.</summary>
-    /// <param name="timeZone">The time zone.</param>
-    /// <returns>This entry.</returns>
     public ScheduledJob Timezone(TimeZoneInfo timeZone)
     {
         ArgumentNullException.ThrowIfNull(timeZone);
@@ -115,8 +125,6 @@ public sealed class ScheduledJob
     }
 
     /// <summary>Runs the entry only when <paramref name="predicate"/> returns true.</summary>
-    /// <param name="predicate">The guard predicate.</param>
-    /// <returns>This entry.</returns>
     public ScheduledJob When(Func<bool> predicate)
     {
         ArgumentNullException.ThrowIfNull(predicate);
@@ -124,18 +132,14 @@ public sealed class ScheduledJob
     }
 
     /// <summary>Runs the entry only when <paramref name="predicate"/> returns true.</summary>
-    /// <param name="predicate">The async guard predicate.</param>
-    /// <returns>This entry.</returns>
     public ScheduledJob When(Func<IServiceProvider?, CancellationToken, Task<bool>> predicate)
     {
         ArgumentNullException.ThrowIfNull(predicate);
-        filters.Add(predicate);
+        filters.Add((services, _, token) => predicate(services, token));
         return this;
     }
 
     /// <summary>Skips the entry when <paramref name="predicate"/> returns true.</summary>
-    /// <param name="predicate">The skip predicate.</param>
-    /// <returns>This entry.</returns>
     public ScheduledJob Skip(Func<bool> predicate)
     {
         ArgumentNullException.ThrowIfNull(predicate);
@@ -143,18 +147,14 @@ public sealed class ScheduledJob
     }
 
     /// <summary>Skips the entry when <paramref name="predicate"/> returns true.</summary>
-    /// <param name="predicate">The async skip predicate.</param>
-    /// <returns>This entry.</returns>
     public ScheduledJob Skip(Func<IServiceProvider?, CancellationToken, Task<bool>> predicate)
     {
         ArgumentNullException.ThrowIfNull(predicate);
-        filters.Add(async (services, token) => !await predicate(services, token).ConfigureAwait(false));
+        filters.Add(async (services, _, token) => !await predicate(services, token).ConfigureAwait(false));
         return this;
     }
 
     /// <summary>Sets the name used for locks and listings.</summary>
-    /// <param name="name">The name.</param>
-    /// <returns>This entry.</returns>
     public ScheduledJob Named(string name)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
@@ -162,9 +162,15 @@ public sealed class ScheduledJob
         return this;
     }
 
+    /// <summary>Sets an optional human-readable description shown in <c>schedule:list</c>.</summary>
+    public ScheduledJob Description(string description)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(description);
+        TaskDescription = description.Trim();
+        return this;
+    }
+
     /// <summary>Skips a due run while the previous run's job has not finished or failed.</summary>
-    /// <param name="expiresAfter">How long the lock lasts if a worker dies; the default is 24 hours.</param>
-    /// <returns>This entry.</returns>
     public ScheduledJob WithoutOverlapping(TimeSpan? expiresAfter = null)
     {
         if (expiresAfter is { } expiry)
@@ -173,21 +179,213 @@ public sealed class ScheduledJob
         return this;
     }
 
-    /// <summary>Lets only one of several racing schedulers dispatch each due minute.</summary>
-    /// <returns>This entry.</returns>
+    /// <summary>Lets only one of several racing schedulers run each due tick.</summary>
     public ScheduledJob OnOneServer()
     {
         OneServer = true;
         return this;
     }
 
-    internal async Task<bool> ShouldRunAsync(IServiceProvider? services, CancellationToken cancellationToken)
+    /// <summary>Registers a hook invoked immediately before execution or dispatch.</summary>
+    public ScheduledJob Before(Action hook) => Before(Wrap(hook));
+
+    /// <summary>Registers an async hook invoked immediately before execution or dispatch.</summary>
+    public ScheduledJob Before(Func<IServiceProvider?, CancellationToken, Task> hook) => AddHook(beforeHooks, hook);
+
+    /// <summary>Registers a hook invoked after execution or dispatch, whether it succeeded or failed.</summary>
+    public ScheduledJob After(Action hook) => After(Wrap(hook));
+
+    /// <summary>Registers an async hook invoked after execution or dispatch, whether it succeeded or failed.</summary>
+    public ScheduledJob After(Func<IServiceProvider?, CancellationToken, Task> hook) => AddHook(afterHooks, hook);
+
+    /// <summary>Alias for <see cref="After(Action)"/>.</summary>
+    public ScheduledJob Then(Action hook) => After(hook);
+
+    /// <summary>Alias for <see cref="After(Func{IServiceProvider?, CancellationToken, Task})"/>.</summary>
+    public ScheduledJob Then(Func<IServiceProvider?, CancellationToken, Task> hook) => After(hook);
+
+    /// <summary>Registers a hook invoked when execution or dispatch succeeds.</summary>
+    public ScheduledJob OnSuccess(Action hook) => OnSuccess(Wrap(hook));
+
+    /// <summary>Registers an async hook invoked when execution or dispatch succeeds.</summary>
+    public ScheduledJob OnSuccess(Func<IServiceProvider?, CancellationToken, Task> hook) => AddHook(successHooks, hook);
+
+    /// <summary>Registers a hook invoked when execution or dispatch throws an exception.</summary>
+    public ScheduledJob OnFailure(Action<Exception> hook)
+    {
+        ArgumentNullException.ThrowIfNull(hook);
+        return OnFailure((_, error, _) => { hook(error); return Task.CompletedTask; });
+    }
+
+    /// <summary>Registers an async hook invoked when execution or dispatch throws an exception.</summary>
+    public ScheduledJob OnFailure(Func<IServiceProvider?, Exception, CancellationToken, Task> hook)
+    {
+        ArgumentNullException.ThrowIfNull(hook);
+        failureHooks.Add(hook);
+        return this;
+    }
+
+    private static Func<IServiceProvider?, CancellationToken, Task> Wrap(Action hook)
+    {
+        ArgumentNullException.ThrowIfNull(hook);
+        return (_, _) => { hook(); return Task.CompletedTask; };
+    }
+
+    private ScheduledJob AddHook(
+        List<Func<IServiceProvider?, CancellationToken, Task>> target,
+        Func<IServiceProvider?, CancellationToken, Task> hook)
+    {
+        ArgumentNullException.ThrowIfNull(hook);
+        target.Add(hook);
+        return this;
+    }
+
+    internal static TimeOnly ParseTime(string time)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(time);
+        return TimeOnly.ParseExact(time.Trim(), TimeFormats, CultureInfo.InvariantCulture);
+    }
+
+    internal ScheduledJob Splice((int Index, string Value)[] updates, bool resetSubMinute = false, bool resetLastDay = false)
+    {
+        Expression = Expression.Splice(updates);
+        if (resetSubMinute)
+            RepeatSeconds = null;
+        if (resetLastDay)
+            LastDayOfMonthOnly = false;
+        return this;
+    }
+
+    internal ScheduledJob SetSubMinute(int seconds)
+    {
+        if (seconds < 1 || seconds > 30 || 60 % seconds != 0)
+            throw new ArgumentOutOfRangeException(nameof(seconds), seconds, "Sub-minute interval must divide 60 evenly (1, 2, 3, 4, 5, 6, 10, 12, 15, 20, or 30 seconds).");
+        RepeatSeconds = seconds;
+        return this;
+    }
+
+    internal ScheduledJob SetLastDayOfMonth()
+    {
+        LastDayOfMonthOnly = true;
+        return this;
+    }
+
+    internal ScheduledJob AddInstantFilter(Func<IServiceProvider?, DateTimeOffset, CancellationToken, Task<bool>> filter)
+    {
+        filters.Add(filter);
+        return this;
+    }
+
+    internal bool IsDueAt(DateTimeOffset instant)
+    {
+        if (!MatchesMinute(instant))
+            return false;
+        return RepeatSeconds is not { } seconds || instant.Second % seconds == 0;
+    }
+
+    internal DateTimeOffset? NextDue(DateTimeOffset after)
+    {
+        var utc = after.ToUniversalTime();
+        if (RepeatSeconds is { } seconds)
+        {
+            var currentMinute = new DateTimeOffset(utc.Year, utc.Month, utc.Day, utc.Hour, utc.Minute, 0, TimeSpan.Zero);
+            if (MatchesMinute(currentMinute))
+            {
+                var nextSecond = ((utc.Second / seconds) + 1) * seconds;
+                if (nextSecond < 60)
+                    return currentMinute.AddSeconds(nextSecond);
+            }
+        }
+
+        if (!LastDayOfMonthOnly)
+            return Expression.Next(utc, Zone);
+
+        var cursor = utc;
+        var limit = utc.AddYears(5);
+        while (cursor < limit)
+        {
+            var candidate = Expression.Next(cursor, Zone);
+            if (candidate is null)
+                return null;
+            if (IsLastDayOfLocalMonth(candidate.Value))
+                return candidate;
+            cursor = candidate.Value;
+        }
+        return null;
+    }
+
+    internal async Task<bool> ShouldRunAsync(IServiceProvider? services, DateTimeOffset instant, CancellationToken cancellationToken)
     {
         foreach (var filter in filters)
         {
-            if (!await filter(services, cancellationToken).ConfigureAwait(false))
+            if (!await filter(services, instant, cancellationToken).ConfigureAwait(false))
                 return false;
         }
         return true;
+    }
+
+    internal async Task RunBeforeAsync(IServiceProvider? services, CancellationToken cancellationToken)
+    {
+        foreach (var hook in beforeHooks)
+            await hook(services, cancellationToken).ConfigureAwait(false);
+    }
+
+    internal Task RunOnSuccessAsync(IServiceProvider? services, ILogger logger, DateTimeOffset instant, CancellationToken cancellationToken) =>
+        RunIsolatedHooksAsync(successHooks, services, logger, instant, cancellationToken);
+
+    internal async Task RunOnFailureAsync(
+        IServiceProvider? services, Exception error, ILogger logger, DateTimeOffset instant, CancellationToken cancellationToken)
+    {
+        foreach (var hook in failureHooks)
+        {
+            try
+            {
+                await hook(services, error, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception hookError) when (hookError is not OutOfMemoryException)
+            {
+                JobsLog.ScheduleFailed(logger, Name, instant, hookError);
+            }
+        }
+    }
+
+    internal Task RunAfterAsync(IServiceProvider? services, ILogger logger, DateTimeOffset instant, CancellationToken cancellationToken) =>
+        RunIsolatedHooksAsync(afterHooks, services, logger, instant, cancellationToken);
+
+    private bool MatchesMinute(DateTimeOffset instant) =>
+        Expression.IsDue(instant, Zone) && (!LastDayOfMonthOnly || IsLastDayOfLocalMonth(instant));
+
+    private bool IsLastDayOfLocalMonth(DateTimeOffset instant)
+    {
+        var local = TimeZoneInfo.ConvertTime(instant, Zone).DateTime;
+        return local.Day == DateTime.DaysInMonth(local.Year, local.Month);
+    }
+
+    private async Task RunIsolatedHooksAsync(
+        List<Func<IServiceProvider?, CancellationToken, Task>> hooks,
+        IServiceProvider? services,
+        ILogger logger,
+        DateTimeOffset instant,
+        CancellationToken cancellationToken)
+    {
+        foreach (var hook in hooks)
+        {
+            try
+            {
+                await hook(services, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception hookError) when (hookError is not OutOfMemoryException)
+            {
+                JobsLog.ScheduleFailed(logger, Name, instant, hookError);
+            }
+        }
     }
 }

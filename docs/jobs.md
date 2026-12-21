@@ -161,27 +161,30 @@ They use the connection's `IAtomicStore`: `DatabaseAtomicStore`, `RedisAtomicSto
 
 ```csharp
 var schedule = new Schedule();
-schedule.Job<PruneOldLogs>().DailyAt("02:00").Timezone("America/New_York").WithoutOverlapping().OnOneServer();
-schedule.Call("refresh-metrics", (services, token) => RefreshAsync(services, token)).EveryFiveMinutes().When(() => enabled);
-schedule.Command("reports:prune", "--days=30").Daily().Skip(() => readOnlyMode);
+schedule.Job<PruneOldLogs>("maintenance").Weekdays().DailyAt("02:00").Timezone("America/New_York").WithoutOverlapping().OnOneServer();
+schedule.Call("refresh-metrics", (services, token) => RefreshAsync(services, token)).EveryTenSeconds().Between("08:00", "18:00").When(() => enabled);
+schedule.Command<PruneReportsCommand>("--days=30").LastDayOfMonth("23:30").Environments("Production").OnFailure(ex => Alert(ex));
 ```
 
-`Scheduler.RunAsync` is `schedule:run`, `Scheduler.WorkAsync` is `schedule:work`, `Scheduler.List` is `schedule:list`, and `Scheduler.ClearLocksAsync` is `schedule:clear-cache`.
+`Scheduler.RunAsync` is `schedule:run`, `Scheduler.WorkAsync` is `schedule:work`, `Scheduler.List` is `schedule:list` (with `--next` and `--timezone`), `Scheduler.TestAsync` is `schedule:test`, `Scheduler.InterruptAsync` is `schedule:interrupt`, and `Scheduler.ClearLocksAsync` is `schedule:clear-cache`.
 Due jobs are pushed onto the queue so they keep retries and failed-job tracking.
+Use `Schedule.Job<T>(factory, options)`, `Schedule.Job<T>(queue, connection)`, or `Schedule.Command<TCommand>(args)` for fresh per-tick instances, queue routing, and strongly-typed command scheduling.
 `Schedule.Call` and `Schedule.Command` run inline inside a fresh dependency injection scope with `WithoutOverlapping` and `OnOneServer` locks.
 `Schedule.Command` resolves `IScheduledCommandRunner`, registered automatically by `ConsoleServiceProvider` for discovered `ICommand` types.
-A failed push releases the overlap, one-server and unique locks so another scheduler or retry can recover in the same minute.
+A failed push releases the overlap, one-server and unique locks so another scheduler or retry can recover in the same tick.
 Rolling back an ambient transaction releases any overlap lock acquired inside it.
 Run `schedule:clear-cache` to remove stuck overlap locks after a hard worker crash.
+Run `schedule:interrupt` to stop running `schedule:work` and sub-minute `schedule:run` loops gracefully.
 The scheduler logs the error, reports `dispatch failed` and continues with later due jobs unless shutdown was requested.
-Schedules default to UTC and accept IANA or system time zones via `Timezone(...)`, with `When(...)` and `Skip(...)` guards evaluated before acquiring locks.
-`CronExpression` accepts five standard fields.
+Schedules default to UTC and accept IANA or system time zones via `Timezone(...)`, with composable frequencies (`EverySecond` through `EveryThirtySeconds`, `EveryTwoMinutes`..`EveryThirtyMinutes`, `HourlyAt`, `EveryOddHour`..`EverySixHours`, `At`, `TwiceDaily`, `WeeklyOn`, `MonthlyOn`, `TwiceMonthly`, `LastDayOfMonth`, `Quarterly`, `Yearly`, `Weekdays`, `Weekends`, `Sundays`..`Saturdays`, `Days`), time windows (`Between`, `UnlessBetween`), environment guards (`Environments`), and `When`/`Skip` filters evaluated before acquiring locks.
+Attach `Before`, `After`/`Then`, `OnSuccess`, and `OnFailure` hooks on individual entries, or register `IScheduleObserver` to observe starting, finished, skipped, and failed lifecycle events.
+`CronExpression` accepts five standard fields, `@hourly`/`@daily`/`@weekly`/`@monthly`/`@yearly`/`@annually` macros, and `JAN`-`DEC`/`SUN`-`SAT` names.
 Use steps with a wildcard or a range, such as `*/15` or `5-59/15`.
 Steps larger than the field maximum wrap to a single offset within the whole field.
 For example, `*/61 * * * *` runs at minute 1 of every hour.
 
 `WithoutOverlapping` skips a due run until the previous run's job finishes or fails.
-`OnOneServer` lets one of several racing schedulers dispatch each due minute.
+`OnOneServer` lets one of several racing schedulers dispatch each due minute (or due second for sub-minute schedules).
 
 ## Events
 
@@ -252,9 +255,11 @@ Each handler writes to the given writers and returns 0 on success or 1 on failur
 | `queue:clear [connection] [--queue]` | `ClearAsync` |
 | `queue:prune-batches [--hours]` | `PruneBatchesAsync` |
 | `queue:monitor <queues> [--max]` | `MonitorAsync` |
-| `schedule:run` | `ScheduleRunAsync` |
-| `schedule:list` | `ScheduleListAsync` |
-| `schedule:clear-cache` | `ScheduleClearCacheAsync` |
+| `schedule:run` | `JobCommands.ScheduleRunAsync` |
+| `schedule:list [--next] [--timezone]` | `ScheduleCommands.ListAsync` |
+| `schedule:test [--name]` | `ScheduleCommands.TestAsync` |
+| `schedule:interrupt` | `ScheduleCommands.InterruptAsync` |
+| `schedule:clear-cache` | `JobCommands.ScheduleClearCacheAsync` |
 | `event:list` | `EventListAsync` |
 
 `queue:retry` accepts multiple failed job IDs separated by spaces or commas, and accepts `--queue` to filter failed jobs by queue name.
