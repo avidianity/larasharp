@@ -1,0 +1,229 @@
+using System.Collections.Immutable;
+using System.Diagnostics.CodeAnalysis;
+using System.Security.Claims;
+using System.Text;
+using System.Text.Json;
+using Larasharp.Framework.Http.Bootstrap;
+using Larasharp.Framework.Http.Client;
+using Larasharp.Framework.Http.ContentNegotiation;
+using Larasharp.Framework.Http.Middleware;
+
+namespace Larasharp.Framework.Testing;
+
+/// <summary>Immutable Laravel-style HTTP feature-test client returning fluent <see cref="TestResponse"/> assertions.</summary>
+[SuppressMessage("Design", "CA1054:URI-like parameters should not be strings", Justification = "Fluent HTTP test client intentionally accepts string URLs like Laravel's HTTP test helpers.")]
+public sealed class TestClient
+{
+    private static readonly JsonSerializerOptions DefaultJsonOptions = CreateDefaultJsonOptions();
+    private static readonly ImmutableDictionary<string, string> EmptyHeaders =
+        ImmutableDictionary.Create<string, string>(StringComparer.OrdinalIgnoreCase);
+
+    private readonly HttpClient httpClient;
+    private readonly IServiceProvider? services;
+    private readonly JsonSerializerOptions jsonOptions;
+    private readonly ImmutableDictionary<string, string> headers;
+    private readonly ImmutableArray<KeyValuePair<string, string?>> query;
+
+    public TestClient(HttpClient httpClient, IServiceProvider? services = null, JsonSerializerOptions? jsonOptions = null)
+        : this(httpClient ?? throw new ArgumentNullException(nameof(httpClient)), services, jsonOptions ?? DefaultJsonOptions, EmptyHeaders, [])
+    {
+    }
+
+    private TestClient(
+        HttpClient httpClient,
+        IServiceProvider? services,
+        JsonSerializerOptions jsonOptions,
+        ImmutableDictionary<string, string> headers,
+        ImmutableArray<KeyValuePair<string, string?>> query)
+    {
+        this.httpClient = httpClient;
+        this.services = services;
+        this.jsonOptions = jsonOptions;
+        this.headers = headers;
+        this.query = query;
+    }
+
+    public TestClient WithHeader(string name, string value)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentNullException.ThrowIfNull(value);
+        return Clone(headers: headers.SetItem(name, value));
+    }
+
+    public TestClient WithHeaders(IEnumerable<KeyValuePair<string, string>> values)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+        var builder = headers.ToBuilder();
+        foreach (var (name, value) in values)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(name);
+            ArgumentNullException.ThrowIfNull(value);
+            builder[name] = value;
+        }
+        return Clone(headers: builder.ToImmutable());
+    }
+
+    public TestClient WithoutHeader(string name)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        return Clone(headers: headers.Remove(name));
+    }
+
+    public TestClient WithToken(string token, string scheme = "Bearer")
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(token);
+        ArgumentException.ThrowIfNullOrWhiteSpace(scheme);
+        return WithHeader("Authorization", $"{scheme} {token}");
+    }
+
+    public TestClient WithBasicAuth(string username, string password)
+    {
+        ArgumentNullException.ThrowIfNull(username);
+        ArgumentNullException.ThrowIfNull(password);
+        var encoded = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{username}:{password}"));
+        return WithToken(encoded, "Basic");
+    }
+
+    public TestClient WithIdempotencyKey(string key)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
+        return WithHeader(IdempotencyMiddleware.Header, key);
+    }
+
+    public TestClient Accept(string mediaType)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(mediaType);
+        return WithHeader("Accept", mediaType);
+    }
+
+    public TestClient AcceptJson() => Accept(MediaTypes.Json);
+    public TestClient AcceptToon() => Accept(MediaTypes.Toon);
+
+    public TestClient WithQuery(string key, string? value)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
+        return Clone(query: query.Add(new KeyValuePair<string, string?>(key, value)));
+    }
+
+    public TestClient WithQuery(IEnumerable<KeyValuePair<string, string?>> parameters)
+    {
+        ArgumentNullException.ThrowIfNull(parameters);
+        var builder = query.ToBuilder();
+        foreach (var pair in parameters)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(pair.Key);
+            builder.Add(pair);
+        }
+        return Clone(query: builder.ToImmutable());
+    }
+
+    /// <summary>Authenticates subsequent requests as <paramref name="principal"/> using <see cref="TestAuth"/>.</summary>
+    public TestClient ActingAs(ClaimsPrincipal principal)
+    {
+        ArgumentNullException.ThrowIfNull(principal);
+        var store = services?.GetService<TestAuthStore>()
+            ?? throw new InvalidOperationException(
+                "TestAuth is not configured on this application. Call TestAuth.Configure(services) and TestAuth.Use(app) to use ActingAs.");
+        return WithHeader(TestAuth.HeaderName, store.Register(principal));
+    }
+
+    /// <summary>Authenticates subsequent requests as a user with the given ID, optional roles, and optional claims.</summary>
+    public TestClient ActingAs(
+        string userId,
+        IEnumerable<string>? roles = null,
+        IEnumerable<Claim>? claims = null,
+        string authenticationType = "Test")
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(userId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(authenticationType);
+        var list = new List<Claim> { new(ClaimTypes.NameIdentifier, userId) };
+        if (roles is not null)
+        {
+            list.AddRange(roles.Select(role => new Claim(ClaimTypes.Role, role)));
+        }
+        if (claims is not null)
+        {
+            list.AddRange(claims);
+        }
+        return ActingAs(new ClaimsPrincipal(new ClaimsIdentity(list, authenticationType)));
+    }
+
+    /// <summary>Clears any <see cref="ActingAs(ClaimsPrincipal)"/> identity and <c>Authorization</c> header.</summary>
+    public TestClient AsGuest() => Clone(headers: headers.Remove(TestAuth.HeaderName).Remove("Authorization"));
+
+    public Task<TestResponse> GetAsync(string url, CancellationToken cancellationToken = default) =>
+        SendPendingAsync(BuildPending(), HttpMethod.Get, url, null, cancellationToken);
+
+    public Task<TestResponse> GetJsonAsync(string url, CancellationToken cancellationToken = default) =>
+        SendJsonAsync(HttpMethod.Get, url, null, cancellationToken);
+
+    public Task<TestResponse> PostJsonAsync(string url, object? body = null, CancellationToken cancellationToken = default) =>
+        SendJsonAsync(HttpMethod.Post, url, body, cancellationToken);
+
+    public async Task<TestResponse> PostMultipartAsync(
+        string url,
+        Action<MultipartFormDataContent> configure,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(configure);
+        using var form = new MultipartFormDataContent();
+        configure(form);
+        return await SendAsync(HttpMethod.Post, url, form, cancellationToken).ConfigureAwait(false);
+    }
+
+    public Task<TestResponse> PutJsonAsync(string url, object? body = null, CancellationToken cancellationToken = default) =>
+        SendJsonAsync(HttpMethod.Put, url, body, cancellationToken);
+
+    public Task<TestResponse> HeadAsync(string url, CancellationToken cancellationToken = default) =>
+        SendPendingAsync(BuildPending(), HttpMethod.Head, url, null, cancellationToken);
+
+    public Task<TestResponse> PatchJsonAsync(string url, object? body = null, CancellationToken cancellationToken = default) =>
+        SendJsonAsync(HttpMethod.Patch, url, body, cancellationToken);
+
+    public Task<TestResponse> SendAsync(HttpMethod method, string url, HttpContent? content = null, CancellationToken cancellationToken = default) =>
+        SendPendingAsync(BuildPending(), method, url, content, cancellationToken);
+
+    public Task<TestResponse> DeleteJsonAsync(string url, object? body = null, CancellationToken cancellationToken = default) =>
+        SendJsonAsync(HttpMethod.Delete, url, body, cancellationToken);
+
+    public Task<TestResponse> SendJsonAsync(HttpMethod method, string url, object? body = null, CancellationToken cancellationToken = default) =>
+        SendPendingAsync(BuildPending(MediaTypes.Json).AsJson(), method, url, body, cancellationToken);
+
+    public Task<TestResponse> SendToonAsync(HttpMethod method, string url, object? body = null, CancellationToken cancellationToken = default) =>
+        SendPendingAsync(BuildPending(MediaTypes.Toon).AsToon(), method, url, body, cancellationToken);
+
+    private PendingHttpRequest BuildPending(string? defaultAccept = null)
+    {
+        var pending = new PendingHttpRequest(_ => httpClient, jsonOptions);
+        if (defaultAccept is not null && !headers.ContainsKey("Accept"))
+            pending = pending.Accept(defaultAccept);
+        if (!headers.IsEmpty)
+            pending = pending.WithHeaders(headers);
+        if (!query.IsDefaultOrEmpty)
+            pending = pending.WithQuery(query);
+        return pending;
+    }
+
+    private async Task<TestResponse> SendPendingAsync(
+        PendingHttpRequest pending,
+        HttpMethod method,
+        string url,
+        object? body,
+        CancellationToken cancellationToken)
+    {
+        var response = await pending.SendAsync(method, url, body, cancellationToken).ConfigureAwait(false);
+        return new TestResponse(response, jsonOptions);
+    }
+
+    private TestClient Clone(
+        ImmutableDictionary<string, string>? headers = null,
+        ImmutableArray<KeyValuePair<string, string?>>? query = null) =>
+        new(httpClient, services, jsonOptions, headers ?? this.headers, query ?? this.query);
+
+    private static JsonSerializerOptions CreateDefaultJsonOptions()
+    {
+        var options = new JsonSerializerOptions();
+        HttpKernel.Json(options);
+        return options;
+    }
+}

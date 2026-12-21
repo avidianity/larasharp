@@ -246,6 +246,10 @@ The published copy includes `info.x-build-version`.
 ## Tests
 
 `tests/Feature/Http` starts the real host on a loopback port and sends real HTTP requests.
+`Larasharp.Testing` provides a Laravel-style HTTP feature-testing harness built around `TestClient`, `TestResponse` and opt-in `TestAuth`.
+Start a client with `await app.StartTestClientAsync()` and chain immutable request builders: `ActingAs`, `AsGuest`, `WithToken`, `WithBasicAuth`, `WithHeader`, `WithHeaders`, `WithoutHeader`, `WithIdempotencyKey`, `WithQuery`, `AcceptJson`, `AcceptToon`, `GetJsonAsync`, `PostJsonAsync`, `PutJsonAsync`, `PatchJsonAsync`, `DeleteJsonAsync`, `GetToonAsync`, `PostToonAsync`, `PutToonAsync`, `PatchToonAsync`, `PostMultipartAsync` and `HeadAsync`.
+Wire `TestAuth.Configure(services)` and `TestAuth.Use(app)` in test setup (done automatically by scaffolded `TestApi.Create`) to authenticate concurrent test clients independently via `ActingAs`.
+Chain fluent assertions on `TestResponse`: `AssertOk`, `AssertCreated`, `AssertAccepted`, `AssertNoContent`, `AssertStatus`, `AssertSuccessful`, `AssertRedirect`, `AssertBadRequest`, `AssertUnauthorized`, `AssertForbidden`, `AssertNotFound`, `AssertConflict`, `AssertUnprocessable`, `AssertTooManyRequests`, `AssertServerError`, `AssertHeader`, `AssertHeaderMissing`, `AssertContentType`, `AssertSee`, `AssertDontSee`, `AssertJson`, `AssertExactJson`, `AssertJsonPath`, `AssertJsonMissingPath`, `AssertJsonCount`, `AssertJsonStructure`, `AssertJsonValidationErrors`, `AssertJsonValidationErrorFor`, `AssertOnlyJsonValidationErrors`, `AssertJsonMissingValidationErrors`, `AssertToon`, `AssertToonPath`, `AssertToonCount` and `AssertToonValidationErrors`.
 The `/v1/test-*` routes and the `Widget` types exist only in the test project.
 `ContractCases` generates a valid body plus missing, extra, oversized and wrong-type cases for each operation from the generated contract, and the tests expect 422 for every case.
 `Fixtures/contract-base.json` is a separate document that proves which contract changes pass and which fail.

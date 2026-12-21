@@ -3,7 +3,7 @@
     <PackageId>Larasharp.Testing</PackageId>
     <AssemblyName>Larasharp.Testing</AssemblyName>
     <RootNamespace>Larasharp.Framework.Testing</RootNamespace>
-    <Description>Thread-safe test fakes for cache, database, events, filesystem, mail, notifications, and queues in Larasharp.</Description>
+    <Description>Fluent HTTP E2E test client, response assertions, test authentication, and thread-safe fakes for cache, database, events, filesystem, HTTP, mail, notifications, and queues in Larasharp.</Description>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Cache/Larasharp.Cache.csproj" />

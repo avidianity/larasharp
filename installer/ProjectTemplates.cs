@@ -86,6 +86,7 @@ internal static class ProjectTemplates
         $$"""
         using {{name}}.App.Bootstrap;
         using Larasharp.Framework.Bootstrap;
+        using Larasharp.Framework.Testing;
         using Xunit;
 
         namespace {{name}}.Tests.Support.Http;
@@ -96,8 +97,21 @@ internal static class ProjectTemplates
 
             public static WebApplication Create(ApplicationBuilderOptions? setup = null, string environment = "Testing")
             {
-                var app = Application.Create(["--environment", environment, "--Logging:Console:LogLevel:Default=None"],
-                    setup ?? new ApplicationBuilderOptions());
+                var options = setup ?? new ApplicationBuilderOptions();
+                var configured = options with
+                {
+                    Services = services =>
+                    {
+                        TestAuth.Configure(services);
+                        options.Services?.Invoke(services);
+                    },
+                    Middleware = app =>
+                    {
+                        TestAuth.Use(app);
+                        options.Middleware?.Invoke(app);
+                    },
+                };
+                var app = Application.Create(["--environment", environment, "--Logging:Console:LogLevel:Default=None"], configured);
                 app.Urls.Add("http://127.0.0.1:0");
                 return app;
             }
@@ -119,7 +133,7 @@ internal static class ProjectTemplates
         using {{name}}.App.Console;
         using {{name}}.Tests.Support.Http;
         using Larasharp.Framework.Console;
-        using System.Net;
+        using Larasharp.Framework.Testing;
         using Xunit;
 
         namespace {{name}}.Tests.Feature;
@@ -130,9 +144,10 @@ internal static class ProjectTemplates
             public async Task UnknownRouteReturnsStructuredNotFound()
             {
                 await using var app = TestApi.Create();
-                using var client = await app.StartClientAsync();
-                using var response = await client.GetPathAsync("/missing");
-                Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+                var client = await app.StartTestClientAsync(TestApi.Cancellation);
+                (await client.GetJsonAsync("/missing", TestApi.Cancellation))
+                    .AssertNotFound()
+                    .AssertJsonPath("code", "not_found");
             }
 
             [Fact]

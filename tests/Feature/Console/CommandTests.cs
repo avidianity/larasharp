@@ -138,7 +138,8 @@ public sealed class CommandTests : IDisposable
         }
         var tests = files.Single(file => file.Name == "ReadItemTests.cs");
         var source = await File.ReadAllTextAsync(tests.FullName, TestContext.Current.CancellationToken);
-        Assert.Contains("HttpStatusCode.UnprocessableEntity", source, StringComparison.Ordinal);
+        Assert.Contains("StartTestClientAsync", source, StringComparison.Ordinal);
+        Assert.Contains("AssertUnprocessable", source, StringComparison.Ordinal);
         Assert.Contains("HttpStatusCode.NotImplemented", source, StringComparison.Ordinal);
         Assert.Empty(error.ToString());
     }
