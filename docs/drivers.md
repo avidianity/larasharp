@@ -26,6 +26,7 @@ Register `ArrayCache` or `MemoryStorage` under the configured name to replace a 
 
 Pass the selected backend, a unique application scope and a UTC clock delegate to `CacheStore`.
 All operations use that scope.
+The `array` driver uses `Microsoft.Extensions.Caching.Memory.MemoryCache` for in-process expiration scanning, memory-pressure compaction, optional `SizeLimit`, and `IMeterFactory` metrics, wired to the application clock in dependency injection.
 Use an independent `ArrayCache` per test.
 The `null` driver discards writes, returns misses and zero increments, and never grants locks.
 

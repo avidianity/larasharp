@@ -6,12 +6,13 @@ using System.Globalization;
 namespace Larasharp.Framework.Testing;
 
 /// <summary>Runs cache operations in memory and records full operation history for assertions.</summary>
-public sealed class CacheFake : ICacheDriver
+public sealed class CacheFake : ICacheDriver, IDisposable
 {
     private readonly ArrayCache cache;
     private readonly Lock gate;
     private readonly List<CacheRecord> history;
     private readonly string? scopeSuffix;
+    private readonly bool ownsCache;
 
     /// <summary>Initializes a new instance of the <see cref="CacheFake"/> class.</summary>
     public CacheFake()
@@ -19,6 +20,7 @@ public sealed class CacheFake : ICacheDriver
         cache = new ArrayCache();
         gate = new Lock();
         history = [];
+        ownsCache = true;
     }
 
     private CacheFake(ArrayCache cache, Lock gate, List<CacheRecord> history, string scopeSuffix)
@@ -27,6 +29,14 @@ public sealed class CacheFake : ICacheDriver
         this.gate = gate;
         this.history = history;
         this.scopeSuffix = scopeSuffix;
+        ownsCache = false;
+    }
+
+    /// <summary>Disposes the underlying in-memory cache on the root fake instance.</summary>
+    public void Dispose()
+    {
+        if (ownsCache)
+            cache.Dispose();
     }
 
     /// <summary>Gets all recorded cache operations matching this fake's scope filter.</summary>
@@ -35,11 +45,26 @@ public sealed class CacheFake : ICacheDriver
 
     /// <summary>Replaces all registered default and named cache drivers with a shared fake.</summary>
     public static CacheFake Register(IServiceCollection services) =>
-        FakeRegistration.RegisterShared<ICacheDriver, CacheFake>(services, new());
+        Register(fake => FakeRegistration.RegisterShared<ICacheDriver, CacheFake>(services, fake));
 
     /// <summary>Replaces a single named cache driver with a fake.</summary>
     public static CacheFake Register(IServiceCollection services, string store) =>
-        FakeRegistration.RegisterKeyed<ICacheDriver, CacheFake>(services, store, new());
+        Register(fake => FakeRegistration.RegisterKeyed<ICacheDriver, CacheFake>(services, store, fake));
+
+    private static CacheFake Register(Action<CacheFake> register)
+    {
+        var fake = new CacheFake();
+        try
+        {
+            register(fake);
+            return fake;
+        }
+        catch
+        {
+            fake.Dispose();
+            throw;
+        }
+    }
 
     /// <summary>Returns a scoped view sharing the same backing store and history for assertions on a nested scope segment.</summary>
     public CacheFake Scoped(string segment)

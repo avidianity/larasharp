@@ -14,7 +14,8 @@ public sealed class CacheStoreExtensionsTests
     public async Task SupportsTypedJsonPullHasMissingManyAndScopedStores()
     {
         var now = DateTimeOffset.UnixEpoch.AddHours(1);
-        var store = new CacheStore(new ArrayCache(), "app:test", () => now);
+        using var cache = new ArrayCache();
+        var store = new CacheStore(cache, "app:test", () => now);
         var ttl = TimeSpan.FromMinutes(5);
 
         Assert.True(await store.MissingAsync("profile").ConfigureAwait(true));
@@ -67,7 +68,8 @@ public sealed class CacheStoreExtensionsTests
     public async Task FlexibleServesFreshAndStaleValuesWithSingleFlightRefresh()
     {
         var now = DateTimeOffset.UnixEpoch.AddHours(1);
-        var store = new CacheStore(new ArrayCache(), "app:flex", () => now);
+        using var cache = new ArrayCache();
+        var store = new CacheStore(cache, "app:flex", () => now);
         var fresh = TimeSpan.FromSeconds(10);
         var stale = TimeSpan.FromSeconds(60);
 
@@ -133,7 +135,8 @@ public sealed class CacheStoreExtensionsTests
     public async Task CacheLockSupportsAcquireDisposeBlockTimeoutAndRun()
     {
         var now = DateTimeOffset.UnixEpoch.AddHours(1);
-        var store = new CacheStore(new ArrayCache(), "app:lock", () => now);
+        using var cache = new ArrayCache();
+        var store = new CacheStore(cache, "app:lock", () => now);
         var cacheLock = store.Lock("job:1", TimeSpan.FromSeconds(10));
 
         var first = await cacheLock.AcquireAsync().ConfigureAwait(true);
@@ -174,7 +177,7 @@ public sealed class CacheStoreExtensionsTests
     public async Task FlexibleSwallowsLockFailuresAndCacheLockCapsSleepToRemainingTimeout()
     {
         var now = DateTimeOffset.UnixEpoch.AddHours(1);
-        var inner = new ArrayCache();
+        using var inner = new ArrayCache();
         var failAcquire = false;
         var failRelease = false;
         var driver = new FaultingLockDriver(inner, () => failAcquire, () => failRelease);

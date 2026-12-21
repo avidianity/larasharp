@@ -19,7 +19,7 @@ public sealed class DriverFakeTests
     [Fact]
     public async Task CacheAssertionsRetainWriteHistoryAfterRemoval()
     {
-        var fake = new CacheFake();
+        using var fake = new CacheFake();
         var store = new CacheStore(fake, "test", () => DateTimeOffset.UnixEpoch);
         fake.AssertNothingPut();
         fake.AssertNotPut("id");
@@ -50,7 +50,7 @@ public sealed class DriverFakeTests
     [Fact]
     public async Task CacheRecordsAddIncrementClearLocksAndScopesAccurately()
     {
-        var fake = new CacheFake();
+        using var fake = new CacheFake();
         var root = new CacheStore(fake, "app:testing", () => DateTimeOffset.UnixEpoch);
         var billing = root.Scoped("billing");
         var eu = billing.Scoped("eu");
@@ -98,14 +98,19 @@ public sealed class DriverFakeTests
 
         Assert.Throws<ArgumentException>(() => fake.Scoped("   "));
         Assert.Throws<ArgumentNullException>(() => fake.AssertPut("id", null!));
+        fake.Scoped("billing").Dispose();
+        Assert.Equal(3, await eu.IncrementAsync("hits", TimeSpan.FromMinutes(1)));
     }
 
     [Fact]
     public async Task CacheRegisterReplacesAllOrSingleNamedStoreInDi()
     {
+        Assert.Throws<ArgumentNullException>(() => CacheFake.Register(null!));
+        Assert.Throws<ArgumentException>(() => CacheFake.Register(new ServiceCollection(), " "));
+
         var allServices = CreateDriverServices("CACHE_STORE=redis");
         allServices.AddCacheDriver<NullCache>("custom");
-        var allFake = CacheFake.Register(allServices);
+        using var allFake = CacheFake.Register(allServices);
         await using (var root = allServices.BuildServiceProvider(validateScopes: true))
         {
             await new CacheServiceProvider().BootAsync(root, Token);
@@ -208,6 +213,7 @@ public sealed class DriverFakeTests
     {
         var services = CreateDriverServices(config);
         var fake = register(services);
+        using var owned = fake as IDisposable;
         var root = services.BuildServiceProvider(validateScopes: true);
         await using (root.ConfigureAwait(true))
         {

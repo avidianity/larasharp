@@ -1,6 +1,8 @@
 using Larasharp.Framework.Cache;
 using Larasharp.Framework.Cache.Contracts;
 using Larasharp.Framework.Cache.Drivers;
+using Larasharp.Framework.Support;
+using Microsoft.Extensions.Caching.Memory;
 using Xunit;
 
 namespace Larasharp.Tests.Unit.Cache;
@@ -46,10 +48,46 @@ public sealed class CacheStoreTests
     [Fact]
     public async Task ArrayCacheRejectsUnknownVerb()
     {
-        var cache = new ArrayCache();
+        using var cache = new ArrayCache();
         var operation = new CacheOperation("data:unit", "key", "bogus", "value", 0, 1000);
         await Assert.ThrowsAsync<ArgumentException>("operation", () => cache.ExecuteAsync(operation));
         Assert.Null(await cache.ExecuteAsync(new CacheOperation("data:unit", "key", "get", "", 0, 0)));
+    }
+
+    [Fact]
+    public async Task ArrayCacheSupportsTimeProviderSizeLimitAndDisposal()
+    {
+        Assert.Throws<ArgumentNullException>("options", () => new ArrayCache((MemoryCacheOptions)null!));
+
+        var clock = new Clock();
+        clock.Freeze(new DateTimeOffset(2031, 6, 1, 0, 0, 0, TimeSpan.Zero));
+        using (var cache = new ArrayCache(clock))
+        {
+            var store = new CacheStore(cache, "unit", clock.Now);
+            await store.PutAsync("k1", "v1", TimeSpan.FromSeconds(10));
+            Assert.Equal(1, cache.Count);
+            clock.Advance(TimeSpan.FromSeconds(10));
+            Assert.Null(await store.GetAsync("k1"));
+            Assert.Equal(0, cache.Count);
+        }
+
+        using (var bounded = new ArrayCache(new MemoryCacheOptions { SizeLimit = 2 }))
+        {
+            var store = new CacheStore(bounded, "bounded", () => DateTimeOffset.UnixEpoch);
+            var ttl = TimeSpan.FromMinutes(1);
+            await store.PutAsync("a", "1", ttl);
+            await store.PutAsync("b", "2", ttl);
+            await store.PutAsync("c", "3", ttl);
+            Assert.True(bounded.Count <= 2);
+            Assert.Null(await store.GetAsync("c"));
+        }
+
+        var disposed = new ArrayCache();
+        disposed.Dispose();
+        disposed.Dispose();
+        await Assert.ThrowsAsync<ObjectDisposedException>(() =>
+            disposed.ExecuteAsync(new CacheOperation("data:unit", "k", "get", "", 0, 0)));
+        Assert.Throws<ObjectDisposedException>(() => disposed.Count);
     }
 
     [Fact]
@@ -63,8 +101,9 @@ public sealed class CacheStoreTests
     [Fact]
     public void ConstructorRejectsNullBackendAndClock()
     {
+        using var cache = new ArrayCache();
         Assert.Throws<ArgumentNullException>("backend", () => new CacheStore(null!, "unit", () => DateTimeOffset.UnixEpoch));
-        Assert.Throws<ArgumentNullException>("clock", () => new CacheStore(new ArrayCache(), "unit", null!));
+        Assert.Throws<ArgumentNullException>("clock", () => new CacheStore(cache, "unit", null!));
     }
 
     [Theory]

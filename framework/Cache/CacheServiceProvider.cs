@@ -3,9 +3,11 @@ using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Cache.Drivers;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Foundation.Contracts;
+using Larasharp.Framework.Support;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql;
 using StackExchange.Redis;
+using System.Diagnostics.Metrics;
 
 namespace Larasharp.Framework.Cache;
 
@@ -13,7 +15,10 @@ public sealed class CacheServiceProvider : IServiceProviderModule
 {
     public void Register(IServiceCollection services)
     {
-        services.TryAddKeyedSingleton<ICacheDriver, ArrayCache>("array");
+        services.TryAddKeyedSingleton<ICacheDriver>("array", (provider, _) =>
+            new ArrayCache(
+                provider.GetService<TimeProvider>() ?? provider.GetService<Clock>(),
+                provider.GetService<IMeterFactory>()));
         services.TryAddKeyedSingleton<ICacheDriver, NullCache>("null");
         services.TryAddKeyedSingleton<ICacheDriver>("database", (provider, _) =>
             new PostgresCache(provider.GetRequiredService<NpgsqlDataSource>()));

@@ -16,7 +16,8 @@ public sealed class CacheManagerTests
         var services = new ServiceCollection();
         services.AddSingleton(fixture.Config);
         services.AddSingleton(fixture.Clock);
-        services.AddKeyedSingleton<ICacheDriver>(fixture.Config.Cache.Store, new CustomCache());
+        using var custom = new CustomCache();
+        services.AddKeyedSingleton<ICacheDriver>(fixture.Config.Cache.Store, custom);
         var module = new CacheServiceProvider();
         module.Register(services);
         services.AddCacheDriver<ArrayCache>("scratch");
@@ -33,7 +34,7 @@ public sealed class CacheManagerTests
         Assert.Null(await manager.Store("null").GetAsync("id"));
     }
 
-    private sealed class CustomCache : ICacheDriver, IInitializable
+    private sealed class CustomCache : ICacheDriver, IInitializable, IDisposable
     {
         private ArrayCache? cache;
 
@@ -46,5 +47,7 @@ public sealed class CacheManagerTests
 
         public Task<string?> ExecuteAsync(CacheOperation operation) =>
             (cache ?? throw new InvalidOperationException()).ExecuteAsync(operation);
+
+        public void Dispose() => cache?.Dispose();
     }
 }

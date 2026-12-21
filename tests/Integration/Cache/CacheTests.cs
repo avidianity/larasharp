@@ -16,7 +16,8 @@ public sealed class CacheTests
     [Fact(DisplayName = "LS-007__cache")]
     public async Task ArrayContract()
     {
-        await Contract(new ArrayCache());
+        using var cache = new ArrayCache();
+        await Contract(cache);
     }
 
     public static bool DatabaseEnabled => Environment.GetEnvironmentVariable("DRIVER_POSTGRES") != null;
