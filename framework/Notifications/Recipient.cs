@@ -1,9 +1,16 @@
+using System.Collections.Frozen;
+
 namespace Larasharp.Framework.Notifications;
 
 /// <summary>Who receives a notification, stored with the queued job.</summary>
-/// <param name="Id">A stable recipient ID.</param>
+/// <param name="Id">A stable recipient ID, or <see cref="AnonymousId"/> for on-demand notifications.</param>
 public sealed record Recipient(string Id)
 {
+    private static readonly IReadOnlyDictionary<string, string> EmptyRoutes = FrozenDictionary<string, string>.Empty;
+
+    /// <summary>Recipient identifier used for on-demand anonymous notifications.</summary>
+    public const string AnonymousId = "anonymous";
+
     /// <summary>Gets the email address for the <c>mail</c> channel.</summary>
     public string? Email { get; init; }
 
@@ -12,4 +19,44 @@ public sealed record Recipient(string Id)
 
     /// <summary>Gets the IANA time zone used to render dates and times.</summary>
     public string TimeZone { get; init; } = "UTC";
+
+    /// <summary>Gets optional per-channel route overrides (for custom channels or on-demand notifications).</summary>
+    public IReadOnlyDictionary<string, string> Routes { get; init; } = EmptyRoutes;
+
+    /// <summary>Gets a value indicating whether this recipient represents an anonymous on-demand target.</summary>
+    public bool IsAnonymous => string.Equals(Id, AnonymousId, StringComparison.Ordinal);
+
+    /// <summary>Resolves the delivery route for <paramref name="channel"/>, checking <see cref="Routes"/> before built-in fields.</summary>
+    public string? RouteFor(string channel)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(channel);
+        if (Routes.TryGetValue(channel, out var route) && !string.IsNullOrWhiteSpace(route))
+            return route;
+        return channel switch
+        {
+            Notification.Mail => Email,
+            Notification.Text => Phone,
+            Notification.Database => IsAnonymous ? null : Id,
+            _ => null,
+        };
+    }
+
+    /// <inheritdoc />
+    public bool Equals(Recipient? other) =>
+        other is not null
+        && string.Equals(Id, other.Id, StringComparison.Ordinal)
+        && string.Equals(Email, other.Email, StringComparison.Ordinal)
+        && string.Equals(Phone, other.Phone, StringComparison.Ordinal)
+        && string.Equals(TimeZone, other.TimeZone, StringComparison.Ordinal)
+        && Routes.Count == other.Routes.Count
+        && Routes.All(pair => other.Routes.TryGetValue(pair.Key, out var value) && string.Equals(pair.Value, value, StringComparison.Ordinal));
+
+    /// <inheritdoc />
+    public override int GetHashCode() =>
+        HashCode.Combine(
+            StringComparer.Ordinal.GetHashCode(Id),
+            Email is null ? 0 : StringComparer.Ordinal.GetHashCode(Email),
+            Phone is null ? 0 : StringComparer.Ordinal.GetHashCode(Phone),
+            StringComparer.Ordinal.GetHashCode(TimeZone),
+            Routes.Count);
 }

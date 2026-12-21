@@ -10,17 +10,17 @@ internal sealed class NotificationChannel(
     Func<Recipient, string?> address,
     Func<Notification, Recipient, NotificationFormat, string, (string Subject, string Body, Email? Email)> render) : INotificationChannel
 {
-    internal static NotificationChannel Mail { get; } = new(Notification.Mail, recipient => recipient.Email,
+    internal static NotificationChannel Mail { get; } = new(Notification.Mail, recipient => recipient.RouteFor(Notification.Mail),
         (notification, recipient, format, route) =>
         {
             var message = notification.ToMail(recipient, format);
             return (message.Subject, message.Body, message.HasExtendedFields ? message.ToEmail(route) : null);
         });
 
-    internal static NotificationChannel Text { get; } = new(Notification.Text, recipient => recipient.Phone,
+    internal static NotificationChannel Text { get; } = new(Notification.Text, recipient => recipient.RouteFor(Notification.Text),
         (notification, recipient, format, _) => ("", notification.ToText(recipient, format).Body, null));
 
-    internal static NotificationChannel Database { get; } = new(Notification.Database, recipient => recipient.Id,
+    internal static NotificationChannel Database { get; } = new(Notification.Database, recipient => recipient.RouteFor(Notification.Database),
         (notification, recipient, format, _) =>
         {
             var message = notification.ToDatabase(recipient, format);

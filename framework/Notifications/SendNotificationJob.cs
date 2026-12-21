@@ -26,10 +26,16 @@ public sealed class SendNotificationJob : Job
     protected internal override int? Tries => Instance?.Tries;
 
     /// <inheritdoc />
+    protected internal override int? MaxExceptions => Instance?.MaxExceptions;
+
+    /// <inheritdoc />
     protected internal override IReadOnlyList<TimeSpan>? Backoff => Instance?.Backoff;
 
     /// <inheritdoc />
     protected internal override TimeSpan? Timeout => Instance?.Timeout;
+
+    /// <inheritdoc />
+    protected internal override bool FailOnTimeout => Instance?.FailOnTimeout ?? false;
 
     /// <inheritdoc />
     protected internal override DateTimeOffset? RetryUntil(DateTimeOffset now) => Instance?.RetryUntil(now);
@@ -68,7 +74,19 @@ public sealed class SendNotificationJob : Job
     private Task DeliverAsync(JobContext context, IServiceProvider? services, CancellationToken cancellationToken)
     {
         var notification = (Notification)context.Runtime.Registry.Deserialize(Notification, Data);
-        return NotificationDeliveryPipeline.DeliverAsync(context.Runtime, services, Recipient, notification, Channel, cancellationToken);
+        var middlewares = notification.Middleware(Recipient, Channel);
+        Task Invoke() => NotificationDeliveryPipeline.DeliverAsync(context.Runtime, services, Recipient, notification, Channel, cancellationToken);
+        if (middlewares.Count == 0)
+            return Invoke();
+
+        Func<Task> pipeline = Invoke;
+        for (var i = middlewares.Count - 1; i >= 0; i--)
+        {
+            var current = middlewares[i];
+            var downstream = pipeline;
+            pipeline = () => current.HandleAsync(context, downstream);
+        }
+        return pipeline();
     }
 
     /// <inheritdoc />

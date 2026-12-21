@@ -36,6 +36,8 @@ internal static class NotificationDeliveryPipeline
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        if (!await notification.ShouldSendAsync(recipient, channel, cancellationToken).ConfigureAwait(false))
+            return;
         var eligibility = services?.GetService<INotificationEligibility>();
         if (eligibility is not null && !await eligibility.ShouldSendAsync(recipient, notification, channel, cancellationToken).ConfigureAwait(false))
             return;

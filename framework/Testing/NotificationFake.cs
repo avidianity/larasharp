@@ -77,7 +77,32 @@ public sealed class NotificationFake : INotificationTransport
         FakeCheck.That(actual == expected, $"Expected {expected} notification delivery(s), found {actual}.");
     }
 
+    /// <summary>Throws if any notification was delivered to <paramref name="recipient"/>.</summary>
+    public void AssertNothingSentTo(Recipient recipient)
+    {
+        ArgumentNullException.ThrowIfNull(recipient);
+        FakeCheck.That(!messages.Sent.Any(delivery => delivery.Recipient.Id == recipient.Id),
+            $"Expected no notifications for {recipient}.");
+    }
+
+    /// <summary>Throws unless a matching on-demand anonymous notification was sent.</summary>
+    public void AssertSentOnDemand<T>(Func<Delivery, bool>? filter = null)
+        where T : Notification =>
+        FakeCheck.That(SentOf<T>(delivery => delivery.Recipient.IsAnonymous && (filter is null || filter(delivery))).Count > 0,
+            $"Expected on-demand {typeof(T).Name}.");
+
+    /// <summary>Throws unless matching on-demand anonymous notifications were sent the exact number of times.</summary>
+    public void AssertSentOnDemandTimes<T>(int times, Func<Delivery, bool>? filter = null)
+        where T : Notification
+    {
+        var count = SentOf<T>(delivery => delivery.Recipient.IsAnonymous && (filter is null || filter(delivery))).Count;
+        FakeCheck.That(count == times, $"Expected {times} on-demand {typeof(T).Name} delivery(s), found {count}.");
+    }
+
     /// <summary>Throws if any notification was delivered.</summary>
     public void AssertNothingSent() =>
         FakeCheck.That(messages.Sent.Count == 0, "Expected no notifications.");
+
+    /// <summary>Clears all captured notification deliveries.</summary>
+    public void Reset() => messages.Clear();
 }

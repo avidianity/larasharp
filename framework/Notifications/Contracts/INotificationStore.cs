@@ -12,6 +12,12 @@ public interface INotificationStore
     /// <summary>Marks one notification as read for <paramref name="recipientId"/>.</summary>
     Task<bool> MarkAsReadAsync(Guid id, string recipientId, DateTimeOffset readAt, CancellationToken cancellationToken);
 
+    /// <summary>Marks one notification as unread for <paramref name="recipientId"/>.</summary>
+    Task<bool> MarkAsUnreadAsync(Guid id, string recipientId, CancellationToken cancellationToken);
+
     /// <summary>Marks all unread notifications as read for <paramref name="recipientId"/> and returns the count updated.</summary>
     Task<int> MarkAllAsReadAsync(string recipientId, DateTimeOffset readAt, CancellationToken cancellationToken);
+
+    /// <summary>Deletes one stored notification belonging to <paramref name="recipientId"/>.</summary>
+    Task<bool> DeleteAsync(Guid id, string recipientId, CancellationToken cancellationToken);
 }

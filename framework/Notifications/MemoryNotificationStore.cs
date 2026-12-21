@@ -36,19 +36,12 @@ public sealed class MemoryNotificationStore : INotificationStore
     }
 
     /// <inheritdoc />
-    public Task<bool> MarkAsReadAsync(Guid id, string recipientId, DateTimeOffset readAt, CancellationToken cancellationToken)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(recipientId);
-        cancellationToken.ThrowIfCancellationRequested();
-        lock (gate)
-        {
-            var index = items.FindIndex(item => item.Id == id && item.RecipientId == recipientId);
-            if (index < 0 || items[index].ReadAt is not null)
-                return Task.FromResult(false);
-            items[index] = items[index] with { ReadAt = readAt };
-            return Task.FromResult(true);
-        }
-    }
+    public Task<bool> MarkAsReadAsync(Guid id, string recipientId, DateTimeOffset readAt, CancellationToken cancellationToken) =>
+        UpdateReadStateAsync(id, recipientId, readAt, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<bool> MarkAsUnreadAsync(Guid id, string recipientId, CancellationToken cancellationToken) =>
+        UpdateReadStateAsync(id, recipientId, null, cancellationToken);
 
     /// <inheritdoc />
     public Task<int> MarkAllAsReadAsync(string recipientId, DateTimeOffset readAt, CancellationToken cancellationToken)
@@ -66,6 +59,35 @@ public sealed class MemoryNotificationStore : INotificationStore
                 updated++;
             }
             return Task.FromResult(updated);
+        }
+    }
+
+    /// <inheritdoc />
+    public Task<bool> DeleteAsync(Guid id, string recipientId, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(recipientId);
+        cancellationToken.ThrowIfCancellationRequested();
+        lock (gate)
+        {
+            var index = items.FindIndex(item => item.Id == id && item.RecipientId == recipientId);
+            if (index < 0)
+                return Task.FromResult(false);
+            items.RemoveAt(index);
+            return Task.FromResult(true);
+        }
+    }
+
+    private Task<bool> UpdateReadStateAsync(Guid id, string recipientId, DateTimeOffset? readAt, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(recipientId);
+        cancellationToken.ThrowIfCancellationRequested();
+        lock (gate)
+        {
+            var index = items.FindIndex(item => item.Id == id && item.RecipientId == recipientId);
+            if (index < 0 || (readAt is not null ? items[index].ReadAt is not null : items[index].ReadAt is null))
+                return Task.FromResult(false);
+            items[index] = items[index] with { ReadAt = readAt };
+            return Task.FromResult(true);
         }
     }
 }

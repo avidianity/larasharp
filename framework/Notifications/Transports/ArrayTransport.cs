@@ -41,6 +41,13 @@ public sealed class ArrayTransport(
         return true;
     }
 
+    /// <summary>Clears all captured deliveries from memory.</summary>
+    public void Clear()
+    {
+        lock (gate)
+            sent.Clear();
+    }
+
     /// <summary>Lists messages of one notification type sent to a recipient ID.</summary>
     /// <typeparam name="T">The notification type.</typeparam>
     /// <param name="recipient">The recipient.</param>
