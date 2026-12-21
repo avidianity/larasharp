@@ -64,3 +64,4 @@ See [logging](logging.md) for channel selection, stacks, Slack and custom destin
 Use severity names such as `info` or `warning` for `LOG_LEVEL` and channel overrides.
 Numeric levels are invalid.
 Use `LOG_CHANNEL=otel` to export logs and `OTEL_ENABLED=true` to export traces and metrics.
+Exported OpenTelemetry signals attach `service.name` from `APP_NAME` and `deployment.environment.name` from `APP_ENV`.

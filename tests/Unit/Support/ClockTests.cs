@@ -267,4 +267,76 @@ public sealed class ClockTests
         resumed.Dispose();
         Assert.False(resumed.Change(TimeSpan.FromSeconds(1), Timeout.InfiniteTimeSpan));
     }
+
+    [Fact]
+    public async Task RefreezingWhileFrozenPreservesMonotonicTimerDelays()
+    {
+        var clock = new Clock();
+        var start = new DateTimeOffset(2031, 6, 1, 12, 0, 0, TimeSpan.Zero);
+        clock.Freeze(start);
+        var fired = 0;
+        await using var frozenTimer = clock.CreateTimer(
+            _ => Interlocked.Increment(ref fired),
+            null,
+            TimeSpan.FromSeconds(10),
+            Timeout.InfiniteTimeSpan);
+
+        clock.Freeze(start.AddHours(-2));
+        clock.Advance(TimeSpan.FromSeconds(9));
+        Assert.Equal(0, Volatile.Read(ref fired));
+
+        clock.Freeze(start.AddHours(3));
+        Assert.Equal(0, Volatile.Read(ref fired));
+        clock.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal(1, Volatile.Read(ref fired));
+
+        var resumed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var resumeTimer = clock.CreateTimer(
+            _ => resumed.TrySetResult(),
+            null,
+            TimeSpan.FromMilliseconds(15),
+            Timeout.InfiniteTimeSpan);
+        clock.Freeze(start.AddDays(-10));
+        clock.Resume();
+        await resumed.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task AdvanceFiresRemainingDueTimersWhenCallbacksThrow()
+    {
+        var clock = new Clock();
+        clock.Freeze(DateTimeOffset.UnixEpoch);
+        var ran = new List<string>();
+
+        await using var first = ScheduleOnce(clock, 1, () => throw new InvalidOperationException("first"));
+        await using var second = ScheduleOnce(clock, 2, () => ran.Add("second"));
+        var single = Assert.Throws<InvalidOperationException>(() => clock.Advance(TimeSpan.FromSeconds(3)));
+        Assert.Equal("first", single.Message);
+        Assert.Equal(["second"], ran);
+
+        ran.Clear();
+        Action[] actions =
+        [
+            () => throw new InvalidOperationException("bad1"),
+            () => throw new ArgumentException("bad2"),
+            () => ran.Add("third"),
+        ];
+        var timers = actions.Select((action, index) => ScheduleOnce(clock, index + 1, action)).ToArray();
+        try
+        {
+            var aggregate = Assert.Throws<AggregateException>(() => clock.Advance(TimeSpan.FromSeconds(4)));
+            Assert.Equal(2, aggregate.InnerExceptions.Count);
+            Assert.IsType<InvalidOperationException>(aggregate.InnerExceptions[0]);
+            Assert.IsType<ArgumentException>(aggregate.InnerExceptions[1]);
+            Assert.Equal(["third"], ran);
+        }
+        finally
+        {
+            foreach (var timer in timers)
+                await timer.DisposeAsync();
+        }
+    }
+
+    private static ITimer ScheduleOnce(Clock clock, int seconds, Action action) =>
+        clock.CreateTimer(_ => action(), null, TimeSpan.FromSeconds(seconds), Timeout.InfiniteTimeSpan);
 }

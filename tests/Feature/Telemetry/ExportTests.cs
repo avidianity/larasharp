@@ -2,6 +2,7 @@ using Larasharp.Framework.Logging;
 using Larasharp.Framework.Logging.Drivers;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Telemetry;
+using Larasharp.Tests.Support.Core;
 using Larasharp.Tests.Support.Http;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
@@ -21,15 +22,14 @@ public sealed class ExportTests
         var packets = new ConcurrentQueue<byte[]>();
         var logs = new ConcurrentQueue<byte[]>();
         var traces = new ConcurrentQueue<byte[]>();
-        var builder = WebApplication.CreateSlimBuilder();
-        builder.Logging.ClearProviders();
-        builder.WebHost.ConfigureKestrel(server => server.Listen(IPAddress.Loopback, 0,
-            listen => listen.Protocols = HttpProtocols.Http2));
-        await using var collector = builder.Build();
-        collector.Run(context => ReceiveAsync(context, packets, logs, traces));
+        await using var collector = BuildCollector(packets, logs, traces);
         await collector.StartAsync(TestApi.Cancellation);
         await using var app = TestApi.Create();
-        using (var telemetry = new TelemetryProvider(new TelemetryOptions(enabled, new Uri(collector.Urls.Single()))))
+        using (var telemetry = new TelemetryProvider(
+            new TelemetryOptions(enabled, new Uri(collector.Urls.Single())),
+            "billing-api",
+            "production",
+            "2.4.1"))
         {
             var driver = new OpenTelemetryLogDriver(telemetry.Logger);
             foreach (var level in Enum.GetValues<Severity>())
@@ -39,10 +39,13 @@ public sealed class ExportTests
             Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         }
         Assert.Contains(logs, packet => packet.AsSpan().IndexOf("collector-probe"u8) >= 0);
+        Assert.Contains(logs, HasServiceResource);
         if (enabled)
         {
             Assert.Contains(packets, HasForbiddenDenial);
+            Assert.Contains(packets, HasServiceResource);
             Assert.NotEmpty(traces);
+            Assert.Contains(traces, HasServiceResource);
         }
         else
         {
@@ -94,6 +97,98 @@ public sealed class ExportTests
 
         using var defaults = new TelemetryProvider(options);
         Assert.NotNull(defaults.Logger);
+    }
+
+    [Fact]
+    public void LoggerAfterDisposeThrowsAndDisposeIsIdempotent()
+    {
+        var options = new TelemetryOptions(false, new Uri("http://127.0.0.1:4317"));
+        Assert.Throws<ArgumentException>(() => new TelemetryProvider(options, " "));
+
+        var telemetry = new TelemetryProvider(options);
+        Assert.NotNull(telemetry.Logger);
+        telemetry.Dispose();
+        telemetry.Dispose();
+        Assert.Throws<ObjectDisposedException>(() => telemetry.Logger);
+    }
+
+    [Fact]
+    public void DisposeAllDisposesRemainingResourcesWhenEarlierDisposeThrows()
+    {
+        var thirdDisposed = false;
+        var single = Assert.Throws<InvalidOperationException>(() => TelemetryProvider.DisposeAll(
+        [
+            null,
+            new ThrowingDisposable(() => throw new InvalidOperationException("first")),
+            new ThrowingDisposable(() => thirdDisposed = true),
+        ]));
+        Assert.Equal("first", single.Message);
+        Assert.True(thirdDisposed);
+
+        thirdDisposed = false;
+        var aggregate = Assert.Throws<AggregateException>(() => TelemetryProvider.DisposeAll(
+        [
+            new ThrowingDisposable(() => throw new InvalidOperationException("first")),
+            new ThrowingDisposable(() => throw new ArgumentException("second")),
+            new ThrowingDisposable(() => thirdDisposed = true),
+        ]));
+        Assert.Equal(2, aggregate.InnerExceptions.Count);
+        Assert.IsType<InvalidOperationException>(aggregate.InnerExceptions[0]);
+        Assert.IsType<ArgumentException>(aggregate.InnerExceptions[1]);
+        Assert.True(thirdDisposed);
+    }
+
+    [Fact]
+    public async Task TelemetryServiceProviderWiresApplicationServiceAndEnvironment()
+    {
+        var logs = new ConcurrentQueue<byte[]>();
+        await using var collector = BuildCollector(new ConcurrentQueue<byte[]>(), logs, new ConcurrentQueue<byte[]>());
+        await collector.StartAsync(TestApi.Cancellation);
+        using var fixture = new Fixture();
+        var content = (await File.ReadAllTextAsync(fixture.PathName, TestApi.Cancellation))
+            .Replace("APP_NAME=Larasharp", "APP_NAME=orders-api", StringComparison.Ordinal)
+            .Replace("APP_ENV=local", "APP_ENV=testing", StringComparison.Ordinal)
+            .Replace("OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317", $"OTEL_EXPORTER_OTLP_ENDPOINT={collector.Urls.Single()}", StringComparison.Ordinal);
+        await File.WriteAllTextAsync(fixture.PathName, content, TestApi.Cancellation);
+        var options = ApplicationOptions.Load(fixture.PathName);
+        var collection = new ServiceCollection();
+        collection.AddSingleton(options);
+        var module = new TelemetryServiceProvider();
+        module.Register(collection);
+        await using (var provider = collection.BuildServiceProvider())
+        {
+            await module.BootAsync(provider, TestApi.Cancellation);
+            var telemetry = provider.GetRequiredService<TelemetryProvider>();
+            var driver = new OpenTelemetryLogDriver(telemetry.Logger);
+            await driver.WriteAsync(new LogEntry(DateTimeOffset.UnixEpoch, Severity.Info, "probe", "service-wired"), TestApi.Cancellation);
+        }
+
+        Assert.Contains(logs, packet =>
+            packet.AsSpan().IndexOf("orders-api"u8) >= 0 &&
+            packet.AsSpan().IndexOf("testing"u8) >= 0 &&
+            packet.AsSpan().IndexOf("service-wired"u8) >= 0);
+    }
+
+    private static WebApplication BuildCollector(
+        ConcurrentQueue<byte[]> packets, ConcurrentQueue<byte[]> logs, ConcurrentQueue<byte[]> traces)
+    {
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.Logging.ClearProviders();
+        builder.WebHost.ConfigureKestrel(server => server.Listen(IPAddress.Loopback, 0,
+            listen => listen.Protocols = HttpProtocols.Http2));
+        var collector = builder.Build();
+        collector.Run(context => ReceiveAsync(context, packets, logs, traces));
+        return collector;
+    }
+
+    private static bool HasServiceResource(byte[] packet) =>
+        packet.AsSpan().IndexOf("billing-api"u8) >= 0 &&
+        packet.AsSpan().IndexOf("production"u8) >= 0 &&
+        packet.AsSpan().IndexOf("2.4.1"u8) >= 0;
+
+    private sealed class ThrowingDisposable(Action dispose) : IDisposable
+    {
+        public void Dispose() => dispose();
     }
 
     private static bool HasForbiddenDenial(byte[] packet)
