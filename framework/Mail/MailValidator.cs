@@ -9,17 +9,22 @@ internal static class MailValidator
     {
         ArgumentNullException.ThrowIfNull(email);
         _ = ValidateAddress(email.To, nameof(email));
+        ValidateAddresses(email.AdditionalTo, nameof(email));
         ArgumentException.ThrowIfNullOrWhiteSpace(email.Subject, nameof(email));
         ValidateHeaderValue(email.Subject, nameof(email));
         ArgumentNullException.ThrowIfNull(email.Body, nameof(email));
         if (email.From is not null)
             _ = ValidateAddress(email.From, nameof(email));
+        if (email.FromName is not null)
+            ValidateHeaderValue(email.FromName, nameof(email));
         if (email.ReplyTo is not null)
             _ = ValidateAddress(email.ReplyTo, nameof(email));
         ValidateAddresses(email.Cc, nameof(email));
         ValidateAddresses(email.Bcc, nameof(email));
         ValidateAttachments(email.Attachments);
         ValidateHeaders(email.Headers);
+        ValidateTags(email.Tags);
+        ValidateMetadata(email.Metadata);
     }
 
     public static MailAddress ValidateAddress(string address, string parameterName)
@@ -30,12 +35,21 @@ internal static class MailValidator
         return parsed;
     }
 
+    public static void ValidateSingleLine(string value, string parameterName) =>
+        ValidateHeaderValue(value, parameterName);
+
     public static byte[] DecodeAttachment(EmailAttachment attachment)
     {
         ArgumentNullException.ThrowIfNull(attachment);
         ArgumentException.ThrowIfNullOrWhiteSpace(attachment.FileName);
         if (HasLineBreak(attachment.FileName) || attachment.FileName.AsSpan().IndexOfAny('/', '\\') >= 0)
             throw new ArgumentException("Attachment file name contains invalid characters.", nameof(attachment));
+        if (attachment.ContentId is not null)
+        {
+            if (string.IsNullOrWhiteSpace(attachment.ContentId) || HasLineBreak(attachment.ContentId)
+                || attachment.ContentId.Any(char.IsWhiteSpace))
+                throw new ArgumentException("Attachment Content-ID must not contain whitespace or line breaks.", nameof(attachment));
+        }
         ArgumentException.ThrowIfNullOrWhiteSpace(attachment.ContentType);
         ValidateHeaderValue(attachment.ContentType, nameof(attachment));
         try
@@ -78,6 +92,26 @@ internal static class MailValidator
         {
             ValidateHeaderName(name);
             ValidateHeaderValue(value, nameof(headers));
+        }
+    }
+
+    private static void ValidateTags(IReadOnlyList<string> tags)
+    {
+        ArgumentNullException.ThrowIfNull(tags);
+        foreach (var tag in tags)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(tag, nameof(tags));
+            ValidateHeaderValue(tag, nameof(tags));
+        }
+    }
+
+    private static void ValidateMetadata(IReadOnlyDictionary<string, string> metadata)
+    {
+        ArgumentNullException.ThrowIfNull(metadata);
+        foreach (var (key, value) in metadata)
+        {
+            ValidateHeaderName(key);
+            ValidateHeaderValue(value, nameof(metadata));
         }
     }
 

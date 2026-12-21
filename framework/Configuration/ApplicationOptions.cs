@@ -99,19 +99,56 @@ public sealed class ApplicationOptions
     private static MailOptions ReadMail(Values values)
     {
         var name = values.Get("MAIL_MAILER");
-        var smtp = name == "smtp" || values.Has("MAIL_HOST");
-        var sendGrid = name == "sendgrid" || values.Has("SENDGRID_API_KEY");
-        if (!smtp && !sendGrid)
-            return new(name);
-        var from = values.Get("MAIL_FROM_ADDRESS");
-        if (!MailAddress.TryCreate(from, out var address) || address.Address != from)
-            throw new InvalidDataException("MAIL_FROM_ADDRESS");
+        var failover = ReadMailerPool(values, "MAIL_FAILOVER_MAILERS", "failover", required: name == "failover");
+        var roundRobin = ReadMailerPool(values, "MAIL_ROUNDROBIN_MAILERS", "roundrobin", required: name == "roundrobin");
+        if (failover.Contains("roundrobin", StringComparer.Ordinal) && roundRobin.Contains("failover", StringComparer.Ordinal))
+            throw new InvalidDataException("MAIL_FAILOVER_MAILERS");
+        var smtp = UsesMailer(values, name, "smtp", "MAIL_HOST", failover, roundRobin);
+        var sendGrid = UsesMailer(values, name, "sendgrid", "SENDGRID_API_KEY", failover, roundRobin);
         return new(name)
         {
-            From = from,
+            From = ReadOptionalMailAddress(values, "MAIL_FROM_ADDRESS", required: smtp || sendGrid),
+            FromName = values.Has("MAIL_FROM_NAME") ? ReadSingleLine(values, "MAIL_FROM_NAME") : null,
+            AlwaysTo = ReadOptionalMailAddress(values, "MAIL_ALWAYS_TO", required: false),
+            AlwaysReplyTo = ReadOptionalMailAddress(values, "MAIL_ALWAYS_REPLY_TO", required: false),
             Smtp = smtp ? ReadSmtp(values) : null,
             SendGridApiKey = sendGrid ? new Secret(values.Get("SENDGRID_API_KEY")) : null,
+            FailoverMailers = failover,
+            RoundRobinMailers = roundRobin,
         };
+    }
+
+    private static bool UsesMailer(Values values, string active, string target, string indicatorKey, string[] failover, string[] roundRobin) =>
+        active == target || values.Has(indicatorKey)
+        || failover.Contains(target, StringComparer.Ordinal) || roundRobin.Contains(target, StringComparer.Ordinal);
+
+    private static string? ReadOptionalMailAddress(Values values, string key, bool required)
+    {
+        if (!required && !values.Has(key))
+            return null;
+        var raw = values.Get(key);
+        if (raw.AsSpan().IndexOfAny('\r', '\n') >= 0 || !MailAddress.TryCreate(raw, out var address) || address.Address != raw)
+            throw new InvalidDataException(key);
+        return raw;
+    }
+
+    private static string ReadSingleLine(Values values, string key)
+    {
+        var raw = values.Get(key);
+        if (raw.AsSpan().IndexOfAny('\r', '\n') >= 0)
+            throw new InvalidDataException(key);
+        return raw;
+    }
+
+    private static string[] ReadMailerPool(Values values, string key, string disallowed, bool required)
+    {
+        if (!required && !values.Has(key))
+            return [];
+        var raw = values.Get(key).Split(',', StringSplitOptions.TrimEntries);
+        if (raw.Length == 0 || raw.Any(item => !ValidChannel(item) || string.Equals(item, disallowed, StringComparison.Ordinal))
+            || raw.Distinct(StringComparer.Ordinal).Count() != raw.Length)
+            throw new InvalidDataException(key);
+        return raw;
     }
 
     private static SmtpOptions ReadSmtp(Values values)

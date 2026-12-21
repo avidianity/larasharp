@@ -11,19 +11,23 @@ public sealed class SmtpMailTransport : MailTransport
     private static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(10);
     private readonly SmtpOptions options;
     private readonly MailAddress sender;
+    private readonly string? senderName;
     private readonly TimeSpan timeout;
 
-    public SmtpMailTransport(SmtpOptions options, string from)
-        : this(options, from, DefaultTimeout)
+    public SmtpMailTransport(SmtpOptions options, string from, string? fromName = null)
+        : this(options, from, DefaultTimeout, fromName)
     {
     }
 
-    internal SmtpMailTransport(SmtpOptions options, string from, TimeSpan timeout)
+    internal SmtpMailTransport(SmtpOptions options, string from, TimeSpan timeout, string? fromName = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(timeout, TimeSpan.Zero);
         this.options = options;
         sender = MailValidator.ValidateAddress(from, nameof(from));
+        if (fromName is not null)
+            MailValidator.ValidateSingleLine(fromName, nameof(fromName));
+        senderName = fromName;
         this.timeout = timeout;
     }
 
@@ -45,24 +49,52 @@ public sealed class SmtpMailTransport : MailTransport
 
     private MailMessage BuildMessage(Email email)
     {
-        var fromAddress = email.From is not null ? MailValidator.ValidateAddress(email.From, nameof(email)) : sender;
+        var rawFrom = email.From is not null ? MailValidator.ValidateAddress(email.From, nameof(email)) : sender;
+        var displayName = email.FromName ?? senderName;
+        var fromAddress = displayName is not null ? new MailAddress(rawFrom.Address, displayName) : rawFrom;
         var recipient = MailValidator.ValidateAddress(email.To, nameof(email));
         var message = new MailMessage(fromAddress, recipient) { Subject = email.Subject };
-        PopulateBody(message, email);
+        foreach (var extra in email.AdditionalTo)
+            message.To.Add(MailValidator.ValidateAddress(extra, nameof(email)));
+        PopulateBodyAndAttachments(message, email);
         PopulateMetadata(message, email);
-        PopulateAttachments(message, email);
         return message;
     }
 
-    private static void PopulateBody(MailMessage message, Email email)
+    private static void PopulateBodyAndAttachments(MailMessage message, Email email)
     {
         if (email.HtmlBody is null)
         {
             message.Body = email.Body;
+            foreach (var attachment in email.Attachments)
+                AddStandardAttachment(message, attachment);
             return;
         }
         message.AlternateViews.Add(AlternateView.CreateAlternateViewFromString(email.Body, Encoding.UTF8, MediaTypeNames.Text.Plain));
-        message.AlternateViews.Add(AlternateView.CreateAlternateViewFromString(email.HtmlBody, Encoding.UTF8, MediaTypeNames.Text.Html));
+        var htmlView = AlternateView.CreateAlternateViewFromString(email.HtmlBody, Encoding.UTF8, MediaTypeNames.Text.Html);
+        foreach (var attachment in email.Attachments)
+        {
+            if (attachment.ContentId is not null)
+            {
+                var stream = new MemoryStream(MailValidator.DecodeAttachment(attachment), writable: false);
+                htmlView.LinkedResources.Add(new LinkedResource(stream, attachment.ContentType) { ContentId = attachment.ContentId });
+                continue;
+            }
+            AddStandardAttachment(message, attachment);
+        }
+        message.AlternateViews.Add(htmlView);
+    }
+
+    private static void AddStandardAttachment(MailMessage message, EmailAttachment attachment)
+    {
+        var stream = new MemoryStream(MailValidator.DecodeAttachment(attachment), writable: false);
+        var item = new Attachment(stream, attachment.FileName, attachment.ContentType);
+        if (attachment.ContentId is not null)
+        {
+            item.ContentId = attachment.ContentId;
+            item.ContentDisposition!.Inline = true;
+        }
+        message.Attachments.Add(item);
     }
 
     private static void PopulateMetadata(MailMessage message, Email email)
@@ -75,15 +107,10 @@ public sealed class SmtpMailTransport : MailTransport
             message.Bcc.Add(MailValidator.ValidateAddress(address, nameof(email)));
         foreach (var (name, value) in email.Headers)
             message.Headers.Add(name, value);
-    }
-
-    private static void PopulateAttachments(MailMessage message, Email email)
-    {
-        foreach (var attachment in email.Attachments)
-        {
-            var stream = new MemoryStream(MailValidator.DecodeAttachment(attachment), writable: false);
-            message.Attachments.Add(new Attachment(stream, attachment.FileName, attachment.ContentType));
-        }
+        if (email.Tags.Count > 0)
+            message.Headers.Add("X-Mail-Tag", string.Join(", ", email.Tags));
+        foreach (var (key, value) in email.Metadata)
+            message.Headers.Add($"X-Mail-Metadata-{key}", value);
     }
 
     private SmtpClient CreateClient()

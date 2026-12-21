@@ -164,15 +164,18 @@ public sealed class MailOverhaulTests
         Assert.Throws<InvalidOperationException>(() => fake.AssertNotSentTo("buyer@example.test"));
         Assert.Throws<InvalidOperationException>(() => fake.AssertSentTimes(2));
 
-        // Queue on default mailer and on named mailer; sync queue delivers immediately via SendEmailJob.
+        // Queue on default mailer and on named mailer; MailFake captures queued messages without touching QueueManager.
         var queuedDefault = new Email("q1@example.test", "Queued 1", "Body 1");
         var queuedNamed = new Email("q2@example.test", "Queued 2", "Body 2");
         Assert.True(await manager.QueueAsync(queuedDefault, Token));
         Assert.True(await manager.QueueAsync(queuedNamed, new DispatchOptions { Queue = "mail" }, "smtp", Token));
-        fake.AssertSentTo("q1@example.test");
-        fake.AssertSentTo("q2@example.test");
-        Assert.Equal(queuedNamed, Assert.Single(fake.SentVia("smtp")));
-        fake.AssertSentTimes(3);
+        fake.AssertQueuedTo("q1@example.test");
+        fake.AssertQueuedTo("q2@example.test");
+        fake.AssertQueuedVia("smtp", m => m.Subject == "Queued 2");
+        Assert.Equal(queuedNamed, Assert.Single(fake.QueuedVia("smtp")));
+        fake.AssertSentCount(1);
+        fake.AssertQueuedCount(2);
+        fake.AssertOutgoingCount(3);
 
         Assert.Throws<ArgumentException>(() => manager.Mailer("   "));
         Assert.Throws<ArgumentException>(() => manager.Mailer("missing"));

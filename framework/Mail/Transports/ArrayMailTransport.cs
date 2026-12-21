@@ -9,6 +9,9 @@ public sealed class ArrayMailTransport : MailTransport
 
     public IReadOnlyList<Email> Sent => sent.ToArray();
 
+    /// <summary>Clears all captured emails from memory.</summary>
+    public void Clear() => sent.Clear();
+
     private protected override Task DeliverAsync(Email email, IServiceProvider? services, CancellationToken cancellationToken)
     {
         sent.Enqueue(email);

@@ -13,15 +13,19 @@ public sealed class SendGridMailTransport : MailTransport
     private readonly HttpClient client;
     private readonly Secret apiKey;
     private readonly string from;
+    private readonly string? fromName;
 
-    public SendGridMailTransport(HttpClient client, Secret apiKey, string from)
+    public SendGridMailTransport(HttpClient client, Secret apiKey, string from, string? fromName = null)
     {
         ArgumentNullException.ThrowIfNull(client);
         ArgumentNullException.ThrowIfNull(apiKey);
         _ = MailValidator.ValidateAddress(from, nameof(from));
+        if (fromName is not null)
+            MailValidator.ValidateSingleLine(fromName, nameof(fromName));
         this.client = client;
         this.apiKey = apiKey;
         this.from = from;
+        this.fromName = fromName;
     }
 
     private protected override async Task DeliverAsync(Email email, IServiceProvider? services, CancellationToken cancellationToken)
@@ -49,7 +53,7 @@ public sealed class SendGridMailTransport : MailTransport
     {
         writer.WriteStartObject();
         WritePersonalizations(writer, email);
-        WriteEmailObject(writer, "from", email.From ?? from);
+        WriteEmailObject(writer, "from", email.From ?? from, email.FromName ?? fromName);
         if (email.ReplyTo is not null)
             WriteEmailObject(writer, "reply_to", email.ReplyTo);
         writer.WriteString("subject", email.Subject);
@@ -57,7 +61,11 @@ public sealed class SendGridMailTransport : MailTransport
         if (email.Attachments.Count > 0)
             WriteAttachments(writer, email.Attachments);
         if (email.Headers.Count > 0)
-            WriteHeaders(writer, email.Headers);
+            WriteDictionary(writer, "headers", email.Headers);
+        if (email.Tags.Count > 0)
+            WriteCategories(writer, email.Tags);
+        if (email.Metadata.Count > 0)
+            WriteDictionary(writer, "custom_args", email.Metadata);
         writer.WriteEndObject();
     }
 
@@ -65,7 +73,7 @@ public sealed class SendGridMailTransport : MailTransport
     {
         writer.WriteStartArray("personalizations");
         writer.WriteStartObject();
-        WriteRecipients(writer, "to", [email.To]);
+        WriteRecipients(writer, "to", email.AllTo);
         if (email.Cc.Count > 0)
             WriteRecipients(writer, "cc", email.Cc);
         if (email.Bcc.Count > 0)
@@ -86,10 +94,12 @@ public sealed class SendGridMailTransport : MailTransport
         writer.WriteEndArray();
     }
 
-    private static void WriteEmailObject(Utf8JsonWriter writer, string property, string address)
+    private static void WriteEmailObject(Utf8JsonWriter writer, string property, string address, string? displayName = null)
     {
         writer.WriteStartObject(property);
         writer.WriteString("email", address);
+        if (displayName is not null)
+            writer.WriteString("name", displayName);
         writer.WriteEndObject();
     }
 
@@ -119,15 +129,28 @@ public sealed class SendGridMailTransport : MailTransport
             writer.WriteString("content", attachment.Base64Content);
             writer.WriteString("type", attachment.ContentType);
             writer.WriteString("filename", attachment.FileName);
+            if (attachment.ContentId is not null)
+            {
+                writer.WriteString("disposition", "inline");
+                writer.WriteString("content_id", attachment.ContentId);
+            }
             writer.WriteEndObject();
         }
         writer.WriteEndArray();
     }
 
-    private static void WriteHeaders(Utf8JsonWriter writer, IReadOnlyDictionary<string, string> headers)
+    private static void WriteCategories(Utf8JsonWriter writer, IReadOnlyList<string> tags)
     {
-        writer.WriteStartObject("headers");
-        foreach (var (name, value) in headers)
+        writer.WriteStartArray("categories");
+        foreach (var tag in tags)
+            writer.WriteStringValue(tag);
+        writer.WriteEndArray();
+    }
+
+    private static void WriteDictionary(Utf8JsonWriter writer, string property, IReadOnlyDictionary<string, string> values)
+    {
+        writer.WriteStartObject(property);
+        foreach (var (name, value) in values)
             writer.WriteString(name, value);
         writer.WriteEndObject();
     }

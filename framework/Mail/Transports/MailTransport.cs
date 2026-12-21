@@ -7,13 +7,17 @@ namespace Larasharp.Framework.Mail.Transports;
 /// <summary>Runs the sending and sent listeners around one transport submission.</summary>
 public abstract class MailTransport : IMailTransport
 {
-    internal IServiceScopeFactory? Scopes { get; init; }
+    internal IServiceScopeFactory? Scopes { get; set; }
+    internal MailGlobals? Globals { get; set; }
 
     public async Task SendAsync(Email email, CancellationToken cancellationToken) =>
         _ = await TrySendAsync(email, cancellationToken).ConfigureAwait(false);
 
     internal async Task<bool> TrySendAsync(Email email, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(email);
+        if (Globals is not null)
+            email = Globals.Apply(email);
         MailValidator.Validate(email);
         cancellationToken.ThrowIfCancellationRequested();
         if (Scopes is null)

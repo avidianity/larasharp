@@ -9,11 +9,13 @@ await mail.SendAsync(new Email("reader@example.test", "Welcome", "Hello"), cance
 ```
 
 Messages require a bare recipient address, a non-empty single-line subject and a plain text body.
-Set optional `HtmlBody`, `From`, `ReplyTo`, `Cc`, `Bcc`, `Attachments` and `Headers` on `Email` for multipart HTML, extra recipients, Base64-encoded attachments and custom MIME headers.
-All built-in transports validate addresses, headers and attachments before submission.
+Set optional `AdditionalTo`, `HtmlBody`, `From`, `FromName`, `ReplyTo`, `Cc`, `Bcc`, `Attachments` (including inline `ContentId` resources via `FromBytes`, `FromText`, `FromFile`, `FromStream`, and `Inline`), `Headers`, `Tags`, and `Metadata` on `Email`.
+All built-in transports validate addresses, display names, headers, tags, metadata, and attachments before submission.
+Configure global defaults and staging redirection via `MAIL_FROM_NAME`, `MAIL_ALWAYS_TO`, and `MAIL_ALWAYS_REPLY_TO`, or programmatically via `IMailManager.Globals` (`AlwaysFrom`, `AlwaysReplyTo`, `AlwaysTo`).
+When `AlwaysTo` is active, outgoing messages redirect to the global address and strip `AdditionalTo`, `Cc`, and `Bcc`.
 The `log` default records an informational `mail.logged` event through the configured log channel.
 It omits the recipient, subject and body.
-Use `array` to capture complete messages in memory for tests.
+Use `array` to capture complete messages in memory for tests, and call `Clear()` to reset captured messages.
 Neither mailer delivers email externally.
 
 ## SMTP
@@ -40,22 +42,25 @@ It does not confirm inbox delivery.
 The transport does not retry or follow redirects.
 Consider possible duplicate delivery before retrying an uncertain result.
 
-## Named transports
+## Named, failover, and round-robin transports
 
-Import `Larasharp.Framework.Mail.Contracts` for the interface and `Larasharp.Framework.Mail.Transports` for the implementations.
+Import `Larasharp.Framework.Mail.Contracts` for the interfaces and `Larasharp.Framework.Mail.Transports` for the implementations.
 
 Resolve a configured transport explicitly with `IMailManager.Mailer("smtp")` or `services.GetRequiredKeyedService<IMailTransport>("smtp")`.
-Use `IMailManager.QueueAsync(email, cancellationToken)` or `QueueAsync(email, options, mailer, cancellationToken)` to queue standalone email through `SendEmailJob`.
+Configure `MAIL_MAILER=failover` with `MAIL_FAILOVER_MAILERS=smtp,sendgrid` to fall back across transports in order when one fails.
+Configure `MAIL_MAILER=roundrobin` with `MAIL_ROUNDROBIN_MAILERS=smtp,sendgrid` to distribute sends evenly with automatic fallback.
+Use fluent `IMailManager.To(...)` (`Cc`, `Bcc`, `ReplyTo`, `From`, `Via`, `SendAsync`, `QueueAsync`, `LaterAsync`) or subclass `Mailable` (implementing `IMailable`) and decorate with `[ShouldQueue]` so `SendAsync(mailable, token)` automatically queues via `SendEmailJob` with retry, backoff, timeout, and deadline options.
 Supply the corresponding settings even when another mailer is the default.
 Register custom transports with `services.AddKeyedSingleton<IMailTransport, ExampleTransport>("example")`.
-Use `MailFake` to intercept both direct mail and mail notifications in tests.
+Use `MailFake` to intercept direct mail, queued mail, and mail notifications in tests.
 Selecting the array notification transport alone does not prevent external mail delivery.
 
-## Testing named mailers
+## Testing named and queued mailers
 
 Call `var fake = MailFake.Register(services);` after registering all transports and before building the service provider.
-This replaces the default mailer and every registered named mailer, including custom transports.
-Inspect `fake.Sent` for all messages, `fake.SentVia("smtp")` for explicit sends through the named transport, or use `AssertSent`, `AssertNotSent`, `AssertSentVia`, `AssertSentTo`, `AssertNotSentTo`, `AssertSentTimes`, and `AssertNothingSent`.
+This replaces `IMailManager`, the default mailer, and every registered named mailer, including custom transports.
+Inspect `fake.Sent`, `fake.SentVia("smtp")`, `fake.Queued`, and `fake.QueuedVia("smtp")`.
+Use `AssertSent`, `AssertNotSent`, `AssertSentVia`, `AssertSentTo`, `AssertNotSentTo`, `AssertSentTimes`, `AssertSentCount`, `AssertNothingSent`, `AssertQueued`, `AssertNotQueued`, `AssertQueuedVia`, `AssertQueuedTo`, `AssertQueuedTimes`, `AssertQueuedCount`, `AssertNothingQueued`, `AssertOutgoingCount`, `AssertNothingOutgoing`, and `Reset`.
 Registering only an unkeyed `IMailTransport` leaves named mailers live.
 
 ## Submission events
