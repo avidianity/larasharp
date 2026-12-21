@@ -6,8 +6,9 @@ Choose a channel with `LOG_CHANNEL` or call `log.Channel("single")` for a partic
 
 ```csharp
 log.ShareContext("operation", "import");
-await log.WriteAsync(Severity.Info, "import.started", cancellationToken);
-await log.Channel("single").WriteAsync(Severity.Warning, "import.delayed", cancellationToken);
+await log.InfoAsync("import.started", cancellationToken);
+await log.Channel("single").WarningAsync("import.delayed", cancellationToken);
+await log.Stack("single", "audit").ErrorAsync("import.failed", cancellationToken);
 ```
 
 Use stable event names containing ASCII letters, digits, dots, underscores and hyphens.
@@ -54,13 +55,15 @@ Import `Larasharp.Framework.Logging.Contracts` for the interface and `Larasharp.
 
 Implement `ILogDriver.WriteAsync(LogEntry, CancellationToken)`.
 Register a thread-safe singleton in an application provider with `services.AddKeyedSingleton<ILogDriver, AuditDriver>("audit")`.
-Choose the name in `LOG_CHANNEL` or `LOG_STACK`.
-The host resolves configured destinations at startup.
+Select it via `LOG_CHANNEL`, `LOG_STACK`, `log.Channel("audit")`, or `log.Stack("daily", "audit")`.
+Set an optional `LOG_AUDIT_LEVEL` threshold in `.env`; otherwise custom channels inherit `LOG_LEVEL`.
+Startup resolves only the active `LOG_CHANNEL` (and `LOG_STACK` members when `LOG_CHANNEL=stack`).
 Use `LogEntry.Json` for the formatted record.
 
 ## Context lifetime
 
 `log.Channel("single").WithContext("operation", "import")` also affects later lookups of `single` within that scope.
+Call `WithoutContext("operation")` to remove a local context field from that channel.
 Other channels keep their own context.
 Use `ShareContext` for fields that belong on all channels.
 The log mailer uses the active application scope in requests and jobs.

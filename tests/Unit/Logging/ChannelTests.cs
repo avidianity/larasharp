@@ -208,7 +208,7 @@ public sealed class ChannelTests
             scope.ServiceProvider.GetRequiredService<Log>().WriteAsync(Severity.Error, eventName, token)).ConfigureAwait(false);
     }
 
-    private static IHost Build(Fixture fixture, string settings, Action<IServiceCollection>? customize = null)
+    internal static IHost Build(Fixture fixture, string settings, Action<IServiceCollection>? customize = null)
     {
         File.AppendAllText(fixture.PathName, "\n" + settings);
         var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { ContentRootPath = fixture.Root });
@@ -217,7 +217,7 @@ public sealed class ChannelTests
         return builder.Build();
     }
 
-    private sealed class Recorder : ILogDriver
+    internal sealed class Recorder : ILogDriver
     {
         internal List<LogEntry> Entries { get; } = [];
 

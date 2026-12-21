@@ -35,14 +35,18 @@ public sealed class LoggingServiceProvider : IServiceProviderModule
             provider.GetRequiredService<Clock>(), new LogContext(
                 provider.GetRequiredService<IHttpContextAccessor>().HttpContext?.TraceIdentifier ?? Guid.NewGuid().ToString("N"),
                 typeof(LoggingServiceProvider).Assembly.GetName().Version!.ToString(3), "", null),
-            provider.GetRequiredKeyedService<ILogDriver>));
+            provider.GetRequiredKeyedService<ILogDriver>,
+            provider.GetKeyedService<ILogDriver>));
     }
 
     public Task BootAsync(IServiceProvider services, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var options = services.GetRequiredService<ApplicationOptions>().Log;
-        foreach (var name in options.Stack.Append(options.Channel))
+        var active = options.Channel == "stack"
+            ? options.Stack.Append(options.Channel)
+            : [options.Channel];
+        foreach (var name in active)
             _ = services.GetRequiredKeyedService<ILogDriver>(name);
         return Task.CompletedTask;
     }

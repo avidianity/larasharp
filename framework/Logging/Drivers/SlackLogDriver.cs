@@ -1,6 +1,9 @@
 using Larasharp.Framework.Logging.Contracts;
 using Larasharp.Framework.Support;
+using System.Buffers;
 using System.Net;
+using System.Text;
+using System.Text.Json;
 
 namespace Larasharp.Framework.Logging.Drivers;
 
@@ -10,10 +13,10 @@ internal sealed class SlackLogDriver(HttpClient client, Secret webhook) : ILogDr
 
     public async Task WriteAsync(LogEntry entry, CancellationToken cancellationToken)
     {
-        var payload = new { text = $"[{entry.Level}] {entry.EventName}" };
+        using var payload = new StringContent(FormatPayload(entry), Encoding.UTF8, "application/json");
         try
         {
-            using var response = await client.PostAsJsonAsync(endpoint, payload, cancellationToken).ConfigureAwait(false);
+            using var response = await client.PostAsync(endpoint, payload, cancellationToken).ConfigureAwait(false);
             if (response.StatusCode != HttpStatusCode.OK ||
                 (await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false)).Trim() != "ok")
                 throw new InvalidOperationException($"Slack rejected the log event (HTTP {(int)response.StatusCode}).");
@@ -22,5 +25,16 @@ internal sealed class SlackLogDriver(HttpClient client, Secret webhook) : ILogDr
         {
             throw new InvalidOperationException("Slack delivery failed.");
         }
+    }
+
+    private static string FormatPayload(LogEntry entry)
+    {
+        var buffer = new ArrayBufferWriter<byte>(128);
+        using var writer = new Utf8JsonWriter(buffer);
+        writer.WriteStartObject();
+        writer.WriteString("text", $"[{entry.Level}] {entry.EventName}");
+        writer.WriteEndObject();
+        writer.Flush();
+        return Encoding.UTF8.GetString(buffer.WrittenSpan);
     }
 }

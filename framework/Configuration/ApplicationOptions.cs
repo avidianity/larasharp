@@ -139,13 +139,17 @@ public sealed class ApplicationOptions
         if (!ValidChannel(channel))
             throw new InvalidDataException("LOG_CHANNEL");
         var minimum = values.Level("LOG_LEVEL");
-        var levels = Channels.Concat(stack).Append(channel).Append("slack").Append("stack")
+        var customLevels = values.CustomLogLevelChannels().Where(ValidChannel);
+        var levels = Channels.Concat(stack).Concat(customLevels).Append(channel).Append("slack").Append("stack")
             .Distinct(StringComparer.Ordinal).ToFrozenDictionary(name => name,
                 name => values.Level($"LOG_{name.ToUpperInvariant()}_LEVEL", name == "stack" ? Severity.Debug : minimum),
                 StringComparer.Ordinal);
-        var slack = channel == "slack" || stack.Contains("slack", StringComparer.Ordinal) || values.Has("LOG_SLACK_WEBHOOK_URL");
+        var slack = channel == "slack"
+            || (channel == "stack" && stack.Contains("slack", StringComparer.Ordinal))
+            || values.Has("LOG_SLACK_WEBHOOK_URL");
         return new(channel, Array.AsReadOnly(stack), values.Number("LOG_DAILY_DAYS", 36500), levels)
         {
+            DefaultLevel = minimum,
             SlackWebhook = slack ? ReadWebhook(values) : null,
         };
     }
@@ -197,6 +201,19 @@ public sealed class ApplicationOptions
             ? Get("NOTIFICATION_TRANSPORT") : mailer == "array" ? "array" : "log";
 
         internal bool Has(string key) => data.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value);
+
+        internal IEnumerable<string> CustomLogLevelChannels() => data.Keys
+            .Where(key => key.StartsWith("LOG_", StringComparison.Ordinal)
+                && key.EndsWith("_LEVEL", StringComparison.Ordinal)
+                && key.Length > 10)
+            .Select(key => ToAsciiLower(key[4..^6]));
+
+        private static string ToAsciiLower(string value) =>
+            string.Create(value.Length, value, static (span, source) =>
+            {
+                for (var i = 0; i < source.Length; i++)
+                    span[i] = char.IsAsciiLetterUpper(source[i]) ? (char)(source[i] + 32) : source[i];
+            });
 
         internal string Get(string key)
         {
