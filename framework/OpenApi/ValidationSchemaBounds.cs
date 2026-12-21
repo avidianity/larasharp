@@ -23,6 +23,12 @@ internal static class ValidationSchemaBounds
             return;
         }
 
+        if (validator is IMultipleOfValidator multipleOf && Numeric(schema))
+        {
+            schema.MultipleOf = multipleOf.Factor;
+            return;
+        }
+
         ApplyCollection(schema, validator);
         ApplyText(schema, validator);
     }
@@ -43,6 +49,9 @@ internal static class ValidationSchemaBounds
         {
             case ILengthValidator length:
                 BoundLength(schema, length);
+                break;
+            case IMinLengthValidator { MinLength: > 0 } minLength:
+                schema.MinLength = Math.Max(schema.MinLength ?? 0, minLength.MinLength);
                 break;
             case INotEmptyValidator:
                 BoundNotEmpty(schema);

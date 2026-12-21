@@ -202,6 +202,14 @@ public sealed class ValidationSchemaTests
         ValidationSchemaBounds.Apply(scalarSchema, new Larasharp.Framework.Validation.Validators.AllowedValuesValidator<object, object?>(
             [true, 2L, 3.5m, 4.5d, Guid.Empty, new object(), null], null));
         Assert.Equal(5, scalarSchema.Enum!.Count);
+
+        var numericSchema = new OpenApiSchema { Type = JsonSchemaType.Number };
+        ValidationSchemaBounds.Apply(numericSchema, new Larasharp.Framework.Validation.Validators.MultipleOfValidator<object, decimal>(2.5m));
+        Assert.Equal(2.5m, numericSchema.MultipleOf);
+
+        var passwordSchema = new OpenApiSchema { Type = JsonSchemaType.String };
+        ValidationSchemaBounds.Apply(passwordSchema, new Larasharp.Framework.Validation.Validators.PasswordValidator<object>(new PasswordRule().Min(12)));
+        Assert.Equal(12, passwordSchema.MinLength);
     }
 
     private static async Task<JsonObject> GenerateContractAsync()

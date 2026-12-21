@@ -39,15 +39,30 @@ internal sealed class UpdateWidgetValidator : AbstractValidator<UpdateWidget>
 }
 ```
 
+## Form Request lifecycle
+
+Subclass `RequestValidatorBase<T>` (an `AbstractValidator<T>` discovered automatically by `ValidationServiceProvider`) to use Laravel 13 Form Request lifecycle hooks:
+
+- `AuthorizeAsync(value, httpContext, ct)` runs first and throws HTTP 403 (`AuthorizationFailureMessage`) when it returns `false`.
+- `PrepareAsync(value, ct)` normalizes or mutates input before rules execute.
+- `StopOnFirstFailure = true` stops validating all remaining rules and fields after the first failure; `RuleFor(x => x.Email).Bail()` stops remaining rules on one field.
+- `AfterAsync(value, errors, ct)` adds cross-field or async errors via `errors.Add("field", "message")`.
+- `PassedValidationAsync(value, httpContext, ct)` runs only when authorization, rules, and `AfterAsync` all succeed.
+
 ## Larasharp rules
 
-Import `Larasharp.Framework.Validation` to use Laravel-style rules alongside FluentValidation's built-in rules:
+Import `Larasharp.Framework.Validation` to use Laravel 13 rules alongside FluentValidation's built-in rules:
 
-- Collection rules (`CollectionRules`): `MaxItems(max)`, `MinItems(min)`, `ExactItems(count)`, `ItemsBetween(min, max)`, `UniqueItems(comparer?)`.
-- Format and text rules (`FormatRules`): `Url(requireHttps: false)`, `Uuid()`, `Ulid()`, `IpAddress()`, `Ipv4()`, `Ipv6()`, `Alpha()`, `AlphaNumeric()`, `AlphaDash()`, `Lowercase()`, `Uppercase()`.
-- Value and async rules (`ValueRules`): `In(...)`, `NotIn(...)`, `Prohibited()`, `ExistsAsync(...)`, `UniqueAsync(...)`.
+- Collection and dictionary rules (`CollectionRules`): `MaxItems`, `MinItems`, `ExactItems`, `ItemsBetween`, `UniqueItems`, `Contains`, `DoesntContain`, `HasAnyKey` (`in_array_keys`), `HasAllKeys` (`required_array_keys`).
+- Format and string rules (`FormatRules`): `Url(requireHttps)` / `Url(params string[] schemes)`, `ActiveUrlAsync`, `Uuid()` / `Uuid(version)`, `Ulid`, `IpAddress`, `Ipv4`, `Ipv6`, `Alpha(asciiOnly?)`, `AlphaNumeric(asciiOnly?)`, `AlphaDash(asciiOnly?)`, `Ascii`, `Lowercase`, `Uppercase`, `HexColor`, `MacAddress`, `Json`, `Timezone`, `StartsWith`, `DoesntStartWith`, `EndsWith`, `DoesntEndWith`, `NotMatches`.
+- Value, acceptance, comparison, and async rules (`ValueRules`): `Bail`, `In`, `NotIn`, `InCollection` (`in_array`), `Accepted`, `AcceptedIf`, `Declined`, `DeclinedIf`, `BooleanValue`, `Confirmed`, `Same`, `Different`, `Prohibited`, `ProhibitedIf`, `ProhibitedUnless`, `ProhibitedIfAccepted`, `ProhibitedIfDeclined`, `Prohibits`, `ExistsAsync`, `UniqueAsync`.
+- Presence and conditional requirement rules (`PresenceRules`): `Filled`, `Present`, `PresentIf`, `PresentUnless`, `PresentWith`, `PresentWithAll`, `Missing`, `MissingIf`, `MissingUnless`, `MissingWith`, `MissingWithAll`, `RequiredIf`, `RequiredUnless`, `RequiredWith`, `RequiredWithAll`, `RequiredWithout`, `RequiredWithoutAll`, `RequiredIfAccepted`, `RequiredIfDeclined`.
+- Numeric and digit rules (`NumericRules`): `MultipleOf`, `DecimalPlaces`, `Digits`, `DigitsBetween`, `MinDigits`, `MaxDigits`, `Numeric`, `WholeNumber`.
+- Date and time rules (`DateRules` & `DateRule<T, TDate>`, using `TimeProvider`): `ValidDate`, `DateFormat`, `Date(d => d.After(...).AfterOrEqual(...).Before(...).BeforeOrEqual(...).EqualTo(...).Between(...).Today().BeforeToday().BeforeOrEqualToday().AfterToday().AfterOrEqualToday().Past().Future())`.
+- File and image rules (`FileRules` on `IFormFile`): `UploadedFile`, `MinFileSize`, `MaxFileSize`, `ExactFileSize`, `FileSizeBetween`, `Extensions`, `Mimes`, `MimeTypes`, `ImageFile(allowSvg?)` (header magic bytes), `ImageDimensions` (`Width`, `Height`, `MinWidth`, `MaxWidth`, `MinHeight`, `MaxHeight`, `Ratio`).
+- Password rules (`PasswordRules` & `PasswordRule`): `Password(p => p.Min(8).Letters().MixedCase().Numbers().Symbols())`, `PasswordRule.SetDefaults` / `PasswordRule.UseDefaults`, `CurrentPasswordAsync`.
 
-`ExistsAsync` and `UniqueAsync` accept an async delegate so `Larasharp.Validation` stays decoupled from database drivers and pairs directly with `IDatabaseConnection.ExistsAsync`:
+`ExistsAsync`, `UniqueAsync`, `ActiveUrlAsync`, and `CurrentPasswordAsync` accept async delegates so `Larasharp.Validation` stays decoupled from database, DNS, and authentication drivers.
 
 ```csharp
 RuleFor(x => x.Email).UniqueAsync(async (email, ct) =>

@@ -3,6 +3,7 @@ using FluentValidation.Results;
 using Larasharp.Framework.Http;
 using Larasharp.Framework.Http.Exceptions;
 using Larasharp.Framework.Pagination;
+using Larasharp.Framework.Validation.Contracts;
 using Microsoft.AspNetCore.Http.Metadata;
 using System.IO.Pipelines;
 using System.Reflection;
@@ -55,6 +56,8 @@ public static class RequestValidation
         HttpContext context)
     {
         var failures = new List<ValidationFailure>();
+        var passed = new List<(IValidationLifecycle Lifecycle, object Value)>();
+        MessageCatalog? messages = null;
         foreach (var (index, validatorType) in validators)
         {
             var value = argument(index);
@@ -63,18 +66,23 @@ public static class RequestValidation
                 continue;
             }
 
-            var messages = context.RequestServices.GetRequiredService<MessageCatalog>();
-            using var catalogScope = ValidationSetup.UseCatalog(messages);
+            messages ??= context.RequestServices.GetRequiredService<MessageCatalog>();
             var validator = (IValidator)context.RequestServices.GetRequiredService(validatorType);
-            var result = await validator.ValidateAsync(new ValidationContext<object>(value), context.RequestAborted)
-                .ConfigureAwait(false);
-            failures.AddRange(result.Errors);
-            PatchNullScanner.AddFailures(value, failures, messages);
+            await ValidateOneAsync(validator, value, context, messages, failures, context.RequestAborted).ConfigureAwait(false);
+            if (validator is IValidationLifecycle lifecycle)
+            {
+                passed.Add((lifecycle, value));
+            }
         }
 
         if (failures.Count > 0)
         {
             throw HttpException.Validation(Errors(failures));
+        }
+
+        foreach (var (lifecycle, value) in passed)
+        {
+            await lifecycle.PassedValidationAsync(value, context, context.RequestAborted).ConfigureAwait(false);
         }
     }
 
@@ -84,14 +92,49 @@ public static class RequestValidation
         MessageCatalog messages,
         CancellationToken cancellationToken)
     {
-        using var catalogScope = ValidationSetup.UseCatalog(messages);
         var failures = new List<ValidationFailure>();
+        await ValidateOneAsync(validator, value, httpContext: null, messages, failures, cancellationToken).ConfigureAwait(false);
+        if (failures.Count > 0)
+        {
+            return Errors(failures);
+        }
+
+        if (validator is IValidationLifecycle lifecycle)
+        {
+            await lifecycle.PassedValidationAsync(value, httpContext: null, cancellationToken).ConfigureAwait(false);
+        }
+
+        return new Dictionary<string, string[]>(StringComparer.Ordinal);
+    }
+
+    private static async Task ValidateOneAsync(
+        IValidator validator,
+        object value,
+        HttpContext? httpContext,
+        MessageCatalog messages,
+        List<ValidationFailure> failures,
+        CancellationToken cancellationToken)
+    {
+        var lifecycle = validator as IValidationLifecycle;
+        if (lifecycle is not null)
+        {
+            if (!await lifecycle.AuthorizeAsync(value, httpContext, cancellationToken).ConfigureAwait(false))
+            {
+                throw HttpException.Forbidden(lifecycle.AuthorizationFailureMessage);
+            }
+
+            await lifecycle.PrepareAsync(value, cancellationToken).ConfigureAwait(false);
+        }
+
+        using var catalogScope = ValidationSetup.UseCatalog(messages);
         var result = await validator.ValidateAsync(new ValidationContext<object>(value), cancellationToken).ConfigureAwait(false);
         failures.AddRange(result.Errors);
         PatchNullScanner.AddFailures(value, failures, messages);
-        return failures.Count == 0
-            ? new Dictionary<string, string[]>(StringComparer.Ordinal)
-            : Errors(failures);
+
+        if (lifecycle is not null)
+        {
+            await lifecycle.AfterAsync(value, new ValidationErrors(failures), cancellationToken).ConfigureAwait(false);
+        }
     }
 
     private static Dictionary<string, string[]> Errors(IEnumerable<ValidationFailure> failures) =>

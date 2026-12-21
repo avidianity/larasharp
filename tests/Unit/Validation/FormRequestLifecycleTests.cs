@@ -1,0 +1,185 @@
+using FluentValidation;
+using Larasharp.Framework.Bootstrap;
+using Larasharp.Framework.Http;
+using Larasharp.Framework.Http.Exceptions;
+using Larasharp.Framework.Validation;
+using Larasharp.Framework.Validation.Contracts;
+using Larasharp.Tests.Support.Http;
+using System.Net;
+using Xunit;
+
+namespace Larasharp.Tests.Unit.Validation;
+
+public sealed class FormRequestLifecycleTests
+{
+    public FormRequestLifecycleTests()
+    {
+        ValidationSetup.Apply(MessageCatalog.Load(AppContext.BaseDirectory));
+    }
+
+    [Fact]
+    public async Task RequestValidatorBaseRunsLifecycleHooksInLaravelOrder()
+    {
+        var steps = new List<string>();
+        var validator = new OrderLifecycleValidator(steps);
+        var services = new ServiceCollection()
+            .AddSingleton(MessageCatalog.Load(AppContext.BaseDirectory))
+            .AddRequestValidator(validator)
+            .AddScoped<IRequestValidator, RequestValidator>()
+            .BuildServiceProvider();
+        await using var lifetime = services.ConfigureAwait(false);
+        var requestValidator = services.GetRequiredService<IRequestValidator>();
+        var ct = TestContext.Current.CancellationToken;
+
+        var valid = new LifecycleEndpointController.LifecycleOrderPayload { Authorized = true, Code = "  ab-12  " };
+        var okErrors = await requestValidator.ValidateAsync(valid, ct);
+        Assert.Empty(okErrors);
+        Assert.Equal("AB-12", valid.Code);
+        Assert.Equal(["authorize", "prepare", "after", "passed"], steps);
+
+        steps.Clear();
+        var afterInvalid = new LifecycleEndpointController.LifecycleOrderPayload { Authorized = true, Code = "BLOCKED" };
+        var afterErrors = await requestValidator.ValidateAsync(afterInvalid, ct);
+        Assert.Equal(["The code is blocked."], afterErrors["code"]);
+        Assert.Equal(["authorize", "prepare", "after"], steps);
+
+        steps.Clear();
+        var denied = new LifecycleEndpointController.LifecycleOrderPayload { Authorized = false, Code = "OK" };
+        var forbidden = await Assert.ThrowsAsync<HttpException>(() => requestValidator.ValidateAsync(denied, ct));
+        Assert.Equal(StatusCodes.Status403Forbidden, forbidden.Status);
+        Assert.Equal("Custom forbidden.", forbidden.UserMessage);
+        Assert.Equal(["authorize"], steps);
+    }
+
+    [Fact]
+    public async Task StopOnFirstFailureAndBailShortCircuitRemainingRules()
+    {
+        var stopValidator = new StopFirstValidator();
+        var stopResult = await stopValidator.ValidateAsync(new PairPayload("", ""), TestContext.Current.CancellationToken);
+        Assert.Single(stopResult.Errors);
+        Assert.Equal("first", stopResult.Errors[0].PropertyName);
+
+        var bailValidator = new InlineValidator<PairPayload>();
+        bailValidator.RuleFor(x => x.First).Bail().NotEmpty().MinimumLength(5).Alpha();
+        bailValidator.RuleFor(x => x.Second).NotEmpty();
+        var bailResult = await bailValidator.ValidateAsync(new PairPayload("", ""), TestContext.Current.CancellationToken);
+        Assert.Equal(2, bailResult.Errors.Count);
+        Assert.Single(bailResult.Errors, e => e.PropertyName == "first");
+    }
+
+    [Fact]
+    public async Task RuleForPatchSafelySkipsWhenNestedNullableParentIsNull()
+    {
+        var validator = new InlineValidator<NestedOwnerPayload>();
+        validator.RuleForPatch(x => x.Profile!.Bio, rule => rule.NotEmpty().MaximumLength(10));
+
+        var ct = TestContext.Current.CancellationToken;
+        Assert.True((await validator.ValidateAsync(new NestedOwnerPayload(null), ct)).IsValid);
+        Assert.True((await validator.ValidateAsync(new NestedOwnerPayload(new NestedProfile(default)), ct)).IsValid);
+        Assert.True((await validator.ValidateAsync(new NestedOwnerPayload(new NestedProfile(PatchFields.Set("short"))), ct)).IsValid);
+        Assert.False((await validator.ValidateAsync(new NestedOwnerPayload(new NestedProfile(PatchFields.Set("way too long bio"))), ct)).IsValid);
+    }
+
+    [Fact]
+    public async Task MvcControllerRunsFormRequestAuthorizationAndPassedValidation()
+    {
+        var trace = new List<string>();
+        var app = TestApi.Create(new ApplicationBuilderOptions
+        {
+            Services = services =>
+            {
+                TestRoutes.Controllers(typeof(LifecycleEndpointController))(services);
+                services.AddSingleton<ICollection<string>>(trace);
+                services.AddTransient(_ => new LifecycleEndpointController(trace));
+                services.AddRequestValidator<LifecycleEndpointController.LifecycleOrderPayload>(new OrderLifecycleValidator(trace));
+            },
+        });
+        await using var lifetime = app.ConfigureAwait(false);
+        using var client = await app.StartClientAsync();
+
+        using var denied = await client.SendJsonAsync(HttpMethod.Post, "/v1/lifecycle-test", """{"authorized":false,"code":"ok"}""");
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+
+        trace.Clear();
+        using var allowed = await client.SendJsonAsync(HttpMethod.Post, "/v1/lifecycle-test", """{"authorized":true,"code":"  ok  "}""");
+        Assert.Equal(HttpStatusCode.OK, allowed.StatusCode);
+        var json = await TestApi.ReadAsync(allowed);
+        Assert.Equal("OK", json["code"]?.GetValue<string>());
+        Assert.Equal(["authorize", "prepare", "after", "passed", "action"], trace);
+    }
+
+    private sealed class OrderLifecycleValidator : RequestValidatorBase<LifecycleEndpointController.LifecycleOrderPayload>
+    {
+        private readonly List<string> steps;
+
+        public OrderLifecycleValidator()
+            : this([])
+        {
+        }
+
+        public OrderLifecycleValidator(List<string> steps)
+        {
+            this.steps = steps;
+            RuleFor(x => x.Code).NotEmpty().MaximumLength(20);
+        }
+
+        protected override string AuthorizationFailureMessage => "Custom forbidden.";
+
+        protected override ValueTask<bool> AuthorizeAsync(
+            LifecycleEndpointController.LifecycleOrderPayload value,
+            HttpContext? httpContext,
+            CancellationToken cancellationToken)
+        {
+            steps.Add("authorize");
+            return ValueTask.FromResult(value.Authorized);
+        }
+
+        protected override ValueTask PrepareAsync(LifecycleEndpointController.LifecycleOrderPayload value, CancellationToken cancellationToken)
+        {
+            steps.Add("prepare");
+            value.Code = value.Code.Trim().ToUpperInvariant();
+            return ValueTask.CompletedTask;
+        }
+
+        protected override ValueTask AfterAsync(
+            LifecycleEndpointController.LifecycleOrderPayload value,
+            ValidationErrors errors,
+            CancellationToken cancellationToken)
+        {
+            steps.Add("after");
+            if (!errors.Any && value.Code == "BLOCKED")
+            {
+                errors.Add("code", "The code is blocked.");
+                Assert.Equal(1, errors.Count);
+            }
+
+            return ValueTask.CompletedTask;
+        }
+
+        protected override ValueTask PassedValidationAsync(
+            LifecycleEndpointController.LifecycleOrderPayload value,
+            HttpContext? httpContext,
+            CancellationToken cancellationToken)
+        {
+            steps.Add("passed");
+            return ValueTask.CompletedTask;
+        }
+    }
+
+    private sealed class StopFirstValidator : RequestValidatorBase<PairPayload>
+    {
+        public StopFirstValidator()
+        {
+            StopOnFirstFailure = true;
+            Assert.True(StopOnFirstFailure);
+            RuleFor(x => x.First).NotEmpty().MinimumLength(5);
+            RuleFor(x => x.Second).NotEmpty();
+        }
+    }
+
+    private sealed record PairPayload(string First, string Second);
+
+    private sealed record NestedProfile(PatchField<string> Bio);
+
+    private sealed record NestedOwnerPayload(NestedProfile? Profile);
+}
