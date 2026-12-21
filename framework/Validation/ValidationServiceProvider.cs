@@ -40,7 +40,7 @@ public sealed class ValidationServiceProvider(Assembly application) : IServicePr
     private sealed class ValidationPreflightCheck : IPreflightCheck
     {
         public IEnumerable<string> RequiredKeys =>
-            ["http-validation.NotNullValidator", PageQuery.PerPageKey, PageQuery.CursorKey];
+            ["http-validation.NotNullValidator", PageQuery.PerPageKey, OffsetPageQuery.PageKey, PageQuery.CursorKey];
 
         public Task CheckAsync(IServiceProvider services, CancellationToken cancellationToken)
         {

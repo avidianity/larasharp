@@ -21,6 +21,7 @@
   "UnknownField": "The {PropertyName} field is not allowed.",
   "InvalidJson": "The request body must be valid JSON.",
   "PerPage": "The per page field must be an integer between {Min} and {Max}.",
+  "Page": "The page field must be an integer greater than or equal to {Min}.",
   "Cursor": "The cursor field is invalid.",
   "IdempotencyKeyRequired": "The Idempotency-Key header is required.",
   "IdempotencyKeyTooLong": "The Idempotency-Key header must not be greater than {MaxLength} characters.",

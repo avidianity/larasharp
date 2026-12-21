@@ -121,7 +121,10 @@ Cursors are opaque, and a malformed cursor fails with 422.
 Use non-null keys whose serialized envelope fits 384 UTF-8 bytes (512 base64url characters).
 A plain ASCII string without escapes can contain 372 characters for forward pagination or 371 for backward pagination.
 `PageQuery.Encode` rejects oversized keys before producing a link.
-Build pages with `PageFactory.From` from rows fetched in key order, or `PageFactory.Of` for an in-memory sequence.
+Build pages with `PageFactory.From` from rows fetched in key order, or `PageFactory.Of` for an in-memory sequence, and project rows with `Page<T>.Map`.
+Pass a source-generated `JsonTypeInfo<TKey>` to `PageQuery.Encode`, `PageQuery.GetKey`, `PageFactory.From` or `PageFactory.Of` for AOT-safe composite cursor keys; built-in scalar keys (`int`, `long`, `decimal`, `string`, `Guid`, `DateTimeOffset`) encode without reflection automatically.
+Use `PageQuery.Create` to build a cursor query outside HTTP requests.
+For numbered pages with total counts, bind `OffsetPageQuery` (`page` and `per_page`) and return `OffsetPage<T>` built with `PageFactory.OffsetFrom` or `PageFactory.OffsetOf`.
 
 A `PATCH` field of type `PatchField<T>` tells an absent field from `null`.
 Write its rules against `.Value` with `.When(x => x.Field.IsSet)`; the contract still shows their bounds.

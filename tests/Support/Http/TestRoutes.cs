@@ -23,6 +23,7 @@ internal static class TestRoutes
         services.AddTransient(_ => new FailureController());
         services.AddTransient(_ => new UnknownLimiterController());
         services.AddTransient(_ => new UnvalidatedController());
+        services.AddTransient(_ => new OffsetItemsController());
         services.AddControllers().ConfigureApplicationPartManager(manager =>
         {
             manager.ApplicationParts.Clear();

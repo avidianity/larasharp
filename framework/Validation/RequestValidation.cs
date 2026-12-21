@@ -34,7 +34,7 @@ public static class RequestValidation
     [
         typeof(HttpContext), typeof(HttpRequest), typeof(HttpResponse), typeof(CancellationToken),
         typeof(ClaimsPrincipal), typeof(Stream), typeof(PipeReader), typeof(IFormFile), typeof(IFormFileCollection),
-        typeof(IFormCollection), typeof(PageQuery),
+        typeof(IFormCollection), typeof(PageQuery), typeof(OffsetPageQuery),
     ];
 
     /// <summary>Registers the validator for one request type.</summary>

@@ -23,19 +23,50 @@ internal static class ContractConventions
             {
                 var action = context.Description.ActionDescriptor;
                 var page = action.Parameters.FirstOrDefault(parameter => parameter.ParameterType == typeof(PageQuery));
-                if (page is not null && operation.Parameters is { } parameters)
-                    operation.Parameters = [.. parameters.Where(parameter => parameter.In != ParameterLocation.Query || parameter.Name != page.Name)];
+                var offset = action.Parameters.FirstOrDefault(parameter => parameter.ParameterType == typeof(OffsetPageQuery));
+                var bound = page ?? offset;
+                if (bound is not null && operation.Parameters is { } parameters)
+                    operation.Parameters = [.. parameters.Where(parameter => parameter.In != ParameterLocation.Query || parameter.Name != bound.Name)];
                 if (page is not null)
-                {
-                    AddPageParameters(operation);
-                }
+                    AddCursorParameters(operation);
+                else if (offset is not null)
+                    AddOffsetParameters(operation);
 
                 return Task.CompletedTask;
             });
             settings.Configure?.Invoke(options);
         });
 
-    private static void AddPageParameters(OpenApiOperation operation)
+    private static void AddCursorParameters(OpenApiOperation operation)
+    {
+        AddPerPageParameter(operation);
+        operation.Parameters!.Add(new OpenApiParameter
+        {
+            Name = PageQuery.CursorField,
+            In = ParameterLocation.Query,
+            Schema = new OpenApiSchema { Type = JsonSchemaType.String, MaxLength = PageQuery.MaxCursorLength },
+        });
+    }
+
+    private static void AddOffsetParameters(OpenApiOperation operation)
+    {
+        operation.Parameters ??= [];
+        operation.Parameters.Add(new OpenApiParameter
+        {
+            Name = OffsetPageQuery.PageField,
+            In = ParameterLocation.Query,
+            Schema = new OpenApiSchema
+            {
+                Type = JsonSchemaType.Integer,
+                Format = "int32",
+                Minimum = "1",
+                Default = JsonValue.Create(OffsetPageQuery.DefaultPage),
+            },
+        });
+        AddPerPageParameter(operation);
+    }
+
+    private static void AddPerPageParameter(OpenApiOperation operation)
     {
         operation.Parameters ??= [];
         operation.Parameters.Add(new OpenApiParameter
@@ -50,12 +81,6 @@ internal static class ContractConventions
                 Maximum = PageQuery.MaxPerPage.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 Default = JsonValue.Create(PageQuery.DefaultPerPage),
             },
-        });
-        operation.Parameters.Add(new OpenApiParameter
-        {
-            Name = PageQuery.CursorField,
-            In = ParameterLocation.Query,
-            Schema = new OpenApiSchema { Type = JsonSchemaType.String, MaxLength = PageQuery.MaxCursorLength },
         });
     }
 }
