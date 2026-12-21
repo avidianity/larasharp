@@ -5,8 +5,6 @@ using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Support;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Npgsql;
-using StackExchange.Redis;
 using System.Diagnostics.Metrics;
 
 namespace Larasharp.Framework.Cache;
@@ -20,10 +18,6 @@ public sealed class CacheServiceProvider : IServiceProviderModule
                 provider.GetService<TimeProvider>() ?? provider.GetService<Clock>(),
                 provider.GetService<IMeterFactory>()));
         services.TryAddKeyedSingleton<ICacheDriver, NullCache>("null");
-        services.TryAddKeyedSingleton<ICacheDriver>("database", (provider, _) =>
-            new PostgresCache(provider.GetRequiredService<NpgsqlDataSource>()));
-        services.TryAddKeyedSingleton<ICacheDriver>("redis", (provider, _) =>
-            new RedisCache(provider.GetRequiredService<ConnectionMultiplexer>().GetDatabase()));
         services.AddTransient(provider => new DriverHealthCheck<ICacheDriver>(DefaultDriver(provider)));
         services.AddHealthChecks().AddCheck<DriverHealthCheck<ICacheDriver>>("cache", timeout: TimeSpan.FromSeconds(5));
         services.AddScoped<CacheManager>();

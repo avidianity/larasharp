@@ -58,11 +58,20 @@ public sealed class CacheStore
     public Task<bool> AddAsync<T>(string key, T value, TimeSpan ttl, JsonSerializerOptions? options = null) =>
         AddAsync(key, JsonSerializer.Serialize(value, options), ttl);
 
-    public async Task<long> IncrementAsync(string key, TimeSpan ttl)
+    public Task<long> IncrementAsync(string key, TimeSpan ttl) =>
+        IncrementAsync(key, 1, ttl);
+
+    public async Task<long> IncrementAsync(string key, long amount, TimeSpan ttl)
     {
-        var result = await RunAsync("increment", key, "1", ttl).ConfigureAwait(false);
+        var result = await RunAsync("increment", key, amount.ToString(CultureInfo.InvariantCulture), ttl).ConfigureAwait(false);
         return long.Parse(result ?? "0", CultureInfo.InvariantCulture);
     }
+
+    public Task<long> DecrementAsync(string key, TimeSpan ttl) =>
+        DecrementAsync(key, 1, ttl);
+
+    public Task<long> DecrementAsync(string key, long amount, TimeSpan ttl) =>
+        IncrementAsync(key, checked(-amount), ttl);
 
     public async Task<IReadOnlyDictionary<string, string?>> ManyAsync(IEnumerable<string> keys)
     {

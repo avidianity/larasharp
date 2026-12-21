@@ -3,16 +3,13 @@
     <PackageId>Larasharp.Cache</PackageId>
     <AssemblyName>Larasharp.Cache</AssemblyName>
     <RootNamespace>Larasharp.Framework.Cache</RootNamespace>
-    <Description>Array, PostgreSQL, and Redis cache drivers with distributed locks for Larasharp.</Description>
+    <Description>In-memory and null cache drivers with distributed locks for Larasharp.</Description>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Configuration/Larasharp.Configuration.csproj" />
     <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
     <ProjectReference Include="../Support/Larasharp.Support.csproj" />
-    <PackageReference Include="Npgsql" />
-    <PackageReference Include="StackExchange.Redis" />
     <InternalsVisibleTo Include="Larasharp.Testing" />
     <InternalsVisibleTo Include="Larasharp.Framework" />
-    <EmbeddedResource Include="Sql/*.sql" LogicalName="Larasharp.Framework.Cache.%(Filename).sql" />
   </ItemGroup>
 </Project>

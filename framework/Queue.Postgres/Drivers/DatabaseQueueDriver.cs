@@ -1,5 +1,7 @@
-using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Database;
+using Larasharp.Framework.Foundation.Contracts;
+using Larasharp.Framework.Queue.Contracts;
+using Larasharp.Framework.Queue.Locks;
 using System.Data.Common;
 using Npgsql;
 
@@ -17,6 +19,20 @@ public sealed class DatabaseQueueDriver(NpgsqlDataSource dataSource, TimeProvide
 
     /// <inheritdoc />
     public bool JoinsTransactions => true;
+
+    /// <inheritdoc />
+    public bool JoinsTransaction(ITransactionContext transaction)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+        return ReferenceEquals(transaction.Resource, dataSource);
+    }
+
+    /// <inheritdoc />
+    public bool LockRollsBack(IAtomicStore atomics, ITransactionContext? transaction, Exception exception) =>
+        exception is PostgresException
+        && atomics is DatabaseAtomicStore locks
+        && ReferenceEquals(dataSource, locks.DataSource)
+        && ReferenceEquals(dataSource, transaction?.Resource);
 
     /// <inheritdoc />
     public Task PushAsync(JobPayload payload, DateTimeOffset availableAt, CancellationToken cancellationToken)

@@ -12,10 +12,15 @@
     <ProjectReference Include="../Configuration/Larasharp.Configuration.csproj" />
     <ProjectReference Include="../Database/Larasharp.Database.csproj" />
     <ProjectReference Include="../Cache/Larasharp.Cache.csproj" />
+    <ProjectReference Include="../Cache.Postgres/Larasharp.Cache.Postgres.csproj" />
+    <ProjectReference Include="../Cache.Redis/Larasharp.Cache.Redis.csproj" />
     <ProjectReference Include="../Filesystem/Larasharp.Filesystem.csproj" />
+    <ProjectReference Include="../Filesystem.Azure/Larasharp.Filesystem.Azure.csproj" />
     <ProjectReference Include="../Telemetry/Larasharp.Telemetry.csproj" />
     <ProjectReference Include="../Logging/Larasharp.Logging.csproj" />
     <ProjectReference Include="../Queue/Larasharp.Queue.csproj" />
+    <ProjectReference Include="../Queue.Postgres/Larasharp.Queue.Postgres.csproj" />
+    <ProjectReference Include="../Queue.Redis/Larasharp.Queue.Redis.csproj" />
     <ProjectReference Include="../Events/Larasharp.Events.csproj" />
     <ProjectReference Include="../Scheduling/Larasharp.Scheduling.csproj" />
     <ProjectReference Include="../Mail/Larasharp.Mail.csproj" />

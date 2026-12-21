@@ -27,7 +27,12 @@ public sealed class ModuleLayoutTests
             {
                 Assert.Equal(subsystem == "Http" ? root + ".Bootstrap" : root, type.Namespace);
                 var name = subsystem switch { "Events" => "Event", "Notifications" => "Notification", _ => subsystem };
-                Assert.Equal(name + "ServiceProvider", type.Name);
+                var assembly = type.Assembly.GetName().Name!;
+                var prefix = $"Larasharp.{subsystem}.";
+                var expected = assembly.StartsWith(prefix, StringComparison.Ordinal)
+                    ? assembly[prefix.Length..] + name + "ServiceProvider"
+                    : name + "ServiceProvider";
+                Assert.Equal(expected, type.Name);
             }
         }
     }

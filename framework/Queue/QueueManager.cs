@@ -1,5 +1,6 @@
+using Larasharp.Framework.Foundation;
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Queue.Contracts;
-using Larasharp.Framework.Database;
 using Larasharp.Framework.Queue.Batches;
 using Larasharp.Framework.Queue.Drivers;
 using Larasharp.Framework.Queue.Locks;
@@ -9,7 +10,7 @@ namespace Larasharp.Framework.Queue;
 
 /// <summary>
 /// The <c>Queue</c> service: dispatches jobs, chains and batches to named connections.
-/// Inside a <see cref="DatabaseTransaction"/>, the database driver stores jobs in the transaction;
+/// Inside an ambient transaction, transactional drivers store jobs in the transaction;
 /// other drivers, and connections with <see cref="QueueConnection.AfterCommit"/>, wait for the commit.
 /// </summary>
 public sealed class QueueManager
@@ -203,7 +204,7 @@ public sealed class QueueManager
         JobPayload payload, QueueConnection connection, DispatchOptions options, CancellationToken cancellationToken,
         JobLock? onReject = null)
     {
-        var transaction = DatabaseTransaction.Current;
+        var transaction = AmbientTransaction.Current;
         if (transaction is not null && Defers(transaction, connection, options))
         {
             transaction.AfterCommit(DispatchPayloadAsync);
@@ -279,7 +280,7 @@ public sealed class QueueManager
             throw new AggregateException(errors);
     }
 
-    private void RegisterRollbackUnlocks(DatabaseTransaction transaction, JobPayload payload, bool includeUnique, JobLock? onReject)
+    private void RegisterRollbackUnlocks(ITransactionContext transaction, JobPayload payload, bool includeUnique, JobLock? onReject)
     {
         if (includeUnique && payload.Unique is { } unique)
             transaction.AfterRollback(token => Runtime.Atomics.UnlockAsync(unique.Key, unique.Owner, token));
@@ -289,27 +290,21 @@ public sealed class QueueManager
             transaction.AfterRollback(token => Runtime.Atomics.UnlockAsync(onReject.Key, onReject.Owner, token));
     }
 
-    private static bool Defers(DatabaseTransaction transaction, QueueConnection connection, DispatchOptions options) =>
-        (options.AfterCommit ?? connection.AfterCommit) || !connection.Driver.JoinsTransactions
-        || (connection.Driver is DatabaseQueueDriver driver && !ReferenceEquals(transaction.DataSource, driver.DataSource));
+    private static bool Defers(ITransactionContext transaction, QueueConnection connection, DispatchOptions options) =>
+        (options.AfterCommit ?? connection.AfterCommit) || !connection.Driver.JoinsTransaction(transaction);
 
     internal Func<QueueConnection, Exception, bool>? LockRollsBackOverride { get; init; }
 
     internal bool LockRollsBack(QueueConnection connection, Exception error) =>
         LockRollsBackOverride?.Invoke(connection, error)
-        ?? (error is Npgsql.PostgresException && connection.Driver is DatabaseQueueDriver driver
-            && Runtime.Atomics is DatabaseAtomicStore locks && ReferenceEquals(driver.DataSource, locks.DataSource)
-            && ReferenceEquals(driver.DataSource, DatabaseTransaction.Current?.DataSource));
+        ?? connection.Driver.LockRollsBack(Runtime.Atomics, AmbientTransaction.Current, error);
 
     private static Task PublishBatchAsync(IBatchStore store, QueueConnection connection, DispatchOptions options,
         Func<DispatchOptions, CancellationToken, Task> publish, CancellationToken cancellationToken)
     {
-        var dbStore = store as DatabaseBatchStore;
-        var sameSource = dbStore is not null && connection.Driver is DatabaseQueueDriver driver
-            && ReferenceEquals(driver.DataSource, dbStore.DataSource);
-        if (DatabaseTransaction.Current is { } transaction
-            && (Defers(transaction, connection, options)
-                || (dbStore is not null && !ReferenceEquals(transaction.DataSource, dbStore.DataSource))))
+        var sameSource = store.SharesTransaction(connection.Driver);
+        if (AmbientTransaction.Current is { } transaction
+            && (Defers(transaction, connection, options) || !store.JoinsTransaction(transaction)))
         {
             transaction.AfterCommit(token => sameSource
                 ? PublishTransactionAsync(token)
@@ -319,7 +314,7 @@ public sealed class QueueManager
         return sameSource ? PublishTransactionAsync(cancellationToken) : publish(options, cancellationToken);
 
         Task PublishTransactionAsync(CancellationToken token) =>
-            DatabaseTransaction.RunAsync(dbStore!.DataSource, _ => publish(options with { AfterCommit = false }, token), token);
+            store.RunInTransactionAsync(inner => publish(options with { AfterCommit = false }, inner), token);
     }
 
     internal JobPayload? Callback(Job? job, QueueConnection connection, string? queue) =>

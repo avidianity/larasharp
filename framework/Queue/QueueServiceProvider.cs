@@ -1,11 +1,9 @@
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Foundation.Contracts;
-using Larasharp.Framework.Queue.Batches;
+using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Queue.Drivers;
 using Larasharp.Framework.Queue.Failures;
 using Larasharp.Framework.Queue.Locks;
-using Npgsql;
-using StackExchange.Redis;
 
 namespace Larasharp.Framework.Queue;
 
@@ -39,29 +37,50 @@ public sealed class QueueServiceProvider : IServiceProviderModule
     {
         var options = provider.GetRequiredService<ApplicationOptions>();
         var time = provider.GetRequiredService<TimeProvider>();
-        var database = provider.GetService<NpgsqlDataSource>();
-        IDatabase Redis() => provider.GetRequiredService<ConnectionMultiplexer>().GetDatabase();
-        var hasRedis = provider.GetRequiredService<IServiceProviderIsService>().IsService(typeof(ConnectionMultiplexer));
-        var prefix = options.App.Name + ":" + options.App.Environment + ":";
+        var backends = provider.GetServices<IQueueBackend>().ToArray();
         var connections = provider.GetServices<QueueConnection>().ToList();
-        if (database is not null)
-            connections.Add(new("database", new DatabaseQueueDriver(database, time)));
-        if (hasRedis)
-            connections.Add(new("redis", new RedisQueueDriver(Redis, time, prefix + "queues:")));
+        foreach (var backend in backends)
+        {
+            if (backend.CreateConnection(provider) is { } connection)
+                connections.Add(connection);
+        }
         return new QueueSetup
         {
             Connections = connections,
             Default = options.Queue.Connection,
             Registry = provider.GetRequiredService<JobRegistry>(),
             Time = time,
-            Atomics = hasRedis && options.Queue.Connection == "redis"
-                ? new RedisAtomicStore(Redis(), time, prefix + "atomics:")
-                : database is not null ? new DatabaseAtomicStore(database, time) : new MemoryAtomicStore(time),
-            Failed = database is null ? new NullFailedJobStore() : new DatabaseFailedJobStore(database),
-            Batches = database is null ? null : new DatabaseBatchStore(database, time),
+            Atomics = ResolveAtomics(provider, backends, options.Queue.Connection, time),
+            Failed = provider.GetService<IFailedJobStore>()
+                ?? backends.Select(backend => backend.CreateFailedStore(provider)).FirstOrDefault(store => store is not null)
+                ?? new NullFailedJobStore(),
+            Batches = provider.GetService<IBatchStore>()
+                ?? backends.Select(backend => backend.CreateBatchStore(provider)).FirstOrDefault(store => store is not null),
             Logger = provider.GetRequiredService<ILogger<QueueManager>>(),
             RunInScope = action => RunJobAsync(provider, action),
         };
+    }
+
+    private static IAtomicStore ResolveAtomics(
+        IServiceProvider provider,
+        IQueueBackend[] backends,
+        string defaultConnection,
+        TimeProvider time)
+    {
+        if (provider.GetService<IAtomicStore>() is { } explicitStore)
+            return explicitStore;
+        foreach (var backend in backends)
+        {
+            if (string.Equals(backend.PreferredAtomicConnection, defaultConnection, StringComparison.Ordinal)
+                && backend.CreateAtomics(provider) is { } preferred)
+                return preferred;
+        }
+        foreach (var backend in backends)
+        {
+            if (backend.PreferredAtomicConnection is null && backend.CreateAtomics(provider) is { } fallback)
+                return fallback;
+        }
+        return new MemoryAtomicStore(time);
     }
 
     private static async Task RunJobAsync(IServiceProvider provider, Func<QueueManager, Task> action)

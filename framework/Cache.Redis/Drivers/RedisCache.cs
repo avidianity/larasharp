@@ -35,7 +35,7 @@ public sealed class RedisCache(IDatabase database) : ICacheDriver
             return current
         end
         if verb == 'increment' and current then
-            redis.call('HINCRBY', data, key, 1)
+            redis.call('HINCRBY', data, key, tonumber(value))
             return redis.call('HGET', data, key)
         end
         redis.call('HSET', data, key, value)

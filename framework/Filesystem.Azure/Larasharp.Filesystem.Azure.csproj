@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Larasharp.Filesystem.Azure</PackageId>
+    <AssemblyName>Larasharp.Filesystem.Azure</AssemblyName>
+    <RootNamespace>Larasharp.Framework.Filesystem</RootNamespace>
+    <Description>Azure Blob Storage filesystem driver for Larasharp.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Configuration/Larasharp.Configuration.csproj" />
+    <ProjectReference Include="../Filesystem/Larasharp.Filesystem.csproj" />
+    <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
+    <PackageReference Include="Azure.Storage.Blobs" />
+    <InternalsVisibleTo Include="Larasharp.Framework" />
+  </ItemGroup>
+</Project>

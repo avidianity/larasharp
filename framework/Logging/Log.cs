@@ -1,5 +1,6 @@
 using Larasharp.Framework.Logging.Contracts;
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Logging.Drivers;
 using Larasharp.Framework.Support;
 using System.Buffers;
@@ -11,7 +12,7 @@ using System.Text.Json;
 
 namespace Larasharp.Framework.Logging;
 
-public sealed class Log
+public sealed class Log : IStructuredLog
 {
     private readonly LogOptions options;
     private readonly Clock clock;
@@ -151,7 +152,7 @@ public sealed class Log
         writer.WriteString("RequestId", context.RequestId);
         writer.WriteString("Build", context.Build);
         writer.WriteString("ClientVersion", context.ClientVersion);
-        writer.WriteString("Actor", context.Actor?.Name);
+        writer.WriteString("Actor", context.Actor);
         writer.WriteString("TraceId", Activity.Current?.TraceId.ToString());
         writer.WriteString("SpanId", Activity.Current?.SpanId.ToString());
         WriteDictionary(writer, "Shared", Shared);

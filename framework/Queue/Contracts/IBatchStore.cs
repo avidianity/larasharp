@@ -1,3 +1,4 @@
+using Larasharp.Framework.Foundation.Contracts;
 using BatchCounts = Larasharp.Framework.Queue.Batches.BatchCounts;
 using BatchOptions = Larasharp.Framework.Queue.Batches.BatchOptions;
 using JobBatch = Larasharp.Framework.Queue.Batches.JobBatch;
@@ -24,6 +25,19 @@ public interface IBatchStore
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>The number deleted.</returns>
     Task<int> PruneAsync(DateTimeOffset before, CancellationToken cancellationToken);
+
+    /// <summary>Determines whether this batch store shares the supplied ambient transaction.</summary>
+    bool JoinsTransaction(ITransactionContext transaction) => true;
+
+    /// <summary>Determines whether this batch store shares transactions with the supplied queue driver.</summary>
+    bool SharesTransaction(IQueueDriver driver) => false;
+
+    /// <summary>Runs batch publication inside a store transaction when supported.</summary>
+    Task RunInTransactionAsync(Func<CancellationToken, Task> work, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(work);
+        return work(cancellationToken);
+    }
 
     internal Task CreateAsync(Guid id, string name, int total, BatchOptions options, CancellationToken cancellationToken);
 

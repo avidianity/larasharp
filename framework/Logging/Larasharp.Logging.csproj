@@ -6,12 +6,9 @@
     <Description>Extensible structured logging drivers (stack, single, daily, stdout, stderr, Slack, OTLP, null) and log tailing for Larasharp.</Description>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../Authorization/Larasharp.Authorization.csproj" />
     <ProjectReference Include="../Configuration/Larasharp.Configuration.csproj" />
     <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
     <ProjectReference Include="../Support/Larasharp.Support.csproj" />
-    <ProjectReference Include="../Telemetry/Larasharp.Telemetry.csproj" />
-    <InternalsVisibleTo Include="Larasharp.Mail" />
     <InternalsVisibleTo Include="Larasharp.Framework" />
   </ItemGroup>
 </Project>

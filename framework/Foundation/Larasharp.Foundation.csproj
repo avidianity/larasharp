@@ -8,6 +8,7 @@
   <ItemGroup>
     <ProjectReference Include="../Support/Larasharp.Support.csproj" />
     <InternalsVisibleTo Include="Larasharp.Cache" />
+    <InternalsVisibleTo Include="Larasharp.Cache.Postgres" />
     <InternalsVisibleTo Include="Larasharp.Database" />
     <InternalsVisibleTo Include="Larasharp.Filesystem" />
     <InternalsVisibleTo Include="Larasharp.Redis" />

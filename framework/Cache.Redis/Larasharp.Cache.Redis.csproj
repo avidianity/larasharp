@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Larasharp.Cache.Redis</PackageId>
+    <AssemblyName>Larasharp.Cache.Redis</AssemblyName>
+    <RootNamespace>Larasharp.Framework.Cache</RootNamespace>
+    <Description>Redis cache driver for Larasharp.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Cache/Larasharp.Cache.csproj" />
+    <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
+    <PackageReference Include="StackExchange.Redis" />
+    <InternalsVisibleTo Include="Larasharp.Framework" />
+  </ItemGroup>
+</Project>

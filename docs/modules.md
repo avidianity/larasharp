@@ -11,6 +11,7 @@ Create a folder only when it contains code or resources.
 - Start each subsystem in `framework/<Subsystem>/`.
   Keep its public entry point, manager and service provider at that root.
   Name providers after the singular subsystem, such as `NotificationServiceProvider`.
+  Split optional third-party backend drivers into standalone packages under `framework/<Subsystem>.<Driver>/` with root namespace `Larasharp.Framework.<Subsystem>` and a `<Driver><Subsystem>ServiceProvider` provider so core modules never pull heavy database, cache, cloud, or telemetry SDKs transitively.
   Keep the HTTP kernel and provider together in `Http/Bootstrap/` so routing and validation never depend on host composition.
   Use a provider when the subsystem registers services.
   Do not add empty managers or providers to value-only libraries.

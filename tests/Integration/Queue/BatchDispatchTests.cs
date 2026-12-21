@@ -302,7 +302,7 @@ public sealed class BatchDispatchTests
         var reservedKey = $"{harness.Schema}:queues:{{default}}:reserved";
         Assert.True(await harness.RedisDatabase!.KeyExistsAsync(reservedKey).ConfigureAwait(true));
         var fenced = (long)await harness.RedisDatabase.ScriptEvaluateAsync(
-            QueueSql.Text("release.lua"),
+            QueueLua.Text("release.lua"),
             [delayedKey, reservedKey],
             [first.Raw, harness.Time.GetUtcNow().AddSeconds(30).ToUnixTimeMilliseconds()]).ConfigureAwait(true);
         Assert.Equal(0L, fenced);

@@ -35,6 +35,7 @@ public sealed class CacheTests
         services.AddSingleton(_ => NpgsqlDataSource.Create(Environment.GetEnvironmentVariable("DRIVER_POSTGRES")!));
         var module = new CacheServiceProvider();
         module.Register(services);
+        new PostgresCacheServiceProvider().Register(services);
         await using var provider = services.BuildServiceProvider();
         await module.BootAsync(provider, TestContext.Current.CancellationToken);
         using var scope = provider.CreateScope();
@@ -202,6 +203,9 @@ public sealed class CacheTests
         Assert.Equal("12", await cache.GetAsync("key").ConfigureAwait(true));
         now += TimeSpan.FromSeconds(30);
         Assert.Equal(13, await cache.IncrementAsync("key", ttl).ConfigureAwait(true));
+        Assert.Equal(18, await cache.IncrementAsync("key", 5, ttl).ConfigureAwait(true));
+        Assert.Equal(15, await cache.DecrementAsync("key", 3, ttl).ConfigureAwait(true));
+        Assert.Equal(14, await cache.DecrementAsync("key", ttl).ConfigureAwait(true));
         now += TimeSpan.FromSeconds(30);
         Assert.Null(await cache.GetAsync("key").ConfigureAwait(true));
         Assert.Equal(1, await cache.IncrementAsync("key", ttl).ConfigureAwait(true));

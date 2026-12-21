@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Larasharp.Queue.Redis</PackageId>
+    <AssemblyName>Larasharp.Queue.Redis</AssemblyName>
+    <RootNamespace>Larasharp.Framework.Queue</RootNamespace>
+    <Description>Redis queue driver and atomic store for Larasharp.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Configuration/Larasharp.Configuration.csproj" />
+    <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
+    <ProjectReference Include="../Queue/Larasharp.Queue.csproj" />
+    <PackageReference Include="StackExchange.Redis" />
+    <InternalsVisibleTo Include="Larasharp.Framework" />
+    <EmbeddedResource Include="Lua/*.lua" LogicalName="Larasharp.Framework.Queue.%(Filename).lua" />
+  </ItemGroup>
+</Project>

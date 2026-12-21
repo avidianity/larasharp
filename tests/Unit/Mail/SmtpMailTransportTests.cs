@@ -64,6 +64,33 @@ public sealed class SmtpMailTransportTests
         Assert.Throws<ArgumentNullException>(() => new LogMailTransport(null!));
     }
 
+    [Fact]
+    public async Task LogMailTransportFallsBackToMicrosoftLoggerWithoutStructuredLog()
+    {
+        var messages = new List<string>();
+        var collection = new ServiceCollection();
+        collection.AddSingleton<ILogger<LogMailTransport>>(new RecordingLogger<LogMailTransport>(messages));
+        await using var provider = collection.BuildServiceProvider();
+        var transport = new LogMailTransport(provider.GetRequiredService<IServiceScopeFactory>());
+
+        await transport.SendAsync(Message, TestContext.Current.CancellationToken);
+
+        Assert.Equal(["mail.logged"], messages);
+
+        await using var empty = new ServiceCollection().BuildServiceProvider();
+        var unconfigured = new LogMailTransport(empty.GetRequiredService<IServiceScopeFactory>());
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            unconfigured.SendAsync(Message, TestContext.Current.CancellationToken));
+    }
+
+    private sealed class RecordingLogger<T>(List<string> messages) : ILogger<T>
+    {
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            messages.Add(formatter(state, exception));
+    }
+
     [Theory]
     [InlineData("Sender <sender@example.test>")]
     [InlineData("not-an-email")]

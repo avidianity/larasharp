@@ -6,7 +6,6 @@
     <Description>Inline, queued, deferred, and after-commit event dispatching for Larasharp.</Description>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../Database/Larasharp.Database.csproj" />
     <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
     <ProjectReference Include="../Queue/Larasharp.Queue.csproj" />
     <InternalsVisibleTo Include="Larasharp.Mail" />

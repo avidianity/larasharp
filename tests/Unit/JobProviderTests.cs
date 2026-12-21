@@ -1,4 +1,5 @@
 using Larasharp.Framework.Events.Contracts;
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Mail.Contracts;
 using Larasharp.Framework.Mail.Transports;
 using Larasharp.Framework.Notifications.Contracts;
@@ -232,6 +233,7 @@ public sealed class JobProviderTests
         var services = Services();
         var events = new MailObserver();
         services.AddSingleton<IEventDispatcher>(events);
+        services.AddSingleton<IStructuredLog>(new FailingStructuredLog());
         await using var root = services.BuildServiceProvider(validateScopes: true);
         var mail = root.GetRequiredKeyedService<IMailTransport>("array");
         var email = new Email("support@example.test", "Direct", "Hello");
@@ -266,10 +268,18 @@ public sealed class JobProviderTests
         public Task<TResult> DeferAsync<TResult>(Func<Task<TResult>> work, CancellationToken cancellationToken, params Type[] events) => work();
     }
 
+    private sealed class FailingStructuredLog : IStructuredLog
+    {
+        public Task InfoAsync(string eventName, CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("Log transport failed.");
+    }
+
     internal static ServiceCollection Services(string connection = "sync")
     {
         var services = Larasharp.Tests.Unit.Events.EventDeferralTests.CreateEventServices(
             $"MAIL_MAILER=array\nQUEUE_CONNECTION={connection}");
+        new PostgresQueueServiceProvider().Register(services);
+        new RedisQueueServiceProvider().Register(services);
         new SchedulingServiceProvider().Register(services);
         new MailServiceProvider().Register(services);
         new NotificationServiceProvider().Register(services);

@@ -1,4 +1,6 @@
 using Larasharp.Framework.Database.Contracts;
+using Larasharp.Framework.Foundation;
+using Larasharp.Framework.Foundation.Contracts;
 using System.Data.Common;
 using System.Runtime.ExceptionServices;
 
@@ -8,7 +10,7 @@ namespace Larasharp.Framework.Database;
 /// An ambient database transaction that queue writes join and that defers after-commit dispatches.
 /// Nested calls on the same data source share the transaction using savepoints.
 /// </summary>
-public sealed class DatabaseTransaction
+public sealed class DatabaseTransaction : ITransactionContext
 {
     private static readonly AsyncLocal<DatabaseTransaction?> Active = new();
     private readonly List<Func<CancellationToken, Task>> committed = [];
@@ -30,6 +32,8 @@ public sealed class DatabaseTransaction
 
     /// <summary>Gets the data source the transaction belongs to.</summary>
     public DbDataSource DataSource { get; }
+
+    object? ITransactionContext.Resource => DataSource;
 
     /// <summary>Gets the open connection.</summary>
     public DbConnection Connection { get; }
@@ -203,6 +207,7 @@ public sealed class DatabaseTransaction
     {
         var previous = Active.Value;
         Active.Value = this;
+        using var ambient = AmbientTransaction.Enter(this);
         Exception? failure = null;
         try
         {

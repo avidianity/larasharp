@@ -1,0 +1,173 @@
+using Larasharp.Framework.Cache;
+using Larasharp.Framework.Cache.Contracts;
+using Larasharp.Framework.Cache.Drivers;
+using Larasharp.Framework.Filesystem;
+using Larasharp.Framework.Filesystem.Contracts;
+using Larasharp.Framework.Filesystem.Drivers;
+using Larasharp.Framework.Foundation;
+using Larasharp.Framework.Foundation.Contracts;
+using Larasharp.Framework.Logging.Contracts;
+using Larasharp.Framework.Logging.Drivers;
+using Larasharp.Framework.Queue;
+using Larasharp.Framework.Queue.Batches;
+using Larasharp.Framework.Queue.Contracts;
+using Larasharp.Framework.Queue.Drivers;
+using Larasharp.Framework.Queue.Failures;
+using Larasharp.Framework.Queue.Locks;
+using Larasharp.Framework.Support;
+using Larasharp.Framework.Telemetry;
+using Larasharp.Tests.Unit.Events;
+using Npgsql;
+using StackExchange.Redis;
+using Xunit;
+
+namespace Larasharp.Tests.Unit;
+
+public sealed class DriverProvidersTests
+{
+    [Fact]
+    public void AmbientTransactionRestoresPreviousScopeAndIsIdempotentOnDispose()
+    {
+        Assert.Throws<ArgumentNullException>(() => AmbientTransaction.Enter(null!));
+        Assert.Null(AmbientTransaction.Current);
+
+        var outer = new FakeTransaction("outer");
+        var inner = new FakeTransaction("inner");
+        using (var outerScope = AmbientTransaction.Enter(outer))
+        {
+            Assert.Same(outer, AmbientTransaction.Current);
+            var innerScope = AmbientTransaction.Enter(inner);
+            Assert.Same(inner, AmbientTransaction.Current);
+            innerScope.Dispose();
+            Assert.Same(outer, AmbientTransaction.Current);
+            innerScope.Dispose();
+            Assert.Same(outer, AmbientTransaction.Current);
+            outerScope.Dispose();
+            Assert.Null(AmbientTransaction.Current);
+        }
+        Assert.Null(AmbientTransaction.Current);
+    }
+
+    [Fact]
+    public async Task AzureFilesystemProviderValidatesConfigurationAndResolvesDriver()
+    {
+        var missing = new ServiceCollection();
+        missing.AddSingleton(EventDeferralTests.LocalOptions("FILESYSTEM_DISK=array"));
+        new AzureFilesystemServiceProvider().Register(missing);
+        await using (var root = missing.BuildServiceProvider())
+        {
+            Assert.Throws<InvalidOperationException>(() => root.GetRequiredKeyedService<IFilesystemDriver>("azure"));
+        }
+
+        var configured = new ServiceCollection();
+        configured.AddSingleton(EventDeferralTests.LocalOptions(
+            "FILESYSTEM_DISK=azure\nAZURE_STORAGE_CONNECTION=UseDevelopmentStorage=true\nAZURE_STORAGE_CONTAINER=uploads"));
+        new AzureFilesystemServiceProvider().Register(configured);
+        await using var provider = configured.BuildServiceProvider();
+        Assert.IsType<AzureStorage>(provider.GetRequiredKeyedService<IFilesystemDriver>("azure"));
+    }
+
+    [Fact]
+    public async Task PostgresAndRedisCacheProvidersResolveKeyedDrivers()
+    {
+        var services = new ServiceCollection();
+        await using var dataSource = NpgsqlDataSource.Create("Host=127.0.0.1;Port=1;Database=test;Username=test");
+        services.AddSingleton(dataSource);
+        services.AddSingleton<ConnectionMultiplexer>(_ => throw new IOException("Redis unavailable"));
+        new PostgresCacheServiceProvider().Register(services);
+        new RedisCacheServiceProvider().Register(services);
+        await using var provider = services.BuildServiceProvider();
+
+        Assert.IsType<PostgresCache>(provider.GetRequiredKeyedService<ICacheDriver>("database"));
+        Assert.Throws<IOException>(() => provider.GetRequiredKeyedService<ICacheDriver>("redis"));
+    }
+
+    [Fact]
+    public async Task QueueBackendsWirePostgresStoresAndExplicitAtomicOverride()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton(EventDeferralTests.LocalOptions("QUEUE_CONNECTION=sync"));
+        services.AddSingleton<TimeProvider>(new Clock());
+        services.AddSingleton(new JobRegistry());
+        await using var dataSource = NpgsqlDataSource.Create("Host=127.0.0.1;Port=1;Database=test;Username=test");
+        services.AddSingleton(dataSource);
+        new QueueServiceProvider().Register(services);
+        new PostgresQueueServiceProvider().Register(services);
+        new RedisQueueServiceProvider().Register(services);
+
+        await using (var provider = services.BuildServiceProvider())
+        {
+            var setup = provider.GetRequiredService<QueueSetup>();
+            Assert.Contains(setup.Connections, c => c.Name == "database" && c.Driver is DatabaseQueueDriver);
+            Assert.IsType<DatabaseAtomicStore>(setup.Atomics);
+            Assert.IsType<DatabaseFailedJobStore>(setup.Failed);
+            Assert.IsType<DatabaseBatchStore>(setup.Batches);
+            Assert.Throws<InvalidOperationException>(() => QueueLua.Text("missing.lua"));
+        }
+
+        var overrideAtomics = new MemoryAtomicStore(new Clock());
+        services.AddSingleton<IAtomicStore>(overrideAtomics);
+        await using var withOverride = services.BuildServiceProvider();
+        Assert.Same(overrideAtomics, withOverride.GetRequiredService<QueueSetup>().Atomics);
+    }
+
+    [Fact]
+    public async Task PostgresQueueTransactionPredicatesHonorResourceIdentity()
+    {
+        await using var first = NpgsqlDataSource.Create("Host=127.0.0.1;Port=1;Database=first;Username=test");
+        await using var second = NpgsqlDataSource.Create("Host=127.0.0.1;Port=1;Database=second;Username=test");
+        var clock = new Clock();
+        var driver = new DatabaseQueueDriver(first, clock);
+        var otherDriver = new DatabaseQueueDriver(second, clock);
+        var batches = new DatabaseBatchStore(first, clock);
+        var failed = new DatabaseFailedJobStore(first);
+        var atomics = new DatabaseAtomicStore(first, clock);
+        var txFirst = new FakeTransaction(first);
+        var txSecond = new FakeTransaction(second);
+
+        var otherAtomics = new DatabaseAtomicStore(second, clock);
+        var memoryAtomics = new MemoryAtomicStore(clock);
+        var pgError = new PostgresException("unique violation", "ERROR", "ERROR", "23505");
+
+        Assert.True(driver.JoinsTransaction(txFirst));
+        Assert.False(driver.JoinsTransaction(txSecond));
+        Assert.False(driver.LockRollsBack(atomics, txFirst, new InvalidOperationException()));
+        Assert.False(driver.LockRollsBack(memoryAtomics, txFirst, pgError));
+        Assert.False(driver.LockRollsBack(otherAtomics, txFirst, pgError));
+        Assert.False(driver.LockRollsBack(atomics, txSecond, pgError));
+        Assert.False(driver.LockRollsBack(atomics, null, pgError));
+        Assert.True(driver.LockRollsBack(atomics, txFirst, pgError));
+        Assert.Throws<InvalidOperationException>(() => QueueSql.Text("missing.sql"));
+        Assert.True(batches.JoinsTransaction(txFirst));
+        Assert.False(batches.JoinsTransaction(txSecond));
+        Assert.True(batches.SharesTransaction(driver));
+        Assert.False(batches.SharesTransaction(otherDriver));
+        Assert.True(failed.SharesTransaction(driver));
+        Assert.False(failed.SharesTransaction(otherDriver));
+    }
+
+    [Fact]
+    public async Task TelemetryServiceProviderRegistersOpenTelemetryLogChannels()
+    {
+        Assert.Throws<ArgumentNullException>(() => new OpenTelemetryLogDriver(null!));
+        var services = new ServiceCollection();
+        services.AddSingleton(EventDeferralTests.LocalOptions("LOG_CHANNEL=otel\nOTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4317"));
+        new TelemetryServiceProvider().Register(services);
+        await using var provider = services.BuildServiceProvider();
+
+        var otel = provider.GetRequiredKeyedService<ILogDriver>("otel");
+        var opentelemetry = provider.GetRequiredKeyedService<ILogDriver>("opentelemetry");
+        Assert.IsType<OpenTelemetryLogDriver>(otel);
+        Assert.IsType<OpenTelemetryLogDriver>(opentelemetry);
+        await Assert.ThrowsAsync<ArgumentNullException>(() =>
+            otel.WriteAsync(null!, TestContext.Current.CancellationToken));
+    }
+
+    private sealed class FakeTransaction(object? resource) : ITransactionContext
+    {
+        public object? Resource => resource;
+        public void AfterCommit(Func<CancellationToken, Task> callback) { }
+        public void AfterRollback(Func<CancellationToken, Task> callback) { }
+    }
+}

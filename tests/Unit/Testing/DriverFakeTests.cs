@@ -229,7 +229,10 @@ public sealed class DriverFakeTests
         services.AddSingleton(new Clock());
         services.AddSingleton(EventDeferralTests.LocalOptions(extra));
         new CacheServiceProvider().Register(services);
+        new PostgresCacheServiceProvider().Register(services);
+        new RedisCacheServiceProvider().Register(services);
         new FilesystemServiceProvider().Register(services);
+        new AzureFilesystemServiceProvider().Register(services);
         return services;
     }
 }

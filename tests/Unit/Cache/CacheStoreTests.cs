@@ -2,6 +2,7 @@ using Larasharp.Framework.Cache;
 using Larasharp.Framework.Cache.Contracts;
 using Larasharp.Framework.Cache.Drivers;
 using Larasharp.Framework.Support;
+using Larasharp.Framework.Testing;
 using Microsoft.Extensions.Caching.Memory;
 using Xunit;
 
@@ -37,6 +38,7 @@ public sealed class CacheStoreTests
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>("ttl", () => cache.PutAsync("key", "value", subMillisecond));
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>("ttl", () => cache.AddAsync("key", "value", subMillisecond));
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>("ttl", () => cache.IncrementAsync("key", subMillisecond));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>("ttl", () => cache.DecrementAsync("key", subMillisecond));
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>("ttl", () => cache.RememberAsync("key", subMillisecond, () => Task.FromResult("fresh")));
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>("ttl", () => cache.AcquireAsync("key", subMillisecond));
         Assert.Equal(0, driver.Calls);
@@ -104,6 +106,26 @@ public sealed class CacheStoreTests
         using var cache = new ArrayCache();
         Assert.Throws<ArgumentNullException>("backend", () => new CacheStore(null!, "unit", () => DateTimeOffset.UnixEpoch));
         Assert.Throws<ArgumentNullException>("clock", () => new CacheStore(cache, "unit", null!));
+    }
+
+    [Fact]
+    public async Task IncrementAndDecrementSupportCustomAmountsAndFakeAssertions()
+    {
+        using var fake = new CacheFake();
+        var store = new CacheStore(fake, "unit", () => DateTimeOffset.UnixEpoch);
+        var ttl = TimeSpan.FromMinutes(1);
+
+        Assert.Equal(5, await store.IncrementAsync("hits", 5, ttl));
+        Assert.Equal(3, await store.DecrementAsync("hits", 2, ttl));
+        Assert.Equal(2, await store.DecrementAsync("hits", ttl));
+        Assert.Equal(-1, await store.DecrementAsync("fresh", ttl));
+
+        fake.AssertIncremented("hits", 5);
+        fake.AssertDecremented("hits", 3);
+        fake.AssertDecremented("hits", 2);
+        fake.AssertDecremented("fresh", -1);
+        Assert.Throws<InvalidOperationException>(() => fake.AssertIncremented("fresh"));
+        await Assert.ThrowsAsync<OverflowException>(() => store.DecrementAsync("hits", long.MinValue, ttl));
     }
 
     [Theory]

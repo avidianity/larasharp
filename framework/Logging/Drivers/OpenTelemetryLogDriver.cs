@@ -3,10 +3,13 @@ using Larasharp.Framework.Configuration;
 
 namespace Larasharp.Framework.Logging.Drivers;
 
-internal sealed class OpenTelemetryLogDriver(ILogger logger) : ILogDriver
+public sealed class OpenTelemetryLogDriver(ILogger logger) : ILogDriver
 {
+    private readonly ILogger logger = logger ?? throw new ArgumentNullException(nameof(logger));
+
     public Task WriteAsync(LogEntry entry, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(entry);
         cancellationToken.ThrowIfCancellationRequested();
         var level = entry.Level switch
         {

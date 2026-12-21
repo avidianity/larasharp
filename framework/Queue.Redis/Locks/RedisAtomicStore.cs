@@ -17,14 +17,14 @@ public sealed class RedisAtomicStore(IDatabase redis, TimeProvider time, string 
 
     /// <inheritdoc />
     public Task UnlockAsync(string key, string owner, CancellationToken cancellationToken) =>
-        redis.ScriptEvaluateAsync(QueueSql.Text("unlock.lua"), [prefix + key], [owner]);
+        redis.ScriptEvaluateAsync(QueueLua.Text("unlock.lua"), [prefix + key], [owner]);
 
     /// <inheritdoc />
     public async Task<AtomicCount> IncrementAsync(string key, TimeSpan window, CancellationToken cancellationToken)
     {
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(window, TimeSpan.Zero);
         var windowMs = Math.Max(1L, (long)Math.Ceiling(window.TotalMilliseconds));
-        var result = (RedisResult[])(await redis.ScriptEvaluateAsync(QueueSql.Text("increment.lua"),
+        var result = (RedisResult[])(await redis.ScriptEvaluateAsync(QueueLua.Text("increment.lua"),
             [prefix + key], [windowMs]).ConfigureAwait(false))!;
         return new AtomicCount((long)result[0], time.GetUtcNow().AddMilliseconds((long)result[1]));
     }

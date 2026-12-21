@@ -1,8 +1,5 @@
 using Larasharp.Framework.Queue.Contracts;
-using Larasharp.Framework.Database;
 using Larasharp.Framework.Queue.Batches;
-using Larasharp.Framework.Queue.Drivers;
-using Larasharp.Framework.Queue.Failures;
 
 namespace Larasharp.Framework.Queue.Workers;
 
@@ -136,19 +133,18 @@ internal sealed class JobRunner(QueueManager queue)
     {
         var payload = reserved.Payload;
         var failed = new FailedJob(payload.Id, connection.Name, payload.Queue, payload, exception.ToString(), Runtime.Time.GetUtcNow());
-        if (connection.Driver is DatabaseQueueDriver driver && Runtime.Failed is DatabaseFailedJobStore store
-            && ReferenceEquals(driver.DataSource, store.DataSource))
-            await DatabaseTransaction.RunAsync(driver.DataSource, _ => RecordAsync(), cancellationToken).ConfigureAwait(false);
+        if (Runtime.Failed.SharesTransaction(connection.Driver))
+            await Runtime.Failed.RunInTransactionAsync(RecordAsync, cancellationToken).ConfigureAwait(false);
         else
-            await RecordAsync().ConfigureAwait(false);
+            await RecordAsync(cancellationToken).ConfigureAwait(false);
         JobsLog.Failed(Runtime.Logger, payload.Job, payload.Id, payload.Attempts, exception);
         await FinishFailureAsync(payload, connection, job ?? TryResolve(payload), exception, cancellationToken).ConfigureAwait(false);
         return JobOutcome.Failed;
 
-        async Task RecordAsync()
+        async Task RecordAsync(CancellationToken token)
         {
-            await Runtime.Failed.LogAsync(failed, cancellationToken).ConfigureAwait(false);
-            await connection.Driver.DeleteAsync(reserved, cancellationToken).ConfigureAwait(false);
+            await Runtime.Failed.LogAsync(failed, token).ConfigureAwait(false);
+            await connection.Driver.DeleteAsync(reserved, token).ConfigureAwait(false);
         }
     }
 

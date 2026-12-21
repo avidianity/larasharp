@@ -2,7 +2,6 @@ using Larasharp.Framework.Logging.Contracts;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Support;
-using Larasharp.Framework.Telemetry;
 using Larasharp.Framework.Logging.Drivers;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -21,10 +20,9 @@ public sealed class LoggingServiceProvider : IServiceProviderModule
                 provider.GetRequiredService<Clock>(),
                 UsesSingleFile(log));
         });
-        foreach (var name in ApplicationOptions.Channels)
+        foreach (var name in ApplicationOptions.Channels.Where(channel => channel is not ("otel" or "opentelemetry")))
             services.TryAddKeyedSingleton<ILogDriver>(name, (provider, _) => LogDrivers.Create(name,
-                provider.GetRequiredService<ApplicationOptions>().Log, provider.GetRequiredService<LogFiles>(),
-                name is "otel" or "opentelemetry" ? provider.GetRequiredService<TelemetryProvider>().Logger : null));
+                provider.GetRequiredService<ApplicationOptions>().Log, provider.GetRequiredService<LogFiles>(), null));
         DeliveryClient.Register(services, "slack");
         services.TryAddKeyedSingleton<ILogDriver>("slack", (provider, _) => new SlackLogDriver(
             provider.GetRequiredKeyedService<HttpClient>("slack"),
@@ -37,6 +35,7 @@ public sealed class LoggingServiceProvider : IServiceProviderModule
                 typeof(LoggingServiceProvider).Assembly.GetName().Version!.ToString(3), "", null),
             provider.GetRequiredKeyedService<ILogDriver>,
             provider.GetKeyedService<ILogDriver>));
+        services.TryAddScoped<IStructuredLog>(provider => provider.GetRequiredService<Log>());
     }
 
     public Task BootAsync(IServiceProvider services, CancellationToken cancellationToken)

@@ -314,6 +314,7 @@ public sealed class NotificationChannelTests
         var scopeIds = new List<int>();
         var collection = new ServiceCollection();
         collection.AddScoped(_ => new Log(logOptions, clock, new LogContext("req-1", "1.0", "1.0", null), _ => logDriver));
+        collection.AddScoped<Larasharp.Framework.Foundation.Contracts.IStructuredLog>(sp => sp.GetRequiredService<Log>());
         collection.AddScoped<IEventDispatcher>(sp => new InlineEventDispatcher(e =>
         {
             var log = sp.GetRequiredService<Log>();

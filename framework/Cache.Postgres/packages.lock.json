@@ -1,0 +1,44 @@
+{
+  "version": 2,
+  "dependencies": {
+    "net11.0": {
+      "Npgsql": {
+        "type": "Direct",
+        "requested": "[11.0.0, )",
+        "resolved": "11.0.0",
+        "contentHash": "ozQ8GJcEAiW6XSKz2RUpdJDvM4l380BdHx/MRB7QJHL2cTH/0js7f/cisCaYMrZvVUj4/HIW80UjXxI+ikQQzQ=="
+      },
+      "larasharp.cache": {
+        "type": "Project",
+        "dependencies": {
+          "Larasharp.Configuration": "[0.1.0, )",
+          "Larasharp.Foundation": "[0.1.0, )",
+          "Larasharp.Support": "[0.1.0, )"
+        }
+      },
+      "larasharp.configuration": {
+        "type": "Project",
+        "dependencies": {
+          "Larasharp.Foundation": "[0.1.0, )",
+          "Larasharp.Support": "[0.1.0, )",
+          "dotenv.net": "[4.2.0, )"
+        }
+      },
+      "larasharp.foundation": {
+        "type": "Project",
+        "dependencies": {
+          "Larasharp.Support": "[0.1.0, )"
+        }
+      },
+      "larasharp.support": {
+        "type": "Project"
+      },
+      "dotenv.net": {
+        "type": "CentralTransitive",
+        "requested": "[4.2.0, )",
+        "resolved": "4.2.0",
+        "contentHash": "3j0Vw0f8Hn0NQyXFqbURgNifPXL9hMLrNJ/f7+uOj8LGxlUdNCU5mErPa52UqHn8RocjUvMS/UnakCr4Fk8mMQ=="
+      }
+    }
+  }
+}

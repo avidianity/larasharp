@@ -1,4 +1,6 @@
+using Larasharp.Framework.Database;
 using Larasharp.Framework.Queue.Contracts;
+using Larasharp.Framework.Queue.Drivers;
 using System.Data.Common;
 using Npgsql;
 
@@ -30,6 +32,17 @@ public sealed class DatabaseFailedJobStore(NpgsqlDataSource dataSource) : IFaile
     /// <inheritdoc />
     public Task<int> PruneAsync(DateTimeOffset before, CancellationToken cancellationToken) =>
         QueueSql.ExecuteAsync(dataSource, "failed_prune", cancellationToken, before);
+
+    /// <inheritdoc />
+    public bool SharesTransaction(IQueueDriver driver) =>
+        driver is DatabaseQueueDriver db && ReferenceEquals(db.DataSource, dataSource);
+
+    /// <inheritdoc />
+    public Task RunInTransactionAsync(Func<CancellationToken, Task> work, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(work);
+        return DatabaseTransaction.RunAsync(dataSource, _ => work(cancellationToken), cancellationToken);
+    }
 
     private static FailedJob Read(DbDataReader reader) => new(
         reader.GetGuid(0), reader.GetString(1), reader.GetString(2), PayloadJson.Read(reader.GetString(3)),

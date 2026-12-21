@@ -1,5 +1,7 @@
 using Larasharp.Framework.Database;
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Queue.Contracts;
+using Larasharp.Framework.Queue.Drivers;
 using System.Data.Common;
 using System.Text.Json;
 using Npgsql;
@@ -34,6 +36,24 @@ public sealed class DatabaseBatchStore(NpgsqlDataSource dataSource, TimeProvider
     /// <returns>The number deleted.</returns>
     public Task<int> PruneAsync(DateTimeOffset before, CancellationToken cancellationToken) =>
         QueueSql.ExecuteAsync(dataSource, "batch_prune", cancellationToken, before);
+
+    /// <inheritdoc />
+    public bool JoinsTransaction(ITransactionContext transaction)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+        return ReferenceEquals(transaction.Resource, dataSource);
+    }
+
+    /// <inheritdoc />
+    public bool SharesTransaction(IQueueDriver driver) =>
+        driver is DatabaseQueueDriver db && ReferenceEquals(db.DataSource, dataSource);
+
+    /// <inheritdoc />
+    public Task RunInTransactionAsync(Func<CancellationToken, Task> work, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(work);
+        return DatabaseTransaction.RunAsync(dataSource, _ => work(cancellationToken), cancellationToken);
+    }
 
     Task IBatchStore.CreateAsync(Guid id, string name, int total, BatchOptions options, CancellationToken cancellationToken) =>
         QueueSql.ExecuteAsync(dataSource, "batch_insert", cancellationToken, id, name, total,

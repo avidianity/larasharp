@@ -1,12 +1,18 @@
-using Larasharp.Framework.Database;
+using Larasharp.Framework.Foundation.Contracts;
 
 namespace Larasharp.Framework.Queue.Contracts;
 
 /// <summary>Stores and reserves jobs for one connection. Every driver passes the same contract tests.</summary>
 public interface IQueueDriver
 {
-    /// <summary>Gets a value indicating whether a push joins the ambient <see cref="DatabaseTransaction"/>.</summary>
+    /// <summary>Gets a value indicating whether a push joins the ambient transaction.</summary>
     bool JoinsTransactions { get; }
+
+    /// <summary>Determines whether a push joins the supplied ambient transaction.</summary>
+    bool JoinsTransaction(ITransactionContext transaction) => JoinsTransactions;
+
+    /// <summary>Determines whether a driver failure also rolled back locks held in the supplied atomic store.</summary>
+    bool LockRollsBack(IAtomicStore atomics, ITransactionContext? transaction, Exception exception) => false;
 
     /// <summary>Stores a job.</summary>
     /// <param name="payload">The job.</param>

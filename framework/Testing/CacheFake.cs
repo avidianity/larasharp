@@ -121,8 +121,22 @@ public sealed class CacheFake : ICacheDriver, IDisposable
     public void AssertIncremented(string key, long? expectedValue = null)
     {
         var expected = expectedValue?.ToString(CultureInfo.InvariantCulture);
-        FakeCheck.That(HasData("increment", key, entry => expected is null || entry.Result == expected),
+        FakeCheck.That(HasData("increment", key, entry =>
+                long.TryParse(entry.Operation.Value, CultureInfo.InvariantCulture, out var delta)
+                && delta > 0
+                && (expected is null || entry.Result == expected)),
             $"Expected a cache increment for '{key}'.");
+    }
+
+    /// <summary>Checks that a decrement ran for the key, optionally matching the resulting counter value.</summary>
+    public void AssertDecremented(string key, long? expectedValue = null)
+    {
+        var expected = expectedValue?.ToString(CultureInfo.InvariantCulture);
+        FakeCheck.That(HasData("increment", key, entry =>
+                long.TryParse(entry.Operation.Value, CultureInfo.InvariantCulture, out var delta)
+                && delta < 0
+                && (expected is null || entry.Result == expected)),
+            $"Expected a cache decrement for '{key}'.");
     }
 
     /// <summary>Checks that a forget or pull request ran for the key.</summary>

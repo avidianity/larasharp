@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Larasharp.Cache.Postgres</PackageId>
+    <AssemblyName>Larasharp.Cache.Postgres</AssemblyName>
+    <RootNamespace>Larasharp.Framework.Cache</RootNamespace>
+    <Description>PostgreSQL cache driver for Larasharp.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Cache/Larasharp.Cache.csproj" />
+    <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
+    <PackageReference Include="Npgsql" />
+    <InternalsVisibleTo Include="Larasharp.Framework" />
+    <EmbeddedResource Include="Sql/*.sql" LogicalName="Larasharp.Framework.Cache.%(Filename).sql" />
+  </ItemGroup>
+</Project>

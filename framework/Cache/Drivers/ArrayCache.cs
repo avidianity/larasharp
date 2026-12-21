@@ -80,7 +80,8 @@ public sealed class ArrayCache : ICacheDriver, IDisposable
                 cache.Remove(key);
                 return entry?.Value;
             case "increment" when entry is not null:
-                var next = checked(long.Parse(entry.Value, CultureInfo.InvariantCulture) + 1);
+                var delta = long.Parse(operation.Value, CultureInfo.InvariantCulture);
+                var next = checked(long.Parse(entry.Value, CultureInfo.InvariantCulture) + delta);
                 operation = entry with { Value = next.ToString(CultureInfo.InvariantCulture) };
                 break;
             case "put":

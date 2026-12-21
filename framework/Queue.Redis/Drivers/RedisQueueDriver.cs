@@ -48,9 +48,9 @@ public sealed class RedisQueueDriver : IQueueDriver
         foreach (var queue in queues)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            await redis.ScriptEvaluateAsync(QueueSql.Text("migrate.lua"),
+            await redis.ScriptEvaluateAsync(QueueLua.Text("migrate.lua"),
                 [Ready(queue), Delayed(queue), Reserved(queue)], [now.ToUnixTimeMilliseconds()]).ConfigureAwait(false);
-            var reserved = await redis.ScriptEvaluateAsync(QueueSql.Text("pop.lua"),
+            var reserved = await redis.ScriptEvaluateAsync(QueueLua.Text("pop.lua"),
                 [Ready(queue), Reserved(queue)], [(now + retryAfter).ToUnixTimeMilliseconds()]).ConfigureAwait(false);
             if (!reserved.IsNull)
             {
@@ -73,7 +73,7 @@ public sealed class RedisQueueDriver : IQueueDriver
     {
         ArgumentNullException.ThrowIfNull(job);
         var queue = job.Payload.Queue;
-        return database().ScriptEvaluateAsync(QueueSql.Text("release.lua"),
+        return database().ScriptEvaluateAsync(QueueLua.Text("release.lua"),
             [Delayed(queue), Reserved(queue)], [job.Raw, availableAt.ToUnixTimeMilliseconds()]);
     }
 
@@ -81,7 +81,7 @@ public sealed class RedisQueueDriver : IQueueDriver
     public async Task<long> SizeAsync(string queue, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        return (long)await database().ScriptEvaluateAsync(QueueSql.Text("size.lua"),
+        return (long)await database().ScriptEvaluateAsync(QueueLua.Text("size.lua"),
             [Ready(queue), Delayed(queue), Reserved(queue)]).ConfigureAwait(false);
     }
 

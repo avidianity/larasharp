@@ -3,11 +3,14 @@
   <Project Path="framework/Authorization/Larasharp.Authorization.csproj" />
   <Project Path="framework/Bootstrap/Larasharp.Framework.csproj" />
   <Project Path="framework/Cache/Larasharp.Cache.csproj" />
+  <Project Path="framework/Cache.Postgres/Larasharp.Cache.Postgres.csproj" />
+  <Project Path="framework/Cache.Redis/Larasharp.Cache.Redis.csproj" />
   <Project Path="framework/Configuration/Larasharp.Configuration.csproj" />
   <Project Path="framework/Console/Larasharp.Console.csproj" />
   <Project Path="framework/Database/Larasharp.Database.csproj" />
   <Project Path="framework/Events/Larasharp.Events.csproj" />
   <Project Path="framework/Filesystem/Larasharp.Filesystem.csproj" />
+  <Project Path="framework/Filesystem.Azure/Larasharp.Filesystem.Azure.csproj" />
   <Project Path="framework/Foundation/Larasharp.Foundation.csproj" />
   <Project Path="framework/Http/Larasharp.Http.csproj" />
   <Project Path="framework/Logging/Larasharp.Logging.csproj" />
@@ -16,6 +19,8 @@
   <Project Path="framework/OpenApi/Larasharp.OpenApi.csproj" />
   <Project Path="framework/Pagination/Larasharp.Pagination.csproj" />
   <Project Path="framework/Queue/Larasharp.Queue.csproj" />
+  <Project Path="framework/Queue.Postgres/Larasharp.Queue.Postgres.csproj" />
+  <Project Path="framework/Queue.Redis/Larasharp.Queue.Redis.csproj" />
   <Project Path="framework/Redis/Larasharp.Redis.csproj" />
   <Project Path="framework/Scheduling/Larasharp.Scheduling.csproj" />
   <Project Path="framework/Support/Larasharp.Support.csproj" />

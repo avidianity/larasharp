@@ -1,4 +1,3 @@
-using Larasharp.Framework.Authorization;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Logging;
 using Larasharp.Framework.Support;
@@ -40,7 +39,7 @@ internal sealed class Fixture : IDisposable
         Config = ApplicationOptions.Load(PathName);
     }
 
-    internal Log CreateLog() => new(Config.Log, Clock, Files, new("request", "build", "client", new Actor("caller")));
+    internal Log CreateLog() => new(Config.Log, Clock, Files, new("request", "build", "client", "caller"));
 
     public void Dispose()
     {

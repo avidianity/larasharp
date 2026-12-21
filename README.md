@@ -45,12 +45,13 @@ Read the [runtime guide](docs/runtime.md) before enabling external services.
 
 Every framework subsystem ships as an independent, open-source MIT NuGet package with symbol packages (`.snupkg`) and SourceLink enabled:
 
-- `Larasharp.Framework` - Meta-package bundling all 20 runtime framework modules.
-- `Larasharp.Testing` - Test fakes (`CacheFake`, `EventFake`, `MailFake`, `NotificationFake`, `QueueFake`, `StorageFake`) and frozen clock helpers.
+- `Larasharp.Framework` - Meta-package bundling all 25 runtime framework modules and optional storage drivers.
+- `Larasharp.Testing` - Test fakes (`CacheFake`, `EventFake`, `FilesystemFake`, `MailFake`, `NotificationFake`, `QueueFake`) and frozen clock helpers.
 - `Larasharp.Installer` - Global .NET CLI tool (`larasharp new <name>`).
 - Core modules: `Larasharp.Support`, `Larasharp.Foundation`, `Larasharp.Configuration`, `Larasharp.Authorization`, `Larasharp.Telemetry`, `Larasharp.Logging`, `Larasharp.Events`.
 - Web modules: `Larasharp.Http`, `Larasharp.Validation`, `Larasharp.Pagination`, `Larasharp.OpenApi`, `Larasharp.Console`.
 - Data and infrastructure modules: `Larasharp.Database`, `Larasharp.Cache`, `Larasharp.Filesystem`, `Larasharp.Redis`, `Larasharp.Queue`, `Larasharp.Scheduling`, `Larasharp.Mail`, `Larasharp.Notifications`.
+- Optional storage driver modules: `Larasharp.Cache.Postgres`, `Larasharp.Cache.Redis`, `Larasharp.Filesystem.Azure`, `Larasharp.Queue.Postgres`, `Larasharp.Queue.Redis`.
 
 ## Project layout
 

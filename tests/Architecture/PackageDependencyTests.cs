@@ -1,0 +1,73 @@
+using System.Reflection;
+using Larasharp.Framework.Cache;
+using Larasharp.Framework.Console;
+using Larasharp.Framework.Events;
+using Larasharp.Framework.Filesystem;
+using Larasharp.Framework.Http.Controllers;
+using Larasharp.Framework.Logging;
+using Larasharp.Framework.Mail;
+using Larasharp.Framework.Notifications;
+using Larasharp.Framework.Queue;
+using Larasharp.Framework.Redis;
+using Larasharp.Framework.Scheduling;
+using Xunit;
+
+namespace Larasharp.Tests.Architecture;
+
+public sealed class PackageDependencyTests
+{
+    [Fact]
+    public void CorePackagesDoNotReferenceHeavyThirdPartyDrivers()
+    {
+        AssertNoClosureReference(typeof(CacheStore).Assembly, "Npgsql", "StackExchange.Redis", "Larasharp.Database", "Larasharp.Redis");
+        AssertNoClosureReference(typeof(StorageDisk).Assembly, "Azure.Storage.Blobs");
+        AssertNoClosureReference(typeof(QueueManager).Assembly, "Npgsql", "StackExchange.Redis", "Larasharp.Database", "Larasharp.Redis");
+        AssertNoClosureReference(typeof(EventDispatcher).Assembly, "Npgsql", "StackExchange.Redis", "Larasharp.Database", "Larasharp.Redis");
+        AssertNoClosureReference(typeof(Scheduler).Assembly, "Npgsql", "StackExchange.Redis", "Larasharp.Database", "Larasharp.Redis");
+        AssertNoClosureReference(typeof(CommandRegistry).Assembly, "Npgsql", "StackExchange.Redis", "Larasharp.Database", "Larasharp.Redis");
+    }
+
+    [Fact]
+    public void LoggingMailAndNotificationsRemainDecoupledFromTelemetryAuthorizationAndStorage()
+    {
+        AssertNoClosureReference(typeof(Log).Assembly,
+            "Larasharp.Authorization", "Larasharp.Telemetry", "OpenTelemetry", "OpenTelemetry.Exporter.OpenTelemetryProtocol");
+        AssertNoClosureReference(typeof(MailManager).Assembly,
+            "Larasharp.Logging", "Larasharp.Authorization", "Larasharp.Telemetry", "OpenTelemetry",
+            "Npgsql", "StackExchange.Redis", "Larasharp.Database");
+        AssertNoClosureReference(typeof(Notifier).Assembly,
+            "Larasharp.Logging", "Larasharp.Authorization", "Larasharp.Telemetry", "OpenTelemetry",
+            "Npgsql", "StackExchange.Redis", "Larasharp.Database");
+    }
+
+    [Fact]
+    public void HttpAndRedisPackagesRemainDecoupled()
+    {
+        AssertNoClosureReference(typeof(Controller).Assembly, "StackExchange.Redis", "Larasharp.Queue", "Larasharp.Redis", "Npgsql");
+        AssertNoClosureReference(typeof(RedisServiceProvider).Assembly, "Larasharp.Http", "Npgsql");
+    }
+
+    private static void AssertNoClosureReference(Assembly root, params string[] forbidden)
+    {
+        var visited = new HashSet<string>(StringComparer.Ordinal);
+        var references = new HashSet<string>(StringComparer.Ordinal);
+        var queue = new Queue<Assembly>([root]);
+        while (queue.Count > 0)
+        {
+            var current = queue.Dequeue();
+            if (!visited.Add(current.GetName().Name!))
+                continue;
+            foreach (var reference in current.GetReferencedAssemblies())
+            {
+                if (reference.Name is null)
+                    continue;
+                references.Add(reference.Name);
+                if (reference.Name.StartsWith("Larasharp.", StringComparison.Ordinal))
+                    queue.Enqueue(Assembly.Load(reference));
+            }
+        }
+
+        foreach (var blocked in forbidden)
+            Assert.DoesNotContain(blocked, references);
+    }
+}

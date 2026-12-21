@@ -1,5 +1,5 @@
-using Larasharp.Framework.Database;
 using Larasharp.Framework.Events.Contracts;
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Queue;
 
 namespace Larasharp.Framework.Events;
@@ -39,7 +39,7 @@ public sealed class EventDispatcher : IEventDispatcher
         var concrete = value.GetType();
         var entries = catalog.Match(concrete);
         Validate(entries, concrete);
-        if (concrete.IsDefined(typeof(AfterCommitAttribute), true) && DatabaseTransaction.Current is { } transaction)
+        if (concrete.IsDefined(typeof(AfterCommitAttribute), true) && AmbientTransaction.Current is { } transaction)
         {
             transaction.AfterCommit(token => DeliverAllAsync(entries, value, token));
             return Task.CompletedTask;
@@ -81,7 +81,7 @@ public sealed class EventDispatcher : IEventDispatcher
     {
         if (entry.Queued)
             return EnqueueAsync(entry, value, cancellationToken);
-        if (entry.AfterCommit && DatabaseTransaction.Current is { } transaction)
+        if (entry.AfterCommit && AmbientTransaction.Current is { } transaction)
         {
             transaction.AfterCommit(token => InvokeAsync(entry, value, token));
             return Task.CompletedTask;
