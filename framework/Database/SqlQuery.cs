@@ -1,4 +1,5 @@
 using Larasharp.Framework.Database.Contracts;
+using System.Data;
 using System.Text;
 
 namespace Larasharp.Framework.Database;
@@ -42,6 +43,37 @@ public sealed class SqlQuery
     }
 
     public static SqlQuery Parameter(object? value) => new([Part.Parameter(value)]);
+
+    public static SqlQuery Parameter(object? value, DbType? dbType, string? dataTypeName = null) =>
+        new([Part.Parameter(new SqlParameter(value, dbType, dataTypeName))]);
+
+    public static SqlQuery Jsonb(string? json) =>
+        Parameter(json, dbType: null, dataTypeName: "jsonb");
+
+    public static SqlQuery In<T>(IEnumerable<T> values)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+        var items = values.Select(value => Parameter(value)).ToArray();
+        if (items.Length == 0)
+            throw new ArgumentException("IN list cannot be empty. Use WhereIn for optional lists.", nameof(values));
+        return Raw("(").Append(Join(", ", items)).AppendRaw(")");
+    }
+
+    public static SqlQuery WhereIn<T>(SqlQuery expression, IEnumerable<T> values)
+    {
+        ArgumentNullException.ThrowIfNull(expression);
+        ArgumentNullException.ThrowIfNull(values);
+        if (expression.IsEmpty)
+            throw new ArgumentException("Expression cannot be empty.", nameof(expression));
+        var items = values.Select(value => Parameter(value)).ToArray();
+        return items.Length == 0
+            ? Raw("1 = 0")
+            : expression.AppendRaw(" in (").Append(Join(", ", items)).AppendRaw(")");
+    }
+
+    public static SqlQuery WhereAnd(IEnumerable<SqlQuery> conditions) => Join(" and ", conditions);
+
+    public static SqlQuery Set(IEnumerable<SqlQuery> assignments) => Join(", ", assignments);
 
     public static SqlQuery Join(string separator, IEnumerable<SqlQuery> fragments)
     {

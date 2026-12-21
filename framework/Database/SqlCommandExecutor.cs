@@ -1,6 +1,9 @@
 using Larasharp.Framework.Database.Contracts;
+using Npgsql;
 using System.Data.Common;
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 
 namespace Larasharp.Framework.Database;
 
@@ -21,6 +24,20 @@ internal static class SqlCommandExecutor
         return command;
     }
 
+    internal static void ApplyParameterValue(DbParameter parameter, object? value)
+    {
+        if (value is SqlParameter typed)
+        {
+            parameter.Value = typed.Value ?? DBNull.Value;
+            if (typed.DbType is { } dbType)
+                parameter.DbType = dbType;
+            if (!string.IsNullOrWhiteSpace(typed.DataTypeName) && parameter is NpgsqlParameter npgsql)
+                npgsql.DataTypeName = typed.DataTypeName;
+            return;
+        }
+        parameter.Value = value ?? DBNull.Value;
+    }
+
     internal static void BindPositional(IDatabaseDriver driver, DbCommand command, IReadOnlyList<object?> parameters)
     {
         for (var i = 0; i < parameters.Count; i++)
@@ -37,39 +54,74 @@ internal static class SqlCommandExecutor
         {
             var parameter = command.CreateParameter();
             parameter.ParameterName = paramName;
-            parameter.Value = value ?? DBNull.Value;
+            ApplyParameterValue(parameter, value);
             command.Parameters.Add(parameter);
         }
     }
 
-    internal static async Task<IReadOnlyList<T>> ReadAllAsync<T>(
-        DbCommand command,
-        Func<DbDataReader, T> map,
-        CancellationToken cancellationToken)
+    internal static async Task<T?> ReadScalarAsync<T>(DbCommand command, CancellationToken cancellationToken)
+    {
+        var value = await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
+        return value is null or DBNull ? default : (T)value;
+    }
+
+    internal static async Task<IReadOnlyList<T>> ReadRowsAsync<T>(DbDataReader reader, Func<DbDataReader, T> map, CancellationToken cancellationToken)
     {
         var rows = new List<T>();
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            rows.Add(map(reader));
+        return rows;
+    }
+
+    internal static async Task<T> ReadFirstAsync<T>(DbDataReader reader, Func<DbDataReader, T> map, CancellationToken cancellationToken)
+    {
+        if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            throw new InvalidOperationException("Query returned no rows.");
+        return map(reader);
+    }
+
+    internal static async Task<T?> ReadFirstOrDefaultAsync<T>(DbDataReader reader, Func<DbDataReader, T> map, CancellationToken cancellationToken) =>
+        await reader.ReadAsync(cancellationToken).ConfigureAwait(false) ? map(reader) : default;
+
+    internal static async Task<T> ReadSingleAsync<T>(DbDataReader reader, Func<DbDataReader, T> map, CancellationToken cancellationToken)
+    {
+        if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            throw new InvalidOperationException("Query returned no rows.");
+        var value = map(reader);
+        if (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            throw new InvalidOperationException("Query returned more than one row.");
+        return value;
+    }
+
+    internal static async Task<T?> ReadSingleOrDefaultAsync<T>(DbDataReader reader, Func<DbDataReader, T> map, CancellationToken cancellationToken)
+    {
+        if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            return default;
+        var value = map(reader);
+        if (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            throw new InvalidOperationException("Query returned more than one row.");
+        return value;
+    }
+
+    internal static async Task<T> ExecuteReaderAsync<T>(
+        DbCommand command,
+        Func<DbDataReader, Task<T>> read,
+        CancellationToken cancellationToken)
+    {
         var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         await using (reader.ConfigureAwait(false))
-        {
-            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
-                rows.Add(map(reader));
-        }
-        return rows;
+            return await read(reader).ConfigureAwait(false);
     }
 
     [SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities",
         Justification = "Batch SQL statements are rendered from parameterized SqlQuery instances.")]
-    internal static async Task<int[]> ExecuteBatchAsync(
+    internal static DbBatch CreateBatch(
         IDatabaseDriver driver,
         DbConnection connection,
         DbTransaction? transaction,
-        (string Sql, IReadOnlyList<object?> Parameters)[] rendered,
-        CancellationToken cancellationToken)
+        (string Sql, IReadOnlyList<object?> Parameters)[] rendered)
     {
-        var results = new int[rendered.Length];
-        if (!connection.CanCreateBatch)
-            return await ExecuteSequentialAsync(driver, connection, transaction, rendered, results, cancellationToken).ConfigureAwait(false);
-        using var batch = connection.CreateBatch();
+        var batch = connection.CreateBatch();
         batch.Transaction = transaction;
         foreach (var (sql, parameters) in rendered)
         {
@@ -83,10 +135,38 @@ internal static class SqlCommandExecutor
             }
             batch.BatchCommands.Add(command);
         }
+        return batch;
+    }
+
+    internal static async Task<int[]> ExecuteBatchAsync(
+        IDatabaseDriver driver,
+        DbConnection connection,
+        DbTransaction? transaction,
+        (string Sql, IReadOnlyList<object?> Parameters)[] rendered,
+        CancellationToken cancellationToken)
+    {
+        var results = new int[rendered.Length];
+        if (!connection.CanCreateBatch)
+            return await ExecuteSequentialAsync(driver, connection, transaction, rendered, results, cancellationToken).ConfigureAwait(false);
+        using var batch = CreateBatch(driver, connection, transaction, rendered);
         await batch.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         for (var i = 0; i < rendered.Length; i++)
             results[i] = batch.BatchCommands[i].RecordsAffected;
         return results;
+    }
+
+    internal static async Task<T> QueryBatchAsync<T>(
+        IDatabaseDriver driver,
+        DbConnection connection,
+        DbTransaction? transaction,
+        (string Sql, IReadOnlyList<object?> Parameters)[] rendered,
+        Func<SqlGridReader, CancellationToken, Task<T>> read,
+        CancellationToken cancellationToken)
+    {
+        using var batch = CreateBatch(driver, connection, transaction, rendered);
+        var reader = await batch.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        await using (reader.ConfigureAwait(false))
+            return await read(new SqlGridReader(reader), cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task<int[]> ExecuteSequentialAsync(
@@ -106,27 +186,51 @@ internal static class SqlCommandExecutor
         return results;
     }
 
-    internal static async Task<IReadOnlyList<T>> ReadRowsAsync<T>(DbDataReader reader, Func<DbDataReader, T> map, CancellationToken cancellationToken)
-    {
-        var rows = new List<T>();
-        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
-            rows.Add(map(reader));
-        return rows;
-    }
-
-    internal static async Task<(DbConnection?, DbCommand, DbDataReader)> OpenStreamAsync(
-        IDatabaseDriver driver,
+    internal static async IAsyncEnumerable<T> StreamAsync<T>(
         DatabaseTransaction? active,
         DbDataSource source,
         string sql,
-        IReadOnlyList<object?> parameters,
+        int parameterCount,
+        Action<DbCommand> bind,
+        Func<DbDataReader, T> map,
+        Action<string, int, long, Exception?> notify,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        var started = Stopwatch.GetTimestamp();
+        Exception? failure = null;
+        DbConnection? owned = null;
+        DbCommand? command = null;
+        DbDataReader? reader = null;
+        try
+        {
+            (owned, command, reader) = await CaptureAsync(
+                () => OpenStreamAsync(active, source, sql, bind, cancellationToken),
+                exception => failure = exception).ConfigureAwait(false);
+            while (await CaptureAsync(() => reader.ReadAsync(cancellationToken), exception => failure = exception).ConfigureAwait(false))
+                yield return Capture(() => map(reader), exception => failure = exception);
+        }
+        finally
+        {
+            if (reader is not null)
+                await reader.DisposeAsync().ConfigureAwait(false);
+            command?.Dispose();
+            if (owned is not null)
+                await owned.DisposeAsync().ConfigureAwait(false);
+            notify(sql, parameterCount, started, failure);
+        }
+    }
+
+    internal static async Task<(DbConnection?, DbCommand, DbDataReader)> OpenStreamAsync(
+        DatabaseTransaction? active,
+        DbDataSource source,
+        string sql,
+        Action<DbCommand> bind,
         CancellationToken cancellationToken)
     {
         var opened = active is null ? await source.OpenConnectionAsync(cancellationToken).ConfigureAwait(false) : null;
         try
         {
-            var command = CreateCommand(active?.Connection ?? opened!, active?.Transaction, sql,
-                cmd => BindPositional(driver, cmd, parameters));
+            var command = CreateCommand(active?.Connection ?? opened!, active?.Transaction, sql, bind);
             try
             {
                 var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);

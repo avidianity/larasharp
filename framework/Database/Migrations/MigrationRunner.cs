@@ -78,7 +78,8 @@ public sealed class MigrationRunner
             return await PretendRefreshAsync(cancellationToken).ConfigureAwait(false);
         var reset = await ResetAsync(resolved, cancellationToken).ConfigureAwait(false);
         var migrated = await MigrateAsync(resolved, cancellationToken).ConfigureAwait(false);
-        return string.IsNullOrEmpty(reset) ? migrated : reset + Environment.NewLine + migrated;
+        var output = string.IsNullOrEmpty(reset) ? migrated : reset + Environment.NewLine + migrated;
+        return await AppendSeedAsync(output, resolved, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<string> FreshAsync(MigrationOptions? options = null, CancellationToken cancellationToken = default)
@@ -87,7 +88,8 @@ public sealed class MigrationRunner
         if (resolved.Pretend)
             return FormatPretendMigrate(LoadFiles());
         await WipeAsync(cancellationToken).ConfigureAwait(false);
-        return await MigrateAsync(resolved, cancellationToken).ConfigureAwait(false);
+        var migrated = await MigrateAsync(resolved, cancellationToken).ConfigureAwait(false);
+        return await AppendSeedAsync(migrated, resolved, cancellationToken).ConfigureAwait(false);
     }
 
     public Task<string> WipeAsync(CancellationToken cancellationToken = default) =>
@@ -271,7 +273,17 @@ public sealed class MigrationRunner
     }
 
     private MigrationFile[] LoadFiles() =>
-        Directory.GetFiles(migrationsFolder, "*.sql").Order(StringComparer.Ordinal).Select(MigrationFile.Load).ToArray();
+        Directory.Exists(migrationsFolder)
+            ? Directory.GetFiles(migrationsFolder, "*.sql").Order(StringComparer.Ordinal).Select(MigrationFile.Load).ToArray()
+            : [];
+
+    private async Task<string> AppendSeedAsync(string output, MigrationOptions options, CancellationToken cancellationToken)
+    {
+        if (!options.Seed)
+            return output;
+        var seeded = await SeedAsync(options, cancellationToken).ConfigureAwait(false);
+        return string.IsNullOrEmpty(output) ? seeded : output + Environment.NewLine + seeded;
+    }
 
     private static MigrationFile[] SelectRollbackTargets(MigrationFile[] files, IReadOnlyList<AppliedMigration> applied, int? step, bool resetAll)
     {

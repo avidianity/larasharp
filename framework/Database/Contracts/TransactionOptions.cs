@@ -6,7 +6,8 @@ namespace Larasharp.Framework.Database.Contracts;
 public sealed record TransactionOptions(
     IsolationLevel? IsolationLevel = null,
     int Attempts = 1,
-    TimeSpan? RetryDelay = null)
+    TimeSpan? RetryDelay = null,
+    TimeProvider? Time = null)
 {
     public static TransactionOptions Default { get; } = new();
 

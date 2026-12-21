@@ -7,7 +7,9 @@ public sealed record MigrationOptions(
     bool RequireHistoryTriggers = true,
     bool Force = false,
     bool IncludeDown = false,
-    string? SeederClass = null)
+    string? SeederClass = null,
+    bool Seed = false,
+    bool ProhibitDestructive = false)
 {
     public static MigrationOptions Default { get; } = new();
 

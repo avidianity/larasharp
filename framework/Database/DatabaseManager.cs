@@ -14,6 +14,7 @@ public sealed class DatabaseManager : IDatabaseManager
     private readonly ConcurrentDictionary<string, DatabaseConnectionOptions> configurations = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, Lazy<DatabaseConnection>> connections = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<Guid, Action<QueryExecuted>> listeners = new();
+    private int destructiveProhibited;
     private int disposed;
 
     public DatabaseManager(
@@ -41,6 +42,11 @@ public sealed class DatabaseManager : IDatabaseManager
         this.directory = directory;
         configurations[defaultOptions.Name] = defaultOptions;
     }
+
+    public bool DestructiveCommandsProhibited => Volatile.Read(ref destructiveProhibited) != 0;
+
+    public void ProhibitDestructiveCommands(bool prohibit = true) =>
+        Volatile.Write(ref destructiveProhibited, prohibit ? 1 : 0);
 
     public void AddConnection(DatabaseConnectionOptions options)
     {

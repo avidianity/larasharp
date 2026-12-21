@@ -1,6 +1,6 @@
 # Database
 
-`Larasharp.Database` is a reflection-free, Native-AOT-friendly database layer built on `System.Data.Common` (`DbDataSource`, `DbConnection`, `DbTransaction`, `DbBatch`, `DbDataReader`).
+`Larasharp.Database` is a reflection-free, Native-AOT-friendly raw SQL database layer built on `System.Data.Common` (`DbDataSource`, `DbConnection`, `DbTransaction`, `DbBatch`, `DbDataReader`).
 PostgreSQL 19 (`Npgsql`) ships built-in under the `"pgsql"` driver.
 Future drivers (SQLite, MySQL, SQL Server) implement `IDatabaseDriver` and `IDatabaseMigrationDialect` and register through `services.AddDatabaseDriver<TDriver>("name")`.
 
@@ -20,39 +20,52 @@ Optional settings:
 Run migrations as the schema owner and run the application under a least-privilege runtime role.
 Grant the runtime role `INSERT` on `security_audit` and no write privileges on `history` or `migrations`.
 
-## Queries, streaming, batching, and transactions
+## Queries, compile-time row mapping, and composition
 
-Resolve `IDatabaseConnection` (default connection) or `IDatabaseManager` (named connections and query listeners).
+Resolve `IDatabaseConnection` (default connection) or `IDatabaseManager` (named connections, destructive command guards, and query listeners).
 Use interpolated `SqlQuery` strings so every interpolated value becomes a positional parameter (`$1, $2` on PostgreSQL, `@p0, @p1` on named-parameter drivers) and SQL injection is impossible by construction.
 
-```csharp
-var table = SqlQuery.Identifier("users");
-var filter = SqlQuery.From($"org_id = {orgId}");
-if (activeOnly)
-    filter = filter.Append($" and active = {true}");
+Annotate `partial` DTOs with `[SqlRow]` so `Larasharp.Database.Generators` emits a reflection-free `ISqlRow<T>` mapper and column metadata at compile time.
+Property and parameter names map to `snake_case` columns by default, or use `[SqlColumn("name")]` to override a column name.
 
-var users = await db.QueryAsync(
-    $"select id, email from {table} where {filter} order by id",
-    static r => new UserRow(r.GetGuid(0), r.GetString(1)),
+```csharp
+[SqlRow]
+public sealed partial record UserRow(Guid Id, string Email, [SqlColumn("bio_text")] string? Bio);
+
+var where = SqlQuery.WhereAnd([
+    SqlQuery.WhereIn(SqlQuery.Identifier("org_id"), orgIds),
+    activeOnly ? SqlQuery.From($"active = {true}") : SqlQuery.Empty,
+]);
+
+var users = await db.QueryAsync<UserRow>(
+    $"select id, email, bio_text from users where {where} order by id",
     cancellationToken);
 ```
 
+For manual mapping without `[SqlRow]`, use `DbDataReaderExtensions`: `reader.Get<T>(ordinalOrName)`, `reader.GetNullable<T>(ordinalOrName)` for value types, and `reader.GetOrNull<T>(ordinalOrName)` for reference types.
+For PostgreSQL `jsonb` parameters without explicit casts, pass `SqlQuery.Jsonb(json)`.
+
 Available operations on `IDatabaseConnection`:
 
-- `ExecuteAsync`, `ScalarAsync<T>`, `QueryAsync<T>`, `QueryFirstOrDefaultAsync<T>`, `QuerySingleAsync<T>`
+- `ExecuteAsync`, `ScalarAsync<T>`, `ExistsAsync`
+- `QueryAsync<T>`, `QueryFirstAsync<T>`, `QueryFirstOrDefaultAsync<T>`, `QuerySingleAsync<T>`, `QuerySingleOrDefaultAsync<T>`
+- `QueryMultipleAsync<T>` with `SqlGridReader` (`ReadAsync`, `ReadFirstOrDefaultAsync`, `ReadSingleAsync`, `ReadScalarAsync`) for multi-result-set queries in a single round-trip
 - `StreamAsync<T>` (`IAsyncEnumerable<T>` for large result sets)
 - `ExecuteBatchAsync` (uses `DbBatch` pipelining when supported by the driver)
-- `ExecuteFileAsync` and `QueryFileAsync<T>` (cached named `.sql` files from `database/queries` with embedded fallbacks)
-- `TransactionAsync` with `TransactionOptions(IsolationLevel, Attempts, RetryDelay)` for automatic retries on transient failures (PostgreSQL `40P01` deadlock and `40001` serialization failure)
+- `ExecuteFileAsync`, `ScalarFileAsync<T>`, `QueryFileAsync<T>`, `QueryFileFirstOrDefaultAsync<T>`, `QueryFileSingleAsync<T>`, and `StreamFileAsync<T>` for cached named `.sql` files from `database/queries`
+- `OnWrite()` to route read-returning statements such as `INSERT ... RETURNING` or `SELECT ... FOR UPDATE` to `WriteSource` and pin sticky reads
+- `TransactionAsync` with `TransactionOptions(IsolationLevel, Attempts, RetryDelay, Time)` for automatic retries on transient failures (PostgreSQL `40P01` deadlock and `40001` serialization failure)
 - `WithContextAsync(new DatabaseSessionContext(actor, requestId), ...)` for audit and history triggers
 - `WithRawConnectionAsync` as a zero-overhead escape hatch that still joins ambient `DatabaseTransaction` scopes
 
-Nested `TransactionAsync` and `WithContextAsync` calls on the same data source share one transaction via savepoints, isolate nested `AfterCommit` and `AfterRollback` callbacks, and restore the outer session context on return.
+Nested `TransactionAsync` and `WithContextAsync` calls on the same data source share one transaction via savepoints, isolate nested `AfterCommit` and `AfterRollback` callbacks, reject mismatched `IsolationLevel` or `Attempts` overrides, and restore the outer session context on return.
 
-## Static SQL type safety with `sqlc`
+## Static SQL type safety with `SqlSchemaVerifier` and `sqlc`
 
-For compile-time schema verification of raw `.sql` queries against your SQL migrations, pair `Larasharp.Database` with `sqlc` and `sqlc-gen-csharp` (`Npgsql` driver).
-Run generated query classes through `WithRawConnectionAsync` so they participate in ambient transactions, `AfterCommit` hooks, and audit context:
+In tests (`Larasharp.Testing`), call `SqlSchemaVerifier.VerifyAsync<TRow>(db, query)` or `SqlSchemaVerifier.VerifyFileAsync<TRow>(db, "query_name")` to run PostgreSQL `Parse` + `Describe` (`CommandBehavior.SchemaOnly`) against a migrated database without executing rows.
+It checks column names, CLR types, and catches nullable database columns mapped to non-nullable C# properties.
+
+For strict build-time SQL-to-C# code generation against your migrations, pair `Larasharp.Database` with `sqlc` and `sqlc-gen-csharp` (`Npgsql` driver) through `WithRawConnectionAsync`:
 
 ```csharp
 var invoice = await db.WithRawConnectionAsync(async (conn, tx, ct) =>
@@ -64,20 +77,21 @@ var invoice = await db.WithRawConnectionAsync(async (conn, tx, ct) =>
 
 ## Migrations and seeding
 
-Call `MigrationRunner` directly or `MigrationCommand.RunAsync(args, connectionString, environment, directory, options, cancellationToken)`:
+Call `MigrationRunner` directly or run CLI commands:
 
-- `make:migration add_example [--down]` creates a UTC timestamped SQL file (with optional `-- +migrate Up` / `-- +migrate Down` skeleton).
+- `make:migration <name> [--down]` creates a UTC timestamped SQL file (with optional `-- +migrate Up` / `-- +migrate Down` skeleton).
 - `migrate:status` lists applied batch numbers and pending files.
-- `migrate [--pretend] [--no-history-check]` runs pending migrations under an advisory lock and checks SHA-256 drift.
-- `migrate:rollback [--step=N] [--pretend]` rolls back the latest batch (or `N` migrations) using `-- +migrate Down`.
+- `migrate [--pretend] [--no-history-check] [--force]` runs pending migrations under an advisory lock and checks SHA-256 drift.
+- `migrate:rollback [--step=N] [--pretend] [--force]` rolls back the latest batch (or `N` migrations) using `-- +migrate Down`.
 - `migrate:reset [--pretend] [--force]` rolls back all applied migrations.
-- `migrate:refresh [--pretend] [--force]` resets and re-runs all migrations.
-- `migrate:fresh [--force]` wipes schemas and re-runs all migrations.
+- `migrate:refresh [--pretend] [--force] [--seed] [--class=SeederName]` resets, re-runs all migrations, and optionally seeds.
+- `migrate:fresh [--pretend] [--force] [--seed] [--class=SeederName]` wipes schemas, re-runs all migrations, and optionally seeds.
 - `db:wipe [--force]` drops application schemas.
-- `db:seed [--class=SeederName] [--force]` runs a registered `ISeeder` or `database/queries/seed.sql`.
+- `db:seed [--class=SeederName] [--force]` runs a discovered `ISeeder` or `database/queries/seed.sql`.
 
 Add `-- +migrate NoTransaction` to any migration file that executes non-transactional PostgreSQL DDL such as `CREATE INDEX CONCURRENTLY` or `ALTER TYPE ... ADD VALUE`.
 Destructive commands require `local` or `testing` unless `--force` is passed.
+Call `IDatabaseManager.ProhibitDestructiveCommands()` or pass `MigrationOptions(ProhibitDestructive: true)` to block `migrate:fresh`, `migrate:refresh`, `migrate:reset`, and `db:wipe` even when `--force` is supplied.
 Never edit, reorder, or remove applied migration files.
 
 ## Observability and testing
@@ -88,7 +102,7 @@ Subscribe to `IDatabaseManager.Listen(Action<QueryExecuted>)` or `WhenQueryingFo
 In tests (`Larasharp.Testing`):
 
 - `DatabaseQueryRecorder` records executed queries and provides `AssertQueryCount`, `AssertNoQueries`, `AssertNoFailures`, `AssertExecuted`, and `AssertNotExecuted`.
-- `SqlSchemaVerifier.VerifyAsync(connection, query, expectedColumns)` runs `CommandBehavior.SchemaOnly` (`Parse` + `Describe`) against a migrated test database to verify column names and CLR types without executing rows.
+- `SqlSchemaVerifier.VerifyAsync<TRow>` and `SqlSchemaVerifier.VerifyFileAsync<TRow>` verify queries and `.sql` files against a migrated database schema without executing rows.
 
 Set `TEST_DATABASE_URL` to a disposable PostgreSQL 19 maintenance database (`CREATEDB` privilege) to run integration tests.
 Each test migrates an isolated template, clones it, and drops both databases afterward.

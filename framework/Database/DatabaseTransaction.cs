@@ -57,6 +57,8 @@ public sealed class DatabaseTransaction : ITransactionContext
         resolved.Validate();
         if (Current is { } outer && ReferenceEquals(outer.DataSource, dataSource))
         {
+            if (resolved.IsolationLevel is not null || resolved.Attempts > 1)
+                throw new InvalidOperationException("Nested transactions cannot override isolation level or retry attempts.");
             await outer.NestedAsync(work, cancellationToken).ConfigureAwait(false);
             return;
         }
@@ -192,7 +194,7 @@ public sealed class DatabaseTransaction : ITransactionContext
             catch (Exception exception) when (attempt < options.Attempts && isTransient is not null && isTransient(exception))
             {
                 if (options.RetryDelay is { } delay && delay > TimeSpan.Zero)
-                    await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
+                    await Task.Delay(delay, options.Time ?? TimeProvider.System, cancellationToken).ConfigureAwait(false);
             }
         }
     }

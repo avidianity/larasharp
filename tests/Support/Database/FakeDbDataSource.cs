@@ -12,6 +12,7 @@ internal sealed class FakeDbDataSource(string label, bool canCreateBatch = true)
     public List<string> ExecutedSql { get; } = [];
     public List<IReadOnlyList<object?>> ExecutedParameters { get; } = [];
     public Func<string, IReadOnlyList<object?>>? RowsProvider { get; set; }
+    public Func<string, DbDataReader>? ReaderProvider { get; set; }
     public Func<string, object?>? ScalarProvider { get; set; }
     public Func<string, Exception?>? FailureProvider { get; set; }
     public bool SupportsSavepoints { get; set; } = true;
@@ -161,6 +162,8 @@ internal sealed class FakeDbDataSource(string label, bool canCreateBatch = true)
         protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior)
         {
             Record();
+            if (source.ReaderProvider?.Invoke(CommandText) is { } custom)
+                return custom;
             var rows = source.RowsProvider?.Invoke(CommandText) ?? [];
             return new FakeReader(rows);
         }
@@ -214,8 +217,17 @@ internal sealed class FakeDbDataSource(string label, bool canCreateBatch = true)
         public override Task<int> ExecuteNonQueryAsync(CancellationToken cancellationToken = default) => Task.FromResult(ExecuteNonQuery());
         public override object? ExecuteScalar() => throw new NotSupportedException();
         public override Task<object?> ExecuteScalarAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior) => throw new NotSupportedException();
-        protected override Task<DbDataReader> ExecuteDbDataReaderAsync(CommandBehavior behavior, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior)
+        {
+            var summary = string.Join(";\n", commands.Cast<FakeBatchCommand>().Select(c => c.CommandText));
+            source.ExecutedSql.Add(summary);
+            if (source.FailureProvider?.Invoke(summary) is { } failure)
+                throw failure;
+            if (source.ReaderProvider?.Invoke(summary) is { } reader)
+                return reader;
+            return new FakeReader([]);
+        }
+        protected override Task<DbDataReader> ExecuteDbDataReaderAsync(CommandBehavior behavior, CancellationToken cancellationToken = default) => Task.FromResult(ExecuteDbDataReader(behavior));
     }
 
     private sealed class FakeBatchCommand : DbBatchCommand

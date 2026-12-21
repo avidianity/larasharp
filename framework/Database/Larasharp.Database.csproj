@@ -9,7 +9,9 @@
     <ProjectReference Include="../Configuration/Larasharp.Configuration.csproj" />
     <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
     <ProjectReference Include="../Support/Larasharp.Support.csproj" />
+    <ProjectReference Include="../Database.Generators/Larasharp.Database.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
     <PackageReference Include="Npgsql" />
+    <None Include="../Database.Generators/bin/$(Configuration)/netstandard2.0/Larasharp.Database.Generators.dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
     <InternalsVisibleTo Include="Larasharp.Queue" />
     <InternalsVisibleTo Include="Larasharp.Events" />
     <InternalsVisibleTo Include="Larasharp.Testing" />

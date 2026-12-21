@@ -35,7 +35,7 @@ public sealed class PostgresDatabaseDriver : IDatabaseDriver
         ArgumentNullException.ThrowIfNull(parameter);
         if (index < 0)
             throw new ArgumentOutOfRangeException(nameof(index), "Parameter index cannot be negative.");
-        parameter.Value = value ?? DBNull.Value;
+        SqlCommandExecutor.ApplyParameterValue(parameter, value);
     }
 
     public string QuoteIdentifier(string identifier)

@@ -2,15 +2,15 @@ using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Foundation;
 using System.Data.Common;
 using System.Diagnostics;
-using System.Runtime.CompilerServices;
 
 namespace Larasharp.Framework.Database;
 
 /// <summary>Driver-agnostic database connection supporting read/write routing, ambient transactions, and query hooks.</summary>
 public sealed class DatabaseConnection : IDatabaseConnection
 {
-    private readonly AsyncLocal<bool> stickyWritten = new();
+    private readonly AsyncLocal<bool> stickyWritten;
     private readonly bool sticky;
+    private readonly bool forceWrite;
     private readonly bool ownsSources;
     private readonly string queriesDirectory;
     private readonly Action<QueryExecuted>? observer;
@@ -33,16 +33,33 @@ public sealed class DatabaseConnection : IDatabaseConnection
         Driver = driver;
         WriteSource = writeSource;
         ReadSource = readSource ?? writeSource;
+        stickyWritten = new();
         this.sticky = sticky;
         queriesDirectory = Path.Combine(directory ?? Path.Combine(AppContext.BaseDirectory, "database"), "queries");
         this.observer = observer;
         this.ownsSources = ownsSources;
     }
 
+    private DatabaseConnection(DatabaseConnection parent, bool forceWrite)
+    {
+        Name = parent.Name;
+        Driver = parent.Driver;
+        WriteSource = parent.WriteSource;
+        ReadSource = parent.ReadSource;
+        stickyWritten = parent.stickyWritten;
+        sticky = parent.sticky;
+        this.forceWrite = forceWrite;
+        queriesDirectory = parent.queriesDirectory;
+        observer = parent.observer;
+        ownsSources = false;
+    }
+
     public string Name { get; }
     public IDatabaseDriver Driver { get; }
     public DbDataSource WriteSource { get; }
     public DbDataSource ReadSource { get; }
+
+    public IDatabaseConnection OnWrite() => forceWrite ? this : new DatabaseConnection(this, forceWrite: true);
 
     public Task<int> ExecuteAsync(SqlQuery query, CancellationToken cancellationToken = default)
     {
@@ -56,14 +73,15 @@ public sealed class DatabaseConnection : IDatabaseConnection
     public Task<T?> ScalarAsync<T>(SqlQuery query, CancellationToken cancellationToken = default)
     {
         var (sql, parameters) = RenderNonEmpty(query);
-        return RunCommandAsync(sql, parameters.Count, useReadReplica: true,
+        if (forceWrite)
+            MarkWrite();
+        return RunCommandAsync(sql, parameters.Count, useReadReplica: !forceWrite,
             command => SqlCommandExecutor.BindPositional(Driver, command, parameters),
-            async command =>
-            {
-                var value = await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
-                return value is null or DBNull ? default : (T)value;
-            }, cancellationToken);
+            command => SqlCommandExecutor.ReadScalarAsync<T>(command, cancellationToken), cancellationToken);
     }
+
+    public Task<bool> ExistsAsync(SqlQuery query, CancellationToken cancellationToken = default) =>
+        RunReadAsync(query, reader => reader.ReadAsync(cancellationToken), cancellationToken);
 
     public Task<IReadOnlyList<T>> QueryAsync<T>(SqlQuery query, Func<DbDataReader, T> map, CancellationToken cancellationToken = default)
     {
@@ -71,56 +89,60 @@ public sealed class DatabaseConnection : IDatabaseConnection
         return RunReadAsync(query, reader => SqlCommandExecutor.ReadRowsAsync(reader, map, cancellationToken), cancellationToken);
     }
 
+    public Task<T> QueryFirstAsync<T>(SqlQuery query, Func<DbDataReader, T> map, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(map);
+        return RunReadAsync(query, reader => SqlCommandExecutor.ReadFirstAsync(reader, map, cancellationToken), cancellationToken);
+    }
+
     public Task<T?> QueryFirstOrDefaultAsync<T>(SqlQuery query, Func<DbDataReader, T> map, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(map);
-        return RunReadAsync(query, async reader =>
-            await reader.ReadAsync(cancellationToken).ConfigureAwait(false) ? map(reader) : default, cancellationToken);
+        return RunReadAsync(query, reader => SqlCommandExecutor.ReadFirstOrDefaultAsync(reader, map, cancellationToken), cancellationToken);
     }
 
     public Task<T> QuerySingleAsync<T>(SqlQuery query, Func<DbDataReader, T> map, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(map);
-        return RunReadAsync(query, async reader =>
-        {
-            if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
-                throw new InvalidOperationException("Query returned no rows.");
-            var value = map(reader);
-            if (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
-                throw new InvalidOperationException("Query returned more than one row.");
-            return value;
-        }, cancellationToken);
+        return RunReadAsync(query, reader => SqlCommandExecutor.ReadSingleAsync(reader, map, cancellationToken), cancellationToken);
     }
 
-    public async IAsyncEnumerable<T> StreamAsync<T>(
-        SqlQuery query,
-        Func<DbDataReader, T> map,
-        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    public Task<T?> QuerySingleOrDefaultAsync<T>(SqlQuery query, Func<DbDataReader, T> map, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(map);
+        return RunReadAsync(query, reader => SqlCommandExecutor.ReadSingleOrDefaultAsync(reader, map, cancellationToken), cancellationToken);
+    }
+
+    public Task<T> QueryMultipleAsync<T>(SqlQuery query, Func<SqlGridReader, CancellationToken, Task<T>> read, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(read);
+        return RunReadAsync(query, reader => read(new SqlGridReader(reader), cancellationToken), cancellationToken);
+    }
+
+    public Task<T> QueryMultipleAsync<T>(IReadOnlyList<SqlQuery> queries, Func<SqlGridReader, CancellationToken, Task<T>> read, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(queries);
+        ArgumentNullException.ThrowIfNull(read);
+        if (queries.Count == 0)
+            throw new ArgumentException("At least one SQL query is required.", nameof(queries));
+        if (forceWrite)
+            MarkWrite();
+        var rendered = queries.Select(RenderNonEmpty).ToArray();
+        var summarySql = string.Join(";\n", rendered.Select(item => item.Sql));
+        var totalParams = rendered.Sum(item => item.Parameters.Count);
+        return ObserveAsync(summarySql, totalParams, () =>
+            WithRawConnectionCoreAsync((connection, transaction, token) =>
+                SqlCommandExecutor.QueryBatchAsync(Driver, connection, transaction, rendered, read, token),
+                useReadReplica: !forceWrite, cancellationToken));
+    }
+
+    public IAsyncEnumerable<T> StreamAsync<T>(SqlQuery query, Func<DbDataReader, T> map, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(map);
         var (sql, parameters) = RenderNonEmpty(query);
-        var started = Stopwatch.GetTimestamp();
-        Exception? failure = null;
-        DbConnection? owned = null;
-        DbCommand? command = null;
-        DbDataReader? reader = null;
-        try
-        {
-            (owned, command, reader) = await SqlCommandExecutor.CaptureAsync(
-                () => SqlCommandExecutor.OpenStreamAsync(Driver, JoinedTransaction(), SelectSource(useReadReplica: true), sql, parameters, cancellationToken),
-                exception => failure = exception).ConfigureAwait(false);
-            while (await SqlCommandExecutor.CaptureAsync(() => reader.ReadAsync(cancellationToken), exception => failure = exception).ConfigureAwait(false))
-                yield return SqlCommandExecutor.Capture(() => map(reader), exception => failure = exception);
-        }
-        finally
-        {
-            if (reader is not null)
-                await reader.DisposeAsync().ConfigureAwait(false);
-            command?.Dispose();
-            if (owned is not null)
-                await owned.DisposeAsync().ConfigureAwait(false);
-            Notify(sql, parameters.Count, started, failure);
-        }
+        if (forceWrite)
+            MarkWrite();
+        return StreamCoreAsync(sql, parameters.Count, command => SqlCommandExecutor.BindPositional(Driver, command, parameters), map, cancellationToken);
     }
 
     public Task<int[]> ExecuteBatchAsync(IReadOnlyList<SqlQuery> queries, CancellationToken cancellationToken = default)
@@ -129,11 +151,6 @@ public sealed class DatabaseConnection : IDatabaseConnection
         if (queries.Count == 0)
             return Task.FromResult(Array.Empty<int>());
         MarkWrite();
-        return ExecuteBatchCoreAsync(queries, cancellationToken);
-    }
-
-    private Task<int[]> ExecuteBatchCoreAsync(IReadOnlyList<SqlQuery> queries, CancellationToken cancellationToken)
-    {
         var rendered = queries.Select(RenderNonEmpty).ToArray();
         var summarySql = string.Join(";\n", rendered.Select(item => item.Sql));
         var totalParams = rendered.Sum(item => item.Parameters.Count);
@@ -143,24 +160,38 @@ public sealed class DatabaseConnection : IDatabaseConnection
                 useReadReplica: false, cancellationToken));
     }
 
-    public Task<int> ExecuteFileAsync(string name, IReadOnlyList<(string Name, object? Value)>? parameters = null, CancellationToken cancellationToken = default)
-    {
-        var sql = SqlFileCatalog.Read(queriesDirectory, name);
-        var values = parameters ?? [];
-        MarkWrite();
-        return RunCommandAsync(sql, values.Count, useReadReplica: false,
-            command => SqlCommandExecutor.BindNamed(command, values),
-            command => command.ExecuteNonQueryAsync(cancellationToken), cancellationToken);
-    }
+    public Task<int> ExecuteFileAsync(string name, IReadOnlyList<(string Name, object? Value)>? parameters = null, CancellationToken cancellationToken = default) =>
+        RunFileAsync(name, parameters, useReadReplica: false, command => command.ExecuteNonQueryAsync(cancellationToken), cancellationToken);
+
+    public Task<T?> ScalarFileAsync<T>(string name, IReadOnlyList<(string Name, object? Value)>? parameters = null, CancellationToken cancellationToken = default) =>
+        RunFileAsync(name, parameters, useReadReplica: !forceWrite, command => SqlCommandExecutor.ReadScalarAsync<T>(command, cancellationToken), cancellationToken);
 
     public Task<IReadOnlyList<T>> QueryFileAsync<T>(string name, Func<DbDataReader, T> map, IReadOnlyList<(string Name, object? Value)>? parameters = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(map);
+        return RunFileReadAsync(name, parameters, reader => SqlCommandExecutor.ReadRowsAsync(reader, map, cancellationToken), cancellationToken);
+    }
+
+    public Task<T?> QueryFileFirstOrDefaultAsync<T>(string name, Func<DbDataReader, T> map, IReadOnlyList<(string Name, object? Value)>? parameters = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(map);
+        return RunFileReadAsync(name, parameters, reader => SqlCommandExecutor.ReadFirstOrDefaultAsync(reader, map, cancellationToken), cancellationToken);
+    }
+
+    public Task<T> QueryFileSingleAsync<T>(string name, Func<DbDataReader, T> map, IReadOnlyList<(string Name, object? Value)>? parameters = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(map);
+        return RunFileReadAsync(name, parameters, reader => SqlCommandExecutor.ReadSingleAsync(reader, map, cancellationToken), cancellationToken);
+    }
+
+    public IAsyncEnumerable<T> StreamFileAsync<T>(string name, Func<DbDataReader, T> map, IReadOnlyList<(string Name, object? Value)>? parameters = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(map);
         var sql = SqlFileCatalog.Read(queriesDirectory, name);
         var values = parameters ?? [];
-        return RunCommandAsync(sql, values.Count, useReadReplica: true,
-            command => SqlCommandExecutor.BindNamed(command, values),
-            command => SqlCommandExecutor.ReadAllAsync(command, map, cancellationToken), cancellationToken);
+        if (forceWrite)
+            MarkWrite();
+        return StreamCoreAsync(sql, values.Count, command => SqlCommandExecutor.BindNamed(command, values), map, cancellationToken);
     }
 
     public Task TransactionAsync(Func<DatabaseTransaction, Task> work, TransactionOptions? options = null, CancellationToken cancellationToken = default)
@@ -198,21 +229,10 @@ public sealed class DatabaseConnection : IDatabaseConnection
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(work);
-        if (!useReadReplica)
+        var readReplica = useReadReplica && !forceWrite;
+        if (!readReplica)
             MarkWrite();
-        return WithRawConnectionCoreAsync(work, useReadReplica, cancellationToken);
-    }
-
-    private async Task<T> WithRawConnectionCoreAsync<T>(
-        Func<DbConnection, DbTransaction?, CancellationToken, Task<T>> work,
-        bool useReadReplica,
-        CancellationToken cancellationToken)
-    {
-        if (JoinedTransaction() is { } active)
-            return await work(active.Connection, active.Transaction, cancellationToken).ConfigureAwait(false);
-        var connection = await SelectSource(useReadReplica).OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-        await using (connection.ConfigureAwait(false))
-            return await work(connection, null, cancellationToken).ConfigureAwait(false);
+        return WithRawConnectionCoreAsync(work, readReplica, cancellationToken);
     }
 
     public ValueTask DisposeAsync()
@@ -222,32 +242,50 @@ public sealed class DatabaseConnection : IDatabaseConnection
         disposed = true;
         if (!ownsSources)
             return ValueTask.CompletedTask;
-        IAsyncDisposable[] sources = ReferenceEquals(ReadSource, WriteSource)
-            ? [WriteSource]
-            : [WriteSource, ReadSource];
+        IAsyncDisposable[] sources = ReferenceEquals(ReadSource, WriteSource) ? [WriteSource] : [WriteSource, ReadSource];
         return DriverLifecycle.DisposeAllAsync(sources);
     }
+
+    private IAsyncEnumerable<T> StreamCoreAsync<T>(
+        string sql,
+        int parameterCount,
+        Action<DbCommand> bind,
+        Func<DbDataReader, T> map,
+        CancellationToken cancellationToken) =>
+        SqlCommandExecutor.StreamAsync(JoinedTransaction(), SelectSource(useReadReplica: !forceWrite), sql, parameterCount, bind, map, Notify, cancellationToken);
 
     private Task<T> RunReadAsync<T>(SqlQuery query, Func<DbDataReader, Task<T>> read, CancellationToken cancellationToken)
     {
         var (sql, parameters) = RenderNonEmpty(query);
-        return RunCommandAsync(sql, parameters.Count, useReadReplica: true,
+        if (forceWrite)
+            MarkWrite();
+        return RunCommandAsync(sql, parameters.Count, useReadReplica: !forceWrite,
             command => SqlCommandExecutor.BindPositional(Driver, command, parameters),
-            async command =>
-            {
-                var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
-                await using (reader.ConfigureAwait(false))
-                    return await read(reader).ConfigureAwait(false);
-            }, cancellationToken);
+            command => SqlCommandExecutor.ExecuteReaderAsync(command, read, cancellationToken), cancellationToken);
     }
 
-    private Task<T> RunCommandAsync<T>(
-        string sql,
-        int parameterCount,
-        bool useReadReplica,
-        Action<DbCommand> bind,
-        Func<DbCommand, Task<T>> execute,
-        CancellationToken cancellationToken) =>
+    private Task<T> RunFileReadAsync<T>(string name, IReadOnlyList<(string Name, object? Value)>? parameters, Func<DbDataReader, Task<T>> read, CancellationToken cancellationToken) =>
+        RunFileAsync(name, parameters, useReadReplica: !forceWrite, command => SqlCommandExecutor.ExecuteReaderAsync(command, read, cancellationToken), cancellationToken);
+
+    private Task<T> RunFileAsync<T>(string name, IReadOnlyList<(string Name, object? Value)>? parameters, bool useReadReplica, Func<DbCommand, Task<T>> execute, CancellationToken cancellationToken)
+    {
+        var sql = SqlFileCatalog.Read(queriesDirectory, name);
+        var values = parameters ?? [];
+        if (!useReadReplica)
+            MarkWrite();
+        return RunCommandAsync(sql, values.Count, useReadReplica, command => SqlCommandExecutor.BindNamed(command, values), execute, cancellationToken);
+    }
+
+    private async Task<T> WithRawConnectionCoreAsync<T>(Func<DbConnection, DbTransaction?, CancellationToken, Task<T>> work, bool useReadReplica, CancellationToken cancellationToken)
+    {
+        if (JoinedTransaction() is { } active)
+            return await work(active.Connection, active.Transaction, cancellationToken).ConfigureAwait(false);
+        var connection = await SelectSource(useReadReplica).OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using (connection.ConfigureAwait(false))
+            return await work(connection, null, cancellationToken).ConfigureAwait(false);
+    }
+
+    private Task<T> RunCommandAsync<T>(string sql, int parameterCount, bool useReadReplica, Action<DbCommand> bind, Func<DbCommand, Task<T>> execute, CancellationToken cancellationToken) =>
         ObserveAsync(sql, parameterCount, () => WithRawConnectionAsync(async (connection, transaction, _) =>
         {
             using var command = SqlCommandExecutor.CreateCommand(connection, transaction, sql, bind);
@@ -280,7 +318,7 @@ public sealed class DatabaseConnection : IDatabaseConnection
     }
 
     private DbDataSource SelectSource(bool useReadReplica) =>
-        useReadReplica && !(sticky && stickyWritten.Value) ? ReadSource : WriteSource;
+        useReadReplica && !forceWrite && !(sticky && stickyWritten.Value) ? ReadSource : WriteSource;
 
     private DatabaseTransaction? JoinedTransaction() =>
         DatabaseTransaction.Current is { } current && ReferenceEquals(current.DataSource, WriteSource) ? current : null;

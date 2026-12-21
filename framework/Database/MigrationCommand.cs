@@ -25,6 +25,10 @@ public static class MigrationCommand
         new[] { "migrate:rollback", "migrate:fresh", "db:wipe", "db:seed", "migrate:reset", "migrate:refresh" }
             .ToFrozenSet(StringComparer.Ordinal);
 
+    private static readonly FrozenSet<string> Prohibitable =
+        new[] { "migrate:fresh", "db:wipe", "migrate:reset", "migrate:refresh" }
+            .ToFrozenSet(StringComparer.Ordinal);
+
     public static Task<string> RunAsync(
         string[] args,
         string connectionString,
@@ -42,6 +46,16 @@ public static class MigrationCommand
         CancellationToken cancellationToken = default) =>
         RunAsync(args, connectionString, environment, directory, options, seeders: null, cancellationToken);
 
+    public static Task<string> RunAsync(
+        string[] args,
+        string connectionString,
+        string? environment,
+        string? directory,
+        MigrationOptions? options,
+        IReadOnlyDictionary<string, ISeeder>? seeders,
+        CancellationToken cancellationToken = default) =>
+        RunAsync(args, connectionString, environment, directory, options, seeders, driver: null, cancellationToken);
+
     public static async Task<string> RunAsync(
         string[] args,
         string connectionString,
@@ -49,6 +63,7 @@ public static class MigrationCommand
         string? directory,
         MigrationOptions? options,
         IReadOnlyDictionary<string, ISeeder>? seeders,
+        IDatabaseDriver? driver,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(args);
@@ -61,10 +76,10 @@ public static class MigrationCommand
         var parsed = ParseOptions(args, options);
         EnsureEnvironmentAllowed(command, environment, parsed);
         directory ??= Path.Combine(AppContext.BaseDirectory, "database");
-        var driver = new PostgresDatabaseDriver();
-        var connOptions = DatabaseConnectionOptions.FromConnectionString("migration", driver.Name, connectionString);
-        var source = driver.CreateDataSource(connOptions, useReadReplica: false);
-        var connection = new DatabaseConnection("migration", driver, source, directory: directory);
+        var resolvedDriver = driver ?? new PostgresDatabaseDriver();
+        var connOptions = DatabaseConnectionOptions.FromConnectionString("migration", resolvedDriver.Name, connectionString);
+        var source = resolvedDriver.CreateDataSource(connOptions, useReadReplica: false);
+        var connection = new DatabaseConnection("migration", resolvedDriver, source, directory: directory);
         await using (connection.ConfigureAwait(false))
             return await handler(new MigrationRunner(connection, directory, seeders), parsed, cancellationToken).ConfigureAwait(false);
     }
@@ -76,6 +91,8 @@ public static class MigrationCommand
 
     private static void EnsureEnvironmentAllowed(string command, string? environment, MigrationOptions options)
     {
+        if (options.ProhibitDestructive && Prohibitable.Contains(command))
+            throw new InvalidOperationException("Destructive database commands are prohibited.");
         if (Destructive.Contains(command) && !options.Force && environment is not ("local" or "testing"))
             throw new InvalidOperationException("Requires local or testing environment.");
     }
@@ -102,6 +119,8 @@ public static class MigrationCommand
             return current with { Pretend = true };
         if (flag == "--force")
             return current with { Force = true };
+        if (flag == "--seed")
+            return current with { Seed = true };
         if (flag == "--no-history-check")
             return current with { RequireHistoryTriggers = false };
         if (flag.StartsWith("--step=", StringComparison.Ordinal)
