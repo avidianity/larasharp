@@ -3,10 +3,11 @@ using System.Globalization;
 
 namespace Larasharp.Framework.Scheduling;
 
-/// <summary>One scheduled job with its frequency and constraints.</summary>
+/// <summary>One scheduled job, callback, or command with its frequency and constraints.</summary>
 public sealed class ScheduledJob
 {
     private static readonly string[] DailyAtFormats = ["HH:mm", "H:mm"];
+    private readonly List<Func<IServiceProvider?, CancellationToken, Task<bool>>> filters = [];
 
     internal ScheduledJob(Job job, DispatchOptions options)
     {
@@ -15,11 +16,21 @@ public sealed class ScheduledJob
         Name = JobRegistry.NameOf(job.GetType());
     }
 
+    internal ScheduledJob(string name, Func<IServiceProvider?, CancellationToken, Task> callback)
+    {
+        Name = name;
+        Callback = callback;
+        Options = new DispatchOptions();
+    }
+
     /// <summary>Gets the cron expression; the default runs every minute.</summary>
     public CronExpression Expression { get; private set; } = CronExpression.Parse("* * * * *");
 
     /// <summary>Gets the name used for locks and listings.</summary>
     public string Name { get; private set; }
+
+    /// <summary>Gets the time zone in which <see cref="Expression"/> is evaluated. Defaults to UTC.</summary>
+    public TimeZoneInfo Zone { get; private set; } = TimeZoneInfo.Utc;
 
     /// <summary>Gets the lock lifetime when overlap prevention is on, or null when off.</summary>
     public TimeSpan? OverlapExpiry { get; private set; }
@@ -27,7 +38,9 @@ public sealed class ScheduledJob
     /// <summary>Gets a value indicating whether only one scheduler may dispatch each due minute.</summary>
     public bool OneServer { get; private set; }
 
-    internal Job Job { get; }
+    internal Job? Job { get; }
+
+    internal Func<IServiceProvider?, CancellationToken, Task>? Callback { get; }
 
     internal DispatchOptions Options { get; }
 
@@ -61,11 +74,11 @@ public sealed class ScheduledJob
     /// <returns>This entry.</returns>
     public ScheduledJob HourlyAt(int minute) => Cron(string.Create(CultureInfo.InvariantCulture, $"{minute} * * * *"));
 
-    /// <summary>Runs at midnight UTC.</summary>
+    /// <summary>Runs at midnight in the entry's time zone.</summary>
     /// <returns>This entry.</returns>
     public ScheduledJob Daily() => Cron("0 0 * * *");
 
-    /// <summary>Runs daily at a UTC time.</summary>
+    /// <summary>Runs daily at a time in the entry's time zone.</summary>
     /// <param name="time">The time as <c>HH:mm</c> or <c>H:mm</c>.</param>
     /// <returns>This entry.</returns>
     public ScheduledJob DailyAt(string time)
@@ -74,20 +87,78 @@ public sealed class ScheduledJob
         return Cron(string.Create(CultureInfo.InvariantCulture, $"{parsed.Minute} {parsed.Hour} * * *"));
     }
 
-    /// <summary>Runs at midnight UTC on Sunday.</summary>
+    /// <summary>Runs at midnight on Sunday in the entry's time zone.</summary>
     /// <returns>This entry.</returns>
     public ScheduledJob Weekly() => Cron("0 0 * * 0");
 
-    /// <summary>Runs at midnight UTC on the first day of each month.</summary>
+    /// <summary>Runs at midnight on the first day of each month in the entry's time zone.</summary>
     /// <returns>This entry.</returns>
     public ScheduledJob Monthly() => Cron("0 0 1 * *");
+
+    /// <summary>Evaluates the schedule in the given IANA or system time zone.</summary>
+    /// <param name="timeZoneId">The time zone identifier, such as <c>America/New_York</c>.</param>
+    /// <returns>This entry.</returns>
+    public ScheduledJob Timezone(string timeZoneId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(timeZoneId);
+        return Timezone(TimeZoneInfo.FindSystemTimeZoneById(timeZoneId));
+    }
+
+    /// <summary>Evaluates the schedule in the given time zone.</summary>
+    /// <param name="timeZone">The time zone.</param>
+    /// <returns>This entry.</returns>
+    public ScheduledJob Timezone(TimeZoneInfo timeZone)
+    {
+        ArgumentNullException.ThrowIfNull(timeZone);
+        Zone = timeZone;
+        return this;
+    }
+
+    /// <summary>Runs the entry only when <paramref name="predicate"/> returns true.</summary>
+    /// <param name="predicate">The guard predicate.</param>
+    /// <returns>This entry.</returns>
+    public ScheduledJob When(Func<bool> predicate)
+    {
+        ArgumentNullException.ThrowIfNull(predicate);
+        return When((_, _) => Task.FromResult(predicate()));
+    }
+
+    /// <summary>Runs the entry only when <paramref name="predicate"/> returns true.</summary>
+    /// <param name="predicate">The async guard predicate.</param>
+    /// <returns>This entry.</returns>
+    public ScheduledJob When(Func<IServiceProvider?, CancellationToken, Task<bool>> predicate)
+    {
+        ArgumentNullException.ThrowIfNull(predicate);
+        filters.Add(predicate);
+        return this;
+    }
+
+    /// <summary>Skips the entry when <paramref name="predicate"/> returns true.</summary>
+    /// <param name="predicate">The skip predicate.</param>
+    /// <returns>This entry.</returns>
+    public ScheduledJob Skip(Func<bool> predicate)
+    {
+        ArgumentNullException.ThrowIfNull(predicate);
+        return Skip((_, _) => Task.FromResult(predicate()));
+    }
+
+    /// <summary>Skips the entry when <paramref name="predicate"/> returns true.</summary>
+    /// <param name="predicate">The async skip predicate.</param>
+    /// <returns>This entry.</returns>
+    public ScheduledJob Skip(Func<IServiceProvider?, CancellationToken, Task<bool>> predicate)
+    {
+        ArgumentNullException.ThrowIfNull(predicate);
+        filters.Add(async (services, token) => !await predicate(services, token).ConfigureAwait(false));
+        return this;
+    }
 
     /// <summary>Sets the name used for locks and listings.</summary>
     /// <param name="name">The name.</param>
     /// <returns>This entry.</returns>
     public ScheduledJob Named(string name)
     {
-        Name = name;
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        Name = name.Trim();
         return this;
     }
 
@@ -108,5 +179,15 @@ public sealed class ScheduledJob
     {
         OneServer = true;
         return this;
+    }
+
+    internal async Task<bool> ShouldRunAsync(IServiceProvider? services, CancellationToken cancellationToken)
+    {
+        foreach (var filter in filters)
+        {
+            if (!await filter(services, cancellationToken).ConfigureAwait(false))
+                return false;
+        }
+        return true;
     }
 }

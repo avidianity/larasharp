@@ -1,5 +1,6 @@
 using Larasharp.Framework.Console.Contracts;
 using Larasharp.Framework.Foundation.Contracts;
+using Larasharp.Framework.Scheduling.Contracts;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using System.Reflection;
 
@@ -15,7 +16,9 @@ public sealed class ConsoleServiceProvider(Assembly application) : IServiceProvi
 
     public void Register(IServiceCollection services)
     {
-        foreach (var type in CommandTypes)
+        var types = CommandTypes.ToArray();
+        foreach (var type in types)
             services.TryAddScoped(type);
+        services.TryAddSingleton<IScheduledCommandRunner>(_ => new ConsoleCommandRunner(types));
     }
 }

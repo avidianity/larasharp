@@ -15,7 +15,7 @@ internal sealed class JobRunner(QueueManager queue)
     {
         var attempt = payload with { Attempts = 1 };
         var job = Resolve(attempt);
-        var context = new JobContext(attempt, connection.Name, Runtime, cancellationToken);
+        var context = new JobContext(attempt, connection.Name, Runtime, cancellationToken, canRelease: false, isFinalAttempt: true);
         try
         {
             await Invoke(job, context).ConfigureAwait(false);
@@ -60,7 +60,13 @@ internal sealed class JobRunner(QueueManager queue)
     {
         var payload = reserved.Payload;
         using var timeout = new CancellationTokenSource(Limit(payload, options), Runtime.Time);
-        var context = new JobContext(payload, connection.Name, Runtime, timeout.Token);
+        var context = new JobContext(
+            payload,
+            connection.Name,
+            Runtime,
+            timeout.Token,
+            canRelease: true,
+            isFinalAttempt: Exhausted(payload, options, payload.Attempts));
         var attempt = Invoke(job, context);
         try
         {
@@ -68,6 +74,7 @@ internal sealed class JobRunner(QueueManager queue)
         }
         catch (OperationCanceledException) when (timeout.IsCancellationRequested)
         {
+            ObserveFault(attempt);
             return await TimedOutAsync(reserved, connection, job, options, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (attempt.IsCompleted)
@@ -258,6 +265,20 @@ internal sealed class JobRunner(QueueManager queue)
     {
         var limit = payload.Timeout is { } seconds ? TimeSpan.FromSeconds(seconds) : options.Timeout;
         return limit > TimeSpan.Zero ? limit : System.Threading.Timeout.InfiniteTimeSpan;
+    }
+
+    private static void ObserveFault(Task task)
+    {
+        if (task.IsCompleted)
+        {
+            _ = task.Exception;
+            return;
+        }
+        _ = task.ContinueWith(
+            static completed => _ = completed.Exception,
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
     }
 
     private static async Task Invoke(Job job, JobContext context)

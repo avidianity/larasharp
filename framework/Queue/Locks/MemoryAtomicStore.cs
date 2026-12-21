@@ -1,12 +1,24 @@
 using Larasharp.Framework.Queue.Contracts;
+
 namespace Larasharp.Framework.Queue.Locks;
 
 /// <summary>Keeps atomics in process memory, for the <c>sync</c> driver and tests.</summary>
 /// <param name="time">The clock used for expiry.</param>
 public sealed class MemoryAtomicStore(TimeProvider time) : IAtomicStore
 {
+    private const int MinimumSweepThreshold = 64;
     private readonly Lock gate = new();
     private readonly Dictionary<string, Entry> entries = new(StringComparer.Ordinal);
+    private DateTimeOffset nextExpiry = DateTimeOffset.MaxValue;
+
+    internal int Count
+    {
+        get
+        {
+            lock (gate)
+                return entries.Count;
+        }
+    }
 
     /// <inheritdoc />
     public Task<bool> LockAsync(string key, string owner, TimeSpan ttl, CancellationToken cancellationToken)
@@ -16,7 +28,7 @@ public sealed class MemoryAtomicStore(TimeProvider time) : IAtomicStore
             var now = time.GetUtcNow();
             if (Live(key, now) is not null)
                 return Task.FromResult(false);
-            entries[key] = new Entry(owner, 0, now + ttl);
+            Write(key, new Entry(owner, 0, now + ttl), now);
             return Task.FromResult(true);
         }
     }
@@ -26,7 +38,8 @@ public sealed class MemoryAtomicStore(TimeProvider time) : IAtomicStore
     {
         lock (gate)
         {
-            if (entries.TryGetValue(key, out var entry) && entry.Owner == owner)
+            var now = time.GetUtcNow();
+            if (entries.TryGetValue(key, out var entry) && (entry.ExpiresAt <= now || entry.Owner == owner))
                 entries.Remove(key);
         }
         return Task.CompletedTask;
@@ -39,8 +52,9 @@ public sealed class MemoryAtomicStore(TimeProvider time) : IAtomicStore
         {
             var now = time.GetUtcNow();
             var entry = Live(key, now) ?? new Entry(null, 0, now + window);
-            entries[key] = entry with { Value = entry.Value + 1 };
-            return Task.FromResult(new AtomicCount(entry.Value + 1, entry.ExpiresAt));
+            var updated = entry with { Value = entry.Value + 1 };
+            Write(key, updated, now);
+            return Task.FromResult(new AtomicCount(updated.Value, updated.ExpiresAt));
         }
     }
 
@@ -56,7 +70,10 @@ public sealed class MemoryAtomicStore(TimeProvider time) : IAtomicStore
     public Task SetAsync(string key, long value, TimeSpan ttl, CancellationToken cancellationToken)
     {
         lock (gate)
-            entries[key] = new Entry(null, value, time.GetUtcNow() + ttl);
+        {
+            var now = time.GetUtcNow();
+            Write(key, new Entry(null, value, now + ttl), now);
+        }
         return Task.CompletedTask;
     }
 
@@ -67,8 +84,33 @@ public sealed class MemoryAtomicStore(TimeProvider time) : IAtomicStore
             return Task.FromResult(Live(key, time.GetUtcNow())?.Value);
     }
 
-    private Entry? Live(string key, DateTimeOffset now) =>
-        entries.TryGetValue(key, out var entry) && entry.ExpiresAt > now ? entry : null;
+    private Entry? Live(string key, DateTimeOffset now)
+    {
+        if (!entries.TryGetValue(key, out var entry))
+            return null;
+        if (entry.ExpiresAt > now)
+            return entry;
+        entries.Remove(key);
+        return null;
+    }
+
+    private void Write(string key, Entry entry, DateTimeOffset now)
+    {
+        entries[key] = entry;
+        if (entry.ExpiresAt < nextExpiry)
+            nextExpiry = entry.ExpiresAt;
+        if (entries.Count < MinimumSweepThreshold || now < nextExpiry)
+            return;
+        var earliest = DateTimeOffset.MaxValue;
+        foreach (var pair in entries.ToArray())
+        {
+            if (pair.Value.ExpiresAt <= now)
+                entries.Remove(pair.Key);
+            else if (pair.Value.ExpiresAt < earliest)
+                earliest = pair.Value.ExpiresAt;
+        }
+        nextExpiry = earliest;
+    }
 
     private sealed record Entry(string? Owner, long Value, DateTimeOffset ExpiresAt);
 }

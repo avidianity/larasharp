@@ -46,4 +46,35 @@ public sealed class MemoryAtomicStoreTests
         await store.ForgetAsync("hits", token);
         Assert.Null(await store.GetAsync("hits", token));
     }
+
+    [Fact]
+    public async Task EvictsExpiredKeysOnReadUnlockAndPeriodicSweep()
+    {
+        var clock = new Clock();
+        clock.Freeze(DateTimeOffset.UnixEpoch);
+        var store = new MemoryAtomicStore(clock);
+        var token = TestContext.Current.CancellationToken;
+        var ttl = TimeSpan.FromSeconds(10);
+
+        await store.SetAsync("ephemeral", 1, ttl, token);
+        Assert.True(await store.LockAsync("stale-lock", "owner-a", ttl, token));
+        Assert.Equal(2, store.Count);
+
+        clock.Advance(ttl);
+        Assert.Null(await store.GetAsync("ephemeral", token));
+        Assert.Equal(1, store.Count);
+
+        await store.UnlockAsync("stale-lock", "other-owner", token);
+        Assert.Equal(0, store.Count);
+
+        // Fill past the 64-entry sweep threshold with short-lived keys, expire them, then write one new key.
+        for (var i = 0; i < 80; i++)
+            await store.SetAsync($"k:{i}", i, ttl, token);
+        Assert.Equal(80, store.Count);
+
+        clock.Advance(ttl);
+        await store.SetAsync("fresh", 99, ttl, token);
+        Assert.Equal(1, store.Count);
+        Assert.Equal(99, await store.GetAsync("fresh", token));
+    }
 }

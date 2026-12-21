@@ -38,33 +38,54 @@ public sealed class CronExpression
         return new CronExpression(string.Join(' ', parts), fields, parts[2] == "*", parts[4] == "*");
     }
 
-    /// <summary>Checks whether the expression matches a minute.</summary>
+    /// <summary>Checks whether the expression matches a minute in UTC.</summary>
     /// <param name="time">The time, converted to UTC.</param>
     /// <returns>True when due.</returns>
-    public bool IsDue(DateTimeOffset time)
+    public bool IsDue(DateTimeOffset time) => IsDue(time, TimeZoneInfo.Utc);
+
+    /// <summary>Checks whether the expression matches a minute in the given time zone.</summary>
+    /// <param name="time">The instant to check.</param>
+    /// <param name="timeZone">The time zone in which to evaluate the expression.</param>
+    /// <returns>True when due.</returns>
+    public bool IsDue(DateTimeOffset time, TimeZoneInfo timeZone)
     {
-        var utc = time.UtcDateTime;
-        return fields[0][utc.Minute] && fields[1][utc.Hour] && fields[3][utc.Month] && DayMatches(utc);
+        ArgumentNullException.ThrowIfNull(timeZone);
+        var local = TimeZoneInfo.ConvertTime(time, timeZone).DateTime;
+        return fields[0][local.Minute] && fields[1][local.Hour] && fields[3][local.Month] && DayMatches(local);
     }
 
-    /// <summary>Finds the next due minute strictly after a time.</summary>
+    /// <summary>Finds the next due minute strictly after a time in UTC.</summary>
     /// <param name="after">The starting time.</param>
-    /// <returns>The next due minute, or null when none falls within five years.</returns>
-    public DateTimeOffset? Next(DateTimeOffset after)
+    /// <returns>The next due minute in UTC, or null when none falls within five years.</returns>
+    public DateTimeOffset? Next(DateTimeOffset after) => Next(after, TimeZoneInfo.Utc);
+
+    /// <summary>Finds the next due minute strictly after a time, evaluated in the given time zone.</summary>
+    /// <param name="after">The starting time.</param>
+    /// <param name="timeZone">The time zone in which to evaluate the expression.</param>
+    /// <returns>The next due minute in UTC, or null when none falls within five years.</returns>
+    public DateTimeOffset? Next(DateTimeOffset after, TimeZoneInfo timeZone)
     {
+        ArgumentNullException.ThrowIfNull(timeZone);
         var start = after.ToUniversalTime();
         var time = new DateTimeOffset(start.Year, start.Month, start.Day, start.Hour, start.Minute, 0, TimeSpan.Zero).AddMinutes(1);
         var limit = time.AddYears(5);
         while (time < limit)
         {
-            if (!fields[3][time.Month] || !DayMatches(time.UtcDateTime))
-                time = new DateTimeOffset(time.Date.AddDays(1), TimeSpan.Zero);
-            else if (IsDue(time))
+            if (IsDue(time, timeZone))
                 return time;
-            else
-                time = time.AddMinutes(1);
+            time = Advance(time, timeZone);
         }
         return null;
+    }
+
+    private DateTimeOffset Advance(DateTimeOffset time, TimeZoneInfo timeZone)
+    {
+        var local = TimeZoneInfo.ConvertTime(time, timeZone).DateTime;
+        if (!fields[3][local.Month] || !DayMatches(local))
+            return timeZone.Equals(TimeZoneInfo.Utc)
+                ? new DateTimeOffset(time.Date.AddDays(1), TimeSpan.Zero)
+                : local.Hour < 21 ? time.AddHours(21 - local.Hour) : time.AddMinutes(1);
+        return time.AddMinutes(1);
     }
 
     private bool DayMatches(DateTime utc)

@@ -17,7 +17,7 @@ public sealed class Scheduler(Schedule schedule, QueueManager queue)
         ArgumentNullException.ThrowIfNull(schedule);
         ArgumentNullException.ThrowIfNull(queue);
         var now = queue.Runtime.Time.GetUtcNow();
-        return [.. schedule.Jobs.Select(job => new ScheduleEntry(job.Expression.Text, job.Name, job.Expression.Next(now)))];
+        return [.. schedule.Jobs.Select(job => new ScheduleEntry(job.Expression.Text, job.Name, job.Expression.Next(now, job.Zone)))];
     }
 
     /// <summary>Dispatches every job due in the current UTC minute, once.</summary>
@@ -54,7 +54,7 @@ public sealed class Scheduler(Schedule schedule, QueueManager queue)
     private async Task<IReadOnlyList<ScheduleRun>> RunMinuteAsync(DateTimeOffset minute, CancellationToken cancellationToken)
     {
         var runs = new List<ScheduleRun>();
-        foreach (var job in schedule.Jobs.Where(job => job.Expression.IsDue(minute)))
+        foreach (var job in schedule.Jobs.Where(job => job.Expression.IsDue(minute, job.Zone)))
         {
             cancellationToken.ThrowIfCancellationRequested();
             ScheduleRun run;
@@ -122,12 +122,47 @@ public sealed class Scheduler(Schedule schedule, QueueManager queue)
 
     private async Task<ScheduleRun> RunOneAsync(ScheduledJob job, DateTimeOffset minute, CancellationToken cancellationToken)
     {
+        if (!await job.ShouldRunAsync(queue.Runtime.Services, cancellationToken).ConfigureAwait(false))
+            return new ScheduleRun(job.Name, minute, false, "skipped by filter");
+        if (job.Callback is { } callback)
+            return await RunInlineAsync(job, minute, callback, cancellationToken).ConfigureAwait(false);
         var connection = queue.Connection(job.Options.Connection);
-        var payload = queue.Package(job.Job, connection, job.Options.Queue);
+        var payload = queue.Package(job.Job!, connection, job.Options.Queue);
         var server = await ClaimServerAsync(job, minute, payload.Id.ToString(), cancellationToken).ConfigureAwait(false);
         if (job.OneServer && server is null)
             return new ScheduleRun(job.Name, minute, false, "another scheduler ran it");
         return await DispatchClaimedAsync(job, minute, connection, payload, server, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<ScheduleRun> RunInlineAsync(
+        ScheduledJob job, DateTimeOffset minute, Func<IServiceProvider?, CancellationToken, Task> callback, CancellationToken cancellationToken)
+    {
+        var owner = Guid.CreateVersion7(queue.Runtime.Time.GetUtcNow()).ToString();
+        var server = await ClaimServerAsync(job, minute, owner, cancellationToken).ConfigureAwait(false);
+        if (job.OneServer && server is null)
+            return new ScheduleRun(job.Name, minute, false, "another scheduler ran it");
+        JobLock? overlap = null;
+        var releaseServer = true;
+        try
+        {
+            if (job.OverlapExpiry is { } expiry)
+            {
+                overlap = await ClaimOverlapAsync(job, owner, expiry, cancellationToken).ConfigureAwait(false);
+                if (overlap is null)
+                {
+                    releaseServer = false;
+                    return new ScheduleRun(job.Name, minute, false, "previous run still going");
+                }
+            }
+            releaseServer = false;
+            await queue.Runtime.RunAsync(queue, scoped => callback(scoped.Runtime.Services, cancellationToken))
+                .ConfigureAwait(false);
+            return new ScheduleRun(job.Name, minute, true, "");
+        }
+        finally
+        {
+            await ReleaseLocksAsync(overlap, releaseServer ? server : null).ConfigureAwait(false);
+        }
     }
 
     private async Task<ScheduleRun> DispatchClaimedAsync(

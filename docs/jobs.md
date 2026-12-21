@@ -143,6 +143,8 @@ When both stores share a PostgreSQL data source, the failure record and deletion
 - `WithoutOverlapping(key)` releases the job while another job with the same key runs.
 - `RateLimited(key, maxAttempts, window)` releases the job until the window ends.
 - `ThrottlesExceptions(key, maxExceptions, window)` stops running a job that keeps throwing until the window ends.
+  Set `When` to throttle only matching exceptions.
+  On the final attempt or on the `sync` queue, `ThrottlesExceptions` records the failure and rethrows the original exception instead of releasing.
 
 They use the connection's `IAtomicStore`: `DatabaseAtomicStore`, `RedisAtomicStore` or `MemoryAtomicStore` for one process.
 
@@ -150,16 +152,21 @@ They use the connection's `IAtomicStore`: `DatabaseAtomicStore`, `RedisAtomicSto
 
 ```csharp
 var schedule = new Schedule();
-schedule.Job<PruneOldLogs>().DailyAt("02:00").WithoutOverlapping().OnOneServer();
+schedule.Job<PruneOldLogs>().DailyAt("02:00").Timezone("America/New_York").WithoutOverlapping().OnOneServer();
+schedule.Call("refresh-metrics", (services, token) => RefreshAsync(services, token)).EveryFiveMinutes().When(() => enabled);
+schedule.Command("reports:prune", "--days=30").Daily().Skip(() => readOnlyMode);
 ```
 
 `Scheduler.RunAsync` is `schedule:run`, `Scheduler.WorkAsync` is `schedule:work`, `Scheduler.List` is `schedule:list`, and `Scheduler.ClearLocksAsync` is `schedule:clear-cache`.
-A due job is pushed onto the queue, so it has retries and the failed-jobs list.
+Due jobs are pushed onto the queue so they keep retries and failed-job tracking.
+`Schedule.Call` and `Schedule.Command` run inline inside a fresh dependency injection scope with `WithoutOverlapping` and `OnOneServer` locks.
+`Schedule.Command` resolves `IScheduledCommandRunner`, registered automatically by `ConsoleServiceProvider` for discovered `ICommand` types.
 A failed push releases the overlap, one-server and unique locks so another scheduler or retry can recover in the same minute.
 Rolling back an ambient transaction releases any overlap lock acquired inside it.
 Run `schedule:clear-cache` to remove stuck overlap locks after a hard worker crash.
 The scheduler logs the error, reports `dispatch failed` and continues with later due jobs unless shutdown was requested.
-All times are UTC, and `CronExpression` accepts five standard fields.
+Schedules default to UTC and accept IANA or system time zones via `Timezone(...)`, with `When(...)` and `Skip(...)` guards evaluated before acquiring locks.
+`CronExpression` accepts five standard fields.
 Use steps with a wildcard or a range, such as `*/15` or `5-59/15`.
 Steps larger than the field maximum wrap to a single offset within the whole field.
 For example, `*/61 * * * *` runs at minute 1 of every hour.

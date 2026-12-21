@@ -1,14 +1,32 @@
 using Larasharp.Framework.Queue.Contracts;
+
 namespace Larasharp.Framework.Queue.Middleware;
 
 /// <summary>Releases the job while another job with the same key runs, like Laravel's <c>WithoutOverlapping</c>.</summary>
-/// <param name="key">The overlap key.</param>
-public sealed class WithoutOverlapping(string key) : IJobMiddleware
+public sealed class WithoutOverlapping : IJobMiddleware
 {
+    private readonly string key;
+    private TimeSpan releaseAfter = TimeSpan.Zero;
     private TimeSpan expireAfter = TimeSpan.FromHours(1);
 
+    /// <summary>Initializes a new instance of the <see cref="WithoutOverlapping"/> class.</summary>
+    /// <param name="key">The overlap key.</param>
+    public WithoutOverlapping(string key)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
+        this.key = key;
+    }
+
     /// <summary>Gets the delay before a blocked job is retried.</summary>
-    public TimeSpan ReleaseAfter { get; init; } = TimeSpan.Zero;
+    public TimeSpan ReleaseAfter
+    {
+        get => releaseAfter;
+        init
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(value, TimeSpan.Zero);
+            releaseAfter = value;
+        }
+    }
 
     /// <summary>Gets how long the lock lasts if the worker dies.</summary>
     public TimeSpan ExpireAfter

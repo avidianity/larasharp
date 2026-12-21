@@ -5,12 +5,20 @@ namespace Larasharp.Framework.Queue;
 /// <summary>Describes the current attempt and lets the job release or fail itself.</summary>
 public sealed class JobContext
 {
-    internal JobContext(JobPayload payload, string connection, JobRuntime runtime, CancellationToken cancellationToken)
+    internal JobContext(
+        JobPayload payload,
+        string connection,
+        JobRuntime runtime,
+        CancellationToken cancellationToken,
+        bool canRelease = true,
+        bool isFinalAttempt = false)
     {
         Payload = payload;
         Connection = connection;
         Runtime = runtime;
         CancellationToken = cancellationToken;
+        CanRelease = canRelease;
+        IsFinalAttempt = isFinalAttempt;
     }
 
     /// <summary>Gets the serialized job.</summary>
@@ -36,7 +44,9 @@ public sealed class JobContext
 
     internal JobRuntime Runtime { get; }
 
-    internal int ExceptionCount { get; set; }
+    internal bool CanRelease { get; }
+
+    internal bool IsFinalAttempt { get; }
 
     /// <summary>Puts the job back on the queue after the attempt; this counts as an attempt.</summary>
     /// <param name="delay">The delay before it becomes available.</param>

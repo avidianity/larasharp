@@ -1,4 +1,5 @@
 using Larasharp.Framework.Queue.Contracts;
+
 namespace Larasharp.Framework.Queue.Middleware;
 
 /// <summary>Releases the job when a shared limit is used up, like Laravel's <c>RateLimited</c>.</summary>
@@ -14,11 +15,14 @@ public sealed class RateLimited : IJobMiddleware
     /// <param name="window">The window length.</param>
     public RateLimited(string key, int maxAttempts, TimeSpan window)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxAttempts, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(window, TimeSpan.FromMilliseconds(1));
         this.key = key;
         this.maxAttempts = maxAttempts;
         this.window = window;
     }
+
     /// <inheritdoc />
     public async Task HandleAsync(JobContext context, Func<Task> proceed)
     {
