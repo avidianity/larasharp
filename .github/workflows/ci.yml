@@ -48,6 +48,27 @@ jobs:
           python -B tools/test_hooks.py
           python -B tools/test_services.py
           python -B tools/test_report.py
+          python -B tools/test_aot.py
+
+  aot-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: '**/packages.lock.json'
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.13'
+      - name: Restore locked dependencies
+        run: dotnet restore --locked-mode
+      - name: Trimming and AOT smoke check
+        run: python -B tools/verify_aot.py
 
   test:
     strategy:

@@ -1,3 +1,5 @@
+using System.Buffers;
+using System.Collections;
 using System.Text.Json;
 
 namespace Larasharp.Framework.Authentication;
@@ -5,10 +7,123 @@ namespace Larasharp.Framework.Authentication;
 /// <summary>Serializes and deserializes JWT JSON header and payload objects cleanly.</summary>
 internal static class JwtJsonCodec
 {
-    private static readonly JsonSerializerOptions SerializerOptions = new();
+    internal static byte[] SerializeObject(IReadOnlyDictionary<string, object?> value)
+    {
+        var buffer = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(buffer))
+        {
+            WriteObject(writer, value);
+        }
 
-    internal static byte[] SerializeObject(IReadOnlyDictionary<string, object?> value) =>
-        JsonSerializer.SerializeToUtf8Bytes(value, SerializerOptions);
+        return buffer.WrittenSpan.ToArray();
+    }
+
+    private static void WriteObject(Utf8JsonWriter writer, IReadOnlyDictionary<string, object?> map)
+    {
+        writer.WriteStartObject();
+        foreach (var (key, item) in map)
+        {
+            writer.WritePropertyName(key);
+            WriteClaimValue(writer, item);
+        }
+
+        writer.WriteEndObject();
+    }
+
+    private static void WriteClaimValue(Utf8JsonWriter writer, object? value)
+    {
+        if (value is null)
+        {
+            writer.WriteNullValue();
+            return;
+        }
+
+        if (TryWriteTextOrTemporal(writer, value) || TryWriteNumber(writer, value))
+            return;
+
+        if (value is JsonElement element)
+        {
+            element.WriteTo(writer);
+            return;
+        }
+
+        if (value is IReadOnlyDictionary<string, object?> readOnlyMap)
+        {
+            WriteObject(writer, readOnlyMap);
+            return;
+        }
+
+        if (value is IEnumerable items)
+        {
+            writer.WriteStartArray();
+            foreach (var item in items)
+                WriteClaimValue(writer, item);
+            writer.WriteEndArray();
+            return;
+        }
+
+        throw new NotSupportedException($"JWT claim value of type '{value.GetType().FullName}' cannot be serialized.");
+    }
+
+    private static bool TryWriteTextOrTemporal(Utf8JsonWriter writer, object value)
+    {
+        switch (value)
+        {
+            case string text:
+                writer.WriteStringValue(text);
+                return true;
+            case bool flag:
+                writer.WriteBooleanValue(flag);
+                return true;
+            case Guid id:
+                writer.WriteStringValue(id);
+                return true;
+            case DateTimeOffset instant:
+                writer.WriteStringValue(instant);
+                return true;
+            case DateTime instant:
+                writer.WriteStringValue(instant);
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private static bool TryWriteNumber(Utf8JsonWriter writer, object value)
+    {
+        switch (value)
+        {
+            case int number:
+                writer.WriteNumberValue(number);
+                return true;
+            case long number:
+                writer.WriteNumberValue(number);
+                return true;
+            case double number:
+                writer.WriteNumberValue(number);
+                return true;
+            case decimal number:
+                writer.WriteNumberValue(number);
+                return true;
+            case float number:
+                writer.WriteNumberValue(number);
+                return true;
+            case uint number:
+                writer.WriteNumberValue(number);
+                return true;
+            case ulong number:
+                writer.WriteNumberValue(number);
+                return true;
+            case short number:
+                writer.WriteNumberValue(number);
+                return true;
+            case byte number:
+                writer.WriteNumberValue(number);
+                return true;
+            default:
+                return false;
+        }
+    }
 
     internal static bool TryParseObject(byte[] utf8Json, out Dictionary<string, object?> map)
     {

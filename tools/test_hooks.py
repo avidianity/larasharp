@@ -103,6 +103,14 @@ class CheckModeTests(unittest.TestCase):
         verify_mock.assert_called_once()
         self.assertEqual("tools/verify_packages.py", calls[0][2])
 
+    def test_aot_mode_runs_verify_aot_script(self):
+        calls = []
+        with patch.object(check, "run", side_effect=lambda *cmd, timeout=None: calls.append(cmd)):
+            check.aot()
+
+        self.assertIn("tools/test_aot.py", check.SELF_TESTS)
+        self.assertEqual("tools/verify_aot.py", calls[0][2])
+
     def test_run_reports_clear_error_on_timeout(self):
         expired = subprocess.TimeoutExpired(cmd=["dotnet", "run"], timeout=180)
         with patch.object(check.subprocess, "run", side_effect=expired):

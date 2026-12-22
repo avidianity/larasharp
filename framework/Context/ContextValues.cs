@@ -1,3 +1,5 @@
+using System.Buffers;
+using System.Collections;
 using System.Globalization;
 using System.Text.Json;
 
@@ -9,6 +11,8 @@ internal static class ContextValues
     {
         PropertyNameCaseInsensitive = true,
     };
+
+    private static readonly JsonElement NullElement = ParseNullElement();
 
     internal static string ValidateKey(string key)
     {
@@ -22,12 +26,111 @@ internal static class ContextValues
     internal static object? CloneStored(object? value) =>
         value is List<object?> stack ? new List<object?>(stack) : value;
 
-    internal static JsonElement Serialize(object? value) => value switch
+    internal static JsonElement Serialize(object? value)
     {
-        null => JsonSerializer.SerializeToElement<object?>(null, JsonOptions),
-        JsonElement element => element.Clone(),
-        _ => JsonSerializer.SerializeToElement(value, value.GetType(), JsonOptions),
-    };
+        if (value is null)
+            return NullElement.Clone();
+        if (value is JsonElement element)
+            return element.Clone();
+        if (TrySerializeDirect(value, out var serialized))
+            return serialized;
+        return JsonSerializer.SerializeToElement(value, value.GetType(), JsonOptions);
+    }
+
+    private static JsonElement ParseNullElement()
+    {
+        using var document = JsonDocument.Parse("null"u8.ToArray());
+        return document.RootElement.Clone();
+    }
+
+    private static bool TrySerializeDirect(object value, out JsonElement element)
+    {
+        var buffer = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(buffer))
+        {
+            if (!TryWriteDirectValue(writer, value))
+            {
+                element = default;
+                return false;
+            }
+        }
+
+        using var document = JsonDocument.Parse(buffer.WrittenMemory);
+        element = document.RootElement.Clone();
+        return true;
+    }
+
+    private static bool TryWriteDirectValue(Utf8JsonWriter writer, object? value)
+    {
+        if (value is null)
+        {
+            writer.WriteNullValue();
+            return true;
+        }
+        if (value is JsonElement element)
+        {
+            element.WriteTo(writer);
+            return true;
+        }
+        if (TryWriteDirectScalar(writer, value))
+            return true;
+        if (value is IReadOnlyDictionary<string, object?> map)
+            return TryWriteDirectMap(writer, map);
+        if (value is IEnumerable items)
+            return TryWriteDirectList(writer, items);
+        return false;
+    }
+
+    private static bool TryWriteDirectMap(Utf8JsonWriter writer, IReadOnlyDictionary<string, object?> map)
+    {
+        writer.WriteStartObject();
+        foreach (var (key, item) in map)
+        {
+            writer.WritePropertyName(key);
+            if (!TryWriteDirectValue(writer, item))
+                return false;
+        }
+        writer.WriteEndObject();
+        return true;
+    }
+
+    private static bool TryWriteDirectList(Utf8JsonWriter writer, IEnumerable items)
+    {
+        writer.WriteStartArray();
+        foreach (var item in items)
+        {
+            if (!TryWriteDirectValue(writer, item))
+                return false;
+        }
+        writer.WriteEndArray();
+        return true;
+    }
+
+    private static bool TryWriteDirectScalar(Utf8JsonWriter writer, object value)
+    {
+        if (TryAsInt64(value, out var integer))
+        {
+            writer.WriteNumberValue(integer);
+            return true;
+        }
+        return WriteScalarToken(writer, value);
+    }
+
+    private static bool WriteScalarToken(Utf8JsonWriter writer, object value)
+    {
+        switch (value)
+        {
+            case string text: writer.WriteStringValue(text); return true;
+            case bool flag: writer.WriteBooleanValue(flag); return true;
+            case double dbl: writer.WriteNumberValue(dbl); return true;
+            case float flt: writer.WriteNumberValue(flt); return true;
+            case decimal dec: writer.WriteNumberValue(dec); return true;
+            case Guid guid: writer.WriteStringValue(guid); return true;
+            case DateTimeOffset dto: writer.WriteStringValue(dto); return true;
+            case DateTime dt: writer.WriteStringValue(dt); return true;
+            default: return false;
+        }
+    }
 
     internal static object? Deserialize(JsonElement element) => element.ValueKind switch
     {
@@ -118,9 +221,7 @@ internal static class ContextValues
     {
         try
         {
-            var element = value is JsonElement existing
-                ? existing
-                : JsonSerializer.SerializeToElement(value, value.GetType(), JsonOptions);
+            var element = value is JsonElement existing ? existing : Serialize(value);
             var deserialized = element.Deserialize<T>(JsonOptions);
             return deserialized is not null ? deserialized : defaultValue;
         }

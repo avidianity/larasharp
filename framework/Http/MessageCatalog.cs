@@ -54,10 +54,18 @@ public sealed class MessageCatalog
 
     private static void Merge(Stream stream, string source, string prefix, Dictionary<string, string> entries)
     {
-        var values = JsonSerializer.Deserialize<Dictionary<string, string>>(stream)
-            ?? throw new InvalidDataException($"The message file {source} is empty.");
-        foreach (var (key, value) in values)
-            entries[prefix + key] = value;
+        using var document = JsonDocument.Parse(stream);
+        if (document.RootElement.ValueKind == JsonValueKind.Null)
+            throw new InvalidDataException($"The message file {source} is empty.");
+        if (document.RootElement.ValueKind != JsonValueKind.Object)
+            throw new JsonException($"The message file {source} must contain a JSON object.");
+        foreach (var property in document.RootElement.EnumerateObject())
+        {
+            entries[prefix + property.Name] = property.Value.ValueKind == JsonValueKind.Null
+                ? null!
+                : property.Value.GetString()
+                    ?? throw new JsonException($"Message '{property.Name}' in {source} must be a string.");
+        }
     }
 
     /// <summary>Returns the message for a key and fails when the key is missing.</summary>
