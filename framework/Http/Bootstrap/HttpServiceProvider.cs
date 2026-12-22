@@ -1,4 +1,5 @@
 using Larasharp.Framework.Authorization;
+using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Http.Client;
@@ -8,6 +9,7 @@ using Larasharp.Framework.Http.Controllers;
 using Larasharp.Framework.Http.Exceptions;
 using Larasharp.Framework.Http.Idempotency;
 using Larasharp.Framework.Http.Middleware;
+using Larasharp.Framework.Http.Routing;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Controllers;
@@ -62,6 +64,11 @@ public sealed class HttpServiceProvider(Action<HttpOptions>? configure) : IServi
         services.AddSingleton<NegotiationMiddleware>();
         services.AddSingleton<MaintenanceModeMiddleware>();
         services.AddSingleton<IdempotencyStore>();
+        services.AddOptions<SignedUrlOptions>();
+        services.TryAddSingleton<ISignedUrlGenerator>(provider => new SignedUrlGenerator(
+            provider.GetRequiredService<IOptions<SignedUrlOptions>>(),
+            provider.GetService<TimeProvider>(),
+            provider.GetService<ApplicationOptions>()));
         services.AddHttpClient();
         services.AddSingleton<IHttpClient, LarasharpHttpClient>();
         services.AddHealthChecks();
