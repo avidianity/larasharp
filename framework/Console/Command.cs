@@ -142,7 +142,11 @@ internal sealed class Command
             return (string.Empty, index);
         var next = index + 1;
         if (next >= tokens.Count || tokens[next].StartsWith("--", StringComparison.Ordinal))
+        {
+            if (option.Default is not null)
+                return (option.Default, index);
             throw new InvalidDataException(CommandRegistry.Message("value"));
+        }
         return (tokens[next], next);
     }
 

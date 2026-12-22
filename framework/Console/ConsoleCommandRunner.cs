@@ -81,6 +81,7 @@ public sealed class ConsoleCommandRunner : IScheduledCommandRunner
             parsed,
             new ConsoleOutput(output, error),
             new ConsoleInput(input ?? TextReader.Null, output, interactive: input is not null),
+            arguments,
             services,
             cancellationToken);
         return await ExecutePreparedAsync(instance, entry.Definition, arguments, context, cancellationToken).ConfigureAwait(false);
@@ -93,7 +94,7 @@ public sealed class ConsoleCommandRunner : IScheduledCommandRunner
         ArgumentNullException.ThrowIfNull(context);
         if (!definitionsByType.TryGetValue(instance.GetType(), out var definition))
             throw new InvalidOperationException($"Unknown command type '{instance.GetType().FullName}'.");
-        return ExecutePreparedAsync(instance, definition, [], context, cancellationToken);
+        return ExecutePreparedAsync(instance, definition, context.RawArguments, context, cancellationToken);
     }
 
     /// <summary>Invokes a discovered command and captures its exit code, stdout, and stderr.</summary>

@@ -207,15 +207,8 @@ public sealed class TestResponse
     public TestResponse AssertJsonMissingValidationErrors(params string[] fields)
     {
         ArgumentNullException.ThrowIfNull(fields);
-        if (ParseJsonRoot() is JsonObject root && root["errors"] is JsonObject errors)
-        {
-            foreach (var field in fields)
-            {
-                if (errors.ContainsKey(field))
-                    return Fail($"Expected validation error for '{field}' to be absent.");
-            }
-        }
-        return this;
+        var failure = JsonAssertions.FindUnexpectedValidationError(ParseJsonRoot(), fields);
+        return failure is null ? this : Fail(failure);
     }
 
     public TestResponse AssertToon(object expectedSubset)

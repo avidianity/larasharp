@@ -11,4 +11,7 @@ public static class CommandExitCodes
 
     /// <summary>Indicates that the command received invalid input or configuration.</summary>
     public const int Invalid = 2;
+
+    /// <summary>Indicates that the command was interrupted by the user (Ctrl+C / SIGINT).</summary>
+    public const int Interrupted = 130;
 }

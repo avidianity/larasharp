@@ -56,6 +56,27 @@ public sealed class ConsoleSignatureAndHelpTests : IDisposable
             cancellationToken: TestContext.Current.CancellationToken);
         Assert.True(shortHelpAsValue.Succeeded);
         Assert.StartsWith("7|-h|", shortHelpAsValue.Output.Trim(), StringComparison.Ordinal);
+
+        var repeatedScalar = await registry.CallAsync(
+            "mail:send",
+            ["7", "--queue=first", "--queue=second", "--verbose", "--verbose"],
+            cancellationToken: TestContext.Current.CancellationToken);
+        Assert.True(repeatedScalar.Succeeded);
+        Assert.Equal("7|second|http://localhost:8000|hello world|True|", repeatedScalar.Output.Trim());
+
+        var optionalDefaultAtEnd = await registry.CallAsync(
+            "mail:send",
+            ["7", "--queue"],
+            cancellationToken: TestContext.Current.CancellationToken);
+        Assert.True(optionalDefaultAtEnd.Succeeded);
+        Assert.Equal("7|default|http://localhost:8000|hello world|False|", optionalDefaultAtEnd.Output.Trim());
+
+        var optionalDefaultBeforeOption = await registry.CallAsync(
+            "mail:send",
+            ["7", "--queue", "--verbose"],
+            cancellationToken: TestContext.Current.CancellationToken);
+        Assert.True(optionalDefaultBeforeOption.Succeeded);
+        Assert.Equal("7|default|http://localhost:8000|hello world|True|", optionalDefaultBeforeOption.Output.Trim());
     }
 
     [Theory]

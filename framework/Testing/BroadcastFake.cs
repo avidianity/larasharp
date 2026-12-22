@@ -88,7 +88,10 @@ public sealed class BroadcastFake : IBroadcaster, IBroadcastDriver
     /// <summary>Lists recorded broadcasts matching event type <typeparamref name="T"/>.</summary>
     public IReadOnlyList<BroadcastRecord> SentOf<T>(Func<BroadcastRecord, bool>? filter = null)
         where T : IShouldBroadcast =>
-        SentNamed(typeof(T).Name, filter);
+        [.. Recorded.Where(record =>
+            (record.EventType == typeof(T)
+                || (record.EventType is null && string.Equals(record.EventName, typeof(T).Name, StringComparison.Ordinal)))
+            && (filter is null || filter(record)))];
 
     /// <summary>Lists recorded broadcasts matching <paramref name="eventName"/>.</summary>
     public IReadOnlyList<BroadcastRecord> SentNamed(string eventName, Func<BroadcastRecord, bool>? filter = null)

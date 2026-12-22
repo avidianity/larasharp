@@ -13,9 +13,13 @@ public sealed class Arguments
     internal void Add(string name, string value, bool multiple = false)
     {
         if (!values.TryGetValue(name, out var items))
-            values.Add(name, items = []);
-        else if (!multiple)
-            throw new InvalidDataException($"{CommandRegistry.Message("duplicate")}: --{name}");
-        items.Add(value);
+        {
+            values.Add(name, [value]);
+            return;
+        }
+        if (multiple)
+            items.Add(value);
+        else
+            items[0] = value;
     }
 }

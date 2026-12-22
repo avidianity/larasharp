@@ -6,4 +6,5 @@ public sealed record BroadcastRecord(
     string EventName,
     IReadOnlyDictionary<string, object?> Payload,
     string? SocketId,
-    string Connection);
+    string Connection,
+    Type? EventType = null);

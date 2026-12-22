@@ -24,4 +24,12 @@ internal sealed class ConsoleKernel
     internal Task<int> RunAsync(
         string[] args, TextWriter output, TextWriter error, TextReader? input, CancellationToken cancellationToken = default) =>
         line.RunAsync(args, output, error, input, cancellationToken);
+
+    internal static bool TryHandleCancelKeyPress(CancellationTokenSource cancellation, ref int interrupted)
+    {
+        if (Interlocked.Exchange(ref interrupted, 1) != 0)
+            return false;
+        cancellation.Cancel();
+        return true;
+    }
 }

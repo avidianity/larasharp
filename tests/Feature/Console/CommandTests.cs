@@ -78,7 +78,6 @@ public sealed class CommandTests : IDisposable
     [InlineData("make:module Demo --force")]
     [InlineData("inspect --verbose=no")]
     [InlineData("inspect --limit")]
-    [InlineData("inspect --limit=1 --limit=2")]
     public async Task RejectsInvalidInput(string input)
     {
         var line = CommandRegistry.Create(root.FullName);

@@ -4,6 +4,7 @@ using Larasharp.App.Console.Commands;
 using Larasharp.App.Console.Commands.Queue;
 using Larasharp.Framework.Console;
 using Larasharp.Framework.Console.Commands;
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Batches;
 using Larasharp.Framework.Queue.Contracts;
@@ -328,6 +329,22 @@ public sealed class QueueCliCommandsTests
             var forgetEx = await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 forgetCommand.HandleAsync(forgetArgs, forgetOut, Token));
             Assert.Contains("bad-forget-guid", forgetEx.Message, StringComparison.Ordinal);
+
+            // RuntimeCommands preserves the underlying exception as InnerException while keeping generic CLI stderr.
+            var reported = new List<Exception>();
+            var exceptionConfig = new ExceptionConfiguration();
+            exceptionConfig.Report<Exception>(ex => reported.Add(ex)).Stop();
+            var registry = CommandRegistry.Create(root.FullName)
+                .UseExceptionHandler(new ExceptionHandler(exceptionConfig));
+            RuntimeCommands.Register(registry, root.FullName);
+            using var wrappedOut = new StringWriter(CultureInfo.InvariantCulture);
+            using var wrappedErr = new StringWriter(CultureInfo.InvariantCulture);
+            Assert.Equal(1, await registry.RunAsync(["queue:retry", "bad-guid"], wrappedOut, wrappedErr));
+            Assert.Equal(RuntimeCommands.Message("failed"), wrappedErr.ToString().Trim());
+            var wrapped = Assert.IsType<InvalidDataException>(Assert.Single(reported));
+            Assert.Equal(RuntimeCommands.Message("failed"), wrapped.Message);
+            var inner = Assert.IsType<InvalidOperationException>(wrapped.InnerException);
+            Assert.Contains("bad-guid", inner.Message, StringComparison.Ordinal);
         }
         finally
         {

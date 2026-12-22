@@ -9,6 +9,7 @@ using Larasharp.App.Bootstrap;
 using Larasharp.Framework.Console;
 using Larasharp.Framework.Console.Contracts;
 using Npgsql;
+using System.Diagnostics;
 using System.Reflection;
 using System.Security.Cryptography;
 using StackExchange.Redis;
@@ -46,7 +47,7 @@ internal static class RuntimeCommands
         Type type, ConsoleContext context, IServiceProvider services, CancellationToken token)
     {
         var instance = (ICommand)services.GetRequiredService(type);
-        var scopedContext = new ConsoleContext(context.Arguments, context.Output, context.Input, services, token);
+        var scopedContext = new ConsoleContext(context.Arguments, context.Output, context.Input, context.RawArguments, services, token);
         var runner = services.GetRequiredService<ConsoleCommandRunner>();
         return runner.ExecuteParsedAsync(instance, scopedContext, token);
     }
@@ -75,7 +76,8 @@ internal static class RuntimeCommands
         }
         catch (Exception error) when (IsRuntimeFailure(error))
         {
-            throw new InvalidDataException(Message("failed"));
+            Trace.TraceError("Console command failed: {0}", error);
+            throw new InvalidDataException(Message("failed"), error);
         }
     }
 

@@ -203,7 +203,7 @@ public sealed class CommandRegistry
         var parsed = command.Parse(tokens);
         var consoleOutput = new ConsoleOutput(output, error);
         var consoleInput = new ConsoleInput(input ?? TextReader.Null, output, interactive: input is not null);
-        var context = new ConsoleContext(parsed, consoleOutput, consoleInput, services: null, cancellationToken);
+        var context = new ConsoleContext(parsed, consoleOutput, consoleInput, tokens, services: null, cancellationToken);
         return ConsoleTelemetry.ExecuteAsync(command.Name, async () =>
         {
             if (events is not null)

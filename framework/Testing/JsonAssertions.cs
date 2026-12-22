@@ -77,6 +77,26 @@ internal static class JsonAssertions
     public static string Describe(JsonNode? node) =>
         node is null ? "null" : node.ToJsonString();
 
+    public static string? FindUnexpectedValidationError(JsonNode? root, string[] fields)
+    {
+        if (root is not JsonObject obj || !obj.TryGetPropertyValue("errors", out var errorsNode) || errorsNode is null)
+            return null;
+        if (fields.Length == 0)
+            return DescribeUnexpectedErrors(errorsNode);
+        if (errorsNode is not JsonObject errors)
+            return null;
+        var found = fields.FirstOrDefault(errors.ContainsKey);
+        return found is null ? null : $"Expected validation error for '{found}' to be absent.";
+    }
+
+    private static string? DescribeUnexpectedErrors(JsonNode errorsNode) => errorsNode switch
+    {
+        JsonObject { Count: 0 } or JsonArray { Count: 0 } => null,
+        JsonObject errorObject => $"Expected no validation errors, found: {string.Join(", ", errorObject.Select(pair => pair.Key))}.",
+        JsonArray errorArray => $"Expected no validation errors, found {errorArray.Count} error(s).",
+        _ => $"Expected no validation errors, found {Describe(errorsNode)}.",
+    };
+
     private static bool ContainsObjectSubset(JsonObject actual, JsonObject expected)
     {
         foreach (var (key, expectedChild) in expected)

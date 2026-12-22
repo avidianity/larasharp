@@ -32,7 +32,7 @@ public sealed class ConsoleRuntimeFeaturesTests
         Assert.False(invalid.Succeeded);
         Assert.Equal(CommandExitCodes.Invalid, invalid.ExitCode);
         Assert.Contains("[WARN] exiting 2", invalid.Output, StringComparison.Ordinal);
-        Assert.Equal(["start:app:status:--code=2", "finish:app:status:2"], events.Log);
+        Assert.Equal(["start:app:status:--code=2", "finish:app:status:--code=2:2"], events.Log);
 
         using var directOut = new StringWriter(CultureInfo.InvariantCulture);
         await new StatusConsoleCommand().HandleAsync(new Arguments(), directOut, TestContext.Current.CancellationToken);
@@ -116,9 +116,9 @@ public sealed class ConsoleRuntimeFeaturesTests
         Assert.Equal(
             [
                 "start:app:status:--code=2",
-                "finish:app:status:2",
+                "finish:app:status:--code=2:2",
                 "start:app:status:--code=0",
-                "finish:app:status:0",
+                "finish:app:status:--code=0:0",
                 "start:app:fail-io:",
             ],
             events.Log);
@@ -129,6 +129,22 @@ public sealed class ConsoleRuntimeFeaturesTests
             dispatcher.CallAsync<MissingAttributeCommand>(cancellationToken: TestContext.Current.CancellationToken));
 
         var runner = scope.ServiceProvider.GetRequiredService<ConsoleCommandRunner>();
+        events.Log.Clear();
+        var parsedArgs = new Arguments();
+        parsedArgs.Add("code", "2");
+        var parsedExit = await runner.ExecuteParsedAsync(
+            new StatusConsoleCommand(),
+            new ConsoleContext(
+                parsedArgs,
+                new(TextWriter.Null),
+                new(TextReader.Null, TextWriter.Null, false),
+                ["--code=2"],
+                scope.ServiceProvider,
+                TestContext.Current.CancellationToken),
+            TestContext.Current.CancellationToken);
+        Assert.Equal(CommandExitCodes.Invalid, parsedExit);
+        Assert.Equal(["start:app:status:--code=2", "finish:app:status:--code=2:2"], events.Log);
+
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             runner.ExecuteParsedAsync(
                 new MissingAttributeCommand(),
@@ -201,7 +217,31 @@ public sealed class ConsoleRuntimeFeaturesTests
         using var cancelled = new CancellationTokenSource();
         await cancelled.CancelAsync();
         var cancelledExit = await ConsoleHost.RunAsync(workspace.Root, (_, _) => Task.FromResult(99), cancelled.Token);
-        Assert.Equal(CommandExitCodes.Success, cancelledExit);
+        Assert.Equal(130, cancelledExit);
+
+        using var midCancel = new CancellationTokenSource();
+        var midCancelledExit = await ConsoleHost.RunAsync(workspace.Root, async (_, ct) =>
+        {
+            await midCancel.CancelAsync().ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            return CommandExitCodes.Success;
+        }, midCancel.Token);
+        Assert.Equal(130, midCancelledExit);
+
+        var gracefulStopExit = await ConsoleHost.RunAsync(workspace.Root, (services, ct) =>
+        {
+            services.GetRequiredService<Microsoft.Extensions.Hosting.IHostApplicationLifetime>().StopApplication();
+            ct.ThrowIfCancellationRequested();
+            return Task.FromResult(99);
+        }, token);
+        Assert.Equal(CommandExitCodes.Success, gracefulStopExit);
+
+        // First Ctrl+C cancels gracefully; second Ctrl+C lets the OS terminate a hung process.
+        using var cancelSource = new CancellationTokenSource();
+        var interrupted = 0;
+        Assert.True(ConsoleKernel.TryHandleCancelKeyPress(cancelSource, ref interrupted));
+        Assert.True(cancelSource.IsCancellationRequested);
+        Assert.False(ConsoleKernel.TryHandleCancelKeyPress(cancelSource, ref interrupted));
 
         // ConsoleKernel forwards input and cancellation token.
         var kernel = new ConsoleKernel(workspace.Root, source: false);
@@ -225,7 +265,7 @@ public sealed class ConsoleRuntimeFeaturesTests
             if (value is CommandStarting starting)
                 Log.Add($"start:{starting.Command}:{string.Join(',', starting.Arguments)}");
             else if (value is CommandFinished finished)
-                Log.Add($"finish:{finished.Command}:{finished.ExitCode}");
+                Log.Add($"finish:{finished.Command}:{string.Join(',', finished.Arguments)}:{finished.ExitCode}");
             return Task.CompletedTask;
         }
 

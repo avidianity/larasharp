@@ -34,6 +34,8 @@ public sealed class TestApplicationTests
     private static readonly string[] TagsA = ["a"];
     private static readonly string[] TagsAC = ["a", "c"];
     private static readonly string[] FlagsXY = ["x", "y"];
+    private static readonly string[] RequiredErrors = ["required"];
+    private static readonly string[] InvalidErrors = ["invalid"];
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -198,6 +200,55 @@ public sealed class TestApplicationTests
         }
 
         Assert.False(Directory.Exists(rootPath));
+    }
+
+    [Fact]
+    public async Task AssertJsonMissingValidationErrorsWithoutKeysFailsWhenErrorsArePresent()
+    {
+        var app = await TestApplication.Create()
+            .MapRoutes(routes =>
+            {
+                routes.MapGet("/ok", () => Results.Ok(new { ok = true }));
+                routes.MapGet("/empty-errors", () => Results.Ok(new { errors = new Dictionary<string, string[]>() }));
+                routes.MapGet("/null-errors", () => Results.Ok(new { errors = (object?)null }));
+                routes.MapGet("/empty-array-errors", () => Results.Ok(new { errors = Array.Empty<string>() }));
+                routes.MapGet("/array-errors", () => Results.UnprocessableEntity(new { errors = InvalidErrors }));
+                routes.MapGet("/scalar-errors", () => Results.UnprocessableEntity(new { errors = "invalid" }));
+                routes.MapGet("/invalid", () => Results.UnprocessableEntity(new
+                {
+                    errors = new Dictionary<string, string[]> { ["email"] = RequiredErrors },
+                }));
+            })
+            .BuildHttpAsync(Token);
+        await using (app.ConfigureAwait(true))
+        {
+            (await app.Client.GetJsonAsync("/ok", Token))
+                .AssertOk()
+                .AssertJsonMissingValidationErrors();
+
+            (await app.Client.GetJsonAsync("/empty-errors", Token))
+                .AssertOk()
+                .AssertJsonMissingValidationErrors();
+
+            (await app.Client.GetJsonAsync("/null-errors", Token))
+                .AssertOk()
+                .AssertJsonMissingValidationErrors();
+
+            (await app.Client.GetJsonAsync("/empty-array-errors", Token))
+                .AssertOk()
+                .AssertJsonMissingValidationErrors();
+
+            var invalid = (await app.Client.GetJsonAsync("/invalid", Token)).AssertUnprocessable();
+            invalid.AssertJsonMissingValidationErrors("name");
+            Assert.Throws<TestAssertionException>(() => invalid.AssertJsonMissingValidationErrors());
+            Assert.Throws<TestAssertionException>(() => invalid.AssertJsonMissingValidationErrors("email"));
+
+            var arrayErrors = (await app.Client.GetJsonAsync("/array-errors", Token)).AssertUnprocessable();
+            Assert.Throws<TestAssertionException>(() => arrayErrors.AssertJsonMissingValidationErrors());
+
+            var scalarErrors = (await app.Client.GetJsonAsync("/scalar-errors", Token)).AssertUnprocessable();
+            Assert.Throws<TestAssertionException>(() => scalarErrors.AssertJsonMissingValidationErrors());
+        }
     }
 
     [Fact]

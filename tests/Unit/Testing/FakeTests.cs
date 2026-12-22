@@ -1,3 +1,5 @@
+using Larasharp.Framework.Broadcasting;
+using Larasharp.Framework.Broadcasting.Contracts;
 using Larasharp.Framework.Events.Contracts;
 using Larasharp.Framework.Mail;
 using Larasharp.Framework.Notifications;
@@ -129,6 +131,60 @@ public sealed class FakeTests
     }
 
     [Fact]
+    public async Task NotificationFakeDistinguishesAnonymousOnDemandRecipientsByRoute()
+    {
+        var fake = new NotificationFake();
+        var alice = new Recipient(Recipient.AnonymousId)
+        {
+            Email = "a@example.com",
+            Routes = new Dictionary<string, string>(StringComparer.Ordinal) { [Notification.Mail] = "a@example.com" },
+        };
+        var aliceEmailOnly = new Recipient(Recipient.AnonymousId) { Email = "a@example.com" };
+        var bob = new Recipient(Recipient.AnonymousId)
+        {
+            Email = "b@example.com",
+            Routes = new Dictionary<string, string>(StringComparer.Ordinal) { [Notification.Mail] = "b@example.com" },
+        };
+        var delivery = new Delivery(JobRegistry.NameOf(typeof(InvoiceReady)), Notification.Mail, alice, "a@example.com", "Sub", "Body");
+
+        await fake.SendAsync(delivery, Token);
+
+        fake.AssertSentTo<InvoiceReady>(alice);
+        fake.AssertSentTo<InvoiceReady>(aliceEmailOnly);
+        fake.AssertSentTimes<InvoiceReady>(alice, 1);
+        fake.AssertNotSentTo<InvoiceReady>(bob);
+        fake.AssertSentTimes<InvoiceReady>(bob, 0);
+        fake.AssertNothingSentTo(bob);
+
+        Assert.Throws<InvalidOperationException>(() => fake.AssertSentTo<InvoiceReady>(bob));
+        Assert.Throws<InvalidOperationException>(() => fake.AssertNotSentTo<InvoiceReady>(alice));
+        Assert.Throws<InvalidOperationException>(() => fake.AssertNothingSentTo(alice));
+    }
+
+    [Fact]
+    public async Task BroadcastFakeMatchesTypedAssertionsWhenBroadcastAsOverridesEventName()
+    {
+        var fake = new BroadcastFake();
+        fake.AssertNotSent<AliasedOrderShipped>();
+        fake.AssertSentTimes<AliasedOrderShipped>(0);
+
+        await fake.BroadcastEventAsync(new AliasedOrderShipped(42), cancellationToken: Token);
+
+        fake.AssertSent<AliasedOrderShipped>();
+        fake.AssertSent<AliasedOrderShipped>(record => Equals(record.Payload["OrderId"], 42));
+        fake.AssertSentTimes<AliasedOrderShipped>(1);
+        fake.AssertSent("order.shipped");
+        fake.AssertNotSent<OtherBroadcastEvent>();
+
+        Assert.Throws<InvalidOperationException>(() => fake.AssertNotSent<AliasedOrderShipped>());
+        Assert.Throws<InvalidOperationException>(() => fake.AssertSentTimes<AliasedOrderShipped>(2));
+        Assert.Throws<InvalidOperationException>(() => fake.AssertSent<OtherBroadcastEvent>());
+
+        await fake.BroadcastEventAsync(new OtherBroadcastEvent(1), cancellationToken: Token);
+        fake.AssertSent<OtherBroadcastEvent>();
+    }
+
+    [Fact]
     public async Task QueueFakeGuardsConstructorPayloadAndCancellation()
     {
         Assert.Throws<ArgumentNullException>(() => new QueueFake(null!));
@@ -145,6 +201,17 @@ public sealed class FakeTests
 
     private sealed record SampleEvent;
     private sealed record OtherEvent;
+
+    private sealed record AliasedOrderShipped(int OrderId) : IShouldBroadcast
+    {
+        public IReadOnlyList<Channel> BroadcastOn() => [new PrivateChannel($"orders.{OrderId}")];
+        public string BroadcastAs() => "order.shipped";
+    }
+
+    private sealed record OtherBroadcastEvent(int Id) : IShouldBroadcast
+    {
+        public IReadOnlyList<Channel> BroadcastOn() => [new Channel("other")];
+    }
 
     private sealed class DummyDispatcher : IEventDispatcher
     {

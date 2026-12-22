@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Security.Claims;
 using Larasharp.Framework.Broadcasting.Contracts;
+using Larasharp.Framework.Broadcasting.Drivers;
 
 namespace Larasharp.Framework.Broadcasting;
 
@@ -49,13 +50,35 @@ public sealed class BroadcastManager : IBroadcaster
     }
 
     /// <inheritdoc />
-    public async Task BroadcastAsync(
+    public Task BroadcastAsync(
         IReadOnlyList<string> channels,
         string eventName,
         IReadOnlyDictionary<string, object?> payload,
         string? socketId = null,
         string? connection = null,
+        CancellationToken cancellationToken = default) =>
+        BroadcastCoreAsync(channels, eventName, payload, socketId, connection, eventType: null, cancellationToken);
+
+    /// <inheritdoc />
+    public Task BroadcastEventAsync(
+        IShouldBroadcast broadcastEvent,
+        string? socketId = null,
         CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(broadcastEvent);
+        if (!BroadcastPayloadBuilder.TryBuildEnvelope(broadcastEvent, GetCurrentSocketId, socketId, out var envelope))
+            return Task.CompletedTask;
+        return BroadcastCoreAsync(envelope.Channels, envelope.EventName, envelope.Payload, envelope.SocketId, envelope.Connection, broadcastEvent.GetType(), cancellationToken);
+    }
+
+    private async Task BroadcastCoreAsync(
+        IReadOnlyList<string> channels,
+        string eventName,
+        IReadOnlyDictionary<string, object?> payload,
+        string? socketId,
+        string? connection,
+        Type? eventType,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(channels);
         ArgumentException.ThrowIfNullOrWhiteSpace(eventName);
@@ -68,7 +91,10 @@ public sealed class BroadcastManager : IBroadcaster
         using var activity = BroadcastingTelemetry.StartBroadcast(driver.Name, eventName, channels.Count);
         try
         {
-            await driver.BroadcastAsync(channels, eventName, payload, socketId, cancellationToken).ConfigureAwait(false);
+            if (driver is ArrayBroadcastDriver arrayDriver)
+                await arrayDriver.BroadcastAsync(channels, eventName, payload, socketId, eventType, cancellationToken).ConfigureAwait(false);
+            else
+                await driver.BroadcastAsync(channels, eventName, payload, socketId, cancellationToken).ConfigureAwait(false);
             BroadcastingTelemetry.RecordSuccess(driver.Name, eventName, Stopwatch.GetElapsedTime(start).TotalMilliseconds);
         }
         catch (Exception error) when (error is not OutOfMemoryException)
@@ -76,18 +102,6 @@ public sealed class BroadcastManager : IBroadcaster
             BroadcastingTelemetry.RecordError(activity, driver.Name, eventName, Stopwatch.GetElapsedTime(start).TotalMilliseconds, error);
             throw;
         }
-    }
-
-    /// <inheritdoc />
-    public Task BroadcastEventAsync(
-        IShouldBroadcast broadcastEvent,
-        string? socketId = null,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(broadcastEvent);
-        if (!BroadcastPayloadBuilder.TryBuildEnvelope(broadcastEvent, GetCurrentSocketId, socketId, out var envelope))
-            return Task.CompletedTask;
-        return BroadcastAsync(envelope.Channels, envelope.EventName, envelope.Payload, envelope.SocketId, envelope.Connection, cancellationToken);
     }
 
     /// <inheritdoc />

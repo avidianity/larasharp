@@ -30,12 +30,15 @@ internal static class ConsoleHost
         Providers.Register(builder.Services, options, [new ConsoleServiceProvider(typeof(ConsoleHost).Assembly)]);
         builder.Services.AddSingleton<Action<ExceptionConfiguration>>(Exceptions.Configure);
         using var host = builder.Build();
+        var lifetime = host.Services.GetRequiredService<IHostApplicationLifetime>();
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(
-            host.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping,
+            lifetime.ApplicationStopping,
             cancellationToken);
         var token = linked.Token;
         if (token.IsCancellationRequested)
-            return CommandExitCodes.Success;
+            return cancellationToken.IsCancellationRequested
+                ? CommandExitCodes.Interrupted
+                : CommandExitCodes.Success;
         var started = false;
         try
         {
@@ -52,7 +55,9 @@ internal static class ConsoleHost
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
-            return CommandExitCodes.Success;
+            return cancellationToken.IsCancellationRequested
+                ? CommandExitCodes.Interrupted
+                : CommandExitCodes.Success;
         }
         finally
         {

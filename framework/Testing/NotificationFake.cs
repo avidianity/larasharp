@@ -29,12 +29,14 @@ public sealed class NotificationFake : INotificationTransport
         return [.. messages.Sent.Where(delivery => delivery.Notification == name && (filter is null || filter(delivery)))];
     }
 
-    /// <summary>Lists deliveries of one notification type sent to a recipient ID.</summary>
+    /// <summary>Lists deliveries of one notification type sent to a recipient.</summary>
     public IReadOnlyList<Delivery> SentTo<T>(Recipient recipient)
         where T : Notification
     {
         ArgumentNullException.ThrowIfNull(recipient);
-        return messages.SentTo<T>(recipient);
+        var name = JobRegistry.NameOf(typeof(T));
+        return [.. messages.Sent.Where(delivery =>
+            delivery.Notification == name && MatchesRecipient(delivery.Recipient, recipient))];
     }
 
     /// <summary>Throws unless a matching notification was sent to the recipient.</summary>
@@ -81,7 +83,7 @@ public sealed class NotificationFake : INotificationTransport
     public void AssertNothingSentTo(Recipient recipient)
     {
         ArgumentNullException.ThrowIfNull(recipient);
-        FakeCheck.That(!messages.Sent.Any(delivery => delivery.Recipient.Id == recipient.Id),
+        FakeCheck.That(!messages.Sent.Any(delivery => MatchesRecipient(delivery.Recipient, recipient)),
             $"Expected no notifications for {recipient}.");
     }
 
@@ -105,4 +107,34 @@ public sealed class NotificationFake : INotificationTransport
 
     /// <summary>Clears all captured notification deliveries.</summary>
     public void Reset() => messages.Clear();
+
+    private static bool MatchesRecipient(Recipient actual, Recipient expected)
+    {
+        if (!string.Equals(actual.Id, expected.Id, StringComparison.Ordinal))
+            return false;
+        if (!expected.IsAnonymous)
+            return true;
+        var actualRoutes = EffectiveRoutes(actual);
+        var expectedRoutes = EffectiveRoutes(expected);
+        return expectedRoutes.Count == 0
+            ? actualRoutes.Count == 0
+            : expectedRoutes.All(pair =>
+                actualRoutes.TryGetValue(pair.Key, out var value)
+                && string.Equals(pair.Value, value, StringComparison.Ordinal));
+    }
+
+    private static Dictionary<string, string> EffectiveRoutes(Recipient recipient)
+    {
+        var routes = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (!string.IsNullOrWhiteSpace(recipient.Email))
+            routes[Notification.Mail] = recipient.Email;
+        if (!string.IsNullOrWhiteSpace(recipient.Phone))
+            routes[Notification.Text] = recipient.Phone;
+        foreach (var (channel, address) in recipient.Routes)
+        {
+            if (!string.IsNullOrWhiteSpace(address))
+                routes[channel] = address;
+        }
+        return routes;
+    }
 }
