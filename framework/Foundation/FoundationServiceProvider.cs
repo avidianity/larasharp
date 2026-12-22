@@ -1,5 +1,6 @@
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Support;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Larasharp.Framework.Foundation;
 
@@ -7,8 +8,9 @@ public sealed class FoundationServiceProvider : IServiceProviderModule
 {
     public void Register(IServiceCollection services)
     {
-        services.AddSingleton<Clock>();
-        services.AddSingleton<TimeProvider>(provider => provider.GetRequiredService<Clock>());
+        ArgumentNullException.ThrowIfNull(services);
+        services.TryAddSingleton<Clock>();
+        services.TryAddSingleton<TimeProvider>(provider => provider.GetRequiredService<Clock>());
         services.AddHttpContextAccessor();
     }
 }

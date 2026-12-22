@@ -7,16 +7,22 @@ public sealed class ProviderRegistry
 {
     private readonly List<IServiceProviderModule> providers = [];
     private readonly HashSet<Type> registered = [];
+    private readonly List<Func<IServiceProvider, CancellationToken, Task>> booting = [];
+    private readonly List<Func<IServiceProvider, CancellationToken, Task>> booted = [];
+    private IServiceCollection? targetServices;
     private bool sealedRegistry;
+
+    public IReadOnlyList<IServiceProviderModule> Providers => providers.AsReadOnly();
+    public bool IsSealed => sealedRegistry;
 
     public void Register(IServiceCollection services, params IEnumerable<IServiceProviderModule> modules)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(modules);
-        if (sealedRegistry)
-            throw new InvalidOperationException("Provider registration is closed.");
+        EnsureOpen(services);
         foreach (var module in modules)
         {
+            ArgumentNullException.ThrowIfNull(module);
             if (!registered.Add(module.GetType()))
                 throw new InvalidOperationException($"Duplicate provider: {module.GetType().FullName}");
             try
@@ -33,13 +39,32 @@ public sealed class ProviderRegistry
         }
     }
 
+    public void Booting(Func<IServiceProvider, CancellationToken, Task> callback)
+    {
+        ArgumentNullException.ThrowIfNull(callback);
+        if (sealedRegistry)
+            throw new InvalidOperationException("Provider registration is closed.");
+        booting.Add(callback);
+    }
+
+    public void Booted(Func<IServiceProvider, CancellationToken, Task> callback)
+    {
+        ArgumentNullException.ThrowIfNull(callback);
+        if (sealedRegistry)
+            throw new InvalidOperationException("Provider registration is closed.");
+        booted.Add(callback);
+    }
+
     public void Attach(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
-        if (sealedRegistry)
-            throw new InvalidOperationException("Provider registration is closed.");
+        EnsureOpen(services);
         sealedRegistry = true;
-        var descriptor = ServiceDescriptor.Singleton<IHostedService>(provider => new ProviderStartup(provider, providers));
+        var providerSnapshot = providers.ToArray();
+        var bootingSnapshot = booting.ToArray();
+        var bootedSnapshot = booted.ToArray();
+        var descriptor = ServiceDescriptor.Singleton<IHostedService>(
+            provider => new ProviderStartup(provider, providerSnapshot, bootingSnapshot, bootedSnapshot));
         var firstHostedService = -1;
         for (var i = 0; i < services.Count; i++)
         {
@@ -54,5 +79,15 @@ public sealed class ProviderRegistry
             services.Insert(firstHostedService, descriptor);
         else
             services.Add(descriptor);
+    }
+
+    private void EnsureOpen(IServiceCollection services)
+    {
+        if (sealedRegistry)
+            throw new InvalidOperationException("Provider registration is closed.");
+        if (targetServices is null)
+            targetServices = services;
+        else if (!ReferenceEquals(targetServices, services))
+            throw new InvalidOperationException("Provider registry cannot be shared across different service collections.");
     }
 }

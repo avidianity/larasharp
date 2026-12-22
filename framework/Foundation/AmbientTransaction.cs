@@ -19,15 +19,22 @@ public static class AmbientTransaction
         return new Scope(previous);
     }
 
+    /// <summary>Temporarily hides any active ambient transaction until disposed.</summary>
+    public static IDisposable Suppress()
+    {
+        var previous = Active.Value;
+        Active.Value = null;
+        return new Scope(previous);
+    }
+
     private sealed class Scope(ITransactionContext? previous) : IDisposable
     {
-        private bool disposed;
+        private int disposed;
 
         public void Dispose()
         {
-            if (disposed)
+            if (Interlocked.Exchange(ref disposed, 1) != 0)
                 return;
-            disposed = true;
             Active.Value = previous;
         }
     }

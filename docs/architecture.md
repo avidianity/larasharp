@@ -48,9 +48,12 @@ Override individual keyed drivers by registering the same key in the application
 Queue connection names must be unique.
 
 Use `BootAsync(IServiceProvider, CancellationToken)` for work requiring the complete container.
-Its default implementation completes immediately.
-The host calls it on each original provider instance before starting the server or running the command.
+Use `BootedAsync(IServiceProvider, CancellationToken)` for follow-up hooks after every provider finishes booting, and `StopAsync(IServiceProvider, CancellationToken)` for reverse-order teardown when the host stops.
+Register host-level `Booting` and `Booted` callbacks on `ProviderRegistry` before `Attach`.
+Their default implementations complete immediately.
+The host calls them on each original provider instance before starting the server or running the command.
 A failure stops startup.
+Use `AmbientTransaction.Suppress()` to run out-of-band work outside an active ambient transaction.
 Use a new scope for scoped dependencies during boot.
 Let the container dispose services it creates.
 

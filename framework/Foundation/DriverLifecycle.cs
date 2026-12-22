@@ -10,13 +10,17 @@ internal sealed class DriverLifecycle
     private readonly Lock gate = new();
     private Task? setup;
 
-    internal static Task InitializeAsync(object driver, CancellationToken token) =>
-        driver is IInitializable initializable
+    internal static Task InitializeAsync(object driver, CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(driver);
+        return driver is IInitializable initializable
             ? Drivers.GetOrCreateValue(initializable).StartAsync(initializable, token)
             : Task.CompletedTask;
+    }
 
     internal static async ValueTask DisposeAllAsync(IEnumerable<IAsyncDisposable> resources)
     {
+        ArgumentNullException.ThrowIfNull(resources);
         List<Exception>? errors = null;
         foreach (var resource in resources)
         {
