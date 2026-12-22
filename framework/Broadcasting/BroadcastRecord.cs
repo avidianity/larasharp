@@ -7,5 +7,8 @@ public sealed record BroadcastRecord(
     IReadOnlyDictionary<string, object?> Payload,
     string? SocketId,
     string Connection,
-    Type? EventType = null,
-    string? EventTypeName = null);
+    Type? EventType = null)
+{
+    /// <summary>Gets the optional CLR full name of the originating broadcast event type.</summary>
+    public string? EventTypeName { get; init; }
+}

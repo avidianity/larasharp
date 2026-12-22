@@ -50,8 +50,10 @@ public sealed class ArrayBroadcastDriver : IBroadcastDriver
             new Dictionary<string, object?>(payload, StringComparer.Ordinal),
             socketId,
             Name,
-            eventType,
-            eventTypeName ?? eventType?.FullName);
+            eventType)
+        {
+            EventTypeName = eventTypeName ?? eventType?.FullName,
+        };
         lock (gate)
             sent.Add(record);
         return Task.CompletedTask;
