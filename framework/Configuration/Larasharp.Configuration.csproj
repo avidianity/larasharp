@@ -9,6 +9,8 @@
     <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
     <ProjectReference Include="../Support/Larasharp.Support.csproj" />
     <PackageReference Include="dotenv.net" />
+    <InternalsVisibleTo Include="Larasharp.Authentication" />
+    <InternalsVisibleTo Include="Larasharp.Authentication.Jwt" />
     <InternalsVisibleTo Include="Larasharp.Cache" />
     <InternalsVisibleTo Include="Larasharp.Database" />
     <InternalsVisibleTo Include="Larasharp.Encryption" />

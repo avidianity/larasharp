@@ -1,0 +1,45 @@
+# JWT Authentication
+
+`Larasharp.Authentication.Jwt` implements RFC 7515 (JWS) and RFC 7519 (JWT) directly on .NET `System.Security.Cryptography` with zero external NuGet dependencies.
+It registers `IJwtTokenService` and the `jwt` guard driver (`JwtAuthGuard`) for `Larasharp.Authentication`.
+
+## Supported algorithms
+
+- HMAC: `HS256` (minimum 32-byte key), `HS384` (minimum 48-byte key), and `HS512` (minimum 64-byte key).
+- RSA (PKCS#1 v1.5): `RS256`, `RS384`, and `RS512`.
+- ECDSA (IEEE P1363 fixed-width JWS format): `ES256`, `ES384`, and `ES512`.
+
+Tokens carrying `alg: none` or any algorithm that does not match the configured `JwtOptions.Algorithm` are always rejected to prevent algorithm-confusion attacks.
+
+## Configuration
+
+`JwtOptionsLoader` reads these environment variables from `ApplicationOptions` or `IConfigRepository`:
+
+- `JWT_ALGORITHM`: signing algorithm (`HS256` by default).
+- `JWT_SECRET`: symmetric signing key (supports `base64:...`, hex, or UTF-8).
+- `JWT_PREVIOUS_SECRETS`: comma-separated previous symmetric keys accepted during zero-downtime key rotation.
+- `JWT_PRIVATE_KEY`: PEM-encoded RSA or ECDSA private key for asymmetric signing.
+- `JWT_PUBLIC_KEY`: PEM-encoded RSA or ECDSA public key (optional when `JWT_PRIVATE_KEY` is present, or used alone for verification-only services).
+- `JWT_KEY_ID`: optional `kid` header claim emitted on signed tokens.
+- `JWT_ISSUER`: expected `iss` claim when set.
+- `JWT_AUDIENCE`: expected `aud` claim when set (matches single string or array `aud` claims).
+- `JWT_TTL_MINUTES`: access token lifetime in minutes (default `60`).
+- `JWT_REFRESH_TTL_MINUTES`: refresh token lifetime in minutes (default `20160`, 14 days).
+- `JWT_LEEWAY_SECONDS`: clock skew tolerance in seconds for `exp` and `nbf` (default `0`).
+- `JWT_COOKIE_NAME`: optional cookie name checked when the `Authorization: Bearer` header is absent.
+
+`ConfigMasking` automatically redacts `JWT_SECRET`, `JWT_PREVIOUS_SECRETS`, and `JWT_PRIVATE_KEY` in configuration output.
+
+## Token issuance, refresh rotation, and revocation
+
+`JwtAuthGuard` issues paired access (`typ: access`) and refresh (`typ: refresh`) tokens with unique `jti` identifiers.
+Access validation rejects refresh tokens, and refresh validation rejects access tokens.
+
+Calling `RefreshAsync` validates the refresh token, checks `ITokenRevocationStore`, revokes the old refresh token `jti` for its remaining TTL to prevent replay, reloads the user from `IAuthUserProvider` when registered, and issues a fresh access and refresh pair.
+
+Calling `RevokeAsync` accepts either a raw JWT or a bare `jti` identifier and records it in `ITokenRevocationStore`.
+
+## Deterministic testing
+
+`JwtTokenService` reads time through `TimeProvider` (`Clock`), so `Clock.Freeze` and `Clock.Advance` test `exp`, `nbf`, and `Leeway` behavior deterministically.
+In HTTP feature tests, attach bearer tokens with `client.WithBearerToken(token)` and clear them with `client.WithoutBearerToken()`.

@@ -34,6 +34,8 @@ Each core subsystem emits spans and metrics under its `Larasharp.*` namespace:
 - `Larasharp.Encryption`: Internal spans (`encryption.encrypt`, `encryption.decrypt`) around `Encrypter` operations (recording operation and cipher only and never plaintext, ciphertext, or keys), plus `encryption.operations` and `encryption.errors`.
 - `Larasharp.Broadcasting`: Producer spans (`broadcast <event>`) around driver dispatches, plus `broadcast.events`, `broadcast.errors`, `broadcast.duration`, and `broadcast.connections`.
 - `Larasharp.Hashing`: Internal spans (`hash.*`) around password hashing operations (recording operation and driver names only and never passwords or hashes), plus `hashing.operations` and `hashing.duration`.
+- `Larasharp.Authentication`: Internal spans (`auth.*`) around authentication guard operations (recording guard and operation names only and never tokens, secrets, or passwords), plus `auth.attempts`, `auth.failures`, `auth.tokens.issued`, and `auth.tokens.revoked`.
+- `Larasharp.Authentication.Jwt`: Internal spans (`jwt.*`) around JWT validation operations (recording algorithm and operation names only and never tokens or keys), plus `jwt.tokens.created`, `jwt.tokens.validated`, and `jwt.tokens.rejected`.
 - `Larasharp.Filesystem`: Client spans (`filesystem.*`) around `StorageDisk` operations, plus `filesystem.operations` and `filesystem.errors`.
 - `Larasharp.Redis`: Client spans (`redis <COMMAND>`) around `RedisConnection` commands, plus `redis.commands`, `redis.errors`, and `redis.duration`.
 - `Larasharp.Console`: Internal spans (`console.command`) around `ConsoleCommandRunner` and `CommandRegistry` executions, plus `console.commands.executed`, `console.commands.failed`, and `console.command.duration`.

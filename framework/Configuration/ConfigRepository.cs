@@ -194,6 +194,7 @@ public sealed class ConfigRepository : IConfigRepository
         entries["hashing.argon.threads"] = options.Hashing.Argon.Threads;
         entries["hashing.argon.time"] = options.Hashing.Argon.Time;
         entries["hashing.argon.verify"] = options.Hashing.Argon.Verify;
+        entries["auth.guard"] = options.Auth.Default;
         entries["mail.mailer"] = options.Mail.Mailer;
         entries["logging.channel"] = options.Log.Channel;
         entries["logging.level"] = options.Log.DefaultLevel;

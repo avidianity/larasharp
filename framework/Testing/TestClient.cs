@@ -76,6 +76,10 @@ public sealed class TestClient
         return WithHeader("Authorization", $"{scheme} {token}");
     }
 
+    public TestClient WithBearerToken(string token) => WithToken(token, "Bearer");
+
+    public TestClient WithoutBearerToken() => WithoutHeader("Authorization");
+
     public TestClient WithBasicAuth(string username, string password)
     {
         ArgumentNullException.ThrowIfNull(username);

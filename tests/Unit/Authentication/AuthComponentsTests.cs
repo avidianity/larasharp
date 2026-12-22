@@ -1,0 +1,256 @@
+using System.Security.Claims;
+using Larasharp.Framework.Authentication;
+using Larasharp.Framework.Authentication.Contracts;
+using Larasharp.Framework.Authentication.Drivers;
+using Larasharp.Framework.Authentication.Http;
+using Larasharp.Framework.Authorization;
+using Larasharp.Framework.Cache;
+using Larasharp.Framework.Cache.Drivers;
+using Larasharp.Framework.Foundation;
+using Larasharp.Framework.Http.Exceptions;
+using Larasharp.Framework.Support;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Abstractions;
+using Microsoft.AspNetCore.Mvc.Filters;
+using Xunit;
+
+namespace Larasharp.Tests.Unit.Authentication;
+
+public sealed class AuthComponentsTests
+{
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public void AuthRequestParsesBearerHeadersCookiesQueryAndHttpContext()
+    {
+        var req = new AuthRequest(
+            headers: new Dictionary<string, string> { ["authorization"] = "bearer  abc.def.ghi  ", ["X-Api-Key"] = "k-1" },
+            cookies: new Dictionary<string, string> { ["session"] = "s-1" },
+            query: new Dictionary<string, string> { ["page"] = "2" },
+            path: "/v1/me",
+            method: "POST",
+            scheme: "https");
+
+        Assert.Equal("abc.def.ghi", req.GetBearerToken());
+        Assert.Equal("k-1", req.GetHeader("x-api-key"));
+        Assert.Null(req.GetHeader("X-Missing"));
+        Assert.Equal("s-1", req.GetCookie("session"));
+        Assert.Null(req.GetCookie("missing"));
+        Assert.Equal("2", req.Query["PAGE"]);
+        Assert.Equal("/v1/me", req.Path);
+        Assert.Equal("POST", req.Method);
+        Assert.Equal("https", req.Scheme);
+
+        Assert.Null(new AuthRequest().GetBearerToken());
+        Assert.Null(new AuthRequest(headers: new Dictionary<string, string> { ["Authorization"] = "Basic dXNlcjpwYXNz" }).GetBearerToken());
+        Assert.Null(new AuthRequest(headers: new Dictionary<string, string> { ["Authorization"] = "Bearer   " }).GetBearerToken());
+
+        var httpContext = new DefaultHttpContext();
+        httpContext.Request.Method = "GET";
+        httpContext.Request.Scheme = "http";
+        httpContext.Request.Path = "/v1/items";
+        httpContext.Request.Headers["Authorization"] = "Bearer from-http";
+        httpContext.Request.Headers["Cookie"] = "jwt_cookie=cookie-token";
+        httpContext.Request.QueryString = new QueryString("?filter=active");
+
+        var snapshot = AuthRequest.FromHttpContext(httpContext);
+        Assert.Equal("from-http", snapshot.GetBearerToken());
+        Assert.Equal("cookie-token", snapshot.GetCookie("jwt_cookie"));
+        Assert.Equal("active", snapshot.Query["filter"]);
+        Assert.Equal("/v1/items", snapshot.Path);
+        Assert.Equal("GET", snapshot.Method);
+        var emptyHttp = AuthRequest.FromHttpContext(new DefaultHttpContext());
+        Assert.Equal("/", emptyHttp.Path);
+        Assert.Equal("GET", emptyHttp.Method);
+        Assert.Equal("http", emptyHttp.Scheme);
+    }
+
+    [Fact]
+    public void AuthResultPrincipalFactoryAndAuthenticationExceptionWorkAsExpected()
+    {
+        IAuthenticatable minimal = new MinimalUser("u-9");
+        Assert.Null(minimal.AuthPassword);
+        Assert.Null(minimal.AuthClaims);
+
+        var user = new AuthUser("u-1", "hashed", new Dictionary<string, string>
+        {
+            ["email"] = "alice@example.com",
+            ["sub"] = "ignored-duplicate",
+            [ClaimTypes.NameIdentifier] = "ignored-duplicate",
+            [" "] = "ignored-blank",
+        });
+
+        var principal = PrincipalFactory.Create(user, "custom");
+        Assert.Equal("u-1", PrincipalFactory.ExtractIdentifier(principal));
+        Assert.Equal("alice@example.com", principal.FindFirstValue("email"));
+        Assert.Single(principal.FindAll("sub"));
+
+        var subOnly = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "sub-7")], "jwt"));
+        Assert.Equal("sub-7", PrincipalFactory.ExtractIdentifier(subOnly));
+
+        var nameOnly = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Name, "name-8")], "jwt"));
+        Assert.Equal("name-8", PrincipalFactory.ExtractIdentifier(nameOnly));
+
+        var blankId = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, " ")], "jwt"));
+        Assert.Null(PrincipalFactory.ExtractIdentifier(blankId));
+        Assert.Same(GuestActor.Instance, PrincipalFactory.ToAccessActor(blankId));
+
+        var emptyPrincipal = new ClaimsPrincipal();
+        Assert.Null(PrincipalFactory.ExtractIdentifier(emptyPrincipal));
+        Assert.Same(GuestActor.Instance, PrincipalFactory.ToAccessActor(emptyPrincipal));
+
+        var unauthenticated = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "nope")]));
+        Assert.Null(PrincipalFactory.ExtractIdentifier(unauthenticated));
+        Assert.Same(GuestActor.Instance, PrincipalFactory.ToAccessActor(unauthenticated));
+        Assert.Same(GuestActor.Instance, PrincipalFactory.ToAccessActor(null));
+
+        var actor = PrincipalFactory.ToAccessActor(principal);
+        Assert.IsType<Actor>(actor);
+        Assert.Equal("u-1", actor.Name);
+
+        var succeeded = AuthResult.Succeeded("jwt", principal, user, "jti-1");
+        Assert.True(succeeded.IsAuthenticated);
+        Assert.Same(principal, succeeded.Principal);
+        Assert.Same(user, succeeded.User);
+        Assert.Equal("jti-1", succeeded.TokenId);
+        Assert.Equal("jwt", succeeded.Guard);
+        Assert.Null(succeeded.FailureReason);
+
+        var unauth = AuthResult.Unauthenticated("jwt");
+        Assert.False(unauth.IsAuthenticated);
+        Assert.Null(unauth.FailureReason);
+
+        var failed = AuthResult.Failed("jwt", "expired");
+        Assert.False(failed.IsAuthenticated);
+        Assert.Equal("expired", failed.FailureReason);
+
+        Assert.True(typeof(AuthenticationException).IsDefined(typeof(DontReportAttribute), inherit: false));
+        var defaultEx = new AuthenticationException();
+        Assert.Equal(StatusCodes.Status401Unauthorized, defaultEx.StatusCode);
+        Assert.Equal("Bearer", defaultEx.Scheme);
+        Assert.Equal("Bearer", defaultEx.Headers!["WWW-Authenticate"]);
+
+        var customEx = new AuthenticationException("Token expired.", "ApiKey", "api-key");
+        Assert.Equal("Token expired.", customEx.Message);
+        Assert.Equal("ApiKey", customEx.Scheme);
+        Assert.Equal("api-key", customEx.Guard);
+        Assert.Equal("ApiKey", customEx.Headers!["WWW-Authenticate"]);
+
+        var messageOnlyEx = new AuthenticationException("Custom message");
+        Assert.Equal("Custom message", messageOnlyEx.Message);
+        Assert.Equal("Bearer", messageOnlyEx.Scheme);
+
+        var blankEx = new AuthenticationException(" ", " ", " ");
+        Assert.Equal("Unauthenticated.", blankEx.Message);
+        Assert.Equal("Bearer", blankEx.Scheme);
+        Assert.Null(blankEx.Guard);
+
+        var wrappedBlankEx = new AuthenticationException(" ", new InvalidOperationException("inner"));
+        Assert.Equal("Unauthenticated.", wrappedBlankEx.Message);
+
+        var wrappedEx = new AuthenticationException("Bad auth", new InvalidOperationException("inner"));
+        Assert.Equal("Bad auth", wrappedEx.Message);
+        Assert.IsType<InvalidOperationException>(wrappedEx.InnerException);
+    }
+
+    [Fact]
+    public async Task InMemoryUserProviderAndRevocationStoresWorkWithFrozenClock()
+    {
+        var provider = new InMemoryUserProvider()
+            .Add(new AuthUser("alice@example.com", "pw1", new Dictionary<string, string> { ["Tenant"] = "acme" }))
+            .Add(new AuthUser("u-2", "pw2", new Dictionary<string, string> { ["email"] = "bob@example.com" }))
+            .Add(new AuthUser("noclaims@example.com", "pw3"));
+
+        Assert.Equal("noclaims@example.com", (await provider.FindByCredentialsAsync(new Dictionary<string, string> { ["email"] = "noclaims@example.com" }, Token))?.AuthIdentifier);
+
+        Assert.Equal("u-2", (await provider.FindByIdAsync("u-2", Token))?.AuthIdentifier);
+        Assert.Null(await provider.FindByIdAsync("missing", Token));
+
+        Assert.Equal("u-2", (await provider.FindByCredentialsAsync(new Dictionary<string, string> { ["id"] = "u-2" }, Token))?.AuthIdentifier);
+        Assert.Null(await provider.FindByCredentialsAsync(new Dictionary<string, string> { ["sub"] = "wrong-id" }, Token));
+        Assert.Equal("u-2", (await provider.FindByCredentialsAsync(new Dictionary<string, string> { ["identifier"] = "u-2" }, Token))?.AuthIdentifier);
+        Assert.Equal("alice@example.com", (await provider.FindByCredentialsAsync(new Dictionary<string, string> { ["username"] = "alice@example.com" }, Token))?.AuthIdentifier);
+        Assert.Null(await provider.FindByCredentialsAsync(new Dictionary<string, string> { ["email"] = "wrong@example.com", ["tenant"] = "acme" }, Token));
+        Assert.Equal("u-2", (await provider.FindByCredentialsAsync(new Dictionary<string, string> { ["email"] = "BOB@EXAMPLE.COM", ["password"] = "x" }, Token))?.AuthIdentifier);
+        Assert.Equal("alice@example.com", (await provider.FindByCredentialsAsync(new Dictionary<string, string> { ["email"] = "ALICE@EXAMPLE.COM", ["tenant"] = "ACME" }, Token))?.AuthIdentifier);
+        Assert.Null(await provider.FindByCredentialsAsync(new Dictionary<string, string> { ["password"] = "only-password" }, Token));
+        Assert.Null(await provider.FindByCredentialsAsync(new Dictionary<string, string> { ["email"] = "nobody@example.com" }, Token));
+        Assert.Null(await provider.FindByCredentialsAsync(new Dictionary<string, string> { ["tenant"] = "wrong" }, Token));
+
+        var nullStore = new NullTokenRevocationStore();
+        await nullStore.RevokeAsync("tok-1", TimeSpan.FromMinutes(5), Token);
+        Assert.False(await nullStore.IsRevokedAsync("tok-1", Token));
+
+        var clock = new Clock();
+        clock.Freeze(new DateTimeOffset(2030, 6, 1, 12, 0, 0, TimeSpan.Zero));
+        using var arrayCache = new ArrayCache();
+        var cache = new CacheStore(arrayCache, "revocation", clock.Now);
+        var store = new CacheTokenRevocationStore(cache);
+
+        Assert.False(await store.IsRevokedAsync("tok-a", Token));
+        await store.RevokeAsync("tok-zero", TimeSpan.Zero, Token);
+        Assert.False(await store.IsRevokedAsync("tok-zero", Token));
+
+        await store.RevokeAsync("tok-a", TimeSpan.FromMinutes(5), Token);
+        Assert.True(await store.IsRevokedAsync("tok-a", Token));
+
+        clock.Advance(TimeSpan.FromMinutes(6));
+        Assert.False(await store.IsRevokedAsync("tok-a", Token));
+    }
+
+    [Fact]
+    public async Task AuthAndGuestFiltersHandlePrePopulatedManagerAndEmptyPrincipals()
+    {
+        var manager = new AuthManager("null", [new NullAuthGuard()]);
+        manager.SetUser(new ClaimsPrincipal());
+        Assert.False(manager.Check);
+
+        var services = new ServiceCollection().AddSingleton<IAuthManager>(manager).BuildServiceProvider();
+        await using var sp = services.ConfigureAwait(false);
+
+        var reqGuard = new RequestAuthGuard("req", (_, _, _) => Task.FromResult<ClaimsPrincipal?>(new ClaimsPrincipal()), services);
+        Assert.False((await reqGuard.AuthenticateAsync(new AuthRequest(), Token)).IsAuthenticated);
+
+        var principal = PrincipalFactory.Create(new AuthUser("preloaded"), "custom");
+        manager.SetUser(principal);
+
+        var authHttp = new DefaultHttpContext { RequestServices = services, User = new ClaimsPrincipal() };
+        var authContext = CreateActionContext(authHttp);
+        var nextCalled = false;
+        await new AuthAttribute().OnActionExecutionAsync(authContext, () =>
+        {
+            nextCalled = true;
+            return Task.FromResult(CreateExecutedContext(authContext));
+        });
+        Assert.True(nextCalled);
+        Assert.Same(principal, authHttp.User);
+
+        var guestHttp = new DefaultHttpContext { RequestServices = services, User = new ClaimsPrincipal() };
+        var guestContext = CreateActionContext(guestHttp);
+        await Assert.ThrowsAsync<HttpException>(() =>
+            new GuestAttribute().OnActionExecutionAsync(guestContext, () => Task.FromResult(CreateExecutedContext(guestContext))));
+
+        var emptyServices = new ServiceCollection().BuildServiceProvider();
+        await using var emptySp = emptyServices.ConfigureAwait(false);
+        var guestNoAuthHttp = new DefaultHttpContext { RequestServices = emptyServices, User = new ClaimsPrincipal() };
+        var guestNoAuthCtx = CreateActionContext(guestNoAuthHttp);
+        var guestAllowed = false;
+        await new GuestAttribute().OnActionExecutionAsync(guestNoAuthCtx, () =>
+        {
+            guestAllowed = true;
+            return Task.FromResult(CreateExecutedContext(guestNoAuthCtx));
+        });
+        Assert.True(guestAllowed);
+    }
+
+    private static ActionExecutingContext CreateActionContext(HttpContext httpContext) =>
+        new(new ActionContext(httpContext, new RouteData(), new ActionDescriptor()), [], new Dictionary<string, object?>(), new object());
+
+    private static ActionExecutedContext CreateExecutedContext(ActionExecutingContext executing) =>
+        new(executing, [], executing.Controller);
+
+    private sealed class MinimalUser(string id) : IAuthenticatable
+    {
+        public string AuthIdentifier => id;
+    }
+}

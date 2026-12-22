@@ -11,7 +11,7 @@ public sealed class ScopeTests
     {
         var names = typeof(ApplicationServices).GetProperties().Select(property => property.Name)
             .Order(StringComparer.Ordinal);
-        Assert.Equal(["Broadcast", "Cache", "Clock", "Config", "Crypt", "Database", "Event", "Hash", "Log", "Mail", "Notify", "Queue", "Storage"], names);
+        Assert.Equal(["Auth", "Broadcast", "Cache", "Clock", "Config", "Crypt", "Database", "Event", "Hash", "Log", "Mail", "Notify", "Queue", "Storage"], names);
     }
 
     [Fact(DisplayName = "LS-002__scopes")]

@@ -1,3 +1,4 @@
+using Larasharp.Framework.Authentication.Contracts;
 using Larasharp.Framework.Broadcasting.Contracts;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Encryption.Contracts;
@@ -30,5 +31,6 @@ public sealed class ApplicationServices(IServiceProvider services)
     public IBroadcaster Broadcast => services.GetRequiredService<IBroadcaster>();
     public IEncrypter Crypt => services.GetRequiredService<IEncrypter>();
     public IHashManager Hash => services.GetRequiredService<IHashManager>();
+    public IAuthManager Auth => services.GetRequiredService<IAuthManager>();
     public ApplicationOptions Config => services.GetRequiredService<ApplicationOptions>();
 }

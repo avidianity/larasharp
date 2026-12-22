@@ -21,6 +21,7 @@ public sealed class ApplicationOptions
         Storage = new(values.Get("FILESYSTEM_DISK"));
         Broadcast = values.ReadBroadcast();
         Hashing = values.ReadHashing();
+        Auth = values.ReadAuth();
         ValidateDatabase();
         if (Cache.Store == "redis" || Queue.Connection == "redis" || Broadcast.Default == "redis" || values.Has("REDIS_CONNECTION"))
             RedisConnection = new(values.Get("REDIS_CONNECTION"));
@@ -73,6 +74,7 @@ public sealed class ApplicationOptions
     public StorageOptions Storage { get; }
     public BroadcastOptions Broadcast { get; }
     public HashingOptions Hashing { get; }
+    public AuthOptions Auth { get; }
     public MailOptions Mail { get; }
     public string NotificationTransport { get; }
     public LogOptions Log { get; }

@@ -1,3 +1,4 @@
+using Larasharp.Framework.Authentication;
 using Larasharp.Framework.Bootstrap.Http;
 using Larasharp.Framework.Broadcasting;
 using Larasharp.Framework.Cache;
@@ -25,6 +26,7 @@ public sealed class BootstrapServiceProvider(ApplicationOptions options) : IServ
         new PostgresQueueServiceProvider().Register(services);
         new RedisQueueServiceProvider().Register(services);
         new RedisBroadcastingServiceProvider().Register(services);
+        new JwtAuthenticationServiceProvider().Register(services);
 
         if (options.RedisConnection is not null && options.Cache.Store == "redis")
         {

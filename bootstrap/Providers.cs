@@ -1,5 +1,6 @@
 using Larasharp.App.Providers;
 using Larasharp.App.Routes;
+using Larasharp.Framework.Authentication;
 using Larasharp.Framework.Authorization;
 using Larasharp.Framework.Bootstrap;
 using Larasharp.Framework.Broadcasting;
@@ -43,7 +44,7 @@ internal static class Providers
                 new QueueServiceProvider(), new EventServiceProvider(), new BroadcastingServiceProvider(Channels.Register),
                 new MailServiceProvider(),
                 new NotificationServiceProvider(), new SchedulingServiceProvider(),
-                new AuthorizationServiceProvider(), new HashingServiceProvider());
+                new AuthenticationServiceProvider(), new AuthorizationServiceProvider(), new HashingServiceProvider());
         }
         registry.Register(services, additional);
         var application = Discovery.Create<IServiceProviderModule>(typeof(AppServiceProvider).Assembly).ToArray();

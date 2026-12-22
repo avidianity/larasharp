@@ -1,3 +1,4 @@
+using Larasharp.Framework.Authentication.Contracts;
 using Larasharp.Framework.Broadcasting.Contracts;
 using Larasharp.Framework.Cache.Contracts;
 using Larasharp.Framework.Database.Contracts;
@@ -40,6 +41,7 @@ public sealed class ExtensionTests
     [Fact]
     public void DriversImplementTheirSubsystemContract()
     {
+        CheckDrivers("Authentication", typeof(IAuthGuard));
         CheckDrivers("Broadcasting", typeof(IBroadcastDriver));
         CheckDrivers("Cache", typeof(ICacheDriver));
         CheckDrivers("Database", typeof(IDatabaseDriver));

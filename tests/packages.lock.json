@@ -276,6 +276,28 @@
           "Larasharp.Framework": "[0.1.0, )"
         }
       },
+      "larasharp.authentication": {
+        "type": "Project",
+        "dependencies": {
+          "Larasharp.Authorization": "[0.1.0, )",
+          "Larasharp.Cache": "[0.1.0, )",
+          "Larasharp.Configuration": "[0.1.0, )",
+          "Larasharp.Events": "[0.1.0, )",
+          "Larasharp.Foundation": "[0.1.0, )",
+          "Larasharp.Http": "[0.1.0, )",
+          "Larasharp.Support": "[0.1.0, )"
+        }
+      },
+      "larasharp.authentication.jwt": {
+        "type": "Project",
+        "dependencies": {
+          "Larasharp.Authentication": "[0.1.0, )",
+          "Larasharp.Configuration": "[0.1.0, )",
+          "Larasharp.Foundation": "[0.1.0, )",
+          "Larasharp.Hashing": "[0.1.0, )",
+          "Larasharp.Support": "[0.1.0, )"
+        }
+      },
       "larasharp.authorization": {
         "type": "Project",
         "dependencies": {
@@ -396,6 +418,8 @@
       "larasharp.framework": {
         "type": "Project",
         "dependencies": {
+          "Larasharp.Authentication": "[0.1.0, )",
+          "Larasharp.Authentication.Jwt": "[0.1.0, )",
           "Larasharp.Authorization": "[0.1.0, )",
           "Larasharp.Broadcasting": "[0.1.0, )",
           "Larasharp.Broadcasting.Redis": "[0.1.0, )",

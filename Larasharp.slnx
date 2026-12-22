@@ -1,5 +1,7 @@
 <Solution>
   <Project Path="app/Larasharp.App.csproj" />
+  <Project Path="framework/Authentication/Larasharp.Authentication.csproj" />
+  <Project Path="framework/Authentication.Jwt/Larasharp.Authentication.Jwt.csproj" />
   <Project Path="framework/Authorization/Larasharp.Authorization.csproj" />
   <Project Path="framework/Bootstrap/Larasharp.Framework.csproj" />
   <Project Path="framework/Broadcasting/Larasharp.Broadcasting.csproj" />

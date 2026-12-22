@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Larasharp.Authentication.Jwt</PackageId>
+    <AssemblyName>Larasharp.Authentication.Jwt</AssemblyName>
+    <RootNamespace>Larasharp.Framework.Authentication</RootNamespace>
+    <Description>RFC 7515 and RFC 7519 JWT signing, verification, key rotation, and bearer authentication guard for Larasharp.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Authentication/Larasharp.Authentication.csproj" />
+    <ProjectReference Include="../Configuration/Larasharp.Configuration.csproj" />
+    <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
+    <ProjectReference Include="../Hashing/Larasharp.Hashing.csproj" />
+    <ProjectReference Include="../Support/Larasharp.Support.csproj" />
+    <InternalsVisibleTo Include="Larasharp.Framework" />
+  </ItemGroup>
+</Project>

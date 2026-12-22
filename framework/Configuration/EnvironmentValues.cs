@@ -96,6 +96,19 @@ internal sealed class EnvironmentValues(IDictionary<string, string> data)
 
     internal HashingOptions ReadHashing() => HashingEnvironmentReader.Read(this);
 
+    internal AuthOptions ReadAuth()
+    {
+        if (Has("AUTH_GUARD"))
+        {
+            var guard = Get("AUTH_GUARD");
+            if (!ValidChannel(guard))
+                throw new InvalidDataException("AUTH_GUARD");
+            return new AuthOptions(guard);
+        }
+
+        return new AuthOptions(Has("JWT_SECRET") || Has("JWT_PRIVATE_KEY") ? "jwt" : "null");
+    }
+
     internal string NotificationTransport(string mailer) => Has("NOTIFICATION_TRANSPORT")
         ? Get("NOTIFICATION_TRANSPORT") : mailer == "array" ? "array" : "log";
 

@@ -1,4 +1,5 @@
 using System.Reflection;
+using Larasharp.Framework.Authentication;
 using Larasharp.Framework.Broadcasting;
 using Larasharp.Framework.Cache;
 using Larasharp.Framework.Console;
@@ -33,6 +34,12 @@ public sealed class PackageDependencyTests
         AssertNoClosureReference(typeof(HashManager).Assembly,
             "Npgsql", "StackExchange.Redis", "Azure.*", "OpenTelemetry",
             "Larasharp.Database", "Larasharp.Redis", "Larasharp.Http");
+        AssertNoClosureReference(typeof(AuthManager).Assembly,
+            "Npgsql", "StackExchange.Redis", "Azure.*", "OpenTelemetry",
+            "Larasharp.Database", "Larasharp.Redis", "Larasharp.Authentication.Jwt");
+        AssertNoClosureReference(typeof(JwtTokenService).Assembly,
+            "Npgsql", "StackExchange.Redis", "Azure.*", "OpenTelemetry",
+            "Larasharp.Database", "Larasharp.Redis");
     }
 
     [Fact]
