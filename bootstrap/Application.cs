@@ -2,6 +2,7 @@ using Larasharp.Framework.Http.Bootstrap;
 using Larasharp.App.Config;
 using Larasharp.App.Routes;
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Http;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Bootstrap;
@@ -44,6 +45,9 @@ internal static class Application
         if (includeDocument)
             providers.Add(new OpenApiServiceProvider(document));
         Providers.Register(services, configuration, providers);
+        services.AddSingleton<Action<ExceptionConfiguration>>(Exceptions.Configure);
+        if (setup.Exceptions is not null)
+            services.AddSingleton(setup.Exceptions);
         if (configuration is not null)
             services.Configure<HttpOptions>(http => AppConfig.ConfigureHttp(http, configuration));
         setup.Services?.Invoke(services);

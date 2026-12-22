@@ -1,6 +1,8 @@
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Drivers;
 using Larasharp.Framework.Queue.Locks;
+using Larasharp.Framework.Queue.Workers;
 using System.Globalization;
 
 namespace Larasharp.Framework.Scheduling;
@@ -8,7 +10,8 @@ namespace Larasharp.Framework.Scheduling;
 /// <summary>Runs <c>schedule:run</c>, <c>schedule:work</c>, <c>schedule:test</c>, and <c>schedule:interrupt</c>.</summary>
 /// <param name="schedule">The schedule.</param>
 /// <param name="queue">The queue.</param>
-public sealed class Scheduler(Schedule schedule, QueueManager queue)
+/// <param name="exceptions">Optional application exception handler for task failures.</param>
+public sealed class Scheduler(Schedule schedule, QueueManager queue, IApplicationExceptionHandler? exceptions = null)
 {
     /// <summary>Lists scheduled entries with their next due time in UTC.</summary>
     public IReadOnlyList<ScheduleEntry> List() => List(sortByNext: false, displayTimeZone: null);
@@ -157,6 +160,7 @@ public sealed class Scheduler(Schedule schedule, QueueManager queue)
                 await job.RunOnFailureAsync(queue.Runtime.Services, exception, queue.Runtime.Logger, tick, cancellationToken).ConfigureAwait(false);
                 await job.RunAfterAsync(queue.Runtime.Services, queue.Runtime.Logger, tick, cancellationToken).ConfigureAwait(false);
                 await ScheduleObservability.NotifyFailedAsync(queue, job, tick, elapsed, exception, cancellationToken).ConfigureAwait(false);
+                await Worker.ReportSafelyAsync(queue.Runtime.Services, exceptions, queue.Runtime.Logger, "scheduler", exception, cancellationToken).ConfigureAwait(false);
                 JobsLog.ScheduleFailed(queue.Runtime.Logger, job.Name, tick, exception);
                 runs.Add(new ScheduleRun(job.Name, tick, false, "dispatch failed"));
                 if (cancellationToken.IsCancellationRequested)

@@ -3,6 +3,7 @@ using Larasharp.Framework.Console.Events;
 using Larasharp.Framework.Console.Generators;
 using Larasharp.Framework.Console.IO;
 using Larasharp.Framework.Events.Contracts;
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Queue.Contracts;
 using System.Globalization;
 using System.Reflection;
@@ -15,6 +16,7 @@ public sealed class CommandRegistry
     private readonly CommandIndex<Command> index = new();
     private IEventDispatcher? events;
     private IAtomicStore? atomics;
+    private IApplicationExceptionHandler? exceptions;
 
     /// <summary>Creates a command registry preloaded with built-in <c>list</c>, <c>help</c>, and optional code generators.</summary>
     public static CommandRegistry Create(string root, bool source = true)
@@ -40,6 +42,14 @@ public sealed class CommandRegistry
     {
         ArgumentNullException.ThrowIfNull(store);
         atomics = store;
+        return this;
+    }
+
+    /// <summary>Attaches an <see cref="IApplicationExceptionHandler"/> to report command failures.</summary>
+    public CommandRegistry UseExceptionHandler(IApplicationExceptionHandler handler)
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        exceptions = handler;
         return this;
     }
 
@@ -114,8 +124,15 @@ public sealed class CommandRegistry
         }
         catch (Exception exception) when (exception is InvalidDataException or IOException or UnauthorizedAccessException)
         {
+            if (exceptions is not null)
+                await exceptions.ReportAsync(exception, cancellationToken).ConfigureAwait(false);
             await error.WriteLineAsync(exception.Message.AsMemory(), cancellationToken).ConfigureAwait(false);
             return CommandExitCodes.Failure;
+        }
+        catch (Exception exception) when (exceptions is not null && (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested))
+        {
+            await exceptions.ReportAsync(exception, cancellationToken).ConfigureAwait(false);
+            throw;
         }
     }
 

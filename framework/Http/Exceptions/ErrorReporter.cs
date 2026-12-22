@@ -43,9 +43,18 @@ internal sealed partial class ErrorReporter : IDisposable
         }
     }
 
-    public void Report(HttpContext context, HttpException error)
+    public void Report(HttpContext context, HttpException error) =>
+        Report(context, error, LogLevel.Error, contextData: null, countStatus: true);
+
+    public void Report(
+        HttpContext context,
+        HttpException error,
+        LogLevel level,
+        IReadOnlyDictionary<string, object?>? contextData = null,
+        bool countStatus = false)
     {
-        ReportStatus(error.Status);
+        if (countStatus)
+            ReportStatus(error.Status);
 
         if (error.Status < 500)
         {
@@ -56,7 +65,8 @@ internal sealed partial class ErrorReporter : IDisposable
         var route = (context.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText ?? context.Request.Path.Value ?? string.Empty;
         if (ShouldReport(string.Join('|', error.Status, cause.GetType().FullName, cause.Message, route)))
         {
-            ServerError(logger, cause, error.Status, error.Code, route, context.TraceIdentifier);
+            using var scope = contextData is { Count: > 0 } ? logger.BeginScope(contextData) : null;
+            ServerError(logger, level, cause, error.Status, error.Code, route, context.TraceIdentifier);
         }
     }
 
@@ -144,6 +154,6 @@ internal sealed partial class ErrorReporter : IDisposable
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "HTTP {Status} {Code} on {Route} for request {RequestId}")]
-    private static partial void ServerError(ILogger logger, Exception exception, int status, string code, string route, string requestId);
+    [LoggerMessage(Message = "HTTP {Status} {Code} on {Route} for request {RequestId}")]
+    private static partial void ServerError(ILogger logger, LogLevel level, Exception exception, int status, string code, string route, string requestId);
 }

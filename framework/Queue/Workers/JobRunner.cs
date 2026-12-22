@@ -64,6 +64,7 @@ internal sealed class JobRunner
             QueueTelemetry.MarkError(activity, exception);
             onFailureHandled?.Invoke();
             var elapsed = Runtime.Time.GetElapsedTime(started);
+            await Worker.ReportSafelyAsync(Runtime.Services, null, Runtime.Logger, connection.Name, exception, cancellationToken).ConfigureAwait(false);
             await completion.NotifyExceptionAsync(connection.Name, attempt, exception, cancellationToken).ConfigureAwait(false);
             QueueMetrics.Failed(connection.Name, attempt.Queue, attempt.Job, elapsed);
             await completion.NotifyFailedAsync(connection.Name, attempt, exception, cancellationToken).ConfigureAwait(false);
@@ -165,6 +166,7 @@ internal sealed class JobRunner
             {
                 QueueTelemetry.MarkError(activity, exception);
                 var elapsed = Runtime.Time.GetElapsedTime(started);
+                await Worker.ReportSafelyAsync(Runtime.Services, null, Runtime.Logger, connection.Name, exception, cancellationToken).ConfigureAwait(false);
                 await completion.NotifyExceptionAsync(connection.Name, payload, exception, cancellationToken).ConfigureAwait(false);
                 return await RetryOrFailAsync(reserved, connection, job, options, exception, elapsed, cancellationToken)
                     .ConfigureAwait(false);
@@ -215,10 +217,10 @@ internal sealed class JobRunner
             payload = payload with { Exceptions = (int)Math.Min(count.Value, int.MaxValue) };
             reserved = reserved with { Payload = payload };
             if (count.Value >= maxExceptions)
-                return await FailAsync(reserved, connection, job, exception, elapsed, cancellationToken).ConfigureAwait(false);
+                return await FailAsync(reserved, connection, job, exception, elapsed, cancellationToken, alreadyReported: true).ConfigureAwait(false);
         }
         if (Exhausted(payload, options, payload.Attempts))
-            return await FailAsync(reserved, connection, job, exception, elapsed, cancellationToken).ConfigureAwait(false);
+            return await FailAsync(reserved, connection, job, exception, elapsed, cancellationToken, alreadyReported: true).ConfigureAwait(false);
         var backoff = payload.Backoff?.Select(seconds => TimeSpan.FromSeconds(seconds)).ToList() ?? [.. options.Backoff];
         var delay = backoff.Count == 0 ? TimeSpan.Zero : backoff[Math.Min(payload.Attempts, backoff.Count) - 1];
         return await ReleaseAsync(reserved, connection, delay, exception, elapsed, cancellationToken).ConfigureAwait(false);
@@ -250,7 +252,7 @@ internal sealed class JobRunner
 
     private async Task<JobOutcome> FailAsync(
         ReservedJob reserved, QueueConnection connection, Job? job, Exception exception, TimeSpan elapsed,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, bool alreadyReported = false)
     {
         var payload = reserved.Payload;
         var failed = new FailedJob(payload.Id, connection.Name, payload.Queue, payload, exception.ToString(), Runtime.Time.GetUtcNow());
@@ -259,6 +261,8 @@ internal sealed class JobRunner
         else
             await RecordAsync(cancellationToken).ConfigureAwait(false);
         JobsLog.Failed(Runtime.Logger, payload.Job, payload.Id, payload.Attempts, exception);
+        if (!alreadyReported)
+            await Worker.ReportSafelyAsync(Runtime.Services, null, Runtime.Logger, connection.Name, exception, cancellationToken).ConfigureAwait(false);
         QueueMetrics.Failed(connection.Name, payload.Queue, payload.Job, elapsed);
         await completion.NotifyFailedAsync(connection.Name, payload, exception, cancellationToken).ConfigureAwait(false);
         await completion.FinishFailureAsync(payload, connection, job ?? TryResolve(payload), exception, cancellationToken).ConfigureAwait(false);

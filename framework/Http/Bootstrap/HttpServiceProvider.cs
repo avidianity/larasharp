@@ -1,4 +1,5 @@
 using Larasharp.Framework.Authorization;
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Http.Client;
 using Larasharp.Framework.Http.ContentNegotiation;
@@ -11,6 +12,7 @@ using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 
 namespace Larasharp.Framework.Http.Bootstrap;
@@ -50,7 +52,10 @@ public sealed class HttpServiceProvider(Action<HttpOptions>? configure) : IServi
             kestrel.Limits.MaxRequestBodySize = http.Value.MaxRequestBodyBytes;
         });
         services.AddOptions<HostOptions>().Configure<IOptions<HttpOptions>>((host, http) => host.ShutdownTimeout = http.Value.ShutdownTimeout);
+        services.TryAddSingleton<ExceptionConfiguration>();
+        services.TryAddSingleton<IApplicationExceptionHandler, ExceptionHandler>();
         services.AddSingleton<ErrorReporter>();
+        services.AddSingleton<IExceptionReportSink, HttpErrorReportSink>();
         services.AddSingleton<ErrorRenderer>();
         services.AddSingleton<IExceptionHandler>(provider => provider.GetRequiredService<ErrorRenderer>());
         services.AddSingleton<ThrottleMiddleware>();

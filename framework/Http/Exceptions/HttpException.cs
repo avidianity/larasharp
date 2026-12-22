@@ -1,3 +1,4 @@
+using Larasharp.Framework.Foundation.Contracts;
 using System.Globalization;
 
 namespace Larasharp.Framework.Http.Exceptions;
@@ -7,7 +8,7 @@ namespace Larasharp.Framework.Http.Exceptions;
 /// Code throws it, and the error handler renders it; no endpoint builds an error response itself.
 /// Use the factory methods, such as <see cref="NotFound"/>, for each status.
 /// </summary>
-public sealed class HttpException : Exception
+public sealed class HttpException : Exception, IHttpException
 {
     private static readonly IReadOnlyDictionary<string, string[]> NoErrors = new Dictionary<string, string[]>();
 
@@ -42,6 +43,9 @@ public sealed class HttpException : Exception
 
     /// <summary>The HTTP status code.</summary>
     public int Status { get; }
+
+    /// <inheritdoc />
+    public int StatusCode => Status;
 
     /// <summary>A fixed word that clients can branch on.</summary>
     public string Code { get; }
@@ -108,6 +112,23 @@ public sealed class HttpException : Exception
     /// <summary>An error for a status that has no factory, such as 413 from the server.</summary>
     public static HttpException FromStatus(int status, Exception? innerException = null) =>
         new(status, ErrorCodes.ForStatus(status), innerException: innerException);
+
+    internal static HttpException FromHttpException(IHttpException source)
+    {
+        var headers = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (source.Headers is not null)
+        {
+            foreach (var (name, value) in source.Headers)
+                headers[name] = value;
+        }
+
+        var cause = source as Exception;
+        return new(source.StatusCode, ErrorCodes.ForStatus(source.StatusCode), innerException: cause)
+        {
+            UserMessage = source.StatusCode < StatusCodes.Status500InternalServerError ? NormalizeMessage(cause?.Message) : null,
+            Headers = headers,
+        };
+    }
 
     internal static HttpException Authorization(int status, string? code, string? message)
     {

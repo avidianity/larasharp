@@ -2,6 +2,7 @@ using Larasharp.Framework.Console.Contracts;
 using Larasharp.Framework.Console.Events;
 using Larasharp.Framework.Console.IO;
 using Larasharp.Framework.Events.Contracts;
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Scheduling.Contracts;
 using System.Globalization;
 using System.Reflection;
@@ -13,6 +14,7 @@ public sealed class ConsoleCommandRunner : IScheduledCommandRunner
 {
     private readonly CommandIndex<(Command Definition, Type Type)> index = new();
     private readonly Dictionary<Type, Command> definitionsByType = [];
+    private IApplicationExceptionHandler? exceptions;
 
     /// <summary>Initializes a new instance of the <see cref="ConsoleCommandRunner"/> class.</summary>
     /// <param name="commandTypes">The discovered command types annotated with <see cref="CommandSignatureAttribute"/>.</param>
@@ -23,6 +25,14 @@ public sealed class ConsoleCommandRunner : IScheduledCommandRunner
             RegisterType(type, nameof(commandTypes));
     }
 
+    /// <summary>Attaches an <see cref="IApplicationExceptionHandler"/> to report command failures.</summary>
+    public ConsoleCommandRunner UseExceptionHandler(IApplicationExceptionHandler handler)
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        exceptions = handler;
+        return this;
+    }
+
     /// <inheritdoc />
     public async Task RunAsync(string command, IReadOnlyList<string> arguments, IServiceProvider services, CancellationToken cancellationToken)
     {
@@ -30,7 +40,7 @@ public sealed class ConsoleCommandRunner : IScheduledCommandRunner
     }
 
     /// <summary>Executes a discovered command by name or alias and returns its exit code.</summary>
-    public Task<int> ExecuteAsync(
+    public async Task<int> ExecuteAsync(
         string command,
         IReadOnlyList<string> arguments,
         IServiceProvider services,
@@ -44,16 +54,28 @@ public sealed class ConsoleCommandRunner : IScheduledCommandRunner
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(error);
-        var entry = Resolve(command);
-        var parsed = entry.Definition.Parse(arguments);
-        var instance = (ICommand)services.GetRequiredService(entry.Type);
+        var handler = ResolveExceptionHandler(services);
+        (Command Definition, Type Type) entry;
+        Arguments parsed;
+        ICommand instance;
+        try
+        {
+            entry = Resolve(command);
+            parsed = entry.Definition.Parse(arguments);
+            instance = (ICommand)services.GetRequiredService(entry.Type);
+        }
+        catch (Exception exception) when (handler is not null && (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested))
+        {
+            await handler.ReportAsync(exception, cancellationToken).ConfigureAwait(false);
+            throw;
+        }
         var context = new ConsoleContext(
             parsed,
             new ConsoleOutput(output, error),
             new ConsoleInput(input ?? TextReader.Null, output, interactive: input is not null),
             services,
             cancellationToken);
-        return ExecutePreparedAsync(instance, entry.Definition, arguments, context, cancellationToken);
+        return await ExecutePreparedAsync(instance, entry.Definition, arguments, context, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Executes a discovered command instance with already-parsed arguments and host services.</summary>
@@ -90,7 +112,7 @@ public sealed class ConsoleCommandRunner : IScheduledCommandRunner
         }
     }
 
-    private static Task<int> ExecutePreparedAsync(
+    private Task<int> ExecutePreparedAsync(
         ICommand instance,
         Command definition,
         IReadOnlyList<string> rawArguments,
@@ -99,13 +121,26 @@ public sealed class ConsoleCommandRunner : IScheduledCommandRunner
         ConsoleTelemetry.ExecuteAsync(definition.Name, async () =>
         {
             var events = context.Services?.GetService(typeof(IEventDispatcher)) as IEventDispatcher;
+            var handler = ResolveExceptionHandler(context.Services);
             if (events is not null)
                 await events.DispatchAsync(new CommandStarting(definition.Name, rawArguments), cancellationToken).ConfigureAwait(false);
-            var exitCode = await CommandIsolation.ExecuteAsync(instance, definition, context, fallbackAtomics: null, cancellationToken).ConfigureAwait(false);
+            int exitCode;
+            try
+            {
+                exitCode = await CommandIsolation.ExecuteAsync(instance, definition, context, fallbackAtomics: null, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (handler is not null && (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested))
+            {
+                await handler.ReportAsync(exception, cancellationToken).ConfigureAwait(false);
+                throw;
+            }
             if (events is not null)
                 await events.DispatchAsync(new CommandFinished(definition.Name, rawArguments, exitCode), cancellationToken).ConfigureAwait(false);
             return exitCode;
         });
+
+    private IApplicationExceptionHandler? ResolveExceptionHandler(IServiceProvider? services) =>
+        exceptions ?? services?.GetService(typeof(IApplicationExceptionHandler)) as IApplicationExceptionHandler;
 
     private void RegisterType(Type type, string paramName)
     {

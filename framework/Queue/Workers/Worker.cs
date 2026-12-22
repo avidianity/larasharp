@@ -1,4 +1,6 @@
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Queue.Events;
+using System.Diagnostics.CodeAnalysis;
 
 namespace Larasharp.Framework.Queue.Workers;
 
@@ -12,17 +14,20 @@ public sealed class Worker
     private readonly WorkerOptions options;
     private readonly QueueConnection connection;
     private readonly IReadOnlyList<string> queues;
+    private readonly IApplicationExceptionHandler? exceptions;
 
     /// <summary>Initializes a new instance of the <see cref="Worker"/> class.</summary>
     /// <param name="queue">The queue service.</param>
     /// <param name="options">The worker options.</param>
-    public Worker(QueueManager queue, WorkerOptions options)
+    /// <param name="exceptions">Optional application exception handler for worker loop failures.</param>
+    public Worker(QueueManager queue, WorkerOptions options, IApplicationExceptionHandler? exceptions = null)
     {
         ArgumentNullException.ThrowIfNull(queue);
         ArgumentNullException.ThrowIfNull(options);
         ValidateOptions(options);
         this.queue = queue;
         this.options = options;
+        this.exceptions = exceptions;
         connection = queue.Connection(options.Connection);
         queues = options.Queues.Count > 0 ? options.Queues : [connection.Queue];
         foreach (var name in queues)
@@ -109,6 +114,7 @@ public sealed class Worker
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             JobsLog.WorkerError(queue.Runtime.Logger, connection.Name, exception);
+            await ReportWorkerErrorAsync(exception, cancellationToken).ConfigureAwait(false);
             return new RestartBaseline(false, null, startedMs);
         }
     }
@@ -134,6 +140,7 @@ public sealed class Worker
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             JobsLog.WorkerError(queue.Runtime.Logger, connection.Name, exception);
+            await ReportWorkerErrorAsync(exception, cancellationToken).ConfigureAwait(false);
             return new StepOutcome(null, ran, !cancellationToken.IsCancellationRequested);
         }
     }
@@ -166,9 +173,35 @@ public sealed class Worker
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             JobsLog.WorkerError(queue.Runtime.Logger, connection.Name, exception);
+            await ReportWorkerErrorAsync(exception, cancellationToken).ConfigureAwait(false);
             return false;
         }
     }
+
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Exception reporting failures must not terminate the worker or scheduler loop.")]
+    internal static async Task ReportSafelyAsync(
+        IServiceProvider? services,
+        IApplicationExceptionHandler? explicitHandler,
+        ILogger logger,
+        string source,
+        Exception exception,
+        CancellationToken cancellationToken)
+    {
+        var handler = explicitHandler ?? services?.GetService(typeof(IApplicationExceptionHandler)) as IApplicationExceptionHandler;
+        if (handler is null)
+            return;
+        try
+        {
+            await handler.ReportAsync(exception, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception secondary) when (secondary is not OutOfMemoryException)
+        {
+            JobsLog.WorkerError(logger, source, secondary);
+        }
+    }
+
+    private Task ReportWorkerErrorAsync(Exception exception, CancellationToken cancellationToken) =>
+        ReportSafelyAsync(queue.Runtime.Services, exceptions, queue.Runtime.Logger, connection.Name, exception, cancellationToken);
 
     private readonly record struct StepOutcome(JobOutcome? Job, bool Processed, bool Errored);
 
