@@ -3,6 +3,7 @@ using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 using Npgsql;
 using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
 
 namespace Larasharp.Framework.Bootstrap.Http;
 
@@ -28,10 +29,24 @@ internal sealed class HttpPostgres(NpgsqlDataSource dataSource, string prefix) :
         return command;
     }
 
+    [SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities",
+        Justification = "SQL text is loaded from an embedded manifest resource.")]
     async Task IInitializable.InitializeAsync(CancellationToken cancellationToken)
     {
-        using var command = dataSource.CreateCommand(Sql("http_schema"));
-        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        var connection = await dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using (connection.ConfigureAwait(false))
+        {
+            var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+            await using (transaction.ConfigureAwait(false))
+            {
+                var command = connection.CreateCommand();
+                command.Transaction = transaction;
+                command.CommandText = Sql("http_schema");
+                await using (command.ConfigureAwait(false))
+                    await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+                await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+            }
+        }
     }
 
     internal static string Sql(string name) => Statements.GetOrAdd(name, static resource =>

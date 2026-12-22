@@ -6,27 +6,39 @@ namespace Larasharp.Tests.Support.Database;
 
 internal static class TemplateDatabase
 {
-    internal static async Task RunAsync(string admin, Func<string, Task> test, CancellationToken cancellationToken)
+    internal static Task RunFreshAsync(string admin, Func<string, Task> test, CancellationToken cancellationToken) =>
+        WithDatabaseAsync(admin, "fresh_", null, test, cancellationToken);
+
+    internal static Task RunAsync(string admin, Func<string, Task> test, CancellationToken cancellationToken) =>
+        WithDatabaseAsync(admin, "template_", null, async template =>
+        {
+            await MigrationCommand.RunAsync(["migrate"], template, "testing", cancellationToken: cancellationToken).ConfigureAwait(true);
+            var templateName = new NpgsqlConnectionStringBuilder(template).Database!;
+            await WithDatabaseAsync(admin, "test_", templateName, test, cancellationToken).ConfigureAwait(true);
+        }, cancellationToken);
+
+    private static async Task WithDatabaseAsync(
+        string admin,
+        string prefix,
+        string? template,
+        Func<string, Task> test,
+        CancellationToken cancellationToken)
     {
-        var template = "template_" + Guid.NewGuid().ToString("N");
-        var clone = "test_" + Guid.NewGuid().ToString("N");
+        var database = prefix + Guid.NewGuid().ToString("N");
         var settings = new NpgsqlConnectionStringBuilder(admin) { Pooling = false };
         var connection = new NpgsqlConnection(settings.ConnectionString);
         await using var connectionLifetime = connection.ConfigureAwait(true);
         await connection.OpenAsync(cancellationToken).ConfigureAwait(true);
-        await ExecuteAsync(connection, $"create database {template}", cancellationToken).ConfigureAwait(true);
+        var create = template is null ? $"create database {database}" : $"create database {database} template {template}";
+        await ExecuteAsync(connection, create, cancellationToken).ConfigureAwait(true);
         try
         {
-            settings.Database = template;
-            await MigrationCommand.RunAsync(["migrate"], settings.ConnectionString, "testing", cancellationToken: cancellationToken).ConfigureAwait(true);
-            await ExecuteAsync(connection, $"create database {clone} template {template}", cancellationToken).ConfigureAwait(true);
-            settings.Database = clone;
+            settings.Database = database;
             await test(settings.ConnectionString).ConfigureAwait(true);
         }
         finally
         {
-            await ExecuteAsync(connection, $"drop database if exists {clone} with (force)", CancellationToken.None).ConfigureAwait(true);
-            await ExecuteAsync(connection, $"drop database {template}", CancellationToken.None).ConfigureAwait(true);
+            await ExecuteAsync(connection, $"drop database if exists {database} with (force)", CancellationToken.None).ConfigureAwait(true);
         }
     }
 

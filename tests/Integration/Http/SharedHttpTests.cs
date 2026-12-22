@@ -8,6 +8,7 @@ using Larasharp.Framework.Http.Middleware;
 using Larasharp.Framework.Http.Idempotency;
 using Larasharp.Framework.Support;
 using Larasharp.Tests.Support.Core;
+using Larasharp.Tests.Support.Database;
 using Larasharp.Tests.Support.Http;
 using System.Globalization;
 using System.Net;
@@ -126,6 +127,23 @@ public sealed class SharedHttpTests
         {
             await ClearPostgresAsync(postgres).ConfigureAwait(true);
         }
+    }
+
+    [Fact]
+    public async Task HttpPostgresInitializeIsSafeUnderConcurrentColdStart()
+    {
+        var connection = Environment.GetEnvironmentVariable("DRIVER_POSTGRES");
+        Assert.SkipWhen(string.IsNullOrEmpty(connection), "Requires disposable PostgreSQL");
+        var token = TestApi.Cancellation;
+        await TemplateDatabase.RunFreshAsync(connection!, async database =>
+        {
+            var source = NpgsqlDataSource.Create(database);
+            await using (source.ConfigureAwait(true))
+            {
+                await Task.WhenAll(Enumerable.Range(0, 8)
+                    .Select(_ => new HttpPostgres(source, "http:cold:").EnsureSchemaAsync(token))).ConfigureAwait(true);
+            }
+        }, token).ConfigureAwait(true);
     }
 
     private static async Task<TimeSpan> RemainingTtlAsync(string store, WebApplication host, string key)

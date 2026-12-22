@@ -1,3 +1,4 @@
+SELECT pg_advisory_xact_lock(792640033);
 CREATE SCHEMA IF NOT EXISTS framework;
 CREATE UNLOGGED TABLE IF NOT EXISTS framework.cache_entries (
     scope text NOT NULL,

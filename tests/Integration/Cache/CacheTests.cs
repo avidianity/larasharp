@@ -2,6 +2,7 @@ using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Redis;
 using Larasharp.Framework.Cache.Contracts;
 using Larasharp.Tests.Support.Core;
+using Larasharp.Tests.Support.Database;
 using Larasharp.Framework.Cache;
 using Larasharp.Framework.Cache.Drivers;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
@@ -68,28 +69,32 @@ public sealed class CacheTests
 
     [Trait("Category", "Integration")]
     [Fact(Skip = "Requires disposable service", SkipUnless = nameof(DatabaseEnabled))]
-    public async Task DatabasePruneInitializesFreshSchema()
-    {
-        await using var source = NpgsqlDataSource.Create(Environment.GetEnvironmentVariable("DRIVER_POSTGRES")!);
-        using (var drop = source.CreateCommand("DROP TABLE IF EXISTS framework.cache_entries"))
+    public Task DatabasePruneInitializesFreshSchema() => TemplateDatabase.RunFreshAsync(
+        Environment.GetEnvironmentVariable("DRIVER_POSTGRES")!,
+        async database =>
         {
-            await drop.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
-        }
-
-        var backend = new PostgresCache(source);
-        Assert.Equal(0, await backend.PruneAsync(DateTimeOffset.UnixEpoch, TestContext.Current.CancellationToken));
-    }
+            var source = NpgsqlDataSource.Create(database);
+            await using (source.ConfigureAwait(true))
+            {
+                var backend = new PostgresCache(source);
+                Assert.Equal(0, await backend.PruneAsync(DateTimeOffset.UnixEpoch, TestContext.Current.CancellationToken).ConfigureAwait(true));
+            }
+        },
+        TestContext.Current.CancellationToken);
 
     [Trait("Category", "Integration")]
     [Fact(Skip = "Requires disposable service", SkipUnless = nameof(DatabaseEnabled))]
-    public async Task DatabaseInitializeIsSafeUnderConcurrentColdStart()
-    {
-        await using var source = NpgsqlDataSource.Create(Environment.GetEnvironmentVariable("DRIVER_POSTGRES")!);
-        using (var drop = source.CreateCommand("DROP TABLE IF EXISTS framework.cache_entries"))
-            await drop.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
-
-        await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => new PostgresCache(source).InitializeAsync()));
-    }
+    public Task DatabaseInitializeIsSafeUnderConcurrentColdStart() => TemplateDatabase.RunFreshAsync(
+        Environment.GetEnvironmentVariable("DRIVER_POSTGRES")!,
+        async database =>
+        {
+            var source = NpgsqlDataSource.Create(database);
+            await using (source.ConfigureAwait(true))
+            {
+                await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => new PostgresCache(source).InitializeAsync())).ConfigureAwait(true);
+            }
+        },
+        TestContext.Current.CancellationToken);
 
     [Trait("Category", "Integration")]
     [Fact(Skip = "Requires disposable service", SkipUnless = nameof(DatabaseEnabled))]
