@@ -3,6 +3,7 @@ using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Http.Contracts;
 using Larasharp.Framework.Http.Routing;
 using Larasharp.Framework.Support;
+using Larasharp.Tests.Support.Core;
 using Microsoft.Extensions.Options;
 using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
@@ -288,48 +289,40 @@ public sealed class SignedUrlTests
 
     private static void VerifyApplicationOptionsFallback(Secret oldKey, Secret newKey)
     {
-        var tempFile = Path.Combine(Path.GetTempPath(), $"larasharp-signed-url-{Guid.NewGuid():N}.env");
-        try
-        {
-            var env = string.Join('\n',
-            [
-                "APP_ENV=testing",
-                "APP_NAME=Larasharp",
-                $"APP_KEY={newKey.Reveal()}",
-                $"APP_PREVIOUS_KEYS={oldKey.Reveal()}",
-                "DB_HOST=localhost",
-                "DB_PORT=5432",
-                "DB_DATABASE=larasharp",
-                "DB_USERNAME=larasharp",
-                "DB_PASSWORD=change-me",
-                "QUEUE_CONNECTION=sync",
-                "CACHE_STORE=array",
-                "FILESYSTEM_DISK=local",
-                "FILESYSTEM_URL=https://localhost/files/",
-                "FILESYSTEM_KEY=change-me",
-                "LOG_CHANNEL=null",
-                "LOG_STACK=daily",
-                "LOG_LEVEL=info",
-                "LOG_DAILY_DAYS=14",
-                "MAIL_MAILER=log",
-                "RATE_LIMIT_PER_MINUTE=60",
-                "OTEL_ENABLED=false",
-                "OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317",
-            ]);
-            FileProtection.WriteOwnerOnly(tempFile, env);
+        using var workspace = new TempWorkspace();
+        var env = string.Join('\n',
+        [
+            "APP_ENV=testing",
+            "APP_NAME=Larasharp",
+            $"APP_KEY={newKey.Reveal()}",
+            $"APP_PREVIOUS_KEYS={oldKey.Reveal()}",
+            "DB_HOST=localhost",
+            "DB_PORT=5432",
+            "DB_DATABASE=larasharp",
+            "DB_USERNAME=larasharp",
+            "DB_PASSWORD=change-me",
+            "QUEUE_CONNECTION=sync",
+            "CACHE_STORE=array",
+            "FILESYSTEM_DISK=local",
+            "FILESYSTEM_URL=https://localhost/files/",
+            "FILESYSTEM_KEY=change-me",
+            "LOG_CHANNEL=null",
+            "LOG_STACK=daily",
+            "LOG_LEVEL=info",
+            "LOG_DAILY_DAYS=14",
+            "MAIL_MAILER=log",
+            "RATE_LIMIT_PER_MINUTE=60",
+            "OTEL_ENABLED=false",
+            "OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317",
+        ]);
+        var tempFile = workspace.WriteOwnerOnly("signed-url.env", env);
 
-            var appOptions = ApplicationOptions.Load(tempFile);
-            var fromAppOptions = new SignedUrlGenerator(new SignedUrlOptions(), applicationOptions: appOptions);
-            var signedWithCurrent = fromAppOptions.Sign("https://example.com/fallback");
-            Assert.True(fromAppOptions.HasValidSignature(signedWithCurrent));
+        var appOptions = ApplicationOptions.Load(tempFile);
+        var fromAppOptions = new SignedUrlGenerator(new SignedUrlOptions(), applicationOptions: appOptions);
+        var signedWithCurrent = fromAppOptions.Sign("https://example.com/fallback");
+        Assert.True(fromAppOptions.HasValidSignature(signedWithCurrent));
 
-            var signedWithOld = CreateGenerator(key: oldKey).Sign("https://example.com/fallback-old");
-            Assert.True(fromAppOptions.HasValidSignature(signedWithOld));
-        }
-        finally
-        {
-            if (File.Exists(tempFile))
-                File.Delete(tempFile);
-        }
+        var signedWithOld = CreateGenerator(key: oldKey).Sign("https://example.com/fallback-old");
+        Assert.True(fromAppOptions.HasValidSignature(signedWithOld));
     }
 }

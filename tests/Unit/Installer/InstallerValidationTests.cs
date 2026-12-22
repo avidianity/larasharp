@@ -1,4 +1,5 @@
 using Larasharp.Installer;
+using Larasharp.Tests.Support.Core;
 using Xunit;
 
 namespace Larasharp.Tests.Unit.Installer;
@@ -63,7 +64,8 @@ public sealed class InstallerValidationTests
     [Fact]
     public void ResolvesRelativeCrossPlatformAndAbsoluteTargetsAndRejectsRoots()
     {
-        var baseDir = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "larasharp-resolve-base"));
+        using var workspace = new TempWorkspace();
+        var baseDir = workspace.PathOf("larasharp-resolve-base");
 
         var (nested, nestedNs) = ProjectScaffolder.ResolveTarget(baseDir, "apps\\my-shop/");
         Assert.Equal(Path.Combine(baseDir, "apps", "my-shop"), nested);
@@ -133,7 +135,8 @@ public sealed class InstallerValidationTests
     [Fact]
     public void ResolvesRelativeSourcesAgainstWorkingDirectoryAndPreservesRootedAndUris()
     {
-        var baseDir = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "larasharp-source-base"));
+        using var workspace = new TempWorkspace();
+        var baseDir = workspace.PathOf("larasharp-source-base");
         Assert.Null(InstallerValidator.ResolveSource(null, baseDir));
         Assert.Null(InstallerValidator.ResolveSource("   ", baseDir));
         Assert.Equal(Path.GetFullPath("./feed", baseDir), InstallerValidator.ResolveSource("./feed", baseDir));

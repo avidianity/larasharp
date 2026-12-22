@@ -1,6 +1,7 @@
 using Larasharp.Framework.Console;
 using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
+using Larasharp.Tests.Support.Core;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using Xunit;
@@ -12,12 +13,13 @@ public sealed class ConsoleExceptionHandlingTests
     [Fact]
     public async Task CommandRegistryReportsHandledAndUnhandledFailuresPreservingExitCodes()
     {
+        using var workspace = new TempWorkspace();
         var reported = new List<Exception>();
         var config = new ExceptionConfiguration();
         config.Report<Exception>(ex => reported.Add(ex)).Stop();
         var handler = new ExceptionHandler(config);
 
-        var registry = CommandRegistry.Create(Path.GetTempPath(), source: false).UseExceptionHandler(handler);
+        var registry = CommandRegistry.Create(workspace.Root, source: false).UseExceptionHandler(handler);
         registry.Register("fail:io", "Throws IOException", (_, _) => throw new IOException("disk full"));
         registry.Register("fail:unhandled", "Throws InvalidOperationException", (_, _) => throw new InvalidOperationException("unexpected"));
         registry.Register("fail:cancel", "Cancels", context => throw new OperationCanceledException(context.CancellationToken));

@@ -10,6 +10,7 @@ using Larasharp.Framework.Events.Contracts;
 using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Queue.Locks;
+using Larasharp.Tests.Support.Core;
 using Larasharp.Tests.Unit.Events;
 using System.Globalization;
 using Xunit;
@@ -21,7 +22,8 @@ public sealed class ConsoleRuntimeFeaturesTests
     [Fact]
     public async Task ConsoleCommandReturnsCustomExitCodesAndDispatchesLifecycleEvents()
     {
-        var registry = CommandRegistry.Create(Path.GetTempPath(), source: false);
+        using var workspace = new TempWorkspace();
+        var registry = CommandRegistry.Create(workspace.Root, source: false);
         var events = new RecordingEventDispatcher();
         registry.UseEvents(events);
         registry.Register(new StatusConsoleCommand());
@@ -42,11 +44,12 @@ public sealed class ConsoleRuntimeFeaturesTests
     [Fact]
     public async Task IsolatableCommandPreventsOverlappingExecutionAndReleasesLock()
     {
+        using var workspace = new TempWorkspace();
         var atomics = new MemoryAtomicStore(TimeProvider.System);
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var command = new SlowIsolatableCommand(entered, gate);
-        var registry = CommandRegistry.Create(Path.GetTempPath(), source: false).UseAtomics(atomics);
+        var registry = CommandRegistry.Create(workspace.Root, source: false).UseAtomics(atomics);
         registry.Register(command);
 
         var firstTask = registry.CallAsync("app:isolated", ["--isolated"], cancellationToken: TestContext.Current.CancellationToken);
@@ -76,7 +79,7 @@ public sealed class ConsoleRuntimeFeaturesTests
         Assert.True(afterRelease.Succeeded);
         Assert.Equal("ran", afterRelease.Output.Trim());
 
-        var noStoreRegistry = CommandRegistry.Create(Path.GetTempPath(), source: false);
+        var noStoreRegistry = CommandRegistry.Create(workspace.Root, source: false);
         noStoreRegistry.Register(new SlowIsolatableCommand(null, null));
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             noStoreRegistry.CallAsync("app:isolated", ["--isolated"], cancellationToken: TestContext.Current.CancellationToken));
@@ -167,57 +170,50 @@ public sealed class ConsoleRuntimeFeaturesTests
     public async Task BootstrapWiringCancellationAndEnvKeyInitializationWork()
     {
         var token = TestContext.Current.CancellationToken;
-        var root = Directory.CreateTempSubdirectory("larasharp-bootstrap-wiring-");
-        try
+        using var workspace = new TempWorkspace("larasharp-bootstrap-wiring-");
+        var projectRoot = ProjectRoot.Find(AppContext.BaseDirectory);
+        File.Copy(Path.Combine(projectRoot, ".env.example"), workspace.PathOf(".env.example"));
+        EnvironmentFile.Initialize(workspace.Root);
+
+        var envPath = workspace.PathOf(".env");
+        var options = ApplicationOptions.Load(envPath);
+        Assert.NotNull(options.Encryption.Key);
+        Assert.Equal(32, Encrypter.ParseKey(options.Encryption.Key.Reveal()).Length);
+
+        // KeyGenerateCommand appends APP_KEY when .env has no APP_KEY entry.
+        var withoutKey = string.Join('\n', (await File.ReadAllLinesAsync(envPath, token))
+            .Where(line => !line.StartsWith("APP_KEY=", StringComparison.Ordinal)));
+        workspace.WriteOwnerOnly(".env", withoutKey + "\n");
+        using var keyOut = new StringWriter(CultureInfo.InvariantCulture);
+        await new KeyGenerateCommand(workspace.Root).HandleAsync(new Arguments(), keyOut, token);
+        Assert.NotNull(ApplicationOptions.Load(envPath).Encryption.Key);
+
+        // ConsoleHost wires Exceptions.Configure and links caller cancellation token.
+        var hasExceptionConfig = false;
+        var exit = await ConsoleHost.RunAsync(workspace.Root, (services, _) =>
         {
-            var projectRoot = ProjectRoot.Find(AppContext.BaseDirectory);
-            File.Copy(Path.Combine(projectRoot, ".env.example"), Path.Combine(root.FullName, ".env.example"));
-            EnvironmentFile.Initialize(root.FullName);
+            hasExceptionConfig = services.GetService<Action<ExceptionConfiguration>>() is not null;
+            return Task.FromResult(CommandExitCodes.Success);
+        }, token);
+        Assert.Equal(CommandExitCodes.Success, exit);
+        Assert.True(hasExceptionConfig);
 
-            var envPath = Path.Combine(root.FullName, ".env");
-            var options = ApplicationOptions.Load(envPath);
-            Assert.NotNull(options.Encryption.Key);
-            Assert.Equal(32, Encrypter.ParseKey(options.Encryption.Key.Reveal()).Length);
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+        var cancelledExit = await ConsoleHost.RunAsync(workspace.Root, (_, _) => Task.FromResult(99), cancelled.Token);
+        Assert.Equal(CommandExitCodes.Success, cancelledExit);
 
-            // KeyGenerateCommand appends APP_KEY when .env has no APP_KEY entry.
-            var withoutKey = string.Join('\n', (await File.ReadAllLinesAsync(envPath, token))
-                .Where(line => !line.StartsWith("APP_KEY=", StringComparison.Ordinal)));
-            FileProtection.WriteOwnerOnly(envPath, withoutKey + "\n", overwrite: true);
-            using var keyOut = new StringWriter(CultureInfo.InvariantCulture);
-            await new KeyGenerateCommand(root.FullName).HandleAsync(new Arguments(), keyOut, token);
-            Assert.NotNull(ApplicationOptions.Load(envPath).Encryption.Key);
+        // ConsoleKernel forwards input and cancellation token.
+        var kernel = new ConsoleKernel(workspace.Root, source: false);
+        using var kernelOut = new StringWriter(CultureInfo.InvariantCulture);
+        using var kernelErr = new StringWriter(CultureInfo.InvariantCulture);
+        Assert.Equal(0, await kernel.RunAsync(["list"], kernelOut, kernelErr, TextReader.Null, token));
+        Assert.Empty(kernelErr.ToString());
 
-            // ConsoleHost wires Exceptions.Configure and links caller cancellation token.
-            var hasExceptionConfig = false;
-            var exit = await ConsoleHost.RunAsync(root.FullName, (services, _) =>
-            {
-                hasExceptionConfig = services.GetService<Action<ExceptionConfiguration>>() is not null;
-                return Task.FromResult(CommandExitCodes.Success);
-            }, token);
-            Assert.Equal(CommandExitCodes.Success, exit);
-            Assert.True(hasExceptionConfig);
-
-            using var cancelled = new CancellationTokenSource();
-            await cancelled.CancelAsync();
-            var cancelledExit = await ConsoleHost.RunAsync(root.FullName, (_, _) => Task.FromResult(99), cancelled.Token);
-            Assert.Equal(CommandExitCodes.Success, cancelledExit);
-
-            // ConsoleKernel forwards input and cancellation token.
-            var kernel = new ConsoleKernel(root.FullName, source: false);
-            using var kernelOut = new StringWriter(CultureInfo.InvariantCulture);
-            using var kernelErr = new StringWriter(CultureInfo.InvariantCulture);
-            Assert.Equal(0, await kernel.RunAsync(["list"], kernelOut, kernelErr, TextReader.Null, token));
-            Assert.Empty(kernelErr.ToString());
-
-            // HTTP Application registers ConsoleServiceProvider / ICommandDispatcher.
-            await using var app = Application.Create(["--environment", "Testing"], root.FullName);
-            using var scope = app.Services.CreateScope();
-            Assert.NotNull(scope.ServiceProvider.GetService<ICommandDispatcher>());
-        }
-        finally
-        {
-            root.Delete(recursive: true);
-        }
+        // HTTP Application registers ConsoleServiceProvider / ICommandDispatcher.
+        await using var app = Application.Create(["--environment", "Testing"], workspace.Root);
+        using var scope = app.Services.CreateScope();
+        Assert.NotNull(scope.ServiceProvider.GetService<ICommandDispatcher>());
     }
 
     private sealed class RecordingEventDispatcher : IEventDispatcher

@@ -1,6 +1,7 @@
 using FluentValidation;
 using Larasharp.Framework.Http;
 using Larasharp.Framework.Validation;
+using Larasharp.Tests.Support.Core;
 using System.Text.Json.Serialization;
 using Xunit;
 
@@ -41,38 +42,28 @@ public sealed class ValidationRulesTests
     [Fact]
     public async Task ScopedMessageCatalogOverridesMessagesWithoutRacingOtherHosts()
     {
-        var tempRoot = Path.Combine(Path.GetTempPath(), "larasharp-lang-" + Guid.NewGuid().ToString("N"));
-        var langDir = Path.Combine(tempRoot, "lang", "en");
-        Directory.CreateDirectory(langDir);
-        try
-        {
-            await File.WriteAllTextAsync(
-                Path.Combine(langDir, "http-validation.json"),
-                """{"NotEmptyValidator":"Custom required for {PropertyName}."}""",
-                TestContext.Current.CancellationToken);
-            var customCatalog = MessageCatalog.Load(tempRoot);
-            ValidationSetup.Apply(MessageCatalog.Load(AppContext.BaseDirectory));
+        using var workspace = new TempWorkspace();
+        workspace.WriteFile(
+            Path.Combine("lang", "en", "http-validation.json"),
+            """{"NotEmptyValidator":"Custom required for {PropertyName}."}""");
+        var customCatalog = MessageCatalog.Load(workspace.Root);
+        ValidationSetup.Apply(MessageCatalog.Load(AppContext.BaseDirectory));
 
-            var validator = new InlineValidator<RenamedPayload>();
-            validator.RuleFor(x => x.ApiKey).NotEmpty();
-            var services = new ServiceCollection()
-                .AddSingleton(customCatalog)
-                .AddRequestValidator(validator)
-                .AddScoped<Larasharp.Framework.Validation.Contracts.IRequestValidator, RequestValidator>()
-                .BuildServiceProvider();
-            await using var lifetime = services.ConfigureAwait(false);
+        var validator = new InlineValidator<RenamedPayload>();
+        validator.RuleFor(x => x.ApiKey).NotEmpty();
+        var services = new ServiceCollection()
+            .AddSingleton(customCatalog)
+            .AddRequestValidator(validator)
+            .AddScoped<Larasharp.Framework.Validation.Contracts.IRequestValidator, RequestValidator>()
+            .BuildServiceProvider();
+        await using var lifetime = services.ConfigureAwait(false);
 
-            var requestValidator = services.GetRequiredService<Larasharp.Framework.Validation.Contracts.IRequestValidator>();
-            var errors = await requestValidator.ValidateAsync(
-                new RenamedPayload("", new PatchField<string>("ok")),
-                TestContext.Current.CancellationToken);
+        var requestValidator = services.GetRequiredService<Larasharp.Framework.Validation.Contracts.IRequestValidator>();
+        var errors = await requestValidator.ValidateAsync(
+            new RenamedPayload("", new PatchField<string>("ok")),
+            TestContext.Current.CancellationToken);
 
-            Assert.Equal(["Custom required for x-api-key."], errors["x-api-key"]);
-        }
-        finally
-        {
-            Directory.Delete(tempRoot, recursive: true);
-        }
+        Assert.Equal(["Custom required for x-api-key."], errors["x-api-key"]);
     }
 
     [Fact]

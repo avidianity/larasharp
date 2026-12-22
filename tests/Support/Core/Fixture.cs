@@ -1,16 +1,14 @@
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Logging;
 using Larasharp.Framework.Support;
-using System.Security.AccessControl;
-using System.Security.Principal;
 
 namespace Larasharp.Tests.Support.Core;
 
 internal sealed class Fixture : IDisposable
 {
-    private readonly DirectoryInfo directory = Directory.CreateTempSubdirectory("core test ");
-    internal string Root => directory.FullName;
-    internal string PathName => Path.Combine(Root, ".env");
+    private readonly TempWorkspace workspace = new("core test ");
+    internal string Root => workspace.Root;
+    internal string PathName => workspace.PathOf(".env");
     internal Clock Clock { get; } = new();
     internal LogFiles Files { get; }
     internal ApplicationOptions Config { get; }
@@ -22,20 +20,7 @@ internal sealed class Fixture : IDisposable
         var root = new DirectoryInfo(AppContext.BaseDirectory);
         while (root is not null && !File.Exists(Path.Combine(root.FullName, ".env.example")))
             root = root.Parent;
-        File.Copy(Path.Combine(root!.FullName, ".env.example"), PathName);
-        if (OperatingSystem.IsWindows())
-        {
-            using var identity = WindowsIdentity.GetCurrent();
-            var acl = new FileSecurity();
-            acl.SetOwner(identity.User!);
-            acl.SetAccessRuleProtection(true, false);
-            acl.AddAccessRule(new FileSystemAccessRule(identity.User!, FileSystemRights.FullControl, AccessControlType.Allow));
-            new FileInfo(PathName).SetAccessControl(acl);
-        }
-        else
-        {
-            File.SetUnixFileMode(PathName, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-        }
+        workspace.WriteOwnerOnly(".env", File.ReadAllText(Path.Combine(root!.FullName, ".env.example")));
         Config = ApplicationOptions.Load(PathName);
     }
 
@@ -44,6 +29,6 @@ internal sealed class Fixture : IDisposable
     public void Dispose()
     {
         Files.Dispose();
-        directory.Delete(true);
+        workspace.Dispose();
     }
 }

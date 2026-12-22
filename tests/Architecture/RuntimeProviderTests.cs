@@ -25,6 +25,11 @@ public sealed class RuntimeProviderTests
             .Replace("MAIL_MAILER=log", "MAIL_MAILER=custom", StringComparison.Ordinal);
         await File.WriteAllTextAsync(fixture.PathName, config + "\nNOTIFICATION_TRANSPORT=array\n", token);
         var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { ContentRootPath = fixture.Root });
+        builder.ConfigureContainer(new DefaultServiceProviderFactory(new ServiceProviderOptions
+        {
+            ValidateScopes = true,
+            ValidateOnBuild = true,
+        }));
         var services = builder.Services;
         Providers.Register(services, ApplicationOptions.Load(fixture.PathName), []);
         services.AddCacheDriver<ArrayCache>("custom");

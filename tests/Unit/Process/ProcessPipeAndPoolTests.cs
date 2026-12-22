@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Larasharp.Framework.Process;
+using Larasharp.Tests.Support.Core;
 using Xunit;
 
 namespace Larasharp.Tests.Unit.Process;
@@ -55,12 +56,12 @@ public sealed class ProcessPipeAndPoolTests
         var factory = CreateFactory();
         var token = TestContext.Current.CancellationToken;
         var outputKeys = new ConcurrentBag<string>();
-        var tempDir = Path.GetTempPath();
+        using var workspace = new TempWorkspace();
 
         var results = await factory.ConcurrentlyAsync(pool =>
         {
             pool.As("version")
-                .Path(tempDir)
+                .Path(workspace.Root)
                 .Env(new Dictionary<string, string?> { ["LARASHARP_POOL"] = "1" })
                 .Timeout(TimeSpan.FromSeconds(15))
                 .IdleTimeout(TimeSpan.FromSeconds(10))

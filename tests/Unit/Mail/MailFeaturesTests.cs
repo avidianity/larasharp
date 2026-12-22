@@ -62,87 +62,81 @@ public sealed class MailFeaturesTests
     [Fact]
     public async Task RichAttachmentsTagsMetadataAndValidationWorkAcrossSmtpAndSendGrid()
     {
-        var tempFile = Path.Combine(Path.GetTempPath(), $"larasharp-mail-{Guid.NewGuid():N}.txt");
-        await File.WriteAllTextAsync(tempFile, "file-bytes", Token).ConfigureAwait(true);
-        try
+        using var workspace = new TempWorkspace();
+        var tempFile = workspace.WriteFile("attachment.txt", "file-bytes");
+
+        var fromFile = EmailAttachment.FromFile(tempFile);
+        Assert.Equal(Path.GetFileName(tempFile), fromFile.FileName);
+        Assert.Equal("application/octet-stream", fromFile.ContentType);
+
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes("png-data"));
+        var inline = EmailAttachment.FromStream("logo.png", "image/png", stream).Inline("logo-cid");
+        Assert.Equal("logo-cid", inline.ContentId);
+
+        var email = new Email("a@example.test", "Welcome", "Plain")
         {
-            var fromFile = EmailAttachment.FromFile(tempFile);
-            Assert.Equal(Path.GetFileName(tempFile), fromFile.FileName);
-            Assert.Equal("application/octet-stream", fromFile.ContentType);
+            AdditionalTo = ["b@example.test"],
+            HtmlBody = "<p><img src=\"cid:logo-cid\"/></p>",
+            From = "team@example.test",
+            FromName = "Billing Team",
+            Attachments = [fromFile, inline],
+            Tags = ["onboarding", "vip"],
+            Metadata = new Dictionary<string, string> { ["order_id"] = "9001" },
+        };
+        Assert.Equal(["a@example.test", "b@example.test"], email.AllTo);
+        Assert.NotEqual(email, email with { AdditionalTo = ["c@example.test"] });
+        Assert.NotEqual(email, email with { FromName = "Other" });
+        Assert.NotEqual(email, email with { Tags = ["other"] });
+        Assert.NotEqual(email, email with { Metadata = new Dictionary<string, string> { ["order_id"] = "2" } });
 
-            using var stream = new MemoryStream(Encoding.UTF8.GetBytes("png-data"));
-            var inline = EmailAttachment.FromStream("logo.png", "image/png", stream).Inline("logo-cid");
-            Assert.Equal("logo-cid", inline.ContentId);
-
-            var email = new Email("a@example.test", "Welcome", "Plain")
-            {
-                AdditionalTo = ["b@example.test"],
-                HtmlBody = "<p><img src=\"cid:logo-cid\"/></p>",
-                From = "team@example.test",
-                FromName = "Billing Team",
-                Attachments = [fromFile, inline],
-                Tags = ["onboarding", "vip"],
-                Metadata = new Dictionary<string, string> { ["order_id"] = "9001" },
-            };
-            Assert.Equal(["a@example.test", "b@example.test"], email.AllTo);
-            Assert.NotEqual(email, email with { AdditionalTo = ["c@example.test"] });
-            Assert.NotEqual(email, email with { FromName = "Other" });
-            Assert.NotEqual(email, email with { Tags = ["other"] });
-            Assert.NotEqual(email, email with { Metadata = new Dictionary<string, string> { ["order_id"] = "2" } });
-
-            // SendGrid payload includes from.name, multiple To, inline disposition/content_id, categories, custom_args.
-            string capturedJson = "";
-            using var handler = new DelegateHandler(async (request, token) =>
-            {
-                capturedJson = await request.Content!.ReadAsStringAsync(token).ConfigureAwait(true);
-                return new HttpResponseMessage(HttpStatusCode.Accepted);
-            });
-            using var client = new HttpClient(handler);
-            var sendGrid = new SendGridMailTransport(client, new Secret("sg-key"), "fallback@example.test", "Fallback Name");
-            await sendGrid.SendAsync(email, Token).ConfigureAwait(true);
-            var json = JsonNode.Parse(capturedJson)!.AsObject();
-            Assert.Equal("Billing Team", json["from"]!["name"]!.GetValue<string>());
-            Assert.Equal(2, json["personalizations"]![0]!["to"]!.AsArray().Count);
-            Assert.Equal("inline", json["attachments"]![1]!["disposition"]!.GetValue<string>());
-            Assert.Equal("logo-cid", json["attachments"]![1]!["content_id"]!.GetValue<string>());
-            Assert.Equal(["onboarding", "vip"], json["categories"]!.AsArray().Select(n => n!.GetValue<string>()).ToArray());
-            Assert.Equal("9001", json["custom_args"]!["order_id"]!.GetValue<string>());
-
-            // SMTP delivers multiple To, display name, inline LinkedResource, tags, and metadata headers.
-            await AssertSmtpCapturesAsync(email, (recipients, data) =>
-            {
-                Assert.Contains("RCPT TO:<a@example.test>", recipients);
-                Assert.Contains("RCPT TO:<b@example.test>", recipients);
-                Assert.Contains("Billing Team", data, StringComparison.Ordinal);
-                Assert.Contains("logo-cid", data, StringComparison.Ordinal);
-                Assert.Contains("X-Mail-Tag: onboarding, vip", data, StringComparison.Ordinal);
-                Assert.Contains("X-Mail-Metadata-order_id: 9001", data, StringComparison.Ordinal);
-            }).ConfigureAwait(true);
-
-            // Plain-text email with inline attachment also works cleanly on SMTP.
-            var textInline = new Email("a@example.test", "Text", "Plain") { Attachments = [inline] };
-            await AssertSmtpCapturesAsync(textInline, (_, data) =>
-                Assert.Contains("logo-cid", data, StringComparison.Ordinal)).ConfigureAwait(true);
-
-            // Validation rejects bad FromName, AdditionalTo, ContentId, Tags, Metadata.
-            var array = new ArrayMailTransport();
-            await Assert.ThrowsAsync<ArgumentException>(() => array.SendAsync(email with { FromName = "bad\nname" }, Token)).ConfigureAwait(true);
-            await Assert.ThrowsAsync<ArgumentException>(() => array.SendAsync(email with { AdditionalTo = ["invalid"] }, Token)).ConfigureAwait(true);
-            await Assert.ThrowsAsync<ArgumentException>(() => array.SendAsync(email with { Attachments = [fromFile with { ContentId = "bad cid" }] }, Token)).ConfigureAwait(true);
-            await Assert.ThrowsAsync<ArgumentException>(() => array.SendAsync(email with { Tags = ["bad\r\ntag"] }, Token)).ConfigureAwait(true);
-            await Assert.ThrowsAsync<ArgumentException>(() => array.SendAsync(email with { Metadata = new Dictionary<string, string> { ["bad key"] = "v" } }, Token)).ConfigureAwait(true);
-            Assert.Throws<ArgumentException>(() => new SmtpMailTransport(new SmtpOptions("localhost", 25, false), "a@example.test", "bad\nname"));
-            Assert.Throws<ArgumentException>(() => new SendGridMailTransport(client, new Secret("k"), "a@example.test", "bad\nname"));
-            Assert.Throws<ArgumentException>(() => EmailAttachment.FromFile("  "));
-            Assert.Throws<ArgumentNullException>(() => EmailAttachment.FromStream("a.bin", "application/octet-stream", null!));
-            Assert.Throws<ArgumentException>(() => fromFile.Inline("  "));
-            array.Clear();
-            Assert.Empty(array.Sent);
-        }
-        finally
+        // SendGrid payload includes from.name, multiple To, inline disposition/content_id, categories, custom_args.
+        string capturedJson = "";
+        using var handler = new DelegateHandler(async (request, token) =>
         {
-            File.Delete(tempFile);
-        }
+            capturedJson = await request.Content!.ReadAsStringAsync(token).ConfigureAwait(true);
+            return new HttpResponseMessage(HttpStatusCode.Accepted);
+        });
+        using var client = new HttpClient(handler);
+        var sendGrid = new SendGridMailTransport(client, new Secret("sg-key"), "fallback@example.test", "Fallback Name");
+        await sendGrid.SendAsync(email, Token).ConfigureAwait(true);
+        var json = JsonNode.Parse(capturedJson)!.AsObject();
+        Assert.Equal("Billing Team", json["from"]!["name"]!.GetValue<string>());
+        Assert.Equal(2, json["personalizations"]![0]!["to"]!.AsArray().Count);
+        Assert.Equal("inline", json["attachments"]![1]!["disposition"]!.GetValue<string>());
+        Assert.Equal("logo-cid", json["attachments"]![1]!["content_id"]!.GetValue<string>());
+        Assert.Equal(["onboarding", "vip"], json["categories"]!.AsArray().Select(n => n!.GetValue<string>()).ToArray());
+        Assert.Equal("9001", json["custom_args"]!["order_id"]!.GetValue<string>());
+
+        // SMTP delivers multiple To, display name, inline LinkedResource, tags, and metadata headers.
+        await AssertSmtpCapturesAsync(email, (recipients, data) =>
+        {
+            Assert.Contains("RCPT TO:<a@example.test>", recipients);
+            Assert.Contains("RCPT TO:<b@example.test>", recipients);
+            Assert.Contains("Billing Team", data, StringComparison.Ordinal);
+            Assert.Contains("logo-cid", data, StringComparison.Ordinal);
+            Assert.Contains("X-Mail-Tag: onboarding, vip", data, StringComparison.Ordinal);
+            Assert.Contains("X-Mail-Metadata-order_id: 9001", data, StringComparison.Ordinal);
+        }).ConfigureAwait(true);
+
+        // Plain-text email with inline attachment also works cleanly on SMTP.
+        var textInline = new Email("a@example.test", "Text", "Plain") { Attachments = [inline] };
+        await AssertSmtpCapturesAsync(textInline, (_, data) =>
+            Assert.Contains("logo-cid", data, StringComparison.Ordinal)).ConfigureAwait(true);
+
+        // Validation rejects bad FromName, AdditionalTo, ContentId, Tags, Metadata.
+        var array = new ArrayMailTransport();
+        await Assert.ThrowsAsync<ArgumentException>(() => array.SendAsync(email with { FromName = "bad\nname" }, Token)).ConfigureAwait(true);
+        await Assert.ThrowsAsync<ArgumentException>(() => array.SendAsync(email with { AdditionalTo = ["invalid"] }, Token)).ConfigureAwait(true);
+        await Assert.ThrowsAsync<ArgumentException>(() => array.SendAsync(email with { Attachments = [fromFile with { ContentId = "bad cid" }] }, Token)).ConfigureAwait(true);
+        await Assert.ThrowsAsync<ArgumentException>(() => array.SendAsync(email with { Tags = ["bad\r\ntag"] }, Token)).ConfigureAwait(true);
+        await Assert.ThrowsAsync<ArgumentException>(() => array.SendAsync(email with { Metadata = new Dictionary<string, string> { ["bad key"] = "v" } }, Token)).ConfigureAwait(true);
+        Assert.Throws<ArgumentException>(() => new SmtpMailTransport(new SmtpOptions("localhost", 25, false), "a@example.test", "bad\nname"));
+        Assert.Throws<ArgumentException>(() => new SendGridMailTransport(client, new Secret("k"), "a@example.test", "bad\nname"));
+        Assert.Throws<ArgumentException>(() => EmailAttachment.FromFile("  "));
+        Assert.Throws<ArgumentNullException>(() => EmailAttachment.FromStream("a.bin", "application/octet-stream", null!));
+        Assert.Throws<ArgumentException>(() => fromFile.Inline("  "));
+        array.Clear();
+        Assert.Empty(array.Sent);
     }
 
     [Fact]

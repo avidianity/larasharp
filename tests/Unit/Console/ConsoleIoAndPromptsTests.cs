@@ -1,5 +1,6 @@
 using Larasharp.Framework.Console;
 using Larasharp.Framework.Console.IO;
+using Larasharp.Tests.Support.Core;
 using System.Globalization;
 using Xunit;
 
@@ -111,7 +112,8 @@ public sealed class ConsoleIoAndPromptsTests
     [Fact]
     public async Task ConsoleContextExposesArgumentsOptionsAndInteractiveInput()
     {
-        var registry = CommandRegistry.Create(Path.GetTempPath(), source: false);
+        using var workspace = new TempWorkspace();
+        var registry = CommandRegistry.Create(workspace.Root, source: false);
         registry.Register("app:ask {name} {--tag=*}", "Interactive", context =>
         {
             var answer = context.Input.Ask("Confirm name", context.Argument("name"));

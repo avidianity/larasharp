@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.ComponentModel;
 using Larasharp.Framework.Process;
+using Larasharp.Tests.Support.Core;
 using Xunit;
 
 namespace Larasharp.Tests.Unit.Process;
@@ -46,22 +47,15 @@ public sealed class ProcessExecutionTests
     {
         var factory = CreateFactory();
         var token = TestContext.Current.CancellationToken;
-        var marker = Path.Combine(Path.GetTempPath(), $"larasharp-proc-inject-{Guid.NewGuid():N}.txt");
-        try
-        {
-            var payload = OperatingSystem.IsWindows()
-                ? $"& echo injected > \"{marker}\""
-                : $"; touch \"{marker}\"";
+        using var workspace = new TempWorkspace();
+        var marker = workspace.PathOf("inject-marker.txt");
+        var payload = OperatingSystem.IsWindows()
+            ? $"& echo injected > \"{marker}\""
+            : $"; touch \"{marker}\"";
 
-            var result = await factory.RunAsync("dotnet", [payload], cancellationToken: token);
-            Assert.False(File.Exists(marker));
-            Assert.Contains("dotnet", result.Command, StringComparison.Ordinal);
-        }
-        finally
-        {
-            if (File.Exists(marker))
-                File.Delete(marker);
-        }
+        var result = await factory.RunAsync("dotnet", [payload], cancellationToken: token);
+        Assert.False(File.Exists(marker));
+        Assert.Contains("dotnet", result.Command, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -69,41 +63,34 @@ public sealed class ProcessExecutionTests
     {
         var factory = CreateFactory();
         var token = TestContext.Current.CancellationToken;
-        var tempDir = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), $"larasharp-proc-dir-{Guid.NewGuid():N}"));
-        try
-        {
-            var basePending = factory.Path(tempDir.FullName).Forever();
-            Assert.Null(basePending.TimeoutDuration);
-            Assert.Null(basePending.IdleTimeoutDuration);
+        using var workspace = new TempWorkspace();
+        var basePending = factory.Path(workspace.Root).Forever();
+        Assert.Null(basePending.TimeoutDuration);
+        Assert.Null(basePending.IdleTimeoutDuration);
 
-            var pwdCommand = OperatingSystem.IsWindows() ? "cd" : "pwd";
-            var dirResult = await basePending.RunAsync(pwdCommand, cancellationToken: token);
-            Assert.True(dirResult.Successful);
-            Assert.Contains(tempDir.Name, dirResult.Output, StringComparison.Ordinal);
+        var pwdCommand = OperatingSystem.IsWindows() ? "cd" : "pwd";
+        var dirResult = await basePending.RunAsync(pwdCommand, cancellationToken: token);
+        Assert.True(dirResult.Successful);
+        Assert.Contains(workspace.Name, dirResult.Output, StringComparison.Ordinal);
 
-            var envCommand = OperatingSystem.IsWindows()
-                ? "echo \"%LARASHARP_PROC_TEST%|%LARASHARP_REMOVED%\""
-                : "printf '%s|%s' \"$LARASHARP_PROC_TEST\" \"$LARASHARP_REMOVED\"";
-            var envPending = basePending
-                .Env(new Dictionary<string, string?> { ["LARASHARP_PROC_TEST"] = "present", ["LARASHARP_REMOVED"] = "initial" })
-                .Env(new Dictionary<string, string?> { ["LARASHARP_REMOVED"] = null });
-            Assert.Empty(basePending.Environment);
+        var envCommand = OperatingSystem.IsWindows()
+            ? "echo \"%LARASHARP_PROC_TEST%|%LARASHARP_REMOVED%\""
+            : "printf '%s|%s' \"$LARASHARP_PROC_TEST\" \"$LARASHARP_REMOVED\"";
+        var envPending = basePending
+            .Env(new Dictionary<string, string?> { ["LARASHARP_PROC_TEST"] = "present", ["LARASHARP_REMOVED"] = "initial" })
+            .Env(new Dictionary<string, string?> { ["LARASHARP_REMOVED"] = null });
+        Assert.Empty(basePending.Environment);
 
-            var envResult = await envPending.RunAsync(envCommand, cancellationToken: token);
-            Assert.True(envResult.Successful);
-            Assert.Contains("present|", envResult.Output, StringComparison.Ordinal);
-            Assert.DoesNotContain("initial", envResult.Output, StringComparison.Ordinal);
+        var envResult = await envPending.RunAsync(envCommand, cancellationToken: token);
+        Assert.True(envResult.Successful);
+        Assert.Contains("present|", envResult.Output, StringComparison.Ordinal);
+        Assert.DoesNotContain("initial", envResult.Output, StringComparison.Ordinal);
 
-            var echoStdin = OperatingSystem.IsWindows() ? "findstr \"^\"" : "cat";
-            var inputResult = await factory.Input("hello-from-stdin\n").RunAsync(echoStdin, cancellationToken: token);
-            Assert.True(inputResult.Successful);
-            Assert.True(inputResult.SeeInOutput("hello-from-stdin"));
-            Assert.False(inputResult.Output.StartsWith('\uFEFF', StringComparison.Ordinal));
-        }
-        finally
-        {
-            tempDir.Delete(recursive: true);
-        }
+        var echoStdin = OperatingSystem.IsWindows() ? "findstr \"^\"" : "cat";
+        var inputResult = await factory.Input("hello-from-stdin\n").RunAsync(echoStdin, cancellationToken: token);
+        Assert.True(inputResult.Successful);
+        Assert.True(inputResult.SeeInOutput("hello-from-stdin"));
+        Assert.False(inputResult.Output.StartsWith('\uFEFF', StringComparison.Ordinal));
     }
 
     [Fact]
