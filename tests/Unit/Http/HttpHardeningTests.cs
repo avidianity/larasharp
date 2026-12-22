@@ -52,8 +52,14 @@ public sealed class HttpHardeningTests
         nativeV6.Connection.RemoteIpAddress = IPAddress.Parse("2001:db8::1");
         Assert.Equal("anonymous:2001:db8::1", options.Caller(nativeV6));
 
-        var missingIp = new DefaultHttpContext();
-        Assert.Equal("anonymous:", options.Caller(missingIp));
+        var missingIpA = new DefaultHttpContext();
+        var missingIpB = new DefaultHttpContext();
+        var callerA = options.Caller(missingIpA);
+        var callerB = options.Caller(missingIpB);
+        Assert.NotEqual("anonymous:", callerA);
+        Assert.NotEqual("anonymous:", callerB);
+        Assert.NotEqual(callerA, callerB);
+        Assert.Equal(callerA, options.Caller(missingIpA));
     }
 
     [Fact]
@@ -110,7 +116,11 @@ public sealed class HttpHardeningTests
     [InlineData("application/json", null, true)]
     [InlineData("APPLICATION/JSON; charset=utf-8", null, true)]
     [InlineData("application/vnd.api+json", null, true)]
-    [InlineData("text/html, */*;q=0.8", null, true)]
+    [InlineData("application/json;q=0.5", null, true)]
+    [InlineData("application/json;q=0", null, false)]
+    [InlineData("application/vnd.api+json;q=0", null, false)]
+    [InlineData("*/*", null, false)]
+    [InlineData("text/html, */*;q=0.8", null, false)]
     [InlineData("text/html", "XMLHttpRequest", true)]
     [InlineData(null, "xmlhttprequest", true)]
     [InlineData("text/html", null, false)]

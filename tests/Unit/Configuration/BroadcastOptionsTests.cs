@@ -106,6 +106,40 @@ public sealed class BroadcastOptionsTests
             PUSHER_HOST=not a valid host!!
             """);
         Assert.Throws<InvalidDataException>(() => ApplicationOptions.Load(badHost.PathName));
+
+        using var badMasterKey = new Fixture();
+        await AppendAsync(badMasterKey.PathName, "BROADCAST_ENCRYPTION_MASTER_KEY=not-base64!");
+        Assert.Throws<InvalidDataException>(() => ApplicationOptions.Load(badMasterKey.PathName));
+
+        using var shortMasterKey = new Fixture();
+        await AppendAsync(shortMasterKey.PathName, "BROADCAST_ENCRYPTION_MASTER_KEY=" + Convert.ToBase64String(new byte[16]));
+        Assert.Throws<InvalidDataException>(() => ApplicationOptions.Load(shortMasterKey.PathName));
+    }
+
+    [Fact]
+    public async Task EnforcesProductionWebSocketSecretAndLoadsEncryptionMasterKey()
+    {
+        var validMasterKey = Convert.ToBase64String(Enumerable.Range(1, 32).Select(i => (byte)i).ToArray());
+
+        using var prodMissing = new Fixture();
+        var prodContent = (await File.ReadAllTextAsync(prodMissing.PathName, Token))
+            .Replace("APP_ENV=local", "APP_ENV=production", StringComparison.Ordinal)
+            .Replace("DB_PASSWORD=change-me", "DB_PASSWORD=strong-db-pass", StringComparison.Ordinal)
+            .Replace("FILESYSTEM_KEY=change-me", "FILESYSTEM_KEY=" + new string('a', 64), StringComparison.Ordinal);
+        FileProtection.WriteOwnerOnly(prodMissing.PathName, prodContent + "\nBROADCAST_CONNECTION=websocket\n", overwrite: true);
+        var prodError = Assert.Throws<InvalidDataException>(() => ApplicationOptions.Load(prodMissing.PathName));
+        Assert.Contains("BROADCAST_WEBSOCKET_SECRET", prodError.Message, StringComparison.Ordinal);
+
+        using var prodConfigured = new Fixture();
+        FileProtection.WriteOwnerOnly(
+            prodConfigured.PathName,
+            prodContent + $"\nBROADCAST_CONNECTION=websocket\nBROADCAST_WEBSOCKET_APP_SECRET=prod-ws-secret\nBROADCAST_ENCRYPTION_MASTER_KEY={validMasterKey}\n",
+            overwrite: true);
+        var loaded = ApplicationOptions.Load(prodConfigured.PathName);
+        Assert.Equal("prod-ws-secret", loaded.Broadcast.WebSocket.Secret.Reveal());
+        Assert.Equal("***", loaded.Display["BROADCAST_WEBSOCKET_APP_SECRET"]);
+        Assert.Equal(validMasterKey, loaded.Broadcast.EncryptionMasterKey!.Reveal());
+        Assert.Equal("***", loaded.Display["BROADCAST_ENCRYPTION_MASTER_KEY"]);
     }
 
     private static Task AppendAsync(string path, string lines) =>

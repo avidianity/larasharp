@@ -1,6 +1,7 @@
 using Larasharp.Framework.Broadcasting.Contracts;
 using Larasharp.Framework.Broadcasting.Server;
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Support;
 
 namespace Larasharp.Framework.Broadcasting.Drivers;
 
@@ -9,34 +10,40 @@ public sealed class WebSocketBroadcastDriver : IBroadcastDriver
 {
     private readonly BroadcastWebSocketHub hub;
     private readonly WebSocketBroadcastOptions options;
+    private readonly Secret? encryptionMasterKey;
 
     public WebSocketBroadcastDriver(BroadcastWebSocketHub hub, WebSocketBroadcastOptions options)
+        : this(hub, options, encryptionMasterKey: null)
+    {
+    }
+
+    public WebSocketBroadcastDriver(BroadcastWebSocketHub hub, WebSocketBroadcastOptions options, Secret? encryptionMasterKey)
     {
         ArgumentNullException.ThrowIfNull(hub);
         ArgumentNullException.ThrowIfNull(options);
         this.hub = hub;
         this.options = options;
+        this.encryptionMasterKey = encryptionMasterKey;
     }
 
     /// <inheritdoc />
     public string Name => "websocket";
 
     /// <inheritdoc />
-    public Task BroadcastAsync(
+    public async Task BroadcastAsync(
         IReadOnlyList<string> channels,
         string eventName,
         IReadOnlyDictionary<string, object?> payload,
         string? socketId = null,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(channels);
-        ArgumentException.ThrowIfNullOrWhiteSpace(eventName);
-        ArgumentNullException.ThrowIfNull(payload);
-        if (channels.Count == 0)
-            return Task.CompletedTask;
+        var (plainChannels, encryptedDeliveries, dataJson) = BroadcastSigning.PrepareDeliveries(
+            channels, eventName, payload, encryptionMasterKey);
+        foreach (var (channel, encryptedJson) in encryptedDeliveries)
+            await hub.BroadcastAsync([channel], eventName, encryptedJson, socketId, cancellationToken).ConfigureAwait(false);
 
-        var dataJson = BroadcastPayloadBuilder.SerializePayload(payload);
-        return hub.BroadcastAsync(channels, eventName, dataJson, socketId, cancellationToken);
+        if (plainChannels.Count > 0)
+            await hub.BroadcastAsync(plainChannels, eventName, dataJson, socketId, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -47,6 +54,7 @@ public sealed class WebSocketBroadcastDriver : IBroadcastDriver
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(BroadcastSigning.Authorize(options.Key, options.Secret, channelName, socketId, channelData));
+        return Task.FromResult(BroadcastSigning.Authorize(
+            options.Key, options.Secret, channelName, socketId, channelData, encryptionMasterKey));
     }
 }

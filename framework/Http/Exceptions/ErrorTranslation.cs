@@ -47,25 +47,33 @@ internal static partial class ErrorTranslation
     internal static HttpException Json(JsonException json, MessageCatalog messages)
     {
         var field = FieldKey(json.Path ?? string.Empty);
-        if (field.Length > 0 && UnknownProperty().IsMatch(json.Message))
-        {
-            return Field(field, messages.Format(UnknownFieldKey, ("PropertyName", field)));
-        }
+        if (field.Length == 0 || IsReaderException(json))
+            return Field("body", messages.Get(InvalidJsonKey));
 
-        return field.Length > 0 && WrongType().IsMatch(json.Message)
+        if (IsUnmappedProperty(json))
+            return Field(field, messages.Format(UnknownFieldKey, ("PropertyName", field)));
+
+        return IsInvalidType(json)
             ? Field(field, messages.Format(InvalidTypeKey, ("PropertyName", field)))
             : Field("body", messages.Get(InvalidJsonKey));
     }
+
+    private static bool IsReaderException(JsonException json) =>
+        string.Equals(json.GetType().Name, "JsonReaderException", StringComparison.Ordinal)
+        || string.Equals(json.InnerException?.GetType().Name, "JsonReaderException", StringComparison.Ordinal);
+
+    private static bool IsUnmappedProperty(JsonException json) =>
+        json.TargetSite?.Name.Contains("Unmapped", StringComparison.Ordinal) == true
+        || json.Message.Contains("could not be mapped", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsInvalidType(JsonException json) =>
+        json.InnerException is FormatException or OverflowException or InvalidCastException or ArgumentException
+        || json.TargetSite?.Name.Contains("Convert", StringComparison.Ordinal) == true
+        || json.Message.Contains("could not be converted", StringComparison.OrdinalIgnoreCase);
 
     private static HttpException Field(string key, string message) =>
         HttpException.Validation(new Dictionary<string, string[]>(StringComparer.Ordinal) { [key] = [message] });
 
     [GeneratedRegex(@"\[(\d+)\]")]
     private static partial Regex Indexer();
-
-    [GeneratedRegex("^The JSON property '[^']+' could not be mapped")]
-    private static partial Regex UnknownProperty();
-
-    [GeneratedRegex("^The JSON value could not be converted")]
-    private static partial Regex WrongType();
 }

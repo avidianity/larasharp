@@ -123,10 +123,31 @@ public sealed class BroadcastDriversTests
         Assert.False(BroadcastSigning.VerifyChannelAuth("key-1", new Secret("secret-1"), "private-orders.1", "123.456", "key-1:bad"));
         Assert.False(BroadcastSigning.VerifyChannelAuth("key-1", new Secret("secret-1"), "private-orders.1", "123.456", ""));
 
-        var encryptedAuth = await driver.AuthorizeAsync("private-encrypted-orders.1", "123.456", null, Token);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            driver.AuthorizeAsync("private-encrypted-orders.1", "123.456", null, Token));
+
+        var masterKey = new Secret(Convert.ToBase64String(Enumerable.Range(1, 32).Select(i => (byte)i).ToArray()));
+        const string encryptedChannel = "private-encrypted-orders.1";
+        var encryptedDriver = new PusherBroadcastDriver(client, options, clock, "pusher", masterKey);
+        var encryptedAuth = await encryptedDriver.AuthorizeAsync(encryptedChannel, "123.456", null, Token);
         Assert.True(encryptedAuth.Authorized);
         Assert.NotNull(encryptedAuth.SharedSecret);
         Assert.Equal(32, Convert.FromBase64String(encryptedAuth.SharedSecret).Length);
+
+        // Broadcast to private-encrypted-* encrypts the data payload with AES-256-GCM.
+        captured.Clear();
+        await encryptedDriver.BroadcastAsync(
+            [encryptedChannel],
+            "SecretOrder",
+            new Dictionary<string, object?> { ["secret"] = "classified" },
+            null,
+            Token);
+        var (_, encryptedBody) = Assert.Single(captured);
+        using var encryptedDoc = JsonDocument.Parse(encryptedBody);
+        var envelopeJson = encryptedDoc.RootElement.GetProperty("data").GetString()!;
+        Assert.DoesNotContain("classified", envelopeJson, StringComparison.Ordinal);
+        var decryptedJson = BroadcastSigning.DecryptPayload(encryptedAuth.SharedSecret, encryptedChannel, envelopeJson);
+        Assert.Contains("\"secret\":\"classified\"", decryptedJson, StringComparison.Ordinal);
 
         var presenceAuth = await driver.AuthorizeAsync("presence-chat.1", "123.456", new { user_id = "7", user_info = new { name = "Ada" } }, Token);
         Assert.True(presenceAuth.Authorized);

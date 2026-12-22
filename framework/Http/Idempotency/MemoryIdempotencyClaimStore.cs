@@ -3,28 +3,38 @@ using System.Collections.Concurrent;
 
 namespace Larasharp.Framework.Http.Idempotency;
 
-internal sealed class MemoryIdempotencyClaimStore(TimeProvider time, TimeSpan lifetime) : IIdempotencyClaimStore
+internal sealed class MemoryIdempotencyClaimStore(
+    TimeProvider time,
+    TimeSpan lifetime,
+    int maxEntries = 10_000,
+    long maxTotalBodyBytes = 64 * 1024 * 1024) : IIdempotencyClaimStore
 {
     private readonly ConcurrentDictionary<string, Entry> entries = new(StringComparer.Ordinal);
+    private readonly Lock evictionGate = new();
     private long nextSweep;
+    private long totalBodyBytes;
+    private long sequence;
 
     internal int TrackedCount => entries.Count;
+    internal long TrackedBodyBytes => Interlocked.Read(ref totalBodyBytes);
 
     public async Task<IdempotencyClaim> ClaimAsync(string key, string fingerprint, CancellationToken cancellationToken)
     {
         Sweep();
-        var candidate = new Entry(fingerprint);
+        var candidate = new Entry(fingerprint, Interlocked.Increment(ref sequence));
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (entries.Count >= maxEntries && !entries.ContainsKey(key))
+                EvictIfNeeded(excludeKey: null);
+
             var entry = entries.GetOrAdd(key, candidate);
             if (ReferenceEquals(entry, candidate))
                 return new IdempotencyOwner(key, fingerprint, candidate.Token);
 
             if (entry.Expired(time.GetUtcNow()))
             {
-                if (entries.TryRemove(new KeyValuePair<string, Entry>(key, entry)))
-                    entry.Result.TrySetResult(null);
+                RemoveEntry(key, entry);
                 continue;
             }
 
@@ -41,7 +51,12 @@ internal sealed class MemoryIdempotencyClaimStore(TimeProvider time, TimeSpan li
     {
         ArgumentNullException.ThrowIfNull(owner);
         if (entries.TryGetValue(owner.Key, out var entry) && entry.Token == owner.Token)
-            entry.Complete(response, time.GetUtcNow() + lifetime);
+        {
+            var bodyBytes = response.Body.Length;
+            entry.Complete(response, time.GetUtcNow() + lifetime, bodyBytes);
+            Interlocked.Add(ref totalBodyBytes, bodyBytes);
+            EvictIfNeeded(owner.Key);
+        }
         return Task.CompletedTask;
     }
 
@@ -56,11 +71,8 @@ internal sealed class MemoryIdempotencyClaimStore(TimeProvider time, TimeSpan li
     public Task ReleaseAsync(IdempotencyOwner owner)
     {
         ArgumentNullException.ThrowIfNull(owner);
-        if (entries.TryGetValue(owner.Key, out var entry) && entry.Token == owner.Token
-            && entries.TryRemove(new KeyValuePair<string, Entry>(owner.Key, entry)))
-        {
-            entry.Result.TrySetResult(null);
-        }
+        if (entries.TryGetValue(owner.Key, out var entry) && entry.Token == owner.Token)
+            RemoveEntry(owner.Key, entry);
 
         return Task.CompletedTask;
     }
@@ -75,28 +87,75 @@ internal sealed class MemoryIdempotencyClaimStore(TimeProvider time, TimeSpan li
             return;
         }
 
-        foreach (var (key, entry) in entries)
+        EvictExpired(now);
+    }
+
+    private void EvictIfNeeded(string? excludeKey)
+    {
+        if (entries.Count < maxEntries && Interlocked.Read(ref totalBodyBytes) <= maxTotalBodyBytes)
+            return;
+
+        lock (evictionGate)
         {
-            if (entry.Expired(now) && entries.TryRemove(new KeyValuePair<string, Entry>(key, entry)))
-                entry.Result.TrySetResult(null);
+            EvictExpired(time.GetUtcNow());
+            if (entries.Count < maxEntries && Interlocked.Read(ref totalBodyBytes) <= maxTotalBodyBytes)
+                return;
+
+            var oldest = entries
+                .Where(pair => !string.Equals(pair.Key, excludeKey, StringComparison.Ordinal) && pair.Value.IsSettled)
+                .OrderBy(pair => pair.Value.Order)
+                .ToArray();
+
+            foreach (var (key, entry) in oldest)
+            {
+                if (entries.Count < maxEntries && Interlocked.Read(ref totalBodyBytes) <= maxTotalBodyBytes)
+                    break;
+                RemoveEntry(key, entry);
+            }
         }
     }
 
-    private sealed class Entry(string fingerprint)
+    private void EvictExpired(DateTimeOffset now)
+    {
+        foreach (var (key, entry) in entries)
+        {
+            if (entry.Expired(now))
+                RemoveEntry(key, entry);
+        }
+    }
+
+    private void RemoveEntry(string key, Entry entry)
+    {
+        if (!entries.TryRemove(new KeyValuePair<string, Entry>(key, entry)))
+            return;
+        var reclaimed = entry.TakeBodyBytes();
+        if (reclaimed > 0)
+            Interlocked.Add(ref totalBodyBytes, -reclaimed);
+        entry.Result.TrySetResult(null);
+    }
+
+    private sealed class Entry(string fingerprint, long order)
     {
         private long expiresTicks = long.MaxValue;
+        private long bodyBytes;
+
         public Guid Token { get; } = Guid.NewGuid();
         public string Fingerprint { get; } = fingerprint;
+        public long Order { get; } = order;
         public TaskCompletionSource<StoredResponse?> Result { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public bool IsSettled => Interlocked.Read(ref expiresTicks) < long.MaxValue;
 
         public bool Expired(DateTimeOffset now) => now.UtcTicks >= Interlocked.Read(ref expiresTicks);
 
         public void ExpireAt(DateTimeOffset deadline) => Interlocked.Exchange(ref expiresTicks, deadline.UtcTicks);
 
-        public void Complete(StoredResponse response, DateTimeOffset deadline)
+        public void Complete(StoredResponse response, DateTimeOffset deadline, long bytes)
         {
+            Interlocked.Exchange(ref bodyBytes, bytes);
             ExpireAt(deadline);
             Result.TrySetResult(response);
         }
+
+        public long TakeBodyBytes() => Interlocked.Exchange(ref bodyBytes, 0);
     }
 }

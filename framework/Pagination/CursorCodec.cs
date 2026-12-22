@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Buffers.Text;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 
@@ -33,6 +34,7 @@ internal static class CursorCodec
     public static string Encode<TKey>(TKey key, bool backward, JsonTypeInfo<TKey>? typeInfo = null)
     {
         ArgumentNullException.ThrowIfNull(key);
+        EnsureSupportedCursorType(typeof(TKey), typeInfo);
         var buffer = new ArrayBufferWriter<byte>();
         using (var writer = new Utf8JsonWriter(buffer))
         {
@@ -70,9 +72,26 @@ internal static class CursorCodec
     {
         if (typeInfo is not null)
             return key.Deserialize(typeInfo);
-        if (ScalarReaders.TryGetValue(typeof(TKey), out var reader))
-            return (TKey)reader(key);
+
+        var targetType = Nullable.GetUnderlyingType(typeof(TKey)) ?? typeof(TKey);
+        EnsureSupportedCursorType(targetType, typeInfo: null);
+        if (ScalarReaders.TryGetValue(targetType, out var reader))
+            return key.ValueKind == JsonValueKind.Null ? default : (TKey)reader(key);
+
         return key.Deserialize<TKey>();
+    }
+
+    private static void EnsureSupportedCursorType(Type keyType, object? typeInfo)
+    {
+        if (typeInfo is not null)
+            return;
+
+        var unwrapped = Nullable.GetUnderlyingType(keyType) ?? keyType;
+        if (unwrapped.IsValueType && typeof(ITuple).IsAssignableFrom(unwrapped))
+        {
+            throw new NotSupportedException(
+                $"ValueTuple cursor type '{unwrapped.Name}' is not supported without JsonTypeInfo because System.Text.Json ignores fields by default. Use a record or class with properties instead.");
+        }
     }
 
     private static (string Direction, JsonElement Key)? ExtractEntry(JsonElement root)

@@ -21,7 +21,7 @@ public sealed class PendingHttpRequest
         string? clientName = null)
         : this(new RequestState(
             clientFactory ?? throw new ArgumentNullException(nameof(clientFactory)),
-            jsonOptions ?? HttpClientResponse.DefaultJsonOptions,
+            HttpClientResponse.ForOutbound(jsonOptions),
             time ?? TimeProvider.System,
             clientName,
             BaseUrl: null,
@@ -164,12 +164,14 @@ public sealed class PendingHttpRequest
     public async Task<HttpClientResponse> SendAsync(HttpMethod method, string url, object? body = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(method);
-        ArgumentException.ThrowIfNullOrWhiteSpace(url);
+        ArgumentNullException.ThrowIfNull(url);
+        if (string.IsNullOrWhiteSpace(url) && string.IsNullOrWhiteSpace(state.BaseUrl))
+            throw new ArgumentException("A request URL is required when no base URL is configured.", nameof(url));
         cancellationToken.ThrowIfCancellationRequested();
 
         var uri = HttpRequestBuilder.BuildUri(state.BaseUrl, url, state.Query);
         var preparedContent = await HttpRequestBuilder.PrepareContentFactoryAsync(
-            body, state.BodyFormat, state.RawBody, state.ContentFactory, state.JsonOptions, cancellationToken).ConfigureAwait(false);
+            body, state.BodyFormat, state.RawBody, state.ContentFactory, state.JsonOptions, state.RetryTimes > 0, cancellationToken).ConfigureAwait(false);
         var client = state.ClientFactory(state.ClientName);
 
         for (var attempt = 0; ; attempt++)
@@ -231,7 +233,7 @@ public sealed class PendingHttpRequest
 
     private async Task DelayAsync(HttpClientResponse? response, CancellationToken cancellationToken)
     {
-        var delay = HttpRequestBuilder.ResolveRetryDelay(response, state.RetryDelay);
+        var delay = HttpRequestBuilder.ResolveRetryDelay(response, state.RetryDelay, state.Time);
         if (delay > TimeSpan.Zero)
             await Task.Delay(delay, state.Time, cancellationToken).ConfigureAwait(false);
     }

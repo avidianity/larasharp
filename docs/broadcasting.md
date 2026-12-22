@@ -24,7 +24,15 @@ BROADCAST_CONNECTION=websocket
 BROADCAST_WEBSOCKET_PATH=/app/{key}
 BROADCAST_WEBSOCKET_KEY=larasharp-key
 BROADCAST_WEBSOCKET_SECRET=replace-with-a-random-secret
+BROADCAST_ENCRYPTION_MASTER_KEY=base64-encoded-32-byte-master-key
 ```
+
+In `production`, `BROADCAST_WEBSOCKET_SECRET` is required when `BROADCAST_CONNECTION=websocket` (unless inherited from Pusher or Reverb settings).
+Local and testing environments fall back to a development default when unset.
+
+Set `BROADCAST_ENCRYPTION_MASTER_KEY` to a base64-encoded 32-byte key whenever you authorize or broadcast on `private-encrypted-*` channels.
+Larasharp derives a 32-byte per-channel `shared_secret` from `BROADCAST_ENCRYPTION_MASTER_KEY` using HKDF-SHA256 (never from the app secret) and encrypts each event payload with AES-256-GCM bound to the channel name as associated data in a `{"nonce":"<base64>","ciphertext":"<base64>"}` JSON envelope.
+Authorizing or broadcasting to an `EncryptedPrivateChannel` fails with an `InvalidOperationException` when `BROADCAST_ENCRYPTION_MASTER_KEY` is not configured.
 
 For Pusher or Reverb:
 
@@ -71,7 +79,7 @@ Override `BroadcastWhen()` to suppress broadcasting conditionally, `BroadcastWit
 Four channel types are provided:
 - `Channel("news")` - public channel requiring no authorization.
 - `PrivateChannel("orders.42")` - emits `private-orders.42` and requires authorization.
-- `EncryptedPrivateChannel("orders.42")` - emits `private-encrypted-orders.42` and returns a derived `shared_secret`.
+- `EncryptedPrivateChannel("orders.42")` - emits `private-encrypted-orders.42`, derives a per-channel `shared_secret` from `BROADCAST_ENCRYPTION_MASTER_KEY`, and encrypts event payloads with AES-256-GCM.
 - `PresenceChannel("chat.lobby")` - emits `presence-chat.lobby` and tracks active members.
 
 Register channel authorization patterns in `routes/Channels.cs` using `{param}` wildcards.
@@ -119,11 +127,11 @@ app.MapBroadcastingWebSockets();
 ```
 
 `UseBroadcastingSocketId()` captures the incoming `X-Socket-ID` request header into the ambient `IBroadcaster` scope so events returning `DontBroadcastToCurrentUser() => true` exclude the sender.
-`MapBroadcastingAuth()` exposes `POST /broadcasting/auth` accepting both `application/x-www-form-urlencoded` and `application/json`.
+`MapBroadcastingAuth()` exposes `POST /broadcasting/auth` accepting both `application/x-www-form-urlencoded` and `application/json` under standard rate limiting, validating socket IDs (`^\d+\.\d+$`) and channel names.
 `MapBroadcastingWebSockets()` exposes the built-in Pusher-protocol WebSocket server at `BROADCAST_WEBSOCKET_PATH` (default `/app/{key}`).
 
 The built-in WebSocket hub supports `pusher:connection_established`, `pusher:ping`/`pusher:pong`, `pusher:subscribe`/`pusher:unsubscribe`, HMAC signature verification for private and presence channels, `pusher_internal:member_added`/`pusher_internal:member_removed`, client whisper events (`client-*`) on authorized private and presence channels, `socket_id` exclusion, and `MaxMessageBytes` enforcement.
-When Redis is configured, `RedisBroadcastingServiceProvider` registers `RedisBroadcastBackplane` automatically so broadcasts fan out across multiple server nodes without duplicate local delivery.
+When Redis is configured, `RedisBroadcastingServiceProvider` registers `RedisBroadcastBackplane` automatically and subscribes lazily on the first WebSocket hub connection so broadcasts fan out across multiple server nodes without opening idle Redis pub/sub subscriptions.
 
 ## Testing with BroadcastFake
 

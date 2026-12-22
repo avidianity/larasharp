@@ -28,8 +28,9 @@ public sealed class RedisBroadcastingServiceProvider : IServiceProviderModule
             services.TryAddSingleton<IBroadcastBackplane>(static provider =>
             {
                 var redisOptions = provider.GetService<ApplicationOptions>()?.Broadcast.Redis;
-                var connection = ResolveConnection(provider, redisOptions?.Connection);
-                return new RedisBroadcastBackplane(connection, redisOptions?.Prefix ?? "");
+                return new RedisBroadcastBackplane(
+                    () => ResolveConnection(provider, redisOptions?.Connection),
+                    redisOptions?.Prefix ?? "");
             });
         }
     }

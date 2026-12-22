@@ -69,12 +69,20 @@ internal sealed record ContractSchema(JsonObject Value, string? Reference, IRead
         var current = node as JsonObject;
         while (current is not null && current["$ref"]?.GetValue<string>() is { } reference)
         {
-            var name = reference[(reference.LastIndexOf('/', StringComparison.Ordinal) + 1)..];
+            var name = ReferenceName(reference);
             if (!visited.Add(name))
                 return null;
             current = document["components"]?[section]?[name] as JsonObject;
         }
         return current;
+    }
+
+    internal static string ReferenceName(string reference)
+    {
+        var token = reference[(reference.LastIndexOf('/', StringComparison.Ordinal) + 1)..];
+        if (token.Contains('%', StringComparison.Ordinal))
+            token = Uri.UnescapeDataString(token);
+        return token.Replace("~1", "/", StringComparison.Ordinal).Replace("~0", "~", StringComparison.Ordinal);
     }
 
     /// <summary>Returns the JSON request body schema of an operation.</summary>
@@ -145,7 +153,7 @@ internal sealed record ContractSchema(JsonObject Value, string? Reference, IRead
 
     private static ContractSchema ViewReference(JsonObject document, JsonObject schema, string reference, HashSet<string> visited)
     {
-        var name = reference[(reference.LastIndexOf('/', StringComparison.Ordinal) + 1)..];
+        var name = ReferenceName(reference);
         var baseSchema = visited.Add(name) && document["components"]?["schemas"]?[name] is JsonObject target
             ? ViewObject(document, target, visited)
             : new ContractSchema([], name, new HashSet<string>(StringComparer.Ordinal));

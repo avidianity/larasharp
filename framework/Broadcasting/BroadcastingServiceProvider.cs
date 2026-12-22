@@ -39,9 +39,13 @@ public sealed class BroadcastingServiceProvider(Action<IBroadcastChannelRegistry
         services.TryAddKeyedSingleton<IBroadcastDriver>("reverb", static (provider, _) =>
             CreatePusherDriver(provider, "reverb", "REVERB_APP_ID"));
         services.TryAddKeyedSingleton<IBroadcastDriver>("websocket", static (provider, _) =>
-            new WebSocketBroadcastDriver(
+        {
+            var broadcast = provider.GetRequiredService<ApplicationOptions>().Broadcast;
+            return new WebSocketBroadcastDriver(
                 provider.GetRequiredService<BroadcastWebSocketHub>(),
-                provider.GetRequiredService<ApplicationOptions>().Broadcast.WebSocket));
+                broadcast.WebSocket,
+                broadcast.EncryptionMasterKey);
+        });
 
         services.TryAddSingleton(provider => provider.GetRequiredKeyedService<IBroadcastDriver>(
             provider.GetRequiredService<ApplicationOptions>().Broadcast.Default));
@@ -63,13 +67,14 @@ public sealed class BroadcastingServiceProvider(Action<IBroadcastChannelRegistry
 
     private static PusherBroadcastDriver CreatePusherDriver(IServiceProvider provider, string name, string missingSetting)
     {
-        var pusher = provider.GetRequiredService<ApplicationOptions>().Broadcast.Pusher
-            ?? throw new InvalidOperationException(missingSetting);
+        var broadcast = provider.GetRequiredService<ApplicationOptions>().Broadcast;
+        var pusher = broadcast.Pusher ?? throw new InvalidOperationException(missingSetting);
         return new PusherBroadcastDriver(
             provider.GetRequiredKeyedService<HttpClient>(PusherClientKey),
             pusher,
             provider.GetService<TimeProvider>(),
-            name);
+            name,
+            broadcast.EncryptionMasterKey);
     }
 
     private static void RegisterHttpClient(IServiceCollection services)

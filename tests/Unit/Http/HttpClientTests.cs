@@ -226,7 +226,7 @@ public sealed class HttpClientTests
     [Fact]
     public async Task TimeoutCancelsSlowRequestAndCanBeRetriedUsingManualTime()
     {
-        var time = new ManualTime();
+        var time = new SignalingTime();
         using var http = new FakeHttpClient(time);
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -269,7 +269,7 @@ public sealed class HttpClientTests
     [Fact]
     public async Task RetryHandlesServerErrorsRetryAfterNetworkExceptionsCustomPredicatesAndExhaustion()
     {
-        var time = new ManualTime();
+        var time = new SignalingTime();
         using var http = new FakeHttpClient(time);
         var contentBuilds = 0;
 
@@ -292,8 +292,9 @@ public sealed class HttpClientTests
             _ => RetryAfterResponse(HttpStatusCode.TooManyRequests, "5"),
             _ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("after-429") });
 
+        time.ResetTimerSignal();
         var rateLimited = http.Retry(1).PostAsync("https://api.example.test/rate-limit", new SamplePayload("Retry", SampleKind.FastenerPart), Token);
-        await Task.Yield();
+        Assert.Equal(TimeSpan.FromSeconds(5), await time.WaitForTimerAsync(Token));
         time.Advance(TimeSpan.FromSeconds(4));
         Assert.False(rateLimited.IsCompleted);
         time.Advance(TimeSpan.FromSeconds(1));
@@ -429,7 +430,7 @@ public sealed class HttpClientTests
     [Fact]
     public async Task CoversRetryAfterCappingContentRetriesCancellationAndGuards()
     {
-        var time = new ManualTime();
+        var time = new SignalingTime();
         using var http = new FakeHttpClient(time);
 
         var defaultOk = await http.BaseUrl("https://api.example.test/items").GetAsync("?page=2", Token);
@@ -440,8 +441,9 @@ public sealed class HttpClientTests
             _ => RetryAfterResponse(HttpStatusCode.ServiceUnavailable, "999"),
             _ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("capped") });
         using var body = new StringContent("payload-once", Encoding.UTF8, "text/plain");
+        time.ResetTimerSignal();
         var capped = http.Retry(1).PostAsync("https://api.example.test/cap", body, Token);
-        await Task.Yield();
+        Assert.Equal(TimeSpan.FromSeconds(60), await time.WaitForTimerAsync(Token));
         time.Advance(TimeSpan.FromSeconds(59));
         Assert.False(capped.IsCompleted);
         time.Advance(TimeSpan.FromSeconds(1));
@@ -522,7 +524,7 @@ public sealed class HttpClientTests
     [Fact]
     public async Task CoversContentHeadersDefaultRetryDelaysCharsetsAndRelativeUrls()
     {
-        var time = new ManualTime();
+        var time = new SignalingTime();
         using var http = new FakeHttpClient(time);
 
         http.Respond(_ =>
@@ -555,8 +557,9 @@ public sealed class HttpClientTests
         http.RespondSequence(
             _ => RetryAfterResponse(HttpStatusCode.ServiceUnavailable, "invalid-date"),
             _ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("recovered") });
+        time.ResetTimerSignal();
         var defaultDelayTask = http.Retry(1).GetAsync("http://api.example.test/retry-default", Token);
-        await Task.Yield();
+        Assert.Equal(TimeSpan.FromMilliseconds(100), await time.WaitForTimerAsync(Token));
         time.Advance(TimeSpan.FromMilliseconds(100));
         var defaultDelay = await defaultDelayTask.ConfigureAwait(true);
         Assert.Equal("recovered", defaultDelay.Body);
@@ -589,4 +592,31 @@ public sealed class HttpClientTests
     }
 
     private sealed record SamplePayload(string DisplayName, SampleKind ItemKind);
+
+    private sealed class SignalingTime : TimeProvider
+    {
+        private readonly ManualTime inner = new();
+        private TaskCompletionSource<TimeSpan> timerScheduled = NewSignal();
+
+        public override long TimestampFrequency => inner.TimestampFrequency;
+        public override long GetTimestamp() => inner.GetTimestamp();
+        public override DateTimeOffset GetUtcNow() => inner.GetUtcNow();
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            var timer = inner.CreateTimer(callback, state, dueTime, period);
+            timerScheduled.TrySetResult(dueTime);
+            return timer;
+        }
+
+        public Task<TimeSpan> WaitForTimerAsync(CancellationToken cancellationToken) =>
+            timerScheduled.Task.WaitAsync(cancellationToken);
+
+        public void ResetTimerSignal() => timerScheduled = NewSignal();
+
+        public void Advance(TimeSpan delay) => inner.Advance(delay);
+
+        private static TaskCompletionSource<TimeSpan> NewSignal() =>
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
 }

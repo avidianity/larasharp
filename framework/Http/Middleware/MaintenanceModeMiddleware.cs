@@ -40,10 +40,14 @@ internal sealed class MaintenanceModeMiddleware : IMiddleware
             || payload.MatchesCookie(context.Request.Cookies[BypassCookie]))
             return true;
 
+        if (!HttpMethods.IsGet(context.Request.Method) && !HttpMethods.IsHead(context.Request.Method))
+            return false;
+
         var candidate = path.Trim('/');
         if (!payload.MatchesSecret(candidate))
             return false;
 
+        context.Response.Headers.CacheControl = "no-store";
         context.Response.Cookies.Append(BypassCookie, payload.CookieToken()!, new CookieOptions
         {
             HttpOnly = true,
@@ -51,7 +55,7 @@ internal sealed class MaintenanceModeMiddleware : IMiddleware
             SameSite = SameSiteMode.Lax,
             Secure = context.Request.IsHttps,
         });
-        context.Response.Redirect("/");
+        context.Response.Redirect(context.Request.PathBase.Add("/").Value!);
         redirected = true;
         return true;
     }

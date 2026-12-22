@@ -20,10 +20,17 @@ internal sealed class ToonInputFormatter : TextInputFormatter
         SupportedEncodings.Add(UTF8EncodingWithoutBOM);
     }
 
+    public override bool CanRead(InputFormatterContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        return base.CanRead(context) && SelectCharacterEncoding(context) is not null;
+    }
+
     public override Task<InputFormatterResult> ReadAsync(InputFormatterContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-        var encoding = SelectCharacterEncoding(context) ?? UTF8EncodingWithoutBOM;
+        var encoding = SelectCharacterEncoding(context)
+            ?? throw new BadHttpRequestException("Unsupported character encoding.", StatusCodes.Status415UnsupportedMediaType);
         return ReadRequestBodyAsync(context, encoding);
     }
 

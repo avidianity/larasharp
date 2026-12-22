@@ -43,9 +43,16 @@ internal sealed class ErrorRenderer(
         var mapped = exceptions.Map(exception);
         var error = ErrorTranslation.Translate(mapped, messages);
         reporter.ReportStatus(error.Status);
-        using (HttpErrorReportSink.BeginScope(context, error))
+        try
         {
-            await exceptions.ReportAsync(exception, context.RequestAborted).ConfigureAwait(false);
+            using (HttpErrorReportSink.BeginScope(context, error))
+            {
+                await exceptions.ReportAsync(exception, CancellationToken.None).ConfigureAwait(false);
+            }
+        }
+        catch (Exception reportError) when (reportError is not OutOfMemoryException)
+        {
+            // Never let reporter errors or disconnects prevent rendering the HTTP error response.
         }
 
         foreach (var (name, value) in error.Headers)

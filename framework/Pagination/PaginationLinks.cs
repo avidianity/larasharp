@@ -61,7 +61,7 @@ public sealed class PaginationLinks
     /// <summary>Gets the URL for the next page, or <see langword="null"/> when no next page exists.</summary>
     public string? NextPageUrl =>
         currentPage is { } page
-            ? (hasMore ? Url(page + 1) : null)
+            ? (hasMore && page < int.MaxValue ? Url(page + 1) : null)
             : (nextCursor is not null ? CursorUrl(nextCursor) : null);
 
     /// <summary>Returns a copy targeting a different base path.</summary>
@@ -140,9 +140,10 @@ public sealed class PaginationLinks
         ArgumentOutOfRangeException.ThrowIfLessThan(start, 1);
         if (end < start)
             throw new ArgumentOutOfRangeException(nameof(end), end, "End page must be greater than or equal to start page.");
-        var urls = new Dictionary<int, string>(end - start + 1);
-        for (var page = start; page <= end; page++)
-            urls[page] = Url(page);
+        var capacity = (int)Math.Min((long)end - start + 1, 1024);
+        var urls = new Dictionary<int, string>(capacity);
+        for (long page = start; page <= end; page++)
+            urls[(int)page] = Url((int)page);
         return urls;
     }
 
@@ -155,7 +156,7 @@ public sealed class PaginationLinks
         };
         if (currentPage is { } page && lastPage is { } last)
             AppendNumberedLinks(items, page, last);
-        items.Add(new("Next", NextPageUrl, currentPage is { } current && hasMore ? current + 1 : null, Active: false));
+        items.Add(new("Next", NextPageUrl, currentPage is { } current && hasMore && current < int.MaxValue ? current + 1 : null, Active: false));
         return items;
     }
 
@@ -171,43 +172,44 @@ public sealed class PaginationLinks
     internal static string RequestPath(HttpRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var path = request.Path.Value;
-        return string.IsNullOrEmpty(path) ? "/" : path;
+        var combined = request.PathBase.Add(request.Path).Value;
+        return string.IsNullOrEmpty(combined) ? "/" : combined;
     }
 
     private void AppendNumberedLinks(List<PageLinkItem> items, int page, int last)
     {
-        var fullThreshold = (onEachSide * 2) + 6;
+        var windowSpan = (long)onEachSide * 2;
+        var fullThreshold = windowSpan + 6;
         if (last <= fullThreshold)
         {
             AddRange(items, 1, last, page);
             return;
         }
-        if (page <= onEachSide + 4)
+        if (page <= (long)onEachSide + 4)
         {
-            AddRange(items, 1, (onEachSide * 2) + 4, page);
+            AddRange(items, 1, (int)Math.Min(last, windowSpan + 4), page);
             AddEllipsis(items);
             AddRange(items, last - 1, last, page);
             return;
         }
-        if (page >= last - onEachSide - 3)
+        if (page >= (long)last - onEachSide - 3)
         {
             AddRange(items, 1, 2, page);
             AddEllipsis(items);
-            AddRange(items, last - (onEachSide * 2) - 3, last, page);
+            AddRange(items, (int)Math.Max(1L, (long)last - windowSpan - 3), last, page);
             return;
         }
         AddRange(items, 1, 2, page);
         AddEllipsis(items);
-        AddRange(items, page - onEachSide, page + onEachSide, page);
+        AddRange(items, (int)Math.Max(1L, (long)page - onEachSide), (int)Math.Min(last, (long)page + onEachSide), page);
         AddEllipsis(items);
         AddRange(items, last - 1, last, page);
     }
 
     private void AddRange(List<PageLinkItem> items, int start, int end, int activePage)
     {
-        for (var number = start; number <= end; number++)
-            items.Add(new(number.ToString(CultureInfo.InvariantCulture), Url(number), number, number == activePage));
+        for (long number = start; number <= end; number++)
+            items.Add(new(number.ToString(CultureInfo.InvariantCulture), Url((int)number), (int)number, number == activePage));
     }
 
     private static void AddEllipsis(List<PageLinkItem> items) =>

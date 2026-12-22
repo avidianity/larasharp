@@ -10,15 +10,18 @@ internal static class BroadcastEnvironmentReader
         if (!EnvironmentValues.ValidChannel(connection))
             throw new InvalidDataException("BROADCAST_CONNECTION");
 
+        var environment = values.OptionalString("APP_ENV");
         var pusher = ReadPusherOrReverb(values, connection);
         var redis = ReadRedis(values, connection);
-        var webSocket = ReadWebSocket(values, pusher);
+        var webSocket = ReadWebSocket(values, connection, environment, pusher);
+        var encryptionMasterKey = ReadEncryptionMasterKey(values);
 
         return new BroadcastOptions(connection)
         {
             Pusher = pusher,
             Redis = redis,
             WebSocket = webSocket,
+            EncryptionMasterKey = encryptionMasterKey,
         };
     }
 
@@ -71,7 +74,11 @@ internal static class BroadcastEnvironmentReader
             values.OptionalString("BROADCAST_REDIS_PREFIX") ?? "");
     }
 
-    private static WebSocketBroadcastOptions ReadWebSocket(EnvironmentValues values, PusherBroadcastOptions? pusher)
+    private static WebSocketBroadcastOptions ReadWebSocket(
+        EnvironmentValues values,
+        string connection,
+        string? environment,
+        PusherBroadcastOptions? pusher)
     {
         var path = values.OptionalString("BROADCAST_WEBSOCKET_PATH") ?? "/app/{key}";
         if (!path.StartsWith('/', StringComparison.Ordinal))
@@ -82,7 +89,7 @@ internal static class BroadcastEnvironmentReader
             Path = path,
             AppId = ReadWithFallback(values, "BROADCAST_WEBSOCKET_APP_ID", pusher?.AppId, "larasharp"),
             Key = ReadWithFallback(values, "BROADCAST_WEBSOCKET_KEY", pusher?.Key, "larasharp-key"),
-            Secret = ReadWebSocketSecret(values, pusher),
+            Secret = ReadWebSocketSecret(values, connection, environment, pusher),
             PingInterval = ReadSeconds(values, "BROADCAST_WEBSOCKET_PING_INTERVAL", 3600, 30),
             ActivityTimeout = ReadSeconds(values, "BROADCAST_WEBSOCKET_ACTIVITY_TIMEOUT", 86400, 120),
             MaxMessageBytes = values.OptionalNumber("BROADCAST_WEBSOCKET_MAX_MESSAGE_BYTES", 10_485_760) ?? 65_536,
@@ -92,10 +99,34 @@ internal static class BroadcastEnvironmentReader
     private static string ReadWithFallback(EnvironmentValues values, string key, string? secondary, string fallback) =>
         values.OptionalString(key) ?? secondary ?? fallback;
 
-    private static Secret ReadWebSocketSecret(EnvironmentValues values, PusherBroadcastOptions? pusher) =>
-        values.Has("BROADCAST_WEBSOCKET_SECRET")
-            ? new Secret(values.Get("BROADCAST_WEBSOCKET_SECRET"))
-            : pusher?.Secret ?? new Secret("larasharp-secret");
+    private static Secret ReadWebSocketSecret(
+        EnvironmentValues values,
+        string connection,
+        string? environment,
+        PusherBroadcastOptions? pusher)
+    {
+        var configured = values.OptionalString("BROADCAST_WEBSOCKET_SECRET")
+            ?? values.OptionalString("BROADCAST_WEBSOCKET_APP_SECRET");
+        if (configured is not null)
+            return new Secret(configured);
+        if (pusher is not null)
+            return pusher.Secret;
+        if (connection == "websocket" && string.Equals(environment, "production", StringComparison.Ordinal))
+            throw new InvalidDataException("BROADCAST_WEBSOCKET_SECRET is required in production when BROADCAST_CONNECTION=websocket.");
+        return new Secret("larasharp-secret");
+    }
+
+    private static Secret? ReadEncryptionMasterKey(EnvironmentValues values)
+    {
+        var raw = values.OptionalString("BROADCAST_ENCRYPTION_MASTER_KEY");
+        if (raw is null)
+            return null;
+
+        Span<byte> decoded = stackalloc byte[32];
+        if (!Convert.TryFromBase64String(raw, decoded, out var written) || written != 32)
+            throw new InvalidDataException("BROADCAST_ENCRYPTION_MASTER_KEY");
+        return new Secret(raw);
+    }
 
     private static TimeSpan ReadSeconds(EnvironmentValues values, string key, int maximum, int defaultSeconds) =>
         TimeSpan.FromSeconds(values.OptionalNumber(key, maximum) ?? defaultSeconds);

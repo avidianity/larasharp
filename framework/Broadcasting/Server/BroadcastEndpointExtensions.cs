@@ -37,8 +37,7 @@ public static class BroadcastEndpointExtensions
         ArgumentNullException.ThrowIfNull(endpoints);
         ArgumentException.ThrowIfNullOrWhiteSpace(pattern);
         return endpoints.MapPost(pattern, HandleAuthAsync)
-            .WithMetadata(new BroadcastEndpointMetadata())
-            .WithMetadata(new DisableThrottleAttribute());
+            .WithMetadata(new BroadcastEndpointMetadata());
     }
 
     /// <summary>Maps the opt-in built-in Pusher-protocol WebSocket endpoint (default <c>GET /app/{key}</c>).</summary>
@@ -65,13 +64,13 @@ public static class BroadcastEndpointExtensions
 
         var (channelName, socketId) = await ReadAuthParametersAsync(context).ConfigureAwait(false);
         socketId ??= headerSocket;
-        if (string.IsNullOrWhiteSpace(channelName) || string.IsNullOrWhiteSpace(socketId))
+        if (!BroadcastSigning.IsValidChannelName(channelName) || !BroadcastSigning.IsValidSocketId(socketId))
         {
             context.Response.StatusCode = StatusCodes.Status400BadRequest;
             return;
         }
 
-        var result = await broadcaster.AuthorizeAsync(context.User, channelName, socketId, context.RequestAborted).ConfigureAwait(false);
+        var result = await broadcaster.AuthorizeAsync(context.User, channelName!, socketId!, context.RequestAborted).ConfigureAwait(false);
         if (!result.Authorized)
         {
             context.Response.StatusCode = StatusCodes.Status403Forbidden;
@@ -98,33 +97,44 @@ public static class BroadcastEndpointExtensions
         await hub.HandleConnectionAsync(socket, key, context.RequestAborted).ConfigureAwait(false);
     }
 
-    private static async Task<(string? ChannelName, string? SocketId)> ReadAuthParametersAsync(HttpContext context)
+    private static Task<(string? ChannelName, string? SocketId)> ReadAuthParametersAsync(HttpContext context)
     {
         if (context.Request.HasFormContentType)
+            return ReadFormAuthAsync(context);
+        if (context.Request.ContentType?.Contains("json", StringComparison.OrdinalIgnoreCase) == true)
+            return ReadJsonAuthAsync(context);
+        return Task.FromResult<(string?, string?)>((null, null));
+    }
+
+    private static async Task<(string? ChannelName, string? SocketId)> ReadFormAuthAsync(HttpContext context)
+    {
+        try
         {
             var form = await context.Request.ReadFormAsync(context.RequestAborted).ConfigureAwait(false);
             return (form["channel_name"].FirstOrDefault(), form["socket_id"].FirstOrDefault());
         }
-
-        if (context.Request.ContentType?.Contains("json", StringComparison.OrdinalIgnoreCase) == true)
+        catch (Exception ex) when (ex is InvalidDataException or InvalidOperationException or BadHttpRequestException)
         {
-            try
-            {
-                using var document = await JsonDocument.ParseAsync(context.Request.Body, cancellationToken: context.RequestAborted).ConfigureAwait(false);
-                if (document.RootElement.ValueKind != JsonValueKind.Object)
-                    return (null, null);
-                var channel = document.RootElement.TryGetProperty("channel_name", out var ch) && ch.ValueKind == JsonValueKind.String
-                    ? ch.GetString() : null;
-                var socket = document.RootElement.TryGetProperty("socket_id", out var sid) && sid.ValueKind == JsonValueKind.String
-                    ? sid.GetString() : null;
-                return (channel, socket);
-            }
-            catch (JsonException)
-            {
-                return (null, null);
-            }
+            return (null, null);
         }
+    }
 
-        return (null, null);
+    private static async Task<(string? ChannelName, string? SocketId)> ReadJsonAuthAsync(HttpContext context)
+    {
+        try
+        {
+            using var document = await JsonDocument.ParseAsync(context.Request.Body, cancellationToken: context.RequestAborted).ConfigureAwait(false);
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+                return (null, null);
+            var channel = document.RootElement.TryGetProperty("channel_name", out var ch) && ch.ValueKind == JsonValueKind.String
+                ? ch.GetString() : null;
+            var socket = document.RootElement.TryGetProperty("socket_id", out var sid) && sid.ValueKind == JsonValueKind.String
+                ? sid.GetString() : null;
+            return (channel, socket);
+        }
+        catch (JsonException)
+        {
+            return (null, null);
+        }
     }
 }

@@ -157,7 +157,8 @@ public sealed class EventDispatcher : IEventDispatcher
     private async Task DeliverAllAsync(ListenerEntry[] entries, Type concrete, object value, CancellationToken cancellationToken)
     {
         var eventName = concrete.Name;
-        using var activity = EventTelemetry.StartDispatch(eventName, entries.Length);
+        var listenerCount = entries.Length + runtimeListeners.CountMatches(concrete);
+        using var activity = EventTelemetry.StartDispatch(eventName, listenerCount);
         try
         {
             foreach (var entry in entries)
@@ -191,7 +192,10 @@ public sealed class EventDispatcher : IEventDispatcher
             return EnqueueAsync(entry, value, cancellationToken);
         if (entry.AfterCommit && AmbientTransaction.Current is { } transaction)
         {
-            transaction.AfterCommit(token => InvokeAsync(entry, value, token));
+            transaction.AfterCommit(token =>
+                value is IStoppableEvent { IsPropagationStopped: true }
+                    ? Task.CompletedTask
+                    : InvokeAsync(entry, value, token));
             return Task.CompletedTask;
         }
         return InvokeAsync(entry, value, cancellationToken);

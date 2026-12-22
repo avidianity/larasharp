@@ -17,7 +17,7 @@ internal sealed class LarasharpHttpClient : HttpClientBase
     {
         ArgumentNullException.ThrowIfNull(factory);
         clientFactory = name => factory.CreateClient(name ?? Options.DefaultName);
-        this.jsonOptions = jsonOptions?.Value.SerializerOptions ?? HttpClientResponse.DefaultJsonOptions;
+        this.jsonOptions = HttpClientResponse.ForOutbound(jsonOptions?.Value.SerializerOptions);
         this.time = time ?? TimeProvider.System;
     }
 

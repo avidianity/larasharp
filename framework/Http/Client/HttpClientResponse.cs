@@ -199,6 +199,16 @@ public sealed class HttpClientResponse
         }
     }
 
+    internal static JsonSerializerOptions ForOutbound(JsonSerializerOptions? source) =>
+        source is null
+            ? DefaultJsonOptions
+            : source.UnmappedMemberHandling == JsonUnmappedMemberHandling.Skip
+                ? source
+                : new JsonSerializerOptions(source)
+                {
+                    UnmappedMemberHandling = JsonUnmappedMemberHandling.Skip,
+                };
+
     private static JsonSerializerOptions CreateDefaultJsonOptions()
     {
         var options = new JsonSerializerOptions
@@ -206,7 +216,7 @@ public sealed class HttpClientResponse
             PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
             DictionaryKeyPolicy = null,
             NumberHandling = JsonNumberHandling.Strict,
-            UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+            UnmappedMemberHandling = JsonUnmappedMemberHandling.Skip,
         };
         options.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseLower, allowIntegerValues: false));
         return options;

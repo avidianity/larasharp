@@ -16,10 +16,15 @@ public sealed class ContractComparison
     private readonly List<ContractIssue> issues = [];
     private readonly HashSet<string> visited = new(StringComparer.Ordinal);
 
-    private ContractComparison(JsonObject released, JsonObject current)
+    private ContractComparison(JsonObject released, JsonObject current, HashSet<string>? inheritedVisited = null)
     {
         this.released = released;
         this.current = current;
+        if (inheritedVisited is not null)
+        {
+            foreach (var item in inheritedVisited)
+                visited.Add(item);
+        }
     }
 
     /// <summary>Returns every breaking change from <paramref name="released"/> to <paramref name="current"/>.</summary>
@@ -119,7 +124,7 @@ public sealed class ContractComparison
         if (ContractSchema.View(released, before) is not { } old || ContractSchema.View(current, after) is not { } next)
             return;
         Types(location, old, next, input);
-        var key = old.Reference is not null ? old.Reference + "|" + next.Reference + "|" + input : null;
+        var key = VisitedKey(old, next, input);
         if (key is not null && !visited.Add(key))
             return;
         try
@@ -133,6 +138,11 @@ public sealed class ContractComparison
         }
     }
 
+    private static string? VisitedKey(ContractSchema old, ContractSchema next, bool input) =>
+        old.Reference is not null || next.Reference is not null
+            ? (old.Reference ?? string.Empty) + "|" + (next.Reference ?? string.Empty) + "|" + input
+            : null;
+
     private void CompareSchemaBody(string location, ContractSchema old, ContractSchema next, bool input)
     {
         if (input)
@@ -140,6 +150,59 @@ public sealed class ContractComparison
         Properties(location, old, next, input);
         Schema(location + "[]", old.Value["items"], next.Value["items"], input);
         AdditionalProperties(location, old, next, input);
+        CompareUnions(location, old, next, input);
+    }
+
+    private void CompareUnions(string location, ContractSchema old, ContractSchema next, bool input)
+    {
+        var oldBranches = UnionBranches(old.Value);
+        var nextBranches = UnionBranches(next.Value);
+        if (oldBranches is null && nextBranches is null)
+            return;
+
+        var oldSet = oldBranches ?? [old.Value];
+        var nextSet = nextBranches ?? [next.Value];
+        if (input)
+        {
+            foreach (var branch in oldSet)
+                RequireCompatibleMatch(location, branch, nextSet, input: true);
+            return;
+        }
+
+        foreach (var branch in nextSet)
+            RequireCompatibleMatch(location, branch, oldSet, input: false);
+    }
+
+    private void RequireCompatibleMatch(string location, JsonNode requiredBranch, List<JsonNode> candidates, bool input)
+    {
+        List<ContractIssue>? bestIssues = null;
+        foreach (var candidate in candidates)
+        {
+            var probe = new ContractComparison(released, current, visited);
+            if (input)
+                probe.Schema(location, requiredBranch, candidate, input: true);
+            else
+                probe.Schema(location, candidate, requiredBranch, input: false);
+
+            if (probe.issues.Count == 0)
+                return;
+
+            if (bestIssues is null || probe.issues.Count < bestIssues.Count)
+                bestIssues = probe.issues;
+        }
+
+        if (bestIssues is { Count: > 0 })
+            issues.AddRange(bestIssues);
+        else
+            Add(location, ContractIssueKinds.TypeChanged);
+    }
+
+    private static List<JsonNode>? UnionBranches(JsonObject schema)
+    {
+        if ((schema["anyOf"] ?? schema["oneOf"]) is not JsonArray raw)
+            return null;
+        var branches = raw.Where(item => item is not null && item["type"]?.ToString() != "null").Select(item => item!).ToList();
+        return branches.Count > 0 ? branches : null;
     }
 
     private void AdditionalProperties(string location, ContractSchema old, ContractSchema next, bool input)

@@ -1,3 +1,5 @@
+using Larasharp.Framework.Http.ContentNegotiation;
+
 namespace Larasharp.Framework.Http;
 
 /// <summary>Request helpers for reading common HTTP context metadata.</summary>
@@ -36,12 +38,14 @@ public static class HttpContextExtensions
     public static bool ExpectsJson(this HttpContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-        var accept = context.Request.Headers.Accept.ToString();
-        if (accept.Contains("application/json", StringComparison.OrdinalIgnoreCase)
-            || accept.Contains("+json", StringComparison.OrdinalIgnoreCase)
-            || accept.Contains("*/*", StringComparison.Ordinal))
+        foreach (var media in MediaTypes.ParseAccept(context.Request.Headers.Accept))
         {
-            return true;
+            if ((media.Quality ?? 1.0) > 0
+                && (media.MediaType.Equals(MediaTypes.Json, StringComparison.OrdinalIgnoreCase)
+                    || media.MediaType.EndsWith("+json", StringComparison.OrdinalIgnoreCase)))
+            {
+                return true;
+            }
         }
 
         return context.Request.Headers["X-Requested-With"].Any(

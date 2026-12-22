@@ -38,13 +38,15 @@ internal sealed class RuntimeListeners
             wildcards.Clear();
     }
 
-    public bool HasMatch(Type concrete)
+    public bool HasMatch(Type concrete) => CountMatches(concrete) > 0;
+
+    public int CountMatches(Type concrete)
     {
         var fullName = concrete.FullName ?? concrete.Name;
         lock (gate)
         {
-            return typed.Any(entry => entry.EventType.IsAssignableFrom(concrete))
-                || wildcards.Any(entry => Matches(entry.Pattern, concrete.Name, fullName));
+            return typed.Count(entry => entry.EventType.IsAssignableFrom(concrete))
+                + wildcards.Count(entry => Matches(entry.Pattern, concrete.Name, fullName));
         }
     }
 

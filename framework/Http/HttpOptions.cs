@@ -18,6 +18,15 @@ public sealed class HttpOptions
     /// <summary>The largest request body an endpoint accepts unless it declares its own limit.</summary>
     public long MaxRequestBodyBytes { get; set; } = 64 * 1024;
 
+    /// <summary>The largest JSON response body buffered for TOON content negotiation before streaming through untouched.</summary>
+    public int MaxNegotiationBufferBytes { get; set; } = 4 * 1024 * 1024;
+
+    /// <summary>Maximum number of idempotency entries retained in the in-memory store.</summary>
+    public int MaxIdempotencyEntries { get; set; } = 10_000;
+
+    /// <summary>Maximum combined response body bytes retained in the in-memory idempotency store.</summary>
+    public long MaxIdempotencyBodyBytes { get; set; } = 64 * 1024 * 1024;
+
     /// <summary>How long an idempotency key keeps its first response.</summary>
     public TimeSpan IdempotencyLifetime { get; set; } = TimeSpan.FromHours(24);
 
@@ -56,8 +65,15 @@ public sealed class HttpOptions
     {
         var user = context.User.FindFirstValue(ClaimTypes.NameIdentifier)
             ?? context.User.FindFirstValue("sub");
-        return user is null
-            ? "anonymous:" + NormalizeIp(context.Connection.RemoteIpAddress)
-            : "user:" + user;
+        if (user is not null)
+            return "user:" + user;
+
+        if (NormalizeIp(context.Connection.RemoteIpAddress) is { } ip)
+            return "anonymous:" + ip;
+
+        var scope = !string.IsNullOrWhiteSpace(context.TraceIdentifier)
+            ? context.TraceIdentifier
+            : Guid.NewGuid().ToString("N");
+        return "anonymous:ephemeral:" + scope;
     }
 }

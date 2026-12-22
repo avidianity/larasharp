@@ -1,20 +1,33 @@
+using Microsoft.Extensions.Options;
 using System.Text;
 
 namespace Larasharp.Framework.Http.ContentNegotiation;
 
 /// <summary>Transcodes JSON responses produced by non-MVC endpoints to TOON when the request negotiates TOON.</summary>
-internal sealed class NegotiationMiddleware : IMiddleware
+internal sealed class NegotiationMiddleware(IOptions<HttpOptions> options) : IMiddleware
 {
     public async Task InvokeAsync(HttpContext context, RequestDelegate next)
     {
-        if (MediaTypes.Negotiate(context.Request) != ResponseFormat.Toon)
+        var format = MediaTypes.Negotiate(context.Request);
+        context.Response.OnStarting(() =>
+        {
+            if (MediaTypes.IsJson(context.Response.ContentType)
+                || (format == ResponseFormat.Toon && MediaTypes.IsToon(context.Response.ContentType)))
+            {
+                MediaTypes.AppendVaryAccept(context.Response.Headers);
+            }
+            return Task.CompletedTask;
+        });
+
+        if (format != ResponseFormat.Toon)
         {
             await next(context).ConfigureAwait(false);
             return;
         }
 
         var original = context.Response.Body;
-        using var buffer = new MemoryStream();
+        var buffer = new NegotiationBufferStream(original, context.Response, options.Value.MaxNegotiationBufferBytes);
+        await using var lifetime = buffer.ConfigureAwait(false);
         context.Response.Body = buffer;
         try
         {
@@ -25,21 +38,18 @@ internal sealed class NegotiationMiddleware : IMiddleware
             context.Response.Body = original;
         }
 
-        MediaTypes.AppendVaryAccept(context.Response.Headers);
-        if (buffer.Length == 0)
-        {
-            return;
-        }
+        if (!context.Response.HasStarted)
+            MediaTypes.AppendVaryAccept(context.Response.Headers);
 
         await WriteBufferedAsync(context, buffer, original).ConfigureAwait(false);
     }
 
-    private static Task WriteBufferedAsync(HttpContext context, MemoryStream buffer, Stream original)
+    private static Task WriteBufferedAsync(HttpContext context, NegotiationBufferStream buffer, Stream original)
     {
         var isHead = HttpMethods.IsHead(context.Request.Method);
-        if (MediaTypes.IsJson(context.Response.ContentType))
+        if (buffer.HasBufferedJson)
         {
-            var encoded = ToonCodec.EncodeJson(buffer.GetBuffer().AsSpan(0, (int)buffer.Length));
+            var encoded = ToonCodec.EncodeJson(buffer.BufferedSpan);
             var bytes = Encoding.UTF8.GetBytes(encoded);
             context.Response.ContentType = MediaTypes.ToonUtf8;
             context.Response.ContentLength = bytes.Length;
@@ -48,12 +58,8 @@ internal sealed class NegotiationMiddleware : IMiddleware
                 : original.WriteAsync(bytes, context.RequestAborted).AsTask();
         }
 
-        if (isHead)
-        {
-            return Task.CompletedTask;
-        }
-
-        buffer.Position = 0;
-        return buffer.CopyToAsync(original, context.RequestAborted);
+        return isHead
+            ? Task.CompletedTask
+            : buffer.FlushUnconvertedAsync(context.RequestAborted);
     }
 }

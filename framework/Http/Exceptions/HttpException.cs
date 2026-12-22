@@ -140,12 +140,18 @@ public sealed class HttpException : Exception, IHttpException
         };
     }
 
-    internal static HttpException Maintenance(int status, int? retryAfterSeconds, string? message) =>
-        new(status, ErrorCodes.ForStatus(status))
+    internal static HttpException Maintenance(int status, int? retryAfterSeconds, string? message)
+    {
+        var headers = retryAfterSeconds is { } seconds
+            ? RetryAfter(TimeSpan.FromSeconds(seconds))
+            : new Dictionary<string, string>(StringComparer.Ordinal);
+        headers["Cache-Control"] = "no-store";
+        return new(status, ErrorCodes.ForStatus(status))
         {
             UserMessage = NormalizeMessage(message),
-            Headers = retryAfterSeconds is { } seconds ? RetryAfter(TimeSpan.FromSeconds(seconds)) : new Dictionary<string, string>(),
+            Headers = headers,
         };
+    }
 
     internal static int RetrySeconds(TimeSpan delay) => Math.Max(1, (int)Math.Ceiling(delay.TotalSeconds));
 

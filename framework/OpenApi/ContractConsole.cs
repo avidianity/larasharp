@@ -36,7 +36,8 @@ public static class ContractConsole
 
     private static async Task<int> WriteAsync(JsonObject contract, string path, TextWriter output, MessageCatalog messages, CancellationToken cancellationToken)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+        if (Path.GetDirectoryName(Path.GetFullPath(path)) is { Length: > 0 } directory)
+            Directory.CreateDirectory(directory);
         await File.WriteAllTextAsync(path, Contract.Serialize(contract), cancellationToken).ConfigureAwait(false);
         await output.WriteLineAsync(messages.Format("http.contract_written", ("Path", path)).AsMemory(), cancellationToken).ConfigureAwait(false);
         return 0;

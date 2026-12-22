@@ -15,8 +15,10 @@ public sealed class BroadcastWebSocketHub : IAsyncDisposable
     private readonly IBroadcastBackplane? backplane;
     private readonly string nodeId = Guid.NewGuid().ToString("N");
     private readonly ConcurrentDictionary<string, BroadcastClientConnection> clients = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, byte>> subscriptions = new(StringComparer.Ordinal);
+    private readonly BroadcastSubscriptionIndex subscriptions = new();
+    private readonly SemaphoreSlim backplaneLock = new(1, 1);
     private IAsyncDisposable? backplaneSubscription;
+    private int disposed;
 
     public BroadcastWebSocketHub(WebSocketBroadcastOptions options, IBroadcastBackplane? backplane = null)
     {
@@ -31,9 +33,20 @@ public sealed class BroadcastWebSocketHub : IAsyncDisposable
     /// <summary>Subscribes to the configured <see cref="IBroadcastBackplane"/>, if any.</summary>
     public async Task StartBackplaneAsync(CancellationToken cancellationToken = default)
     {
-        if (backplane is null || backplaneSubscription is not null)
+        if (backplane is null || Volatile.Read(ref backplaneSubscription) is not null || Volatile.Read(ref disposed) != 0)
             return;
-        backplaneSubscription = await backplane.SubscribeAsync(OnBackplaneMessageAsync, cancellationToken).ConfigureAwait(false);
+
+        await backplaneLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (backplaneSubscription is not null || Volatile.Read(ref disposed) != 0)
+                return;
+            backplaneSubscription = await backplane.SubscribeAsync(OnBackplaneMessageAsync, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            backplaneLock.Release();
+        }
     }
 
     /// <summary>Handles an accepted WebSocket connection speaking the Pusher wire protocol.</summary>
@@ -42,26 +55,39 @@ public sealed class BroadcastWebSocketHub : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(socket);
         if (!string.Equals(appKey, options.Key, StringComparison.Ordinal))
         {
-            await SendAndCloseAsync(socket, BroadcastProtocol.Error("Application key does not exist.", 4001),
+            await SendAndCloseUnregisteredAsync(socket, BroadcastProtocol.Error("Application key does not exist.", 4001),
                 WebSocketCloseStatus.PolicyViolation, "Invalid application key", cancellationToken).ConfigureAwait(false);
             return;
         }
+
+        await StartBackplaneAsync(cancellationToken).ConfigureAwait(false);
 
         var socketId = GenerateSocketId();
         using var client = new BroadcastClientConnection(socketId, socket);
         clients[socketId] = client;
         BroadcastingTelemetry.ConnectionOpened();
+        var sendLoop = client.RunSendLoopAsync(cancellationToken);
         try
         {
             var timeout = Math.Max(1, (int)options.ActivityTimeout.TotalSeconds);
             await client.SendTextAsync(BroadcastProtocol.ConnectionEstablished(socketId, timeout), cancellationToken).ConfigureAwait(false);
             await ReceiveLoopAsync(client, cancellationToken).ConfigureAwait(false);
         }
+        catch (WebSocketException)
+        {
+            // Client disconnected abruptly without completing a close handshake.
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Connection cancelled by host shutdown or request abort.
+        }
         finally
         {
             clients.TryRemove(socketId, out _);
             BroadcastingTelemetry.ConnectionClosed();
-            await CleanupClientAsync(client).ConfigureAwait(false);
+            CleanupClient(client);
+            client.CompleteOutbound();
+            await sendLoop.ConfigureAwait(false);
         }
     }
 
@@ -77,7 +103,7 @@ public sealed class BroadcastWebSocketHub : IAsyncDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(eventName);
         ArgumentNullException.ThrowIfNull(dataJson);
 
-        await DeliverLocalAsync(channels, eventName, dataJson, socketId, cancellationToken).ConfigureAwait(false);
+        DeliverLocal(channels, eventName, dataJson, socketId);
         if (backplane is not null)
         {
             var envelope = new BroadcastBackplaneMessage(nodeId, [.. channels], eventName, dataJson, socketId);
@@ -88,18 +114,30 @@ public sealed class BroadcastWebSocketHub : IAsyncDisposable
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
     {
-        if (backplaneSubscription is not null)
+        if (Interlocked.Exchange(ref disposed, 1) != 0)
+            return;
+
+        await backplaneLock.WaitAsync().ConfigureAwait(false);
+        try
         {
-            await backplaneSubscription.DisposeAsync().ConfigureAwait(false);
-            backplaneSubscription = null;
+            if (backplaneSubscription is not null)
+            {
+                await backplaneSubscription.DisposeAsync().ConfigureAwait(false);
+                backplaneSubscription = null;
+            }
+        }
+        finally
+        {
+            backplaneLock.Release();
+            backplaneLock.Dispose();
         }
     }
 
     private Task OnBackplaneMessageAsync(BroadcastBackplaneMessage message)
     {
-        if (string.Equals(message.OriginNodeId, nodeId, StringComparison.Ordinal))
-            return Task.CompletedTask;
-        return DeliverLocalAsync(message.Channels, message.EventName, message.DataJson, message.SocketId, CancellationToken.None);
+        if (!string.Equals(message.OriginNodeId, nodeId, StringComparison.Ordinal))
+            DeliverLocal(message.Channels, message.EventName, message.DataJson, message.SocketId);
+        return Task.CompletedTask;
     }
 
     private async Task ReceiveLoopAsync(BroadcastClientConnection client, CancellationToken cancellationToken)
@@ -116,12 +154,12 @@ public sealed class BroadcastWebSocketHub : IAsyncDisposable
                 result = await client.Socket.ReceiveAsync(buffer, cancellationToken).ConfigureAwait(false);
                 if (result.MessageType == WebSocketMessageType.Close)
                 {
-                    await CloseQuietlyAsync(client.Socket, WebSocketCloseStatus.NormalClosure, "Closed", cancellationToken).ConfigureAwait(false);
+                    await client.CloseQuietlyAsync(WebSocketCloseStatus.NormalClosure, "Closed", cancellationToken).ConfigureAwait(false);
                     return;
                 }
                 if (stream.Length + result.Count > options.MaxMessageBytes)
                 {
-                    await SendAndCloseAsync(client.Socket, BroadcastProtocol.Error("Payload exceeds maximum allowed size.", 4301),
+                    await client.SendAndCloseAsync(BroadcastProtocol.Error("Payload exceeds maximum allowed size.", 4301),
                         WebSocketCloseStatus.MessageTooBig, "Message too big", cancellationToken).ConfigureAwait(false);
                     return;
                 }
@@ -146,7 +184,7 @@ public sealed class BroadcastWebSocketHub : IAsyncDisposable
         {
             "pusher:ping" => client.SendTextAsync(BroadcastProtocol.Pong(), cancellationToken),
             "pusher:subscribe" => HandleSubscribeAsync(client, data, cancellationToken),
-            "pusher:unsubscribe" => HandleUnsubscribeAsync(client, data, cancellationToken),
+            "pusher:unsubscribe" => HandleUnsubscribe(client, data),
             _ when eventName.StartsWith("client-", StringComparison.Ordinal) =>
                 HandleWhisperAsync(client, channel, eventName, rawData, cancellationToken),
             _ => Task.CompletedTask,
@@ -155,48 +193,70 @@ public sealed class BroadcastWebSocketHub : IAsyncDisposable
 
     private async Task HandleSubscribeAsync(BroadcastClientConnection client, JsonElement data, CancellationToken cancellationToken)
     {
-        if (!BroadcastProtocol.TryParseSubscribe(data, out var channelName, out var auth, out var channelData))
+        if (!BroadcastProtocol.TryParseSubscribe(data, out var channelName, out var auth, out var channelData)
+            || !BroadcastSigning.IsValidChannelName(channelName))
         {
             await client.SendTextAsync(BroadcastProtocol.Error("Invalid subscribe payload.", 4200), cancellationToken).ConfigureAwait(false);
             return;
         }
 
-        PresenceMember? member = null;
-        if (Channel.RequiresAuthorization(channelName))
+        if (!Channel.IsPresence(channelName) && !string.IsNullOrEmpty(channelData))
         {
-            if (!BroadcastSigning.VerifyChannelAuth(options.Key, options.Secret, channelName, client.SocketId, auth, channelData))
-            {
-                await client.SendTextAsync(BroadcastProtocol.Error("Subscription authorization failed.", 4009), cancellationToken).ConfigureAwait(false);
-                return;
-            }
-            if (Channel.IsPresence(channelName) && !BroadcastProtocol.TryParsePresenceMember(channelData, out member))
-            {
-                await client.SendTextAsync(BroadcastProtocol.Error("Invalid presence channel_data.", 4009), cancellationToken).ConfigureAwait(false);
-                return;
-            }
+            await client.SendTextAsync(BroadcastProtocol.Error("Channel data is only allowed for presence channels.", 4009), cancellationToken).ConfigureAwait(false);
+            return;
         }
 
-        var isNewPresenceUser = member is not null && !HasPresenceUser(channelName, member.UserId);
-        client.Channels[channelName] = member;
-        subscriptions.GetOrAdd(channelName, static _ => new ConcurrentDictionary<string, byte>(StringComparer.Ordinal))[client.SocketId] = 0;
+        if (!TryAuthorizeSubscription(client, channelName, auth, channelData, out var member, out var errorMessage))
+        {
+            await client.SendTextAsync(BroadcastProtocol.Error(errorMessage, 4009), cancellationToken).ConfigureAwait(false);
+            return;
+        }
 
+        var (isNewPresenceUser, members) = subscriptions.Register(client, channelName, member, clients);
         if (Channel.IsPresence(channelName))
         {
-            var members = CollectPresenceMembers(channelName);
             await client.SendTextAsync(BroadcastProtocol.SubscriptionSucceeded(channelName, members), cancellationToken).ConfigureAwait(false);
             if (isNewPresenceUser && member is not null)
-                await SendToChannelAsync(channelName, BroadcastProtocol.MemberAdded(channelName, member), client.SocketId, cancellationToken).ConfigureAwait(false);
+                SendToChannel(channelName, BroadcastProtocol.MemberAdded(channelName, member), client.SocketId);
             return;
         }
 
         await client.SendTextAsync(BroadcastProtocol.SubscriptionSucceeded(channelName), cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task HandleUnsubscribeAsync(BroadcastClientConnection client, JsonElement data, CancellationToken cancellationToken)
+    private bool TryAuthorizeSubscription(
+        BroadcastClientConnection client,
+        string channelName,
+        string? auth,
+        string? channelData,
+        out PresenceMember? member,
+        out string errorMessage)
     {
-        if (!BroadcastProtocol.TryParseSubscribe(data, out var channelName, out _, out _))
-            return;
-        await UnsubscribeChannelAsync(client, channelName, cancellationToken).ConfigureAwait(false);
+        member = null;
+        errorMessage = "";
+        if (!Channel.RequiresAuthorization(channelName))
+            return true;
+
+        if (!BroadcastSigning.VerifyChannelAuth(options.Key, options.Secret, channelName, client.SocketId, auth, channelData))
+        {
+            errorMessage = "Subscription authorization failed.";
+            return false;
+        }
+
+        if (Channel.IsPresence(channelName) && !BroadcastProtocol.TryParsePresenceMember(channelData, out member))
+        {
+            errorMessage = "Invalid presence channel_data.";
+            return false;
+        }
+
+        return true;
+    }
+
+    private Task HandleUnsubscribe(BroadcastClientConnection client, JsonElement data)
+    {
+        if (BroadcastProtocol.TryParseSubscribe(data, out var channelName, out _, out _))
+            UnsubscribeChannel(client, channelName);
+        return Task.CompletedTask;
     }
 
     private async Task HandleWhisperAsync(
@@ -215,73 +275,35 @@ public sealed class BroadcastWebSocketHub : IAsyncDisposable
         await BroadcastAsync([channelName], eventName, rawData, client.SocketId, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task CleanupClientAsync(BroadcastClientConnection client)
+    private void CleanupClient(BroadcastClientConnection client)
     {
         foreach (var channelName in client.Channels.Keys.ToArray())
-            await UnsubscribeChannelAsync(client, channelName, CancellationToken.None).ConfigureAwait(false);
+            UnsubscribeChannel(client, channelName);
     }
 
-    private async Task UnsubscribeChannelAsync(BroadcastClientConnection client, string channelName, CancellationToken cancellationToken)
+    private void UnsubscribeChannel(BroadcastClientConnection client, string channelName)
     {
-        if (!client.Channels.TryRemove(channelName, out var member))
-            return;
-        if (subscriptions.TryGetValue(channelName, out var members))
-        {
-            members.TryRemove(client.SocketId, out _);
-            if (members.IsEmpty)
-                subscriptions.TryRemove(channelName, out _);
-        }
-
-        if (member is not null && !HasPresenceUser(channelName, member.UserId))
-            await SendToChannelAsync(channelName, BroadcastProtocol.MemberRemoved(channelName, member.UserId), client.SocketId, cancellationToken).ConfigureAwait(false);
+        var (removed, member, broadcastRemoval) = subscriptions.Unsubscribe(client, channelName, clients);
+        if (removed && broadcastRemoval && member is not null)
+            SendToChannel(channelName, BroadcastProtocol.MemberRemoved(channelName, member.UserId), client.SocketId);
     }
 
-    private async Task DeliverLocalAsync(
-        IReadOnlyList<string> channels,
-        string eventName,
-        string dataJson,
-        string? excludeSocketId,
-        CancellationToken cancellationToken)
+    private void DeliverLocal(IReadOnlyList<string> channels, string eventName, string dataJson, string? excludeSocketId)
     {
         foreach (var channelName in channels)
-        {
-            var frame = BroadcastProtocol.ChannelEvent(channelName, eventName, dataJson);
-            await SendToChannelAsync(channelName, frame, excludeSocketId, cancellationToken).ConfigureAwait(false);
-        }
+            SendToChannel(channelName, BroadcastProtocol.ChannelEvent(channelName, eventName, dataJson), excludeSocketId);
     }
 
-    private async Task SendToChannelAsync(string channelName, string frame, string? excludeSocketId, CancellationToken cancellationToken)
+    private void SendToChannel(string channelName, string frame, string? excludeSocketId)
     {
-        if (!subscriptions.TryGetValue(channelName, out var subscriberIds))
-            return;
-
-        foreach (var socketId in subscriberIds.Keys)
+        foreach (var socketId in subscriptions.SnapshotSubscribers(channelName))
         {
             if (excludeSocketId is not null && string.Equals(socketId, excludeSocketId, StringComparison.Ordinal))
                 continue;
             if (clients.TryGetValue(socketId, out var client))
-                await client.SendTextAsync(frame, cancellationToken).ConfigureAwait(false);
+                client.EnqueueText(frame);
         }
     }
-
-    private Dictionary<string, PresenceMember> CollectPresenceMembers(string channelName)
-    {
-        var result = new Dictionary<string, PresenceMember>(StringComparer.Ordinal);
-        if (!subscriptions.TryGetValue(channelName, out var subscriberIds))
-            return result;
-
-        foreach (var socketId in subscriberIds.Keys)
-        {
-            if (clients.TryGetValue(socketId, out var client)
-                && client.Channels.TryGetValue(channelName, out var member)
-                && member is not null)
-                result[member.UserId] = member;
-        }
-        return result;
-    }
-
-    private bool HasPresenceUser(string channelName, string userId) =>
-        CollectPresenceMembers(channelName).ContainsKey(userId);
 
     private static string GenerateSocketId()
     {
@@ -290,42 +312,28 @@ public sealed class BroadcastWebSocketHub : IAsyncDisposable
         return $"{first}.{second}";
     }
 
-    private static async Task SendAndCloseAsync(
+    private static async Task SendAndCloseUnregisteredAsync(
         WebSocket socket,
         string message,
         WebSocketCloseStatus status,
         string description,
         CancellationToken cancellationToken)
     {
-        if (socket.State == WebSocketState.Open)
+        try
         {
-            var bytes = Encoding.UTF8.GetBytes(message);
-            await socket.SendAsync(bytes, WebSocketMessageType.Text, endOfMessage: true, cancellationToken).ConfigureAwait(false);
-            try
+            if (socket.State == WebSocketState.Open)
             {
+                var bytes = Encoding.UTF8.GetBytes(message);
+                await socket.SendAsync(bytes, WebSocketMessageType.Text, endOfMessage: true, cancellationToken).ConfigureAwait(false);
                 await socket.CloseOutputAsync(status, description, cancellationToken).ConfigureAwait(false);
+                return;
             }
-            catch (WebSocketException)
-            {
-                // Client disconnected before close frame completed.
-            }
-            return;
-        }
-        await CloseQuietlyAsync(socket, status, description, cancellationToken).ConfigureAwait(false);
-    }
-
-    private static async Task CloseQuietlyAsync(WebSocket socket, WebSocketCloseStatus status, string description, CancellationToken cancellationToken)
-    {
-        if (socket.State is WebSocketState.Open or WebSocketState.CloseReceived)
-        {
-            try
-            {
+            if (socket.State == WebSocketState.CloseReceived)
                 await socket.CloseAsync(status, description, cancellationToken).ConfigureAwait(false);
-            }
-            catch (WebSocketException)
-            {
-                // Client disconnected before close handshake completed.
-            }
+        }
+        catch (Exception ex) when (ex is WebSocketException or ObjectDisposedException or InvalidOperationException)
+        {
+            // Client disconnected before close handshake completed.
         }
     }
 }

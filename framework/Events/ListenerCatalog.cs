@@ -39,27 +39,27 @@ internal sealed class ListenerCatalog
         if (candidates.Length == 0)
             return [];
 
-        var bestPerListener = new Dictionary<Type, ListenerEntry>(candidates.Length);
+        var kept = new HashSet<ListenerEntry>();
         foreach (var group in candidates.GroupBy(entry => entry.Listener))
         {
             var groupEntries = group.ToArray();
-            var best = groupEntries
-                .OrderByDescending(entry => entry.Event == concrete)
-                .ThenByDescending(entry => SpecificityScore(entry.Event, groupEntries))
-                .First();
-            bestPerListener[group.Key] = best;
+            foreach (var entry in groupEntries)
+            {
+                if (!IsSubsumed(entry, groupEntries))
+                    kept.Add(entry);
+            }
         }
 
         return
         [
             .. candidates
-                .Where(entry => ReferenceEquals(entry, bestPerListener[entry.Listener]))
+                .Where(kept.Contains)
                 .OrderByDescending(entry => entry.Event == concrete),
         ];
     }
 
-    private static int SpecificityScore(Type candidate, ListenerEntry[] group) =>
-        group.Count(other => other.Event != candidate && other.Event.IsAssignableFrom(candidate));
+    private static bool IsSubsumed(ListenerEntry candidate, ListenerEntry[] group) =>
+        group.Any(other => other.Event != candidate.Event && candidate.Event.IsAssignableFrom(other.Event));
 
     private static ListenerEntry BuildEntry(Type listenerType, Type handledEvent)
     {

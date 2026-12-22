@@ -80,7 +80,7 @@ public static class MediaTypes
         mediaType.Equals(Toon, StringComparison.OrdinalIgnoreCase)
         || mediaType.Equals(ToonAlias, StringComparison.OrdinalIgnoreCase);
 
-    private static IEnumerable<MediaTypeHeaderValue> ParseAccept(StringValues values)
+    internal static IEnumerable<MediaTypeHeaderValue> ParseAccept(StringValues values)
     {
         if (MediaTypeHeaderValue.TryParseList(values, out var parsed) && parsed is { Count: > 0 })
         {

@@ -16,7 +16,7 @@ internal sealed class ErrorBodyResult(
     public Task ExecuteAsync(HttpContext httpContext)
     {
         httpContext.Response.StatusCode = statusCode;
-        if (format == ResponseFormat.Toon)
+        if (format == ResponseFormat.Toon || !plainText)
             MediaTypes.AppendVaryAccept(httpContext.Response.Headers);
 
         if (HttpMethods.IsHead(httpContext.Request.Method))

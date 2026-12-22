@@ -316,9 +316,7 @@ public sealed class SignedUrlTests
                 "OTEL_ENABLED=false",
                 "OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317",
             ]);
-            File.WriteAllText(tempFile, env);
-            if (!OperatingSystem.IsWindows())
-                File.SetUnixFileMode(tempFile, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            FileProtection.WriteOwnerOnly(tempFile, env);
 
             var appOptions = ApplicationOptions.Load(tempFile);
             var fromAppOptions = new SignedUrlGenerator(new SignedUrlOptions(), applicationOptions: appOptions);

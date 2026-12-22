@@ -1,6 +1,7 @@
 using Larasharp.Framework.Http.Contracts;
 using Larasharp.Framework.Http.Idempotency;
 using Larasharp.Framework.Http.Exceptions;
+using Microsoft.AspNetCore.Http.Features;
 using System.Security.Cryptography;
 using Microsoft.Extensions.Options;
 
@@ -31,10 +32,12 @@ public static class IdempotencyMiddleware
             return;
         }
 
-        var maxBytes = context.RequestServices.GetRequiredService<IOptions<HttpOptions>>().Value.MaxRequestBodyBytes;
-        context.Request.EnableBuffering(bufferThreshold: (int)Math.Clamp(maxBytes, 32 * 1024, 128 * 1024));
+        var maxBytes = ResolveBodyLimit(context);
+        context.Request.EnableBuffering(
+            bufferThreshold: (int)Math.Clamp(maxBytes, 32 * 1024, 128 * 1024),
+            bufferLimit: maxBytes);
         var store = context.RequestServices.GetRequiredService<IdempotencyStore>();
-        var fingerprint = await FingerprintAsync(context).ConfigureAwait(false);
+        var fingerprint = await FingerprintAsync(context, maxBytes).ConfigureAwait(false);
         context.Request.Body.Position = 0;
         var claim = await store.ClaimAsync(Scope(context, key), fingerprint, context.RequestAborted).ConfigureAwait(false);
         switch (claim)
@@ -93,7 +96,14 @@ public static class IdempotencyMiddleware
         return string.Join('\n', caller, operation, key);
     }
 
-    private static async Task<string> FingerprintAsync(HttpContext context)
+    private static long ResolveBodyLimit(HttpContext context)
+    {
+        var configured = context.RequestServices.GetRequiredService<IOptions<HttpOptions>>().Value.MaxRequestBodyBytes;
+        var featureLimit = context.Features.Get<IHttpMaxRequestBodySizeFeature>()?.MaxRequestBodySize;
+        return featureLimit is > 0 ? featureLimit.Value : configured;
+    }
+
+    private static async Task<string> FingerprintAsync(HttpContext context, long maxBytes)
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         hash.AppendData(System.Text.Encoding.UTF8.GetBytes(
@@ -102,10 +112,21 @@ public static class IdempotencyMiddleware
         {
             context.Request.Body.Position = 0;
             var buffer = new byte[8192];
-            int read;
-            while ((read = await context.Request.Body.ReadAsync(buffer, context.RequestAborted).ConfigureAwait(false)) > 0)
+            long totalRead = 0;
+            try
             {
-                hash.AppendData(buffer, 0, read);
+                int read;
+                while ((read = await context.Request.Body.ReadAsync(buffer, context.RequestAborted).ConfigureAwait(false)) > 0)
+                {
+                    totalRead += read;
+                    if (totalRead > maxBytes)
+                        throw HttpException.FromStatus(StatusCodes.Status413PayloadTooLarge);
+                    hash.AppendData(buffer, 0, read);
+                }
+            }
+            catch (IOException error) when (totalRead >= maxBytes || error.Message.Contains("Buffer limit", StringComparison.OrdinalIgnoreCase))
+            {
+                throw HttpException.FromStatus(StatusCodes.Status413PayloadTooLarge, error);
             }
         }
 

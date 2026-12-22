@@ -1,9 +1,12 @@
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Http.ContentNegotiation;
 using Larasharp.Framework.Http.Contracts;
 using Larasharp.Framework.Http.Exceptions;
 using Microsoft.Extensions.Primitives;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Toon.Format;
 
 namespace Larasharp.Framework.Http.Idempotency;
 
@@ -11,6 +14,7 @@ namespace Larasharp.Framework.Http.Idempotency;
 internal static class IdempotentResponse
 {
     internal const string ReplayedHeader = "Idempotent-Replayed";
+
     public static async Task RunAsync(
         HttpContext context,
         RequestDelegate next,
@@ -35,7 +39,8 @@ internal static class IdempotentResponse
             catch (Exception error) when (error is not OperationCanceledException and not OutOfMemoryException)
             {
                 var messages = context.RequestServices.GetRequiredService<MessageCatalog>();
-                if (ShouldReleaseOnError(ErrorTranslation.Translate(error, messages).Status))
+                var handler = context.RequestServices.GetService<IApplicationExceptionHandler>();
+                if (ShouldRelease(ErrorTranslation.Translate(error, messages, handler).Status))
                 {
                     await store.ReleaseAsync(owner).ConfigureAwait(false);
                     settled = true;
@@ -51,15 +56,12 @@ internal static class IdempotentResponse
                 context.Response.Body = original;
             }
 
-            if (ShouldReleaseOnStatus(context.Response.StatusCode))
+            if (ShouldRelease(context.Response.StatusCode))
             {
                 await store.ReleaseAsync(owner).ConfigureAwait(false);
                 settled = true;
                 if (buffer.Length > 0)
-                {
                     await original.WriteAsync(buffer.ToArray(), context.RequestAborted).ConfigureAwait(false);
-                }
-
                 return;
             }
 
@@ -72,9 +74,7 @@ internal static class IdempotentResponse
             await store.CompleteAsync(owner, response).ConfigureAwait(false);
             settled = true;
             if (!response.Body.IsEmpty)
-            {
                 await original.WriteAsync(response.Body, context.RequestAborted).ConfigureAwait(false);
-            }
         }
         finally
         {
@@ -82,6 +82,97 @@ internal static class IdempotentResponse
                 await AbandonSafelyAsync(store, owner).ConfigureAwait(false);
         }
     }
+
+    public static Task WriteAsync(HttpContext context, StoredResponse response, bool replayed)
+    {
+        context.Response.StatusCode = response.Status;
+        context.Response.ContentType = response.ContentType;
+        if (response.Location is not null)
+            context.Response.Headers.Location = response.Location;
+        if (response.RetryAfter is not null)
+            context.Response.Headers.RetryAfter = response.RetryAfter;
+
+        if (!replayed)
+            return WriteRawAsync(context, response.Body);
+
+        context.Response.Headers[ReplayedHeader] = "true";
+        return WriteReplayedAsync(context, response);
+    }
+
+    private static Task WriteReplayedAsync(HttpContext context, StoredResponse response)
+    {
+        if (response.Body.IsEmpty)
+            return Task.CompletedTask;
+
+        var requested = MediaTypes.Negotiate(context.Request);
+        var storedToon = MediaTypes.IsToon(response.ContentType);
+        var storedJson = MediaTypes.IsJson(response.ContentType);
+        if (!storedToon && !storedJson)
+            return WriteRawAsync(context, response.Body);
+
+        MediaTypes.AppendVaryAccept(context.Response.Headers);
+        if (TryBuildNegotiatedReplay(response, requested, storedToon, context.TraceIdentifier, out var contentType, out var payload))
+        {
+            context.Response.ContentType = contentType;
+            context.Response.ContentLength = payload.Length;
+            return context.Response.Body.WriteAsync(payload, context.RequestAborted).AsTask();
+        }
+
+        return WriteRawAsync(context, response.Body);
+    }
+
+    private static bool TryBuildNegotiatedReplay(
+        StoredResponse response,
+        ResponseFormat requested,
+        bool storedToon,
+        string requestId,
+        out string contentType,
+        out byte[] payload)
+    {
+        contentType = response.ContentType ?? MediaTypes.JsonUtf8;
+        payload = [];
+        var needsTranscode = (requested == ResponseFormat.Toon) != storedToon;
+        if (!needsTranscode && !response.FrameworkError)
+            return false;
+
+        if (!TryParsePayloadNode(response.Body, storedToon, out var node))
+            return false;
+
+        if (response.FrameworkError && node is JsonObject errorObject)
+            errorObject["request_id"] = requestId;
+
+        if (requested == ResponseFormat.Toon)
+        {
+            contentType = MediaTypes.ToonUtf8;
+            payload = ToonEncoder.EncodeToBytes(node);
+            return true;
+        }
+
+        contentType = MediaTypes.JsonUtf8;
+        payload = JsonSerializer.SerializeToUtf8Bytes(node);
+        return true;
+    }
+
+    private static bool TryParsePayloadNode(ReadOnlyMemory<byte> body, bool isToon, out JsonNode? node)
+    {
+        try
+        {
+            node = isToon
+                ? ToonCodec.DecodeNode(Encoding.UTF8.GetString(body.Span))
+                : JsonNode.Parse(body.Span);
+            return true;
+        }
+        catch (Exception ex) when (ex is JsonException or ToonFormatException)
+        {
+            node = null;
+            return false;
+        }
+    }
+
+    private static Task WriteRawAsync(HttpContext context, ReadOnlyMemory<byte> body) =>
+        body.IsEmpty
+            ? Task.CompletedTask
+            : context.Response.Body.WriteAsync(body, context.RequestAborted).AsTask();
 
     private static async Task AbandonSafelyAsync(IdempotencyStore store, IdempotencyOwner owner)
     {
@@ -95,70 +186,26 @@ internal static class IdempotentResponse
         }
     }
 
-    public static Task WriteAsync(HttpContext context, StoredResponse response, bool replayed)
-    {
-        context.Response.StatusCode = response.Status;
-        context.Response.ContentType = response.ContentType;
-        if (response.Location is not null)
-        {
-            context.Response.Headers.Location = response.Location;
-        }
-
-        if (response.RetryAfter is not null)
-            context.Response.Headers.RetryAfter = response.RetryAfter;
-
-        if (replayed)
-        {
-            context.Response.Headers[ReplayedHeader] = "true";
-            if (response.FrameworkError)
-            {
-                if (MediaTypes.IsToon(response.ContentType))
-                {
-                    var rewritten = ToonCodec.RewriteRequestId(response.Body, context.TraceIdentifier);
-                    return context.Response.Body.WriteAsync(rewritten, context.RequestAborted).AsTask();
-                }
-
-                var error = JsonNode.Parse(response.Body.Span)!.AsObject();
-                error["request_id"] = context.TraceIdentifier;
-                return JsonSerializer.SerializeAsync(context.Response.Body, error, cancellationToken: context.RequestAborted);
-            }
-        }
-
-        return response.Body.IsEmpty
-            ? Task.CompletedTask
-            : context.Response.Body.WriteAsync(response.Body, context.RequestAborted).AsTask();
-    }
-
-    private static bool ShouldReleaseOnError(int status) =>
+    private static bool ShouldRelease(int status) =>
         status is StatusCodes.Status401Unauthorized
             or StatusCodes.Status403Forbidden
+            or StatusCodes.Status415UnsupportedMediaType
             or StatusCodes.Status422UnprocessableEntity;
-
-    private static bool ShouldReleaseOnStatus(int status) =>
-        status is StatusCodes.Status401Unauthorized
-            or StatusCodes.Status403Forbidden
-            or StatusCodes.Status415UnsupportedMediaType;
 
     private static void RestoreHeaders(IHeaderDictionary headers, Dictionary<string, StringValues> snapshot)
     {
         foreach (var key in headers.Keys.ToList())
         {
             if (!snapshot.TryGetValue(key, out var original))
-            {
                 headers.Remove(key);
-            }
             else if (headers[key] != original)
-            {
                 headers[key] = original;
-            }
         }
 
         foreach (var (key, value) in snapshot)
         {
             if (!headers.ContainsKey(key))
-            {
                 headers[key] = value;
-            }
         }
     }
 }

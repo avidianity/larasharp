@@ -86,7 +86,7 @@ internal static class ListenerTypes
 
         public IReadOnlyList<IJobMiddleware> Middleware(object listener, object value) =>
             listener is IQueuedListener<TEvent> queued
-                ? queued.Middleware((TEvent)value)
+                ? queued.Middleware((TEvent)value) ?? []
                 : [];
 
         public Task FailedAsync(object listener, object value, Exception exception, CancellationToken cancellationToken) =>

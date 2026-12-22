@@ -180,20 +180,82 @@ internal sealed class ValidationSchemaTransformer : IOpenApiSchemaTransformer
 
     private static void Apply(OpenApiSchema owner, string name, IOpenApiSchema property, IValidationRule rule)
     {
-        var target = IsCollectionRule(rule) ? property.Items : property;
+        var isCollection = IsCollectionRule(rule);
+        OpenApiSchema? target = null;
         foreach (var component in rule.Components)
         {
             var (required, bounded) = Effects(rule, component);
             if (required)
-            {
                 (owner.Required ??= new SortedSet<string>(StringComparer.Ordinal)).Add(name);
+
+            if (!bounded)
+                continue;
+
+            target ??= ResolveBoundTarget(owner, name, property, isCollection);
+            if (target is not null)
+                ValidationSchemaBounds.Apply(target, component.Validator);
+        }
+    }
+
+    private static OpenApiSchema? ResolveBoundTarget(OpenApiSchema owner, string name, IOpenApiSchema property, bool isCollection)
+    {
+        var resolved = ResolveMutableSchema(property, replacement => owner.Properties![name] = replacement);
+        if (!isCollection)
+            return resolved;
+
+        if (resolved?.Items is not { } items)
+            return null;
+
+        return ResolveMutableSchema(items, replacement => resolved.Items = replacement);
+    }
+
+    private static OpenApiSchema? ResolveMutableSchema(IOpenApiSchema schema, Action<IOpenApiSchema> replace)
+    {
+        var visited = new HashSet<IOpenApiSchema>(ReferenceEqualityComparer.Instance);
+        var current = schema;
+        var currentReplace = replace;
+        while (visited.Add(current))
+        {
+            if (current is OpenApiSchemaReference { Target: OpenApiSchema target })
+            {
+                var copy = (OpenApiSchema)target.CreateShallowCopy();
+                currentReplace(copy);
+                return copy;
             }
 
-            if (bounded && target is OpenApiSchema schema)
-            {
-                ValidationSchemaBounds.Apply(schema, component.Validator);
-            }
+            if (current is not OpenApiSchema direct)
+                return null;
+
+            var union = direct.AnyOf ?? direct.OneOf;
+            if (union is null || union.Count == 0)
+                return direct;
+
+            if (!TrySingleNonNullBranch(union, out var index, out var branch))
+                return direct;
+
+            current = branch;
+            var targetList = union;
+            var targetIndex = index;
+            currentReplace = replacement => targetList[targetIndex] = replacement;
         }
+
+        return null;
+    }
+
+    private static bool TrySingleNonNullBranch(IList<IOpenApiSchema> branches, out int index, out IOpenApiSchema branch)
+    {
+        index = -1;
+        branch = null!;
+        for (var i = 0; i < branches.Count; i++)
+        {
+            if (branches[i] is OpenApiSchema { Type: JsonSchemaType.Null })
+                continue;
+            if (index >= 0)
+                return false;
+            index = i;
+            branch = branches[i];
+        }
+        return index >= 0;
     }
 
     /// <summary>Decides whether a rule component marks its field required and whether it adds a bound.</summary>

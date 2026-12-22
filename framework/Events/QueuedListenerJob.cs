@@ -61,6 +61,8 @@ public sealed class QueuedListenerJob : Job
         Func<Task> next = () => ListenerTypes.InvokeAsync(listener, contract, payload, cancellationToken);
         foreach (var middleware in middlewares.Reverse())
         {
+            if (middleware is null)
+                continue;
             var inner = next;
             next = () => middleware.HandleAsync(context, inner);
         }

@@ -9,14 +9,22 @@ public sealed class RedisBroadcastBackplane : IBroadcastBackplane
 {
     public const string DefaultChannel = "larasharp:broadcast:backplane";
 
-    private readonly IRedisConnection redis;
+    private readonly Lazy<IRedisConnection> redis;
     private readonly string channelName;
 
     public RedisBroadcastBackplane(IRedisConnection redis, string prefix = "")
     {
         ArgumentNullException.ThrowIfNull(redis);
         ArgumentNullException.ThrowIfNull(prefix);
-        this.redis = redis;
+        this.redis = new Lazy<IRedisConnection>(redis);
+        channelName = prefix + DefaultChannel;
+    }
+
+    internal RedisBroadcastBackplane(Func<IRedisConnection> connectionFactory, string prefix = "")
+    {
+        ArgumentNullException.ThrowIfNull(connectionFactory);
+        ArgumentNullException.ThrowIfNull(prefix);
+        redis = new Lazy<IRedisConnection>(connectionFactory);
         channelName = prefix + DefaultChannel;
     }
 
@@ -26,7 +34,7 @@ public sealed class RedisBroadcastBackplane : IBroadcastBackplane
         ArgumentNullException.ThrowIfNull(message);
         cancellationToken.ThrowIfCancellationRequested();
         var payload = JsonSerializer.Serialize(message, BroadcastPayloadBuilder.JsonOptions);
-        await redis.PublishAsync(channelName, payload).ConfigureAwait(false);
+        await redis.Value.PublishAsync(channelName, payload).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -36,7 +44,7 @@ public sealed class RedisBroadcastBackplane : IBroadcastBackplane
     {
         ArgumentNullException.ThrowIfNull(handler);
         cancellationToken.ThrowIfCancellationRequested();
-        return redis.SubscribeAsync(channelName, (_, raw) =>
+        return redis.Value.SubscribeAsync(channelName, (_, raw) =>
         {
             BroadcastBackplaneMessage? message;
             try

@@ -79,10 +79,20 @@ public sealed class ContractBounds
         Input(location + "[]", schema.Value["items"]);
         if (schema.Value["additionalProperties"] is JsonObject additional)
             Input(location + ".*", additional);
-        if (schema.Value["allOf"] is JsonArray allOf)
+        CheckCombinator(location, schema.Value["allOf"] as JsonArray, skipNull: false);
+        CheckCombinator(location, schema.Value["anyOf"] as JsonArray, skipNull: true);
+        CheckCombinator(location, schema.Value["oneOf"] as JsonArray, skipNull: true);
+    }
+
+    private void CheckCombinator(string location, JsonArray? items, bool skipNull)
+    {
+        if (items is null)
+            return;
+        foreach (var item in items)
         {
-            foreach (var item in allOf)
-                Input(location, item);
+            if (skipNull && item?["type"]?.ToString() == "null")
+                continue;
+            Input(location, item);
         }
     }
 

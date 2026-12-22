@@ -10,9 +10,14 @@ namespace Larasharp.Framework.Http.Idempotency;
 internal sealed class IdempotencyStore(
     TimeProvider time, IOptions<HttpOptions> options, IIdempotencyClaimStore? store = null)
 {
-    private readonly IIdempotencyClaimStore backend = store ?? new MemoryIdempotencyClaimStore(time, options.Value.IdempotencyLifetime);
+    private readonly IIdempotencyClaimStore backend = store ?? new MemoryIdempotencyClaimStore(
+        time,
+        options.Value.IdempotencyLifetime,
+        options.Value.MaxIdempotencyEntries,
+        options.Value.MaxIdempotencyBodyBytes);
 
     internal int TrackedCount => backend is MemoryIdempotencyClaimStore local ? local.TrackedCount : 0;
+    internal long TrackedBodyBytes => backend is MemoryIdempotencyClaimStore local ? local.TrackedBodyBytes : 0;
 
     public async Task<IdempotencyClaim> ClaimAsync(string key, string fingerprint, CancellationToken cancellationToken)
     {

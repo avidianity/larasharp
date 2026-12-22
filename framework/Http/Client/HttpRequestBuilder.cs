@@ -1,5 +1,4 @@
 using Larasharp.Framework.Http.ContentNegotiation;
-using System.Globalization;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
@@ -24,10 +23,15 @@ internal static class HttpRequestBuilder
         (string Content, string MediaType)? rawBody,
         Func<HttpContent>? explicitFactory,
         JsonSerializerOptions jsonOptions,
+        bool bufferForRetry,
         CancellationToken cancellationToken)
     {
         if (body is HttpContent httpContent)
-            return await SnapshotContentAsync(httpContent, cancellationToken).ConfigureAwait(false);
+        {
+            return bufferForRetry
+                ? await SnapshotContentAsync(httpContent, cancellationToken).ConfigureAwait(false)
+                : () => httpContent;
+        }
 
         if (body is not null)
             return format switch
@@ -58,11 +62,26 @@ internal static class HttpRequestBuilder
 
         foreach (var (name, value) in headers)
         {
-            if (!message.Headers.TryAddWithoutValidation(name, value) && message.Content is not null)
-                message.Content.Headers.TryAddWithoutValidation(name, value);
+            if (message.Headers.TryAddWithoutValidation(name, value) || message.Content is null)
+                continue;
+
+            ApplyContentHeader(message.Content.Headers, name, value);
         }
 
         return message;
+    }
+
+    private static void ApplyContentHeader(HttpContentHeaders headers, string name, string value)
+    {
+        headers.Remove(name);
+        if (string.Equals(name, "Content-Type", StringComparison.OrdinalIgnoreCase)
+            && MediaTypeHeaderValue.TryParse(value, out var mediaType))
+        {
+            headers.ContentType = mediaType;
+            return;
+        }
+
+        headers.TryAddWithoutValidation(name, value);
     }
 
     public static bool ShouldRetryDefault(HttpClientResponse? response, Exception? exception, CancellationToken callerToken)
@@ -76,31 +95,50 @@ internal static class HttpRequestBuilder
         return response is not null && (response.Status == 429 || response.Status >= 500);
     }
 
-    public static TimeSpan ResolveRetryDelay(HttpClientResponse? response, TimeSpan? configuredDelay)
+    public static TimeSpan ResolveRetryDelay(HttpClientResponse? response, TimeSpan? configuredDelay, TimeProvider? time = null)
     {
+        if (response is { Status: 429 or 503 } && TryParseRetryAfter(response, time ?? TimeProvider.System, out var retryAfter))
+            return retryAfter;
+
         if (configuredDelay is { } explicitDelay)
             return explicitDelay;
-
-        if (response is { Status: 429 or 503 } && TryParseRetryAfter(response, out var retryAfter))
-            return retryAfter;
 
         return DefaultRetryDelay;
     }
 
-    private static bool TryParseRetryAfter(HttpClientResponse response, out TimeSpan delay)
+    private static bool TryParseRetryAfter(HttpClientResponse response, TimeProvider time, out TimeSpan delay)
     {
         var header = response.Header("Retry-After");
-        if (!string.IsNullOrWhiteSpace(header)
-            && int.TryParse(header.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var seconds)
-            && seconds >= 0)
+        if (string.IsNullOrWhiteSpace(header)
+            || !RetryConditionHeaderValue.TryParse(header.Trim(), out var condition))
         {
-            var clamped = Math.Min(seconds, (int)MaxRetryAfter.TotalSeconds);
-            delay = TimeSpan.FromSeconds(clamped);
+            delay = TimeSpan.Zero;
+            return false;
+        }
+
+        TimeSpan candidate;
+        if (condition.Delta is { } delta)
+        {
+            candidate = delta;
+        }
+        else if (condition.Date is { } retryAt)
+        {
+            candidate = retryAt - time.GetUtcNow();
+        }
+        else
+        {
+            delay = TimeSpan.Zero;
+            return false;
+        }
+
+        if (candidate <= TimeSpan.Zero)
+        {
+            delay = TimeSpan.Zero;
             return true;
         }
 
-        delay = TimeSpan.Zero;
-        return false;
+        delay = candidate > MaxRetryAfter ? MaxRetryAfter : candidate;
+        return true;
     }
 
     private static string CombineUrl(string? baseUrl, string url)
@@ -112,7 +150,7 @@ internal static class HttpRequestBuilder
             return url;
 
         var trimmedBase = baseUrl.TrimEnd('/');
-        if (string.IsNullOrEmpty(url))
+        if (string.IsNullOrWhiteSpace(url))
             return trimmedBase;
 
         if (url.StartsWith('?', StringComparison.Ordinal))

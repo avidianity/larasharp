@@ -3,31 +3,60 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Larasharp.Framework.Support;
 
 namespace Larasharp.Framework.Broadcasting;
 
-/// <summary>Computes and verifies Pusher/Reverb HMAC-SHA256 channel signatures and HTTP REST signatures.</summary>
-public static class BroadcastSigning
+/// <summary>Computes and verifies Pusher/Reverb HMAC-SHA256 channel signatures, HTTP REST signatures, and encrypted channel payloads.</summary>
+public static partial class BroadcastSigning
 {
+    private const int MasterKeyBytes = 32;
+    private const int NonceBytes = 12;
+    private const int TagBytes = 16;
+
+    /// <summary>Returns true when <paramref name="socketId"/> matches the Pusher <c>^\d+\.\d+$</c> socket identifier format.</summary>
+    public static bool IsValidSocketId(string? socketId) =>
+        !string.IsNullOrEmpty(socketId) && SocketIdPattern().IsMatch(socketId);
+
+    /// <summary>Returns true when <paramref name="channelName"/> is non-empty and free of colons and control characters.</summary>
+    public static bool IsValidChannelName(string? channelName) =>
+        !string.IsNullOrWhiteSpace(channelName)
+        && !channelName.Contains(':', StringComparison.Ordinal)
+        && !channelName.AsSpan().ContainsAnyInRange('\0', '\u001F')
+        && !channelName.Contains('\u007F', StringComparison.Ordinal);
+
     /// <summary>Signs a channel subscription authorization response.</summary>
     public static BroadcastAuthResult Authorize(
         string key,
         Secret secret,
         string channelName,
         string socketId,
-        object? channelData = null)
+        object? channelData = null) =>
+        Authorize(key, secret, channelName, socketId, channelData, encryptionMasterKey: null);
+
+    /// <summary>Signs a channel subscription authorization response with an optional 32-byte master key for encrypted private channels.</summary>
+    public static BroadcastAuthResult Authorize(
+        string key,
+        Secret secret,
+        string channelName,
+        string socketId,
+        object? channelData,
+        Secret? encryptionMasterKey)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
         ArgumentNullException.ThrowIfNull(secret);
-        ArgumentException.ThrowIfNullOrWhiteSpace(channelName);
-        ArgumentException.ThrowIfNullOrWhiteSpace(socketId);
+        ValidateChannelName(channelName);
+        ValidateSocketId(socketId);
 
         var channelDataJson = SerializeChannelData(channelData);
+        if (!string.IsNullOrEmpty(channelDataJson) && !Channel.IsPresence(channelName))
+            throw new ArgumentException("Channel data is only allowed for presence channels.", nameof(channelData));
+
         var signature = ComputeChannelSignature(secret, socketId, channelName, channelDataJson);
         var auth = $"{key}:{signature}";
         var sharedSecret = Channel.IsEncryptedPrivate(channelName)
-            ? DeriveSharedSecret(secret, channelName)
+            ? Convert.ToBase64String(DeriveSharedSecretBytes(RequireMasterKey(encryptionMasterKey), channelName))
             : null;
         return BroadcastAuthResult.Allowed(auth, channelDataJson, sharedSecret);
     }
@@ -45,14 +74,76 @@ public static class BroadcastSigning
         ArgumentNullException.ThrowIfNull(secret);
         ArgumentException.ThrowIfNullOrWhiteSpace(channelName);
         ArgumentException.ThrowIfNullOrWhiteSpace(socketId);
-        if (string.IsNullOrWhiteSpace(auth))
+
+        if (string.IsNullOrWhiteSpace(auth)
+            || !IsValidChannelName(channelName)
+            || !IsValidSocketId(socketId)
+            || (!string.IsNullOrEmpty(channelDataJson) && !Channel.IsPresence(channelName)))
+        {
             return false;
+        }
 
         var expected = $"{key}:{ComputeChannelSignature(secret, socketId, channelName, channelDataJson)}";
         var expectedBytes = Encoding.UTF8.GetBytes(expected);
         var actualBytes = Encoding.UTF8.GetBytes(auth);
         return expectedBytes.Length == actualBytes.Length
             && CryptographicOperations.FixedTimeEquals(expectedBytes, actualBytes);
+    }
+
+    /// <summary>Encrypts a JSON event payload for a <c>private-encrypted-*</c> channel using AES-256-GCM and a per-channel HKDF key.</summary>
+    public static string EncryptPayload(Secret encryptionMasterKey, string channelName, string plaintextJson)
+    {
+        ArgumentNullException.ThrowIfNull(encryptionMasterKey);
+        ValidateChannelName(channelName);
+        ArgumentNullException.ThrowIfNull(plaintextJson);
+
+        var derivedKey = DeriveSharedSecretBytes(encryptionMasterKey, channelName);
+        var nonce = RandomNumberGenerator.GetBytes(NonceBytes);
+        var plaintext = Encoding.UTF8.GetBytes(plaintextJson);
+        var combined = new byte[plaintext.Length + TagBytes];
+        var ciphertext = combined.AsSpan(0, plaintext.Length);
+        var tag = combined.AsSpan(plaintext.Length, TagBytes);
+        var aad = Encoding.UTF8.GetBytes(channelName);
+
+        using var aes = new AesGcm(derivedKey, TagBytes);
+        aes.Encrypt(nonce, plaintext, ciphertext, tag, aad);
+
+        return JsonSerializer.Serialize(new Dictionary<string, string>(2, StringComparer.Ordinal)
+        {
+            ["nonce"] = Convert.ToBase64String(nonce),
+            ["ciphertext"] = Convert.ToBase64String(combined),
+        }, BroadcastPayloadBuilder.JsonOptions);
+    }
+
+    /// <summary>Decrypts an AES-256-GCM event payload envelope using the channel's base64-encoded <c>shared_secret</c>.</summary>
+    public static string DecryptPayload(string sharedSecretBase64, string channelName, string encryptedEnvelopeJson)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sharedSecretBase64);
+        ValidateChannelName(channelName);
+        ArgumentException.ThrowIfNullOrWhiteSpace(encryptedEnvelopeJson);
+
+        var key = DecodeExactBytes(sharedSecretBase64, MasterKeyBytes, nameof(sharedSecretBase64));
+        using var doc = JsonDocument.Parse(encryptedEnvelopeJson);
+        if (doc.RootElement.ValueKind != JsonValueKind.Object
+            || !doc.RootElement.TryGetProperty("nonce", out var nonceProp)
+            || !doc.RootElement.TryGetProperty("ciphertext", out var cipherProp)
+            || nonceProp.ValueKind != JsonValueKind.String
+            || cipherProp.ValueKind != JsonValueKind.String)
+        {
+            throw new CryptographicException("Encrypted broadcast payload must contain string 'nonce' and 'ciphertext' fields.");
+        }
+
+        var nonce = DecodeExactBytes(nonceProp.GetString()!, NonceBytes, nameof(encryptedEnvelopeJson));
+        var combined = Convert.FromBase64String(cipherProp.GetString()!);
+        if (combined.Length < TagBytes)
+            throw new CryptographicException("Encrypted broadcast ciphertext is truncated.");
+
+        var cipherLen = combined.Length - TagBytes;
+        var plaintext = new byte[cipherLen];
+        var aad = Encoding.UTF8.GetBytes(channelName);
+        using var aes = new AesGcm(key, TagBytes);
+        aes.Decrypt(nonce, combined.AsSpan(0, cipherLen), combined.AsSpan(cipherLen, TagBytes), plaintext, aad);
+        return Encoding.UTF8.GetString(plaintext);
     }
 
     /// <summary>Builds the signed Pusher HTTP REST query string for <c>POST /apps/{appId}/events</c>.</summary>
@@ -75,12 +166,61 @@ public static class BroadcastSigning
         return $"{unsignedQuery}&auth_signature={signature}";
     }
 
+    internal static (List<string> PlainChannels, List<(string Channel, string EncryptedJson)> EncryptedDeliveries, string DataJson) PrepareDeliveries(
+        IReadOnlyList<string> channels,
+        string eventName,
+        IReadOnlyDictionary<string, object?> payload,
+        Secret? encryptionMasterKey)
+    {
+        ArgumentNullException.ThrowIfNull(channels);
+        ArgumentException.ThrowIfNullOrWhiteSpace(eventName);
+        ArgumentNullException.ThrowIfNull(payload);
+        if (channels.Count == 0)
+            return ([], [], string.Empty);
+
+        var dataJson = BroadcastPayloadBuilder.SerializePayload(payload);
+        var plain = new List<string>(channels.Count);
+        var encrypted = new List<(string Channel, string EncryptedJson)>();
+        Secret? resolvedMaster = null;
+        foreach (var channel in channels)
+        {
+            if (Channel.IsEncryptedPrivate(channel))
+            {
+                resolvedMaster ??= RequireMasterKey(encryptionMasterKey);
+                encrypted.Add((channel, EncryptPayload(resolvedMaster, channel, dataJson)));
+            }
+            else
+            {
+                plain.Add(channel);
+            }
+        }
+        return (plain, encrypted, dataJson);
+    }
+
+    internal static Secret RequireMasterKey(Secret? encryptionMasterKey) =>
+        encryptionMasterKey ?? throw new InvalidOperationException(
+            "BROADCAST_ENCRYPTION_MASTER_KEY is required for private-encrypted channels.");
+
     internal static string? SerializeChannelData(object? channelData) => channelData switch
     {
         null => null,
         string raw => raw,
         _ => JsonSerializer.Serialize(channelData, BroadcastPayloadBuilder.JsonOptions),
     };
+
+    private static void ValidateChannelName(string channelName)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(channelName);
+        if (!IsValidChannelName(channelName))
+            throw new ArgumentException("Channel name must not contain colons or control characters.", nameof(channelName));
+    }
+
+    private static void ValidateSocketId(string socketId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(socketId);
+        if (!IsValidSocketId(socketId))
+            throw new ArgumentException("Socket ID must match '<digits>.<digits>'.", nameof(socketId));
+    }
 
     private static string ComputeChannelSignature(Secret secret, string socketId, string channelName, string? channelDataJson)
     {
@@ -90,12 +230,28 @@ public static class BroadcastSigning
         return HmacSha256Hex(secret.Reveal(), payload);
     }
 
-    private static string DeriveSharedSecret(Secret secret, string channelName)
+    private static byte[] DeriveSharedSecretBytes(Secret encryptionMasterKey, string channelName)
     {
-        var keyBytes = Encoding.UTF8.GetBytes(secret.Reveal());
-        var dataBytes = Encoding.UTF8.GetBytes($"shared-secret:{channelName}");
-        var derived = HMACSHA256.HashData(keyBytes, dataBytes);
-        return Convert.ToBase64String(derived);
+        var masterBytes = DecodeExactBytes(encryptionMasterKey.Reveal(), MasterKeyBytes, nameof(encryptionMasterKey));
+        var info = Encoding.UTF8.GetBytes($"broadcast-shared-secret:{channelName}");
+        return HKDF.DeriveKey(HashAlgorithmName.SHA256, masterBytes, MasterKeyBytes, info: info);
+    }
+
+    private static byte[] DecodeExactBytes(string base64, int expectedLength, string paramName)
+    {
+        byte[] bytes;
+        try
+        {
+            bytes = Convert.FromBase64String(base64);
+        }
+        catch (FormatException error)
+        {
+            throw new ArgumentException($"Expected a valid base64-encoded {expectedLength}-byte value.", paramName, error);
+        }
+
+        if (bytes.Length != expectedLength)
+            throw new ArgumentException($"Expected exactly {expectedLength} bytes.", paramName);
+        return bytes;
     }
 
     private static string HmacSha256Hex(string secret, string payload)
@@ -109,4 +265,7 @@ public static class BroadcastSigning
     [SuppressMessage("Security", "CA5351:Do Not Use Broken Cryptographic Algorithms", Justification = "Required by the Pusher HTTP REST API body_md5 specification.")]
     private static string ComputeBodyMd5(ReadOnlySpan<byte> bodyBytes) =>
         Convert.ToHexStringLower(MD5.HashData(bodyBytes));
+
+    [GeneratedRegex(@"\A[0-9]+\.[0-9]+\z", RegexOptions.CultureInvariant)]
+    private static partial Regex SocketIdPattern();
 }

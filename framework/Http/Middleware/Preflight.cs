@@ -74,6 +74,9 @@ internal sealed class Preflight(
     private static void ValidateOptions(HttpOptions http)
     {
         Require(http.MaxRequestBodyBytes > 0, "HttpOptions.MaxRequestBodyBytes must be greater than zero.");
+        Require(http.MaxNegotiationBufferBytes > 0, "HttpOptions.MaxNegotiationBufferBytes must be greater than zero.");
+        Require(http.MaxIdempotencyEntries > 0, "HttpOptions.MaxIdempotencyEntries must be greater than zero.");
+        Require(http.MaxIdempotencyBodyBytes > 0, "HttpOptions.MaxIdempotencyBodyBytes must be greater than zero.");
         Require(http.IdempotencyLifetime > TimeSpan.Zero, "HttpOptions.IdempotencyLifetime must be greater than zero.");
         Require(http.IdempotencyWait > TimeSpan.Zero, "HttpOptions.IdempotencyWait must be greater than zero.");
         Require(http.ShutdownTimeout > TimeSpan.Zero, "HttpOptions.ShutdownTimeout must be greater than zero.");

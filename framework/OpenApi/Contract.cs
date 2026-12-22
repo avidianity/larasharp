@@ -78,7 +78,7 @@ public static class Contract
             JsonObject value => new JsonObject(value
                 .OrderBy(property => property.Key, StringComparer.Ordinal)
                 .Select(property => KeyValuePair.Create(property.Key, property.Value is null ? null : Canonical(property.Value, property.Key)))),
-            JsonArray list when name == "required" => new JsonArray([.. list
+            JsonArray list when name == "required" && list.All(item => item is null || (item is JsonValue value && value.TryGetValue<string>(out _))) => new JsonArray([.. list
                 .Select(item => item?.GetValue<string>())
                 .Order(StringComparer.Ordinal)
                 .Select(item => (JsonNode?)JsonValue.Create(item))]),
