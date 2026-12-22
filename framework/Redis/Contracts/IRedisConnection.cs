@@ -3,7 +3,7 @@ using StackExchange.Redis;
 
 namespace Larasharp.Framework.Redis.Contracts;
 
-/// <summary>Laravel-style Redis connection with key prefixing, typed JSON, data structures, pub/sub, and limiters.</summary>
+/// <summary>Laravel-style Redis connection with key prefixing, typed JSON, data structures, pub/sub, transactions, scanning, and limiters.</summary>
 public interface IRedisConnection
 {
     string Name { get; }
@@ -14,12 +14,15 @@ public interface IRedisConnection
 
     Task<string?> GetAsync(string key);
     Task<T?> GetJsonAsync<T>(string key, JsonSerializerOptions? options = null);
+    Task<IReadOnlyDictionary<string, string?>> MGetAsync(IEnumerable<string> keys);
     Task<bool> SetAsync(string key, string value, TimeSpan? expiry = null, bool onlyIfAbsent = false);
     Task<bool> SetJsonAsync<T>(string key, T value, TimeSpan? expiry = null, bool onlyIfAbsent = false, JsonSerializerOptions? options = null);
+    Task<bool> MSetAsync(IReadOnlyDictionary<string, string> values, bool onlyIfAbsent = false);
     Task<bool> DeleteAsync(string key);
     Task<long> DeleteManyAsync(IEnumerable<string> keys);
     Task<bool> ExistsAsync(string key);
     Task<bool> ExpireAsync(string key, TimeSpan expiry);
+    Task<bool> PersistAsync(string key);
     Task<TimeSpan?> TimeToLiveAsync(string key);
     Task<long> IncrementAsync(string key, long amount = 1);
     Task<long> DecrementAsync(string key, long amount = 1);
@@ -42,9 +45,15 @@ public interface IRedisConnection
 
     Task<long> PublishAsync(string channel, string message);
     Task<IAsyncDisposable> SubscribeAsync(string channel, Func<string, string, Task> handler);
+    Task<IAsyncDisposable> SubscribeAsync(IEnumerable<string> channels, Func<string, string, Task> handler);
+    Task<IAsyncDisposable> PatternSubscribeAsync(string pattern, Func<string, string, Task> handler);
+    Task<IAsyncDisposable> PatternSubscribeAsync(IEnumerable<string> patterns, Func<string, string, Task> handler);
 
     Task<RedisResult> EvaluateAsync(string script, IReadOnlyList<string> keys, IReadOnlyList<RedisValue> values);
+    Task<RedisResult> EvaluateShaAsync(string sha1, IReadOnlyList<string> keys, IReadOnlyList<RedisValue> values);
     void Pipeline(Action<IBatch> build);
+    Task<bool> TransactionAsync(Action<ITransaction> build);
+    IAsyncEnumerable<string> ScanAsync(string pattern = "*", int pageSize = 250, CancellationToken cancellationToken = default);
 
     RedisThrottle Throttle(string key);
     RedisFunnel Funnel(string key);

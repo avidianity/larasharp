@@ -24,13 +24,20 @@ public sealed class RedisFunnel : RedisLimiter<RedisFunnel>
             () => TryAcquireSlotAsync(token, ttlMs),
             $"Concurrency limit reached for '{Key}'.",
             cancellationToken).ConfigureAwait(false);
+
+        Exception? workError = null;
         try
         {
             return await work(cancellationToken).ConfigureAwait(false);
         }
+        catch (Exception ex)
+        {
+            workError = ex;
+            throw;
+        }
         finally
         {
-            await Connection.EvaluateAsync(ReleaseScript, [Key], [token]).ConfigureAwait(false);
+            await ReleaseSlotAsync(token, workError).ConfigureAwait(false);
         }
     }
 
@@ -39,6 +46,18 @@ public sealed class RedisFunnel : RedisLimiter<RedisFunnel>
         var result = await Connection.EvaluateAsync(AcquireScript, [Key], [Capacity, token, ttlMs])
             .ConfigureAwait(false);
         return (int)result == 1;
+    }
+
+    private async Task ReleaseSlotAsync(string token, Exception? workError)
+    {
+        try
+        {
+            await Connection.EvaluateAsync(ReleaseScript, [Key], [token]).ConfigureAwait(false);
+        }
+        catch (Exception releaseError) when (workError is not null)
+        {
+            throw new AggregateException(workError, releaseError);
+        }
     }
 
     private const string AcquireScript = """

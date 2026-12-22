@@ -5,4 +5,6 @@ public interface IRedisManager : IAsyncDisposable
 {
     void AddConnection(RedisConnectionOptions options);
     IRedisConnection Connection(string? name = null);
+    IReadOnlyDictionary<string, IRedisConnection> Connections();
+    ValueTask PurgeAsync(string? name = null);
 }

@@ -37,6 +37,14 @@ public sealed class RedisTests
         Assert.True(await redis.ExistsAsync("k1").ConfigureAwait(true));
         Assert.True(await redis.ExpireAsync("k1", TimeSpan.FromSeconds(30)).ConfigureAwait(true));
         Assert.NotNull(await redis.TimeToLiveAsync("k1").ConfigureAwait(true));
+        Assert.True(await redis.PersistAsync("k1").ConfigureAwait(true));
+        Assert.Null(await redis.TimeToLiveAsync("k1").ConfigureAwait(true));
+
+        Assert.True(await redis.MSetAsync(new Dictionary<string, string> { ["mk1"] = "mv1", ["mk2"] = "mv2" }).ConfigureAwait(true));
+        var multi = await redis.MGetAsync(["mk1", "mk2", "missing"]).ConfigureAwait(true);
+        Assert.Equal("mv1", multi["mk1"]);
+        Assert.Equal("mv2", multi["mk2"]);
+        Assert.Null(multi["missing"]);
 
         var payload = new SamplePayload(7, "ada");
         Assert.True(await redis.SetJsonAsync("json", payload, TimeSpan.FromMinutes(1)).ConfigureAwait(true));
@@ -87,7 +95,19 @@ public sealed class RedisTests
         }
         await subscription.DisposeAsync().ConfigureAwait(true);
 
-        // Lua scripting & pipelining
+        // Pattern Pub/Sub
+        var patternReceived = new TaskCompletionSource<(string Channel, string Message)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using (await redis.PatternSubscribeAsync("pat:*", (ch, msg) =>
+        {
+            patternReceived.TrySetResult((ch, msg));
+            return Task.CompletedTask;
+        }).ConfigureAwait(true))
+        {
+            await redis.PublishAsync("pat:created", "ok").ConfigureAwait(true);
+            Assert.Equal(("pat:created", "ok"), await patternReceived.Task.WaitAsync(TimeSpan.FromSeconds(5), Token).ConfigureAwait(true));
+        }
+
+        // Lua scripting, pipelining, transactions, and scanning
         var eval = await redis.EvaluateAsync("return tonumber(ARGV[1]) + 1", ["eval-key"], [41]).ConfigureAwait(true);
         Assert.Equal(42, (int)eval);
 
@@ -101,6 +121,15 @@ public sealed class RedisTests
         Assert.True(await pipeSet.ConfigureAwait(true));
         Assert.Equal("ok", (await pipeGet.ConfigureAwait(true)).ToString());
 
+        Assert.True(await redis.TransactionAsync(tx => _ = tx.StringSetAsync("tx-key", "tx-val", TimeSpan.FromMinutes(1))).ConfigureAwait(true));
+        Assert.Equal("tx-val", await redis.GetAsync("tx-key").ConfigureAwait(true));
+
+        var scanned = new List<string>();
+        await foreach (var key in redis.ScanAsync("mk*", pageSize: 50, Token).ConfigureAwait(true))
+            scanned.Add(key);
+        Assert.Contains("mk1", scanned);
+        Assert.Contains("mk2", scanned);
+
         // Named secondary connection is isolated by prefix
         var secondary = manager.Connection("secondary");
         Assert.Null(await secondary.GetAsync("k1").ConfigureAwait(true));
@@ -108,7 +137,7 @@ public sealed class RedisTests
         // Delete & DeleteMany
         Assert.True(await redis.DeleteAsync("k1").ConfigureAwait(true));
         Assert.Equal(0, await redis.DeleteManyAsync([]).ConfigureAwait(true));
-        Assert.True(await redis.DeleteManyAsync(["json", "counter", "h1", "s1", "pipe"]).ConfigureAwait(true) >= 4);
+        Assert.True(await redis.DeleteManyAsync(["json", "counter", "h1", "s1", "pipe", "tx-key", "mk1", "mk2"]).ConfigureAwait(true) >= 6);
 
         // Unprefixed connection works too
         using var rawMux = await ConnectionMultiplexer.ConnectAsync(RedisAddress!).ConfigureAwait(true);

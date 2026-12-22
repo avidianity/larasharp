@@ -7,31 +7,53 @@ using StackExchange.Redis.KeyspaceIsolation;
 
 namespace Larasharp.Framework.Redis;
 
-public sealed class RedisServiceProvider(ApplicationOptions options) : IServiceProviderModule
+public sealed class RedisServiceProvider : IServiceProviderModule
 {
+    private readonly ApplicationOptions options;
+
+    public RedisServiceProvider(ApplicationOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        this.options = options;
+    }
+
     public void Register(IServiceCollection services)
     {
+        ArgumentNullException.ThrowIfNull(services);
         if (options.RedisConnection is not { } connection)
             return;
         var connectionString = connection.Reveal();
         var prefix = $"application:{options.App.Name}:{options.App.Environment}:";
         services.AddSingleton(_ => ConnectionMultiplexer.Connect(connectionString));
+        services.AddSingleton<IConnectionMultiplexer>(provider => provider.GetRequiredService<ConnectionMultiplexer>());
         services.AddSingleton(provider => new RedisManager(
             new RedisConnectionOptions("default", connectionString, KeyPrefix: prefix),
-            provider.GetRequiredService<ConnectionMultiplexer>()));
+            provider.GetRequiredService<IConnectionMultiplexer>()));
         services.AddSingleton<IRedisManager>(provider => provider.GetRequiredService<RedisManager>());
         services.AddSingleton<IRedisConnection>(provider => provider.GetRequiredService<IRedisManager>().Connection());
-        services.AddScoped(provider => provider.GetRequiredService<ConnectionMultiplexer>().GetDatabase().WithKeyPrefix(prefix));
+        services.AddScoped(provider => provider.GetRequiredService<IConnectionMultiplexer>().GetDatabase().WithKeyPrefix(prefix));
         if (options.Cache.Store == "redis" || options.Queue.Connection == "redis")
             services.AddHealthChecks().AddCheck<RedisHealthCheck>("redis", timeout: TimeSpan.FromSeconds(5));
     }
 
-    private sealed class RedisHealthCheck(ConnectionMultiplexer connection) : IHealthCheck
+    internal sealed class RedisHealthCheck(IRedisConnection connection) : IHealthCheck
     {
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Health check translates Redis failures into Unhealthy status.")]
         public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
         {
-            await connection.GetDatabase().PingAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
-            return HealthCheckResult.Healthy();
+            try
+            {
+                await connection.PingAsync(cancellationToken).ConfigureAwait(false);
+                return HealthCheckResult.Healthy();
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                return HealthCheckResult.Unhealthy("Redis ping failed.", ex);
+            }
         }
     }
 }

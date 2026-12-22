@@ -13,9 +13,8 @@ public abstract class RedisLimiter<TSelf>
     private protected RedisLimiter(IRedisConnection connection, string prefix, string key, int defaultCapacity, TimeSpan defaultDuration)
     {
         ArgumentNullException.ThrowIfNull(connection);
-        ArgumentException.ThrowIfNullOrWhiteSpace(key);
         Connection = connection;
-        Key = $"{prefix}:{{{key}}}";
+        Key = RedisHashTag.FormatLimiterKey(prefix, key);
         Capacity = defaultCapacity;
         Duration = defaultDuration;
     }
@@ -45,6 +44,38 @@ public abstract class RedisLimiter<TSelf>
             await work(ct).ConfigureAwait(false);
             return 0;
         }, cancellationToken);
+    }
+
+    public async Task<T> ThenAsync<T>(
+        Func<CancellationToken, Task<T>> work,
+        Func<TimeoutException, CancellationToken, Task<T>>? onRejected = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(work);
+        try
+        {
+            return await RunAsync(work, cancellationToken).ConfigureAwait(false);
+        }
+        catch (TimeoutException ex) when (onRejected is not null)
+        {
+            return await onRejected(ex, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    public async Task ThenAsync(
+        Func<CancellationToken, Task> work,
+        Func<TimeoutException, CancellationToken, Task>? onRejected = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(work);
+        try
+        {
+            await RunAsync(work, cancellationToken).ConfigureAwait(false);
+        }
+        catch (TimeoutException ex) when (onRejected is not null)
+        {
+            await onRejected(ex, cancellationToken).ConfigureAwait(false);
+        }
     }
 
     public abstract Task<T> RunAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken cancellationToken = default);

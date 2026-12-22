@@ -47,15 +47,7 @@ public sealed class RedisManager : IRedisManager
 
     public IRedisConnection Connection(string? name = null)
     {
-        Entry entry;
-        lock (sync)
-        {
-            ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
-            var target = string.IsNullOrWhiteSpace(name) ? defaultName : name;
-            if (!entries.TryGetValue(target, out entry!))
-                throw new KeyNotFoundException($"Redis connection '{target}' is not configured.");
-        }
-
+        var entry = ResolveEntry(name);
         if (Volatile.Read(ref entry.Connection) is { } existing)
             return existing;
 
@@ -78,6 +70,41 @@ public sealed class RedisManager : IRedisManager
         }
     }
 
+    public IReadOnlyDictionary<string, IRedisConnection> Connections()
+    {
+        Entry[] snapshot;
+        lock (sync)
+        {
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
+            snapshot = [.. entries.Values];
+        }
+
+        var active = new Dictionary<string, IRedisConnection>(StringComparer.Ordinal);
+        foreach (var entry in snapshot)
+        {
+            if (Volatile.Read(ref entry.Connection) is { } connection)
+                active[entry.Options.Name] = connection;
+        }
+
+        return active;
+    }
+
+    public ValueTask PurgeAsync(string? name = null)
+    {
+        var entry = ResolveEntry(name);
+        IConnectionMultiplexer? toDispose;
+        lock (entry.Sync)
+        {
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
+            toDispose = entry.Owned ? entry.Multiplexer : null;
+            entry.Multiplexer = null;
+            entry.Owned = false;
+            Volatile.Write(ref entry.Connection, null);
+        }
+
+        return toDispose is null ? ValueTask.CompletedTask : toDispose.DisposeAsync();
+    }
+
     public ValueTask DisposeAsync()
     {
         if (Interlocked.Exchange(ref disposed, 1) != 0)
@@ -97,9 +124,23 @@ public sealed class RedisManager : IRedisManager
                 if (entry.Owned && entry.Multiplexer is not null)
                     owned.Add(entry.Multiplexer);
                 entry.Multiplexer = null;
+                entry.Owned = false;
+                Volatile.Write(ref entry.Connection, null);
             }
         }
         return DriverLifecycle.DisposeAllAsync(owned);
+    }
+
+    private Entry ResolveEntry(string? name)
+    {
+        lock (sync)
+        {
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
+            var target = string.IsNullOrWhiteSpace(name) ? defaultName : name;
+            if (!entries.TryGetValue(target, out var entry))
+                throw new KeyNotFoundException($"Redis connection '{target}' is not configured.");
+            return entry;
+        }
     }
 
     private sealed class Entry(RedisConnectionOptions options)

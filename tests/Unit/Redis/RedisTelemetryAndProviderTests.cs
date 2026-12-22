@@ -1,0 +1,142 @@
+using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Redis;
+using Larasharp.Framework.Redis.Contracts;
+using Larasharp.Tests.Support.Core;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
+using StackExchange.Redis;
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Diagnostics.Metrics;
+using Xunit;
+
+namespace Larasharp.Tests.Unit.Redis;
+
+public sealed class RedisTelemetryAndProviderTests
+{
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task EmitsActivitiesAndMetricsForSuccessAndErrors()
+    {
+        var activities = new ConcurrentQueue<Activity>();
+        using var activityListener = new ActivityListener
+        {
+            ShouldListenTo = source => source.Name == RedisTelemetry.ActivitySourceName,
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
+            ActivityStopped = activity => activities.Enqueue(activity),
+        };
+        ActivitySource.AddActivityListener(activityListener);
+
+        var commands = new ConcurrentQueue<(string Command, string Connection)>();
+        var errors = new ConcurrentQueue<(string Command, string ErrorType)>();
+        var durations = new ConcurrentQueue<double>();
+        using var meterListener = new MeterListener();
+        meterListener.InstrumentPublished = (instrument, listener) =>
+        {
+            if (instrument.Meter.Name == RedisTelemetry.MeterName)
+                listener.EnableMeasurementEvents(instrument);
+        };
+        meterListener.SetMeasurementEventCallback<long>((instrument, _, tags, _) =>
+        {
+            var tagMap = tags.ToArray().ToDictionary(pair => pair.Key, pair => pair.Value?.ToString(), StringComparer.Ordinal);
+            if (instrument.Name == "redis.commands")
+                commands.Enqueue((tagMap["redis.command"]!, tagMap["redis.connection"]!));
+            else if (instrument.Name == "redis.errors")
+                errors.Enqueue((tagMap["redis.command"]!, tagMap["error.type"]!));
+        });
+        meterListener.SetMeasurementEventCallback<double>((instrument, value, _, _) =>
+        {
+            if (instrument.Name == "redis.duration")
+                durations.Enqueue(value);
+        });
+        meterListener.Start();
+
+        var host = new InMemoryRedisHost();
+        var redis = new RedisConnection("telemetry-test", host.CreateMultiplexer(), database: 3);
+
+        Assert.True(await redis.SetAsync("k", "v").ConfigureAwait(true));
+        host.NextCommandError = new IOException("socket reset");
+        await Assert.ThrowsAsync<IOException>(() => redis.GetAsync("k")).ConfigureAwait(true);
+
+        Assert.Throws<InvalidOperationException>(() => redis.Pipeline(_ => throw new InvalidOperationException("pipe boom")));
+
+        // Verify scope double-dispose is idempotent
+        var scope = RedisTelemetry.Start("telemetry-test", 3, "CUSTOM");
+        scope.Dispose();
+        scope.Dispose();
+
+        Assert.Contains(activities, a => a.DisplayName == "redis SET"
+            && Equals(a.GetTagItem("db.system"), "redis")
+            && Equals(a.GetTagItem("db.namespace"), 3)
+            && Equals(a.GetTagItem("redis.connection"), "telemetry-test"));
+        Assert.Contains(activities, a => a.DisplayName == "redis GET"
+            && a.Status == ActivityStatusCode.Error
+            && Equals(a.GetTagItem("error.type"), nameof(IOException)));
+        Assert.Contains(commands, item => item.Command == "SET" && item.Connection == "telemetry-test");
+        Assert.Contains(errors, item => item.Command == "GET" && item.ErrorType == nameof(IOException));
+        Assert.Contains(errors, item => item.Command == "PIPELINE" && item.ErrorType == nameof(InvalidOperationException));
+        Assert.NotEmpty(durations);
+    }
+
+    [Fact]
+    public async Task ServiceProviderValidatesRegistersAndHealthCheckReportsStatus()
+    {
+        Assert.Throws<ArgumentNullException>(() => new RedisServiceProvider(null!));
+
+        using var fixture = new Fixture();
+        var noRedisOptions = ApplicationOptions.Load(fixture.PathName);
+        var providerWithoutRedis = new RedisServiceProvider(noRedisOptions);
+        Assert.Throws<ArgumentNullException>(() => providerWithoutRedis.Register(null!));
+
+        var emptyServices = new ServiceCollection();
+        providerWithoutRedis.Register(emptyServices);
+        Assert.Empty(emptyServices);
+
+        var env = (await File.ReadAllTextAsync(fixture.PathName, Token).ConfigureAwait(true))
+            .Replace("# REDIS_CONNECTION=localhost:6379", "REDIS_CONNECTION=localhost:6379", StringComparison.Ordinal)
+            .Replace("CACHE_STORE=array", "CACHE_STORE=redis", StringComparison.Ordinal);
+        await File.WriteAllTextAsync(fixture.PathName, env, Token).ConfigureAwait(true);
+
+        var configuredServices = new ServiceCollection();
+        new RedisServiceProvider(ApplicationOptions.Load(fixture.PathName)).Register(configuredServices);
+        Assert.Contains(configuredServices, d => d.ServiceType == typeof(ConnectionMultiplexer));
+        Assert.Contains(configuredServices, d => d.ServiceType == typeof(IConnectionMultiplexer));
+        Assert.Contains(configuredServices, d => d.ServiceType == typeof(IRedisManager));
+        Assert.Contains(configuredServices, d => d.ServiceType == typeof(IRedisConnection));
+        Assert.Contains(configuredServices, d => d.ServiceType == typeof(IDatabase));
+
+        // Queue=redis also registers health check, while array+sync omits it
+        var queueRedisEnv = env
+            .Replace("CACHE_STORE=redis", "CACHE_STORE=array", StringComparison.Ordinal)
+            .Replace("QUEUE_CONNECTION=sync", "QUEUE_CONNECTION=redis", StringComparison.Ordinal);
+        await File.WriteAllTextAsync(fixture.PathName, queueRedisEnv, Token).ConfigureAwait(true);
+        var queueServices = new ServiceCollection();
+        new RedisServiceProvider(ApplicationOptions.Load(fixture.PathName)).Register(queueServices);
+        Assert.Contains(queueServices, d => d.ServiceType == typeof(IRedisConnection));
+
+        var redisOnlyEnv = queueRedisEnv.Replace("QUEUE_CONNECTION=redis", "QUEUE_CONNECTION=sync", StringComparison.Ordinal);
+        await File.WriteAllTextAsync(fixture.PathName, redisOnlyEnv, Token).ConfigureAwait(true);
+        var redisOnlyServices = new ServiceCollection();
+        new RedisServiceProvider(ApplicationOptions.Load(fixture.PathName)).Register(redisOnlyServices);
+        Assert.Contains(redisOnlyServices, d => d.ServiceType == typeof(IRedisConnection));
+
+        // Health check healthy, unhealthy, and cancelled paths
+        var host = new InMemoryRedisHost();
+        var conn = new RedisConnection("health", host.CreateMultiplexer());
+        var check = new RedisServiceProvider.RedisHealthCheck(conn);
+        var context = new HealthCheckContext();
+
+        var healthy = await check.CheckHealthAsync(context, Token).ConfigureAwait(true);
+        Assert.Equal(HealthStatus.Healthy, healthy.Status);
+
+        host.PingError = new IOException("connection refused");
+        var unhealthy = await check.CheckHealthAsync(context, Token).ConfigureAwait(true);
+        Assert.Equal(HealthStatus.Unhealthy, unhealthy.Status);
+        Assert.IsType<IOException>(unhealthy.Exception);
+
+        host.PingError = null;
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync().ConfigureAwait(true);
+        await Assert.ThrowsAsync<OperationCanceledException>(() => check.CheckHealthAsync(context, cancelled.Token)).ConfigureAwait(true);
+    }
+}
