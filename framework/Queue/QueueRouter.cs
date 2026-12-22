@@ -3,7 +3,7 @@ using System.Collections.Concurrent;
 
 namespace Larasharp.Framework.Queue;
 
-internal sealed class QueueRouter(Func<string?, QueueConnection> resolveConnection)
+internal sealed class QueueRouter
 {
     private readonly ConcurrentDictionary<Type, QueueRoute> routes = new();
     private readonly ConcurrentDictionary<string, QueueForward> forwards = new(StringComparer.Ordinal);
@@ -31,26 +31,29 @@ internal sealed class QueueRouter(Func<string?, QueueConnection> resolveConnecti
         forwards[fromQueue] = new QueueForward(toQueue, toConnection);
     }
 
-    public (QueueConnection Connection, string Queue) ResolveTarget(Job job, DispatchOptions options)
+    public (QueueConnection Connection, string Queue) ResolveTarget(
+        Job job, DispatchOptions options, Func<string?, QueueConnection> resolveConnection)
     {
         ArgumentNullException.ThrowIfNull(job);
         var meta = JobMetadata.For(job.GetType());
         routes.TryGetValue(job.GetType(), out var route);
         var connection = resolveConnection(options.Connection ?? meta.Connection ?? route?.Connection);
         var queueName = options.Queue ?? meta.Queue ?? route?.Queue ?? connection.Queue;
-        return ApplyForwards(connection, queueName);
+        return ApplyForwards(connection, queueName, resolveConnection);
     }
 
-    public string ResolveQueue(Job job, QueueConnection connection, string? explicitQueue)
+    public string ResolveQueue(
+        Job job, QueueConnection connection, string? explicitQueue, Func<string?, QueueConnection> resolveConnection)
     {
         ArgumentNullException.ThrowIfNull(job);
         var meta = JobMetadata.For(job.GetType());
         routes.TryGetValue(job.GetType(), out var route);
         var queueName = explicitQueue ?? meta.Queue ?? route?.Queue ?? connection.Queue;
-        return ApplyForwards(connection, queueName).Queue;
+        return ApplyForwards(connection, queueName, resolveConnection).Queue;
     }
 
-    private (QueueConnection Connection, string Queue) ApplyForwards(QueueConnection connection, string queueName)
+    private (QueueConnection Connection, string Queue) ApplyForwards(
+        QueueConnection connection, string queueName, Func<string?, QueueConnection> resolveConnection)
     {
         if (forwards.IsEmpty || !forwards.ContainsKey(queueName))
             return (connection, queueName);

@@ -22,7 +22,7 @@ public sealed class LogFiles(string directory, Clock clock, bool singleFile) : I
         {
             Directory.CreateDirectory(directory);
             var path = daily ? DailyPath(date) : SinglePath();
-            await File.AppendAllTextAsync(path, line + Environment.NewLine, token).ConfigureAwait(false);
+            await AppendLineAsync(path, line, token).ConfigureAwait(false);
             if (daily && lastCleanup != date)
                 Clean(date, retention);
         }
@@ -136,6 +136,19 @@ public sealed class LogFiles(string directory, Clock clock, bool singleFile) : I
     {
         CleanDirectory(directory, date, retention);
         lastCleanup = date;
+    }
+
+    internal static async Task AppendLineAsync(string path, string line, CancellationToken token)
+    {
+        var bytes = Encoding.UTF8.GetBytes(line + Environment.NewLine);
+        using var stream = new FileStream(
+            path,
+            FileMode.Append,
+            FileAccess.Write,
+            FileShare.ReadWrite | FileShare.Delete,
+            bufferSize: 4096,
+            useAsync: true);
+        await stream.WriteAsync(bytes, token).ConfigureAwait(false);
     }
 
     internal static void CleanDirectory(string directory, DateOnly date, int retention)

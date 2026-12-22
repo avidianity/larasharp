@@ -9,4 +9,4 @@ set pending_jobs = greatest(pending_jobs - 1, 0),
         else finished_at
     end
 where id = $1
-returning pending_jobs, failed_jobs, finished_at;
+returning pending_jobs, failed_jobs, finished_at, cancelled_at;

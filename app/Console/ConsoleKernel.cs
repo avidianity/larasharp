@@ -19,5 +19,9 @@ internal sealed class ConsoleKernel
     }
 
     internal Task<int> RunAsync(string[] args, TextWriter output, TextWriter error) =>
-        line.RunAsync(args, output, error);
+        RunAsync(args, output, error, input: null, CancellationToken.None);
+
+    internal Task<int> RunAsync(
+        string[] args, TextWriter output, TextWriter error, TextReader? input, CancellationToken cancellationToken = default) =>
+        line.RunAsync(args, output, error, input, cancellationToken);
 }

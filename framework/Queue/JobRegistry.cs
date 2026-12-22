@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 
 namespace Larasharp.Framework.Queue;
@@ -9,8 +10,8 @@ namespace Larasharp.Framework.Queue;
 public sealed class JobRegistry
 {
     private const string Root = "Larasharp.";
-    private readonly Dictionary<string, Type> aliases = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, Type> types = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, Type> aliases = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, Type> types = new(StringComparer.Ordinal);
     private int version;
 
     /// <summary>Gets every registered type.</summary>

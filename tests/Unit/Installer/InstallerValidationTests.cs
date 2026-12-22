@@ -31,7 +31,7 @@ public sealed class InstallerValidationTests
             ["must not be empty"] = ["", "   "],
             ["not start with a digit"] = ["123app", "---123"],
             ["must contain an ASCII letter"] = ["___"],
-            ["reserved namespace"] = ["system", "Microsoft", "larasharp", "console", "Application", "program", "xunit", "test-api", "starter-tests"],
+            ["reserved namespace"] = ["system", "Microsoft", "larasharp", "console", "Application", "program", "xunit", "test-api", "starter-tests", "task", "file", "path", "guid"],
         });
     }
 

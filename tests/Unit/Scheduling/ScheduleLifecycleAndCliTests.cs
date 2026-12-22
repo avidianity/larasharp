@@ -197,6 +197,43 @@ public sealed class ScheduleLifecycleAndCliTests
         Assert.Contains("Broadcasting schedule interrupt signal.", intOut.ToString(), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task SameMillisecondInterruptIsMonotonicAndSubMinuteTicksSurviveTimerJitter()
+    {
+        var clock = new Clock();
+        clock.Freeze(new DateTimeOffset(2026, 12, 20, 12, 0, 0, TimeSpan.Zero));
+        var atomics = new MemoryAtomicStore(clock);
+        var queue = BuildQueue(clock, new NullQueueDriver(), atomics);
+
+        // Two interrupts at the exact same millisecond strictly advance the stored stamp.
+        var schedule = new Schedule();
+        var scheduler = new Scheduler(schedule, queue);
+        await scheduler.InterruptAsync(Token).ConfigureAwait(true);
+        var firstStamp = await atomics.GetAsync("schedule:interrupt", Token).ConfigureAwait(true);
+        await scheduler.InterruptAsync(Token).ConfigureAwait(true);
+        var secondStamp = await atomics.GetAsync("schedule:interrupt", Token).ConfigureAwait(true);
+        Assert.NotNull(firstStamp);
+        Assert.NotNull(secondStamp);
+        Assert.True(secondStamp > firstStamp);
+
+        // Sub-minute ticks still fire when timer jitter wakes 1s late (e.g. :11 instead of :10).
+        var observedTicks = new List<int>();
+        var jitterSchedule = new Schedule();
+        jitterSchedule.Call("every-20", _ => Task.CompletedTask).EveryTwentySeconds();
+        var jitterScheduler = new Scheduler(jitterSchedule, queue);
+        var runTask = jitterScheduler.RunAsync(Token);
+
+        // Wake 2s late for the :20 tick (:22) and 1s late for the :40 tick (:41).
+        clock.Freeze(new DateTimeOffset(2026, 12, 20, 12, 0, 22, TimeSpan.Zero));
+        clock.Advance(TimeSpan.FromSeconds(20));
+        clock.Freeze(new DateTimeOffset(2026, 12, 20, 12, 0, 41, TimeSpan.Zero));
+        clock.Advance(TimeSpan.FromSeconds(20));
+
+        var runs = await runTask.WaitAsync(TimeSpan.FromSeconds(2), Token).ConfigureAwait(true);
+        observedTicks.AddRange(runs.Select(run => run.Minute.Second));
+        Assert.Equal([0, 20, 40], observedTicks);
+    }
+
     private static QueueManager BuildQueue(Clock clock, IQueueDriver driver, IAtomicStore atomics, IServiceProvider? services = null) =>
         new(new QueueSetup
         {

@@ -100,9 +100,9 @@ internal sealed class FakeBatchStore : IBatchStore
             IReadOnlyList<Guid> failedIds = wasFailed
                 ? [.. prior.FailedJobIds.Where(existing => existing != jobId)]
                 : prior.FailedJobIds;
-            var newlyFinished = prior.PendingJobs - prior.FailedJobs > 0 && pending - failed == 0;
-            var newlyCompleted = prior.PendingJobs > 0 && pending == 0 && failed == 0;
             var finishedAt = prior.FinishedAt ?? (pending - failed <= 0 ? time.GetUtcNow() : null);
+            var newlyFinished = IsNewlyFinished(prior, pending, failed, finishedAt);
+            var newlyCompleted = prior.PendingJobs > 0 && pending == 0 && failed == 0;
             var updated = prior with
             {
                 PendingJobs = pending,
@@ -122,9 +122,9 @@ internal sealed class FakeBatchStore : IBatchStore
             var alreadyFailed = prior.FailedJobIds.Contains(jobId);
             var failed = alreadyFailed ? prior.FailedJobs : prior.FailedJobs + 1;
             IReadOnlyList<Guid> failedIds = alreadyFailed ? prior.FailedJobIds : [.. prior.FailedJobIds, jobId];
-            var newlyFinished = prior.PendingJobs - prior.FailedJobs > 0 && prior.PendingJobs - failed == 0;
             var now = time.GetUtcNow();
             var finishedAt = prior.FinishedAt ?? (cancel || prior.PendingJobs - failed <= 0 ? now : null);
+            var newlyFinished = IsNewlyFinished(prior, prior.PendingJobs, failed, finishedAt);
             var updated = prior with
             {
                 FailedJobs = failed,
@@ -134,6 +134,14 @@ internal sealed class FakeBatchStore : IBatchStore
             };
             return (updated, new BatchCounts(prior.PendingJobs, failed, prior.FailedJobs == 0 && failed == 1, newlyFinished, false));
         }));
+    }
+
+    private static bool IsNewlyFinished(JobBatch prior, int pending, int failed, DateTimeOffset? finishedAt)
+    {
+        var drained = prior.PendingJobs - prior.FailedJobs > 0 && pending - failed == 0;
+        var finishedNow = prior.FinishedAt is null && finishedAt is not null;
+        var alreadyCancelledByFailure = prior.CancelledAt is not null && prior.FailedJobs > 0;
+        return finishedNow || (drained && !alreadyCancelledByFailure);
     }
 
     private BatchCounts? Transition(Guid id, Func<JobBatch, (JobBatch Updated, BatchCounts Counts)> apply)

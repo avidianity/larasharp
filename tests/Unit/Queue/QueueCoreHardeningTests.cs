@@ -1,3 +1,6 @@
+using Larasharp.Framework.Bootstrap;
+using Larasharp.Framework.Events;
+using Larasharp.Framework.Events.Contracts;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Attributes;
 using Larasharp.Framework.Queue.Batches;
@@ -79,6 +82,9 @@ public sealed class QueueCoreHardeningTests
 
         IAtomicStore atomicStore = new MinimalAtomicStore();
         Assert.Equal(0, await atomicStore.PruneAsync(BaseTime, Token));
+        Assert.Null(await atomicStore.ReadCountAsync("missing", Token));
+        IAtomicStore valuedAtomicStore = new MinimalAtomicStore(3);
+        Assert.Equal(new AtomicCount(3, DateTimeOffset.MinValue), await valuedAtomicStore.ReadCountAsync("present", Token));
     }
 
     [Fact]
@@ -352,6 +358,7 @@ public sealed class QueueCoreHardeningTests
         await setup.Atomics.UnlockAsync("k", "o", Token);
         await setup.Atomics.SetAsync("n", 7, TimeSpan.FromMinutes(1), Token);
         Assert.Equal(7, await setup.Atomics.GetAsync("n", Token));
+        Assert.Equal(7, (await setup.Atomics.ReadCountAsync("n", Token))?.Value);
         Assert.Equal(1, (await setup.Atomics.IncrementAsync("c", TimeSpan.FromMinutes(1), Token)).Value);
         await setup.Atomics.ForgetAsync("n", Token);
         Assert.Null(await setup.Atomics.GetAsync("n", Token));
@@ -703,6 +710,185 @@ public sealed class QueueCoreHardeningTests
         Assert.NotEmpty(durations);
     }
 
+    [Fact]
+    public async Task RouteAndForwardPersistAcrossDiScopes()
+    {
+        var clock = FrozenClock();
+        var secondaryDriver = new FakeQueueDriver();
+        var services = EventDeferralTests.CreateEventServices("QUEUE_CONNECTION=sync");
+        services.AddSingleton<TimeProvider>(clock);
+        services.AddSingleton(new JobRegistry().Add(typeof(RecordJob)));
+        services.AddSingleton(new QueueConnection("secondary", secondaryDriver));
+
+        await using var root = services.BuildServiceProvider(validateScopes: true);
+        using (var firstScope = root.CreateScope())
+        {
+            var firstQueue = firstScope.ServiceProvider.GetRequiredService<QueueManager>();
+            firstQueue.Route<RecordJob>("secondary", "billing").Forward("billing", "priority");
+        }
+
+        using (var secondScope = root.CreateScope())
+        {
+            var secondQueue = secondScope.ServiceProvider.GetRequiredService<QueueManager>();
+            Assert.True(await secondQueue.DispatchAsync(new RecordJob { Name = "scoped" }, Token));
+        }
+
+        var reserved = await secondaryDriver.PopAsync(["priority"], TimeSpan.FromSeconds(30), Token);
+        Assert.NotNull(reserved);
+        Assert.Equal("priority", reserved.Payload.Queue);
+    }
+
+    [Fact]
+    public async Task FailAsyncSkipsRecordingUnlockingAndCancellingWhenOwnershipIsLost()
+    {
+        var clock = FrozenClock();
+        var journal = new Journal();
+        var atomics = new MemoryAtomicStore(clock);
+        var failedStore = new InMemoryFailedStore();
+        var batchStore = new InMemoryBatchStore(clock);
+        var observer = new RecordingObserver();
+        var driver = new FakeQueueDriver { OnDeleteOwned = _ => Task.FromResult(false) };
+        var queue = CreateManager(
+            clock,
+            driver,
+            atomics,
+            failedStore,
+            batchStore,
+            journal,
+            [observer],
+            jobTypes: [typeof(UniqueFailingJob)]);
+
+        var batchId = await queue.BatchAsync(
+            new BatchDispatch("reclaimed", [new UniqueFailingJob { Key = "u-lost" }]),
+            new DispatchOptions(),
+            Token);
+
+        var worker = new Worker(queue, new WorkerOptions { Tries = 1 });
+        Assert.Equal(JobOutcome.Failed, await worker.RunNextAsync(Token));
+
+        Assert.Empty(await failedStore.ListAsync(null, Token));
+        Assert.Empty(observer.Failed);
+        Assert.DoesNotContain("failed:u-lost", journal.Entries);
+        var batch = await batchStore.FindAsync(batchId, Token);
+        Assert.NotNull(batch);
+        Assert.Equal(0, batch.FailedJobs);
+        Assert.Null(batch.CancelledAt);
+        Assert.False(await atomics.LockAsync($"unique:{JobRegistry.NameOf(typeof(UniqueFailingJob))}:u-lost", "other", TimeSpan.FromMinutes(1), Token));
+    }
+
+    [Fact]
+    public async Task JobRegistryHandlesConcurrentAddsAndThrottlesExceptionsPreservesConcurrentWindow()
+    {
+        var registry = new JobRegistry();
+        Type[] candidateTypes = [typeof(RecordJob), typeof(UniqueJob), typeof(FlakyJob), typeof(ControlJob), typeof(StepOneJob)];
+        await Task.WhenAll(Enumerable.Range(0, 16).Select(index => Task.Run(() =>
+        {
+            var type = candidateTypes[index % candidateTypes.Length];
+            registry.Add(type);
+            Assert.Equal(type, registry.Resolve(JobRegistry.NameOf(type)));
+            Assert.NotEmpty(registry.Types);
+        }, Token)));
+
+        // ThrottlesExceptions reads count+reset atomically without incrementing or forgetting a concurrent window.
+        var clock = FrozenClock();
+        var atomics = new MemoryAtomicStore(clock);
+        var queue = CreateManager(clock, atomics: atomics);
+        var middleware = new ThrottlesExceptions("concurrent-window", 2, TimeSpan.FromSeconds(60));
+        var payload = new JobPayload { Id = Guid.NewGuid(), Job = "test", Data = "{}", CreatedAt = clock.Now() };
+
+        await middleware.HandleAsync(new JobContext(payload, "main", queue.Runtime, Token), () => throw new IOException("e1"));
+        await middleware.HandleAsync(new JobContext(payload, "main", queue.Runtime, Token), () => throw new IOException("e2"));
+        clock.Advance(TimeSpan.FromSeconds(15));
+
+        var throttledCtx = new JobContext(payload, "main", queue.Runtime, Token);
+        await middleware.HandleAsync(throttledCtx, () => Task.CompletedTask);
+        Assert.Equal(TimeSpan.FromSeconds(45), throttledCtx.ReleaseDelay);
+        Assert.Equal(2, (await atomics.ReadCountAsync("throttle:concurrent-window", Token))?.Value);
+
+        // After expiry, a new failure sets count=1 and is never wiped by concurrent checks.
+        clock.Advance(TimeSpan.FromSeconds(50));
+        await middleware.HandleAsync(new JobContext(payload, "main", queue.Runtime, Token), () => throw new IOException("fresh"));
+        Assert.Equal(1, (await atomics.ReadCountAsync("throttle:concurrent-window", Token))?.Value);
+
+        // Fallback when custom IAtomicStore only implements GetAsync (ResetAt == DateTimeOffset.MinValue).
+        var fallbackQueue = CreateManager(clock, atomics: new MinimalAtomicStore(5));
+        var fallbackCtx = new JobContext(payload, "main", fallbackQueue.Runtime, Token);
+        await new ThrottlesExceptions("fallback", 2, TimeSpan.FromSeconds(30)) { RetryAfter = TimeSpan.FromSeconds(5) }
+            .HandleAsync(fallbackCtx, () => Task.CompletedTask);
+        Assert.Equal(TimeSpan.FromSeconds(5), fallbackCtx.ReleaseDelay);
+        var fallbackWindowCtx = new JobContext(payload, "main", fallbackQueue.Runtime, Token);
+        await new ThrottlesExceptions("fallback", 2, TimeSpan.FromSeconds(30))
+            .HandleAsync(fallbackWindowCtx, () => Task.CompletedTask);
+        Assert.Equal(TimeSpan.FromSeconds(30), fallbackWindowCtx.ReleaseDelay);
+    }
+
+    [Fact]
+    public async Task CancelledMultiJobBatchFiresFinallyImmediatelyAndAtMostOnce()
+    {
+        var clock = FrozenClock();
+        var journal = new Journal();
+        var batchStore = new InMemoryBatchStore(clock);
+        var driver = new FakeQueueDriver();
+        var queue = CreateManager(clock, driver, batches: batchStore, journal: journal);
+
+        await queue.BatchAsync(new BatchDispatch("strict-multi", [
+            new FlakyJob { Name = "first-fail", MaxTries = 1, SucceedOnAttempt = 99 },
+            new RecordJob { Name = "never-runs" },
+        ])
+        {
+            AllowFailures = false,
+            Catch = new RecordJob { Name = "batch-catch" },
+            Finally = new RecordJob { Name = "batch-finally" },
+        }, new DispatchOptions(), Token);
+
+        var worker = new Worker(queue, new WorkerOptions { Tries = 1 });
+        Assert.Equal(JobOutcome.Failed, await worker.RunNextAsync(Token));
+
+        // Both catch and finally are already queued before the second batch job even runs.
+        Assert.Equal(3, await queue.SizeAsync("default", "main", Token));
+        for (var i = 0; i < 3; i++)
+            Assert.Equal(JobOutcome.Succeeded, await worker.RunNextAsync(Token));
+        Assert.Equal(1, journal.Entries.Count(entry => entry == "batch-catch:1"));
+        Assert.Equal(1, journal.Entries.Count(entry => entry == "batch-finally:1"));
+    }
+
+    [Fact]
+    public void JobDiscoveryDetectsInheritedShouldQueueAttributeOnListeners()
+    {
+        _ = new DerivedQueuedEvent();
+        _ = new InheritedQueuedListener();
+        var registry = JobDiscovery.Discover(typeof(InheritedQueuedListener).Assembly);
+        Assert.Equal(typeof(DerivedQueuedEvent), registry.Resolve(JobRegistry.NameOf(typeof(DerivedQueuedEvent))));
+    }
+
+    private sealed class UniqueFailingJob : Job
+    {
+        public required string Key { get; init; }
+        protected internal override string? UniqueId => Key;
+        protected internal override int? Tries => 1;
+
+        public override Task HandleAsync(JobContext context, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("boom");
+
+        public override Task FailedAsync(JobContext context, Exception exception, CancellationToken cancellationToken)
+        {
+            Journals.Of(context).Add($"failed:{Key}");
+            return Task.CompletedTask;
+        }
+    }
+
+    private abstract class BaseQueuedEvent;
+
+    private sealed class DerivedQueuedEvent : BaseQueuedEvent;
+
+    [ShouldQueue]
+    private abstract class BaseQueuedListener : IListener<BaseQueuedEvent>
+    {
+        public Task HandleAsync(BaseQueuedEvent notification, CancellationToken cancellationToken) => Task.CompletedTask;
+    }
+
+    private sealed class InheritedQueuedListener : BaseQueuedListener;
+
     private sealed class MinimalDriver : IQueueDriver
     {
         public bool JoinsTransactions => false;
@@ -724,14 +910,14 @@ public sealed class QueueCoreHardeningTests
         Task<BatchCounts?> IBatchStore.RecordFailureAsync(Guid id, Guid jobId, bool cancel, CancellationToken cancellationToken) => Task.FromResult<BatchCounts?>(null);
     }
 
-    private sealed class MinimalAtomicStore : IAtomicStore
+    private sealed class MinimalAtomicStore(long? value = null) : IAtomicStore
     {
         public Task<bool> LockAsync(string key, string owner, TimeSpan ttl, CancellationToken cancellationToken) => Task.FromResult(true);
         public Task UnlockAsync(string key, string owner, CancellationToken cancellationToken) => Task.CompletedTask;
         public Task<AtomicCount> IncrementAsync(string key, TimeSpan window, CancellationToken cancellationToken) => Task.FromResult(new AtomicCount(1, BaseTime));
         public Task ForgetAsync(string key, CancellationToken cancellationToken) => Task.CompletedTask;
         public Task SetAsync(string key, long value, TimeSpan ttl, CancellationToken cancellationToken) => Task.CompletedTask;
-        public Task<long?> GetAsync(string key, CancellationToken cancellationToken) => Task.FromResult<long?>(null);
+        public Task<long?> GetAsync(string key, CancellationToken cancellationToken) => Task.FromResult(value);
     }
 
     private sealed class SubclassNullDriver : NullQueueDriver;
@@ -959,8 +1145,9 @@ public sealed class QueueCoreHardeningTests
                 var pending = Math.Max(prior.PendingJobs - 1, 0);
                 var ids = prior.FailedJobIds.Where(x => x != jobId).ToArray();
                 var finishedAt = pending - ids.Length == 0 ? prior.FinishedAt ?? time.GetUtcNow() : prior.FinishedAt;
+                var newlyFinished = IsNewlyFinished(prior, pending, ids.Length, finishedAt);
                 return (prior with { PendingJobs = pending, FailedJobs = ids.Length, FailedJobIds = ids, FinishedAt = finishedAt },
-                    new BatchCounts(pending, ids.Length, false, prior.PendingJobs - prior.FailedJobs > 0 && pending - ids.Length == 0, prior.PendingJobs > 0 && pending == 0 && ids.Length == 0));
+                    new BatchCounts(pending, ids.Length, false, newlyFinished, prior.PendingJobs > 0 && pending == 0 && ids.Length == 0));
             });
 
         Task<BatchCounts?> IBatchStore.RecordFailureAsync(Guid id, Guid jobId, bool cancel, CancellationToken cancellationToken) =>
@@ -969,9 +1156,18 @@ public sealed class QueueCoreHardeningTests
                 var ids = prior.FailedJobIds.Contains(jobId) ? prior.FailedJobIds : [.. prior.FailedJobIds, jobId];
                 var cancelledAt = cancel ? prior.CancelledAt ?? time.GetUtcNow() : prior.CancelledAt;
                 var finishedAt = cancel || prior.PendingJobs - ids.Count == 0 ? prior.FinishedAt ?? time.GetUtcNow() : prior.FinishedAt;
+                var newlyFinished = IsNewlyFinished(prior, prior.PendingJobs, ids.Count, finishedAt);
                 return (prior with { FailedJobs = ids.Count, FailedJobIds = ids, CancelledAt = cancelledAt, FinishedAt = finishedAt },
-                    new BatchCounts(prior.PendingJobs, ids.Count, prior.FailedJobs == 0 && ids.Count == 1, prior.PendingJobs - prior.FailedJobs > 0 && prior.PendingJobs - ids.Count == 0, false));
+                    new BatchCounts(prior.PendingJobs, ids.Count, prior.FailedJobs == 0 && ids.Count == 1, newlyFinished, false));
             });
+
+        private static bool IsNewlyFinished(JobBatch prior, int pending, int failed, DateTimeOffset? finishedAt)
+        {
+            var drained = prior.PendingJobs - prior.FailedJobs > 0 && pending - failed == 0;
+            var finishedNow = prior.FinishedAt is null && finishedAt is not null;
+            var alreadyCancelledByFailure = prior.CancelledAt is not null && prior.FailedJobs > 0;
+            return finishedNow || (drained && !alreadyCancelledByFailure);
+        }
 
         private Task<BatchCounts?> Update(Guid id, Func<JobBatch, (JobBatch Next, BatchCounts Counts)> mutate)
         {

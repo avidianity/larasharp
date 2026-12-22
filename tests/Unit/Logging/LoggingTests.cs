@@ -120,7 +120,7 @@ public sealed class LoggingTests
         var output = await PailAcrossRolloverAsync(fixture, "day_two_first", async () =>
         {
             await log.WriteAsync(Severity.Info, "day_one_late", token).ConfigureAwait(true);
-            fixture.Clock.Advance(TimeSpan.FromHours(1));
+            fixture.Clock.Freeze(fixture.Clock.Now().AddHours(1));
             await log.WriteAsync(Severity.Info, "day_two_first", token).ConfigureAwait(true);
         }, token);
         Assert.All(["day_one_first", "day_one_late", "day_two_first"], expected => Assert.Contains(expected, output, StringComparison.Ordinal));
@@ -135,7 +135,7 @@ public sealed class LoggingTests
         await log.WriteAsync(Severity.Info, "day_one_only", token);
         var output = await PailAcrossRolloverAsync(fixture, "day_two_entry", async () =>
         {
-            fixture.Clock.Advance(TimeSpan.FromDays(1));
+            fixture.Clock.Freeze(fixture.Clock.Now().AddDays(1));
             await log.WriteAsync(Severity.Info, "day_two_entry", token).ConfigureAwait(true);
         }, token);
         Assert.All(["day_one_only", "day_two_entry"], expected => Assert.Contains(expected, output, StringComparison.Ordinal));
@@ -153,7 +153,7 @@ public sealed class LoggingTests
         {
             foreach (var entry in entries)
             {
-                fixture.Clock.Advance(TimeSpan.FromDays(1));
+                fixture.Clock.Freeze(fixture.Clock.Now().AddDays(1));
                 await log.WriteAsync(Severity.Info, entry, TestContext.Current.CancellationToken).ConfigureAwait(true);
             }
         }, TestContext.Current.CancellationToken);
@@ -226,18 +226,27 @@ public sealed class LoggingTests
         var advance = AdvanceAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => fixture.Files.PailAsync(writer, source.Token)).ConfigureAwait(false);
         await advance.ConfigureAwait(false);
+        Assert.True(seenSecond.Task.IsCompletedSuccessfully);
         return writer.ToString();
 
         async Task AdvanceAsync()
         {
-            await seenFirst.Task.WaitAsync(TimeSpan.FromSeconds(5), token).ConfigureAwait(false);
-            await triggerRollover().ConfigureAwait(false);
-            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token, source.Token);
             deadline.CancelAfter(TimeSpan.FromSeconds(5));
-            while (!seenSecond.Task.IsCompleted)
+            try
             {
-                fixture.Clock.Advance(TimeSpan.FromMilliseconds(250));
-                await Task.Delay(1, deadline.Token).ConfigureAwait(false);
+                await seenFirst.Task.WaitAsync(deadline.Token).ConfigureAwait(false);
+                await WaitForTimerAsync(fixture.Clock, deadline.Token).ConfigureAwait(false);
+                await triggerRollover().ConfigureAwait(false);
+                while (!seenSecond.Task.IsCompleted)
+                {
+                    await WaitForTimerAsync(fixture.Clock, deadline.Token).ConfigureAwait(false);
+                    fixture.Clock.Advance(TimeSpan.FromMilliseconds(250));
+                    await Task.Delay(1, deadline.Token).ConfigureAwait(false);
+                }
+            }
+            catch (OperationCanceledException) when (source.IsCancellationRequested)
+            {
             }
         }
     }

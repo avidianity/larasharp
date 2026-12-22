@@ -15,7 +15,7 @@ public sealed class TelemetryProvider : IDisposable
     private readonly Action<OtlpExporterOptions> configureExporter;
     private readonly ResourceBuilder resource;
     private readonly List<IDisposable> providers = [];
-    private (ILoggerFactory Factory, ILogger Logger)? otlpLogs;
+    private (OpenTelemetrySdk Sdk, ILogger Logger)? otlpLogs;
     private bool disposed;
 
     public TelemetryProvider(TelemetryOptions options)
@@ -91,8 +91,38 @@ public sealed class TelemetryProvider : IDisposable
     {
         ArgumentOutOfRangeException.ThrowIfNegative(timeoutMilliseconds);
         lock (gate)
+        {
             ObjectDisposedException.ThrowIf(disposed, this);
+            return FlushLocked(timeoutMilliseconds);
+        }
+    }
 
+    internal bool TryForceFlush(int timeoutMilliseconds = 5000)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(timeoutMilliseconds);
+        lock (gate)
+            return !disposed && FlushLocked(timeoutMilliseconds);
+    }
+
+    public void Dispose()
+    {
+        lock (gate)
+        {
+            if (disposed)
+                return;
+            disposed = true;
+            var sdk = otlpLogs?.Sdk;
+            otlpLogs = null;
+            var resources = new List<IDisposable?>(providers.Count + 1);
+            for (var i = providers.Count - 1; i >= 0; i--)
+                resources.Add(providers[i]);
+            resources.Add(sdk);
+            DisposeAll(resources);
+        }
+    }
+
+    private bool FlushLocked(int timeoutMilliseconds)
+    {
         var flushed = true;
         foreach (var provider in providers)
         {
@@ -101,25 +131,9 @@ public sealed class TelemetryProvider : IDisposable
             else if (provider is MeterProvider meter)
                 flushed &= meter.ForceFlush(timeoutMilliseconds);
         }
+        if (otlpLogs is { Sdk.LoggerProvider: { } loggerProvider })
+            flushed &= loggerProvider.ForceFlush(timeoutMilliseconds);
         return flushed;
-    }
-
-    public void Dispose()
-    {
-        ILoggerFactory? factory;
-        lock (gate)
-        {
-            if (disposed)
-                return;
-            disposed = true;
-            factory = otlpLogs?.Factory;
-            otlpLogs = null;
-        }
-        var resources = new List<IDisposable?>(providers.Count + 1);
-        for (var i = providers.Count - 1; i >= 0; i--)
-            resources.Add(providers[i]);
-        resources.Add(factory);
-        DisposeAll(resources);
     }
 
     internal static void DisposeAll(IEnumerable<IDisposable?> resources)
@@ -207,16 +221,20 @@ public sealed class TelemetryProvider : IDisposable
         return builder;
     }
 
-    private static (ILoggerFactory Factory, ILogger Logger) CreateLogs(
+    private static (OpenTelemetrySdk Sdk, ILogger Logger) CreateLogs(
         ResourceBuilder resource, Action<OtlpExporterOptions> configure)
     {
-        var factory = LoggerFactory.Create(builder => builder.SetMinimumLevel(LogLevel.Trace)
-            .AddOpenTelemetry(logging =>
-            {
-                logging.IncludeFormattedMessage = true;
-                logging.IncludeScopes = true;
-                logging.SetResourceBuilder(resource).AddOtlpExporter(configure);
-            }));
-        return (factory, factory.CreateLogger("Larasharp"));
+        var sdk = OpenTelemetrySdk.Create(builder =>
+        {
+            builder.Services.AddLogging(logging => logging.SetMinimumLevel(LogLevel.Trace));
+            builder.WithLogging(
+                logging => logging.SetResourceBuilder(resource).AddOtlpExporter(configure),
+                options =>
+                {
+                    options.IncludeFormattedMessage = true;
+                    options.IncludeScopes = true;
+                });
+        });
+        return (sdk, sdk.GetLoggerFactory().CreateLogger("Larasharp"));
     }
 }

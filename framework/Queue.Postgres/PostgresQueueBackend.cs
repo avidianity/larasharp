@@ -11,7 +11,7 @@ internal sealed class PostgresQueueBackend : IQueueBackend
 {
     public QueueConnection? CreateConnection(IServiceProvider services) =>
         services.GetService<NpgsqlDataSource>() is { } database
-            ? new QueueConnection("database", new DatabaseQueueDriver(database, services.GetRequiredService<TimeProvider>()))
+            ? QueueConnection.FromServices("database", new DatabaseQueueDriver(database, services.GetRequiredService<TimeProvider>()), services, "DB")
             : null;
 
     public IAtomicStore? CreateAtomics(IServiceProvider services) =>

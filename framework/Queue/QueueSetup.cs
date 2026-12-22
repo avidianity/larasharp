@@ -46,4 +46,6 @@ public sealed record QueueSetup
 
     /// <summary>Gets the execution context repository propagated across dispatched jobs.</summary>
     public IContextRepository? Context { get; init; }
+
+    internal QueueRouter Router { get; init; } = new();
 }

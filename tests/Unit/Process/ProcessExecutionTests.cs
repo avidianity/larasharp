@@ -82,7 +82,7 @@ public sealed class ProcessExecutionTests
             Assert.Contains(tempDir.Name, dirResult.Output, StringComparison.Ordinal);
 
             var envCommand = OperatingSystem.IsWindows()
-                ? "echo %LARASHARP_PROC_TEST%|%LARASHARP_REMOVED%"
+                ? "echo \"%LARASHARP_PROC_TEST%|%LARASHARP_REMOVED%\""
                 : "printf '%s|%s' \"$LARASHARP_PROC_TEST\" \"$LARASHARP_REMOVED\"";
             var envPending = basePending
                 .Env(new Dictionary<string, string?> { ["LARASHARP_PROC_TEST"] = "present", ["LARASHARP_REMOVED"] = "initial" })
@@ -274,5 +274,15 @@ public sealed class ProcessExecutionTests
         Assert.Equal("unknown", ProcessStartInfoBuilder.ExtractExecutableName(factory.NewPendingProcess()));
         Assert.Equal("unknown", ProcessStartInfoBuilder.ExtractExecutableName(factory.NewPendingProcess().Command("ONLY_VAR=1")));
         Assert.Equal("unknown", ProcessStartInfoBuilder.ExtractExecutableName(factory.WithArguments("/")));
+
+        var windowsStartInfo = ProcessStartInfoBuilder.Build(
+            factory.NewPendingProcess().Command("findstr /i \"hello\""), isWindows: true);
+        Assert.Empty(windowsStartInfo.ArgumentList);
+        Assert.Equal("/d /s /c \"findstr /i \"hello\"\"", windowsStartInfo.Arguments);
+
+        var unixStartInfo = ProcessStartInfoBuilder.Build(
+            factory.NewPendingProcess().Command("printf 'hi'"), isWindows: false);
+        Assert.Equal("/bin/sh", unixStartInfo.FileName);
+        Assert.Equal(["-c", "printf 'hi'"], unixStartInfo.ArgumentList);
     }
 }

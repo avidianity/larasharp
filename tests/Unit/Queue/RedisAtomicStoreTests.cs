@@ -15,6 +15,7 @@ public class RedisAtomicStoreTests : DispatchProxy
     private readonly List<long> incrementWindowsMs = [];
     private int calls;
     private long? forcedTtlMs;
+    private bool returnNullScript;
 
     [Fact]
     public async Task ClampsSubMillisecondTtlAndWindowToAtLeastOneMillisecond()
@@ -110,7 +111,28 @@ public class RedisAtomicStoreTests : DispatchProxy
         await Assert.ThrowsAsync<OperationCanceledException>(() => store.ForgetAsync("k", cts.Token));
         await Assert.ThrowsAsync<OperationCanceledException>(() => store.SetAsync("k", 1, TimeSpan.FromSeconds(5), cts.Token));
         await Assert.ThrowsAsync<OperationCanceledException>(() => store.GetAsync("k", cts.Token));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => store.ReadCountAsync("k", cts.Token));
         Assert.Equal(0, recorder.calls);
+    }
+
+    [Fact]
+    public async Task ReadCountReturnsValueAndExpiryOrNullWhenMissing()
+    {
+        var now = new DateTimeOffset(2026, 12, 20, 12, 0, 0, TimeSpan.Zero);
+        var clock = new Clock();
+        clock.Freeze(now);
+        var database = Create<IDatabase, RedisAtomicStoreTests>();
+        var recorder = (RedisAtomicStoreTests)(object)database;
+        var store = new RedisAtomicStore(database, clock);
+
+        recorder.forcedTtlMs = 2500;
+        var present = await store.ReadCountAsync("throttle:k", Token);
+        Assert.NotNull(present);
+        Assert.Equal(1L, present.Value);
+        Assert.Equal(now.AddMilliseconds(2500), present.ResetAt);
+
+        recorder.returnNullScript = true;
+        Assert.Null(await store.ReadCountAsync("throttle:missing", Token));
     }
 
     protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
@@ -131,9 +153,12 @@ public class RedisAtomicStoreTests : DispatchProxy
             return Task.FromResult((RedisValue)7L);
         if (targetMethod?.Name == nameof(IDatabase.ScriptEvaluateAsync) && args is not null)
         {
-            var values = args.OfType<RedisValue[]>().First();
-            incrementWindowsMs.Add((long)values[0]);
-            var ttl = forcedTtlMs ?? (long)values[0];
+            if (returnNullScript)
+                return Task.FromResult(RedisResult.Create(RedisValue.Null));
+            var values = args.OfType<RedisValue[]>().FirstOrDefault();
+            var ttl = forcedTtlMs ?? (values is { Length: > 0 } ? (long)values[0] : 0L);
+            if (values is { Length: > 0 })
+                incrementWindowsMs.Add((long)values[0]);
             RedisResult[] result = [RedisResult.Create(1L), RedisResult.Create(ttl)];
             return Task.FromResult(RedisResult.Create(result));
         }

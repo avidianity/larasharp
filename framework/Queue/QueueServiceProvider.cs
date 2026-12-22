@@ -5,6 +5,7 @@ using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Queue.Drivers;
 using Larasharp.Framework.Queue.Failures;
 using Larasharp.Framework.Queue.Locks;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Larasharp.Framework.Queue;
 
@@ -15,6 +16,8 @@ public sealed class QueueServiceProvider : IServiceProviderModule
     {
         services.AddSingleton(new QueueConnection("sync", new SyncQueueDriver()));
         services.AddSingleton(new QueueConnection("null", new NullQueueDriver()));
+        services.TryAddSingleton<QueueRouter>();
+        services.TryAddSingleton<IAtomicStore>(CreateAtomics);
         services.AddSingleton(CreateQueueSetup);
         services.AddScoped(provider => new QueueManager(provider.GetRequiredService<QueueSetup>() with { Services = provider }));
     }
@@ -51,7 +54,7 @@ public sealed class QueueServiceProvider : IServiceProviderModule
             Default = options.Queue.Connection,
             Registry = provider.GetRequiredService<JobRegistry>(),
             Time = time,
-            Atomics = ResolveAtomics(provider, backends, options.Queue.Connection, time),
+            Atomics = provider.GetRequiredService<IAtomicStore>(),
             Failed = provider.GetService<IFailedJobStore>()
                 ?? backends.Select(backend => backend.CreateFailedStore(provider)).FirstOrDefault(store => store is not null)
                 ?? new NullFailedJobStore(),
@@ -61,17 +64,15 @@ public sealed class QueueServiceProvider : IServiceProviderModule
             Logger = provider.GetRequiredService<ILogger<QueueManager>>(),
             Context = provider.GetService<IContextRepository>(),
             RunInScope = action => RunJobAsync(provider, action),
+            Router = provider.GetRequiredService<QueueRouter>(),
         };
     }
 
-    private static IAtomicStore ResolveAtomics(
-        IServiceProvider provider,
-        IQueueBackend[] backends,
-        string defaultConnection,
-        TimeProvider time)
+    private static IAtomicStore CreateAtomics(IServiceProvider provider)
     {
-        if (provider.GetService<IAtomicStore>() is { } explicitStore)
-            return explicitStore;
+        var backends = provider.GetServices<IQueueBackend>().ToArray();
+        var defaultConnection = DefaultConnection(provider);
+        var time = provider.GetService<TimeProvider>() ?? TimeProvider.System;
         foreach (var backend in backends)
         {
             if (string.Equals(backend.PreferredAtomicConnection, defaultConnection, StringComparison.Ordinal)
@@ -113,6 +114,9 @@ public sealed class QueueServiceProvider : IServiceProviderModule
 
         public Task<long?> GetAsync(string key, CancellationToken cancellationToken) =>
             inner.Value.GetAsync(key, cancellationToken);
+
+        public Task<AtomicCount?> ReadCountAsync(string key, CancellationToken cancellationToken) =>
+            inner.Value.ReadCountAsync(key, cancellationToken);
 
         public Task<int> PruneAsync(DateTimeOffset before, CancellationToken cancellationToken) =>
             inner.Value.PruneAsync(before, cancellationToken);

@@ -59,10 +59,12 @@ public sealed class Scheduler(Schedule schedule, QueueManager queue, IApplicatio
     }
 
     /// <summary>Signals running <c>schedule:work</c> and sub-minute <c>schedule:run</c> loops to stop gracefully.</summary>
-    public Task InterruptAsync(CancellationToken cancellationToken)
+    public async Task InterruptAsync(CancellationToken cancellationToken)
     {
-        var stamp = queue.Runtime.Time.GetUtcNow().ToUnixTimeMilliseconds();
-        return queue.Runtime.Atomics.SetAsync(ScheduleObservability.InterruptKey, stamp, TimeSpan.FromHours(24), cancellationToken);
+        var nowMs = queue.Runtime.Time.GetUtcNow().ToUnixTimeMilliseconds();
+        var current = await queue.Runtime.Atomics.GetAsync(ScheduleObservability.InterruptKey, cancellationToken).ConfigureAwait(false);
+        var next = current is { } existing && existing >= nowMs ? existing + 1 : nowMs;
+        await queue.Runtime.Atomics.SetAsync(ScheduleObservability.InterruptKey, next, TimeSpan.FromHours(24), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Runs a pass at the start of every minute until cancelled or interrupted.</summary>
@@ -130,7 +132,7 @@ public sealed class Scheduler(Schedule schedule, QueueManager queue, IApplicatio
                 break;
             if (!await ScheduleObservability.WaitUntilAsync(nextTick, time, cancellationToken).ConfigureAwait(false))
                 return runs;
-            tick = ScheduleObservability.FloorSecond(time.GetUtcNow());
+            tick = nextTick;
         }
         return runs;
     }

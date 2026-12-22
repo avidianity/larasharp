@@ -52,6 +52,15 @@ public sealed class DatabaseAtomicStore(NpgsqlDataSource dataSource, TimeProvide
         (long?)await QueueSql.ScalarAsync(dataSource, "atomic_get", cancellationToken,
             key, time.GetUtcNow()).ConfigureAwait(false);
 
+    /// <inheritdoc />
+    public async Task<AtomicCount?> ReadCountAsync(string key, CancellationToken cancellationToken)
+    {
+        var rows = await QueueSql.ListAsync(dataSource, "atomic_get_count",
+            reader => new AtomicCount(reader.GetInt64(0), QueueSql.Time(reader, 1)), cancellationToken,
+            key, time.GetUtcNow()).ConfigureAwait(false);
+        return rows.SingleOrDefault();
+    }
+
     /// <summary>Deletes expired atomics whose expiry is at or before <paramref name="before"/>.</summary>
     /// <param name="before">The cutoff.</param>
     /// <param name="cancellationToken">A cancellation token.</param>

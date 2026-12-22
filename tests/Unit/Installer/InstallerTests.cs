@@ -1,4 +1,6 @@
 using System.Security;
+using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Encryption;
 using Larasharp.Installer;
 using Xunit;
 
@@ -80,13 +82,37 @@ public sealed class InstallerTests : IDisposable
         Assert.Contains("namespace MyShop.App.Bootstrap;", await File.ReadAllTextAsync(Path.Combine(appDir, "bootstrap", "Application.cs"), TestContext.Current.CancellationToken), StringComparison.Ordinal);
 
         var env = await File.ReadAllTextAsync(Path.Combine(appDir, ".env"), TestContext.Current.CancellationToken);
+        var envExample = await File.ReadAllTextAsync(Path.Combine(appDir, ".env.example"), TestContext.Current.CancellationToken);
+        Assert.Contains("# APP_KEY=", envExample, StringComparison.Ordinal);
+        Assert.Contains("APP_KEY=base64:", env, StringComparison.Ordinal);
         Assert.Contains("APP_NAME=MyShop", env, StringComparison.Ordinal);
         Assert.Contains("CACHE_STORE=redis", env, StringComparison.Ordinal);
         Assert.Contains("QUEUE_CONNECTION=redis", env, StringComparison.Ordinal);
         Assert.Contains("MAIL_MAILER=smtp", env, StringComparison.Ordinal);
+        Assert.Contains("MAIL_FROM_ADDRESS=hello@example.test", env, StringComparison.Ordinal);
+        Assert.Contains("MAIL_HOST=localhost", env, StringComparison.Ordinal);
+        Assert.Contains("MAIL_PORT=587", env, StringComparison.Ordinal);
+        Assert.Contains("MAIL_STARTTLS=true", env, StringComparison.Ordinal);
         Assert.Contains("REDIS_CONNECTION=localhost:6379", env, StringComparison.Ordinal);
         Assert.DoesNotContain("DB_HOST=", env, StringComparison.Ordinal);
         Assert.DoesNotContain("FILESYSTEM_KEY=change-me", env, StringComparison.Ordinal);
+        var loadedSmtp = ApplicationOptions.Load(Path.Combine(appDir, ".env"));
+        Assert.NotNull(loadedSmtp.Encryption.Key);
+        Assert.Equal(32, Encrypter.ParseKey(loadedSmtp.Encryption.Key.Reveal()).Length);
+        Assert.Equal("localhost", loadedSmtp.Mail.Smtp?.Host);
+        Assert.Equal(587, loadedSmtp.Mail.Smtp?.Port);
+
+        using var sgOut = new StringWriter();
+        using var sgErr = new StringWriter();
+        Assert.Equal(0, await InstallerApp.RunAsync(
+            ["new", "mail-sendgrid", "--mail=sendgrid", "--no-install", "-n"],
+            TextReader.Null, sgOut, sgErr, root.FullName, interactive: false));
+        var loadedSendGrid = ApplicationOptions.Load(Path.Combine(root.FullName, "mail-sendgrid", ".env"));
+        Assert.Equal("sendgrid", loadedSendGrid.Mail.Mailer);
+        Assert.NotNull(loadedSendGrid.Mail.SendGridApiKey);
+        Assert.Equal("hello@example.test", loadedSendGrid.Mail.From);
+        Assert.NotNull(loadedSendGrid.Encryption.Key);
+        Assert.Equal(32, Encrypter.ParseKey(loadedSendGrid.Encryption.Key.Reveal()).Length);
         Assert.Contains("cd my-shop", output.ToString(), StringComparison.Ordinal);
         Assert.Contains("dotnet run --project tests", output.ToString(), StringComparison.Ordinal);
         Assert.DoesNotContain("dotnet test", output.ToString(), StringComparison.Ordinal);

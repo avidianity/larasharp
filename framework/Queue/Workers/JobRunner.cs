@@ -91,12 +91,9 @@ internal sealed class JobRunner
     internal Task FailSyncChainSuccessorAsync(
         JobPayload completed, JobPayload successor, QueueConnection connection, Exception error, CancellationToken cancellationToken) =>
         completion.FailSyncChainSuccessorAsync(completed, successor, connection, error, cancellationToken);
-
     internal Task CompleteBatchJobAsync(JobPayload payload, CancellationToken cancellationToken) =>
         completion.CompleteBatchJobAsync(payload, cancellationToken);
-
-    internal JobPayload RefreshRetryUntil(JobPayload payload) =>
-        completion.RefreshRetryUntil(payload);
+    internal JobPayload RefreshRetryUntil(JobPayload payload) => completion.RefreshRetryUntil(payload);
 
     public Task<JobOutcome> RunAsync(
         ReservedJob reserved, QueueConnection connection, WorkerOptions options, CancellationToken cancellationToken) =>
@@ -134,12 +131,8 @@ internal sealed class JobRunner
         try
         {
             var context = new JobContext(
-                payload,
-                connection.Name,
-                Runtime,
-                timeout.Token,
-                canRelease: true,
-                isFinalAttempt: Exhausted(payload, options, payload.Attempts));
+                payload, connection.Name, Runtime, timeout.Token,
+                canRelease: true, isFinalAttempt: Exhausted(payload, options, payload.Attempts));
             var attempt = Invoke(job, context);
             try
             {
@@ -243,8 +236,7 @@ internal sealed class JobRunner
     }
 
     private async Task<JobOutcome> ReleaseAsync(
-        ReservedJob reserved, QueueConnection connection, TimeSpan delay, Exception? exception, TimeSpan elapsed,
-        CancellationToken cancellationToken)
+        ReservedJob reserved, QueueConnection connection, TimeSpan delay, Exception? exception, TimeSpan elapsed, CancellationToken cancellationToken)
     {
         await connection.Driver.ReleaseAsync(reserved, Runtime.Time.GetUtcNow() + delay, cancellationToken).ConfigureAwait(false);
         JobsLog.Released(Runtime.Logger, reserved.Payload.Job, reserved.Payload.Id, reserved.Payload.Attempts, delay, exception);
@@ -258,10 +250,16 @@ internal sealed class JobRunner
     {
         var payload = reserved.Payload;
         var failed = new FailedJob(payload.Id, connection.Name, payload.Queue, payload, exception.ToString(), Runtime.Time.GetUtcNow());
+        var owned = false;
         if (Runtime.Failed.SharesTransaction(connection.Driver))
             await Runtime.Failed.RunInTransactionAsync(RecordAsync, cancellationToken).ConfigureAwait(false);
         else
             await RecordAsync(cancellationToken).ConfigureAwait(false);
+        if (!owned)
+        {
+            JobsLog.LostOwnership(Runtime.Logger, payload.Job, payload.Id, payload.Queue, payload.Attempts);
+            return JobOutcome.Failed;
+        }
         JobsLog.Failed(Runtime.Logger, payload.Job, payload.Id, payload.Attempts, exception);
         if (!alreadyReported)
             await Worker.ReportSafelyAsync(Runtime.Services, null, Runtime.Logger, connection.Name, exception, cancellationToken).ConfigureAwait(false);
@@ -272,8 +270,9 @@ internal sealed class JobRunner
 
         async Task RecordAsync(CancellationToken token)
         {
-            await Runtime.Failed.LogAsync(failed, token).ConfigureAwait(false);
-            await connection.Driver.DeleteAsync(reserved, token).ConfigureAwait(false);
+            owned = await connection.Driver.DeleteOwnedAsync(reserved, token).ConfigureAwait(false);
+            if (owned)
+                await Runtime.Failed.LogAsync(failed, token).ConfigureAwait(false);
         }
     }
 
@@ -285,8 +284,7 @@ internal sealed class JobRunner
         return tries > 0 && attempts >= tries;
     }
 
-    private static InvalidOperationException Exceeded(JobPayload payload) =>
-        new($"{payload.Job} has been attempted too many times or run too long.");
+    private static InvalidOperationException Exceeded(JobPayload payload) => new($"{payload.Job} has been attempted too many times or run too long.");
 
     private static TimeSpan Limit(JobPayload payload, WorkerOptions options)
     {

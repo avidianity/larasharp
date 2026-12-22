@@ -133,6 +133,59 @@ public sealed class LogFeaturesTests
     }
 
     [Fact]
+    public async Task PreservesDerivedContextAcrossChannelReleasesPathLocksThrottlesCleanupAndSharesAppend()
+    {
+        using var fixture = new Fixture();
+        var log = fixture.CreateLog();
+
+        // Derived With(...).Channel(...) preserves context without mutating base channel.
+        log.Channel("single").WithContext("base", "yes");
+        await log.With("order_id", "42").Channel("single").InfoAsync("order.paid", Token);
+        await log.Channel("single").InfoAsync("order.other", Token);
+        var singleLines = await File.ReadAllLinesAsync(Path.Combine(fixture.Root, "larasharp.log"), Token);
+        Assert.Equal(2, singleLines.Length);
+        var firstNode = JsonNode.Parse(singleLines[0])!.AsObject();
+        var secondNode = JsonNode.Parse(singleLines[1])!.AsObject();
+        Assert.Equal("42", firstNode["Context"]!["order_id"]!.GetValue<string>());
+        Assert.Equal("yes", firstNode["Context"]!["base"]!.GetValue<string>());
+        Assert.False(secondNode["Context"]!.AsObject().ContainsKey("order_id"));
+
+        // Derived With(...).Stack(...) and Build(...) preserve context too.
+        var recorder = new ChannelTests.Recorder();
+        await log.With("trace_tag", "t1").Build(recorder, Severity.Debug).InfoAsync("derived.build", Token);
+        Assert.Contains("\"trace_tag\":\"t1\"", Assert.Single(recorder.Entries).Json, StringComparison.Ordinal);
+        await log.With("stack_tag", "s1").Stack("single", "null").InfoAsync("derived.stack", Token);
+        Assert.Contains("\"stack_tag\":\"s1\"", await File.ReadAllTextAsync(Path.Combine(fixture.Root, "larasharp.log"), Token), StringComparison.Ordinal);
+
+        // Public Log constructor caches null/stream drivers across repeated writes.
+        for (var i = 0; i < 4; i++)
+            await log.Channel("null").InfoAsync("null.repeat", Token);
+
+        // SinglePathLogDriver releases path locks after writes and throttles daily cleanup per day.
+        var dailyDir = Path.Combine(fixture.Root, "throttled-daily");
+        var daily = log.BuildDaily(dailyDir, retentionDays: 1, Severity.Debug);
+        await daily.InfoAsync("first.write", Token);
+        Assert.Equal(0, SinglePathLogDriver.ActiveLockCount);
+
+        var stalePath = Path.Combine(dailyDir, "larasharp-2031-01-01.log");
+        await File.WriteAllTextAsync(stalePath, "old\n", Token);
+        await daily.InfoAsync("same.day.write", Token);
+        Assert.True(File.Exists(stalePath));
+
+        fixture.Clock.Freeze(fixture.Clock.Now().AddDays(1));
+        await daily.InfoAsync("next.day.write", Token);
+        Assert.False(File.Exists(stalePath));
+        Assert.Equal(0, SinglePathLogDriver.ActiveLockCount);
+
+        // LogFiles.AppendAsync opens with FileShare.ReadWrite | FileShare.Delete so concurrent readers never block.
+        var activePath = Path.Combine(fixture.Root, "larasharp-2031-02-03.log");
+        await log.InfoAsync("initial.shared", Token);
+        using var reader = new FileStream(activePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        await log.InfoAsync("concurrent.shared", Token);
+        Assert.Contains("concurrent.shared", await File.ReadAllTextAsync(activePath, Token), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task StreamLogDriverSerializesConcurrentAsyncWrites()
     {
         using var writer = new NonReentrantWriter();

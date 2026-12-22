@@ -22,7 +22,7 @@ public static class JobDiscovery
         foreach (var type in candidates)
             AddDiscovered(registry, type);
 
-        var contracts = candidates.Where(type => type.IsDefined(typeof(ShouldQueueAttribute), false))
+        var contracts = candidates.Where(HasShouldQueue)
             .SelectMany(ListenerTypes.EventsOf).Where(type => !type.IsSealed).Distinct().ToArray();
         foreach (var candidate in candidates.Where(type => contracts.Any(contract => contract.IsAssignableFrom(type))))
             registry.Add(candidate);
@@ -37,6 +37,16 @@ public static class JobDiscovery
             registry.Add(type);
         foreach (var handled in ListenerTypes.EventsOf(type))
             registry.Add(type, handled);
+    }
+
+    private static bool HasShouldQueue(Type type)
+    {
+        for (var current = type; current is not null; current = current.BaseType)
+        {
+            if (current.IsDefined(typeof(ShouldQueueAttribute), inherit: true))
+                return true;
+        }
+        return false;
     }
 
     private static bool Concrete(Type type) =>

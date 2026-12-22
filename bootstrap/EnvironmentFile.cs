@@ -11,8 +11,10 @@ internal static class EnvironmentFile
     internal static void Initialize(string root)
     {
         var template = File.ReadAllText(Path.Combine(root, ".env.example"));
-        var content = template.Replace("FILESYSTEM_KEY=change-me",
-            "FILESYSTEM_KEY=" + Convert.ToHexString(RandomNumberGenerator.GetBytes(32)), StringComparison.Ordinal);
+        var content = template
+            .Replace("# APP_KEY=", "APP_KEY=base64:" + Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)), StringComparison.Ordinal)
+            .Replace("FILESYSTEM_KEY=change-me",
+                "FILESYSTEM_KEY=" + Convert.ToHexString(RandomNumberGenerator.GetBytes(32)), StringComparison.Ordinal);
         FileProtection.WriteOwnerOnly(Path.Combine(root, ".env"), content, overwrite: false);
     }
 }

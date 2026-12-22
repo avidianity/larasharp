@@ -1,17 +1,24 @@
 using Larasharp.Framework.Console;
+using Larasharp.Framework.Foundation;
 
 namespace Larasharp.App.Bootstrap;
 
 internal static class ConsoleHost
 {
-    internal static Task RunAsync(string root, Func<IServiceProvider, CancellationToken, Task> action) =>
+    internal static Task RunAsync(
+        string root,
+        Func<IServiceProvider, CancellationToken, Task> action,
+        CancellationToken cancellationToken = default) =>
         RunAsync(root, async (services, token) =>
         {
             await action(services, token).ConfigureAwait(false);
             return CommandExitCodes.Success;
-        });
+        }, cancellationToken);
 
-    internal static async Task<int> RunAsync(string root, Func<IServiceProvider, CancellationToken, Task<int>> action)
+    internal static async Task<int> RunAsync(
+        string root,
+        Func<IServiceProvider, CancellationToken, Task<int>> action,
+        CancellationToken cancellationToken = default)
     {
         var options = EnvironmentFile.Load(root);
         var builder = Microsoft.Extensions.Hosting.Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
@@ -21,11 +28,19 @@ internal static class ConsoleHost
         });
         builder.Logging.AddFilter("Microsoft.Hosting.Lifetime", LogLevel.Warning);
         Providers.Register(builder.Services, options, [new ConsoleServiceProvider(typeof(ConsoleHost).Assembly)]);
+        builder.Services.AddSingleton<Action<ExceptionConfiguration>>(Exceptions.Configure);
         using var host = builder.Build();
-        var token = host.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping;
-        await host.StartAsync(token).ConfigureAwait(false);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(
+            host.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping,
+            cancellationToken);
+        var token = linked.Token;
+        if (token.IsCancellationRequested)
+            return CommandExitCodes.Success;
+        var started = false;
         try
         {
+            await host.StartAsync(token).ConfigureAwait(false);
+            started = true;
             var scope = host.Services.CreateAsyncScope();
             await using (scope.ConfigureAwait(false))
             {
@@ -41,7 +56,8 @@ internal static class ConsoleHost
         }
         finally
         {
-            await host.StopAsync(CancellationToken.None).ConfigureAwait(false);
+            if (started)
+                await host.StopAsync(CancellationToken.None).ConfigureAwait(false);
         }
     }
 }

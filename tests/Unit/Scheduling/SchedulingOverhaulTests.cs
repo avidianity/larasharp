@@ -191,6 +191,68 @@ public sealed class SchedulingOverhaulTests
         Assert.Equal("dispatch failed", run.Reason);
     });
 
+    [Fact]
+    public async Task ScheduledCommandPropagatesNonZeroExitCodeAsFailureToScheduler()
+    {
+        var clock = new Clock();
+        clock.Freeze(new DateTimeOffset(2026, 12, 20, 12, 0, 0, TimeSpan.Zero));
+        var failures = new List<string>();
+        var successes = 0;
+        var services = new ServiceCollection();
+        services.AddScoped(_ => new NonZeroScheduledCommand());
+        services.AddSingleton<IScheduledCommandRunner>(new ConsoleCommandRunner([typeof(NonZeroScheduledCommand)]));
+        await using var provider = services.BuildServiceProvider();
+
+        var queue = new QueueManager(new QueueSetup
+        {
+            Connections = [new QueueConnection("main", new NullQueueDriver())],
+            Default = "main",
+            Registry = new JobRegistry(),
+            Atomics = new MemoryAtomicStore(clock),
+            Failed = new NullFailedJobStore(),
+            Time = clock,
+            Services = provider,
+        });
+
+        var schedule = new Schedule();
+        schedule.Command("app:exit-nonzero", "--code=1", "--msg=bad-state")
+            .EveryMinute()
+            .OnSuccess(() => successes++)
+            .OnFailure(ex => failures.Add(ex.Message));
+        schedule.Command("app:exit-nonzero", "--code=2")
+            .EveryMinute()
+            .OnSuccess(() => successes++)
+            .OnFailure(ex => failures.Add(ex.Message));
+
+        var runs = await new Scheduler(schedule, queue).RunAsync(Token);
+
+        Assert.Equal(2, runs.Count);
+        Assert.All(runs, run =>
+        {
+            Assert.False(run.Dispatched);
+            Assert.Equal("dispatch failed", run.Reason);
+        });
+        Assert.Equal(0, successes);
+        Assert.Equal(2, failures.Count);
+        Assert.Contains("code 1", failures[0], StringComparison.Ordinal);
+        Assert.Contains("bad-state", failures[0], StringComparison.Ordinal);
+        Assert.Contains("code 2", failures[1], StringComparison.Ordinal);
+    }
+
+    [CommandSignature("app:exit-nonzero {--code=1} {--msg=}", "Returns a non-zero exit code.")]
+    private sealed class NonZeroScheduledCommand : ConsoleCommand
+    {
+        public override Task<int> ExecuteAsync(ConsoleContext context)
+        {
+            if (context.Option("msg") is { Length: > 0 } message)
+                context.Output.Error(message);
+            var code = int.TryParse(context.Option("code"), System.Globalization.CultureInfo.InvariantCulture, out var parsed)
+                ? parsed
+                : CommandExitCodes.Failure;
+            return Task.FromResult(code);
+        }
+    }
+
     [CommandSignature("app:ping {target} {--times=1}", "Ping test command.")]
     private sealed class ScheduledPingCommand(List<string> log) : ICommand
     {

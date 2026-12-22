@@ -65,4 +65,32 @@ public sealed class TelemetrySettingsTests
         await using var empty = new ServiceCollection().BuildServiceProvider();
         await module.StopAsync(empty, TestContext.Current.CancellationToken);
     }
+
+    [Fact]
+    public async Task ForceFlushFlushesInitializedLoggerGuardsConcurrentDisposeAndHonorsStopCancellation()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var telemetry = new TelemetryProvider(new TelemetryOptions(false, new Uri("http://127.0.0.1:4317")));
+        var logger = telemetry.Logger;
+        Assert.NotNull(logger);
+        Assert.True(telemetry.ForceFlush(100));
+        Assert.True(telemetry.TryForceFlush(100));
+
+        // Concurrent TryForceFlush + Dispose never throws ObjectDisposedException.
+        using var concurrent = new TelemetryProvider(new TelemetryOptions(false, new Uri("http://127.0.0.1:4317")));
+        _ = concurrent.Logger;
+        await Task.WhenAll(
+            Task.Run(() => concurrent.TryForceFlush(100), token),
+            Task.Run(() => concurrent.Dispose(), token));
+        Assert.False(concurrent.TryForceFlush(100));
+        Assert.Throws<ArgumentOutOfRangeException>(() => concurrent.TryForceFlush(-1));
+
+        // StopAsync returns promptly when cancellationToken is already cancelled.
+        var module = new TelemetryServiceProvider();
+        using var stopProvider = new TelemetryProvider(new TelemetryOptions(false, new Uri("http://127.0.0.1:4317")));
+        await using var services = new ServiceCollection().AddSingleton(stopProvider).BuildServiceProvider();
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+        await module.StopAsync(services, cancelled.Token);
+    }
 }

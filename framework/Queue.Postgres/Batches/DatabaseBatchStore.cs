@@ -91,20 +91,23 @@ public sealed class DatabaseBatchStore(NpgsqlDataSource dataSource, TimeProvider
             if (prior is null)
                 return;
             var next = (await QueueSql.ListAsync(dataSource, sql, Snapshot, cancellationToken, parameters).ConfigureAwait(false)).Single();
+            var drained = prior.Pending - prior.Failed > 0 && next.Pending - next.Failed == 0;
+            var finishedNow = prior.FinishedAt is null && next.FinishedAt is not null;
+            var alreadyCancelledByFailure = prior.CancelledAt is not null && prior.Failed > 0;
             result = new BatchCounts(
                 next.Pending,
                 next.Failed,
                 FirstFailure: prior.Failed == 0 && next.Failed == 1,
-                NewlyFinished: prior.Pending - prior.Failed > 0 && next.Pending - next.Failed == 0,
+                NewlyFinished: finishedNow || (drained && !alreadyCancelledByFailure),
                 NewlyCompleted: prior.Pending > 0 && next.Pending == 0 && next.Failed == 0);
         }, cancellationToken).ConfigureAwait(false);
         return result;
     }
 
     private static BatchSnapshot Snapshot(DbDataReader reader) => new(
-        reader.GetInt32(0), reader.GetInt32(1), QueueSql.OptionalTime(reader, 2));
+        reader.GetInt32(0), reader.GetInt32(1), QueueSql.OptionalTime(reader, 2), QueueSql.OptionalTime(reader, 3));
 
-    private sealed record BatchSnapshot(int Pending, int Failed, DateTimeOffset? FinishedAt);
+    private sealed record BatchSnapshot(int Pending, int Failed, DateTimeOffset? FinishedAt, DateTimeOffset? CancelledAt);
 
     private static JobBatch Read(DbDataReader reader) => new(
         reader.GetGuid(0), reader.GetString(1), reader.GetInt32(2), reader.GetInt32(3), reader.GetInt32(4),

@@ -127,6 +127,8 @@ public sealed class SmtpMailTransportTests
         var transport = new SmtpMailTransport(options, Sender);
         await Assert.ThrowsAsync<ArgumentNullException>(() =>
             transport.SendAsync(new Email(null!, "Invoice", "Body"), TestContext.Current.CancellationToken));
+        Assert.Throws<ArgumentException>(() =>
+            transport.BuildMessage(new Email("buyer@example.test", "Invoice", "Body") { AdditionalTo = ["bad-address"] }));
     }
 
     [Fact]

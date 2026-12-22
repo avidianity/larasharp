@@ -29,7 +29,7 @@ public sealed class QueueManager
         ArgumentNullException.ThrowIfNull(setup);
         connections = setup.Connections.ToDictionary(connection => connection.Name, StringComparer.Ordinal);
         defaultConnection = setup.Default;
-        router = new QueueRouter(Connection);
+        router = setup.Router;
         Runtime = new JobRuntime(setup) { Queue = this };
         Runner = new JobRunner(this);
         batches = new BatchDispatcher(this, router);
@@ -103,7 +103,7 @@ public sealed class QueueManager
         ArgumentNullException.ThrowIfNull(job);
         ArgumentNullException.ThrowIfNull(options);
         ArgumentOutOfRangeException.ThrowIfLessThan(options.Delay, TimeSpan.Zero, nameof(options));
-        var (connection, queueName) = router.ResolveTarget(job, options);
+        var (connection, queueName) = router.ResolveTarget(job, options, Connection);
         return SendAsync(Package(job, connection, queueName), connection, options, cancellationToken);
     }
 
@@ -120,16 +120,16 @@ public sealed class QueueManager
         ArgumentOutOfRangeException.ThrowIfLessThan(options.Delay, TimeSpan.Zero, nameof(options));
         if (jobs.Count == 0)
             throw new ArgumentException("A chain needs at least one job.", nameof(jobs));
-        var (connection, firstQueue) = router.ResolveTarget(jobs[0], options);
+        var (connection, firstQueue) = router.ResolveTarget(jobs[0], options, Connection);
         var payloads = jobs.Select((job, index) =>
         {
-            var queueName = index == 0 ? firstQueue : router.ResolveQueue(job, connection, options.Queue);
+            var queueName = index == 0 ? firstQueue : router.ResolveQueue(job, connection, options.Queue, Connection);
             return Package(job, connection, queueName, deferRetryUntil: index > 0);
         }).ToList();
         var first = payloads[0] with
         {
             Chain = payloads[1..],
-            ChainCatch = onFailure is null ? null : Package(onFailure, connection, router.ResolveQueue(onFailure, connection, options.Queue), deferRetryUntil: true),
+            ChainCatch = onFailure is null ? null : Package(onFailure, connection, router.ResolveQueue(onFailure, connection, options.Queue, Connection), deferRetryUntil: true),
         };
         return SendAsync(first, connection, options, cancellationToken);
     }
@@ -205,7 +205,7 @@ public sealed class QueueManager
         JobPackager.Package(job, connection, queue, Runtime, deferRetryUntil);
 
     internal JobPayload? Callback(Job? job, QueueConnection connection, string? queue) =>
-        job is null ? null : Package(job, connection, router.ResolveQueue(job, connection, queue), deferRetryUntil: true);
+        job is null ? null : Package(job, connection, router.ResolveQueue(job, connection, queue, Connection), deferRetryUntil: true);
 
     internal async Task<bool> SendAsync(
         JobPayload payload, QueueConnection connection, DispatchOptions options, CancellationToken cancellationToken,

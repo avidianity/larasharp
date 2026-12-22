@@ -11,7 +11,7 @@ internal abstract class ScopedCommand<T>(string root, string signature) : Runtim
     {
         cancellationToken.ThrowIfCancellationRequested();
         return ConsoleHost.RunAsync(root, (services, token) =>
-            ExecuteAsync(services.GetRequiredService<T>(), arguments, output, token));
+            ExecuteAsync(services.GetRequiredService<T>(), arguments, output, token), cancellationToken);
     }
 
     protected abstract Task ExecuteAsync(T service, Arguments arguments, TextWriter output, CancellationToken token);

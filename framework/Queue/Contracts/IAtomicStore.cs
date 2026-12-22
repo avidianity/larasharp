@@ -48,6 +48,15 @@ public interface IAtomicStore
     /// <returns>The value, or null when missing or expired.</returns>
     Task<long?> GetAsync(string key, CancellationToken cancellationToken);
 
+    /// <summary>Reads a stored counter and its window end without modifying it.</summary>
+    /// <param name="key">The counter key.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>The counter and window end, or null when missing or expired.</returns>
+    async Task<AtomicCount?> ReadCountAsync(string key, CancellationToken cancellationToken) =>
+        await GetAsync(key, cancellationToken).ConfigureAwait(false) is { } value
+            ? new AtomicCount(value, DateTimeOffset.MinValue)
+            : null;
+
     /// <summary>Deletes expired entries at or before a cutoff.</summary>
     /// <param name="before">The cutoff.</param>
     /// <param name="cancellationToken">A cancellation token.</param>

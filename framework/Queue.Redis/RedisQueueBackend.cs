@@ -20,7 +20,7 @@ internal sealed class RedisQueueBackend : IQueueBackend
         var driver = string.Equals(options.Queue.Connection, "redis", StringComparison.Ordinal)
             ? new RedisQueueDriver(services.GetRequiredService<ConnectionMultiplexer>().GetDatabase(), time, prefix)
             : new RedisQueueDriver(() => services.GetRequiredService<ConnectionMultiplexer>().GetDatabase(), time, prefix);
-        return new QueueConnection("redis", driver);
+        return QueueConnection.FromServices("redis", driver, services, "REDIS");
     }
 
     public IAtomicStore? CreateAtomics(IServiceProvider services) =>

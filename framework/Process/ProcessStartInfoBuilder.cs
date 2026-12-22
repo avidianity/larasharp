@@ -7,7 +7,10 @@ internal static class ProcessStartInfoBuilder
 {
     private static readonly Encoding Utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
 
-    public static ProcessStartInfo Build(PendingProcess process)
+    public static ProcessStartInfo Build(PendingProcess process) =>
+        Build(process, OperatingSystem.IsWindows());
+
+    internal static ProcessStartInfo Build(PendingProcess process, bool isWindows)
     {
         var startInfo = new ProcessStartInfo
         {
@@ -21,7 +24,7 @@ internal static class ProcessStartInfoBuilder
             StandardErrorEncoding = Utf8NoBom,
         };
 
-        ConfigureExecutable(startInfo, process);
+        ConfigureExecutable(startInfo, process, isWindows);
 
         if (process.WorkingDirectory is not null)
             startInfo.WorkingDirectory = process.WorkingDirectory;
@@ -64,7 +67,7 @@ internal static class ProcessStartInfoBuilder
         return NormalizeExecutableName(token);
     }
 
-    private static void ConfigureExecutable(ProcessStartInfo startInfo, PendingProcess process)
+    private static void ConfigureExecutable(ProcessStartInfo startInfo, PendingProcess process, bool isWindows)
     {
         if (process.FileName is not null)
         {
@@ -77,13 +80,10 @@ internal static class ProcessStartInfoBuilder
         if (process.CommandLine is null)
             throw new InvalidOperationException("No command or executable has been specified.");
 
-        if (OperatingSystem.IsWindows())
+        if (isWindows)
         {
             startInfo.FileName = Environment.GetEnvironmentVariable("COMSPEC") ?? "cmd.exe";
-            startInfo.ArgumentList.Add("/d");
-            startInfo.ArgumentList.Add("/s");
-            startInfo.ArgumentList.Add("/c");
-            startInfo.ArgumentList.Add(process.CommandLine);
+            startInfo.Arguments = $"/d /s /c \"{process.CommandLine}\"";
             return;
         }
 

@@ -94,6 +94,14 @@ public sealed class MemoryAtomicStore(TimeProvider time) : IAtomicStore
     }
 
     /// <inheritdoc />
+    public Task<AtomicCount?> ReadCountAsync(string key, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        lock (gate)
+            return Task.FromResult(Live(key, time.GetUtcNow()) is { } entry ? new AtomicCount(entry.Value, entry.ExpiresAt) : null);
+    }
+
+    /// <inheritdoc />
     public Task<int> PruneAsync(DateTimeOffset before, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();

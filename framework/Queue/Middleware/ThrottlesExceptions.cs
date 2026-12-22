@@ -49,22 +49,8 @@ public sealed class ThrottlesExceptions : IJobMiddleware
         ArgumentNullException.ThrowIfNull(proceed);
         var atomics = context.Runtime.Atomics;
         var counter = $"throttle:{key}";
-        if (await atomics.GetAsync(counter, context.CancellationToken).ConfigureAwait(false) >= maxExceptions)
-        {
-            if (!context.CanRelease)
-            {
-                context.Fail(new InvalidOperationException($"Job {context.Payload.Job} is throttled on '{key}'."));
-                return;
-            }
-            var current = await atomics.IncrementAsync(counter, window, context.CancellationToken).ConfigureAwait(false);
-            if (current.Value > maxExceptions)
-            {
-                context.Release(Max(current.ResetAt - context.Runtime.Time.GetUtcNow()));
-                return;
-            }
-            if (current.Value == 1)
-                await atomics.ForgetAsync(counter, CancellationToken.None).ConfigureAwait(false);
-        }
+        if (await TryThrottleAsync(atomics, counter, context).ConfigureAwait(false))
+            return;
         try
         {
             await proceed().ConfigureAwait(false);
@@ -79,6 +65,23 @@ public sealed class ThrottlesExceptions : IJobMiddleware
         }
         if (context.FailedWith is null && context.ReleaseDelay is null)
             await atomics.ForgetAsync(counter, CancellationToken.None).ConfigureAwait(false);
+    }
+
+    private async Task<bool> TryThrottleAsync(IAtomicStore atomics, string counter, JobContext context)
+    {
+        var current = await atomics.ReadCountAsync(counter, context.CancellationToken).ConfigureAwait(false);
+        if (current is null || current.Value < maxExceptions)
+            return false;
+        if (!context.CanRelease)
+        {
+            context.Fail(new InvalidOperationException($"Job {context.Payload.Job} is throttled on '{key}'."));
+            return true;
+        }
+        var delay = current.ResetAt > DateTimeOffset.MinValue
+            ? Max(current.ResetAt - context.Runtime.Time.GetUtcNow())
+            : RetryAfter > TimeSpan.Zero ? RetryAfter : window;
+        context.Release(delay);
+        return true;
     }
 
     private bool ShouldThrottle(Exception exception, CancellationToken cancellationToken) =>

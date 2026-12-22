@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 
 namespace Larasharp.Framework.Console.IO;
 
@@ -84,15 +85,44 @@ public sealed class ConsoleInput
     private static string FallbackChoice(IReadOnlyList<string> choices, int? defaultIndex, string errorMessage) =>
         defaultIndex is { } index ? choices[index] : throw new InvalidDataException(errorMessage);
 
-    /// <summary>Prompts for a secret value without echoing a default.</summary>
+    /// <summary>Prompts for a secret value without echoing plaintext when attached to an interactive terminal.</summary>
     public string Secret(string question)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(question);
         if (!Interactive)
             return string.Empty;
         writer.WriteLine($"{question}:");
-        var value = secretReader is not null ? secretReader() : reader.ReadLine();
+        var value = secretReader is not null
+            ? secretReader()
+            : ShouldReadMaskedFromConsole()
+                ? ReadMaskedSecret(static () => System.Console.ReadKey(intercept: true), writer)
+                : reader.ReadLine();
         return value ?? string.Empty;
+    }
+
+    private bool ShouldReadMaskedFromConsole() =>
+        ReferenceEquals(reader, System.Console.In) && !System.Console.IsInputRedirected;
+
+    internal static string ReadMaskedSecret(Func<ConsoleKeyInfo> readKey, TextWriter output)
+    {
+        var buffer = new StringBuilder();
+        while (true)
+        {
+            var key = readKey();
+            if (key.Key is ConsoleKey.Enter)
+            {
+                output.WriteLine();
+                return buffer.ToString();
+            }
+            if (key.Key is ConsoleKey.Backspace)
+            {
+                if (buffer.Length > 0)
+                    buffer.Length--;
+                continue;
+            }
+            if (key.KeyChar != '\0' && !char.IsControl(key.KeyChar))
+                buffer.Append(key.KeyChar);
+        }
     }
 
     private void WriteChoices(string question, IReadOnlyList<string> choices, int? defaultIndex)

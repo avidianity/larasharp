@@ -7,8 +7,15 @@ namespace Larasharp.Framework.Mail;
 
 internal static class MailDispatch
 {
-    public static ShouldQueueAttribute? QueueAttributeOf(IMailable mailable) =>
-        mailable.GetType().GetCustomAttribute<ShouldQueueAttribute>(inherit: false);
+    public static ShouldQueueAttribute? QueueAttributeOf(IMailable mailable)
+    {
+        for (var type = mailable.GetType(); type is not null; type = type.BaseType)
+        {
+            if (type.GetCustomAttribute<ShouldQueueAttribute>(inherit: true) is { } attribute)
+                return attribute;
+        }
+        return null;
+    }
 
     public static DispatchOptions MergeOptions(ShouldQueueAttribute? attribute, DispatchOptions? explicitOptions)
     {

@@ -199,17 +199,37 @@ public sealed class QueueFakeTests
             new DispatchOptions(),
             Token);
 
-        var firstFail = await store.RecordFailureAsync(batchId, Guid.NewGuid(), cancel: false, Token);
+        var twoJobBatchId = await queue.BatchAsync(
+            new BatchDispatch("two-job", [new RecordJob { Name = "a1" }, new RecordJob { Name = "a2" }]),
+            new DispatchOptions(),
+            Token);
+
+        var firstFail = await store.RecordFailureAsync(twoJobBatchId, Guid.NewGuid(), cancel: false, Token);
         Assert.NotNull(firstFail);
         Assert.True(firstFail.FirstFailure);
         Assert.False(firstFail.NewlyFinished);
 
-        var secondFail = await store.RecordFailureAsync(batchId, Guid.NewGuid(), cancel: true, Token);
+        var secondFail = await store.RecordFailureAsync(twoJobBatchId, Guid.NewGuid(), cancel: true, Token);
         Assert.NotNull(secondFail);
         Assert.True(secondFail.NewlyFinished);
+
+        // Cancelling a multi-job batch on first failure (allowFailures: false) fires NewlyFinished once.
+        var cancelFirstBatchId = await queue.BatchAsync(
+            new BatchDispatch("cancel-first", [new RecordJob { Name = "c1" }, new RecordJob { Name = "c2" }]),
+            new DispatchOptions(),
+            Token);
+        var cancelFirst = await store.RecordFailureAsync(cancelFirstBatchId, Guid.NewGuid(), cancel: true, Token);
+        Assert.NotNull(cancelFirst);
+        Assert.True(cancelFirst.FirstFailure);
+        Assert.True(cancelFirst.NewlyFinished);
+        var cancelSecond = await store.RecordFailureAsync(cancelFirstBatchId, Guid.NewGuid(), cancel: true, Token);
+        Assert.NotNull(cancelSecond);
+        Assert.False(cancelSecond.NewlyFinished);
+
         Assert.Equal(0, await fake.PruneAsync(Now, Token));
-        Assert.Equal(3, await fake.PruneAsync(Now.AddSeconds(1), Token));
-        Assert.Null(await fake.FindAsync(batchId, Token));
+        Assert.Equal(4, await fake.PruneAsync(Now.AddSeconds(1), Token));
+        Assert.Null(await fake.FindAsync(twoJobBatchId, Token));
+        Assert.Null(await fake.FindAsync(cancelFirstBatchId, Token));
         Assert.NotNull(await fake.FindAsync(unfinishedBatchId, Token));
     }
 

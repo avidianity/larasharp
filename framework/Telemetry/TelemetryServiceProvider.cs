@@ -36,11 +36,13 @@ public sealed class TelemetryServiceProvider : IServiceProviderModule
         return Task.CompletedTask;
     }
 
-    public Task StopAsync(IServiceProvider services, CancellationToken cancellationToken)
+    public async Task StopAsync(IServiceProvider services, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(services);
-        if (services.GetService<TelemetryProvider>() is { } telemetry)
-            telemetry.ForceFlush();
-        return Task.CompletedTask;
+        if (services.GetService<TelemetryProvider>() is not { } telemetry || cancellationToken.IsCancellationRequested)
+            return;
+        await Task.Run(() => { _ = telemetry.TryForceFlush(); }, CancellationToken.None)
+            .WaitAsync(cancellationToken)
+            .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
     }
 }

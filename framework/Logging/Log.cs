@@ -15,6 +15,8 @@ namespace Larasharp.Framework.Logging;
 
 public sealed class Log : IStructuredLog
 {
+    private readonly Log root;
+    private readonly bool derived;
     private readonly LogOptions options;
     private readonly Clock clock;
     private readonly LogContext context;
@@ -37,7 +39,7 @@ public sealed class Log : IStructuredLog
         ILogger? exporter,
         IContextRepository? executionContext)
         : this(options ?? throw new ArgumentNullException(nameof(options)), clock, context,
-            name => LogDrivers.Create(name, options, files, exporter), executionContext: executionContext) { }
+            CreateCachedResolver(options, files, exporter), executionContext: executionContext) { }
 
     internal Log(
         LogOptions options,
@@ -48,6 +50,7 @@ public sealed class Log : IStructuredLog
         IEnumerable<ILogListener>? initialListeners = null,
         IContextRepository? executionContext = null)
     {
+        root = this;
         this.options = options;
         this.clock = clock;
         this.context = context;
@@ -60,8 +63,16 @@ public sealed class Log : IStructuredLog
         listeners = new ConcurrentQueue<ILogListener>(initialListeners ?? []);
     }
 
-    private Log(Log parent, string channel, ILogDriver? fixedDriver = null, Severity? fixedThreshold = null, IEnumerable<KeyValuePair<string, string>>? initialLocal = null)
+    private Log(
+        Log parent,
+        string channel,
+        ILogDriver? fixedDriver = null,
+        Severity? fixedThreshold = null,
+        IEnumerable<KeyValuePair<string, string>>? initialLocal = null,
+        bool derived = false)
     {
+        root = parent.root;
+        this.derived = derived;
         options = parent.options;
         clock = parent.clock;
         context = parent.context;
@@ -90,7 +101,8 @@ public sealed class Log : IStructuredLog
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         if (!IsKnownChannel(name))
             throw new ArgumentOutOfRangeException(nameof(name));
-        return Channels.GetOrAdd(name, key => new Log(this, key));
+        var target = Channels.GetOrAdd(name, key => new Log(root, key));
+        return derived ? new Log(target, name, initialLocal: MergeLocal(target.local, local), derived: true) : target;
     }
 
     /// <summary>Builds an on-demand stack that delivers accepted events to each named channel.</summary>
@@ -108,23 +120,23 @@ public sealed class Log : IStructuredLog
             if (!IsKnownChannel(name))
                 throw new ArgumentOutOfRangeException(nameof(channels), name, $"Unknown log channel '{name}'.");
         }
-        return new Log(this, "stack", new StackLogDriver(channels.ToArray(), options, resolve), Severity.Debug);
+        return new Log(this, "stack", new StackLogDriver(channels.ToArray(), options, resolve), Severity.Debug, derived ? local : null, derived);
     }
 
     /// <summary>Builds an on-demand log channel backed by <paramref name="driver"/>.</summary>
     public Log Build(ILogDriver driver, Severity level = Severity.Debug)
     {
         ArgumentNullException.ThrowIfNull(driver);
-        return new Log(this, "custom", driver, level);
+        return new Log(this, "custom", driver, level, derived ? local : null, derived);
     }
 
     /// <summary>Builds an on-demand single-file log channel writing JSON lines to <paramref name="filePath"/>.</summary>
     public Log BuildSingle(string filePath, Severity level = Severity.Debug) =>
-        new(this, "single", new SinglePathLogDriver(filePath), level);
+        new(this, "single", new SinglePathLogDriver(filePath), level, derived ? local : null, derived);
 
     /// <summary>Builds an on-demand daily rotating log channel under <paramref name="directory"/>.</summary>
     public Log BuildDaily(string directory, int retentionDays = 14, Severity level = Severity.Debug) =>
-        new(this, "daily", new SinglePathLogDriver(directory, retentionDays), level);
+        new(this, "daily", new SinglePathLogDriver(directory, retentionDays), level, derived ? local : null, derived);
 
     /// <summary>Registers a listener notified after every accepted log entry is written.</summary>
     public void Listen(Action<LogEntry> listener)
@@ -143,7 +155,7 @@ public sealed class Log : IStructuredLog
     /// <summary>Returns a derived logger with an extra context entry without mutating this channel.</summary>
     public Log With(string key, object value)
     {
-        var child = new Log(this, ChannelName, fixedDriver, fixedThreshold, local);
+        var child = new Log(this, ChannelName, fixedDriver, fixedThreshold, local, derived: true);
         child.WithContext(key, value);
         return child;
     }
@@ -152,7 +164,7 @@ public sealed class Log : IStructuredLog
     public Log With(IEnumerable<KeyValuePair<string, object>> values)
     {
         ArgumentNullException.ThrowIfNull(values);
-        var child = new Log(this, ChannelName, fixedDriver, fixedThreshold, local);
+        var child = new Log(this, ChannelName, fixedDriver, fixedThreshold, local, derived: true);
         child.WithContext(values);
         return child;
     }
@@ -258,6 +270,24 @@ public sealed class Log : IStructuredLog
         await driver.WriteAsync(entry, cancellationToken).ConfigureAwait(false);
         foreach (var listener in listeners)
             await listener.OnLoggedAsync(entry, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static Func<string, ILogDriver> CreateCachedResolver(LogOptions options, LogFiles files, ILogger? exporter)
+    {
+        var drivers = new ConcurrentDictionary<string, ILogDriver>(StringComparer.Ordinal);
+        Func<string, ILogDriver> resolver = null!;
+        resolver = name => drivers.GetOrAdd(name, key => LogDrivers.Create(key, options, files, exporter, resolver));
+        return resolver;
+    }
+
+    private static Dictionary<string, string> MergeLocal(
+        ConcurrentDictionary<string, string> target,
+        ConcurrentDictionary<string, string> overrides)
+    {
+        var merged = new Dictionary<string, string>(target, StringComparer.Ordinal);
+        foreach (var pair in overrides)
+            merged[pair.Key] = pair.Value;
+        return merged;
     }
 
     private bool IsKnownChannel(string name) =>

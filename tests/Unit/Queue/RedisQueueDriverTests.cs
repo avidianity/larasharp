@@ -99,6 +99,15 @@ public class RedisQueueDriverTests : DispatchProxy
         Assert.Empty(recorder.multiKeys);
     }
 
+    [Fact]
+    public void MigrateLuaBoundsEachMigrationBatchAndRemovesOnlyMigratedItems()
+    {
+        var script = QueueLua.Text("migrate.lua");
+        Assert.Contains("'LIMIT', 0, 100", script, StringComparison.Ordinal);
+        Assert.Contains("redis.call('zrem'", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("zremrangebyscore", script, StringComparison.Ordinal);
+    }
+
     private static (RedisQueueDriver Driver, RedisQueueDriverTests Recorder, ReservedJob Reserved) CreateFixture()
     {
         var clock = new Clock();

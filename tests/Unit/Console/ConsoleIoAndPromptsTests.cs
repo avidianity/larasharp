@@ -128,4 +128,27 @@ public sealed class ConsoleIoAndPromptsTests
         Assert.True(result.Succeeded);
         Assert.Contains("[INFO] Custom:one,two", result.Output, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void ReadMaskedSecretHandlesBackspaceControlKeysAndSuppressesEcho()
+    {
+        var keys = new Queue<ConsoleKeyInfo>(
+        [
+            new ConsoleKeyInfo('\b', ConsoleKey.Backspace, false, false, false),
+            new ConsoleKeyInfo('s', ConsoleKey.S, false, false, false),
+            new ConsoleKeyInfo('x', ConsoleKey.X, false, false, false),
+            new ConsoleKeyInfo('\b', ConsoleKey.Backspace, false, false, false),
+            new ConsoleKeyInfo('\0', ConsoleKey.LeftArrow, false, false, false),
+            new ConsoleKeyInfo('\t', ConsoleKey.Tab, false, false, false),
+            new ConsoleKeyInfo('e', ConsoleKey.E, false, false, false),
+            new ConsoleKeyInfo('c', ConsoleKey.C, false, false, false),
+            new ConsoleKeyInfo('\r', ConsoleKey.Enter, false, false, false),
+        ]);
+        using var output = new StringWriter(CultureInfo.InvariantCulture);
+
+        var secret = ConsoleInput.ReadMaskedSecret(() => keys.Dequeue(), output);
+
+        Assert.Equal("sec", secret);
+        Assert.Equal(Environment.NewLine, output.ToString());
+    }
 }

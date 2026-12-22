@@ -81,6 +81,18 @@ public sealed class RedisAtomicStore : IAtomicStore
         return (long?)await database().StringGetAsync(prefix + key).ConfigureAwait(false);
     }
 
+    /// <inheritdoc />
+    public async Task<AtomicCount?> ReadCountAsync(string key, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var raw = await database().ScriptEvaluateAsync(QueueLua.Text("get_count.lua"), [prefix + key]).ConfigureAwait(false);
+        if (raw.IsNull)
+            return null;
+        var result = (RedisResult[])raw!;
+        var ttl = Math.Max(0L, (long)result[1]);
+        return new AtomicCount((long)result[0], time.GetUtcNow().AddMilliseconds(ttl));
+    }
+
     private static TimeSpan ClampTtl(TimeSpan ttl)
     {
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(ttl, TimeSpan.Zero);

@@ -47,18 +47,26 @@ public sealed class SmtpMailTransport : MailTransport
         }
     }
 
-    private MailMessage BuildMessage(Email email)
+    internal MailMessage BuildMessage(Email email)
     {
         var rawFrom = email.From is not null ? MailValidator.ValidateAddress(email.From, nameof(email)) : sender;
         var displayName = email.FromName ?? senderName;
         var fromAddress = displayName is not null ? new MailAddress(rawFrom.Address, displayName) : rawFrom;
         var recipient = MailValidator.ValidateAddress(email.To, nameof(email));
         var message = new MailMessage(fromAddress, recipient) { Subject = email.Subject };
-        foreach (var extra in email.AdditionalTo)
-            message.To.Add(MailValidator.ValidateAddress(extra, nameof(email)));
-        PopulateBodyAndAttachments(message, email);
-        PopulateMetadata(message, email);
-        return message;
+        try
+        {
+            foreach (var extra in email.AdditionalTo)
+                message.To.Add(MailValidator.ValidateAddress(extra, nameof(email)));
+            PopulateBodyAndAttachments(message, email);
+            PopulateMetadata(message, email);
+            return message;
+        }
+        catch
+        {
+            message.Dispose();
+            throw;
+        }
     }
 
     private static void PopulateBodyAndAttachments(MailMessage message, Email email)
@@ -72,6 +80,7 @@ public sealed class SmtpMailTransport : MailTransport
         }
         message.AlternateViews.Add(AlternateView.CreateAlternateViewFromString(email.Body, Encoding.UTF8, MediaTypeNames.Text.Plain));
         var htmlView = AlternateView.CreateAlternateViewFromString(email.HtmlBody, Encoding.UTF8, MediaTypeNames.Text.Html);
+        message.AlternateViews.Add(htmlView);
         foreach (var attachment in email.Attachments)
         {
             if (attachment.ContentId is not null)
@@ -82,7 +91,6 @@ public sealed class SmtpMailTransport : MailTransport
             }
             AddStandardAttachment(message, attachment);
         }
-        message.AlternateViews.Add(htmlView);
     }
 
     private static void AddStandardAttachment(MailMessage message, EmailAttachment attachment)
@@ -121,9 +129,13 @@ public sealed class SmtpMailTransport : MailTransport
                 || options.Password is null || string.IsNullOrWhiteSpace(options.Password.Reveal()))
                 throw new InvalidOperationException("SMTP authentication requires STARTTLS, a username and a password.");
         }
-        var client = new SmtpClient(options.Host, options.Port) { EnableSsl = options.StartTls };
-        if (options.Username is not null)
-            client.Credentials = new NetworkCredential(options.Username, options.Password!.Reveal());
-        return client;
+        var credentials = options.Username is not null
+            ? new NetworkCredential(options.Username, options.Password!.Reveal())
+            : null;
+        return new SmtpClient(options.Host, options.Port)
+        {
+            EnableSsl = options.StartTls,
+            Credentials = credentials,
+        };
     }
 }

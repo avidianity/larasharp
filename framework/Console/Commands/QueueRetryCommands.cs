@@ -104,7 +104,7 @@ internal static class QueueRetryCommands
             await WriteLineAsync(error, $"Unable to retry failed job with ID [{job.Id}] because queue connection [{job.Connection}] is not configured.", cancellationToken).ConfigureAwait(false);
             return false;
         }
-        var payload = job.Payload with { Attempts = 0, RetryUntil = RefreshRetryUntil(queue, job.Payload) };
+        var payload = job.Payload with { Attempts = 0, Exceptions = 0, RetryUntil = RefreshRetryUntil(queue, job.Payload) };
         var lockedOverlap = false;
         if (payload.Overlap is { } overlap)
         {

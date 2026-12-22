@@ -1,5 +1,4 @@
 using Larasharp.Framework.Logging.Contracts;
-using System.Collections.Concurrent;
 using System.Globalization;
 
 namespace Larasharp.Framework.Logging.Drivers;
@@ -7,10 +6,12 @@ namespace Larasharp.Framework.Logging.Drivers;
 internal sealed class SinglePathLogDriver : ILogDriver
 {
     private const string DailyPrefix = "larasharp-";
-    private static readonly ConcurrentDictionary<string, SemaphoreSlim> PathLocks = new(StringComparer.Ordinal);
+    private static readonly Lock RegistryGate = new();
+    private static readonly Dictionary<string, PathLock> PathLocks = new(StringComparer.Ordinal);
     private readonly string path;
     private readonly bool daily;
     private readonly int retentionDays;
+    private DateOnly? lastCleanup;
 
     public SinglePathLogDriver(string filePath)
     {
@@ -27,30 +28,85 @@ internal sealed class SinglePathLogDriver : ILogDriver
         this.retentionDays = retentionDays;
     }
 
+    internal static int ActiveLockCount
+    {
+        get
+        {
+            lock (RegistryGate)
+                return PathLocks.Count;
+        }
+    }
+
     public async Task WriteAsync(LogEntry entry, CancellationToken cancellationToken)
     {
-        var gate = PathLocks.GetOrAdd(path, static _ => new SemaphoreSlim(1, 1));
-        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var pathLock = RentLock(path);
+        var acquired = false;
         try
         {
+            await pathLock.Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            acquired = true;
             if (daily)
             {
-                var date = DateOnly.FromDateTime(entry.Timestamp.UtcDateTime);
-                Directory.CreateDirectory(path);
-                var target = Path.Combine(path, DailyPrefix + date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + ".log");
-                await File.AppendAllTextAsync(target, entry.Json + Environment.NewLine, cancellationToken).ConfigureAwait(false);
-                LogFiles.CleanDirectory(path, date, retentionDays);
+                await WriteDailyAsync(entry, cancellationToken).ConfigureAwait(false);
                 return;
             }
-
             var parent = Path.GetDirectoryName(path);
             if (!string.IsNullOrEmpty(parent))
                 Directory.CreateDirectory(parent);
-            await File.AppendAllTextAsync(path, entry.Json + Environment.NewLine, cancellationToken).ConfigureAwait(false);
+            await LogFiles.AppendLineAsync(path, entry.Json, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
-            gate.Release();
+            if (acquired)
+                pathLock.Gate.Release();
+            ReturnLock(path, pathLock);
         }
+    }
+
+    private async Task WriteDailyAsync(LogEntry entry, CancellationToken cancellationToken)
+    {
+        var date = DateOnly.FromDateTime(entry.Timestamp.UtcDateTime);
+        Directory.CreateDirectory(path);
+        var target = Path.Combine(path, DailyPrefix + date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + ".log");
+        await LogFiles.AppendLineAsync(target, entry.Json, cancellationToken).ConfigureAwait(false);
+        if (lastCleanup != date)
+        {
+            LogFiles.CleanDirectory(path, date, retentionDays);
+            lastCleanup = date;
+        }
+    }
+
+    private static PathLock RentLock(string key)
+    {
+        lock (RegistryGate)
+        {
+            if (!PathLocks.TryGetValue(key, out var entry))
+            {
+                entry = new PathLock();
+                PathLocks[key] = entry;
+            }
+            entry.RefCount++;
+            return entry;
+        }
+    }
+
+    private static void ReturnLock(string key, PathLock entry)
+    {
+        bool dispose;
+        lock (RegistryGate)
+        {
+            entry.RefCount--;
+            dispose = entry.RefCount == 0;
+            if (dispose)
+                PathLocks.Remove(key);
+        }
+        if (dispose)
+            entry.Gate.Dispose();
+    }
+
+    private sealed class PathLock
+    {
+        public SemaphoreSlim Gate { get; } = new(1, 1);
+        public int RefCount;
     }
 }

@@ -37,7 +37,7 @@ internal static class RuntimeCommands
             var attribute = type.GetCustomAttribute<CommandSignatureAttribute>()!;
             var options = new CommandOptions(attribute.Aliases, attribute.Hidden, typeof(IIsolatableCommand).IsAssignableFrom(type));
             line.Register(attribute.Signature, attribute.Description, context => RunWithExitCodeAsync(() =>
-                ConsoleHost.RunAsync(root, (services, token) => InvokeDiscoveredAsync(type, context, services, token))),
+                ConsoleHost.RunAsync(root, (services, token) => InvokeDiscoveredAsync(type, context, services, token), context.CancellationToken)),
                 options);
         }
     }

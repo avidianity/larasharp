@@ -14,7 +14,7 @@ internal sealed class BatchDispatcher(QueueManager queue, QueueRouter router)
         ArgumentOutOfRangeException.ThrowIfLessThan(options.Delay, TimeSpan.Zero, nameof(options));
         if (batch.Jobs.Count == 0)
             throw new ArgumentException("A batch needs at least one job.", nameof(batch));
-        var connection = router.ResolveTarget(batch.Jobs[0], options).Connection;
+        var connection = router.ResolveTarget(batch.Jobs[0], options, queue.Connection).Connection;
         var id = Guid.CreateVersion7(queue.Runtime.Time.GetUtcNow());
         var settings = new BatchOptions
         {
@@ -25,7 +25,7 @@ internal sealed class BatchDispatcher(QueueManager queue, QueueRouter router)
             Finally = queue.Callback(batch.Finally, connection, options.Queue),
         };
         var payloads = batch.Jobs
-            .Select(job => queue.Package(job, connection, router.ResolveQueue(job, connection, options.Queue)) with { BatchId = id })
+            .Select(job => queue.Package(job, connection, router.ResolveQueue(job, connection, options.Queue, queue.Connection)) with { BatchId = id })
             .ToArray();
         if (QueueManager.IsNullDriver(connection.Driver))
             return id;
@@ -54,7 +54,7 @@ internal sealed class BatchDispatcher(QueueManager queue, QueueRouter router)
             return null;
         var connection = queue.Connection(dispatchOptions.Connection ?? existing.Options.Connection);
         var payloads = jobs
-            .Select(job => queue.Package(job, connection, router.ResolveQueue(job, connection, dispatchOptions.Queue)) with { BatchId = batchId })
+            .Select(job => queue.Package(job, connection, router.ResolveQueue(job, connection, dispatchOptions.Queue, queue.Connection)) with { BatchId = batchId })
             .ToArray();
         if (QueueManager.IsNullDriver(connection.Driver))
             return existing;

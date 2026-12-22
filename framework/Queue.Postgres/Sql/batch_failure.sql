@@ -12,4 +12,4 @@ set failed_jobs = failed_jobs + (not (failed_job_ids @> jsonb_build_array($2::te
         else finished_at
     end
 where id = $1
-returning pending_jobs, failed_jobs, finished_at;
+returning pending_jobs, failed_jobs, finished_at, cancelled_at;

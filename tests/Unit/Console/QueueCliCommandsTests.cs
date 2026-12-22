@@ -241,7 +241,7 @@ public sealed class QueueCliCommandsTests
         await fake.ClearAsync("default", Token);
         IBatchStore store = fake;
         await store.RecordFailureAsync(failedBatchId, failedJob.Id, cancel: false, Token);
-        await failed.LogAsync(new FailedJob(failedJob.Id, "fake", "default", failedJob with { Attempts = 3 }, "boom", clock.Now()), Token);
+        await failed.LogAsync(new FailedJob(failedJob.Id, "fake", "default", failedJob with { Attempts = 3, Exceptions = 2 }, "boom", clock.Now()), Token);
 
         var (retryExit, retryOut, retryErr) = await RunAsync(queue, (q, stdout, stderr) =>
             JobCommands.RetryBatchAsync(q, failedBatchId.ToString(), stdout, stderr, Token));
@@ -251,6 +251,7 @@ public sealed class QueueCliCommandsTests
         var pushed = Assert.Single(fake.Payloads);
         Assert.Equal(failedJob.Id, pushed.Id);
         Assert.Equal(0, pushed.Attempts);
+        Assert.Equal(0, pushed.Exceptions);
         Assert.Empty(await failed.ListAsync(null, Token));
     }
 

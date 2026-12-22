@@ -93,7 +93,24 @@ internal static class ProjectScaffolder
         return string.Join('\n', lines);
     }
 
-    private static string RewriteEnvLine(string line, string appNamespace, InstallerOptions options, bool generateKey)
+    private static string RewriteEnvLine(string line, string appNamespace, InstallerOptions options, bool generateKey) =>
+        RewriteSecretLine(line, generateKey)
+        ?? RewriteMailLine(line, options.Mail)
+        ?? RewriteDriverLine(line, appNamespace, options)
+        ?? line;
+
+    private static string? RewriteSecretLine(string line, bool generateKey)
+    {
+        if (!generateKey)
+            return null;
+        if (line is "# APP_KEY=" or "APP_KEY=")
+            return $"APP_KEY=base64:{Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))}";
+        if (line.StartsWith("FILESYSTEM_KEY=", StringComparison.Ordinal))
+            return $"FILESYSTEM_KEY={Convert.ToHexString(RandomNumberGenerator.GetBytes(32))}";
+        return null;
+    }
+
+    private static string? RewriteDriverLine(string line, string appNamespace, InstallerOptions options)
     {
         if (line.StartsWith("APP_NAME=", StringComparison.Ordinal))
             return $"APP_NAME={appNamespace}";
@@ -105,10 +122,19 @@ internal static class ProjectScaffolder
             return $"MAIL_MAILER={options.Mail}";
         if ((options.Cache == "redis" || options.Queue == "redis") && line == "# REDIS_CONNECTION=localhost:6379")
             return "REDIS_CONNECTION=localhost:6379";
-        if (generateKey && line.StartsWith("FILESYSTEM_KEY=", StringComparison.Ordinal))
-            return $"FILESYSTEM_KEY={Convert.ToHexString(RandomNumberGenerator.GetBytes(32))}";
-        return line;
+        return null;
     }
+
+    private static string? RewriteMailLine(string line, string mail) => mail switch
+    {
+        "smtp" when line == "# MAIL_FROM_ADDRESS=" => "MAIL_FROM_ADDRESS=hello@example.test",
+        "smtp" when line == "# MAIL_HOST=" => "MAIL_HOST=localhost",
+        "smtp" when line == "# MAIL_PORT=587" => "MAIL_PORT=587",
+        "smtp" when line == "# MAIL_STARTTLS=true" => "MAIL_STARTTLS=true",
+        "sendgrid" when line == "# MAIL_FROM_ADDRESS=" => "MAIL_FROM_ADDRESS=hello@example.test",
+        "sendgrid" when line == "# SENDGRID_API_KEY=" => "SENDGRID_API_KEY=replace-with-sendgrid-api-key",
+        _ => null,
+    };
 
     private static async Task WriteProtectedFileAsync(string root, string relative, string content)
     {

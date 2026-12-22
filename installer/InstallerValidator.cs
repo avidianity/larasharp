@@ -14,14 +14,18 @@ internal static partial class InstallerValidator
     {
         "Application",
         "Console",
+        "File",
+        "Guid",
         "Http",
         "Larasharp",
         "Microsoft",
         "Middleware",
+        "Path",
         "Program",
         "Providers",
         "StarterTests",
         "System",
+        "Task",
         "TestApi",
         "Xunit",
     }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);

@@ -1,9 +1,16 @@
+using Larasharp.App.Bootstrap;
+using Larasharp.App.Console;
+using Larasharp.App.Console.Commands.Configuration;
+using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Console;
 using Larasharp.Framework.Console.Contracts;
 using Larasharp.Framework.Console.Events;
+using Larasharp.Framework.Encryption;
 using Larasharp.Framework.Events.Contracts;
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Queue.Locks;
+using Larasharp.Tests.Unit.Events;
 using System.Globalization;
 using Xunit;
 
@@ -124,6 +131,93 @@ public sealed class ConsoleRuntimeFeaturesTests
                 new MissingAttributeCommand(),
                 new ConsoleContext(new Arguments(), new(TextWriter.Null), new(TextReader.Null, TextWriter.Null, false)),
                 TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task IsolatedCommandWorksThroughDiWithoutManualAtomicStoreRegistration()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var services = EventDeferralTests.CreateEventServices("QUEUE_CONNECTION=sync");
+        services.AddScoped(_ => new SlowIsolatableCommand(entered, gate));
+        services.AddSingleton(new ConsoleCommandRunner([typeof(SlowIsolatableCommand)]));
+        services.AddScoped<ICommandDispatcher, ConsoleCommandDispatcher>();
+
+        await using var provider = services.BuildServiceProvider(validateScopes: true);
+        Assert.NotNull(provider.GetRequiredService<IAtomicStore>());
+
+        using var firstScope = provider.CreateScope();
+        var firstTask = firstScope.ServiceProvider.GetRequiredService<ICommandDispatcher>()
+            .CallAsync("app:isolated", ["--isolated"], cancellationToken: token);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+
+        using var secondScope = provider.CreateScope();
+        var blocked = await secondScope.ServiceProvider.GetRequiredService<ICommandDispatcher>()
+            .CallAsync("app:isolated", ["--isolated=9"], cancellationToken: token);
+        Assert.Equal(9, blocked.ExitCode);
+
+        gate.SetResult();
+        var first = await firstTask.ConfigureAwait(true);
+        Assert.True(first.Succeeded);
+        Assert.Equal("ran", first.Output.Trim());
+    }
+
+    [Fact]
+    public async Task BootstrapWiringCancellationAndEnvKeyInitializationWork()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var root = Directory.CreateTempSubdirectory("larasharp-bootstrap-wiring-");
+        try
+        {
+            var projectRoot = ProjectRoot.Find(AppContext.BaseDirectory);
+            File.Copy(Path.Combine(projectRoot, ".env.example"), Path.Combine(root.FullName, ".env.example"));
+            EnvironmentFile.Initialize(root.FullName);
+
+            var envPath = Path.Combine(root.FullName, ".env");
+            var options = ApplicationOptions.Load(envPath);
+            Assert.NotNull(options.Encryption.Key);
+            Assert.Equal(32, Encrypter.ParseKey(options.Encryption.Key.Reveal()).Length);
+
+            // KeyGenerateCommand appends APP_KEY when .env has no APP_KEY entry.
+            var withoutKey = string.Join('\n', (await File.ReadAllLinesAsync(envPath, token))
+                .Where(line => !line.StartsWith("APP_KEY=", StringComparison.Ordinal)));
+            FileProtection.WriteOwnerOnly(envPath, withoutKey + "\n", overwrite: true);
+            using var keyOut = new StringWriter(CultureInfo.InvariantCulture);
+            await new KeyGenerateCommand(root.FullName).HandleAsync(new Arguments(), keyOut, token);
+            Assert.NotNull(ApplicationOptions.Load(envPath).Encryption.Key);
+
+            // ConsoleHost wires Exceptions.Configure and links caller cancellation token.
+            var hasExceptionConfig = false;
+            var exit = await ConsoleHost.RunAsync(root.FullName, (services, _) =>
+            {
+                hasExceptionConfig = services.GetService<Action<ExceptionConfiguration>>() is not null;
+                return Task.FromResult(CommandExitCodes.Success);
+            }, token);
+            Assert.Equal(CommandExitCodes.Success, exit);
+            Assert.True(hasExceptionConfig);
+
+            using var cancelled = new CancellationTokenSource();
+            await cancelled.CancelAsync();
+            var cancelledExit = await ConsoleHost.RunAsync(root.FullName, (_, _) => Task.FromResult(99), cancelled.Token);
+            Assert.Equal(CommandExitCodes.Success, cancelledExit);
+
+            // ConsoleKernel forwards input and cancellation token.
+            var kernel = new ConsoleKernel(root.FullName, source: false);
+            using var kernelOut = new StringWriter(CultureInfo.InvariantCulture);
+            using var kernelErr = new StringWriter(CultureInfo.InvariantCulture);
+            Assert.Equal(0, await kernel.RunAsync(["list"], kernelOut, kernelErr, TextReader.Null, token));
+            Assert.Empty(kernelErr.ToString());
+
+            // HTTP Application registers ConsoleServiceProvider / ICommandDispatcher.
+            await using var app = Application.Create(["--environment", "Testing"], root.FullName);
+            using var scope = app.Services.CreateScope();
+            Assert.NotNull(scope.ServiceProvider.GetService<ICommandDispatcher>());
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
     }
 
     private sealed class RecordingEventDispatcher : IEventDispatcher

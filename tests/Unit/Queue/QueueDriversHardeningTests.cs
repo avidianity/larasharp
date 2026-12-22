@@ -1,3 +1,5 @@
+using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Configuration.Contracts;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Batches;
@@ -87,6 +89,67 @@ public sealed class QueueDriversHardeningTests
         Assert.Equal(0, dialCount);
         await Assert.ThrowsAsync<IOException>(() => atomics.GetAsync("ping", Token));
         Assert.Equal(1, dialCount);
+    }
+
+    [Fact]
+    public async Task QueueBackendsReadConnectionOptionsFromConfigRepositoryAndValidate()
+    {
+        await using var dataSource = CreateDataSource("configured");
+        var config = new ConfigRepository(new Dictionary<string, object?>
+        {
+            ["DB_QUEUE"] = "emails",
+            ["DB_QUEUE_RETRY_AFTER"] = 180,
+            ["DB_QUEUE_AFTER_COMMIT"] = true,
+            ["queue.connections.redis.queue"] = "fast",
+            ["queue.connections.redis.retry_after"] = 45,
+            ["queue.connections.redis.after_commit"] = true,
+        });
+        var services = new ServiceCollection();
+        services.AddSingleton(EventDeferralTests.LocalOptions("QUEUE_CONNECTION=sync"));
+        services.AddSingleton<IConfigRepository>(config);
+        services.AddSingleton<TimeProvider>(new Clock());
+        services.AddSingleton(dataSource);
+        services.AddSingleton<ConnectionMultiplexer>(_ => throw new IOException("unused"));
+
+        await using var provider = services.BuildServiceProvider();
+        var pgConnection = new PostgresQueueBackend().CreateConnection(provider);
+        Assert.NotNull(pgConnection);
+        Assert.Equal("emails", pgConnection.Queue);
+        Assert.Equal(TimeSpan.FromSeconds(180), pgConnection.RetryAfter);
+        Assert.True(pgConnection.AfterCommit);
+
+        var redisConnection = new RedisQueueBackend().CreateConnection(provider);
+        Assert.NotNull(redisConnection);
+        Assert.Equal("fast", redisConnection.Queue);
+        Assert.Equal(TimeSpan.FromSeconds(45), redisConnection.RetryAfter);
+        Assert.True(redisConnection.AfterCommit);
+
+        config.Set("queue.connections.database.queue", "   ");
+        Assert.Throws<InvalidDataException>(() => new PostgresQueueBackend().CreateConnection(provider));
+
+        config.Set("queue.connections.database.queue", "valid");
+        config.Set("queue.connections.database.retry_after", 0);
+        Assert.Throws<InvalidDataException>(() => new PostgresQueueBackend().CreateConnection(provider));
+
+        // Falls back to defaults when IConfigRepository has no queue keys or is absent.
+        var emptyConfigServices = new ServiceCollection();
+        emptyConfigServices.AddSingleton<IConfigRepository>(new ConfigRepository());
+        emptyConfigServices.AddSingleton<TimeProvider>(new Clock());
+        emptyConfigServices.AddSingleton(dataSource);
+        await using var emptyConfigProvider = emptyConfigServices.BuildServiceProvider();
+        var defaultPg = new PostgresQueueBackend().CreateConnection(emptyConfigProvider);
+        Assert.NotNull(defaultPg);
+        Assert.Equal("default", defaultPg.Queue);
+        Assert.Equal(TimeSpan.FromSeconds(90), defaultPg.RetryAfter);
+        Assert.False(defaultPg.AfterCommit);
+
+        var noConfigServices = new ServiceCollection();
+        noConfigServices.AddSingleton<TimeProvider>(new Clock());
+        noConfigServices.AddSingleton(dataSource);
+        await using var noConfigProvider = noConfigServices.BuildServiceProvider();
+        var noConfigPg = new PostgresQueueBackend().CreateConnection(noConfigProvider);
+        Assert.NotNull(noConfigPg);
+        Assert.Equal("default", noConfigPg.Queue);
     }
 
     private static NpgsqlDataSource CreateDataSource(string database) =>

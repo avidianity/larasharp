@@ -3,6 +3,7 @@ using System.Net.Sockets;
 using System.Text.Json.Nodes;
 using Larasharp.Framework.Bootstrap;
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Events;
 using Larasharp.Framework.Mail;
 using Larasharp.Framework.Mail.Contracts;
 using Larasharp.Framework.Mail.Transports;
@@ -233,6 +234,22 @@ public sealed class MailOverhaulTests
         Assert.Equal(JobOutcome.Failed, await emptyWorker.RunNextAsync(Token));
         Assert.Equal(JobOutcome.Failed, await emptyWorker.RunNextAsync(Token));
     }
+
+    [Fact]
+    public void MailDispatchDetectsInheritedShouldQueueAttributeOnSubclasses()
+    {
+        var attr = MailDispatch.QueueAttributeOf(new DerivedQueuedMailable());
+        Assert.NotNull(attr);
+        Assert.Equal("mail", attr.Queue);
+    }
+
+    [ShouldQueue(Queue = "mail")]
+    private abstract class BaseQueuedMailable : Mailable
+    {
+        public override Email Build(string? recipient = null) => new(recipient ?? "user@example.test", "Inherited", "Body");
+    }
+
+    private sealed class DerivedQueuedMailable : BaseQueuedMailable;
 
     private static Email RichEmail() => new("buyer@example.test", "Invoice #42", "Plain body")
     {
