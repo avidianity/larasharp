@@ -1,6 +1,7 @@
 using Larasharp.Framework.Pagination;
-using System.Text.Json.Nodes;
 using Microsoft.OpenApi;
+using System.Globalization;
+using System.Text.Json.Nodes;
 
 namespace Larasharp.Framework.OpenApi;
 
@@ -60,6 +61,7 @@ internal static class ContractConventions
                 Type = JsonSchemaType.Integer,
                 Format = "int32",
                 Minimum = "1",
+                Maximum = int.MaxValue.ToString(CultureInfo.InvariantCulture),
                 Default = JsonValue.Create(OffsetPageQuery.DefaultPage),
             },
         });
@@ -78,7 +80,7 @@ internal static class ContractConventions
                 Type = JsonSchemaType.Integer,
                 Format = "int32",
                 Minimum = "1",
-                Maximum = PageQuery.MaxPerPage.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                Maximum = PageQuery.MaxPerPage.ToString(CultureInfo.InvariantCulture),
                 Default = JsonValue.Create(PageQuery.DefaultPerPage),
             },
         });

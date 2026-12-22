@@ -6,7 +6,7 @@ namespace Larasharp.Framework.OpenApi;
 /// Finds breaking changes between a released contract and the current one.
 /// Additions pass; removals, renames, type changes, tighter inputs and newly required inputs fail.
 /// </summary>
-internal sealed class ContractComparison
+public sealed class ContractComparison
 {
     private static readonly string[] UpperBounds = ["maxLength", "maxItems"];
     private static readonly string[] LowerBounds = ["minLength", "minItems"];
@@ -28,26 +28,24 @@ internal sealed class ContractComparison
         ArgumentNullException.ThrowIfNull(released);
         ArgumentNullException.ThrowIfNull(current);
         var comparison = new ContractComparison(released, current);
-        var operations = ContractSchema.Operations(current).ToDictionary(item => item.Location, item => item.Operation, StringComparer.Ordinal);
-        foreach (var (location, operation) in ContractSchema.Operations(released))
+        var operations = ContractSchema.OperationsWithPath(current)
+            .ToDictionary(item => item.Location, item => (item.PathItem, item.Operation), StringComparer.Ordinal);
+        foreach (var (location, pathItem, operation) in ContractSchema.OperationsWithPath(released))
         {
             if (operations.TryGetValue(location, out var next))
-            {
-                comparison.Operation(location, operation, next);
-            }
+                comparison.Operation(location, pathItem, operation, next.PathItem, next.Operation);
             else
-            {
                 comparison.Add(location, ContractIssueKinds.Removed);
-            }
         }
-
         return comparison.issues;
     }
 
-    private void Operation(string location, JsonObject before, JsonObject after)
+    private void Operation(string location, JsonObject beforePath, JsonObject before, JsonObject afterPath, JsonObject after)
     {
-        Parameters(location, before, after);
-        Body(location + " body", before["requestBody"], after["requestBody"]);
+        Parameters(location, beforePath, before, afterPath, after);
+        Body(location + " body",
+            ContractSchema.ResolveComponent(released, before["requestBody"], "requestBodies"),
+            ContractSchema.ResolveComponent(current, after["requestBody"], "requestBodies"));
         var responses = after["responses"] as JsonObject ?? [];
         foreach (var (status, response) in before["responses"] as JsonObject ?? [])
         {
@@ -57,34 +55,29 @@ internal sealed class ContractComparison
                 Add(at, ContractIssueKinds.Removed);
                 continue;
             }
-
-            Content(at, response, next, input: false);
+            Content(at,
+                ContractSchema.ResolveComponent(released, response, "responses"),
+                ContractSchema.ResolveComponent(current, next, "responses"),
+                input: false);
         }
     }
 
-    private void Parameters(string location, JsonObject before, JsonObject after)
+    private void Parameters(string location, JsonObject beforePath, JsonObject before, JsonObject afterPath, JsonObject after)
     {
-        var old = ContractSchema.Parameters(before);
-        var next = ContractSchema.Parameters(after);
+        var old = ContractSchema.Parameters(released, beforePath, before);
+        var next = ContractSchema.Parameters(current, afterPath, after);
         foreach (var (key, parameter) in old)
         {
             if (next.TryGetValue(key, out var match))
-            {
                 Root(location + " " + key, parameter["schema"], match["schema"], input: true);
-            }
             else
-            {
                 Add(location + " " + key, ContractIssueKinds.Removed);
-            }
         }
-
         foreach (var (key, parameter) in next)
         {
             var wasRequired = old.TryGetValue(key, out var previous) && IsTrue(previous["required"]);
             if (IsTrue(parameter["required"]) && !wasRequired)
-            {
                 Add(location + " " + key, ContractIssueKinds.NewlyRequired);
-            }
         }
     }
 
@@ -123,19 +116,12 @@ internal sealed class ContractComparison
             MissingSchema(location, before, after, input);
             return;
         }
-
         if (ContractSchema.View(released, before) is not { } old || ContractSchema.View(current, after) is not { } next)
-        {
             return;
-        }
-
         Types(location, old, next, input);
         var key = old.Reference is not null ? old.Reference + "|" + next.Reference + "|" + input : null;
         if (key is not null && !visited.Add(key))
-        {
             return;
-        }
-
         try
         {
             CompareSchemaBody(location, old, next, input);
@@ -143,19 +129,14 @@ internal sealed class ContractComparison
         finally
         {
             if (key is not null)
-            {
                 visited.Remove(key);
-            }
         }
     }
 
     private void CompareSchemaBody(string location, ContractSchema old, ContractSchema next, bool input)
     {
         if (input)
-        {
             Bounds(location, old, next);
-        }
-
         Properties(location, old, next, input);
         Schema(location + "[]", old.Value["items"], next.Value["items"], input);
         AdditionalProperties(location, old, next, input);
@@ -167,17 +148,11 @@ internal sealed class ContractComparison
         var (after, afterSchema) = AdditionalPropertyState(next.Value["additionalProperties"]);
         var at = location + ".*";
         if (beforeSchema is not null && afterSchema is not null)
-        {
             Schema(at, beforeSchema, afterSchema, input);
-        }
         else if (input && after < before)
-        {
             Add(at, ContractIssueKinds.Tightened);
-        }
         else if (!input && after > before)
-        {
             Add(at, ContractIssueKinds.TypeChanged);
-        }
     }
 
     private static (int Rank, JsonObject? Schema) AdditionalPropertyState(JsonNode? node) => node switch
@@ -199,17 +174,11 @@ internal sealed class ContractComparison
     {
         var compatible = input ? Widens(old.Types, next.Types) : Widens(next.Types, old.Types);
         if (!compatible || old.Text("format") != next.Text("format") || !input && !Widens(Values(next), Values(old)))
-        {
             Add(location, ContractIssueKinds.TypeChanged);
-        }
-
         if (input && !Widens(Values(old), Values(next)))
-        {
             Add(location, ContractIssueKinds.Tightened);
-        }
     }
 
-    /// <summary>True when every value <paramref name="narrow"/> allows is still allowed by <paramref name="wide"/>; an empty set allows anything.</summary>
     private static bool Widens(IReadOnlySet<string> narrow, IReadOnlySet<string> wide) =>
         wide.Count == 0 || narrow.Count > 0 && wide.IsSupersetOf(narrow);
 
@@ -218,16 +187,37 @@ internal sealed class ContractComparison
 
     private void Bounds(string location, ContractSchema old, ContractSchema next)
     {
-        var tighter = UpperBounds.Any(name => next.Number(name) is { } bound && !(old.Number(name) <= bound))
-            || LowerBounds.Any(name => next.Number(name) is { } bound && !(old.Number(name) >= bound))
-            || TighterBound(NumericBound(old, "minimum", "exclusiveMinimum", lower: true), NumericBound(next, "minimum", "exclusiveMinimum", lower: true), lower: true)
-            || TighterBound(NumericBound(old, "maximum", "exclusiveMaximum", lower: false), NumericBound(next, "maximum", "exclusiveMaximum", lower: false), lower: false)
-            || next.Text("pattern") is { } pattern && pattern != old.Text("pattern")
+        var tighter = ScalarBoundsTightened(old, next)
+            || PatternsTightened(old, next)
+            || MultipleOfTightened(old.Bound("multipleOf"), next.Bound("multipleOf"))
             || IsTrue(next.Value["uniqueItems"]) && !IsTrue(old.Value["uniqueItems"]);
         if (tighter)
-        {
             Add(location, ContractIssueKinds.Tightened);
-        }
+    }
+
+    private static bool ScalarBoundsTightened(ContractSchema old, ContractSchema next) =>
+        UpperBounds.Any(name => next.Number(name) is { } bound && !(old.Number(name) <= bound))
+        || LowerBounds.Any(name => next.Number(name) is { } bound && !(old.Number(name) >= bound))
+        || TighterBound(NumericBound(old, "minimum", "exclusiveMinimum", lower: true), NumericBound(next, "minimum", "exclusiveMinimum", lower: true), lower: true)
+        || TighterBound(NumericBound(old, "maximum", "exclusiveMaximum", lower: false), NumericBound(next, "maximum", "exclusiveMaximum", lower: false), lower: false);
+
+    private bool PatternsTightened(ContractSchema old, ContractSchema next)
+    {
+        var oldPatterns = old.AllPatterns(released);
+        var nextPatterns = next.AllPatterns(current);
+        return nextPatterns.Any(pattern => !oldPatterns.Contains(pattern));
+    }
+
+    private static bool MultipleOfTightened(ContractSchema.BoundNumber? old, ContractSchema.BoundNumber? next)
+    {
+        if (next is not { } currentStep)
+            return false;
+        if (old is not { } previousStep || currentStep.Value <= 0)
+            return true;
+        if (previousStep.Exact is { } prevDec && currentStep.Exact is { } nextDec)
+            return nextDec <= 0 || prevDec % nextDec != 0;
+        var ratio = previousStep.Value / currentStep.Value;
+        return Math.Abs(ratio - Math.Round(ratio)) > 1e-9;
     }
 
     private static (ContractSchema.BoundNumber Value, bool Exclusive)? NumericBound(ContractSchema schema, string inclusive, string exclusive, bool lower) =>
@@ -255,22 +245,15 @@ internal sealed class ContractComparison
         foreach (var (name, schema) in old.Properties ?? [])
         {
             if (properties[name] is { } match)
-            {
                 Schema(location + "." + name, schema, match, input);
-            }
             else
-            {
                 Add(location + "." + name, ContractIssueKinds.Removed);
-            }
         }
-
         var (from, to, kind) = input
             ? (old.Required, next.Required, ContractIssueKinds.NewlyRequired)
             : (next.Required, old.Required, ContractIssueKinds.NoLongerReturned);
         foreach (var name in to.Except(from, StringComparer.Ordinal))
-        {
             Add(location + "." + name, kind);
-        }
     }
 
     private static bool IsTrue(JsonNode? node) => node?.GetValue<bool>() == true;

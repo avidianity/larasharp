@@ -6,9 +6,10 @@ namespace Larasharp.Framework.OpenApi;
 /// Fails every request input without a bound: a string without <c>maxLength</c>, an array without <c>maxItems</c>,
 /// or a number without both a lower and an upper bound. Enums and fixed formats are bounded by definition.
 /// </summary>
-internal sealed class ContractBounds
+public sealed class ContractBounds
 {
-    private static readonly HashSet<string> FixedFormats = new(["date", "date-time", "time", "uuid", "ipv4", "ipv6"], StringComparer.Ordinal);
+    private static readonly HashSet<string> FixedFormats = new(["binary", "date", "date-time", "time", "uuid", "ipv4", "ipv6"], StringComparer.Ordinal);
+    private static readonly HashSet<string> CheckedParameterLocations = new(["query", "header", "cookie"], StringComparer.Ordinal);
 
     private readonly JsonObject document;
     private readonly List<ContractIssue> issues = [];
@@ -21,61 +22,67 @@ internal sealed class ContractBounds
     {
         ArgumentNullException.ThrowIfNull(document);
         var bounds = new ContractBounds(document);
-        foreach (var (location, operation) in ContractSchema.Operations(document))
+        foreach (var (location, pathItem, operation) in ContractSchema.OperationsWithPath(document))
         {
-            foreach (var (key, parameter) in ContractSchema.Parameters(operation))
-            {
-                if (parameter["in"]?.ToString() == "query")
-                {
-                    bounds.visited.Clear();
-                    bounds.Input(location + " " + key, parameter["schema"]);
-                }
-            }
-
-            bounds.visited.Clear();
-            bounds.Input(location + " body", ContractSchema.Body(operation));
+            bounds.CheckParameters(location, pathItem, operation);
+            bounds.CheckBodies(location, operation);
         }
-
         return bounds.issues;
+    }
+
+    private void CheckParameters(string location, JsonObject pathItem, JsonObject operation)
+    {
+        foreach (var (key, parameter) in ContractSchema.Parameters(document, pathItem, operation))
+        {
+            if (parameter["in"]?.ToString() is { } kind && CheckedParameterLocations.Contains(kind))
+            {
+                visited.Clear();
+                Input(location + " " + key, parameter["schema"]);
+            }
+        }
+    }
+
+    private void CheckBodies(string location, JsonObject operation)
+    {
+        foreach (var (media, schema) in ContractSchema.RequestBodies(document, operation))
+        {
+            visited.Clear();
+            var at = media == "application/json" ? location + " body" : $"{location} body {media}";
+            Input(at, schema);
+        }
     }
 
     private void Input(string location, JsonNode? node)
     {
         if (ContractSchema.View(document, node) is not { } schema)
-        {
             return;
-        }
-
         var reference = schema.Reference;
         if (reference is not null && !visited.Add(reference))
-        {
             return;
-        }
-
         try
         {
-            if (!IsBounded(schema))
-            {
-                issues.Add(new ContractIssue(location, ContractIssueKinds.Unbounded));
-            }
-
-            foreach (var (property, value) in schema.Properties ?? [])
-            {
-                Input(location + "." + property, value);
-            }
-
-            Input(location + "[]", schema.Value["items"]);
-            if (schema.Value["additionalProperties"] is JsonObject additional)
-            {
-                Input(location + ".*", additional);
-            }
+            CheckSchemaNode(location, schema);
         }
         finally
         {
             if (reference is not null)
-            {
                 visited.Remove(reference);
-            }
+        }
+    }
+
+    private void CheckSchemaNode(string location, ContractSchema schema)
+    {
+        if (!IsBounded(schema))
+            issues.Add(new ContractIssue(location, ContractIssueKinds.Unbounded));
+        foreach (var (property, value) in schema.Properties ?? [])
+            Input(location + "." + property, value);
+        Input(location + "[]", schema.Value["items"]);
+        if (schema.Value["additionalProperties"] is JsonObject additional)
+            Input(location + ".*", additional);
+        if (schema.Value["allOf"] is JsonArray allOf)
+        {
+            foreach (var item in allOf)
+                Input(location, item);
         }
     }
 

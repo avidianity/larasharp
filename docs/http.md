@@ -194,6 +194,7 @@ Other cache settings keep counts in process memory and reset them on restart.
 
 ## Contract
 
+See [openapi.md](openapi.md) for the full OpenAPI 3.1 contract, validation schema mapping, bounds, and compatibility reference.
 The command line can generate an offline document without enabling OpenAPI in the running HTTP host.
 The application owns the settings in `config/OpenApiConfig.cs`.
 The default document name is `api` and its version label is `current`.
