@@ -130,8 +130,9 @@ app.MapBroadcastingWebSockets();
 `MapBroadcastingAuth()` exposes `POST /broadcasting/auth` accepting both `application/x-www-form-urlencoded` and `application/json` under standard rate limiting, validating socket IDs (`^\d+\.\d+$`) and channel names.
 `MapBroadcastingWebSockets()` exposes the built-in Pusher-protocol WebSocket server at `BROADCAST_WEBSOCKET_PATH` (default `/app/{key}`).
 
-The built-in WebSocket hub supports `pusher:connection_established`, `pusher:ping`/`pusher:pong`, `pusher:subscribe`/`pusher:unsubscribe`, HMAC signature verification for private and presence channels, `pusher_internal:member_added`/`pusher_internal:member_removed`, client whisper events (`client-*`) on authorized private and presence channels, `socket_id` exclusion, and `MaxMessageBytes` enforcement.
-When Redis is configured, `RedisBroadcastingServiceProvider` registers `RedisBroadcastBackplane` automatically and subscribes lazily on the first WebSocket hub connection so broadcasts fan out across multiple server nodes without opening idle Redis pub/sub subscriptions.
+The built-in WebSocket hub supports `pusher:connection_established`, `pusher:ping`/`pusher:pong`, `pusher:subscribe`/`pusher:unsubscribe`, HMAC signature verification for private and presence channels, `pusher_internal:member_added`/`pusher_internal:member_removed`, client whisper events (`client-*`) on authorized private and presence channels, `socket_id` exclusion, `MaxMessageBytes` enforcement, `MaxChannelsPerConnection` (`BROADCAST_WEBSOCKET_MAX_CHANNELS`, default `100`) enforcement, and idle connection timeout checks with server-initiated `pusher:ping` frames.
+When Redis is configured, `RedisBroadcastingServiceProvider` registers `RedisBroadcastBackplane` automatically and subscribes lazily on the first WebSocket hub connection so channel events, client whispers, and presence `pusher_internal:member_added`/`pusher_internal:member_removed` notifications fan out across multiple server nodes without opening idle Redis pub/sub subscriptions.
+Because `IBroadcastBackplane` is a stateless pub/sub transport without shared presence storage, the initial presence `here` member snapshot in `pusher_internal:subscription_succeeded` reflects members connected to the local node.
 
 ## Testing with BroadcastFake
 

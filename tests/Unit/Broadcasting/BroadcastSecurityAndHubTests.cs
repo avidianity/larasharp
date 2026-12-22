@@ -45,6 +45,12 @@ public sealed class BroadcastSecurityAndHubTests
         Assert.False(BroadcastSigning.IsValidChannelName("private-a:b"));
         Assert.False(BroadcastSigning.IsValidChannelName("private-a\nb"));
         Assert.False(BroadcastSigning.IsValidChannelName("private-a\u007fb"));
+        Assert.False(BroadcastSigning.IsValidChannelName("private-bad space"));
+        Assert.False(BroadcastSigning.IsValidChannelName("private-bad/slash"));
+        Assert.False(BroadcastSigning.IsValidChannelName("private-bad$dollar"));
+        Assert.False(BroadcastSigning.IsValidChannelName(new string('a', 165)));
+        Assert.True(BroadcastSigning.IsValidChannelName(new string('a', 164)));
+        Assert.True(BroadcastSigning.IsValidChannelName("private-a_b-c=d@e,f.g;h"));
         Assert.Throws<ArgumentException>(() => BroadcastSigning.Authorize("key", secret, "private-a:b", "12.34"));
         Assert.False(BroadcastSigning.VerifyChannelAuth("key", secret, "private-a:b", "12.34", "key:abc"));
 
@@ -260,6 +266,277 @@ public sealed class BroadcastSecurityAndHubTests
             Assert.Equal(HttpStatusCode.TooManyRequests, throttled.StatusCode);
 
         await app.StopAsync(Token);
+    }
+
+    [Fact]
+    public async Task WebSocketHubSurvivesBackplanePublishFailureAndFansOutPresenceEvents()
+    {
+        var failingBackplane = new FailingPublishBackplane();
+        var options = new WebSocketBroadcastOptions { Key = "app-key", Secret = new("app-secret") };
+        var hub = new BroadcastWebSocketHub(options, failingBackplane);
+        await using var hubLifetime = hub.ConfigureAwait(false);
+
+        var connectedSocketId = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pongReceived = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var subscribedPrivate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var subscribedPresence = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var socket = new InteractiveWebSocket(text =>
+        {
+            using var doc = JsonDocument.Parse(text);
+            var ev = doc.RootElement.GetProperty("event").GetString();
+            if (ev == "pusher:connection_established")
+            {
+                using var inner = JsonDocument.Parse(doc.RootElement.GetProperty("data").GetString()!);
+                connectedSocketId.TrySetResult(inner.RootElement.GetProperty("socket_id").GetString()!);
+            }
+            else if (ev == "pusher_internal:subscription_succeeded")
+            {
+                var ch = doc.RootElement.GetProperty("channel").GetString();
+                if (ch == "private-room.1")
+                    subscribedPrivate.TrySetResult();
+                else if (ch == "presence-room.1")
+                    subscribedPresence.TrySetResult();
+            }
+            else if (ev == "pusher:pong")
+            {
+                pongReceived.TrySetResult();
+            }
+            return Task.CompletedTask;
+        });
+
+        try
+        {
+            var connTask = hub.HandleConnectionAsync(socket, "app-key", Token);
+            var socketId = await connectedSocketId.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+
+            // Subscribe to private channel and send whisper while backplane publish throws; connection must stay alive.
+            var privAuth = BroadcastSigning.Authorize("app-key", new("app-secret"), "private-room.1", socketId);
+            socket.EnqueueIncoming(JsonSerializer.Serialize(new { @event = "pusher:subscribe", data = new { channel = "private-room.1", auth = privAuth.Auth } }));
+            await subscribedPrivate.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+
+            socket.EnqueueIncoming(JsonSerializer.Serialize(new { @event = "client-typing", channel = "private-room.1", data = new { typing = true } }));
+            socket.EnqueueIncoming(JsonSerializer.Serialize(new { @event = "pusher:ping", data = new { } }));
+            await pongReceived.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            Assert.Equal(1, hub.ConnectedCount);
+            Assert.True(failingBackplane.PublishAttempts >= 1);
+
+            // Enable publishing and verify presence member_added & member_removed fan out to backplane.
+            failingBackplane.ShouldFailPublish = false;
+            var presAuth = BroadcastSigning.Authorize("app-key", new("app-secret"), "presence-room.1", socketId, new { user_id = "u1", user_info = new { name = "Alice" } });
+            socket.EnqueueIncoming(JsonSerializer.Serialize(new
+            {
+                @event = "pusher:subscribe",
+                data = new { channel = "presence-room.1", auth = presAuth.Auth, channel_data = presAuth.ChannelData },
+            }));
+            await subscribedPresence.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            var addedMsg = await failingBackplane.MemberAddedPublished.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            Assert.Contains("presence-room.1", addedMsg.Channels);
+
+            socket.AbortWithWebSocketException();
+            await connTask.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            var removedMsg = await failingBackplane.MemberRemovedPublished.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            Assert.Contains("presence-room.1", removedMsg.Channels);
+        }
+        finally
+        {
+            socket.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task WebSocketHubEnforcesMaxChannelsAndIdlePingTimeoutDeterministically()
+    {
+        var clock = new Clock();
+        clock.Freeze(new DateTimeOffset(2026, 12, 20, 12, 0, 0, TimeSpan.Zero));
+        var options = new WebSocketBroadcastOptions
+        {
+            Key = "app-key",
+            Secret = new("app-secret"),
+            MaxChannelsPerConnection = 2,
+            ActivityTimeout = TimeSpan.FromSeconds(30),
+            PingInterval = TimeSpan.FromSeconds(10),
+        };
+        var hub = new BroadcastWebSocketHub(options, backplane: null, timeProvider: clock);
+        await using var hubLifetime = hub.ConfigureAwait(false);
+
+        // 1. Max channels per connection: 2 succeed, 3rd returns 4301, re-subscribe to existing channel succeeds.
+        var established = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var subCount = 0;
+        var limitError = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var serverPing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var idleError = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var silentSocket = new InteractiveWebSocket(text =>
+        {
+            using var doc = JsonDocument.Parse(text);
+            var ev = doc.RootElement.GetProperty("event").GetString();
+            if (ev == "pusher:connection_established")
+                established.TrySetResult();
+            else if (ev == "pusher_internal:subscription_succeeded")
+                Interlocked.Increment(ref subCount);
+            else if (ev == "pusher:ping")
+                serverPing.TrySetResult();
+            else if (ev == "pusher:error")
+            {
+                var data = doc.RootElement.GetProperty("data").GetString() ?? "";
+                if (data.Contains("4301", StringComparison.Ordinal))
+                    limitError.TrySetResult(data);
+                else if (data.Contains("4201", StringComparison.Ordinal))
+                    idleError.TrySetResult(data);
+            }
+            return Task.CompletedTask;
+        });
+
+        try
+        {
+            var connTask = hub.HandleConnectionAsync(silentSocket, "app-key", Token);
+            await established.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+
+            silentSocket.EnqueueIncoming(SubscribeMessage("chan-1"));
+            silentSocket.EnqueueIncoming(SubscribeMessage("chan-2"));
+            silentSocket.EnqueueIncoming(SubscribeMessage("chan-3"));
+            var limitMsg = await limitError.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            Assert.Contains("4301", limitMsg, StringComparison.Ordinal);
+            Assert.Equal(2, Volatile.Read(ref subCount));
+
+            // Advance clock past ActivityTimeout -> server sends pusher:ping.
+            clock.Advance(TimeSpan.FromSeconds(30));
+            await serverPing.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+
+            // Client remains silent past PingInterval -> server sends 4201 and disconnects.
+            clock.Advance(TimeSpan.FromSeconds(10));
+            var timeoutMsg = await idleError.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            Assert.Contains("4201", timeoutMsg, StringComparison.Ordinal);
+            await connTask.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            Assert.Equal(0, hub.ConnectedCount);
+        }
+        finally
+        {
+            silentSocket.Dispose();
+        }
+
+        // 2. Client responding with pusher:pong stays connected past ActivityTimeout + PingInterval.
+        var activeEstablished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var activePing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var activePong = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var activeSocket = new InteractiveWebSocket(text =>
+        {
+            using var doc = JsonDocument.Parse(text);
+            var ev = doc.RootElement.GetProperty("event").GetString();
+            if (ev == "pusher:connection_established")
+                activeEstablished.TrySetResult();
+            else if (ev == "pusher:ping")
+                activePing.TrySetResult();
+            else if (ev == "pusher:pong")
+                activePong.TrySetResult();
+            return Task.CompletedTask;
+        });
+
+        try
+        {
+            var activeConn = hub.HandleConnectionAsync(activeSocket, "app-key", Token);
+            await activeEstablished.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+
+            clock.Advance(TimeSpan.FromSeconds(30));
+            await activePing.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+
+            activeSocket.EnqueueIncoming(JsonSerializer.Serialize(new { @event = "pusher:pong", data = new { } }));
+            activeSocket.EnqueueIncoming(JsonSerializer.Serialize(new { @event = "pusher:ping", data = new { } }));
+            await activePong.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+
+            clock.Advance(TimeSpan.FromSeconds(10));
+            Assert.Equal(1, hub.ConnectedCount);
+            Assert.False(activeConn.IsCompleted);
+
+            activeSocket.AbortWithWebSocketException();
+            await activeConn.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            Assert.Equal(0, hub.ConnectedCount);
+        }
+        finally
+        {
+            activeSocket.Dispose();
+        }
+    }
+
+    private sealed class FailingPublishBackplane : IBroadcastBackplane
+    {
+        public bool ShouldFailPublish { get; set; } = true;
+        public int PublishAttempts { get; private set; }
+        public TaskCompletionSource<BroadcastBackplaneMessage> MemberAddedPublished { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<BroadcastBackplaneMessage> MemberRemovedPublished { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task PublishAsync(BroadcastBackplaneMessage message, CancellationToken cancellationToken = default)
+        {
+            PublishAttempts++;
+            if (ShouldFailPublish)
+                throw new InvalidOperationException("Backplane publish failed.");
+            if (message.EventName == "pusher_internal:member_added")
+                MemberAddedPublished.TrySetResult(message);
+            else if (message.EventName == "pusher_internal:member_removed")
+                MemberRemovedPublished.TrySetResult(message);
+            return Task.CompletedTask;
+        }
+
+        public Task<IAsyncDisposable> SubscribeAsync(Func<BroadcastBackplaneMessage, Task> handler, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IAsyncDisposable>(new NoopDisposable());
+
+        private sealed class NoopDisposable : IAsyncDisposable
+        {
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        }
+    }
+
+    private sealed class InteractiveWebSocket(Func<string, Task> onSend) : WebSocket
+    {
+        private readonly System.Threading.Channels.Channel<string?> incoming = System.Threading.Channels.Channel.CreateUnbounded<string?>();
+        private WebSocketState state = WebSocketState.Open;
+
+        public override WebSocketCloseStatus? CloseStatus => null;
+        public override string? CloseStatusDescription => null;
+        public override WebSocketState State => state;
+        public override string? SubProtocol => null;
+
+        public void EnqueueIncoming(string message) => incoming.Writer.TryWrite(message);
+
+        public void AbortWithWebSocketException()
+        {
+            state = WebSocketState.Aborted;
+            incoming.Writer.TryWrite(null);
+        }
+
+        public override void Abort() => AbortWithWebSocketException();
+
+        public override Task CloseAsync(WebSocketCloseStatus closeStatus, string? statusDescription, CancellationToken cancellationToken)
+        {
+            state = WebSocketState.Closed;
+            incoming.Writer.TryComplete();
+            return Task.CompletedTask;
+        }
+
+        public override Task CloseOutputAsync(WebSocketCloseStatus closeStatus, string? statusDescription, CancellationToken cancellationToken)
+        {
+            state = WebSocketState.CloseSent;
+            return Task.CompletedTask;
+        }
+
+        public override void Dispose() => incoming.Writer.TryComplete();
+
+        public override async Task<WebSocketReceiveResult> ReceiveAsync(ArraySegment<byte> buffer, CancellationToken cancellationToken)
+        {
+            var next = await incoming.Reader.ReadAsync(cancellationToken).ConfigureAwait(false);
+            if (next is null)
+                throw new WebSocketException(WebSocketError.ConnectionClosedPrematurely, "Aborted.");
+            var bytes = Encoding.UTF8.GetBytes(next);
+            bytes.CopyTo(buffer.AsSpan());
+            return new WebSocketReceiveResult(bytes.Length, WebSocketMessageType.Text, endOfMessage: true);
+        }
+
+        public override Task SendAsync(ArraySegment<byte> buffer, WebSocketMessageType messageType, bool endOfMessage, CancellationToken cancellationToken)
+        {
+            var text = Encoding.UTF8.GetString(buffer.Array!, buffer.Offset, buffer.Count);
+            return onSend(text);
+        }
     }
 
     private static string SubscribeMessage(string channel) =>

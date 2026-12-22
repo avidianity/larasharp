@@ -109,6 +109,26 @@ public sealed class BroadcastManagerAndEventsTests
         Assert.True(presenceAuth.Authorized);
         Assert.Contains("\"user_id\":\"user-7\"", presenceAuth.ChannelData, StringComparison.Ordinal);
 
+        // Claims take precedence over arbitrary id fields returned by presence authorizers; fallback works when claims lack ID.
+        manager.RegisterChannel("spoof.{room}", (_, _, _) => Task.FromResult<object?>(new Dictionary<string, object?>
+        {
+            ["id"] = "shared-constant-id",
+            ["name"] = "Grace",
+        }));
+        var claimPrecedence = await manager.AuthorizeAsync(user, "presence-spoof.1", "1.1", Token);
+        Assert.True(claimPrecedence.Authorized);
+        Assert.Contains("\"user_id\":\"user-7\"", claimPrecedence.ChannelData, StringComparison.Ordinal);
+
+        var subUser = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "sub-99")], "Test"));
+        var subPrecedence = await manager.AuthorizeAsync(subUser, "presence-spoof.1", "1.1", Token);
+        Assert.True(subPrecedence.Authorized);
+        Assert.Contains("\"user_id\":\"sub-99\"", subPrecedence.ChannelData, StringComparison.Ordinal);
+
+        var claimlessUser = new ClaimsPrincipal(new ClaimsIdentity([], "Test"));
+        var fallbackId = await manager.AuthorizeAsync(claimlessUser, "presence-spoof.1", "1.1", Token);
+        Assert.True(fallbackId.Authorized);
+        Assert.Contains("\"user_id\":\"shared-constant-id\"", fallbackId.ChannelData, StringComparison.Ordinal);
+
         var namelessUser = new ClaimsPrincipal(new ClaimsIdentity([], "Test"));
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             manager.AuthorizeAsync(namelessUser, "presence-chat.general", "1.1", Token));

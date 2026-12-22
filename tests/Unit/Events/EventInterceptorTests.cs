@@ -34,7 +34,25 @@ public sealed class EventInterceptorTests
         var diDispatcher = new EventDispatcher(queue);
         diDispatcher.Listen<SampleSignal>(signal => log.Add("listener:" + signal.Name));
         await diDispatcher.DispatchAsync(new SampleSignal("one"), Token);
-        Assert.Equal(["listener:one", "di:one"], log);
+        Assert.Equal(["di:one", "listener:one"], log);
+
+        // Interceptor runs before listeners even when a listener throws or stops propagation.
+        log.Clear();
+        var throwingDispatcher = new EventDispatcher(queue, [new RecordingInterceptor("broadcast", log)]);
+        throwingDispatcher.Listen<SampleSignal>(_ => throw new InvalidOperationException("listener failed"));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            throwingDispatcher.DispatchAsync(new SampleSignal("boom"), Token));
+        Assert.Equal(["broadcast:boom"], log);
+
+        log.Clear();
+        var stoppingDispatcher = new EventDispatcher(queue, [new RecordingInterceptor("broadcast", log)]);
+        stoppingDispatcher.Listen<StoppableSignal>(signal =>
+        {
+            log.Add("listener:stop");
+            signal.IsPropagationStopped = true;
+        });
+        await stoppingDispatcher.DispatchAsync(new StoppableSignal("stopped"), Token);
+        Assert.Equal(["broadcast:stopped", "listener:stop"], log);
 
         log.Clear();
         var explicitDispatcher = new EventDispatcher(queue, [

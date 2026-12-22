@@ -121,6 +121,50 @@ public sealed class RedisBroadcastingTests
         Assert.Contains(redis.Published, item => item.Channel == "mgr:" + RedisBroadcastBackplane.DefaultChannel);
     }
 
+    [Fact]
+    public async Task RedisBackplaneRecoversAfterInitialConnectionFactoryFailureAndHubRetriesStartBackplane()
+    {
+        var redis = new FakeRedisConnection();
+        var attempts = 0;
+        var flakyManager = new FlakyRedisManager(() =>
+        {
+            if (Interlocked.Increment(ref attempts) == 1)
+                throw new InvalidOperationException("Redis temporarily unavailable.");
+            return redis;
+        });
+        await using var flakyManagerLifetime = flakyManager.ConfigureAwait(false);
+
+        var services = new ServiceCollection();
+        services.AddSingleton<IRedisManager>(flakyManager);
+        new RedisBroadcastingServiceProvider().Register(services);
+        await using var provider = services.BuildServiceProvider();
+
+        var backplane = provider.GetRequiredService<IBroadcastBackplane>();
+        var hub = new BroadcastWebSocketHub(new WebSocketBroadcastOptions(), backplane);
+        await using var hubLifetime = hub.ConfigureAwait(false);
+
+        // First StartBackplaneAsync fails transiently; must not throw and must not permanently cache the factory exception.
+        await hub.StartBackplaneAsync(Token);
+        Assert.Equal(1, Volatile.Read(ref attempts));
+
+        // Second attempt retries factory, succeeds, subscribes, and publishes cleanly.
+        await hub.StartBackplaneAsync(Token);
+        Assert.Equal(2, Volatile.Read(ref attempts));
+
+        await hub.BroadcastAsync(["news"], "Recovered", "{\"ok\":true}", null, Token);
+        Assert.Contains(redis.Published, item => item.Channel == RedisBroadcastBackplane.DefaultChannel
+            && item.Message.Contains("Recovered", StringComparison.Ordinal));
+    }
+
+    private sealed class FlakyRedisManager(Func<IRedisConnection> factory) : IRedisManager
+    {
+        public void AddConnection(RedisConnectionOptions options) => throw new NotSupportedException();
+        public IRedisConnection Connection(string? name = null) => factory();
+        public IReadOnlyDictionary<string, IRedisConnection> Connections() => new Dictionary<string, IRedisConnection>();
+        public ValueTask PurgeAsync(string? name = null) => ValueTask.CompletedTask;
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
     private sealed class FakeRedisManager(IRedisConnection connection) : IRedisManager
     {
         public void AddConnection(RedisConnectionOptions options) => throw new NotSupportedException();

@@ -14,17 +14,17 @@ public static partial class BroadcastSigning
     private const int MasterKeyBytes = 32;
     private const int NonceBytes = 12;
     private const int TagBytes = 16;
+    public const int MaxChannelNameLength = 164;
 
     /// <summary>Returns true when <paramref name="socketId"/> matches the Pusher <c>^\d+\.\d+$</c> socket identifier format.</summary>
     public static bool IsValidSocketId(string? socketId) =>
         !string.IsNullOrEmpty(socketId) && SocketIdPattern().IsMatch(socketId);
 
-    /// <summary>Returns true when <paramref name="channelName"/> is non-empty and free of colons and control characters.</summary>
+    /// <summary>Returns true when <paramref name="channelName"/> is 1-164 characters matching the Pusher channel name pattern.</summary>
     public static bool IsValidChannelName(string? channelName) =>
-        !string.IsNullOrWhiteSpace(channelName)
-        && !channelName.Contains(':', StringComparison.Ordinal)
-        && !channelName.AsSpan().ContainsAnyInRange('\0', '\u001F')
-        && !channelName.Contains('\u007F', StringComparison.Ordinal);
+        !string.IsNullOrEmpty(channelName)
+        && channelName.Length <= MaxChannelNameLength
+        && ChannelNamePattern().IsMatch(channelName);
 
     /// <summary>Signs a channel subscription authorization response.</summary>
     public static BroadcastAuthResult Authorize(
@@ -212,7 +212,7 @@ public static partial class BroadcastSigning
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(channelName);
         if (!IsValidChannelName(channelName))
-            throw new ArgumentException("Channel name must not contain colons or control characters.", nameof(channelName));
+            throw new ArgumentException("Channel name must be at most 164 characters and contain only letters, digits, or _-=@,.;.", nameof(channelName));
     }
 
     private static void ValidateSocketId(string socketId)
@@ -268,4 +268,7 @@ public static partial class BroadcastSigning
 
     [GeneratedRegex(@"\A[0-9]+\.[0-9]+\z", RegexOptions.CultureInvariant)]
     private static partial Regex SocketIdPattern();
+
+    [GeneratedRegex(@"\A[A-Za-z0-9_\-=@,.;]{1,164}\z", RegexOptions.CultureInvariant)]
+    private static partial Regex ChannelNamePattern();
 }

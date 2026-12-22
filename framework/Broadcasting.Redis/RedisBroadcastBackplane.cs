@@ -24,7 +24,7 @@ public sealed class RedisBroadcastBackplane : IBroadcastBackplane
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
         ArgumentNullException.ThrowIfNull(prefix);
-        redis = new Lazy<IRedisConnection>(connectionFactory);
+        redis = new Lazy<IRedisConnection>(connectionFactory, LazyThreadSafetyMode.PublicationOnly);
         channelName = prefix + DefaultChannel;
     }
 

@@ -51,8 +51,18 @@ internal static class ScheduleObservability
         NotifyAsync(queue, job, tick, (observer, token) =>
             observer.OnTaskFailedAsync(new ScheduledTaskFailedEvent(job.Name, job.DisplayExpression, tick, runtime, exception), token), cancellationToken);
 
+    internal const int MaxCatchUpMinutes = 60;
+
     public static DateTimeOffset FloorMinute(DateTimeOffset time) =>
         new(time.Year, time.Month, time.Day, time.Hour, time.Minute, 0, TimeSpan.Zero);
+
+    public static DateTimeOffset ResolveWorkMinute(DateTimeOffset currentMinute, DateTimeOffset? nextMinute)
+    {
+        if (nextMinute is null || currentMinute <= nextMinute.Value)
+            return currentMinute;
+        var earliest = currentMinute.AddMinutes(-MaxCatchUpMinutes);
+        return nextMinute.Value < earliest ? earliest : nextMinute.Value;
+    }
 
     public static DateTimeOffset FloorSecond(DateTimeOffset time) =>
         new(time.Year, time.Month, time.Day, time.Hour, time.Minute, time.Second, TimeSpan.Zero);

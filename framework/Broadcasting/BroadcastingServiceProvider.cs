@@ -25,7 +25,9 @@ public sealed class BroadcastingServiceProvider(Action<IBroadcastChannelRegistry
         services.TryAddSingleton<IBroadcastChannelRegistry, BroadcastChannelRegistry>();
         services.TryAddSingleton(provider => new BroadcastWebSocketHub(
             provider.GetRequiredService<ApplicationOptions>().Broadcast.WebSocket,
-            provider.GetService<IBroadcastBackplane>()));
+            provider.GetService<IBroadcastBackplane>(),
+            provider.GetService<TimeProvider>(),
+            provider.GetService<ILogger<BroadcastWebSocketHub>>()));
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, BroadcastBackplaneHostedService>());
 
         RegisterHttpClient(services);

@@ -12,4 +12,5 @@ public sealed record WebSocketBroadcastOptions
     public TimeSpan PingInterval { get; init; } = TimeSpan.FromSeconds(30);
     public TimeSpan ActivityTimeout { get; init; } = TimeSpan.FromSeconds(120);
     public int MaxMessageBytes { get; init; } = 65_536;
+    public int MaxChannelsPerConnection { get; init; } = 100;
 }

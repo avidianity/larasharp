@@ -41,6 +41,30 @@ public sealed class EventDeferralTests
     });
 
     [Fact]
+    public Task BackgroundWorkDispatchedAfterDeferralCompletesDispatchesImmediately() => Harness.RunAsync(Harness.Memory, async harness =>
+    {
+        var events = Dispatcher(harness);
+        var releaseBackground = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task? backgroundTask = null;
+
+        await events.DeferAsync(async () =>
+        {
+            await events.DispatchAsync(new OrderShipped(1), Token).ConfigureAwait(true);
+            backgroundTask = Task.Run(async () =>
+            {
+                await releaseBackground.Task.WaitAsync(Token).ConfigureAwait(false);
+                await events.DispatchAsync(new Ticket(2), Token).ConfigureAwait(false);
+            }, Token);
+        }, Token).ConfigureAwait(true);
+
+        Assert.Equal(["audit:1"], harness.Journal.Entries);
+
+        releaseBackground.SetResult();
+        await backgroundTask!.WaitAsync(TimeSpan.FromSeconds(2), Token).ConfigureAwait(true);
+        Assert.Equal(["audit:1", "inline:2"], harness.Journal.Entries);
+    });
+
+    [Fact]
     public Task DiscardsDeferredEventsOnFailureAndSupportsNestingAndInterfaces() => Harness.RunAsync(Harness.Memory, async harness =>
     {
         var events = Dispatcher(harness);

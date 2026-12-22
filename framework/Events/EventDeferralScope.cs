@@ -9,10 +9,7 @@ internal sealed class EventDeferralScope
         var concrete = value.GetType();
         if (concrete.IsDefined(typeof(InlineEventAttribute), true))
             return false;
-        if (current.Value?.Match(concrete) is not { } scope)
-            return false;
-        scope.Add(value);
-        return true;
+        return current.Value?.TryCapture(concrete, value) ?? false;
     }
 
     public Task DeferAsync(Func<Task> work, Func<object, CancellationToken, Task> dispatch, Type[] events, CancellationToken cancellationToken)
@@ -41,8 +38,9 @@ internal sealed class EventDeferralScope
         try
         {
             var result = await work().ConfigureAwait(false);
+            var pendingEvents = scope.CompleteAndSnapshot();
             current.Value = previous;
-            foreach (var pending in scope.Snapshot())
+            foreach (var pending in pendingEvents)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 await dispatch(pending, cancellationToken).ConfigureAwait(false);
@@ -51,6 +49,7 @@ internal sealed class EventDeferralScope
         }
         finally
         {
+            scope.Complete();
             current.Value = previous;
         }
     }
@@ -59,23 +58,42 @@ internal sealed class EventDeferralScope
     {
         private readonly Lock gate = new();
         private readonly List<object> events = [];
+        private bool completed;
 
-        public Deferral? Match(Type concrete) =>
-            Captures(concrete) ? this : parent?.Match(concrete);
+        public bool TryCapture(Type concrete, object value)
+        {
+            if (Captures(concrete) && TryAdd(value))
+                return true;
+            return parent?.TryCapture(concrete, value) ?? false;
+        }
 
         private bool Captures(Type concrete) =>
             filter.Length == 0 || filter.Any(type => type.IsAssignableFrom(concrete));
 
-        public void Add(object value)
+        private bool TryAdd(object value)
         {
             lock (gate)
+            {
+                if (completed)
+                    return false;
                 events.Add(value);
+                return true;
+            }
         }
 
-        public object[] Snapshot()
+        public object[] CompleteAndSnapshot()
         {
             lock (gate)
+            {
+                completed = true;
                 return [.. events];
+            }
+        }
+
+        public void Complete()
+        {
+            lock (gate)
+                completed = true;
         }
     }
 }

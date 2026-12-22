@@ -33,6 +33,96 @@ public sealed class SchedulerWorkTests
     });
 
     [Fact]
+    public Task WorkDoesNotSkipInterveningMinutesWhenSlowTaskCrossesMultipleMinutes() => Harness.RunAsync(Harness.Memory, async harness =>
+    {
+        harness.Time.Freeze(new DateTimeOffset(2026, 12, 20, 2, 0, 0, TimeSpan.Zero));
+        var executed = new List<string>();
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
+
+        var schedule = new Schedule();
+        schedule.Call("slow-0200", _ =>
+        {
+            executed.Add("02:00");
+            harness.Time.Advance(TimeSpan.FromMinutes(5));
+            return Task.CompletedTask;
+        }).DailyAt("02:00");
+        schedule.Call("target-0203", _ =>
+        {
+            executed.Add("02:03");
+            return Task.CompletedTask;
+        }).DailyAt("02:03");
+        schedule.Call("stop-0205", _ =>
+        {
+            executed.Add("02:05");
+            return stop.CancelAsync();
+        }).DailyAt("02:05");
+
+        var scheduler = new Scheduler(schedule, harness.Manager());
+        await scheduler.WorkAsync(stop.Token).WaitAsync(TimeSpan.FromSeconds(2), Token).ConfigureAwait(true);
+
+        Assert.Equal(["02:00", "02:03", "02:05"], executed);
+    });
+
+    [Fact]
+    public Task RunMinuteWithSubMinuteDoesNotBurstAfterSlowMinuteTask() => Harness.RunAsync(Harness.Memory, async harness =>
+    {
+        harness.Time.Freeze(new DateTimeOffset(2026, 12, 20, 0, 0, 0, TimeSpan.Zero));
+        var subTicks = new List<DateTimeOffset>();
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
+
+        var schedule = new Schedule();
+        schedule.Call("slow-minute", _ =>
+        {
+            harness.Time.Advance(TimeSpan.FromSeconds(30));
+            return Task.CompletedTask;
+        }).EveryMinute();
+        schedule.Call("every-second", _ =>
+        {
+            subTicks.Add(harness.Time.GetUtcNow());
+            return stop.CancelAsync();
+        }).EverySecond();
+
+        var scheduler = new Scheduler(schedule, harness.Manager());
+        await scheduler.RunAsync(stop.Token).WaitAsync(TimeSpan.FromSeconds(2), Token).ConfigureAwait(true);
+
+        var onlyTick = Assert.Single(subTicks);
+        Assert.Equal(new DateTimeOffset(2026, 12, 20, 0, 0, 30, TimeSpan.Zero), onlyTick);
+    });
+
+    [Fact]
+    public Task WorkCapsLargeClockJumpsAndSkipsSubMinuteCatchUpForPastMinutes() => Harness.RunAsync(Harness.Memory, async harness =>
+    {
+        harness.Time.Freeze(new DateTimeOffset(2026, 12, 20, 0, 0, 0, TimeSpan.Zero));
+        var minuteRuns = new List<DateTimeOffset>();
+        var subRuns = 0;
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
+
+        var schedule = new Schedule();
+        schedule.Call("jump-minute", _ =>
+        {
+            var now = harness.Time.GetUtcNow();
+            minuteRuns.Add(now);
+            if (minuteRuns.Count == 1)
+                harness.Time.Advance(TimeSpan.FromHours(3));
+            else if (minuteRuns.Count >= 3)
+                return stop.CancelAsync();
+            return Task.CompletedTask;
+        }).EveryMinute();
+        schedule.Call("sub-second", _ =>
+        {
+            subRuns++;
+            return Task.CompletedTask;
+        }).EveryThirtySeconds();
+
+        var scheduler = new Scheduler(schedule, harness.Manager());
+        await scheduler.WorkAsync(stop.Token).WaitAsync(TimeSpan.FromSeconds(2), Token).ConfigureAwait(true);
+
+        Assert.Equal(3, minuteRuns.Count);
+        // Sub-minute task does not run for caught-up past minutes.
+        Assert.Equal(0, subRuns);
+    });
+
+    [Fact]
     public async Task WorkDoesNotDoubleRunWhenDelayWakesSlightlyEarly()
     {
         var clock = new Clock();

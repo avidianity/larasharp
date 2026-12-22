@@ -93,6 +93,7 @@ internal static class BroadcastEnvironmentReader
             PingInterval = ReadSeconds(values, "BROADCAST_WEBSOCKET_PING_INTERVAL", 3600, 30),
             ActivityTimeout = ReadSeconds(values, "BROADCAST_WEBSOCKET_ACTIVITY_TIMEOUT", 86400, 120),
             MaxMessageBytes = values.OptionalNumber("BROADCAST_WEBSOCKET_MAX_MESSAGE_BYTES", 10_485_760) ?? 65_536,
+            MaxChannelsPerConnection = values.OptionalNumber("BROADCAST_WEBSOCKET_MAX_CHANNELS", 10_000) ?? 100,
         };
     }
 

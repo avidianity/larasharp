@@ -8,6 +8,24 @@ internal sealed class RuntimeListeners
     private readonly Lock gate = new();
     private readonly List<(Type EventType, Func<object, CancellationToken, Task> Handler)> typed = [];
     private readonly List<(string Pattern, Func<string, object, CancellationToken, Task> Handler)> wildcards = [];
+    private readonly HashSet<IEventSubscriber> attachedSubscribers = new(ReferenceEqualityComparer.Instance);
+
+    public void AttachSubscribers(IEnumerable<IEventSubscriber> subscribers, EventDispatcher dispatcher)
+    {
+        List<IEventSubscriber>? toAttach = null;
+        lock (gate)
+        {
+            foreach (var subscriber in subscribers)
+            {
+                if (attachedSubscribers.Add(subscriber))
+                    (toAttach ??= []).Add(subscriber);
+            }
+        }
+        if (toAttach is null)
+            return;
+        foreach (var subscriber in toAttach)
+            subscriber.Subscribe(dispatcher);
+    }
 
     public void AddTyped<TEvent>(Func<TEvent, CancellationToken, Task> handler)
         where TEvent : class

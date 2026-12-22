@@ -17,6 +17,8 @@ internal static class BroadcastProtocol
         return Envelope("pusher:connection_established", inner);
     }
 
+    internal static string Ping() => Envelope("pusher:ping", "{}");
+
     internal static string Pong() => Envelope("pusher:pong", "{}");
 
     internal static string Error(string message, int code)
@@ -51,24 +53,18 @@ internal static class BroadcastProtocol
         return Envelope("pusher_internal:subscription_succeeded", inner, channel);
     }
 
-    internal static string MemberAdded(string channel, PresenceMember member)
-    {
-        var inner = JsonSerializer.Serialize(new Dictionary<string, object?>
+    internal static string MemberAddedData(PresenceMember member) =>
+        JsonSerializer.Serialize(new Dictionary<string, object?>
         {
             ["user_id"] = member.UserId,
             ["user_info"] = member.UserInfo,
         }, JsonOptions);
-        return Envelope("pusher_internal:member_added", inner, channel);
-    }
 
-    internal static string MemberRemoved(string channel, string userId)
-    {
-        var inner = JsonSerializer.Serialize(new Dictionary<string, object?>
+    internal static string MemberRemovedData(string userId) =>
+        JsonSerializer.Serialize(new Dictionary<string, object?>
         {
             ["user_id"] = userId,
         }, JsonOptions);
-        return Envelope("pusher_internal:member_removed", inner, channel);
-    }
 
     internal static string ChannelEvent(string channel, string eventName, string dataJson) =>
         Envelope(eventName, dataJson, channel);

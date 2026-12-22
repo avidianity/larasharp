@@ -198,6 +198,11 @@ public sealed class BroadcastManager : IBroadcaster
 
     private static string ExtractUserId(ClaimsPrincipal user, object userInfo)
     {
+        var claimId = user.FindFirstValue(ClaimTypes.NameIdentifier)
+            ?? user.FindFirstValue("sub");
+        if (!string.IsNullOrWhiteSpace(claimId))
+            return claimId;
+
         if (userInfo is IEnumerable<KeyValuePair<string, object?>> entries)
         {
             foreach (var (key, value) in entries)
@@ -211,10 +216,11 @@ public sealed class BroadcastManager : IBroadcaster
             }
         }
 
-        return user.FindFirstValue(ClaimTypes.NameIdentifier)
-            ?? user.FindFirstValue("sub")
-            ?? user.Identity?.Name
-            ?? throw new InvalidOperationException("Presence channel authorization requires a user_id or NameIdentifier claim.");
+        var name = user.Identity?.Name;
+        if (!string.IsNullOrWhiteSpace(name))
+            return name;
+
+        throw new InvalidOperationException("Presence channel authorization requires a NameIdentifier or sub claim.");
     }
 
     private sealed class EmptyServiceProvider : IServiceProvider

@@ -17,7 +17,11 @@ public sealed class EventServiceProvider : IServiceProviderModule
 
         foreach (var listener in registry.Types.Where(type => ListenerTypes.EventsOf(type).Any()))
             services.TryAddScoped(listener);
-        services.AddScoped<EventDispatcher>();
+        services.TryAddSingleton<RuntimeListeners>();
+        services.AddScoped(provider => new EventDispatcher(
+            provider.GetRequiredService<QueueManager>(),
+            provider.GetServices<IEventDispatchInterceptor>(),
+            provider.GetRequiredService<RuntimeListeners>()));
         services.TryAddScoped<IEventDispatcher>(provider => provider.GetRequiredService<EventDispatcher>());
     }
 }
