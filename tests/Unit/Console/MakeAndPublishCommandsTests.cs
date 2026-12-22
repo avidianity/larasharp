@@ -18,17 +18,7 @@ public sealed class MakeAndPublishCommandsTests
     [Fact]
     public async Task MakeGeneratorsCreateMailNotificationPolicyMiddlewareSeederAndTests()
     {
-        using var workspace = new TempWorkspace();
-        workspace.WriteFile("app/DemoApp.App.csproj", """
-            <Project Sdk="Microsoft.NET.Sdk.Web">
-              <PropertyGroup><RootNamespace>DemoApp.App</RootNamespace></PropertyGroup>
-            </Project>
-            """);
-        workspace.WriteFile("tests/DemoApp.Tests.csproj", """
-            <Project Sdk="Microsoft.NET.Sdk">
-              <PropertyGroup><RootNamespace>DemoApp.Tests</RootNamespace></PropertyGroup>
-            </Project>
-            """);
+        using var workspace = CreateGeneratorWorkspace();
         var kernel = Application.Configure().CreateConsole(workspace.Root);
 
         Assert.Equal(0, await RunAsync(kernel, ["make:mail", "Billing", "InvoiceSent"]));
@@ -53,6 +43,103 @@ public sealed class MakeAndPublishCommandsTests
             await File.ReadAllTextAsync(Path.Combine(workspace.Root, "tests/Feature/CheckoutTests.cs"), Token), StringComparison.Ordinal);
         Assert.Contains("namespace DemoApp.Tests.Unit;",
             await File.ReadAllTextAsync(Path.Combine(workspace.Root, "tests/Unit/MoneyTests.cs"), Token), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task MakeGeneratorsStripDuplicateSuffixesAndUnknownOptionsNameFlag()
+    {
+        using var workspace = CreateGeneratorWorkspace();
+        var kernel = Application.Configure().CreateConsole(workspace.Root);
+
+        string[][] commands =
+        [
+            ["make:policy", "OrdersModule", "OrderPolicy"],
+            ["make:mail", "Orders", "OrderReceiptMail"],
+            ["make:notification", "Orders", "OrderShippedNotification"],
+            ["make:middleware", "RequestTimingMiddleware"],
+            ["make:seeder", "OrderSeeder"],
+            ["make:command", "OrdersSummaryCommand"],
+            ["make:provider", "OrdersServiceProvider"],
+            ["make:job", "Orders", "ProcessOrderJob"],
+            ["make:channel", "Orders", "OrderUpdatesChannel"],
+            ["make:controller", "Orders", "CreateOrderController"],
+            ["make:test", "CheckoutTests"],
+            ["make:test", "MoneyTest", "--unit"],
+        ];
+        foreach (var command in commands)
+            Assert.Equal(0, await RunAsync(kernel, command));
+
+        string[] expectedFiles =
+        [
+            "app/Modules/Orders/Policies/OrderPolicy.cs",
+            "app/Modules/Orders/Mail/OrderReceiptMail.cs",
+            "app/Modules/Orders/Notifications/OrderShippedNotification.cs",
+            "app/Http/Middleware/RequestTimingMiddleware.cs",
+            "database/seeders/OrderSeeder.cs",
+            "app/Console/Commands/OrdersSummaryCommand.cs",
+            "app/Providers/OrdersServiceProvider.cs",
+            "app/Modules/Orders/Jobs/ProcessOrderJob.cs",
+            "app/Modules/Orders/Channels/OrderUpdatesChannel.cs",
+            "app/Modules/Orders/Http/Controllers/CreateOrderController.cs",
+            "tests/Feature/CheckoutTests.cs",
+            "tests/Unit/MoneyTests.cs",
+        ];
+        foreach (var path in expectedFiles)
+            Assert.True(File.Exists(Path.Combine(workspace.Root, path)), path);
+
+        using var badOut = new StringWriter(CultureInfo.InvariantCulture);
+        using var badErr = new StringWriter(CultureInfo.InvariantCulture);
+        Assert.Equal(1, await kernel.RunAsync(["make:controller", "Orders", "ReadItem", "--module=Orders"], badOut, badErr, null, Token));
+        Assert.Contains("--module", badErr.ToString(), StringComparison.Ordinal);
+        Assert.Contains("help make:controller", badErr.ToString(), StringComparison.Ordinal);
+    }
+
+    private static TempWorkspace CreateGeneratorWorkspace()
+    {
+        var workspace = new TempWorkspace();
+        workspace.WriteFile("app/DemoApp.App.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <PropertyGroup><RootNamespace>DemoApp.App</RootNamespace></PropertyGroup>
+            </Project>
+            """);
+        workspace.WriteFile("tests/DemoApp.Tests.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><RootNamespace>DemoApp.Tests</RootNamespace></PropertyGroup>
+            </Project>
+            """);
+        return workspace;
+    }
+
+    [Fact]
+    public async Task RouteListPrintsRegisteredRoutesWithFilteringAndJsonOutput()
+    {
+        using var workspace = new TempWorkspace();
+        var emptyKernel = Application.Configure().CreateConsole(workspace.Root);
+        using var emptyOut = new StringWriter(CultureInfo.InvariantCulture);
+        using var emptyErr = new StringWriter(CultureInfo.InvariantCulture);
+        Assert.Equal(0, await emptyKernel.RunAsync(["route:list"], emptyOut, emptyErr, null, Token));
+        Assert.Contains("No routes registered.", emptyOut.ToString(), StringComparison.Ordinal);
+
+        var routedDefinition = ApplicationDefinition.Create(typeof(Application).Assembly)
+            .WithRouting(api: web =>
+            {
+                web.MapGet("/v1/orders", () => Results.Ok());
+                web.MapPost("/v1/orders", () => Results.StatusCode(StatusCodes.Status201Created));
+            });
+        var routedKernel = routedDefinition.CreateConsole(workspace.Root);
+
+        using var listOut = new StringWriter(CultureInfo.InvariantCulture);
+        using var listErr = new StringWriter(CultureInfo.InvariantCulture);
+        Assert.Equal(0, await routedKernel.RunAsync(["route:list", "--method=POST", "--path=orders"], listOut, listErr, null, Token));
+        Assert.Contains("POST", listOut.ToString(), StringComparison.Ordinal);
+        Assert.Contains("/v1/orders", listOut.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("GET", listOut.ToString(), StringComparison.Ordinal);
+
+        using var jsonOut = new StringWriter(CultureInfo.InvariantCulture);
+        using var jsonErr = new StringWriter(CultureInfo.InvariantCulture);
+        Assert.Equal(0, await routedKernel.RunAsync(["route:list", "--json"], jsonOut, jsonErr, null, Token));
+        Assert.Contains("\"method\":\"GET\"", jsonOut.ToString(), StringComparison.Ordinal);
+        Assert.Contains("\"method\":\"POST\"", jsonOut.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]

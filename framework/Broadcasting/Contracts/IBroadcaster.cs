@@ -14,6 +14,17 @@ public interface IBroadcaster
         string? connection = null,
         CancellationToken cancellationToken = default);
 
+    /// <summary>Broadcasts a raw event payload while retaining the originating CLR event type name.</summary>
+    Task BroadcastAsync(
+        IReadOnlyList<string> channels,
+        string eventName,
+        IReadOnlyDictionary<string, object?> payload,
+        string? socketId,
+        string? connection,
+        string? eventTypeName,
+        CancellationToken cancellationToken = default) =>
+        BroadcastAsync(channels, eventName, payload, socketId, connection, cancellationToken);
+
     /// <summary>Broadcasts an <see cref="IShouldBroadcast"/> event using its channels, event name, and payload.</summary>
     Task BroadcastEventAsync(
         IShouldBroadcast broadcastEvent,

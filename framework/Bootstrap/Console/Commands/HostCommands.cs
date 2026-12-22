@@ -32,6 +32,15 @@ internal sealed class HostCommands(ApplicationDefinition definition, string root
         return RunContract(command, output);
     }
 
+    internal Task RouteList(Arguments arguments, TextWriter output) =>
+        RouteListRenderer.WriteAsync(
+            definition,
+            arguments.Get("method"),
+            arguments.Get("path"),
+            arguments.Has("json"),
+            output,
+            CancellationToken.None);
+
     private string Snapshot(string? file) => ResolvePath(file ?? ContractConsole.SnapshotPath);
 
     private string ResolvePath(string path)

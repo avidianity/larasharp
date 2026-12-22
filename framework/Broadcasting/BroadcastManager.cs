@@ -57,7 +57,18 @@ public sealed class BroadcastManager : IBroadcaster
         string? socketId = null,
         string? connection = null,
         CancellationToken cancellationToken = default) =>
-        BroadcastCoreAsync(channels, eventName, payload, socketId, connection, eventType: null, cancellationToken);
+        BroadcastCoreAsync(channels, eventName, payload, socketId, connection, eventType: null, eventTypeName: null, cancellationToken);
+
+    /// <inheritdoc />
+    public Task BroadcastAsync(
+        IReadOnlyList<string> channels,
+        string eventName,
+        IReadOnlyDictionary<string, object?> payload,
+        string? socketId,
+        string? connection,
+        string? eventTypeName,
+        CancellationToken cancellationToken = default) =>
+        BroadcastCoreAsync(channels, eventName, payload, socketId, connection, eventType: null, eventTypeName, cancellationToken);
 
     /// <inheritdoc />
     public Task BroadcastEventAsync(
@@ -68,7 +79,8 @@ public sealed class BroadcastManager : IBroadcaster
         ArgumentNullException.ThrowIfNull(broadcastEvent);
         if (!BroadcastPayloadBuilder.TryBuildEnvelope(broadcastEvent, GetCurrentSocketId, socketId, out var envelope))
             return Task.CompletedTask;
-        return BroadcastCoreAsync(envelope.Channels, envelope.EventName, envelope.Payload, envelope.SocketId, envelope.Connection, broadcastEvent.GetType(), cancellationToken);
+        var type = broadcastEvent.GetType();
+        return BroadcastCoreAsync(envelope.Channels, envelope.EventName, envelope.Payload, envelope.SocketId, envelope.Connection, type, type.FullName, cancellationToken);
     }
 
     private async Task BroadcastCoreAsync(
@@ -78,6 +90,7 @@ public sealed class BroadcastManager : IBroadcaster
         string? socketId,
         string? connection,
         Type? eventType,
+        string? eventTypeName,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(channels);
@@ -92,7 +105,7 @@ public sealed class BroadcastManager : IBroadcaster
         try
         {
             if (driver is ArrayBroadcastDriver arrayDriver)
-                await arrayDriver.BroadcastAsync(channels, eventName, payload, socketId, eventType, cancellationToken).ConfigureAwait(false);
+                await arrayDriver.BroadcastAsync(channels, eventName, payload, socketId, eventType, eventTypeName, cancellationToken).ConfigureAwait(false);
             else
                 await driver.BroadcastAsync(channels, eventName, payload, socketId, cancellationToken).ConfigureAwait(false);
             BroadcastingTelemetry.RecordSuccess(driver.Name, eventName, Stopwatch.GetElapsedTime(start).TotalMilliseconds);

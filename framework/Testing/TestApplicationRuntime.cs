@@ -1,13 +1,16 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Text;
+using Larasharp.Framework.Authentication;
 using Larasharp.Framework.Broadcasting;
 using Larasharp.Framework.Cache;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Context;
+using Larasharp.Framework.Encryption;
 using Larasharp.Framework.Events;
 using Larasharp.Framework.Filesystem;
 using Larasharp.Framework.Foundation;
+using Larasharp.Framework.Hashing;
 using Larasharp.Framework.Http;
 using Larasharp.Framework.Http.Bootstrap;
 using Larasharp.Framework.Http.Contracts;
@@ -142,13 +145,17 @@ internal static class TestApplicationRuntime
     {
         services.AddSingleton(builder.Clock);
         services.AddSingleton<TimeProvider>(builder.Clock);
-        services.TryAddSingleton(new JobRegistry());
+        var jobs = new JobRegistry();
+        jobs.Add(typeof(QueuedListenerJob), typeof(SendEmailJob), typeof(SendNotificationJob), typeof(BroadcastEventJob));
+        services.TryAddSingleton(jobs);
         services.TryAddSingleton(MessageCatalog.Load(rootPath));
         services.TryAddSingleton<Func<IServiceProvider, Func<Task>, Task>>(static (_, run) => run());
 
         new FoundationServiceProvider().Register(services);
         new ConfigurationServiceProvider(options).Register(services);
         new ContextServiceProvider().Register(services);
+        new EncryptionServiceProvider().Register(services);
+        new HashingServiceProvider().Register(services);
         new CacheServiceProvider().Register(services);
         new FilesystemServiceProvider().Register(services);
         new QueueServiceProvider().Register(services);
@@ -157,6 +164,8 @@ internal static class TestApplicationRuntime
         new EventServiceProvider().Register(services);
         new BroadcastingServiceProvider().Register(services);
         new ProcessServiceProvider().Register(services);
+        new AuthenticationServiceProvider().Register(services);
+        new JwtAuthenticationServiceProvider().Register(services);
         new HttpServiceProvider(builder.HttpOptionsConfigurer).Register(services);
 
         if (includeHttpHost)

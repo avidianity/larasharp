@@ -96,8 +96,30 @@ internal sealed class EnvironmentValues(IDictionary<string, string> data)
 
     internal HashingOptions ReadHashing() => HashingEnvironmentReader.Read(this);
 
+    private static readonly string[] JwtDisplayKeys =
+    [
+        "JWT_ALGORITHM",
+        "JWT_SECRET",
+        "JWT_PREVIOUS_SECRETS",
+        "JWT_PRIVATE_KEY",
+        "JWT_PUBLIC_KEY",
+        "JWT_KEY_ID",
+        "JWT_ISSUER",
+        "JWT_AUDIENCE",
+        "JWT_TTL_MINUTES",
+        "JWT_REFRESH_TTL_MINUTES",
+        "JWT_LEEWAY_SECONDS",
+        "JWT_COOKIE_NAME",
+    ];
+
     internal AuthOptions ReadAuth()
     {
+        foreach (var key in JwtDisplayKeys)
+        {
+            if (Has(key))
+                _ = Get(key);
+        }
+
         if (Has("AUTH_GUARD"))
         {
             var guard = Get("AUTH_GUARD");

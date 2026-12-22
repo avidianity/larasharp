@@ -128,7 +128,7 @@ internal sealed class Command
             return longOption;
         if (key.Length == 2 && key[0] == '-' && shortcuts.TryGetValue(key[1..], out var shortOption))
             return shortOption;
-        throw new InvalidDataException(CommandRegistry.Message("option"));
+        throw new InvalidDataException($"{CommandRegistry.Message("option")}: {key}. Run 'help {Name}' for usage.");
     }
 
     private static (string Value, int NextIndex) ReadOptionValue(

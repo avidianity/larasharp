@@ -21,6 +21,9 @@ public sealed class BroadcastEventJob : Job
     /// <summary>Gets the optional broadcast driver connection name.</summary>
     public string? BroadcastConnection { get; init; }
 
+    /// <summary>Gets the optional CLR full name of the originating broadcast event type.</summary>
+    public string? EventTypeName { get; init; }
+
     /// <inheritdoc />
     public override Task HandleAsync(JobContext context, CancellationToken cancellationToken)
     {
@@ -28,7 +31,7 @@ public sealed class BroadcastEventJob : Job
         var broadcaster = context.Services?.GetService<IBroadcaster>()
             ?? throw new InvalidOperationException("Broadcasting a queued event requires IBroadcaster to be registered.");
         var payload = BroadcastPayloadBuilder.DeserializePayload(PayloadJson);
-        return broadcaster.BroadcastAsync(Channels, EventName, payload, SocketId, BroadcastConnection, cancellationToken);
+        return broadcaster.BroadcastAsync(Channels, EventName, payload, SocketId, BroadcastConnection, EventTypeName, cancellationToken);
     }
 
     internal static BroadcastEventJob Create(
@@ -36,12 +39,14 @@ public sealed class BroadcastEventJob : Job
         string eventName,
         IReadOnlyDictionary<string, object?> payload,
         string? socketId,
-        string? connection) => new()
+        string? connection,
+        string? eventTypeName = null) => new()
     {
         Channels = [.. channels],
         EventName = eventName,
         PayloadJson = BroadcastPayloadBuilder.SerializePayload(payload),
         SocketId = socketId,
         BroadcastConnection = connection,
+        EventTypeName = eventTypeName,
     };
 }

@@ -107,6 +107,25 @@ public sealed class AuthComponentsTests
         var actor = PrincipalFactory.ToAccessActor(principal);
         Assert.IsType<Actor>(actor);
         Assert.Equal("u-1", actor.Name);
+        Assert.False(GuestActor.Instance.IsInRole("admin"));
+        Assert.Null(GuestActor.Instance.FindClaim("email"));
+        Assert.Empty(GuestActor.Instance.Roles);
+        Assert.Empty(GuestActor.Instance.Claims);
+
+        var adminPrincipal = new ClaimsPrincipal(new ClaimsIdentity(
+        [
+            new Claim(ClaimTypes.NameIdentifier, "u-admin"),
+            new Claim(ClaimTypes.Role, "admin"),
+            new Claim("role", "auditor"),
+            new Claim("email", "admin@example.test"),
+        ], "jwt"));
+        var adminActor = PrincipalFactory.ToAccessActor(adminPrincipal);
+        Assert.Equal("u-admin", adminActor.Name);
+        Assert.True(adminActor.IsInRole("admin"));
+        Assert.True(adminActor.IsInRole("auditor"));
+        Assert.False(adminActor.IsInRole("guest"));
+        Assert.Equal("admin@example.test", adminActor.FindClaim("email"));
+        Assert.Null(adminActor.FindClaim("missing"));
 
         var succeeded = AuthResult.Succeeded("jwt", principal, user, "jti-1");
         Assert.True(succeeded.IsAuthenticated);

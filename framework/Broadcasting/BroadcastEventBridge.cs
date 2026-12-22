@@ -36,23 +36,25 @@ public sealed class BroadcastEventBridge : IEventDispatchInterceptor
 
         if (afterCommit && AmbientTransaction.Current is { } transaction)
         {
-            transaction.AfterCommit(token => DeliverAsync(envelope, queueName, immediate, token));
+            transaction.AfterCommit(token => DeliverAsync(broadcastEvent, envelope, queueName, immediate, concrete.FullName, token));
             return Task.CompletedTask;
         }
 
-        return DeliverAsync(envelope, queueName, immediate, cancellationToken);
+        return DeliverAsync(broadcastEvent, envelope, queueName, immediate, concrete.FullName, cancellationToken);
     }
 
     private Task DeliverAsync(
+        IShouldBroadcast broadcastEvent,
         BroadcastEnvelope envelope,
         string? queueName,
         bool immediate,
+        string? eventTypeName,
         CancellationToken cancellationToken)
     {
         if (immediate)
-            return broadcaster.BroadcastAsync(envelope.Channels, envelope.EventName, envelope.Payload, envelope.SocketId, envelope.Connection, cancellationToken);
+            return broadcaster.BroadcastEventAsync(broadcastEvent, envelope.SocketId, cancellationToken);
 
-        var job = BroadcastEventJob.Create(envelope.Channels, envelope.EventName, envelope.Payload, envelope.SocketId, envelope.Connection);
+        var job = BroadcastEventJob.Create(envelope.Channels, envelope.EventName, envelope.Payload, envelope.SocketId, envelope.Connection, eventTypeName);
         return queueName is null
             ? queue.DispatchAsync(job, cancellationToken)
             : queue.DispatchAsync(job, new DispatchOptions { Queue = queueName }, cancellationToken);

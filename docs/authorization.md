@@ -5,6 +5,7 @@ Larasharp provides authorization with `IGate`, `Gate`, keyed abilities, cohesive
 ## Actors and guests
 
 Authenticated callers are represented by `Actor` or `SystemActor`, both deriving from `AccessActor`.
+`Actor` carries the authenticated `Roles` set and `Claims` dictionary populated from the request principal, so policies and abilities can check `actor.IsInRole("admin")` or `actor.FindClaim("email")` directly.
 Unauthenticated callers evaluate as `GuestActor.Instance` (`actor.IsGuest == true`).
 When no `AccessActor` is registered in the current request scope, `IGate` resolves with `GuestActor.Instance` instead of throwing.
 By default, all abilities and policies deny guests before running.

@@ -331,6 +331,29 @@ public sealed class InstallerTests : IDisposable
     }
 
     [Fact]
+    public async Task ScaffoldedConsumerAppUsesSnakeCaseDbNameRelaxedAppAnalyzersAndRootBoundTestApi()
+    {
+        var target = Path.Combine(root.FullName, "AcmeShop");
+        var options = new InstallerOptions { NoInstall = true };
+        await ProjectScaffolder.ScaffoldAsync(target, "AcmeShop", options);
+
+        var ct = TestContext.Current.CancellationToken;
+        var env = await File.ReadAllTextAsync(Path.Combine(target, ".env"), ct);
+        Assert.Contains("DB_DATABASE=acme_shop", env, StringComparison.Ordinal);
+        Assert.Contains("DB_USERNAME=acme_shop", env, StringComparison.Ordinal);
+
+        var buildProps = await File.ReadAllTextAsync(Path.Combine(target, "Directory.Build.props"), ct);
+        Assert.Contains("CA2007;CA1308", buildProps, StringComparison.Ordinal);
+
+        var testApi = await File.ReadAllTextAsync(Path.Combine(target, "tests/Support/Http/TestApi.cs"), ct);
+        Assert.Contains("ProjectRoot.Find(AppContext.BaseDirectory)", testApi, StringComparison.Ordinal);
+
+        var consoleRoutes = await File.ReadAllTextAsync(Path.Combine(target, "routes/ConsoleRoutes.cs"), ct);
+        Assert.Contains("using Larasharp.Framework.Scheduling;", consoleRoutes, StringComparison.Ordinal);
+        Assert.Contains("schedule.Command<TCommand>()", consoleRoutes, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task InteractiveModeSkipsAlreadySpecifiedOptionsAndSupportsShortYesNoAnswers()
     {
         using var output = new StringWriter();

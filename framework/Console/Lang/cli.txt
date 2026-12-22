@@ -25,5 +25,6 @@ name Expected a portable PascalCase identifier
 exists File already exists
 link Cannot generate through a symbolic link
 serve Start the HTTP API
+route:list List registered HTTP routes
 contract:generate Write the versioned OpenAPI snapshot
 contract:check Check the snapshot and released API compatibility

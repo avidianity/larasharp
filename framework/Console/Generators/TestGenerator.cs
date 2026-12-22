@@ -5,8 +5,8 @@ namespace Larasharp.Framework.Console.Generators;
 
 internal sealed class TestGenerator : IGenerator
 {
-    private static readonly StubGenerator FeatureStub = new("make:test {name} {--unit}", ("FeatureTest", "tests/Feature/{{name}}Tests.cs"));
-    private static readonly StubGenerator UnitStub = new("make:test {name} {--unit}", ("UnitTest", "tests/Unit/{{name}}Tests.cs"));
+    private static readonly StubGenerator FeatureStub = new("make:test {name} {--unit}", ["Tests", "Test"], ("FeatureTest", "tests/Feature/{{name}}Tests.cs"));
+    private static readonly StubGenerator UnitStub = new("make:test {name} {--unit}", ["Tests", "Test"], ("UnitTest", "tests/Unit/{{name}}Tests.cs"));
 
     public string Signature => "make:test {name} {--unit}";
 

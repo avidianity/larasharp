@@ -28,7 +28,7 @@ public sealed class ArrayBroadcastDriver : IBroadcastDriver
         IReadOnlyDictionary<string, object?> payload,
         string? socketId = null,
         CancellationToken cancellationToken = default) =>
-        BroadcastAsync(channels, eventName, payload, socketId, eventType: null, cancellationToken);
+        BroadcastAsync(channels, eventName, payload, socketId, eventType: null, eventTypeName: null, cancellationToken);
 
     internal Task BroadcastAsync(
         IReadOnlyList<string> channels,
@@ -36,6 +36,7 @@ public sealed class ArrayBroadcastDriver : IBroadcastDriver
         IReadOnlyDictionary<string, object?> payload,
         string? socketId,
         Type? eventType,
+        string? eventTypeName,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(channels);
@@ -49,7 +50,8 @@ public sealed class ArrayBroadcastDriver : IBroadcastDriver
             new Dictionary<string, object?>(payload, StringComparer.Ordinal),
             socketId,
             Name,
-            eventType);
+            eventType,
+            eventTypeName ?? eventType?.FullName);
         lock (gate)
             sent.Add(record);
         return Task.CompletedTask;

@@ -554,11 +554,15 @@
       "larasharp.testing": {
         "type": "Project",
         "dependencies": {
+          "Larasharp.Authentication": "[0.2.0, )",
+          "Larasharp.Authentication.Jwt": "[0.2.0, )",
           "Larasharp.Broadcasting": "[0.2.0, )",
           "Larasharp.Cache": "[0.2.0, )",
           "Larasharp.Database": "[0.2.0, )",
+          "Larasharp.Encryption": "[0.2.0, )",
           "Larasharp.Events": "[0.2.0, )",
           "Larasharp.Filesystem": "[0.2.0, )",
+          "Larasharp.Hashing": "[0.2.0, )",
           "Larasharp.Http": "[0.2.0, )",
           "Larasharp.Mail": "[0.2.0, )",
           "Larasharp.Notifications": "[0.2.0, )",

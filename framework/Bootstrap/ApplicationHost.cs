@@ -26,9 +26,30 @@ public static class ApplicationHost
     {
         ArgumentNullException.ThrowIfNull(definition);
         ArgumentNullException.ThrowIfNull(args);
-        var resolvedSetup = setup ?? new ApplicationBuilderOptions { Middleware = root is null ? null : definition.ConfigureMiddleware };
+        var resolvedSetup = (setup ?? new ApplicationBuilderOptions()) with
+        {
+            Middleware = ComposeMiddleware(definition, setup, root),
+        };
         var includeDocument = root is null || (resolvedSetup.OpenApi ?? definition.OpenApi).RegisterInHttpHost;
         return Build(definition, args, resolvedSetup, root, includeDocument);
+    }
+
+    private static Action<IApplicationBuilder>? ComposeMiddleware(
+        ApplicationDefinition definition,
+        ApplicationBuilderOptions? setup,
+        string? root)
+    {
+        var appMiddleware = root is null ? null : definition.ConfigureMiddleware;
+        var extraMiddleware = setup?.Middleware;
+        if (appMiddleware is null)
+            return extraMiddleware;
+        if (extraMiddleware is null)
+            return appMiddleware;
+        return pipeline =>
+        {
+            extraMiddleware(pipeline);
+            appMiddleware(pipeline);
+        };
     }
 
     private static WebApplication Build(

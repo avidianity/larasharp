@@ -51,8 +51,38 @@ public static class PrincipalFactory
     }
 
     /// <summary>Converts a <see cref="ClaimsPrincipal"/> into an <see cref="Actor"/> or <see cref="GuestActor"/>.</summary>
-    public static AccessActor ToAccessActor(ClaimsPrincipal? principal) =>
-        ExtractIdentifier(principal) is { Length: > 0 } identifier
-            ? new Actor(identifier)
-            : GuestActor.Instance;
+    public static AccessActor ToAccessActor(ClaimsPrincipal? principal)
+    {
+        if (ExtractIdentifier(principal) is not { Length: > 0 } identifier)
+            return GuestActor.Instance;
+
+        var roles = new HashSet<string>(StringComparer.Ordinal);
+        var grouped = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        foreach (var claim in principal!.Claims)
+        {
+            if (string.IsNullOrWhiteSpace(claim.Type))
+                continue;
+
+            if (!grouped.TryGetValue(claim.Type, out var list))
+            {
+                list = [];
+                grouped[claim.Type] = list;
+            }
+            list.Add(claim.Value);
+
+            if ((string.Equals(claim.Type, ClaimTypes.Role, StringComparison.Ordinal)
+                    || string.Equals(claim.Type, "role", StringComparison.Ordinal)
+                    || string.Equals(claim.Type, "roles", StringComparison.Ordinal))
+                && !string.IsNullOrWhiteSpace(claim.Value))
+            {
+                roles.Add(claim.Value);
+            }
+        }
+
+        var claims = grouped.ToDictionary(
+            pair => pair.Key,
+            pair => (IReadOnlyList<string>)pair.Value,
+            StringComparer.Ordinal);
+        return new Actor(identifier, roles, claims);
+    }
 }

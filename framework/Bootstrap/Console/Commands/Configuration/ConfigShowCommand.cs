@@ -20,6 +20,7 @@ internal sealed class ConfigShowCommand(string root) : RuntimeCommand("config:sh
         ["telemetry"] = ["OTEL_"],
         ["rate_limits"] = ["RATE_LIMIT_"],
         ["auth"] = ["AUTH_", "JWT_"],
+        ["jwt"] = ["JWT_"],
         ["broadcasting"] = ["BROADCAST_", "PUSHER_", "REVERB_"],
         ["hashing"] = ["HASH_", "BCRYPT_", "ARGON_"],
     };

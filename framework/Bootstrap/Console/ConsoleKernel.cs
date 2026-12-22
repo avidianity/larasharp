@@ -18,6 +18,7 @@ public sealed class ConsoleKernel
         if (source)
             line.Register("contract:generate {file?}", CommandRegistry.Message(ContractCommand.Generate), handlers.Generate);
         line.Register("contract:check {--snapshot=} {--released=}", CommandRegistry.Message(ContractCommand.Check), handlers.Check);
+        line.Register("route:list {--method=} {--path=} {--json}", CommandRegistry.Message("route:list"), handlers.RouteList);
         line.Register("serve {--urls=}", CommandRegistry.Message("serve"), handlers.Serve);
     }
 

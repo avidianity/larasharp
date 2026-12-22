@@ -3,14 +3,18 @@ using System.Net;
 using System.Reflection;
 using System.Security.Claims;
 using System.Text;
+using Larasharp.Framework.Authentication.Contracts;
+using Larasharp.Framework.Broadcasting;
 using Larasharp.Framework.Broadcasting.Contracts;
 using Larasharp.Framework.Cache;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Configuration.Contracts;
 using Larasharp.Framework.Context;
 using Larasharp.Framework.Context.Contracts;
+using Larasharp.Framework.Encryption.Contracts;
 using Larasharp.Framework.Events.Contracts;
 using Larasharp.Framework.Filesystem;
+using Larasharp.Framework.Hashing.Contracts;
 using Larasharp.Framework.Http.Contracts;
 using Larasharp.Framework.Mail;
 using Larasharp.Framework.Mail.Contracts;
@@ -451,6 +455,50 @@ public sealed class TestApplicationTests
         Assert.Throws<ArgumentNullException>(() => context.AssertExact(null!));
     }
 
+    [Fact]
+    public async Task TestApplicationProvidesCryptoAuthJsonPathAndBroadcastEventBridgeTypeMatching()
+    {
+        var app = await TestApplication.Create()
+            .AddControllers(typeof(SampleTestController))
+            .FakeHttp(http => http.RespondJson(new { upstream = "ok" }))
+            .FakeBroadcast()
+            .BuildHttpAsync(Token);
+        await using var lifetime = app.ConfigureAwait(true);
+
+        using (var scope = app.Services.CreateScope())
+        {
+            var encrypter = scope.ServiceProvider.GetRequiredService<IEncrypter>();
+            Assert.Equal("hello", encrypter.DecryptString(encrypter.EncryptString("hello")));
+
+            var hasher = scope.ServiceProvider.GetRequiredService<IHashManager>();
+            var hashed = hasher.Driver("bcrypt").Make("secret");
+            Assert.True(hasher.Driver("bcrypt").Check("secret", hashed));
+
+            Assert.NotNull(scope.ServiceProvider.GetRequiredService<IAuthManager>());
+
+            var events = scope.ServiceProvider.GetRequiredService<IEventDispatcher>();
+            await events.DispatchAsync(new CustomNamedNowEvent("ord-1"), Token);
+            await events.DispatchAsync(new CustomNamedQueuedEvent("ord-2"), Token);
+        }
+
+        app.Broadcast.AssertSent<CustomNamedNowEvent>();
+        app.Broadcast.AssertSent<CustomNamedQueuedEvent>();
+        app.Broadcast.AssertSent("custom.now");
+        app.Broadcast.AssertSent("custom.queued");
+
+        var json = await app.Client.ActingAs("user-7").GetJsonAsync("/v1/sample/me", Token);
+        json.AssertOk();
+        Assert.Equal("user-7", json.JsonPath("user"));
+        Assert.Equal("ok", json.JsonPath<string>("upstream"));
+        Assert.Null(json.JsonPath("missing"));
+
+        var toon = await app.Client.ActingAs("user-7").GetToonAsync("/v1/sample/me", Token);
+        toon.AssertOk();
+        Assert.Equal("user-7", toon.ToonPath("user"));
+        Assert.Equal("ok", toon.ToonPath<string>("upstream"));
+        Assert.Null(toon.ToonPath("missing"));
+    }
+
     private static void AssertDisabledAccessorsThrow(TestApplication app)
     {
         Action[] accessors =
@@ -475,6 +523,19 @@ public sealed class TestApplicationTests
 
     private sealed record SampleDependency(string Label);
     private sealed record SampleEvent(string Id);
+
+    [BroadcastNow]
+    private sealed record CustomNamedNowEvent(string Id) : IShouldBroadcast
+    {
+        public IReadOnlyList<Channel> BroadcastOn() => [new PrivateChannel($"orders.{Id}")];
+        public string BroadcastAs() => "custom.now";
+    }
+
+    private sealed record CustomNamedQueuedEvent(string Id) : IShouldBroadcast
+    {
+        public IReadOnlyList<Channel> BroadcastOn() => [new PrivateChannel($"orders.{Id}")];
+        public string BroadcastAs() => "custom.queued";
+    }
 
     [Route("v1/sample")]
     [SuppressMessage("Performance", "CA1812:Avoid uninstantiated internal classes", Justification = "Activated by ASP.NET Core MVC controller routing.")]

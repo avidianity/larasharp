@@ -119,6 +119,10 @@ internal static class ProjectScaffolder
     {
         if (line.StartsWith("APP_NAME=", StringComparison.Ordinal))
             return $"APP_NAME={appNamespace}";
+        if (line.StartsWith("DB_DATABASE=", StringComparison.Ordinal))
+            return $"DB_DATABASE={ToSnakeCase(appNamespace)}";
+        if (line.StartsWith("DB_USERNAME=", StringComparison.Ordinal))
+            return $"DB_USERNAME={ToSnakeCase(appNamespace)}";
         if (line.StartsWith("CACHE_STORE=", StringComparison.Ordinal))
             return $"CACHE_STORE={options.Cache}";
         if (line.StartsWith("QUEUE_CONNECTION=", StringComparison.Ordinal))
@@ -128,6 +132,29 @@ internal static class ProjectScaffolder
         if ((options.Cache == "redis" || options.Queue == "redis") && line == "# REDIS_CONNECTION=localhost:6379")
             return "REDIS_CONNECTION=localhost:6379";
         return null;
+    }
+
+    private static string ToSnakeCase(string pascalName)
+    {
+        var result = new System.Text.StringBuilder(pascalName.Length + 4);
+        for (var i = 0; i < pascalName.Length; i++)
+        {
+            var current = pascalName[i];
+            if (char.IsAsciiLetterUpper(current))
+            {
+                if (i > 0 && (char.IsAsciiLetterLower(pascalName[i - 1])
+                    || (i + 1 < pascalName.Length && char.IsAsciiLetterLower(pascalName[i + 1]))))
+                {
+                    result.Append('_');
+                }
+                result.Append(char.ToLowerInvariant(current));
+            }
+            else
+            {
+                result.Append(current);
+            }
+        }
+        return result.ToString();
     }
 
     private static string? RewriteMailLine(string line, string mail) => mail switch

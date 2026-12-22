@@ -20,6 +20,7 @@ internal static class ProjectTemplates
             <ImplicitUsings>enable</ImplicitUsings>
             <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
             <AnalysisLevel>latest-all</AnalysisLevel>
+            <NoWarn>$(NoWarn);CA2007;CA1308</NoWarn>
           </PropertyGroup>
         </Project>
         """;
@@ -90,6 +91,7 @@ internal static class ProjectTemplates
         $$"""
         using {{name}}.App.Bootstrap;
         using Larasharp.Framework.Bootstrap;
+        using Larasharp.Framework.Console;
         using Larasharp.Framework.Testing;
         using Xunit;
 
@@ -115,7 +117,11 @@ internal static class ProjectTemplates
                         options.Middleware?.Invoke(app);
                     },
                 };
-                var app = Application.Configure().CreateWeb(["--environment", environment, "--Logging:Console:LogLevel:Default=None"], configured);
+                var root = ProjectRoot.Find(AppContext.BaseDirectory);
+                var app = Application.Configure().CreateWeb(
+                    ["--environment", environment, "--Logging:Console:LogLevel:Default=None"],
+                    configured,
+                    root);
                 app.Urls.Add("http://127.0.0.1:0");
                 return app;
             }

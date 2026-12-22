@@ -378,6 +378,20 @@ public sealed class ConfigFeaturesTests
             var aboutJson = JsonNode.Parse(aboutText)!.AsObject();
             Assert.False(aboutJson.ContainsKey("environment"));
             Assert.Equal("array", aboutJson["drivers"]!["cache"]!.GetValue<string>());
+            Assert.Equal("null", aboutJson["drivers"]!["broadcasting"]!.GetValue<string>());
+            Assert.Equal("null", aboutJson["drivers"]!["auth"]!.GetValue<string>());
+
+            var envPath = Path.Combine(temp.FullName, ".env");
+            await File.AppendAllTextAsync(envPath, "\nAUTH_GUARD=jwt\nJWT_ALGORITHM=HS256\nJWT_SECRET=super-secret-jwt-key-32-bytes-long!!\nJWT_ISSUER=acme\n", TestContext.Current.CancellationToken);
+            var (jwtExit, jwtText) = await RunCliAsync(registry, ["config:show", "jwt"]);
+            Assert.Equal(0, jwtExit);
+            Assert.Contains("JWT_ALGORITHM=HS256", jwtText, StringComparison.Ordinal);
+            Assert.Contains("JWT_SECRET=***", jwtText, StringComparison.Ordinal);
+            Assert.DoesNotContain("super-secret-jwt-key", jwtText, StringComparison.Ordinal);
+            var (authExit, authText) = await RunCliAsync(registry, ["config:show", "auth"]);
+            Assert.Equal(0, authExit);
+            Assert.Contains("AUTH_GUARD=jwt", authText, StringComparison.Ordinal);
+            Assert.Contains("JWT_ISSUER=acme", authText, StringComparison.Ordinal);
 
             var (envAboutExit, envAboutText) = await RunCliAsync(registry, ["about", "--only=environment", "--json"]);
             Assert.Equal(0, envAboutExit);

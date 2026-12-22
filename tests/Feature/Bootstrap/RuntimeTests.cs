@@ -205,4 +205,32 @@ public sealed class RuntimeTests : IDisposable
         });
         Assert.Throws<InvalidOperationException>(() => ServiceScope.Services);
     }
+
+    [Fact]
+    public async Task CreateWebComposesExtraSetupMiddlewareWithApplicationMiddleware()
+    {
+        EnvironmentFile.Initialize(Root);
+        var token = TestContext.Current.CancellationToken;
+        var order = new List<string>();
+        var definition = Application.Configure().WithMiddleware(pipeline => pipeline.Use(async (_, next) =>
+        {
+            order.Add("app");
+            await next().ConfigureAwait(false);
+        }));
+        var setup = new ApplicationBuilderOptions
+        {
+            Middleware = pipeline => pipeline.Use(async (_, next) =>
+            {
+                order.Add("setup");
+                await next().ConfigureAwait(false);
+            }),
+        };
+        await using var app = definition.CreateWeb(["--urls", "http://127.0.0.1:0"], setup, Root);
+        await app.StartAsync(token);
+        using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+        using var response = await client.GetAsync(new Uri("/missing", UriKind.Relative), token);
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal(["setup", "app"], order);
+        await app.StopAsync(token);
+    }
 }

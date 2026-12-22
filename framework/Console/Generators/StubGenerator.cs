@@ -4,8 +4,16 @@ using System.Text.Json;
 
 namespace Larasharp.Framework.Console.Generators;
 
-internal sealed class StubGenerator(string signature, params (string Stub, string Path)[] files) : IGenerator
+internal sealed class StubGenerator(
+    string signature,
+    string[] nameSuffixes,
+    params (string Stub, string Path)[] files) : IGenerator
 {
+    public StubGenerator(string signature, params (string Stub, string Path)[] files)
+        : this(signature, [], files)
+    {
+    }
+
     public string Signature { get; } = signature;
 
     public IEnumerable<SourceFile> Render(Arguments arguments) => Render(arguments, "Larasharp.App", "Larasharp.Tests");
@@ -22,10 +30,12 @@ internal sealed class StubGenerator(string signature, params (string Stub, strin
         }
     }
 
-    private static string Expand(string template, Arguments arguments, string appNamespace, string testNamespace)
+    private string Expand(string template, Arguments arguments, string appNamespace, string testNamespace)
     {
-        var module = arguments.Get("module") ?? string.Empty;
-        var name = arguments.Get("name") ?? string.Empty;
+        var rawModule = arguments.Get("module") ?? string.Empty;
+        var module = StripSuffix(rawModule, ["Module"]);
+        var rawName = arguments.Get("name") ?? string.Empty;
+        var name = StripSuffix(rawName, nameSuffixes);
         var eventName = arguments.Get("event");
         var eventType = eventName is null ? null
             : string.Equals(name, "Events", StringComparison.Ordinal) ? $"{appNamespace}.Modules.{module}.Events.{eventName}"
@@ -40,5 +50,15 @@ internal sealed class StubGenerator(string signature, params (string Stub, strin
             .Replace("{{event}}", eventType, StringComparison.Ordinal)
             .Replace("{{moduleSlug}}", slug.ConvertName(module), StringComparison.Ordinal)
             .Replace("{{nameSlug}}", slug.ConvertName(name), StringComparison.Ordinal);
+    }
+
+    internal static string StripSuffix(string value, string[] suffixes)
+    {
+        foreach (var suffix in suffixes)
+        {
+            if (value.Length > suffix.Length && value.EndsWith(suffix, StringComparison.Ordinal))
+                return value[..^suffix.Length];
+        }
+        return value;
     }
 }

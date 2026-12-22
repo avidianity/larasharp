@@ -61,6 +61,8 @@ internal sealed class AboutCommand(string root) : RuntimeCommand("about {--only=
         new("filesystem", options.Storage.Disk),
         new("mail", options.Mail.Mailer),
         new("notifications", options.NotificationTransport),
+        new("broadcasting", options.Broadcast.Default),
+        new("auth", options.Auth.Default),
         new("logging", options.Log.Channel),
         new("telemetry", options.Telemetry.Enabled ? "enabled" : "disabled"),
     ];

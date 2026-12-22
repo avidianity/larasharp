@@ -3,6 +3,7 @@
 Run `dotnet run --project app -- list` from the solution root.
 Pass a namespace to filter commands, such as `list make`, or pass `--json` to emit machine-readable output.
 Use `dotnet run --project app -- help make:controller` to show a command signature, aliases, arguments, and options.
+Run `dotnet run --project app -- route:list` (with optional `--method`, `--path`, and `--json`) to inspect all registered HTTP routes.
 
 ## Commands
 
@@ -75,7 +76,7 @@ lang:publish
 ```
 
 Use ASCII PascalCase names with at most 100 letters and digits.
-Supply the base name without the generated suffix.
+Trailing suffixes such as `Policy`, `Command`, `Seeder`, or `Tests` are stripped automatically so names are never double-suffixed.
 The CLI walks up from the working directory to find the directory containing `app/Larasharp.App.csproj`.
 These commands create the following files relative to that directory.
 

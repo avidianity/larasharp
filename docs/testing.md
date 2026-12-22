@@ -6,7 +6,7 @@ The package has zero external NuGet dependencies beyond the Larasharp framework 
 ## TestApplication
 
 Use `TestApplication.Create()` to build an isolated test application without manual DI or host boilerplate.
-Each built instance creates a dedicated temporary content root directory, writes an owner-only `.env` file with safe testing defaults, registers a frozen `Clock` as both `Clock` and `TimeProvider`, wires core framework providers, and deletes the temporary directory on `Dispose` or `DisposeAsync`.
+Each built instance creates a dedicated temporary content root directory, writes an owner-only `.env` file with safe testing defaults, registers a frozen `Clock` as both `Clock` and `TimeProvider`, wires core framework providers (including encryption, hashing, and authentication), and deletes the temporary directory on `Dispose` or `DisposeAsync`.
 
 ### DI-only tests
 
@@ -80,6 +80,7 @@ Each helper returns a new `TestClient` instance without mutating the original cl
 
 - Status checks: `AssertStatus`, `AssertSuccessful`, `AssertOk`, `AssertCreated`, `AssertAccepted`, `AssertNoContent`, `AssertBadRequest`, `AssertUnauthorized`, `AssertForbidden`, `AssertNotFound`, `AssertConflict`, `AssertUnprocessable`, `AssertTooManyRequests`, `AssertServerError`, and `AssertRedirect`.
 - Headers and body: `AssertHeader`, `AssertHeaderMissing`, `AssertContentType`, `AssertSee`, `AssertDontSee`.
+- JSON and TOON readers: `Json<T>`, `JsonNode`, `JsonPath(path)`, `JsonPath<T>(path)`, `Toon<T>`, `ToonNode`, `ToonPath(path)`, `ToonPath<T>(path)`, and `Data<T>`.
 - JSON and TOON assertions: `AssertJson`, `AssertJsonPath`, `AssertJsonMissingPath`, `AssertJsonCount`, `AssertJsonStructure`, `AssertJsonValidationErrors`, `AssertJsonValidationErrorFor`, `AssertOnlyJsonValidationErrors`, `AssertJsonMissingValidationErrors`, and matching `AssertToon*` methods.
 
 ## Framework fakes

@@ -14,7 +14,7 @@ The following example uses the generated request and action in a project named C
 using Cedar.App.Modules.Demo.Actions;
 using Cedar.App.Modules.Demo.Http.Requests;
 using Microsoft.AspNetCore.Mvc;
-using Controller = Cedar.Framework.Http.Controllers.Controller;
+using Controller = Larasharp.Framework.Http.Controllers.Controller;
 
 namespace Cedar.App.Modules.Demo.Http.Controllers;
 
@@ -58,7 +58,7 @@ Requests pass through these steps in order:
 8. MVC binds action arguments (from JSON or TOON) and runs the registered validators.
 9. The controller invokes its action and the middleware records the result.
 
-Use `bootstrap/Middleware.cs` to register application middleware, including authentication and authorization, between routing and the limiter.
+Use `bootstrap/Application.cs` (`ConfigureMiddleware`) to register application middleware, including authentication and authorization, between routing and the limiter.
 
 Startup runs `Preflight` before the server listens.
 It rejects routes without a framework controller action, an attribute route and an explicit HTTP method.

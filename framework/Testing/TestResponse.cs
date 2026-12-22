@@ -31,8 +31,12 @@ public sealed class TestResponse
     public string? Header(string name) => Response.Header(name);
     public T? Json<T>(JsonSerializerOptions? options = null) => Response.Json<T>(options);
     public JsonNode? JsonNode() => Response.JsonNode();
+    public string? JsonPath(string path) => JsonPath<string>(path);
+    public T? JsonPath<T>(string path) => ReadPathValue<T>(ParseJsonRoot(), path);
     public T? Toon<T>(JsonSerializerOptions? options = null) => Response.Toon<T>(options);
     public JsonNode? ToonNode() => Response.ToonNode();
+    public string? ToonPath(string path) => ToonPath<string>(path);
+    public T? ToonPath<T>(string path) => ReadPathValue<T>(ParseToonRoot(), path);
     public T? Data<T>(JsonSerializerOptions? options = null) => Response.Data<T>(options);
 
     public TestResponse AssertStatus(int expected) =>
@@ -231,6 +235,14 @@ public sealed class TestResponse
 
     public TestResponse AssertToonValidationErrors(params string[] fields) =>
         AssertValidationErrors(ParseToonRoot(), fields);
+
+    private T? ReadPathValue<T>(JsonNode? root, string path)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        if (!JsonAssertions.TryResolvePath(root, path, out var node) || node is null)
+            return default;
+        return node.Deserialize<T>(jsonOptions);
+    }
 
     private TestResponse AssertSubset(JsonNode? actual, object expectedSubset, string format)
     {

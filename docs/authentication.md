@@ -38,7 +38,7 @@ For RFC 7515 and RFC 7519 JWT support, install `Larasharp.Authentication.Jwt` (d
 
 ## HTTP middleware and attributes
 
-Enable ambient authentication middleware in `bootstrap/Middleware.cs`:
+Enable ambient authentication middleware in `bootstrap/Application.cs` inside `ConfigureMiddleware`:
 
 ```csharp
 pipeline.UseLarasharpAuthentication();

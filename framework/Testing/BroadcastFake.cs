@@ -39,7 +39,18 @@ public sealed class BroadcastFake : IBroadcaster, IBroadcastDriver
         string? socketId = null,
         string? connection = null,
         CancellationToken cancellationToken = default) =>
-        driver.BroadcastAsync(channels, eventName, payload, socketId, cancellationToken);
+        manager.BroadcastAsync(channels, eventName, payload, socketId, connection: null, cancellationToken);
+
+    /// <inheritdoc />
+    public Task BroadcastAsync(
+        IReadOnlyList<string> channels,
+        string eventName,
+        IReadOnlyDictionary<string, object?> payload,
+        string? socketId,
+        string? connection,
+        string? eventTypeName,
+        CancellationToken cancellationToken = default) =>
+        manager.BroadcastAsync(channels, eventName, payload, socketId, connection: null, eventTypeName, cancellationToken);
 
     /// <inheritdoc />
     Task IBroadcastDriver.BroadcastAsync(
@@ -90,7 +101,8 @@ public sealed class BroadcastFake : IBroadcaster, IBroadcastDriver
         where T : IShouldBroadcast =>
         [.. Recorded.Where(record =>
             (record.EventType == typeof(T)
-                || (record.EventType is null && string.Equals(record.EventName, typeof(T).Name, StringComparison.Ordinal)))
+                || string.Equals(record.EventTypeName, typeof(T).FullName, StringComparison.Ordinal)
+                || (record.EventType is null && record.EventTypeName is null && string.Equals(record.EventName, typeof(T).Name, StringComparison.Ordinal)))
             && (filter is null || filter(record)))];
 
     /// <summary>Lists recorded broadcasts matching <paramref name="eventName"/>.</summary>
