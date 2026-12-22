@@ -8,6 +8,7 @@ namespace Larasharp.Framework.Authentication;
 public sealed class JwtSigningKey
 {
     private const int AbsoluteMinimumSymmetricBytes = 32;
+    private const int MinimumRsaKeyBits = 2048;
 
     private readonly byte[]? symmetricBytes;
 
@@ -15,16 +16,24 @@ public sealed class JwtSigningKey
         JwtKeyKind kind,
         string? keyId,
         bool canSign,
-        byte[]? symmetricBytes,
-        Secret? privatePem,
-        string? publicPem)
+        byte[]? symmetricBytes = null,
+        RSAParameters? rsaPrivateParameters = null,
+        RSAParameters? rsaPublicParameters = null,
+        ECParameters? ecPrivateParameters = null,
+        ECParameters? ecPublicParameters = null,
+        int asymmetricKeySize = 0,
+        string? curveOid = null)
     {
         Kind = kind;
         KeyId = string.IsNullOrWhiteSpace(keyId) ? null : keyId.Trim();
         CanSign = canSign;
         this.symmetricBytes = symmetricBytes;
-        PrivatePem = privatePem;
-        PublicPem = publicPem;
+        RsaPrivateParameters = rsaPrivateParameters;
+        RsaPublicParameters = rsaPublicParameters;
+        EcPrivateParameters = ecPrivateParameters;
+        EcPublicParameters = ecPublicParameters;
+        AsymmetricKeySize = asymmetricKeySize;
+        CurveOid = curveOid;
     }
 
     public JwtKeyKind Kind { get; }
@@ -33,9 +42,17 @@ public sealed class JwtSigningKey
 
     public bool CanSign { get; }
 
-    internal Secret? PrivatePem { get; }
+    internal RSAParameters? RsaPrivateParameters { get; }
 
-    internal string? PublicPem { get; }
+    internal RSAParameters? RsaPublicParameters { get; }
+
+    internal ECParameters? EcPrivateParameters { get; }
+
+    internal ECParameters? EcPublicParameters { get; }
+
+    internal int AsymmetricKeySize { get; }
+
+    internal string? CurveOid { get; }
 
     internal ReadOnlySpan<byte> SymmetricBytes => symmetricBytes;
 
@@ -51,57 +68,73 @@ public sealed class JwtSigningKey
                 nameof(secret));
         }
 
-        return new JwtSigningKey(JwtKeyKind.Symmetric, keyId, canSign: true, bytes, null, null);
+        return new JwtSigningKey(JwtKeyKind.Symmetric, keyId, canSign: true, symmetricBytes: bytes);
     }
 
     public static JwtSigningKey FromRsaPem(Secret privatePem, string? publicPem = null, string? keyId = null)
     {
-        ArgumentNullException.ThrowIfNull(privatePem);
-        var normalizedPrivate = NormalizePem(privatePem.Reveal());
-        if (normalizedPrivate.Length == 0)
-            throw new ArgumentException("RSA private PEM cannot be empty.", nameof(privatePem));
+        var normalizedPrivate = RequirePrivatePem(privatePem, "RSA", nameof(privatePem));
+        using var rsa = RSA.Create();
+        rsa.ImportFromPem(normalizedPrivate);
+        ValidateRsaKeySize(rsa, nameof(privatePem));
+        var privateParameters = rsa.ExportParameters(includePrivateParameters: true);
+        var publicParameters = rsa.ExportParameters(includePrivateParameters: false);
 
-        string resolvedPublic;
-        using (var rsa = RSA.Create())
-        {
-            rsa.ImportFromPem(normalizedPrivate);
-            resolvedPublic = string.IsNullOrWhiteSpace(publicPem)
-                ? rsa.ExportSubjectPublicKeyInfoPem()
-                : ValidateRsaPublicPem(publicPem);
-        }
+        if (!string.IsNullOrWhiteSpace(publicPem))
+            VerifyMatchingRsaPublicPem(rsa, publicPem);
 
-        return new JwtSigningKey(JwtKeyKind.Rsa, keyId, canSign: true, null, new Secret(normalizedPrivate), resolvedPublic);
+        return new JwtSigningKey(
+            JwtKeyKind.Rsa,
+            keyId,
+            canSign: true,
+            rsaPrivateParameters: privateParameters,
+            rsaPublicParameters: publicParameters,
+            asymmetricKeySize: rsa.KeySize);
     }
 
     public static JwtSigningKey FromRsaPublicPem(string publicPem, string? keyId = null)
     {
-        var normalizedPublic = ValidateRsaPublicPem(publicPem);
-        return new JwtSigningKey(JwtKeyKind.Rsa, keyId, canSign: false, null, null, normalizedPublic);
+        using var rsa = ImportValidatedRsaPublicPem(publicPem);
+        return new JwtSigningKey(
+            JwtKeyKind.Rsa,
+            keyId,
+            canSign: false,
+            rsaPublicParameters: rsa.ExportParameters(includePrivateParameters: false),
+            asymmetricKeySize: rsa.KeySize);
     }
 
     public static JwtSigningKey FromEcdsaPem(Secret privatePem, string? publicPem = null, string? keyId = null)
     {
-        ArgumentNullException.ThrowIfNull(privatePem);
-        var normalizedPrivate = NormalizePem(privatePem.Reveal());
-        if (normalizedPrivate.Length == 0)
-            throw new ArgumentException("ECDSA private PEM cannot be empty.", nameof(privatePem));
+        var normalizedPrivate = RequirePrivatePem(privatePem, "ECDSA", nameof(privatePem));
+        using var ecdsa = ECDsa.Create();
+        ecdsa.ImportFromPem(normalizedPrivate);
+        var privateParameters = ecdsa.ExportParameters(includePrivateParameters: true);
+        var publicParameters = ecdsa.ExportParameters(includePrivateParameters: false);
 
-        string resolvedPublic;
-        using (var ecdsa = ECDsa.Create())
-        {
-            ecdsa.ImportFromPem(normalizedPrivate);
-            resolvedPublic = string.IsNullOrWhiteSpace(publicPem)
-                ? ecdsa.ExportSubjectPublicKeyInfoPem()
-                : ValidateEcdsaPublicPem(publicPem);
-        }
+        if (!string.IsNullOrWhiteSpace(publicPem))
+            VerifyMatchingEcdsaPublicPem(ecdsa, publicPem);
 
-        return new JwtSigningKey(JwtKeyKind.Ecdsa, keyId, canSign: true, null, new Secret(normalizedPrivate), resolvedPublic);
+        return new JwtSigningKey(
+            JwtKeyKind.Ecdsa,
+            keyId,
+            canSign: true,
+            ecPrivateParameters: privateParameters,
+            ecPublicParameters: publicParameters,
+            asymmetricKeySize: ecdsa.KeySize,
+            curveOid: publicParameters.Curve.Oid?.Value);
     }
 
     public static JwtSigningKey FromEcdsaPublicPem(string publicPem, string? keyId = null)
     {
-        var normalizedPublic = ValidateEcdsaPublicPem(publicPem);
-        return new JwtSigningKey(JwtKeyKind.Ecdsa, keyId, canSign: false, null, null, normalizedPublic);
+        using var ecdsa = ImportValidatedEcdsaPublicPem(publicPem);
+        var publicParameters = ecdsa.ExportParameters(includePrivateParameters: false);
+        return new JwtSigningKey(
+            JwtKeyKind.Ecdsa,
+            keyId,
+            canSign: false,
+            ecPublicParameters: publicParameters,
+            asymmetricKeySize: ecdsa.KeySize,
+            curveOid: publicParameters.Curve.Oid?.Value);
     }
 
     public override string ToString() => $"JwtSigningKey({Kind}, KeyId={KeyId ?? "none"})";
@@ -129,21 +162,84 @@ public sealed class JwtSigningKey
         return Encoding.UTF8.GetBytes(trimmed);
     }
 
-    private static string ValidateRsaPublicPem(string publicPem)
+    private static RSA ImportValidatedRsaPublicPem(string publicPem)
+    {
+        var normalized = ValidatePublicPemEnvelope(publicPem, allowRsaPkcs1: true);
+        var rsa = RSA.Create();
+        try
+        {
+            rsa.ImportFromPem(normalized);
+            ValidateRsaKeySize(rsa, nameof(publicPem));
+            return rsa;
+        }
+        catch
+        {
+            rsa.Dispose();
+            throw;
+        }
+    }
+
+    private static ECDsa ImportValidatedEcdsaPublicPem(string publicPem)
+    {
+        var normalized = ValidatePublicPemEnvelope(publicPem, allowRsaPkcs1: false);
+        var ecdsa = ECDsa.Create();
+        try
+        {
+            ecdsa.ImportFromPem(normalized);
+            return ecdsa;
+        }
+        catch
+        {
+            ecdsa.Dispose();
+            throw;
+        }
+    }
+
+    private static void VerifyMatchingRsaPublicPem(RSA privateKey, string publicPem)
+    {
+        using var publicKey = ImportValidatedRsaPublicPem(publicPem);
+        if (!privateKey.ExportSubjectPublicKeyInfo().AsSpan().SequenceEqual(publicKey.ExportSubjectPublicKeyInfo()))
+            throw new ArgumentException("RSA public PEM does not match the provided private PEM.", nameof(publicPem));
+    }
+
+    private static void VerifyMatchingEcdsaPublicPem(ECDsa privateKey, string publicPem)
+    {
+        using var publicKey = ImportValidatedEcdsaPublicPem(publicPem);
+        if (!privateKey.ExportSubjectPublicKeyInfo().AsSpan().SequenceEqual(publicKey.ExportSubjectPublicKeyInfo()))
+            throw new ArgumentException("ECDSA public PEM does not match the provided private PEM.", nameof(publicPem));
+    }
+
+    private static void ValidateRsaKeySize(RSA rsa, string paramName)
+    {
+        if (rsa.KeySize < MinimumRsaKeyBits)
+            throw new ArgumentException($"RSA JWT key must be at least {MinimumRsaKeyBits} bits.", paramName);
+    }
+
+    private static string ValidatePublicPemEnvelope(string publicPem, bool allowRsaPkcs1)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(publicPem);
         var normalized = NormalizePem(publicPem);
-        using var rsa = RSA.Create();
-        rsa.ImportFromPem(normalized);
+        if (!PemEncoding.TryFind(normalized, out var fields))
+            throw new ArgumentException("Public key PEM is malformed.", nameof(publicPem));
+
+        var label = normalized.AsSpan(fields.Label);
+        var isPublic = label.SequenceEqual("PUBLIC KEY")
+            || (allowRsaPkcs1 && label.SequenceEqual("RSA PUBLIC KEY"));
+        if (!isPublic)
+            throw new ArgumentException("Public key PEM must not contain private key material.", nameof(publicPem));
+
+        if (PemEncoding.TryFind(normalized.AsSpan(fields.Location.End), out _))
+            throw new ArgumentException("Public key PEM must contain a single public key block.", nameof(publicPem));
+
         return normalized;
     }
 
-    private static string ValidateEcdsaPublicPem(string publicPem)
+    private static string RequirePrivatePem(Secret privatePem, string algorithmLabel, string paramName)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(publicPem);
-        var normalized = NormalizePem(publicPem);
-        using var ecdsa = ECDsa.Create();
-        ecdsa.ImportFromPem(normalized);
+        ArgumentNullException.ThrowIfNull(privatePem, paramName);
+        var normalized = NormalizePem(privatePem.Reveal());
+        if (normalized.Length == 0)
+            throw new ArgumentException($"{algorithmLabel} private PEM cannot be empty.", paramName);
         return normalized;
     }
 

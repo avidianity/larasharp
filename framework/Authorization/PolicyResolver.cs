@@ -11,9 +11,10 @@ internal static class PolicyResolver
     private static readonly MethodInfo GenericAuthorizeMethod = typeof(PolicyResolver)
         .GetMethod(nameof(AuthorizeGenericAsync), BindingFlags.NonPublic | BindingFlags.Static)!;
 
-    public static IResourcePolicy<T>? ResolveResourcePolicy<T>(IServiceProvider services)
+    public static IResourcePolicy<T>? ResolveResourcePolicy<T>(IServiceProvider services, out bool owned)
         where T : notnull
     {
+        owned = false;
         var registered = services.GetService<IResourcePolicy<T>>();
         if (registered is not null)
             return registered;
@@ -22,8 +23,11 @@ internal static class PolicyResolver
         if (policyType is null)
             return null;
 
-        return (IResourcePolicy<T>)(services.GetService(policyType)
-            ?? ActivatorUtilities.CreateInstance(services, policyType));
+        if (services.GetService(policyType) is IResourcePolicy<T> resolved)
+            return resolved;
+
+        owned = true;
+        return (IResourcePolicy<T>)ActivatorUtilities.CreateInstance(services, policyType);
     }
 
     public static bool HasPolicy<T>(IServiceProvider services, string? ability)

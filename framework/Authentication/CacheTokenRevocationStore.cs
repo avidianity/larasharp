@@ -22,7 +22,17 @@ public sealed class CacheTokenRevocationStore : ITokenRevocationStore
         if (lifetime <= TimeSpan.Zero)
             return Task.CompletedTask;
 
-        return cache.PutAsync(KeyPrefix + tokenId, "1", lifetime);
+        return cache.PutAsync(KeyPrefix + tokenId, "1", ClampTtl(lifetime));
+    }
+
+    public Task<bool> TryRevokeAsync(string tokenId, TimeSpan ttl, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(tokenId);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (ttl <= TimeSpan.Zero)
+            return Task.FromResult(false);
+
+        return cache.AddAsync(KeyPrefix + tokenId, "1", ClampTtl(ttl));
     }
 
     public Task<bool> IsRevokedAsync(string tokenId, CancellationToken cancellationToken = default)
@@ -31,4 +41,7 @@ public sealed class CacheTokenRevocationStore : ITokenRevocationStore
         cancellationToken.ThrowIfCancellationRequested();
         return cache.HasAsync(KeyPrefix + tokenId);
     }
+
+    private static TimeSpan ClampTtl(TimeSpan ttl) =>
+        ttl < TimeSpan.FromMilliseconds(1) ? TimeSpan.FromMilliseconds(1) : ttl;
 }

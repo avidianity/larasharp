@@ -56,11 +56,16 @@ public sealed class BcryptHasherTests
         var exact72 = new string('a', 72);
         var hash = limited.Make(exact72);
         Assert.True(limited.Check(exact72, hash));
+        Assert.False(limited.Check(exact72 + "extra-beyond-72-bytes", hash));
 
         Assert.Throws<ArgumentException>(() => limited.Make(new string('a', 73)));
         Assert.Throws<ArgumentException>(() => limited.Make(new string('\u00e9', 37)));
 
         var unlimited = new BcryptHasher(FastOptions);
+        var shortHash = unlimited.Make("1234567890");
+        Assert.True(unlimited.Check("1234567890", shortHash, new HashParameters { Limit = 10 }));
+        Assert.False(unlimited.Check("12345678901", shortHash, new HashParameters { Limit = 10 }));
+        Assert.Throws<ArgumentOutOfRangeException>(() => unlimited.Check("1234567890", shortHash, new HashParameters { Limit = 0 }));
         Assert.Throws<ArgumentException>(() => unlimited.Make("12345678901", new HashParameters { Limit = 10 }));
 
         var argonHash = new Argon2IdHasher(new ArgonOptions(Memory: 1024, Threads: 1, Time: 1)).Make("secret");

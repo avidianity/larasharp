@@ -7,6 +7,7 @@ internal sealed class ExceptionThrottleTracker(TimeProvider time)
     private const int MaxBuckets = 4096;
     private readonly ConcurrentDictionary<string, ThrottleBucket> buckets = new(StringComparer.Ordinal);
     private readonly Lock pruneGate = new();
+    private long accessSequence;
 
     public bool ShouldAllow(Exception exception, ExceptionThrottle policy)
     {
@@ -16,7 +17,7 @@ internal sealed class ExceptionThrottleTracker(TimeProvider time)
         var key = policy.Key ?? exception.GetType().FullName ?? exception.GetType().Name;
         var now = time.GetUtcNow();
         if (buckets.TryGetValue(key, out var existing))
-            return existing.TryAcquire(now, policy.Window, policy.MaxAttempts);
+            return existing.TryAcquire(now, policy.Window, policy.MaxAttempts, NextSequence());
 
         return AcquireNewBucket(key, now, policy.Window, policy.MaxAttempts);
     }
@@ -26,18 +27,24 @@ internal sealed class ExceptionThrottleTracker(TimeProvider time)
         lock (pruneGate)
         {
             if (buckets.TryGetValue(key, out var existing))
-                return existing.TryAcquire(now, window, maxAttempts);
+                return existing.TryAcquire(now, window, maxAttempts, NextSequence());
 
             if (buckets.Count >= MaxBuckets)
+            {
                 EvictExpired(now);
+                if (buckets.Count >= MaxBuckets)
+                    EvictOldest();
+            }
 
-            var bucket = new ThrottleBucket(now, window);
-            if (buckets.Count < MaxBuckets)
-                buckets[key] = bucket;
+            var sequence = NextSequence();
+            var bucket = new ThrottleBucket(now, window, sequence);
+            buckets[key] = bucket;
 
-            return bucket.TryAcquire(now, window, maxAttempts);
+            return bucket.TryAcquire(now, window, maxAttempts, sequence);
         }
     }
+
+    private long NextSequence() => Interlocked.Increment(ref accessSequence);
 
     private void EvictExpired(DateTimeOffset now)
     {
@@ -48,15 +55,37 @@ internal sealed class ExceptionThrottleTracker(TimeProvider time)
         }
     }
 
-    private sealed class ThrottleBucket(DateTimeOffset start, TimeSpan window)
+    private void EvictOldest()
+    {
+        KeyValuePair<string, ThrottleBucket>? oldest = null;
+        var oldestSequence = long.MaxValue;
+        foreach (var pair in buckets)
+        {
+            var seen = pair.Value.LastAccessed;
+            if (seen < oldestSequence)
+            {
+                oldestSequence = seen;
+                oldest = pair;
+            }
+        }
+
+        if (oldest is { } candidate)
+            buckets.TryRemove(candidate);
+    }
+
+    private sealed class ThrottleBucket(DateTimeOffset start, TimeSpan window, long initialSequence)
     {
         private readonly Lock gate = new();
         private DateTimeOffset windowStart = start;
         private TimeSpan lastWindow = window;
         private int count;
+        private long lastAccessed = initialSequence;
 
-        public bool TryAcquire(DateTimeOffset now, TimeSpan currentWindow, int maxAttempts)
+        public long LastAccessed => Volatile.Read(ref lastAccessed);
+
+        public bool TryAcquire(DateTimeOffset now, TimeSpan currentWindow, int maxAttempts, long sequence)
         {
+            Volatile.Write(ref lastAccessed, sequence);
             lock (gate)
             {
                 if (now - windowStart >= currentWindow)

@@ -35,6 +35,9 @@ public sealed class StrTests
         Assert.Equal("The quick...", Str.Limit("The quick brown fox", 10));
         Assert.Equal("short", Str.Limit("short", 10));
         Assert.Equal("The!", Str.Limit("The quick", 3, "!"));
+        Assert.Equal("\U0001F600\U0001F601...", Str.Limit("\U0001F600\U0001F601\U0001F602", 2));
+        Assert.Equal("\U0001F600\U0001F601\U0001F602", Str.Limit("\U0001F600\U0001F601\U0001F602", 3));
+        Assert.Equal("a\U0001F600...", Str.Limit("a\U0001F600b", 2));
         Assert.Throws<ArgumentOutOfRangeException>(() => Str.Limit("abc", -1));
 
         Assert.Equal("Perfectly balanced, as...", Str.Words("Perfectly balanced, as all things should be.", 3));
@@ -51,6 +54,9 @@ public sealed class StrTests
         Assert.Equal("******************", Str.Mask("taylor@example.com", '*', -100));
         Assert.Equal("taylor@example.com", Str.Mask("taylor@example.com", '*', 50));
         Assert.Equal("taylor@example.com", Str.Mask("taylor@example.com", '*', 2, 0));
+        Assert.Equal("\U0001F600*\U0001F602", Str.Mask("\U0001F600\U0001F601\U0001F602", '*', 1, 1));
+        Assert.Equal("\U0001F600\U0001F601*", Str.Mask("\U0001F600\U0001F601\U0001F602", '*', -1));
+        Assert.Equal("use**@example.com", Str.Mask("user\U0001F600@example.com", '*', 3, 2));
         Assert.Equal(string.Empty, Str.Mask(string.Empty, '*', 0));
 
         Assert.Equal("user", Str.Before("user@example.com", "@"));

@@ -66,8 +66,12 @@ public sealed class HashManagerAndProviderTests
         manager.Extend("prefix", custom);
         Assert.Same(custom, manager.Driver("prefix"));
         Assert.Equal("prefix:hello", manager.Driver("prefix").Make("hello"));
+        Assert.True(manager.IsHashed("prefix:hello"));
+        Assert.False(manager.IsHashed(""));
 
         var customDefault = new HashManager("prefix", [custom]);
+        Assert.True(customDefault.IsHashed("prefix:hello"));
+        Assert.False(customDefault.IsHashed("other:hello"));
         Assert.True(customDefault.VerifyConfiguration("prefix:hello"));
         Assert.False(customDefault.VerifyConfiguration("other:hello"));
     }

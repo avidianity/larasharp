@@ -58,6 +58,11 @@ public sealed class BcryptHasher : IHasher
             return false;
         }
 
+        var limit = options?.Limit ?? defaultLimit;
+        ValidateLimit(limit);
+        if (limit is { } maxBytes && Encoding.UTF8.GetByteCount(value) > maxBytes)
+            return false;
+
         return BCrypt.Net.BCrypt.Verify(value, hashedValue);
     }
 

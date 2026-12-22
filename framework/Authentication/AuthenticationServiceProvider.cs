@@ -1,6 +1,7 @@
 using Larasharp.Framework.Authentication.Contracts;
 using Larasharp.Framework.Authentication.Drivers;
 using Larasharp.Framework.Authorization;
+using Larasharp.Framework.Authorization.Contracts;
 using Larasharp.Framework.Cache;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Events.Contracts;
@@ -21,7 +22,7 @@ public sealed class AuthenticationServiceProvider : IServiceProviderModule
         services.TryAddSingleton(provider =>
             provider.GetService<ApplicationOptions>()?.Auth ?? ResolveDefaultOptions(provider));
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IAuthGuard, NullAuthGuard>());
-        services.TryAddSingleton<ITokenRevocationStore>(provider =>
+        services.TryAddScoped<ITokenRevocationStore>(provider =>
             provider.GetService<CacheStore>() is { } cache
                 ? new CacheTokenRevocationStore(cache)
                 : new NullTokenRevocationStore());
@@ -31,9 +32,22 @@ public sealed class AuthenticationServiceProvider : IServiceProviderModule
             provider.GetRequiredService<AuthGuardRegistry>(),
             provider,
             provider.GetService<IEventDispatcher>()));
-        services.TryAddScoped<AccessActor>(provider => PrincipalFactory.ToAccessActor(
-            provider.GetService<IAuthManager>()?.User
-            ?? provider.GetService<IHttpContextAccessor>()?.HttpContext?.User));
+        services.TryAddScoped<IAccessActorResolver>(provider => new AuthAccessActorResolver(
+            provider.GetService<IAuthManager>(),
+            provider.GetService<IHttpContextAccessor>()));
+        services.TryAddTransient<AccessActor>(provider =>
+            provider.GetRequiredService<IAccessActorResolver>().Resolve());
+    }
+
+    public Task BootAsync(IServiceProvider services, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        using var scope = services.CreateScope();
+        var auth = scope.ServiceProvider.GetRequiredService<IAuthManager>();
+        _ = auth.Guard();
+        return Task.CompletedTask;
     }
 
     private static AuthOptions ResolveDefaultOptions(IServiceProvider provider)
@@ -47,5 +61,13 @@ public sealed class AuthenticationServiceProvider : IServiceProviderModule
         return nonNullGuards.Length == 1
             ? new AuthOptions(nonNullGuards[0])
             : new AuthOptions(NullAuthGuard.GuardName);
+    }
+
+    private sealed class AuthAccessActorResolver(
+        IAuthManager? auth,
+        IHttpContextAccessor? httpContextAccessor) : IAccessActorResolver
+    {
+        public AccessActor Resolve() => PrincipalFactory.ToAccessActor(
+            auth?.User ?? httpContextAccessor?.HttpContext?.User);
     }
 }

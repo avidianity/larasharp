@@ -7,7 +7,6 @@ using Larasharp.Framework.Authorization;
 using Larasharp.Framework.Cache;
 using Larasharp.Framework.Cache.Drivers;
 using Larasharp.Framework.Configuration;
-using Larasharp.Framework.Events.Contracts;
 using Larasharp.Tests.Support.Core;
 using Xunit;
 
@@ -155,9 +154,12 @@ public sealed class AuthManagerTests
         Assert.Null(await nullGuard.RefreshAsync("tok", Token));
         await nullGuard.RevokeAsync("tok", Token);
 
-        var fallbackManager = new AuthManager("unregistered", [nullGuard]);
-        Assert.Same(nullGuard, fallbackManager.Guard());
-        Assert.Throws<InvalidOperationException>(() => fallbackManager.Guard("unregistered"));
+        var unregisteredManager = new AuthManager("unregistered", [nullGuard]);
+        Assert.Throws<InvalidOperationException>(() => unregisteredManager.Guard());
+        Assert.Throws<InvalidOperationException>(() => unregisteredManager.Guard("unregistered"));
+
+        var explicitNullManager = new AuthManager("null", [nullGuard]);
+        Assert.Same(nullGuard, explicitNullManager.Guard());
 
         var noFallbackManager = new AuthManager("missing", []);
         Assert.Throws<InvalidOperationException>(() => noFallbackManager.Guard());
@@ -166,9 +168,9 @@ public sealed class AuthManagerTests
     [Fact]
     public async Task ServiceProviderWiresRevocationStoreDefaultGuardAndAccessActorBridge()
     {
-        await RunWithProviderAsync(_ => { }, (root, scopeProvider) =>
+        await RunWithProviderAsync(_ => { }, (_, scopeProvider) =>
         {
-            Assert.IsType<NullTokenRevocationStore>(root.GetRequiredService<ITokenRevocationStore>());
+            Assert.IsType<NullTokenRevocationStore>(scopeProvider.GetRequiredService<ITokenRevocationStore>());
             Assert.Equal("null", scopeProvider.GetRequiredService<IAuthManager>().DefaultGuard);
             Assert.Same(GuestActor.Instance, scopeProvider.GetRequiredService<AccessActor>());
         });
@@ -176,13 +178,14 @@ public sealed class AuthManagerTests
         using var arrayCache = new ArrayCache();
         await RunWithProviderAsync(services =>
         {
-            services.AddSingleton(new CacheStore(arrayCache, "auth-test", () => DateTimeOffset.UtcNow));
+            services.AddScoped(_ => new CacheStore(arrayCache, "auth-test", () => DateTimeOffset.UtcNow));
             services.AddScoped<IAuthGuard>(_ => new FakeTokenGuard("custom"));
-        }, (root, scopeProvider) =>
+        }, (_, scopeProvider) =>
         {
-            Assert.IsType<CacheTokenRevocationStore>(root.GetRequiredService<ITokenRevocationStore>());
+            Assert.IsType<CacheTokenRevocationStore>(scopeProvider.GetRequiredService<ITokenRevocationStore>());
             var auth = scopeProvider.GetRequiredService<IAuthManager>();
             Assert.Equal("custom", auth.DefaultGuard);
+            Assert.Same(GuestActor.Instance, scopeProvider.GetRequiredService<AccessActor>());
             auth.SetUser(PrincipalFactory.Create(new AuthUser("actor-42")));
             var actor = scopeProvider.GetRequiredService<AccessActor>();
             Assert.False(actor.IsGuest);
@@ -200,6 +203,44 @@ public sealed class AuthManagerTests
         }, (_, scopeProvider) => Assert.Equal("explicit", scopeProvider.GetRequiredService<IAuthManager>().DefaultGuard));
     }
 
+    [Fact]
+    public async Task BootValidatesDefaultGuardAndStrictScopeBuildPassesWithCacheAndJwtProviders()
+    {
+        using var fixture = new Fixture();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddRouting();
+        services.AddSingleton(ApplicationOptions.Load(fixture.PathName));
+        new Larasharp.Framework.Foundation.FoundationServiceProvider().Register(services);
+        new CacheServiceProvider().Register(services);
+        new AuthorizationServiceProvider().Register(services);
+        new AuthenticationServiceProvider().Register(services);
+        new JwtAuthenticationServiceProvider().Register(services);
+
+        await using var provider = services.BuildServiceProvider(new ServiceProviderOptions
+        {
+            ValidateScopes = true,
+            ValidateOnBuild = true,
+        });
+
+        await new AuthenticationServiceProvider().BootAsync(provider, Token);
+        using var scope = provider.CreateScope();
+        Assert.IsType<CacheTokenRevocationStore>(scope.ServiceProvider.GetRequiredService<ITokenRevocationStore>());
+        Assert.NotNull(scope.ServiceProvider.GetRequiredService<IAuthManager>());
+        Assert.NotNull(scope.ServiceProvider.GetRequiredService<Larasharp.Framework.Authorization.Contracts.IGate>());
+
+        var invalidServices = new ServiceCollection();
+        invalidServices.AddSingleton(new AuthOptions("nonexistent-guard"));
+        var authProvider = new AuthenticationServiceProvider();
+        authProvider.Register(invalidServices);
+        await using var invalidProvider = invalidServices.BuildServiceProvider(new ServiceProviderOptions
+        {
+            ValidateScopes = true,
+            ValidateOnBuild = true,
+        });
+        await Assert.ThrowsAsync<InvalidOperationException>(() => authProvider.BootAsync(invalidProvider, Token));
+    }
+
     private static async Task RunWithProviderAsync(
         Action<IServiceCollection> configure,
         Action<IServiceProvider, IServiceProvider> assert)
@@ -207,7 +248,7 @@ public sealed class AuthManagerTests
         var services = new ServiceCollection();
         configure(services);
         new AuthenticationServiceProvider().Register(services);
-        var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+        var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
         await using var lifetime = provider.ConfigureAwait(false);
         using var scope = provider.CreateScope();
         assert(provider, scope.ServiceProvider);
@@ -250,20 +291,5 @@ public sealed class AuthManagerTests
                 : null);
 
         public Task RevokeAsync(string tokenOrId, CancellationToken cancellationToken = default) => Task.CompletedTask;
-    }
-
-    private sealed class RecordingEventDispatcher : IEventDispatcher
-    {
-        public List<object> Dispatched { get; } = [];
-
-        public Task DispatchAsync(object value, CancellationToken cancellationToken)
-        {
-            Dispatched.Add(value);
-            return Task.CompletedTask;
-        }
-
-        public Task DeferAsync(Func<Task> work, CancellationToken cancellationToken, params Type[] events) => work();
-
-        public Task<TResult> DeferAsync<TResult>(Func<Task<TResult>> work, CancellationToken cancellationToken, params Type[] events) => work();
     }
 }

@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
 using Larasharp.Framework.Authentication.Contracts;
 using Larasharp.Framework.Hashing.Contracts;
 
@@ -7,6 +9,7 @@ namespace Larasharp.Framework.Authentication.Drivers;
 public sealed class JwtAuthGuard : IAuthGuard
 {
     public const string GuardName = "jwt";
+    private static readonly ConditionalWeakTable<IHashManager, Lazy<string>> DummyHashes = [];
 
     private readonly IJwtTokenService tokens;
     private readonly ITokenRevocationStore revocations;
@@ -76,7 +79,10 @@ public sealed class JwtAuthGuard : IAuthGuard
 
         var user = await users.FindByCredentialsAsync(credentials, cancellationToken).ConfigureAwait(false);
         if (user is null || string.IsNullOrEmpty(user.AuthPassword))
+        {
+            _ = hasher.Check(password, GetDummyHash(hasher));
             return null;
+        }
 
         if (!hasher.Check(password, user.AuthPassword))
             return null;
@@ -143,12 +149,12 @@ public sealed class JwtAuthGuard : IAuthGuard
 
         if (!string.IsNullOrWhiteSpace(parsed.TokenId))
         {
-            if (await revocations.IsRevokedAsync(parsed.TokenId, cancellationToken).ConfigureAwait(false))
+            var remaining = ComputeRevocationTtl(parsed.ExpiresAt, options.RefreshTokenTtl);
+            if (remaining <= TimeSpan.Zero)
                 return null;
 
-            var remaining = parsed.ExpiresAt is { } exp ? exp - time.GetUtcNow() : options.RefreshTokenTtl;
-            if (remaining > TimeSpan.Zero)
-                await revocations.RevokeAsync(parsed.TokenId, remaining, cancellationToken).ConfigureAwait(false);
+            if (!await revocations.TryRevokeAsync(parsed.TokenId, remaining, cancellationToken).ConfigureAwait(false))
+                return null;
         }
 
         IAuthenticatable? user;
@@ -176,7 +182,7 @@ public sealed class JwtAuthGuard : IAuthGuard
             if (tokens.TryValidate(tokenOrId, out var parsed, out _, expectedTokenType: null)
                 && !string.IsNullOrWhiteSpace(parsed.TokenId))
             {
-                var remaining = parsed.ExpiresAt is { } exp ? exp - time.GetUtcNow() : options.AccessTokenTtl;
+                var remaining = ComputeRevocationTtl(parsed.ExpiresAt, options.AccessTokenTtl);
                 if (remaining > TimeSpan.Zero)
                     await revocations.RevokeAsync(parsed.TokenId, remaining, cancellationToken).ConfigureAwait(false);
             }
@@ -187,6 +193,13 @@ public sealed class JwtAuthGuard : IAuthGuard
         var ttl = options.RefreshTokenTtl > options.AccessTokenTtl ? options.RefreshTokenTtl : options.AccessTokenTtl;
         await revocations.RevokeAsync(tokenOrId, ttl, cancellationToken).ConfigureAwait(false);
     }
+
+    private TimeSpan ComputeRevocationTtl(DateTimeOffset? expiresAt, TimeSpan fallbackTtl) =>
+        expiresAt is { } exp ? (exp + options.Leeway) - time.GetUtcNow() : fallbackTtl;
+
+    private static string GetDummyHash(IHashManager manager) =>
+        DummyHashes.GetValue(manager, static current => new Lazy<string>(() =>
+            current.Make(Convert.ToHexString(RandomNumberGenerator.GetBytes(24))))).Value;
 
     private string? ExtractToken(AuthRequest request)
     {

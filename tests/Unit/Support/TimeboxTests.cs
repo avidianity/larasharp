@@ -82,4 +82,52 @@ public sealed class TimeboxTests
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
             timebox.CallAsync((_, _) => Task.CompletedTask, TimeSpan.FromMilliseconds(-1), TestContext.Current.CancellationToken));
     }
+
+    [Fact]
+    public async Task IsolatesConcurrentCallsAndPreservesCallbackExceptionsWhenDelayIsCancelled()
+    {
+        var clock = new Clock();
+        clock.Freeze(DateTimeOffset.UnixEpoch);
+        var shared = new Timebox(clock);
+        var min = TimeSpan.FromMilliseconds(200);
+        var ct = TestContext.Current.CancellationToken;
+
+        // Standalone early return toggles cleanly without CallAsync.
+        Assert.False(shared.ShouldReturnEarly);
+        shared.ReturnEarly();
+        Assert.True(shared.ShouldReturnEarly);
+        shared.DontReturnEarly();
+        Assert.False(shared.ShouldReturnEarly);
+
+        // Concurrent CallAsync invocations do not interfere on early-return state.
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var paddedCall = shared.CallAsync(async (_, _) =>
+        {
+            await gate.Task.ConfigureAwait(false);
+            return "padded";
+        }, min, ct);
+
+        var earlyCall = shared.CallAsync((box, _) =>
+        {
+            box.ReturnEarly();
+            return Task.FromResult("early");
+        }, min, ct);
+
+        Assert.Equal("early", await earlyCall.ConfigureAwait(true));
+        gate.SetResult();
+        Assert.False(paddedCall.IsCompleted);
+        clock.Advance(min);
+        Assert.Equal("padded", await paddedCall.ConfigureAwait(true));
+
+        // Cancellation during the padding delay must never mask an exception thrown by the callback.
+        using var delayCancel = new CancellationTokenSource();
+        var failing = shared.CallAsync<int>(
+            (_, _) => Task.FromException<int>(new InvalidOperationException("original-error")),
+            min,
+            delayCancel.Token);
+        Assert.False(failing.IsCompleted);
+        await delayCancel.CancelAsync();
+        var preserved = await Assert.ThrowsAsync<InvalidOperationException>(() => failing);
+        Assert.Equal("original-error", preserved.Message);
+    }
 }

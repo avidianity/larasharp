@@ -19,9 +19,9 @@ internal static class JwtJsonCodec
             if (document.RootElement.ValueKind != JsonValueKind.Object)
                 return false;
 
-            var result = new Dictionary<string, object?>(StringComparer.Ordinal);
-            foreach (var property in document.RootElement.EnumerateObject())
-                result[property.Name] = ReadValue(property.Value);
+            if (!TryReadObject(document.RootElement, out var result))
+                return false;
+
             map = result;
             return true;
         }
@@ -80,38 +80,70 @@ internal static class JwtJsonCodec
         }
     }
 
-    private static object? ReadValue(JsonElement element) => element.ValueKind switch
+    private static bool TryReadValue(JsonElement element, out object? value)
     {
-        JsonValueKind.String => element.GetString(),
-        JsonValueKind.Number => element.TryGetInt64(out var whole) ? whole : element.GetDouble(),
-        JsonValueKind.True => true,
-        JsonValueKind.False => false,
-        JsonValueKind.Null => null,
-        JsonValueKind.Array => ReadArray(element),
-        JsonValueKind.Object => ReadObject(element),
-        _ => null,
-    };
+        switch (element.ValueKind)
+        {
+            case JsonValueKind.String:
+                value = element.GetString();
+                return true;
+            case JsonValueKind.Number:
+                value = element.TryGetInt64(out var whole) ? whole : element.GetDouble();
+                return true;
+            case JsonValueKind.True:
+                value = true;
+                return true;
+            case JsonValueKind.False:
+                value = false;
+                return true;
+            case JsonValueKind.Null:
+                value = null;
+                return true;
+            case JsonValueKind.Array:
+                return TryReadArray(element, out value);
+            case JsonValueKind.Object:
+                if (TryReadObject(element, out var nested))
+                {
+                    value = nested;
+                    return true;
+                }
+                value = null;
+                return false;
+            default:
+                value = null;
+                return true;
+        }
+    }
 
-    private static object ReadArray(JsonElement array)
+    private static bool TryReadArray(JsonElement array, out object? value)
     {
         var allStrings = true;
         var items = new List<object?>();
         foreach (var item in array.EnumerateArray())
         {
-            var value = ReadValue(item);
-            if (value is not string)
+            if (!TryReadValue(item, out var elementValue))
+            {
+                value = null;
+                return false;
+            }
+            if (elementValue is not string)
                 allStrings = false;
-            items.Add(value);
+            items.Add(elementValue);
         }
 
-        return allStrings ? items.Cast<string>().ToArray() : items.ToArray();
+        value = allStrings ? items.Cast<string>().ToArray() : items.ToArray();
+        return true;
     }
 
-    private static Dictionary<string, object?> ReadObject(JsonElement element)
+    private static bool TryReadObject(JsonElement element, out Dictionary<string, object?> result)
     {
-        var nested = new Dictionary<string, object?>(StringComparer.Ordinal);
+        result = new Dictionary<string, object?>(StringComparer.Ordinal);
         foreach (var property in element.EnumerateObject())
-            nested[property.Name] = ReadValue(property.Value);
-        return nested;
+        {
+            if (!TryReadValue(property.Value, out var value) || !result.TryAdd(property.Name, value))
+                return false;
+        }
+
+        return true;
     }
 }

@@ -82,9 +82,9 @@ internal static class ImageHeader
             return null;
         }
 
-        return CreateIfPositive("image/bmp",
-            BinaryPrimitives.ReadInt32LittleEndian(data.Slice(18, 4)),
-            Math.Abs(BinaryPrimitives.ReadInt32LittleEndian(data.Slice(22, 4))));
+        var width = BinaryPrimitives.ReadInt32LittleEndian(data.Slice(18, 4));
+        var absHeight = Math.Abs((long)BinaryPrimitives.ReadInt32LittleEndian(data.Slice(22, 4)));
+        return absHeight <= int.MaxValue ? CreateIfPositive("image/bmp", width, (int)absHeight) : null;
     }
 
     private static ImageInfo? TryWebp(ReadOnlySpan<byte> data)
@@ -122,51 +122,98 @@ internal static class ImageHeader
 
     private static ImageInfo? TryJpeg(ReadOnlySpan<byte> data)
     {
-        if (data.Length < 4 || data[0] != 0xFF || data[1] != 0xD8)
-        {
+        if (data.Length < 4 || data[0] != 0xFF || data[1] != 0xD8 || data[2] != 0xFF)
             return null;
-        }
 
         var offset = 2;
-        while (TryAdvanceJpegSegment(data, ref offset, out var marker, out var length))
+        var sawValidSegment = false;
+        while (offset < data.Length)
         {
-            if (StartOfFrameMarkers.AsSpan().Contains(marker) && length >= 7)
-            {
-                return CreateIfPositive("image/jpeg",
-                    BinaryPrimitives.ReadUInt16BigEndian(data.Slice(offset + 5, 2)),
-                    BinaryPrimitives.ReadUInt16BigEndian(data.Slice(offset + 3, 2)));
-            }
-
-            offset += length;
-        }
-
-        return new ImageInfo("image/jpeg", 0, 0);
-    }
-
-    private static bool TryAdvanceJpegSegment(ReadOnlySpan<byte> data, ref int offset, out byte marker, out int length)
-    {
-        marker = 0;
-        length = 0;
-        while (offset + 2 <= data.Length && data[offset] == 0xFF)
-        {
-            while (offset < data.Length && data[offset] == 0xFF)
-                offset++;
-            if (offset >= data.Length)
-                return false;
-            marker = data[offset++];
+            if (!TryReadJpegMarker(data, ref offset, out var marker))
+                return null;
             if (IsStandaloneJpegMarker(marker))
                 continue;
-            if (offset + 2 > data.Length)
-                return false;
-            length = BinaryPrimitives.ReadUInt16BigEndian(data.Slice(offset, 2));
-            return length >= 2 && offset + length <= data.Length;
+            if (!TryStepJpegSegment(data, marker, ref offset, ref sawValidSegment, out var result))
+                return result;
         }
 
-        return false;
+        return TruncatedJpegResult(data, sawValidSegment);
     }
 
+    private static bool TryStepJpegSegment(
+        ReadOnlySpan<byte> data,
+        byte marker,
+        ref int offset,
+        ref bool sawValidSegment,
+        out ImageInfo? result)
+    {
+        result = null;
+        if (!TryReadJpegLength(data, offset, out var length))
+        {
+            result = TruncatedJpegResult(data, sawValidSegment && offset + 2 > data.Length);
+            return false;
+        }
+
+        if (StartOfFrameMarkers.AsSpan().Contains(marker))
+        {
+            result = ReadJpegFrame(data, offset, length);
+            return false;
+        }
+
+        if (offset + length > data.Length)
+        {
+            result = TruncatedJpegResult(data, IsMetadataOrTableMarker(marker));
+            return false;
+        }
+
+        sawValidSegment = true;
+        offset += length;
+        return true;
+    }
+
+    private static bool TryReadJpegMarker(ReadOnlySpan<byte> data, ref int offset, out byte marker)
+    {
+        marker = 0;
+        if (data[offset] != 0xFF)
+            return false;
+
+        while (offset < data.Length && data[offset] == 0xFF)
+            offset++;
+
+        if (offset >= data.Length)
+            return false;
+
+        marker = data[offset++];
+        return marker is not (0x00 or 0xD8 or 0xD9);
+    }
+
+    private static bool TryReadJpegLength(ReadOnlySpan<byte> data, int offset, out int length)
+    {
+        if (offset + 2 > data.Length)
+        {
+            length = 0;
+            return false;
+        }
+
+        length = BinaryPrimitives.ReadUInt16BigEndian(data.Slice(offset, 2));
+        return length >= 2;
+    }
+
+    private static ImageInfo? ReadJpegFrame(ReadOnlySpan<byte> data, int offset, int length) =>
+        length >= 7 && offset + length <= data.Length
+            ? CreateIfPositive("image/jpeg",
+                BinaryPrimitives.ReadUInt16BigEndian(data.Slice(offset + 5, 2)),
+                BinaryPrimitives.ReadUInt16BigEndian(data.Slice(offset + 3, 2)))
+            : null;
+
+    private static ImageInfo? TruncatedJpegResult(ReadOnlySpan<byte> data, bool validSoFar) =>
+        validSoFar && data.Length == MaxHeaderBytes ? new ImageInfo("image/jpeg", 0, 0) : null;
+
     private static bool IsStandaloneJpegMarker(byte marker) =>
-        marker is 0xD8 or 0xD9 or 0x01 || (marker >= 0xD0 && marker <= 0xD7);
+        marker == 0x01 || (marker >= 0xD0 && marker <= 0xD7);
+
+    private static bool IsMetadataOrTableMarker(byte marker) =>
+        (marker >= 0xE0 && marker <= 0xEF) || marker is 0xDB or 0xC4 or 0xDD or 0xFE;
 
     private static ImageInfo? TryAvif(ReadOnlySpan<byte> data) =>
         data.Length >= 12

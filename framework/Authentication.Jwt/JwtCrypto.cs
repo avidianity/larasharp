@@ -60,8 +60,8 @@ internal static class JwtCrypto
         return key.Kind switch
         {
             JwtKeyKind.Symmetric => SignHmac(algorithm, key.SymmetricBytes, signingInput),
-            JwtKeyKind.Rsa => SignRsa(algorithm, key.PrivatePem!.Reveal(), signingInput),
-            _ => SignEcdsa(algorithm, key.PrivatePem!.Reveal(), signingInput),
+            JwtKeyKind.Rsa => SignRsa(algorithm, key.RsaPrivateParameters!.Value, signingInput),
+            _ => SignEcdsa(algorithm, key, signingInput),
         };
     }
 
@@ -77,8 +77,8 @@ internal static class JwtCrypto
         return key.Kind switch
         {
             JwtKeyKind.Symmetric => VerifyHmac(algorithm, key.SymmetricBytes, signingInput, signature),
-            JwtKeyKind.Rsa => VerifyRsa(algorithm, key.PublicPem!, signingInput, signature),
-            _ => VerifyEcdsa(algorithm, key.PublicPem!, signingInput, signature),
+            JwtKeyKind.Rsa => VerifyRsa(algorithm, key.RsaPublicParameters!.Value, signingInput, signature),
+            _ => VerifyEcdsa(algorithm, key, signingInput, signature),
         };
     }
 
@@ -112,23 +112,21 @@ internal static class JwtCrypto
         return CryptographicOperations.FixedTimeEquals(expected, signature);
     }
 
-    private static byte[] SignRsa(JwtAlgorithm algorithm, string privatePem, ReadOnlySpan<byte> signingInput)
+    private static byte[] SignRsa(JwtAlgorithm algorithm, RSAParameters privateParameters, ReadOnlySpan<byte> signingInput)
     {
-        using var rsa = RSA.Create();
-        rsa.ImportFromPem(privatePem);
+        using var rsa = RSA.Create(privateParameters);
         return rsa.SignData(signingInput, algorithm.HashAlgorithm(), RSASignaturePadding.Pkcs1);
     }
 
     private static bool VerifyRsa(
         JwtAlgorithm algorithm,
-        string publicPem,
+        RSAParameters publicParameters,
         ReadOnlySpan<byte> signingInput,
         ReadOnlySpan<byte> signature)
     {
         try
         {
-            using var rsa = RSA.Create();
-            rsa.ImportFromPem(publicPem);
+            using var rsa = RSA.Create(publicParameters);
             return rsa.VerifyData(signingInput, signature, algorithm.HashAlgorithm(), RSASignaturePadding.Pkcs1);
         }
         catch (CryptographicException)
@@ -137,23 +135,27 @@ internal static class JwtCrypto
         }
     }
 
-    private static byte[] SignEcdsa(JwtAlgorithm algorithm, string privatePem, ReadOnlySpan<byte> signingInput)
+    private static byte[] SignEcdsa(JwtAlgorithm algorithm, JwtSigningKey key, ReadOnlySpan<byte> signingInput)
     {
-        using var ecdsa = ECDsa.Create();
-        ecdsa.ImportFromPem(privatePem);
+        if (!algorithm.MatchesEcdsaCurve(key.CurveOid, key.AsymmetricKeySize))
+            throw new InvalidOperationException($"ECDSA key curve does not match algorithm '{algorithm.ToHeaderName()}'.");
+
+        using var ecdsa = ECDsa.Create(key.EcPrivateParameters!.Value);
         return ecdsa.SignData(signingInput, algorithm.HashAlgorithm(), DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
     }
 
     private static bool VerifyEcdsa(
         JwtAlgorithm algorithm,
-        string publicPem,
+        JwtSigningKey key,
         ReadOnlySpan<byte> signingInput,
         ReadOnlySpan<byte> signature)
     {
+        if (!algorithm.MatchesEcdsaCurve(key.CurveOid, key.AsymmetricKeySize))
+            return false;
+
         try
         {
-            using var ecdsa = ECDsa.Create();
-            ecdsa.ImportFromPem(publicPem);
+            using var ecdsa = ECDsa.Create(key.EcPublicParameters!.Value);
             return ecdsa.VerifyData(
                 signingInput,
                 signature,

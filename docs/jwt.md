@@ -6,10 +6,10 @@ It registers `IJwtTokenService` and the `jwt` guard driver (`JwtAuthGuard`) for 
 ## Supported algorithms
 
 - HMAC: `HS256` (minimum 32-byte key), `HS384` (minimum 48-byte key), and `HS512` (minimum 64-byte key).
-- RSA (PKCS#1 v1.5): `RS256`, `RS384`, and `RS512`.
-- ECDSA (IEEE P1363 fixed-width JWS format): `ES256`, `ES384`, and `ES512`.
+- RSA (PKCS#1 v1.5, minimum 2048-bit key): `RS256`, `RS384`, and `RS512`.
+- ECDSA (IEEE P1363 fixed-width JWS format, strict NIST curve binding): `ES256` (P-256), `ES384` (P-384), and `ES512` (P-521).
 
-Tokens carrying `alg: none` or any algorithm that does not match the configured `JwtOptions.Algorithm` are always rejected to prevent algorithm-confusion attacks.
+Tokens carrying `alg: none`, mismatched algorithms, unsupported `crit` header extensions (RFC 7515 section 4.1.11), or duplicate JSON keys are always rejected.
 
 ## Configuration
 
@@ -35,7 +35,7 @@ Tokens carrying `alg: none` or any algorithm that does not match the configured 
 `JwtAuthGuard` issues paired access (`typ: access`) and refresh (`typ: refresh`) tokens with unique `jti` identifiers.
 Access validation rejects refresh tokens, and refresh validation rejects access tokens.
 
-Calling `RefreshAsync` validates the refresh token, checks `ITokenRevocationStore`, revokes the old refresh token `jti` for its remaining TTL to prevent replay, reloads the user from `IAuthUserProvider` when registered, and issues a fresh access and refresh pair.
+Calling `RefreshAsync` validates the refresh token, atomically claims and revokes the old refresh token `jti` via `ITokenRevocationStore.TryRevokeAsync` for `(exp + Leeway) - now` to prevent concurrent replay, reloads the user from `IAuthUserProvider` when registered, and issues a fresh access and refresh pair.
 
 Calling `RevokeAsync` accepts either a raw JWT or a bare `jti` identifier and records it in `ITokenRevocationStore`.
 

@@ -1,6 +1,8 @@
 using System.Runtime.Versioning;
 using System.Security.AccessControl;
+using System.Security.Cryptography;
 using System.Security.Principal;
+using System.Text;
 
 namespace Larasharp.Framework.Configuration;
 
@@ -18,26 +20,61 @@ public static class FileProtection
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         ArgumentNullException.ThrowIfNull(content);
+        var bytes = Encoding.UTF8.GetBytes(content);
+        try
+        {
+            WriteBytesOwnerOnly(path, bytes, overwrite, checkExisting: true);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(bytes);
+        }
+    }
+
+    internal static void WriteBytesOwnerOnly(
+        string path,
+        ReadOnlySpan<byte> content,
+        bool overwrite = false,
+        bool checkExisting = true)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
         if (File.Exists(path))
         {
             if (!overwrite)
                 throw new IOException($"File already exists: {Path.GetFileName(path)}");
-            Check(path);
-            File.Delete(path);
+            if (checkExisting)
+                Check(path);
         }
 
-        using var stream = OperatingSystem.IsWindows()
-            ? CreateWindows(path)
-            : new FileStream(path, new FileStreamOptions
+        var tempPath = $"{path}.{Guid.NewGuid():N}.tmp";
+        var moved = false;
+        try
+        {
+            using (var stream = CreateOwnerOnlyStream(tempPath))
             {
-                Mode = FileMode.CreateNew,
-                Access = FileAccess.Write,
-                Share = FileShare.None,
-                UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite,
-            });
-        using var writer = new StreamWriter(stream);
-        writer.Write(content);
+                stream.Write(content);
+                stream.Flush();
+            }
+
+            File.Move(tempPath, path, overwrite);
+            moved = true;
+        }
+        finally
+        {
+            if (!moved && File.Exists(tempPath))
+                File.Delete(tempPath);
+        }
     }
+
+    private static FileStream CreateOwnerOnlyStream(string path) => OperatingSystem.IsWindows()
+        ? CreateWindows(path)
+        : new FileStream(path, new FileStreamOptions
+        {
+            Mode = FileMode.CreateNew,
+            Access = FileAccess.Write,
+            Share = FileShare.None,
+            UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite,
+        });
 
     [UnsupportedOSPlatform("windows")]
     private static bool OwnerOnly(string path)

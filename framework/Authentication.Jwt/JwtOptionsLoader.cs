@@ -142,9 +142,12 @@ public static class JwtOptionsLoader
     {
         try
         {
-            return algorithm.KeyKind() == JwtKeyKind.Rsa
+            var key = algorithm.KeyKind() == JwtKeyKind.Rsa
                 ? JwtSigningKey.FromRsaPem(new Secret(privatePem), publicPem, keyId)
                 : JwtSigningKey.FromEcdsaPem(new Secret(privatePem), publicPem, keyId);
+            if (key.Kind == JwtKeyKind.Ecdsa && !algorithm.MatchesEcdsaCurve(key.CurveOid, key.AsymmetricKeySize))
+                throw new InvalidDataException("JWT_PRIVATE_KEY");
+            return key;
         }
         catch (Exception error) when (error is ArgumentException or CryptographicException)
         {
@@ -156,9 +159,12 @@ public static class JwtOptionsLoader
     {
         try
         {
-            return algorithm.KeyKind() == JwtKeyKind.Rsa
+            var key = algorithm.KeyKind() == JwtKeyKind.Rsa
                 ? JwtSigningKey.FromRsaPublicPem(publicPem, keyId)
                 : JwtSigningKey.FromEcdsaPublicPem(publicPem, keyId);
+            if (key.Kind == JwtKeyKind.Ecdsa && !algorithm.MatchesEcdsaCurve(key.CurveOid, key.AsymmetricKeySize))
+                throw new InvalidDataException("JWT_PUBLIC_KEY");
+            return key;
         }
         catch (Exception error) when (error is ArgumentException or CryptographicException)
         {

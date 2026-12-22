@@ -65,6 +65,34 @@ public sealed class FormRequestLifecycleTests
         var bailResult = await bailValidator.ValidateAsync(new PairPayload("", ""), TestContext.Current.CancellationToken);
         Assert.Equal(2, bailResult.Errors.Count);
         Assert.Single(bailResult.Errors, e => e.PropertyName == "first");
+
+        // RequestValidation honors StopOnFirstFailure before PatchNullScanner and AfterAsync.
+        var afterCalls = 0;
+        var patchStopValidator = new StopFirstPatchValidator(() => afterCalls++);
+        var services = new ServiceCollection()
+            .AddSingleton(MessageCatalog.Load(AppContext.BaseDirectory))
+            .AddRequestValidator(patchStopValidator)
+            .AddScoped<IRequestValidator, RequestValidator>()
+            .BuildServiceProvider();
+        await using var sp = services.ConfigureAwait(false);
+        var reqValidator = services.GetRequiredService<IRequestValidator>();
+        var ct = TestContext.Current.CancellationToken;
+
+        var ruleFailErrors = await reqValidator.ValidateAsync(
+            new StopPatchPayload("", PatchFields.Set<string>(null!), PatchFields.Set<string>(null!)), ct);
+        Assert.Single(ruleFailErrors);
+        Assert.True(ruleFailErrors.ContainsKey("name"));
+        Assert.Equal(0, afterCalls);
+
+        var patchFailErrors = await reqValidator.ValidateAsync(
+            new StopPatchPayload("valid", PatchFields.Set<string>(null!), PatchFields.Set<string>(null!)), ct);
+        Assert.Single(patchFailErrors);
+        Assert.Equal(0, afterCalls);
+
+        var cleanErrors = await reqValidator.ValidateAsync(
+            new StopPatchPayload("valid", PatchFields.Set("a"), PatchFields.Set("b")), ct);
+        Assert.Empty(cleanErrors);
+        Assert.Equal(1, afterCalls);
     }
 
     [Fact]
@@ -178,6 +206,31 @@ public sealed class FormRequestLifecycleTests
     }
 
     private sealed record PairPayload(string First, string Second);
+
+    private sealed record StopPatchPayload(string Name, PatchField<string> First, PatchField<string> Second);
+
+    private sealed class StopFirstPatchValidator : RequestValidatorBase<StopPatchPayload>
+    {
+        private readonly Action onAfter;
+
+        public StopFirstPatchValidator()
+            : this(static () => { })
+        {
+        }
+
+        public StopFirstPatchValidator(Action onAfter)
+        {
+            this.onAfter = onAfter;
+            StopOnFirstFailure = true;
+            RuleFor(x => x.Name).NotEmpty();
+        }
+
+        protected override ValueTask AfterAsync(StopPatchPayload value, ValidationErrors errors, CancellationToken cancellationToken)
+        {
+            onAfter();
+            return ValueTask.CompletedTask;
+        }
+    }
 
     private sealed record NestedProfile(PatchField<string> Bio);
 

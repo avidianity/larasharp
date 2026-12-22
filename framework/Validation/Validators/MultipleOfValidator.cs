@@ -49,12 +49,27 @@ internal sealed class MultipleOfValidator<T, TProperty> : PropertyValidator<T, T
             case long l:
                 result = l;
                 return true;
-            case double d when !double.IsNaN(d) && !double.IsInfinity(d):
-                result = Convert.ToDecimal(d, CultureInfo.InvariantCulture);
-                return true;
+            case double d when double.IsFinite(d):
+                return TryConvert(() => Convert.ToDecimal(d, CultureInfo.InvariantCulture), out result);
+            case float f when float.IsFinite(f):
+                return TryConvert(() => Convert.ToDecimal(f, CultureInfo.InvariantCulture), out result);
             default:
                 result = 0m;
                 return false;
+        }
+    }
+
+    private static bool TryConvert(Func<decimal> convert, out decimal result)
+    {
+        try
+        {
+            result = convert();
+            return true;
+        }
+        catch (OverflowException)
+        {
+            result = 0m;
+            return false;
         }
     }
 }

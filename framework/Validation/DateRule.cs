@@ -10,7 +10,7 @@ namespace Larasharp.Framework.Validation;
 public sealed class DateRule<T, TDate>
     where TDate : struct, IComparable<TDate>
 {
-    internal List<(DateComparisonKind Kind, Func<T, TDate?> Expected, string? Label)> Checks { get; } = [];
+    internal List<(DateComparisonKind Kind, Func<T, TDate?> Expected, string? Label, bool DateOnly)> Checks { get; } = [];
 
     /// <summary>Requires the value to be strictly after <paramref name="target"/>.</summary>
     public DateRule<T, TDate> After(TDate target) => Add(DateComparisonKind.After, _ => target);
@@ -63,18 +63,18 @@ public sealed class DateRule<T, TDate>
     /// <summary>Requires the timestamp to be strictly in the future relative to <paramref name="clock"/>.</summary>
     public DateRule<T, TDate> Future(TimeProvider? clock = null) => AddNow(DateComparisonKind.After, clock);
 
-    private DateRule<T, TDate> Add(DateComparisonKind kind, Func<T, TDate?> provider, string? label = null)
+    private DateRule<T, TDate> Add(DateComparisonKind kind, Func<T, TDate?> provider, string? label = null, bool dateOnly = false)
     {
         ArgumentNullException.ThrowIfNull(provider);
-        Checks.Add((kind, provider, label));
+        Checks.Add((kind, provider, label, dateOnly));
         return this;
     }
 
     private DateRule<T, TDate> AddToday(DateComparisonKind kind, TimeProvider? clock) =>
-        Add(kind, _ => ResolveNow(clock ?? TimeProvider.System, dateOnly: true), "today");
+        Add(kind, _ => ResolveNow(clock ?? TimeProvider.System, dateOnly: true), "today", dateOnly: true);
 
     private DateRule<T, TDate> AddNow(DateComparisonKind kind, TimeProvider? clock) =>
-        Add(kind, _ => ResolveNow(clock ?? TimeProvider.System, dateOnly: false), "now");
+        Add(kind, _ => ResolveNow(clock ?? TimeProvider.System, dateOnly: false), "now", dateOnly: false);
 
     private static TDate? ResolveNow(TimeProvider clock, bool dateOnly)
     {

@@ -36,16 +36,16 @@ public sealed class ProviderTests
     }
 
     [Fact]
-    public async Task FailedBootPreventsLaterProvidersFromStarting()
+    public async Task FailedBootPreventsLaterProvidersFromStartingAndRollsBackBootedOnes()
     {
         var log = new List<string>();
         var builder = Host.CreateApplicationBuilder();
         var registry = new ProviderRegistry();
-        registry.Register(builder.Services, new BrokenProvider(), new LastProvider(log));
+        registry.Register(builder.Services, new FirstProvider(log), new BrokenProvider(), new LastProvider(log));
         registry.Attach(builder.Services);
         using var host = builder.Build();
         await Assert.ThrowsAsync<InvalidDataException>(() => host.StartAsync(TestContext.Current.CancellationToken));
-        Assert.Equal(["last"], log);
+        Assert.Equal(["first", "last", "override", "stop:first"], log);
     }
 
     private sealed class FirstProvider(List<string> log) : IServiceProviderModule
@@ -59,6 +59,12 @@ public sealed class ProviderTests
         public Task BootAsync(IServiceProvider services, CancellationToken cancellationToken)
         {
             log.Add(services.GetRequiredService<string>());
+            return Task.CompletedTask;
+        }
+
+        public Task StopAsync(IServiceProvider services, CancellationToken cancellationToken)
+        {
+            log.Add("stop:first");
             return Task.CompletedTask;
         }
     }

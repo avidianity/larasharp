@@ -143,4 +143,89 @@ public sealed class JwtAuthGuardTests
         var shortRefreshGuard = new JwtAuthGuard(tokens, new NullTokenRevocationStore(), shortRefreshOptions, clock);
         await shortRefreshGuard.RevokeAsync("bare-jti-id", Token);
     }
+
+    [Fact]
+    public async Task RefreshIsAtomicUnderConcurrencyAndRevokesTokensWithinLeeway()
+    {
+        var clock = new Clock();
+        clock.Freeze(new DateTimeOffset(2030, 5, 1, 9, 0, 0, TimeSpan.Zero));
+        using var arrayCache = new ArrayCache();
+        var revocations = new CacheTokenRevocationStore(new CacheStore(arrayCache, "jwt-concurrent", clock.Now));
+        var options = new JwtOptions
+        {
+            SigningKey = JwtSigningKey.FromSymmetric(TestSecret),
+            AccessTokenTtl = TimeSpan.FromMinutes(1),
+            RefreshTokenTtl = TimeSpan.FromMinutes(5),
+            Leeway = TimeSpan.FromSeconds(30),
+        };
+        var tokenService = new JwtTokenService(options, clock);
+        var guard = new JwtAuthGuard(tokenService, revocations, options, clock);
+
+        var issued = await guard.IssueAsync(new AuthUser("user-race"), null, Token);
+        var raceResults = await Task.WhenAll(Enumerable.Range(0, 16)
+            .Select(_ => Task.Run(() => guard.RefreshAsync(issued.RefreshToken!, Token), Token)));
+        Assert.Single(raceResults, result => result is not null);
+
+        // Advance past natural exp into the Leeway window (exp + 10s < exp + 30s leeway).
+        var leewayIssued = await guard.IssueAsync(new AuthUser("user-leeway"), null, Token);
+        clock.Advance(TimeSpan.FromMinutes(1) + TimeSpan.FromSeconds(10));
+        await guard.RevokeAsync(leewayIssued.AccessToken, Token);
+        var revokedInLeeway = await guard.AuthenticateAsync(
+            new AuthRequest(headers: new Dictionary<string, string> { ["Authorization"] = "Bearer " + leewayIssued.AccessToken }),
+            Token);
+        Assert.False(revokedInLeeway.IsAuthenticated);
+        Assert.Equal("token_revoked", revokedInLeeway.FailureReason);
+
+        clock.Advance(TimeSpan.FromMinutes(4));
+        var rotatedInLeeway = await guard.RefreshAsync(leewayIssued.RefreshToken!, Token);
+        Assert.NotNull(rotatedInLeeway);
+        Assert.Null(await guard.RefreshAsync(leewayIssued.RefreshToken!, Token));
+    }
+
+    [Fact]
+    public async Task AttemptPerformsConstantCostDummyCheckForMissingOrPasswordlessUsers()
+    {
+        var clock = new Clock();
+        clock.Freeze(new DateTimeOffset(2030, 5, 1, 9, 0, 0, TimeSpan.Zero));
+        var probe = new CountingHasher(new Larasharp.Framework.Hashing.Drivers.BcryptHasher(new BcryptOptions(Rounds: 4)));
+        var hasher = new HashManager("counting", [probe]);
+        var users = new InMemoryUserProvider()
+            .Add(new AuthUser("alice", hasher.Make("real-pass"), new Dictionary<string, string> { ["email"] = "alice@example.com" }))
+            .Add(new AuthUser("nopass", null, new Dictionary<string, string> { ["email"] = "nopass@example.com" }));
+        var makeCountAfterSeed = probe.MakeCalls;
+
+        var options = new JwtOptions { SigningKey = JwtSigningKey.FromSymmetric(TestSecret) };
+        var guard = new JwtAuthGuard(new JwtTokenService(options, clock), new NullTokenRevocationStore(), options, clock, users, hasher);
+
+        Assert.Null(await guard.AttemptAsync(new Dictionary<string, string> { ["email"] = "missing@example.com", ["password"] = "guess" }, Token));
+        Assert.Equal(1, probe.CheckCalls);
+        Assert.Equal(makeCountAfterSeed + 1, probe.MakeCalls);
+
+        Assert.Null(await guard.AttemptAsync(new Dictionary<string, string> { ["email"] = "nopass@example.com", ["password"] = "guess" }, Token));
+        Assert.Equal(2, probe.CheckCalls);
+        Assert.Equal(makeCountAfterSeed + 1, probe.MakeCalls);
+
+        Assert.Null(await guard.AttemptAsync(new Dictionary<string, string> { ["email"] = "alice@example.com", ["password"] = "wrong" }, Token));
+        Assert.Equal(3, probe.CheckCalls);
+    }
+
+    private sealed class CountingHasher(Larasharp.Framework.Hashing.Contracts.IHasher inner) : Larasharp.Framework.Hashing.Contracts.IHasher
+    {
+        public int MakeCalls { get; private set; }
+        public int CheckCalls { get; private set; }
+        public string Name => "counting";
+        public HashInfo Info(string hashedValue) => inner.Info(hashedValue);
+        public string Make(string value, HashParameters? options = null)
+        {
+            MakeCalls++;
+            return inner.Make(value, options);
+        }
+        public bool Check(string value, string hashedValue, HashParameters? options = null)
+        {
+            CheckCalls++;
+            return inner.Check(value, hashedValue, options);
+        }
+        public bool NeedsRehash(string hashedValue, HashParameters? options = null) => inner.NeedsRehash(hashedValue, options);
+        public bool IsHashed(string value) => inner.IsHashed(value);
+    }
 }

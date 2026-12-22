@@ -6,7 +6,8 @@ The core package has zero JWT-specific dependencies and lets applications plug i
 ## Configuration
 
 Set `AUTH_GUARD` in `.env` to select the default guard driver (for example `jwt`, `null`, or a custom driver name).
-When `AUTH_GUARD` is omitted, `ApplicationOptions` defaults to `jwt` if `JWT_SECRET` or `JWT_PRIVATE_KEY` is present, and otherwise falls back to `null`.
+When `AUTH_GUARD` is omitted, `ApplicationOptions` defaults to `jwt` if `JWT_SECRET`, `JWT_PRIVATE_KEY`, or `JWT_PUBLIC_KEY` is present, and otherwise falls back to `null`.
+Configuring `AUTH_GUARD` to an unregistered guard name fails fast during `AuthenticationServiceProvider.BootAsync` and `AuthManager.Guard()` instead of falling back to `NullAuthGuard`.
 
 ## Guards and custom drivers
 
@@ -49,19 +50,19 @@ Protect controllers or actions with attributes:
 
 - `[Auth]`: requires authentication using the default guard or an already-authenticated principal, returning HTTP 401 with `WWW-Authenticate: Bearer` on failure.
 - `[Auth("jwt")]` or `[Auth("jwt", "api-key")]`: evaluates the listed guards in order until one authenticates the request.
-- `[Guest]`: allows only unauthenticated callers and rejects authenticated callers with HTTP 403.
+- `[Guest]` or `[Guest("jwt")]`: allows only unauthenticated callers without mutating `IAuthManager` state or dispatching `Failed` events, rejecting authenticated callers with HTTP 403.
 
 `AuthenticationException` is marked `[DontReport]` and implements `IHttpException`, so `ErrorRenderer` formats 401 JSON or TOON error payloads automatically without reporting expected unauthenticated probes as server errors.
 
 ## Authorization bridge
 
-`AuthenticationServiceProvider` registers a scoped `AccessActor` factory via `TryAddScoped`.
+`AuthenticationServiceProvider` registers a scoped `IAccessActorResolver` and transient `AccessActor` so `IGate` resolves the current actor dynamically on each evaluation, even when injected into a controller constructor before `[Auth]` runs.
 When a caller is authenticated, `IGate` and `[Can(...)]` automatically receive `Actor(id)` extracted from `ClaimTypes.NameIdentifier`, `sub`, or `Identity.Name`.
 Unauthenticated requests resolve `GuestActor.Instance`.
 
 ## Token revocation and events
 
-`ITokenRevocationStore` defaults to `CacheTokenRevocationStore` when `CacheStore` is registered, storing prefixed `auth:revoked:{tokenId}` keys with the token's remaining TTL across Array, Postgres, or Redis cache backends.
+`ITokenRevocationStore` is registered as scoped and defaults to `CacheTokenRevocationStore` when `CacheStore` is registered, storing prefixed `auth:revoked:{tokenId}` keys with the token's remaining TTL (including `Leeway`) across Array, Postgres, or Redis cache backends.
 When no cache store is registered, `AuthenticationServiceProvider` falls back to `NullTokenRevocationStore`.
 
 When `IEventDispatcher` is registered, `AuthManager` dispatches `Authenticated`, `Login`, `Failed`, `Logout`, `TokenRefreshed`, and `TokenRevoked` events.

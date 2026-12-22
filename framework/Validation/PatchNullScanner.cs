@@ -21,15 +21,17 @@ internal static class PatchNullScanner
         typeof(Uri), typeof(byte[]),
     ];
 
-    public static void AddFailures(object value, List<ValidationFailure> failures, MessageCatalog messages)
+    public static void AddFailures(object value, List<ValidationFailure> failures, MessageCatalog messages, bool stopOnFirst = false)
     {
         var existing = failures.Select(failure => ErrorTranslation.FieldKey(failure.PropertyName)).ToHashSet(StringComparer.Ordinal);
-        var context = new PatchScan(existing, new HashSet<object>(ReferenceEqualityComparer.Instance), failures, messages);
+        var context = new PatchScan(existing, new HashSet<object>(ReferenceEqualityComparer.Instance), failures, messages, stopOnFirst);
         ScanValue(value, string.Empty, string.Empty, null, context);
     }
 
     private static void ScanValue(object value, string path, string label, NullabilityInfo? nullability, PatchScan context)
     {
+        if (context.ShouldStop)
+            return;
         var type = value.GetType();
         if (PatchFieldType.IsPatchField(type))
         {
@@ -38,6 +40,12 @@ internal static class PatchNullScanner
         }
         if (IsLeaf(type) || (!type.IsValueType && !context.Visited.Add(value)))
             return;
+        ScanComposite(value, type, path, label, nullability, context);
+    }
+
+    private static void ScanComposite(
+        object value, Type type, string path, string label, NullabilityInfo? nullability, PatchScan context)
+    {
         if (value is IDictionary map)
         {
             ScanDictionary(map, path, nullability, context);
@@ -168,7 +176,11 @@ internal static class PatchNullScanner
         HashSet<string> Existing,
         HashSet<object> Visited,
         List<ValidationFailure> Failures,
-        MessageCatalog Messages);
+        MessageCatalog Messages,
+        bool StopOnFirst)
+    {
+        public bool ShouldStop => StopOnFirst && Failures.Count > 0;
+    }
 
     private sealed record PatchMember(PropertyInfo Property, string Field, NullabilityInfo Nullability);
 

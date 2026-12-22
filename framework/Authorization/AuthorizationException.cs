@@ -1,6 +1,9 @@
+using Larasharp.Framework.Foundation;
+
 namespace Larasharp.Framework.Authorization;
 
 /// <summary>Exception thrown when a gate or policy denies access, preserving the <see cref="AuthorizationResponse"/>.</summary>
+[DontReport]
 public sealed class AuthorizationException : UnauthorizedAccessException
 {
     public AuthorizationException()

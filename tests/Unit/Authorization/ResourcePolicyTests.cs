@@ -227,6 +227,32 @@ public sealed class ResourcePolicyTests
         Assert.Throws<ArgumentNullException>(() => options.DefaultDenialResponse = null!);
     }
 
+    [Fact]
+    public async Task UsePolicyDisposesActivatedDisposablePoliciesWithoutDisposingDiManagedOnes()
+    {
+        var tracker = new DisposalTracker();
+        var services = new ServiceCollection()
+            .AddSingleton(tracker)
+            .AddScoped<DiManagedDisposablePolicy>()
+            .BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
+        await using var lifetime = services.ConfigureAwait(false);
+
+        using (var scope = services.CreateScope())
+        {
+            var gate = new Gate(new Actor("alice"), scope.ServiceProvider);
+            Assert.True(await gate.AllowsAsync<SyncDisposableAttributedItem>("viewAny", Token));
+            Assert.Equal(1, tracker.SyncDisposed);
+
+            Assert.True(await gate.AllowsAsync<AsyncDisposableAttributedItem>("viewAny", Token));
+            Assert.Equal(1, tracker.AsyncDisposed);
+
+            Assert.True(await gate.AllowsAsync<DiManagedAttributedItem>("viewAny", Token));
+            Assert.Equal(0, tracker.DiManagedDisposed);
+        }
+
+        Assert.Equal(1, tracker.DiManagedDisposed);
+    }
+
     [SuppressMessage("Performance", "CA1812:Avoid uninstantiated internal classes", Justification = "Instantiated by DI.")]
     private sealed class ScopedTenant
     {
@@ -356,4 +382,54 @@ public sealed class ResourcePolicyTests
     }
 
     private sealed class BareResourcePolicy : ResourcePolicy<PublicBoard>;
+
+    private sealed class DisposalTracker
+    {
+        public int SyncDisposed { get; set; }
+        public int AsyncDisposed { get; set; }
+        public int DiManagedDisposed { get; set; }
+    }
+
+    [UsePolicy(typeof(SyncDisposablePolicy))]
+    [SuppressMessage("Performance", "CA1812:Avoid uninstantiated internal classes", Justification = "Used as generic type argument.")]
+    private sealed record SyncDisposableAttributedItem;
+
+    [UsePolicy(typeof(AsyncDisposablePolicy))]
+    [SuppressMessage("Performance", "CA1812:Avoid uninstantiated internal classes", Justification = "Used as generic type argument.")]
+    private sealed record AsyncDisposableAttributedItem;
+
+    [UsePolicy(typeof(DiManagedDisposablePolicy))]
+    [SuppressMessage("Performance", "CA1812:Avoid uninstantiated internal classes", Justification = "Used as generic type argument.")]
+    private sealed record DiManagedAttributedItem;
+
+    [SuppressMessage("Performance", "CA1812:Avoid uninstantiated internal classes", Justification = "Instantiated via ActivatorUtilities.")]
+    private sealed class SyncDisposablePolicy(DisposalTracker tracker) : ResourcePolicy<SyncDisposableAttributedItem>, IDisposable
+    {
+        public override ValueTask<AuthorizationResponse?> ViewAnyAsync(AccessActor actor, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<AuthorizationResponse?>(Allow());
+
+        public void Dispose() => tracker.SyncDisposed++;
+    }
+
+    [SuppressMessage("Performance", "CA1812:Avoid uninstantiated internal classes", Justification = "Instantiated via ActivatorUtilities.")]
+    private sealed class AsyncDisposablePolicy(DisposalTracker tracker) : ResourcePolicy<AsyncDisposableAttributedItem>, IAsyncDisposable
+    {
+        public override ValueTask<AuthorizationResponse?> ViewAnyAsync(AccessActor actor, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<AuthorizationResponse?>(Allow());
+
+        public ValueTask DisposeAsync()
+        {
+            tracker.AsyncDisposed++;
+            return ValueTask.CompletedTask;
+        }
+    }
+
+    [SuppressMessage("Performance", "CA1812:Avoid uninstantiated internal classes", Justification = "Instantiated by DI.")]
+    private sealed class DiManagedDisposablePolicy(DisposalTracker tracker) : ResourcePolicy<DiManagedAttributedItem>, IDisposable
+    {
+        public override ValueTask<AuthorizationResponse?> ViewAnyAsync(AccessActor actor, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<AuthorizationResponse?>(Allow());
+
+        public void Dispose() => tracker.DiManagedDisposed++;
+    }
 }

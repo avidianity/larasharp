@@ -106,7 +106,7 @@ internal sealed class EnvironmentValues(IDictionary<string, string> data)
             return new AuthOptions(guard);
         }
 
-        return new AuthOptions(Has("JWT_SECRET") || Has("JWT_PRIVATE_KEY") ? "jwt" : "null");
+        return new AuthOptions(Has("JWT_SECRET") || Has("JWT_PRIVATE_KEY") || Has("JWT_PUBLIC_KEY") ? "jwt" : "null");
     }
 
     internal string NotificationTransport(string mailer) => Has("NOTIFICATION_TRANSPORT")

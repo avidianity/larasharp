@@ -7,6 +7,7 @@ using Xunit;
 
 namespace Larasharp.Tests.Unit.Validation;
 
+[Collection(PasswordRuleDefaultsGroup.Name)]
 public sealed class FileAndPasswordRulesTests
 {
     public FileAndPasswordRulesTests()
@@ -138,6 +139,25 @@ public sealed class FileAndPasswordRulesTests
             Assert.False((await defaultValidator.ValidateAsync(new DefaultPasswordPayload("short"), ct)).IsValid);
             Assert.True((await defaultValidator.ValidateAsync(new DefaultPasswordPayload("longenough12"), ct)).IsValid);
         }
+
+        // Custom .WithMessage(...) and .WithErrorCode(...) are honored on PasswordValidator.
+        var customMessageValidator = new InlineValidator<DefaultPasswordPayload>();
+        customMessageValidator.RuleFor(x => x.Password)
+            .Password(p => p.Min(10).Numbers())
+            .WithMessage("Custom password policy requires at least {MinLength} chars.")
+            .WithErrorCode("WEAK_PWD");
+        var customResult = await customMessageValidator.ValidateAsync(new DefaultPasswordPayload("short"), ct);
+        var singleError = Assert.Single(customResult.Errors);
+        Assert.Equal("Custom password policy requires at least 10 chars.", singleError.ErrorMessage);
+        Assert.Equal("WEAK_PWD", singleError.ErrorCode);
+
+        var customCodeOnlyValidator = new InlineValidator<DefaultPasswordPayload>();
+        customCodeOnlyValidator.RuleFor(x => x.Password)
+            .Password(p => p.Min(10).Numbers())
+            .WithErrorCode("PWD_CODE");
+        var codeOnlyResult = await customCodeOnlyValidator.ValidateAsync(new DefaultPasswordPayload("short"), ct);
+        Assert.Equal(2, codeOnlyResult.Errors.Count);
+        Assert.All(codeOnlyResult.Errors, failure => Assert.Equal("PWD_CODE", failure.ErrorCode));
 
         Assert.Throws<ArgumentOutOfRangeException>(() => new PasswordRule().Min(0));
     }

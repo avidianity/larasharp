@@ -124,6 +124,7 @@ public sealed class GateTests
         var defaultEx = new AuthorizationException();
         var msgEx = new AuthorizationException("denied");
         var innerEx = new AuthorizationException("wrapped", new InvalidOperationException());
+        Assert.True(typeof(AuthorizationException).IsDefined(typeof(Larasharp.Framework.Foundation.DontReportAttribute), inherit: false));
         Assert.True(Access.IsDenial(defaultEx));
         Assert.Equal("denied", msgEx.Response.Message);
         Assert.NotNull(innerEx.InnerException);
@@ -163,6 +164,18 @@ public sealed class GateTests
         using var scope = provider.CreateScope();
         var gate = scope.ServiceProvider.GetRequiredService<IGate>();
         Assert.True(await gate.AllowsAsync("edit-billing", Token).ConfigureAwait(true));
+
+        AccessActor? dynamicActor = null;
+        var dynamicGate = new Gate(() => dynamicActor, scope.ServiceProvider);
+        Assert.Same(GuestActor.Instance, dynamicGate.Actor);
+        Assert.False(await dynamicGate.AllowsAsync("edit-billing", Token).ConfigureAwait(true));
+
+        dynamicActor = new Actor("alice");
+        Assert.Equal("alice", dynamicGate.Actor.Name);
+        Assert.True(await dynamicGate.AllowsAsync("edit-billing", Token).ConfigureAwait(true));
+
+        var fixedGate = dynamicGate.ForActor(new Actor("bob"));
+        Assert.False(await fixedGate.AllowsAsync("edit-billing", Token).ConfigureAwait(true));
     }
 
     private sealed record Document(string Owner);

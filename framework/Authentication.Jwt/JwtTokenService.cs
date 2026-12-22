@@ -133,6 +133,12 @@ public sealed class JwtTokenService : IJwtTokenService
             return false;
         }
 
+        if (header.ContainsKey("crit"))
+        {
+            failureReason = "unsupported_critical_header";
+            return false;
+        }
+
         var alg = JwtJsonCodec.GetString(header, "alg");
         if (string.IsNullOrEmpty(alg)
             || string.Equals(alg, "none", StringComparison.OrdinalIgnoreCase)

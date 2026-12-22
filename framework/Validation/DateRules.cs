@@ -40,7 +40,8 @@ public static class DateRules
         ArgumentNullException.ThrowIfNull(configure);
         var builder = new DateRule<T, TDate>();
         configure(builder);
-        return rule.SetValidator(new DateRuleValidator<T, TProperty, TDate>(builder));
+        var validator = new DateRuleValidator<T, TProperty, TDate>(builder);
+        return rule.SetValidator(validator).Configure(validationRule => validator.AttachComponent(validationRule.Current));
     }
 
     private static bool IsValidDateString(string value) =>

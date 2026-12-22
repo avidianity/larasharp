@@ -30,6 +30,8 @@ public abstract class RequestValidatorBase<T> : AbstractValidator<T>, IValidatio
 
     string IValidationLifecycle.AuthorizationFailureMessage => AuthorizationFailureMessage;
 
+    bool IValidationLifecycle.StopOnFirstFailure => StopOnFirstFailure;
+
     /// <summary>Determines whether the caller is authorized to submit this request (runs before validation).</summary>
     protected virtual ValueTask<bool> AuthorizeAsync(T value, HttpContext? httpContext, CancellationToken cancellationToken) =>
         ValueTask.FromResult(true);

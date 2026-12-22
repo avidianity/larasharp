@@ -214,6 +214,25 @@ public sealed class ConfigFeaturesTests
         Assert.Throws<ArgumentException>(() => EnvEncryption.DecryptFile(root, encrypted.Key, filename: "../escape"));
         Assert.Throws<ArgumentException>(() => EnvEncryption.DecryptFile(root, encrypted.Key, filename: "dir/file"));
         Assert.Throws<ArgumentException>(() => EnvEncryption.DecryptFile(root, encrypted.Key, filename: "dir\\file"));
+        Assert.Throws<ArgumentException>(() => EnvEncryption.DecryptFile(root, encrypted.Key, filename: "C:.env"));
+        Assert.Throws<ArgumentException>(() => EnvEncryption.DecryptFile(root, encrypted.Key, filename: "env:stream"));
+        Assert.Empty(Directory.GetFiles(root, "*.tmp"));
+
+        // Payload version byte must be authenticated as GCM AAD (payload encrypted without AAD must fail).
+        var rawKey = RandomNumberGenerator.GetBytes(32);
+        var noAadEnvelope = new byte[1 + 12 + 16 + 5];
+        noAadEnvelope[0] = 1;
+        RandomNumberGenerator.Fill(noAadEnvelope.AsSpan(1, 12));
+        using (var aes = new AesGcm(rawKey, 16))
+        {
+            aes.Encrypt(
+                noAadEnvelope.AsSpan(1, 12),
+                "hello"u8,
+                noAadEnvelope.AsSpan(1 + 12 + 16),
+                noAadEnvelope.AsSpan(1 + 12, 16));
+        }
+        Assert.ThrowsAny<CryptographicException>(() =>
+            EnvEncryption.Decrypt(Convert.ToBase64String(noAadEnvelope), "base64:" + Convert.ToBase64String(rawKey)));
     }
 
     [Fact]
@@ -254,11 +273,23 @@ public sealed class ConfigFeaturesTests
             Assert.True(relativePattern.IsExcluded("/public"));
             Assert.False(relativePattern.IsExcluded("/other"));
 
-            // Minimal down file parses defaults cleanly.
+            // Minimal down file parses defaults cleanly; corrupt JSON falls back to default 503 without crashing.
             var downDir = Path.Combine(temp.FullName, "storage", "framework");
+            var downPath = Path.Combine(downDir, "down");
             Directory.CreateDirectory(downDir);
-            await File.WriteAllTextAsync(Path.Combine(downDir, "down"), "{}", TestContext.Current.CancellationToken);
+            await File.WriteAllTextAsync(downPath, "{}", TestContext.Current.CancellationToken);
             Assert.Equal(503, mode.Current()!.Status);
+
+            await File.WriteAllTextAsync(downPath, "{corrupt-json", TestContext.Current.CancellationToken);
+            Assert.Equal(503, mode.Current()!.Status);
+
+            await File.WriteAllTextAsync(downPath, "[]", TestContext.Current.CancellationToken);
+            Assert.Equal(503, mode.Current()!.Status);
+
+            await File.WriteAllTextAsync(downPath, """{"status":"bad","retry":-1}""", TestContext.Current.CancellationToken);
+            var fallbackPayload = mode.Current()!;
+            Assert.Equal(503, fallbackPayload.Status);
+            Assert.Null(fallbackPayload.RetryAfterSeconds);
             mode.Deactivate();
 
             mode.Activate(new MaintenancePayload(
@@ -268,6 +299,9 @@ public sealed class ConfigFeaturesTests
                 Except: ["/excluded", "/public/*"],
                 Message: "Scheduled upgrade."));
             Assert.True(mode.IsActive);
+            FileProtection.Check(downPath);
+            if (!OperatingSystem.IsWindows())
+                Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(downPath));
             Assert.Equal("Scheduled upgrade.", mode.Current()!.Message);
             Assert.False(mode.Current()!.MatchesCookie(null));
             Assert.False(mode.Current()!.MatchesSecret(null));

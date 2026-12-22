@@ -71,7 +71,23 @@ public sealed class HashManager : IHashManager
         return HashingTelemetry.Execute("needs_rehash", driver.Name, () => driver.NeedsRehash(hashedValue, options));
     }
 
-    public bool IsHashed(string value) => HashFormatParser.IsHashed(value);
+    public bool IsHashed(string value)
+    {
+        if (string.IsNullOrEmpty(value))
+            return false;
+
+        var active = Driver();
+        if (active.IsHashed(value))
+            return true;
+
+        foreach (var driver in drivers.Values)
+        {
+            if (!ReferenceEquals(driver, active) && driver.IsHashed(value))
+                return true;
+        }
+
+        return false;
+    }
 
     public bool VerifyConfiguration(string value)
     {

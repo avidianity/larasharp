@@ -179,6 +179,7 @@ public sealed class AuthComponentsTests
 
         var nullStore = new NullTokenRevocationStore();
         await nullStore.RevokeAsync("tok-1", TimeSpan.FromMinutes(5), Token);
+        Assert.True(await nullStore.TryRevokeAsync("tok-1", TimeSpan.FromMinutes(5), Token));
         Assert.False(await nullStore.IsRevokedAsync("tok-1", Token));
 
         var clock = new Clock();
@@ -190,12 +191,19 @@ public sealed class AuthComponentsTests
         Assert.False(await store.IsRevokedAsync("tok-a", Token));
         await store.RevokeAsync("tok-zero", TimeSpan.Zero, Token);
         Assert.False(await store.IsRevokedAsync("tok-zero", Token));
+        Assert.False(await store.TryRevokeAsync("tok-zero", TimeSpan.Zero, Token));
+
+        Assert.True(await store.TryRevokeAsync("tok-atomic", TimeSpan.FromTicks(1), Token));
+        Assert.False(await store.TryRevokeAsync("tok-atomic", TimeSpan.FromMinutes(1), Token));
+        Assert.True(await store.IsRevokedAsync("tok-atomic", Token));
 
         await store.RevokeAsync("tok-a", TimeSpan.FromMinutes(5), Token);
         Assert.True(await store.IsRevokedAsync("tok-a", Token));
+        Assert.False(await store.TryRevokeAsync("tok-a", TimeSpan.FromMinutes(5), Token));
 
         clock.Advance(TimeSpan.FromMinutes(6));
         Assert.False(await store.IsRevokedAsync("tok-a", Token));
+        Assert.True(await store.TryRevokeAsync("tok-a", TimeSpan.FromMinutes(5), Token));
     }
 
     [Fact]
@@ -241,6 +249,45 @@ public sealed class AuthComponentsTests
             return Task.FromResult(CreateExecutedContext(guestNoAuthCtx));
         });
         Assert.True(guestAllowed);
+
+        var dispatched = new RecordingEventDispatcher();
+        var failingGuard = new RequestAuthGuard("probe", (req, _, _) =>
+            Task.FromResult(req.GetBearerToken() == "ok"
+                ? PrincipalFactory.Create(new AuthUser("probe-user"), "probe")
+                : null), services);
+        var probeManager = new AuthManager("probe", [new NullAuthGuard(), failingGuard], events: dispatched);
+        var probeServices = new ServiceCollection().AddSingleton<IAuthManager>(probeManager).BuildServiceProvider();
+        await using var probeSp = probeServices.ConfigureAwait(false);
+
+        var guestBadTokenHttp = new DefaultHttpContext { RequestServices = probeServices };
+        guestBadTokenHttp.Request.Headers.Authorization = "Bearer wrong";
+        var guestBadCtx = CreateActionContext(guestBadTokenHttp);
+        var passed = false;
+        await new GuestAttribute().OnActionExecutionAsync(guestBadCtx, () =>
+        {
+            passed = true;
+            return Task.FromResult(CreateExecutedContext(guestBadCtx));
+        });
+        Assert.True(passed);
+        Assert.Empty(dispatched.Dispatched);
+        Assert.Null(probeManager.User);
+
+        var guestValidTokenHttp = new DefaultHttpContext { RequestServices = probeServices };
+        guestValidTokenHttp.Request.Headers.Authorization = "Bearer ok";
+        var guestValidCtx = CreateActionContext(guestValidTokenHttp);
+        await Assert.ThrowsAsync<HttpException>(() =>
+            new GuestAttribute("probe").OnActionExecutionAsync(guestValidCtx, () => Task.FromResult(CreateExecutedContext(guestValidCtx))));
+        Assert.Null(probeManager.User);
+        Assert.Empty(dispatched.Dispatched);
+
+        var otherGuardCtx = CreateActionContext(guestValidTokenHttp);
+        var otherGuardPassed = false;
+        await new GuestAttribute("null").OnActionExecutionAsync(otherGuardCtx, () =>
+        {
+            otherGuardPassed = true;
+            return Task.FromResult(CreateExecutedContext(otherGuardCtx));
+        });
+        Assert.True(otherGuardPassed);
     }
 
     private static ActionExecutingContext CreateActionContext(HttpContext httpContext) =>

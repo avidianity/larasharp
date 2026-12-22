@@ -5,28 +5,34 @@ namespace Larasharp.Framework.Authorization;
 /// <summary>Evaluates abilities, keyed and cohesive resource policies, guests, optional grants, inline checks, and global hooks.</summary>
 public sealed class Gate : IGate
 {
-    private readonly AccessActor actor;
+    private readonly Func<AccessActor> actorResolver;
     private readonly IServiceProvider services;
     private readonly IGrants? grants;
     private readonly AuthorizationResponse defaultDenial;
 
     public Gate(AccessActor? actor, IServiceProvider services, IGrants? grants = null)
+        : this(CreateStaticResolver(actor), services, grants)
     {
+    }
+
+    public Gate(Func<AccessActor?> actorResolver, IServiceProvider services, IGrants? grants = null)
+    {
+        ArgumentNullException.ThrowIfNull(actorResolver);
         ArgumentNullException.ThrowIfNull(services);
-        this.actor = actor ?? GuestActor.Instance;
+        this.actorResolver = () => actorResolver() ?? GuestActor.Instance;
         this.services = services;
         this.grants = grants ?? services.GetService<IGrants>();
         defaultDenial = services.GetService<AuthorizationOptions>()?.DefaultDenialResponse ?? AuthorizationResponse.Deny();
     }
 
-    public AccessActor Actor => actor;
+    public AccessActor Actor => actorResolver();
 
     public IGate ForActor(AccessActor? actor) => new Gate(actor, services, grants);
 
     public ValueTask<AuthorizationResponse> InspectAsync(string ability, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(ability);
-        return EvaluateAsync(ability, resource: null, () => EvaluateAbilityAsync(ability, cancellationToken), cancellationToken);
+        return EvaluateAsync(ability, resource: null, currentActor => EvaluateAbilityAsync(currentActor, ability, cancellationToken), cancellationToken);
     }
 
     public ValueTask<AuthorizationResponse> InspectAsync<T>(string ability, T resource, CancellationToken cancellationToken = default)
@@ -34,14 +40,14 @@ public sealed class Gate : IGate
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(ability);
         ArgumentNullException.ThrowIfNull(resource);
-        return EvaluateAsync(ability, resource, () => EvaluateResourceAsync(ability, resource, cancellationToken), cancellationToken);
+        return EvaluateAsync(ability, resource, currentActor => EvaluateResourceAsync(currentActor, ability, resource, cancellationToken), cancellationToken);
     }
 
     public ValueTask<AuthorizationResponse> InspectAsync<T>(string ability, CancellationToken cancellationToken = default)
         where T : notnull
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(ability);
-        return EvaluateAsync(ability, resource: typeof(T), () => EvaluateResourceTypeAsync<T>(ability, cancellationToken), cancellationToken);
+        return EvaluateAsync(ability, resource: typeof(T), currentActor => EvaluateResourceTypeAsync<T>(currentActor, ability, cancellationToken), cancellationToken);
     }
 
     public async ValueTask<bool> AllowsAsync(string ability, CancellationToken cancellationToken = default) =>
@@ -168,7 +174,7 @@ public sealed class Gate : IGate
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(predicate);
-        var outcome = await predicate(actor, cancellationToken).ConfigureAwait(false);
+        var outcome = await predicate(Actor, cancellationToken).ConfigureAwait(false);
         return EvaluateInline(invert ? !outcome : outcome, message, code, status);
     }
 
@@ -191,81 +197,125 @@ public sealed class Gate : IGate
     private async ValueTask<AuthorizationResponse> EvaluateAsync(
         string ability,
         object? resource,
-        Func<ValueTask<AuthorizationResponse>> evaluate,
+        Func<AccessActor, ValueTask<AuthorizationResponse>> evaluate,
         CancellationToken cancellationToken)
     {
+        var currentActor = Actor;
         var hooks = services.GetServices<IGateHook>().ToArray();
         AuthorizationResponse? decision = null;
         foreach (var hook in hooks)
         {
-            decision = await hook.BeforeAsync(actor, ability, resource, cancellationToken).ConfigureAwait(false);
+            decision = await hook.BeforeAsync(currentActor, ability, resource, cancellationToken).ConfigureAwait(false);
             if (decision is not null)
                 break;
         }
-        decision ??= await evaluate().ConfigureAwait(false);
+        decision ??= await evaluate(currentActor).ConfigureAwait(false);
         foreach (var hook in hooks)
         {
-            var overrideDecision = await hook.AfterAsync(actor, ability, resource, decision, cancellationToken).ConfigureAwait(false);
+            var overrideDecision = await hook.AfterAsync(currentActor, ability, resource, decision, cancellationToken).ConfigureAwait(false);
             if (overrideDecision is not null)
                 decision = overrideDecision;
         }
         return decision;
     }
 
-    private async ValueTask<AuthorizationResponse> EvaluateAbilityAsync(string ability, CancellationToken cancellationToken)
+    private async ValueTask<AuthorizationResponse> EvaluateAbilityAsync(
+        AccessActor currentActor,
+        string ability,
+        CancellationToken cancellationToken)
     {
         var handler = services.GetKeyedService<IGateAbility>(ability);
-        if (handler is null || !await PassesPreconditionsAsync(ability, handler.AllowsGuests, cancellationToken).ConfigureAwait(false))
+        if (handler is null || !await PassesPreconditionsAsync(currentActor, ability, handler.AllowsGuests, cancellationToken).ConfigureAwait(false))
             return defaultDenial;
-        return await handler.AuthorizeAsync(actor, cancellationToken).ConfigureAwait(false);
+        return await handler.AuthorizeAsync(currentActor, cancellationToken).ConfigureAwait(false);
     }
 
-    private async ValueTask<AuthorizationResponse> EvaluateResourceAsync<T>(string ability, T resource, CancellationToken cancellationToken)
+    private async ValueTask<AuthorizationResponse> EvaluateResourceAsync<T>(
+        AccessActor currentActor,
+        string ability,
+        T resource,
+        CancellationToken cancellationToken)
         where T : notnull
     {
         var asyncPolicy = services.GetKeyedService<IAsyncPolicy<T>>(ability);
         if (asyncPolicy is not null)
         {
-            return await PassesPreconditionsAsync(ability, asyncPolicy.AllowsGuests, cancellationToken).ConfigureAwait(false)
-                ? await asyncPolicy.AuthorizeAsync(actor, resource, cancellationToken).ConfigureAwait(false)
+            return await PassesPreconditionsAsync(currentActor, ability, asyncPolicy.AllowsGuests, cancellationToken).ConfigureAwait(false)
+                ? await asyncPolicy.AuthorizeAsync(currentActor, resource, cancellationToken).ConfigureAwait(false)
                 : defaultDenial;
         }
 
         var syncPolicy = services.GetKeyedService<IPolicy<T>>(ability);
         if (syncPolicy is not null)
         {
-            return await PassesPreconditionsAsync(ability, syncPolicy.AllowsGuests, cancellationToken).ConfigureAwait(false)
-                && syncPolicy.Allows(actor, resource)
+            return await PassesPreconditionsAsync(currentActor, ability, syncPolicy.AllowsGuests, cancellationToken).ConfigureAwait(false)
+                && syncPolicy.Allows(currentActor, resource)
                 ? AuthorizationResponse.Allow()
                 : defaultDenial;
         }
 
-        return await EvaluateResourcePolicyAsync(ability, resource, cancellationToken).ConfigureAwait(false);
+        return await EvaluateResourcePolicyAsync(currentActor, ability, resource, cancellationToken).ConfigureAwait(false);
     }
 
-    private ValueTask<AuthorizationResponse> EvaluateResourceTypeAsync<T>(string ability, CancellationToken cancellationToken)
+    private ValueTask<AuthorizationResponse> EvaluateResourceTypeAsync<T>(
+        AccessActor currentActor,
+        string ability,
+        CancellationToken cancellationToken)
         where T : notnull =>
-        EvaluateResourcePolicyAsync<T>(ability, resource: default, cancellationToken);
+        EvaluateResourcePolicyAsync<T>(currentActor, ability, resource: default, cancellationToken);
 
-    private async ValueTask<AuthorizationResponse> EvaluateResourcePolicyAsync<T>(string ability, T? resource, CancellationToken cancellationToken)
+    private async ValueTask<AuthorizationResponse> EvaluateResourcePolicyAsync<T>(
+        AccessActor currentActor,
+        string ability,
+        T? resource,
+        CancellationToken cancellationToken)
         where T : notnull
     {
-        var policy = PolicyResolver.ResolveResourcePolicy<T>(services);
-        if (policy is null || !await PassesPreconditionsAsync(ability, policy.AllowsGuests, cancellationToken).ConfigureAwait(false))
+        var policy = PolicyResolver.ResolveResourcePolicy<T>(services, out var owned);
+        if (policy is null)
             return defaultDenial;
 
-        var before = await policy.BeforeAsync(actor, ability, cancellationToken).ConfigureAwait(false);
-        if (before is not null)
-            return before;
+        try
+        {
+            if (!await PassesPreconditionsAsync(currentActor, ability, policy.AllowsGuests, cancellationToken).ConfigureAwait(false))
+                return defaultDenial;
 
-        return await policy.AuthorizeAsync(actor, ability, resource, cancellationToken).ConfigureAwait(false)
-            ?? defaultDenial;
+            var before = await policy.BeforeAsync(currentActor, ability, cancellationToken).ConfigureAwait(false);
+            if (before is not null)
+                return before;
+
+            return await policy.AuthorizeAsync(currentActor, ability, resource, cancellationToken).ConfigureAwait(false)
+                ?? defaultDenial;
+        }
+        finally
+        {
+            if (owned)
+                await DisposePolicyAsync(policy).ConfigureAwait(false);
+        }
     }
 
-    private async ValueTask<bool> PassesPreconditionsAsync(string ability, bool allowsGuests, CancellationToken cancellationToken)
+    private async ValueTask<bool> PassesPreconditionsAsync(
+        AccessActor currentActor,
+        string ability,
+        bool allowsGuests,
+        CancellationToken cancellationToken)
     {
-        if (actor.IsGuest && !allowsGuests)
+        if (currentActor.IsGuest && !allowsGuests)
             return false;
-        return grants is null || await grants.AllowsAsync(actor, ability, cancellationToken).ConfigureAwait(false);
+        return grants is null || await grants.AllowsAsync(currentActor, ability, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static Func<AccessActor?> CreateStaticResolver(AccessActor? actor)
+    {
+        var resolved = actor ?? GuestActor.Instance;
+        return () => resolved;
+    }
+
+    private static async ValueTask DisposePolicyAsync(object policy)
+    {
+        if (policy is IAsyncDisposable asyncDisposable)
+            await asyncDisposable.DisposeAsync().ConfigureAwait(false);
+        else if (policy is IDisposable disposable)
+            disposable.Dispose();
     }
 }

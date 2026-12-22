@@ -14,7 +14,8 @@ public static class PasswordRules
         ArgumentNullException.ThrowIfNull(rule);
         var policy = configure is null ? PasswordRule.CreateDefault() : new PasswordRule();
         configure?.Invoke(policy);
-        return rule.SetValidator(new PasswordValidator<T>(policy));
+        var validator = new PasswordValidator<T>(policy);
+        return rule.SetValidator(validator).Configure(validationRule => validator.AttachComponent(validationRule.Current));
     }
 
     /// <summary>Verifies that a non-null string matches the caller's current password via an async callback.</summary>

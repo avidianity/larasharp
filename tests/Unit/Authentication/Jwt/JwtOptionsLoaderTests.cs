@@ -70,6 +70,11 @@ public sealed class JwtOptionsLoaderTests
         await File.WriteAllTextAsync(fixture.PathName, baseEnv + "\nAUTH_GUARD=api-key\n", token);
         Assert.Equal("api-key", ApplicationOptions.Load(fixture.PathName).Auth.Default);
 
+        using var verifyOnlyRsa = RSA.Create(2048);
+        var verifyOnlyPem = verifyOnlyRsa.ExportSubjectPublicKeyInfoPem().Replace("\n", "\\n", StringComparison.Ordinal);
+        await File.WriteAllTextAsync(fixture.PathName, baseEnv + $"\nJWT_ALGORITHM=RS256\nJWT_PUBLIC_KEY=\"{verifyOnlyPem}\"\n", token);
+        Assert.Equal("jwt", ApplicationOptions.Load(fixture.PathName).Auth.Default);
+
         await File.WriteAllTextAsync(fixture.PathName, baseEnv + "\nAUTH_GUARD=invalid guard!\n", token);
         Assert.Throws<InvalidDataException>(() => ApplicationOptions.Load(fixture.PathName));
     }
@@ -129,6 +134,8 @@ public sealed class JwtOptionsLoaderTests
             new() { ["JWT_PREVIOUS_SECRETS"] = ValidSecret + "," },
             new() { ["JWT_ALGORITHM"] = "RS256", ["JWT_PRIVATE_KEY"] = "not-a-pem" },
             new() { ["JWT_ALGORITHM"] = "ES256", ["JWT_PUBLIC_KEY"] = "not-a-pem" },
+            new() { ["JWT_ALGORITHM"] = "ES384", ["JWT_PRIVATE_KEY"] = ecPrivate },
+            new() { ["JWT_ALGORITHM"] = "ES384", ["JWT_PUBLIC_KEY"] = ecPublic },
             new() { ["JWT_TTL_MINUTES"] = "0" },
             new() { ["JWT_REFRESH_TTL_MINUTES"] = "-5" },
             new() { ["JWT_LEEWAY_SECONDS"] = "-1" },

@@ -1,6 +1,5 @@
 using System.Security.Claims;
 using Larasharp.Framework.Authentication.Contracts;
-using Larasharp.Framework.Authentication.Drivers;
 using Larasharp.Framework.Authentication.Events;
 using Larasharp.Framework.Events.Contracts;
 
@@ -58,8 +57,6 @@ public sealed class AuthManager : IAuthManager
             return dynamicGuard;
         if (guards.TryGetValue(target, out var registered))
             return registered;
-        if (string.IsNullOrWhiteSpace(name) && guards.TryGetValue(NullAuthGuard.GuardName, out var fallback))
-            return fallback;
 
         throw new InvalidOperationException($"Authentication guard '{target}' is not registered.");
     }

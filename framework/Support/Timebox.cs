@@ -1,21 +1,35 @@
+using System.Runtime.ExceptionServices;
+
 namespace Larasharp.Framework.Support;
 
-public sealed class Timebox(TimeProvider? time = null)
+public sealed class Timebox
 {
-    private readonly TimeProvider time = time ?? TimeProvider.System;
-    private bool earlyReturn;
+    private readonly TimeProvider time;
+    private readonly AsyncLocal<CallState?> current = new();
+    private readonly CallState? boundState;
 
-    public bool ShouldReturnEarly => earlyReturn;
+    public Timebox(TimeProvider? time = null)
+        : this(time, null)
+    {
+    }
+
+    private Timebox(TimeProvider? time, CallState? boundState)
+    {
+        this.time = time ?? TimeProvider.System;
+        this.boundState = boundState;
+    }
+
+    public bool ShouldReturnEarly => (boundState ?? current.Value)?.EarlyReturn ?? false;
 
     public Timebox ReturnEarly()
     {
-        earlyReturn = true;
+        SetEarlyReturn(true);
         return this;
     }
 
     public Timebox DontReturnEarly()
     {
-        earlyReturn = false;
+        SetEarlyReturn(false);
         return this;
     }
 
@@ -27,21 +41,30 @@ public sealed class Timebox(TimeProvider? time = null)
         ArgumentNullException.ThrowIfNull(callback);
         ArgumentOutOfRangeException.ThrowIfLessThan(minimumDuration, TimeSpan.Zero);
 
-        earlyReturn = false;
+        var state = new CallState();
+        var previous = current.Value;
+        current.Value = state;
+        var callBox = new Timebox(time, state);
         var start = time.GetTimestamp();
+        ExceptionDispatchInfo? callbackFailure = null;
+        T result = default!;
+
         try
         {
-            return await callback(this, cancellationToken).ConfigureAwait(false);
+            result = await callback(callBox, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            callbackFailure = ExceptionDispatchInfo.Capture(error);
         }
         finally
         {
-            if (!earlyReturn && !cancellationToken.IsCancellationRequested)
-            {
-                var remaining = minimumDuration - time.GetElapsedTime(start);
-                if (remaining > TimeSpan.Zero)
-                    await Task.Delay(remaining, time, cancellationToken).ConfigureAwait(false);
-            }
+            current.Value = previous;
         }
+
+        await PadRemainingAsync(state, start, minimumDuration, callbackFailure is not null, cancellationToken).ConfigureAwait(false);
+        callbackFailure?.Throw();
+        return result;
     }
 
     public Task CallAsync(
@@ -55,5 +78,52 @@ public sealed class Timebox(TimeProvider? time = null)
             await callback(box, ct).ConfigureAwait(false);
             return true;
         }, minimumDuration, cancellationToken);
+    }
+
+    private void SetEarlyReturn(bool value)
+    {
+        var state = boundState ?? current.Value;
+        if (state is null)
+        {
+            state = new CallState();
+            current.Value = state;
+        }
+
+        state.EarlyReturn = value;
+    }
+
+    private async Task PadRemainingAsync(
+        CallState state,
+        long start,
+        TimeSpan minimumDuration,
+        bool hasCallbackFailure,
+        CancellationToken cancellationToken)
+    {
+        if (state.EarlyReturn || cancellationToken.IsCancellationRequested)
+            return;
+
+        var remaining = minimumDuration - time.GetElapsedTime(start);
+        if (remaining <= TimeSpan.Zero)
+            return;
+
+        try
+        {
+            await Task.Delay(remaining, time, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception error) when (hasCallbackFailure && error is not OutOfMemoryException)
+        {
+            // Never let delay cancellation or failure mask an exception thrown by the callback.
+        }
+    }
+
+    private sealed class CallState
+    {
+        private volatile bool earlyReturn;
+
+        public bool EarlyReturn
+        {
+            get => earlyReturn;
+            set => earlyReturn = value;
+        }
     }
 }

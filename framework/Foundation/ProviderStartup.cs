@@ -14,29 +14,49 @@ internal sealed class ProviderStartup(
 
     public async Task StartingAsync(CancellationToken cancellationToken)
     {
-        foreach (var callback in booting)
+        try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            await callback(services, cancellationToken).ConfigureAwait(false);
-        }
+            foreach (var callback in booting)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                await callback(services, cancellationToken).ConfigureAwait(false);
+            }
 
-        foreach (var provider in providers)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            await provider.BootAsync(services, cancellationToken).ConfigureAwait(false);
-            bootedProviders.Add(provider);
-        }
+            foreach (var provider in providers)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                await provider.BootAsync(services, cancellationToken).ConfigureAwait(false);
+                bootedProviders.Add(provider);
+            }
 
-        foreach (var provider in bootedProviders)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            await provider.BootedAsync(services, cancellationToken).ConfigureAwait(false);
-        }
+            foreach (var provider in bootedProviders)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                await provider.BootedAsync(services, cancellationToken).ConfigureAwait(false);
+            }
 
-        foreach (var callback in booted)
+            foreach (var callback in booted)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                await callback(services, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            await callback(services, cancellationToken).ConfigureAwait(false);
+            await RollbackBootedProvidersAsync().ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    private async Task RollbackBootedProvidersAsync()
+    {
+        try
+        {
+            await StopAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            // Preserve the original boot failure after attempting best-effort reverse shutdown.
         }
     }
 

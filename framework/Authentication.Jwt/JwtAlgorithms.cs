@@ -52,6 +52,14 @@ public static class JwtAlgorithms
 
     public static HashAlgorithmName HashAlgorithm(this JwtAlgorithm algorithm) => Lookup(algorithm).Hash;
 
+    internal static bool MatchesEcdsaCurve(this JwtAlgorithm algorithm, string? curveOid, int keySize) => algorithm switch
+    {
+        JwtAlgorithm.ES256 => keySize == 256 && string.Equals(curveOid, ECCurve.NamedCurves.nistP256.Oid.Value, StringComparison.Ordinal),
+        JwtAlgorithm.ES384 => keySize == 384 && string.Equals(curveOid, ECCurve.NamedCurves.nistP384.Oid.Value, StringComparison.Ordinal),
+        JwtAlgorithm.ES512 => keySize == 521 && string.Equals(curveOid, ECCurve.NamedCurves.nistP521.Oid.Value, StringComparison.Ordinal),
+        _ => false,
+    };
+
     private static Spec Lookup(JwtAlgorithm algorithm) =>
         Specs.TryGetValue(algorithm, out var spec)
             ? spec

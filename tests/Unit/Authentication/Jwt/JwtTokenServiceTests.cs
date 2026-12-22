@@ -332,6 +332,97 @@ public sealed class JwtTokenServiceTests
         Assert.Equal("dt-user", configured.Validate(noTypeToken, expectedTokenType: null).Subject);
     }
 
+    [Fact]
+    public async Task EnforcesRsaKeySizeEcdsaCurvePublicPrivateMatchingCritHeaderAndDuplicateJsonKeys()
+    {
+        // Weak RSA (< 2048 bits) rejected for both private and public PEMs.
+        using (var weakRsa = RSA.Create(1024))
+        {
+            Assert.Throws<ArgumentException>(() => JwtSigningKey.FromRsaPem(new Secret(weakRsa.ExportPkcs8PrivateKeyPem())));
+            Assert.Throws<ArgumentException>(() => JwtSigningKey.FromRsaPublicPem(weakRsa.ExportSubjectPublicKeyInfoPem()));
+        }
+
+        // Public PEM must not contain private key material, multiple blocks, or mismatched keys.
+        using var rsaA = RSA.Create(2048);
+        using var rsaB = RSA.Create(2048);
+        var rsaAPrivate = rsaA.ExportPkcs8PrivateKeyPem();
+        var rsaAPublic = rsaA.ExportSubjectPublicKeyInfoPem();
+        var rsaBPublic = rsaB.ExportSubjectPublicKeyInfoPem();
+
+        Assert.Throws<ArgumentException>(() => JwtSigningKey.FromRsaPublicPem(rsaAPrivate));
+        Assert.Throws<ArgumentException>(() => JwtSigningKey.FromRsaPublicPem(rsaAPublic + "\n" + rsaAPrivate));
+        Assert.Throws<ArgumentException>(() => JwtSigningKey.FromRsaPem(new Secret(rsaAPrivate), rsaBPublic));
+        Assert.Throws<ArgumentException>(() => JwtSigningKey.FromRsaPem(new Secret(rsaAPrivate), rsaAPrivate));
+        Assert.True(JwtSigningKey.FromRsaPem(new Secret(rsaAPrivate), rsaAPublic).CanSign);
+        Assert.False(JwtSigningKey.FromRsaPublicPem(rsaA.ExportRSAPublicKeyPem()).CanSign);
+
+        using var ecP256A = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var ecP256B = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var ecP384 = ECDsa.Create(ECCurve.NamedCurves.nistP384);
+        var ecPrivate = ecP256A.ExportPkcs8PrivateKeyPem();
+        var ecPublic = ecP256A.ExportSubjectPublicKeyInfoPem();
+        var ecOtherPublic = ecP256B.ExportSubjectPublicKeyInfoPem();
+
+        Assert.Throws<ArgumentException>(() => JwtSigningKey.FromEcdsaPublicPem(ecPrivate));
+        Assert.Throws<ArgumentException>(() => JwtSigningKey.FromEcdsaPem(new Secret(ecPrivate), ecOtherPublic));
+
+        // EC curve must strictly match JWT algorithm on both sign and verify.
+        var p384Key = JwtSigningKey.FromEcdsaPem(new Secret(ecP384.ExportPkcs8PrivateKeyPem()));
+        var p256Key = JwtSigningKey.FromEcdsaPem(new Secret(ecPrivate));
+        var es256WithP384 = new JwtTokenService(new JwtOptions { Algorithm = JwtAlgorithm.ES256, SigningKey = p384Key });
+        Assert.Throws<InvalidOperationException>(() => es256WithP384.CreateToken(new Dictionary<string, object?> { ["sub"] = "u" }));
+        Assert.False(JwtCrypto.Verify(JwtAlgorithm.ES256, p384Key, [], []));
+        Assert.False(JwtCrypto.Verify(JwtAlgorithm.ES384, p256Key, [], []));
+        Assert.False(JwtCrypto.Verify(JwtAlgorithm.ES512, p256Key, [], []));
+
+        // RFC 7515 crit header parameter rejected.
+        var hsService = new JwtTokenService(new JwtOptions { SigningKey = JwtSigningKey.FromSymmetric(Hs256Secret) });
+        var critHeader = EncodeJson("""{"alg":"HS256","typ":"JWT","crit":["exp"]}""");
+        var validPayload = EncodeJson("""{"sub":"u","typ":"access","exp":4102444800}""");
+        var critSig = JwtCrypto.Base64UrlEncode(JwtCrypto.Sign(
+            JwtAlgorithm.HS256,
+            JwtSigningKey.FromSymmetric(Hs256Secret),
+            Encoding.ASCII.GetBytes($"{critHeader}.{validPayload}")));
+        Assert.False(hsService.TryValidate($"{critHeader}.{validPayload}.{critSig}", out _, out var critReason));
+        Assert.Equal("unsupported_critical_header", critReason);
+
+        // Duplicate JSON keys rejected in header, payload, and nested objects/arrays.
+        var dupHeader = EncodeJson("""{"alg":"none","alg":"HS256","typ":"JWT"}""");
+        Assert.False(hsService.TryValidate($"{dupHeader}.{validPayload}.{critSig}", out _, out var dupHdrReason));
+        Assert.Equal("malformed_header", dupHdrReason);
+
+        Assert.False(hsService.TryValidate(
+            SignRawHs256("""{"sub":"attacker","sub":"alice","typ":"access","exp":4102444800}"""),
+            out _,
+            out var dupPayloadReason));
+        Assert.Equal("malformed_payload", dupPayloadReason);
+
+        Assert.False(hsService.TryValidate(
+            SignRawHs256("""{"sub":"alice","meta":{"role":"user","role":"admin"},"typ":"access","exp":4102444800}"""),
+            out _,
+            out var dupNestedReason));
+        Assert.Equal("malformed_payload", dupNestedReason);
+
+        Assert.False(hsService.TryValidate(
+            SignRawHs256("""{"sub":"alice","items":[{"k":1,"k":2}],"typ":"access","exp":4102444800}"""),
+            out _,
+            out var dupArrayReason));
+        Assert.Equal("malformed_payload", dupArrayReason);
+
+        // Concurrent signing & verification using cached asymmetric key parameters.
+        var rsaKey = JwtSigningKey.FromRsaPem(new Secret(rsaAPrivate), rsaAPublic, "rsa-cache");
+        var rsaSvc = new JwtTokenService(new JwtOptions { Algorithm = JwtAlgorithm.RS256, SigningKey = rsaKey });
+        var ecSvc = new JwtTokenService(new JwtOptions { Algorithm = JwtAlgorithm.ES256, SigningKey = p256Key });
+        var ct = TestContext.Current.CancellationToken;
+        await Task.WhenAll(Enumerable.Range(0, 8).Select(i => Task.Run(() =>
+        {
+            var rTok = rsaSvc.CreateToken(new Dictionary<string, object?> { ["sub"] = $"r-{i}" });
+            Assert.Equal($"r-{i}", rsaSvc.Validate(rTok).Subject);
+            var eTok = ecSvc.CreateToken(new Dictionary<string, object?> { ["sub"] = $"e-{i}" });
+            Assert.Equal($"e-{i}", ecSvc.Validate(eTok).Subject);
+        }, ct)));
+    }
+
     private static string EncodeJson(string json) => JwtCrypto.Base64UrlEncode(Encoding.UTF8.GetBytes(json));
 
     private static string SignRawHs256(string payloadJson)

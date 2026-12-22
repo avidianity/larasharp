@@ -46,7 +46,18 @@ public static class Str
         if (value.Length <= limit)
             return value;
 
-        return string.Concat(value.AsSpan(0, limit).TrimEnd(), end);
+        var count = 0;
+        var cutOffset = 0;
+        foreach (var rune in value.EnumerateRunes())
+        {
+            if (count == limit)
+                return string.Concat(value.AsSpan(0, cutOffset).TrimEnd(), end);
+
+            count++;
+            cutOffset += rune.Utf16SequenceLength;
+        }
+
+        return value;
     }
 
     public static string Words(string value, int words = 100, string end = "...")
@@ -90,7 +101,8 @@ public static class Str
         if (value.Length == 0)
             return value;
 
-        var start = index < 0 ? value.Length + index : index;
+        var totalRunes = CountRunes(value);
+        var start = index < 0 ? totalRunes + index : index;
         var spanLength = length;
         if (start < 0)
         {
@@ -104,20 +116,55 @@ public static class Str
             start = 0;
         }
 
-        if (start >= value.Length)
+        if (start >= totalRunes)
             return value;
 
         var maskLength = spanLength is { } explicitLength
-            ? Math.Min(Math.Max(explicitLength, 0), value.Length - start)
-            : value.Length - start;
+            ? Math.Min(Math.Max(explicitLength, 0), totalRunes - start)
+            : totalRunes - start;
         if (maskLength == 0)
             return value;
 
-        return string.Create(value.Length, (value, character, start, maskLength), static (span, state) =>
+        var (prefixEnd, suffixStart) = FindRuneSliceOffsets(value, start, maskLength);
+        return string.Create(
+            prefixEnd + maskLength + (value.Length - suffixStart),
+            (value, prefixEnd, suffixStart, character, maskLength),
+            static (span, state) =>
+            {
+                state.value.AsSpan(0, state.prefixEnd).CopyTo(span);
+                span.Slice(state.prefixEnd, state.maskLength).Fill(state.character);
+                state.value.AsSpan(state.suffixStart).CopyTo(span[(state.prefixEnd + state.maskLength)..]);
+            });
+    }
+
+    private static int CountRunes(string value)
+    {
+        var count = 0;
+        foreach (var _ in value.EnumerateRunes())
+            count++;
+        return count;
+    }
+
+    private static (int PrefixEnd, int SuffixStart) FindRuneSliceOffsets(string value, int startRune, int maskRunes)
+    {
+        var runeIndex = 0;
+        var utf16Offset = 0;
+        var prefixEnd = 0;
+        var endRune = startRune + maskRunes;
+
+        foreach (var rune in value.EnumerateRunes())
         {
-            state.value.AsSpan().CopyTo(span);
-            span.Slice(state.start, state.maskLength).Fill(state.character);
-        });
+            if (runeIndex == startRune)
+                prefixEnd = utf16Offset;
+
+            utf16Offset += rune.Utf16SequenceLength;
+            runeIndex++;
+
+            if (runeIndex == endRune)
+                return (prefixEnd, utf16Offset);
+        }
+
+        return (prefixEnd, utf16Offset);
     }
 
     public static string Before(string value, string search)

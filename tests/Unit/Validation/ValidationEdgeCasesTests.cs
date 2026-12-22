@@ -9,6 +9,7 @@ using Xunit;
 
 namespace Larasharp.Tests.Unit.Validation;
 
+[Collection(PasswordRuleDefaultsGroup.Name)]
 public sealed class ValidationEdgeCasesTests
 {
     public ValidationEdgeCasesTests()
@@ -63,28 +64,40 @@ public sealed class ValidationEdgeCasesTests
             MakeZeroPng(),
             "GIF89a\x00\x00"u8.ToArray(), // truncated GIF
             "BM\x00\x00"u8.ToArray(), // truncated BMP
+            MakeBmpWithRawHeight(100, int.MinValue), // int.MinValue height must not throw OverflowException
             MakeWebp("ANIM", 20, 0x00), // unknown WebP chunk
             MakeWebp("VP8 ", 23, 0x00), // invalid VP8 sync
             MakeWebp("VP8L", 20, 0x00), // invalid VP8L signature
             "<?xml version='1.0'?><html/>"u8.ToArray(),
+            [0xFF, 0xD8, 0x41, 0x42], // arbitrary bytes after FF D8
+            [0xFF, 0xD8, 0xFF, 0xD9], // empty SOI+EOI without frame
+            [0xFF, 0xD8, 0xFF, 0x00, 0x00, 0x00], // invalid stuffed 0x00 marker
+            [0xFF, 0xD8, 0xFF, 0xFF, 0xD0, 0xFF, 0xE0, 0x00, 0x01], // invalid segment length < 2
+            [0xFF, 0xD8, 0xFF, 0xE0], // truncated marker length
+            [0xFF, 0xD8, 0xFF, 0xFF], // trailing FF with no marker
+            [0xFF, 0xD8, 0xFF, 0xC0, 0x00, 0x04, 0x08, 0x00], // truncated SOF segment
         ];
         Assert.All(corruptPayloads, bytes => Assert.False(withSvg.Validate(new FileBox(MakeFile("bad.bin", "application/octet-stream", bytes))).IsValid));
 
-        // Short-read stream (declared length > readable bytes)
-        var shortStream = new FormFile(new MemoryStream([0xFF, 0xD8, 0xFF, 0xD9]), 0, 100, "file", "short.jpg")
+        // Short-read stream (declared length > readable bytes) with valid JPEG payload.
+        var validJpegBytes = MakeJpegWithRst(16, 16);
+        var shortStream = new FormFile(new MemoryStream(validJpegBytes), 0, 100, "file", "short.jpg")
         {
             Headers = new HeaderDictionary(),
             ContentType = "image/jpeg",
         };
         Assert.True(raster.Validate(new FileBox(shortStream)).IsValid);
 
-        // JPEG with standalone markers (RST0, trailing FF, EOI) and no SOF -> 0x0 JPEG
-        byte[] jpegNoSof = [0xFF, 0xD8, 0xFF, 0xFF, 0xD0, 0xFF, 0xE0, 0x00, 0x01];
-        Assert.True(raster.Validate(new FileBox(MakeFile("nosof.jpg", "image/jpeg", jpegNoSof))).IsValid);
-        byte[] jpegTruncatedMarker = [0xFF, 0xD8, 0xFF, 0xE0];
-        Assert.True(raster.Validate(new FileBox(MakeFile("trunc.jpg", "image/jpeg", jpegTruncatedMarker))).IsValid);
-        byte[] jpegTrailingFf = [0xFF, 0xD8, 0xFF, 0xFF];
-        Assert.True(raster.Validate(new FileBox(MakeFile("ff.jpg", "image/jpeg", jpegTrailingFf))).IsValid);
+        // Large valid JPEG (>64KB APP1 EXIF before SOF) passes ImageFile and fails ImageDimensions.
+        var largeExifJpeg = new byte[70_000];
+        largeExifJpeg[0] = 0xFF;
+        largeExifJpeg[1] = 0xD8;
+        largeExifJpeg[2] = 0xFF;
+        largeExifJpeg[3] = 0xE1;
+        BinaryPrimitives.WriteUInt16BigEndian(largeExifJpeg.AsSpan(4, 2), 65_535);
+        var largeExifFile = MakeFile("exif.jpg", "image/jpeg", largeExifJpeg);
+        Assert.True(raster.Validate(new FileBox(largeExifFile)).IsValid);
+        Assert.False(ValidateDimensions(largeExifFile, d => d.MinWidth(10)));
 
         // AVIF avis sequence brand
         var avis = new byte[16];
@@ -116,8 +129,8 @@ public sealed class ValidationEdgeCasesTests
     public void NumericDecimalAndDigitValidatorsCoverAllTypesAndNulls()
     {
         AssertObjectRule(r => r.MultipleOf(2.5m),
-            [null, 5m, 7.5m, 5, 10L, 5.0d],
-            [3m, 3, 3L, 3.1d, double.NaN, double.PositiveInfinity, "5"]);
+            [null, 5m, 7.5m, 5, 10L, 5.0d, 5.0f, 7.5f],
+            [3m, 3, 3L, 3.1d, 3.1f, double.NaN, double.PositiveInfinity, double.MaxValue, double.MinValue, 1e30d, float.NaN, float.PositiveInfinity, float.MaxValue, float.MinValue, "5"]);
 
         AssertObjectRule(r => r.Digits(3),
             [null, 123, 123L, "007"],
@@ -150,9 +163,28 @@ public sealed class ValidationEdgeCasesTests
             null,
             new DateOnly(2026, 6, 15),
             new DateOnly(2026, 6, 20),
-            new DateTimeOffset(2026, 6, 15, 0, 0, 0, TimeSpan.Zero),
-            new DateTime(2026, 6, 15, 0, 0, 0, DateTimeKind.Utc));
+            new DateTimeOffset(2026, 6, 15, 14, 30, 0, TimeSpan.Zero),
+            new DateTime(2026, 6, 15, 18, 45, 0, DateTimeKind.Utc));
         Assert.True((await dates.ValidateAsync(okDate, ct)).IsValid);
+
+        // Today() and *Today() compare calendar UTC dates and honor .WithMessage(...) and .WithErrorCode(...).
+        var customDateValidator = new InlineValidator<EdgeDateBox>();
+        customDateValidator.RuleFor(x => x.Offset)
+            .Date(d => d.Today(clock).BeforeOrEqualToday(clock).AfterOrEqualToday(clock))
+            .WithMessage("Offset must be on today's date.")
+            .WithErrorCode("NOT_TODAY");
+        Assert.True((await customDateValidator.ValidateAsync(okDate, ct)).IsValid);
+        var customDateFail = await customDateValidator.ValidateAsync(
+            okDate with { Offset = new DateTimeOffset(2026, 6, 14, 23, 59, 59, TimeSpan.Zero) }, ct);
+        var dateFailure = Assert.Single(customDateFail.Errors);
+        Assert.Equal("Offset must be on today's date.", dateFailure.ErrorMessage);
+        Assert.Equal("NOT_TODAY", dateFailure.ErrorCode);
+
+        var codeOnlyDateValidator = new InlineValidator<EdgeDateBox>();
+        codeOnlyDateValidator.RuleFor(x => x.Offset).Date(d => d.Today(clock)).WithErrorCode("DATE_CODE");
+        var codeOnlyDateFail = await codeOnlyDateValidator.ValidateAsync(
+            okDate with { Offset = new DateTimeOffset(2026, 6, 16, 0, 0, 0, TimeSpan.Zero) }, ct);
+        Assert.Equal("DATE_CODE", Assert.Single(codeOnlyDateFail.Errors).ErrorCode);
 
         var badDate = new EdgeDateBox(
             "2026-06-15",
@@ -270,6 +302,35 @@ public sealed class ValidationEdgeCasesTests
         BinaryPrimitives.WriteInt32BigEndian(data.AsSpan(16, 4), width);
         BinaryPrimitives.WriteInt32BigEndian(data.AsSpan(20, 4), height);
         return MakeFile("pic.png", "image/png", data);
+    }
+
+    private static byte[] MakeBmpWithRawHeight(int width, int rawHeight)
+    {
+        var data = new byte[26];
+        data[0] = (byte)'B';
+        data[1] = (byte)'M';
+        BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(18, 4), width);
+        BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(22, 4), rawHeight);
+        return data;
+    }
+
+    private static byte[] MakeJpegWithRst(int width, int height)
+    {
+        var data = new byte[22];
+        data[0] = 0xFF;
+        data[1] = 0xD8;
+        data[2] = 0xFF;
+        data[3] = 0xD0; // standalone RST0 marker
+        data[4] = 0xFF;
+        data[5] = 0xE0;
+        BinaryPrimitives.WriteUInt16BigEndian(data.AsSpan(6, 2), 4);
+        data[10] = 0xFF;
+        data[11] = 0xC0;
+        BinaryPrimitives.WriteUInt16BigEndian(data.AsSpan(12, 2), 9);
+        data[14] = 8;
+        BinaryPrimitives.WriteUInt16BigEndian(data.AsSpan(15, 2), (ushort)height);
+        BinaryPrimitives.WriteUInt16BigEndian(data.AsSpan(17, 2), (ushort)width);
+        return data;
     }
 
     private static byte[] MakeWebp(string chunk, int byteIndex, byte value)

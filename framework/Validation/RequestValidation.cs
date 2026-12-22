@@ -126,10 +126,20 @@ public static class RequestValidation
             await lifecycle.PrepareAsync(value, cancellationToken).ConfigureAwait(false);
         }
 
+        var stopOnFirst = lifecycle?.StopOnFirstFailure == true;
         using var catalogScope = ValidationSetup.UseCatalog(messages);
         var result = await validator.ValidateAsync(new ValidationContext<object>(value), cancellationToken).ConfigureAwait(false);
         failures.AddRange(result.Errors);
-        PatchNullScanner.AddFailures(value, failures, messages);
+        if (stopOnFirst && failures.Count > 0)
+        {
+            return;
+        }
+
+        PatchNullScanner.AddFailures(value, failures, messages, stopOnFirst);
+        if (stopOnFirst && failures.Count > 0)
+        {
+            return;
+        }
 
         if (lifecycle is not null)
         {

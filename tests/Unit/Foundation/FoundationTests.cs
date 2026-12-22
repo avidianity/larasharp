@@ -82,6 +82,26 @@ public sealed class FoundationTests
         var aggregate = await Assert.ThrowsAsync<AggregateException>(() => multiStartup.StopAsync(TestContext.Current.CancellationToken));
         Assert.Equal(2, aggregate.InnerExceptions.Count);
         Assert.Equal(["stop-fail:second", "stop-fail:first"], multiLog);
+
+        // Partial boot failure rolls back already-booted providers in reverse order and preserves original exception.
+        var rollbackLog = new List<string>();
+        var rollbackStartup = new ProviderStartup(
+            servicesA.BuildServiceProvider(),
+            [new FirstTrackedProvider(rollbackLog), new SecondTrackedProvider(rollbackLog), new FailingBootProvider(rollbackLog)],
+            [],
+            []);
+        await Assert.ThrowsAsync<InvalidDataException>(() => rollbackStartup.StartingAsync(TestContext.Current.CancellationToken));
+        Assert.Equal(["boot:a", "boot:b", "boot-fail", "stop:b", "stop:a"], rollbackLog);
+
+        // Even if rollback StopAsync throws, the original boot failure still propagates.
+        var failingRollbackLog = new List<string>();
+        var failingRollbackStartup = new ProviderStartup(
+            servicesA.BuildServiceProvider(),
+            [new FailingStopProvider("first", failingRollbackLog), new FailingBootProvider(failingRollbackLog)],
+            [],
+            []);
+        await Assert.ThrowsAsync<InvalidDataException>(() => failingRollbackStartup.StartingAsync(TestContext.Current.CancellationToken));
+        Assert.Equal(["boot-fail", "stop-fail:first"], failingRollbackLog);
     }
 
     [Fact]
@@ -203,6 +223,17 @@ public sealed class FoundationTests
         {
             log.Add($"stop-fail:{name}");
             throw new InvalidOperationException($"Stop failed for {name}");
+        }
+    }
+
+    private sealed class FailingBootProvider(List<string> log) : IServiceProviderModule
+    {
+        public void Register(IServiceCollection services) => ArgumentNullException.ThrowIfNull(services);
+
+        public Task BootAsync(IServiceProvider services, CancellationToken cancellationToken)
+        {
+            log.Add("boot-fail");
+            throw new InvalidDataException("Boot failed.");
         }
     }
 

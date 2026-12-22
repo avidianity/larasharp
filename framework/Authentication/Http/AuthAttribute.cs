@@ -14,6 +14,15 @@ public sealed class AuthAttribute : Attribute, IAsyncActionFilter, IOrderedFilte
 
     public AuthAttribute(params string[] guards)
     {
+        Guards = NormalizeGuards(guards);
+    }
+
+    public IReadOnlyList<string> Guards { get; }
+
+    public int Order => -1000;
+
+    internal static string[] NormalizeGuards(string[] guards)
+    {
         ArgumentNullException.ThrowIfNull(guards);
         var list = new string[guards.Length];
         for (var i = 0; i < guards.Length; i++)
@@ -22,12 +31,8 @@ public sealed class AuthAttribute : Attribute, IAsyncActionFilter, IOrderedFilte
             list[i] = guards[i];
         }
 
-        Guards = list;
+        return list;
     }
-
-    public IReadOnlyList<string> Guards { get; }
-
-    public int Order => -1000;
 
     public async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
     {
@@ -72,7 +77,7 @@ public sealed class AuthAttribute : Attribute, IAsyncActionFilter, IOrderedFilte
             return;
         }
 
-        throw new AuthenticationException(result.FailureReason ?? "Unauthenticated.", AuthenticationException.DefaultScheme, result.Guard);
+        throw new AuthenticationException("Unauthenticated.", AuthenticationException.DefaultScheme, result.Guard);
     }
 
     private async Task AuthenticateGuardsAsync(HttpContext httpContext, IAuthManager auth)
@@ -85,7 +90,6 @@ public sealed class AuthAttribute : Attribute, IAsyncActionFilter, IOrderedFilte
         }
 
         var request = AuthRequest.FromHttpContext(httpContext);
-        string? lastReason = null;
         string? lastGuard = null;
 
         foreach (var guard in Guards)
@@ -98,10 +102,8 @@ public sealed class AuthAttribute : Attribute, IAsyncActionFilter, IOrderedFilte
             }
 
             lastGuard = result.Guard;
-            if (result.FailureReason is not null)
-                lastReason = result.FailureReason;
         }
 
-        throw new AuthenticationException(lastReason ?? "Unauthenticated.", AuthenticationException.DefaultScheme, lastGuard);
+        throw new AuthenticationException("Unauthenticated.", AuthenticationException.DefaultScheme, lastGuard);
     }
 }

@@ -5,6 +5,8 @@ internal interface IValidationLifecycle
 {
     string AuthorizationFailureMessage { get; }
 
+    bool StopOnFirstFailure { get; }
+
     ValueTask<bool> AuthorizeAsync(object value, HttpContext? httpContext, CancellationToken cancellationToken);
 
     ValueTask PrepareAsync(object value, CancellationToken cancellationToken);

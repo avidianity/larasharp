@@ -26,9 +26,11 @@ public sealed class FileMaintenanceMode : IMaintenanceMode
         {
             using var document = JsonDocument.Parse(File.ReadAllBytes(filePath));
             var root = document.RootElement;
-            var status = root.TryGetProperty("status", out var statusElement) ? statusElement.GetInt32() : StatusCodes.Status503ServiceUnavailable;
-            int? retry = root.TryGetProperty("retry", out var retryElement) && retryElement.ValueKind == JsonValueKind.Number
-                ? retryElement.GetInt32() : null;
+            if (root.ValueKind != JsonValueKind.Object)
+                return new MaintenancePayload();
+
+            var status = ReadStatus(root);
+            var retry = ReadRetry(root);
             var secret = ReadOptionalString(root, "secret");
             var message = ReadOptionalString(root, "message");
             var except = ReadExcept(root);
@@ -37,9 +39,13 @@ public sealed class FileMaintenanceMode : IMaintenanceMode
                 ? parsed : null;
             return new(status, retry, secret, except, message, activatedAt);
         }
-        catch (FileNotFoundException)
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
         {
             return null;
+        }
+        catch (JsonException)
+        {
+            return new MaintenancePayload();
         }
     }
 
@@ -52,9 +58,7 @@ public sealed class FileMaintenanceMode : IMaintenanceMode
         var buffer = new ArrayBufferWriter<byte>();
         using (var writer = new Utf8JsonWriter(buffer))
             WritePayload(writer, payload);
-        var tempPath = filePath + "." + Guid.NewGuid().ToString("N");
-        File.WriteAllBytes(tempPath, buffer.WrittenSpan);
-        File.Move(tempPath, filePath, overwrite: true);
+        FileProtection.WriteBytesOwnerOnly(filePath, buffer.WrittenSpan, overwrite: true, checkExisting: false);
     }
 
     public void Deactivate()
@@ -83,6 +87,22 @@ public sealed class FileMaintenanceMode : IMaintenanceMode
         writer.WriteString("activated_at", (payload.ActivatedAt ?? DateTimeOffset.UtcNow).ToString("O", CultureInfo.InvariantCulture));
         writer.WriteEndObject();
     }
+
+    private static int ReadStatus(JsonElement root) =>
+        root.TryGetProperty("status", out var element)
+        && element.ValueKind == JsonValueKind.Number
+        && element.TryGetInt32(out var parsed)
+        && parsed is >= 400 and <= 599
+            ? parsed
+            : StatusCodes.Status503ServiceUnavailable;
+
+    private static int? ReadRetry(JsonElement root) =>
+        root.TryGetProperty("retry", out var element)
+        && element.ValueKind == JsonValueKind.Number
+        && element.TryGetInt32(out var parsed)
+        && parsed > 0
+            ? parsed
+            : null;
 
     private static string? ReadOptionalString(JsonElement root, string name) =>
         root.TryGetProperty(name, out var element) && element.ValueKind == JsonValueKind.String ? element.GetString() : null;

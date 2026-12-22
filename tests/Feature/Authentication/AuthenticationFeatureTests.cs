@@ -131,14 +131,28 @@ public sealed class AuthenticationFeatureTests
             .AssertOk()
             .AssertJsonPath("id", "alice");
 
+        (await aliceClient.GetJsonAsync("/v1/authentication-test/gate-ctor", Token))
+            .AssertOk()
+            .AssertJson(new { actor = "alice", allowed = true });
+
+        var bobTokens = await IssueForAsync(app, new AuthUser("bob"));
+        (await client.WithBearerToken(bobTokens.AccessToken).GetJsonAsync("/v1/authentication-test/gate-ctor", Token))
+            .AssertOk()
+            .AssertJson(new { actor = "bob", allowed = false });
+
         (await aliceClient.GetJsonAsync("/v1/authentication-test/guest-only", Token))
             .AssertForbidden();
 
         (await client.GetJsonAsync("/v1/authentication-test/guest-only", Token))
             .AssertOk();
 
+        (await client.WithBearerToken("not-a-jwt").GetJsonAsync("/v1/authentication-test/me", Token))
+            .AssertUnauthorized()
+            .AssertJsonPath("message", "Unauthenticated.");
+
         (await client.WithBearerToken("not-a-jwt").GetJsonAsync("/v1/authentication-test/multi-guard", Token))
-            .AssertUnauthorized();
+            .AssertUnauthorized()
+            .AssertJsonPath("message", "Unauthenticated.");
 
         var explicitGuardSink = new RecordingReportSink([]);
         await using var explicitGuardApp = CreateApp(explicitGuardSink, useMiddleware: true, middlewareGuard: "jwt");

@@ -8,7 +8,8 @@ namespace Larasharp.Framework.Validation.Validators;
 internal sealed class DateComparisonValidator<T, TProperty, TTarget>(
     DateComparisonKind kind,
     Func<T, TTarget?> expectedProvider,
-    string? displayLabel = null) : PropertyValidator<T, TProperty>
+    string? displayLabel = null,
+    bool dateOnly = false) : PropertyValidator<T, TProperty>
     where TTarget : struct, IComparable<TTarget>
 {
     public override string Name => kind switch
@@ -35,7 +36,7 @@ internal sealed class DateComparisonValidator<T, TProperty, TTarget>(
         }
 
         context.MessageFormatter.AppendArgument("ComparisonDate", displayLabel ?? FormatDate(expected.Value));
-        var order = actual.CompareTo(expected.Value);
+        var order = Compare(actual, expected.Value, dateOnly);
         return kind switch
         {
             DateComparisonKind.After => order > 0,
@@ -47,6 +48,19 @@ internal sealed class DateComparisonValidator<T, TProperty, TTarget>(
     }
 
     protected override string GetDefaultMessageTemplate(string errorCode) => Localized(errorCode, Name);
+
+    private static int Compare(TTarget actual, TTarget expected, bool compareDateOnly) =>
+        compareDateOnly
+            ? ToCalendarDate(actual).CompareTo(ToCalendarDate(expected))
+            : actual.CompareTo(expected);
+
+    private static DateOnly ToCalendarDate(TTarget value) => value switch
+    {
+        DateOnly date => date,
+        DateTimeOffset dto => DateOnly.FromDateTime(dto.UtcDateTime),
+        DateTime dt => DateOnly.FromDateTime(dt.Kind == DateTimeKind.Local ? dt.ToUniversalTime() : dt),
+        _ => throw new InvalidOperationException($"Calendar date comparison does not support {typeof(TTarget).Name}."),
+    };
 
     private static string FormatDate(TTarget value) => value switch
     {

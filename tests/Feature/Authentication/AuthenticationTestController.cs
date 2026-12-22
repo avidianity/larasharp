@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Security.Claims;
 using Larasharp.Framework.Authentication.Contracts;
 using Larasharp.Framework.Authentication.Http;
+using Larasharp.Framework.Authorization.Contracts;
 using Larasharp.Framework.Http.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -9,7 +10,7 @@ namespace Larasharp.Tests.Feature.Authentication;
 
 [Route("v1/authentication-test")]
 [SuppressMessage("Performance", "CA1812:Avoid uninstantiated internal classes", Justification = "Instantiated by ASP.NET Core MVC.")]
-internal sealed class AuthenticationTestController(IAuthManager auth) : Larasharp.Framework.Http.Controllers.Controller
+internal sealed class AuthenticationTestController(IAuthManager auth, IGate injectedGate) : Larasharp.Framework.Http.Controllers.Controller
 {
     [HttpGet("me")]
     [Auth]
@@ -20,6 +21,14 @@ internal sealed class AuthenticationTestController(IAuthManager auth) : Larashar
         email = User.FindFirstValue("email"),
         is_admin = User.IsInRole("admin"),
         auth_type = User.Identity?.AuthenticationType,
+    });
+
+    [HttpGet("gate-ctor")]
+    [Auth]
+    public async Task<OkObjectResult> GateFromConstructor(CancellationToken cancellationToken) => Ok(new
+    {
+        actor = injectedGate.Actor.Name,
+        allowed = await injectedGate.AllowsAsync("edit-posts", cancellationToken).ConfigureAwait(false),
     });
 
     [HttpPost("posts")]

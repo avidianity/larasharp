@@ -22,15 +22,23 @@ public static class EnvEncryption
         ArgumentNullException.ThrowIfNull(plaintext);
         var keyBytes = ParseKey(key);
         var plainBytes = Encoding.UTF8.GetBytes(plaintext);
-        var output = new byte[1 + NonceSize + TagSize + plainBytes.Length];
-        output[0] = EnvelopeVersion;
-        var nonce = output.AsSpan(1, NonceSize);
-        var tag = output.AsSpan(1 + NonceSize, TagSize);
-        var cipher = output.AsSpan(1 + NonceSize + TagSize);
-        RandomNumberGenerator.Fill(nonce);
-        using var aes = new AesGcm(keyBytes, TagSize);
-        aes.Encrypt(nonce, plainBytes, cipher, tag);
-        return Convert.ToBase64String(output);
+        try
+        {
+            var output = new byte[1 + NonceSize + TagSize + plainBytes.Length];
+            output[0] = EnvelopeVersion;
+            var nonce = output.AsSpan(1, NonceSize);
+            var tag = output.AsSpan(1 + NonceSize, TagSize);
+            var cipher = output.AsSpan(1 + NonceSize + TagSize);
+            RandomNumberGenerator.Fill(nonce);
+            using var aes = new AesGcm(keyBytes, TagSize);
+            aes.Encrypt(nonce, plainBytes, cipher, tag, output.AsSpan(0, 1));
+            return Convert.ToBase64String(output);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(keyBytes);
+            CryptographicOperations.ZeroMemory(plainBytes);
+        }
     }
 
     /// <summary>Decrypts and authenticates an AES-256-GCM Base64 payload.</summary>
@@ -38,24 +46,34 @@ public static class EnvEncryption
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(payload);
         var keyBytes = ParseKey(key);
-        byte[] raw;
         try
         {
-            raw = Convert.FromBase64String(payload.Trim());
+            var raw = DecodePayload(payload);
+            const int headerSize = 1 + NonceSize + TagSize;
+            if (raw.Length < headerSize || raw[0] != EnvelopeVersion)
+                throw new CryptographicException("Unsupported or truncated encrypted environment payload.");
+
+            var plain = new byte[raw.Length - headerSize];
+            try
+            {
+                using var aes = new AesGcm(keyBytes, TagSize);
+                aes.Decrypt(
+                    raw.AsSpan(1, NonceSize),
+                    raw.AsSpan(headerSize),
+                    raw.AsSpan(1 + NonceSize, TagSize),
+                    plain,
+                    raw.AsSpan(0, 1));
+                return Encoding.UTF8.GetString(plain);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(plain);
+            }
         }
-        catch (FormatException error)
+        finally
         {
-            throw new CryptographicException("Encrypted environment payload is malformed.", error);
+            CryptographicOperations.ZeroMemory(keyBytes);
         }
-
-        const int headerSize = 1 + NonceSize + TagSize;
-        if (raw.Length < headerSize || raw[0] != EnvelopeVersion)
-            throw new CryptographicException("Unsupported or truncated encrypted environment payload.");
-
-        var plain = new byte[raw.Length - headerSize];
-        using var aes = new AesGcm(keyBytes, TagSize);
-        aes.Decrypt(raw.AsSpan(1, NonceSize), raw.AsSpan(headerSize), raw.AsSpan(1 + NonceSize, TagSize), plain);
-        return Encoding.UTF8.GetString(plain);
     }
 
     /// <summary>Encrypts <c>.env</c> or <c>.env.&lt;environment&gt;</c> into <c>.encrypted</c>.</summary>
@@ -121,8 +139,24 @@ public static class EnvEncryption
         }
 
         if (bytes.Length != KeySize)
+        {
+            CryptographicOperations.ZeroMemory(bytes);
             throw new ArgumentException($"Encryption key must be {KeySize} bytes.", nameof(key));
+        }
+
         return bytes;
+    }
+
+    private static byte[] DecodePayload(string payload)
+    {
+        try
+        {
+            return Convert.FromBase64String(payload.Trim());
+        }
+        catch (FormatException error)
+        {
+            throw new CryptographicException("Encrypted environment payload is malformed.", error);
+        }
     }
 
     private static void ValidateEnvironment(string? environment)
@@ -136,9 +170,17 @@ public static class EnvEncryption
 
     private static string ValidateFileName(string filename)
     {
-        if (filename.Contains('/', StringComparison.Ordinal) || filename.Contains('\\', StringComparison.Ordinal)
-            || filename.Contains("..", StringComparison.Ordinal))
-            throw new ArgumentException("Target filename must not contain path separators or parent segments.", nameof(filename));
+        if (filename.Contains('/', StringComparison.Ordinal)
+            || filename.Contains('\\', StringComparison.Ordinal)
+            || filename.Contains(':', StringComparison.Ordinal)
+            || filename.Contains("..", StringComparison.Ordinal)
+            || Path.IsPathRooted(filename))
+        {
+            throw new ArgumentException(
+                "Target filename must not contain path separators, drive specifiers, or parent segments.",
+                nameof(filename));
+        }
+
         return filename;
     }
 }

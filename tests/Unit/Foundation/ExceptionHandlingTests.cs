@@ -187,10 +187,15 @@ public sealed class ExceptionHandlingTests
         for (var i = 0; i < 4096; i++)
             await handler.ReportAsync(new InvalidOperationException(i.ToString(CultureInfo.InvariantCulture)), token);
 
+        // Even while all 4096 buckets are active (unexpired), evicting the oldest keeps throttling active.
+        await handler.ReportAsync(new InvalidOperationException("overflow-key"), token);
+        await handler.ReportAsync(new InvalidOperationException("overflow-key"), token);
+        Assert.Equal(4097, sink.Records.Count);
+
         time.Advance(TimeSpan.FromSeconds(10));
         await handler.ReportAsync(new InvalidOperationException("after-expiry"), token);
         await handler.ReportAsync(new InvalidOperationException("after-expiry"), token);
-        Assert.Equal(4097, sink.Records.Count);
+        Assert.Equal(4098, sink.Records.Count);
     }
 
     [Fact]
