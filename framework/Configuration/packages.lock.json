@@ -11,7 +11,7 @@
       "larasharp.foundation": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Support": "[0.1.0, )"
+          "Larasharp.Support": "[0.2.0, )"
         }
       },
       "larasharp.support": {

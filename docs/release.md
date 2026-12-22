@@ -1,6 +1,6 @@
 # Publishing releases
 
-Larasharp publishes 22 modular `Larasharp.*` library packages (with `.snupkg` symbols and SourceLink) and the `Larasharp.Installer` global .NET CLI tool to NuGet.org.
+Larasharp publishes 36 modular `Larasharp.*` library packages (with `.snupkg` symbols and SourceLink) and the `Larasharp.Installer` global .NET CLI tool to NuGet.org.
 
 ## One-time NuGet.org Trusted Publishing setup
 
@@ -16,14 +16,14 @@ GitHub Actions exchanges a short-lived OIDC token via `NuGet/login@v1` immediate
 Ensure `main` is green and clean, then create and push a SemVer tag:
 
 ```sh
-git tag -s v0.1.0 -m "Release v0.1.0"
-git push origin v0.1.0
+git tag -s v0.2.0 -m "Release v0.2.0"
+git push origin v0.2.0
 ```
 
 `.github/workflows/release.yml` automatically:
 
 1. Runs the complete `.github/workflows/ci.yml` gate (checks, cross-platform tests, full integration suite, >90% per-module coverage and installer E2E).
-2. Packs all 22 library packages and `Larasharp.Installer` at the tag version (`0.1.0`) and runs the installer end-to-end smoke test against the exact release artifacts.
+2. Packs all 36 library packages and `Larasharp.Installer` at the tag version (`0.2.0`) and runs the installer end-to-end smoke test against the exact release artifacts.
 3. Authenticates to NuGet.org using OIDC Trusted Publishing and pushes all `.nupkg` and `.snupkg` packages with `--skip-duplicate`.
 4. Computes `SHA256SUMS.txt` and publishes a GitHub Release with all package artifacts and auto-generated release notes.
 

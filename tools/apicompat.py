@@ -19,7 +19,7 @@ NUGET_FLAT = "https://api.nuget.org/v3-flatcontainer"
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--feed", type=Path, required=True, help="Directory containing newly packed .nupkg files")
-    parser.add_argument("--version", default="0.1.0", help="Candidate package version")
+    parser.add_argument("--version", default="0.2.0", help="Candidate package version")
     return parser.parse_args(argv)
 
 

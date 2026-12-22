@@ -11,28 +11,28 @@
       "larasharp.authorization": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Foundation": "[0.1.0, )"
+          "Larasharp.Foundation": "[0.2.0, )"
         }
       },
       "larasharp.configuration": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Foundation": "[0.1.0, )",
-          "Larasharp.Support": "[0.1.0, )",
+          "Larasharp.Foundation": "[0.2.0, )",
+          "Larasharp.Support": "[0.2.0, )",
           "dotenv.net": "[4.2.0, )"
         }
       },
       "larasharp.context": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Foundation": "[0.1.0, )",
-          "Larasharp.Support": "[0.1.0, )"
+          "Larasharp.Foundation": "[0.2.0, )",
+          "Larasharp.Support": "[0.2.0, )"
         }
       },
       "larasharp.foundation": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Support": "[0.1.0, )"
+          "Larasharp.Support": "[0.2.0, )"
         }
       },
       "larasharp.support": {

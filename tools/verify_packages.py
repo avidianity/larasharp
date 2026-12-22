@@ -15,7 +15,7 @@ INSTALLER_ID = "Larasharp.Installer"
 
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", default="0.1.0", help="Package version to pack and test")
+    parser.add_argument("--version", default="0.2.0", help="Package version to pack and test")
     parser.add_argument("--output", type=Path, help="Optional directory to keep packed .nupkg/.snupkg files")
     parser.add_argument("--skip-e2e", action="store_true", help="Only pack and validate package metadata")
     return parser.parse_args(argv)
