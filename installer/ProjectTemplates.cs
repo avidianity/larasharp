@@ -24,19 +24,22 @@ internal static class ProjectTemplates
         </Project>
         """;
 
-    public static string PackagesProps(string frameworkVersion) =>
-        $"""
+    public static string PackagesProps(string frameworkVersion)
+    {
+        var escaped = System.Security.SecurityElement.Escape(frameworkVersion);
+        return $"""
         <Project>
           <PropertyGroup>
             <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
           </PropertyGroup>
           <ItemGroup>
-            <PackageVersion Include="Larasharp.Framework" Version="{frameworkVersion}" />
-            <PackageVersion Include="Larasharp.Testing" Version="{frameworkVersion}" />
+            <PackageVersion Include="Larasharp.Framework" Version="{escaped}" />
+            <PackageVersion Include="Larasharp.Testing" Version="{escaped}" />
             <PackageVersion Include="xunit.v3" Version="4.0.4" />
           </ItemGroup>
         </Project>
         """;
+    }
 
     public static string AppProject(string name) =>
         $"""
@@ -123,8 +126,11 @@ internal static class ProjectTemplates
                 return new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
             }
 
-            public static Task<HttpResponseMessage> GetPathAsync(this HttpClient client, string path) =>
-                client.GetAsync(new Uri(path, UriKind.Relative), Cancellation);
+            public static Task<HttpResponseMessage> GetPathAsync(this HttpClient client, string path)
+            {
+                ArgumentNullException.ThrowIfNull(client);
+                return client.GetAsync(new Uri(path, UriKind.Relative), Cancellation);
+            }
         }
         """;
 
@@ -208,7 +214,7 @@ internal static class ProjectTemplates
         dotnet run --project app -- list
         dotnet run --project app -- serve
         dotnet run --project app -- make:controller Billing ReadInvoice
-        dotnet test
+        dotnet run --project tests
         ```
         """;
 }

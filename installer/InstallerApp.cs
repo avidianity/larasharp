@@ -1,3 +1,5 @@
+using System.Security;
+
 namespace Larasharp.Installer;
 
 internal static class InstallerApp
@@ -37,24 +39,38 @@ internal static class InstallerApp
                 return 0;
             }
 
-            var options = await InstallerParser.PromptMissingAsync(parsed.Options, input, output, interactive).ConfigureAwait(false);
-            var (directory, ns) = ProjectScaffolder.ResolveTarget(workingDirectory, options.Target);
-            await output.WriteLineAsync($"Creating Larasharp application '{ns}' in {directory}...").ConfigureAwait(false);
-            await ProjectScaffolder.ScaffoldAsync(directory, ns, options).ConfigureAwait(false);
-
-            if (!options.NoInstall && await runner("dotnet", ["restore"], directory, output, error).ConfigureAwait(false) != 0)
-                return 1;
-            if (options.InitializeGit && await InitializeGitAsync(options.Branch, directory, output, error, runner).ConfigureAwait(false) != 0)
-                return 1;
-
-            await WriteNextStepsAsync(options.Target, output).ConfigureAwait(false);
-            return 0;
+            return await ExecuteNewAsync(parsed.Options, input, output, error, workingDirectory, interactive, runner).ConfigureAwait(false);
         }
-        catch (Exception exception) when (exception is InvalidDataException or IOException or UnauthorizedAccessException)
+        catch (Exception exception) when (exception is InvalidDataException or IOException or UnauthorizedAccessException or SecurityException)
         {
             await error.WriteLineAsync(exception.Message).ConfigureAwait(false);
             return 1;
         }
+    }
+
+    private static async Task<int> ExecuteNewAsync(
+        InstallerOptions parsedOptions,
+        TextReader input,
+        TextWriter output,
+        TextWriter error,
+        string workingDirectory,
+        bool interactive,
+        CommandRunner runner)
+    {
+        var options = await InstallerParser.PromptMissingAsync(parsedOptions, input, output, interactive).ConfigureAwait(false);
+        options = options with { Source = InstallerValidator.ResolveSource(options.Source, workingDirectory) };
+        var (directory, ns) = ProjectScaffolder.ResolveTarget(workingDirectory, options.Target);
+        ProjectScaffolder.ValidateTargetDirectory(directory, options.Force);
+        await output.WriteLineAsync($"Creating Larasharp application '{ns}' in {directory}...").ConfigureAwait(false);
+        await ProjectScaffolder.ScaffoldAsync(directory, ns, options).ConfigureAwait(false);
+
+        if (!options.NoInstall && await runner("dotnet", ["restore"], directory, output, error).ConfigureAwait(false) != 0)
+            return 1;
+        if (options.InitializeGit && await InitializeGitAsync(options.Branch, directory, output, error, runner).ConfigureAwait(false) != 0)
+            return 1;
+
+        await WriteNextStepsAsync(options.Target, workingDirectory, directory, output).ConfigureAwait(false);
+        return 0;
     }
 
     private static async Task<int> InitializeGitAsync(string branch, string directory, TextWriter output, TextWriter error, CommandRunner runner)
@@ -94,13 +110,18 @@ internal static class InstallerApp
             """).ConfigureAwait(false);
     }
 
-    private static async Task WriteNextStepsAsync(string target, TextWriter output)
+    private static async Task WriteNextStepsAsync(string target, string workingDirectory, string targetDirectory, TextWriter output)
     {
         await output.WriteLineAsync().ConfigureAwait(false);
         await output.WriteLineAsync("Application ready! Build something amazing.").ConfigureAwait(false);
-        if (target != ".")
-            await output.WriteLineAsync($"  cd {target}").ConfigureAwait(false);
+        var currentDirectory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(workingDirectory));
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        if (!string.Equals(currentDirectory, targetDirectory, comparison))
+        {
+            var cdTarget = target.Contains(' ', StringComparison.Ordinal) ? $"\"{target}\"" : target;
+            await output.WriteLineAsync($"  cd {cdTarget}").ConfigureAwait(false);
+        }
         await output.WriteLineAsync("  dotnet run --project app -- serve").ConfigureAwait(false);
-        await output.WriteLineAsync("  dotnet test").ConfigureAwait(false);
+        await output.WriteLineAsync("  dotnet run --project tests").ConfigureAwait(false);
     }
 }

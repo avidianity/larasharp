@@ -1,3 +1,4 @@
+using System.Security;
 using Larasharp.Installer;
 using Xunit;
 
@@ -83,9 +84,12 @@ public sealed class InstallerTests : IDisposable
         Assert.Contains("CACHE_STORE=redis", env, StringComparison.Ordinal);
         Assert.Contains("QUEUE_CONNECTION=redis", env, StringComparison.Ordinal);
         Assert.Contains("MAIL_MAILER=smtp", env, StringComparison.Ordinal);
+        Assert.Contains("REDIS_CONNECTION=localhost:6379", env, StringComparison.Ordinal);
         Assert.DoesNotContain("DB_HOST=", env, StringComparison.Ordinal);
         Assert.DoesNotContain("FILESYSTEM_KEY=change-me", env, StringComparison.Ordinal);
         Assert.Contains("cd my-shop", output.ToString(), StringComparison.Ordinal);
+        Assert.Contains("dotnet run --project tests", output.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("dotnet test", output.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -134,6 +138,10 @@ public sealed class InstallerTests : IDisposable
         using var emptyErr = new StringWriter();
         Assert.Equal(1, await InstallerApp.RunAsync(["new", "--no-install"], emptyName, TextWriter.Null, emptyErr, root.FullName, interactive: true));
         Assert.Contains("must not be empty", emptyErr.ToString(), StringComparison.Ordinal);
+
+        using var eofErr = new StringWriter();
+        Assert.Equal(1, await InstallerApp.RunAsync(["new", "--no-install"], TextReader.Null, TextWriter.Null, eofErr, root.FullName, interactive: true));
+        Assert.Contains("must not be empty", eofErr.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -142,13 +150,97 @@ public sealed class InstallerTests : IDisposable
         var target = Directory.CreateDirectory(Path.Combine(root.FullName, "existing"));
         await File.WriteAllTextAsync(Path.Combine(target.FullName, "keep.txt"), "data", TestContext.Current.CancellationToken);
 
+        using var output = new StringWriter();
         using var error = new StringWriter();
-        Assert.Equal(1, await InstallerApp.RunAsync(["new", "existing", "--no-install", "-n"], TextReader.Null, TextWriter.Null, error, root.FullName, interactive: false));
+        Assert.Equal(1, await InstallerApp.RunAsync(["new", "existing", "--no-install", "-n"], TextReader.Null, output, error, root.FullName, interactive: false));
         Assert.Contains("--force", error.ToString(), StringComparison.Ordinal);
+        Assert.Empty(output.ToString());
 
         using var forceError = new StringWriter();
         Assert.Equal(0, await InstallerApp.RunAsync(["new", "existing", "--no-install", "--force", "-n"], TextReader.Null, TextWriter.Null, forceError, root.FullName, interactive: false));
         Assert.True(File.Exists(Path.Combine(target.FullName, "Existing.slnx")));
+    }
+
+    [Fact]
+    public async Task RejectsTargetWhenPathIsExistingFileEvenWithForce()
+    {
+        var blocker = Path.Combine(root.FullName, "blocked-app");
+        await File.WriteAllTextAsync(blocker, "file", TestContext.Current.CancellationToken);
+
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+        Assert.Equal(1, await InstallerApp.RunAsync(["new", "blocked-app", "--force", "--no-install", "-n"], TextReader.Null, output, error, root.FullName, interactive: false));
+        Assert.Contains("already exists as a file", error.ToString(), StringComparison.Ordinal);
+        Assert.Empty(output.ToString());
+    }
+
+    [Fact]
+    public async Task ResolvesRelativeSourceQuotesSpacedCdAndHandlesBrokenEnvSymlink()
+    {
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+        var exit = await InstallerApp.RunAsync(
+            ["new", "my shop", "--source", "./local-feed", "--no-install", "-n"],
+            TextReader.Null,
+            output,
+            error,
+            root.FullName,
+            interactive: false);
+
+        Assert.Equal(0, exit);
+        Assert.Empty(error.ToString());
+        Assert.Contains("cd \"my shop\"", output.ToString(), StringComparison.Ordinal);
+
+        var appDir = Path.Combine(root.FullName, "my shop");
+        var nugetConfig = await File.ReadAllTextAsync(Path.Combine(appDir, "NuGet.Config"), TestContext.Current.CancellationToken);
+        Assert.Contains(Path.GetFullPath("./local-feed", root.FullName), nugetConfig, StringComparison.Ordinal);
+
+        if (!OperatingSystem.IsWindows())
+        {
+            var envPath = Path.Combine(appDir, ".env");
+            File.Delete(envPath);
+            File.CreateSymbolicLink(envPath, Path.Combine(appDir, "missing-target"));
+
+            Assert.Equal(0, await InstallerApp.RunAsync(
+                ["new", "my shop", "--force", "--no-install", "-n"],
+                TextReader.Null,
+                TextWriter.Null,
+                error,
+                root.FullName,
+                interactive: false));
+            Assert.True(File.Exists(envPath));
+            Assert.Null(new FileInfo(envPath).LinkTarget);
+        }
+    }
+
+    [Fact]
+    public async Task HandlesMissingProcessExecutableAndRunnerExceptionsCleanly()
+    {
+        using var missingOut = new StringWriter();
+        using var missingErr = new StringWriter();
+        Assert.Equal(1, await ProcessRunner.RunAsync("larasharp-missing-executable-xyz", [], root.FullName, missingOut, missingErr));
+        Assert.Contains("Failed to start 'larasharp-missing-executable-xyz'", missingErr.ToString(), StringComparison.Ordinal);
+
+        Exception[] exceptions =
+        [
+            new IOException("disk full"),
+            new UnauthorizedAccessException("access denied"),
+            new SecurityException("security blocked"),
+        ];
+        for (var i = 0; i < exceptions.Length; i++)
+        {
+            var thrown = exceptions[i];
+            using var error = new StringWriter();
+            Assert.Equal(1, await InstallerApp.RunAsync(
+                ["new", $"err-app-{i}", "-n"],
+                TextReader.Null,
+                TextWriter.Null,
+                error,
+                root.FullName,
+                interactive: false,
+                runner: (_, _, _, _, _) => Task.FromException<int>(thrown)));
+            Assert.Contains(thrown.Message, error.ToString(), StringComparison.Ordinal);
+        }
     }
 
     [Theory]

@@ -8,7 +8,9 @@ internal sealed record InstallerOptions
 {
     public static readonly string[] Databases = ["postgres", "none"];
     public static readonly string[] Caches = ["array", "database", "redis"];
+    public static readonly string[] NoDatabaseCaches = ["array", "redis"];
     public static readonly string[] Queues = ["sync", "database", "redis"];
+    public static readonly string[] NoDatabaseQueues = ["sync", "redis"];
     public static readonly string[] Mailers = ["log", "array", "smtp", "sendgrid"];
 
     public string Target { get; init; } = string.Empty;
@@ -44,14 +46,15 @@ internal sealed record InstallerOptions
 
     public static string ValidateChoice(string option, string value, string[] allowed)
     {
-        var trimmed = value.Trim();
+        var trimmed = InstallerValidator.RequireNonEmpty($"--{option}", value);
         var matched = allowed.FirstOrDefault(item => string.Equals(item, trimmed, StringComparison.OrdinalIgnoreCase));
         return matched ?? throw new InvalidDataException($"Invalid value '{value}' for --{option}. Allowed: {string.Join(", ", allowed)}.");
     }
 
     public static string ToNamespace(string name)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        if (string.IsNullOrWhiteSpace(name))
+            throw new InvalidDataException("Project name must not be empty.");
         var builder = new StringBuilder();
         var capitalize = true;
         foreach (var ch in name)
@@ -67,6 +70,8 @@ internal sealed record InstallerOptions
 
         if (builder.Length == 0 || char.IsAsciiDigit(builder[0]))
             throw new InvalidDataException($"Project name '{name}' must contain an ASCII letter and not start with a digit.");
-        return builder.ToString();
+        var result = builder.ToString();
+        InstallerValidator.ValidateNamespace(name, result);
+        return result;
     }
 }

@@ -11,18 +11,30 @@ internal static class ProjectScaffolder
 
     public static (string TargetDirectory, string Namespace) ResolveTarget(string workingDirectory, string target)
     {
-        var fullPath = target == "."
+        InstallerValidator.ValidateTargetPath(target);
+        var normalized = target.Replace('\\', Path.DirectorySeparatorChar);
+        var fullPath = normalized == "."
             ? Path.GetFullPath(workingDirectory)
-            : Path.GetFullPath(Path.Combine(workingDirectory, target));
-        var rawName = Path.GetFileName(Path.TrimEndingDirectorySeparator(fullPath));
+            : Path.GetFullPath(Path.Combine(workingDirectory, normalized));
+        var trimmed = Path.TrimEndingDirectorySeparator(fullPath);
+        var rawName = Path.GetFileName(trimmed);
+        if (string.IsNullOrEmpty(rawName))
+            throw new InvalidDataException($"Target path '{target}' must not be a filesystem root.");
         var ns = InstallerOptions.ToNamespace(rawName);
-        return (fullPath, ns);
+        return (trimmed, ns);
+    }
+
+    public static void ValidateTargetDirectory(string targetDirectory, bool force)
+    {
+        if (File.Exists(targetDirectory))
+            throw new InvalidDataException($"Target path '{targetDirectory}' already exists as a file.");
+        if (Directory.Exists(targetDirectory) && Directory.EnumerateFileSystemEntries(targetDirectory).Any() && !force)
+            throw new InvalidDataException($"Directory '{targetDirectory}' is not empty. Use --force to overwrite.");
     }
 
     public static async Task ScaffoldAsync(string targetDirectory, string appNamespace, InstallerOptions options)
     {
-        if (Directory.Exists(targetDirectory) && Directory.EnumerateFileSystemEntries(targetDirectory).Any() && !options.Force)
-            throw new InvalidDataException($"Directory '{targetDirectory}' is not empty. Use --force to overwrite.");
+        ValidateTargetDirectory(targetDirectory, options.Force);
 
         Directory.CreateDirectory(targetDirectory);
         var assembly = typeof(ProjectScaffolder).Assembly;
@@ -91,6 +103,8 @@ internal static class ProjectScaffolder
             return $"QUEUE_CONNECTION={options.Queue}";
         if (line.StartsWith("MAIL_MAILER=", StringComparison.Ordinal))
             return $"MAIL_MAILER={options.Mail}";
+        if ((options.Cache == "redis" || options.Queue == "redis") && line == "# REDIS_CONNECTION=localhost:6379")
+            return "REDIS_CONNECTION=localhost:6379";
         if (generateKey && line.StartsWith("FILESYSTEM_KEY=", StringComparison.Ordinal))
             return $"FILESYSTEM_KEY={Convert.ToHexString(RandomNumberGenerator.GetBytes(32))}";
         return line;
@@ -100,7 +114,7 @@ internal static class ProjectScaffolder
     {
         var path = Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar));
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        if (File.Exists(path))
+        if (File.Exists(path) || new FileInfo(path).LinkTarget is not null)
             File.Delete(path);
         using var stream = OperatingSystem.IsWindows()
             ? OpenWindowsOwnerOnly(path)
