@@ -1,0 +1,18 @@
+using System.Security.Claims;
+using Larasharp.Framework.Broadcasting.Contracts;
+
+namespace Larasharp.App.Modules.{{module}}.Channels;
+
+internal sealed class {{name}}Channel : IBroadcastChannel
+{
+    public Task<object?> JoinAsync(
+        ClaimsPrincipal user,
+        IReadOnlyDictionary<string, string> parameters,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+        ArgumentNullException.ThrowIfNull(parameters);
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult<object?>(user.Identity?.IsAuthenticated == true);
+    }
+}

@@ -38,10 +38,13 @@ internal sealed class Preflight(
         var routes = Routes ?? throw new InvalidOperationException("The HTTP kernel has not configured routing.");
         foreach (var endpoint in routes.DataSources.SelectMany(source => source.Endpoints))
         {
-            var action = endpoint.Metadata.GetMetadata<ControllerActionDescriptor>();
-            if (action is null || !action.ControllerTypeInfo.IsAssignableTo(typeof(Controller))
-                || action.AttributeRouteInfo is null || endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods.Count is not > 0)
-                throw new InvalidOperationException($"Route {endpoint.DisplayName} requires a controller action with an explicit HTTP method and route.");
+            if (endpoint.Metadata.GetMetadata<IFrameworkEndpointMetadata>() is null)
+            {
+                var action = endpoint.Metadata.GetMetadata<ControllerActionDescriptor>();
+                if (action is null || !action.ControllerTypeInfo.IsAssignableTo(typeof(Controller))
+                    || action.AttributeRouteInfo is null || endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods.Count is not > 0)
+                    throw new InvalidOperationException($"Route {endpoint.DisplayName} requires a controller action with an explicit HTTP method and route.");
+            }
             ThrottleMiddleware.Check(endpoint, options.Value);
         }
 

@@ -1,4 +1,5 @@
 using Larasharp.Framework.Bootstrap.Http;
+using Larasharp.Framework.Broadcasting;
 using Larasharp.Framework.Cache;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Filesystem;
@@ -23,6 +24,7 @@ public sealed class BootstrapServiceProvider(ApplicationOptions options) : IServ
         new AzureFilesystemServiceProvider().Register(services);
         new PostgresQueueServiceProvider().Register(services);
         new RedisQueueServiceProvider().Register(services);
+        new RedisBroadcastingServiceProvider().Register(services);
 
         if (options.RedisConnection is not null && options.Cache.Store == "redis")
         {

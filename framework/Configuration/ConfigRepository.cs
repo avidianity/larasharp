@@ -181,6 +181,7 @@ public sealed class ConfigRepository : IConfigRepository
         entries["cache.store"] = options.Cache.Store;
         entries["queue.connection"] = options.Queue.Connection;
         entries["filesystem.disk"] = options.Storage.Disk;
+        entries["broadcasting.default"] = options.Broadcast.Default;
         entries["mail.mailer"] = options.Mail.Mailer;
         entries["logging.channel"] = options.Log.Channel;
         entries["logging.level"] = options.Log.DefaultLevel;

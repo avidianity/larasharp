@@ -6,6 +6,7 @@
     <Description>Fluent HTTP E2E test client, response assertions, test authentication, and thread-safe fakes for cache, database, events, filesystem, HTTP, mail, notifications, and queues in Larasharp.</Description>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../Broadcasting/Larasharp.Broadcasting.csproj" />
     <ProjectReference Include="../Cache/Larasharp.Cache.csproj" />
     <ProjectReference Include="../Database/Larasharp.Database.csproj" />
     <ProjectReference Include="../Events/Larasharp.Events.csproj" />

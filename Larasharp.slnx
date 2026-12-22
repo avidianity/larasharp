@@ -2,6 +2,8 @@
   <Project Path="app/Larasharp.App.csproj" />
   <Project Path="framework/Authorization/Larasharp.Authorization.csproj" />
   <Project Path="framework/Bootstrap/Larasharp.Framework.csproj" />
+  <Project Path="framework/Broadcasting/Larasharp.Broadcasting.csproj" />
+  <Project Path="framework/Broadcasting.Redis/Larasharp.Broadcasting.Redis.csproj" />
   <Project Path="framework/Cache/Larasharp.Cache.csproj" />
   <Project Path="framework/Cache.Postgres/Larasharp.Cache.Postgres.csproj" />
   <Project Path="framework/Cache.Redis/Larasharp.Cache.Redis.csproj" />

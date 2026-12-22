@@ -18,6 +18,7 @@ internal static class CodeGenerators
         new StubGenerator("make:job {module} {name}", ("Job", Module + "Jobs/{{name}}Job.cs")),
         new StubGenerator("make:event {module} {name}", ("Event", Module + "Events/{{name}}.cs")),
         new StubGenerator("make:listener {module} {name} {event}", ("Listener", Module + "Listeners/{{name}}.cs")),
+        new StubGenerator("make:channel {module} {name}", ("Channel", Module + "Channels/{{name}}Channel.cs")),
         new StubGenerator("make:controller {module} {name}",
             ("Controller", Http + "Controllers/{{name}}Controller.cs"),
             ("Request", Http + "Requests/{{name}}Request.cs"),

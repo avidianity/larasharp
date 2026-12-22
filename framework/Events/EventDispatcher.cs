@@ -12,6 +12,7 @@ public sealed class EventDispatcher : IEventDispatcher
     private readonly EventDeferralScope deferral = new();
     private readonly RuntimeListeners runtimeListeners = new();
     private readonly QueueManager queue;
+    private readonly IEventDispatchInterceptor[] interceptors;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="EventDispatcher"/> class from the registry's listeners and DI subscribers.
@@ -19,14 +20,33 @@ public sealed class EventDispatcher : IEventDispatcher
     /// </summary>
     /// <param name="queue">The queue for queued listeners.</param>
     public EventDispatcher(QueueManager queue)
+        : this(queue, ResolveInterceptors(queue))
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="EventDispatcher"/> class with explicit dispatch interceptors.
+    /// </summary>
+    /// <param name="queue">The queue for queued listeners.</param>
+    /// <param name="interceptors">Interceptors notified after listeners execute.</param>
+    public EventDispatcher(QueueManager queue, IEnumerable<IEventDispatchInterceptor> interceptors)
     {
         ArgumentNullException.ThrowIfNull(queue);
+        ArgumentNullException.ThrowIfNull(interceptors);
         this.queue = queue;
+        this.interceptors = [.. interceptors];
         if (queue.Runtime.Services?.GetService(typeof(IEnumerable<IEventSubscriber>)) is IEnumerable<IEventSubscriber> subscribers)
         {
             foreach (var subscriber in subscribers)
                 subscriber.Subscribe(this);
         }
+    }
+
+    private static IEnumerable<IEventDispatchInterceptor> ResolveInterceptors(QueueManager queue)
+    {
+        ArgumentNullException.ThrowIfNull(queue);
+        return queue.Runtime.Services?.GetService(typeof(IEnumerable<IEventDispatchInterceptor>)) as IEnumerable<IEventDispatchInterceptor>
+            ?? [];
     }
 
     /// <summary>Gets every discovered registration ordered by event and listener name.</summary>
@@ -150,6 +170,13 @@ public sealed class EventDispatcher : IEventDispatcher
             if (value is IStoppableEvent { IsPropagationStopped: true })
                 return;
             await runtimeListeners.DeliverAsync(concrete, value, cancellationToken).ConfigureAwait(false);
+            foreach (var interceptor in interceptors)
+            {
+                if (value is IStoppableEvent { IsPropagationStopped: true })
+                    return;
+                cancellationToken.ThrowIfCancellationRequested();
+                await interceptor.OnDispatchedAsync(value, cancellationToken).ConfigureAwait(false);
+            }
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         {

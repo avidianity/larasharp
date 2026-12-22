@@ -1,6 +1,8 @@
 using Larasharp.App.Providers;
+using Larasharp.App.Routes;
 using Larasharp.Framework.Authorization;
 using Larasharp.Framework.Bootstrap;
+using Larasharp.Framework.Broadcasting;
 using Larasharp.Framework.Cache;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Database;
@@ -35,7 +37,8 @@ internal static class Providers
                 new BootstrapServiceProvider(options),
                 new TelemetryServiceProvider(), new LoggingServiceProvider(),
                 new CacheServiceProvider(), new FilesystemServiceProvider(),
-                new QueueServiceProvider(), new EventServiceProvider(), new MailServiceProvider(),
+                new QueueServiceProvider(), new EventServiceProvider(), new BroadcastingServiceProvider(Channels.Register),
+                new MailServiceProvider(),
                 new NotificationServiceProvider(), new SchedulingServiceProvider(),
                 new AuthorizationServiceProvider());
         }

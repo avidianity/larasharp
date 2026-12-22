@@ -1,0 +1,65 @@
+using System.Text.Json;
+using Larasharp.Framework.Broadcasting.Contracts;
+using Larasharp.Framework.Redis.Contracts;
+
+namespace Larasharp.Framework.Broadcasting.Drivers;
+
+/// <summary>Publishes broadcast events to Redis pub/sub channels.</summary>
+public sealed class RedisBroadcastDriver : IBroadcastDriver
+{
+    private readonly IRedisConnection redis;
+    private readonly string prefix;
+
+    public RedisBroadcastDriver(IRedisConnection redis, string prefix = "")
+    {
+        ArgumentNullException.ThrowIfNull(redis);
+        ArgumentNullException.ThrowIfNull(prefix);
+        this.redis = redis;
+        this.prefix = prefix;
+    }
+
+    /// <inheritdoc />
+    public string Name => "redis";
+
+    /// <inheritdoc />
+    public async Task BroadcastAsync(
+        IReadOnlyList<string> channels,
+        string eventName,
+        IReadOnlyDictionary<string, object?> payload,
+        string? socketId = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(channels);
+        ArgumentException.ThrowIfNullOrWhiteSpace(eventName);
+        ArgumentNullException.ThrowIfNull(payload);
+        if (channels.Count == 0)
+            return;
+
+        var envelope = new Dictionary<string, object?>(3, StringComparer.Ordinal)
+        {
+            ["event"] = eventName,
+            ["data"] = payload,
+            ["socket"] = socketId,
+        };
+        var json = JsonSerializer.Serialize(envelope, BroadcastPayloadBuilder.JsonOptions);
+
+        foreach (var channel in channels)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            await redis.PublishAsync(prefix + channel, json).ConfigureAwait(false);
+        }
+    }
+
+    /// <inheritdoc />
+    public Task<BroadcastAuthResult> AuthorizeAsync(
+        string channelName,
+        string socketId,
+        object? channelData = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(channelName);
+        ArgumentException.ThrowIfNullOrWhiteSpace(socketId);
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(BroadcastAuthResult.Allowed(string.Empty, BroadcastSigning.SerializeChannelData(channelData)));
+    }
+}

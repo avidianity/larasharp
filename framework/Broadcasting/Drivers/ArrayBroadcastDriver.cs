@@ -1,0 +1,68 @@
+using Larasharp.Framework.Broadcasting.Contracts;
+
+namespace Larasharp.Framework.Broadcasting.Drivers;
+
+/// <summary>Records broadcasts in memory for local development and automated testing.</summary>
+public sealed class ArrayBroadcastDriver : IBroadcastDriver
+{
+    private readonly Lock gate = new();
+    private readonly List<BroadcastRecord> sent = [];
+
+    /// <inheritdoc />
+    public string Name => "array";
+
+    /// <summary>Gets a snapshot of all recorded broadcasts in order.</summary>
+    public IReadOnlyList<BroadcastRecord> Sent
+    {
+        get
+        {
+            lock (gate)
+                return [.. sent];
+        }
+    }
+
+    /// <inheritdoc />
+    public Task BroadcastAsync(
+        IReadOnlyList<string> channels,
+        string eventName,
+        IReadOnlyDictionary<string, object?> payload,
+        string? socketId = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(channels);
+        ArgumentException.ThrowIfNullOrWhiteSpace(eventName);
+        ArgumentNullException.ThrowIfNull(payload);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var record = new BroadcastRecord(
+            [.. channels],
+            eventName,
+            new Dictionary<string, object?>(payload, StringComparer.Ordinal),
+            socketId,
+            Name);
+        lock (gate)
+            sent.Add(record);
+        return Task.CompletedTask;
+    }
+
+    /// <inheritdoc />
+    public Task<BroadcastAuthResult> AuthorizeAsync(
+        string channelName,
+        string socketId,
+        object? channelData = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(channelName);
+        ArgumentException.ThrowIfNullOrWhiteSpace(socketId);
+        cancellationToken.ThrowIfCancellationRequested();
+        var auth = $"array:{socketId}:{channelName}";
+        return Task.FromResult(BroadcastAuthResult.Allowed(auth, BroadcastSigning.SerializeChannelData(channelData)));
+    }
+
+    /// <summary>Clears all recorded broadcasts.</summary>
+    public void Clear()
+    {
+        lock (gate)
+            sent.Clear();
+    }
+}

@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Larasharp.Broadcasting.Redis</PackageId>
+    <AssemblyName>Larasharp.Broadcasting.Redis</AssemblyName>
+    <RootNamespace>Larasharp.Framework.Broadcasting</RootNamespace>
+    <Description>Redis pub/sub broadcast driver and multi-node WebSocket backplane for Larasharp.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Broadcasting/Larasharp.Broadcasting.csproj" />
+    <ProjectReference Include="../Configuration/Larasharp.Configuration.csproj" />
+    <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
+    <ProjectReference Include="../Redis/Larasharp.Redis.csproj" />
+    <InternalsVisibleTo Include="Larasharp.Framework" />
+  </ItemGroup>
+</Project>

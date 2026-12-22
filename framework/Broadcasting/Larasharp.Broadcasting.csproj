@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Larasharp.Broadcasting</PackageId>
+    <AssemblyName>Larasharp.Broadcasting</AssemblyName>
+    <RootNamespace>Larasharp.Framework.Broadcasting</RootNamespace>
+    <Description>Real-time event broadcasting with Pusher/Reverb, built-in Pusher-protocol WebSocket server, channel authorization, and queued delivery for Larasharp.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Configuration/Larasharp.Configuration.csproj" />
+    <ProjectReference Include="../Events/Larasharp.Events.csproj" />
+    <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
+    <ProjectReference Include="../Http/Larasharp.Http.csproj" />
+    <ProjectReference Include="../Queue/Larasharp.Queue.csproj" />
+    <ProjectReference Include="../Support/Larasharp.Support.csproj" />
+    <InternalsVisibleTo Include="Larasharp.Broadcasting.Redis" />
+    <InternalsVisibleTo Include="Larasharp.Testing" />
+    <InternalsVisibleTo Include="Larasharp.Framework" />
+  </ItemGroup>
+</Project>

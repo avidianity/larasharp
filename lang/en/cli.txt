@@ -7,6 +7,7 @@ make:job Create a queued job
 make:controller Create a controller, request, validator, action and tests
 make:event Create an event
 make:listener Create a listener
+make:channel Create a broadcast channel
 missing Missing argument
 unknown Unknown command. Run 'list' for available commands.
 option Unknown option

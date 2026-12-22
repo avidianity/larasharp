@@ -1,3 +1,5 @@
+using Larasharp.Framework.Broadcasting;
+using Larasharp.Framework.Broadcasting.Contracts;
 using Larasharp.Framework.Events;
 using Larasharp.Framework.Mail;
 using Larasharp.Framework.Notifications;
@@ -15,7 +17,7 @@ public static class JobDiscovery
     {
         ArgumentNullException.ThrowIfNull(assemblies);
         var registry = new JobRegistry();
-        registry.Add(typeof(QueuedListenerJob), typeof(SendEmailJob), typeof(SendNotificationJob));
+        registry.Add(typeof(QueuedListenerJob), typeof(SendEmailJob), typeof(SendNotificationJob), typeof(BroadcastEventJob));
         var candidates = assemblies.SelectMany(assembly => assembly.GetTypes()).Where(Concrete).ToArray();
         foreach (var type in candidates)
             AddDiscovered(registry, type);
@@ -29,7 +31,9 @@ public static class JobDiscovery
 
     private static void AddDiscovered(JobRegistry registry, Type type)
     {
-        if (typeof(Job).IsAssignableFrom(type) || typeof(Notification).IsAssignableFrom(type))
+        if (typeof(Job).IsAssignableFrom(type)
+            || typeof(Notification).IsAssignableFrom(type)
+            || typeof(IShouldBroadcast).IsAssignableFrom(type))
             registry.Add(type);
         foreach (var handled in ListenerTypes.EventsOf(type))
             registry.Add(type, handled);

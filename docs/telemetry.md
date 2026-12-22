@@ -31,6 +31,7 @@ Each core subsystem emits spans and metrics under its `Larasharp.*` namespace:
 - `Larasharp.Mail`: Client spans (`mail.send`) around mail delivery, plus `mail.sent`, `mail.failed`, and `mail.duration`.
 - `Larasharp.Notifications`: Internal spans (`notification.send`) around channel dispatch, plus `notifications.sent` and `notifications.failed`.
 - `Larasharp.Events`: Internal spans (`event.dispatch`) around event delivery, plus `events.dispatched` and `events.listener.failed`.
+- `Larasharp.Broadcasting`: Producer spans (`broadcast <event>`) around driver dispatches, plus `broadcast.events`, `broadcast.errors`, `broadcast.duration`, and `broadcast.connections`.
 - `Larasharp.Filesystem`: Client spans (`filesystem.*`) around `StorageDisk` operations, plus `filesystem.operations` and `filesystem.errors`.
 - `Larasharp.Redis`: Client spans (`redis <COMMAND>`) around `RedisConnection` commands, plus `redis.commands`, `redis.errors`, and `redis.duration`.
 - `Larasharp.Console`: Internal spans (`console.command`) around `ConsoleCommandRunner` and `CommandRegistry` executions, plus `console.commands.executed`, `console.commands.failed`, and `console.command.duration`.

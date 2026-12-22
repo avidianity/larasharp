@@ -1,0 +1,60 @@
+using Larasharp.Framework.Broadcasting.Contracts;
+using Larasharp.Framework.Events;
+using Larasharp.Framework.Events.Contracts;
+using Larasharp.Framework.Foundation;
+using Larasharp.Framework.Queue;
+
+namespace Larasharp.Framework.Broadcasting;
+
+/// <summary>Bridges <see cref="IShouldBroadcast"/> events dispatched through <c>EventDispatcher</c> to immediate or queued broadcasting.</summary>
+public sealed class BroadcastEventBridge : IEventDispatchInterceptor
+{
+    private readonly IBroadcaster broadcaster;
+    private readonly QueueManager queue;
+
+    public BroadcastEventBridge(IBroadcaster broadcaster, QueueManager queue)
+    {
+        ArgumentNullException.ThrowIfNull(broadcaster);
+        ArgumentNullException.ThrowIfNull(queue);
+        this.broadcaster = broadcaster;
+        this.queue = queue;
+    }
+
+    /// <inheritdoc />
+    public Task OnDispatchedAsync(object value, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        if (value is not IShouldBroadcast broadcastEvent)
+            return Task.CompletedTask;
+        if (!BroadcastPayloadBuilder.TryBuildEnvelope(broadcastEvent, broadcaster.GetCurrentSocketId, null, out var envelope))
+            return Task.CompletedTask;
+
+        var queueName = broadcastEvent.BroadcastQueue();
+        var concrete = broadcastEvent.GetType();
+        var immediate = concrete.IsDefined(typeof(BroadcastNowAttribute), inherit: true);
+        var afterCommit = concrete.IsDefined(typeof(AfterCommitAttribute), inherit: true);
+
+        if (afterCommit && AmbientTransaction.Current is { } transaction)
+        {
+            transaction.AfterCommit(token => DeliverAsync(envelope, queueName, immediate, token));
+            return Task.CompletedTask;
+        }
+
+        return DeliverAsync(envelope, queueName, immediate, cancellationToken);
+    }
+
+    private Task DeliverAsync(
+        BroadcastEnvelope envelope,
+        string? queueName,
+        bool immediate,
+        CancellationToken cancellationToken)
+    {
+        if (immediate)
+            return broadcaster.BroadcastAsync(envelope.Channels, envelope.EventName, envelope.Payload, envelope.SocketId, envelope.Connection, cancellationToken);
+
+        var job = BroadcastEventJob.Create(envelope.Channels, envelope.EventName, envelope.Payload, envelope.SocketId, envelope.Connection);
+        return queueName is null
+            ? queue.DispatchAsync(job, cancellationToken)
+            : queue.DispatchAsync(job, new DispatchOptions { Queue = queueName }, cancellationToken);
+    }
+}

@@ -1,3 +1,4 @@
+using Larasharp.Framework.Broadcasting.Contracts;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Events.Contracts;
 using Larasharp.Framework.Mail.Contracts;
@@ -24,5 +25,6 @@ public sealed class ApplicationServices(IServiceProvider services)
     public IMailTransport Mail => services.GetRequiredService<IMailTransport>();
     public Notifier Notify => services.GetRequiredService<Notifier>();
     public IEventDispatcher Event => services.GetRequiredService<IEventDispatcher>();
+    public IBroadcaster Broadcast => services.GetRequiredService<IBroadcaster>();
     public ApplicationOptions Config => services.GetRequiredService<ApplicationOptions>();
 }

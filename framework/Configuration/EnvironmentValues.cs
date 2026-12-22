@@ -90,6 +90,8 @@ internal sealed class EnvironmentValues(IDictionary<string, string> data)
         };
     }
 
+    internal BroadcastOptions ReadBroadcast() => BroadcastEnvironmentReader.Read(this);
+
     internal string NotificationTransport(string mailer) => Has("NOTIFICATION_TRANSPORT")
         ? Get("NOTIFICATION_TRANSPORT") : mailer == "array" ? "array" : "log";
 
@@ -131,9 +133,9 @@ internal sealed class EnvironmentValues(IDictionary<string, string> data)
             ? level : throw new InvalidDataException(key);
     }
 
-    private string? OptionalString(string key) => Has(key) ? Get(key) : null;
-    private bool OptionalBool(string key, bool fallback) => Has(key) ? Boolean(key) : fallback;
-    private int? OptionalNumber(string key, int maximum) => Has(key) ? Number(key, maximum) : null;
+    internal string? OptionalString(string key) => Has(key) ? Get(key) : null;
+    internal bool OptionalBool(string key, bool fallback) => Has(key) ? Boolean(key) : fallback;
+    internal int? OptionalNumber(string key, int maximum) => Has(key) ? Number(key, maximum) : null;
     private string[] OptionalList(string key) => Has(key)
         ? Get(key).Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
         : [];
@@ -221,7 +223,7 @@ internal sealed class EnvironmentValues(IDictionary<string, string> data)
         return new Secret(uri.AbsoluteUri);
     }
 
-    private static bool ValidChannel(string name) => name.Length > 0 &&
+    internal static bool ValidChannel(string name) => name.Length > 0 &&
         name.All(character => char.IsAsciiLetterOrDigit(character) || character is '_' or '-');
 
     private static bool TryFindTimeZone(string id)
