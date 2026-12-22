@@ -80,13 +80,8 @@ public sealed class QueueFakeTests
     [Fact]
     public async Task QueueFakeSupportsChainBatchAndNotificationAssertionsWithoutDatabase()
     {
-        var services = JobProviderTests.Services("sync");
-        var clock = new Clock();
-        clock.Freeze(Now);
-        services.AddSingleton<TimeProvider>(clock);
-        var fake = QueueFake.Register(services);
-
-        await using var root = services.BuildServiceProvider(validateScopes: true);
+        await using var root = BuildFrozenFake("sync");
+        var fake = root.GetRequiredService<QueueFake>();
         using var scope = root.CreateScope();
         var queue = scope.ServiceProvider.GetRequiredService<QueueManager>();
         var notifier = scope.ServiceProvider.GetRequiredService<Notifier>();
@@ -287,6 +282,39 @@ public sealed class QueueFakeTests
         Assert.NotNull(found);
         Assert.Equal("direct", found.Name);
         Assert.Equal(Now, found.CreatedAt);
+    }
+
+    [Fact]
+    public async Task QueueManagerAddToBatchGrowsFakeBatchAndRecordsAddedJobs()
+    {
+        await using var root = BuildFrozenFake("redis");
+        var fake = root.GetRequiredService<QueueFake>();
+        using var scope = root.CreateScope();
+        var queue = scope.ServiceProvider.GetRequiredService<QueueManager>();
+        var batchId = await queue.BatchAsync(
+            new BatchDispatch("growing", [new RecordJob { Name = "first" }]), new DispatchOptions { Queue = "batches" }, Token);
+
+        var updated = await queue.AddToBatchAsync(
+            batchId,
+            [new RecordJob { Name = "second" }, new RecordJob { Name = "third" }],
+            new DispatchOptions { Queue = "batches" },
+            Token);
+
+        Assert.NotNull(updated);
+        Assert.Equal(batchId, updated.Id);
+        Assert.Equal(3, updated.TotalJobs);
+        Assert.Equal(3, updated.PendingJobs);
+        var stored = Assert.Single(fake.Batches);
+        Assert.Equal(3, stored.TotalJobs);
+        Assert.Equal(3, stored.PendingJobs);
+        Assert.Equal(["first", "second", "third"], fake.BatchJobs(batchId).Cast<RecordJob>().Select(job => job.Name));
+        Assert.Equal(3, fake.Payloads.Count);
+        Assert.All(fake.Payloads, payload => Assert.Equal(batchId, payload.BatchId));
+        fake.AssertPushedOn<RecordJob>("batches", job => job.Name == "third");
+
+        await fake.CancelAsync(batchId, Token);
+        Assert.Null(await queue.AddToBatchAsync(batchId, [new RecordJob { Name = "late" }], Token));
+        Assert.Equal(3, fake.Payloads.Count);
     }
 
     [Fact]
@@ -497,6 +525,16 @@ public sealed class QueueFakeTests
             foreach (var callback in callbacks)
                 await callback(token).ConfigureAwait(false);
         }
+    }
+
+    private static ServiceProvider BuildFrozenFake(string connection)
+    {
+        var services = JobProviderTests.Services(connection);
+        var clock = new Clock();
+        clock.Freeze(Now);
+        services.AddSingleton<TimeProvider>(clock);
+        QueueFake.Register(services);
+        return services.BuildServiceProvider(validateScopes: true);
     }
 
     private sealed class RecordingDriver : NullQueueDriver

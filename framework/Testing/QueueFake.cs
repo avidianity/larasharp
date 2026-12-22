@@ -108,6 +108,9 @@ public sealed class QueueFake : NullQueueDriver, IBatchStore
     Task IBatchStore.CreateAsync(Guid id, string name, int total, BatchOptions options, CancellationToken cancellationToken) =>
         ((IBatchStore)batchStore).CreateAsync(id, name, total, options, cancellationToken);
 
+    Task<JobBatch?> IBatchStore.AddAsync(Guid id, int additionalJobs, CancellationToken cancellationToken) =>
+        ((IBatchStore)batchStore).AddAsync(id, additionalJobs, cancellationToken);
+
     Task<BatchCounts?> IBatchStore.RecordSuccessAsync(Guid id, Guid jobId, CancellationToken cancellationToken) =>
         ((IBatchStore)batchStore).RecordSuccessAsync(id, jobId, cancellationToken);
 

@@ -1,12 +1,20 @@
 using Larasharp.Framework.Context.Contracts;
 using Larasharp.Framework.Support;
+using System.Collections;
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 
 namespace Larasharp.Framework.Logging;
 
 internal static class LogContextWriter
 {
+    private const string Redacted = "***";
+
+    internal static readonly JsonSerializerOptions SerializerOptions = new() { Converters = { new RedactingSecretConverter() } };
+
     private static readonly string[] SensitiveKeys =
     [
         "body", "webhook", "api_key", "api-key", "apikey", "password", "secret",
@@ -24,9 +32,9 @@ internal static class LogContextWriter
 
     internal static string Sanitize(string key, object value) => value switch
     {
-        Secret => "***",
+        Secret => Redacted,
         string text when !IsSensitive(key) => text,
-        _ => "***",
+        _ => Redacted,
     };
 
     internal static void Write(
@@ -89,7 +97,7 @@ internal static class LogContextWriter
     {
         if (IsSensitive(key) || value is Secret)
         {
-            writer.WriteStringValue("***");
+            writer.WriteStringValue(Redacted);
             return;
         }
         WriteValue(writer, value);
@@ -97,45 +105,122 @@ internal static class LogContextWriter
 
     private static void WriteValue(Utf8JsonWriter writer, object? value)
     {
-        if (value is null)
+        switch (value)
         {
-            writer.WriteNullValue();
-            return;
+            case null:
+                writer.WriteNullValue();
+                return;
+            case Secret:
+                writer.WriteStringValue(Redacted);
+                return;
+            case string text:
+                writer.WriteStringValue(text);
+                return;
+            case JsonElement element:
+                WriteJsonElement(writer, element);
+                return;
+            case IDictionary map:
+                WriteObject(writer, map);
+                return;
+            case IEnumerable items when value is not byte[] and not JsonNode:
+                WriteSequence(writer, items);
+                return;
+            default:
+                WriteJsonElement(writer, ToElement(value));
+                return;
         }
-        if (value is Secret)
-        {
-            writer.WriteStringValue("***");
-            return;
-        }
-        if (value is IReadOnlyDictionary<string, object?> map)
-        {
-            WriteObject(writer, map);
-            return;
-        }
-        if (value is IReadOnlyList<object?> list)
-        {
-            WriteArray(writer, list);
-            return;
-        }
-        JsonSerializer.Serialize(writer, value, value.GetType());
     }
 
-    private static void WriteObject(Utf8JsonWriter writer, IReadOnlyDictionary<string, object?> map)
+    private static void WriteObject(Utf8JsonWriter writer, IDictionary map)
     {
         writer.WriteStartObject();
-        foreach (var entry in map)
+        foreach (DictionaryEntry entry in map)
         {
-            writer.WritePropertyName(entry.Key);
-            WriteAmbientValue(writer, entry.Key, entry.Value);
+            var key = Convert.ToString(entry.Key, CultureInfo.InvariantCulture) ?? string.Empty;
+            writer.WritePropertyName(key);
+            WriteAmbientValue(writer, key, entry.Value);
         }
         writer.WriteEndObject();
     }
 
-    private static void WriteArray(Utf8JsonWriter writer, IReadOnlyList<object?> list)
+    private static void WriteSequence(Utf8JsonWriter writer, IEnumerable items)
     {
+        var list = items.Cast<object?>().ToList();
+        if (list.Count > 0 && list.TrueForAll(IsKeyValuePair))
+        {
+            WritePairs(writer, list);
+            return;
+        }
         writer.WriteStartArray();
         foreach (var item in list)
             WriteValue(writer, item);
         writer.WriteEndArray();
+    }
+
+    private static bool IsKeyValuePair(object? item) =>
+        item?.GetType() is { IsGenericType: true } type && type.GetGenericTypeDefinition() == typeof(KeyValuePair<,>);
+
+    private static void WritePairs(Utf8JsonWriter writer, List<object?> pairs)
+    {
+        writer.WriteStartObject();
+        foreach (var pair in pairs)
+        {
+            var element = ToElement(pair!);
+            var key = element.GetProperty("Key");
+            var name = key.ValueKind == JsonValueKind.String ? key.GetString()! : key.GetRawText();
+            writer.WritePropertyName(name);
+            WriteRedactedElement(writer, name, element.GetProperty("Value"));
+        }
+        writer.WriteEndObject();
+    }
+
+    private static JsonElement ToElement(object value) =>
+        JsonSerializer.SerializeToElement(value, value.GetType(), SerializerOptions);
+
+    private static void WriteRedactedElement(Utf8JsonWriter writer, string key, JsonElement element)
+    {
+        if (IsSensitive(key))
+        {
+            writer.WriteStringValue(Redacted);
+            return;
+        }
+        WriteJsonElement(writer, element);
+    }
+
+    private static void WriteJsonElement(Utf8JsonWriter writer, JsonElement element)
+    {
+        switch (element.ValueKind)
+        {
+            case JsonValueKind.Object:
+                writer.WriteStartObject();
+                foreach (var property in element.EnumerateObject())
+                {
+                    writer.WritePropertyName(property.Name);
+                    WriteRedactedElement(writer, property.Name, property.Value);
+                }
+                writer.WriteEndObject();
+                return;
+            case JsonValueKind.Array:
+                writer.WriteStartArray();
+                foreach (var item in element.EnumerateArray())
+                    WriteJsonElement(writer, item);
+                writer.WriteEndArray();
+                return;
+            case JsonValueKind.Undefined:
+                writer.WriteNullValue();
+                return;
+            default:
+                element.WriteTo(writer);
+                return;
+        }
+    }
+
+    private sealed class RedactingSecretConverter : JsonConverter<Secret>
+    {
+        public override Secret Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+            throw new NotSupportedException("Secret values cannot be deserialized from log context.");
+
+        public override void Write(Utf8JsonWriter writer, Secret value, JsonSerializerOptions options) =>
+            writer.WriteStringValue(Redacted);
     }
 }
