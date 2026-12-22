@@ -37,6 +37,28 @@ public sealed class FileMimeDetectionTests
         Assert.True(Passes(file, r => r.MimeTypes("text/*")));
     }
 
+    [Fact]
+    public void ValidJsonContainingHtmlMarkupClassifiesAsJsonWhileRawHtmlStaysHtml()
+    {
+        var jsonWithHtml = MakeFile(
+            "template.json",
+            "application/json",
+            """{"template":"<html><body><script>alert(1)</script></body></html>"}"""u8.ToArray());
+
+        Assert.True(Passes(jsonWithHtml, r => r.Mimes("json")));
+        Assert.True(Passes(jsonWithHtml, r => r.MimeTypes("application/json")));
+        Assert.False(Passes(jsonWithHtml, r => r.Mimes("html")));
+
+        var rawHtml = MakeFile(
+            "payload.json",
+            "application/json",
+            "<html><body><script>alert(1)</script></body></html>"u8.ToArray());
+
+        Assert.True(Passes(rawHtml, r => r.MimeTypes("text/html")));
+        Assert.False(Passes(rawHtml, r => r.Mimes("json")));
+        Assert.False(Passes(rawHtml, r => r.Mimes("pdf")));
+    }
+
     [Theory]
     [InlineData("application/pdf", "pdf")]
     [InlineData("application/zip", "zip")]

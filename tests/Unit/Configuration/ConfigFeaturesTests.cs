@@ -387,6 +387,13 @@ public sealed class ConfigFeaturesTests
             Assert.False(envAboutJson.ContainsKey("drivers"));
 
             Assert.Equal(0, (await RunCliAsync(registry, ["about", "--only=environment"])).Exit);
+            Assert.Equal(0, (await RunCliAsync(registry, ["about", "--only=Environment"])).Exit);
+            Assert.Equal(0, (await RunCliAsync(registry, ["about", "--only=DRIVERS"])).Exit);
+            var (upperDriversExit, upperDriversText) = await RunCliAsync(registry, ["about", "--only=DRIVERS", "--json"]);
+            Assert.Equal(0, upperDriversExit);
+            var upperDriversJson = JsonNode.Parse(upperDriversText)!.AsObject();
+            Assert.False(upperDriversJson.ContainsKey("environment"));
+            Assert.True(upperDriversJson.ContainsKey("drivers"));
             Assert.Equal(1, (await RunCliAsync(registry, ["about", "--only=bogus"])).Exit);
 
             var (showExit, showText) = await RunCliAsync(registry, ["config:show", "mail"]);

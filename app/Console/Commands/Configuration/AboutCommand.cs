@@ -31,8 +31,14 @@ internal sealed class AboutCommand(string root) : RuntimeCommand("about {--only=
         if (string.IsNullOrWhiteSpace(raw))
             return new(["environment", "drivers"], StringComparer.OrdinalIgnoreCase);
         var selected = new HashSet<string>(raw.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries), StringComparer.OrdinalIgnoreCase);
-        if (selected.Count == 0 || selected.Any(section => section is not ("environment" or "drivers")))
+        if (selected.Count == 0
+            || selected.Any(static section =>
+                !section.Equals("environment", StringComparison.OrdinalIgnoreCase)
+                && !section.Equals("drivers", StringComparison.OrdinalIgnoreCase)))
+        {
             throw new ArgumentException($"Unknown about section '{raw}'.", nameof(raw));
+        }
+
         return selected;
     }
 

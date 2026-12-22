@@ -57,8 +57,7 @@ public sealed class HttpOptions
 
     /// <summary>
     /// Returns the key that identifies the caller for rate limits and idempotency keys.
-    /// An authenticated user is identified by user ID, an unauthenticated request with an
-    /// <c>Authorization</c> header by its credential hash, and a plain anonymous caller by address.
+    /// An authenticated user is identified by user ID, and an unauthenticated caller by normalized address.
     /// </summary>
     public Func<HttpContext, string> Caller { get; set; } = DefaultCaller;
 
@@ -84,9 +83,6 @@ public sealed class HttpOptions
     {
         if (AuthenticatedUserId(context) is { } user)
             return "user:" + user;
-
-        if (HashHeader(context.Request.Headers.Authorization) is { } authorizationHash)
-            return "credential:" + authorizationHash;
 
         if (NormalizeIp(context.Connection.RemoteIpAddress) is { } ip)
             return "anonymous:" + ip;

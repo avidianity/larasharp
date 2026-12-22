@@ -174,12 +174,12 @@ internal static class FileSignature
 
         var start = head.StartsWith(Utf8Bom) ? head[Utf8Bom.Length..] : head;
         var text = Encoding.UTF8.GetString(start).TrimStart();
+        if ((text.StartsWith('{', StringComparison.Ordinal) || text.StartsWith('[', StringComparison.Ordinal)) && IsJsonDocument(file))
+            return Json;
         if (HtmlMarkers.Any(marker => text.Contains(marker, StringComparison.OrdinalIgnoreCase)))
             return Html;
         if (text.StartsWith("<?xml", StringComparison.OrdinalIgnoreCase))
             return Xml;
-        if ((text.StartsWith('{', StringComparison.Ordinal) || text.StartsWith('[', StringComparison.Ordinal)) && IsJsonDocument(file))
-            return Json;
         return Csv.Equals(declaredType, StringComparison.OrdinalIgnoreCase) ? Csv : PlainText;
     }
 

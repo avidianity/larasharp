@@ -238,6 +238,47 @@ public sealed class JwtAdapterUnitTests
     }
 
     [Fact]
+    public void HandlesExtremeTimestampsWithLeewayWithoutOverflow()
+    {
+        var clock = new Clock();
+        clock.Freeze(FixedNow);
+        var key = JwtSigningKey.FromSymmetric(new Secret(CreateHexSecret(32)));
+        var service = new JwtTokenService(
+            new JwtOptions
+            {
+                SigningKey = key,
+                Leeway = TimeSpan.FromMinutes(1),
+            },
+            clock);
+
+        var maxExpSeconds = DateTimeOffset.MaxValue.ToUnixTimeSeconds();
+        var minNbfSeconds = DateTimeOffset.MinValue.ToUnixTimeSeconds();
+
+        var maxExpJwt = SignRawHmac(
+            key,
+            """{"alg":"HS256","typ":"JWT"}""",
+            $$"""{"sub":"u-max","typ":"access","exp":{{maxExpSeconds}}}""");
+        Assert.True(service.TryValidate(maxExpJwt, out var maxExpToken, out var maxExpReason));
+        Assert.Null(maxExpReason);
+        Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(maxExpSeconds), maxExpToken.ExpiresAt);
+
+        var minNbfJwt = SignRawHmac(
+            key,
+            """{"alg":"HS256","typ":"JWT"}""",
+            $$"""{"sub":"u-min-nbf","typ":"access","nbf":{{minNbfSeconds}},"exp":{{maxExpSeconds}}}""");
+        Assert.True(service.TryValidate(minNbfJwt, out var minNbfToken, out var minNbfReason));
+        Assert.Null(minNbfReason);
+        Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(minNbfSeconds), minNbfToken.NotBefore);
+
+        var maxNbfJwt = SignRawHmac(
+            key,
+            """{"alg":"HS256","typ":"JWT"}""",
+            $$"""{"sub":"u-max-nbf","typ":"access","nbf":{{maxExpSeconds}},"exp":{{maxExpSeconds}}}""");
+        Assert.False(service.TryValidate(maxNbfJwt, out _, out var maxNbfReason));
+        Assert.Equal("token_not_yet_valid", maxNbfReason);
+    }
+
+    [Fact]
     public async Task RefreshTokenReplayIsBlockedAtomicallyAndRevokedAccessTokensFail()
     {
         var clock = new Clock();

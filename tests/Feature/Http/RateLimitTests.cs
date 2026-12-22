@@ -86,14 +86,14 @@ public sealed class RateLimitTests
     }
 
     [Fact]
-    public async Task DistinctAuthorizationHeadersFromSameIpHaveIndependentThrottleBuckets()
+    public async Task DistinctAuthorizationHeadersFromSameIpShareIpThrottleBucket()
     {
         await using var app = TestApi.Create(Widgets.Setup(options => options.RateLimits["api"] = 1));
         using var api = await app.StartClientAsync();
 
         Assert.Equal(HttpStatusCode.OK, await StatusWithAuthorizationAsync(api, "Bearer token-a"));
-        Assert.Equal(HttpStatusCode.OK, await StatusWithAuthorizationAsync(api, "Bearer token-b"));
-        Assert.Equal(HttpStatusCode.TooManyRequests, await StatusWithAuthorizationAsync(api, "Bearer token-a"));
+        Assert.Equal(HttpStatusCode.TooManyRequests, await StatusWithAuthorizationAsync(api, "Bearer token-b"));
+        Assert.Equal(HttpStatusCode.TooManyRequests, await StatusWithAuthorizationAsync(api, "Bearer token-c"));
     }
 
     [Fact]

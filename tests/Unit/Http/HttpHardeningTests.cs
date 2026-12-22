@@ -64,19 +64,12 @@ public sealed class HttpHardeningTests
         var bearerA = new DefaultHttpContext();
         bearerA.Connection.RemoteIpAddress = IPAddress.Loopback;
         bearerA.Request.Headers.Authorization = "Bearer secret-token-a";
-        var bearerARepeat = new DefaultHttpContext();
-        bearerARepeat.Connection.RemoteIpAddress = IPAddress.Loopback;
-        bearerARepeat.Request.Headers.Authorization = "Bearer secret-token-a";
         var bearerB = new DefaultHttpContext();
         bearerB.Connection.RemoteIpAddress = IPAddress.Loopback;
         bearerB.Request.Headers.Authorization = "Bearer secret-token-b";
 
-        var credentialA = options.Caller(bearerA);
-        var credentialB = options.Caller(bearerB);
-        Assert.StartsWith("credential:", credentialA, StringComparison.Ordinal);
-        Assert.DoesNotContain("secret-token-a", credentialA, StringComparison.Ordinal);
-        Assert.Equal(credentialA, options.Caller(bearerARepeat));
-        Assert.NotEqual(credentialA, credentialB);
+        Assert.Equal("anonymous:127.0.0.1", options.Caller(bearerA));
+        Assert.Equal("anonymous:127.0.0.1", options.Caller(bearerB));
 
         var blankAuth = new DefaultHttpContext();
         blankAuth.Connection.RemoteIpAddress = IPAddress.Loopback;

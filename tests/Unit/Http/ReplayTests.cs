@@ -243,39 +243,23 @@ public sealed class ReplayTests
         Assert.IsType<IdempotencyOwner>(await store.ClaimAsync("body-415", "second", token));
     }
 
-    [Fact]
-    public async Task DistinctAuthorizationHeadersFromSameIpDoNotReplayAndSameHeaderReplays()
+    [Theory]
+    [InlineData("shared-auth-key", "Bearer token-alpha", null, "Bearer token-beta", null)]
+    [InlineData("shared-cookie-key", null, "session=user-a", null, "session=user-b")]
+    [InlineData("shared-both-key", "Bearer token-shared", "session=user-a", "Bearer token-shared", "session=user-b")]
+    public async Task DistinctUnauthenticatedCredentialsFromSameIpDoNotReplayAndIdenticalCredentialsReplay(
+        string key,
+        string? authA,
+        string? cookieA,
+        string? authB,
+        string? cookieB)
     {
         await using var app = TestApi.Create();
         using var client = await app.StartClientAsync();
 
-        using var firstA = await SendIdempotentWidgetAsync(client, "shared-auth-key", authorization: "Bearer token-alpha");
-        using var firstB = await SendIdempotentWidgetAsync(client, "shared-auth-key", authorization: "Bearer token-beta");
-        using var replayA = await SendIdempotentWidgetAsync(client, "shared-auth-key", authorization: "Bearer token-alpha");
-
-        Assert.Equal(HttpStatusCode.Created, firstA.StatusCode);
-        Assert.Equal(HttpStatusCode.Created, firstB.StatusCode);
-        Assert.Equal(HttpStatusCode.Created, replayA.StatusCode);
-        Assert.False(firstA.Headers.Contains(IdempotencyMiddleware.ReplayedHeader));
-        Assert.False(firstB.Headers.Contains(IdempotencyMiddleware.ReplayedHeader));
-        Assert.True(replayA.Headers.Contains(IdempotencyMiddleware.ReplayedHeader));
-
-        var idA = (await TestApi.ReadAsync(firstA))["id"]!.GetValue<long>();
-        var idB = (await TestApi.ReadAsync(firstB))["id"]!.GetValue<long>();
-        var idReplayA = (await TestApi.ReadAsync(replayA))["id"]!.GetValue<long>();
-        Assert.NotEqual(idA, idB);
-        Assert.Equal(idA, idReplayA);
-    }
-
-    [Fact]
-    public async Task DistinctCookieHeadersFromSameIpDoNotReplayAndSameCookieReplays()
-    {
-        await using var app = TestApi.Create();
-        using var client = await app.StartClientAsync();
-
-        using var firstA = await SendIdempotentWidgetAsync(client, "shared-cookie-key", cookie: "session=user-a");
-        using var firstB = await SendIdempotentWidgetAsync(client, "shared-cookie-key", cookie: "session=user-b");
-        using var replayA = await SendIdempotentWidgetAsync(client, "shared-cookie-key", cookie: "session=user-a");
+        using var firstA = await SendIdempotentWidgetAsync(client, key, authorization: authA, cookie: cookieA);
+        using var firstB = await SendIdempotentWidgetAsync(client, key, authorization: authB, cookie: cookieB);
+        using var replayA = await SendIdempotentWidgetAsync(client, key, authorization: authA, cookie: cookieA);
 
         Assert.Equal(HttpStatusCode.Created, firstA.StatusCode);
         Assert.Equal(HttpStatusCode.Created, firstB.StatusCode);

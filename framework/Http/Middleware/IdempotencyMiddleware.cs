@@ -93,13 +93,17 @@ public static class IdempotencyMiddleware
     {
         var caller = context.RequestServices.GetRequiredService<IOptions<HttpOptions>>().Value.Caller(context);
         var operation = context.Request.Method + " " + (context.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText;
-        if (HttpOptions.AuthenticatedUserId(context) is null
-            && HttpOptions.HashHeader(context.Request.Headers.Cookie) is { } cookieHash)
-        {
-            return string.Join('\n', caller, "cookie:" + cookieHash, operation, key);
-        }
+        if (HttpOptions.AuthenticatedUserId(context) is not null)
+            return string.Join('\n', caller, operation, key);
 
-        return string.Join('\n', caller, operation, key);
+        var parts = new List<string>(5) { caller };
+        if (HttpOptions.HashHeader(context.Request.Headers.Authorization) is { } authHash)
+            parts.Add("auth:" + authHash);
+        if (HttpOptions.HashHeader(context.Request.Headers.Cookie) is { } cookieHash)
+            parts.Add("cookie:" + cookieHash);
+        parts.Add(operation);
+        parts.Add(key);
+        return string.Join('\n', parts);
     }
 
     private static long ResolveBodyLimit(HttpContext context)

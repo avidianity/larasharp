@@ -252,13 +252,13 @@ public sealed class JwtTokenService : IJwtTokenService
         }
 
         var now = time.GetUtcNow();
-        if (exp is not null && now >= exp.Value + options.Leeway)
+        if (exp is not null && now - exp.Value >= options.Leeway)
         {
             failureReason = "token_expired";
             return false;
         }
 
-        if (nbf is not null && now + options.Leeway < nbf.Value)
+        if (nbf is not null && nbf.Value - now > options.Leeway)
         {
             failureReason = "token_not_yet_valid";
             return false;
