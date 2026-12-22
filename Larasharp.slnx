@@ -11,6 +11,7 @@
   <Project Path="framework/Cache.Redis/Larasharp.Cache.Redis.csproj" />
   <Project Path="framework/Configuration/Larasharp.Configuration.csproj" />
   <Project Path="framework/Console/Larasharp.Console.csproj" />
+  <Project Path="framework/Context/Larasharp.Context.csproj" />
   <Project Path="framework/Database/Larasharp.Database.csproj" />
   <Project Path="framework/Database.Generators/Larasharp.Database.Generators.csproj" />
   <Project Path="framework/Encryption/Larasharp.Encryption.csproj" />

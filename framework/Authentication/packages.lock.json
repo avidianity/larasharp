@@ -24,6 +24,13 @@
           "dotenv.net": "[4.2.0, )"
         }
       },
+      "larasharp.context": {
+        "type": "Project",
+        "dependencies": {
+          "Larasharp.Foundation": "[0.1.0, )",
+          "Larasharp.Support": "[0.1.0, )"
+        }
+      },
       "larasharp.events": {
         "type": "Project",
         "dependencies": {
@@ -42,6 +49,7 @@
         "dependencies": {
           "Larasharp.Authorization": "[0.1.0, )",
           "Larasharp.Configuration": "[0.1.0, )",
+          "Larasharp.Context": "[0.1.0, )",
           "Larasharp.Foundation": "[0.1.0, )",
           "Toon.Format": "[1.0.0, )"
         }
@@ -50,6 +58,7 @@
         "type": "Project",
         "dependencies": {
           "Larasharp.Configuration": "[0.1.0, )",
+          "Larasharp.Context": "[0.1.0, )",
           "Larasharp.Foundation": "[0.1.0, )",
           "Larasharp.Support": "[0.1.0, )"
         }

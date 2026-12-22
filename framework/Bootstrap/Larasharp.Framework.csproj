@@ -15,6 +15,7 @@
     <ProjectReference Include="../Broadcasting/Larasharp.Broadcasting.csproj" />
     <ProjectReference Include="../Broadcasting.Redis/Larasharp.Broadcasting.Redis.csproj" />
     <ProjectReference Include="../Configuration/Larasharp.Configuration.csproj" />
+    <ProjectReference Include="../Context/Larasharp.Context.csproj" />
     <ProjectReference Include="../Encryption/Larasharp.Encryption.csproj" />
     <ProjectReference Include="../Database/Larasharp.Database.csproj" />
     <ProjectReference Include="../Cache/Larasharp.Cache.csproj" />

@@ -1,3 +1,5 @@
+using Larasharp.Framework.Context;
+using Larasharp.Framework.Context.Contracts;
 using Larasharp.Framework.Queue.Contracts;
 
 namespace Larasharp.Framework.Queue.Workers;
@@ -20,6 +22,8 @@ internal sealed class JobRuntime(QueueSetup setup)
 
     public IReadOnlyList<IQueueObserver> Observers => setup.Observers;
 
+    public IContextRepository? Context => setup.Context ?? setup.Services?.GetService<IContextRepository>();
+
     internal QueueManager? Queue { get; set; }
 
     internal Task? DeferredWork { get; private set; }
@@ -29,6 +33,20 @@ internal sealed class JobRuntime(QueueSetup setup)
 
     public Task RunAsync(QueueManager queue, Func<QueueManager, Task> action) =>
         setup.RunInScope is null ? action(queue) : setup.RunInScope(action);
+
+    public Task<T> RunWithContextAsync<T>(ContextSnapshot? snapshot, Func<Task<T>> action)
+    {
+        var context = Context;
+        if (context is null)
+            return action();
+        return context.ScopeAsync(() =>
+        {
+            context.Flush();
+            if (snapshot is not null)
+                context.Hydrate(snapshot);
+            return action();
+        });
+    }
 
     public async Task NotifyAsync(
         string connection, Func<IQueueObserver, CancellationToken, Task> notify, CancellationToken cancellationToken)

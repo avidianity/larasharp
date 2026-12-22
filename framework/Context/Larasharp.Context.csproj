@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Larasharp.Context</PackageId>
+    <AssemblyName>Larasharp.Context</AssemblyName>
+    <RootNamespace>Larasharp.Framework.Context</RootNamespace>
+    <Description>Execution-scoped structured context with visible and hidden state, async isolation, and serialization snapshots for Larasharp.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
+    <ProjectReference Include="../Support/Larasharp.Support.csproj" />
+    <InternalsVisibleTo Include="Larasharp.Framework" />
+  </ItemGroup>
+</Project>

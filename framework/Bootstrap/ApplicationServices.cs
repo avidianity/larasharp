@@ -1,5 +1,6 @@
 using Larasharp.Framework.Authentication.Contracts;
 using Larasharp.Framework.Broadcasting.Contracts;
+using Larasharp.Framework.Context.Contracts;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Encryption.Contracts;
 using Larasharp.Framework.Events.Contracts;
@@ -21,6 +22,7 @@ public sealed class ApplicationServices(IServiceProvider services)
 {
     internal IServiceProvider Provider => services;
     public Clock Clock => services.GetRequiredService<Clock>();
+    public IContextRepository Context => services.GetRequiredService<IContextRepository>();
     public Log Log => services.GetRequiredService<Log>();
     public CacheStore Cache => services.GetRequiredService<CacheStore>();
     public IDatabaseManager Database => services.GetRequiredService<IDatabaseManager>();

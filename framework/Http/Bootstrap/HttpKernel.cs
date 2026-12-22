@@ -25,6 +25,7 @@ public static class HttpKernel
         }
 
         app.UseMiddleware<RequestContext>();
+        app.UseLarasharpContext();
         configure?.Invoke(app);
         app.UseExceptionHandler(new ExceptionHandlerOptions
         {

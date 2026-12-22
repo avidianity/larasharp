@@ -3,6 +3,7 @@ using Larasharp.Framework.Authentication;
 using Larasharp.Framework.Broadcasting;
 using Larasharp.Framework.Cache;
 using Larasharp.Framework.Console;
+using Larasharp.Framework.Context;
 using Larasharp.Framework.Encryption;
 using Larasharp.Framework.Events;
 using Larasharp.Framework.Filesystem;
@@ -31,6 +32,9 @@ public sealed class PackageDependencyTests
         AssertNoClosureReference(typeof(BroadcastManager).Assembly, "Npgsql", "StackExchange.Redis", "Azure.Storage.Blobs", "Larasharp.Database", "Larasharp.Redis", "OpenTelemetry");
         AssertNoClosureReference(typeof(Scheduler).Assembly, "Npgsql", "StackExchange.Redis", "Larasharp.Database", "Larasharp.Redis");
         AssertNoClosureReference(typeof(CommandRegistry).Assembly, "Npgsql", "StackExchange.Redis", "Larasharp.Database", "Larasharp.Redis");
+        AssertNoClosureReference(typeof(ContextRepository).Assembly,
+            "Npgsql", "StackExchange.Redis", "Azure.*", "OpenTelemetry",
+            "Larasharp.Database", "Larasharp.Redis", "Larasharp.Http");
         AssertNoClosureReference(typeof(Encrypter).Assembly, "Npgsql", "StackExchange.Redis", "Azure.*", "OpenTelemetry", "Larasharp.Database", "Larasharp.Redis", "Larasharp.Http");
         AssertNoClosureReference(typeof(HashManager).Assembly,
             "Npgsql", "StackExchange.Redis", "Azure.*", "OpenTelemetry",

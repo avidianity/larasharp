@@ -1,3 +1,4 @@
+using Larasharp.Framework.Context.Contracts;
 using Larasharp.Framework.Logging.Contracts;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Foundation.Contracts;
@@ -35,7 +36,8 @@ public sealed class LoggingServiceProvider : IServiceProviderModule
                 typeof(LoggingServiceProvider).Assembly.GetName().Version!.ToString(3), "", null),
             provider.GetRequiredKeyedService<ILogDriver>,
             provider.GetKeyedService<ILogDriver>,
-            provider.GetServices<ILogListener>()));
+            provider.GetServices<ILogListener>(),
+            provider.GetService<IContextRepository>()));
         services.TryAddScoped<IStructuredLog>(provider => provider.GetRequiredService<Log>());
     }
 

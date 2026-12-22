@@ -1,3 +1,4 @@
+using Larasharp.Framework.Context.Contracts;
 using Larasharp.Framework.Logging.Contracts;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Foundation.Contracts;
@@ -17,6 +18,7 @@ public sealed class Log : IStructuredLog
     private readonly LogOptions options;
     private readonly Clock clock;
     private readonly LogContext context;
+    private readonly IContextRepository? executionContext;
     private readonly Func<string, ILogDriver> resolve;
     private readonly Func<string, ILogDriver?>? tryResolve;
     private readonly ILogDriver? fixedDriver;
@@ -25,8 +27,17 @@ public sealed class Log : IStructuredLog
     private string ChannelName { get; }
 
     public Log(LogOptions options, Clock clock, LogFiles files, LogContext context, ILogger? exporter = null)
+        : this(options, clock, files, context, exporter, executionContext: null) { }
+
+    public Log(
+        LogOptions options,
+        Clock clock,
+        LogFiles files,
+        LogContext context,
+        ILogger? exporter,
+        IContextRepository? executionContext)
         : this(options ?? throw new ArgumentNullException(nameof(options)), clock, context,
-            name => LogDrivers.Create(name, options, files, exporter)) { }
+            name => LogDrivers.Create(name, options, files, exporter), executionContext: executionContext) { }
 
     internal Log(
         LogOptions options,
@@ -34,11 +45,13 @@ public sealed class Log : IStructuredLog
         LogContext context,
         Func<string, ILogDriver> resolve,
         Func<string, ILogDriver?>? tryResolve = null,
-        IEnumerable<ILogListener>? initialListeners = null)
+        IEnumerable<ILogListener>? initialListeners = null,
+        IContextRepository? executionContext = null)
     {
         this.options = options;
         this.clock = clock;
         this.context = context;
+        this.executionContext = executionContext;
         this.resolve = resolve;
         this.tryResolve = tryResolve;
         ChannelName = options.Channel;
@@ -52,6 +65,7 @@ public sealed class Log : IStructuredLog
         options = parent.options;
         clock = parent.clock;
         context = parent.context;
+        executionContext = parent.executionContext;
         resolve = parent.resolve;
         tryResolve = parent.tryResolve;
         this.fixedDriver = fixedDriver;
@@ -271,28 +285,10 @@ public sealed class Log : IStructuredLog
         if (exception is not null)
             writer.WriteString("ExceptionType", exception.GetType().FullName ?? exception.GetType().Name);
         WriteDictionary(writer, "Shared", Shared);
-        WriteContextObject(writer, callContext);
+        LogContextWriter.Write(writer, executionContext, local, callContext);
         writer.WriteEndObject();
         writer.Flush();
         return Encoding.UTF8.GetString(buffer.WrittenSpan);
-    }
-
-    private void WriteContextObject(Utf8JsonWriter writer, IEnumerable<KeyValuePair<string, object>>? callContext)
-    {
-        if (callContext is null)
-        {
-            WriteDictionary(writer, "Context", local);
-            return;
-        }
-
-        var merged = new Dictionary<string, string>(local, StringComparer.Ordinal);
-        foreach (var pair in callContext)
-            merged[ValidateKey(pair.Key)] = Sanitize(pair.Key, pair.Value);
-
-        writer.WriteStartObject("Context");
-        foreach (var pair in merged)
-            writer.WriteString(pair.Key, pair.Value);
-        writer.WriteEndObject();
     }
 
     private static void WriteDictionary(Utf8JsonWriter writer, string name, ConcurrentDictionary<string, string> values)
@@ -303,30 +299,8 @@ public sealed class Log : IStructuredLog
         writer.WriteEndObject();
     }
 
-    private static readonly string[] SensitiveKeys =
-    [
-        "body", "webhook", "api_key", "api-key", "apikey", "password", "secret",
-        "token", "authorization", "cookie", "credential", "private_key", "passphrase",
-    ];
-
-    private static bool Sensitive(string key) =>
-        SensitiveKeys.Any(term => key.Contains(term, StringComparison.OrdinalIgnoreCase));
-
-    private static string ValidateKey(string key)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(key);
-        return key;
-    }
-
-    private static string Sanitize(string key, object value) => value switch
-    {
-        Secret => "***",
-        string text when !Sensitive(key) => text,
-        _ => "***",
-    };
-
     private static void Add(ConcurrentDictionary<string, string> target, string key, object value) =>
-        target[ValidateKey(key)] = Sanitize(key, value);
+        target[LogContextWriter.ValidateKey(key)] = LogContextWriter.Sanitize(key, value);
 
     private static void AddRange(ConcurrentDictionary<string, string> target, IEnumerable<KeyValuePair<string, object>> values)
     {

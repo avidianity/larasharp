@@ -19,6 +19,7 @@ internal static class JobPackager
         var name = JobRegistry.NameOf(job.GetType());
         _ = runtime.Registry.Resolve(name);
         var current = Activity.Current;
+        var snapshot = runtime.Context?.Dehydrate();
         return new JobPayload
         {
             Id = id,
@@ -36,6 +37,7 @@ internal static class JobPackager
             CreatedAt = now,
             TraceParent = current?.Id,
             TraceState = current?.TraceStateString,
+            Context = snapshot is { IsEmpty: false } ? snapshot : null,
         };
     }
 

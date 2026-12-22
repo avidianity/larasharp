@@ -1,3 +1,4 @@
+using Larasharp.Framework.Context.Contracts;
 using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Queue.Failures;
 using Larasharp.Framework.Support;
@@ -42,4 +43,7 @@ public sealed record QueueSetup
 
     /// <summary>Gets the logger.</summary>
     public ILogger Logger { get; init; } = NullLogger.Instance;
+
+    /// <summary>Gets the execution context repository propagated across dispatched jobs.</summary>
+    public IContextRepository? Context { get; init; }
 }

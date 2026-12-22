@@ -1,4 +1,5 @@
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Context.Contracts;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Queue.Drivers;
@@ -58,6 +59,7 @@ public sealed class QueueServiceProvider : IServiceProviderModule
                 ?? backends.Select(backend => backend.CreateBatchStore(provider)).FirstOrDefault(store => store is not null),
             Observers = provider.GetServices<IQueueObserver>().ToArray(),
             Logger = provider.GetRequiredService<ILogger<QueueManager>>(),
+            Context = provider.GetService<IContextRepository>(),
             RunInScope = action => RunJobAsync(provider, action),
         };
     }

@@ -1,3 +1,4 @@
+using Larasharp.Framework.Context;
 using Larasharp.Framework.Queue.Locks;
 using System.Text.Json.Serialization;
 
@@ -72,4 +73,7 @@ public sealed record JobPayload
 
     /// <summary>Gets the W3C tracestate captured when the job was dispatched.</summary>
     public string? TraceState { get; init; }
+
+    /// <summary>Gets the execution context snapshot captured when the job was dispatched.</summary>
+    public ContextSnapshot? Context { get; init; }
 }

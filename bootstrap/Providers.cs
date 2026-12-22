@@ -6,6 +6,7 @@ using Larasharp.Framework.Bootstrap;
 using Larasharp.Framework.Broadcasting;
 using Larasharp.Framework.Cache;
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Context;
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Encryption;
 using Larasharp.Framework.Events;
@@ -37,6 +38,7 @@ internal static class Providers
             services.AddScoped<ApplicationServices>();
             services.AddSingleton<Func<IServiceProvider, Func<Task>, Task>>(BindAsync);
             registry.Register(services, new ConfigurationServiceProvider(options),
+                new ContextServiceProvider(),
                 new EncryptionServiceProvider(),
                 new DatabaseServiceProvider(options), new RedisServiceProvider(options),
                 new BootstrapServiceProvider(options),
