@@ -8,6 +8,7 @@
   <ItemGroup>
     <ProjectReference Include="../Support/Larasharp.Support.csproj" />
     <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
+    <ProjectReference Include="../Hashing/Larasharp.Hashing.csproj" />
     <ProjectReference Include="../Authorization/Larasharp.Authorization.csproj" />
     <ProjectReference Include="../Broadcasting/Larasharp.Broadcasting.csproj" />
     <ProjectReference Include="../Broadcasting.Redis/Larasharp.Broadcasting.Redis.csproj" />

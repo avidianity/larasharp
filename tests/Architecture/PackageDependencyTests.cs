@@ -5,6 +5,7 @@ using Larasharp.Framework.Console;
 using Larasharp.Framework.Encryption;
 using Larasharp.Framework.Events;
 using Larasharp.Framework.Filesystem;
+using Larasharp.Framework.Hashing;
 using Larasharp.Framework.Http.Controllers;
 using Larasharp.Framework.Logging;
 using Larasharp.Framework.Mail;
@@ -29,6 +30,9 @@ public sealed class PackageDependencyTests
         AssertNoClosureReference(typeof(Scheduler).Assembly, "Npgsql", "StackExchange.Redis", "Larasharp.Database", "Larasharp.Redis");
         AssertNoClosureReference(typeof(CommandRegistry).Assembly, "Npgsql", "StackExchange.Redis", "Larasharp.Database", "Larasharp.Redis");
         AssertNoClosureReference(typeof(Encrypter).Assembly, "Npgsql", "StackExchange.Redis", "Azure.*", "OpenTelemetry", "Larasharp.Database", "Larasharp.Redis", "Larasharp.Http");
+        AssertNoClosureReference(typeof(HashManager).Assembly,
+            "Npgsql", "StackExchange.Redis", "Azure.*", "OpenTelemetry",
+            "Larasharp.Database", "Larasharp.Redis", "Larasharp.Http");
     }
 
     [Fact]

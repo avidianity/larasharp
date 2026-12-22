@@ -2,6 +2,7 @@ using Larasharp.Framework.Broadcasting.Contracts;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Encryption.Contracts;
 using Larasharp.Framework.Events.Contracts;
+using Larasharp.Framework.Hashing.Contracts;
 using Larasharp.Framework.Mail.Contracts;
 using Larasharp.Framework.Cache;
 using Larasharp.Framework.Configuration;
@@ -28,5 +29,6 @@ public sealed class ApplicationServices(IServiceProvider services)
     public IEventDispatcher Event => services.GetRequiredService<IEventDispatcher>();
     public IBroadcaster Broadcast => services.GetRequiredService<IBroadcaster>();
     public IEncrypter Crypt => services.GetRequiredService<IEncrypter>();
+    public IHashManager Hash => services.GetRequiredService<IHashManager>();
     public ApplicationOptions Config => services.GetRequiredService<ApplicationOptions>();
 }

@@ -11,6 +11,7 @@ using Larasharp.Framework.Events;
 using Larasharp.Framework.Filesystem;
 using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
+using Larasharp.Framework.Hashing;
 using Larasharp.Framework.Logging;
 using Larasharp.Framework.Mail;
 using Larasharp.Framework.Notifications;
@@ -42,7 +43,7 @@ internal static class Providers
                 new QueueServiceProvider(), new EventServiceProvider(), new BroadcastingServiceProvider(Channels.Register),
                 new MailServiceProvider(),
                 new NotificationServiceProvider(), new SchedulingServiceProvider(),
-                new AuthorizationServiceProvider());
+                new AuthorizationServiceProvider(), new HashingServiceProvider());
         }
         registry.Register(services, additional);
         var application = Discovery.Create<IServiceProviderModule>(typeof(AppServiceProvider).Assembly).ToArray();

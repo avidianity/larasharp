@@ -2,6 +2,7 @@ using Larasharp.Framework.Broadcasting.Contracts;
 using Larasharp.Framework.Cache.Contracts;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Filesystem.Contracts;
+using Larasharp.Framework.Hashing.Contracts;
 using Larasharp.Framework.Queue.Contracts;
 using Larasharp.App.Bootstrap;
 using Larasharp.Framework.Console.Contracts;
@@ -43,6 +44,7 @@ public sealed class ExtensionTests
         CheckDrivers("Cache", typeof(ICacheDriver));
         CheckDrivers("Database", typeof(IDatabaseDriver));
         CheckDrivers("Filesystem", typeof(IFilesystemDriver));
+        CheckDrivers("Hashing", typeof(IHasher));
         CheckDrivers("Queue", typeof(IQueueDriver));
     }
 

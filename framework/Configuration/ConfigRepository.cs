@@ -185,6 +185,15 @@ public sealed class ConfigRepository : IConfigRepository
         entries["queue.connection"] = options.Queue.Connection;
         entries["filesystem.disk"] = options.Storage.Disk;
         entries["broadcasting.default"] = options.Broadcast.Default;
+        entries["hashing.driver"] = options.Hashing.Driver;
+        entries["hashing.bcrypt.rounds"] = options.Hashing.Bcrypt.Rounds;
+        entries["hashing.bcrypt.verify"] = options.Hashing.Bcrypt.Verify;
+        if (options.Hashing.Bcrypt.Limit is { } bcryptLimit)
+            entries["hashing.bcrypt.limit"] = bcryptLimit;
+        entries["hashing.argon.memory"] = options.Hashing.Argon.Memory;
+        entries["hashing.argon.threads"] = options.Hashing.Argon.Threads;
+        entries["hashing.argon.time"] = options.Hashing.Argon.Time;
+        entries["hashing.argon.verify"] = options.Hashing.Argon.Verify;
         entries["mail.mailer"] = options.Mail.Mailer;
         entries["logging.channel"] = options.Log.Channel;
         entries["logging.level"] = options.Log.DefaultLevel;

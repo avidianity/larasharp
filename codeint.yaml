@@ -95,8 +95,9 @@ dialects:
       include: ["database", "framework/**/*.sql"]
 
 # LS-003__exporter checks the compiled reference because OTLP shares OpenTelemetry namespaces.
+# BCrypt.Net-Next exposes the BCrypt.Net namespace whose hyphenated NuGet ID does not match its C# namespace.
 dependencies:
-  ignore: [OpenTelemetry.Exporter.OpenTelemetryProtocol]
+  ignore: [OpenTelemetry.Exporter.OpenTelemetryProtocol, BCrypt.Net-Next]
 
 policies:
   structural: [multiple-top-level-types, type-filename-mismatch, namespace-folder-mismatch]

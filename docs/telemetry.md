@@ -33,6 +33,7 @@ Each core subsystem emits spans and metrics under its `Larasharp.*` namespace:
 - `Larasharp.Events`: Internal spans (`event.dispatch`) around event delivery, plus `events.dispatched` and `events.listener.failed`.
 - `Larasharp.Encryption`: Internal spans (`encryption.encrypt`, `encryption.decrypt`) around `Encrypter` operations (recording operation and cipher only and never plaintext, ciphertext, or keys), plus `encryption.operations` and `encryption.errors`.
 - `Larasharp.Broadcasting`: Producer spans (`broadcast <event>`) around driver dispatches, plus `broadcast.events`, `broadcast.errors`, `broadcast.duration`, and `broadcast.connections`.
+- `Larasharp.Hashing`: Internal spans (`hash.*`) around password hashing operations (recording operation and driver names only and never passwords or hashes), plus `hashing.operations` and `hashing.duration`.
 - `Larasharp.Filesystem`: Client spans (`filesystem.*`) around `StorageDisk` operations, plus `filesystem.operations` and `filesystem.errors`.
 - `Larasharp.Redis`: Client spans (`redis <COMMAND>`) around `RedisConnection` commands, plus `redis.commands`, `redis.errors`, and `redis.duration`.
 - `Larasharp.Console`: Internal spans (`console.command`) around `ConsoleCommandRunner` and `CommandRegistry` executions, plus `console.commands.executed`, `console.commands.failed`, and `console.command.duration`.
