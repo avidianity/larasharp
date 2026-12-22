@@ -3,7 +3,7 @@
     <PackageId>Larasharp.Support</PackageId>
     <AssemblyName>Larasharp.Support</AssemblyName>
     <RootNamespace>Larasharp.Framework.Support</RootNamespace>
-    <Description>Core primitives, clock, money, entity IDs, secrets, and HTTP delivery client for Larasharp.</Description>
+    <Description>Core primitives, clock, money, entity IDs, secrets, string and number helpers, URLs, timeboxes, lotteries, and HTTP delivery client for Larasharp.</Description>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Larasharp.Configuration" />

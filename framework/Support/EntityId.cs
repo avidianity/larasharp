@@ -1,13 +1,60 @@
+using System.Buffers.Binary;
+using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
+
 namespace Larasharp.Framework.Support;
 
-public sealed record EntityId<T>
+[SuppressMessage("Design", "CA1000:Do not declare static members on generic types", Justification = "Implements IParsable<T> for route and query binding and provides strongly-typed UUID v7 construction.")]
+public sealed record EntityId<T> : TypedId<EntityId<T>, Guid>, IParsable<EntityId<T>>
 {
     public EntityId(Guid value)
+        : base(Validate(value))
     {
-        if (value.Version != 7 || value.Variant is < 8 or > 11)
-            throw new ArgumentException("Expected a UUID v7.", nameof(value));
-        Value = value;
     }
 
-    public Guid Value { get; }
+    public DateTimeOffset Timestamp
+    {
+        get
+        {
+            Span<byte> bytes = stackalloc byte[16];
+            Value.TryWriteBytes(bytes, bigEndian: true, out _);
+            long unixMilliseconds = ((long)BinaryPrimitives.ReadUInt32BigEndian(bytes[..4]) << 16)
+                | BinaryPrimitives.ReadUInt16BigEndian(bytes.Slice(4, 2));
+            return DateTimeOffset.FromUnixTimeMilliseconds(unixMilliseconds);
+        }
+    }
+
+    public static EntityId<T> New(DateTimeOffset? timestamp = null) =>
+        new(timestamp is { } instant ? Guid.CreateVersion7(instant) : Guid.CreateVersion7());
+
+    public static EntityId<T> Parse(string s, IFormatProvider? provider = null)
+    {
+        ArgumentNullException.ThrowIfNull(s);
+        return TryParse(s, provider, out var result)
+            ? result
+            : throw new FormatException($"Value '{s}' is not a valid UUID v7.");
+    }
+
+    public static bool TryParse(
+        [NotNullWhen(true)] string? s,
+        IFormatProvider? provider,
+        [MaybeNullWhen(false)] out EntityId<T> result)
+    {
+        if (Guid.TryParse(s, provider ?? CultureInfo.InvariantCulture, out var guid) && IsUuidV7(guid))
+        {
+            result = new EntityId<T>(guid);
+            return true;
+        }
+
+        result = null;
+        return false;
+    }
+
+    public override string ToString() => Value.ToString("D");
+
+    private static Guid Validate(Guid value) =>
+        IsUuidV7(value) ? value : throw new ArgumentException("Expected a UUID v7.", nameof(value));
+
+    private static bool IsUuidV7(Guid value) =>
+        value.Version == 7 && value.Variant is >= 8 and <= 11;
 }

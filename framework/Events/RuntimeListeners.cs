@@ -1,4 +1,5 @@
 using Larasharp.Framework.Events.Contracts;
+using Larasharp.Framework.Support;
 
 namespace Larasharp.Framework.Events;
 
@@ -74,35 +75,5 @@ internal sealed class RuntimeListeners
     }
 
     private static bool Matches(string pattern, string shortName, string fullName) =>
-        GlobMatches(pattern.AsSpan(), shortName.AsSpan()) || GlobMatches(pattern.AsSpan(), fullName.AsSpan());
-
-    private static bool GlobMatches(ReadOnlySpan<char> pattern, ReadOnlySpan<char> text)
-    {
-        int p = 0, t = 0, star = -1, mark = 0;
-        while (t < text.Length)
-        {
-            if (p < pattern.Length && pattern[p] == text[t])
-            {
-                p++;
-                t++;
-            }
-            else if (p < pattern.Length && pattern[p] == '*')
-            {
-                star = p++;
-                mark = t;
-            }
-            else if (star >= 0)
-            {
-                p = star + 1;
-                t = ++mark;
-            }
-            else
-            {
-                return false;
-            }
-        }
-        while (p < pattern.Length && pattern[p] == '*')
-            p++;
-        return p == pattern.Length;
-    }
+        Str.Is(pattern, shortName) || Str.Is(pattern, fullName);
 }

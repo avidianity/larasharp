@@ -337,6 +337,91 @@ public sealed class ClockTests
         }
     }
 
+    [Fact]
+    public async Task AdvanceStepsTimeToEachDueTimerAndRunsNestedTimers()
+    {
+        var clock = new Clock();
+        var start = new DateTimeOffset(2031, 6, 1, 0, 0, 0, TimeSpan.Zero);
+        clock.Freeze(start);
+
+        var observed = new List<(string Label, TimeSpan Offset)>();
+        ITimer? nested = null;
+        await using var first = clock.CreateTimer(_ =>
+        {
+            observed.Add(("first", clock.Now() - start));
+            nested = clock.CreateTimer(
+                _ => observed.Add(("nested", clock.Now() - start)),
+                null,
+                TimeSpan.FromSeconds(2),
+                Timeout.InfiniteTimeSpan);
+        }, null, TimeSpan.FromSeconds(1), Timeout.InfiniteTimeSpan);
+        await using var second = clock.CreateTimer(
+            _ => observed.Add(("second", clock.Now() - start)),
+            null,
+            TimeSpan.FromSeconds(5),
+            Timeout.InfiniteTimeSpan);
+
+        try
+        {
+            clock.Advance(TimeSpan.FromSeconds(10));
+            Assert.Equal(start.AddSeconds(10), clock.Now());
+            Assert.Equal(
+            [
+                ("first", TimeSpan.FromSeconds(1)),
+                ("nested", TimeSpan.FromSeconds(3)),
+                ("second", TimeSpan.FromSeconds(5)),
+            ],
+            observed);
+        }
+        finally
+        {
+            if (nested is not null)
+                await nested.DisposeAsync();
+        }
+    }
+
+    [Fact]
+    public async Task FreezeScopeTravelAndIsFrozenManageClockState()
+    {
+        var clock = new Clock();
+        Assert.False(clock.IsFrozen);
+
+        clock.Freeze();
+        Assert.True(clock.IsFrozen);
+        clock.Resume();
+        Assert.False(clock.IsFrozen);
+
+        var t1 = new DateTimeOffset(2031, 6, 1, 12, 0, 0, TimeSpan.Zero);
+        var t2 = t1.AddHours(2);
+        using (var outer = clock.FreezeScope(t1))
+        {
+            Assert.True(clock.IsFrozen);
+            Assert.Equal(t1, clock.Now());
+            using (var inner = clock.FreezeScope(t2))
+            {
+                Assert.Equal(t2, clock.Now());
+                inner.Dispose();
+                inner.Dispose();
+            }
+            Assert.Equal(t1, clock.Now());
+
+            var fired = 0;
+            await using var timer = ScheduleOnce(clock, 5, () => fired++);
+            clock.Travel(TimeSpan.FromSeconds(5));
+            Assert.Equal(1, fired);
+            Assert.Equal(t1.AddSeconds(5), clock.Now());
+
+            clock.Travel(TimeSpan.FromMinutes(-1));
+            Assert.Equal(t1.AddSeconds(5).AddMinutes(-1), clock.Now());
+            outer.Dispose();
+        }
+
+        Assert.False(clock.IsFrozen);
+        clock.Travel(TimeSpan.FromMinutes(10));
+        Assert.True(clock.IsFrozen);
+        clock.Resume();
+    }
+
     private static ITimer ScheduleOnce(Clock clock, int seconds, Action action) =>
         clock.CreateTimer(_ => action(), null, TimeSpan.FromSeconds(seconds), Timeout.InfiniteTimeSpan);
 }

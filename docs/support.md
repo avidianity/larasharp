@@ -1,0 +1,29 @@
+# Support
+
+`Larasharp.Support` provides core domain primitives and focused framework helpers without third-party dependencies.
+
+## Clock
+
+`Clock` subclasses `TimeProvider` and supports deterministic freezing and timer stepping.
+Call `clock.Freeze()` or `clock.Freeze(instant)` to freeze time, or use `using var scope = clock.FreezeScope(instant)` to restore the prior state on disposal.
+Use `clock.Advance(duration)` to step frozen time to each due timer's firing instant and execute callbacks in order.
+Use `clock.Travel(offset)` to advance a frozen clock forward or jump the wall clock backward.
+Inspect `clock.IsFrozen` and call `clock.Resume()` to return pending timers to real time.
+
+## Identifiers, Money, and Secrets
+
+`EntityId<T>` wraps a validated UUID v7 with `Timestamp` extraction, chronological ordering via `IComparable<EntityId<T>>`, and ASP.NET Core route/query binding via `IParsable<EntityId<T>>`.
+`LegacyId<T>` wraps an integer identifier with `IComparable<LegacyId<T>>` and `IParsable<LegacyId<T>>`.
+`Money` enforces three-letter uppercase currency codes and supports same-currency `+`, `-`, comparisons, unary `-`, `Abs`, `*`, `/`, and `Round`.
+`Secret` redacts `ToString()` and debugger tooltips to `"***"`, blocks direct `System.Text.Json` serialization and deserialization, and compares values in constant time with `Equals` and `Matches`.
+
+## String and Number Helpers
+
+`Str` provides case conversions (`Slug`, `Snake`, `Kebab`, `Camel`, `Studly`, `Headline`), text helpers (`Squish`, `Limit`, `Words`, `Mask`, `Before`, `BeforeLast`, `After`, `AfterLast`, `Between`, `BetweenFirst`), predicates (`Is`, `IsUuid`, `IsUlid`, `IsJson`, `IsUrl`), and cryptographic generators (`Random`, `Password`, `Uuid`, `Uuid7`, `Ulid`).
+`Number` provides `Format`, `Percentage`, `Currency`, `FileSize`, `Abbreviate`, `ForHumans`, `Ordinal`, and `Pairs`.
+
+## URLs, Timebox, and Lottery
+
+`Url` wraps `Uri` with immutable fluent builders (`Url.Of`, `WithScheme`, `WithHost`, `WithPort`, `WithPath`, `WithQuery`, `WithQueryIfMissing`, `WithoutQuery`, `ReplaceQuery`, `WithFragment`, `ToUri`).
+`Timebox` executes callbacks for at least a minimum duration using `TimeProvider` to mitigate timing side channels, padding thrown exceptions too unless `ReturnEarly()` is invoked.
+`Lottery` models probabilistic sampling (`Lottery.Odds(chances, outOf)` or `Lottery.Odds(probability)`) with async-isolated deterministic overrides for tests (`AlwaysWin`, `AlwaysLose`, `ForceResultSequence`, `Fix`, `DetermineResultsNormally`).
