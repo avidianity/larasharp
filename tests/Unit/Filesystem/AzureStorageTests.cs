@@ -16,7 +16,7 @@ public sealed class AzureStorageTests
     {
         var blob = new FakeBlobClient(
             [PublicProps("\"v1\""), PublicProps("\"v2\"")],
-            [() => throw new Azure.RequestFailedException(412, "Condition not met", errorCode, null), () => new MemoryStream([9])]);
+            [() => throw new global::Azure.RequestFailedException(412, "Condition not met", errorCode, null), () => new MemoryStream([9])]);
         var storage = new AzureStorage(new FakeContainerClient(blob, containerExists));
         using var result = await storage.GetAsync("report", publicOnly: true, TestContext.Current.CancellationToken);
         Assert.NotNull(result);
@@ -32,7 +32,7 @@ public sealed class AzureStorageTests
     {
         await AssertPreconditionReturnsNullAsync(
             [PublicProps("\"v1\""), PrivateProps("\"v2\"")],
-            [() => throw new Azure.RequestFailedException(412, "Condition not met", "ConditionNotMet", null)],
+            [() => throw new global::Azure.RequestFailedException(412, "Condition not met", "ConditionNotMet", null)],
             expectedOpens: 1);
     }
 
@@ -42,8 +42,8 @@ public sealed class AzureStorageTests
         await AssertPreconditionReturnsNullAsync(
             [PublicProps("\"v1\""), PublicProps("\"v2\"")],
             [
-                () => throw new Azure.RequestFailedException(412, "Condition not met", "ConditionNotMet", null),
-                () => throw new Azure.RequestFailedException(412, "Condition not met", "ConditionNotMet", null),
+                () => throw new global::Azure.RequestFailedException(412, "Condition not met", "ConditionNotMet", null),
+                () => throw new global::Azure.RequestFailedException(412, "Condition not met", "ConditionNotMet", null),
             ],
             expectedOpens: 2);
     }
@@ -64,11 +64,11 @@ public sealed class AzureStorageTests
         var token = TestContext.Current.CancellationToken;
         var failingContainer = new FakeContainerClient(
             new FakeBlobClient([], []),
-            existsError: new Azure.RequestFailedException(503, "Service unavailable"));
+            existsError: new global::Azure.RequestFailedException(503, "Service unavailable"));
         var failingStorage = new AzureStorage(failingContainer);
         var unhealthy = await failingStorage.CheckHealthAsync(new HealthCheckContext(), token);
         Assert.Equal(HealthStatus.Unhealthy, unhealthy.Status);
-        Assert.IsType<Azure.RequestFailedException>(unhealthy.Exception);
+        Assert.IsType<global::Azure.RequestFailedException>(unhealthy.Exception);
 
         using var cancelled = new CancellationTokenSource();
         await cancelled.CancelAsync();
@@ -82,7 +82,7 @@ public sealed class AzureStorageTests
             [PrivateProps("\"e1\""), PublicProps("\"e2\""), PublicProps("\"e3\"")],
             [
                 () => new MemoryStream([1]),
-                () => throw new Azure.RequestFailedException(412, "Precondition", "ConditionNotMet", null),
+                () => throw new global::Azure.RequestFailedException(412, "Precondition", "ConditionNotMet", null),
                 () => new MemoryStream([2]),
             ]);
         var storage = new AzureStorage(new FakeContainerClient(blob));
@@ -98,25 +98,25 @@ public sealed class AzureStorageTests
 
         var notFoundBlob = new FakeBlobClient(
             [PublicProps("\"e4\"")],
-            [() => throw new Azure.RequestFailedException(404, "Not found", "BlobNotFound", null)]);
+            [() => throw new global::Azure.RequestFailedException(404, "Not found", "BlobNotFound", null)]);
         Assert.Null(await new AzureStorage(new FakeContainerClient(notFoundBlob)).GetWithVisibilityAsync("missing", token));
 
         var repeated412Blob = new FakeBlobClient(
             [PublicProps("\"e5\""), PublicProps("\"e6\"")],
             [
-                () => throw new Azure.RequestFailedException(412, "Precondition", "ConditionNotMet", null),
-                () => throw new Azure.RequestFailedException(412, "Precondition", "ConditionNotMet", null),
+                () => throw new global::Azure.RequestFailedException(412, "Precondition", "ConditionNotMet", null),
+                () => throw new global::Azure.RequestFailedException(412, "Precondition", "ConditionNotMet", null),
             ]);
         Assert.Null(await new AzureStorage(new FakeContainerClient(repeated412Blob)).GetWithVisibilityAsync("raced", token));
 
         var serverErrorBlob = new FakeBlobClient(
             [PublicProps("\"e7\"")],
-            [() => throw new Azure.RequestFailedException(500, "Server error", "InternalError", null)]);
-        await Assert.ThrowsAsync<Azure.RequestFailedException>(() =>
+            [() => throw new global::Azure.RequestFailedException(500, "Server error", "InternalError", null)]);
+        await Assert.ThrowsAsync<global::Azure.RequestFailedException>(() =>
             new AzureStorage(new FakeContainerClient(serverErrorBlob)).GetWithVisibilityAsync("boom", token));
 
         // Cover PutAsync, ExistsAsync, DeleteAsync, and GetAsync(publicOnly: false) not-found branch.
-        var rwBlob = new FakeBlobClient([], [() => throw new Azure.RequestFailedException(404, "Not found", "BlobNotFound", null)]);
+        var rwBlob = new FakeBlobClient([], [() => throw new global::Azure.RequestFailedException(404, "Not found", "BlobNotFound", null)]);
         var rwStorage = new AzureStorage(new FakeContainerClient(rwBlob));
         using var payload = new MemoryStream([1, 2, 3]);
         await rwStorage.PutAsync("doc", payload, Visibility.Public, token);
@@ -129,19 +129,19 @@ public sealed class AzureStorageTests
     }
 
     private static BlobProperties PublicProps(string etag) =>
-        BlobsModelFactory.BlobProperties(eTag: new Azure.ETag(etag), metadata: new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["visibility"] = "public" });
+        BlobsModelFactory.BlobProperties(eTag: new global::Azure.ETag(etag), metadata: new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["visibility"] = "public" });
 
     private static BlobProperties PrivateProps(string etag) =>
-        BlobsModelFactory.BlobProperties(eTag: new Azure.ETag(etag), metadata: new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["visibility"] = "private" });
+        BlobsModelFactory.BlobProperties(eTag: new global::Azure.ETag(etag), metadata: new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["visibility"] = "private" });
 
     private sealed class FakeContainerClient(BlobClient blob, bool exists = true, Exception? existsError = null) : BlobContainerClient
     {
         public override BlobClient GetBlobClient(string blobName) => blob;
 
-        public override Task<Azure.Response<bool>> ExistsAsync(CancellationToken cancellationToken = default) =>
+        public override Task<global::Azure.Response<bool>> ExistsAsync(CancellationToken cancellationToken = default) =>
             existsError is not null
-                ? Task.FromException<Azure.Response<bool>>(existsError)
-                : Task.FromResult(Azure.Response.FromValue(exists, null!));
+                ? Task.FromException<global::Azure.Response<bool>>(existsError)
+                : Task.FromResult(global::Azure.Response.FromValue(exists, null!));
     }
 
     private sealed class FakeBlobClient(BlobProperties[] properties, Func<Stream>[] opens) : BlobClient
@@ -150,22 +150,22 @@ public sealed class AzureStorageTests
         public int OpenCalls { get; private set; }
         public List<string> UploadedVisibilities { get; } = [];
 
-        public override Task<Azure.Response<BlobProperties>> GetPropertiesAsync(BlobRequestConditions? conditions = null, CancellationToken cancellationToken = default) =>
-            Task.FromResult(Azure.Response.FromValue(properties[PropertyCalls++], null!));
+        public override Task<global::Azure.Response<BlobProperties>> GetPropertiesAsync(BlobRequestConditions? conditions = null, CancellationToken cancellationToken = default) =>
+            Task.FromResult(global::Azure.Response.FromValue(properties[PropertyCalls++], null!));
 
         public override Task<Stream> OpenReadAsync(BlobOpenReadOptions options, CancellationToken cancellationToken = default) =>
             Task.FromResult(opens[OpenCalls++]());
 
-        public override Task<Azure.Response<BlobContentInfo>> UploadAsync(Stream content, BlobUploadOptions options, CancellationToken cancellationToken = default)
+        public override Task<global::Azure.Response<BlobContentInfo>> UploadAsync(Stream content, BlobUploadOptions options, CancellationToken cancellationToken = default)
         {
             UploadedVisibilities.Add(options.Metadata["visibility"]);
-            return Task.FromResult(Azure.Response.FromValue<BlobContentInfo>(null!, null!));
+            return Task.FromResult(global::Azure.Response.FromValue<BlobContentInfo>(null!, null!));
         }
 
-        public override Task<Azure.Response<bool>> ExistsAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(Azure.Response.FromValue(true, null!));
+        public override Task<global::Azure.Response<bool>> ExistsAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(global::Azure.Response.FromValue(true, null!));
 
-        public override Task<Azure.Response<bool>> DeleteIfExistsAsync(DeleteSnapshotsOption snapshotsOption = DeleteSnapshotsOption.None, BlobRequestConditions? conditions = null, CancellationToken cancellationToken = default) =>
-            Task.FromResult(Azure.Response.FromValue(true, null!));
+        public override Task<global::Azure.Response<bool>> DeleteIfExistsAsync(DeleteSnapshotsOption snapshotsOption = DeleteSnapshotsOption.None, BlobRequestConditions? conditions = null, CancellationToken cancellationToken = default) =>
+            Task.FromResult(global::Azure.Response.FromValue(true, null!));
     }
 }
