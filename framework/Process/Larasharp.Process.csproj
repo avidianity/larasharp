@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Larasharp.Process</PackageId>
+    <AssemblyName>Larasharp.Process</AssemblyName>
+    <RootNamespace>Larasharp.Framework.Process</RootNamespace>
+    <Description>Fluent external process execution, pipelines, concurrent pools, timeouts, and telemetry for Larasharp.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
+    <ProjectReference Include="../Support/Larasharp.Support.csproj" />
+    <InternalsVisibleTo Include="Larasharp.Framework" />
+  </ItemGroup>
+</Project>

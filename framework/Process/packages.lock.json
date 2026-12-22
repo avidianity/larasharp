@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "dependencies": {
+    "net11.0": {
+      "larasharp.foundation": {
+        "type": "Project",
+        "dependencies": {
+          "Larasharp.Support": "[0.1.0, )"
+        }
+      },
+      "larasharp.support": {
+        "type": "Project"
+      }
+    }
+  }
+}

@@ -441,6 +441,7 @@
           "Larasharp.Notifications": "[0.1.0, )",
           "Larasharp.OpenApi": "[0.1.0, )",
           "Larasharp.Pagination": "[0.1.0, )",
+          "Larasharp.Process": "[0.1.0, )",
           "Larasharp.Queue": "[0.1.0, )",
           "Larasharp.Queue.Postgres": "[0.1.0, )",
           "Larasharp.Queue.Redis": "[0.1.0, )",
@@ -522,6 +523,13 @@
           "Larasharp.Http": "[0.1.0, )"
         }
       },
+      "larasharp.process": {
+        "type": "Project",
+        "dependencies": {
+          "Larasharp.Foundation": "[0.1.0, )",
+          "Larasharp.Support": "[0.1.0, )"
+        }
+      },
       "larasharp.queue": {
         "type": "Project",
         "dependencies": {
@@ -587,6 +595,7 @@
           "Larasharp.Http": "[0.1.0, )",
           "Larasharp.Mail": "[0.1.0, )",
           "Larasharp.Notifications": "[0.1.0, )",
+          "Larasharp.Process": "[0.1.0, )",
           "Larasharp.Queue": "[0.1.0, )"
         }
       },

@@ -35,6 +35,7 @@
     <ProjectReference Include="../Http/Larasharp.Http.csproj" />
     <ProjectReference Include="../Redis/Larasharp.Redis.csproj" />
     <ProjectReference Include="../Pagination/Larasharp.Pagination.csproj" />
+    <ProjectReference Include="../Process/Larasharp.Process.csproj" />
     <ProjectReference Include="../Validation/Larasharp.Validation.csproj" />
     <ProjectReference Include="../OpenApi/Larasharp.OpenApi.csproj" />
     <PackageReference Include="Npgsql" />

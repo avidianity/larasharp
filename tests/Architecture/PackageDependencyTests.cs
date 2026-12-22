@@ -11,6 +11,7 @@ using Larasharp.Framework.Http.Controllers;
 using Larasharp.Framework.Logging;
 using Larasharp.Framework.Mail;
 using Larasharp.Framework.Notifications;
+using Larasharp.Framework.Process;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Redis;
 using Larasharp.Framework.Scheduling;
@@ -40,6 +41,9 @@ public sealed class PackageDependencyTests
         AssertNoClosureReference(typeof(JwtTokenService).Assembly,
             "Npgsql", "StackExchange.Redis", "Azure.*", "OpenTelemetry",
             "Larasharp.Database", "Larasharp.Redis");
+        AssertNoClosureReference(typeof(ProcessFactory).Assembly,
+            "Npgsql", "StackExchange.Redis", "Azure.*", "OpenTelemetry",
+            "Larasharp.Database", "Larasharp.Redis", "Larasharp.Http");
     }
 
     [Fact]

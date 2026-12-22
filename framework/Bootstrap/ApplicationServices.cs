@@ -5,6 +5,7 @@ using Larasharp.Framework.Encryption.Contracts;
 using Larasharp.Framework.Events.Contracts;
 using Larasharp.Framework.Hashing.Contracts;
 using Larasharp.Framework.Mail.Contracts;
+using Larasharp.Framework.Process.Contracts;
 using Larasharp.Framework.Cache;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Filesystem;
@@ -32,5 +33,6 @@ public sealed class ApplicationServices(IServiceProvider services)
     public IEncrypter Crypt => services.GetRequiredService<IEncrypter>();
     public IHashManager Hash => services.GetRequiredService<IHashManager>();
     public IAuthManager Auth => services.GetRequiredService<IAuthManager>();
+    public IProcessFactory Process => services.GetRequiredService<IProcessFactory>();
     public ApplicationOptions Config => services.GetRequiredService<ApplicationOptions>();
 }

@@ -95,6 +95,13 @@
           "Larasharp.Support": "[0.1.0, )"
         }
       },
+      "larasharp.process": {
+        "type": "Project",
+        "dependencies": {
+          "Larasharp.Foundation": "[0.1.0, )",
+          "Larasharp.Support": "[0.1.0, )"
+        }
+      },
       "larasharp.queue": {
         "type": "Project",
         "dependencies": {

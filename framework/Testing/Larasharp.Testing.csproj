@@ -3,7 +3,7 @@
     <PackageId>Larasharp.Testing</PackageId>
     <AssemblyName>Larasharp.Testing</AssemblyName>
     <RootNamespace>Larasharp.Framework.Testing</RootNamespace>
-    <Description>Fluent HTTP E2E test client, response assertions, test authentication, and thread-safe fakes for cache, database, events, filesystem, HTTP, mail, notifications, and queues in Larasharp.</Description>
+    <Description>Fluent HTTP E2E test client, response assertions, test authentication, and thread-safe fakes for cache, database, events, filesystem, HTTP, mail, notifications, processes, and queues in Larasharp.</Description>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Broadcasting/Larasharp.Broadcasting.csproj" />
@@ -14,6 +14,7 @@
     <ProjectReference Include="../Http/Larasharp.Http.csproj" />
     <ProjectReference Include="../Mail/Larasharp.Mail.csproj" />
     <ProjectReference Include="../Notifications/Larasharp.Notifications.csproj" />
+    <ProjectReference Include="../Process/Larasharp.Process.csproj" />
     <ProjectReference Include="../Queue/Larasharp.Queue.csproj" />
   </ItemGroup>
 </Project>

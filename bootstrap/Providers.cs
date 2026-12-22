@@ -16,6 +16,7 @@ using Larasharp.Framework.Hashing;
 using Larasharp.Framework.Logging;
 using Larasharp.Framework.Mail;
 using Larasharp.Framework.Notifications;
+using Larasharp.Framework.Process;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Redis;
 using Larasharp.Framework.Scheduling;
@@ -44,7 +45,8 @@ internal static class Providers
                 new QueueServiceProvider(), new EventServiceProvider(), new BroadcastingServiceProvider(Channels.Register),
                 new MailServiceProvider(),
                 new NotificationServiceProvider(), new SchedulingServiceProvider(),
-                new AuthenticationServiceProvider(), new AuthorizationServiceProvider(), new HashingServiceProvider());
+                new AuthenticationServiceProvider(), new AuthorizationServiceProvider(), new HashingServiceProvider(),
+                new ProcessServiceProvider());
         }
         registry.Register(services, additional);
         var application = Discovery.Create<IServiceProviderModule>(typeof(AppServiceProvider).Assembly).ToArray();

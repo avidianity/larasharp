@@ -25,6 +25,7 @@
   <Project Path="framework/Notifications/Larasharp.Notifications.csproj" />
   <Project Path="framework/OpenApi/Larasharp.OpenApi.csproj" />
   <Project Path="framework/Pagination/Larasharp.Pagination.csproj" />
+  <Project Path="framework/Process/Larasharp.Process.csproj" />
   <Project Path="framework/Queue/Larasharp.Queue.csproj" />
   <Project Path="framework/Queue.Postgres/Larasharp.Queue.Postgres.csproj" />
   <Project Path="framework/Queue.Redis/Larasharp.Queue.Redis.csproj" />
