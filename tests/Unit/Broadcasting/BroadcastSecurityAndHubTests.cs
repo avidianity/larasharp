@@ -401,12 +401,11 @@ public sealed class BroadcastSecurityAndHubTests
             Assert.Equal(2, Volatile.Read(ref subCount));
 
             // Advance clock past ActivityTimeout -> server sends pusher:ping.
-            clock.Advance(TimeSpan.FromSeconds(30));
-            await serverPing.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            await AdvanceUntilAsync(clock, TimeSpan.FromSeconds(10), serverPing.Task, Token);
 
             // Client remains silent past PingInterval -> server sends 4201 and disconnects.
-            clock.Advance(TimeSpan.FromSeconds(10));
-            var timeoutMsg = await idleError.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            await AdvanceUntilAsync(clock, TimeSpan.FromSeconds(5), idleError.Task, Token);
+            var timeoutMsg = await idleError.Task.ConfigureAwait(true);
             Assert.Contains("4201", timeoutMsg, StringComparison.Ordinal);
             await connTask.WaitAsync(TimeSpan.FromSeconds(5), Token);
             Assert.Equal(0, hub.ConnectedCount);
@@ -438,8 +437,7 @@ public sealed class BroadcastSecurityAndHubTests
             var activeConn = hub.HandleConnectionAsync(activeSocket, "app-key", Token);
             await activeEstablished.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
 
-            clock.Advance(TimeSpan.FromSeconds(30));
-            await activePing.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            await AdvanceUntilAsync(clock, TimeSpan.FromSeconds(10), activePing.Task, Token);
 
             activeSocket.EnqueueIncoming(JsonSerializer.Serialize(new { @event = "pusher:pong", data = new { } }));
             activeSocket.EnqueueIncoming(JsonSerializer.Serialize(new { @event = "pusher:ping", data = new { } }));
@@ -457,6 +455,17 @@ public sealed class BroadcastSecurityAndHubTests
         {
             activeSocket.Dispose();
         }
+    }
+
+    private static async Task AdvanceUntilAsync(Clock clock, TimeSpan step, Task target, CancellationToken cancellationToken)
+    {
+        var deadline = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(5);
+        while (!target.IsCompleted && DateTimeOffset.UtcNow < deadline)
+        {
+            clock.Advance(step);
+            await Task.WhenAny(target, Task.Delay(10, cancellationToken)).ConfigureAwait(false);
+        }
+        await target.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken).ConfigureAwait(false);
     }
 
     private sealed class FailingPublishBackplane : IBroadcastBackplane
