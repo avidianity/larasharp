@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Collections;
+using System.Text;
 using System.Text.Json;
 
 namespace Larasharp.Framework.Authentication;
@@ -18,6 +19,17 @@ internal static class JwtJsonCodec
         return buffer.WrittenSpan.ToArray();
     }
 
+    internal static string SerializeValue(object value)
+    {
+        var buffer = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(buffer))
+        {
+            WriteClaimValue(writer, value);
+        }
+
+        return Encoding.UTF8.GetString(buffer.WrittenSpan);
+    }
+
     private static void WriteObject(Utf8JsonWriter writer, IReadOnlyDictionary<string, object?> map)
     {
         writer.WriteStartObject();
@@ -25,6 +37,22 @@ internal static class JwtJsonCodec
         {
             writer.WritePropertyName(key);
             WriteClaimValue(writer, item);
+        }
+
+        writer.WriteEndObject();
+    }
+
+    private static void WriteDictionary(Utf8JsonWriter writer, IDictionary map)
+    {
+        writer.WriteStartObject();
+        foreach (DictionaryEntry entry in map)
+        {
+            var key = entry.Key?.ToString();
+            if (key is null)
+                continue;
+
+            writer.WritePropertyName(key);
+            WriteClaimValue(writer, entry.Value);
         }
 
         writer.WriteEndObject();
@@ -50,6 +78,12 @@ internal static class JwtJsonCodec
         if (value is IReadOnlyDictionary<string, object?> readOnlyMap)
         {
             WriteObject(writer, readOnlyMap);
+            return;
+        }
+
+        if (value is IDictionary dictionary)
+        {
+            WriteDictionary(writer, dictionary);
             return;
         }
 

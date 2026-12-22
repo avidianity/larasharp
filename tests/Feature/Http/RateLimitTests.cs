@@ -86,6 +86,17 @@ public sealed class RateLimitTests
     }
 
     [Fact]
+    public async Task DistinctAuthorizationHeadersFromSameIpHaveIndependentThrottleBuckets()
+    {
+        await using var app = TestApi.Create(Widgets.Setup(options => options.RateLimits["api"] = 1));
+        using var api = await app.StartClientAsync();
+
+        Assert.Equal(HttpStatusCode.OK, await StatusWithAuthorizationAsync(api, "Bearer token-a"));
+        Assert.Equal(HttpStatusCode.OK, await StatusWithAuthorizationAsync(api, "Bearer token-b"));
+        Assert.Equal(HttpStatusCode.TooManyRequests, await StatusWithAuthorizationAsync(api, "Bearer token-a"));
+    }
+
+    [Fact]
     public async Task CountsRestartWithTheProcess()
     {
         var setup = Widgets.Setup(options => options.RateLimits["api"] = 1);
@@ -208,6 +219,14 @@ public sealed class RateLimitTests
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, new Uri("/health", UriKind.Relative));
         request.Headers.Add("X-Test-User", user);
+        using var response = await api.SendAsync(request, TestApi.Cancellation).ConfigureAwait(false);
+        return response.StatusCode;
+    }
+
+    private static async Task<HttpStatusCode> StatusWithAuthorizationAsync(HttpClient api, string authorization)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri("/health", UriKind.Relative));
+        request.Headers.TryAddWithoutValidation("Authorization", authorization);
         using var response = await api.SendAsync(request, TestApi.Cancellation).ConfigureAwait(false);
         return response.StatusCode;
     }

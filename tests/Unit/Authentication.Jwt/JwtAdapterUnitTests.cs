@@ -1,6 +1,8 @@
+using System.Collections;
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Larasharp.Framework.Authentication;
 using Larasharp.Framework.Authentication.Contracts;
 using Larasharp.Framework.Authentication.Drivers;
@@ -273,6 +275,76 @@ public sealed class JwtAdapterUnitTests
             Token);
         Assert.False(afterRevoke.IsAuthenticated);
         Assert.Equal("token_revoked", afterRevoke.FailureReason);
+    }
+
+    [Fact]
+    public void ToClaimsPrincipalProjectsSingleStringRolesMixedListsAndNestedObjects()
+    {
+        var clock = new Clock();
+        clock.Freeze(FixedNow);
+        var key = JwtSigningKey.FromSymmetric(new Secret(CreateHexSecret(32)), "claims-k1");
+        var service = new JwtTokenService(new JwtOptions { SigningKey = key }, clock);
+
+        var jwt = service.CreateToken(new Dictionary<string, object?>
+        {
+            ["sub"] = "user-7",
+            ["roles"] = "admin",
+            ["perms"] = new object?[] { "read", 2, true },
+            ["address"] = new Dictionary<string, object?>
+            {
+                ["city"] = "Manila",
+                ["zip"] = 1000,
+            },
+        });
+
+        var decoded = service.Validate(jwt);
+        var principal = decoded.ToClaimsPrincipal();
+
+        Assert.True(principal.IsInRole("admin"));
+        Assert.Equal("admin", principal.FindFirst("roles")?.Value);
+
+        var perms = principal.FindAll("perms").Select(static c => c.Value).ToArray();
+        Assert.Equal(["read", "2", "true"], perms);
+
+        var addressClaim = Assert.Single(principal.FindAll("address"));
+        Assert.Equal("JSON", addressClaim.ValueType);
+        using var addressDoc = JsonDocument.Parse(addressClaim.Value);
+        Assert.Equal("Manila", addressDoc.RootElement.GetProperty("city").GetString());
+        Assert.Equal(1000, addressDoc.RootElement.GetProperty("zip").GetInt32());
+
+        var directToken = new JwtToken(
+            new Dictionary<string, object?> { ["alg"] = "HS256" },
+            new Dictionary<string, object?>
+            {
+                ["roles"] = new object?[] { "ops", null, new Dictionary<string, object?> { ["scope"] = "billing" } },
+                ["matrix"] = new object?[] { new object[] { 1, 2 }, null },
+                ["legacy"] = new Hashtable { ["env"] = "prod" },
+            },
+            subject: "user-8",
+            tokenId: null,
+            tokenType: "access",
+            issuer: null,
+            audiences: [],
+            issuedAt: FixedNow,
+            notBefore: null,
+            expiresAt: FixedNow.AddMinutes(5),
+            keyId: null);
+
+        var directPrincipal = directToken.ToClaimsPrincipal();
+        Assert.True(directPrincipal.IsInRole("ops"));
+        var roleClaims = directPrincipal.FindAll("roles").ToArray();
+        Assert.Equal(2, roleClaims.Length);
+        Assert.Equal("ops", roleClaims[0].Value);
+        Assert.Equal("JSON", roleClaims[1].ValueType);
+        Assert.Equal("""{"scope":"billing"}""", roleClaims[1].Value);
+
+        var matrixClaim = Assert.Single(directPrincipal.FindAll("matrix"));
+        Assert.Equal("JSON", matrixClaim.ValueType);
+        Assert.Equal("[1,2]", matrixClaim.Value);
+
+        var legacyClaim = Assert.Single(directPrincipal.FindAll("legacy"));
+        Assert.Equal("JSON", legacyClaim.ValueType);
+        Assert.Equal("""{"env":"prod"}""", legacyClaim.Value);
     }
 
     private static string CreateHexSecret(int bytes) => Convert.ToHexString(RandomNumberGenerator.GetBytes(bytes));

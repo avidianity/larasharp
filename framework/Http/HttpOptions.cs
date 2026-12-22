@@ -1,6 +1,9 @@
+using Microsoft.Extensions.Primitives;
 using System.Net;
 using System.Reflection;
 using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace Larasharp.Framework.Http;
 
@@ -54,19 +57,36 @@ public sealed class HttpOptions
 
     /// <summary>
     /// Returns the key that identifies the caller for rate limits and idempotency keys.
-    /// An authenticated user is identified by user ID, an anonymous caller by address.
+    /// An authenticated user is identified by user ID, an unauthenticated request with an
+    /// <c>Authorization</c> header by its credential hash, and a plain anonymous caller by address.
     /// </summary>
     public Func<HttpContext, string> Caller { get; set; } = DefaultCaller;
 
     internal static IPAddress? NormalizeIp(IPAddress? address) =>
         address is { IsIPv4MappedToIPv6: true } ? address.MapToIPv4() : address;
 
+    internal static string? AuthenticatedUserId(HttpContext context) =>
+        context.User.FindFirstValue(ClaimTypes.NameIdentifier)
+        ?? context.User.FindFirstValue("sub");
+
+    internal static string? HashHeader(StringValues values)
+    {
+        if (values.Count == 0)
+            return null;
+
+        var combined = string.Join('\n', values.ToArray());
+        return string.IsNullOrWhiteSpace(combined)
+            ? null
+            : Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(combined)));
+    }
+
     private static string DefaultCaller(HttpContext context)
     {
-        var user = context.User.FindFirstValue(ClaimTypes.NameIdentifier)
-            ?? context.User.FindFirstValue("sub");
-        if (user is not null)
+        if (AuthenticatedUserId(context) is { } user)
             return "user:" + user;
+
+        if (HashHeader(context.Request.Headers.Authorization) is { } authorizationHash)
+            return "credential:" + authorizationHash;
 
         if (NormalizeIp(context.Connection.RemoteIpAddress) is { } ip)
             return "anonymous:" + ip;

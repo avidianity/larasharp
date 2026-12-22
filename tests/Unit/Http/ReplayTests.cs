@@ -243,6 +243,90 @@ public sealed class ReplayTests
         Assert.IsType<IdempotencyOwner>(await store.ClaimAsync("body-415", "second", token));
     }
 
+    [Fact]
+    public async Task DistinctAuthorizationHeadersFromSameIpDoNotReplayAndSameHeaderReplays()
+    {
+        await using var app = TestApi.Create();
+        using var client = await app.StartClientAsync();
+
+        using var firstA = await SendIdempotentWidgetAsync(client, "shared-auth-key", authorization: "Bearer token-alpha");
+        using var firstB = await SendIdempotentWidgetAsync(client, "shared-auth-key", authorization: "Bearer token-beta");
+        using var replayA = await SendIdempotentWidgetAsync(client, "shared-auth-key", authorization: "Bearer token-alpha");
+
+        Assert.Equal(HttpStatusCode.Created, firstA.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, firstB.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, replayA.StatusCode);
+        Assert.False(firstA.Headers.Contains(IdempotencyMiddleware.ReplayedHeader));
+        Assert.False(firstB.Headers.Contains(IdempotencyMiddleware.ReplayedHeader));
+        Assert.True(replayA.Headers.Contains(IdempotencyMiddleware.ReplayedHeader));
+
+        var idA = (await TestApi.ReadAsync(firstA))["id"]!.GetValue<long>();
+        var idB = (await TestApi.ReadAsync(firstB))["id"]!.GetValue<long>();
+        var idReplayA = (await TestApi.ReadAsync(replayA))["id"]!.GetValue<long>();
+        Assert.NotEqual(idA, idB);
+        Assert.Equal(idA, idReplayA);
+    }
+
+    [Fact]
+    public async Task DistinctCookieHeadersFromSameIpDoNotReplayAndSameCookieReplays()
+    {
+        await using var app = TestApi.Create();
+        using var client = await app.StartClientAsync();
+
+        using var firstA = await SendIdempotentWidgetAsync(client, "shared-cookie-key", cookie: "session=user-a");
+        using var firstB = await SendIdempotentWidgetAsync(client, "shared-cookie-key", cookie: "session=user-b");
+        using var replayA = await SendIdempotentWidgetAsync(client, "shared-cookie-key", cookie: "session=user-a");
+
+        Assert.Equal(HttpStatusCode.Created, firstA.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, firstB.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, replayA.StatusCode);
+        Assert.False(firstA.Headers.Contains(IdempotencyMiddleware.ReplayedHeader));
+        Assert.False(firstB.Headers.Contains(IdempotencyMiddleware.ReplayedHeader));
+        Assert.True(replayA.Headers.Contains(IdempotencyMiddleware.ReplayedHeader));
+
+        var idA = (await TestApi.ReadAsync(firstA))["id"]!.GetValue<long>();
+        var idB = (await TestApi.ReadAsync(firstB))["id"]!.GetValue<long>();
+        var idReplayA = (await TestApi.ReadAsync(replayA))["id"]!.GetValue<long>();
+        Assert.NotEqual(idA, idB);
+        Assert.Equal(idA, idReplayA);
+    }
+
+    [Fact]
+    public async Task AnonymousRequestsWithoutCredentialsKeepIpScopedReplay()
+    {
+        await using var app = TestApi.Create();
+        using var client = await app.StartClientAsync();
+
+        using var first = await SendIdempotentWidgetAsync(client, "anon-replay-key");
+        using var replay = await SendIdempotentWidgetAsync(client, "anon-replay-key");
+
+        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, replay.StatusCode);
+        Assert.False(first.Headers.Contains(IdempotencyMiddleware.ReplayedHeader));
+        Assert.True(replay.Headers.Contains(IdempotencyMiddleware.ReplayedHeader));
+        Assert.Equal(
+            (await TestApi.ReadAsync(first))["id"]!.GetValue<long>(),
+            (await TestApi.ReadAsync(replay))["id"]!.GetValue<long>());
+    }
+
+    private static async Task<HttpResponseMessage> SendIdempotentWidgetAsync(
+        HttpClient client,
+        string key,
+        string? authorization = null,
+        string? cookie = null)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/v1/test-widgets")
+        {
+            Content = new StringContent("""{"name":"Widget","quantity":1}""", System.Text.Encoding.UTF8, "application/json"),
+        };
+        request.Headers.Add(IdempotencyMiddleware.Header, key);
+        if (authorization is not null)
+            request.Headers.TryAddWithoutValidation("Authorization", authorization);
+        if (cookie is not null)
+            request.Headers.TryAddWithoutValidation("Cookie", cookie);
+        return await client.SendAsync(request, TestApi.Cancellation).ConfigureAwait(false);
+    }
+
     private static async Task<(DefaultHttpContext Context, MemoryStream Body)> RunCapturedIdempotentErrorAsync(
         WebApplication app,
         IdempotencyStore store,

@@ -60,6 +60,31 @@ public sealed class HttpHardeningTests
         Assert.NotEqual("anonymous:", callerB);
         Assert.NotEqual(callerA, callerB);
         Assert.Equal(callerA, options.Caller(missingIpA));
+
+        var bearerA = new DefaultHttpContext();
+        bearerA.Connection.RemoteIpAddress = IPAddress.Loopback;
+        bearerA.Request.Headers.Authorization = "Bearer secret-token-a";
+        var bearerARepeat = new DefaultHttpContext();
+        bearerARepeat.Connection.RemoteIpAddress = IPAddress.Loopback;
+        bearerARepeat.Request.Headers.Authorization = "Bearer secret-token-a";
+        var bearerB = new DefaultHttpContext();
+        bearerB.Connection.RemoteIpAddress = IPAddress.Loopback;
+        bearerB.Request.Headers.Authorization = "Bearer secret-token-b";
+
+        var credentialA = options.Caller(bearerA);
+        var credentialB = options.Caller(bearerB);
+        Assert.StartsWith("credential:", credentialA, StringComparison.Ordinal);
+        Assert.DoesNotContain("secret-token-a", credentialA, StringComparison.Ordinal);
+        Assert.Equal(credentialA, options.Caller(bearerARepeat));
+        Assert.NotEqual(credentialA, credentialB);
+
+        var blankAuth = new DefaultHttpContext();
+        blankAuth.Connection.RemoteIpAddress = IPAddress.Loopback;
+        blankAuth.Request.Headers.Authorization = "   ";
+        Assert.Equal("anonymous:127.0.0.1", options.Caller(blankAuth));
+
+        withNameId.Request.Headers.Authorization = "Bearer ignored-when-authenticated";
+        Assert.Equal("user:primary-1", options.Caller(withNameId));
     }
 
     [Fact]
@@ -408,7 +433,7 @@ public sealed class HttpHardeningTests
 
         reporter.Report(context, new HttpException("tracked-0", new InvalidOperationException("tracked-0")));
         Parallel.For(0, ErrorReporter.MaxTracked + 200, index =>
-            reporter.Report(context, new HttpException($"err-{index}", new InvalidOperationException($"err-{index}"))));
+            reporter.Report(new DefaultHttpContext(), new HttpException($"err-{index}", new InvalidOperationException($"err-{index}"))));
 
         Assert.Equal(ErrorReporter.MaxTracked, reporter.TrackedCount);
         Assert.Equal(ErrorReporter.MaxTracked + 201, logs.Errors.Count());

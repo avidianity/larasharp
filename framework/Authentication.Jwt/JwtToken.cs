@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Globalization;
 using System.Security.Claims;
 
@@ -60,6 +61,8 @@ public sealed class JwtToken
 
     public string? KeyId { get; }
 
+    private const string JsonClaimValueType = "JSON";
+
     /// <summary>Projects decoded JWT claims into an authenticated <see cref="ClaimsPrincipal"/>.</summary>
     public ClaimsPrincipal ToClaimsPrincipal(string authenticationType = "jwt")
     {
@@ -74,32 +77,63 @@ public sealed class JwtToken
             if (value is null)
                 continue;
 
-            if (value is IReadOnlyList<string> items)
-            {
-                AddSequenceClaims(claimList, key, items);
-                continue;
-            }
-
-            var text = FormatClaimValue(value);
-            if (string.Equals(key, "role", StringComparison.Ordinal))
-                claimList.Add(new Claim(ClaimTypes.Role, text));
-            claimList.Add(new Claim(key, text));
+            AddClaimValue(claimList, key, value);
         }
 
         return new ClaimsPrincipal(new ClaimsIdentity(claimList, authenticationType));
     }
 
-    private static void AddSequenceClaims(List<Claim> claimList, string key, IReadOnlyList<string> items)
+    private static void AddClaimValue(List<Claim> claimList, string key, object value)
     {
-        var isRole = string.Equals(key, "role", StringComparison.Ordinal)
-            || string.Equals(key, "roles", StringComparison.Ordinal);
+        if (IsStructuredMap(value))
+        {
+            claimList.Add(new Claim(key, JwtJsonCodec.SerializeValue(value), JsonClaimValueType));
+            return;
+        }
+
+        if (value is not string && value is IEnumerable items)
+        {
+            AddSequenceClaims(claimList, key, items);
+            return;
+        }
+
+        AddScalarClaim(claimList, key, value);
+    }
+
+    private static void AddSequenceClaims(List<Claim> claimList, string key, IEnumerable items)
+    {
         foreach (var item in items)
         {
-            if (isRole)
-                claimList.Add(new Claim(ClaimTypes.Role, item));
-            claimList.Add(new Claim(key, item));
+            if (item is null)
+                continue;
+
+            if (IsStructuredValue(item))
+            {
+                claimList.Add(new Claim(key, JwtJsonCodec.SerializeValue(item), JsonClaimValueType));
+                continue;
+            }
+
+            AddScalarClaim(claimList, key, item);
         }
     }
+
+    private static void AddScalarClaim(List<Claim> claimList, string key, object value)
+    {
+        var text = FormatClaimValue(value);
+        if (IsRoleClaim(key))
+            claimList.Add(new Claim(ClaimTypes.Role, text));
+        claimList.Add(new Claim(key, text));
+    }
+
+    private static bool IsRoleClaim(string key) =>
+        string.Equals(key, "role", StringComparison.Ordinal)
+        || string.Equals(key, "roles", StringComparison.Ordinal);
+
+    private static bool IsStructuredMap(object value) =>
+        value is IReadOnlyDictionary<string, object?> or IDictionary;
+
+    private static bool IsStructuredValue(object value) =>
+        IsStructuredMap(value) || (value is not string && value is IEnumerable);
 
     private static string FormatClaimValue(object value) => value switch
     {

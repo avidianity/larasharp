@@ -93,6 +93,12 @@ public static class IdempotencyMiddleware
     {
         var caller = context.RequestServices.GetRequiredService<IOptions<HttpOptions>>().Value.Caller(context);
         var operation = context.Request.Method + " " + (context.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText;
+        if (HttpOptions.AuthenticatedUserId(context) is null
+            && HttpOptions.HashHeader(context.Request.Headers.Cookie) is { } cookieHash)
+        {
+            return string.Join('\n', caller, "cookie:" + cookieHash, operation, key);
+        }
+
         return string.Join('\n', caller, operation, key);
     }
 
