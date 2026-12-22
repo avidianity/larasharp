@@ -67,7 +67,7 @@ public sealed class DatabaseConnection : IDatabaseConnection
         MarkWrite();
         return RunCommandAsync(sql, parameters.Count, useReadReplica: false,
             command => SqlCommandExecutor.BindPositional(Driver, command, parameters),
-            command => command.ExecuteNonQueryAsync(cancellationToken), cancellationToken);
+            command => SqlCommandExecutor.ExecuteNonQueryAsync(command, cancellationToken), cancellationToken);
     }
 
     public Task<T?> ScalarAsync<T>(SqlQuery query, CancellationToken cancellationToken = default)
@@ -161,7 +161,7 @@ public sealed class DatabaseConnection : IDatabaseConnection
     }
 
     public Task<int> ExecuteFileAsync(string name, IReadOnlyList<(string Name, object? Value)>? parameters = null, CancellationToken cancellationToken = default) =>
-        RunFileAsync(name, parameters, useReadReplica: false, command => command.ExecuteNonQueryAsync(cancellationToken), cancellationToken);
+        RunFileAsync(name, parameters, useReadReplica: false, command => SqlCommandExecutor.ExecuteNonQueryAsync(command, cancellationToken), cancellationToken);
 
     public Task<T?> ScalarFileAsync<T>(string name, IReadOnlyList<(string Name, object? Value)>? parameters = null, CancellationToken cancellationToken = default) =>
         RunFileAsync(name, parameters, useReadReplica: !forceWrite, command => SqlCommandExecutor.ReadScalarAsync<T>(command, cancellationToken), cancellationToken);

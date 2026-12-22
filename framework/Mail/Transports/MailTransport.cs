@@ -13,13 +13,18 @@ public abstract class MailTransport : IMailTransport
     public async Task SendAsync(Email email, CancellationToken cancellationToken) =>
         _ = await TrySendAsync(email, cancellationToken).ConfigureAwait(false);
 
-    internal async Task<bool> TrySendAsync(Email email, CancellationToken cancellationToken)
+    internal Task<bool> TrySendAsync(Email email, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(email);
         if (Globals is not null)
             email = Globals.Apply(email);
         MailValidator.Validate(email);
         cancellationToken.ThrowIfCancellationRequested();
+        return MailTelemetry.DeliverAsync(GetType().Name, email, () => ExecuteSendAsync(email, cancellationToken));
+    }
+
+    private async Task<bool> ExecuteSendAsync(Email email, CancellationToken cancellationToken)
+    {
         if (Scopes is null)
         {
             await DeliverAsync(email, null, cancellationToken).ConfigureAwait(false);

@@ -1,6 +1,7 @@
 using Larasharp.Framework.Queue.Attributes;
 using Larasharp.Framework.Queue.Locks;
 using Larasharp.Framework.Queue.Workers;
+using System.Diagnostics;
 
 namespace Larasharp.Framework.Queue;
 
@@ -17,6 +18,7 @@ internal static class JobPackager
         var id = Guid.CreateVersion7(now);
         var name = JobRegistry.NameOf(job.GetType());
         _ = runtime.Registry.Resolve(name);
+        var current = Activity.Current;
         return new JobPayload
         {
             Id = id,
@@ -32,6 +34,8 @@ internal static class JobPackager
             Unique = job.UniqueId is { } unique ? new JobLock($"unique:{name}:{unique}", id.ToString(), settings.UniqueFor) : null,
             UniqueUntilProcessing = job.UniqueUntilProcessing,
             CreatedAt = now,
+            TraceParent = current?.Id,
+            TraceState = current?.TraceStateString,
         };
     }
 

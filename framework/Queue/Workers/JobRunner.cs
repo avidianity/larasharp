@@ -1,4 +1,5 @@
 using Larasharp.Framework.Queue.Contracts;
+using System.Diagnostics;
 
 namespace Larasharp.Framework.Queue.Workers;
 
@@ -44,6 +45,7 @@ internal sealed class JobRunner
         JobPayload payload, QueueConnection connection, Action? onFailureHandled, CancellationToken cancellationToken)
     {
         var attempt = payload with { Attempts = 1 };
+        using var activity = QueueTelemetry.StartProcess(connection.Name, attempt);
         var job = Resolve(attempt);
         var context = new JobContext(attempt, connection.Name, Runtime, cancellationToken, canRelease: false, isFinalAttempt: true);
         await completion.ReleaseEarlyUniqueAsync(attempt, connection.Name).ConfigureAwait(false);
@@ -59,6 +61,7 @@ internal sealed class JobRunner
         }
         catch (Exception exception)
         {
+            QueueTelemetry.MarkError(activity, exception);
             onFailureHandled?.Invoke();
             var elapsed = Runtime.Time.GetElapsedTime(started);
             await completion.NotifyExceptionAsync(connection.Name, attempt, exception, cancellationToken).ConfigureAwait(false);
@@ -97,8 +100,13 @@ internal sealed class JobRunner
         ReservedJob reserved, QueueConnection connection, WorkerOptions options, CancellationToken cancellationToken)
     {
         var payload = reserved.Payload;
+        using var activity = QueueTelemetry.StartProcess(connection.Name, payload);
         if (Exhausted(payload, options, payload.Attempts - 1))
-            return await FailAsync(reserved, connection, null, Exceeded(payload), TimeSpan.Zero, cancellationToken).ConfigureAwait(false);
+        {
+            var exceeded = Exceeded(payload);
+            QueueTelemetry.MarkError(activity, exceeded);
+            return await FailAsync(reserved, connection, null, exceeded, TimeSpan.Zero, cancellationToken).ConfigureAwait(false);
+        }
         Job job;
         try
         {
@@ -106,13 +114,14 @@ internal sealed class JobRunner
         }
         catch (Exception exception) when (JobCompletion.IsResolutionFailure(exception))
         {
+            QueueTelemetry.MarkError(activity, exception);
             return await FailAsync(reserved, connection, null, exception, TimeSpan.Zero, cancellationToken).ConfigureAwait(false);
         }
-        return await AttemptAsync(reserved, connection, job, options, cancellationToken).ConfigureAwait(false);
+        return await AttemptAsync(reserved, connection, job, options, activity, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<JobOutcome> AttemptAsync(
-        ReservedJob reserved, QueueConnection connection, Job job, WorkerOptions options, CancellationToken cancellationToken)
+        ReservedJob reserved, QueueConnection connection, Job job, WorkerOptions options, Activity? activity, CancellationToken cancellationToken)
     {
         var payload = reserved.Payload;
         await completion.ReleaseEarlyUniqueAsync(payload, connection.Name).ConfigureAwait(false);
@@ -147,17 +156,21 @@ internal sealed class JobRunner
                     JobCompletion.ObserveFault(attempt);
                 }
                 var failedInstance = stillRunning ? TryResolve(payload) : job;
+                QueueTelemetry.MarkError(activity, new TimeoutException($"{payload.Job} has timed out."));
                 return await TimedOutAsync(
                     reserved, connection, failedInstance, options, Runtime.Time.GetElapsedTime(started), cancellationToken)
                     .ConfigureAwait(false);
             }
             catch (Exception exception) when (attempt.IsCompleted)
             {
+                QueueTelemetry.MarkError(activity, exception);
                 var elapsed = Runtime.Time.GetElapsedTime(started);
                 await completion.NotifyExceptionAsync(connection.Name, payload, exception, cancellationToken).ConfigureAwait(false);
                 return await RetryOrFailAsync(reserved, connection, job, options, exception, elapsed, cancellationToken)
                     .ConfigureAwait(false);
             }
+            if (context.FailedWith is { } explicitFailure)
+                QueueTelemetry.MarkError(activity, explicitFailure);
             return await SettleAsync(reserved, connection, job, context, Runtime.Time.GetElapsedTime(started), cancellationToken)
                 .ConfigureAwait(false);
         }

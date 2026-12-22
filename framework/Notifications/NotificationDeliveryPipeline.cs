@@ -27,7 +27,7 @@ internal static class NotificationDeliveryPipeline
         return [.. channels];
     }
 
-    public static async Task DeliverAsync(
+    public static Task DeliverAsync(
         JobRuntime runtime,
         IServiceProvider? services,
         Recipient recipient,
@@ -36,18 +36,32 @@ internal static class NotificationDeliveryPipeline
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        return NotificationTelemetry.DispatchAsync(
+            notification.GetType().Name,
+            channel,
+            () => DeliverChannelAsync(runtime, services, recipient, notification, channel, cancellationToken));
+    }
+
+    private static async Task<bool> DeliverChannelAsync(
+        JobRuntime runtime,
+        IServiceProvider? services,
+        Recipient recipient,
+        Notification notification,
+        string channel,
+        CancellationToken cancellationToken)
+    {
         if (!await notification.ShouldSendAsync(recipient, channel, cancellationToken).ConfigureAwait(false))
-            return;
+            return false;
         var eligibility = services?.GetService<INotificationEligibility>();
         if (eligibility is not null && !await eligibility.ShouldSendAsync(recipient, notification, channel, cancellationToken).ConfigureAwait(false))
-            return;
+            return false;
         var events = services?.GetService<IEventDispatcher>();
         if (events is not null)
         {
             var sending = new NotificationSending(recipient, notification, channel);
             await events.DispatchAsync(sending, cancellationToken).ConfigureAwait(false);
             if (sending.Cancelled)
-                return;
+                return false;
         }
         var format = new NotificationFormat(TimeZoneInfo.FindSystemTimeZoneById(recipient.TimeZone));
         var transport = services?.GetService<INotificationTransport>()
@@ -55,9 +69,10 @@ internal static class NotificationDeliveryPipeline
         var renderer = ResolveChannel(services ?? runtime.Services, channel);
         var delivery = renderer.Render(notification, recipient, format);
         if (!await NotificationTransports.TrySendAsync(transport, delivery, cancellationToken).ConfigureAwait(false))
-            return;
+            return false;
         if (events is not null)
             await events.DispatchAsync(new NotificationSent(recipient, notification, channel, delivery), cancellationToken).ConfigureAwait(false);
+        return true;
     }
 
     private static INotificationChannel ResolveChannel(IServiceProvider? services, string channel)

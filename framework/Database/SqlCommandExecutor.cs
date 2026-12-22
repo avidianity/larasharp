@@ -59,11 +59,15 @@ internal static class SqlCommandExecutor
         }
     }
 
-    internal static async Task<T?> ReadScalarAsync<T>(DbCommand command, CancellationToken cancellationToken)
-    {
-        var value = await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
-        return value is null or DBNull ? default : (T)value;
-    }
+    internal static Task<int> ExecuteNonQueryAsync(DbCommand command, CancellationToken cancellationToken) =>
+        DatabaseTelemetry.RunAsync("nonquery", command.Parameters.Count, () => command.ExecuteNonQueryAsync(cancellationToken));
+
+    internal static Task<T?> ReadScalarAsync<T>(DbCommand command, CancellationToken cancellationToken) =>
+        DatabaseTelemetry.RunAsync("scalar", command.Parameters.Count, async () =>
+        {
+            var value = await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
+            return value is null or DBNull ? default : (T)value;
+        });
 
     internal static async Task<IReadOnlyList<T>> ReadRowsAsync<T>(DbDataReader reader, Func<DbDataReader, T> map, CancellationToken cancellationToken)
     {
@@ -103,15 +107,16 @@ internal static class SqlCommandExecutor
         return value;
     }
 
-    internal static async Task<T> ExecuteReaderAsync<T>(
+    internal static Task<T> ExecuteReaderAsync<T>(
         DbCommand command,
         Func<DbDataReader, Task<T>> read,
-        CancellationToken cancellationToken)
-    {
-        var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
-        await using (reader.ConfigureAwait(false))
-            return await read(reader).ConfigureAwait(false);
-    }
+        CancellationToken cancellationToken) =>
+        DatabaseTelemetry.RunAsync("reader", command.Parameters.Count, async () =>
+        {
+            var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            await using (reader.ConfigureAwait(false))
+                return await read(reader).ConfigureAwait(false);
+        });
 
     [SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities",
         Justification = "Batch SQL statements are rendered from parameterized SqlQuery instances.")]
@@ -138,24 +143,28 @@ internal static class SqlCommandExecutor
         return batch;
     }
 
-    internal static async Task<int[]> ExecuteBatchAsync(
+    internal static Task<int[]> ExecuteBatchAsync(
         IDatabaseDriver driver,
         DbConnection connection,
         DbTransaction? transaction,
         (string Sql, IReadOnlyList<object?> Parameters)[] rendered,
         CancellationToken cancellationToken)
     {
-        var results = new int[rendered.Length];
-        if (!connection.CanCreateBatch)
-            return await ExecuteSequentialAsync(driver, connection, transaction, rendered, results, cancellationToken).ConfigureAwait(false);
-        using var batch = CreateBatch(driver, connection, transaction, rendered);
-        await batch.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-        for (var i = 0; i < rendered.Length; i++)
-            results[i] = batch.BatchCommands[i].RecordsAffected;
-        return results;
+        var parameterCount = rendered.Sum(item => item.Parameters.Count);
+        return DatabaseTelemetry.RunAsync("batch", parameterCount, async () =>
+        {
+            var results = new int[rendered.Length];
+            if (!connection.CanCreateBatch)
+                return await ExecuteSequentialAsync(driver, connection, transaction, rendered, results, cancellationToken).ConfigureAwait(false);
+            using var batch = CreateBatch(driver, connection, transaction, rendered);
+            await batch.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            for (var i = 0; i < rendered.Length; i++)
+                results[i] = batch.BatchCommands[i].RecordsAffected;
+            return results;
+        }, rendered.Length);
     }
 
-    internal static async Task<T> QueryBatchAsync<T>(
+    internal static Task<T> QueryBatchAsync<T>(
         IDatabaseDriver driver,
         DbConnection connection,
         DbTransaction? transaction,
@@ -163,10 +172,14 @@ internal static class SqlCommandExecutor
         Func<SqlGridReader, CancellationToken, Task<T>> read,
         CancellationToken cancellationToken)
     {
-        using var batch = CreateBatch(driver, connection, transaction, rendered);
-        var reader = await batch.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
-        await using (reader.ConfigureAwait(false))
-            return await read(new SqlGridReader(reader), cancellationToken).ConfigureAwait(false);
+        var parameterCount = rendered.Sum(item => item.Parameters.Count);
+        return DatabaseTelemetry.RunAsync("batch.query", parameterCount, async () =>
+        {
+            using var batch = CreateBatch(driver, connection, transaction, rendered);
+            var reader = await batch.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            await using (reader.ConfigureAwait(false))
+                return await read(new SqlGridReader(reader), cancellationToken).ConfigureAwait(false);
+        }, rendered.Length);
     }
 
     private static async Task<int[]> ExecuteSequentialAsync(
@@ -197,6 +210,7 @@ internal static class SqlCommandExecutor
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         var started = Stopwatch.GetTimestamp();
+        using var activity = DatabaseTelemetry.StartCommand("stream", parameterCount);
         Exception? failure = null;
         DbConnection? owned = null;
         DbCommand? command = null;
@@ -216,6 +230,7 @@ internal static class SqlCommandExecutor
             command?.Dispose();
             if (owned is not null)
                 await owned.DisposeAsync().ConfigureAwait(false);
+            DatabaseTelemetry.FinishCommand(activity, "stream", Stopwatch.GetElapsedTime(started), failure);
             notify(sql, parameterCount, started, failure);
         }
     }

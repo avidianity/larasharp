@@ -180,19 +180,22 @@ public sealed class CommandRegistry
         return CommandExitCodes.Success;
     }
 
-    private async Task<int> ExecuteCommandAsync(
+    private Task<int> ExecuteCommandAsync(
         Command command, string[] tokens, TextWriter output, TextWriter error, TextReader? input, CancellationToken cancellationToken)
     {
         var parsed = command.Parse(tokens);
         var consoleOutput = new ConsoleOutput(output, error);
         var consoleInput = new ConsoleInput(input ?? TextReader.Null, output, interactive: input is not null);
         var context = new ConsoleContext(parsed, consoleOutput, consoleInput, services: null, cancellationToken);
-        if (events is not null)
-            await events.DispatchAsync(new CommandStarting(command.Name, tokens), cancellationToken).ConfigureAwait(false);
-        var exitCode = await command.Handle(context).ConfigureAwait(false);
-        if (events is not null)
-            await events.DispatchAsync(new CommandFinished(command.Name, tokens, exitCode), cancellationToken).ConfigureAwait(false);
-        return exitCode;
+        return ConsoleTelemetry.ExecuteAsync(command.Name, async () =>
+        {
+            if (events is not null)
+                await events.DispatchAsync(new CommandStarting(command.Name, tokens), cancellationToken).ConfigureAwait(false);
+            var exitCode = await command.Handle(context).ConfigureAwait(false);
+            if (events is not null)
+                await events.DispatchAsync(new CommandFinished(command.Name, tokens, exitCode), cancellationToken).ConfigureAwait(false);
+            return exitCode;
+        });
     }
 
     private static bool HasHelp(Command command, IEnumerable<string> tokens)

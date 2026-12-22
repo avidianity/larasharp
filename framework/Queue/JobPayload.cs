@@ -66,4 +66,10 @@ public sealed record JobPayload
 
     /// <summary>Gets the dispatch time.</summary>
     public DateTimeOffset CreatedAt { get; init; }
+
+    /// <summary>Gets the W3C traceparent captured when the job was dispatched.</summary>
+    public string? TraceParent { get; init; }
+
+    /// <summary>Gets the W3C tracestate captured when the job was dispatched.</summary>
+    public string? TraceState { get; init; }
 }

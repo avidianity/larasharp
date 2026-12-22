@@ -222,6 +222,62 @@ public sealed class ExportTests
         Assert.True(disabled.ForceFlush());
     }
 
+    [Fact]
+    public async Task ExportsBuiltInNativeSourcesAndMeters()
+    {
+        var packets = new ConcurrentQueue<byte[]>();
+        var logs = new ConcurrentQueue<byte[]>();
+        var traces = new ConcurrentQueue<byte[]>();
+        await using var collector = BuildCollector(packets, logs, traces);
+        await collector.StartAsync(TestApi.Cancellation);
+
+        using var telemetry = new TelemetryProvider(
+            new TelemetryOptions(true, new Uri(collector.Urls.Single())),
+            "native-probe",
+            "testing",
+            "1.0.0");
+
+        (string Source, string Operation)[] traceChecks =
+        [
+            ("Npgsql", "npgsql.query"),
+            ("Azure.Storage.Blobs", "azure.blob.upload"),
+        ];
+        foreach (var (sourceName, operation) in traceChecks)
+        {
+            using var source = new ActivitySource(sourceName);
+            using var span = source.StartActivity(operation);
+            span?.SetTag("probe.source", sourceName);
+        }
+
+        (string MeterName, string Metric)[] metricChecks =
+        [
+            ("Npgsql", "db.client.connections.usage"),
+            ("Microsoft.Extensions.Caching.Memory", "cache.memory.requests"),
+            ("Microsoft.AspNetCore.Server.Kestrel", "kestrel.active_connections"),
+            ("Microsoft.AspNetCore.Diagnostics", "aspnetcore.diagnostics.exceptions"),
+            ("Microsoft.AspNetCore.RateLimiting", "aspnetcore.rate_limiting.requests"),
+            ("System.Runtime", "dotnet.gc.collections"),
+        ];
+        foreach (var (meterName, metric) in metricChecks)
+        {
+            using var meter = new Meter(meterName);
+            meter.CreateCounter<long>(metric).Add(1);
+        }
+
+        Assert.True(telemetry.ForceFlush());
+
+        foreach (var (_, operation) in traceChecks)
+        {
+            var expected = System.Text.Encoding.UTF8.GetBytes(operation);
+            Assert.Contains(traces, packet => packet.AsSpan().IndexOf(expected) >= 0);
+        }
+        foreach (var (_, metric) in metricChecks)
+        {
+            var expected = System.Text.Encoding.UTF8.GetBytes(metric);
+            Assert.Contains(packets, packet => packet.AsSpan().IndexOf(expected) >= 0);
+        }
+    }
+
     private static WebApplication BuildCollector(
         ConcurrentQueue<byte[]> packets,
         ConcurrentQueue<byte[]> logs,

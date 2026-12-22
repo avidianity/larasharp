@@ -136,16 +136,26 @@ public sealed class EventDispatcher : IEventDispatcher
 
     private async Task DeliverAllAsync(ListenerEntry[] entries, Type concrete, object value, CancellationToken cancellationToken)
     {
-        foreach (var entry in entries)
+        var eventName = concrete.Name;
+        using var activity = EventTelemetry.StartDispatch(eventName, entries.Length);
+        try
         {
+            foreach (var entry in entries)
+            {
+                if (value is IStoppableEvent { IsPropagationStopped: true })
+                    return;
+                cancellationToken.ThrowIfCancellationRequested();
+                await DeliverAsync(entry, value, cancellationToken).ConfigureAwait(false);
+            }
             if (value is IStoppableEvent { IsPropagationStopped: true })
                 return;
-            cancellationToken.ThrowIfCancellationRequested();
-            await DeliverAsync(entry, value, cancellationToken).ConfigureAwait(false);
+            await runtimeListeners.DeliverAsync(concrete, value, cancellationToken).ConfigureAwait(false);
         }
-        if (value is IStoppableEvent { IsPropagationStopped: true })
-            return;
-        await runtimeListeners.DeliverAsync(concrete, value, cancellationToken).ConfigureAwait(false);
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            EventTelemetry.ListenerFailed(activity, eventName, error);
+            throw;
+        }
     }
 
     private Task DeliverAsync(ListenerEntry entry, object value, CancellationToken cancellationToken)

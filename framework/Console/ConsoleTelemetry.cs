@@ -1,0 +1,46 @@
+using System.Diagnostics;
+using System.Diagnostics.Metrics;
+
+namespace Larasharp.Framework.Console;
+
+internal static class ConsoleTelemetry
+{
+    private static readonly ActivitySource TraceSource = new("Larasharp.Console");
+    private static readonly Meter Metrics = new("Larasharp.Console");
+
+    public static async Task<int> ExecuteAsync(string commandName, Func<Task<int>> run)
+    {
+        var started = Stopwatch.GetTimestamp();
+        using var activity = TraceSource.StartActivity($"console.command {commandName}", ActivityKind.Internal);
+        activity?.SetTag("console.command", commandName);
+        var tags = new TagList { { "console.command", commandName } };
+        try
+        {
+            var exitCode = await run().ConfigureAwait(false);
+            activity?.SetTag("console.exit_code", exitCode);
+            RecordCompletion(tags, started, exitCode != CommandExitCodes.Success);
+            if (exitCode != CommandExitCodes.Success)
+                activity?.SetStatus(ActivityStatusCode.Error, $"Command exited with code {exitCode}.");
+            return exitCode;
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            RecordCompletion(tags, started, failed: true);
+            activity?.SetStatus(ActivityStatusCode.Error, error.Message);
+            activity?.SetTag("error.type", error.GetType().FullName);
+            throw;
+        }
+    }
+
+    private static void RecordCompletion(TagList tags, long started, bool failed)
+    {
+        Executed.Add(1, tags);
+        if (failed)
+            Failed.Add(1, tags);
+        Duration.Record(Stopwatch.GetElapsedTime(started).TotalMilliseconds, tags);
+    }
+
+    private static readonly Counter<long> Executed = Metrics.CreateCounter<long>("console.commands.executed", "{command}");
+    private static readonly Counter<long> Failed = Metrics.CreateCounter<long>("console.commands.failed", "{command}");
+    private static readonly Histogram<double> Duration = Metrics.CreateHistogram<double>("console.command.duration", "ms", "Console command duration.");
+}

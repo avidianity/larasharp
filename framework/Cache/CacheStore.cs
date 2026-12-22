@@ -230,8 +230,19 @@ public sealed class CacheStore
         var now = clock();
         var start = now.ToUnixTimeMilliseconds();
         var end = (now + ttl.GetValueOrDefault()).ToUnixTimeMilliseconds();
-        return await backend.ExecuteAsync(new CacheOperation((locks ? "locks:" : "data:") + scope, key, verb, value, start, end))
-            .ConfigureAwait(false);
+        using var activity = CacheTelemetry.Start(verb, scope, locks);
+        try
+        {
+            var result = await backend.ExecuteAsync(new CacheOperation((locks ? "locks:" : "data:") + scope, key, verb, value, start, end))
+                .ConfigureAwait(false);
+            CacheTelemetry.RecordResult(activity, verb, scope, result is not null);
+            return result;
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            CacheTelemetry.RecordError(activity, error);
+            throw;
+        }
     }
 
     private static T? Deserialize<T>(string? raw, JsonSerializerOptions? options) =>

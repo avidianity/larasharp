@@ -151,7 +151,13 @@ public sealed class TelemetryProvider : IDisposable
     {
         var builder = Sdk.CreateTracerProviderBuilder()
             .SetResourceBuilder(resource)
-            .AddSource("Larasharp", "Larasharp.*", "Microsoft.AspNetCore", "System.Net.Http");
+            .AddSource(
+                "Larasharp",
+                "Larasharp.*",
+                "Microsoft.AspNetCore",
+                "System.Net.Http",
+                "Npgsql",
+                "Azure.*");
         if (settings is not null)
         {
             foreach (var source in settings.Sources)
@@ -167,7 +173,18 @@ public sealed class TelemetryProvider : IDisposable
     {
         var builder = Sdk.CreateMeterProviderBuilder()
             .SetResourceBuilder(resource)
-            .AddMeter("Larasharp", "Larasharp.*", "Microsoft.AspNetCore.Hosting", "Microsoft.AspNetCore.Routing", "System.Net.Http");
+            .AddMeter(
+                "Larasharp",
+                "Larasharp.*",
+                "Microsoft.AspNetCore.Hosting",
+                "Microsoft.AspNetCore.Routing",
+                "Microsoft.AspNetCore.Server.Kestrel",
+                "Microsoft.AspNetCore.Diagnostics",
+                "Microsoft.AspNetCore.RateLimiting",
+                "Microsoft.Extensions.Caching.Memory",
+                "System.Net.Http",
+                "System.Runtime",
+                "Npgsql");
         if (settings is not null)
         {
             foreach (var meter in settings.Meters)

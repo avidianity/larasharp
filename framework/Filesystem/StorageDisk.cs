@@ -38,12 +38,16 @@ public sealed class StorageDisk
 
     public static string GeneratePath(string directory) => Validate(Validate(directory) + "/" + Guid.NewGuid().ToString("N"));
 
-    public async Task PutAsync(string path, Stream content, Visibility visibility = Visibility.Private,
+    public Task PutAsync(string path, Stream content, Visibility visibility = Visibility.Private,
         CancellationToken cancellationToken = default)
     {
         Validate(path);
-        await DriverLifecycle.InitializeAsync(backend, cancellationToken).ConfigureAwait(false);
-        await backend.PutAsync(path, content, visibility, cancellationToken).ConfigureAwait(false);
+        return FilesystemTelemetry.RunAsync("put", backend.GetType().Name, async () =>
+        {
+            await DriverLifecycle.InitializeAsync(backend, cancellationToken).ConfigureAwait(false);
+            await backend.PutAsync(path, content, visibility, cancellationToken).ConfigureAwait(false);
+            return true;
+        });
     }
 
     public Task<Stream?> GetAsync(string path, CancellationToken cancellationToken = default) =>
@@ -87,18 +91,24 @@ public sealed class StorageDisk
         await CopyAsync(source, destination, cancellationToken).ConfigureAwait(false)
         && await DeleteAsync(source, cancellationToken).ConfigureAwait(false);
 
-    public async Task<bool> ExistsAsync(string path, CancellationToken cancellationToken = default)
+    public Task<bool> ExistsAsync(string path, CancellationToken cancellationToken = default)
     {
         Validate(path);
-        await DriverLifecycle.InitializeAsync(backend, cancellationToken).ConfigureAwait(false);
-        return await backend.ExistsAsync(path, cancellationToken).ConfigureAwait(false);
+        return FilesystemTelemetry.RunAsync("exists", backend.GetType().Name, async () =>
+        {
+            await DriverLifecycle.InitializeAsync(backend, cancellationToken).ConfigureAwait(false);
+            return await backend.ExistsAsync(path, cancellationToken).ConfigureAwait(false);
+        });
     }
 
-    public async Task<bool> DeleteAsync(string path, CancellationToken cancellationToken = default)
+    public Task<bool> DeleteAsync(string path, CancellationToken cancellationToken = default)
     {
         Validate(path);
-        await DriverLifecycle.InitializeAsync(backend, cancellationToken).ConfigureAwait(false);
-        return await backend.DeleteAsync(path, cancellationToken).ConfigureAwait(false);
+        return FilesystemTelemetry.RunAsync("delete", backend.GetType().Name, async () =>
+        {
+            await DriverLifecycle.InitializeAsync(backend, cancellationToken).ConfigureAwait(false);
+            return await backend.DeleteAsync(path, cancellationToken).ConfigureAwait(false);
+        });
     }
 
     public Uri Url(string path) => new(origin, Validate(path));
@@ -126,11 +136,12 @@ public sealed class StorageDisk
             : ReadAsync(path, url.Query.Length == 0, cancellationToken);
     }
 
-    private async Task<Stream?> ReadAsync(string path, bool publicOnly, CancellationToken token)
-    {
-        await DriverLifecycle.InitializeAsync(backend, token).ConfigureAwait(false);
-        return await backend.GetAsync(path, publicOnly, token).ConfigureAwait(false);
-    }
+    private Task<Stream?> ReadAsync(string path, bool publicOnly, CancellationToken token) =>
+        FilesystemTelemetry.RunAsync("get", backend.GetType().Name, async () =>
+        {
+            await DriverLifecycle.InitializeAsync(backend, token).ConfigureAwait(false);
+            return await backend.GetAsync(path, publicOnly, token).ConfigureAwait(false);
+        });
 
     private bool ValidSignature(Uri url)
     {

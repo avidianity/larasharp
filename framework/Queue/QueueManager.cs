@@ -250,6 +250,8 @@ public sealed class QueueManager
         if (IsNullDriver(connection.Driver))
         {
             await UnlockAllAsync(CancellationToken.None, payload.Overlap).ConfigureAwait(false);
+            using var nullSpan = QueueTelemetry.StartPublish(connection.Name, payload);
+            payload = QueueTelemetry.WithTraceContext(payload, nullSpan);
             await connection.Driver.PushAsync(payload, availableAt, cancellationToken).ConfigureAwait(false);
             await RecordQueuedAsync(connection.Name, payload, availableAt, cancellationToken).ConfigureAwait(false);
             return true;
@@ -259,18 +261,26 @@ public sealed class QueueManager
             return false;
         if (connection.Driver is SyncQueueDriver)
         {
-            await RecordQueuedAsync(connection.Name, payload, availableAt, cancellationToken).ConfigureAwait(false);
+            using (var syncSpan = QueueTelemetry.StartPublish(connection.Name, payload))
+            {
+                payload = QueueTelemetry.WithTraceContext(payload, syncSpan);
+                await RecordQueuedAsync(connection.Name, payload, availableAt, cancellationToken).ConfigureAwait(false);
+            }
             await RunSyncChainAsync(payload, connection, cancellationToken).ConfigureAwait(false);
             return true;
         }
+        using var publishSpan = QueueTelemetry.StartPublish(connection.Name, payload);
+        payload = QueueTelemetry.WithTraceContext(payload, publishSpan);
         try
         {
             await connection.Driver.PushAsync(payload, availableAt, cancellationToken).ConfigureAwait(false);
             await RecordQueuedAsync(connection.Name, payload, availableAt, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception error) when (!LockRollsBack(connection, error))
+        catch (Exception error)
         {
-            await UnlockAllAsync(CancellationToken.None, payload.Unique, payload.Overlap).ConfigureAwait(false);
+            QueueTelemetry.MarkError(publishSpan, error);
+            if (!LockRollsBack(connection, error))
+                await UnlockAllAsync(CancellationToken.None, payload.Unique, payload.Overlap).ConfigureAwait(false);
             throw;
         }
         return true;

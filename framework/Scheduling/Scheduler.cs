@@ -140,6 +140,7 @@ public sealed class Scheduler(Schedule schedule, QueueManager queue)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var started = queue.Runtime.Time.GetTimestamp();
+            using var activity = SchedulingTelemetry.StartTask(job.Name, job.DisplayExpression, tick);
             ScheduleRun run;
             try
             {
@@ -152,6 +153,7 @@ public sealed class Scheduler(Schedule schedule, QueueManager queue)
             catch (Exception exception) when (exception is not OutOfMemoryException)
             {
                 var elapsed = queue.Runtime.Time.GetElapsedTime(started);
+                SchedulingTelemetry.Failed(activity, job.Name, elapsed, exception);
                 await job.RunOnFailureAsync(queue.Runtime.Services, exception, queue.Runtime.Logger, tick, cancellationToken).ConfigureAwait(false);
                 await job.RunAfterAsync(queue.Runtime.Services, queue.Runtime.Logger, tick, cancellationToken).ConfigureAwait(false);
                 await ScheduleObservability.NotifyFailedAsync(queue, job, tick, elapsed, exception, cancellationToken).ConfigureAwait(false);
@@ -163,10 +165,12 @@ public sealed class Scheduler(Schedule schedule, QueueManager queue)
             }
             if (run.Dispatched)
             {
+                SchedulingTelemetry.Executed(job.Name, queue.Runtime.Time.GetElapsedTime(started));
                 JobsLog.Scheduled(queue.Runtime.Logger, run.Name, tick);
             }
             else
             {
+                SchedulingTelemetry.Skipped(activity, job.Name, run.Reason);
                 await ScheduleObservability.NotifySkippedAsync(queue, job, tick, run.Reason, cancellationToken).ConfigureAwait(false);
                 JobsLog.Skipped(queue.Runtime.Logger, run.Name, tick, run.Reason);
             }

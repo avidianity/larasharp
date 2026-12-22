@@ -90,21 +90,22 @@ public sealed class ConsoleCommandRunner : IScheduledCommandRunner
         }
     }
 
-    private static async Task<int> ExecutePreparedAsync(
+    private static Task<int> ExecutePreparedAsync(
         ICommand instance,
         Command definition,
         IReadOnlyList<string> rawArguments,
         ConsoleContext context,
-        CancellationToken cancellationToken)
-    {
-        var events = context.Services?.GetService(typeof(IEventDispatcher)) as IEventDispatcher;
-        if (events is not null)
-            await events.DispatchAsync(new CommandStarting(definition.Name, rawArguments), cancellationToken).ConfigureAwait(false);
-        var exitCode = await CommandIsolation.ExecuteAsync(instance, definition, context, fallbackAtomics: null, cancellationToken).ConfigureAwait(false);
-        if (events is not null)
-            await events.DispatchAsync(new CommandFinished(definition.Name, rawArguments, exitCode), cancellationToken).ConfigureAwait(false);
-        return exitCode;
-    }
+        CancellationToken cancellationToken) =>
+        ConsoleTelemetry.ExecuteAsync(definition.Name, async () =>
+        {
+            var events = context.Services?.GetService(typeof(IEventDispatcher)) as IEventDispatcher;
+            if (events is not null)
+                await events.DispatchAsync(new CommandStarting(definition.Name, rawArguments), cancellationToken).ConfigureAwait(false);
+            var exitCode = await CommandIsolation.ExecuteAsync(instance, definition, context, fallbackAtomics: null, cancellationToken).ConfigureAwait(false);
+            if (events is not null)
+                await events.DispatchAsync(new CommandFinished(definition.Name, rawArguments, exitCode), cancellationToken).ConfigureAwait(false);
+            return exitCode;
+        });
 
     private void RegisterType(Type type, string paramName)
     {

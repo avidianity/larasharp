@@ -2,6 +2,7 @@
 
 `Larasharp.Telemetry` manages the OpenTelemetry SDK pipeline for traces, metrics, and lazy OTLP log exporting.
 `Larasharp.Logging` stays decoupled from OpenTelemetry SDK packages and accepts any `ILogger` through `OpenTelemetryLogDriver`.
+Every framework subsystem emits spans and metrics using only the built-in .NET `System.Diagnostics.ActivitySource` and `System.Diagnostics.Metrics.Meter` APIs without adding OpenTelemetry package dependencies.
 
 ## Configuration
 
@@ -13,10 +14,32 @@ When `OTEL_ENABLED=false`, traces and metrics are disabled and the OTLP log expo
 
 When enabled, `TelemetryProvider` subscribes to these sources and meters automatically:
 
-- Traces: `Larasharp`, `Larasharp.*`, `Microsoft.AspNetCore`, and `System.Net.Http`.
-- Metrics: `Larasharp`, `Larasharp.*` (including `Larasharp.Http` and `Larasharp.Queue`), `Microsoft.AspNetCore.Hosting`, `Microsoft.AspNetCore.Routing`, and `System.Net.Http`.
+- Traces: `Larasharp`, `Larasharp.*`, `Microsoft.AspNetCore`, `System.Net.Http`, `Npgsql`, and `Azure.*`.
+- Metrics: `Larasharp`, `Larasharp.*`, `Microsoft.AspNetCore.Hosting`, `Microsoft.AspNetCore.Routing`, `Microsoft.AspNetCore.Server.Kestrel`, `Microsoft.AspNetCore.Diagnostics`, `Microsoft.AspNetCore.RateLimiting`, `Microsoft.Extensions.Caching.Memory`, `System.Net.Http`, `System.Runtime`, and `Npgsql`.
 
 Exported signals attach `service.name` from `APP_NAME`, `deployment.environment.name` from `APP_ENV`, and `service.version`.
+
+## Framework instrumentation
+
+Each core subsystem emits spans and metrics under its `Larasharp.*` namespace:
+
+- `Larasharp.Http`: HTTP denial counter `http.server.denials`.
+- `Larasharp.Queue`: Producer and consumer spans (`queue.publish`, `queue.process`), plus `queue.jobs.queued`, `queue.jobs.processed`, `queue.jobs.failed`, `queue.jobs.released`, and `queue.job.duration`.
+- `Larasharp.Cache`: Client spans (`cache.*`) around `CacheStore` operations, plus `cache.hits`, `cache.misses`, `cache.writes`, and `cache.deletes`.
+- `Larasharp.Database`: Client spans (`db.*`) around `SqlCommandExecutor` operations (recording parameter counts only and never parameter values), plus `db.client.queries` and `db.client.operation.duration`.
+- `Larasharp.Scheduling`: Internal spans (`schedule.task`) per scheduled run, plus `scheduling.tasks.executed`, `scheduling.tasks.failed`, `scheduling.tasks.skipped`, and `scheduling.task.duration`.
+- `Larasharp.Mail`: Client spans (`mail.send`) around mail delivery, plus `mail.sent`, `mail.failed`, and `mail.duration`.
+- `Larasharp.Notifications`: Internal spans (`notification.send`) around channel dispatch, plus `notifications.sent` and `notifications.failed`.
+- `Larasharp.Events`: Internal spans (`event.dispatch`) around event delivery, plus `events.dispatched` and `events.listener.failed`.
+- `Larasharp.Filesystem`: Client spans (`filesystem.*`) around `StorageDisk` operations, plus `filesystem.operations` and `filesystem.errors`.
+- `Larasharp.Redis`: Client spans (`redis <COMMAND>`) around `RedisConnection` commands, plus `redis.commands`, `redis.errors`, and `redis.duration`.
+- `Larasharp.Console`: Internal spans (`console.command`) around `ConsoleCommandRunner` and `CommandRegistry` executions, plus `console.commands.executed`, `console.commands.failed`, and `console.command.duration`.
+
+## Queue trace propagation
+
+`JobPayload` carries optional W3C `TraceParent` and `TraceState` properties that serialize only when present for backward compatibility with older payloads.
+When a job is packaged and pushed onto a connection, `QueueManager` starts a `Producer` span on `Larasharp.Queue` and records the active W3C trace context on the payload.
+When a worker or sync driver runs the job, `JobRunner` parses `TraceParent` and `TraceState` with `ActivityContext.TryParse` and starts a `Consumer` span parented to the dispatch context so distributed traces stay linked across asynchronous queue boundaries.
 
 ## Customizing telemetry
 
