@@ -1,31 +1,52 @@
 # Command line
 
 Run `dotnet run --project app -- list` from the solution root.
-Use `dotnet run --project app -- help make:controller` to show a command signature.
+Pass a namespace to filter commands, such as `list make`, or pass `--json` to emit machine-readable output.
+Use `dotnet run --project app -- help make:controller` to show a command signature, aliases, arguments, and options.
 
 ## Commands
 
-Implement `ICommand` in a concrete host class and inject dependencies through its public constructor.
+Implement `ICommand` or subclass `ConsoleCommand` in a concrete host class and inject dependencies through its public constructor.
 The host discovers commands on startup.
 Use `CommandSignature` for discovery so listing commands never constructs their dependencies.
 The console host resolves the selected command in its own service scope.
 
 ```csharp
-[CommandSignature("app:inspect {item} {path?} {--verbose} {--tag=*} {--limit=10}", "Inspect an item")]
+[CommandSignature(
+    "app:inspect {item : Item key} {path? : Optional output path} {--v|verbose : Verbose output} {--tag=* : Filter tags} {--limit=10 : Max items}",
+    "Inspect an item",
+    Aliases = ["inspect"],
+    Hidden = false)]
 ```
 
-Implement `HandleAsync(Arguments arguments, TextWriter output, CancellationToken cancellationToken)`.
+Subclass `ConsoleCommand` and override `ExecuteAsync(ConsoleContext context)` to return explicit exit codes (`CommandExitCodes.Success`, `CommandExitCodes.Failure`, or `CommandExitCodes.Invalid`).
+Implement `ICommand.HandleAsync(Arguments arguments, TextWriter output, CancellationToken cancellationToken)` when you only need a zero exit code on completion.
 Read a scalar with `arguments.Get("item")`, check a flag with `arguments.Has("verbose")`, and read repeated values with `arguments.All("tag")`.
 Use `{users*}` for one or more values and `{users?*}` for zero or more.
 Only the final positional argument can repeat.
 Declare all required positional arguments before optional or defaulted ones.
 Use `{path?}` for an optional trailing argument and `{--limit=}` for an option requiring a value when supplied.
-Use `{--limit=10}` to supply a default.
-Options accept `--tag one` and `--tag=two`.
+Use `{--limit=10}` to supply a default and `{--Q|queue=default : Queue name}` to declare a single-character option shortcut and description.
+Options accept `--tag one`, `--tag=two`, `-Q emails`, and `-Q=emails`.
 Use `--` before positional values beginning with a dash.
 Raise `InvalidDataException` with a user-facing message for invalid input.
 Usage and file errors go to stderr and return 1.
 Success returns 0.
+
+## Console output and prompts
+
+`ConsoleContext.Output` provides `Line`, `Info`, `Comment`, `Question`, `Warn`, `Error`, `NewLine`, `Table`, `CreateProgressBar`, and `WithProgressBarAsync`.
+`ConsoleContext.Input` provides testable prompts (`Ask`, `Confirm`, `Choice`, and `Secret`) backed by an injectable `TextReader` and `TextWriter`.
+
+## Isolatable commands
+
+Implement `IIsolatableCommand` on a command to register the automatic `--isolated` option.
+Running an isolatable command with `--isolated` or `--isolated=2` acquires an atomic lock from `IAtomicStore` so overlapping runs exit immediately with the configured exit code.
+
+## Programmatic execution and events
+
+Call `CommandRegistry.CallAsync(command, arguments, input)` or inject `ICommandDispatcher` to invoke commands in-process and receive `CommandResult(ExitCode, Output, Error)`.
+Attach an `IEventDispatcher` with `CommandRegistry.UseEvents` (or register one in DI for `ConsoleCommandRunner`) to dispatch `CommandStarting` and `CommandFinished` around each execution.
 
 ## Generators
 

@@ -30,11 +30,15 @@ internal static class CodeGenerators
     {
         foreach (var generator in Generators)
         {
-            var parts = generator.Signature.Split(' ');
-            line.Register(generator.Signature, CommandRegistry.Message(parts[0]), (args, output) =>
+            var (name, parts) = SignatureTokenizer.Tokenize(generator.Signature);
+            var parameterNames = parts.Select(part => Parameter.Read(part).Name).ToArray();
+            line.Register(generator.Signature, CommandRegistry.Message(name), (args, output) =>
             {
-                foreach (var parameter in parts.Skip(1))
-                    Validate(args.Get(parameter[1..^1])!);
+                foreach (var parameterName in parameterNames)
+                {
+                    if (args.Get(parameterName) is { } value)
+                        Validate(value);
+                }
                 var (appNamespace, testNamespace) = ProjectRoot.Namespaces(root);
                 var files = generator is StubGenerator stub
                     ? stub.Render(args, appNamespace, testNamespace).ToList()

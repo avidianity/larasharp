@@ -4,7 +4,14 @@ namespace Larasharp.App.Bootstrap;
 
 internal static class ConsoleHost
 {
-    internal static async Task RunAsync(string root, Func<IServiceProvider, CancellationToken, Task> action)
+    internal static Task RunAsync(string root, Func<IServiceProvider, CancellationToken, Task> action) =>
+        RunAsync(root, async (services, token) =>
+        {
+            await action(services, token).ConfigureAwait(false);
+            return CommandExitCodes.Success;
+        });
+
+    internal static async Task<int> RunAsync(string root, Func<IServiceProvider, CancellationToken, Task<int>> action)
     {
         var options = EnvironmentFile.Load(root);
         var builder = Microsoft.Extensions.Hosting.Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
@@ -21,11 +28,16 @@ internal static class ConsoleHost
         {
             var scope = host.Services.CreateAsyncScope();
             await using (scope.ConfigureAwait(false))
-                await Providers.BindAsync(scope.ServiceProvider, () => action(scope.ServiceProvider, token)).ConfigureAwait(false);
+            {
+                var exitCode = CommandExitCodes.Success;
+                await Providers.BindAsync(scope.ServiceProvider, async () =>
+                    exitCode = await action(scope.ServiceProvider, token).ConfigureAwait(false)).ConfigureAwait(false);
+                return exitCode;
+            }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
-            return;
+            return CommandExitCodes.Success;
         }
         finally
         {

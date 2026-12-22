@@ -15,7 +15,7 @@ public static class ScheduleCommandExtensions
         ArgumentNullException.ThrowIfNull(arguments);
         var attribute = typeof(TCommand).GetCustomAttribute<CommandSignatureAttribute>()
             ?? throw new InvalidOperationException($"Command type {typeof(TCommand).FullName} is missing {nameof(CommandSignatureAttribute)}.");
-        var name = attribute.Signature.Split((char[]?)null, 2, StringSplitOptions.RemoveEmptyEntries)[0];
+        var (name, _) = SignatureTokenizer.Tokenize(attribute.Signature);
         return schedule.Command(name, arguments);
     }
 }

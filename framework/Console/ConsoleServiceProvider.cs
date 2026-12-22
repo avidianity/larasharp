@@ -19,6 +19,8 @@ public sealed class ConsoleServiceProvider(Assembly application) : IServiceProvi
         var types = CommandTypes.ToArray();
         foreach (var type in types)
             services.TryAddScoped(type);
-        services.TryAddSingleton<IScheduledCommandRunner>(_ => new ConsoleCommandRunner(types));
+        services.TryAddSingleton(_ => new ConsoleCommandRunner(types));
+        services.TryAddSingleton<IScheduledCommandRunner>(sp => sp.GetRequiredService<ConsoleCommandRunner>());
+        services.TryAddScoped<ICommandDispatcher, ConsoleCommandDispatcher>();
     }
 }

@@ -26,16 +26,29 @@ internal static class RuntimeCommands
     internal static void Register(CommandRegistry line, string root, bool source = true)
     {
         foreach (var command in BuiltIns(root).Where(command => source || command is not (EnvInitCommand or MakeMigrationCommand)))
-            line.Register(command.Signature, command.Description,
-                (args, output) => RunAsync(() => command.HandleAsync(args, output, CancellationToken.None)));
+            line.Register(command.Signature, command.Description, context => RunWithExitCodeAsync(async () =>
+            {
+                await command.HandleAsync(context.Arguments, context.Output.Writer, context.CancellationToken).ConfigureAwait(false);
+                return CommandExitCodes.Success;
+            }));
 
         foreach (var type in new ConsoleServiceProvider(typeof(RuntimeCommands).Assembly).CommandTypes)
         {
-            var command = type.GetCustomAttribute<CommandSignatureAttribute>()!;
-            line.Register(command.Signature, command.Description,
-                (args, output) => RunAsync(() => ConsoleHost.RunAsync(root,
-                    (services, token) => ((ICommand)services.GetRequiredService(type)).HandleAsync(args, output, token))));
+            var attribute = type.GetCustomAttribute<CommandSignatureAttribute>()!;
+            var options = new CommandOptions(attribute.Aliases, attribute.Hidden, typeof(IIsolatableCommand).IsAssignableFrom(type));
+            line.Register(attribute.Signature, attribute.Description, context => RunWithExitCodeAsync(() =>
+                ConsoleHost.RunAsync(root, (services, token) => InvokeDiscoveredAsync(type, context, services, token))),
+                options);
         }
+    }
+
+    private static Task<int> InvokeDiscoveredAsync(
+        Type type, ConsoleContext context, IServiceProvider services, CancellationToken token)
+    {
+        var instance = (ICommand)services.GetRequiredService(type);
+        var scopedContext = new ConsoleContext(context.Arguments, context.Output, context.Input, services, token);
+        var runner = services.GetRequiredService<ConsoleCommandRunner>();
+        return runner.ExecuteParsedAsync(instance, scopedContext, token);
     }
 
     private static RuntimeCommand[] BuiltIns(string root) =>
@@ -54,11 +67,11 @@ internal static class RuntimeCommands
         new ScheduleTestCommand(root), new ScheduleInterruptCommand(root),
     ];
 
-    private static async Task RunAsync(Func<Task> run)
+    private static async Task<int> RunWithExitCodeAsync(Func<Task<int>> run)
     {
         try
         {
-            await run().ConfigureAwait(false);
+            return await run().ConfigureAwait(false);
         }
         catch (Exception error) when (IsRuntimeFailure(error))
         {
