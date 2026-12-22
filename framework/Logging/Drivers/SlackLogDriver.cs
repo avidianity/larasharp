@@ -14,6 +14,8 @@ internal sealed class SlackLogDriver(HttpClient client, Secret webhook) : ILogDr
     public async Task WriteAsync(LogEntry entry, CancellationToken cancellationToken)
     {
         using var payload = new StringContent(FormatPayload(entry), Encoding.UTF8, "application/json");
+        // The webhook path is the credential, so keep it out of the System.Net.Http span's url.full tag.
+        using var suppression = TelemetrySuppression.Begin();
         try
         {
             using var response = await client.PostAsync(endpoint, payload, cancellationToken).ConfigureAwait(false);

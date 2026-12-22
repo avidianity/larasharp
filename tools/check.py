@@ -1,6 +1,8 @@
 """Run local and CI verification checks for Larasharp."""
 
 import json
+import os
+import signal
 import subprocess
 import sys
 
@@ -19,14 +21,45 @@ SELF_TESTS = (
     "tools/test_services.py",
     "tools/test_report.py",
     "tools/test_aot.py",
+    "tools/test_check.py",
 )
 
 
 def run(*command, timeout=None):
+    """Run a command in its own process group and kill the whole group on timeout or interrupt."""
+    if os.name == "nt":
+        process = subprocess.Popen(list(command), creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
+    else:
+        process = subprocess.Popen(list(command), start_new_session=True)
     try:
-        subprocess.run(list(command), check=True, timeout=timeout)
+        returncode = process.wait(timeout=timeout)
     except subprocess.TimeoutExpired:
+        kill_process_tree(process)
         sys.exit(f"Command timed out after {timeout}s: {' '.join(command)}")
+    except BaseException:
+        kill_process_tree(process)
+        raise
+    if returncode != 0:
+        raise subprocess.CalledProcessError(returncode, list(command))
+
+
+def kill_process_tree(process):
+    """Kill a process started by run() together with every descendant in its process group."""
+    if os.name == "nt":
+        subprocess.run(
+            ["taskkill", "/T", "/F", "/PID", str(process.pid)],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+    else:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    if process.poll() is None:
+        process.kill()
+    process.wait()
 
 
 def project_vulnerabilities(project):

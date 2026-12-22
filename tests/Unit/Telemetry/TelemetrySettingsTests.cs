@@ -1,4 +1,5 @@
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Support;
 using Larasharp.Framework.Telemetry;
 using OpenTelemetry.Exporter;
 using Xunit;
@@ -92,5 +93,63 @@ public sealed class TelemetrySettingsTests
         using var cancelled = new CancellationTokenSource();
         await cancelled.CancelAsync();
         await module.StopAsync(services, cancelled.Token);
+    }
+
+    [Theory]
+    [InlineData("http://collector:4318", "traces", "http://collector:4318/v1/traces")]
+    [InlineData("http://collector:4318/", "metrics", "http://collector:4318/v1/metrics")]
+    [InlineData("http://collector:4318/otlp", "logs", "http://collector:4318/otlp/v1/logs")]
+    [InlineData("http://collector:4318/otlp/", "traces", "http://collector:4318/otlp/v1/traces")]
+    [InlineData("https://collector/otlp?tenant=a", "metrics", "https://collector/otlp/v1/metrics?tenant=a")]
+    [InlineData("http://collector:4318/v1/traces", "traces", "http://collector:4318/v1/traces")]
+    [InlineData("http://collector:4318/custom/v1/metrics", "metrics", "http://collector:4318/custom/v1/metrics")]
+    [InlineData("http://collector:4318/v1/logs/", "logs", "http://collector:4318/v1/logs/")]
+    public void HttpProtobufEndpointsAppendTheSignalPathUnlessAlreadyExplicit(string endpoint, string signal, string expected)
+    {
+        Assert.Equal(new Uri(expected), TelemetryProvider.ResolveEndpoint(new Uri(endpoint), OtlpExportProtocol.HttpProtobuf, signal));
+    }
+
+    [Fact]
+    public void GrpcEndpointsAreUsedAsConfigured()
+    {
+        var endpoint = new Uri("http://collector:4317");
+        Assert.Same(endpoint, TelemetryProvider.ResolveEndpoint(endpoint, OtlpExportProtocol.Grpc, "traces"));
+    }
+
+    [Fact]
+    public void ConfiguresEachSignalExporterWithItsOwnHttpProtobufEndpoint()
+    {
+        var endpoints = new List<Uri>();
+        var settings = new TelemetrySettings { Protocol = OtlpExportProtocol.HttpProtobuf };
+        using var telemetry = new TelemetryProvider(
+            new TelemetryOptions(true, new Uri("http://127.0.0.1:4318")),
+            "probe",
+            null,
+            null,
+            settings,
+            exporter => endpoints.Add(exporter.Endpoint));
+        Assert.NotNull(telemetry.Logger);
+
+        Assert.Equal(
+            [
+                new Uri("http://127.0.0.1:4318/v1/traces"),
+                new Uri("http://127.0.0.1:4318/v1/metrics"),
+                new Uri("http://127.0.0.1:4318/v1/logs"),
+            ],
+            endpoints);
+    }
+
+    [Fact]
+    public void SuppressionScopesNestAndRestoreThePreviousState()
+    {
+        Assert.False(TelemetrySuppression.IsActive);
+        using (TelemetrySuppression.Begin())
+        {
+            Assert.True(TelemetrySuppression.IsActive);
+            using (TelemetrySuppression.Begin())
+                Assert.True(TelemetrySuppression.IsActive);
+            Assert.True(TelemetrySuppression.IsActive);
+        }
+        Assert.False(TelemetrySuppression.IsActive);
     }
 }

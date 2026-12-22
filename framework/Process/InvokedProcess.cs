@@ -8,6 +8,8 @@ namespace Larasharp.Framework.Process;
 /// <summary>Wraps a live operating-system process with async output streaming, timeouts, and tree termination.</summary>
 public sealed class InvokedProcess : IInvokedProcess, IDisposable
 {
+    private static readonly TimeSpan DrainIdleGrace = TimeSpan.FromMilliseconds(250);
+    private static readonly TimeSpan DrainLimit = TimeSpan.FromSeconds(5);
     private readonly Lock processGate = new();
     private readonly System.Diagnostics.Process osProcess;
     private readonly ProcessOutputBuffer outputBuffer;
@@ -148,7 +150,10 @@ public sealed class InvokedProcess : IInvokedProcess, IDisposable
             if (timeoutKind != TimeoutKind.None)
                 return await HandleTimeoutAsync(activity, timeoutKind, stdinTask, stdoutTask, stderrTask).ConfigureAwait(false);
 
-            await Task.WhenAll(stdinTask, stdoutTask, stderrTask).ConfigureAwait(false);
+            await DrainOutputAsync(stdinTask, stdoutTask, stderrTask).ConfigureAwait(false);
+            if (outputBuffer.CallbackError is { } callbackError)
+                return RecordFailure(activity, callbackError);
+
             var exitCode = ReadExitCodeSafely();
             var result = new ProcessResult(command, exitCode, outputBuffer.GetOutput(), outputBuffer.GetErrorOutput());
             var elapsed = Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds;
@@ -157,12 +162,11 @@ public sealed class InvokedProcess : IInvokedProcess, IDisposable
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
-            var elapsed = Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds;
-            ProcessTelemetry.RecordException(activity, executable, error, elapsed);
-            return new ProcessOutcome(Result: null, error);
+            return RecordFailure(activity, error);
         }
         finally
         {
+            outputBuffer.Close();
             TryCancelLifecycle();
             outputBuffer.CompleteWaiters();
             DisposeOsProcess();
@@ -178,14 +182,49 @@ public sealed class InvokedProcess : IInvokedProcess, IDisposable
         Task stderrTask)
     {
         KillProcessSafely(entireProcessTree: true);
-        await Task.WhenAll(stdinTask, stdoutTask, stderrTask).ConfigureAwait(false);
+        await DrainOutputAsync(stdinTask, stdoutTask, stderrTask).ConfigureAwait(false);
+        if (outputBuffer.CallbackError is { } callbackError)
+            return RecordFailure(activity, callbackError);
+
         var isIdle = timeoutKind == TimeoutKind.Idle;
         var limit = isIdle ? idleTimeoutDuration!.Value : timeoutDuration!.Value;
         var partial = new ProcessResult(command, -1, outputBuffer.GetOutput(), outputBuffer.GetErrorOutput());
-        var error = new ProcessTimedOutException(command, limit, isIdle, partial);
+        return RecordFailure(activity, new ProcessTimedOutException(command, limit, isIdle, partial));
+    }
+
+    private ProcessOutcome RecordFailure(Activity? activity, Exception error)
+    {
         var elapsed = Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds;
         ProcessTelemetry.RecordException(activity, executable, error, elapsed);
         return new ProcessOutcome(Result: null, error);
+    }
+
+    /// <summary>
+    /// Waits for the output readers after the process has exited or been killed. A background grandchild can inherit
+    /// the pipes and hold them open long after the parent is gone, so stop waiting once no output arrives for a brief
+    /// grace window (or after a hard limit), close the buffer, and let process disposal release the streams.
+    /// </summary>
+    private async Task DrainOutputAsync(Task stdinTask, Task stdoutTask, Task stderrTask)
+    {
+        var readers = Task.WhenAll(stdinTask, stdoutTask, stderrTask);
+        var drainStarted = Stopwatch.GetTimestamp();
+        while (true)
+        {
+            try
+            {
+                await readers.WaitAsync(DrainIdleGrace).ConfigureAwait(false);
+                return;
+            }
+            catch (TimeoutException)
+            {
+            }
+
+            if (outputBuffer.TimeSinceLastActivity() >= DrainIdleGrace
+                || Stopwatch.GetElapsedTime(drainStarted) >= DrainLimit)
+                break;
+        }
+
+        outputBuffer.Close();
     }
 
     private async Task<TimeoutKind> WaitForExitWithTimeoutsAsync()

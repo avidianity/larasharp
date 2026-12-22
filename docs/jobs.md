@@ -221,6 +221,8 @@ Override `DispatchFor(recipient, channel, defaults)` on a notification to custom
 `INotifier` (`Notifier`) validates recipient IDs, IANA time zones, channel names and queue connections before queueing one `SendNotificationJob` per channel, supports batch sends across multiple recipients, and provides `SendNowAsync` for immediate inline delivery.
 Register an `INotificationStore` (such as `MemoryNotificationStore`) to persist `Notification.Database` deliveries with read tracking.
 Rendering formats dates in the recipient's IANA time zone.
+The mail and text channels skip a recipient without an email address or phone number, so the remaining channels and recipients still receive the notification.
+The database channel still fails for an anonymous recipient without a database route.
 
 `NotificationServiceProvider` registers `INotificationChannel` by channel name.
 Register another renderer with `services.AddKeyedSingleton<INotificationChannel, PagerChannel>("pager")` and return `"pager"` from `Via`.

@@ -26,7 +26,7 @@ internal static class NotificationTelemetry
         catch (Exception error) when (error is not OutOfMemoryException)
         {
             Failed.Add(1, tags);
-            activity?.SetStatus(ActivityStatusCode.Error, error.Message);
+            activity?.SetStatus(ActivityStatusCode.Error, error.GetType().Name);
             activity?.SetTag("error.type", error.GetType().FullName);
             throw;
         }

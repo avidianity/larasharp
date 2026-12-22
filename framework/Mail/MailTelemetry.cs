@@ -40,7 +40,7 @@ internal static class MailTelemetry
         {
             Failed.Add(1, tags);
             Duration.Record(Stopwatch.GetElapsedTime(started).TotalMilliseconds, tags);
-            activity?.SetStatus(ActivityStatusCode.Error, error.Message);
+            activity?.SetStatus(ActivityStatusCode.Error, error.GetType().Name);
             activity?.SetTag("error.type", error.GetType().FullName);
             throw;
         }

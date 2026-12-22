@@ -57,6 +57,19 @@ public sealed class SmtpMailTransportTests
     public Task RefusesIncompleteCredentials(bool tls, string? user, string? password) =>
         RejectCredentialsAsync(tls, user, password);
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ConstructorRejectsImplicitTlsPort(bool startTls)
+    {
+        var error = Assert.Throws<ArgumentException>(() =>
+            new SmtpMailTransport(new SmtpOptions("smtp.example.test", 465, startTls), Sender));
+        Assert.Equal("options", error.ParamName);
+        Assert.Contains("465", error.Message, StringComparison.Ordinal);
+        Assert.Contains("STARTTLS", error.Message, StringComparison.Ordinal);
+        Assert.Contains("587", error.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void ConstructorsRejectNullDependencies()
     {

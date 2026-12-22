@@ -48,6 +48,7 @@ Each channel inherits `LOG_LEVEL` unless you specify `LOG_<CHANNEL>_LEVEL`.
 An error reaches both destinations in this example.
 An informational event reaches only the daily file.
 Keep the webhook secret and remember that Slack delivery adds network latency to the caller.
+Slack webhook requests never produce `System.Net.Http` spans, because the webhook path is the credential.
 
 ## Custom destinations
 

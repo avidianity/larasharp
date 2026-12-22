@@ -209,6 +209,29 @@ public sealed class NotificationFeaturesTests
         fake.AssertNothingSentTo(anon);
     }
 
+    [Fact]
+    public async Task SendNowSkipsChannelsWithoutARouteAndKeepsDeliveringToOtherChannelsAndRecipients()
+    {
+        var mailTransport = new ArrayMailTransport();
+        var clock = new Clock();
+        clock.Freeze(Now);
+        var transport = new ArrayTransport(mailTransport, new MemoryNotificationStore(), clock);
+        var queue = BuildQueue(clock, new FakeQueueDriver(), new ServiceCollection()
+            .AddSingleton<INotificationTransport>(transport)
+            .BuildServiceProvider());
+        var notifier = new Notifier(queue, new DispatchOptions());
+        var phoneOnly = new Recipient("phone-only") { Email = "  ", Phone = "+15550100" };
+        var emailOnly = new Recipient("email-only") { Email = "email-only@example.test" };
+        var unreachable = new Recipient("unreachable");
+
+        await notifier.SendNowAsync([phoneOnly, unreachable, emailOnly], new MailAndTextNotice(), Token).ConfigureAwait(true);
+
+        Assert.Equal(
+            [("phone-only", Notification.Text, "+15550100"), ("email-only", Notification.Mail, "email-only@example.test")],
+            transport.Sent.Select(delivery => (delivery.Recipient.Id, delivery.Channel, delivery.Route)));
+        Assert.Equal("email-only@example.test", Assert.Single(mailTransport.Sent).To);
+    }
+
     private static QueueManager BuildQueue(Clock clock, IQueueDriver driver, IServiceProvider services) =>
         new(new QueueSetup
         {
@@ -220,6 +243,13 @@ public sealed class NotificationFeaturesTests
             Time = clock,
             Services = services,
         });
+
+    private sealed class MailAndTextNotice : Notification
+    {
+        public override IReadOnlyList<string> Via(Recipient recipient) => [Mail, Text];
+        public override MailMessage ToMail(Recipient recipient, NotificationFormat format) => new("Subject", "Body");
+        public override TextMessage ToText(Recipient recipient, NotificationFormat format) => new("Body");
+    }
 
     private sealed class RichMetaNotice(bool IncludeFromName, bool IncludeTags, bool IncludeMetadata) : Notification
     {

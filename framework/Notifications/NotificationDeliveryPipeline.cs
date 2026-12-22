@@ -50,10 +50,7 @@ internal static class NotificationDeliveryPipeline
         string channel,
         CancellationToken cancellationToken)
     {
-        if (!await notification.ShouldSendAsync(recipient, channel, cancellationToken).ConfigureAwait(false))
-            return false;
-        var eligibility = services?.GetService<INotificationEligibility>();
-        if (eligibility is not null && !await eligibility.ShouldSendAsync(recipient, notification, channel, cancellationToken).ConfigureAwait(false))
+        if (!await IsEligibleAsync(services, recipient, notification, channel, cancellationToken).ConfigureAwait(false))
             return false;
         var events = services?.GetService<IEventDispatcher>();
         if (events is not null)
@@ -67,13 +64,35 @@ internal static class NotificationDeliveryPipeline
         var transport = services?.GetService<INotificationTransport>()
             ?? (INotificationTransport)runtime.Create(typeof(INotificationTransport));
         var renderer = ResolveChannel(services ?? runtime.Services, channel);
-        var delivery = renderer.Render(notification, recipient, format);
+        var delivery = Render(renderer, notification, recipient, format);
+        if (delivery is null)
+            return false;
         if (!await NotificationTransports.TrySendAsync(transport, delivery, cancellationToken).ConfigureAwait(false))
             return false;
         if (events is not null)
             await events.DispatchAsync(new NotificationSent(recipient, notification, channel, delivery), cancellationToken).ConfigureAwait(false);
         return true;
     }
+
+    private static async Task<bool> IsEligibleAsync(
+        IServiceProvider? services,
+        Recipient recipient,
+        Notification notification,
+        string channel,
+        CancellationToken cancellationToken)
+    {
+        if (!await notification.ShouldSendAsync(recipient, channel, cancellationToken).ConfigureAwait(false))
+            return false;
+        var eligibility = services?.GetService<INotificationEligibility>();
+        return eligibility is null
+            || await eligibility.ShouldSendAsync(recipient, notification, channel, cancellationToken).ConfigureAwait(false);
+    }
+
+    // Built-in channels skip recipients without a route instead of failing the remaining deliveries.
+    private static Delivery? Render(INotificationChannel renderer, Notification notification, Recipient recipient, NotificationFormat format) =>
+        renderer is NotificationChannel builtIn
+            ? builtIn.TryRender(notification, recipient, format)
+            : renderer.Render(notification, recipient, format);
 
     private static INotificationChannel ResolveChannel(IServiceProvider? services, string channel)
     {

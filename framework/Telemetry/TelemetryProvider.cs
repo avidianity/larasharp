@@ -12,7 +12,10 @@ namespace Larasharp.Framework.Telemetry;
 public sealed class TelemetryProvider : IDisposable
 {
     private readonly Lock gate = new();
-    private readonly Action<OtlpExporterOptions> configureExporter;
+    private const string TracesSignal = "traces";
+    private const string MetricsSignal = "metrics";
+    private const string LogsSignal = "logs";
+    private readonly Func<string, Action<OtlpExporterOptions>> configureExporter;
     private readonly ResourceBuilder resource;
     private readonly List<IDisposable> providers = [];
     private (OpenTelemetrySdk Sdk, ILogger Logger)? otlpLogs;
@@ -50,9 +53,9 @@ public sealed class TelemetryProvider : IDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(serviceName);
         var formattedHeaders = settings?.FormatHeaders();
         var protocol = settings?.Protocol ?? OtlpExportProtocol.Grpc;
-        configureExporter = exporter =>
+        configureExporter = signal => exporter =>
         {
-            exporter.Endpoint = options.Endpoint;
+            exporter.Endpoint = ResolveEndpoint(options.Endpoint, protocol, signal);
             exporter.Protocol = protocol;
             if (formattedHeaders is not null)
                 exporter.Headers = formattedHeaders;
@@ -63,8 +66,8 @@ public sealed class TelemetryProvider : IDisposable
         {
             if (options.Enabled)
             {
-                providers.Add(BuildTracerProvider(resource, settings, configureExporter));
-                providers.Add(BuildMeterProvider(resource, settings, configureExporter));
+                providers.Add(BuildTracerProvider(resource, settings, configureExporter(TracesSignal)));
+                providers.Add(BuildMeterProvider(resource, settings, configureExporter(MetricsSignal)));
             }
         }
         catch
@@ -81,7 +84,7 @@ public sealed class TelemetryProvider : IDisposable
             lock (gate)
             {
                 ObjectDisposedException.ThrowIf(disposed, this);
-                otlpLogs ??= CreateLogs(resource, configureExporter);
+                otlpLogs ??= CreateLogs(resource, configureExporter(LogsSignal));
                 return otlpLogs.Value.Logger;
             }
         }
@@ -136,6 +139,24 @@ public sealed class TelemetryProvider : IDisposable
         return flushed;
     }
 
+    /// <summary>
+    /// Resolves the exporter endpoint for one signal. The OTLP exporter appends <c>/v1/{signal}</c> only to endpoints
+    /// read from environment variables, so a programmatic HTTP/protobuf base URL needs the signal path added here.
+    /// </summary>
+    internal static Uri ResolveEndpoint(Uri endpoint, OtlpExportProtocol protocol, string signal)
+    {
+        if (protocol != OtlpExportProtocol.HttpProtobuf)
+            return endpoint;
+
+        var path = endpoint.AbsolutePath.TrimEnd('/');
+        if (path.EndsWith($"/v1/{TracesSignal}", StringComparison.Ordinal)
+            || path.EndsWith($"/v1/{MetricsSignal}", StringComparison.Ordinal)
+            || path.EndsWith($"/v1/{LogsSignal}", StringComparison.Ordinal))
+            return endpoint;
+
+        return new UriBuilder(endpoint) { Path = $"{path}/v1/{signal}" }.Uri;
+    }
+
     internal static void DisposeAll(IEnumerable<IDisposable?> resources)
     {
         List<Exception>? errors = null;
@@ -177,7 +198,7 @@ public sealed class TelemetryProvider : IDisposable
             foreach (var source in settings.Sources)
                 builder.AddSource(source);
         }
-        return builder.AddOtlpExporter(configure).Build();
+        return builder.AddProcessor(_ => new SuppressedActivityProcessor()).AddOtlpExporter(configure).Build();
     }
 
     private static MeterProvider BuildMeterProvider(

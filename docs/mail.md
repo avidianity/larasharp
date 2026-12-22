@@ -30,7 +30,7 @@ MAIL_STARTTLS=true
 
 Supply `MAIL_USERNAME` and `MAIL_PASSWORD` together when the server requires authentication.
 The default port is 587 and the client requires STARTTLS by default.
-Implicit TLS on port 465 is unsupported.
+Implicit TLS on port 465 is unsupported, and the transport rejects port 465 when it is created instead of hanging until the timeout.
 Only local and testing environments may disable STARTTLS for an unauthenticated test server.
 
 ## SendGrid

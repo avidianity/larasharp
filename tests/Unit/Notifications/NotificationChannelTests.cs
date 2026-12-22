@@ -96,6 +96,45 @@ public sealed class NotificationChannelTests
         Assert.Contains("carrier-pigeon", error.Message, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(Notification.Mail)]
+    [InlineData(Notification.Text)]
+    public async Task QueuedDeliverySkipsRecipientsWithoutARoute(string channel)
+    {
+        var registry = new JobRegistry().Add(typeof(SampleNotification), typeof(SendNotificationJob));
+        var transport = new ArrayTransport(new ArrayMailTransport());
+        await using var services = new ServiceCollection()
+            .AddSingleton<INotificationTransport>(transport)
+            .BuildServiceProvider();
+        var setup = new QueueSetup
+        {
+            Connections = [new QueueConnection("sync", new NullQueueDriver())],
+            Default = "sync",
+            Registry = registry,
+            Atomics = new MemoryAtomicStore(new Clock()),
+            Services = services,
+        };
+        var runtime = new JobRuntime(setup);
+        var job = new SendNotificationJob
+        {
+            Channel = channel,
+            Recipient = new Recipient("user-no-route") { Email = " ", Phone = "" },
+            Notification = JobRegistry.NameOf(typeof(SampleNotification)),
+            Data = JobRegistry.Serialize(new SampleNotification()),
+        };
+        var payload = new JobPayload
+        {
+            Id = Guid.NewGuid(),
+            Job = JobRegistry.NameOf(typeof(SendNotificationJob)),
+            Data = JobRegistry.Serialize(job),
+        };
+        var token = TestContext.Current.CancellationToken;
+
+        await job.HandleAsync(new JobContext(payload, "sync", runtime, token), token);
+
+        Assert.Empty(transport.Sent);
+    }
+
     [Fact]
     public async Task TransportsHonorCancelledTokensOnNonMailPaths()
     {

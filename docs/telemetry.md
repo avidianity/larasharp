@@ -51,6 +51,7 @@ When a worker or sync driver runs the job, `JobRunner` parses `TraceParent` and 
 ## Customizing telemetry
 
 Register a `TelemetrySettings` singleton before `TelemetryServiceProvider` runs to add application sources, meters, resource attributes, OTLP headers, protocol selection (`Grpc` or `HttpProtobuf`), or a custom `ServiceVersion`.
+With `HttpProtobuf`, set the endpoint to the collector base URL, such as `http://collector:4318`, and Larasharp appends `/v1/traces`, `/v1/metrics` and `/v1/logs` per signal unless the path already ends in one of them.
 
 ```csharp
 services.AddSingleton(new TelemetrySettings { ServiceVersion = "2.4.1" }

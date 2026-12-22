@@ -8,6 +8,7 @@ namespace Larasharp.Framework.Mail.Transports;
 
 public sealed class SmtpMailTransport : MailTransport
 {
+    private const int ImplicitTlsPort = 465;
     private static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(10);
     private readonly SmtpOptions options;
     private readonly MailAddress sender;
@@ -23,6 +24,10 @@ public sealed class SmtpMailTransport : MailTransport
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(timeout, TimeSpan.Zero);
+        if (options.Port == ImplicitTlsPort)
+            throw new ArgumentException(
+                "SMTP port 465 uses implicit TLS, which SmtpMailTransport does not support. Use a STARTTLS port such as 587.",
+                nameof(options));
         this.options = options;
         sender = MailValidator.ValidateAddress(from, nameof(from));
         if (fromName is not null)

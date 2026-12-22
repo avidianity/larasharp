@@ -9,6 +9,7 @@
     <ProjectReference Include="../Configuration/Larasharp.Configuration.csproj" />
     <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
     <ProjectReference Include="../Logging/Larasharp.Logging.csproj" />
+    <ProjectReference Include="../Support/Larasharp.Support.csproj" />
     <PackageReference Include="OpenTelemetry" />
     <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
     <InternalsVisibleTo Include="Larasharp.Framework" />

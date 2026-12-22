@@ -562,6 +562,7 @@
           "Larasharp.Configuration": "[0.1.0, )",
           "Larasharp.Foundation": "[0.1.0, )",
           "Larasharp.Logging": "[0.1.0, )",
+          "Larasharp.Support": "[0.1.0, )",
           "OpenTelemetry": "[1.22.0, )",
           "OpenTelemetry.Exporter.OpenTelemetryProtocol": "[1.22.0, )"
         }

@@ -12,7 +12,12 @@ internal sealed class ProcessOutputBuffer(Action<ProcessOutputType, string>? cal
     private int stdoutCursor;
     private int stderrCursor;
     private long lastActivityTimestamp = Stopwatch.GetTimestamp();
+    private Exception? callbackError;
     private bool completed;
+    private bool closed;
+
+    /// <summary>Gets the first exception thrown by the user output callback, if any.</summary>
+    public Exception? CallbackError => Volatile.Read(ref callbackError);
 
     public void Append(ProcessOutputType type, string chunk)
     {
@@ -22,6 +27,9 @@ internal sealed class ProcessOutputBuffer(Action<ProcessOutputType, string>? cal
         List<Waiter>? matched = null;
         lock (gate)
         {
+            if (closed)
+                return;
+
             var target = type == ProcessOutputType.Out ? stdout : stderr;
             target.Append(chunk);
             Volatile.Write(ref lastActivityTimestamp, Stopwatch.GetTimestamp());
@@ -34,8 +42,15 @@ internal sealed class ProcessOutputBuffer(Action<ProcessOutputType, string>? cal
                 waiter.Signal.TrySetResult(true);
         }
 
-        if (!quiet)
-            callback?.Invoke(type, chunk);
+        if (!quiet && callback is not null && CallbackError is null)
+            InvokeCallback(type, chunk);
+    }
+
+    /// <summary>Stops accepting output once the result has been captured, even if readers are still attached.</summary>
+    public void Close()
+    {
+        lock (gate)
+            closed = true;
     }
 
     public string GetOutput()
@@ -99,6 +114,19 @@ internal sealed class ProcessOutputBuffer(Action<ProcessOutputType, string>? cal
 
         foreach (var waiter in pending)
             waiter.Signal.TrySetResult(false);
+    }
+
+    private void InvokeCallback(ProcessOutputType type, string chunk)
+    {
+        try
+        {
+            callback!(type, chunk);
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            // Keep draining the pipe so the child never blocks on a full buffer; the first failure surfaces from WaitAsync.
+            Interlocked.CompareExchange(ref callbackError, error, null);
+        }
     }
 
     private List<Waiter>? MatchWaitersLocked(ProcessOutputType type, string chunk)

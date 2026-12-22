@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import check
 
@@ -129,11 +129,15 @@ class CheckModeTests(unittest.TestCase):
         self.assertIn("tools/test_aot.py", check.SELF_TESTS)
         self.assertEqual("tools/verify_aot.py", calls[0][2])
 
-    def test_run_reports_clear_error_on_timeout(self):
-        expired = subprocess.TimeoutExpired(cmd=["dotnet", "run"], timeout=180)
-        with patch.object(check.subprocess, "run", side_effect=expired):
+    def test_run_reports_clear_error_on_timeout_and_kills_the_process_tree(self):
+        process = Mock()
+        process.wait.side_effect = subprocess.TimeoutExpired(cmd=["dotnet", "run"], timeout=180)
+        with patch.object(check.subprocess, "Popen", return_value=process), \
+             patch.object(check, "kill_process_tree") as kill_mock:
             with self.assertRaisesRegex(SystemExit, "Command timed out after 180s: dotnet run"):
                 check.run("dotnet", "run", timeout=180)
+
+        kill_mock.assert_called_once_with(process)
 
 
 if __name__ == "__main__":

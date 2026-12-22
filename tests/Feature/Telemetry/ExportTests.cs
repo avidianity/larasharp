@@ -1,6 +1,7 @@
 using Larasharp.Framework.Logging;
 using Larasharp.Framework.Logging.Drivers;
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Support;
 using Larasharp.Framework.Telemetry;
 using Larasharp.Tests.Support.Core;
 using Larasharp.Tests.Support.Http;
@@ -10,6 +11,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using System.Net;
+using System.Net.Sockets;
 using Xunit;
 
 namespace Larasharp.Tests.Feature.Telemetry;
@@ -276,6 +278,117 @@ public sealed class ExportTests
             var expected = System.Text.Encoding.UTF8.GetBytes(metric);
             Assert.Contains(packets, packet => packet.AsSpan().IndexOf(expected) >= 0);
         }
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("/")]
+    [InlineData("/otlp")]
+    [InlineData("/otlp/")]
+    public async Task HttpProtobufExportPostsEachSignalToItsOwnPath(string basePath)
+    {
+        ArgumentNullException.ThrowIfNull(basePath);
+        var paths = new ConcurrentQueue<string>();
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.Logging.ClearProviders();
+        builder.WebHost.ConfigureKestrel(server => server.Listen(IPAddress.Loopback, 0));
+        await using var collector = builder.Build();
+        collector.Run(async context =>
+        {
+            paths.Enqueue(context.Request.Path.Value ?? "");
+            await context.Request.Body.CopyToAsync(Stream.Null, context.RequestAborted).ConfigureAwait(false);
+            context.Response.StatusCode = StatusCodes.Status200OK;
+        });
+        await collector.StartAsync(TestApi.Cancellation);
+        var endpoint = new Uri(collector.Urls.Single().TrimEnd('/') + basePath);
+        var settings = new TelemetrySettings { Protocol = OpenTelemetry.Exporter.OtlpExportProtocol.HttpProtobuf };
+
+        using (var telemetry = new TelemetryProvider(new TelemetryOptions(true, endpoint), "http-probe", settings: settings))
+        {
+            using var source = new ActivitySource("Larasharp.HttpProbe");
+            using (source.StartActivity("http.probe"))
+            {
+            }
+
+            using var meter = new Meter("Larasharp.HttpProbe");
+            meter.CreateCounter<long>("http.probe.count").Add(1);
+            var driver = new OpenTelemetryLogDriver(telemetry.Logger);
+            await driver.WriteAsync(new LogEntry(DateTimeOffset.UnixEpoch, Severity.Info, "probe", "http-probe"), TestApi.Cancellation);
+            Assert.True(telemetry.ForceFlush());
+        }
+
+        var prefix = basePath.TrimEnd('/');
+        Assert.Contains($"{prefix}/v1/traces", paths);
+        Assert.Contains($"{prefix}/v1/metrics", paths);
+        Assert.Contains($"{prefix}/v1/logs", paths);
+        Assert.All(paths, path => Assert.Matches("/v1/(traces|metrics|logs)$", path));
+    }
+
+    [Fact]
+    public async Task SlackWebhookRequestsNeverExportTheWebhookPathInSpans()
+    {
+        const string token = "slack-webhook-token-8f1c2d";
+        var packets = new ConcurrentQueue<byte[]>();
+        var logs = new ConcurrentQueue<byte[]>();
+        var traces = new ConcurrentQueue<byte[]>();
+        await using var collector = BuildCollector(packets, logs, traces);
+        await collector.StartAsync(TestApi.Cancellation);
+
+        // A raw TCP responder stands in for Slack so no in-process server span can carry the webhook path.
+        var (port, received) = StartSlackResponder();
+        var closedPort = ReserveClosedPort();
+
+        using (var telemetry = new TelemetryProvider(new TelemetryOptions(true, new Uri(collector.Urls.Single())), "slack-probe"))
+        {
+            using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+            var driver = new SlackLogDriver(client, new Secret($"http://127.0.0.1:{port}/services/T000/B000/{token}"));
+            await driver.WriteAsync(new LogEntry(DateTimeOffset.UnixEpoch, Severity.Error, "probe", "slack-probe"), TestApi.Cancellation);
+
+            // Any other outgoing request still produces an exported System.Net.Http span with its full URL.
+            await Assert.ThrowsAsync<HttpRequestException>(() =>
+                client.GetAsync(new Uri($"http://127.0.0.1:{closedPort}/control/visible-path"), TestApi.Cancellation));
+            Assert.True(telemetry.ForceFlush());
+        }
+
+        Assert.Equal($"/services/T000/B000/{token}", await received.WaitAsync(TestApi.Cancellation));
+        Assert.Contains(traces, packet => packet.AsSpan().IndexOf("/control/visible-path"u8) >= 0);
+        var secret = System.Text.Encoding.UTF8.GetBytes(token);
+        Assert.DoesNotContain(traces, packet => packet.AsSpan().IndexOf(secret) >= 0);
+        Assert.DoesNotContain(packets, packet => packet.AsSpan().IndexOf(secret) >= 0);
+        Assert.DoesNotContain(logs, packet => packet.AsSpan().IndexOf(secret) >= 0);
+    }
+
+    private static int ReserveClosedPort()
+    {
+        using var probe = new TcpListener(IPAddress.Loopback, 0);
+        probe.Start();
+        return ((IPEndPoint)probe.LocalEndpoint).Port;
+    }
+
+    private static (int Port, Task<string> Path) StartSlackResponder()
+    {
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        return (((IPEndPoint)listener.LocalEndpoint).Port, RespondOkOnceAsync(listener));
+    }
+
+    private static async Task<string> RespondOkOnceAsync(TcpListener listener)
+    {
+        using var owned = listener;
+        using var connection = await listener.AcceptTcpClientAsync(TestApi.Cancellation).ConfigureAwait(false);
+        var stream = connection.GetStream();
+        using var reader = new StreamReader(stream, System.Text.Encoding.ASCII, leaveOpen: true);
+        var requestLine = await reader.ReadLineAsync(TestApi.Cancellation).ConfigureAwait(false) ?? "";
+        var contentLength = 0;
+        string? header;
+        while (!string.IsNullOrEmpty(header = await reader.ReadLineAsync(TestApi.Cancellation).ConfigureAwait(false)))
+        {
+            if (header.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase))
+                contentLength = int.Parse(header["Content-Length:".Length..].Trim(), System.Globalization.CultureInfo.InvariantCulture);
+        }
+        await reader.ReadBlockAsync(new char[contentLength], TestApi.Cancellation).ConfigureAwait(false);
+        await stream.WriteAsync("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"u8.ToArray(), TestApi.Cancellation).ConfigureAwait(false);
+        return requestLine.Split(' ')[1];
     }
 
     private static WebApplication BuildCollector(
