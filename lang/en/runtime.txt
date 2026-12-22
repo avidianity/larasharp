@@ -1,4 +1,8 @@
 env:init Create an owner-only .env file with a fresh signing key.
+env:encrypt Encrypt an environment file with AES-256-GCM.
+env:decrypt Decrypt an encrypted environment file with owner-only permissions.
+down Put the application into maintenance mode.
+up Bring the application out of maintenance mode.
 about Show application name and environment.
 config:show Show configuration with secrets masked.
 pail Follow the daily application log.

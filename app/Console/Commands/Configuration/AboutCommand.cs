@@ -1,13 +1,91 @@
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Console;
+using System.Buffers;
+using System.Text;
+using System.Text.Json;
 
 namespace Larasharp.App.Console.Commands.Configuration;
 
-internal sealed class AboutCommand(string root) : RuntimeCommand("about")
+internal sealed class AboutCommand(string root) : RuntimeCommand("about {--only=} {--json}")
 {
-    public override Task HandleAsync(Arguments arguments, TextWriter output, CancellationToken cancellationToken)
+    public override async Task HandleAsync(Arguments arguments, TextWriter output, CancellationToken cancellationToken)
     {
         var options = EnvironmentSelection.Load(root, allowSample: true);
-        return output.WriteLineAsync($"{options.App.Name} ({options.App.Environment}) [{options.FileName}]".AsMemory(), cancellationToken);
+        var maintenance = new FileMaintenanceMode(root).IsActive;
+        var sections = ParseSections(arguments.Get("only"));
+        if (arguments.Has("json"))
+        {
+            await output.WriteLineAsync(FormatJson(options, maintenance, sections).AsMemory(), cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        await output.WriteLineAsync($"{options.App.Name} ({options.App.Environment}) [{options.FileName}]".AsMemory(), cancellationToken).ConfigureAwait(false);
+        if (sections.Contains("environment"))
+            await WriteSectionAsync(output, "Environment", EnvironmentEntries(options, maintenance), cancellationToken).ConfigureAwait(false);
+        if (sections.Contains("drivers"))
+            await WriteSectionAsync(output, "Drivers", DriverEntries(options), cancellationToken).ConfigureAwait(false);
+    }
+
+    private static HashSet<string> ParseSections(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            return new(["environment", "drivers"], StringComparer.OrdinalIgnoreCase);
+        var selected = new HashSet<string>(raw.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries), StringComparer.OrdinalIgnoreCase);
+        if (selected.Count == 0 || selected.Any(section => section is not ("environment" or "drivers")))
+            throw new ArgumentException($"Unknown about section '{raw}'.", nameof(raw));
+        return selected;
+    }
+
+    private static KeyValuePair<string, string>[] EnvironmentEntries(ApplicationOptions options, bool maintenance) =>
+    [
+        new("name", options.App.Name),
+        new("environment", options.App.Environment),
+        new("file", options.FileName),
+        new("debug", options.App.Debug ? "enabled" : "disabled"),
+        new("timezone", options.App.Timezone),
+        new("locale", options.App.Locale),
+        new("maintenance", maintenance ? "down" : "up"),
+    ];
+
+    private static KeyValuePair<string, string>[] DriverEntries(ApplicationOptions options) =>
+    [
+        new("database", options.DatabaseConfigured ? options.Database.Driver : "unconfigured"),
+        new("cache", options.Cache.Store),
+        new("queue", options.Queue.Connection),
+        new("filesystem", options.Storage.Disk),
+        new("mail", options.Mail.Mailer),
+        new("notifications", options.NotificationTransport),
+        new("logging", options.Log.Channel),
+        new("telemetry", options.Telemetry.Enabled ? "enabled" : "disabled"),
+    ];
+
+    private static async Task WriteSectionAsync(TextWriter output, string title, KeyValuePair<string, string>[] entries, CancellationToken token)
+    {
+        await output.WriteLineAsync($"{title}:".AsMemory(), token).ConfigureAwait(false);
+        foreach (var (key, value) in entries)
+            await output.WriteLineAsync($"  {key}: {value}".AsMemory(), token).ConfigureAwait(false);
+    }
+
+    private static string FormatJson(ApplicationOptions options, bool maintenance, HashSet<string> sections)
+    {
+        var buffer = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(buffer))
+        {
+            writer.WriteStartObject();
+            if (sections.Contains("environment"))
+                WriteJsonSection(writer, "environment", EnvironmentEntries(options, maintenance));
+            if (sections.Contains("drivers"))
+                WriteJsonSection(writer, "drivers", DriverEntries(options));
+            writer.WriteEndObject();
+        }
+        return Encoding.UTF8.GetString(buffer.WrittenSpan);
+    }
+
+    private static void WriteJsonSection(Utf8JsonWriter writer, string name, KeyValuePair<string, string>[] entries)
+    {
+        writer.WriteStartObject(name);
+        foreach (var (key, value) in entries)
+            writer.WriteString(key, value);
+        writer.WriteEndObject();
     }
 }

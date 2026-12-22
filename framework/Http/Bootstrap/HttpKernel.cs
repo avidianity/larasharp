@@ -33,6 +33,7 @@ public static class HttpKernel
         });
         app.UseStatusCodePages(context => renderer.WriteStatusAsync(context.HttpContext));
         app.UseMiddleware<NegotiationMiddleware>();
+        app.UseMiddleware<MaintenanceModeMiddleware>();
         app.UseRouting();
         middleware?.Invoke(app);
         app.UseMiddleware<ThrottleMiddleware>();

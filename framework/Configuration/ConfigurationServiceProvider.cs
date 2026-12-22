@@ -1,3 +1,4 @@
+using Larasharp.Framework.Configuration.Contracts;
 using Larasharp.Framework.Foundation.Contracts;
 
 namespace Larasharp.Framework.Configuration;
@@ -6,7 +7,10 @@ public sealed class ConfigurationServiceProvider(ApplicationOptions options) : I
 {
     public void Register(IServiceCollection services)
     {
+        var repository = new ConfigRepository(options);
         services.AddSingleton(options);
+        services.AddSingleton(repository);
+        services.AddSingleton<IConfigRepository>(repository);
         services.AddSingleton(options.App);
         services.AddSingleton(options.Database);
         services.AddSingleton(options.Queue);
@@ -16,5 +20,7 @@ public sealed class ConfigurationServiceProvider(ApplicationOptions options) : I
         services.AddSingleton(options.Log);
         services.AddSingleton(options.RateLimits);
         services.AddSingleton(options.Telemetry);
+        services.AddSingleton<IMaintenanceMode>(provider =>
+            new FileMaintenanceMode(provider.GetService<IHostEnvironment>()?.ContentRootPath ?? AppContext.BaseDirectory));
     }
 }

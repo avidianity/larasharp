@@ -55,6 +55,7 @@ public sealed class HttpServiceProvider(Action<HttpOptions>? configure) : IServi
         services.AddSingleton<IExceptionHandler>(provider => provider.GetRequiredService<ErrorRenderer>());
         services.AddSingleton<ThrottleMiddleware>();
         services.AddSingleton<NegotiationMiddleware>();
+        services.AddSingleton<MaintenanceModeMiddleware>();
         services.AddSingleton<IdempotencyStore>();
         services.AddHttpClient();
         services.AddSingleton<IHttpClient, LarasharpHttpClient>();

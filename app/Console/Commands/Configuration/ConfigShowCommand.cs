@@ -3,13 +3,49 @@ using Larasharp.Framework.Console;
 
 namespace Larasharp.App.Console.Commands.Configuration;
 
-internal sealed class ConfigShowCommand(string root) : RuntimeCommand("config:show")
+internal sealed class ConfigShowCommand(string root) : RuntimeCommand("config:show {key?}")
 {
+    private static readonly Dictionary<string, string[]> SectionPrefixes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["app"] = ["APP_"],
+        ["database"] = ["DB_"],
+        ["db"] = ["DB_"],
+        ["cache"] = ["CACHE_", "REDIS_"],
+        ["queue"] = ["QUEUE_"],
+        ["filesystem"] = ["FILESYSTEM_", "AZURE_"],
+        ["storage"] = ["FILESYSTEM_", "AZURE_"],
+        ["mail"] = ["MAIL_", "SENDGRID_"],
+        ["notifications"] = ["NOTIFICATION_"],
+        ["logging"] = ["LOG_"],
+        ["log"] = ["LOG_"],
+        ["telemetry"] = ["OTEL_"],
+        ["rate_limits"] = ["RATE_LIMIT_"],
+    };
+
     public override async Task HandleAsync(Arguments arguments, TextWriter output, CancellationToken cancellationToken)
     {
         var options = EnvironmentFile.Load(root);
+        var filter = arguments.Get("key");
+        var matches = SelectEntries(options.Display, filter);
+        if (!string.IsNullOrWhiteSpace(filter) && matches.Count == 0)
+            throw new InvalidDataException($"Unknown configuration key or section: {filter}");
+
         await output.WriteLineAsync($"File: {options.FileName}".AsMemory(), cancellationToken).ConfigureAwait(false);
-        foreach (var pair in options.Display.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        foreach (var pair in matches)
             await output.WriteLineAsync($"{pair.Key}={pair.Value}".AsMemory(), cancellationToken).ConfigureAwait(false);
+    }
+
+    private static List<KeyValuePair<string, string>> SelectEntries(IReadOnlyDictionary<string, string> display, string? filter)
+    {
+        var ordered = display.OrderBy(pair => pair.Key, StringComparer.Ordinal);
+        if (string.IsNullOrWhiteSpace(filter))
+            return [.. ordered];
+
+        if (SectionPrefixes.TryGetValue(filter, out var prefixes))
+            return [.. ordered.Where(pair => prefixes.Any(prefix => pair.Key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))];
+
+        return [.. ordered.Where(pair =>
+            pair.Key.Equals(filter, StringComparison.OrdinalIgnoreCase)
+            || pair.Key.StartsWith(filter, StringComparison.OrdinalIgnoreCase))];
     }
 }

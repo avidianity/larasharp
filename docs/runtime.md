@@ -19,8 +19,10 @@ The loader reads configuration from the file without expanding process variables
 
 ## Commands
 
-- `about` prints the application name, environment and selected file name.
-- `config:show` identifies the selected file, lists parsed settings and masks passwords, connection strings and signing keys.
+- `about [--only=environment,drivers] [--json]` prints application name, environment, drivers, and maintenance state.
+- `config:show [key]` identifies the selected file, lists parsed settings (optionally filtered by section or prefix) and masks secrets.
+- `env:encrypt` and `env:decrypt` encrypt and restore `.env` files with authenticated AES-256-GCM; see [configuration](configuration.md).
+- `down` and `up` toggle maintenance mode with optional secret bypass, `Retry-After`, and path exclusions.
 - `pail` follows the UTC daily log in `storage/logs` until Ctrl+C.
 - `cache:clear` clears the selected cache for the application name and environment.
   An array cache lives only in its own process.

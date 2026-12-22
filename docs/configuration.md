@@ -1,0 +1,50 @@
+# Configuration
+
+`Larasharp.Configuration` loads and validates private environment files, exposes strict typed configuration values, encrypts `.env` files for source control, and manages maintenance mode.
+
+## Environment loading
+
+Without `APP_ENV`, the host loads `.env`.
+When `APP_ENV` is set to `local`, `testing`, `staging`, or `production`, `EnvironmentSelection.Load` selects `.env.<environment>` when present or falls back to `.env`, rejecting any mismatch between `APP_ENV` and the file.
+Private files must have owner-only permissions (`0600` on Unix or an owner-only ACL on Windows) and cannot be symbolic links.
+Run `env:init` to create an owner-only `.env` file from `.env.example` with a fresh 32-byte signing key.
+
+## App options
+
+`AppOptions` parses `APP_NAME`, `APP_ENV`, and optional `APP_DEBUG` (default `false`), `APP_URL`, `APP_TIMEZONE` (default `UTC`), `APP_LOCALE` (default `en`), and `APP_FALLBACK_LOCALE` (default `en`).
+Check the active environment with `IsLocal`, `IsTesting`, `IsStaging`, `IsProduction`, or `IsEnvironment(...)`.
+
+## Typed configuration repository
+
+`ConfigurationServiceProvider` registers `IConfigRepository` (`ConfigRepository`), seeded with built-in dot-notation keys (`app.name`, `app.env`, `app.debug`, `database.driver`, `cache.store`, `queue.connection`, `filesystem.disk`, `mail.mailer`, `logging.channel`, `logging.level`, `rate_limits.per_minute`, `telemetry.enabled`) and all non-blank `.env` keys.
+Read values with strict getters that throw on missing values or type mismatches: `String`, `Integer`, `Float`, `Boolean`, `Array`, `Enum<T>`, and `Secret`.
+Update values at runtime with `Set`, check presence with `Has`, and inspect redacted values with `Masked` (passwords, secrets, tokens, keys, credentials, webhooks, and connection strings mask to `***`).
+
+## Encrypted environment files
+
+Encrypt `.env` or `.env.<environment>` using authenticated AES-256-GCM with `env:encrypt`.
+
+```bash
+dotnet run --project app -- env:encrypt --env=production --prune
+dotnet run --project app -- env:decrypt --env=production --key=base64:...
+```
+
+When `--key` is omitted on `env:decrypt`, the command reads `LARASHARP_ENV_ENCRYPTION_KEY`.
+Decrypted files are created directly with owner-only permissions.
+
+## Maintenance mode
+
+Toggle maintenance mode with `down` and `up`, backed by `storage/framework/down` (`IMaintenanceMode` / `FileMaintenanceMode`).
+
+```bash
+dotnet run --project app -- down --secret=my-token --retry=60 --except=/health
+dotnet run --project app -- up
+```
+
+While active, `MaintenanceModeMiddleware` returns the configured status (default `503`) with `Retry-After` in JSON or TOON.
+Requests matching `--except` paths, carrying `X-Maintenance-Secret`, presenting the signed `larasharp_maintenance` cookie, or visiting `/{secret}` (which sets the signed cookie and redirects to `/`) bypass maintenance mode.
+
+## Diagnostics
+
+- `about [--only=environment,drivers] [--json]` prints application metadata, active drivers, and maintenance state.
+- `config:show [key-or-section]` prints parsed settings with secrets masked, optionally filtered by section (`app`, `database`, `cache`, `queue`, `filesystem`, `mail`, `notifications`, `logging`, `telemetry`, `rate_limits`) or key prefix.

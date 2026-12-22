@@ -10,6 +10,7 @@ using Larasharp.Framework.Console;
 using Larasharp.Framework.Console.Contracts;
 using Npgsql;
 using System.Reflection;
+using System.Security.Cryptography;
 using StackExchange.Redis;
 
 namespace Larasharp.App.Console.Commands;
@@ -40,6 +41,7 @@ internal static class RuntimeCommands
     private static RuntimeCommand[] BuiltIns(string root) =>
     [
         new AboutCommand(root), new ConfigShowCommand(root), new EnvInitCommand(root),
+        new EnvEncryptCommand(root), new EnvDecryptCommand(root), new DownCommand(root), new UpCommand(root),
         new MakeMigrationCommand(root), new MigrateCommand(root), new MigrateStatusCommand(root),
         new MigrateRollbackCommand(root), new MigrateResetCommand(root), new MigrateRefreshCommand(root),
         new MigrateFreshCommand(root), new DbWipeCommand(root), new SeedCommand(root),
@@ -64,8 +66,13 @@ internal static class RuntimeCommands
         }
     }
 
+    private static readonly Type[] RuntimeFailureTypes =
+    [
+        typeof(IOException), typeof(InvalidDataException), typeof(ArgumentException), typeof(InvalidOperationException),
+        typeof(UnauthorizedAccessException), typeof(CryptographicException), typeof(NpgsqlException), typeof(RedisException),
+        typeof(FormatException), typeof(TimeoutException), typeof(OverflowException),
+    ];
+
     private static bool IsRuntimeFailure(Exception error) =>
-        error is IOException or InvalidDataException or ArgumentException or InvalidOperationException
-            or UnauthorizedAccessException or NpgsqlException or RedisException
-            or FormatException or TimeoutException or OverflowException;
+        RuntimeFailureTypes.Any(type => type.IsInstanceOfType(error));
 }
