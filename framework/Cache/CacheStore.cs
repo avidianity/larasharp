@@ -172,6 +172,12 @@ public sealed class CacheStore
 
     public Task ClearAsync() => RunAsync("clear", "*");
 
+    public async Task<int> PruneAsync(CancellationToken cancellationToken = default)
+    {
+        await DriverLifecycle.InitializeAsync(backend, cancellationToken).ConfigureAwait(false);
+        return await backend.PruneAsync(clock(), cancellationToken).ConfigureAwait(false);
+    }
+
     private Task ScheduleRefreshFlexible<T>(
         string key,
         TimeSpan freshTtl,

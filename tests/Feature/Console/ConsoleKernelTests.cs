@@ -50,6 +50,9 @@ public sealed class ConsoleKernelTests : IDisposable
         Assert.NotEmpty(error.ToString());
         Assert.Equal(0, await kernel.RunAsync(["env:init"], TextWriter.Null, TextWriter.Null));
         Assert.Equal(0, await kernel.RunAsync(["cache:clear"], TextWriter.Null, TextWriter.Null));
+        using var output = new StringWriter(CultureInfo.InvariantCulture);
+        Assert.Equal(0, await kernel.RunAsync(["cache:prune"], output, TextWriter.Null));
+        Assert.Contains("0 expired cache entries deleted.", output.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]

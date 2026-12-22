@@ -38,7 +38,7 @@ Implement `add`, `increment` and owner-checked `release` atomically.
 PostgreSQL initializes at boot when `database` is the default store and on first use otherwise.
 PostgreSQL stores values and leases in the unlogged `framework.cache_entries` table.
 A read removes an expired entry only if it remains expired when the delete runs.
-For keys never read again, schedule `PruneAsync(now)` hourly to reclaim expired rows across scopes.
+For keys never read again, schedule `cache:prune` or `CacheStore.PruneAsync()` hourly to reclaim expired rows across scopes.
 The `redis` store requires Redis 7.4 or newer with hash field expiration and scripting.
 It keeps each scope's values and deadlines in the same cluster slot.
 Use synchronized clocks on all clients.

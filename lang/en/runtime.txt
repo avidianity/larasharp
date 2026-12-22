@@ -8,6 +8,7 @@ about Show application name and environment.
 config:show Show configuration with secrets masked.
 pail Follow the daily application log.
 cache:clear Clear the configured application cache.
+cache:prune Delete expired entries from the configured application cache.
 make:migration Create a timestamped SQL migration.
 migrate Apply outstanding migrations.
 migrate:status Show migration batches and pending files.

@@ -26,6 +26,8 @@ The loader reads configuration from the file without expanding process variables
 - `pail` follows the UTC daily log in `storage/logs` until Ctrl+C.
 - `cache:clear` clears the selected cache for the application name and environment.
   An array cache lives only in its own process.
+- `cache:prune` removes expired entries from the selected cache store.
+  Schedule it hourly when using the database store to reclaim rows that are never read again.
 - `make:migration create_items` creates a timestamped SQL file under `database/migrations`.
 - `migrate:status` lists batches and pending migrations.
 - `migrate` applies pending migrations.

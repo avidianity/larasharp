@@ -58,7 +58,7 @@ internal static class RuntimeCommands
         new MakeMigrationCommand(root), new MigrateCommand(root), new MigrateStatusCommand(root),
         new MigrateRollbackCommand(root), new MigrateResetCommand(root), new MigrateRefreshCommand(root),
         new MigrateFreshCommand(root), new DbWipeCommand(root), new SeedCommand(root),
-        new CacheClearCommand(root), new PailCommand(root), new EventListCommand(root),
+        new CacheClearCommand(root), new CachePruneCommand(root), new PailCommand(root), new EventListCommand(root),
         new QueueWorkCommand(root), new QueueRestartCommand(root), new QueueFailedCommand(root),
         new QueueRetryCommand(root), new QueueRetryBatchCommand(root), new QueueForgetCommand(root),
         new QueueFlushCommand(root), new QueuePruneFailedCommand(root), new QueueClearCommand(root),

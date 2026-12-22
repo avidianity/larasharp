@@ -108,7 +108,7 @@ public sealed class ArrayCache : ICacheDriver, IDisposable
     private static string? Write(MemoryCache target, (string Scope, string Key) key, CacheOperation operation, long now, bool applySizeLimit)
     {
         Store(target, key, operation, now, applySizeLimit);
-        return applySizeLimit && operation.Verb is "add" or "put" && !target.TryGetValue(key, out _)
+        return applySizeLimit && operation.Verb is "add" or "put" or "increment" && !target.TryGetValue(key, out _)
             ? null
             : operation.Value;
     }

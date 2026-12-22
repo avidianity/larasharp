@@ -1,6 +1,7 @@
 using Larasharp.Framework.Cache;
 using Larasharp.Framework.Cache.Contracts;
 using Larasharp.Framework.Cache.Drivers;
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Support;
 using Larasharp.Framework.Testing;
 using Larasharp.Tests.Unit.Redis;
@@ -85,6 +86,8 @@ public sealed class CacheStoreTests
             Assert.True(bounded.Count <= 2);
             Assert.Null(await store.GetAsync("c"));
             Assert.False(await store.AddAsync("d", "4", ttl));
+            Assert.Equal(0, await store.IncrementAsync("e", ttl));
+            Assert.Null(await store.GetAsync("e"));
 
             // Locks live in a dedicated unbounded store so a full data cache never grants duplicate lock tokens.
             var firstLock = await store.AcquireAsync("exclusive-job", ttl);
@@ -194,6 +197,25 @@ public sealed class CacheStoreTests
         Assert.Contains("pg_advisory_xact_lock", await schemaReader.ReadToEndAsync(TestContext.Current.CancellationToken), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task PruneDelegatesToDriverAndDefaultsToZero()
+    {
+        var now = new DateTimeOffset(2031, 6, 1, 12, 0, 0, TimeSpan.Zero);
+        using var array = new ArrayCache();
+        Assert.Equal(0, await new CacheStore(array, "unit", () => now).PruneAsync(TestContext.Current.CancellationToken));
+        Assert.Equal(0, await new CacheStore(new NullCache(), "unit", () => now).PruneAsync(TestContext.Current.CancellationToken));
+
+        var driver = new PrunableCacheDriver(deleted: 7);
+        var store = new CacheStore(driver, "unit", () => now);
+        using var cts = new CancellationTokenSource();
+        var deleted = await store.PruneAsync(cts.Token);
+
+        Assert.Equal(7, deleted);
+        Assert.Equal(1, driver.Initializations);
+        Assert.Equal(now, driver.LastPrunedAt);
+        Assert.Equal(cts.Token, driver.LastToken);
+    }
+
     private sealed class SpyCacheDriver(string? value) : ICacheDriver
     {
         public int Calls { get; private set; }
@@ -202,6 +224,28 @@ public sealed class CacheStoreTests
         {
             Calls++;
             return Task.FromResult(value);
+        }
+    }
+
+    private sealed class PrunableCacheDriver(int deleted) : ICacheDriver, IInitializable
+    {
+        public int Initializations { get; private set; }
+        public DateTimeOffset? LastPrunedAt { get; private set; }
+        public CancellationToken LastToken { get; private set; }
+
+        public Task InitializeAsync(CancellationToken cancellationToken)
+        {
+            Initializations++;
+            return Task.CompletedTask;
+        }
+
+        public Task<string?> ExecuteAsync(CacheOperation operation) => Task.FromResult<string?>(null);
+
+        public Task<int> PruneAsync(DateTimeOffset now, CancellationToken cancellationToken = default)
+        {
+            LastPrunedAt = now;
+            LastToken = cancellationToken;
+            return Task.FromResult(deleted);
         }
     }
 }

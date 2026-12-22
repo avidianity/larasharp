@@ -34,6 +34,8 @@ public sealed class RuntimeTests : IDisposable
         Assert.Equal(1, await line.RunAsync(["env:init"], output, error));
         Assert.Equal(key, ApplicationOptions.Load(PathName).FileKey.Reveal());
         Assert.Equal(0, await line.RunAsync(["cache:clear"], output, error));
+        Assert.Equal(0, await line.RunAsync(["cache:prune"], output, error));
+        Assert.Contains("0 expired cache entries deleted.", output.ToString(), StringComparison.Ordinal);
         Assert.Equal(0, await line.RunAsync(["make:migration", "sample"], output, error));
         Assert.Single(Directory.GetFiles(Path.Combine(Root, "database", "migrations"), "*_sample.sql"));
         Assert.Equal(1, await line.RunAsync(["migrate"], output, error));
