@@ -6,9 +6,9 @@ Choose a channel with `LOG_CHANNEL` or call `log.Channel("single")` for a partic
 
 ```csharp
 log.ShareContext("operation", "import");
-await log.InfoAsync("import.started", cancellationToken);
+await log.With("batch", "42").InfoAsync("import.started", cancellationToken);
 await log.Channel("single").WarningAsync("import.delayed", cancellationToken);
-await log.Stack("single", "audit").ErrorAsync("import.failed", cancellationToken);
+await log.Stack("single", "audit").ErrorAsync("import.failed", exception, cancellationToken);
 ```
 
 Use stable event names containing ASCII letters, digits, dots, underscores and hyphens.
@@ -54,8 +54,10 @@ Keep the webhook secret and remember that Slack delivery adds network latency to
 Import `Larasharp.Framework.Logging.Contracts` for the interface and `Larasharp.Framework.Logging` for the event record.
 
 Implement `ILogDriver.WriteAsync(LogEntry, CancellationToken)`.
-Register a thread-safe singleton in an application provider with `services.AddKeyedSingleton<ILogDriver, AuditDriver>("audit")`.
+Register a thread-safe singleton with `services.AddLogDriver<AuditDriver>("audit")` (or `services.AddKeyedSingleton<ILogDriver, AuditDriver>("audit")`).
 Select it via `LOG_CHANNEL`, `LOG_STACK`, `log.Channel("audit")`, or `log.Stack("daily", "audit")`.
+Build on-demand channels at runtime without `.env` entries using `log.Build(driver, level)`, `log.BuildSingle(path, level)`, or `log.BuildDaily(directory, retentionDays, level)`.
+Observe emitted entries with `log.Listen(...)`, `services.AddLogListener<TListener>()`, or `services.AddLogListener(handler)`.
 Set an optional `LOG_AUDIT_LEVEL` threshold in `.env`; otherwise custom channels inherit `LOG_LEVEL`.
 Startup resolves only the active `LOG_CHANNEL` (and `LOG_STACK` members when `LOG_CHANNEL=stack`).
 Use `LogEntry.Json` for the formatted record.
@@ -63,8 +65,14 @@ Use `LogEntry.Json` for the formatted record.
 ## Context lifetime
 
 `log.Channel("single").WithContext("operation", "import")` also affects later lookups of `single` within that scope.
-Call `WithoutContext("operation")` to remove a local context field from that channel.
-Other channels keep their own context.
-Use `ShareContext` for fields that belong on all channels.
+Use `log.With("key", value)`, `log.With(dictionary)`, or `log.WriteAsync(severity, eventName, dictionary, ct)` to attach per-call context without mutating the channel.
+Call `WithoutContext("operation")` to remove one key, `WithoutContext("a", "b")` for multiple keys, or `WithoutContext()` to clear local context on that channel.
+Use `ShareContext`, `SharedContext()`, and `FlushSharedContext()` for fields shared across all channels in the scope.
+Pass an `Exception` to `ErrorAsync`, `CriticalAsync`, or `WriteAsync` to attach its `ExceptionType` without leaking raw payloads.
 The log mailer uses the active application scope in requests and jobs.
 Outside a bound application scope it creates a temporary scope for the send.
+
+## Live tailing (`pail`)
+
+Run `pail` to tail the active single or daily log file.
+Filter live output with `--level=error`, `--filter=order`, and `--user=alice`.

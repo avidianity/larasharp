@@ -32,26 +32,29 @@ public sealed class LogFiles(string directory, Clock clock, bool singleFile) : I
         }
     }
 
-    public Task PailAsync(TextWriter output, CancellationToken cancellationToken)
+    public Task PailAsync(TextWriter output, CancellationToken cancellationToken) =>
+        PailAsync(output, filter: null, cancellationToken);
+
+    public Task PailAsync(TextWriter output, PailFilter? filter, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(output);
         return singleFile
-            ? PailSingleAsync(output, cancellationToken)
-            : PailDailyAsync(output, cancellationToken);
+            ? PailSingleAsync(output, filter, cancellationToken)
+            : PailDailyAsync(output, filter, cancellationToken);
     }
 
-    private async Task PailSingleAsync(TextWriter output, CancellationToken cancellationToken)
+    private async Task PailSingleAsync(TextWriter output, PailFilter? filter, CancellationToken cancellationToken)
     {
         var path = SinglePath();
         long offset = 0;
         while (true)
         {
-            offset = await DrainAsync(path, offset, output, cancellationToken).ConfigureAwait(false);
+            offset = await DrainAsync(path, offset, output, filter, cancellationToken).ConfigureAwait(false);
             await Task.Delay(TimeSpan.FromMilliseconds(250), clock, cancellationToken).ConfigureAwait(false);
         }
     }
 
-    private async Task PailDailyAsync(TextWriter output, CancellationToken cancellationToken)
+    private async Task PailDailyAsync(TextWriter output, PailFilter? filter, CancellationToken cancellationToken)
     {
         var date = clock.Today();
         long offset = 0;
@@ -60,7 +63,7 @@ public sealed class LogFiles(string directory, Clock clock, bool singleFile) : I
             var today = clock.Today();
             while (date < today)
             {
-                await DrainAsync(DailyPath(date), offset, output, cancellationToken).ConfigureAwait(false);
+                await DrainAsync(DailyPath(date), offset, output, filter, cancellationToken).ConfigureAwait(false);
                 offset = 0;
                 date = date.AddDays(1);
             }
@@ -69,18 +72,18 @@ public sealed class LogFiles(string directory, Clock clock, bool singleFile) : I
                 offset = 0;
                 date = today;
             }
-            offset = await DrainAsync(DailyPath(date), offset, output, cancellationToken).ConfigureAwait(false);
+            offset = await DrainAsync(DailyPath(date), offset, output, filter, cancellationToken).ConfigureAwait(false);
             await Task.Delay(TimeSpan.FromMilliseconds(250), clock, cancellationToken).ConfigureAwait(false);
         }
     }
 
-    private static async Task<long> DrainAsync(string path, long offset, TextWriter output, CancellationToken token)
+    private static async Task<long> DrainAsync(string path, long offset, TextWriter output, PailFilter? filter, CancellationToken token)
     {
         if (!File.Exists(path))
             return 0;
         try
         {
-            return await CopyAsync(path, offset, output, token).ConfigureAwait(false);
+            return await CopyAsync(path, offset, output, filter, token).ConfigureAwait(false);
         }
         catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
         {
@@ -88,7 +91,7 @@ public sealed class LogFiles(string directory, Clock clock, bool singleFile) : I
         }
     }
 
-    private static async Task<long> CopyAsync(string path, long offset, TextWriter output, CancellationToken token)
+    private static async Task<long> CopyAsync(string path, long offset, TextWriter output, PailFilter? filter, CancellationToken token)
     {
         using var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         var position = offset > stream.Length ? 0 : offset;
@@ -107,7 +110,8 @@ public sealed class LogFiles(string directory, Clock clock, bool singleFile) : I
                 position += pending.WrittenCount + 1;
                 var line = DecodeLine(pending.WrittenSpan);
                 pending.ResetWrittenCount();
-                await output.WriteLineAsync(line.AsMemory(), token).ConfigureAwait(false);
+                if (filter is null || filter.Matches(line))
+                    await output.WriteLineAsync(line.AsMemory(), token).ConfigureAwait(false);
                 start = i + 1;
             }
             if (start < read)
@@ -130,6 +134,12 @@ public sealed class LogFiles(string directory, Clock clock, bool singleFile) : I
 
     private void Clean(DateOnly date, int retention)
     {
+        CleanDirectory(directory, date, retention);
+        lastCleanup = date;
+    }
+
+    internal static void CleanDirectory(string directory, DateOnly date, int retention)
+    {
         foreach (var path in Directory.EnumerateFiles(directory, Prefix + "????-??-??.log"))
         {
             var suffix = Path.GetFileNameWithoutExtension(path)[Prefix.Length..];
@@ -137,6 +147,5 @@ public sealed class LogFiles(string directory, Clock clock, bool singleFile) : I
                 out var day) && date.DayNumber - day.DayNumber >= retention)
                 File.Delete(path);
         }
-        lastCleanup = date;
     }
 }

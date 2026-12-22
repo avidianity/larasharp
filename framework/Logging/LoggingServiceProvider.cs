@@ -31,10 +31,11 @@ public sealed class LoggingServiceProvider : IServiceProviderModule
             provider.GetRequiredService<ApplicationOptions>().Log, provider.GetRequiredKeyedService<ILogDriver>));
         services.AddScoped(provider => new Log(provider.GetRequiredService<ApplicationOptions>().Log,
             provider.GetRequiredService<Clock>(), new LogContext(
-                provider.GetRequiredService<IHttpContextAccessor>().HttpContext?.TraceIdentifier ?? Guid.NewGuid().ToString("N"),
+                provider.GetService<IHttpContextAccessor>()?.HttpContext?.TraceIdentifier ?? Guid.NewGuid().ToString("N"),
                 typeof(LoggingServiceProvider).Assembly.GetName().Version!.ToString(3), "", null),
             provider.GetRequiredKeyedService<ILogDriver>,
-            provider.GetKeyedService<ILogDriver>));
+            provider.GetKeyedService<ILogDriver>,
+            provider.GetServices<ILogListener>()));
         services.TryAddScoped<IStructuredLog>(provider => provider.GetRequiredService<Log>());
     }
 
