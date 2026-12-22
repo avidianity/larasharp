@@ -5,6 +5,7 @@ namespace Larasharp.Framework.Redis;
 
 internal sealed class RedisSubscription : IAsyncDisposable
 {
+    internal const int DefaultChannelCapacity = 4096;
     private static readonly AsyncLocal<RedisSubscription?> ActivePump = new();
 
     private readonly string connectionName;
@@ -13,7 +14,8 @@ internal sealed class RedisSubscription : IAsyncDisposable
     private readonly List<(RedisChannel Channel, Action<RedisChannel, RedisValue> Callback)> bindings;
     private readonly Channel<(string Channel, string Message)> queue;
     private readonly Task pumpTask;
-    private int disposed;
+    private readonly Lock disposeLock = new();
+    private Task? unsubscribeTask;
 
     private RedisSubscription(
         string connectionName,
@@ -38,18 +40,25 @@ internal sealed class RedisSubscription : IAsyncDisposable
         ISubscriber subscriber,
         IEnumerable<string> targets,
         bool pattern,
-        Func<string, string, Task> handler)
+        Func<string, string, Task> handler,
+        int channelCapacity = DefaultChannelCapacity)
     {
         ArgumentNullException.ThrowIfNull(targets);
         ArgumentNullException.ThrowIfNull(handler);
+        ArgumentOutOfRangeException.ThrowIfLessThan(channelCapacity, 1);
 
         var uniqueTargets = CollectTargets(targets);
         var command = pattern ? "PSUBSCRIBE" : "SUBSCRIBE";
+        var escapedPrefix = pattern ? RedisCommandHelpers.EscapeGlob(keyPrefix) : keyPrefix;
 
         return await RedisTelemetry.ExecuteAsync(connectionName, database, command, async () =>
         {
-            var queue = Channel.CreateUnbounded<(string Channel, string Message)>(
-                new UnboundedChannelOptions { SingleReader = true });
+            var queue = Channel.CreateBounded<(string Channel, string Message)>(
+                new BoundedChannelOptions(channelCapacity)
+                {
+                    SingleReader = true,
+                    FullMode = BoundedChannelFullMode.DropOldest,
+                });
             var bindings = new List<(RedisChannel Channel, Action<RedisChannel, RedisValue> Callback)>(uniqueTargets.Length);
 
             try
@@ -57,7 +66,7 @@ internal sealed class RedisSubscription : IAsyncDisposable
                 foreach (var target in uniqueTargets)
                 {
                     var redisChannel = pattern
-                        ? RedisChannel.Pattern(keyPrefix + target)
+                        ? RedisChannel.Pattern(escapedPrefix + target)
                         : RedisChannel.Literal(keyPrefix + target);
                     Action<RedisChannel, RedisValue> callback = (actual, payload) =>
                     {
@@ -68,10 +77,10 @@ internal sealed class RedisSubscription : IAsyncDisposable
                     bindings.Add((redisChannel, callback));
                 }
             }
-            catch
+            catch (Exception subscribeError)
             {
-                await UnsubscribeAllAsync(subscriber, bindings).ConfigureAwait(false);
                 queue.Writer.TryComplete();
+                await RollbackSubscribeAsync(subscriber, bindings, subscribeError).ConfigureAwait(false);
                 throw;
             }
 
@@ -81,9 +90,23 @@ internal sealed class RedisSubscription : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        if (Interlocked.Exchange(ref disposed, 1) != 0)
-            return;
+        Task unsubscribe;
+        lock (disposeLock)
+            unsubscribe = unsubscribeTask ??= UnsubscribeAndCompleteAsync();
 
+        try
+        {
+            await unsubscribe.ConfigureAwait(false);
+        }
+        finally
+        {
+            if (!ReferenceEquals(ActivePump.Value, this))
+                await pumpTask.ConfigureAwait(false);
+        }
+    }
+
+    private async Task UnsubscribeAndCompleteAsync()
+    {
         try
         {
             await UnsubscribeAllAsync(subscriber, bindings).ConfigureAwait(false);
@@ -91,8 +114,23 @@ internal sealed class RedisSubscription : IAsyncDisposable
         finally
         {
             queue.Writer.TryComplete();
-            if (!ReferenceEquals(ActivePump.Value, this))
-                await pumpTask.ConfigureAwait(false);
+        }
+    }
+
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Combines subscribe and rollback failures into an AggregateException so neither is lost.")]
+    private static async Task RollbackSubscribeAsync(
+        ISubscriber subscriber,
+        List<(RedisChannel Channel, Action<RedisChannel, RedisValue> Callback)> bindings,
+        Exception subscribeError)
+    {
+        try
+        {
+            await UnsubscribeAllAsync(subscriber, bindings).ConfigureAwait(false);
+        }
+        catch (Exception rollbackError)
+        {
+            throw new AggregateException(subscribeError, rollbackError);
         }
     }
 

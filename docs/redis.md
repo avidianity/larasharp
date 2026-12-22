@@ -5,7 +5,8 @@
 ## Configuration and connections
 
 Set `REDIS_CONNECTION` in `.env` (for example `localhost:6379`) to register Redis services automatically through `RedisServiceProvider`.
-The provider registers a shared `ConnectionMultiplexer` and `IConnectionMultiplexer`, `IRedisManager`, the default `IRedisConnection`, and a scoped key-prefixed `IDatabase` using the prefix `application:<APP_NAME>:<APP_ENV>:`.
+The provider registers a shared `ConnectionMultiplexer` and `IConnectionMultiplexer`, `IRedisManager`, a scoped default `IRedisConnection`, and a scoped key-prefixed `IDatabase` using the prefix `application:<APP_NAME>:<APP_ENV>:`.
+Both `IRedisConnection` and `IDatabase` default to database index `-1`, honoring any `defaultDatabase` specified in `REDIS_CONNECTION`.
 When `CACHE_STORE=redis` or `QUEUE_CONNECTION=redis`, it also registers a `redis` health check that reports `Unhealthy` when `PingAsync` fails.
 
 Use `IRedisManager` to manage multiple named connections with independent database indices and key prefixes:
@@ -30,8 +31,8 @@ It disposes multiplexers owned by `RedisManager` and never disposes externally s
 - Key lifecycle: `DeleteAsync`, `DeleteManyAsync`, `ExistsAsync`, `ExpireAsync`, `PersistAsync`, `TimeToLiveAsync`, `PingAsync`.
 - Data structures: hashes (`HashSetAsync`, `HashGetAsync`, `HashGetAllAsync`, `HashDeleteAsync`), lists (`ListPushLeftAsync`, `ListPushRightAsync`, `ListPopLeftAsync`, `ListPopRightAsync`, `ListRangeAsync`), and sets (`SetAddAsync`, `SetRemoveAsync`, `SetContainsAsync`, `SetMembersAsync`).
 - Lua scripting: `EvaluateAsync` (`EVAL`) and `EvaluateShaAsync` (`EVALSHA` using a 40-character hex SHA-1 digest).
-- Pipelining and transactions: `Pipeline(Action<IBatch>)` batches commands into one round-trip, and `TransactionAsync(Action<ITransaction>)` executes `MULTI`/`EXEC` with optional `ITransaction.AddCondition` optimistic checks.
-- Scanning: `ScanAsync(pattern, pageSize, cancellationToken)` streams logical unprefixed keys via `SCAN` across primary servers (falling back to connected replicas when no primaries exist) and deduplicates rehash repeats.
+- Pipelining and transactions: `Pipeline(Action<IBatch>)` and `PipelineAsync<T>(Func<IBatch, Task<T>>)` batch commands into one round-trip, and `TransactionAsync(Action<ITransaction>)` executes `MULTI`/`EXEC` with optional `ITransaction.AddCondition` optimistic checks.
+- Scanning: `ScanAsync(pattern, pageSize, cancellationToken)` streams logical unprefixed keys via `SCAN` across primary servers (falling back to connected replicas when no primaries exist) with glob-escaped prefixes and bounded deduplication.
 
 ```csharp
 await redis.MSetAsync(new Dictionary<string, string> { ["user:1"] = "ada", ["user:2"] = "grace" });

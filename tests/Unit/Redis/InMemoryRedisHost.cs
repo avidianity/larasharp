@@ -1,5 +1,9 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
 using StackExchange.Redis;
 
 namespace Larasharp.Tests.Unit.Redis;
@@ -12,6 +16,7 @@ internal sealed class InMemoryRedisHost
     private readonly Dictionary<string, List<string>> lists = new(StringComparer.Ordinal);
     private readonly Dictionary<string, HashSet<string>> sets = new(StringComparer.Ordinal);
     private readonly List<(RedisChannel Pattern, Action<RedisChannel, RedisValue> Handler)> subscriptions = [];
+    private readonly Dictionary<string, string> loadedScripts = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Func<object?[]?, object?>> databaseDispatch;
 
     public InMemoryRedisHost() => databaseDispatch = new(StringComparer.Ordinal)
@@ -50,6 +55,11 @@ internal sealed class InMemoryRedisHost
     public List<string> Commands { get; } = [];
     public List<(string Key, RedisValue[] Values)> LastEval { get; } = [];
     public List<byte[]> EvalShaHashes { get; } = [];
+    public List<string> EvalScripts { get; } = [];
+    public List<int> RequestedDatabases { get; } = [];
+    public List<string> ScannedPatterns { get; } = [];
+    public List<string> SubscribedPatterns { get; } = [];
+    public int DefaultDatabase { get; set; }
     public bool BatchExecuted { get; private set; }
     public bool TransactionResult { get; set; } = true;
     public Exception? NextCommandError { get; set; }
@@ -58,6 +68,7 @@ internal sealed class InMemoryRedisHost
     public Func<byte[], RedisKey[], RedisValue[], RedisResult>? OnEvaluateSha { get; set; }
     public Func<RedisChannel, Exception?>? SubscribeError { get; set; }
     public Func<RedisChannel, Exception?>? UnsubscribeError { get; set; }
+    public Func<RedisChannel, Task>? OnUnsubscribe { get; set; }
     public List<IServer> Servers { get; } = [];
     public bool Disposed { get; private set; }
     public Exception? DisposeError { get; set; }
@@ -65,8 +76,12 @@ internal sealed class InMemoryRedisHost
     public IConnectionMultiplexer CreateMultiplexer() =>
         FakeRedisProxy.Create<IConnectionMultiplexer>(HandleMultiplexer);
 
-    public IDatabase CreateDatabase() =>
-        FakeRedisProxy.Create<IDatabase>(HandleDatabase);
+    public IDatabase CreateDatabase(int db = -1)
+    {
+        var resolvedDb = db < 0 ? DefaultDatabase : db;
+        return FakeRedisProxy.Create<IDatabase>((method, args) =>
+            method.Name == "get_Database" ? resolvedDb : HandleDatabase(method, args));
+    }
 
     public ISubscriber CreateSubscriber() =>
         FakeRedisProxy.Create<ISubscriber>(HandleSubscriber);
@@ -76,9 +91,15 @@ internal sealed class InMemoryRedisHost
         {
             "get_IsConnected" => connected,
             "get_IsReplica" => replica,
-            nameof(IServer.KeysAsync) => EnumerateKeysAsync(keys, args?[1] is RedisValue rv ? rv.ToString() : "*", errorAfterFirst),
+            nameof(IServer.KeysAsync) => RecordAndEnumerateKeys(keys, args?[1] is RedisValue rv ? rv.ToString() : "*", errorAfterFirst),
             _ => throw new NotSupportedException(method.Name),
         });
+
+    private IAsyncEnumerable<RedisKey> RecordAndEnumerateKeys(IEnumerable<string> keys, string pattern, Exception? errorAfterFirst)
+    {
+        ScannedPatterns.Add(pattern);
+        return EnumerateKeysAsync(keys, pattern, errorAfterFirst);
+    }
 
     public int SubscriptionCount => subscriptions.Count;
 
@@ -94,12 +115,19 @@ internal sealed class InMemoryRedisHost
 
         return method.Name switch
         {
-            nameof(IConnectionMultiplexer.GetDatabase) => CreateDatabase(),
+            nameof(IConnectionMultiplexer.GetDatabase) => OpenDatabase(args),
             nameof(IConnectionMultiplexer.GetSubscriber) => CreateSubscriber(),
             nameof(IConnectionMultiplexer.GetServers) => Servers.ToArray(),
             nameof(IDisposable.Dispose) => MarkDisposed(),
             _ => throw new NotSupportedException(method.Name),
         };
+    }
+
+    private IDatabase OpenDatabase(object?[]? args)
+    {
+        var requested = args is { Length: > 0 } && args[0] is int index ? index : -1;
+        RequestedDatabases.Add(requested);
+        return CreateDatabase(requested);
     }
 
     private object? MarkDisposed()
@@ -298,6 +326,8 @@ internal sealed class InMemoryRedisHost
             ? set.Select(item => (RedisValue)item).ToArray()
             : Array.Empty<RedisValue>());
 
+    [SuppressMessage("Security", "CA5350:Do Not Use Weak Cryptographic Algorithms",
+        Justification = "Test double simulates Redis EVALSHA SHA-1 script caching.")]
     private Task<RedisResult> HandleScriptEvaluate(object?[] args)
     {
         var keys = (RedisKey[]?)args[1] ?? [];
@@ -307,10 +337,21 @@ internal sealed class InMemoryRedisHost
         if (args[0] is byte[] sha)
         {
             EvalShaHashes.Add(sha);
-            return Task.FromResult(OnEvaluateSha is not null ? OnEvaluateSha(sha, keys, values) : RedisResult.Create(1));
+            if (OnEvaluateSha is not null)
+                return Task.FromResult(OnEvaluateSha(sha, keys, values));
+            var hex = Convert.ToHexStringLower(sha);
+            if (!loadedScripts.TryGetValue(hex, out var cachedScript))
+            {
+#pragma warning disable CS0618
+                return Task.FromException<RedisResult>(new RedisServerException("NOSCRIPT No matching script. Please use EVAL."));
+#pragma warning restore CS0618
+            }
+            return Task.FromResult(OnEvaluate is not null ? OnEvaluate(cachedScript, keys, values) : RedisResult.Create(1));
         }
 
         var script = (string)args[0]!;
+        EvalScripts.Add(script);
+        loadedScripts[Convert.ToHexStringLower(SHA1.HashData(Encoding.UTF8.GetBytes(script)))] = script;
         return Task.FromResult(OnEvaluate is not null ? OnEvaluate(script, keys, values) : RedisResult.Create(1));
     }
 
@@ -361,16 +402,19 @@ internal sealed class InMemoryRedisHost
     {
         if (SubscribeError?.Invoke(channel) is { } err)
             return Task.FromException(err);
+        if (channel.IsPattern)
+            SubscribedPatterns.Add(channel.ToString());
         subscriptions.Add((channel, handler));
         return Task.CompletedTask;
     }
 
-    private Task HandleUnsubscribe(RedisChannel channel, Action<RedisChannel, RedisValue> handler)
+    private async Task HandleUnsubscribe(RedisChannel channel, Action<RedisChannel, RedisValue> handler)
     {
+        if (OnUnsubscribe is not null)
+            await OnUnsubscribe(channel).ConfigureAwait(false);
         subscriptions.RemoveAll(item => item.Pattern == channel && ReferenceEquals(item.Handler, handler));
         if (UnsubscribeError?.Invoke(channel) is { } err)
-            return Task.FromException(err);
-        return Task.CompletedTask;
+            throw err;
     }
 
     private static bool Matches(RedisChannel sub, RedisChannel channel)
@@ -384,11 +428,36 @@ internal sealed class InMemoryRedisHost
 
     private static bool GlobMatch(string pattern, string text)
     {
-        if (pattern == "*")
-            return true;
-        if (pattern.Length > 0 && pattern[^1] == '*')
-            return text.StartsWith(pattern[..^1], StringComparison.Ordinal);
-        return string.Equals(pattern, text, StringComparison.Ordinal);
+        var regex = new StringBuilder("^");
+        for (var i = 0; i < pattern.Length; i++)
+        {
+            var ch = pattern[i];
+            if (ch == '\\' && i + 1 < pattern.Length)
+                regex.Append(Regex.Escape(pattern[++i].ToString()));
+            else if (ch == '*')
+                regex.Append(".*");
+            else if (ch == '?')
+                regex.Append('.');
+            else if (ch == '[')
+                i = AppendCharClass(pattern, i, regex);
+            else
+                regex.Append(Regex.Escape(ch.ToString()));
+        }
+        regex.Append('$');
+        return Regex.IsMatch(text, regex.ToString(), RegexOptions.CultureInvariant);
+    }
+
+    private static int AppendCharClass(string pattern, int start, StringBuilder regex)
+    {
+        var relClose = pattern.AsSpan(start + 1).IndexOf(']');
+        if (relClose < 0)
+        {
+            regex.Append("\\[");
+            return start;
+        }
+        var close = start + 1 + relClose;
+        regex.Append('[').Append(pattern, start + 1, close - start - 1).Append(']');
+        return close;
     }
 
     private static async IAsyncEnumerable<RedisKey> EnumerateKeysAsync(

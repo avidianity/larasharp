@@ -1,6 +1,7 @@
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Foundation;
 using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
 
 namespace Larasharp.Framework.Database;
 
@@ -11,8 +12,7 @@ public sealed class DatabaseManager : IDatabaseManager
     private readonly IReadOnlyDictionary<string, IDatabaseDriver>? drivers;
     private readonly string defaultConnection;
     private readonly string? directory;
-    private readonly ConcurrentDictionary<string, DatabaseConnectionOptions> configurations = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, Lazy<DatabaseConnection>> connections = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, Entry> entries = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<Guid, Action<QueryExecuted>> listeners = new();
     private int destructiveProhibited;
     private int disposed;
@@ -27,7 +27,7 @@ public sealed class DatabaseManager : IDatabaseManager
         this.services = services;
         defaultConnection = defaultOptions.Name;
         this.directory = directory;
-        configurations[defaultOptions.Name] = defaultOptions;
+        entries[defaultOptions.Name] = new Entry(defaultOptions);
     }
 
     public DatabaseManager(
@@ -40,7 +40,7 @@ public sealed class DatabaseManager : IDatabaseManager
         this.drivers = drivers;
         defaultConnection = defaultOptions.Name;
         this.directory = directory;
-        configurations[defaultOptions.Name] = defaultOptions;
+        entries[defaultOptions.Name] = new Entry(defaultOptions);
     }
 
     public bool DestructiveCommandsProhibited => Volatile.Read(ref destructiveProhibited) != 0;
@@ -52,7 +52,7 @@ public sealed class DatabaseManager : IDatabaseManager
     {
         ArgumentNullException.ThrowIfNull(options);
         ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
-        if (!configurations.TryAdd(options.Name, options))
+        if (!entries.TryAdd(options.Name, new Entry(options)))
             throw new InvalidOperationException($"Database connection '{options.Name}' is already registered.");
     }
 
@@ -60,17 +60,26 @@ public sealed class DatabaseManager : IDatabaseManager
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
         var key = string.IsNullOrWhiteSpace(name) ? defaultConnection : name;
-        if (!configurations.TryGetValue(key, out var options))
+        if (!entries.TryGetValue(key, out var entry))
             throw new KeyNotFoundException($"Database connection '{key}' is not configured.");
-        var lazy = connections.GetOrAdd(key, _ => new Lazy<DatabaseConnection>(() => BuildConnection(options)));
-        try
+        if (Volatile.Read(ref entry.Connection) is { } existing)
         {
-            return lazy.Value;
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
+            return existing;
         }
-        catch
+        lock (entry.Sync)
         {
-            connections.TryRemove(new KeyValuePair<string, Lazy<DatabaseConnection>>(key, lazy));
-            throw;
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
+            if (entry.Connection is { } cached)
+                return cached;
+            var created = BuildConnection(entry.Options);
+            if (Volatile.Read(ref disposed) != 0)
+            {
+                created.Dispose();
+                throw new ObjectDisposedException(nameof(DatabaseManager));
+            }
+            Volatile.Write(ref entry.Connection, created);
+            return created;
         }
     }
 
@@ -98,8 +107,18 @@ public sealed class DatabaseManager : IDatabaseManager
     {
         if (Interlocked.Exchange(ref disposed, 1) != 0)
             return ValueTask.CompletedTask;
-        var created = connections.Values.Where(lazy => lazy.IsValueCreated).Select(lazy => lazy.Value).ToArray();
-        connections.Clear();
+        var snapshot = entries.Values.ToArray();
+        entries.Clear();
+        List<IAsyncDisposable> created = [];
+        foreach (var entry in snapshot)
+        {
+            lock (entry.Sync)
+            {
+                if (entry.Connection is { } connection)
+                    created.Add(connection);
+                Volatile.Write(ref entry.Connection, null);
+            }
+        }
         return DriverLifecycle.DisposeAllAsync(created);
     }
 
@@ -112,7 +131,8 @@ public sealed class DatabaseManager : IDatabaseManager
             var readSource = options.HasReadReplica
                 ? driver.CreateDataSource(options, useReadReplica: true)
                 : writeSource;
-            return new DatabaseConnection(options.Name, driver, writeSource, readSource, options.Sticky, directory, Emit);
+            return new DatabaseConnection(options.Name, driver, writeSource, readSource, options.Sticky, directory, Emit)
+                .WithDestructiveGuard(() => DestructiveCommandsProhibited);
         }
         catch
         {
@@ -133,10 +153,28 @@ public sealed class DatabaseManager : IDatabaseManager
             ?? throw new InvalidOperationException($"Database driver '{driverName}' is not registered.");
     }
 
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Query listeners are isolated so one faulty listener cannot abort remaining listeners or mask database exceptions.")]
     private void Emit(QueryExecuted executed)
     {
         foreach (var listener in listeners.Values)
-            listener(executed);
+        {
+            try
+            {
+                listener(executed);
+            }
+            catch (Exception)
+            {
+                // Listener failures must not break query execution or skip remaining listeners.
+            }
+        }
+    }
+
+    private sealed class Entry(DatabaseConnectionOptions options)
+    {
+        public Lock Sync { get; } = new();
+        public DatabaseConnectionOptions Options { get; } = options;
+        public DatabaseConnection? Connection;
     }
 
     private sealed class Subscription(ConcurrentDictionary<Guid, Action<QueryExecuted>> listeners, Guid id) : IDisposable

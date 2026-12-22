@@ -56,16 +56,21 @@ public sealed class StorageDisk
     /// <summary>Returns the payload size in bytes, or null when the object is missing.</summary>
     public async Task<long?> SizeAsync(string path, CancellationToken cancellationToken = default)
     {
-        using var content = await GetAsync(path, cancellationToken).ConfigureAwait(false);
-        if (content is null || content.CanSeek)
-            return content?.Length;
+        var content = await GetAsync(path, cancellationToken).ConfigureAwait(false);
+        if (content is null)
+            return null;
+        await using (content.ConfigureAwait(false))
+        {
+            if (content.CanSeek)
+                return content.Length;
 
-        var buffer = new byte[16384];
-        long size = 0;
-        int count;
-        while ((count = await content.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) != 0)
-            size = checked(size + count);
-        return size;
+            var buffer = new byte[16384];
+            long size = 0;
+            int count;
+            while ((count = await content.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) != 0)
+                size = checked(size + count);
+            return size;
+        }
     }
 
     /// <summary>Copies the payload and its visibility, returning false for a missing source.</summary>
@@ -76,13 +81,13 @@ public sealed class StorageDisk
         if (source == destination)
             throw new ArgumentException("Choose a different destination.", nameof(destination));
 
-        var accessible = await ReadAsync(source, true, cancellationToken).ConfigureAwait(false);
-        using var content = accessible ?? await GetAsync(source, cancellationToken).ConfigureAwait(false);
-        if (content is null)
+        var result = await ReadWithVisibilityAsync(source, cancellationToken).ConfigureAwait(false);
+        if (result is null)
             return false;
 
-        var access = accessible is null ? Visibility.Private : Visibility.Public;
-        await PutAsync(destination, content, access, cancellationToken).ConfigureAwait(false);
+        var (content, visibility) = result.Value;
+        await using (content.ConfigureAwait(false))
+            await PutAsync(destination, content, visibility, cancellationToken).ConfigureAwait(false);
         return true;
     }
 
@@ -141,6 +146,13 @@ public sealed class StorageDisk
         {
             await DriverLifecycle.InitializeAsync(backend, token).ConfigureAwait(false);
             return await backend.GetAsync(path, publicOnly, token).ConfigureAwait(false);
+        });
+
+    private Task<(Stream Content, Visibility Visibility)?> ReadWithVisibilityAsync(string path, CancellationToken token) =>
+        FilesystemTelemetry.RunAsync("get", backend.GetType().Name, async () =>
+        {
+            await DriverLifecycle.InitializeAsync(backend, token).ConfigureAwait(false);
+            return await backend.GetWithVisibilityAsync(path, token).ConfigureAwait(false);
         });
 
     private bool ValidSignature(Uri url)

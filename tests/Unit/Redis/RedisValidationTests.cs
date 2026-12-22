@@ -1,5 +1,6 @@
 using Larasharp.Framework.Redis;
 using Larasharp.Framework.Redis.Contracts;
+using Larasharp.Framework.Support;
 using StackExchange.Redis;
 using System.Diagnostics;
 using Xunit;
@@ -16,7 +17,7 @@ public sealed class RedisValidationTests
         Assert.Throws<ArgumentNullException>(() => new RedisManager(null!));
         Assert.Throws<ArgumentException>(() => new RedisManager(new RedisConnectionOptions(" ", "localhost:6379")));
         Assert.Throws<ArgumentException>(() => new RedisManager(new RedisConnectionOptions("default", " ")));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new RedisManager(new RedisConnectionOptions("default", "localhost:6379", Database: -1)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new RedisManager(new RedisConnectionOptions("default", "localhost:6379", Database: -2)));
 
         var host = new InMemoryRedisHost();
         var manager = new RedisManager(new RedisConnectionOptions("default", "localhost:6379"), sharedDefaultMultiplexer: null, connector: _ => host.CreateMultiplexer());
@@ -185,13 +186,15 @@ public sealed class RedisValidationTests
     [Fact]
     public async Task RedisLimiterCapsSleepToRemainingTimeout()
     {
+        var clock = new Clock();
+        clock.Freeze(DateTimeOffset.UnixEpoch);
         var host = new InMemoryRedisHost { OnEvaluate = (_, _, _) => RedisResult.Create(0) };
         var connection = new RedisConnection("stub", host.CreateMultiplexer());
-        var started = Stopwatch.GetTimestamp();
-        await Assert.ThrowsAsync<TimeoutException>(() =>
-            connection.Throttle("k").Allow(1).Every(TimeSpan.FromSeconds(1))
-                .Block(TimeSpan.FromMilliseconds(25), TimeSpan.FromMilliseconds(400))
-                .RunAsync(_ => Task.FromResult(1), Token)).ConfigureAwait(true);
-        Assert.True(Stopwatch.GetElapsedTime(started) < TimeSpan.FromMilliseconds(250));
+        var run = connection.Throttle("k").Allow(1).Every(TimeSpan.FromSeconds(1))
+            .WithTime(clock)
+            .Block(TimeSpan.FromMilliseconds(25), TimeSpan.FromMilliseconds(400))
+            .RunAsync(_ => Task.FromResult(1), Token);
+        clock.Advance(TimeSpan.FromMilliseconds(25));
+        await Assert.ThrowsAsync<TimeoutException>(() => run).ConfigureAwait(true);
     }
 }

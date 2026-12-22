@@ -54,9 +54,7 @@ public sealed class SqlRowGeneratorTests
             }
             """;
 
-        var result = RunGenerator(source);
-        Assert.Empty(result.Diagnostics);
-        Assert.Equal(5, result.GeneratedTrees.Length);
+        var result = CompileGenerated(source, expectedTrees: 5);
 
         var userCode = result.GeneratedTrees.Single(tree => tree.FilePath.EndsWith("Demo_Rows_UserRow.SqlRow.g.cs", StringComparison.Ordinal)).ToString();
         Assert.Contains("partial record UserRow : global::Larasharp.Framework.Database.Contracts.ISqlRow<UserRow>", userCode, StringComparison.Ordinal);
@@ -115,9 +113,87 @@ public sealed class SqlRowGeneratorTests
             """;
 
         var result = RunGenerator(source);
-        Assert.Contains(result.Diagnostics, d => d.Id == "LSDB001" && d.GetMessage(CultureInfo.InvariantCulture).Contains("NotPartialRow", StringComparison.Ordinal));
-        Assert.Contains(result.Diagnostics, d => d.Id == "LSDB001" && d.GetMessage(CultureInfo.InvariantCulture).Contains("NestedInNonPartial", StringComparison.Ordinal));
-        Assert.Contains(result.Diagnostics, d => d.Id == "LSDB002" && d.GetMessage(CultureInfo.InvariantCulture).Contains("EmptyRow", StringComparison.Ordinal));
+        Assert.Contains(result.Diagnostics, d => d.Id == "LSDB001" && d.Location != Location.None && d.GetMessage(CultureInfo.InvariantCulture).Contains("NotPartialRow", StringComparison.Ordinal));
+        Assert.Contains(result.Diagnostics, d => d.Id == "LSDB001" && d.Location != Location.None && d.GetMessage(CultureInfo.InvariantCulture).Contains("NestedInNonPartial", StringComparison.Ordinal));
+        Assert.Contains(result.Diagnostics, d => d.Id == "LSDB002" && d.Location != Location.None && d.GetMessage(CultureInfo.InvariantCulture).Contains("EmptyRow", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void HandlesCaseCollisionsGenericsInheritanceEscapingAndAmbiguousConstructors()
+    {
+        const string validSource = """
+            using Larasharp.Framework.Database.Contracts;
+
+            namespace Demo.Advanced;
+
+            public abstract class BaseEntity
+            {
+                public int BaseId { get; set; }
+                public virtual string Label { get; set; } = "";
+            }
+
+            [SqlRow]
+            public sealed partial class DerivedRow : BaseEntity
+            {
+                public override string Label { get; set; } = "";
+                [SqlColumn("special\r\n\t\0\"\\col")]
+                public string Note { get; set; } = "";
+            }
+
+            [SqlRow]
+            public sealed partial class CaseCollidingRow
+            {
+                public CaseCollidingRow(int id)
+                {
+                    Id = id;
+                }
+
+                public int Id { get; }
+                public string id { get; set; } = "";
+            }
+
+            [SqlRow]
+            public sealed partial record GenericRow<T>(int Id, T? Payload);
+
+            public sealed partial class GenericOuter<TKey>
+            {
+                [SqlRow]
+                public sealed partial record InnerRow(TKey Key, string Label);
+            }
+            """;
+
+        var validResult = CompileGenerated(validSource, expectedTrees: 4);
+        Assert.All(validResult.GeneratedTrees, tree =>
+        {
+            Assert.DoesNotContain("<", tree.FilePath, StringComparison.Ordinal);
+            Assert.DoesNotContain(">", tree.FilePath, StringComparison.Ordinal);
+            Assert.DoesNotContain(",", tree.FilePath, StringComparison.Ordinal);
+        });
+
+        var derivedCode = validResult.GeneratedTrees.Single(t => t.FilePath.EndsWith("Demo_Advanced_DerivedRow.SqlRow.g.cs", StringComparison.Ordinal)).ToString();
+        Assert.Contains("BaseId =", derivedCode, StringComparison.Ordinal);
+        Assert.Contains("Label =", derivedCode, StringComparison.Ordinal);
+        Assert.Contains("\"special\\r\\n\\t\\0\\\"\\\\col\"", derivedCode, StringComparison.Ordinal);
+
+        const string ambiguousSource = """
+            using Larasharp.Framework.Database.Contracts;
+
+            namespace Demo.BadCtor;
+
+            [SqlRow]
+            public sealed partial class AmbiguousRow
+            {
+                public AmbiguousRow(int id) { Id = id; }
+                public AmbiguousRow(int id, string name) { Id = id; Name = name; }
+                public int Id { get; }
+                public string Name { get; } = "";
+            }
+            """;
+
+        var ambiguousResult = RunGenerator(ambiguousSource);
+        var diagnostic = Assert.Single(ambiguousResult.Diagnostics, d => d.Id == "LSDB003");
+        Assert.NotEqual(Location.None, diagnostic.Location);
+        Assert.Contains("AmbiguousRow", diagnostic.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -146,6 +222,15 @@ public sealed class SqlRowGeneratorTests
         Assert.False(s1.Equals(s3));
         Assert.False(s1.Equals((object)"other"));
         Assert.NotEqual(s1.GetHashCode(), s3.GetHashCode());
+    }
+
+    private static GeneratorDriverRunResult CompileGenerated(string source, int expectedTrees)
+    {
+        var (result, compilation) = RunGeneratorWithCompilation(source);
+        Assert.Empty(result.Diagnostics);
+        Assert.Empty(compilation.GetDiagnostics(TestContext.Current.CancellationToken).Where(d => d.Severity == DiagnosticSeverity.Error));
+        Assert.Equal(expectedTrees, result.GeneratedTrees.Length);
+        return result;
     }
 
     private static GeneratorDriverRunResult RunGenerator(string source) =>

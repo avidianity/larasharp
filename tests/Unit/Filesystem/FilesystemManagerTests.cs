@@ -75,13 +75,50 @@ public sealed class FilesystemManagerTests
         using var content = new ForwardOnlyStream(new byte[length]);
         var disk = new StorageDisk(new StreamDriver(content), fixture.Config.FileOrigin, new byte[32], fixture.Clock.Now);
         Assert.Equal(length, await disk.SizeAsync("asset", TestContext.Current.CancellationToken));
-        Assert.False(content.CanRead);
+        Assert.True(content.AsyncDisposed);
+    }
+
+    [Fact]
+    public async Task CopyUsesAtomicVisibilityReadAndDisposesStreamsAsynchronously()
+    {
+        using var fixture = new Fixture();
+        var token = TestContext.Current.CancellationToken;
+        var disk = new StorageDisk(new DefaultInterfaceDriver(), fixture.Config.FileOrigin, new byte[32], fixture.Clock.Now);
+        using var pub = new MemoryStream([1, 2]);
+        await disk.PutAsync("pub", pub, Visibility.Public, token);
+        using var priv = new MemoryStream([3, 4]);
+        await disk.PutAsync("priv", priv, Visibility.Private, token);
+
+        Assert.True(await disk.CopyAsync("pub", "pub-copy", token));
+        Assert.True(await disk.CopyAsync("priv", "priv-copy", token));
+        Assert.False(await disk.CopyAsync("missing", "missing-copy", token));
+        Assert.NotNull(await disk.OpenUrlAsync(disk.Url("pub-copy"), token));
+        Assert.Null(await disk.OpenUrlAsync(disk.Url("priv-copy"), token));
+    }
+
+    private sealed class DefaultInterfaceDriver : IFilesystemDriver
+    {
+        private readonly MemoryStorage storage = new();
+        public Task PutAsync(string path, Stream content, Visibility visibility, CancellationToken cancellationToken) =>
+            storage.PutAsync(path, content, visibility, cancellationToken);
+        public Task<Stream?> GetAsync(string path, bool publicOnly, CancellationToken cancellationToken) =>
+            storage.GetAsync(path, publicOnly, cancellationToken);
+        public Task<bool> ExistsAsync(string path, CancellationToken cancellationToken) =>
+            storage.ExistsAsync(path, cancellationToken);
+        public Task<bool> DeleteAsync(string path, CancellationToken cancellationToken) =>
+            storage.DeleteAsync(path, cancellationToken);
     }
 
     private sealed class ForwardOnlyStream(byte[] bytes) : MemoryStream(bytes)
     {
+        public bool AsyncDisposed { get; private set; }
         public override bool CanSeek => false;
         public override long Length => throw new NotSupportedException();
+        public override ValueTask DisposeAsync()
+        {
+            AsyncDisposed = true;
+            return base.DisposeAsync();
+        }
     }
 
     private sealed class StreamDriver(Stream content) : IFilesystemDriver

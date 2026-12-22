@@ -162,4 +162,75 @@ public sealed class LocalStorageTests
             root.Delete(true);
         }
     }
+
+    [Fact]
+    public async Task RejectsSymlinkAncestorsBeforeCreatingDirectoryAndSupportsWindowsPublishAndVisibility()
+    {
+        var baseDir = Directory.CreateTempSubdirectory("local-hardening-");
+        var token = TestContext.Current.CancellationToken;
+        try
+        {
+            if (!OperatingSystem.IsWindows())
+            {
+                var targetDir = baseDir.CreateSubdirectory("real-target");
+                var linkPath = Path.Join(baseDir.FullName, "link-dir");
+                Directory.CreateSymbolicLink(linkPath, targetDir.FullName);
+
+                var nestedUnderLink = Path.Join(linkPath, "should-not-be-created");
+                Assert.Throws<IOException>(() => new LocalStorage(nestedUnderLink));
+                Assert.False(Directory.Exists(Path.Join(targetDir.FullName, "should-not-be-created")));
+                Assert.Throws<IOException>(() => new LocalStorage(linkPath));
+            }
+
+            var filePath = Path.Join(baseDir.FullName, "regular-file");
+            await File.WriteAllBytesAsync(filePath, [1], token);
+            Assert.Throws<IOException>(() => new LocalStorage(filePath));
+
+            var storageDir = baseDir.CreateSubdirectory("store");
+            var storage = new LocalStorage(storageDir.FullName);
+
+            // PublishWindows handles fresh destination, existing open reader, and failed move rollback.
+            var targetFile = Path.Join(storageDir.FullName, "win-target");
+            var temp1 = Path.Join(storageDir.FullName, "tmp1");
+            await File.WriteAllBytesAsync(temp1, [1, 2, 3], token);
+            storage.PublishWindows(temp1, targetFile);
+            Assert.Equal([1, 2, 3], await File.ReadAllBytesAsync(targetFile, token));
+
+            var temp2 = Path.Join(storageDir.FullName, "tmp2");
+            await File.WriteAllBytesAsync(temp2, [4, 5, 6], token);
+            using (var openReader = new FileStream(targetFile, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
+            {
+                storage.PublishWindows(temp2, targetFile);
+                Assert.Equal(1, openReader.ReadByte());
+            }
+            Assert.Equal([4, 5, 6], await File.ReadAllBytesAsync(targetFile, token));
+
+            // When replacement source is missing, PublishWindows restores the previous destination.
+            Assert.Throws<FileNotFoundException>(() =>
+                storage.PublishWindows(Path.Join(storageDir.FullName, "missing-temp"), targetFile));
+            Assert.Equal([4, 5, 6], await File.ReadAllBytesAsync(targetFile, token));
+
+            // GetWithVisibilityAsync reads visibility atomically in one open.
+            using var pubPayload = new MemoryStream([9]);
+            await storage.PutAsync("pub", pubPayload, Visibility.Public, token);
+            using var privPayload = new MemoryStream([8]);
+            await storage.PutAsync("priv", privPayload, Visibility.Private, token);
+
+            var pubResult = await storage.GetWithVisibilityAsync("pub", token);
+            Assert.NotNull(pubResult);
+            await using (pubResult.Value.Content.ConfigureAwait(true))
+                Assert.Equal(Visibility.Public, pubResult.Value.Visibility);
+
+            var privResult = await storage.GetWithVisibilityAsync("priv", token);
+            Assert.NotNull(privResult);
+            await using (privResult.Value.Content.ConfigureAwait(true))
+                Assert.Equal(Visibility.Private, privResult.Value.Visibility);
+
+            Assert.Null(await storage.GetWithVisibilityAsync("missing", token));
+        }
+        finally
+        {
+            baseDir.Delete(true);
+        }
+    }
 }

@@ -8,6 +8,7 @@ namespace Larasharp.Framework.Cache;
 
 public sealed class CacheStore
 {
+    private static readonly TimeSpan MaxFlexibleLockTtl = TimeSpan.FromSeconds(30);
     private readonly ICacheDriver backend;
     private readonly string scope;
     private readonly Func<DateTimeOffset> clock;
@@ -145,7 +146,7 @@ public sealed class CacheStore
             var entry = JsonSerializer.Deserialize<FlexibleEntry<T>>(raw, options)!;
             if (clock().ToUnixTimeMilliseconds() >= entry.FreshUntil)
             {
-                var refresh = RefreshFlexibleAsync(key, freshTtl, staleTtl, factory, options);
+                var refresh = ScheduleRefreshFlexible(key, freshTtl, staleTtl, factory, options);
                 onBackgroundRefresh?.Invoke(refresh);
             }
             return entry.Value;
@@ -171,6 +172,19 @@ public sealed class CacheStore
 
     public Task ClearAsync() => RunAsync("clear", "*");
 
+    private Task ScheduleRefreshFlexible<T>(
+        string key,
+        TimeSpan freshTtl,
+        TimeSpan staleTtl,
+        Func<Task<T>> factory,
+        JsonSerializerOptions? options)
+    {
+        if (ExecutionContext.IsFlowSuppressed())
+            return Task.Run(() => RefreshFlexibleAsync(key, freshTtl, staleTtl, factory, options));
+        using var suppressed = ExecutionContext.SuppressFlow();
+        return Task.Run(() => RefreshFlexibleAsync(key, freshTtl, staleTtl, factory, options));
+    }
+
     private async Task RefreshFlexibleAsync<T>(
         string key,
         TimeSpan freshTtl,
@@ -179,12 +193,20 @@ public sealed class CacheStore
         JsonSerializerOptions? options)
     {
         var lockKey = $"flexible:{key}";
+        var lockTtl = staleTtl < MaxFlexibleLockTtl ? staleTtl : MaxFlexibleLockTtl;
         string? owner = null;
         try
         {
-            owner = await AcquireAsync(lockKey, staleTtl).ConfigureAwait(false);
+            owner = await AcquireAsync(lockKey, lockTtl).ConfigureAwait(false);
             if (owner is null)
                 return;
+            var latestRaw = await GetAsync(key).ConfigureAwait(false);
+            if (latestRaw is not null)
+            {
+                var latest = JsonSerializer.Deserialize<FlexibleEntry<T>>(latestRaw, options)!;
+                if (clock().ToUnixTimeMilliseconds() < latest.FreshUntil)
+                    return;
+            }
             await ComputeAndStoreFlexibleAsync(key, freshTtl, staleTtl, factory, options).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)

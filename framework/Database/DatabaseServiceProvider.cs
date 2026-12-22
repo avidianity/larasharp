@@ -17,9 +17,13 @@ public sealed class DatabaseServiceProvider(ApplicationOptions options) : IServi
         services.AddSingleton(provider =>
             new DatabaseManager(provider, DatabaseConnectionOptions.FromOptions(options.Database)));
         services.AddSingleton<IDatabaseManager>(provider => provider.GetRequiredService<DatabaseManager>());
-        services.AddSingleton<IDatabaseConnection>(provider => provider.GetRequiredService<IDatabaseManager>().Connection());
+        services.AddScoped<IDatabaseConnection>(provider =>
+        {
+            var connection = provider.GetRequiredService<IDatabaseManager>().Connection();
+            return connection is DatabaseConnection concrete ? concrete.CreateScope() : connection;
+        });
         if (options.Database.Driver == "pgsql")
-            services.AddSingleton(provider => (NpgsqlDataSource)provider.GetRequiredService<IDatabaseConnection>().WriteSource);
+            services.AddSingleton(provider => (NpgsqlDataSource)provider.GetRequiredService<IDatabaseManager>().Connection().WriteSource);
         if (options.App.Environment == "production" || options.Cache.Store == "database" || options.Queue.Connection == "database")
             services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database", timeout: TimeSpan.FromSeconds(5));
     }
@@ -32,11 +36,20 @@ public sealed class DatabaseServiceProvider(ApplicationOptions options) : IServi
         return PostgresDatabaseDriver.BuildConnectionString(DatabaseConnectionOptions.FromOptions(options.Database), readOnly: false);
     }
 
-    private sealed class DatabaseHealthCheck(IDatabaseConnection database) : IHealthCheck
+    private sealed class DatabaseHealthCheck(IDatabaseManager manager) : IHealthCheck
     {
         public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
         {
-            await database.ScalarAsync<int>(SqlQuery.Raw("SELECT 1"), cancellationToken).ConfigureAwait(false);
+            var connection = manager.Connection();
+            if (connection is DatabaseConnection concrete)
+            {
+                using var scoped = concrete.CreateScope();
+                await scoped.OnWrite().ScalarAsync<int>(SqlQuery.Raw("SELECT 1"), cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                await connection.OnWrite().ScalarAsync<int>(SqlQuery.Raw("SELECT 1"), cancellationToken).ConfigureAwait(false);
+            }
             return HealthCheckResult.Healthy();
         }
     }

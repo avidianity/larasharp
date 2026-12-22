@@ -4,6 +4,8 @@ using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Tests.Support.Core;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using Xunit;
 
 namespace Larasharp.Tests.Unit.Cache;
@@ -82,12 +84,12 @@ public sealed class DriverLifecycleTests
     public async Task CancelledSoleCallerFaultResetsSetupAndObservesBackgroundException()
     {
         var sentinel = new InvalidOperationException("background init failure");
-        var unobserved = new List<Exception>();
+        var unobserved = new ConcurrentQueue<Exception>();
         void Handler(object? sender, UnobservedTaskExceptionEventArgs args)
         {
             if (args.Exception.InnerExceptions.Contains(sentinel))
             {
-                unobserved.Add(sentinel);
+                unobserved.Enqueue(sentinel);
                 args.SetObserved();
             }
         }
@@ -96,18 +98,24 @@ public sealed class DriverLifecycleTests
         try
         {
             using var probe = new Probe();
-            var firstReady = probe.Ready;
-            await CancelAndFaultAsync(probe, firstReady, sentinel);
+            var faultedRef = await CancelAndFaultAsync(probe, sentinel).ConfigureAwait(true);
 
-            GC.Collect();
-            GC.WaitForPendingFinalizers();
-            GC.Collect();
+            for (var attempt = 0; attempt < 50 && faultedRef.IsAlive; attempt++)
+            {
+                if (attempt >= 5)
+                    await Task.Delay(10, TestContext.Current.CancellationToken).ConfigureAwait(true);
+                else
+                    await Task.Yield();
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+                GC.Collect();
+            }
 
+            Assert.False(faultedRef.IsAlive);
             Assert.Empty(unobserved);
 
-            probe.ResetReady();
             probe.Ready.SetResult();
-            await DriverLifecycle.InitializeAsync(probe, TestContext.Current.CancellationToken);
+            await DriverLifecycle.InitializeAsync(probe, TestContext.Current.CancellationToken).ConfigureAwait(true);
             Assert.Equal(2, probe.Calls);
         }
         finally
@@ -116,24 +124,34 @@ public sealed class DriverLifecycleTests
         }
     }
 
-    private static async Task CancelAndFaultAsync(Probe probe, TaskCompletionSource firstReady, Exception fault)
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static async Task<WeakReference> CancelAndFaultAsync(Probe probe, Exception fault)
     {
+        var firstReady = probe.Ready;
+        var firstEntered = probe.Entered;
         using var cancel = new CancellationTokenSource();
         var pending = DriverLifecycle.InitializeAsync(probe, cancel.Token);
+        await firstEntered.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
         await cancel.CancelAsync().ConfigureAwait(false);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending).ConfigureAwait(false);
+        probe.ResetReady();
         firstReady.SetException(fault);
-        await Task.Delay(50).ConfigureAwait(false);
+        return new WeakReference(firstReady.Task);
     }
 
     private sealed class Probe : ICacheDriver, IInitializable, IHealthCheck, IDisposable
     {
         internal TaskCompletionSource Ready { get; private set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal TaskCompletionSource Entered { get; private set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal int Calls { get; private set; }
         internal int Disposals { get; private set; }
         internal int FailuresRemaining { get; set; }
 
-        internal void ResetReady() => Ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal void ResetReady()
+        {
+            Ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            Entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
 
         public Task InitializeAsync(CancellationToken cancellationToken)
         {
@@ -144,6 +162,7 @@ public sealed class DriverLifecycleTests
                 return Task.FromException(new InvalidOperationException("transient failure"));
             }
 
+            Entered.TrySetResult();
             return Ready.Task.WaitAsync(cancellationToken);
         }
 

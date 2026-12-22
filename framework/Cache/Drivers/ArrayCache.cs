@@ -10,6 +10,7 @@ public sealed class ArrayCache : ICacheDriver, IDisposable
 {
     private readonly Lock gate = new();
     private readonly MemoryCache cache;
+    private readonly MemoryCache locks;
     private readonly bool hasSizeLimit;
     private bool disposed;
 
@@ -24,6 +25,7 @@ public sealed class ArrayCache : ICacheDriver, IDisposable
         ArgumentNullException.ThrowIfNull(options);
         hasSizeLimit = options.SizeLimit.HasValue;
         cache = new MemoryCache(options, loggerFactory: null, meterFactory: meters);
+        locks = new MemoryCache(new MemoryCacheOptions { Clock = options.Clock });
     }
 
     internal int Count
@@ -56,19 +58,22 @@ public sealed class ArrayCache : ICacheDriver, IDisposable
                 return;
             disposed = true;
             cache.Dispose();
+            locks.Dispose();
         }
     }
 
     private string? Apply(CacheOperation operation)
     {
+        var isLock = operation.Scope.StartsWith("locks:", StringComparison.Ordinal);
+        var target = isLock ? locks : cache;
         var key = (operation.Scope, operation.Key);
         var now = operation.Now;
-        var entry = ReadLive(key, now);
+        var entry = ReadLive(target, key, now);
 
         switch (operation.Verb)
         {
             case "clear":
-                ClearScope(operation.Scope);
+                ClearScope(target, operation.Scope);
                 return null;
             case "get":
                 return entry?.Value;
@@ -77,12 +82,10 @@ public sealed class ArrayCache : ICacheDriver, IDisposable
                 return null;
             case "release":
             case "forget":
-                cache.Remove(key);
+                target.Remove(key);
                 return entry?.Value;
             case "increment" when entry is not null:
-                var delta = long.Parse(operation.Value, CultureInfo.InvariantCulture);
-                var next = checked(long.Parse(entry.Value, CultureInfo.InvariantCulture) + delta);
-                operation = entry with { Value = next.ToString(CultureInfo.InvariantCulture) };
+                operation = Increment(entry, operation.Value);
                 break;
             case "put":
             case "add":
@@ -92,36 +95,50 @@ public sealed class ArrayCache : ICacheDriver, IDisposable
                 throw new ArgumentException("Unknown cache operation.", nameof(operation));
         }
 
-        Store(key, operation, now);
-        return operation.Value;
+        return Write(target, key, operation, now, applySizeLimit: !isLock && hasSizeLimit);
     }
 
-    private CacheOperation? ReadLive((string Scope, string Key) key, long now)
+    private static CacheOperation Increment(CacheOperation entry, string rawDelta)
     {
-        if (!cache.TryGetValue(key, out CacheOperation? entry) || entry is null)
+        var delta = long.Parse(rawDelta, CultureInfo.InvariantCulture);
+        var next = checked(long.Parse(entry.Value, CultureInfo.InvariantCulture) + delta);
+        return entry with { Value = next.ToString(CultureInfo.InvariantCulture) };
+    }
+
+    private static string? Write(MemoryCache target, (string Scope, string Key) key, CacheOperation operation, long now, bool applySizeLimit)
+    {
+        Store(target, key, operation, now, applySizeLimit);
+        return applySizeLimit && operation.Verb is "add" or "put" && !target.TryGetValue(key, out _)
+            ? null
+            : operation.Value;
+    }
+
+    private static CacheOperation? ReadLive(MemoryCache target, (string Scope, string Key) key, long now)
+    {
+        if (!target.TryGetValue(key, out CacheOperation? entry) || entry is null)
             return null;
         if (entry.Until > now)
             return entry;
-        cache.Remove(key);
+        target.Remove(key);
         return null;
     }
 
-    private void ClearScope(string scope)
+    private static void ClearScope(MemoryCache target, string scope)
     {
-        foreach (var item in cache.Keys.ToArray())
+        foreach (var item in target.Keys.ToArray())
         {
             if (item is ValueTuple<string, string> tuple && tuple.Item1 == scope)
-                cache.Remove(item);
+                target.Remove(item);
         }
     }
 
-    private void Store((string Scope, string Key) key, CacheOperation operation, long now)
+    private static void Store(MemoryCache target, (string Scope, string Key) key, CacheOperation operation, long now, bool applySizeLimit)
     {
         var ttl = TimeSpan.FromMilliseconds(Math.Max(1L, operation.Until - now));
-        using var entry = cache.CreateEntry(key);
+        using var entry = target.CreateEntry(key);
         entry.Value = operation;
         entry.AbsoluteExpirationRelativeToNow = ttl;
-        if (hasSizeLimit)
+        if (applySizeLimit)
             entry.Size = 1;
     }
 

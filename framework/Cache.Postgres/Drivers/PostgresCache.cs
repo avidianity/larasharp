@@ -2,6 +2,7 @@ using Larasharp.Framework.Cache.Contracts;
 using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
 using Npgsql;
 
 namespace Larasharp.Framework.Cache.Drivers;
@@ -22,10 +23,24 @@ public sealed class PostgresCache(NpgsqlDataSource source) : ICacheDriver, IInit
 
     Task IInitializable.InitializeAsync(CancellationToken cancellationToken) => InitializeAsync(cancellationToken);
 
+    [SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities",
+        Justification = "SQL text is loaded from an embedded manifest resource.")]
     private async Task InitializeAsync(CancellationToken cancellationToken)
     {
-        using var command = source.CreateCommand(Sql("schema"));
-        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        var connection = await source.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using (connection.ConfigureAwait(false))
+        {
+            var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+            await using (transaction.ConfigureAwait(false))
+            {
+                var command = connection.CreateCommand();
+                command.Transaction = transaction;
+                command.CommandText = Sql("schema");
+                await using (command.ConfigureAwait(false))
+                    await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+                await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+            }
+        }
     }
 
     public async Task<string?> ExecuteAsync(CacheOperation operation)

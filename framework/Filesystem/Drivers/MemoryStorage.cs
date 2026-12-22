@@ -22,6 +22,13 @@ public sealed class MemoryStorage : IFilesystemDriver
         return Task.FromResult<Stream?>(readable ? new MemoryStream(file.Content, false) : null);
     }
 
+    public Task<(Stream Content, Visibility Visibility)?> GetWithVisibilityAsync(string path, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult<(Stream Content, Visibility Visibility)?>(
+            files.TryGetValue(path, out var file) ? (new MemoryStream(file.Content, false), file.Access) : null);
+    }
+
     public Task<bool> ExistsAsync(string path, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();

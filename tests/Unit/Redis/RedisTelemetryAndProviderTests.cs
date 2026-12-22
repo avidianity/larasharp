@@ -58,7 +58,11 @@ public sealed class RedisTelemetryAndProviderTests
         host.NextCommandError = new IOException("socket reset");
         await Assert.ThrowsAsync<IOException>(() => redis.GetAsync("k")).ConfigureAwait(true);
 
+        Assert.True(await redis.PipelineAsync(batch => batch.StringSetAsync("p", "ok")).ConfigureAwait(true));
+
         Assert.Throws<InvalidOperationException>(() => redis.Pipeline(_ => throw new InvalidOperationException("pipe boom")));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            redis.PipelineAsync<int>(_ => Task.FromException<int>(new InvalidOperationException("async pipe boom")))).ConfigureAwait(true);
 
         // Verify scope double-dispose is idempotent
         var scope = RedisTelemetry.Start("telemetry-test", 3, "CUSTOM");
@@ -71,7 +75,7 @@ public sealed class RedisTelemetryAndProviderTests
             && Equals(a.GetTagItem("redis.connection"), "telemetry-test"));
         Assert.Contains(activities, a => a.DisplayName == "redis GET"
             && a.Status == ActivityStatusCode.Error
-            && Equals(a.GetTagItem("error.type"), nameof(IOException)));
+            && Equals(a.GetTagItem("error.type"), typeof(IOException).FullName));
         Assert.Contains(commands, item => item.Command == "SET" && item.Connection == "telemetry-test");
         Assert.Contains(errors, item => item.Command == "GET" && item.ErrorType == nameof(IOException));
         Assert.Contains(errors, item => item.Command == "PIPELINE" && item.ErrorType == nameof(InvalidOperationException));
@@ -102,8 +106,33 @@ public sealed class RedisTelemetryAndProviderTests
         Assert.Contains(configuredServices, d => d.ServiceType == typeof(ConnectionMultiplexer));
         Assert.Contains(configuredServices, d => d.ServiceType == typeof(IConnectionMultiplexer));
         Assert.Contains(configuredServices, d => d.ServiceType == typeof(IRedisManager));
-        Assert.Contains(configuredServices, d => d.ServiceType == typeof(IRedisConnection));
+        Assert.Contains(configuredServices, d => d.ServiceType == typeof(IRedisConnection) && d.Lifetime == ServiceLifetime.Scoped);
         Assert.Contains(configuredServices, d => d.ServiceType == typeof(IDatabase));
+
+        // Scoped IRedisConnection resolves fresh connection after PurgeAsync and passes ValidateScopes=true.
+        var createdCount = 0;
+        var scopedServices = new ServiceCollection();
+        scopedServices.AddSingleton<IRedisManager>(_ => new RedisManager(
+            new RedisConnectionOptions("default", "localhost:6379"),
+            connector: _ =>
+            {
+                createdCount++;
+                return new InMemoryRedisHost().CreateMultiplexer();
+            }));
+        scopedServices.AddScoped<IRedisConnection>(p => p.GetRequiredService<IRedisManager>().Connection());
+        await using (var scopedProvider = scopedServices.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true }))
+        {
+            IRedisConnection beforePurge;
+            using (var scope1 = scopedProvider.CreateScope())
+                beforePurge = scope1.ServiceProvider.GetRequiredService<IRedisConnection>();
+            await scopedProvider.GetRequiredService<IRedisManager>().PurgeAsync().ConfigureAwait(true);
+            using (var scope2 = scopedProvider.CreateScope())
+            {
+                var afterPurge = scope2.ServiceProvider.GetRequiredService<IRedisConnection>();
+                Assert.NotSame(beforePurge, afterPurge);
+                Assert.Equal(2, createdCount);
+            }
+        }
 
         // Queue=redis also registers health check, while array+sync omits it
         var queueRedisEnv = env
@@ -122,8 +151,9 @@ public sealed class RedisTelemetryAndProviderTests
 
         // Health check healthy, unhealthy, and cancelled paths
         var host = new InMemoryRedisHost();
-        var conn = new RedisConnection("health", host.CreateMultiplexer());
-        var check = new RedisServiceProvider.RedisHealthCheck(conn);
+        var healthManager = new RedisManager(new RedisConnectionOptions("health", "localhost:6379"), host.CreateMultiplexer());
+        await using var healthManagerLifetime = healthManager.ConfigureAwait(true);
+        var check = new RedisServiceProvider.RedisHealthCheck(healthManager);
         var context = new HealthCheckContext();
 
         var healthy = await check.CheckHealthAsync(context, Token).ConfigureAwait(true);

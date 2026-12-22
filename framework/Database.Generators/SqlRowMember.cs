@@ -2,7 +2,14 @@ namespace Larasharp.Framework.Database.Generators;
 
 internal sealed class SqlRowMember : IEquatable<SqlRowMember>
 {
-    public SqlRowMember(string name, string columnName, string typeName, bool isValueType, bool isNullable, bool isConstructorParameter)
+    public SqlRowMember(
+        string name,
+        string columnName,
+        string typeName,
+        bool isValueType,
+        bool isNullable,
+        bool isConstructorParameter,
+        bool isUnconstrainedTypeParameter = false)
     {
         Name = name;
         ColumnName = columnName;
@@ -10,6 +17,7 @@ internal sealed class SqlRowMember : IEquatable<SqlRowMember>
         IsValueType = isValueType;
         IsNullable = isNullable;
         IsConstructorParameter = isConstructorParameter;
+        IsUnconstrainedTypeParameter = isUnconstrainedTypeParameter;
     }
 
     public string Name { get; }
@@ -18,6 +26,7 @@ internal sealed class SqlRowMember : IEquatable<SqlRowMember>
     public bool IsValueType { get; }
     public bool IsNullable { get; }
     public bool IsConstructorParameter { get; }
+    public bool IsUnconstrainedTypeParameter { get; }
 
     public bool Equals(SqlRowMember? other) =>
         other is not null
@@ -26,7 +35,8 @@ internal sealed class SqlRowMember : IEquatable<SqlRowMember>
         && TypeName == other.TypeName
         && IsValueType == other.IsValueType
         && IsNullable == other.IsNullable
-        && IsConstructorParameter == other.IsConstructorParameter;
+        && IsConstructorParameter == other.IsConstructorParameter
+        && IsUnconstrainedTypeParameter == other.IsUnconstrainedTypeParameter;
 
     public override bool Equals(object? obj) => Equals(obj as SqlRowMember);
 
@@ -40,6 +50,7 @@ internal sealed class SqlRowMember : IEquatable<SqlRowMember>
             hash = (hash * 397) ^ (IsValueType ? 1 : 0);
             hash = (hash * 397) ^ (IsNullable ? 2 : 0);
             hash = (hash * 397) ^ (IsConstructorParameter ? 4 : 0);
+            hash = (hash * 397) ^ (IsUnconstrainedTypeParameter ? 8 : 0);
             return hash;
         }
     }

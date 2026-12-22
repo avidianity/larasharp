@@ -32,7 +32,7 @@ internal sealed class RedisOperationScope : IDisposable
         if (activity is not null)
         {
             activity.SetStatus(ActivityStatusCode.Error, exception.Message);
-            activity.SetTag("error.type", exception.GetType().Name);
+            activity.SetTag("error.type", exception.GetType().FullName);
         }
 
         RedisTelemetry.RecordError(connection, command, exception);

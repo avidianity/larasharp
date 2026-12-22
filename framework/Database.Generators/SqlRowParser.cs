@@ -19,19 +19,31 @@ internal static class SqlRowParser
             return null;
 
         var hintName = BuildHintName(symbol);
+        var location = CreateExternalLocation(declaration.Identifier.GetLocation());
         if (!IsPartialChain(declaration))
-            return DiagnosticSpec(symbol, hintName, "LSDB001", $"Type '{symbol.Name}' and any enclosing types must be declared partial to use [SqlRow].");
+            return DiagnosticSpec(symbol, hintName, "LSDB001", $"Type '{symbol.Name}' and any enclosing types must be declared partial to use [SqlRow].", location);
 
-        var members = CollectMembers(symbol);
+        var (ctor, ambiguous) = SelectConstructor(symbol);
+        if (ambiguous)
+            return DiagnosticSpec(symbol, hintName, "LSDB003", $"Type '{symbol.Name}' has multiple public parameterized constructors; keep a single public parameterized constructor for [SqlRow].", location);
+
+        var members = CollectMembers(symbol, ctor);
         if (members.IsEmpty)
-            return DiagnosticSpec(symbol, hintName, "LSDB002", $"Type '{symbol.Name}' has no mappable constructor parameters or settable properties for [SqlRow].");
+            return DiagnosticSpec(symbol, hintName, "LSDB002", $"Type '{symbol.Name}' has no mappable constructor parameters or settable properties for [SqlRow].", location);
 
         var ns = symbol.ContainingNamespace.IsGlobalNamespace ? null : symbol.ContainingNamespace.ToDisplayString();
-        return new SqlRowSpec(ns, ContainingHeaders(declaration), TypeKeyword(declaration), symbol.Name, hintName, members, null, null);
+        var typeName = declaration.Identifier.Text + (declaration.TypeParameterList?.ToString() ?? "");
+        return new SqlRowSpec(ns, ContainingHeaders(declaration), TypeKeyword(declaration), typeName, hintName, members, null, null);
     }
 
-    private static SqlRowSpec DiagnosticSpec(INamedTypeSymbol symbol, string hintName, string id, string message) =>
-        new(null, ImmutableArray<string>.Empty, "", symbol.Name, hintName, ImmutableArray<SqlRowMember>.Empty, id, message);
+    private static Location CreateExternalLocation(Location location)
+    {
+        var lineSpan = location.GetLineSpan();
+        return Location.Create(lineSpan.Path, location.SourceSpan, lineSpan.Span);
+    }
+
+    private static SqlRowSpec DiagnosticSpec(INamedTypeSymbol symbol, string hintName, string id, string message, Location location) =>
+        new(null, ImmutableArray<string>.Empty, "", symbol.Name, hintName, ImmutableArray<SqlRowMember>.Empty, id, message, location);
 
     private static bool IsPartialChain(TypeDeclarationSyntax declaration)
     {
@@ -47,7 +59,7 @@ internal static class SqlRowParser
     {
         var headers = new Stack<string>();
         for (SyntaxNode? current = declaration.Parent; current is TypeDeclarationSyntax parent; current = parent.Parent)
-            headers.Push($"partial {TypeKeyword(parent)} {parent.Identifier.Text}");
+            headers.Push($"partial {TypeKeyword(parent)} {parent.Identifier.Text}{parent.TypeParameterList}");
         return [.. headers];
     }
 
@@ -59,46 +71,69 @@ internal static class SqlRowParser
         _ => "class",
     };
 
-    private static ImmutableArray<SqlRowMember> CollectMembers(INamedTypeSymbol symbol)
+    private static ImmutableArray<SqlRowMember> CollectMembers(INamedTypeSymbol symbol, IMethodSymbol? ctor)
     {
         var builder = ImmutableArray.CreateBuilder<SqlRowMember>();
-        var covered = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var properties = symbol.GetMembers().OfType<IPropertySymbol>()
-            .Where(property => !property.IsStatic && !property.IsIndexer)
-            .ToArray();
+        var covered = new HashSet<IPropertySymbol>(SymbolEqualityComparer.Default);
+        var properties = CollectProperties(symbol);
 
-        AddConstructorMembers(symbol, properties, builder, covered);
+        AddConstructorMembers(ctor, properties, builder, covered);
         AddPropertyMembers(properties, builder, covered);
         return builder.ToImmutable();
     }
 
+    private static IPropertySymbol[] CollectProperties(INamedTypeSymbol symbol)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var properties = new List<IPropertySymbol>();
+        for (var current = symbol; current is not null && current.SpecialType is not (SpecialType.System_Object or SpecialType.System_ValueType); current = current.BaseType)
+        {
+            foreach (var property in current.GetMembers().OfType<IPropertySymbol>())
+            {
+                if (!property.IsStatic && !property.IsIndexer && seen.Add(property.Name))
+                    properties.Add(property);
+            }
+        }
+        return [.. properties];
+    }
+
     private static void AddConstructorMembers(
-        INamedTypeSymbol symbol,
+        IMethodSymbol? ctor,
         IPropertySymbol[] properties,
         ImmutableArray<SqlRowMember>.Builder builder,
-        HashSet<string> covered)
+        HashSet<IPropertySymbol> covered)
     {
-        var ctor = SelectConstructor(symbol);
         if (ctor is null)
             return;
-        var byName = properties.ToDictionary(property => property.Name, StringComparer.OrdinalIgnoreCase);
+        var byExact = new Dictionary<string, IPropertySymbol>(StringComparer.Ordinal);
+        var byIgnoreCase = new Dictionary<string, IPropertySymbol>(StringComparer.OrdinalIgnoreCase);
+        foreach (var property in properties)
+        {
+            if (!byExact.ContainsKey(property.Name))
+                byExact[property.Name] = property;
+            if (!byIgnoreCase.ContainsKey(property.Name))
+                byIgnoreCase[property.Name] = property;
+        }
+
         foreach (var parameter in ctor.Parameters)
         {
-            byName.TryGetValue(parameter.Name, out var property);
+            if (!byExact.TryGetValue(parameter.Name, out var property))
+                byIgnoreCase.TryGetValue(parameter.Name, out property);
             var column = ReadColumnName(parameter.GetAttributes()) ?? ReadColumnName(property?.GetAttributes()) ?? ToSnakeCase(parameter.Name);
             builder.Add(BuildMember(parameter.Name, column, parameter.Type, isConstructorParameter: true));
-            covered.Add(parameter.Name);
+            if (property is not null)
+                covered.Add(property);
         }
     }
 
     private static void AddPropertyMembers(
         IPropertySymbol[] properties,
         ImmutableArray<SqlRowMember>.Builder builder,
-        HashSet<string> covered)
+        HashSet<IPropertySymbol> covered)
     {
         foreach (var property in properties)
         {
-            if (property.IsImplicitlyDeclared || covered.Contains(property.Name))
+            if (property.IsImplicitlyDeclared || covered.Contains(property))
                 continue;
             if (property.SetMethod is null || property.SetMethod.DeclaredAccessibility != Accessibility.Public)
                 continue;
@@ -107,14 +142,18 @@ internal static class SqlRowParser
         }
     }
 
-    private static IMethodSymbol? SelectConstructor(INamedTypeSymbol symbol)
+    private static (IMethodSymbol? Constructor, bool Ambiguous) SelectConstructor(INamedTypeSymbol symbol)
     {
         var candidates = symbol.InstanceConstructors
             .Where(ctor => !ctor.IsImplicitlyDeclared && ctor.DeclaredAccessibility == Accessibility.Public && ctor.Parameters.Length > 0)
             .Where(ctor => !(symbol.IsRecord && ctor.Parameters.Length == 1 && SymbolEqualityComparer.Default.Equals(ctor.Parameters[0].Type, symbol)))
-            .OrderByDescending(ctor => ctor.Parameters.Length)
             .ToArray();
-        return candidates.Length == 1 ? candidates[0] : null;
+        return candidates.Length switch
+        {
+            0 => (null, false),
+            1 => (candidates[0], false),
+            _ => (null, true),
+        };
     }
 
     private static SqlRowMember BuildMember(string name, string columnName, ITypeSymbol type, bool isConstructorParameter)
@@ -126,9 +165,10 @@ internal static class SqlRowParser
         }
 
         var isValueType = type.IsValueType;
+        var isUnconstrainedTypeParameter = type is ITypeParameterSymbol tp && !tp.HasReferenceTypeConstraint && !tp.HasValueTypeConstraint;
         var isNullable = !isValueType && type.NullableAnnotation == NullableAnnotation.Annotated;
         var clean = isNullable ? type.WithNullableAnnotation(NullableAnnotation.NotAnnotated) : type;
-        return new(name, columnName, clean.ToDisplayString(TypeFormat), isValueType, isNullable, isConstructorParameter);
+        return new(name, columnName, clean.ToDisplayString(TypeFormat), isValueType, isNullable, isConstructorParameter, isUnconstrainedTypeParameter);
     }
 
     private static string? ReadColumnName(ImmutableArray<AttributeData>? attributes)
@@ -171,10 +211,15 @@ internal static class SqlRowParser
 
     private static string BuildHintName(INamedTypeSymbol symbol)
     {
-        var raw = symbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)
-            .Replace("global::", "")
-            .Replace('.', '_')
-            .Replace('+', '_');
-        return raw + ".SqlRow.g.cs";
+        var parts = new Stack<string>();
+        for (INamedTypeSymbol? current = symbol; current is not null; current = current.ContainingType)
+            parts.Push(current.MetadataName.Replace('`', '_'));
+        if (!symbol.ContainingNamespace.IsGlobalNamespace)
+        {
+            var segments = symbol.ContainingNamespace.ToDisplayString().Split('.');
+            for (var i = segments.Length - 1; i >= 0; i--)
+                parts.Push(segments[i]);
+        }
+        return string.Join("_", parts) + ".SqlRow.g.cs";
     }
 }

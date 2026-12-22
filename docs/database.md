@@ -11,11 +11,12 @@ Optional settings:
 
 - `DB_CONNECTION` - Driver name (default `pgsql`).
 - `DB_READ_HOSTS` - Comma-separated read replica hosts.
-- `DB_STICKY` - Pin reads to the write connection after a write in the same async flow (default `true`).
+- `DB_STICKY` - Pin reads to the write connection after a write in the same scope (default `true`).
 - `DB_SSLMODE` - PostgreSQL `SslMode` value (such as `Require`, `VerifyFull`, `Prefer`).
 - `DB_TIMEOUT` - Command timeout in seconds.
 - `DB_MAX_POOL_SIZE` - Maximum pool size.
 - `DB_REQUIRE_HISTORY_TRIGGERS` - Enforce `history.capture()` triggers on public tables during `migrate` (default `true`).
+  Tables without an `id` column can pass the primary key column name (or `pk=<column>`) to `history.capture()`, or rely on its row-fingerprint fallback for composite keys.
 
 Run migrations as the schema owner and run the application under a least-privilege runtime role.
 Grant the runtime role `INSERT` on `security_audit` and no write privileges on `history` or `migrations`.

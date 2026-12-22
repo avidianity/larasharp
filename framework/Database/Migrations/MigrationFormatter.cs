@@ -1,0 +1,62 @@
+using System.Globalization;
+
+namespace Larasharp.Framework.Database.Migrations;
+
+internal static class MigrationFormatter
+{
+    internal static void EnsureHasDown(MigrationFile[] targets)
+    {
+        foreach (var file in targets)
+        {
+            if (!file.HasDown)
+                throw new InvalidOperationException($"Migration '{file.Name}' has no Down section.");
+        }
+    }
+
+    internal static string FormatPretendMigrate(MigrationFile[] pending) =>
+        pending.Length == 0
+            ? "Nothing to migrate."
+            : string.Join(Environment.NewLine, pending.Select(file => $"-- [pretend] {file.Name}{Environment.NewLine}{file.UpSql}"));
+
+    internal static string FormatPretendRollback(MigrationFile[] targets) =>
+        string.Join(Environment.NewLine, targets.Select(file => $"-- [pretend rollback] {file.Name}{Environment.NewLine}{file.DownSql}"));
+
+    internal static MigrationFile[] SelectRollbackTargets(MigrationFile[] files, IReadOnlyList<AppliedMigration> applied, int? step, bool resetAll)
+    {
+        if (applied.Count == 0)
+            return [];
+        var byName = files.ToDictionary(file => file.Name, StringComparer.Ordinal);
+        IEnumerable<AppliedMigration> chosen;
+        if (resetAll)
+            chosen = applied.Reverse();
+        else if (step is { } count)
+            chosen = applied.Reverse().Take(count);
+        else
+        {
+            var lastBatch = applied.Max(item => item.Batch);
+            chosen = applied.Where(item => item.Batch == lastBatch).Reverse();
+        }
+        return chosen.Select(item => byName[item.Name]).ToArray();
+    }
+
+    internal static void Verify(IReadOnlyList<AppliedMigration> applied, MigrationFile[] files)
+    {
+        for (var i = 0; i < applied.Count; i++)
+        {
+            if (i >= files.Length || applied[i].Name != files[i].Name || applied[i].Checksum != files[i].Checksum)
+                throw new InvalidDataException("Migration drift: " + applied[i].Name);
+        }
+    }
+
+    internal static string FormatStatus(MigrationFile[] files, IReadOnlyList<AppliedMigration> applied, int? batch) =>
+        string.Join(Environment.NewLine, files.Select((file, index) =>
+            file.Name + " " + (index < applied.Count
+                ? applied[index].Batch.ToString(CultureInfo.InvariantCulture)
+                : batch?.ToString(CultureInfo.InvariantCulture) ?? "pending")));
+
+    internal static string FormatRolledBack(MigrationFile[] targets) =>
+        string.Join(Environment.NewLine, targets.Select(file => "Rolled back: " + file.Name));
+
+    internal static int NextBatch(IReadOnlyList<AppliedMigration> applied) =>
+        (applied.Count > 0 ? applied[^1].Batch : 0) + 1;
+}

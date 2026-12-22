@@ -92,6 +92,28 @@ public sealed class DatabaseTests
         Assert.Equal(PostgresErrorCodes.NotNullViolation, missingActor.SqlState);
         foreach (var sql in new[] { "truncate security_audit", "delete from security_audit", "update security_audit set succeeded=false" })
             await Assert.ThrowsAsync<PostgresException>(() => db.ExecuteAsync(SqlQuery.Raw(sql), Token)).ConfigureAwait(true);
+
+        // Tables without an 'id' column: custom PK via tg_argv[0], explicit pk=, and composite PK fallback.
+        await ExecuteRawAsync(source, """
+            create table countries(code text primary key, name text not null);
+            create trigger capture after insert or update or delete on countries
+            for each row execute function history.capture('code');
+
+            create table memberships(org_id int not null, user_id int not null, role text not null, primary key (org_id, user_id));
+            create trigger capture after insert or update or delete on memberships
+            for each row execute function history.capture();
+            """).ConfigureAwait(true);
+
+        await db.WithContextAsync(new DatabaseSessionContext("tester", "req-non-id"), async conn =>
+        {
+            await conn.ExecuteAsync($"insert into countries(code, name) values ({"US"}, {"United States"})", Token).ConfigureAwait(false);
+            await conn.ExecuteAsync($"insert into memberships(org_id, user_id, role) values ({1}, {2}, {"admin"})", Token).ConfigureAwait(false);
+            return 0;
+        }, Token).ConfigureAwait(true);
+
+        Assert.Equal("US", await db.ScalarAsync<string>(SqlQuery.Raw("select record_id from history.changes where table_name = 'countries'"), Token).ConfigureAwait(true));
+        var compositeId = await db.ScalarAsync<string>(SqlQuery.Raw("select record_id from history.changes where table_name = 'memberships'"), Token).ConfigureAwait(true);
+        Assert.False(string.IsNullOrWhiteSpace(compositeId));
     }
 
     [Trait("Category", "Integration")]

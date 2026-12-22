@@ -43,7 +43,7 @@ public sealed class RedisFunnel : RedisLimiter<RedisFunnel>
 
     private async Task<bool> TryAcquireSlotAsync(string token, long ttlMs)
     {
-        var result = await Connection.EvaluateAsync(AcquireScript, [Key], [Capacity, token, ttlMs])
+        var result = await EvaluateScriptAsync(AcquireScript, AcquireScriptSha1, [Key], [Capacity, token, ttlMs])
             .ConfigureAwait(false);
         return (int)result == 1;
     }
@@ -52,7 +52,7 @@ public sealed class RedisFunnel : RedisLimiter<RedisFunnel>
     {
         try
         {
-            await Connection.EvaluateAsync(ReleaseScript, [Key], [token]).ConfigureAwait(false);
+            await EvaluateScriptAsync(ReleaseScript, ReleaseScriptSha1, [Key], [token]).ConfigureAwait(false);
         }
         catch (Exception releaseError) when (workError is not null)
         {
@@ -82,4 +82,7 @@ public sealed class RedisFunnel : RedisLimiter<RedisFunnel>
         redis.call('ZREM', KEYS[1], ARGV[1])
         return 1
         """;
+
+    private static readonly string AcquireScriptSha1 = RedisCommandHelpers.ComputeSha1Hex(AcquireScript);
+    private static readonly string ReleaseScriptSha1 = RedisCommandHelpers.ComputeSha1Hex(ReleaseScript);
 }

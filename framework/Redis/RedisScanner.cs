@@ -5,6 +5,8 @@ namespace Larasharp.Framework.Redis;
 
 internal static class RedisScanner
 {
+    internal const int DefaultMaxSeen = 65_536;
+
     internal static async IAsyncEnumerable<string> ScanAsync(
         string connectionName,
         int database,
@@ -12,14 +14,17 @@ internal static class RedisScanner
         IConnectionMultiplexer multiplexer,
         string pattern,
         int pageSize,
-        [EnumeratorCancellation] CancellationToken cancellationToken)
+        [EnumeratorCancellation] CancellationToken cancellationToken,
+        int maxSeen = DefaultMaxSeen)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(pattern);
         ArgumentOutOfRangeException.ThrowIfLessThan(pageSize, 1);
+        ArgumentOutOfRangeException.ThrowIfNegative(maxSeen);
 
         var servers = SelectServers(multiplexer);
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        var prefixedPattern = keyPrefix + pattern;
+        var seen = maxSeen > 0 ? new HashSet<string>(StringComparer.Ordinal) : null;
+        var order = maxSeen > 0 ? new Queue<string>() : null;
+        var prefixedPattern = RedisCommandHelpers.EscapeGlob(keyPrefix) + pattern;
 
         using var scope = RedisTelemetry.Start(connectionName, database, "SCAN");
         foreach (var server in servers)
@@ -27,10 +32,22 @@ internal static class RedisScanner
             await foreach (var key in EnumerateServerAsync(server, database, prefixedPattern, pageSize, scope, cancellationToken).ConfigureAwait(false))
             {
                 var logical = StripPrefix(key, keyPrefix);
-                if (logical is not null && seen.Add(logical))
+                if (logical is not null && TrackUnique(logical, seen, order, maxSeen))
                     yield return logical;
             }
         }
+    }
+
+    private static bool TrackUnique(string key, HashSet<string>? seen, Queue<string>? order, int maxSeen)
+    {
+        if (seen is null || order is null)
+            return true;
+        if (!seen.Add(key))
+            return false;
+        order.Enqueue(key);
+        if (order.Count > maxSeen)
+            seen.Remove(order.Dequeue());
+        return true;
     }
 
     private static IServer[] SelectServers(IConnectionMultiplexer multiplexer)

@@ -1,7 +1,7 @@
 using Larasharp.Framework.Cache;
 using Larasharp.Framework.Cache.Contracts;
 using Larasharp.Framework.Cache.Drivers;
-using System.Diagnostics;
+using Larasharp.Framework.Support;
 using Xunit;
 
 namespace Larasharp.Tests.Unit.Cache;
@@ -94,14 +94,17 @@ public sealed class CacheStoreExtensionsTests
 
         // Past fresh window, within stale window: serves stale 100 and refreshes in background to 200.
         now = now.AddSeconds(15);
-        var gate = new TaskCompletionSource<int>();
+        var refreshStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gate = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
         var staleHit = await store.FlexibleAsync("rate", fresh, stale, () =>
         {
             calls++;
+            refreshStarted.TrySetResult();
             return gate.Task;
         }, onBackgroundRefresh: t => refreshTask = t).ConfigureAwait(true);
         Assert.Equal(100, staleHit);
         Assert.NotNull(refreshTask);
+        await refreshStarted.Task.WaitAsync(TimeSpan.FromSeconds(2), Token).ConfigureAwait(true);
 
         // Concurrent stale hit skips duplicate refresh because single-flight lock is held.
         Task? skippedRefresh = null;
@@ -125,7 +128,9 @@ public sealed class CacheStoreExtensionsTests
             onBackgroundRefresh: t => failingRefresh = t).ConfigureAwait(true);
         Assert.Equal(200, staleBeforeError);
         await failingRefresh!.ConfigureAwait(true);
-        Assert.Equal(200, (await store.FlexibleAsync("rate", fresh, stale, () => Task.FromResult(500), onBackgroundRefresh: _ => { }).ConfigureAwait(true)));
+        Task? postErrorRefresh = null;
+        Assert.Equal(200, (await store.FlexibleAsync("rate", fresh, stale, () => Task.FromResult(500), onBackgroundRefresh: t => postErrorRefresh = t).ConfigureAwait(true)));
+        await postErrorRefresh!.ConfigureAwait(true);
 
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
             store.FlexibleAsync("rate", stale, fresh, () => Task.FromResult(1))).ConfigureAwait(true);
@@ -206,15 +211,98 @@ public sealed class CacheStoreExtensionsTests
         Assert.True(releaseRefresh.IsCompletedSuccessfully);
 
         failRelease = false;
-        var cacheLock = store.Lock("short-wait", TimeSpan.FromSeconds(10));
+        var clock = new Clock();
+        clock.Freeze(DateTimeOffset.UnixEpoch);
+        var cacheLock = store.Lock("short-wait", TimeSpan.FromSeconds(10)).WithTime(clock);
         var held = await cacheLock.AcquireAsync().ConfigureAwait(true);
         Assert.NotNull(held);
         await using (held.ConfigureAwait(true))
         {
-            var started = Stopwatch.GetTimestamp();
-            await Assert.ThrowsAsync<TimeoutException>(() =>
-                cacheLock.BlockAsync(TimeSpan.FromMilliseconds(25), TimeSpan.FromMilliseconds(400), Token)).ConfigureAwait(true);
-            Assert.True(Stopwatch.GetElapsedTime(started) < TimeSpan.FromMilliseconds(250));
+            var blocked = cacheLock.BlockAsync(TimeSpan.FromMilliseconds(25), TimeSpan.FromMilliseconds(400), Token);
+            clock.Advance(TimeSpan.FromMilliseconds(25));
+            await Assert.ThrowsAsync<TimeoutException>(() => blocked).ConfigureAwait(true);
+        }
+    }
+
+    [Fact]
+    public async Task FlexibleOffloadsWithoutExecutionContextCapsLockTtlAndDoubleChecksFreshness()
+    {
+        var now = DateTimeOffset.UnixEpoch.AddHours(1);
+        using var inner = new ArrayCache();
+        var lockDurations = new List<long>();
+        var observingDriver = new ObservingDriver(inner, op =>
+        {
+            if (op.Scope.StartsWith("locks:", StringComparison.Ordinal) && op.Verb == "add")
+                lockDurations.Add(op.Until - op.Now);
+        });
+        var store = new CacheStore(observingDriver, "app:flex-hard", () => now);
+        var fresh = TimeSpan.FromSeconds(10);
+        var longStale = TimeSpan.FromHours(6);
+
+        Assert.Equal(1, await store.FlexibleAsync("k", fresh, longStale, () => Task.FromResult(1)).ConfigureAwait(true));
+        now = now.AddSeconds(15);
+
+        // Synchronous factory work must not block stale caller and AsyncLocal must not leak.
+        var ambient = new AsyncLocal<string?> { Value = "caller-context" };
+        string? observedAmbient = "unassigned";
+        using var blockFactory = new ManualResetEventSlim(false);
+        Task? refresh = null;
+        var stale = await store.FlexibleAsync("k", fresh, longStale, () =>
+        {
+            observedAmbient = ambient.Value;
+            blockFactory.Wait(TimeSpan.FromSeconds(5), Token);
+            return Task.FromResult(2);
+        }, onBackgroundRefresh: t => refresh = t).ConfigureAwait(true);
+        Assert.Equal(1, stale);
+        Assert.NotNull(refresh);
+        blockFactory.Set();
+        await refresh.ConfigureAwait(true);
+        Assert.Null(observedAmbient);
+        Assert.Single(lockDurations);
+        Assert.True(lockDurations[0] <= 30_000L, $"Expected lock TTL <= 30000ms, got {lockDurations[0]}ms.");
+
+        // Double-check after lock acquisition: if entry became fresh before lock acquired, factory is skipped.
+        now = now.AddSeconds(15);
+        var delayedAcquire = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var lockReached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gatingDriver = new GatingLockDriver(inner, lockReached, delayedAcquire);
+        var gatedStore = new CacheStore(gatingDriver, "app:flex-hard", () => now);
+        var factoryCalls = 0;
+        Task? secondRefresh = null;
+        var staleAgain = await gatedStore.FlexibleAsync("k", fresh, longStale, () =>
+        {
+            factoryCalls++;
+            return Task.FromResult(999);
+        }, onBackgroundRefresh: t => secondRefresh = t).ConfigureAwait(true);
+        Assert.Equal(2, staleAgain);
+        await lockReached.Task.WaitAsync(TimeSpan.FromSeconds(2), Token).ConfigureAwait(true);
+
+        // Another worker refreshes the key before the gated refresh acquires the lock.
+        await store.PutAsync("k", new { FreshUntil = (now + fresh).ToUnixTimeMilliseconds(), Value = 3 }, longStale).ConfigureAwait(true);
+        delayedAcquire.SetResult();
+        await secondRefresh!.ConfigureAwait(true);
+        Assert.Equal(0, factoryCalls);
+    }
+
+    private sealed class ObservingDriver(ArrayCache inner, Action<CacheOperation> onExecute) : ICacheDriver
+    {
+        public Task<string?> ExecuteAsync(CacheOperation operation)
+        {
+            onExecute(operation);
+            return inner.ExecuteAsync(operation);
+        }
+    }
+
+    private sealed class GatingLockDriver(ArrayCache inner, TaskCompletionSource reached, TaskCompletionSource release) : ICacheDriver
+    {
+        public async Task<string?> ExecuteAsync(CacheOperation operation)
+        {
+            if (operation.Scope.StartsWith("locks:", StringComparison.Ordinal) && operation.Verb == "add")
+            {
+                reached.TrySetResult();
+                await release.Task.ConfigureAwait(false);
+            }
+            return await inner.ExecuteAsync(operation).ConfigureAwait(false);
         }
     }
 

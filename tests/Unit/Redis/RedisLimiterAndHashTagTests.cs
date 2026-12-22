@@ -155,5 +155,14 @@ public sealed class RedisLimiterAndHashTagTests
         // Work succeeds but release fails -> release exception propagates
         await Assert.ThrowsAsync<IOException>(() =>
             redis.Funnel("jobs").RunAsync(_ => Task.FromResult(1), Token)).ConfigureAwait(true);
+
+        // EVALSHA runs first and caches scripts so EVAL only executes once per script on NOSCRIPT.
+        var shaHost = new InMemoryRedisHost { OnEvaluate = (_, _, _) => RedisResult.Create(1) };
+        var shaRedis = new RedisConnection("sha", shaHost.CreateMultiplexer());
+        Assert.True(await shaRedis.Throttle("t").TryAcquireAsync().ConfigureAwait(true));
+        Assert.True(await shaRedis.Throttle("t").TryAcquireAsync().ConfigureAwait(true));
+        Assert.True(await shaRedis.Throttle("t").TryAcquireAsync().ConfigureAwait(true));
+        Assert.Equal(3, shaHost.EvalShaHashes.Count);
+        Assert.Single(shaHost.EvalScripts);
     }
 }

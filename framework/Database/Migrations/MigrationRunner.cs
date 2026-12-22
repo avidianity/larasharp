@@ -1,5 +1,4 @@
 using Larasharp.Framework.Database.Contracts;
-using System.Globalization;
 
 namespace Larasharp.Framework.Database.Migrations;
 
@@ -31,8 +30,8 @@ public sealed class MigrationRunner
         {
             var files = LoadFiles();
             var applied = await ReadAppliedAsync(bootstrap: false, files.Length + 1, ct).ConfigureAwait(false);
-            Verify(applied, files);
-            return FormatStatus(files, applied, batch: null);
+            MigrationFormatter.Verify(applied, files);
+            return MigrationFormatter.FormatStatus(files, applied, batch: null);
         }, cancellationToken);
 
     public async Task<string> MigrateAsync(MigrationOptions? options = null, CancellationToken cancellationToken = default)
@@ -45,7 +44,7 @@ public sealed class MigrationRunner
         var output = await RunTransactionalAsync(async ct =>
         {
             var applied = await ReadAppliedAsync(bootstrap: false, files.Length + 1, ct).ConfigureAwait(false);
-            Verify(applied, files);
+            MigrationFormatter.Verify(applied, files);
             var pending = files.Skip(applied.Count).ToArray();
             if (pending.Any(file => file.NoTransaction))
             {
@@ -54,11 +53,11 @@ public sealed class MigrationRunner
             }
             if (applied.Count == 0 && !await dialect.IsInitializedAsync(connection, ct).ConfigureAwait(false))
                 await dialect.BootstrapAsync(connection, ct).ConfigureAwait(false);
-            var batch = NextBatch(applied);
+            var batch = MigrationFormatter.NextBatch(applied);
             foreach (var file in pending)
                 await ApplyFileAsync(file, batch, ct).ConfigureAwait(false);
             await dialect.VerifyAfterMigrateAsync(connection, resolved.RequireHistoryTriggers, ct).ConfigureAwait(false);
-            return FormatStatus(files, applied, batch);
+            return MigrationFormatter.FormatStatus(files, applied, batch);
         }, cancellationToken).ConfigureAwait(false);
         return needsSessionLock
             ? await MigrateWithSessionLockAsync(files, resolved, cancellationToken).ConfigureAwait(false)
@@ -68,12 +67,17 @@ public sealed class MigrationRunner
     public Task<string> RollbackAsync(MigrationOptions? options = null, CancellationToken cancellationToken = default) =>
         RollbackCoreAsync(Validate(options), resetAll: false, cancellationToken);
 
-    public Task<string> ResetAsync(MigrationOptions? options = null, CancellationToken cancellationToken = default) =>
-        RollbackCoreAsync(Validate(options), resetAll: true, cancellationToken);
+    public Task<string> ResetAsync(MigrationOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        var resolved = Validate(options);
+        EnsureDestructiveAllowed(resolved);
+        return RollbackCoreAsync(resolved, resetAll: true, cancellationToken);
+    }
 
     public async Task<string> RefreshAsync(MigrationOptions? options = null, CancellationToken cancellationToken = default)
     {
         var resolved = Validate(options);
+        EnsureDestructiveAllowed(resolved);
         if (resolved.Pretend)
             return await PretendRefreshAsync(cancellationToken).ConfigureAwait(false);
         var reset = await ResetAsync(resolved, cancellationToken).ConfigureAwait(false);
@@ -85,19 +89,27 @@ public sealed class MigrationRunner
     public async Task<string> FreshAsync(MigrationOptions? options = null, CancellationToken cancellationToken = default)
     {
         var resolved = Validate(options);
+        EnsureDestructiveAllowed(resolved);
         if (resolved.Pretend)
-            return FormatPretendMigrate(LoadFiles());
-        await WipeAsync(cancellationToken).ConfigureAwait(false);
+            return MigrationFormatter.FormatPretendMigrate(LoadFiles());
+        await WipeAsync(resolved, cancellationToken).ConfigureAwait(false);
         var migrated = await MigrateAsync(resolved, cancellationToken).ConfigureAwait(false);
         return await AppendSeedAsync(migrated, resolved, cancellationToken).ConfigureAwait(false);
     }
 
     public Task<string> WipeAsync(CancellationToken cancellationToken = default) =>
-        RunTransactionalAsync(async ct =>
+        WipeAsync(options: null, cancellationToken);
+
+    public Task<string> WipeAsync(MigrationOptions? options, CancellationToken cancellationToken = default)
+    {
+        var resolved = Validate(options);
+        EnsureDestructiveAllowed(resolved);
+        return RunTransactionalAsync(async ct =>
         {
             await dialect.WipeAsync(connection, ct).ConfigureAwait(false);
             return "Wiped";
         }, cancellationToken);
+    }
 
     public Task<string> SeedAsync(MigrationOptions? options = null, CancellationToken cancellationToken = default)
     {
@@ -127,12 +139,12 @@ public sealed class MigrationRunner
         await dialect.WithSessionLockAsync(connection, async ct =>
         {
             var applied = await ReadAppliedAsync(bootstrap: true, files.Length + 1, ct).ConfigureAwait(false);
-            Verify(applied, files);
-            var batch = NextBatch(applied);
+            MigrationFormatter.Verify(applied, files);
+            var batch = MigrationFormatter.NextBatch(applied);
             foreach (var file in files.Skip(applied.Count))
                 await ExecuteUnderModeAsync(file.NoTransaction, token => ApplyFileAsync(file, batch, token), ct).ConfigureAwait(false);
             await dialect.VerifyAfterMigrateAsync(connection, options.RequireHistoryTriggers, ct).ConfigureAwait(false);
-            output = FormatStatus(files, applied, batch);
+            output = MigrationFormatter.FormatStatus(files, applied, batch);
         }, cancellationToken).ConfigureAwait(false);
         return output;
     }
@@ -141,19 +153,19 @@ public sealed class MigrationRunner
     {
         var files = LoadFiles();
         var applied = await ReadAppliedAsync(bootstrap: false, files.Length + 1, cancellationToken).ConfigureAwait(false);
-        Verify(applied, files);
-        return FormatPretendMigrate(files.Skip(applied.Count).ToArray());
+        MigrationFormatter.Verify(applied, files);
+        return MigrationFormatter.FormatPretendMigrate(files.Skip(applied.Count).ToArray());
     }
 
     private async Task<string> PretendRefreshAsync(CancellationToken cancellationToken)
     {
         var files = LoadFiles();
         var applied = await ReadAppliedAsync(bootstrap: false, files.Length + 1, cancellationToken).ConfigureAwait(false);
-        Verify(applied, files);
-        var targets = SelectRollbackTargets(files, applied, step: null, resetAll: true);
-        EnsureHasDown(targets);
-        var reset = targets.Length == 0 ? "Nothing to rollback." : FormatPretendRollback(targets);
-        return reset + Environment.NewLine + FormatPretendMigrate(files);
+        MigrationFormatter.Verify(applied, files);
+        var targets = MigrationFormatter.SelectRollbackTargets(files, applied, step: null, resetAll: true);
+        MigrationFormatter.EnsureHasDown(targets);
+        var reset = targets.Length == 0 ? "Nothing to rollback." : MigrationFormatter.FormatPretendRollback(targets);
+        return reset + Environment.NewLine + MigrationFormatter.FormatPretendMigrate(files);
     }
 
     private async Task<string> RollbackCoreAsync(MigrationOptions options, bool resetAll, CancellationToken cancellationToken)
@@ -174,7 +186,7 @@ public sealed class MigrationRunner
             }
             foreach (var file in targets)
                 await RevertFileAsync(file, ct).ConfigureAwait(false);
-            return FormatRolledBack(targets);
+            return MigrationFormatter.FormatRolledBack(targets);
         }, cancellationToken).ConfigureAwait(false);
         return needsSessionLock
             ? await RollbackWithSessionLockAsync(files, options, resetAll, cancellationToken).ConfigureAwait(false)
@@ -184,7 +196,7 @@ public sealed class MigrationRunner
     private async Task<string> PretendRollbackAsync(MigrationFile[] files, MigrationOptions options, bool resetAll, CancellationToken cancellationToken)
     {
         var targets = await PrepareRollbackAsync(files, options, resetAll, cancellationToken).ConfigureAwait(false);
-        return targets.Length == 0 ? "Nothing to rollback." : FormatPretendRollback(targets);
+        return targets.Length == 0 ? "Nothing to rollback." : MigrationFormatter.FormatPretendRollback(targets);
     }
 
     private async Task<string> RollbackWithSessionLockAsync(MigrationFile[] files, MigrationOptions options, bool resetAll, CancellationToken cancellationToken)
@@ -197,7 +209,7 @@ public sealed class MigrationRunner
                 return;
             foreach (var file in targets)
                 await ExecuteUnderModeAsync(file.NoTransaction, token => RevertFileAsync(file, token), ct).ConfigureAwait(false);
-            output = FormatRolledBack(targets);
+            output = MigrationFormatter.FormatRolledBack(targets);
         }, cancellationToken).ConfigureAwait(false);
         return output;
     }
@@ -205,9 +217,9 @@ public sealed class MigrationRunner
     private async Task<MigrationFile[]> PrepareRollbackAsync(MigrationFile[] files, MigrationOptions options, bool resetAll, CancellationToken cancellationToken)
     {
         var applied = await ReadAppliedAsync(bootstrap: false, files.Length + 1, cancellationToken).ConfigureAwait(false);
-        Verify(applied, files);
-        var targets = SelectRollbackTargets(files, applied, options.Step, resetAll);
-        EnsureHasDown(targets);
+        MigrationFormatter.Verify(applied, files);
+        var targets = MigrationFormatter.SelectRollbackTargets(files, applied, options.Step, resetAll);
+        MigrationFormatter.EnsureHasDown(targets);
         return targets;
     }
 
@@ -236,23 +248,6 @@ public sealed class MigrationRunner
         await connection.ExecuteAsync(SqlQuery.Raw(file.DownSql!), cancellationToken).ConfigureAwait(false);
         await dialect.RemoveAsync(connection, file.Name, cancellationToken).ConfigureAwait(false);
     }
-
-    private static void EnsureHasDown(MigrationFile[] targets)
-    {
-        foreach (var file in targets)
-        {
-            if (!file.HasDown)
-                throw new InvalidOperationException($"Migration '{file.Name}' has no Down section.");
-        }
-    }
-
-    private static string FormatPretendMigrate(MigrationFile[] pending) =>
-        pending.Length == 0
-            ? "Nothing to migrate."
-            : string.Join(Environment.NewLine, pending.Select(file => $"-- [pretend] {file.Name}{Environment.NewLine}{file.UpSql}"));
-
-    private static string FormatPretendRollback(MigrationFile[] targets) =>
-        string.Join(Environment.NewLine, targets.Select(file => $"-- [pretend rollback] {file.Name}{Environment.NewLine}{file.DownSql}"));
 
     private Task<string> RunTransactionalAsync(Func<CancellationToken, Task<string>> work, CancellationToken cancellationToken) =>
         connection.WithContextAsync(NewContext(), async _ =>
@@ -285,50 +280,17 @@ public sealed class MigrationRunner
         return string.IsNullOrEmpty(output) ? seeded : output + Environment.NewLine + seeded;
     }
 
-    private static MigrationFile[] SelectRollbackTargets(MigrationFile[] files, IReadOnlyList<AppliedMigration> applied, int? step, bool resetAll)
-    {
-        if (applied.Count == 0)
-            return [];
-        var byName = files.ToDictionary(file => file.Name, StringComparer.Ordinal);
-        IEnumerable<AppliedMigration> chosen;
-        if (resetAll)
-            chosen = applied.Reverse();
-        else if (step is { } count)
-            chosen = applied.Reverse().Take(count);
-        else
-        {
-            var lastBatch = applied.Max(item => item.Batch);
-            chosen = applied.Where(item => item.Batch == lastBatch).Reverse();
-        }
-        return chosen.Select(item => byName[item.Name]).ToArray();
-    }
-
-    private static void Verify(IReadOnlyList<AppliedMigration> applied, MigrationFile[] files)
-    {
-        for (var i = 0; i < applied.Count; i++)
-        {
-            if (i >= files.Length || applied[i].Name != files[i].Name || applied[i].Checksum != files[i].Checksum)
-                throw new InvalidDataException("Migration drift: " + applied[i].Name);
-        }
-    }
-
-    private static string FormatStatus(MigrationFile[] files, IReadOnlyList<AppliedMigration> applied, int? batch) =>
-        string.Join(Environment.NewLine, files.Select((file, index) =>
-            file.Name + " " + (index < applied.Count
-                ? applied[index].Batch.ToString(CultureInfo.InvariantCulture)
-                : batch?.ToString(CultureInfo.InvariantCulture) ?? "pending")));
-
-    private static string FormatRolledBack(MigrationFile[] targets) =>
-        string.Join(Environment.NewLine, targets.Select(file => "Rolled back: " + file.Name));
-
-    private static int NextBatch(IReadOnlyList<AppliedMigration> applied) =>
-        (applied.Count > 0 ? applied[^1].Batch : 0) + 1;
-
     private static MigrationOptions Validate(MigrationOptions? options)
     {
         var resolved = options ?? MigrationOptions.Default;
         resolved.Validate();
         return resolved;
+    }
+
+    private void EnsureDestructiveAllowed(MigrationOptions options)
+    {
+        if (options.ProhibitDestructive || (connection is DatabaseConnection concrete && concrete.IsDestructiveProhibited))
+            throw new InvalidOperationException("Destructive database commands are prohibited.");
     }
 
     private static DatabaseSessionContext NewContext() =>

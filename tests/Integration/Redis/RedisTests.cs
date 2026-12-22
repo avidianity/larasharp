@@ -143,7 +143,7 @@ public sealed class RedisTests
         using var rawMux = await ConnectionMultiplexer.ConnectAsync(RedisAddress!).ConfigureAwait(true);
         var noPrefix = new RedisConnection("raw", rawMux);
         Assert.Equal("", noPrefix.KeyPrefix);
-        Assert.Throws<ArgumentOutOfRangeException>(() => new RedisConnection("bad", redis.Database.Multiplexer, database: -1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new RedisConnection("bad", redis.Database.Multiplexer, database: -2));
     }
 
     [Fact(Skip = "Requires disposable Redis service", SkipUnless = nameof(RedisEnabled))]
@@ -154,16 +154,18 @@ public sealed class RedisTests
         await using var lifetime = manager.ConfigureAwait(true);
         var redis = manager.Connection();
 
-        var throttle = redis.Throttle("api").Allow(2).Every(TimeSpan.FromMilliseconds(120)).Block(TimeSpan.Zero);
+        var throttle = redis.Throttle("api").Allow(2).Every(TimeSpan.FromSeconds(2)).Block(TimeSpan.Zero);
         Assert.Equal(1, await throttle.RunAsync(_ => Task.FromResult(1), Token).ConfigureAwait(true));
         Assert.Equal(2, await throttle.RunAsync(_ => Task.FromResult(2), Token).ConfigureAwait(true));
         await Assert.ThrowsAsync<TimeoutException>(() =>
             throttle.RunAsync(_ => Task.FromResult(3), Token)).ConfigureAwait(true);
 
-        // Blocking waits for the window to expire and then succeeds.
-        var recovered = await redis.Throttle("api")
-            .Allow(2)
-            .Every(TimeSpan.FromMilliseconds(120))
+        // Blocking waits for a separate short window to expire and then succeeds.
+        var shortThrottle = redis.Throttle("api-recover").Allow(1).Every(TimeSpan.FromMilliseconds(150)).Block(TimeSpan.Zero);
+        Assert.Equal(1, await shortThrottle.RunAsync(_ => Task.FromResult(1), Token).ConfigureAwait(true));
+        var recovered = await redis.Throttle("api-recover")
+            .Allow(1)
+            .Every(TimeSpan.FromMilliseconds(150))
             .Block(TimeSpan.FromSeconds(2), TimeSpan.FromMilliseconds(20))
             .RunAsync(_ => Task.FromResult(3), Token).ConfigureAwait(true);
         Assert.Equal(3, recovered);
@@ -224,9 +226,10 @@ public sealed class RedisTests
         await File.WriteAllTextAsync(fixture.PathName, settings, Token).ConfigureAwait(true);
         var services = new ServiceCollection();
         new RedisServiceProvider(ApplicationOptions.Load(fixture.PathName)).Register(services);
-        var provider = services.BuildServiceProvider();
+        var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
         await using var providerLifetime = provider.ConfigureAwait(true);
-        var diRedis = provider.GetRequiredService<IRedisConnection>();
+        using var scope = provider.CreateScope();
+        var diRedis = scope.ServiceProvider.GetRequiredService<IRedisConnection>();
         Assert.True(await diRedis.PingAsync(Token).ConfigureAwait(true) >= TimeSpan.Zero);
     }
 

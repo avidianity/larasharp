@@ -17,12 +17,15 @@ public sealed class RedisConnectionTests
 
         Assert.Throws<ArgumentException>(() => new RedisConnection(" ", mux));
         Assert.Throws<ArgumentNullException>(() => new RedisConnection("default", null!));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new RedisConnection("default", mux, database: -1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new RedisConnection("default", mux, database: -2));
         Assert.Throws<ArgumentNullException>(() => new RedisConnection("default", mux, keyPrefix: null!));
 
+        host.DefaultDatabase = 4;
         var raw = new RedisConnection("raw", mux);
         Assert.Equal("raw", raw.Name);
         Assert.Equal("", raw.KeyPrefix);
+        Assert.Equal(4, raw.Database.Database);
+        Assert.Equal(-1, host.RequestedDatabases[^1]);
 
         var prefixed = new RedisConnection("prefixed", mux, database: 2, keyPrefix: "app:");
         Assert.Equal("prefixed", prefixed.Name);
@@ -132,6 +135,15 @@ public sealed class RedisConnectionTests
         Assert.True(await pipeSet.ConfigureAwait(true));
         Assert.Equal("ok", await redis.GetAsync("p1").ConfigureAwait(true));
 
+        var asyncPipe = await redis.PipelineAsync(async batch =>
+        {
+            var set = batch.StringSetAsync("p2", "v2");
+            var get = batch.StringGetAsync("p2");
+            await set.ConfigureAwait(false);
+            return (await get.ConfigureAwait(false)).ToString();
+        }).ConfigureAwait(true);
+        Assert.Equal("v2", asyncPipe);
+
         host.TransactionResult = true;
         Assert.True(await redis.TransactionAsync(tx => _ = tx.StringSetAsync("t1", "committed")).ConfigureAwait(true));
         host.TransactionResult = false;
@@ -165,6 +177,7 @@ public sealed class RedisConnectionTests
         await Assert.ThrowsAsync<ArgumentException>(() => redis.EvaluateShaAsync(new string('z', 40), [], [])).ConfigureAwait(true);
         await Assert.ThrowsAsync<ArgumentNullException>(() => redis.EvaluateShaAsync(new string('a', 40), [], null!)).ConfigureAwait(true);
         Assert.Throws<ArgumentNullException>(() => redis.Pipeline(null!));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => redis.PipelineAsync<int>(null!)).ConfigureAwait(true);
         await Assert.ThrowsAsync<ArgumentNullException>(() => redis.TransactionAsync(null!)).ConfigureAwait(true);
     }
 

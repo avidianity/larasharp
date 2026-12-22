@@ -1,5 +1,6 @@
 using Azure.Storage.Blobs;
 using Azure.Storage.Blobs.Models;
+using Larasharp.Framework.Filesystem;
 using Larasharp.Framework.Filesystem.Drivers;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Xunit;
@@ -29,30 +30,102 @@ public sealed class AzureStorageTests
     [Fact]
     public async Task PublicGetReturnsNullWhenPreconditionRetrySeesPrivateBlob()
     {
-        var blob = new FakeBlobClient(
+        await AssertPreconditionReturnsNullAsync(
             [PublicProps("\"v1\""), PrivateProps("\"v2\"")],
-            [() => throw new Azure.RequestFailedException(412, "Condition not met", "ConditionNotMet", null)]);
-        var storage = new AzureStorage(new FakeContainerClient(blob));
-        using var result = await storage.GetAsync("report", publicOnly: true, TestContext.Current.CancellationToken);
-        Assert.Null(result);
-        Assert.Equal(2, blob.PropertyCalls);
-        Assert.Equal(1, blob.OpenCalls);
+            [() => throw new Azure.RequestFailedException(412, "Condition not met", "ConditionNotMet", null)],
+            expectedOpens: 1);
     }
 
     [Fact]
     public async Task PublicGetReturnsNullWhenPreconditionFailureRepeats()
     {
-        var blob = new FakeBlobClient(
+        await AssertPreconditionReturnsNullAsync(
             [PublicProps("\"v1\""), PublicProps("\"v2\"")],
             [
                 () => throw new Azure.RequestFailedException(412, "Condition not met", "ConditionNotMet", null),
                 () => throw new Azure.RequestFailedException(412, "Condition not met", "ConditionNotMet", null),
-            ]);
+            ],
+            expectedOpens: 2);
+    }
+
+    private static async Task AssertPreconditionReturnsNullAsync(BlobProperties[] props, Func<Stream>[] opens, int expectedOpens)
+    {
+        var blob = new FakeBlobClient(props, opens);
         var storage = new AzureStorage(new FakeContainerClient(blob));
-        using var result = await storage.GetAsync("report", publicOnly: true, TestContext.Current.CancellationToken);
+        using var result = await storage.GetAsync("report", publicOnly: true, TestContext.Current.CancellationToken).ConfigureAwait(false);
         Assert.Null(result);
         Assert.Equal(2, blob.PropertyCalls);
-        Assert.Equal(2, blob.OpenCalls);
+        Assert.Equal(expectedOpens, blob.OpenCalls);
+    }
+
+    [Fact]
+    public async Task HealthCheckReturnsUnhealthyOnAzureErrorsAndGetWithVisibilityReadsAtomically()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var failingContainer = new FakeContainerClient(
+            new FakeBlobClient([], []),
+            existsError: new Azure.RequestFailedException(503, "Service unavailable"));
+        var failingStorage = new AzureStorage(failingContainer);
+        var unhealthy = await failingStorage.CheckHealthAsync(new HealthCheckContext(), token);
+        Assert.Equal(HealthStatus.Unhealthy, unhealthy.Status);
+        Assert.IsType<Azure.RequestFailedException>(unhealthy.Exception);
+
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+        var cancelledContainer = new FakeContainerClient(
+            new FakeBlobClient([], []),
+            existsError: new OperationCanceledException(cancelled.Token));
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            new AzureStorage(cancelledContainer).CheckHealthAsync(new HealthCheckContext(), cancelled.Token));
+
+        var blob = new FakeBlobClient(
+            [PrivateProps("\"e1\""), PublicProps("\"e2\""), PublicProps("\"e3\"")],
+            [
+                () => new MemoryStream([1]),
+                () => throw new Azure.RequestFailedException(412, "Precondition", "ConditionNotMet", null),
+                () => new MemoryStream([2]),
+            ]);
+        var storage = new AzureStorage(new FakeContainerClient(blob));
+        var first = await storage.GetWithVisibilityAsync("p1", token);
+        Assert.NotNull(first);
+        await using (first.Value.Content.ConfigureAwait(true))
+            Assert.Equal(Visibility.Private, first.Value.Visibility);
+
+        var second = await storage.GetWithVisibilityAsync("p2", token);
+        Assert.NotNull(second);
+        await using (second.Value.Content.ConfigureAwait(true))
+            Assert.Equal(Visibility.Public, second.Value.Visibility);
+
+        var notFoundBlob = new FakeBlobClient(
+            [PublicProps("\"e4\"")],
+            [() => throw new Azure.RequestFailedException(404, "Not found", "BlobNotFound", null)]);
+        Assert.Null(await new AzureStorage(new FakeContainerClient(notFoundBlob)).GetWithVisibilityAsync("missing", token));
+
+        var repeated412Blob = new FakeBlobClient(
+            [PublicProps("\"e5\""), PublicProps("\"e6\"")],
+            [
+                () => throw new Azure.RequestFailedException(412, "Precondition", "ConditionNotMet", null),
+                () => throw new Azure.RequestFailedException(412, "Precondition", "ConditionNotMet", null),
+            ]);
+        Assert.Null(await new AzureStorage(new FakeContainerClient(repeated412Blob)).GetWithVisibilityAsync("raced", token));
+
+        var serverErrorBlob = new FakeBlobClient(
+            [PublicProps("\"e7\"")],
+            [() => throw new Azure.RequestFailedException(500, "Server error", "InternalError", null)]);
+        await Assert.ThrowsAsync<Azure.RequestFailedException>(() =>
+            new AzureStorage(new FakeContainerClient(serverErrorBlob)).GetWithVisibilityAsync("boom", token));
+
+        // Cover PutAsync, ExistsAsync, DeleteAsync, and GetAsync(publicOnly: false) not-found branch.
+        var rwBlob = new FakeBlobClient([], [() => throw new Azure.RequestFailedException(404, "Not found", "BlobNotFound", null)]);
+        var rwStorage = new AzureStorage(new FakeContainerClient(rwBlob));
+        using var payload = new MemoryStream([1, 2, 3]);
+        await rwStorage.PutAsync("doc", payload, Visibility.Public, token);
+        await rwStorage.PutAsync("priv", payload, Visibility.Private, token);
+        Assert.Equal("public", rwBlob.UploadedVisibilities[0]);
+        Assert.Equal("private", rwBlob.UploadedVisibilities[1]);
+        Assert.True(await rwStorage.ExistsAsync("doc", token));
+        Assert.True(await rwStorage.DeleteAsync("doc", token));
+        Assert.Null(await rwStorage.GetAsync("missing", publicOnly: false, token));
     }
 
     private static BlobProperties PublicProps(string etag) =>
@@ -61,23 +134,38 @@ public sealed class AzureStorageTests
     private static BlobProperties PrivateProps(string etag) =>
         BlobsModelFactory.BlobProperties(eTag: new Azure.ETag(etag), metadata: new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["visibility"] = "private" });
 
-    private sealed class FakeContainerClient(BlobClient blob, bool exists = true) : BlobContainerClient
+    private sealed class FakeContainerClient(BlobClient blob, bool exists = true, Exception? existsError = null) : BlobContainerClient
     {
         public override BlobClient GetBlobClient(string blobName) => blob;
 
         public override Task<Azure.Response<bool>> ExistsAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(Azure.Response.FromValue(exists, null!));
+            existsError is not null
+                ? Task.FromException<Azure.Response<bool>>(existsError)
+                : Task.FromResult(Azure.Response.FromValue(exists, null!));
     }
 
     private sealed class FakeBlobClient(BlobProperties[] properties, Func<Stream>[] opens) : BlobClient
     {
         public int PropertyCalls { get; private set; }
         public int OpenCalls { get; private set; }
+        public List<string> UploadedVisibilities { get; } = [];
 
         public override Task<Azure.Response<BlobProperties>> GetPropertiesAsync(BlobRequestConditions? conditions = null, CancellationToken cancellationToken = default) =>
             Task.FromResult(Azure.Response.FromValue(properties[PropertyCalls++], null!));
 
         public override Task<Stream> OpenReadAsync(BlobOpenReadOptions options, CancellationToken cancellationToken = default) =>
             Task.FromResult(opens[OpenCalls++]());
+
+        public override Task<Azure.Response<BlobContentInfo>> UploadAsync(Stream content, BlobUploadOptions options, CancellationToken cancellationToken = default)
+        {
+            UploadedVisibilities.Add(options.Metadata["visibility"]);
+            return Task.FromResult(Azure.Response.FromValue<BlobContentInfo>(null!, null!));
+        }
+
+        public override Task<Azure.Response<bool>> ExistsAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(Azure.Response.FromValue(true, null!));
+
+        public override Task<Azure.Response<bool>> DeleteIfExistsAsync(DeleteSnapshotsOption snapshotsOption = DeleteSnapshotsOption.None, BlobRequestConditions? conditions = null, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Azure.Response.FromValue(true, null!));
     }
 }

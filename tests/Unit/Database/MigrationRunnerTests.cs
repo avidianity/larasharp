@@ -241,6 +241,65 @@ public sealed class MigrationRunnerTests
         }
     }
 
+    [Fact]
+    public async Task EnforcesProhibitDestructiveInRunnerAndThroughDatabaseManagerEvenWithForce()
+    {
+        var temp = Directory.CreateTempSubdirectory("larasharp-mig-prohibit-");
+        try
+        {
+            var migrations = temp.CreateSubdirectory("migrations");
+            await File.WriteAllTextAsync(Path.Combine(migrations.FullName, "20260101000001_init.sql"), """
+                -- +migrate Up
+                create table t(id int primary key);
+                -- +migrate Down
+                drop table t;
+                """, Token).ConfigureAwait(true);
+
+            var dialect = new InMemoryDialect();
+            using var source = new FakeDbDataSource("mig");
+            var driver = new FakeDbDataSource.FakeDriver((_, _) => source, dialect);
+            var manager = new DatabaseManager(
+                new Dictionary<string, IDatabaseDriver>(StringComparer.Ordinal) { ["fake"] = driver },
+                DatabaseConnectionOptions.FromConnectionString("default", "fake", "w"),
+                temp.FullName);
+            await using var managerLifetime = manager.ConfigureAwait(true);
+
+            var db = manager.Connection();
+            var runner = new MigrationRunner(db, temp.FullName);
+            var prohibitOptions = new MigrationOptions(Force: true, ProhibitDestructive: true);
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() => runner.FreshAsync(prohibitOptions, Token)).ConfigureAwait(true);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => runner.RefreshAsync(prohibitOptions, Token)).ConfigureAwait(true);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => runner.ResetAsync(prohibitOptions, Token)).ConfigureAwait(true);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => runner.WipeAsync(prohibitOptions, Token)).ConfigureAwait(true);
+            Assert.Equal(0, dialect.WipedCount);
+
+            manager.ProhibitDestructiveCommands();
+            await Assert.ThrowsAsync<InvalidOperationException>(() => runner.FreshAsync(new MigrationOptions(Force: true), Token)).ConfigureAwait(true);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => runner.RefreshAsync(new MigrationOptions(Force: true), Token)).ConfigureAwait(true);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => runner.ResetAsync(new MigrationOptions(Force: true), Token)).ConfigureAwait(true);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => runner.WipeAsync(Token)).ConfigureAwait(true);
+
+            foreach (var command in new[] { "migrate:fresh", "migrate:refresh", "migrate:reset", "db:wipe" })
+            {
+                await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                    MigrationCommand.RunAsync([command, "--force"], manager, "local", temp.FullName, cancellationToken: Token)).ConfigureAwait(true);
+            }
+
+            // Non-destructive commands still succeed via manager even when destructive commands are prohibited.
+            Assert.Contains("pending", await MigrationCommand.RunAsync(["migrate:status"], manager, "local", temp.FullName, cancellationToken: Token).ConfigureAwait(true), StringComparison.Ordinal);
+            Assert.EndsWith("_note.sql", await MigrationCommand.RunAsync(["make:migration", "note"], manager, "local", temp.FullName, cancellationToken: Token).ConfigureAwait(true), StringComparison.Ordinal);
+            await Assert.ThrowsAsync<ArgumentException>(() => MigrationCommand.RunAsync([], manager, "local", temp.FullName, cancellationToken: Token)).ConfigureAwait(true);
+
+            manager.ProhibitDestructiveCommands(false);
+            Assert.Equal("Wiped", await MigrationCommand.RunAsync(["db:wipe"], manager, "local", temp.FullName, cancellationToken: Token).ConfigureAwait(true));
+        }
+        finally
+        {
+            temp.Delete(recursive: true);
+        }
+    }
+
     private static (DatabaseConnection Connection, MigrationRunner Runner) CreateRunner(
         FakeDbDataSource source,
         InMemoryDialect dialect,

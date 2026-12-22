@@ -19,23 +19,40 @@ declare
     part text := 'changes_' || to_char(first_day, 'YYYY_MM');
     previous jsonb := to_jsonb(old);
     following jsonb := to_jsonb(new);
+    source_row jsonb := coalesce(following, previous);
+    key_col text := 'id';
+    exclude_args text[] := tg_argv;
     excluded text[];
+    rec_id text;
 
 begin
+    if tg_nargs > 0 then
+        if tg_argv[0] like 'pk=%' then
+            key_col := substr(tg_argv[0], 4);
+            exclude_args := tg_argv[1:tg_nargs - 1];
+        elsif not (source_row ? 'id') and (source_row ? tg_argv[0]) then
+            key_col := tg_argv[0];
+            exclude_args := tg_argv[1:tg_nargs - 1];
+        end if;
+    end if;
+
     select coalesce(array_agg(key), array[]::text[]) into excluded
-    from jsonb_object_keys(coalesce(following, previous)) as key
+    from jsonb_object_keys(source_row) as key
     where key ~* '(secret|hash|password|token|credential|private_key|api_key)'
-       or key = any(tg_argv);
+       or key = any(exclude_args);
     previous := previous - excluded;
     following := following - excluded;
+    rec_id := coalesce(following->>key_col, previous->>key_col, md5(coalesce(following, previous)::text));
 
     if to_regclass('history.' || part) is null then
         perform pg_advisory_xact_lock(792640032);
-        execute format('create table if not exists history.%I partition of history.changes for values from (%L) to (%L)',
-                       part, first_day, first_day + interval '1 month');
+        if to_regclass('history.' || part) is null then
+            execute format('create table if not exists history.%I partition of history.changes for values from (%L) to (%L)',
+                           part, first_day, first_day + interval '1 month');
+        end if;
     end if;
     insert into history.changes values (
-        tg_table_name, coalesce(following->>'id', previous->>'id'), tg_op,
+        tg_table_name, rec_id, tg_op,
         previous, following, nullif(current_setting('app.actor', true), ''),
         nullif(current_setting('app.request_id', true), ''), stamp
     );

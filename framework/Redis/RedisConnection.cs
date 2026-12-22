@@ -11,20 +11,20 @@ public sealed class RedisConnection : IRedisConnection
     private readonly IConnectionMultiplexer multiplexer;
     private readonly int databaseIndex;
 
-    public RedisConnection(string name, IConnectionMultiplexer multiplexer, int database = 0, string keyPrefix = "")
+    public RedisConnection(string name, IConnectionMultiplexer multiplexer, int database = -1, string keyPrefix = "")
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(multiplexer);
-        if (database < 0)
-            throw new ArgumentOutOfRangeException(nameof(database), "Redis database index cannot be negative.");
+        if (database < -1)
+            throw new ArgumentOutOfRangeException(nameof(database), "Redis database index cannot be less than -1.");
         ArgumentNullException.ThrowIfNull(keyPrefix);
 
         Name = name;
         KeyPrefix = keyPrefix;
         this.multiplexer = multiplexer;
-        databaseIndex = database;
 
         var raw = multiplexer.GetDatabase(database);
+        databaseIndex = database >= 0 ? database : raw.Database;
         Database = keyPrefix.Length > 0 ? raw.WithKeyPrefix(keyPrefix) : raw;
     }
 
@@ -206,6 +206,18 @@ public sealed class RedisConnection : IRedisConnection
             var batch = Database.CreateBatch();
             build(batch);
             batch.Execute();
+        });
+    }
+
+    public Task<T> PipelineAsync<T>(Func<IBatch, Task<T>> build)
+    {
+        ArgumentNullException.ThrowIfNull(build);
+        return ExecuteAsync("PIPELINE", async () =>
+        {
+            var batch = Database.CreateBatch();
+            var pending = build(batch);
+            batch.Execute();
+            return await pending.ConfigureAwait(false);
         });
     }
 

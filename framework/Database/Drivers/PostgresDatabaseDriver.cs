@@ -18,8 +18,12 @@ public sealed class PostgresDatabaseDriver : IDatabaseDriver
         ArgumentNullException.ThrowIfNull(options);
         var connectionString = BuildConnectionString(options, useReadReplica);
         var builder = new NpgsqlDataSourceBuilder(connectionString);
-        if (useReadReplica && options.ReadHosts.Count > 1 && string.IsNullOrWhiteSpace(options.ReadConnectionString))
-            return builder.BuildMultiHost().WithTargetSession(TargetSessionAttributes.PreferStandby);
+        if (builder.ConnectionStringBuilder.Host?.Contains(',', StringComparison.Ordinal) == true)
+        {
+            if (useReadReplica)
+                builder.ConnectionStringBuilder.TargetSessionAttributes = "prefer-standby";
+            return builder.BuildMultiHost();
+        }
         return builder.Build();
     }
 

@@ -30,20 +30,20 @@ public sealed class RedisServiceProvider : IServiceProviderModule
             new RedisConnectionOptions("default", connectionString, KeyPrefix: prefix),
             provider.GetRequiredService<IConnectionMultiplexer>()));
         services.AddSingleton<IRedisManager>(provider => provider.GetRequiredService<RedisManager>());
-        services.AddSingleton<IRedisConnection>(provider => provider.GetRequiredService<IRedisManager>().Connection());
+        services.AddScoped<IRedisConnection>(provider => provider.GetRequiredService<IRedisManager>().Connection());
         services.AddScoped(provider => provider.GetRequiredService<IConnectionMultiplexer>().GetDatabase().WithKeyPrefix(prefix));
         if (options.Cache.Store == "redis" || options.Queue.Connection == "redis")
             services.AddHealthChecks().AddCheck<RedisHealthCheck>("redis", timeout: TimeSpan.FromSeconds(5));
     }
 
-    internal sealed class RedisHealthCheck(IRedisConnection connection) : IHealthCheck
+    internal sealed class RedisHealthCheck(IRedisManager manager) : IHealthCheck
     {
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Health check translates Redis failures into Unhealthy status.")]
         public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
         {
             try
             {
-                await connection.PingAsync(cancellationToken).ConfigureAwait(false);
+                await manager.Connection().PingAsync(cancellationToken).ConfigureAwait(false);
                 return HealthCheckResult.Healthy();
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

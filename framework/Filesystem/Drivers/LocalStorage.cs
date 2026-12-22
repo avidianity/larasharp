@@ -1,5 +1,6 @@
 using Larasharp.Framework.Filesystem.Contracts;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -12,7 +13,10 @@ public sealed class LocalStorage : IFilesystemDriver, IHealthCheck
 
     public LocalStorage(string directory)
     {
-        root = Directory.CreateDirectory(directory).FullName;
+        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
+        var fullPath = Path.GetFullPath(directory);
+        EnsureNoLinkAncestors(fullPath);
+        root = Directory.CreateDirectory(fullPath).FullName;
         CheckRoot();
     }
 
@@ -25,8 +29,26 @@ public sealed class LocalStorage : IFilesystemDriver, IHealthCheck
     private bool RootAvailable()
     {
         var directory = new DirectoryInfo(root);
-        return directory.Exists && !directory.Attributes.HasFlag(FileAttributes.ReparsePoint);
+        return directory.Exists && directory.LinkTarget is null && !directory.Attributes.HasFlag(FileAttributes.ReparsePoint);
     }
+
+    private static void EnsureNoLinkAncestors(string fullPath)
+    {
+        for (var current = new DirectoryInfo(fullPath); current is not null; current = current.Parent)
+        {
+            if (IsSystemMacRootLink(current))
+                continue;
+            if (current.LinkTarget is not null || (current.Exists && current.Attributes.HasFlag(FileAttributes.ReparsePoint)))
+                throw new IOException("The storage root must be a directory and cannot be a link.");
+        }
+        if (File.Exists(fullPath))
+            throw new IOException("The storage root must be a directory and cannot be a link.");
+    }
+
+    private static bool IsSystemMacRootLink(DirectoryInfo directory) =>
+        OperatingSystem.IsMacOS()
+        && directory.Parent?.Parent is null
+        && directory.LinkTarget is "private/var" or "private/tmp" or "private/etc";
 
     private void CheckRoot()
     {
@@ -58,7 +80,8 @@ public sealed class LocalStorage : IFilesystemDriver, IHealthCheck
         {
             await using (stream.ConfigureAwait(false))
             {
-                stream.WriteByte(visibility == Visibility.Public ? (byte)1 : (byte)0);
+                var header = new[] { visibility == Visibility.Public ? (byte)1 : (byte)0 };
+                await stream.WriteAsync(header, cancellationToken).ConfigureAwait(false);
                 await content.CopyToAsync(stream, cancellationToken).ConfigureAwait(false);
             }
 
@@ -73,44 +96,106 @@ public sealed class LocalStorage : IFilesystemDriver, IHealthCheck
         }
     }
 
-    private static void Publish(string temp, string target)
+    private void Publish(string temp, string target)
     {
-        // Windows cannot move over an open destination, even when readers share delete access.
-        if (OperatingSystem.IsWindows() && File.Exists(target))
+        if (!OperatingSystem.IsWindows())
         {
-            try
-            {
-                File.Replace(temp, target, null);
-                return;
-            }
-            catch (FileNotFoundException) when (File.Exists(temp))
-            {
-                // A concurrent delete removed the destination before replacement.
-            }
+            File.Move(temp, target, overwrite: true);
+            return;
+        }
+        PublishWindows(temp, target);
+    }
+
+    internal void PublishWindows(string temp, string target)
+    {
+        // On Windows, move an open destination aside before renaming the replacement into place.
+        var backup = Path.Join(root, Path.GetRandomFileName());
+        var movedOld = false;
+        try
+        {
+            File.Move(target, backup);
+            movedOld = true;
+        }
+        catch (FileNotFoundException)
+        {
+            // Destination did not exist or was deleted concurrently.
         }
 
-        File.Move(temp, target, true);
+        try
+        {
+            File.Move(temp, target, overwrite: false);
+        }
+        catch
+        {
+            if (movedOld)
+                TryRestore(backup, target);
+            throw;
+        }
+
+        if (movedOld)
+            TryDelete(backup);
     }
 
-    public Task<Stream?> GetAsync(string path, bool publicOnly, CancellationToken cancellationToken)
+    private static void TryRestore(string backup, string target)
+    {
+        try
+        {
+            File.Move(backup, target, overwrite: false);
+        }
+        catch (IOException)
+        {
+            // Keep the original failure from publishing the replacement file.
+        }
+    }
+
+    private static void TryDelete(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // Active Windows readers keep the renamed old file until closed.
+        }
+    }
+
+    public async Task<Stream?> GetAsync(string path, bool publicOnly, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult<Stream?>(Open(Resolve(path), publicOnly));
+        var result = await OpenWithVisibilityAsync(Resolve(path), publicOnly, cancellationToken).ConfigureAwait(false);
+        return result?.Content;
     }
 
-    private static PayloadStream? Open(string file, bool publicOnly)
+    public Task<(Stream Content, Visibility Visibility)?> GetWithVisibilityAsync(string path, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return OpenWithVisibilityAsync(Resolve(path), publicOnly: false, cancellationToken);
+    }
+
+    [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope",
+        Justification = "Ownership of the opened FileStream transfers to PayloadStream on success and is disposed asynchronously on all other paths.")]
+    private static async Task<(Stream Content, Visibility Visibility)?> OpenWithVisibilityAsync(
+        string file,
+        bool publicOnly,
+        CancellationToken cancellationToken)
     {
         FileStream? stream = null;
         try
         {
             stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 81920, true);
-            var flag = stream.ReadByte();
+            var header = new byte[1];
+            if (await stream.ReadAsync(header, cancellationToken).ConfigureAwait(false) != 1)
+                return null;
+
+            var flag = header[0];
             if (flag != 1 && (flag != 0 || publicOnly))
                 return null;
 
+            var visibility = flag == 1 ? Visibility.Public : Visibility.Private;
             var payload = new PayloadStream(stream);
             stream = null;
-            return payload;
+            return (payload, visibility);
         }
         catch (FileNotFoundException)
         {
@@ -118,7 +203,8 @@ public sealed class LocalStorage : IFilesystemDriver, IHealthCheck
         }
         finally
         {
-            stream?.Dispose();
+            if (stream is not null)
+                await stream.DisposeAsync().ConfigureAwait(false);
         }
     }
 

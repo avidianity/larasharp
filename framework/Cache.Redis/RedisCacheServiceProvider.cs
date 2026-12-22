@@ -9,10 +9,27 @@ namespace Larasharp.Framework.Cache;
 /// <summary>Registers the Redis cache driver under the <c>redis</c> store name.</summary>
 public sealed class RedisCacheServiceProvider : IServiceProviderModule
 {
+    private readonly int database;
+
+    public RedisCacheServiceProvider() : this(-1)
+    {
+    }
+
+    public RedisCacheServiceProvider(int database)
+    {
+        if (database < -1)
+            throw new ArgumentOutOfRangeException(nameof(database), "Redis database index cannot be less than -1.");
+        this.database = database;
+    }
+
     public void Register(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
         services.TryAddKeyedSingleton<ICacheDriver>("redis", (provider, _) =>
-            new RedisCache(provider.GetRequiredService<ConnectionMultiplexer>().GetDatabase()));
+        {
+            var multiplexer = provider.GetService<IConnectionMultiplexer>()
+                ?? provider.GetRequiredService<ConnectionMultiplexer>();
+            return new RedisCache(multiplexer.GetDatabase(database));
+        });
     }
 }

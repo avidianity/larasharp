@@ -1,5 +1,6 @@
 using Larasharp.Framework.Filesystem.Contracts;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using System.Diagnostics.CodeAnalysis;
 using Azure.Storage.Blobs;
 using Azure.Storage.Blobs.Models;
 
@@ -7,10 +8,23 @@ namespace Larasharp.Framework.Filesystem.Drivers;
 
 public sealed class AzureStorage(BlobContainerClient container) : IFilesystemDriver, IHealthCheck
 {
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Health check translates Azure storage failures into Unhealthy status.")]
     public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
     {
-        var exists = await container.ExistsAsync(cancellationToken).ConfigureAwait(false);
-        return exists.Value ? HealthCheckResult.Healthy() : HealthCheckResult.Unhealthy();
+        try
+        {
+            var exists = await container.ExistsAsync(cancellationToken).ConfigureAwait(false);
+            return exists.Value ? HealthCheckResult.Healthy() : HealthCheckResult.Unhealthy();
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception error)
+        {
+            return HealthCheckResult.Unhealthy("Azure storage health check failed.", error);
+        }
     }
 
     public async Task PutAsync(string path, Stream content, Visibility visibility, CancellationToken cancellationToken)
@@ -29,6 +43,9 @@ public sealed class AzureStorage(BlobContainerClient container) : IFilesystemDri
     public Task<Stream?> GetAsync(string path, bool publicOnly, CancellationToken cancellationToken) =>
         OpenAsync(container.GetBlobClient(path), publicOnly, retryOnPrecondition: publicOnly, cancellationToken);
 
+    public Task<(Stream Content, Visibility Visibility)?> GetWithVisibilityAsync(string path, CancellationToken cancellationToken) =>
+        OpenWithVisibilityAsync(container.GetBlobClient(path), retryOnPrecondition: true, cancellationToken);
+
     private static async Task<Stream?> OpenAsync(BlobClient blob, bool publicOnly, bool retryOnPrecondition, CancellationToken cancellationToken)
     {
         try
@@ -44,6 +61,36 @@ public sealed class AzureStorage(BlobContainerClient container) : IFilesystemDri
         {
             return retryOnPrecondition
                 ? await OpenAsync(blob, publicOnly, retryOnPrecondition: false, cancellationToken).ConfigureAwait(false)
+                : null;
+        }
+    }
+
+    private static async Task<(Stream Content, Visibility Visibility)?> OpenWithVisibilityAsync(
+        BlobClient blob,
+        bool retryOnPrecondition,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var result = await blob.GetPropertiesAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+            var visibility = result.Value.Metadata.TryGetValue("visibility", out var access) && access == "public"
+                ? Visibility.Public
+                : Visibility.Private;
+            var options = new BlobOpenReadOptions(false)
+            {
+                Conditions = new BlobRequestConditions { IfMatch = result.Value.ETag },
+            };
+            var stream = await blob.OpenReadAsync(options, cancellationToken).ConfigureAwait(false);
+            return (stream, visibility);
+        }
+        catch (Azure.RequestFailedException error) when (error.ErrorCode == "BlobNotFound")
+        {
+            return null;
+        }
+        catch (Azure.RequestFailedException error) when (IsPreconditionFailure(error))
+        {
+            return retryOnPrecondition
+                ? await OpenWithVisibilityAsync(blob, retryOnPrecondition: false, cancellationToken).ConfigureAwait(false)
                 : null;
         }
     }

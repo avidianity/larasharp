@@ -174,4 +174,79 @@ public sealed class RedisPubSubAndScanTests
             }
         }).ConfigureAwait(true);
     }
+
+    [Fact]
+    public async Task EscapesGlobPrefixBoundsScanAndChannelPreservesRollbackErrorsAndSharesDisposalTask()
+    {
+        // Glob metacharacters in keyPrefix are escaped for both ScanAsync and PatternSubscribeAsync.
+        var host = new InMemoryRedisHost();
+        host.Servers.Add(host.CreateServer(connected: true, replica: false,
+            ["app[1]*?\\:a", "app1XY\\:spoof", "app[1]*?\\:b", "app[1]*?\\:a"]));
+        var mux = host.CreateMultiplexer();
+        var redis = new RedisConnection("glob", mux, keyPrefix: "app[1]*?\\:");
+
+        var scanned = new List<string>();
+        await foreach (var key in redis.ScanAsync("*", pageSize: 10, Token).ConfigureAwait(true))
+            scanned.Add(key);
+        Assert.Equal(["a", "b"], scanned);
+        Assert.Single(host.ScannedPatterns, p => p == @"app\[1\]\*\?\\:*");
+
+        var patternReceived = new TaskCompletionSource<(string Channel, string Message)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using (await redis.PatternSubscribeAsync("ev:*", (ch, msg) =>
+        {
+            patternReceived.TrySetResult((ch, msg));
+            return Task.CompletedTask;
+        }).ConfigureAwait(true))
+        {
+            Assert.Single(host.SubscribedPatterns, p => p == @"app\[1\]\*\?\\:ev:*");
+            await mux.GetSubscriber().PublishAsync(RedisChannel.Literal("app1XY\\:ev:spoof"), "bad").ConfigureAwait(true);
+            await redis.PublishAsync("ev:real", "good").ConfigureAwait(true);
+            Assert.Equal(("ev:real", "good"), await patternReceived.Task.WaitAsync(TimeSpan.FromSeconds(2), Token).ConfigureAwait(true));
+        }
+
+        // Bounded dedup evicts oldest keys once maxSeen is exceeded; maxSeen=0 disables dedup.
+        var dupHost = new InMemoryRedisHost();
+        dupHost.Servers.Add(dupHost.CreateServer(connected: true, replica: false, ["k1", "k2", "k3", "k1"]));
+        var bounded = new List<string>();
+        await foreach (var key in RedisScanner.ScanAsync("b", 0, "", dupHost.CreateMultiplexer(), "*", 10, Token, maxSeen: 2).ConfigureAwait(true))
+            bounded.Add(key);
+        Assert.Equal(["k1", "k2", "k3", "k1"], bounded);
+
+        var unDeduped = new List<string>();
+        await foreach (var key in RedisScanner.ScanAsync("u", 0, "", dupHost.CreateMultiplexer(), "*", 10, Token, maxSeen: 0).ConfigureAwait(true))
+            unDeduped.Add(key);
+        Assert.Equal(["k1", "k2", "k3", "k1"], unDeduped);
+
+        // Rollback error during partial subscribe failure preserves both original and rollback exceptions.
+        var rollbackHost = new InMemoryRedisHost
+        {
+            SubscribeError = ch => ch.ToString() == "ch2" ? new IOException("subscribe boom") : null,
+            UnsubscribeError = _ => new InvalidOperationException("rollback boom"),
+        };
+        var rollbackRedis = new RedisConnection("rb", rollbackHost.CreateMultiplexer());
+        var combined = await Assert.ThrowsAsync<AggregateException>(() =>
+            rollbackRedis.SubscribeAsync(["ch1", "ch2"], (_, _) => Task.CompletedTask)).ConfigureAwait(true);
+        Assert.Equal(2, combined.InnerExceptions.Count);
+        Assert.IsType<IOException>(combined.InnerExceptions[0]);
+        Assert.IsType<InvalidOperationException>(combined.InnerExceptions[1]);
+
+        // Concurrent DisposeAsync calls share one disposal task and both await unsubscribe completion.
+        var unsubEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var allowUnsub = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var disposeHost = new InMemoryRedisHost
+        {
+            OnUnsubscribe = _ =>
+            {
+                unsubEntered.TrySetResult();
+                return allowUnsub.Task;
+            },
+        };
+        var disposeSub = await RedisSubscription.CreateAsync("d", 0, "", disposeHost.CreateSubscriber(), ["c1"], false, (_, _) => Task.CompletedTask, channelCapacity: 2).ConfigureAwait(true);
+        var firstDispose = disposeSub.DisposeAsync().AsTask();
+        await unsubEntered.Task.WaitAsync(TimeSpan.FromSeconds(2), Token).ConfigureAwait(true);
+        var secondDispose = disposeSub.DisposeAsync().AsTask();
+        Assert.False(secondDispose.IsCompleted);
+        allowUnsub.SetResult();
+        await Task.WhenAll(firstDispose, secondDispose).ConfigureAwait(true);
+    }
 }

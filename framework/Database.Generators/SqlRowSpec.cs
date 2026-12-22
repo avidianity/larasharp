@@ -1,3 +1,4 @@
+using Microsoft.CodeAnalysis;
 using System.Collections.Immutable;
 
 namespace Larasharp.Framework.Database.Generators;
@@ -12,7 +13,8 @@ internal sealed class SqlRowSpec : IEquatable<SqlRowSpec>
         string hintName,
         ImmutableArray<SqlRowMember> members,
         string? diagnosticId,
-        string? diagnosticMessage)
+        string? diagnosticMessage,
+        Location? diagnosticLocation = null)
     {
         Namespace = @namespace;
         ContainingDeclarations = containingDeclarations;
@@ -22,6 +24,7 @@ internal sealed class SqlRowSpec : IEquatable<SqlRowSpec>
         Members = members;
         DiagnosticId = diagnosticId;
         DiagnosticMessage = diagnosticMessage;
+        DiagnosticLocation = diagnosticLocation;
     }
 
     public string? Namespace { get; }
@@ -32,6 +35,7 @@ internal sealed class SqlRowSpec : IEquatable<SqlRowSpec>
     public ImmutableArray<SqlRowMember> Members { get; }
     public string? DiagnosticId { get; }
     public string? DiagnosticMessage { get; }
+    public Location? DiagnosticLocation { get; }
 
     public bool Equals(SqlRowSpec? other)
     {
@@ -42,6 +46,7 @@ internal sealed class SqlRowSpec : IEquatable<SqlRowSpec>
             || HintName != other.HintName
             || DiagnosticId != other.DiagnosticId
             || DiagnosticMessage != other.DiagnosticMessage
+            || !Equals(DiagnosticLocation, other.DiagnosticLocation)
             || !ContainingDeclarations.SequenceEqual(other.ContainingDeclarations))
         {
             return false;

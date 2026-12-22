@@ -1,3 +1,4 @@
+using Microsoft.CodeAnalysis.CSharp;
 using System.Globalization;
 using System.Text;
 
@@ -107,7 +108,9 @@ internal static class SqlRowEmitter
         var ord = "__ord" + index.ToString(CultureInfo.InvariantCulture);
         if (!member.IsNullable)
             return $"reader.GetFieldValue<{member.TypeName}>({ord})";
-        var nullValue = member.IsValueType ? $"({member.TypeName}?)null" : "null";
+        var nullValue = member.IsUnconstrainedTypeParameter
+            ? $"default({member.TypeName})"
+            : member.IsValueType ? $"({member.TypeName}?)null" : "null";
         return $"reader.IsDBNull({ord}) ? {nullValue} : reader.GetFieldValue<{member.TypeName}>({ord})";
     }
 
@@ -119,5 +122,5 @@ internal static class SqlRowEmitter
     }
 
     private static string Quote(string value) =>
-        "\"" + value.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
+        SymbolDisplay.FormatLiteral(value, quote: true);
 }

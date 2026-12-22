@@ -52,6 +52,16 @@ public interface IRedisConnection
     Task<RedisResult> EvaluateAsync(string script, IReadOnlyList<string> keys, IReadOnlyList<RedisValue> values);
     Task<RedisResult> EvaluateShaAsync(string sha1, IReadOnlyList<string> keys, IReadOnlyList<RedisValue> values);
     void Pipeline(Action<IBatch> build);
+
+    Task<T> PipelineAsync<T>(Func<IBatch, Task<T>> build)
+    {
+        ArgumentNullException.ThrowIfNull(build);
+        var batch = Database.CreateBatch();
+        var pending = build(batch);
+        batch.Execute();
+        return pending;
+    }
+
     Task<bool> TransactionAsync(Action<ITransaction> build);
     IAsyncEnumerable<string> ScanAsync(string pattern = "*", int pageSize = 250, CancellationToken cancellationToken = default);
 

@@ -19,6 +19,8 @@ public sealed class RedisThrottle : RedisLimiter<RedisThrottle>
         return 1
         """;
 
+    private static readonly string AcquireScriptSha1 = RedisCommandHelpers.ComputeSha1Hex(AcquireScript);
+
     internal RedisThrottle(IRedisConnection connection, string key)
         : base(connection, "throttle", key, defaultCapacity: 60, defaultDuration: TimeSpan.FromMinutes(1))
     {
@@ -30,7 +32,7 @@ public sealed class RedisThrottle : RedisLimiter<RedisThrottle>
 
     public async Task<bool> TryAcquireAsync()
     {
-        var result = await Connection.EvaluateAsync(AcquireScript, [Key], [Capacity, DurationMilliseconds]).ConfigureAwait(false);
+        var result = await EvaluateScriptAsync(AcquireScript, AcquireScriptSha1, [Key], [Capacity, DurationMilliseconds]).ConfigureAwait(false);
         return (int)result == 1;
     }
 

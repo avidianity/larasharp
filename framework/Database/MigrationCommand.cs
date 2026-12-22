@@ -17,7 +17,7 @@ public static class MigrationCommand
             ["migrate:reset"] = (runner, options, ct) => runner.ResetAsync(options, ct),
             ["migrate:refresh"] = (runner, options, ct) => runner.RefreshAsync(options, ct),
             ["migrate:fresh"] = (runner, options, ct) => runner.FreshAsync(options, ct),
-            ["db:wipe"] = (runner, _, ct) => runner.WipeAsync(ct),
+            ["db:wipe"] = (runner, options, ct) => runner.WipeAsync(options, ct),
             ["db:seed"] = (runner, options, ct) => runner.SeedAsync(options, ct),
         }.ToFrozenDictionary(StringComparer.Ordinal);
 
@@ -55,6 +55,33 @@ public static class MigrationCommand
         IReadOnlyDictionary<string, ISeeder>? seeders,
         CancellationToken cancellationToken = default) =>
         RunAsync(args, connectionString, environment, directory, options, seeders, driver: null, cancellationToken);
+
+    public static async Task<string> RunAsync(
+        string[] args,
+        IDatabaseManager manager,
+        string? environment,
+        string? directory = null,
+        MigrationOptions? options = null,
+        IReadOnlyDictionary<string, ISeeder>? seeders = null,
+        string? connectionName = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        ArgumentNullException.ThrowIfNull(manager);
+        if (args.Length == 0)
+            throw new ArgumentException("Unknown migration command.", nameof(args));
+        var command = args[0];
+        if (command == "make:migration")
+            return RunMakeMigration(args, directory);
+        var handler = ResolveHandler(args);
+        var parsed = ParseOptions(args, options);
+        if (manager.DestructiveCommandsProhibited)
+            parsed = parsed with { ProhibitDestructive = true };
+        EnsureEnvironmentAllowed(command, environment, parsed);
+        directory ??= Path.Combine(AppContext.BaseDirectory, "database");
+        var connection = manager.Connection(connectionName);
+        return await handler(new MigrationRunner(connection, directory, seeders), parsed, cancellationToken).ConfigureAwait(false);
+    }
 
     public static async Task<string> RunAsync(
         string[] args,

@@ -1,5 +1,5 @@
 using Larasharp.Framework.Redis.Contracts;
-using System.Diagnostics;
+using StackExchange.Redis;
 
 namespace Larasharp.Framework.Redis;
 
@@ -9,6 +9,7 @@ public abstract class RedisLimiter<TSelf>
 {
     private TimeSpan blockFor = TimeSpan.Zero;
     private TimeSpan retryInterval = TimeSpan.FromMilliseconds(25);
+    private TimeProvider time = TimeProvider.System;
 
     private protected RedisLimiter(IRedisConnection connection, string prefix, string key, int defaultCapacity, TimeSpan defaultDuration)
     {
@@ -23,6 +24,12 @@ public abstract class RedisLimiter<TSelf>
     private protected string Key { get; }
     private protected int Capacity { get; private set; }
     private protected TimeSpan Duration { get; private set; }
+
+    internal TSelf WithTime(TimeProvider provider)
+    {
+        time = provider;
+        return (TSelf)this;
+    }
 
     public TSelf Block(TimeSpan waitTimeout, TimeSpan? pollInterval = null)
     {
@@ -96,22 +103,38 @@ public abstract class RedisLimiter<TSelf>
 
     private protected long DurationMilliseconds => (long)Math.Ceiling(Duration.TotalMilliseconds);
 
+    private protected async Task<RedisResult> EvaluateScriptAsync(
+        string script,
+        string sha1,
+        IReadOnlyList<string> keys,
+        IReadOnlyList<RedisValue> values)
+    {
+        try
+        {
+            return await Connection.EvaluateShaAsync(sha1, keys, values).ConfigureAwait(false);
+        }
+        catch (RedisServerException ex) when (ex.Message.StartsWith("NOSCRIPT", StringComparison.Ordinal))
+        {
+            return await Connection.EvaluateAsync(script, keys, values).ConfigureAwait(false);
+        }
+    }
+
     private protected async Task WaitUntilAcquiredAsync(
         Func<Task<bool>> tryAcquire,
         string timeoutMessage,
         CancellationToken cancellationToken)
     {
-        var started = Stopwatch.GetTimestamp();
+        var started = time.GetTimestamp();
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (await tryAcquire().ConfigureAwait(false))
                 return;
-            var elapsed = Stopwatch.GetElapsedTime(started);
+            var elapsed = time.GetElapsedTime(started);
             if (elapsed >= blockFor)
                 throw new TimeoutException(timeoutMessage);
             var remaining = blockFor - elapsed;
-            await Task.Delay(remaining < retryInterval ? remaining : retryInterval, cancellationToken).ConfigureAwait(false);
+            await Task.Delay(remaining < retryInterval ? remaining : retryInterval, time, cancellationToken).ConfigureAwait(false);
         }
     }
 }

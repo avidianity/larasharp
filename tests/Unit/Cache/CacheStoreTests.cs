@@ -3,7 +3,9 @@ using Larasharp.Framework.Cache.Contracts;
 using Larasharp.Framework.Cache.Drivers;
 using Larasharp.Framework.Support;
 using Larasharp.Framework.Testing;
+using Larasharp.Tests.Unit.Redis;
 using Microsoft.Extensions.Caching.Memory;
+using StackExchange.Redis;
 using Xunit;
 
 namespace Larasharp.Tests.Unit.Cache;
@@ -82,6 +84,16 @@ public sealed class CacheStoreTests
             await store.PutAsync("c", "3", ttl);
             Assert.True(bounded.Count <= 2);
             Assert.Null(await store.GetAsync("c"));
+            Assert.False(await store.AddAsync("d", "4", ttl));
+
+            // Locks live in a dedicated unbounded store so a full data cache never grants duplicate lock tokens.
+            var firstLock = await store.AcquireAsync("exclusive-job", ttl);
+            Assert.NotNull(firstLock);
+            Assert.Null(await store.AcquireAsync("exclusive-job", ttl));
+            Assert.True(await store.ReleaseAsync("exclusive-job", firstLock));
+            var reacquired = await store.AcquireAsync("exclusive-job", ttl);
+            Assert.NotNull(reacquired);
+            Assert.True(await store.ReleaseAsync("exclusive-job", reacquired));
         }
 
         var disposed = new ArrayCache();
@@ -140,6 +152,46 @@ public sealed class CacheStoreTests
         var cache = new RedisCache(null!);
         var operation = new CacheOperation(scope, "key", verb, "value", 0, 1000);
         await Assert.ThrowsAsync<ArgumentException>("operation", () => cache.ExecuteAsync(operation));
+    }
+
+    [Fact]
+    public async Task RedisCacheUsesEvalShaWithNoScriptFallbackUnlinkAnd64BitIncrements()
+    {
+        var host = new InMemoryRedisHost { DefaultDatabase = 5 };
+        host.OnEvaluate = (script, _, values) => RedisResult.Create(values[2]);
+        var services = new ServiceCollection();
+        services.AddSingleton<IConnectionMultiplexer>(host.CreateMultiplexer());
+        new RedisCacheServiceProvider().Register(services);
+        await using var provider = services.BuildServiceProvider();
+
+        var driver = Assert.IsType<RedisCache>(provider.GetRequiredKeyedService<ICacheDriver>("redis"));
+        Assert.Equal([-1], host.RequestedDatabases);
+
+        var op = new CacheOperation("data:unit", "counter", "increment", "9007199254740995", 0, 1000);
+        Assert.Equal("9007199254740995", await driver.ExecuteAsync(op));
+        Assert.Single(host.EvalShaHashes);
+        Assert.Single(host.EvalScripts);
+        Assert.Contains("UNLINK", host.EvalScripts[0], StringComparison.Ordinal);
+        Assert.DoesNotContain("'DEL'", host.EvalScripts[0], StringComparison.Ordinal);
+        Assert.Contains("redis.call('HINCRBY', data, key, value)", host.EvalScripts[0], StringComparison.Ordinal);
+
+        // Second call hits EVALSHA directly without re-sending script text.
+        Assert.Equal("9007199254740995", await driver.ExecuteAsync(op));
+        Assert.Equal(2, host.EvalShaHashes.Count);
+        Assert.Single(host.EvalScripts);
+
+        // Explicit DB index is honored and < -1 is rejected.
+        Assert.Throws<ArgumentOutOfRangeException>(() => new RedisCacheServiceProvider(-2));
+        var explicitServices = new ServiceCollection();
+        explicitServices.AddSingleton<IConnectionMultiplexer>(host.CreateMultiplexer());
+        new RedisCacheServiceProvider(3).Register(explicitServices);
+        await using var explicitProvider = explicitServices.BuildServiceProvider();
+        _ = explicitProvider.GetRequiredKeyedService<ICacheDriver>("redis");
+        Assert.Equal(3, host.RequestedDatabases[^1]);
+
+        using var schemaStream = typeof(PostgresCache).Assembly.GetManifestResourceStream("Larasharp.Framework.Cache.schema.sql");
+        using var schemaReader = new StreamReader(schemaStream!);
+        Assert.Contains("pg_advisory_xact_lock", await schemaReader.ReadToEndAsync(TestContext.Current.CancellationToken), StringComparison.Ordinal);
     }
 
     private sealed class SpyCacheDriver(string? value) : ICacheDriver

@@ -1,5 +1,3 @@
-using System.Diagnostics;
-
 namespace Larasharp.Framework.Cache;
 
 /// <summary>Scoped distributed lock builder backed by <see cref="CacheStore"/>.</summary>
@@ -9,13 +7,17 @@ public sealed class CacheLock
     private readonly CacheStore store;
     private readonly string key;
     private readonly TimeSpan ttl;
+    private readonly TimeProvider time;
 
-    internal CacheLock(CacheStore store, string key, TimeSpan ttl)
+    internal CacheLock(CacheStore store, string key, TimeSpan ttl, TimeProvider? time = null)
     {
         this.store = store;
         this.key = key;
         this.ttl = ttl;
+        this.time = time ?? TimeProvider.System;
     }
+
+    internal CacheLock WithTime(TimeProvider provider) => new(store, key, ttl, provider);
 
     public async Task<CacheLockHandle?> AcquireAsync()
     {
@@ -31,17 +33,17 @@ public sealed class CacheLock
         ArgumentOutOfRangeException.ThrowIfLessThan(waitTimeout, TimeSpan.Zero);
         var delay = retryInterval ?? DefaultRetryInterval;
         ArgumentOutOfRangeException.ThrowIfLessThan(delay, TimeSpan.FromMilliseconds(1), nameof(retryInterval));
-        var started = Stopwatch.GetTimestamp();
+        var started = time.GetTimestamp();
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (await store.AcquireAsync(key, ttl).ConfigureAwait(false) is { } owner)
                 return new CacheLockHandle(store, key, owner);
-            var elapsed = Stopwatch.GetElapsedTime(started);
+            var elapsed = time.GetElapsedTime(started);
             if (elapsed >= waitTimeout)
                 throw new TimeoutException($"Timed out acquiring cache lock '{key}'.");
             var remaining = waitTimeout - elapsed;
-            await Task.Delay(remaining < delay ? remaining : delay, cancellationToken).ConfigureAwait(false);
+            await Task.Delay(remaining < delay ? remaining : delay, time, cancellationToken).ConfigureAwait(false);
         }
     }
 

@@ -82,6 +82,17 @@ public sealed class CacheTests
 
     [Trait("Category", "Integration")]
     [Fact(Skip = "Requires disposable service", SkipUnless = nameof(DatabaseEnabled))]
+    public async Task DatabaseInitializeIsSafeUnderConcurrentColdStart()
+    {
+        await using var source = NpgsqlDataSource.Create(Environment.GetEnvironmentVariable("DRIVER_POSTGRES")!);
+        using (var drop = source.CreateCommand("DROP TABLE IF EXISTS framework.cache_entries"))
+            await drop.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+
+        await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => new PostgresCache(source).InitializeAsync()));
+    }
+
+    [Trait("Category", "Integration")]
+    [Fact(Skip = "Requires disposable service", SkipUnless = nameof(DatabaseEnabled))]
     public async Task DatabaseForgetRemovesExpiredRow()
     {
         await using var source = NpgsqlDataSource.Create(Environment.GetEnvironmentVariable("DRIVER_POSTGRES")!);
@@ -109,6 +120,9 @@ public sealed class CacheTests
         var first = new CacheStore(backend, scope, () => DateTimeOffset.UnixEpoch);
         var fast = new CacheStore(new RedisCache(other.GetDatabase()), scope, () => DateTimeOffset.UnixEpoch.AddSeconds(61));
         var ttl = TimeSpan.FromMinutes(1);
+        const long largeBase = 1L << 55;
+        await first.PutAsync("big", largeBase.ToString(System.Globalization.CultureInfo.InvariantCulture), ttl);
+        Assert.Equal(largeBase + 1, await first.IncrementAsync("big", 1, ttl));
         var owner = await first.AcquireAsync("lease", ttl);
         Assert.NotNull(owner);
         Assert.Null(await fast.AcquireAsync("lease", ttl));

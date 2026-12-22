@@ -25,6 +25,14 @@ public sealed class SqlRowGenerator : IIncrementalGenerator
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
+    private static readonly DiagnosticDescriptor AmbiguousConstructorsError = new(
+        "LSDB003",
+        "SqlRow type has ambiguous constructors",
+        "{0}",
+        "Larasharp.Database",
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
         var specs = context.SyntaxProvider.ForAttributeWithMetadataName(
@@ -39,8 +47,13 @@ public sealed class SqlRowGenerator : IIncrementalGenerator
                 return;
             if (spec.DiagnosticId is not null)
             {
-                var descriptor = spec.DiagnosticId == "LSDB001" ? NonPartialError : NoMembersError;
-                productionContext.ReportDiagnostic(Diagnostic.Create(descriptor, Location.None, spec.DiagnosticMessage));
+                var descriptor = spec.DiagnosticId switch
+                {
+                    "LSDB001" => NonPartialError,
+                    "LSDB003" => AmbiguousConstructorsError,
+                    _ => NoMembersError,
+                };
+                productionContext.ReportDiagnostic(Diagnostic.Create(descriptor, spec.DiagnosticLocation ?? Location.None, spec.DiagnosticMessage));
                 return;
             }
             productionContext.AddSource(spec.HintName, SqlRowEmitter.Emit(spec));
