@@ -79,9 +79,9 @@ public sealed class BroadcastSecurityAndHubTests
         Assert.NotEqual(authA.SharedSecret, authB.SharedSecret);
         await driver.BroadcastAsync([vaultChannelA], "SecretEvent", new Dictionary<string, object?> { ["k"] = "v" }, null, Token);
 
-        var encrypted = BroadcastSigning.EncryptPayload(masterKey, vaultChannelA, "{\"secret\":42}");
-        Assert.DoesNotContain("42", encrypted, StringComparison.Ordinal);
-        Assert.Equal("{\"secret\":42}", BroadcastSigning.DecryptPayload(authA.SharedSecret, vaultChannelA, encrypted));
+        var encrypted = BroadcastSigning.EncryptPayload(masterKey, vaultChannelA, "{\"secret\":\"top-secret-payload-value\"}");
+        Assert.DoesNotContain("top-secret-payload-value", encrypted, StringComparison.Ordinal);
+        Assert.Equal("{\"secret\":\"top-secret-payload-value\"}", BroadcastSigning.DecryptPayload(authA.SharedSecret, vaultChannelA, encrypted));
 
         // Wrong channel AAD or wrong key fails authenticated decryption.
         Assert.ThrowsAny<CryptographicException>(() =>

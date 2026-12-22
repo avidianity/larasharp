@@ -1,7 +1,7 @@
 namespace Larasharp.Framework.Events;
 
 /// <summary>Marks a listener that runs on the queue. Queued listeners must tolerate running twice.</summary>
-[AttributeUsage(AttributeTargets.Class, Inherited = false)]
+[AttributeUsage(AttributeTargets.Class, Inherited = true)]
 public sealed class ShouldQueueAttribute : Attribute
 {
     private int delaySeconds;

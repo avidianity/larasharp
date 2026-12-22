@@ -84,6 +84,27 @@ internal sealed class JobCompletion(QueueManager queue, Func<JobPayload, Job?> t
             await BatchCallbacksAsync(batchId, counts, cancellationToken).ConfigureAwait(false);
     }
 
+    public async Task<bool> RecordFailureAsync(
+        ReservedJob reserved, IQueueDriver driver, FailedJob failed, CancellationToken cancellationToken)
+    {
+        if (Runtime.Failed.SharesTransaction(driver))
+        {
+            var owned = false;
+            await Runtime.Failed.RunInTransactionAsync(async token =>
+            {
+                owned = await driver.DeleteOwnedAsync(reserved, token).ConfigureAwait(false);
+                if (owned)
+                    await Runtime.Failed.LogAsync(failed, token).ConfigureAwait(false);
+            }, cancellationToken).ConfigureAwait(false);
+            return owned;
+        }
+        await Runtime.Failed.LogAsync(failed, cancellationToken).ConfigureAwait(false);
+        if (await driver.DeleteOwnedAsync(reserved, cancellationToken).ConfigureAwait(false))
+            return true;
+        await Runtime.Failed.ForgetAsync(failed.Id, cancellationToken).ConfigureAwait(false);
+        return false;
+    }
+
     public async Task FinishFailureAsync(
         JobPayload payload, QueueConnection connection, Job? job, Exception exception, CancellationToken cancellationToken)
     {

@@ -63,7 +63,7 @@ internal sealed class ListenerCatalog
 
     private static ListenerEntry BuildEntry(Type listenerType, Type handledEvent)
     {
-        var queueOptions = listenerType.GetCustomAttribute<ShouldQueueAttribute>(inherit: false);
+        var queueOptions = listenerType.GetCustomAttribute<ShouldQueueAttribute>(inherit: true);
         var queued = queueOptions is not null;
         return new ListenerEntry(handledEvent, listenerType, queued)
         {

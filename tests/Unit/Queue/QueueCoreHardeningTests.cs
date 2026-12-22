@@ -1113,7 +1113,8 @@ public sealed class QueueCoreHardeningTests
         private readonly List<FailedJob> entries = [];
         public Task LogAsync(FailedJob job, CancellationToken cancellationToken) { entries.Add(job); return Task.CompletedTask; }
         public Task<IReadOnlyList<FailedJob>> ListAsync(Guid? id, CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<FailedJob>>([.. entries]);
-        public Task<int> ForgetAsync(Guid? id, CancellationToken cancellationToken) => Task.FromResult(0);
+        public Task<int> ForgetAsync(Guid? id, CancellationToken cancellationToken) =>
+            Task.FromResult(entries.RemoveAll(entry => id is null || entry.Id == id));
         public Task<int> PruneAsync(DateTimeOffset before, CancellationToken cancellationToken) => Task.FromResult(0);
     }
 

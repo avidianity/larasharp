@@ -56,12 +56,19 @@ public sealed class EventTests
             + $"{typeof(ReceiptEvents.IReceipt).FullName}\t{typeof(ReceiptEvents.InlineReceipt).FullName}\tinline{Environment.NewLine}"
             + $"{typeof(ReceiptEvents.IReceipt).FullName}\t{typeof(ReceiptEvents.QueuedReceipt).FullName}\tqueued{Environment.NewLine}"
             + $"{typeof(ReceiptEvents.Receipt).FullName}\t{typeof(ReceiptEvents.InlineReceipt).FullName}\tinline{Environment.NewLine}"
+            + $"{typeof(EventAuditTests).FullName}+IAuditableDiamondEvent\t{typeof(EventAuditTests).FullName}+DiamondListener\tinline{Environment.NewLine}"
+            + $"{typeof(EventAuditTests).FullName}+IBaseDiamondEvent\t{typeof(EventAuditTests).FullName}+DiamondListener\tinline{Environment.NewLine}"
+            + $"{typeof(EventAuditTests).FullName}+INotifiableDiamondEvent\t{typeof(EventAuditTests).FullName}+DiamondListener\tinline{Environment.NewLine}"
+            + $"{typeof(EventAuditTests).FullName}+NullMiddlewareEvent\t{typeof(EventAuditTests).FullName}+NullMiddlewareQueuedListener\tqueued{Environment.NewLine}"
+            + $"{typeof(EventAuditTests).FullName}+StoppableCommitEvent\t{typeof(EventAuditTests).FullName}+StoppableAfterCommitListener\tafter-commit{Environment.NewLine}"
+            + $"{typeof(EventAuditTests).FullName}+StoppableCommitEvent\t{typeof(EventAuditTests).FullName}+StoppingSyncListener\tinline{Environment.NewLine}"
             + $"{typeof(EventDispatcherFeaturesTests.FormatSampleEvent).FullName}\t{typeof(EventDispatcherFeaturesTests.ConnectionOnlyQueuedListener).FullName}\tqueued (vip){Environment.NewLine}"
             + $"{typeof(EventDispatcherFeaturesTests.FormatSampleEvent).FullName}\t{typeof(EventDispatcherFeaturesTests.QueueOnlyQueuedListener).FullName}\tqueued (alerts){Environment.NewLine}"
             + $"{typeof(EventDispatcherFeaturesTests.LateAddedEvent).FullName}\t{typeof(EventDispatcherFeaturesTests.LateAddedListener).FullName}\tinline{Environment.NewLine}"
             + $"{typeof(EventDispatcherFeaturesTests.RichQueuedEvent).FullName}\t{typeof(EventDispatcherFeaturesTests.RichQueuedListener).FullName}\tqueued (main:default){Environment.NewLine}"
             + $"{typeof(EventDispatcherFeaturesTests.StoppableSignal).FullName}\t{typeof(EventDispatcherFeaturesTests.StoppableFirstListener).FullName}\tinline{Environment.NewLine}"
-            + $"{typeof(EventDispatcherFeaturesTests.StoppableSignal).FullName}\t{typeof(EventDispatcherFeaturesTests.StoppableSecondListener).FullName}\tinline{Environment.NewLine}",
+            + $"{typeof(EventDispatcherFeaturesTests.StoppableSignal).FullName}\t{typeof(EventDispatcherFeaturesTests.StoppableSecondListener).FullName}\tinline{Environment.NewLine}"
+            + $"{typeof(Tests.Unit.Queue.QueueCoreHardeningTests).FullName}+BaseQueuedEvent\t{typeof(Tests.Unit.Queue.QueueCoreHardeningTests).FullName}+InheritedQueuedListener\tqueued{Environment.NewLine}",
             output.ToString());
     });
 

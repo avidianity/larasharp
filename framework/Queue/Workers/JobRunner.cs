@@ -250,12 +250,7 @@ internal sealed class JobRunner
     {
         var payload = reserved.Payload;
         var failed = new FailedJob(payload.Id, connection.Name, payload.Queue, payload, exception.ToString(), Runtime.Time.GetUtcNow());
-        var owned = false;
-        if (Runtime.Failed.SharesTransaction(connection.Driver))
-            await Runtime.Failed.RunInTransactionAsync(RecordAsync, cancellationToken).ConfigureAwait(false);
-        else
-            await RecordAsync(cancellationToken).ConfigureAwait(false);
-        if (!owned)
+        if (!await completion.RecordFailureAsync(reserved, connection.Driver, failed, cancellationToken).ConfigureAwait(false))
         {
             JobsLog.LostOwnership(Runtime.Logger, payload.Job, payload.Id, payload.Queue, payload.Attempts);
             return JobOutcome.Failed;
@@ -267,13 +262,6 @@ internal sealed class JobRunner
         await completion.NotifyFailedAsync(connection.Name, payload, exception, cancellationToken).ConfigureAwait(false);
         await completion.FinishFailureAsync(payload, connection, job ?? TryResolve(payload), exception, cancellationToken).ConfigureAwait(false);
         return JobOutcome.Failed;
-
-        async Task RecordAsync(CancellationToken token)
-        {
-            owned = await connection.Driver.DeleteOwnedAsync(reserved, token).ConfigureAwait(false);
-            if (owned)
-                await Runtime.Failed.LogAsync(failed, token).ConfigureAwait(false);
-        }
     }
 
     private bool Exhausted(JobPayload payload, WorkerOptions options, int attempts)
