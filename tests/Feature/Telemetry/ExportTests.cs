@@ -7,6 +7,8 @@ using Larasharp.Tests.Support.Http;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Diagnostics.Metrics;
 using System.Net;
 using Xunit;
 
@@ -169,15 +171,69 @@ public sealed class ExportTests
             packet.AsSpan().IndexOf("service-wired"u8) >= 0);
     }
 
+    [Fact]
+    public async Task ExportsQueueMetricsCustomSignalsHeadersAndSupportsForceFlush()
+    {
+        var packets = new ConcurrentQueue<byte[]>();
+        var logs = new ConcurrentQueue<byte[]>();
+        var traces = new ConcurrentQueue<byte[]>();
+        var capturedHeaders = new ConcurrentQueue<string>();
+        await using var collector = BuildCollector(packets, logs, traces, capturedHeaders);
+        await collector.StartAsync(TestApi.Cancellation);
+
+        var settings = new TelemetrySettings { ServiceVersion = "4.5.6" }
+            .AddSource("Custom.Telemetry.Source")
+            .AddMeter("Custom.Telemetry.Meter")
+            .AddResourceAttribute("service.namespace", "commerce")
+            .AddHeader("x-api-key", "secret-token==");
+
+        using var telemetry = new TelemetryProvider(
+            new TelemetryOptions(true, new Uri(collector.Urls.Single())),
+            "checkout-api",
+            "staging",
+            "0.0.1",
+            settings);
+
+        using var source = new ActivitySource("Custom.Telemetry.Source");
+        using (var activity = source.StartActivity("checkout.process"))
+            activity?.SetTag("order.id", "ord-1");
+
+        using var queueMeter = new Meter("Larasharp.Queue");
+        queueMeter.CreateCounter<long>("queue.jobs.queued").Add(1);
+
+        using var customMeter = new Meter("Custom.Telemetry.Meter");
+        customMeter.CreateCounter<long>("custom.orders.created").Add(1);
+
+        Assert.True(telemetry.ForceFlush());
+        Assert.Throws<ArgumentOutOfRangeException>(() => telemetry.ForceFlush(-1));
+
+        Assert.Contains(traces, packet =>
+            packet.AsSpan().IndexOf("checkout.process"u8) >= 0 &&
+            packet.AsSpan().IndexOf("4.5.6"u8) >= 0 &&
+            packet.AsSpan().IndexOf("commerce"u8) >= 0);
+        Assert.Contains(packets, packet => packet.AsSpan().IndexOf("queue.jobs.queued"u8) >= 0);
+        Assert.Contains(packets, packet => packet.AsSpan().IndexOf("custom.orders.created"u8) >= 0);
+        Assert.Contains(capturedHeaders, value => value == "secret-token==");
+
+        telemetry.Dispose();
+        Assert.Throws<ObjectDisposedException>(() => telemetry.ForceFlush());
+
+        using var disabled = new TelemetryProvider(new TelemetryOptions(false, new Uri(collector.Urls.Single())));
+        Assert.True(disabled.ForceFlush());
+    }
+
     private static WebApplication BuildCollector(
-        ConcurrentQueue<byte[]> packets, ConcurrentQueue<byte[]> logs, ConcurrentQueue<byte[]> traces)
+        ConcurrentQueue<byte[]> packets,
+        ConcurrentQueue<byte[]> logs,
+        ConcurrentQueue<byte[]> traces,
+        ConcurrentQueue<string>? capturedHeaders = null)
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders();
         builder.WebHost.ConfigureKestrel(server => server.Listen(IPAddress.Loopback, 0,
             listen => listen.Protocols = HttpProtocols.Http2));
         var collector = builder.Build();
-        collector.Run(context => ReceiveAsync(context, packets, logs, traces));
+        collector.Run(context => ReceiveAsync(context, packets, logs, traces, capturedHeaders));
         return collector;
     }
 
@@ -200,8 +256,14 @@ public sealed class ExportTests
     }
 
     private static async Task ReceiveAsync(
-        HttpContext context, ConcurrentQueue<byte[]> packets, ConcurrentQueue<byte[]> logs, ConcurrentQueue<byte[]> traces)
+        HttpContext context,
+        ConcurrentQueue<byte[]> packets,
+        ConcurrentQueue<byte[]> logs,
+        ConcurrentQueue<byte[]> traces,
+        ConcurrentQueue<string>? capturedHeaders)
     {
+        if (capturedHeaders is not null && context.Request.Headers.TryGetValue("x-api-key", out var apiKey))
+            capturedHeaders.Enqueue(apiKey.ToString());
         using var body = new MemoryStream();
         await context.Request.Body.CopyToAsync(body, context.RequestAborted).ConfigureAwait(false);
         if (context.Request.Path.Value?.EndsWith(".MetricsService/Export", StringComparison.Ordinal) == true)

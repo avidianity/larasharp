@@ -10,14 +10,17 @@ public sealed class TelemetryServiceProvider : IServiceProviderModule
 {
     public void Register(IServiceCollection services)
     {
-        services.AddSingleton(provider =>
+        ArgumentNullException.ThrowIfNull(services);
+        services.TryAddSingleton(provider =>
         {
             var options = provider.GetRequiredService<ApplicationOptions>();
+            var settings = provider.GetService<TelemetrySettings>();
             return new TelemetryProvider(
                 options.Telemetry,
                 options.App.Name,
                 options.App.Environment,
-                typeof(TelemetryServiceProvider).Assembly.GetName().Version?.ToString(3));
+                settings?.ServiceVersion ?? typeof(TelemetryServiceProvider).Assembly.GetName().Version?.ToString(3),
+                settings);
         });
         services.TryAddKeyedSingleton<ILogDriver>("otel", (provider, _) =>
             new OpenTelemetryLogDriver(provider.GetRequiredService<TelemetryProvider>().Logger));
@@ -27,8 +30,17 @@ public sealed class TelemetryServiceProvider : IServiceProviderModule
 
     public Task BootAsync(IServiceProvider services, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(services);
         cancellationToken.ThrowIfCancellationRequested();
         _ = services.GetRequiredService<TelemetryProvider>();
+        return Task.CompletedTask;
+    }
+
+    public Task StopAsync(IServiceProvider services, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        if (services.GetService<TelemetryProvider>() is { } telemetry)
+            telemetry.ForceFlush();
         return Task.CompletedTask;
     }
 }

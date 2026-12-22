@@ -19,17 +19,22 @@ public sealed class TelemetryProvider : IDisposable
     private bool disposed;
 
     public TelemetryProvider(TelemetryOptions options)
-        : this(options, "Larasharp", null, null, null)
+        : this(options, "Larasharp", null, null, null, null)
     {
     }
 
-    public TelemetryProvider(TelemetryOptions options, string serviceName, string? environment = null, string? serviceVersion = null)
-        : this(options, serviceName, environment, serviceVersion, null)
+    public TelemetryProvider(
+        TelemetryOptions options,
+        string serviceName,
+        string? environment = null,
+        string? serviceVersion = null,
+        TelemetrySettings? settings = null)
+        : this(options, serviceName, environment, serviceVersion, settings, null)
     {
     }
 
     internal TelemetryProvider(TelemetryOptions options, Action<OtlpExporterOptions>? configure)
-        : this(options, "Larasharp", null, null, configure)
+        : this(options, "Larasharp", null, null, null, configure)
     {
     }
 
@@ -38,31 +43,28 @@ public sealed class TelemetryProvider : IDisposable
         string serviceName,
         string? environment,
         string? serviceVersion,
+        TelemetrySettings? settings,
         Action<OtlpExporterOptions>? configure)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentException.ThrowIfNullOrWhiteSpace(serviceName);
+        var formattedHeaders = settings?.FormatHeaders();
+        var protocol = settings?.Protocol ?? OtlpExportProtocol.Grpc;
         configureExporter = exporter =>
         {
             exporter.Endpoint = options.Endpoint;
-            exporter.Protocol = OtlpExportProtocol.Grpc;
+            exporter.Protocol = protocol;
+            if (formattedHeaders is not null)
+                exporter.Headers = formattedHeaders;
             configure?.Invoke(exporter);
         };
-        resource = CreateResource(serviceName, environment, serviceVersion);
+        resource = CreateResource(serviceName, environment, settings?.ServiceVersion ?? serviceVersion, settings);
         try
         {
             if (options.Enabled)
             {
-                providers.Add(Sdk.CreateTracerProviderBuilder()
-                    .SetResourceBuilder(resource)
-                    .AddSource("Larasharp", "Microsoft.AspNetCore")
-                    .AddOtlpExporter(configureExporter)
-                    .Build());
-                providers.Add(Sdk.CreateMeterProviderBuilder()
-                    .SetResourceBuilder(resource)
-                    .AddMeter("Larasharp", "Larasharp.Http", "Microsoft.AspNetCore.Hosting")
-                    .AddOtlpExporter(configureExporter)
-                    .Build());
+                providers.Add(BuildTracerProvider(resource, settings, configureExporter));
+                providers.Add(BuildMeterProvider(resource, settings, configureExporter));
             }
         }
         catch
@@ -83,6 +85,23 @@ public sealed class TelemetryProvider : IDisposable
                 return otlpLogs.Value.Logger;
             }
         }
+    }
+
+    public bool ForceFlush(int timeoutMilliseconds = 5000)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(timeoutMilliseconds);
+        lock (gate)
+            ObjectDisposedException.ThrowIf(disposed, this);
+
+        var flushed = true;
+        foreach (var provider in providers)
+        {
+            if (provider is TracerProvider tracer)
+                flushed &= tracer.ForceFlush(timeoutMilliseconds);
+            else if (provider is MeterProvider meter)
+                flushed &= meter.ForceFlush(timeoutMilliseconds);
+        }
+        return flushed;
     }
 
     public void Dispose()
@@ -125,11 +144,49 @@ public sealed class TelemetryProvider : IDisposable
             throw new AggregateException(errors);
     }
 
-    private static ResourceBuilder CreateResource(string serviceName, string? environment, string? serviceVersion)
+    private static TracerProvider BuildTracerProvider(
+        ResourceBuilder resource,
+        TelemetrySettings? settings,
+        Action<OtlpExporterOptions> configure)
+    {
+        var builder = Sdk.CreateTracerProviderBuilder()
+            .SetResourceBuilder(resource)
+            .AddSource("Larasharp", "Larasharp.*", "Microsoft.AspNetCore", "System.Net.Http");
+        if (settings is not null)
+        {
+            foreach (var source in settings.Sources)
+                builder.AddSource(source);
+        }
+        return builder.AddOtlpExporter(configure).Build();
+    }
+
+    private static MeterProvider BuildMeterProvider(
+        ResourceBuilder resource,
+        TelemetrySettings? settings,
+        Action<OtlpExporterOptions> configure)
+    {
+        var builder = Sdk.CreateMeterProviderBuilder()
+            .SetResourceBuilder(resource)
+            .AddMeter("Larasharp", "Larasharp.*", "Microsoft.AspNetCore.Hosting", "Microsoft.AspNetCore.Routing", "System.Net.Http");
+        if (settings is not null)
+        {
+            foreach (var meter in settings.Meters)
+                builder.AddMeter(meter);
+        }
+        return builder.AddOtlpExporter(configure).Build();
+    }
+
+    private static ResourceBuilder CreateResource(
+        string serviceName,
+        string? environment,
+        string? serviceVersion,
+        TelemetrySettings? settings)
     {
         var builder = ResourceBuilder.CreateDefault().AddService(serviceName, serviceVersion: serviceVersion);
         if (!string.IsNullOrWhiteSpace(environment))
             builder.AddAttributes([new KeyValuePair<string, object>("deployment.environment.name", environment)]);
+        if (settings is { ResourceAttributes.Count: > 0 })
+            builder.AddAttributes(settings.ResourceAttributes);
         return builder;
     }
 
@@ -137,7 +194,12 @@ public sealed class TelemetryProvider : IDisposable
         ResourceBuilder resource, Action<OtlpExporterOptions> configure)
     {
         var factory = LoggerFactory.Create(builder => builder.SetMinimumLevel(LogLevel.Trace)
-            .AddOpenTelemetry(logging => logging.SetResourceBuilder(resource).AddOtlpExporter(configure)));
+            .AddOpenTelemetry(logging =>
+            {
+                logging.IncludeFormattedMessage = true;
+                logging.IncludeScopes = true;
+                logging.SetResourceBuilder(resource).AddOtlpExporter(configure);
+            }));
         return (factory, factory.CreateLogger("Larasharp"));
     }
 }

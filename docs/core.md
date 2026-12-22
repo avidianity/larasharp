@@ -51,5 +51,6 @@ Run `await files.PailAsync(Console.Out, cancellationToken)` to follow the curren
 
 The `otel` channel exports logs over OTLP gRPC.
 Set `OTEL_ENABLED=true` to also export traces and metrics.
+See [telemetry](telemetry.md) for subscribed sources, meters, `TelemetrySettings`, and flushing.
 Use the application name `Larasharp` for custom activity sources and meters.
 Dispose telemetry on shutdown to flush pending exports.
