@@ -1,0 +1,159 @@
+using Larasharp.App.Bootstrap;
+using Larasharp.App.Database.Seeders;
+using Larasharp.Framework.Bootstrap;
+using Larasharp.Framework.Console;
+using Larasharp.Framework.Database;
+using Larasharp.Framework.Database.Drivers;
+using Larasharp.Tests.Support.Core;
+using Npgsql;
+using System.Globalization;
+using Xunit;
+
+namespace Larasharp.Tests.Unit.Console;
+
+public sealed class MakeAndPublishCommandsTests
+{
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task MakeGeneratorsCreateMailNotificationPolicyMiddlewareSeederAndTests()
+    {
+        using var workspace = new TempWorkspace();
+        workspace.WriteFile("app/DemoApp.App.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <PropertyGroup><RootNamespace>DemoApp.App</RootNamespace></PropertyGroup>
+            </Project>
+            """);
+        workspace.WriteFile("tests/DemoApp.Tests.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><RootNamespace>DemoApp.Tests</RootNamespace></PropertyGroup>
+            </Project>
+            """);
+        var kernel = Application.Configure().CreateConsole(workspace.Root);
+
+        Assert.Equal(0, await RunAsync(kernel, ["make:mail", "Billing", "InvoiceSent"]));
+        Assert.Equal(0, await RunAsync(kernel, ["make:notification", "Billing", "PaymentFailed"]));
+        Assert.Equal(0, await RunAsync(kernel, ["make:policy", "Billing", "Invoice"]));
+        Assert.Equal(0, await RunAsync(kernel, ["make:middleware", "RequestTiming"]));
+        Assert.Equal(0, await RunAsync(kernel, ["make:seeder", "Invoice"]));
+        Assert.Equal(0, await RunAsync(kernel, ["make:test", "Checkout"]));
+        Assert.Equal(0, await RunAsync(kernel, ["make:test", "Money", "--unit"]));
+
+        Assert.Contains("namespace DemoApp.App.Modules.Billing.Mail;",
+            await File.ReadAllTextAsync(Path.Combine(workspace.Root, "app/Modules/Billing/Mail/InvoiceSentMail.cs"), Token), StringComparison.Ordinal);
+        Assert.Contains("namespace DemoApp.App.Modules.Billing.Notifications;",
+            await File.ReadAllTextAsync(Path.Combine(workspace.Root, "app/Modules/Billing/Notifications/PaymentFailedNotification.cs"), Token), StringComparison.Ordinal);
+        Assert.Contains("namespace DemoApp.App.Modules.Billing.Policies;",
+            await File.ReadAllTextAsync(Path.Combine(workspace.Root, "app/Modules/Billing/Policies/InvoicePolicy.cs"), Token), StringComparison.Ordinal);
+        Assert.Contains("namespace DemoApp.App.Http.Middleware;",
+            await File.ReadAllTextAsync(Path.Combine(workspace.Root, "app/Http/Middleware/RequestTimingMiddleware.cs"), Token), StringComparison.Ordinal);
+        Assert.Contains("namespace DemoApp.App.Database.Seeders;",
+            await File.ReadAllTextAsync(Path.Combine(workspace.Root, "database/seeders/InvoiceSeeder.cs"), Token), StringComparison.Ordinal);
+        Assert.Contains("namespace DemoApp.Tests.Feature;",
+            await File.ReadAllTextAsync(Path.Combine(workspace.Root, "tests/Feature/CheckoutTests.cs"), Token), StringComparison.Ordinal);
+        Assert.Contains("namespace DemoApp.Tests.Unit;",
+            await File.ReadAllTextAsync(Path.Combine(workspace.Root, "tests/Unit/MoneyTests.cs"), Token), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ConfigPublishAndLangPublishSupportSelectionSkipAndForce()
+    {
+        using var workspace = new TempWorkspace();
+        workspace.WriteFile("app/DemoApp.App.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <PropertyGroup><RootNamespace>DemoApp.App</RootNamespace></PropertyGroup>
+            </Project>
+            """);
+        var kernel = Application.Configure().CreateConsole(workspace.Root);
+
+        using var listOut = new StringWriter(CultureInfo.InvariantCulture);
+        using var listErr = new StringWriter(CultureInfo.InvariantCulture);
+        Assert.Equal(0, await kernel.RunAsync(["config:publish"], listOut, listErr, null, Token));
+        Assert.Contains("broadcasting", listOut.ToString(), StringComparison.Ordinal);
+
+        Assert.Equal(0, await RunAsync(kernel, ["config:publish", "broadcasting"]));
+        var broadcastFile = Path.Combine(workspace.Root, "config", "BroadcastingConfig.cs");
+        Assert.Contains("namespace DemoApp.App.Config;", await File.ReadAllTextAsync(broadcastFile, Token), StringComparison.Ordinal);
+
+        await File.WriteAllTextAsync(broadcastFile, "// custom", Token);
+        using var skipOut = new StringWriter(CultureInfo.InvariantCulture);
+        using var skipErr = new StringWriter(CultureInfo.InvariantCulture);
+        Assert.Equal(0, await kernel.RunAsync(["config:publish", "broadcasting"], skipOut, skipErr, null, Token));
+        Assert.Contains("Skipped existing", skipOut.ToString(), StringComparison.Ordinal);
+        Assert.Equal("// custom", await File.ReadAllTextAsync(broadcastFile, Token));
+
+        Assert.Equal(0, await RunAsync(kernel, ["config:publish", "--all", "--force"]));
+        Assert.True(File.Exists(Path.Combine(workspace.Root, "config", "EncryptionConfig.cs")));
+        Assert.True(File.Exists(Path.Combine(workspace.Root, "config", "HashingConfig.cs")));
+        Assert.True(File.Exists(Path.Combine(workspace.Root, "config", "TelemetryConfig.cs")));
+        Assert.Contains("BroadcastingConfig", await File.ReadAllTextAsync(broadcastFile, Token), StringComparison.Ordinal);
+
+        Assert.Equal(1, await RunAsync(kernel, ["config:publish", "unknown"]));
+
+        Assert.Equal(0, await RunAsync(kernel, ["lang:publish"]));
+        var httpLang = Path.Combine(workspace.Root, "lang", "en", "http.json");
+        Assert.True(File.Exists(httpLang));
+        Assert.True(File.Exists(Path.Combine(workspace.Root, "lang", "en", "http-validation.json")));
+        Assert.True(File.Exists(Path.Combine(workspace.Root, "lang", "en", "cli.txt")));
+        Assert.True(File.Exists(Path.Combine(workspace.Root, "lang", "en", "runtime.txt")));
+
+        await File.WriteAllTextAsync(httpLang, "{}", Token);
+        using var langSkipOut = new StringWriter(CultureInfo.InvariantCulture);
+        using var langSkipErr = new StringWriter(CultureInfo.InvariantCulture);
+        Assert.Equal(0, await kernel.RunAsync(["lang:publish"], langSkipOut, langSkipErr, null, Token));
+        Assert.Contains("Skipped existing", langSkipOut.ToString(), StringComparison.Ordinal);
+        Assert.Equal("{}", await File.ReadAllTextAsync(httpLang, Token));
+
+        Assert.Equal(0, await RunAsync(kernel, ["lang:publish", "--force"]));
+        Assert.Contains("not_found", await File.ReadAllTextAsync(httpLang, Token), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ApplicationDefinitionEntryPointAndDatabaseSeederRunCleanly()
+    {
+        using var workspace = new TempWorkspace();
+        var root = ProjectRoot.Find(AppContext.BaseDirectory);
+        File.Copy(Path.Combine(root, ".env.example"), Path.Combine(workspace.Root, ".env.example"));
+        EnvironmentFile.Initialize(workspace.Root);
+
+        using var output = new StringWriter(CultureInfo.InvariantCulture);
+        using var error = new StringWriter(CultureInfo.InvariantCulture);
+        var exit = await Application.Configure().RunConsoleAsync(
+            ["about"],
+            workingDirectory: workspace.Root,
+            output: output,
+            error: error,
+            input: TextReader.Null,
+            cancellationToken: Token);
+        Assert.Equal(0, exit);
+        Assert.Contains("Larasharp", output.ToString(), StringComparison.Ordinal);
+        Assert.Empty(error.ToString());
+
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+        var cancelledExit = await Application.Configure().RunConsoleAsync(
+            ["about"],
+            workingDirectory: workspace.Root,
+            output: TextWriter.Null,
+            error: TextWriter.Null,
+            input: TextReader.Null,
+            cancellationToken: cancelled.Token);
+        Assert.Equal(CommandExitCodes.Interrupted, cancelledExit);
+
+        var seeder = new DatabaseSeeder();
+        var source = NpgsqlDataSource.Create("Host=localhost;Database=test;Username=test;Password=test");
+        await using (source.ConfigureAwait(true))
+        {
+            var connection = new DatabaseConnection("test", new PostgresDatabaseDriver(), source, ownsSources: false);
+            await using (connection.ConfigureAwait(true))
+                await seeder.SeedAsync(connection, Token);
+        }
+    }
+
+    private static async Task<int> RunAsync(Larasharp.Framework.Bootstrap.Console.ConsoleKernel kernel, string[] args)
+    {
+        using var output = new StringWriter(CultureInfo.InvariantCulture);
+        using var error = new StringWriter(CultureInfo.InvariantCulture);
+        return await kernel.RunAsync(args, output, error, null, Token).ConfigureAwait(false);
+    }
+}

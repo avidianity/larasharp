@@ -16,7 +16,7 @@ internal static class TestApi
     /// <summary>Builds the host with the synthetic test routes unless another setup is given.</summary>
     public static WebApplication Create(ApplicationBuilderOptions? setup = null, string environment = "Testing")
     {
-        var app = Application.Create(["--environment", environment, "--Logging:Console:LogLevel:Default=None"],
+        var app = Application.Configure().CreateWeb(["--environment", environment, "--Logging:Console:LogLevel:Default=None"],
             setup ?? Widgets.Setup());
         app.Urls.Add("http://127.0.0.1:0");
         return app;

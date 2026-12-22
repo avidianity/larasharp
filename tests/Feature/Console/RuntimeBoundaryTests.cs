@@ -1,6 +1,7 @@
+using Larasharp.Framework.Bootstrap;
 using Larasharp.App.Bootstrap;
-using Larasharp.App.Console;
-using Larasharp.App.Console.Commands;
+using Larasharp.Framework.Bootstrap.Console;
+using Larasharp.Framework.Bootstrap.Console.Commands;
 using Larasharp.Framework.Console;
 using Npgsql;
 using StackExchange.Redis;
@@ -19,7 +20,7 @@ public sealed class RuntimeBoundaryTests : IDisposable
         var project = ProjectRoot.Find(AppContext.BaseDirectory);
         File.Copy(Path.Combine(project, ".env.example"), Path.Combine(root.FullName, ".env.example"));
         EnvironmentFile.Initialize(root.FullName);
-        kernel = new ConsoleKernel(root.FullName);
+        kernel = Application.Configure().CreateConsole(root.FullName);
     }
 
     public void Dispose() => root.Delete(true);

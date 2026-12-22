@@ -1,0 +1,9 @@
+using Xunit;
+
+namespace Larasharp.Tests.Unit;
+
+public sealed class {{name}}Tests
+{
+    [Fact]
+    public void ExampleUnitTest() => Assert.True(true);
+}

@@ -1,4 +1,4 @@
-using Larasharp.App.Console.Commands.Logging;
+using Larasharp.Framework.Bootstrap.Console.Commands.Logging;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Console;
 using Larasharp.Framework.Logging;

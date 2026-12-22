@@ -70,9 +70,14 @@ internal static class ProjectScaffolder
         await WriteFileAsync(targetDirectory, $"tests/{ns}.Tests.csproj", ProjectTemplates.TestsProject(ns) + "\n").ConfigureAwait(false);
         await WriteFileAsync(targetDirectory, "tests/Support/Http/TestApi.cs", ProjectTemplates.TestApiHelper(ns) + "\n").ConfigureAwait(false);
         await WriteFileAsync(targetDirectory, "tests/Feature/StarterTests.cs", ProjectTemplates.StarterTests(ns) + "\n").ConfigureAwait(false);
+        await WriteFileAsync(targetDirectory, "tests/Unit/ExampleUnitTests.cs", ProjectTemplates.ExampleUnitTests(ns) + "\n").ConfigureAwait(false);
         await WriteFileAsync(targetDirectory, ".gitignore", ProjectTemplates.GitIgnore() + "\n").ConfigureAwait(false);
         await WriteFileAsync(targetDirectory, "README.md", ProjectTemplates.Readme(ns) + "\n").ConfigureAwait(false);
+        await WriteFileAsync(targetDirectory, "storage/app/.gitignore", ProjectTemplates.StorageGitIgnore() + "\n").ConfigureAwait(false);
+        await WriteFileAsync(targetDirectory, "storage/framework/.gitignore", ProjectTemplates.StorageGitIgnore() + "\n").ConfigureAwait(false);
+        await WriteFileAsync(targetDirectory, "storage/logs/.gitignore", ProjectTemplates.StorageGitIgnore() + "\n").ConfigureAwait(false);
         Directory.CreateDirectory(Path.Combine(targetDirectory, "database", "migrations"));
+        Directory.CreateDirectory(Path.Combine(targetDirectory, "app", "Console", "Commands"));
         if (!string.IsNullOrWhiteSpace(options.Source))
             await WriteFileAsync(targetDirectory, "NuGet.Config", ProjectTemplates.NuGetConfig(options.Source) + "\n").ConfigureAwait(false);
     }

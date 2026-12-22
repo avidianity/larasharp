@@ -12,6 +12,6 @@
     <ProjectReference Include="../Scheduling/Larasharp.Scheduling.csproj" />
     <InternalsVisibleTo Include="Larasharp.Framework" />
     <EmbeddedResource Include="Stubs/*.stub" LogicalName="Larasharp.Framework.Console.Stubs.%(Filename).stub" />
-    <EmbeddedResource Include="../../lang/en/cli.txt" LogicalName="Larasharp.Framework.Console.cli.txt" />
+    <EmbeddedResource Include="Lang/cli.txt" LogicalName="Larasharp.Framework.Console.cli.txt" />
   </ItemGroup>
 </Project>

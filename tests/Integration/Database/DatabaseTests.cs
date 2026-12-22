@@ -44,8 +44,6 @@ public sealed class DatabaseTests
         try
         {
             var queries = Directory.CreateDirectory(Path.Combine(directory.FullName, "queries"));
-            foreach (var path in Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "database", "queries")))
-                File.Copy(path, Path.Combine(queries.FullName, Path.GetFileName(path)));
             await File.WriteAllTextAsync(Path.Combine(queries.FullName, "write.sql"), """
                 insert into sample values (@id, 1, 'hidden', 'excluded');
                 update sample set value = 2 where id = @id;

@@ -1,29 +1,29 @@
+using System.Reflection;
+
 namespace Larasharp.Framework.Console;
 
 internal static class CommandMessages
 {
-    private static readonly Lazy<Dictionary<string, string>> Embedded = new(LoadEmbedded);
+    private static readonly Lazy<Dictionary<string, string>> Embedded =
+        new(() => LoadEmbedded(typeof(CommandRegistry).Assembly, "Larasharp.Framework.Console.cli.txt"));
 
-    internal static string Get(string key, string baseDirectory)
+    internal static string Get(string key, string baseDirectory) =>
+        Get(key, baseDirectory, "cli.txt", Embedded.Value);
+
+    internal static string Get(string key, string baseDirectory, string fileName, IReadOnlyDictionary<string, string> fallback)
     {
         var prefix = key + " ";
-        var path = Path.Combine(baseDirectory, "lang", "en", "cli.txt");
+        var path = Path.Combine(baseDirectory, "lang", "en", fileName);
         if (File.Exists(path) && FindDiskMessage(path, prefix) is { } disk)
             return disk;
-        if (Embedded.Value.TryGetValue(key, out var message))
+        if (fallback.TryGetValue(key, out var message))
             return message;
         throw new KeyNotFoundException($"Missing CLI message key '{key}'.");
     }
 
-    private static string? FindDiskMessage(string path, string prefix)
+    internal static Dictionary<string, string> LoadEmbedded(Assembly assembly, string resourceName)
     {
-        var match = File.ReadLines(path).FirstOrDefault(line => line.StartsWith(prefix, StringComparison.Ordinal));
-        return match is null ? null : match[prefix.Length..];
-    }
-
-    private static Dictionary<string, string> LoadEmbedded()
-    {
-        using var stream = typeof(CommandRegistry).Assembly.GetManifestResourceStream("Larasharp.Framework.Console.cli.txt")!;
+        using var stream = assembly.GetManifestResourceStream(resourceName)!;
         using var reader = new StreamReader(stream);
         var map = new Dictionary<string, string>(StringComparer.Ordinal);
         while (reader.ReadLine() is { } line)
@@ -33,5 +33,11 @@ internal static class CommandMessages
                 map[line[..split]] = line[(split + 1)..];
         }
         return map;
+    }
+
+    private static string? FindDiskMessage(string path, string prefix)
+    {
+        var match = File.ReadLines(path).FirstOrDefault(line => line.StartsWith(prefix, StringComparison.Ordinal));
+        return match is null ? null : match[prefix.Length..];
     }
 }

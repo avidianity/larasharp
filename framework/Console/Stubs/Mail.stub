@@ -1,0 +1,9 @@
+using Larasharp.Framework.Mail;
+
+namespace Larasharp.App.Modules.{{module}}.Mail;
+
+internal sealed class {{name}}Mail : Mailable
+{
+    public override Email Build(string? defaultTo = null) =>
+        new(defaultTo ?? "user@example.test", "{{name}}", "Hello from {{name}}Mail.");
+}

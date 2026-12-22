@@ -1,5 +1,5 @@
 using Larasharp.App.Bootstrap;
-using Larasharp.App.Console.Commands;
+using Larasharp.Framework.Bootstrap.Console.Commands;
 using Larasharp.Framework.Bootstrap;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Console;
@@ -24,7 +24,7 @@ public sealed class RuntimeTests : IDisposable
     public async Task CommandsProtectCredentialsAndNeverOverwriteConfiguration()
     {
         var line = CommandRegistry.Create(Root);
-        RuntimeCommands.Register(line, Root);
+        RuntimeCommands.Register(line, Application.Configure(), Root);
         using var output = new StringWriter(CultureInfo.InvariantCulture);
         using var error = new StringWriter(CultureInfo.InvariantCulture);
         Assert.Throws<FileNotFoundException>(() => EnvironmentFile.Load(Root));
@@ -55,7 +55,7 @@ public sealed class RuntimeTests : IDisposable
     {
         EnvironmentFile.Initialize(Root);
         var line = CommandRegistry.Create(Root);
-        RuntimeCommands.Register(line, Root);
+        RuntimeCommands.Register(line, Application.Configure(), Root);
         using var output = new StringWriter(CultureInfo.InvariantCulture);
         foreach (var name in new[] { "event:list", "schedule:list", "schedule:run", "schedule:clear-cache", "schedule:interrupt", "queue:failed" })
             Assert.Equal(0, await line.RunAsync([name], output, TextWriter.Null));
@@ -79,7 +79,7 @@ public sealed class RuntimeTests : IDisposable
         {
             Services = TestRoutes.Controllers(typeof(FailureController)),
         };
-        await using var app = Application.Create(["--environment", "Development", "--urls", "http://127.0.0.1:0"], setup, Root);
+        await using var app = Application.Configure().CreateWeb(["--environment", "Development", "--urls", "http://127.0.0.1:0"], setup, Root);
         await app.StartAsync(token);
         using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
         using var failure = await client.GetAsync(new Uri("/v1/failure", UriKind.Relative), token);
@@ -99,7 +99,7 @@ public sealed class RuntimeTests : IDisposable
         foreach (var enabled in new[] { false, true })
         {
             var setup = new ApplicationBuilderOptions { OpenApi = document with { RegisterInHttpHost = enabled } };
-            await using var app = Application.Create([], setup, Root);
+            await using var app = Application.Configure().CreateWeb([], setup, Root);
             var registration = app.Services.GetService<Larasharp.Framework.OpenApi.OpenApiSettings>();
             Assert.Equal(enabled, registration is not null);
             var routes = ((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints);
@@ -122,7 +122,7 @@ public sealed class RuntimeTests : IDisposable
     public async Task DownloadsRequireValidSignaturesAndNeverLogThem()
     {
         EnvironmentFile.Initialize(Root);
-        await using var app = Application.Create([], new ApplicationBuilderOptions { Services = TestRoutes.Controllers(typeof(DownloadController)) }, Root);
+        await using var app = Application.Configure().CreateWeb([], new ApplicationBuilderOptions { Services = TestRoutes.Controllers(typeof(DownloadController)) }, Root);
         app.Urls.Add("http://127.0.0.1:0");
         var token = TestContext.Current.CancellationToken;
         await app.StartAsync(token);
@@ -180,14 +180,14 @@ public sealed class RuntimeTests : IDisposable
     public async Task NestedBindingsRestoreTheCallerAfterAnException()
     {
         EnvironmentFile.Initialize(Root);
-        await using var app = Application.Create([], Root);
+        await using var app = Application.Configure().CreateWeb([], root: Root);
         await using var first = app.Services.CreateAsyncScope();
         await using var second = app.Services.CreateAsyncScope();
-        await Providers.BindAsync(first.ServiceProvider, async () =>
+        await FrameworkProviders.BindAsync(first.ServiceProvider, async () =>
         {
             var outer = ServiceScope.Services;
             Assert.Same(first.ServiceProvider.GetRequiredService<ApplicationServices>(), outer);
-            await Assert.ThrowsAsync<InvalidDataException>(() => Providers.BindAsync(second.ServiceProvider, () =>
+            await Assert.ThrowsAsync<InvalidDataException>(() => FrameworkProviders.BindAsync(second.ServiceProvider, () =>
             {
                 var inner = ServiceScope.Services;
                 Assert.Same(outer.Clock, inner.Clock);

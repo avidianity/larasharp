@@ -41,6 +41,38 @@ public sealed class ApplicationOptions
         Log = values.ReadLogging();
         Raw = values.Raw;
         Display = values.Display.ToFrozenDictionary(StringComparer.Ordinal);
+        Services = FrozenDictionary<string, object?>.Empty;
+    }
+
+    private ApplicationOptions(ApplicationOptions source, ApplicationOptionsBuilder builder)
+    {
+        FileName = source.FileName;
+        App = builder.App;
+        Encryption = builder.Encryption;
+        Database = builder.Database;
+        DatabaseConfigured = Database.Password.Reveal() is not ("" or "change-me");
+        Queue = builder.Queue;
+        Cache = builder.Cache;
+        Storage = builder.Storage;
+        Broadcast = builder.Broadcast;
+        Hashing = builder.Hashing;
+        Auth = builder.Auth;
+        ValidateDatabase();
+        RedisConnection = builder.RedisConnection;
+        AzureConnection = builder.AzureConnection;
+        AzureContainer = builder.AzureContainer;
+        FileOrigin = builder.FileOrigin;
+        if (FileOrigin.Scheme != Uri.UriSchemeHttps || !FileOrigin.AbsolutePath.EndsWith('/', StringComparison.Ordinal))
+            throw new InvalidDataException("FILESYSTEM_URL");
+        FileKey = builder.FileKey;
+        Mail = builder.Mail;
+        NotificationTransport = builder.NotificationTransport;
+        RateLimits = builder.RateLimits;
+        Telemetry = builder.Telemetry;
+        Log = builder.Log;
+        Raw = source.Raw;
+        Display = source.Display;
+        Services = builder.Services.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
     }
 
     private void ValidateDatabase()
@@ -81,7 +113,18 @@ public sealed class ApplicationOptions
     public RateLimitOptions RateLimits { get; }
     public TelemetryOptions Telemetry { get; }
     public FrozenDictionary<string, string> Display { get; }
+    public FrozenDictionary<string, object?> Services { get; }
     internal IReadOnlyDictionary<string, string> Raw { get; }
+
+    /// <summary>Returns a new <see cref="ApplicationOptions"/> with code-level configuration overrides applied.</summary>
+    public ApplicationOptions Configure(Action<ApplicationOptionsBuilder>? configure)
+    {
+        if (configure is null)
+            return this;
+        var builder = new ApplicationOptionsBuilder(this);
+        configure(builder);
+        return new ApplicationOptions(this, builder);
+    }
 
     public static ApplicationOptions Load(string path)
     {

@@ -1,5 +1,5 @@
 using Larasharp.App.Bootstrap;
-using Larasharp.App.Console.Commands;
+using Larasharp.Framework.Bootstrap.Console.Commands;
 using Larasharp.Framework.Bootstrap;
 using Larasharp.Framework.Console;
 using Larasharp.Framework.Database;
@@ -58,7 +58,7 @@ public sealed class RuntimeDatabaseTests : IDisposable
             File.Copy(file, target);
         }
         var line = CommandRegistry.Create(Root);
-        RuntimeCommands.Register(line, Root);
+        RuntimeCommands.Register(line, Application.Configure(), Root);
         async Task<string> Migrate()
         {
             using var output = new StringWriter(CultureInfo.InvariantCulture);
@@ -69,7 +69,7 @@ public sealed class RuntimeDatabaseTests : IDisposable
         var batches = await Migrate().ConfigureAwait(true);
         Assert.Contains("history.sql", batches, StringComparison.Ordinal);
         Assert.Equal(batches, await Migrate().ConfigureAwait(true));
-        var app = Application.Create(["--urls", "http://127.0.0.1:0"], new ApplicationBuilderOptions { Services = TestRoutes.Controllers(typeof(HealthController)) }, Root);
+        var app = Application.Configure().CreateWeb(["--urls", "http://127.0.0.1:0"], new ApplicationBuilderOptions { Services = TestRoutes.Controllers(typeof(HealthController)) }, Root);
         await using var lifetime = app.ConfigureAwait(true);
         await app.StartAsync(token).ConfigureAwait(true);
         using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
@@ -114,6 +114,7 @@ public sealed class RuntimeDatabaseTests : IDisposable
         await using var commandLifetime = command.ConfigureAwait(true);
         await command.ExecuteNonQueryAsync(token).ConfigureAwait(true);
         var seed = Path.Combine(Root, "database", "queries", "seed.sql");
+        Directory.CreateDirectory(Path.GetDirectoryName(seed)!);
         await File.WriteAllTextAsync(seed, "insert into environment_sentinel values (1)", token).ConfigureAwait(true);
         foreach (var name in new[] { "migrate:fresh", "db:wipe", "migrate:reset", "migrate:refresh", "db:seed" })
             Assert.Equal(1, (await RuntimeProcess.ExecuteAsync(Root, name, "production").ConfigureAwait(true)).Exit);

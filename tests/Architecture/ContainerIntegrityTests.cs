@@ -149,7 +149,7 @@ public sealed class ContainerIntegrityTests
             {
                 using var scope = app.Services.CreateScope();
                 var services = scope.ServiceProvider;
-                await Providers.BindAsync(services, () =>
+                await FrameworkProviders.BindAsync(services, () =>
                 {
                     AssertCoreContracts(services, expectHttp: true, expectDatabase: expectDatabase, expectRedis: expectRedis);
                     assert(services);
@@ -170,15 +170,16 @@ public sealed class ContainerIntegrityTests
         var dbPassword = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
         workspace.WriteOwnerOnly(".env", CreateBaseEnv($"DB_PASSWORD={dbPassword}"));
 
-        var options = EnvironmentFile.Load(workspace.Root);
+        var definition = Application.Configure();
+        var options = definition.LoadConfiguration(workspace.Root);
         var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
         {
             EnvironmentName = options.App.Environment,
             ContentRootPath = workspace.Root,
         });
         builder.ConfigureContainer(new DefaultServiceProviderFactory(StrictValidation));
-        Providers.Register(builder.Services, options, [new ConsoleServiceProvider(typeof(ConsoleHost).Assembly)]);
-        builder.Services.AddSingleton<Action<ExceptionConfiguration>>(Exceptions.Configure);
+        FrameworkProviders.Register(builder.Services, options, definition, [new ConsoleServiceProvider(definition.ApplicationAssembly)]);
+        builder.Services.AddSingleton<Action<ExceptionConfiguration>>(Application.ConfigureExceptions);
 
         using var host = builder.Build();
         var token = TestContext.Current.CancellationToken;
@@ -194,7 +195,7 @@ public sealed class ContainerIntegrityTests
         }
 
         // Also verify real ConsoleHost.RunAsync and standalone ServiceCollection graph.
-        var exitCode = await ConsoleHost.RunAsync(workspace.Root, (services, _) =>
+        var exitCode = await definition.RunConsoleHostAsync(workspace.Root, (services, _) =>
         {
             AssertCoreContracts(services, expectHttp: false, expectDatabase: true, expectRedis: false);
             return Task.FromResult(CommandExitCodes.Success);
@@ -203,8 +204,8 @@ public sealed class ContainerIntegrityTests
 
         var standalone = new ServiceCollection();
         standalone.AddSingleton<IHostEnvironment>(new StaticHostEnvironment(workspace.Root, options.App.Environment));
-        Providers.Register(standalone, options, [new ConsoleServiceProvider(typeof(ConsoleHost).Assembly)]);
-        standalone.AddSingleton<Action<ExceptionConfiguration>>(Exceptions.Configure);
+        FrameworkProviders.Register(standalone, options, definition, [new ConsoleServiceProvider(definition.ApplicationAssembly)]);
+        standalone.AddSingleton<Action<ExceptionConfiguration>>(Application.ConfigureExceptions);
         await using var provider = standalone.BuildServiceProvider(StrictValidation);
         using var standaloneScope = provider.CreateScope();
         AssertCoreContracts(standaloneScope.ServiceProvider, expectHttp: false, expectDatabase: true, expectRedis: false);
@@ -212,8 +213,9 @@ public sealed class ContainerIntegrityTests
 
     private static WebApplication BuildValidatedHttpApplication(string root)
     {
-        var configuration = EnvironmentFile.Load(root);
-        var assembly = typeof(Application).Assembly;
+        var definition = Application.Configure();
+        var configuration = definition.LoadConfiguration(root);
+        var assembly = definition.ApplicationAssembly;
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
             Args = ["--Logging:Console:LogLevel:Default=None"],
@@ -238,14 +240,14 @@ public sealed class ContainerIntegrityTests
         if (document.RegisterInHttpHost)
             providers.Add(new OpenApiServiceProvider(document));
 
-        Providers.Register(services, configuration, providers);
-        services.AddSingleton<Action<ExceptionConfiguration>>(Exceptions.Configure);
+        FrameworkProviders.Register(services, configuration, definition, providers);
+        services.AddSingleton<Action<ExceptionConfiguration>>(Application.ConfigureExceptions);
         services.Configure<HttpOptions>(http => AppConfig.ConfigureHttp(http, configuration));
         HttpServiceProvider.RegisterPreflight(services);
 
         var app = builder.Build();
         app.Urls.Add("http://127.0.0.1:0");
-        return app.UseHttpFramework(ApiRoutes.Map, Middleware.Register, null, Providers.BindAsync);
+        return app.UseHttpFramework(ApiRoutes.Map, Application.ConfigureMiddleware, null, FrameworkProviders.BindAsync);
     }
 
     private static void AssertCoreContracts(

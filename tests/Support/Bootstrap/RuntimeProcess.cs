@@ -19,7 +19,7 @@ internal static class RuntimeProcess
     {
         var start = new ProcessStartInfo("dotnet")
         {
-            ArgumentList = { typeof(EnvironmentFile).Assembly.Location, command },
+            ArgumentList = { typeof(Application).Assembly.Location, command },
             WorkingDirectory = root,
             UseShellExecute = false,
             RedirectStandardOutput = true,

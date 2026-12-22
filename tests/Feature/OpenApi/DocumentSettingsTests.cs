@@ -16,7 +16,7 @@ public sealed class DocumentSettingsTests
             Title = "External API",
             Configure = options => options.ShouldInclude = description => description.RelativePath == "probe/pages",
         };
-        await using var app = Application.Create([], new ApplicationBuilderOptions
+        await using var app = Application.Configure().CreateWeb([], new ApplicationBuilderOptions
         {
             OpenApi = settings,
             Services = services =>

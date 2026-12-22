@@ -28,12 +28,9 @@ public sealed class MigrationTests
 
         try
         {
-            foreach (var folder in new[] { "queries", "migrations" })
-            {
-                var target = directory.CreateSubdirectory(folder);
-                foreach (var file in Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "database", folder)))
-                    File.Copy(file, Path.Combine(target.FullName, Path.GetFileName(file)));
-            }
+            var migrations = directory.CreateSubdirectory("migrations");
+            foreach (var file in Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "database", "migrations")))
+                File.Copy(file, Path.Combine(migrations.FullName, Path.GetFileName(file)));
             var first = await Run("migrate").ConfigureAwait(true);
             Assert.Equal(first, await Run("migrate:fresh").ConfigureAwait(true));
             await Run("db:seed").ConfigureAwait(true);

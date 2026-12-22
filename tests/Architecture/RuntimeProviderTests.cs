@@ -31,14 +31,14 @@ public sealed class RuntimeProviderTests
             ValidateOnBuild = true,
         }));
         var services = builder.Services;
-        Providers.Register(services, ApplicationOptions.Load(fixture.PathName), []);
+        FrameworkProviders.Register(services, ApplicationOptions.Load(fixture.PathName), Application.Configure(), []);
         services.AddCacheDriver<ArrayCache>("custom");
         services.AddKeyedSingleton<IMailTransport, MailFake>("custom");
         using var host = builder.Build();
         await host.StartAsync(token);
         using var scope = host.Services.CreateScope();
         var provider = scope.ServiceProvider;
-        await Providers.BindAsync(provider, () =>
+        await FrameworkProviders.BindAsync(provider, () =>
         {
             var current = ServiceScope.Services;
             Assert.Same(current.Clock, provider.GetRequiredService<TimeProvider>());

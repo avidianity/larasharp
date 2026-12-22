@@ -8,6 +8,7 @@ using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Http;
 using Larasharp.Framework.Http.Contracts;
 using Larasharp.Framework.Queue;
+using Larasharp.Framework.Scheduling;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Npgsql;
@@ -15,8 +16,16 @@ using StackExchange.Redis;
 
 namespace Larasharp.Framework.Bootstrap;
 
-public sealed class BootstrapServiceProvider(ApplicationOptions options) : IServiceProviderModule
+public sealed class BootstrapServiceProvider(
+    ApplicationOptions options,
+    Action<Schedule>? registerSchedule = null) : IServiceProviderModule
 {
+    public Task BootAsync(IServiceProvider services, CancellationToken cancellationToken)
+    {
+        if (registerSchedule is not null && services.GetService<Schedule>() is { } schedule)
+            registerSchedule(schedule);
+        return Task.CompletedTask;
+    }
     public void Register(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);

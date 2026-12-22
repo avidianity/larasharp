@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
 using Larasharp.App.Bootstrap;
-using Larasharp.App.Console;
 using Larasharp.Framework.Authentication;
 using Larasharp.Framework.Authentication.Http;
 using Larasharp.Framework.Authorization;
@@ -199,18 +198,18 @@ public sealed class EndToEndJourneyTests : IDisposable
 
         // ConsoleHost shares Exceptions.Configure with the HTTP host.
         var consoleHasSharedConfig = false;
-        var exitCode = await ConsoleHost.RunAsync(Root, (services, _) =>
+        var exitCode = await Application.Configure().RunConsoleHostAsync(Root, (services, _) =>
         {
             Assert.NotNull(services.GetRequiredService<IApplicationExceptionHandler>());
             var configurators = services.GetServices<Action<ExceptionConfiguration>>().ToArray();
-            consoleHasSharedConfig = configurators.Contains(Exceptions.Configure);
+            consoleHasSharedConfig = configurators.Contains(Application.ConfigureExceptions);
             return Task.FromResult(CommandExitCodes.Success);
         }, Token);
         Assert.Equal(CommandExitCodes.Success, exitCode);
         Assert.True(consoleHasSharedConfig);
 
         // Maintenance mode toggled through ConsoleKernel down/up controls live HTTP traffic.
-        var kernel = new ConsoleKernel(Root);
+        var kernel = Application.Configure().CreateConsole(Root);
         Assert.Equal(0, await kernel.RunAsync(["down", "--secret=ops-pass", "--retry=30", "--except=/v1/journey/health"], TextWriter.Null, TextWriter.Null));
 
         (await client.GetJsonAsync("/v1/journey/ping", Token))
@@ -263,7 +262,7 @@ public sealed class EndToEndJourneyTests : IDisposable
                 exceptions.Map<JourneyState.ForbiddenDomainException, HttpException>(ex => HttpException.Forbidden(ex.Message));
             },
         };
-        return Application.Create(["--urls", "http://127.0.0.1:0", "--Logging:Console:LogLevel:Default=None"], setup, Root);
+        return Application.Configure().CreateWeb(["--urls", "http://127.0.0.1:0", "--Logging:Console:LogLevel:Default=None"], setup, Root);
     }
 
     private static ActivityListener StartTraceListener()

@@ -1,0 +1,74 @@
+using Larasharp.Framework.Console;
+
+namespace Larasharp.Framework.Bootstrap;
+
+/// <summary>Executes scoped console workloads against a configured Larasharp host.</summary>
+public static class ConsoleHost
+{
+    public static Task RunAsync(
+        ApplicationDefinition definition,
+        string root,
+        Func<IServiceProvider, CancellationToken, Task> action,
+        CancellationToken cancellationToken = default) =>
+        RunAsync(definition, root, async (services, token) =>
+        {
+            await action(services, token).ConfigureAwait(false);
+            return CommandExitCodes.Success;
+        }, cancellationToken);
+
+    public static async Task<int> RunAsync(
+        ApplicationDefinition definition,
+        string root,
+        Func<IServiceProvider, CancellationToken, Task<int>> action,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        ArgumentNullException.ThrowIfNull(action);
+        var options = definition.LoadConfiguration(root);
+        var builder = Microsoft.Extensions.Hosting.Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
+        {
+            EnvironmentName = options.App.Environment,
+            ContentRootPath = root,
+        });
+        builder.Logging.AddFilter("Microsoft.Hosting.Lifetime", LogLevel.Warning);
+        FrameworkProviders.Register(builder.Services, options, definition,
+            [new ConsoleServiceProvider(definition.ApplicationAssembly)]);
+        if (definition.ConfigureExceptions is not null)
+            builder.Services.AddSingleton(definition.ConfigureExceptions);
+        using var host = builder.Build();
+        var lifetime = host.Services.GetRequiredService<IHostApplicationLifetime>();
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(
+            lifetime.ApplicationStopping,
+            cancellationToken);
+        var token = linked.Token;
+        if (token.IsCancellationRequested)
+            return cancellationToken.IsCancellationRequested
+                ? CommandExitCodes.Interrupted
+                : CommandExitCodes.Success;
+        var started = false;
+        try
+        {
+            await host.StartAsync(token).ConfigureAwait(false);
+            started = true;
+            var scope = host.Services.CreateAsyncScope();
+            await using (scope.ConfigureAwait(false))
+            {
+                var exitCode = CommandExitCodes.Success;
+                await FrameworkProviders.BindAsync(scope.ServiceProvider, async () =>
+                    exitCode = await action(scope.ServiceProvider, token).ConfigureAwait(false)).ConfigureAwait(false);
+                return exitCode;
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            return cancellationToken.IsCancellationRequested
+                ? CommandExitCodes.Interrupted
+                : CommandExitCodes.Success;
+        }
+        finally
+        {
+            if (started)
+                await host.StopAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+    }
+}

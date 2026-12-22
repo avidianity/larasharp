@@ -125,11 +125,27 @@ def run_installer_e2e(feed, version, scratch):
         cwd=app_dir, env=env)
     run(["dotnet", "run", "--project", "app", "--no-build", "--", "make:migration", "create_invoices"],
         cwd=app_dir, env=env)
+    run(["dotnet", "run", "--project", "app", "--no-build", "--", "make:seeder", "Invoice"],
+        cwd=app_dir, env=env)
+    run(["dotnet", "run", "--project", "app", "--no-build", "--", "make:test", "Invoice", "--unit"],
+        cwd=app_dir, env=env)
+    run(["dotnet", "run", "--project", "app", "--no-build", "--", "config:publish", "broadcasting"],
+        cwd=app_dir, env=env)
+    run(["dotnet", "run", "--project", "app", "--no-build", "--", "lang:publish"],
+        cwd=app_dir, env=env)
 
     migrations = list((app_dir / "database/migrations").glob("*_create_invoices.sql"))
     require(len(migrations) == 1, "make:migration did not create create_invoices migration.")
     require((app_dir / "database/migrations/20260101000000_history.sql").is_file(), "Missing starter history migration.")
-    require((app_dir / "database/queries/lock.sql").is_file(), "Missing starter database queries.")
+    require((app_dir / "database/seeders/DatabaseSeeder.cs").is_file(), "Missing starter DatabaseSeeder.")
+    require((app_dir / "database/seeders/InvoiceSeeder.cs").is_file(), "make:seeder did not create InvoiceSeeder.")
+    require(not (app_dir / "database/queries").exists(), "Starter should not contain internal database/queries.")
+    require((app_dir / "config/DatabaseConfig.cs").is_file(), "Missing starter config/DatabaseConfig.cs.")
+    require((app_dir / "config/BroadcastingConfig.cs").is_file(), "config:publish did not create BroadcastingConfig.cs.")
+    require((app_dir / "lang/en/http.json").is_file(), "lang:publish did not publish lang/en/http.json.")
+    require((app_dir / "storage/logs/.gitignore").is_file(), "Missing storage/logs/.gitignore.")
+    require((app_dir / "tests/Unit/ExampleUnitTests.cs").is_file(), "Missing tests/Unit/ExampleUnitTests.cs.")
+    require((app_dir / "tests/Unit/InvoiceTests.cs").is_file(), "make:test --unit did not create InvoiceTests.cs.")
 
     controller = app_dir / "app/Modules/Billing/Http/Controllers/ReadInvoiceController.cs"
     if "namespace DemoApp.App.Modules.Billing.Http.Controllers;" not in controller.read_text(encoding="utf-8"):

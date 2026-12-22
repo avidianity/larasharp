@@ -1,7 +1,7 @@
 using FluentValidation;
 using Larasharp.Framework.Validation;
 using Larasharp.App.Bootstrap;
-using Larasharp.App.Console.Commands;
+using Larasharp.Framework.Bootstrap.Console.Commands;
 using Larasharp.Framework.Pagination;
 using Larasharp.Framework.OpenApi;
 using Larasharp.Tests.Feature.Http;
@@ -20,7 +20,7 @@ public sealed class ContractTests
     [Fact]
     public async Task TheSnapshotMatchesTheProductionRoutes()
     {
-        await using var app = Application.CreateContract();
+        await using var app = Application.Configure().CreateContract();
         var generated = await Contract.GenerateAsync(app.Services, TestApi.Cancellation);
         var snapshot = Contract.Read(Path.Combine(AppContext.BaseDirectory, Contract.SnapshotPath));
         Assert.True(JsonNode.DeepEquals(snapshot, generated), "Run contract:generate. Generated:\n" + Contract.Serialize(generated));
@@ -215,14 +215,14 @@ public sealed class ContractTests
             var snapshot = Path.Combine(folder.FullName, "openapi.json");
             using var output = new StringWriter();
             using var error = new StringWriter();
-            Assert.Equal(0, await ContractCommand.RunAsync([ContractCommand.Generate, snapshot], output, error, TestApi.Cancellation));
-            Assert.Equal(0, await ContractCommand.RunAsync([ContractCommand.Check, "--snapshot", snapshot, "--released", snapshot], output, error, TestApi.Cancellation));
+            Assert.Equal(0, await ContractCommand.RunAsync(Application.Configure(), [ContractCommand.Generate, snapshot], output, error, TestApi.Cancellation));
+            Assert.Equal(0, await ContractCommand.RunAsync(Application.Configure(), [ContractCommand.Check, "--snapshot", snapshot, "--released", snapshot], output, error, TestApi.Cancellation));
             await File.WriteAllTextAsync(snapshot, "{}", TestApi.Cancellation);
-            Assert.Equal(1, await ContractCommand.RunAsync([ContractCommand.Check, "--snapshot", snapshot], output, error, TestApi.Cancellation));
-            Assert.Equal(1, await ContractCommand.RunAsync(["contract:unknown"], output, error, TestApi.Cancellation));
-            Assert.Equal(1, await ContractCommand.RunAsync([ContractCommand.Check, "--unknown", snapshot], output, error, TestApi.Cancellation));
-            Assert.Equal(1, await ContractCommand.RunAsync([ContractCommand.Check, "--snapshot"], output, error, TestApi.Cancellation));
-            Assert.Equal(1, await ContractCommand.RunAsync([ContractCommand.Check, "--snapshot", Path.Combine(folder.FullName, "missing.json")], output, error, TestApi.Cancellation));
+            Assert.Equal(1, await ContractCommand.RunAsync(Application.Configure(), [ContractCommand.Check, "--snapshot", snapshot], output, error, TestApi.Cancellation));
+            Assert.Equal(1, await ContractCommand.RunAsync(Application.Configure(), ["contract:unknown"], output, error, TestApi.Cancellation));
+            Assert.Equal(1, await ContractCommand.RunAsync(Application.Configure(), [ContractCommand.Check, "--unknown", snapshot], output, error, TestApi.Cancellation));
+            Assert.Equal(1, await ContractCommand.RunAsync(Application.Configure(), [ContractCommand.Check, "--snapshot"], output, error, TestApi.Cancellation));
+            Assert.Equal(1, await ContractCommand.RunAsync(Application.Configure(), [ContractCommand.Check, "--snapshot", Path.Combine(folder.FullName, "missing.json")], output, error, TestApi.Cancellation));
             Assert.Contains("does not match the routes", error.ToString(), StringComparison.Ordinal);
             Assert.Contains("Wrote", output.ToString(), StringComparison.Ordinal);
 

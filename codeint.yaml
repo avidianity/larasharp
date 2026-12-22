@@ -67,7 +67,7 @@ boundaries:
   source_sets: [production, test, generated]
   zones:
     host:
-      patterns: ["app/**", "routes/**", "bootstrap/**", "config/**"]
+      patterns: ["app/**", "routes/**", "bootstrap/**", "config/**", "database/seeders/**"]
     platform:
       patterns: ["framework/**"]
     installer:
@@ -106,6 +106,7 @@ policies:
 entry_points:
   - app/Providers/*ServiceProvider.cs
   - app/Console/Commands/*Command.cs
+  - app/Http/Middleware/*Middleware.cs
   - app/Modules/*/*Module.cs
   - app/Modules/*/Http/Controllers/*Controller.cs
   - app/Modules/*/Http/*/Controllers/*Controller.cs
@@ -115,4 +116,7 @@ entry_points:
   - app/Http/Validators/*Validator.cs
   - app/Modules/*/Jobs/*Job.cs
   - app/Modules/*/Listeners/*.cs
+  - app/Modules/*/Mail/*Mail.cs
   - app/Modules/*/Notifications/*.cs
+  - app/Modules/*/Policies/*Policy.cs
+  - database/seeders/*Seeder.cs

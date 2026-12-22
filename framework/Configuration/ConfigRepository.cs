@@ -200,6 +200,11 @@ public sealed class ConfigRepository : IConfigRepository
         entries["logging.level"] = options.Log.DefaultLevel;
         entries["rate_limits.per_minute"] = options.RateLimits.PerMinute;
         entries["telemetry.enabled"] = options.Telemetry.Enabled;
+        foreach (var (key, value) in options.Services)
+        {
+            if (value is not null)
+                entries["services." + key] = value;
+        }
     }
 
     private bool TryGetRaw(string key, out object value)

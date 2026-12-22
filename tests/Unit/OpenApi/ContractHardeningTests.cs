@@ -1,5 +1,5 @@
 using Larasharp.App.Bootstrap;
-using Larasharp.App.Console.Commands;
+using Larasharp.Framework.Bootstrap.Console.Commands;
 using Larasharp.Framework.Bootstrap;
 using Larasharp.Framework.OpenApi;
 using Larasharp.Framework.Pagination;
@@ -165,22 +165,22 @@ public sealed class ContractHardeningTests
             using var output = new StringWriter(CultureInfo.InvariantCulture);
             using var error = new StringWriter(CultureInfo.InvariantCulture);
 
-            Assert.Equal(0, await ContractCommand.RunAsync([ContractCommand.Generate, snapshot], output, error, TestApi.Cancellation));
-            Assert.Equal(0, await ContractCommand.RunAsync([ContractCommand.Check, $"--snapshot={snapshot}", $"--released={snapshot}"], output, error, TestApi.Cancellation));
+            Assert.Equal(0, await ContractCommand.RunAsync(Application.Configure(), [ContractCommand.Generate, snapshot], output, error, TestApi.Cancellation));
+            Assert.Equal(0, await ContractCommand.RunAsync(Application.Configure(), [ContractCommand.Check, $"--snapshot={snapshot}", $"--released={snapshot}"], output, error, TestApi.Cancellation));
 
-            Assert.Equal(1, await ContractCommand.RunAsync([ContractCommand.Check, "--snapshot="], output, error, TestApi.Cancellation));
-            Assert.Equal(1, await ContractCommand.RunAsync([ContractCommand.Check, $"--snapshot={snapshot}", $"--snapshot={snapshot}"], output, error, TestApi.Cancellation));
+            Assert.Equal(1, await ContractCommand.RunAsync(Application.Configure(), [ContractCommand.Check, "--snapshot="], output, error, TestApi.Cancellation));
+            Assert.Equal(1, await ContractCommand.RunAsync(Application.Configure(), [ContractCommand.Check, $"--snapshot={snapshot}", $"--snapshot={snapshot}"], output, error, TestApi.Cancellation));
 
             error.GetStringBuilder().Clear();
-            Assert.Equal(1, await ContractCommand.RunAsync([ContractCommand.Check, $"--snapshot={corrupt}"], output, error, TestApi.Cancellation));
+            Assert.Equal(1, await ContractCommand.RunAsync(Application.Configure(), [ContractCommand.Check, $"--snapshot={corrupt}"], output, error, TestApi.Cancellation));
             Assert.NotEmpty(error.ToString());
 
             error.GetStringBuilder().Clear();
-            Assert.Equal(1, await ContractCommand.RunAsync([ContractCommand.Check, $"--snapshot={snapshot}", $"--released={missing}"], output, error, TestApi.Cancellation));
+            Assert.Equal(1, await ContractCommand.RunAsync(Application.Configure(), [ContractCommand.Check, $"--snapshot={snapshot}", $"--released={missing}"], output, error, TestApi.Cancellation));
             Assert.NotEmpty(error.ToString());
 
             error.GetStringBuilder().Clear();
-            Assert.Equal(1, await ContractCommand.RunAsync([ContractCommand.Check, $"--snapshot={snapshot}", $"--released={corrupt}"], output, error, TestApi.Cancellation));
+            Assert.Equal(1, await ContractCommand.RunAsync(Application.Configure(), [ContractCommand.Check, $"--snapshot={snapshot}", $"--released={corrupt}"], output, error, TestApi.Cancellation));
             Assert.NotEmpty(error.ToString());
         }
         finally
@@ -200,7 +200,7 @@ public sealed class ContractHardeningTests
             Title = "Partner API",
             RegisterInHttpHost = true,
         };
-        await using var app = Application.Create([], new ApplicationBuilderOptions
+        await using var app = Application.Configure().CreateWeb([], new ApplicationBuilderOptions
         {
             OpenApi = settings,
             Services = TestRoutes.Controllers(typeof(OffsetItemsController)),

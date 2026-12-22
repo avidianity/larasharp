@@ -1,5 +1,6 @@
-using Larasharp.App.Console.Commands;
-using Larasharp.App.Console.Commands.Database;
+using Larasharp.App.Bootstrap;
+using Larasharp.Framework.Bootstrap.Console.Commands;
+using Larasharp.Framework.Bootstrap.Console.Commands.Database;
 using Larasharp.Framework.Console;
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
@@ -204,7 +205,7 @@ public sealed partial class DatabaseExtensionsTests
             Assert.Equal("Nothing to migrate.", await runner.MigrateAsync(new MigrationOptions(Pretend: true), Token));
 
             var line = CommandRegistry.Create(temp.FullName);
-            RuntimeCommands.Register(line, temp.FullName);
+            RuntimeCommands.Register(line, Application.Configure(), temp.FullName);
             using var output = new StringWriter();
             using var error = new StringWriter();
             Assert.Equal(0, await line.RunAsync(["make:migration", "create_widgets", "--down"], output, error));

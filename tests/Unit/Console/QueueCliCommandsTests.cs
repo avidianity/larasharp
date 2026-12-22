@@ -1,7 +1,7 @@
+using Larasharp.Framework.Bootstrap;
 using Larasharp.App.Bootstrap;
-using Larasharp.App.Console;
-using Larasharp.App.Console.Commands;
-using Larasharp.App.Console.Commands.Queue;
+using Larasharp.Framework.Bootstrap.Console.Commands;
+using Larasharp.Framework.Bootstrap.Console.Commands.Queue;
 using Larasharp.Framework.Console;
 using Larasharp.Framework.Console.Commands;
 using Larasharp.Framework.Foundation;
@@ -265,7 +265,7 @@ public sealed class QueueCliCommandsTests
             var project = ProjectRoot.Find(AppContext.BaseDirectory);
             File.Copy(Path.Combine(project, ".env.example"), Path.Combine(root.FullName, ".env.example"));
             EnvironmentFile.Initialize(root.FullName);
-            var kernel = new ConsoleKernel(root.FullName);
+            var kernel = Application.Configure().CreateConsole(root.FullName);
 
             foreach (var (cmd, expected) in new[]
             {
@@ -336,7 +336,7 @@ public sealed class QueueCliCommandsTests
             exceptionConfig.Report<Exception>(ex => reported.Add(ex)).Stop();
             var registry = CommandRegistry.Create(root.FullName)
                 .UseExceptionHandler(new ExceptionHandler(exceptionConfig));
-            RuntimeCommands.Register(registry, root.FullName);
+            RuntimeCommands.Register(registry, Application.Configure(), root.FullName);
             using var wrappedOut = new StringWriter(CultureInfo.InvariantCulture);
             using var wrappedErr = new StringWriter(CultureInfo.InvariantCulture);
             Assert.Equal(1, await registry.RunAsync(["queue:retry", "bad-guid"], wrappedOut, wrappedErr));

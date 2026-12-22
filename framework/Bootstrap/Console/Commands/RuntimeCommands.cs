@@ -1,0 +1,98 @@
+using Larasharp.Framework.Bootstrap.Console.Commands.Cache;
+using Larasharp.Framework.Bootstrap.Console.Commands.Configuration;
+using Larasharp.Framework.Bootstrap.Console.Commands.Database;
+using Larasharp.Framework.Bootstrap.Console.Commands.Events;
+using Larasharp.Framework.Bootstrap.Console.Commands.Logging;
+using Larasharp.Framework.Bootstrap.Console.Commands.Queue;
+using Larasharp.Framework.Bootstrap.Console.Commands.Scheduling;
+using Larasharp.Framework.Console;
+using Larasharp.Framework.Console.Contracts;
+using Npgsql;
+using StackExchange.Redis;
+using System.Diagnostics;
+using System.Reflection;
+using System.Security.Cryptography;
+
+namespace Larasharp.Framework.Bootstrap.Console.Commands;
+
+/// <summary>Registers built-in runtime commands and discovered application console commands.</summary>
+public static class RuntimeCommands
+{
+    private static readonly Lazy<Dictionary<string, string>> EmbeddedMessages =
+        new(() => CommandMessages.LoadEmbedded(typeof(RuntimeCommands).Assembly, "Larasharp.Framework.Bootstrap.runtime.txt"));
+
+    public static string Message(string name) =>
+        CommandMessages.Get(name, AppContext.BaseDirectory, "runtime.txt", EmbeddedMessages.Value);
+
+    public static void Register(CommandRegistry line, ApplicationDefinition definition, string root, bool source = true)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+        ArgumentNullException.ThrowIfNull(definition);
+        foreach (var command in BuiltIns(root).Where(command => source || command is not (EnvInitCommand or MakeMigrationCommand or ConfigPublishCommand or LangPublishCommand)))
+        {
+            command.Definition = definition;
+            line.Register(command.Signature, command.Description, context => RunWithExitCodeAsync(async () =>
+            {
+                await command.HandleAsync(context.Arguments, context.Output.Writer, context.CancellationToken).ConfigureAwait(false);
+                return CommandExitCodes.Success;
+            }));
+        }
+
+        foreach (var type in new ConsoleServiceProvider(definition.ApplicationAssembly).CommandTypes)
+        {
+            var attribute = type.GetCustomAttribute<CommandSignatureAttribute>()!;
+            var options = new CommandOptions(attribute.Aliases, attribute.Hidden, typeof(IIsolatableCommand).IsAssignableFrom(type));
+            line.Register(attribute.Signature, attribute.Description, context => RunWithExitCodeAsync(() =>
+                ConsoleHost.RunAsync(definition, root, (services, token) => InvokeDiscoveredAsync(type, context, services, token), context.CancellationToken)),
+                options);
+        }
+    }
+
+    private static Task<int> InvokeDiscoveredAsync(
+        Type type, ConsoleContext context, IServiceProvider services, CancellationToken token)
+    {
+        var instance = (ICommand)services.GetRequiredService(type);
+        var scopedContext = new ConsoleContext(context.Arguments, context.Output, context.Input, context.RawArguments, services, token);
+        var runner = services.GetRequiredService<ConsoleCommandRunner>();
+        return runner.ExecuteParsedAsync(instance, scopedContext, token);
+    }
+
+    private static RuntimeCommand[] BuiltIns(string root) =>
+    [
+        new AboutCommand(root), new ConfigShowCommand(root), new ConfigPublishCommand(root), new LangPublishCommand(root), new EnvInitCommand(root),
+        new KeyGenerateCommand(root), new EnvEncryptCommand(root), new EnvDecryptCommand(root), new DownCommand(root), new UpCommand(root),
+        new MakeMigrationCommand(root), new MigrateCommand(root), new MigrateStatusCommand(root),
+        new MigrateRollbackCommand(root), new MigrateResetCommand(root), new MigrateRefreshCommand(root),
+        new MigrateFreshCommand(root), new DbWipeCommand(root), new SeedCommand(root),
+        new CacheClearCommand(root), new CachePruneCommand(root), new PailCommand(root), new EventListCommand(root),
+        new QueueWorkCommand(root), new QueueRestartCommand(root), new QueueFailedCommand(root),
+        new QueueRetryCommand(root), new QueueRetryBatchCommand(root), new QueueForgetCommand(root),
+        new QueueFlushCommand(root), new QueuePruneFailedCommand(root), new QueueClearCommand(root),
+        new QueuePruneBatchesCommand(root), new QueueMonitorCommand(root), new ScheduleListCommand(root),
+        new ScheduleRunCommand(root), new ScheduleWorkCommand(root), new ScheduleClearCacheCommand(root),
+        new ScheduleTestCommand(root), new ScheduleInterruptCommand(root),
+    ];
+
+    private static async Task<int> RunWithExitCodeAsync(Func<Task<int>> run)
+    {
+        try
+        {
+            return await run().ConfigureAwait(false);
+        }
+        catch (Exception error) when (IsRuntimeFailure(error))
+        {
+            Trace.TraceError("Console command failed: {0}", error);
+            throw new InvalidDataException(Message("failed"), error);
+        }
+    }
+
+    private static readonly Type[] RuntimeFailureTypes =
+    [
+        typeof(IOException), typeof(InvalidDataException), typeof(ArgumentException), typeof(InvalidOperationException),
+        typeof(UnauthorizedAccessException), typeof(CryptographicException), typeof(NpgsqlException), typeof(RedisException),
+        typeof(FormatException), typeof(TimeoutException), typeof(OverflowException),
+    ];
+
+    private static bool IsRuntimeFailure(Exception error) =>
+        RuntimeFailureTypes.Any(type => type.IsInstanceOfType(error));
+}

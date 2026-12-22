@@ -2,6 +2,7 @@ using Larasharp.Framework.Logging.Contracts;
 using Larasharp.Framework.Mail.Contracts;
 using Larasharp.Framework.Mail.Transports;
 using Larasharp.App.Bootstrap;
+using Larasharp.Framework.Bootstrap;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Logging;
 using Larasharp.Framework.Mail;
@@ -103,7 +104,7 @@ public sealed class ChannelTests
         var mail = host.Services.GetRequiredService<IMailTransport>();
         var email = new Email("private@example.test", "private subject", "private body");
         using var scope = host.Services.CreateScope();
-        await Providers.BindAsync(scope.ServiceProvider, () =>
+        await FrameworkProviders.BindAsync(scope.ServiceProvider, () =>
         {
             scope.ServiceProvider.GetRequiredService<Log>().ShareContext("operation", "import");
             return mail.SendAsync(email, Token);
@@ -212,7 +213,7 @@ public sealed class ChannelTests
     {
         File.AppendAllText(fixture.PathName, "\n" + settings);
         var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { ContentRootPath = fixture.Root });
-        Providers.Register(builder.Services, ApplicationOptions.Load(fixture.PathName), []);
+        FrameworkProviders.Register(builder.Services, ApplicationOptions.Load(fixture.PathName), Application.Configure(), []);
         customize?.Invoke(builder.Services);
         return builder.Build();
     }

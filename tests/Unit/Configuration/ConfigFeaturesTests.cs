@@ -1,11 +1,12 @@
 using Larasharp.App.Bootstrap;
-using Larasharp.App.Console.Commands;
+using Larasharp.Framework.Bootstrap.Console.Commands;
 using Larasharp.Framework.Bootstrap;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Configuration.Contracts;
 using Larasharp.Framework.Console;
 using Larasharp.Framework.Http.Middleware;
 using Larasharp.Framework.Support;
+using Larasharp.Tests.Support.Bootstrap;
 using Larasharp.Tests.Support.Core;
 using Larasharp.Tests.Support.Http;
 using System.Globalization;
@@ -364,15 +365,13 @@ public sealed class ConfigFeaturesTests
     [Fact]
     public async Task CliCommandsSupportAboutFiltersConfigShowFilterEnvEncryptionAndMaintenance()
     {
-        var temp = Directory.CreateTempSubdirectory("config cli ");
+        var temp = RuntimeProcess.CreateWorkspace("config cli ");
         try
         {
-            var source = ProjectRoot.Find(AppContext.BaseDirectory);
-            File.Copy(Path.Combine(source, ".env.example"), Path.Combine(temp.FullName, ".env.example"));
             EnvironmentFile.Initialize(temp.FullName);
 
             var registry = CommandRegistry.Create(temp.FullName);
-            RuntimeCommands.Register(registry, temp.FullName);
+            RuntimeCommands.Register(registry, Application.Configure(), temp.FullName);
 
             var (aboutExit, aboutText) = await RunCliAsync(registry, ["about", "--only=drivers", "--json"]);
             Assert.Equal(0, aboutExit);

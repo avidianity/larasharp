@@ -12,7 +12,7 @@ public sealed class HostTests
     [Fact(DisplayName = "LS-001__health")]
     public async Task HealthReturnsTheRunningVersion()
     {
-        await using var app = Application.Create([], new ApplicationBuilderOptions { Services = TestRoutes.Controllers(typeof(HealthController)) });
+        await using var app = Application.Configure().CreateWeb([], new ApplicationBuilderOptions { Services = TestRoutes.Controllers(typeof(HealthController)) });
         app.Urls.Add("http://127.0.0.1:0");
         await app.StartAsync(TestContext.Current.CancellationToken);
         using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };

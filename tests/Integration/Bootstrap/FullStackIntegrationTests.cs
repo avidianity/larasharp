@@ -1,7 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using Larasharp.App.Bootstrap;
-using Larasharp.App.Console.Commands;
+using Larasharp.Framework.Bootstrap.Console.Commands;
 using Larasharp.Framework.Authentication;
 using Larasharp.Framework.Authentication.Http;
 using Larasharp.Framework.Bootstrap;
@@ -78,7 +78,7 @@ public sealed class FullStackIntegrationTests : IDisposable
             Middleware = app => app.UseLarasharpAuthentication("jwt"),
         };
 
-        var app = Application.Create(["--urls", "http://127.0.0.1:0", "--Logging:Console:LogLevel:Default=None"], setup, Root);
+        var app = Application.Configure().CreateWeb(["--urls", "http://127.0.0.1:0", "--Logging:Console:LogLevel:Default=None"], setup, Root);
         await using var appLifetime = app.ConfigureAwait(true);
         var client = await app.StartTestClientAsync(Token).ConfigureAwait(true);
 
@@ -207,7 +207,7 @@ public sealed class FullStackIntegrationTests : IDisposable
         }
 
         var line = CommandRegistry.Create(Root);
-        RuntimeCommands.Register(line, Root);
+        RuntimeCommands.Register(line, Application.Configure(), Root);
         Assert.Equal(0, await line.RunAsync(["migrate"], TextWriter.Null, TextWriter.Null).ConfigureAwait(false));
     }
 

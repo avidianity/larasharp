@@ -57,11 +57,21 @@ See the [module layout rules](modules.md).
 ```text
 make:provider Payments
 make:command ReadTotals
+make:middleware RequestTiming
+make:seeder Invoice
+make:test Checkout
+make:test Money --unit
 make:module Demo
 make:event Demo Changed
 make:listener Demo Observe Changed
+make:channel Demo Orders
 make:job Demo SyncTotals
+make:mail Demo InvoiceSent
+make:notification Demo PaymentFailed
+make:policy Demo Invoice
 make:controller Demo ReadItem
+config:publish broadcasting
+lang:publish
 ```
 
 Use ASCII PascalCase names with at most 100 letters and digits.
@@ -72,10 +82,18 @@ These commands create the following files relative to that directory.
 ```text
 app/Providers/PaymentsServiceProvider.cs
 app/Console/Commands/ReadTotalsCommand.cs
+app/Http/Middleware/RequestTimingMiddleware.cs
+database/seeders/InvoiceSeeder.cs
+tests/Feature/CheckoutTests.cs
+tests/Unit/MoneyTests.cs
 app/Modules/Demo/DemoModule.cs
 app/Modules/Demo/Events/Changed.cs
 app/Modules/Demo/Listeners/Observe.cs
+app/Modules/Demo/Channels/OrdersChannel.cs
 app/Modules/Demo/Jobs/SyncTotalsJob.cs
+app/Modules/Demo/Mail/InvoiceSentMail.cs
+app/Modules/Demo/Notifications/PaymentFailedNotification.cs
+app/Modules/Demo/Policies/InvoicePolicy.cs
 app/Modules/Demo/Http/Controllers/ReadItemController.cs
 app/Modules/Demo/Http/Requests/ReadItemRequest.cs
 app/Modules/Demo/Http/Validators/ReadItemValidator.cs

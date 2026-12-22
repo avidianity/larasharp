@@ -1,0 +1,41 @@
+env:init Create an owner-only .env file with a fresh signing key.
+key:generate Set the application encryption key in .env.
+env:encrypt Encrypt an environment file with AES-256-GCM.
+env:decrypt Decrypt an encrypted environment file with owner-only permissions.
+down Put the application into maintenance mode.
+up Bring the application out of maintenance mode.
+about Show application name and environment.
+config:show Show configuration with secrets masked.
+config:publish Publish framework configuration files into config/.
+lang:publish Publish default language files into lang/en/.
+pail Follow the daily application log.
+cache:clear Clear the configured application cache.
+cache:prune Delete expired entries from the configured application cache.
+make:migration Create a timestamped SQL migration.
+migrate Apply outstanding migrations.
+migrate:status Show migration batches and pending files.
+migrate:rollback Roll back the last migration batch.
+migrate:reset Roll back all applied migrations.
+migrate:refresh Roll back and re-run all migrations.
+migrate:fresh Rebuild a local or testing database.
+db:wipe Drop all schemas in a local or testing database.
+db:seed Seed a local or testing database.
+failed Runtime command failed. Check configuration, permissions and service availability.
+queue:work Process jobs until stopped or a limit is reached.
+queue:restart Ask workers to finish their current job and exit.
+queue:failed List failed jobs.
+queue:retry Retry failed jobs by ID, queue, or all failed jobs.
+queue:retry-batch Retry the failed jobs for a batch.
+queue:forget Delete one failed job.
+queue:flush Delete all failed jobs.
+queue:prune-failed Delete failed jobs older than the specified hours.
+queue:clear Delete all jobs from the specified queue.
+queue:prune-batches Delete finished job batches older than the specified hours.
+queue:monitor Monitor the size of the specified queues.
+schedule:list List scheduled jobs and their next run.
+schedule:run Dispatch jobs due this minute.
+schedule:work Run the scheduler until stopped.
+schedule:clear-cache Clear stored overlap locks for scheduled jobs.
+schedule:test Run a scheduled job immediately without waiting for its schedule.
+schedule:interrupt Ask running schedule workers and sub-minute runs to stop.
+event:list List discovered listeners.

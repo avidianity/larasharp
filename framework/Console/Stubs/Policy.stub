@@ -1,0 +1,9 @@
+using Larasharp.Framework.Authorization;
+using Larasharp.Framework.Authorization.Contracts;
+
+namespace Larasharp.App.Modules.{{module}}.Policies;
+
+internal sealed class {{name}}Policy : IPolicy<object>
+{
+    public bool Allows(AccessActor actor, object resource) => actor is Actor;
+}

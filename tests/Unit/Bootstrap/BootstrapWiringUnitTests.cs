@@ -67,7 +67,7 @@ public sealed class BootstrapWiringUnitTests
             ValidateScopes = true,
             ValidateOnBuild = true,
         }));
-        Providers.Register(builder.Services, options, []);
+        FrameworkProviders.Register(builder.Services, options, Application.Configure(), []);
         using var host = builder.Build();
         using var scope = host.Services.CreateScope();
         var sp = scope.ServiceProvider;
@@ -235,7 +235,7 @@ public sealed class BootstrapWiringUnitTests
         var builderOptions = new ApplicationBuilderOptions();
         Assert.Null(builderOptions.Options);
         Assert.Null(builderOptions.Middleware);
-        await using var contractApp = Application.CreateContract();
+        await using var contractApp = Application.Configure().CreateContract();
         Assert.NotNull(contractApp.Services);
     }
 

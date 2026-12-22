@@ -1,5 +1,6 @@
+using Larasharp.Framework.Bootstrap;
 using Larasharp.App.Bootstrap;
-using Larasharp.App.Console.Commands;
+using Larasharp.Framework.Bootstrap.Console.Commands;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Console;
 using Larasharp.Framework.Encryption;
@@ -119,7 +120,7 @@ public sealed class KeyGenerateCommandTests : IDisposable
     private async Task<(int Exit, string Output)> InvokeAsync(params string[] args)
     {
         var registry = CommandRegistry.Create(workspace.FullName);
-        RuntimeCommands.Register(registry, workspace.FullName);
+        RuntimeCommands.Register(registry, Application.Configure(), workspace.FullName);
         using var stdout = new StringWriter(CultureInfo.InvariantCulture);
         using var stderr = new StringWriter(CultureInfo.InvariantCulture);
         var code = await registry.RunAsync(args, stdout, stderr).ConfigureAwait(false);

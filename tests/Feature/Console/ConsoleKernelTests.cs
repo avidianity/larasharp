@@ -1,4 +1,4 @@
-using Larasharp.App.Console;
+using Larasharp.App.Bootstrap;
 using Larasharp.Framework.Console;
 using System.Globalization;
 using Xunit;
@@ -14,7 +14,7 @@ public sealed class ConsoleKernelTests : IDisposable
     [Fact]
     public async Task ListsAllCommandGroupsAndShowsHelpBeforeSetup()
     {
-        var kernel = new ConsoleKernel(root.FullName);
+        var kernel = Application.Configure().CreateConsole(root.FullName);
         using var output = new StringWriter(CultureInfo.InvariantCulture);
         using var error = new StringWriter(CultureInfo.InvariantCulture);
         Assert.Equal(0, await kernel.RunAsync([], output, error));
@@ -30,7 +30,7 @@ public sealed class ConsoleKernelTests : IDisposable
     [Fact]
     public async Task PublishedHostOnlyListsRuntimeCommands()
     {
-        var kernel = new ConsoleKernel(root.FullName, source: false);
+        var kernel = Application.Configure().CreateConsole(root.FullName, source: false);
         using var output = new StringWriter(CultureInfo.InvariantCulture);
         Assert.Equal(0, await kernel.RunAsync(["list"], output, TextWriter.Null));
         var list = output.ToString();
@@ -44,7 +44,7 @@ public sealed class ConsoleKernelTests : IDisposable
     {
         var source = ProjectRoot.Find(AppContext.BaseDirectory);
         File.Copy(Path.Combine(source, ".env.example"), Path.Combine(root.FullName, ".env.example"));
-        var kernel = new ConsoleKernel(root.FullName);
+        var kernel = Application.Configure().CreateConsole(root.FullName);
         using var error = new StringWriter(CultureInfo.InvariantCulture);
         Assert.Equal(1, await kernel.RunAsync(["cache:clear"], TextWriter.Null, error));
         Assert.NotEmpty(error.ToString());
@@ -58,7 +58,7 @@ public sealed class ConsoleKernelTests : IDisposable
     [Fact]
     public async Task ContractCommandsResolveFilesRelativeToTheProject()
     {
-        var kernel = new ConsoleKernel(root.FullName);
+        var kernel = Application.Configure().CreateConsole(root.FullName);
         using var error = new StringWriter(CultureInfo.InvariantCulture);
         Assert.Equal(0, await kernel.RunAsync(["contract:generate", "api.json"], TextWriter.Null, error));
         Assert.True(File.Exists(Path.Combine(root.FullName, "api.json")));
@@ -77,7 +77,7 @@ public sealed class ConsoleKernelTests : IDisposable
     [InlineData("contract:check", "--released=   ")]
     public async Task ContractCommandsRejectEmptyOrWhitespacePaths(string command, string argument)
     {
-        var kernel = new ConsoleKernel(root.FullName);
+        var kernel = Application.Configure().CreateConsole(root.FullName);
         using var output = new StringWriter(CultureInfo.InvariantCulture);
         using var error = new StringWriter(CultureInfo.InvariantCulture);
         Assert.Equal(1, await kernel.RunAsync([command, argument], output, error));

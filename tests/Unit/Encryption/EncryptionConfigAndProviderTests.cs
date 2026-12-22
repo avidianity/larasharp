@@ -133,12 +133,12 @@ public sealed class EncryptionConfigAndProviderTests
         using var fixture = new Fixture();
         await File.AppendAllTextAsync(fixture.PathName, "\nAPP_KEY=" + Encrypter.GenerateFormattedKey() + "\n", Token);
         var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { ContentRootPath = fixture.Root });
-        Providers.Register(builder.Services, ApplicationOptions.Load(fixture.PathName), []);
+        FrameworkProviders.Register(builder.Services, ApplicationOptions.Load(fixture.PathName), Application.Configure(), []);
         using var host = builder.Build();
         await host.StartAsync(Token);
 
         using var scope = host.Services.CreateScope();
-        await Providers.BindAsync(scope.ServiceProvider, () =>
+        await FrameworkProviders.BindAsync(scope.ServiceProvider, () =>
         {
             var crypt = ServiceScope.Services.Crypt;
             var encrypted = crypt.EncryptString("scoped-secret");

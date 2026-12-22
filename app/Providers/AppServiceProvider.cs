@@ -1,6 +1,4 @@
 using Larasharp.Framework.Foundation.Contracts;
-using Larasharp.Framework.Scheduling;
-using Larasharp.App.Routes;
 
 namespace Larasharp.App.Providers;
 
@@ -10,8 +8,8 @@ internal sealed class AppServiceProvider : IServiceProviderModule
 
     public Task BootAsync(IServiceProvider services, CancellationToken cancellationToken)
     {
-        if (services.GetService<Schedule>() is { } schedule)
-            ConsoleRoutes.Register(schedule);
+        ArgumentNullException.ThrowIfNull(services);
+        cancellationToken.ThrowIfCancellationRequested();
         return Task.CompletedTask;
     }
 }

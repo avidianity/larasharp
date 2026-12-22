@@ -82,7 +82,7 @@ public sealed class HostPipelineTests
     public async Task AFailingDependencyStopsStartupBeforeTheServerListens()
     {
         var port = FreePort();
-        await using var app = Application.Create(["--Logging:LogLevel:Default=None"], Widgets.Setup(services: services =>
+        await using var app = Application.Configure().CreateWeb(["--Logging:LogLevel:Default=None"], Widgets.Setup(services: services =>
             services.AddHealthChecks().AddCheck("database", new SwitchCheck(healthy: false))));
         app.Urls.Add("http://127.0.0.1:" + port);
         var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => app.StartAsync(TestApi.Cancellation));
@@ -94,7 +94,7 @@ public sealed class HostPipelineTests
     [Fact]
     public async Task ARouteWithAnUnknownLimiterStopsStartup()
     {
-        await using var app = Application.Create(["--Logging:LogLevel:Default=None"], new ApplicationBuilderOptions
+        await using var app = Application.Configure().CreateWeb(["--Logging:LogLevel:Default=None"], new ApplicationBuilderOptions
         {
             Services = TestRoutes.Controllers(typeof(UnknownLimiterController)),
         });
@@ -107,7 +107,7 @@ public sealed class HostPipelineTests
     {
         var failure = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
         {
-            var app = Application.Create(["--Logging:LogLevel:Default=None"], new ApplicationBuilderOptions
+            var app = Application.Configure().CreateWeb(["--Logging:LogLevel:Default=None"], new ApplicationBuilderOptions
             {
                 Services = TestRoutes.Controllers(typeof(UnvalidatedController)),
             });

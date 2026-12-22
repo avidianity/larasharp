@@ -1,6 +1,7 @@
 using Larasharp.App.Bootstrap;
-using Larasharp.App.Console;
-using Larasharp.App.Console.Commands.Configuration;
+using Larasharp.Framework.Bootstrap;
+using Larasharp.Framework.Bootstrap.Console;
+using Larasharp.Framework.Bootstrap.Console.Commands.Configuration;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Console;
 using Larasharp.Framework.Console.Contracts;
@@ -206,7 +207,7 @@ public sealed class ConsoleRuntimeFeaturesTests
 
         // ConsoleHost wires Exceptions.Configure and links caller cancellation token.
         var hasExceptionConfig = false;
-        var exit = await ConsoleHost.RunAsync(workspace.Root, (services, _) =>
+        var exit = await Application.Configure().RunConsoleHostAsync(workspace.Root, (services, _) =>
         {
             hasExceptionConfig = services.GetService<Action<ExceptionConfiguration>>() is not null;
             return Task.FromResult(CommandExitCodes.Success);
@@ -216,11 +217,11 @@ public sealed class ConsoleRuntimeFeaturesTests
 
         using var cancelled = new CancellationTokenSource();
         await cancelled.CancelAsync();
-        var cancelledExit = await ConsoleHost.RunAsync(workspace.Root, (_, _) => Task.FromResult(99), cancelled.Token);
+        var cancelledExit = await Application.Configure().RunConsoleHostAsync(workspace.Root, (_, _) => Task.FromResult(99), cancelled.Token);
         Assert.Equal(130, cancelledExit);
 
         using var midCancel = new CancellationTokenSource();
-        var midCancelledExit = await ConsoleHost.RunAsync(workspace.Root, async (_, ct) =>
+        var midCancelledExit = await Application.Configure().RunConsoleHostAsync(workspace.Root, async (_, ct) =>
         {
             await midCancel.CancelAsync().ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
@@ -228,7 +229,7 @@ public sealed class ConsoleRuntimeFeaturesTests
         }, midCancel.Token);
         Assert.Equal(130, midCancelledExit);
 
-        var gracefulStopExit = await ConsoleHost.RunAsync(workspace.Root, (services, ct) =>
+        var gracefulStopExit = await Application.Configure().RunConsoleHostAsync(workspace.Root, (services, ct) =>
         {
             services.GetRequiredService<Microsoft.Extensions.Hosting.IHostApplicationLifetime>().StopApplication();
             ct.ThrowIfCancellationRequested();
@@ -244,14 +245,14 @@ public sealed class ConsoleRuntimeFeaturesTests
         Assert.False(ConsoleKernel.TryHandleCancelKeyPress(cancelSource, ref interrupted));
 
         // ConsoleKernel forwards input and cancellation token.
-        var kernel = new ConsoleKernel(workspace.Root, source: false);
+        var kernel = Application.Configure().CreateConsole(workspace.Root, source: false);
         using var kernelOut = new StringWriter(CultureInfo.InvariantCulture);
         using var kernelErr = new StringWriter(CultureInfo.InvariantCulture);
         Assert.Equal(0, await kernel.RunAsync(["list"], kernelOut, kernelErr, TextReader.Null, token));
         Assert.Empty(kernelErr.ToString());
 
         // HTTP Application registers ConsoleServiceProvider / ICommandDispatcher.
-        await using var app = Application.Create(["--environment", "Testing"], workspace.Root);
+        await using var app = Application.Configure().CreateWeb(["--environment", "Testing"], root: workspace.Root);
         using var scope = app.Services.CreateScope();
         Assert.NotNull(scope.ServiceProvider.GetService<ICommandDispatcher>());
     }

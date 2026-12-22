@@ -1,0 +1,80 @@
+using Larasharp.Framework.Authentication;
+using Larasharp.Framework.Authorization;
+using Larasharp.Framework.Broadcasting;
+using Larasharp.Framework.Cache;
+using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Context;
+using Larasharp.Framework.Database;
+using Larasharp.Framework.Encryption;
+using Larasharp.Framework.Events;
+using Larasharp.Framework.Filesystem;
+using Larasharp.Framework.Foundation;
+using Larasharp.Framework.Foundation.Contracts;
+using Larasharp.Framework.Hashing;
+using Larasharp.Framework.Logging;
+using Larasharp.Framework.Mail;
+using Larasharp.Framework.Notifications;
+using Larasharp.Framework.Process;
+using Larasharp.Framework.Queue;
+using Larasharp.Framework.Redis;
+using Larasharp.Framework.Scheduling;
+using Larasharp.Framework.Telemetry;
+
+namespace Larasharp.Framework.Bootstrap;
+
+/// <summary>Registers all built-in Larasharp service providers and application providers in deterministic order.</summary>
+public static class FrameworkProviders
+{
+    public static void Register(
+        IServiceCollection services,
+        ApplicationOptions? options,
+        ApplicationDefinition definition,
+        IEnumerable<IServiceProviderModule> additional)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(definition);
+        ArgumentNullException.ThrowIfNull(additional);
+        var registry = new ProviderRegistry();
+        registry.Register(services, new FoundationServiceProvider());
+        if (options is not null)
+        {
+            services.AddSingleton(JobDiscovery.Discover(definition.ApplicationAssembly));
+            services.AddScoped<ApplicationServices>();
+            services.AddSingleton<Func<IServiceProvider, Func<Task>, Task>>(BindAsync);
+            registry.Register(services, new ConfigurationServiceProvider(options),
+                new ContextServiceProvider(),
+                new EncryptionServiceProvider(),
+                new DatabaseServiceProvider(options), new RedisServiceProvider(options),
+                new BootstrapServiceProvider(options, definition.RegisterConsoleRoutes),
+                new TelemetryServiceProvider(), new LoggingServiceProvider(),
+                new CacheServiceProvider(), new FilesystemServiceProvider(),
+                new QueueServiceProvider(), new EventServiceProvider(),
+                new BroadcastingServiceProvider(definition.RegisterBroadcastChannels),
+                new MailServiceProvider(),
+                new NotificationServiceProvider(), new SchedulingServiceProvider(),
+                new AuthenticationServiceProvider(), new AuthorizationServiceProvider(), new HashingServiceProvider(),
+                new ProcessServiceProvider());
+        }
+        registry.Register(services, additional);
+        var registered = new HashSet<Type>();
+        if (definition.ProvidersFactory is not null)
+        {
+            var explicitProviders = definition.ProvidersFactory().ToArray();
+            foreach (var provider in explicitProviders)
+                registered.Add(provider.GetType());
+            registry.Register(services, explicitProviders);
+        }
+        if (definition.ApplicationAssembly != typeof(FrameworkProviders).Assembly)
+        {
+            var discovered = Discovery.Create<IServiceProviderModule>(definition.ApplicationAssembly)
+                .Where(provider => registered.Add(provider.GetType()))
+                .ToArray();
+            registry.Register(services, discovered.Where(provider => provider is not IModule));
+            registry.Register(services, discovered.OfType<IModule>());
+        }
+        registry.Attach(services);
+    }
+
+    public static Task BindAsync(IServiceProvider provider, Func<Task> action) =>
+        ServiceScope.RunAsync(provider.GetRequiredService<ApplicationServices>(), action);
+}

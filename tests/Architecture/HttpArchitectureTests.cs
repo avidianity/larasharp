@@ -11,7 +11,7 @@ public sealed class HttpArchitectureTests
     [Fact]
     public async Task EveryApplicationRouteBelongsToAController()
     {
-        await using var app = Application.Create([]);
+        await using var app = Application.Configure().CreateWeb([]);
         var routes = ((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints);
         foreach (var route in routes)
         {

@@ -1,0 +1,10 @@
+namespace Larasharp.App.Http.Middleware;
+
+internal sealed class {{name}}Middleware(RequestDelegate next)
+{
+    public Task InvokeAsync(HttpContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        return next(context);
+    }
+}

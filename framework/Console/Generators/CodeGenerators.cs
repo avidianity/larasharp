@@ -14,8 +14,14 @@ internal static class CodeGenerators
     [
         new StubGenerator("make:provider {name}", ("Provider", "app/Providers/{{name}}ServiceProvider.cs")),
         new StubGenerator("make:command {name}", ("Command", "app/Console/Commands/{{name}}Command.cs")),
+        new StubGenerator("make:middleware {name}", ("Middleware", "app/Http/Middleware/{{name}}Middleware.cs")),
+        new StubGenerator("make:seeder {name}", ("Seeder", "database/seeders/{{name}}Seeder.cs")),
+        new TestGenerator(),
         ModuleProvider,
         new StubGenerator("make:job {module} {name}", ("Job", Module + "Jobs/{{name}}Job.cs")),
+        new StubGenerator("make:mail {module} {name}", ("Mail", Module + "Mail/{{name}}Mail.cs")),
+        new StubGenerator("make:notification {module} {name}", ("Notification", Module + "Notifications/{{name}}Notification.cs")),
+        new StubGenerator("make:policy {module} {name}", ("Policy", Module + "Policies/{{name}}Policy.cs")),
         new StubGenerator("make:event {module} {name}", ("Event", Module + "Events/{{name}}.cs")),
         new StubGenerator("make:listener {module} {name} {event}", ("Listener", Module + "Listeners/{{name}}.cs")),
         new StubGenerator("make:channel {module} {name}", ("Channel", Module + "Channels/{{name}}Channel.cs")),
@@ -32,7 +38,10 @@ internal static class CodeGenerators
         foreach (var generator in Generators)
         {
             var (name, parts) = SignatureTokenizer.Tokenize(generator.Signature);
-            var parameterNames = parts.Select(part => Parameter.Read(part).Name).ToArray();
+            var parameterNames = parts
+                .Where(part => !part.StartsWith("{--", StringComparison.Ordinal))
+                .Select(part => Parameter.Read(part).Name)
+                .ToArray();
             line.Register(generator.Signature, CommandRegistry.Message(name), (args, output) =>
             {
                 foreach (var parameterName in parameterNames)
@@ -41,9 +50,12 @@ internal static class CodeGenerators
                         Validate(value);
                 }
                 var (appNamespace, testNamespace) = ProjectRoot.Namespaces(root);
-                var files = generator is StubGenerator stub
-                    ? stub.Render(args, appNamespace, testNamespace).ToList()
-                    : generator.Render(args).ToList();
+                var files = generator switch
+                {
+                    StubGenerator stub => stub.Render(args, appNamespace, testNamespace).ToList(),
+                    TestGenerator => TestGenerator.Render(args, appNamespace, testNamespace).ToList(),
+                    _ => generator.Render(args).ToList(),
+                };
                 if (generator != ModuleProvider && args.Get("module") is not null)
                 {
                     var provider = ModuleProvider.Render(args, appNamespace, testNamespace).Single();

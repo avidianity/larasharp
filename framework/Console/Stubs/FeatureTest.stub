@@ -1,0 +1,17 @@
+using Larasharp.Framework.Testing;
+using Larasharp.Tests.Support.Http;
+using Xunit;
+
+namespace Larasharp.Tests.Feature;
+
+public sealed class {{name}}Tests
+{
+    [Fact]
+    public async Task ExampleFeatureTest()
+    {
+        await using var app = TestApi.Create();
+        var client = await app.StartTestClientAsync(TestApi.Cancellation);
+        (await client.GetJsonAsync("/missing", TestApi.Cancellation))
+            .AssertNotFound();
+    }
+}

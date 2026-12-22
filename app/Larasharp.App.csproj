@@ -7,6 +7,7 @@
     <Compile Include="../bootstrap/**/*.cs" Link="Bootstrap/%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="../config/**/*.cs" Link="Config/%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="../routes/**/*.cs" Link="Routes/%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="../database/seeders/**/*.cs" Link="Database/Seeders/%(RecursiveDir)%(Filename)%(Extension)" />
     <InternalsVisibleTo Include="Larasharp.Tests.Support" />
     <InternalsVisibleTo Include="Larasharp.Tests.Architecture" />
     <InternalsVisibleTo Include="Larasharp.Tests.Unit" />
@@ -16,6 +17,6 @@
     <Content Include="../.env.example" Link=".env.example" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../contract/*.json" Link="contract/%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../lang/en/*.*" Link="lang/en/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="../database/**/*.sql" Link="database/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../database/migrations/**/*.sql" Link="database/migrations/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

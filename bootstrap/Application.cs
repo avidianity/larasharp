@@ -1,76 +1,43 @@
-using Larasharp.Framework.Http.Bootstrap;
 using Larasharp.App.Config;
 using Larasharp.App.Routes;
-using Larasharp.Framework.Configuration;
-using Larasharp.Framework.Console;
-using Larasharp.Framework.Foundation;
-using Larasharp.Framework.Http;
-using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Bootstrap;
-using Larasharp.Framework.Logging;
-using Larasharp.Framework.OpenApi;
-using Larasharp.Framework.Validation;
+using Larasharp.Framework.Foundation;
 
 namespace Larasharp.App.Bootstrap;
 
 internal static class Application
 {
-    public static WebApplication CreateContract() => Build([], new ApplicationBuilderOptions(), null, includeDocument: true);
+    private static readonly ApplicationDefinition Instance = Build();
 
-    public static WebApplication Create(string[] args) => Create(args, new ApplicationBuilderOptions());
+    internal static ApplicationDefinition Configure() => Instance;
 
-    public static WebApplication Create(string[] args, ApplicationBuilderOptions setup) =>
-        Build(args, setup, null, includeDocument: true);
+    private static ApplicationDefinition Build() =>
+        ApplicationDefinition.Create(typeof(Application).Assembly)
+            .WithProviders(Providers.All)
+            .WithConfig(config =>
+            {
+                AppConfig.Configure(config);
+                AuthConfig.Configure(config);
+                CacheConfig.Configure(config);
+                DatabaseConfig.Configure(config);
+                FilesystemsConfig.Configure(config);
+                LoggingConfig.Configure(config);
+                MailConfig.Configure(config);
+                QueueConfig.Configure(config);
+                ServicesConfig.Configure(config);
+            })
+            .WithHttp(AppConfig.ConfigureHttp)
+            .WithOpenApi(OpenApiConfig.Document)
+            .WithRouting(
+                api: ApiRoutes.Map,
+                console: ConsoleRoutes.Register,
+                channels: Channels.Register)
+            .WithMiddleware(ConfigureMiddleware)
+            .WithExceptions(ConfigureExceptions);
 
-    public static WebApplication Create(string[] args, string root) =>
-        Create(args, new ApplicationBuilderOptions { Middleware = Middleware.Register }, root);
+    internal static void ConfigureMiddleware(IApplicationBuilder pipeline) =>
+        ArgumentNullException.ThrowIfNull(pipeline);
 
-    public static WebApplication Create(string[] args, ApplicationBuilderOptions setup, string root) =>
-        Build(args, setup, root, includeDocument: (setup.OpenApi ?? OpenApiConfig.Document).RegisterInHttpHost);
-
-    private static WebApplication Build(string[] args, ApplicationBuilderOptions setup, string? root, bool includeDocument)
-    {
-        ArgumentNullException.ThrowIfNull(setup);
-        var configuration = root is null ? null : EnvironmentFile.Load(root);
-        var assembly = typeof(Application).Assembly;
-        var builder = WebApplication.CreateBuilder(new WebApplicationOptions
-        {
-            Args = args,
-            ContentRootPath = root,
-            ApplicationName = assembly.GetName().Name,
-            EnvironmentName = configuration?.App.Environment,
-        });
-        var services = builder.Services;
-        var document = setup.OpenApi ?? OpenApiConfig.Document;
-        List<IServiceProviderModule> providers =
-        [
-            new ValidationServiceProvider(assembly),
-            new HttpServiceProvider(setup.Options),
-            new ConsoleServiceProvider(assembly),
-        ];
-        if (includeDocument)
-            providers.Add(new OpenApiServiceProvider(document));
-        Providers.Register(services, configuration, providers);
-        services.AddSingleton<Action<ExceptionConfiguration>>(Exceptions.Configure);
-        if (setup.Exceptions is not null)
-            services.AddSingleton(setup.Exceptions);
-        if (configuration is not null)
-            services.Configure<HttpOptions>(http => AppConfig.ConfigureHttp(http, configuration));
-        setup.Services?.Invoke(services);
-        HttpServiceProvider.RegisterPreflight(services);
-        var app = builder.Build();
-        return app.UseHttpFramework(ApiRoutes.Map, setup.Middleware,
-            root is null ? null : MapRuntime, root is null ? null : Providers.BindAsync);
-    }
-
-    private static void MapRuntime(WebApplication app)
-    {
-        app.Use(async (context, next) =>
-        {
-            await next(context).ConfigureAwait(false);
-            var log = context.RequestServices.GetRequiredService<Log>();
-            log.WithStatus(context.Response.StatusCode);
-            await log.WriteAsync(Severity.Info, "http.completed").ConfigureAwait(false);
-        });
-    }
+    internal static void ConfigureExceptions(ExceptionConfiguration exceptions) =>
+        ArgumentNullException.ThrowIfNull(exceptions);
 }

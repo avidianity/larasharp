@@ -4,6 +4,8 @@ Run `env:init` and replace the sample password before using PostgreSQL.
 Use mode `0600` on Unix or grant only the owning Windows account access.
 Keep the containing directory private.
 Load `ApplicationOptions.Load(path)` before starting the server.
+Customize domain settings in `config/*.cs` (`AppConfig`, `AuthConfig`, `CacheConfig`, `DatabaseConfig`, `FilesystemsConfig`, `LoggingConfig`, `MailConfig`, `OpenApiConfig`, `QueueConfig`, `ServicesConfig`) via `ApplicationDefinition.WithConfig(...)` in `bootstrap/Application.cs`.
+Run `config:publish` to publish optional config files (`broadcasting`, `encryption`, `hashing`, `telemetry`) and `lang:publish` to publish default English message files into `lang/en/`.
 The loader reads one file without exporting values or expanding process variables.
 Use `config.Display` for command output.
 Call `config.Database.Password.Reveal()` only when building the database connection.

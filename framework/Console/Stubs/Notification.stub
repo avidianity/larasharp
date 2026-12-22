@@ -1,0 +1,12 @@
+using Larasharp.Framework.Notifications;
+using Larasharp.Framework.Notifications.Messages;
+
+namespace Larasharp.App.Modules.{{module}}.Notifications;
+
+internal sealed class {{name}}Notification : Notification
+{
+    public override IReadOnlyList<string> Via(Recipient recipient) => [Mail];
+
+    public override MailMessage ToMail(Recipient recipient, NotificationFormat format) =>
+        new("{{name}}", "Hello from {{name}}Notification.");
+}

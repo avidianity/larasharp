@@ -1,4 +1,5 @@
 using Larasharp.App.Bootstrap;
+using Larasharp.Framework.Bootstrap;
 using Larasharp.Framework.Telemetry;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Logging;
@@ -258,7 +259,7 @@ public sealed class LoggingTests
         var token = TestContext.Current.CancellationToken;
         await File.AppendAllTextAsync(fixture.PathName, "\nLOG_CHANNEL=single\n", token);
         var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { ContentRootPath = fixture.Root });
-        Providers.Register(builder.Services, ApplicationOptions.Load(fixture.PathName), []);
+        FrameworkProviders.Register(builder.Services, ApplicationOptions.Load(fixture.PathName), Application.Configure(), []);
         using var host = builder.Build();
         using var scope = host.Services.CreateScope();
         var log = scope.ServiceProvider.GetRequiredService<Log>();

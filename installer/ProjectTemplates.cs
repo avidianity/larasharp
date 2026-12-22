@@ -52,12 +52,13 @@ internal static class ProjectTemplates
             <Compile Include="../bootstrap/**/*.cs" Link="Bootstrap/%(RecursiveDir)%(Filename)%(Extension)" />
             <Compile Include="../config/**/*.cs" Link="Config/%(RecursiveDir)%(Filename)%(Extension)" />
             <Compile Include="../routes/**/*.cs" Link="Routes/%(RecursiveDir)%(Filename)%(Extension)" />
+            <Compile Include="../database/seeders/**/*.cs" Link="Database/Seeders/%(RecursiveDir)%(Filename)%(Extension)" />
             <InternalsVisibleTo Include="{name}.Tests" />
             <PackageReference Include="Larasharp.Framework" />
             <Content Include="../.env.example" Link=".env.example" CopyToPublishDirectory="PreserveNewest" />
             <Content Include="../contract/*.json" Link="contract/%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
             <Content Include="../lang/en/*.*" Link="lang/en/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
-            <Content Include="../database/**/*.sql" Link="database/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+            <Content Include="../database/migrations/**/*.sql" Link="database/migrations/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
           </ItemGroup>
         </Project>
         """;
@@ -80,7 +81,7 @@ internal static class ProjectTemplates
             <Using Include="Microsoft.Extensions.DependencyInjection" />
             <Using Include="Microsoft.Extensions.Logging" />
             <Content Include="../contract/*.json" Link="contract/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
-            <Content Include="../database/**/*.sql" Link="database/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+            <Content Include="../database/migrations/**/*.sql" Link="database/migrations/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
           </ItemGroup>
         </Project>
         """;
@@ -114,7 +115,7 @@ internal static class ProjectTemplates
                         options.Middleware?.Invoke(app);
                     },
                 };
-                var app = Application.Create(["--environment", environment, "--Logging:Console:LogLevel:Default=None"], configured);
+                var app = Application.Configure().CreateWeb(["--environment", environment, "--Logging:Console:LogLevel:Default=None"], configured);
                 app.Urls.Add("http://127.0.0.1:0");
                 return app;
             }
@@ -136,7 +137,7 @@ internal static class ProjectTemplates
 
     public static string StarterTests(string name) =>
         $$"""
-        using {{name}}.App.Console;
+        using {{name}}.App.Bootstrap;
         using {{name}}.Tests.Support.Http;
         using Larasharp.Framework.Console;
         using Larasharp.Framework.Testing;
@@ -159,7 +160,7 @@ internal static class ProjectTemplates
             [Fact]
             public async Task ConsoleKernelListsBuiltInCommands()
             {
-                var kernel = new ConsoleKernel(AppContext.BaseDirectory);
+                var kernel = Application.Configure().CreateConsole(AppContext.BaseDirectory);
                 using var output = new StringWriter();
                 using var error = new StringWriter();
                 Assert.Equal(0, await kernel.RunAsync(["list"], output, error));
@@ -171,13 +172,26 @@ internal static class ProjectTemplates
             public async Task AboutCommandReportsApplicationName()
             {
                 var root = ProjectRoot.Find(AppContext.BaseDirectory);
-                var kernel = new ConsoleKernel(root);
+                var kernel = Application.Configure().CreateConsole(root);
                 using var output = new StringWriter();
                 using var error = new StringWriter();
                 Assert.Equal(0, await kernel.RunAsync(["about"], output, error));
                 Assert.Contains("{{name}}", output.ToString(), StringComparison.Ordinal);
                 Assert.Empty(error.ToString());
             }
+        }
+        """;
+
+    public static string ExampleUnitTests(string name) =>
+        $$"""
+        using Xunit;
+
+        namespace {{name}}.Tests.Unit;
+
+        public sealed class ExampleUnitTests
+        {
+            [Fact]
+            public void ExampleTestPasses() => Assert.True(true);
         }
         """;
 
@@ -197,9 +211,20 @@ internal static class ProjectTemplates
         bin/
         obj/
         .env
-        storage/
+        storage/app/*
+        !storage/app/.gitignore
+        storage/framework/*
+        !storage/framework/.gitignore
+        storage/logs/*
+        !storage/logs/.gitignore
         .vs/
         *.user
+        """;
+
+    public static string StorageGitIgnore() =>
+        """
+        *
+        !.gitignore
         """;
 
     public static string Readme(string name) =>

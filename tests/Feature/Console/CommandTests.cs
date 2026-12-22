@@ -1,4 +1,5 @@
-using Larasharp.App.Console.Commands;
+using Larasharp.App.Bootstrap;
+using Larasharp.Framework.Bootstrap.Console.Commands;
 using Larasharp.Framework.Console;
 using System.Globalization;
 using Xunit;
@@ -59,7 +60,7 @@ public sealed class CommandTests : IDisposable
     public async Task ShowsRuntimeSignaturesWithoutLoadingConfiguration(string command, string parameter)
     {
         var line = CommandRegistry.Create(root.FullName);
-        RuntimeCommands.Register(line, root.FullName);
+        RuntimeCommands.Register(line, Application.Configure(), root.FullName);
         Assert.Equal(0, await line.RunAsync(["help", command], output, error));
         Assert.Contains(parameter, output.ToString(), StringComparison.Ordinal);
         Assert.Empty(root.GetFileSystemInfos());
