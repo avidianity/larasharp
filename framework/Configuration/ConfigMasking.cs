@@ -5,7 +5,8 @@ internal static class ConfigMasking
     private static readonly string[] ExactSensitiveKeys =
     [
         "DB_PASSWORD", "REDIS_CONNECTION", "AZURE_STORAGE_CONNECTION", "FILESYSTEM_KEY",
-        "MAIL_PASSWORD", "SENDGRID_API_KEY", "LOG_SLACK_WEBHOOK_URL", "APP_KEY",
+        "MAIL_PASSWORD", "SENDGRID_API_KEY", "LOG_SLACK_WEBHOOK_URL", "APP_KEY", "APP_PREVIOUS_KEYS",
+        "app.previous_keys",
     ];
 
     private static readonly string[] SensitiveTokens =

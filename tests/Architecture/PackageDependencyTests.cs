@@ -2,6 +2,7 @@ using System.Reflection;
 using Larasharp.Framework.Broadcasting;
 using Larasharp.Framework.Cache;
 using Larasharp.Framework.Console;
+using Larasharp.Framework.Encryption;
 using Larasharp.Framework.Events;
 using Larasharp.Framework.Filesystem;
 using Larasharp.Framework.Http.Controllers;
@@ -27,6 +28,7 @@ public sealed class PackageDependencyTests
         AssertNoClosureReference(typeof(BroadcastManager).Assembly, "Npgsql", "StackExchange.Redis", "Azure.Storage.Blobs", "Larasharp.Database", "Larasharp.Redis", "OpenTelemetry");
         AssertNoClosureReference(typeof(Scheduler).Assembly, "Npgsql", "StackExchange.Redis", "Larasharp.Database", "Larasharp.Redis");
         AssertNoClosureReference(typeof(CommandRegistry).Assembly, "Npgsql", "StackExchange.Redis", "Larasharp.Database", "Larasharp.Redis");
+        AssertNoClosureReference(typeof(Encrypter).Assembly, "Npgsql", "StackExchange.Redis", "Azure.*", "OpenTelemetry", "Larasharp.Database", "Larasharp.Redis", "Larasharp.Http");
     }
 
     [Fact]
@@ -70,6 +72,16 @@ public sealed class PackageDependencyTests
         }
 
         foreach (var blocked in forbidden)
-            Assert.DoesNotContain(blocked, references);
+        {
+            if (blocked.EndsWith('*', StringComparison.Ordinal))
+            {
+                var prefix = blocked[..^1];
+                Assert.DoesNotContain(references, name => name.StartsWith(prefix, StringComparison.Ordinal));
+            }
+            else
+            {
+                Assert.DoesNotContain(blocked, references);
+            }
+        }
     }
 }

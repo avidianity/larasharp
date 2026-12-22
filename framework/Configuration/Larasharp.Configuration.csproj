@@ -11,6 +11,7 @@
     <PackageReference Include="dotenv.net" />
     <InternalsVisibleTo Include="Larasharp.Cache" />
     <InternalsVisibleTo Include="Larasharp.Database" />
+    <InternalsVisibleTo Include="Larasharp.Encryption" />
     <InternalsVisibleTo Include="Larasharp.Filesystem" />
     <InternalsVisibleTo Include="Larasharp.Http" />
     <InternalsVisibleTo Include="Larasharp.Logging" />

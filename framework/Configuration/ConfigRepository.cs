@@ -174,6 +174,9 @@ public sealed class ConfigRepository : IConfigRepository
         entries["app.fallback_locale"] = options.App.FallbackLocale;
         if (options.App.Url is not null)
             entries["app.url"] = options.App.Url.AbsoluteUri;
+        entries["app.cipher"] = options.Encryption.Cipher;
+        if (options.Encryption.Key is not null)
+            entries["app.key"] = options.Encryption.Key;
         entries["database.driver"] = options.Database.Driver;
         entries["database.host"] = options.Database.Host;
         entries["database.port"] = options.Database.Port;

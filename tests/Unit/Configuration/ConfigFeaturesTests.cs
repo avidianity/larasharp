@@ -70,7 +70,7 @@ public sealed class ConfigFeaturesTests
     {
         using var fixture = new Fixture();
         File.AppendAllText(fixture.PathName,
-            "\nCUSTOM_PORT=8080\nCUSTOM_RATE=0.75\nCUSTOM_FLAG=true\nCUSTOM_LIST=alpha, beta, gamma\nSTRIPE_SECRET=sk_live_123\nAPP_KEY=topsecret\n");
+            "\nCUSTOM_PORT=8080\nCUSTOM_RATE=0.75\nCUSTOM_FLAG=true\nCUSTOM_LIST=alpha, beta, gamma\nSTRIPE_SECRET=sk_live_123\nAPP_KEY=" + EnvEncryption.GenerateKey() + "\n");
         var options = ApplicationOptions.Load(fixture.PathName);
         var services = new ServiceCollection();
         new ConfigurationServiceProvider(options).Register(services);

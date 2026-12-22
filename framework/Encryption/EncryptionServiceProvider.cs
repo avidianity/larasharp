@@ -1,0 +1,57 @@
+using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Encryption.Contracts;
+using Larasharp.Framework.Foundation.Contracts;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using System.Security.Cryptography;
+
+namespace Larasharp.Framework.Encryption;
+
+/// <summary>Registers the application <see cref="IEncrypter"/> with support for rotated keys and local development fallback.</summary>
+public sealed class EncryptionServiceProvider : IServiceProviderModule
+{
+    public void Register(IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.TryAddSingleton<IEncrypter>(CreateEncrypter);
+    }
+
+    private static Encrypter CreateEncrypter(IServiceProvider provider)
+    {
+        var options = provider.GetRequiredService<ApplicationOptions>();
+        var encryption = options.Encryption;
+        var primaryKey = ResolvePrimaryKey(options, encryption);
+        var previousKeys = ParsePreviousKeys(encryption);
+        try
+        {
+            return new Encrypter(primaryKey, encryption.Cipher, previousKeys);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(primaryKey);
+            foreach (var previous in previousKeys)
+                CryptographicOperations.ZeroMemory(previous);
+        }
+    }
+
+    private static byte[] ResolvePrimaryKey(ApplicationOptions options, EncryptionOptions encryption)
+    {
+        if (encryption.Key is not null)
+            return Encrypter.ParseKey(encryption.Key.Reveal());
+
+        if (options.App.IsLocal || options.App.IsTesting)
+            return Encrypter.GenerateKey(encryption.Cipher);
+
+        throw new MissingAppKeyException("No application encryption key has been specified. Run 'key:generate' or set APP_KEY.");
+    }
+
+    private static byte[][] ParsePreviousKeys(EncryptionOptions encryption)
+    {
+        if (encryption.PreviousKeys.Count == 0)
+            return [];
+
+        var parsed = new byte[encryption.PreviousKeys.Count][];
+        for (var i = 0; i < encryption.PreviousKeys.Count; i++)
+            parsed[i] = Encrypter.ParseKey(encryption.PreviousKeys[i].Reveal());
+        return parsed;
+    }
+}

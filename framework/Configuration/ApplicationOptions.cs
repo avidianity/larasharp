@@ -13,6 +13,7 @@ public sealed class ApplicationOptions
     {
         FileName = fileName;
         App = values.ReadApp();
+        Encryption = values.ReadEncryption();
         Database = values.ReadDatabase();
         DatabaseConfigured = Database.Password.Reveal() is not ("" or "change-me");
         Queue = new(values.Get("QUEUE_CONNECTION"));
@@ -64,6 +65,7 @@ public sealed class ApplicationOptions
     public Uri FileOrigin { get; }
     public Secret FileKey { get; }
     public AppOptions App { get; }
+    public EncryptionOptions Encryption { get; }
     public DatabaseOptions Database { get; }
     public QueueOptions Queue { get; }
     public CacheOptions Cache { get; }

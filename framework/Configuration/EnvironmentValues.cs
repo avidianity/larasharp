@@ -92,6 +92,8 @@ internal sealed class EnvironmentValues(IDictionary<string, string> data)
 
     internal BroadcastOptions ReadBroadcast() => BroadcastEnvironmentReader.Read(this);
 
+    internal EncryptionOptions ReadEncryption() => EncryptionEnvironmentReader.Read(this);
+
     internal string NotificationTransport(string mailer) => Has("NOTIFICATION_TRANSPORT")
         ? Get("NOTIFICATION_TRANSPORT") : mailer == "array" ? "array" : "log";
 

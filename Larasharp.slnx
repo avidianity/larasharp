@@ -11,6 +11,7 @@
   <Project Path="framework/Console/Larasharp.Console.csproj" />
   <Project Path="framework/Database/Larasharp.Database.csproj" />
   <Project Path="framework/Database.Generators/Larasharp.Database.Generators.csproj" />
+  <Project Path="framework/Encryption/Larasharp.Encryption.csproj" />
   <Project Path="framework/Events/Larasharp.Events.csproj" />
   <Project Path="framework/Filesystem/Larasharp.Filesystem.csproj" />
   <Project Path="framework/Filesystem.Azure/Larasharp.Filesystem.Azure.csproj" />

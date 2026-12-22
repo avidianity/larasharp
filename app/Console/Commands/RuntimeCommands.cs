@@ -54,7 +54,7 @@ internal static class RuntimeCommands
     private static RuntimeCommand[] BuiltIns(string root) =>
     [
         new AboutCommand(root), new ConfigShowCommand(root), new EnvInitCommand(root),
-        new EnvEncryptCommand(root), new EnvDecryptCommand(root), new DownCommand(root), new UpCommand(root),
+        new KeyGenerateCommand(root), new EnvEncryptCommand(root), new EnvDecryptCommand(root), new DownCommand(root), new UpCommand(root),
         new MakeMigrationCommand(root), new MigrateCommand(root), new MigrateStatusCommand(root),
         new MigrateRollbackCommand(root), new MigrateResetCommand(root), new MigrateRefreshCommand(root),
         new MigrateFreshCommand(root), new DbWipeCommand(root), new SeedCommand(root),
