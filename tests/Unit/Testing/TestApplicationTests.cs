@@ -1,0 +1,444 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Net;
+using System.Reflection;
+using System.Security.Claims;
+using System.Text;
+using Larasharp.Framework.Broadcasting.Contracts;
+using Larasharp.Framework.Cache;
+using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Configuration.Contracts;
+using Larasharp.Framework.Context;
+using Larasharp.Framework.Context.Contracts;
+using Larasharp.Framework.Events.Contracts;
+using Larasharp.Framework.Filesystem;
+using Larasharp.Framework.Http.Contracts;
+using Larasharp.Framework.Mail;
+using Larasharp.Framework.Mail.Contracts;
+using Larasharp.Framework.Notifications;
+using Larasharp.Framework.Notifications.Contracts;
+using Larasharp.Framework.Process.Contracts;
+using Larasharp.Framework.Queue;
+using Larasharp.Framework.Testing;
+using Larasharp.Tests.Support.Queue;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
+using Xunit;
+using FrameworkController = Larasharp.Framework.Http.Controllers.Controller;
+
+namespace Larasharp.Tests.Unit.Testing;
+
+public sealed class TestApplicationTests
+{
+    private static readonly string[] TagsAB = ["a", "b"];
+    private static readonly string[] TagsA = ["a"];
+    private static readonly string[] TagsAC = ["a", "c"];
+    private static readonly string[] FlagsXY = ["x", "y"];
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task DiApplicationSupportsClockEnvServicesAndCleansUpTempDir()
+    {
+        var frozenAt = new DateTimeOffset(2026, 6, 15, 10, 30, 0, TimeSpan.Zero);
+        string rootPath;
+
+        await using (var app = TestApplication.Create()
+            .WithEnv("APP_NAME", "Acme \"Billing\" #1")
+            .WithEnv("APP_DEBUG", "true")
+            .WithEnv("EMPTY_SETTING", "")
+            .Freeze(frozenAt)
+            .Travel(TimeSpan.FromMinutes(15))
+            .ConfigureServices(services => services.AddSingleton(new SampleDependency("wired")))
+            .Build())
+        {
+            rootPath = app.RootPath;
+            Assert.True(Directory.Exists(rootPath));
+            Assert.True(app.Clock.IsFrozen);
+            Assert.Equal(frozenAt.AddMinutes(15), app.Clock.Now());
+            Assert.Equal(frozenAt.AddMinutes(15), app.Services.GetRequiredService<TimeProvider>().GetUtcNow());
+
+            var hostEnv = app.Services.GetRequiredService<IHostEnvironment>();
+            Assert.Equal("Testing", hostEnv.EnvironmentName);
+            Assert.Equal("Acme \"Billing\" #1", hostEnv.ApplicationName);
+            Assert.Equal(rootPath, hostEnv.ContentRootPath);
+            Assert.NotNull(hostEnv.ContentRootFileProvider);
+
+            app.Travel(TimeSpan.FromMinutes(5));
+            Assert.Equal(frozenAt.AddMinutes(20), app.Clock.Now());
+            app.Freeze(frozenAt);
+            Assert.Equal(frozenAt, app.Clock.Now());
+
+            var options = app.Services.GetRequiredService<ApplicationOptions>();
+            Assert.Equal("Acme \"Billing\" #1", options.App.Name);
+            Assert.True(options.App.Debug);
+            Assert.Equal("Acme \"Billing\" #1", app.Services.GetRequiredService<IConfigRepository>().Get("app.name"));
+            Assert.Equal("Acme \"Billing\" #1", app.Services.GetRequiredService<IConfiguration>()["APP_NAME"]);
+            Assert.Equal("wired", app.Services.GetRequiredService<SampleDependency>().Label);
+
+            AssertDisabledAccessorsThrow(app);
+            await app.DisposeAsync();
+        }
+
+        Assert.False(Directory.Exists(rootPath));
+    }
+
+    [Fact]
+    public void SyncDisposeCleansUpDirectoryAndIsIdempotent()
+    {
+        var app = TestApplication.Create().Build();
+        var rootPath = app.RootPath;
+        Assert.True(Directory.Exists(rootPath));
+
+        app.Dispose();
+        app.Dispose();
+
+        Assert.False(Directory.Exists(rootPath));
+    }
+
+    [Fact]
+    public async Task AllFakesWireIntoDiAndExposeTypedProperties()
+    {
+        var registry = new JobRegistry();
+        registry.Add(typeof(RecordJob));
+
+        await using var app = TestApplication.Create()
+            .FakeQueue(registry)
+            .FakeMail()
+            .FakeNotifications()
+            .FakeEvents()
+            .FakeBroadcast()
+            .FakeCache()
+            .FakeStorage()
+            .FakeHttp(http => http.PreventStrayRequests().RespondJson(new { ok = true }))
+            .FakeProcess(process => process.Fake("echo*", ProcessFake.Result("hello\n")))
+            .Build();
+
+        using var scope = app.Services.CreateScope();
+        var services = scope.ServiceProvider;
+
+        await services.GetRequiredService<QueueManager>().DispatchAsync(new RecordJob { Name = "j1" }, new DispatchOptions(), Token);
+        app.Queue.AssertPushed<RecordJob>(job => job.Name == "j1");
+
+        await services.GetRequiredService<IMailManager>().SendAsync(new Email("a@example.test", "Hi", "Body"), Token);
+        app.Mail.AssertSentTo("a@example.test");
+
+        var recipient = new Recipient("user-1") { Email = "u@example.test" };
+        var delivery = new Delivery("sample.notice", Notification.Mail, recipient, "u@example.test", "Sub", "Body");
+        await services.GetRequiredService<INotificationTransport>().SendAsync(delivery, Token);
+        app.Notifications.AssertCount(1);
+
+        await services.GetRequiredService<IEventDispatcher>().DispatchAsync(new SampleEvent("e1"), Token);
+        app.Events.AssertDispatched<SampleEvent>(ev => ev.Id == "e1");
+
+        await services.GetRequiredService<IBroadcaster>().BroadcastAsync(
+            ["orders"], "order.created", new Dictionary<string, object?> { ["id"] = 7 }, cancellationToken: Token);
+        Assert.Single(app.Broadcast.Recorded);
+
+        await services.GetRequiredService<CacheStore>().PutAsync("k1", "v1", TimeSpan.FromMinutes(1));
+        app.Cache.AssertPut("k1", "v1");
+
+        using (var stream = new MemoryStream(Encoding.UTF8.GetBytes("stored")))
+            await services.GetRequiredService<StorageDisk>().PutAsync("notes/a.txt", stream, Visibility.Private, Token);
+        await app.Storage.AssertExistsAsync("notes/a.txt", "stored", Token);
+
+        var httpResponse = await services.GetRequiredService<IHttpClient>().GetAsync("https://api.example.test/status", Token);
+        Assert.True(httpResponse.Ok);
+        app.Http.AssertSentCount(1);
+
+        var processResult = await services.GetRequiredService<IProcessFactory>().RunAsync("echo hi", cancellationToken: Token);
+        Assert.Equal("hello\n", processResult.Output);
+        app.Process.AssertRan("echo*");
+
+        app.Context.Add("tenant", "acme").AddHidden("token", "secret-val");
+        app.Context.AssertHas("tenant", "acme").AssertHasHidden("token", "secret-val");
+
+        await using var defaultFakes = TestApplication.Create().FakeHttp().FakeProcess().Build();
+        var okRes = await defaultFakes.Services.GetRequiredService<IHttpClient>().GetAsync("https://default.example.test/ok", Token);
+        Assert.True(okRes.Ok);
+        var defaultProc = await defaultFakes.Services.GetRequiredService<IProcessFactory>().RunAsync("echo default", cancellationToken: Token);
+        Assert.Equal(0, defaultProc.ExitCode);
+    }
+
+    [Fact]
+    public async Task HttpApplicationRunsControllersRoutesMiddlewareAuthAndCleanup()
+    {
+        string rootPath;
+        var app = await TestApplication.Create()
+            .AddControllers(typeof(SampleTestController))
+            .AddControllers(typeof(TestApplication).Assembly)
+            .ConfigureHttp(http => http.BuildVersion = "test-1.0")
+            .ConfigureMiddleware(pipeline => pipeline.Use(async (context, next) =>
+            {
+                context.Response.Headers["X-Test-Middleware"] = "active";
+                await next(context).ConfigureAwait(false);
+            }))
+            .MapRoutes(routes => routes.MapGet("/v1/ping", () => Results.Ok(new { pong = true })))
+            .FakeHttp(http => http.RespondJson(new { upstream = "ok" }))
+            .BuildHttpAsync(Token);
+        await using (app.ConfigureAwait(true))
+        {
+            rootPath = app.RootPath;
+            Assert.True(Directory.Exists(rootPath));
+
+            var controllerRes = await app.Client
+                .ActingAs("alice", roles: ["admin"])
+                .GetJsonAsync("/v1/sample/me", Token);
+            controllerRes
+                .AssertOk()
+                .AssertHeader("X-Test-Middleware", "active")
+                .AssertJsonPath("user", "alice")
+                .AssertJsonPath("upstream", "ok");
+
+            var guestClient = app.CreateClient();
+            Assert.NotSame(app.Client, guestClient);
+            var routeRes = await guestClient.GetJsonAsync("/v1/ping", Token);
+            routeRes.AssertOk().AssertJsonPath("pong", true);
+            app.Http.AssertSentCount(1);
+        }
+
+        Assert.False(Directory.Exists(rootPath));
+    }
+
+    [Fact]
+    public async Task HttpApplicationSupportsSyncDisposeAndCleansUpOnBuildFailure()
+    {
+        var app = await TestApplication.Create()
+            .MapRoutes(routes => routes.MapGet("/healthz", () => Results.Ok(new { ok = true })))
+            .BuildHttpAsync(Token);
+        var rootPath = app.RootPath;
+        (await app.Client.GetJsonAsync("/healthz", Token)).AssertOk();
+        DisposeSync(app);
+        Assert.False(Directory.Exists(rootPath));
+
+        var controllerOnly = await TestApplication.Create()
+            .AddControllers(typeof(SampleTestController))
+            .FakeHttp(http => http.RespondJson(new { upstream = "direct" }))
+            .BuildHttpAsync(Token);
+        await using (controllerOnly.ConfigureAwait(true))
+        {
+            (await controllerOnly.Client.GetJsonAsync("/v1/sample/me", Token))
+                .AssertOk()
+                .AssertJsonPath("user", "guest")
+                .AssertJsonPath("upstream", "direct");
+        }
+
+        Assert.Throws<InvalidDataException>(() => TestApplication.Create().WithEnv("APP_ENV", "invalid").Build());
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            TestApplication.Create().WithEnv("APP_ENV", "invalid").BuildHttpAsync(Token));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            TestApplication.Create().ConfigureHttp(http => http.MaxRequestBodyBytes = 0).BuildHttpAsync(Token));
+    }
+
+    [Fact]
+    public void BuilderGuardsInvalidArguments()
+    {
+        var builder = TestApplication.Create();
+        Assert.Throws<ArgumentException>(() => builder.WithEnv(" ", "v"));
+        Assert.Throws<ArgumentNullException>(() => builder.WithEnv("KEY", null!));
+        Assert.Throws<ArgumentException>(() => builder.WithEnv("BAD=KEY", "v"));
+        Assert.Throws<ArgumentException>(() => builder.WithEnv("BAD\nKEY", "v"));
+        Assert.Throws<ArgumentException>(() => builder.WithEnv("KEY", "line1\nline2"));
+        Assert.Throws<ArgumentNullException>(() => builder.ConfigureServices(null!));
+        Assert.Throws<ArgumentNullException>(() => builder.ConfigureHttp(null!));
+        Assert.Throws<ArgumentNullException>(() => builder.ConfigureMiddleware(null!));
+        Assert.Throws<ArgumentNullException>(() => builder.MapRoutes(null!));
+        Assert.Throws<ArgumentNullException>(() => builder.AddControllers((Type[])null!));
+        Assert.Throws<ArgumentException>(() => builder.AddControllers(new Type[] { null! }));
+        Assert.Throws<ArgumentNullException>(() => builder.AddControllers((Assembly[])null!));
+        Assert.Throws<ArgumentException>(() => builder.AddControllers(new Assembly[] { null! }));
+        Assert.Throws<ArgumentNullException>(() => builder.FakeEvents(null!));
+    }
+
+    [Fact]
+    public async Task FakeHttpClientPreventsAllowsStrayRequestsAndAssertsOrder()
+    {
+        using var http = new FakeHttpClient();
+        using var stubbed = new HttpResponseMessage(HttpStatusCode.Accepted);
+        http
+            .PreventStrayRequests()
+            .AllowStrayRequests("https://allowed.example.test/*")
+            .Respond("https://stubbed.example.test/*", stubbed);
+
+        var strayError = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            http.GetAsync("https://blocked.example.test/items", Token));
+        Assert.Contains("GET", strayError.Message, StringComparison.Ordinal);
+        Assert.Contains("https://blocked.example.test/items", strayError.Message, StringComparison.Ordinal);
+        http.AssertNothingSent();
+
+        var allowed = await http.GetAsync("https://allowed.example.test/health", Token);
+        Assert.Equal(HttpStatusCode.OK, allowed.StatusCode);
+
+        var matched = await http.PostAsync("https://stubbed.example.test/orders", new { id = 1 }, Token);
+        Assert.Equal(HttpStatusCode.Accepted, matched.StatusCode);
+
+        http.AssertSentInOrder(
+            req => req.Method == HttpMethod.Get && req.Uri?.AbsolutePath == "/health",
+            req => req.Method == HttpMethod.Post && req.Uri?.AbsolutePath == "/orders");
+
+        var countError = Assert.Throws<InvalidOperationException>(() =>
+            http.AssertSentInOrder(req => req.Method == HttpMethod.Get));
+        Assert.Contains("Expected 1 HTTP request(s) in order, found 2.", countError.Message, StringComparison.Ordinal);
+
+        var orderError = Assert.Throws<InvalidOperationException>(() =>
+            http.AssertSentInOrder(
+                req => req.Method == HttpMethod.Post,
+                req => req.Method == HttpMethod.Get));
+        Assert.Contains("index 0", orderError.Message, StringComparison.Ordinal);
+        Assert.Contains("GET https://allowed.example.test/health", orderError.Message, StringComparison.Ordinal);
+
+        http.AllowStrayRequests();
+        var nowAllowed = await http.GetAsync("https://previously-blocked.example.test/ok", Token);
+        Assert.Equal(HttpStatusCode.OK, nowAllowed.StatusCode);
+
+        http.PreventStrayRequests(true).PreventStrayRequests(false);
+        var stillAllowed = await http.GetAsync("https://still-allowed.example.test/ok", Token);
+        Assert.Equal(HttpStatusCode.OK, stillAllowed.StatusCode);
+
+        Assert.Throws<ArgumentNullException>(() => http.AllowStrayRequests(null!));
+        Assert.Throws<ArgumentException>(() => http.AllowStrayRequests(" "));
+        Assert.Throws<ArgumentNullException>(() => http.AssertSentInOrder(null!));
+        Assert.Throws<ArgumentException>(() => http.AssertSentInOrder([null!]));
+    }
+
+    [Fact]
+    public void ContextAssertionsValidateVisibleHiddenEmptyExactAndRedactSecrets()
+    {
+        var context = new ContextRepository();
+        context.AssertEmpty();
+        context.AssertExact(new Dictionary<string, object?>());
+
+        context
+            .Add("tenant", "acme")
+            .Add("count", 3)
+            .Add("nullable", null)
+            .Push("tags", "a", "b")
+            .AddHidden("api_key", "super-secret-value")
+            .AddHidden("flags", FlagsXY);
+
+        context
+            .AssertHas("tenant")
+            .AssertHas("tenant", "acme")
+            .AssertHas("count", 3)
+            .AssertHas("nullable", null)
+            .AssertHas("tags", TagsAB)
+            .AssertMissing("absent")
+            .AssertHasHidden("api_key")
+            .AssertHasHidden("api_key", "super-secret-value")
+            .AssertHasHidden("flags", FlagsXY)
+            .AssertMissingHidden("absent_hidden")
+            .AssertExact(new Dictionary<string, object?>
+            {
+                ["tenant"] = "acme",
+                ["count"] = 3,
+                ["nullable"] = null,
+                ["tags"] = TagsAB,
+            });
+
+        var missingVisible = Assert.Throws<TestAssertionException>(() => context.AssertHas("nope"));
+        Assert.Contains("Actual keys:", missingVisible.Message, StringComparison.Ordinal);
+        Assert.Contains("tenant", missingVisible.Message, StringComparison.Ordinal);
+
+        var wrongValue = Assert.Throws<TestAssertionException>(() => context.AssertHas("tenant", "other"));
+        Assert.Contains("'other'", wrongValue.Message, StringComparison.Ordinal);
+        Assert.Contains("'acme'", wrongValue.Message, StringComparison.Ordinal);
+
+        Assert.Throws<TestAssertionException>(() => context.AssertHas("nullable", "not-null"));
+        Assert.Throws<TestAssertionException>(() => context.AssertHas("tags", TagsA));
+        Assert.Throws<TestAssertionException>(() => context.AssertHas("tags", TagsAC));
+        Assert.Throws<TestAssertionException>(() => context.AssertHas("tenant", 42));
+
+        var unexpectedVisible = Assert.Throws<TestAssertionException>(() => context.AssertMissing("tenant"));
+        Assert.Contains("'acme'", unexpectedVisible.Message, StringComparison.Ordinal);
+
+        var missingHidden = Assert.Throws<TestAssertionException>(() => context.AssertHasHidden("missing_secret"));
+        Assert.Contains("api_key", missingHidden.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("super-secret-value", missingHidden.Message, StringComparison.Ordinal);
+
+        var wrongHidden = Assert.Throws<TestAssertionException>(() => context.AssertHasHidden("api_key", "wrong-secret"));
+        Assert.Contains("redacted", wrongHidden.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("super-secret-value", wrongHidden.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("wrong-secret", wrongHidden.Message, StringComparison.Ordinal);
+
+        var presentHidden = Assert.Throws<TestAssertionException>(() => context.AssertMissingHidden("api_key"));
+        Assert.Contains("redacted", presentHidden.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("super-secret-value", presentHidden.Message, StringComparison.Ordinal);
+
+        var notEmptyBoth = Assert.Throws<TestAssertionException>(() => context.AssertEmpty());
+        Assert.Contains("visible keys:", notEmptyBoth.Message, StringComparison.Ordinal);
+        Assert.Contains("hidden keys (values redacted):", notEmptyBoth.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("super-secret-value", notEmptyBoth.Message, StringComparison.Ordinal);
+
+        var exactDiff = Assert.Throws<TestAssertionException>(() => context.AssertExact(new Dictionary<string, object?>
+        {
+            ["tenant"] = "beta",
+            ["required"] = 1,
+        }));
+        Assert.Contains("missing 'required'", exactDiff.Message, StringComparison.Ordinal);
+        Assert.Contains("key 'tenant' expected 'beta', found 'acme'", exactDiff.Message, StringComparison.Ordinal);
+        Assert.Contains("unexpected 'count'", exactDiff.Message, StringComparison.Ordinal);
+
+        context.Forget("tenant", "count", "nullable", "tags");
+        var notEmptyHiddenOnly = Assert.Throws<TestAssertionException>(() => context.AssertEmpty());
+        Assert.DoesNotContain("visible keys:", notEmptyHiddenOnly.Message, StringComparison.Ordinal);
+        Assert.Contains("hidden keys (values redacted): api_key, flags", notEmptyHiddenOnly.Message, StringComparison.Ordinal);
+
+        context.Flush();
+        context.Add("only", "visible");
+        var notEmptyVisibleOnly = Assert.Throws<TestAssertionException>(() => context.AssertEmpty());
+        Assert.Contains("visible keys: only", notEmptyVisibleOnly.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("hidden keys", notEmptyVisibleOnly.Message, StringComparison.Ordinal);
+
+        IContextRepository nullContext = null!;
+        Assert.Throws<ArgumentNullException>(() => nullContext.AssertHas("k"));
+        Assert.Throws<ArgumentException>(() => context.AssertHas(" "));
+        Assert.Throws<ArgumentNullException>(() => nullContext.AssertMissing("k"));
+        Assert.Throws<ArgumentNullException>(() => nullContext.AssertHasHidden("k"));
+        Assert.Throws<ArgumentNullException>(() => nullContext.AssertMissingHidden("k"));
+        Assert.Throws<ArgumentNullException>(() => nullContext.AssertEmpty());
+        Assert.Throws<ArgumentNullException>(() => nullContext.AssertExact(new Dictionary<string, object?>()));
+        Assert.Throws<ArgumentNullException>(() => context.AssertExact(null!));
+    }
+
+    private static void AssertDisabledAccessorsThrow(TestApplication app)
+    {
+        Action[] accessors =
+        [
+            () => _ = app.Client,
+            () => _ = app.CreateClient(),
+            () => _ = app.Queue,
+            () => _ = app.Mail,
+            () => _ = app.Notifications,
+            () => _ = app.Events,
+            () => _ = app.Broadcast,
+            () => _ = app.Cache,
+            () => _ = app.Storage,
+            () => _ = app.Http,
+            () => _ = app.Process,
+        ];
+        foreach (var accessor in accessors)
+            Assert.Throws<InvalidOperationException>(accessor);
+    }
+
+    private static void DisposeSync(TestApplication app) => app.Dispose();
+
+    private sealed record SampleDependency(string Label);
+    private sealed record SampleEvent(string Id);
+
+    [Route("v1/sample")]
+    [SuppressMessage("Performance", "CA1812:Avoid uninstantiated internal classes", Justification = "Activated by ASP.NET Core MVC controller routing.")]
+    private sealed class SampleTestController(IHttpClient httpClient) : FrameworkController
+    {
+        [HttpGet("me")]
+        public async Task<IActionResult> MeAsync(CancellationToken cancellationToken)
+        {
+            var upstream = await httpClient.GetAsync("https://upstream.example.test/check", cancellationToken).ConfigureAwait(false);
+            var userId = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "guest";
+            return Ok(new
+            {
+                user = userId,
+                upstream = upstream.JsonNode()?["upstream"]?.GetValue<string>() ?? "none",
+            });
+        }
+    }
+}

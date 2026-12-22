@@ -17,12 +17,14 @@ public sealed class FakeHttpClient : HttpClientBase, IDisposable
     private readonly Lock gate = new();
     private readonly List<RecordedHttpRequest> recorded = [];
     private readonly List<(string Pattern, Func<HttpResponseMessage> Factory)> patterns = [];
+    private readonly List<string> allowedStrayPatterns = [];
     private readonly Queue<Func<RecordedHttpRequest, HttpResponseMessage>> sequence = new();
     private readonly JsonSerializerOptions jsonOptions;
     private readonly TimeProvider time;
     private readonly Handler handler;
     private readonly HttpClient client;
     private bool sequenceConfigured;
+    private bool preventStrayRequests;
     private Func<RecordedHttpRequest, CancellationToken, Task<HttpResponseMessage>>? fallback;
 
     /// <summary>Initializes a new instance of the <see cref="FakeHttpClient"/> class.</summary>
@@ -148,11 +150,62 @@ public sealed class FakeHttpClient : HttpClientBase, IDisposable
         return Respond((_, _) => Task.FromException<HttpResponseMessage>(exception));
     }
 
+    /// <summary>Throws an <see cref="InvalidOperationException"/> when an unmatched outbound HTTP request is sent.</summary>
+    public FakeHttpClient PreventStrayRequests(bool prevent = true)
+    {
+        lock (gate)
+            preventStrayRequests = prevent;
+        return this;
+    }
+
+    /// <summary>Allows unmatched outbound HTTP requests matching <paramref name="urlPatterns"/>, or all requests when empty.</summary>
+    public FakeHttpClient AllowStrayRequests(params string[] urlPatterns)
+    {
+        ArgumentNullException.ThrowIfNull(urlPatterns);
+        foreach (var pattern in urlPatterns)
+            ArgumentException.ThrowIfNullOrWhiteSpace(pattern);
+
+        lock (gate)
+        {
+            if (urlPatterns.Length == 0)
+            {
+                preventStrayRequests = false;
+                allowedStrayPatterns.Clear();
+            }
+            else
+            {
+                allowedStrayPatterns.AddRange(urlPatterns);
+            }
+        }
+
+        return this;
+    }
+
     /// <summary>Throws unless a recorded request satisfies <paramref name="predicate"/>.</summary>
     public void AssertSent(Func<RecordedHttpRequest, bool> predicate)
     {
         ArgumentNullException.ThrowIfNull(predicate);
         FakeCheck.That(Recorded.Any(predicate), "Expected matching HTTP request to be sent.");
+    }
+
+    /// <summary>Throws unless the exact recorded requests satisfy <paramref name="predicates"/> in send order.</summary>
+    public void AssertSentInOrder(params Func<RecordedHttpRequest, bool>[] predicates)
+    {
+        ArgumentNullException.ThrowIfNull(predicates);
+        if (predicates.Any(predicate => predicate is null))
+            throw new ArgumentException("Order predicates must not be null.", nameof(predicates));
+
+        var actual = Recorded;
+        FakeCheck.That(
+            actual.Count == predicates.Length,
+            $"Expected {predicates.Length} HTTP request(s) in order, found {actual.Count}.");
+
+        for (var i = 0; i < predicates.Length; i++)
+        {
+            FakeCheck.That(
+                predicates[i](actual[i]),
+                $"HTTP request at index {i} ({actual[i].Method} {actual[i].Uri}) did not match expected predicate.");
+        }
     }
 
     /// <summary>Throws unless the exact number of requests was sent.</summary>
@@ -192,8 +245,8 @@ public sealed class FakeHttpClient : HttpClientBase, IDisposable
         Func<RecordedHttpRequest, CancellationToken, Task<HttpResponseMessage>> handler;
         lock (gate)
         {
-            recorded.Add(snapshot);
             handler = ResolveHandler(snapshot);
+            recorded.Add(snapshot);
         }
 
         var response = await handler(snapshot, cancellationToken).ConfigureAwait(false);
@@ -220,6 +273,9 @@ public sealed class FakeHttpClient : HttpClientBase, IDisposable
 
         if (sequenceConfigured)
             throw new InvalidOperationException("No more stubbed HTTP responses in sequence.");
+
+        if (preventStrayRequests && !allowedStrayPatterns.Any(pattern => FakeHttpStub.Matches(pattern, request.Uri)))
+            throw new InvalidOperationException($"Attempted to send unexpected HTTP request '{request.Method} {request.Uri}'.");
 
         return static (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
     }
