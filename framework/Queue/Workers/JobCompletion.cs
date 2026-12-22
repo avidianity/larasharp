@@ -15,7 +15,8 @@ internal sealed class JobCompletion(QueueManager queue, Func<JobPayload, Job?> t
             or System.Text.Json.JsonException
             or InvalidCastException
             or ArgumentException
-            or InvalidOperationException;
+            or InvalidOperationException
+            or NotSupportedException;
 
     public static void ObserveFault(Task task)
     {
@@ -63,18 +64,79 @@ internal sealed class JobCompletion(QueueManager queue, Func<JobPayload, Job?> t
         return payload with { RetryUntil = retryUntil, CreatedAt = now };
     }
 
-    public async Task<JobPayload?> FinishSuccessAsync(JobPayload payload, QueueConnection connection, CancellationToken cancellationToken)
+    /// <summary>
+    /// Deletes a finished job and runs its follow-up work: unlocks, the next chain step and the batch record.
+    /// When the failed job store shares the driver's database, the delete and follow-up commit or roll back together.
+    /// Otherwise a follow-up failure after the delete is handled here, so the chain successor is never dropped silently.
+    /// </summary>
+    /// <returns>The outcome, or null when this reservation no longer owned the job.</returns>
+    public async Task<JobOutcome?> FinishSuccessAsync(ReservedJob reserved, QueueConnection connection, CancellationToken cancellationToken)
     {
-        await UnlockAsync(payload, cancellationToken).ConfigureAwait(false);
+        var payload = reserved.Payload;
+        var driver = connection.Driver;
+        FollowUp? followUp = null;
+        if (Runtime.Failed.SharesTransaction(driver))
+        {
+            await Runtime.Failed.RunInTransactionAsync(async token =>
+            {
+                if (await driver.DeleteOwnedAsync(reserved, token).ConfigureAwait(false))
+                    followUp = await FollowUpAsync(payload, connection, atomic: true, token).ConfigureAwait(false);
+            }, cancellationToken).ConfigureAwait(false);
+        }
+        else if (await driver.DeleteOwnedAsync(reserved, cancellationToken).ConfigureAwait(false))
+        {
+            followUp = await FollowUpAsync(payload, connection, atomic: false, cancellationToken).ConfigureAwait(false);
+        }
+        if (followUp is not { } done)
+            return null;
+        if (done.Successor is { } successor)
+            return await FailChainSuccessorAsync(payload, successor, connection, done.Error!, cancellationToken).ConfigureAwait(false);
+        if (payload.BatchId is { } batchId && done.Counts is { } counts)
+            await BatchCallbacksAsync(batchId, counts, cancellationToken).ConfigureAwait(false);
+        return JobOutcome.Succeeded;
+    }
+
+    private async Task<FollowUp> FollowUpAsync(JobPayload payload, QueueConnection connection, bool atomic, CancellationToken cancellationToken)
+    {
+        await GuardAsync(() => UnlockAsync(payload, cancellationToken), connection.Name, contain: true).ConfigureAwait(false);
         await ForgetExceptionCountAsync(payload, connection.Name).ConfigureAwait(false);
         if (payload.Chain.Count > 0)
         {
             var next = PrepareChainSuccessor(payload);
-            if (!await SendAsync(next, connection.Name, cancellationToken).ConfigureAwait(false))
-                return next;
+            Exception? error;
+            try
+            {
+                error = await SendAsync(next, connection.Name, cancellationToken, joinTransaction: true).ConfigureAwait(false)
+                    ? null
+                    : JobRunner.Refused(payload);
+            }
+            catch (Exception pushError) when (!atomic && pushError is not OutOfMemoryException)
+            {
+                error = pushError;
+            }
+            if (error is not null)
+                return new FollowUp(next, error, null);
         }
-        await CompleteBatchJobAsync(payload, cancellationToken).ConfigureAwait(false);
-        return null;
+        if (payload.BatchId is not { } batchId || Runtime.Batches is not { } batches)
+            return default;
+        BatchCounts? counts = null;
+        await GuardAsync(
+            async () => counts = await batches.RecordSuccessAsync(batchId, payload.Id, cancellationToken).ConfigureAwait(false),
+            connection.Name,
+            contain: !atomic).ConfigureAwait(false);
+        return new FollowUp(null, null, counts);
+    }
+
+    private async Task GuardAsync(Func<Task> step, string connection, bool contain)
+    {
+        try
+        {
+            await step().ConfigureAwait(false);
+        }
+        catch (Exception error) when (contain && error is not OutOfMemoryException)
+        {
+            JobsLog.WorkerError(Runtime.Logger, connection, error);
+        }
     }
 
     public async Task CompleteBatchJobAsync(JobPayload payload, CancellationToken cancellationToken)
@@ -101,21 +163,14 @@ internal sealed class JobCompletion(QueueManager queue, Func<JobPayload, Job?> t
         await Runtime.Failed.LogAsync(failed, cancellationToken).ConfigureAwait(false);
         if (await driver.DeleteOwnedAsync(reserved, cancellationToken).ConfigureAwait(false))
             return true;
-        await Runtime.Failed.ForgetAsync(failed.Id, cancellationToken).ConfigureAwait(false);
+        await Runtime.Failed.ForgetLoggedAsync(failed, cancellationToken).ConfigureAwait(false);
         return false;
     }
 
     public async Task FinishFailureAsync(
         JobPayload payload, QueueConnection connection, Job? job, Exception exception, CancellationToken cancellationToken)
     {
-        try
-        {
-            await UnlockAsync(payload, cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception unlockError) when (unlockError is not OutOfMemoryException)
-        {
-            JobsLog.WorkerError(Runtime.Logger, connection.Name, unlockError);
-        }
+        await GuardAsync(() => UnlockAsync(payload, cancellationToken), connection.Name, contain: true).ConfigureAwait(false);
         await ForgetExceptionCountAsync(payload, connection.Name).ConfigureAwait(false);
         var catchFailure = await RecordBatchAndChainCatchAsync(payload, connection.Name, cancellationToken).ConfigureAwait(false);
         if (job is not null)
@@ -267,6 +322,9 @@ internal sealed class JobCompletion(QueueManager queue, Func<JobPayload, Job?> t
         }
     }
 
-    private Task<bool> SendAsync(JobPayload payload, string? connection, CancellationToken cancellationToken) =>
-        queue.SendAsync(payload, queue.Connection(connection), new DispatchOptions(), cancellationToken);
+    private Task<bool> SendAsync(JobPayload payload, string? connection, CancellationToken cancellationToken, bool joinTransaction = false) =>
+        queue.SendAsync(
+            payload, queue.Connection(connection), joinTransaction ? new DispatchOptions { AfterCommit = false } : new DispatchOptions(), cancellationToken);
+
+    private readonly record struct FollowUp(JobPayload? Successor, Exception? Error, BatchCounts? Counts);
 }

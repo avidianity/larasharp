@@ -6,6 +6,7 @@ using Larasharp.Framework.Queue.Failures;
 using Larasharp.Framework.Queue.Locks;
 using Larasharp.Framework.Queue.Workers;
 using Larasharp.Tests.Support.Queue;
+using Npgsql;
 using Xunit;
 
 namespace Larasharp.Tests.Integration.Queue;
@@ -217,6 +218,95 @@ public sealed class PostgresQueueHardeningTests
             var finished = await queue.Batches!.FindAsync(batchId, Token).ConfigureAwait(true);
             Assert.NotNull(finished?.FinishedAt);
             Assert.Null(await queue.AddToBatchAsync(batchId, [new RecordJob { Name = "late" }], null, Token).ConfigureAwait(true));
+        });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task SuccessRollsBackDeleteWhenFollowUpFails(bool chain) =>
+        Harness.QueueAsync(Harness.Database, async (harness, queue) =>
+        {
+            var batchId = Guid.Empty;
+            if (chain)
+                await queue.ChainAsync([new RecordJob { Name = "first" }, new RecordJob { Name = "next" }], new DispatchOptions(), null, Token)
+                    .ConfigureAwait(true);
+            else
+                batchId = await queue.BatchAsync(
+                    new BatchDispatch("atomic", [new RecordJob { Name = "first" }]) { Then = new RecordJob { Name = "next" } },
+                    new DispatchOptions(),
+                    Token).ConfigureAwait(true);
+            var (breakSql, repairSql) = chain
+                ? ("""
+                   create function framework.reject_push() returns trigger language plpgsql as $$
+                   begin
+                       raise exception 'push rejected';
+                   end;
+                   $$;
+                   create trigger reject_push before insert on framework.jobs
+                   for each row execute function framework.reject_push();
+                   """,
+                   "drop trigger reject_push on framework.jobs; drop function framework.reject_push();")
+                : ("alter table framework.job_batches rename to unavailable_batches",
+                   "alter table framework.unavailable_batches rename to job_batches");
+            await ExecuteAsync(harness, breakSql).ConfigureAwait(true);
+            var worker = new Worker(queue, new WorkerOptions { Tries = 2 });
+
+            await Assert.ThrowsAsync<PostgresException>(() => worker.RunNextAsync(Token)).ConfigureAwait(true);
+            Assert.Equal(1, await queue.SizeAsync(null, null, Token).ConfigureAwait(true));
+
+            await ExecuteAsync(harness, repairSql).ConfigureAwait(true);
+            harness.Time.Advance(TimeSpan.FromSeconds(91));
+            Assert.Equal([JobOutcome.Succeeded, JobOutcome.Succeeded], await Harness.StepsAsync(worker, 2).ConfigureAwait(true));
+            Assert.Equal(["first:1", "first:2", "next:1"], harness.Journal.Entries);
+            Assert.Equal(0, await queue.SizeAsync(null, null, Token).ConfigureAwait(true));
+            if (!chain)
+                Assert.NotNull((await queue.Batches!.FindAsync(batchId, Token).ConfigureAwait(true))!.FinishedAt);
+        });
+
+    [Fact]
+    public Task ForgetLoggedDeletesOnlyTheExactFailedRow() =>
+        Harness.QueueAsync(Harness.Database, async (harness, _) =>
+        {
+            var failed = new DatabaseFailedJobStore(harness.DataSource!);
+            var payload = new JobPayload { Id = Guid.NewGuid(), Job = "example", Data = "{}", Attempts = 1, CreatedAt = harness.Time.GetUtcNow() };
+            var mine = new FailedJob(payload.Id, "main", "default", payload, "mine", harness.Time.GetUtcNow());
+            var rival = mine with { Payload = payload with { Attempts = 2 }, Exception = "rival" };
+
+            Assert.False(await failed.ForgetLoggedAsync(mine, Token).ConfigureAwait(true));
+            await failed.LogAsync(mine, Token).ConfigureAwait(true);
+            await failed.LogAsync(rival, Token).ConfigureAwait(true);
+            Assert.False(await failed.ForgetLoggedAsync(mine, Token).ConfigureAwait(true));
+            Assert.Equal("rival", Assert.Single(await failed.ListAsync(payload.Id, Token).ConfigureAwait(true)).Exception);
+            Assert.True(await failed.ForgetLoggedAsync(rival, Token).ConfigureAwait(true));
+            Assert.Empty(await failed.ListAsync(payload.Id, Token).ConfigureAwait(true));
+            await Assert.ThrowsAsync<ArgumentNullException>(() => failed.ForgetLoggedAsync(null!, Token)).ConfigureAwait(true);
+        });
+
+    [Fact]
+    public Task PopTakesLowestIdAcrossReadyAndExpiredReservationsUsingReadyIndex() =>
+        Harness.QueueAsync(Harness.Database, async (harness, _) =>
+        {
+            var driver = new DatabaseQueueDriver(harness.DataSource!, harness.Time);
+            var now = harness.Time.GetUtcNow();
+            var first = new JobPayload { Id = Guid.NewGuid(), Job = "first", Data = "{}", CreatedAt = now };
+            var second = new JobPayload { Id = Guid.NewGuid(), Job = "second", Data = "{}", CreatedAt = now };
+            var delayed = new JobPayload { Id = Guid.NewGuid(), Job = "delayed", Data = "{}", CreatedAt = now };
+            await driver.PushAsync(delayed, now.AddHours(1), Token).ConfigureAwait(true);
+            await driver.PushAsync(first, now, Token).ConfigureAwait(true);
+            await driver.PushAsync(second, now, Token).ConfigureAwait(true);
+            var retryAfter = TimeSpan.FromSeconds(30);
+
+            Assert.Equal("first", (await driver.PopAsync(["default"], retryAfter, Token).ConfigureAwait(true))!.Payload.Job);
+            harness.Time.Advance(TimeSpan.FromSeconds(31));
+            var reclaimed = await driver.PopAsync(["default"], retryAfter, Token).ConfigureAwait(true);
+            Assert.Equal(("first", 2), (reclaimed!.Payload.Job, reclaimed.Payload.Attempts));
+            Assert.Equal("second", (await driver.PopAsync(["default"], retryAfter, Token).ConfigureAwait(true))!.Payload.Job);
+            Assert.Null(await driver.PopAsync(["default"], retryAfter, Token).ConfigureAwait(true));
+
+            var readyIdx = await ScalarStringAsync(harness,
+                "select indexdef from pg_indexes where schemaname = 'framework' and indexname = 'jobs_queue_ready'")
+                .ConfigureAwait(true);
+            Assert.Contains("(queue, id) WHERE (reserved_at IS NULL)", readyIdx, StringComparison.Ordinal);
         });
 
     private static Task<bool> DeleteOwnedAsync(IQueueDriver driver, ReservedJob job) =>

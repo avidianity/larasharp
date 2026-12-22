@@ -19,7 +19,7 @@ using Xunit;
 
 namespace Larasharp.Tests.Unit.Queue;
 
-public sealed class QueueCoreHardeningTests
+public sealed partial class QueueCoreHardeningTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
     private static readonly DateTimeOffset BaseTime = new(2026, 12, 21, 12, 0, 0, TimeSpan.Zero);
@@ -1111,7 +1111,12 @@ public sealed class QueueCoreHardeningTests
     private sealed class InMemoryFailedStore : IFailedJobStore
     {
         private readonly List<FailedJob> entries = [];
-        public Task LogAsync(FailedJob job, CancellationToken cancellationToken) { entries.Add(job); return Task.CompletedTask; }
+        public Task LogAsync(FailedJob job, CancellationToken cancellationToken)
+        {
+            entries.RemoveAll(entry => entry.Id == job.Id);
+            entries.Add(job);
+            return Task.CompletedTask;
+        }
         public Task<IReadOnlyList<FailedJob>> ListAsync(Guid? id, CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<FailedJob>>([.. entries]);
         public Task<int> ForgetAsync(Guid? id, CancellationToken cancellationToken) =>
             Task.FromResult(entries.RemoveAll(entry => id is null || entry.Id == id));
@@ -1121,6 +1126,8 @@ public sealed class QueueCoreHardeningTests
     private sealed class InMemoryBatchStore(TimeProvider time) : IBatchStore
     {
         private readonly Dictionary<Guid, JobBatch> store = [];
+
+        public Exception? RecordSuccessError { get; set; }
 
         public Task<JobBatch?> FindAsync(Guid id, CancellationToken cancellationToken) => Task.FromResult(store.GetValueOrDefault(id));
         public Task CancelAsync(Guid id, CancellationToken cancellationToken) => Task.CompletedTask;
@@ -1141,7 +1148,7 @@ public sealed class QueueCoreHardeningTests
         }
 
         Task<BatchCounts?> IBatchStore.RecordSuccessAsync(Guid id, Guid jobId, CancellationToken cancellationToken) =>
-            Update(id, prior =>
+            RecordSuccessError is { } error ? Task.FromException<BatchCounts?>(error) : Update(id, prior =>
             {
                 var pending = Math.Max(prior.PendingJobs - 1, 0);
                 var ids = prior.FailedJobIds.Where(x => x != jobId).ToArray();

@@ -184,16 +184,14 @@ internal sealed class JobRunner
             return await FailAsync(reserved, connection, job, failure, elapsed, cancellationToken).ConfigureAwait(false);
         if (context.ReleaseDelay is { } delay)
             return await ReleaseAsync(reserved, connection, delay, null, elapsed, cancellationToken).ConfigureAwait(false);
-        var owned = await connection.Driver.DeleteOwnedAsync(reserved, cancellationToken).ConfigureAwait(false);
-        if (!owned)
+        var finished = await completion.FinishSuccessAsync(reserved, connection, cancellationToken).ConfigureAwait(false);
+        if (finished is null)
         {
             JobsLog.LostOwnership(Runtime.Logger, reserved.Payload.Job, reserved.Payload.Id, reserved.Payload.Queue, reserved.Payload.Attempts);
             return JobOutcome.Succeeded;
         }
-        var refusedSuccessor = await completion.FinishSuccessAsync(reserved.Payload, connection, cancellationToken).ConfigureAwait(false);
-        if (refusedSuccessor is not null)
-            return await completion.FailChainSuccessorAsync(reserved.Payload, refusedSuccessor, connection, Refused(reserved.Payload), cancellationToken)
-                .ConfigureAwait(false);
+        if (finished != JobOutcome.Succeeded)
+            return finished.Value;
         JobsLog.Processed(Runtime.Logger, reserved.Payload.Job, reserved.Payload.Id, reserved.Payload.Queue, reserved.Payload.Attempts);
         QueueMetrics.Processed(connection.Name, reserved.Payload.Queue, reserved.Payload.Job, elapsed);
         await completion.NotifyProcessedAsync(connection.Name, reserved.Payload, elapsed, cancellationToken).ConfigureAwait(false);
@@ -299,7 +297,7 @@ internal sealed class JobRunner
         {
             return Resolve(payload);
         }
-        catch (Exception exception) when (JobCompletion.IsResolutionFailure(exception))
+        catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             return null;
         }

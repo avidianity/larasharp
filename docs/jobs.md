@@ -65,6 +65,9 @@ Use `protected internal override` in the host to customize job behavior.
 - `RetryUntil(now)` sets a deadline that replaces `Tries`, as in Laravel.
 - `UniqueId`, `UniqueFor` and `UniqueUntilProcessing` prevent duplicate dispatches while a job is queued or running.
   When `UniqueUntilProcessing` is set, the unique lock releases as soon as a worker starts processing the job.
+  `UniqueFor` defaults to 1 hour, unlike Laravel, where a unique lock without `uniqueFor` never expires.
+  This safety default frees the lock even when a crashed worker or lost job never releases it.
+  Override `UniqueFor` or apply `[UniqueFor]` when a job can stay queued or run longer than 1 hour.
 - `Middleware()` wraps each attempt.
 - `FailedAsync` runs once after the job fails for good.
 

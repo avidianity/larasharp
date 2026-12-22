@@ -30,6 +30,15 @@ public sealed class DatabaseFailedJobStore(NpgsqlDataSource dataSource) : IFaile
         QueueSql.ExecuteAsync(dataSource, "failed_forget", cancellationToken, id);
 
     /// <inheritdoc />
+    public async Task<bool> ForgetLoggedAsync(FailedJob job, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(job);
+        return await QueueSql.ExecuteAsync(dataSource, "failed_forget_logged", cancellationToken,
+            job.Id, job.Connection, job.Queue,
+            PayloadJson.Write(job.Payload), job.Exception, job.FailedAt).ConfigureAwait(false) > 0;
+    }
+
+    /// <inheritdoc />
     public Task<int> PruneAsync(DateTimeOffset before, CancellationToken cancellationToken) =>
         QueueSql.ExecuteAsync(dataSource, "failed_prune", cancellationToken, before);
 
