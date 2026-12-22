@@ -401,5 +401,52 @@ public sealed class ContextRepositoryTests
         Assert.Contains("context.scope", spans);
     }
 
+    [Fact]
+    public void DehydrateHydrateRoundTripsTypedDictionariesAndByteArrays()
+    {
+        var context = new ContextRepository();
+        context
+            .Add("empty_map", new Dictionary<string, string>())
+            .Add("scores", new Dictionary<string, int> { ["alice"] = 3, ["bob"] = 7 })
+            .Add("blob", new byte[] { 1, 2, 3 })
+            .Add("empty_blob", Array.Empty<byte>())
+            .Add("records", new Dictionary<string, SampleRecord> { ["first"] = new("gamma", 2) })
+            .Add("numbered", new System.Collections.Hashtable { [1] = "one" })
+            .Add("read_only_empty", new ReadOnlyOnlyDictionary(new Dictionary<string, int>()))
+            .Add("read_only", new ReadOnlyOnlyDictionary(new Dictionary<string, int> { ["x"] = 1 }))
+            .Add("set", new HashSet<string>(StringComparer.Ordinal) { "a" })
+            .Add("empty_set", new HashSet<string>(StringComparer.Ordinal))
+            .Add("nested", new List<object?> { new Dictionary<string, string>(), new byte[] { 255 } });
+
+        var snapshot = context.Dehydrate();
+        Assert.Equal(JsonValueKind.Object, snapshot.Data["empty_map"].ValueKind);
+        Assert.Equal("{}", snapshot.Data["empty_map"].GetRawText());
+        Assert.Equal("{\"alice\":3,\"bob\":7}", snapshot.Data["scores"].GetRawText());
+        Assert.Equal("\"AQID\"", snapshot.Data["blob"].GetRawText());
+        Assert.Equal("\"\"", snapshot.Data["empty_blob"].GetRawText());
+        Assert.Equal(JsonValueKind.Object, snapshot.Data["records"].ValueKind);
+        Assert.Equal(JsonValueKind.Object, snapshot.Data["numbered"].ValueKind);
+        Assert.Equal("{}", snapshot.Data["read_only_empty"].GetRawText());
+        Assert.Equal("{\"x\":1}", snapshot.Data["read_only"].GetRawText());
+        Assert.Equal("[\"a\"]", snapshot.Data["set"].GetRawText());
+        Assert.Equal("[]", snapshot.Data["empty_set"].GetRawText());
+        Assert.Equal("[{},\"/w==\"]", snapshot.Data["nested"].GetRawText());
+
+        var json = JsonSerializer.Serialize(snapshot);
+        var target = new ContextRepository();
+        target.Hydrate(JsonSerializer.Deserialize<ContextSnapshot>(json));
+
+        Assert.Empty(target.Get<Dictionary<string, string>>("empty_map")!);
+        Assert.Equal(new Dictionary<string, int> { ["alice"] = 3, ["bob"] = 7 }, target.Get<Dictionary<string, int>>("scores"));
+        Assert.Equal(new byte[] { 1, 2, 3 }, target.Get<byte[]>("blob"));
+        Assert.Empty(target.Get<byte[]>("empty_blob")!);
+        Assert.Equal(new SampleRecord("gamma", 2), target.Get<Dictionary<string, SampleRecord>>("records")!["first"]);
+        Assert.Equal("one", target.Get<Dictionary<string, string>>("numbered")!["1"]);
+        Assert.Empty(target.Get<Dictionary<string, int>>("read_only_empty")!);
+        Assert.Equal(1, target.Get<Dictionary<string, int>>("read_only")!["x"]);
+        Assert.Equal(["a"], target.Get<string[]>("set"));
+        Assert.Empty(target.Get<string[]>("empty_set")!);
+    }
+
     private sealed record SampleRecord(string Label, int Priority);
 }

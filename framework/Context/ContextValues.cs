@@ -76,9 +76,28 @@ internal static class ContextValues
             return true;
         if (value is IReadOnlyDictionary<string, object?> map)
             return TryWriteDirectMap(writer, map);
+        if (value is IDictionary dictionary)
+            return TryWriteDirectDictionary(writer, dictionary);
+        if (value is IList list)
+            return TryWriteDirectList(writer, list);
         if (value is IEnumerable items)
-            return TryWriteDirectList(writer, items);
+            return TryWriteDirectSequence(writer, items);
         return false;
+    }
+
+    private static bool TryWriteDirectDictionary(Utf8JsonWriter writer, IDictionary dictionary)
+    {
+        writer.WriteStartObject();
+        foreach (DictionaryEntry entry in dictionary)
+        {
+            if (entry.Key is not string key)
+                return false;
+            writer.WritePropertyName(key);
+            if (!TryWriteDirectValue(writer, entry.Value))
+                return false;
+        }
+        writer.WriteEndObject();
+        return true;
     }
 
     private static bool TryWriteDirectMap(Utf8JsonWriter writer, IReadOnlyDictionary<string, object?> map)
@@ -94,7 +113,26 @@ internal static class ContextValues
         return true;
     }
 
-    private static bool TryWriteDirectList(Utf8JsonWriter writer, IEnumerable items)
+    // A non-IList sequence may be a dictionary that implements only IReadOnlyDictionary<,>; proving that needs trim-unsafe
+    // interface reflection, so empty sequences and key-value sequences go to the JSON serializer, which knows the real shape.
+    private static bool TryWriteDirectSequence(Utf8JsonWriter writer, IEnumerable items)
+    {
+        var written = false;
+        writer.WriteStartArray();
+        foreach (var item in items)
+        {
+            if (IsKeyValuePair(item) || !TryWriteDirectValue(writer, item))
+                return false;
+            written = true;
+        }
+        writer.WriteEndArray();
+        return written;
+    }
+
+    private static bool IsKeyValuePair(object? item) =>
+        item is not null && item.GetType() is { IsGenericType: true } type && type.GetGenericTypeDefinition() == typeof(KeyValuePair<,>);
+
+    private static bool TryWriteDirectList(Utf8JsonWriter writer, IList items)
     {
         writer.WriteStartArray();
         foreach (var item in items)
@@ -121,6 +159,7 @@ internal static class ContextValues
         switch (value)
         {
             case string text: writer.WriteStringValue(text); return true;
+            case byte[] bytes: writer.WriteBase64StringValue(bytes); return true;
             case bool flag: writer.WriteBooleanValue(flag); return true;
             case double dbl: writer.WriteNumberValue(dbl); return true;
             case float flt: writer.WriteNumberValue(flt); return true;

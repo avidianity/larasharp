@@ -35,13 +35,13 @@ public static class FileRules
         params string[] extensions) =>
         Set(rule, new FileExtensionValidator<T>(extensions));
 
-    /// <summary>Fails when the uploaded file's MIME type does not match any of the extension aliases (e.g. <c>pdf</c>, <c>png</c>, <c>jpg</c>).</summary>
+    /// <summary>Fails when the MIME type detected from the uploaded file's bytes does not match any of the extension aliases (e.g. <c>pdf</c>, <c>png</c>, <c>jpg</c>). Throws for extensions without content-based detection.</summary>
     public static IRuleBuilderOptions<T, IFormFile?> Mimes<T>(
         this IRuleBuilder<T, IFormFile?> rule,
         params string[] extensions) =>
         Set(rule, FileMimeTypeValidator<T>.ForExtensions(extensions));
 
-    /// <summary>Fails when the uploaded file's MIME type does not match <paramref name="mimeTypes"/> (supports wildcards such as <c>image/*</c>).</summary>
+    /// <summary>Fails when the MIME type detected from the uploaded file's bytes does not match <paramref name="mimeTypes"/> (supports wildcards such as <c>image/*</c>). The client-supplied Content-Type is never trusted on its own.</summary>
     public static IRuleBuilderOptions<T, IFormFile?> MimeTypes<T>(
         this IRuleBuilder<T, IFormFile?> rule,
         params string[] mimeTypes) =>

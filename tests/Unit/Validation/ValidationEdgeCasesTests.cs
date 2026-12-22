@@ -3,7 +3,6 @@ using Larasharp.Framework.Http;
 using Larasharp.Framework.Support;
 using Larasharp.Framework.Validation;
 using System.Buffers.Binary;
-using System.Collections;
 using System.Text;
 using Xunit;
 
@@ -117,12 +116,14 @@ public sealed class ValidationEdgeCasesTests
         Assert.False(ValidateDimensions(png100x50, d => d.Ratio(1.0)));
         Assert.Throws<ArgumentOutOfRangeException>(() => new ImageDimensionsRule().Ratio(double.PositiveInfinity));
 
-        // MIME edge cases: unknown extension alias fallback, empty content type, null file
+        // MIME edge cases: unknown extension is rejected up front, empty content type, null file
+        var unknownExtension = Assert.Throws<ArgumentException>(() => new InlineValidator<FileBox>().RuleFor(x => x.File).Mimes("pdf", "custom"));
+        Assert.Contains("custom", unknownExtension.Message, StringComparison.Ordinal);
         var mimeValidator = new InlineValidator<FileBox>();
-        mimeValidator.RuleFor(x => x.File).Mimes("custom");
+        mimeValidator.RuleFor(x => x.File).Mimes("pdf");
         Assert.True(mimeValidator.Validate(new FileBox(null)).IsValid);
-        Assert.True(mimeValidator.Validate(new FileBox(MakeFile("a.custom", "application/custom", [1, 2]))).IsValid);
-        Assert.False(mimeValidator.Validate(new FileBox(MakeFile("a.custom", "", [1, 2]))).IsValid);
+        Assert.True(mimeValidator.Validate(new FileBox(MakeFile("a.pdf", "", "%PDF-1.4\n"u8.ToArray()))).IsValid);
+        Assert.False(mimeValidator.Validate(new FileBox(MakeFile("a.pdf", "application/pdf", [1, 2]))).IsValid);
     }
 
     [Fact]
@@ -224,11 +225,11 @@ public sealed class ValidationEdgeCasesTests
         Assert.True((await dicts.ValidateAsync(new DictBox(null, null, null, null, null), ct)).IsValid);
         Assert.True((await dicts.ValidateAsync(new DictBox(
             new Dictionary<string, int> { ["a"] = 1, ["b"] = 2 },
-            new NonGenericReadOnlyMap(new Dictionary<string, int> { ["x"] = 1 }),
+            new ReadOnlyOnlyDictionary(new Dictionary<string, int> { ["x"] = 1 }),
             ["a", "b"], "a", ["a"]), ct)).IsValid);
         Assert.False((await dicts.ValidateAsync(new DictBox(
             new Dictionary<string, int> { ["c"] = 3 },
-            new NonGenericReadOnlyMap(new Dictionary<string, int>()),
+            new ReadOnlyOnlyDictionary(new Dictionary<string, int>()),
             ["b", "z"], "missing", null), ct)).IsValid);
 
         PasswordRule.SetDefaults(p => p.Min(10));
@@ -370,23 +371,4 @@ public sealed class ValidationEdgeCasesTests
         string[]? Items,
         string? Member,
         string[]? Source);
-
-    private sealed class NonGenericReadOnlyMap(Dictionary<string, int> inner) : IReadOnlyDictionary<string, int>
-    {
-        public int this[string key] => inner[key];
-
-        public IEnumerable<string> Keys => inner.Keys;
-
-        public IEnumerable<int> Values => inner.Values;
-
-        public int Count => inner.Count;
-
-        public bool ContainsKey(string key) => inner.ContainsKey(key);
-
-        public IEnumerator<KeyValuePair<string, int>> GetEnumerator() => inner.GetEnumerator();
-
-        public bool TryGetValue(string key, out int value) => inner.TryGetValue(key, out value);
-
-        IEnumerator IEnumerable.GetEnumerator() => inner.GetEnumerator();
-    }
 }

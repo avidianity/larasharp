@@ -60,6 +60,12 @@ Import `Larasharp.Framework.Validation` to use built-in rules alongside FluentVa
 - Numeric and digit rules (`NumericRules`): `MultipleOf`, `DecimalPlaces`, `Digits`, `DigitsBetween`, `MinDigits`, `MaxDigits`, `Numeric`, `WholeNumber`.
 - Date and time rules (`DateRules` & `DateRule<T, TDate>`, using `TimeProvider`): `ValidDate`, `DateFormat`, `Date(d => d.After(...).AfterOrEqual(...).Before(...).BeforeOrEqual(...).EqualTo(...).Between(...).Today().BeforeToday().BeforeOrEqualToday().AfterToday().AfterOrEqualToday().Past().Future())`.
 - File and image rules (`FileRules` on `IFormFile`): `UploadedFile`, `MinFileSize`, `MaxFileSize`, `ExactFileSize`, `FileSizeBetween`, `Extensions`, `Mimes`, `MimeTypes`, `ImageFile(allowSvg?)` (header magic bytes), `ImageDimensions` (`Width`, `Height`, `MinWidth`, `MaxWidth`, `MinHeight`, `MaxHeight`, `Ratio`).
+
+`Mimes` and `MimeTypes` detect the MIME type from the uploaded bytes, never from the client-supplied `Content-Type`.
+Detection covers images (JPEG, PNG, GIF, WebP, BMP, AVIF, SVG), PDF, ZIP, DOCX, XLSX, PPTX, GZIP, legacy Office (OLE2), MP3, WAV, MP4, WebM, HTML, XML, JSON, CSV, and plain text.
+Empty files and unrecognized bytes always fail.
+The declared `Content-Type` only picks between formats the bytes cannot tell apart: `application/msword`, `application/vnd.ms-excel`, or `application/vnd.ms-powerpoint` for an OLE2 file, and `text/csv` for plain text.
+`Mimes` throws `ArgumentException` for an extension it cannot detect; use `Extensions` or `MimeTypes` for those.
 - Password rules (`PasswordRules` & `PasswordRule`): `Password(p => p.Min(8).Letters().MixedCase().Numbers().Symbols())`, `PasswordRule.SetDefaults` / `PasswordRule.UseDefaults`, `CurrentPasswordAsync`.
 
 `ExistsAsync`, `UniqueAsync`, `ActiveUrlAsync`, and `CurrentPasswordAsync` accept async delegates so `Larasharp.Validation` stays decoupled from database, DNS, and authentication drivers.
