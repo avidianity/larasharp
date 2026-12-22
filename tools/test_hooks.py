@@ -5,6 +5,9 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
+
+import check
 
 SOURCE = Path(__file__).resolve().parents[1]
 STUB = """from pathlib import Path
@@ -70,6 +73,41 @@ class HookTests(unittest.TestCase):
         log = self.command("git", "push", str(remote), "main", success=False)
         self.assertIn("check verify broken", log)
         self.assertEqual(self.value.read_text(), "fixed")
+
+
+class CheckModeTests(unittest.TestCase):
+    def test_verify_runs_self_tests_and_timed_suite_without_packaging(self):
+        calls = []
+
+        def fake_run(*command, timeout=None):
+            calls.append((command, timeout))
+
+        with patch.object(check, "precommit") as precommit_mock, \
+             patch.object(check, "check_vulnerabilities") as vuln_mock, \
+             patch.object(check, "run", side_effect=fake_run):
+            check.verify()
+
+        precommit_mock.assert_called_once()
+        vuln_mock.assert_called_once()
+        scripts = [cmd[2] for cmd, _ in calls if len(cmd) == 3 and cmd[1] == "-B"]
+        self.assertEqual(list(check.SELF_TESTS), scripts)
+        self.assertNotIn("tools/verify_packages.py", scripts)
+        self.assertEqual((("dotnet", "run", "--no-build", "--project", "tests"), check.TEST_TIMEOUT), calls[-1])
+
+    def test_release_runs_verify_and_package_verification(self):
+        calls = []
+        with patch.object(check, "verify") as verify_mock, \
+             patch.object(check, "run", side_effect=lambda *cmd, timeout=None: calls.append(cmd)):
+            check.release()
+
+        verify_mock.assert_called_once()
+        self.assertEqual("tools/verify_packages.py", calls[0][2])
+
+    def test_run_reports_clear_error_on_timeout(self):
+        expired = subprocess.TimeoutExpired(cmd=["dotnet", "run"], timeout=180)
+        with patch.object(check.subprocess, "run", side_effect=expired):
+            with self.assertRaisesRegex(SystemExit, "Command timed out after 180s: dotnet run"):
+                check.run("dotnet", "run", timeout=180)
 
 
 if __name__ == "__main__":

@@ -170,12 +170,12 @@ public sealed class ClockTests
         var start = DateTimeOffset.UnixEpoch;
         clock.Freeze(start);
         var calls = 0;
-        await using var timer = clock.CreateTimer(_ => Interlocked.Increment(ref calls), null, TimeSpan.FromMilliseconds(250), Timeout.InfiniteTimeSpan);
+        await using var timer = clock.CreateTimer(_ => Interlocked.Increment(ref calls), null, TimeSpan.FromMilliseconds(60), Timeout.InfiniteTimeSpan);
         clock.Resume();
         clock.Freeze(start);
         Assert.Equal(1, clock.PendingTimerCount);
 
-        await Task.Delay(TimeSpan.FromMilliseconds(350), TestContext.Current.CancellationToken);
+        await Task.Delay(TimeSpan.FromMilliseconds(100), TestContext.Current.CancellationToken);
         Assert.Equal(0, Volatile.Read(ref calls));
 
         clock.Advance(TimeSpan.FromSeconds(1));
@@ -190,13 +190,13 @@ public sealed class ClockTests
         var start = DateTimeOffset.UnixEpoch;
         clock.Freeze(start);
         var calls = 0;
-        var interval = TimeSpan.FromMilliseconds(250);
+        var interval = TimeSpan.FromMilliseconds(60);
         await using var timer = clock.CreateTimer(_ => Interlocked.Increment(ref calls), null, interval, interval);
         clock.Resume();
         clock.Freeze(start);
         Assert.Equal(1, clock.PendingTimerCount);
 
-        await Task.Delay(TimeSpan.FromMilliseconds(350), TestContext.Current.CancellationToken);
+        await Task.Delay(TimeSpan.FromMilliseconds(100), TestContext.Current.CancellationToken);
         Assert.Equal(0, Volatile.Read(ref calls));
 
         clock.Advance(interval);

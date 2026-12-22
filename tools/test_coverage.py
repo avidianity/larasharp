@@ -3,6 +3,9 @@
 import unittest
 from contextlib import redirect_stdout
 from io import StringIO
+from pathlib import Path
+import tempfile
+from unittest.mock import patch
 
 import coverage
 
@@ -38,6 +41,23 @@ class CoverageTests(unittest.TestCase):
                 "Branches": [{"Line": 12, "Hits": hits}, {"Line": 12, "Hits": 0}],
             })
         self.assertEqual([1, 2, 1, 4, 1, 2], counts)
+
+    def test_collect_uses_local_tool_manifest(self):
+        commands = []
+
+        def fake_run(command, check=False):
+            commands.append(command)
+            if "coverlet" in command:
+                Path(command[command.index("--output") + 1]).write_text("{}", encoding="utf-8")
+
+        with tempfile.TemporaryDirectory() as folder, \
+             patch.object(coverage.subprocess, "run", side_effect=fake_run), \
+             patch.object(coverage.shutil, "which", return_value="/usr/bin/dotnet"):
+            self.assertEqual({}, coverage.collect(Path(folder)))
+
+        self.assertEqual(["dotnet", "tool", "restore"], commands[0])
+        self.assertIn("dotnet", commands[2])
+        self.assertIn("coverlet", commands[2])
 
 
 if __name__ == "__main__":

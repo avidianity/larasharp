@@ -61,16 +61,17 @@ class MutationTests(unittest.TestCase):
 
     def test_builds_fast_and_full_stryker_commands(self):
         fast_args = mutation.parse_args(["--fast", "--module", "Authorization", "--since", "origin/main", "--concurrency", "2"])
-        fast_cmd = mutation.build_command(Path("/bin/dotnet-stryker"), Path("/tmp/out"), fast_args)
-        self.assertEqual("/bin/dotnet-stryker", fast_cmd[0])
+        fast_cmd = mutation.build_command(Path("/tmp/out"), fast_args)
+        self.assertEqual(["dotnet", "tool", "run", "dotnet-stryker", "--"], fast_cmd[:5])
         self.assertIn("**/Authorization/**/*.cs", fast_cmd)
         self.assertIn("--since:origin/main", fast_cmd)
         self.assertIn("--test-case-filter", fast_cmd)
         self.assertIn("--concurrency", fast_cmd)
 
         full_args = mutation.parse_args(["--mutate", "**/Support/Money.cs"])
-        full_cmd = mutation.build_command(Path("/bin/dotnet-stryker"), Path("/tmp/out"), full_args)
+        full_cmd = mutation.build_command(Path("/tmp/out"), full_args)
         self.assertIn("tools/services.py", full_cmd)
+        self.assertIn("dotnet-stryker", full_cmd)
         self.assertIn("**/Support/Money.cs", full_cmd)
         self.assertNotIn("--test-case-filter", full_cmd)
 

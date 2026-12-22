@@ -134,12 +134,12 @@ public sealed class FakeTests
         Assert.Throws<ArgumentNullException>(() => new QueueFake(null!));
 
         var fake = new QueueFake(new JobRegistry());
-        await Assert.ThrowsAsync<ArgumentNullException>(() => fake.PushAsync(null!, DateTimeOffset.UtcNow, Token));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => fake.PushAsync(null!, DateTimeOffset.UnixEpoch, Token));
 
         using var cancelled = new CancellationTokenSource();
         await cancelled.CancelAsync();
         var payload = new JobPayload { Id = Guid.NewGuid(), Job = "sample", Data = "{}" };
-        await Assert.ThrowsAsync<OperationCanceledException>(() => fake.PushAsync(payload, DateTimeOffset.UtcNow, cancelled.Token));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => fake.PushAsync(payload, DateTimeOffset.UnixEpoch, cancelled.Token));
         fake.AssertNothingPushed();
     }
 

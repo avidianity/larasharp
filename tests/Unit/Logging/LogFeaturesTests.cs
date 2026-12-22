@@ -190,7 +190,7 @@ public sealed class LogFeaturesTests
     {
         using var writer = new NonReentrantWriter();
         using var driver = new StreamLogDriver(writer);
-        var entry = new LogEntry(DateTimeOffset.UtcNow, Severity.Info, "concurrent", "{\"Event\":\"concurrent\"}");
+        var entry = new LogEntry(new DateTimeOffset(2031, 2, 2, 12, 0, 0, TimeSpan.Zero), Severity.Info, "concurrent", "{\"Event\":\"concurrent\"}");
 
         await Task.WhenAll(Enumerable.Range(0, 16).Select(_ => driver.WriteAsync(entry, Token)));
         Assert.Equal(16, writer.LineCount);

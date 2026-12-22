@@ -14,6 +14,7 @@ namespace Larasharp.Tests.Unit.Authentication;
 
 public sealed class AuthManagerTests
 {
+    private static readonly DateTimeOffset FixedNow = new(2031, 2, 2, 12, 0, 0, TimeSpan.Zero);
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
@@ -73,7 +74,7 @@ public sealed class AuthManagerTests
             new Dictionary<string, string> { ["password"] = "secret", ["other"] = "x" },
             cancellationToken: Token);
         Assert.NotNull(noIdLogin);
-        Assert.True(noIdLogin.ExpiresAt > DateTimeOffset.UtcNow);
+        Assert.Equal(FixedNow.AddHours(1), noIdLogin.ExpiresAt);
         Assert.Contains(events.Dispatched, e => e is Login { Guard: "fake", Identifier: "tok-login" });
 
         var issued = await manager.IssueAsync(new AuthUser("user-2"), cancellationToken: Token);
@@ -178,7 +179,7 @@ public sealed class AuthManagerTests
         using var arrayCache = new ArrayCache();
         await RunWithProviderAsync(services =>
         {
-            services.AddScoped(_ => new CacheStore(arrayCache, "auth-test", () => DateTimeOffset.UtcNow));
+            services.AddScoped(_ => new CacheStore(arrayCache, "auth-test", () => FixedNow));
             services.AddScoped<IAuthGuard>(_ => new FakeTokenGuard("custom"));
         }, (_, scopeProvider) =>
         {
@@ -273,7 +274,7 @@ public sealed class AuthManagerTests
             if (credentials.TryGetValue("password", out var password) && password == "secret")
             {
                 return Task.FromResult<AuthTokenResult?>(
-                    new AuthTokenResult("access-1", "Bearer", DateTimeOffset.UtcNow.AddHours(1), "tok-login"));
+                    new AuthTokenResult("access-1", "Bearer", FixedNow.AddHours(1), "tok-login"));
             }
 
             return Task.FromResult<AuthTokenResult?>(null);
@@ -283,11 +284,11 @@ public sealed class AuthManagerTests
             IAuthenticatable user,
             IReadOnlyDictionary<string, object?>? claims = null,
             CancellationToken cancellationToken = default) =>
-            Task.FromResult(new AuthTokenResult("issued-" + user.AuthIdentifier, "Bearer", DateTimeOffset.UtcNow.AddHours(1), "tok-" + user.AuthIdentifier));
+            Task.FromResult(new AuthTokenResult("issued-" + user.AuthIdentifier, "Bearer", FixedNow.AddHours(1), "tok-" + user.AuthIdentifier));
 
         public Task<AuthTokenResult?> RefreshAsync(string refreshToken, CancellationToken cancellationToken = default) =>
             Task.FromResult(refreshToken == "good-refresh"
-                ? new AuthTokenResult("access-2", "Bearer", DateTimeOffset.UtcNow.AddHours(1), "refreshed-1", "refresh-2")
+                ? new AuthTokenResult("access-2", "Bearer", FixedNow.AddHours(1), "refreshed-1", "refresh-2")
                 : null);
 
         public Task RevokeAsync(string tokenOrId, CancellationToken cancellationToken = default) => Task.CompletedTask;

@@ -4,9 +4,21 @@ import json
 import subprocess
 import sys
 
+TEST_TIMEOUT = 180
+SELF_TESTS = (
+    "tools/test_coverage.py",
+    "tools/test_mutation.py",
+    "tools/test_hooks.py",
+    "tools/test_services.py",
+    "tools/test_report.py",
+)
 
-def run(*command):
-    subprocess.run(list(command), check=True)
+
+def run(*command, timeout=None):
+    try:
+        subprocess.run(list(command), check=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        sys.exit(f"Command timed out after {timeout}s: {' '.join(command)}")
 
 
 def project_vulnerabilities(project):
@@ -41,10 +53,13 @@ def precommit():
 def verify():
     precommit()
     check_vulnerabilities()
-    run(sys.executable, "-B", "tools/test_coverage.py")
-    run(sys.executable, "-B", "tools/test_mutation.py")
-    run(sys.executable, "-B", "tools/test_hooks.py")
-    run("dotnet", "run", "--no-build", "--project", "tests")
+    for script in SELF_TESTS:
+        run(sys.executable, "-B", script)
+    run("dotnet", "run", "--no-build", "--project", "tests", timeout=TEST_TIMEOUT)
+
+
+def release():
+    verify()
     run(sys.executable, "-B", "tools/verify_packages.py")
 
 
@@ -52,8 +67,9 @@ if __name__ == "__main__":
     modes = {
         "precommit": precommit,
         "verify": verify,
+        "release": release,
         "vulnerabilities": check_vulnerabilities,
     }
     if len(sys.argv) != 2 or sys.argv[1] not in modes:
-        sys.exit("Usage: python3 -B tools/check.py <precommit|verify|vulnerabilities>")
+        sys.exit("Usage: python3 -B tools/check.py <precommit|verify|release|vulnerabilities>")
     modes[sys.argv[1]]()

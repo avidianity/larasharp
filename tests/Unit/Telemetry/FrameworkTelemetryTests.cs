@@ -35,6 +35,7 @@ namespace Larasharp.Tests.Unit.Telemetry;
 
 public sealed class FrameworkTelemetryTests
 {
+    private static readonly DateTimeOffset FixedNow = new(2026, 12, 22, 10, 0, 0, TimeSpan.Zero);
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
@@ -114,11 +115,11 @@ public sealed class FrameworkTelemetryTests
         Assert.Equal(JobOutcome.Failed, await worker.RunNextAsync(Token));
 
         var badPayload = new JobPayload { Id = Guid.NewGuid(), Job = "unknown.job", Data = "{}", Queue = "telemetry-q" };
-        await driver.PushAsync(badPayload, DateTimeOffset.UtcNow, Token);
+        await driver.PushAsync(badPayload, FixedNow, Token);
         Assert.Equal(JobOutcome.Failed, await worker.RunNextAsync(Token));
 
         var exhaustedPayload = new JobPayload { Id = Guid.NewGuid(), Job = JobRegistry.NameOf(typeof(TelemetryProbeJob)), Data = "{}", Queue = "telemetry-q", Attempts = 1, MaxTries = 1 };
-        await driver.PushAsync(exhaustedPayload, DateTimeOffset.UtcNow, Token);
+        await driver.PushAsync(exhaustedPayload, FixedNow, Token);
         Assert.Equal(JobOutcome.Failed, await worker.RunNextAsync(Token));
 
         var slowQueue = CreateQueue("fake", [new("fake", driver) { Queue = "telemetry-q", RetryAfter = TimeSpan.FromSeconds(30) }], registry);
@@ -143,7 +144,7 @@ public sealed class FrameworkTelemetryTests
         var scope = $"cache-{Guid.NewGuid():N}";
         using var capture = new TelemetryCapture("Larasharp.Cache");
         using var backend = new ArrayCache();
-        var store = new CacheStore(backend, scope, () => DateTimeOffset.UtcNow);
+        var store = new CacheStore(backend, scope, () => FixedNow);
 
         Assert.Null(await store.GetAsync("missing"));
         await store.PutAsync("alpha", "v1", TimeSpan.FromMinutes(1));
@@ -157,7 +158,7 @@ public sealed class FrameworkTelemetryTests
         Assert.True(await store.ReleaseAsync("resource", owner));
         await store.ClearAsync();
 
-        var failingStore = new CacheStore(new ThrowingCacheDriver(), scope, () => DateTimeOffset.UtcNow);
+        var failingStore = new CacheStore(new ThrowingCacheDriver(), scope, () => FixedNow);
         await Assert.ThrowsAsync<IOException>(() => failingStore.GetAsync("broken"));
 
         Assert.Equal(1, capture.SumLong("cache.hits", "cache.scope", scope));
@@ -221,7 +222,7 @@ public sealed class FrameworkTelemetryTests
         var prefix = $"sched-{Guid.NewGuid():N}";
         using var capture = new TelemetryCapture("Larasharp.Scheduling");
         var clock = new Clock();
-        clock.Freeze(new DateTimeOffset(2026, 12, 22, 10, 0, 0, TimeSpan.Zero));
+        clock.Freeze(FixedNow);
         var queue = CreateSyncQueue(time: clock);
         var schedule = new Schedule();
         schedule.Call($"{prefix}-ok", (_, _) => Task.CompletedTask).EveryMinute();
@@ -311,7 +312,7 @@ public sealed class FrameworkTelemetryTests
     {
         using var capture = new TelemetryCapture("Larasharp.Filesystem");
         var key = new byte[32];
-        var disk = new StorageDisk(new MemoryStorage(), new Uri("https://files.example.test/"), key, () => DateTimeOffset.UtcNow);
+        var disk = new StorageDisk(new MemoryStorage(), new Uri("https://files.example.test/"), key, () => FixedNow);
 
         using var payload = new MemoryStream(Encoding.UTF8.GetBytes("hello"));
         await disk.PutAsync("docs/hello.txt", payload, Visibility.Private, Token);
@@ -320,7 +321,7 @@ public sealed class FrameworkTelemetryTests
             Assert.NotNull(read);
         Assert.True(await disk.DeleteAsync("docs/hello.txt", Token));
 
-        var brokenDisk = new StorageDisk(new FailingFilesystemDriver(), new Uri("https://files.example.test/"), key, () => DateTimeOffset.UtcNow);
+        var brokenDisk = new StorageDisk(new FailingFilesystemDriver(), new Uri("https://files.example.test/"), key, () => FixedNow);
         await Assert.ThrowsAsync<IOException>(() => brokenDisk.ExistsAsync("docs/missing.txt", Token));
 
         Assert.True(capture.SumLong("filesystem.operations", "filesystem.driver", nameof(MemoryStorage)) >= 4);

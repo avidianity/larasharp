@@ -10,22 +10,20 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "10.1.1"
 
 
 def collect(folder):
-    subprocess.run(["dotnet", "tool", "install", "coverlet.console", "--version", VERSION,
-                    "--tool-path", folder], check=True)
+    subprocess.run(["dotnet", "tool", "restore"], check=True)
     subprocess.run(["dotnet", "build", "-p:RestoreLockedMode=true", "-p:ContinuousIntegrationBuild=false"], check=True)
-    runner = folder / ("coverlet.exe" if os.name == "nt" else "coverlet")
     assembly = "tests/bin/Debug/net11.0/Larasharp.Tests.dll"
     # Per-line Cobertura summaries can omit branches that share a source location.
     report = folder / "coverage.json"
-    subprocess.run([sys.executable, "-B", "tools/services.py", runner, assembly,
+    subprocess.run([sys.executable, "-B", "tools/services.py",
+                    "dotnet", "tool", "run", "coverlet", "--", assembly,
                     "--target", shutil.which("dotnet"), "--targetargs", assembly,
                     "--include", "[Larasharp.*]*", "--exclude", "[Larasharp.Tests]*",
                     "--exclude-by-file", "**/obj/**",
-                    "--format", "json", "--output", report], check=True)
+                    "--format", "json", "--output", str(report)], check=True)
     return json.loads(report.read_bytes())
 
 

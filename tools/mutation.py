@@ -12,7 +12,6 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "5.2.0"
 FAST_FILTER = "FullyQualifiedName!~Larasharp.Tests.Integration"
 APP_FOLDERS = {"app", "bootstrap", "config", "routes"}
 STATUS_INDEX = {"Killed": 0, "Timeout": 1, "Survived": 2, "NoCoverage": 3}
@@ -31,9 +30,9 @@ def parse_args(argv=None):
     return parser.parse_args(argv)
 
 
-def build_command(runner, output_dir, args):
+def build_command(output_dir, args):
     command = [
-        str(runner),
+        "dotnet", "tool", "run", "dotnet-stryker", "--",
         "--config-file", "stryker-config.json",
         "--output", str(output_dir),
         "--skip-version-check",
@@ -53,12 +52,10 @@ def build_command(runner, output_dir, args):
 
 
 def collect(folder, args):
-    subprocess.run(["dotnet", "tool", "install", "dotnet-stryker", "--version", VERSION,
-                    "--tool-path", str(folder)], check=True)
+    subprocess.run(["dotnet", "tool", "restore"], check=True)
     subprocess.run(["dotnet", "build", "-p:RestoreLockedMode=true", "-p:ContinuousIntegrationBuild=false"], check=True)
-    runner = folder / ("dotnet-stryker.exe" if os.name == "nt" else "dotnet-stryker")
     output_dir = folder / "out"
-    subprocess.run(build_command(runner, output_dir, args), check=True)
+    subprocess.run(build_command(output_dir, args), check=True)
     reports = output_dir / "reports"
     report_path = reports / "mutation-report.json"
     if not report_path.is_file():
