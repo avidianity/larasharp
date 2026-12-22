@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Buffers.Text;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 
@@ -9,6 +10,25 @@ internal static class CursorCodec
 {
     public const string After = "after";
     public const string Before = "before";
+
+    private delegate bool ElementTryGet<T>(JsonElement element, out T value);
+    private delegate bool StringTryParse<T>(string raw, out T value);
+
+    private static readonly Dictionary<Type, Func<JsonElement, object>> ScalarReaders = new()
+    {
+        [typeof(string)] = ReadString,
+        [typeof(short)] = element => ReadNumber(element, static (JsonElement e, out short v) => e.TryGetInt16(out v)),
+        [typeof(int)] = element => ReadNumber(element, static (JsonElement e, out int v) => e.TryGetInt32(out v)),
+        [typeof(uint)] = element => ReadNumber(element, static (JsonElement e, out uint v) => e.TryGetUInt32(out v)),
+        [typeof(long)] = element => ReadNumber(element, static (JsonElement e, out long v) => e.TryGetInt64(out v)),
+        [typeof(ulong)] = element => ReadNumber(element, static (JsonElement e, out ulong v) => e.TryGetUInt64(out v)),
+        [typeof(decimal)] = element => ReadNumber(element, static (JsonElement e, out decimal v) => e.TryGetDecimal(out v)),
+        [typeof(Guid)] = element => ReadStringToken(element, static (JsonElement e, out Guid v) => e.TryGetGuid(out v)),
+        [typeof(DateTimeOffset)] = element => ReadStringToken(element, static (JsonElement e, out DateTimeOffset v) => e.TryGetDateTimeOffset(out v)),
+        [typeof(DateTime)] = element => ReadStringToken(element, static (JsonElement e, out DateTime v) => e.TryGetDateTime(out v)),
+        [typeof(DateOnly)] = element => ReadFormatted(element, static (string raw, out DateOnly v) => DateOnly.TryParseExact(raw, "O", CultureInfo.InvariantCulture, DateTimeStyles.None, out v)),
+        [typeof(TimeOnly)] = element => ReadFormatted(element, static (string raw, out TimeOnly v) => TimeOnly.TryParseExact(raw, "O", CultureInfo.InvariantCulture, DateTimeStyles.None, out v)),
+    };
 
     public static string Encode<TKey>(TKey key, bool backward, JsonTypeInfo<TKey>? typeInfo = null)
     {
@@ -50,8 +70,8 @@ internal static class CursorCodec
     {
         if (typeInfo is not null)
             return key.Deserialize(typeInfo);
-        if (TryReadScalar<TKey>(key, out var scalar))
-            return scalar;
+        if (ScalarReaders.TryGetValue(typeof(TKey), out var reader))
+            return (TKey)reader(key);
         return key.Deserialize<TKey>();
     }
 
@@ -78,76 +98,74 @@ internal static class CursorCodec
             JsonSerializer.Serialize(writer, key, typeInfo);
             return;
         }
-        if (TryWriteScalar(writer, key))
+        if (TryWriteNumericOrText(writer, key) || TryWriteTemporalOrIdentifier(writer, key))
             return;
         JsonSerializer.Serialize(writer, key);
     }
 
-    private static bool TryWriteScalar<TKey>(Utf8JsonWriter writer, TKey key)
+    private static bool TryWriteNumericOrText<TKey>(Utf8JsonWriter writer, TKey key)
     {
         switch (key)
         {
             case string text:
                 writer.WriteStringValue(text);
                 return true;
+            case short number:
+                writer.WriteNumberValue(number);
+                return true;
             case int number:
+                writer.WriteNumberValue(number);
+                return true;
+            case uint number:
                 writer.WriteNumberValue(number);
                 return true;
             case long number:
                 writer.WriteNumberValue(number);
                 return true;
-            case decimal number:
+            case ulong number:
                 writer.WriteNumberValue(number);
                 return true;
-            case Guid id:
-                writer.WriteStringValue(id);
-                return true;
-            case DateTimeOffset timestamp:
-                writer.WriteStringValue(timestamp);
+            case decimal number:
+                writer.WriteNumberValue(number);
                 return true;
             default:
                 return false;
         }
     }
 
-    private static bool TryReadScalar<TKey>(JsonElement key, out TKey? value)
+    private static bool TryWriteTemporalOrIdentifier<TKey>(Utf8JsonWriter writer, TKey key)
     {
-        if (typeof(TKey) == typeof(string))
+        switch (key)
         {
-            value = (TKey)(object)(key.ValueKind == JsonValueKind.String ? key.GetString()! : throw new JsonException());
-            return true;
+            case Guid id:
+                writer.WriteStringValue(id);
+                return true;
+            case DateTimeOffset timestamp:
+                writer.WriteStringValue(timestamp);
+                return true;
+            case DateTime timestamp:
+                writer.WriteStringValue(timestamp);
+                return true;
+            case DateOnly date:
+                writer.WriteStringValue(date.ToString("O", CultureInfo.InvariantCulture));
+                return true;
+            case TimeOnly time:
+                writer.WriteStringValue(time.ToString("O", CultureInfo.InvariantCulture));
+                return true;
+            default:
+                return false;
         }
-        if (typeof(TKey) == typeof(int))
-        {
-            value = (TKey)(object)(key.ValueKind == JsonValueKind.Number && key.TryGetInt32(out var number) ? number : throw new JsonException());
-            return true;
-        }
-        if (typeof(TKey) == typeof(long))
-        {
-            value = (TKey)(object)(key.ValueKind == JsonValueKind.Number && key.TryGetInt64(out var number) ? number : throw new JsonException());
-            return true;
-        }
-        return TryReadExtendedScalar(key, out value);
     }
 
-    private static bool TryReadExtendedScalar<TKey>(JsonElement key, out TKey? value)
-    {
-        if (typeof(TKey) == typeof(decimal))
-        {
-            value = (TKey)(object)(key.ValueKind == JsonValueKind.Number && key.TryGetDecimal(out var number) ? number : throw new JsonException());
-            return true;
-        }
-        if (typeof(TKey) == typeof(Guid))
-        {
-            value = (TKey)(object)(key.ValueKind == JsonValueKind.String && key.TryGetGuid(out var id) ? id : throw new JsonException());
-            return true;
-        }
-        if (typeof(TKey) == typeof(DateTimeOffset))
-        {
-            value = (TKey)(object)(key.ValueKind == JsonValueKind.String && key.TryGetDateTimeOffset(out var timestamp) ? timestamp : throw new JsonException());
-            return true;
-        }
-        value = default;
-        return false;
-    }
+    private static string ReadString(JsonElement key) =>
+        key.ValueKind == JsonValueKind.String ? key.GetString()! : throw new JsonException();
+
+    private static object ReadNumber<T>(JsonElement key, ElementTryGet<T> reader) where T : notnull =>
+        key.ValueKind == JsonValueKind.Number && reader(key, out var value) ? value : throw new JsonException();
+
+    private static object ReadStringToken<T>(JsonElement key, ElementTryGet<T> reader) where T : notnull =>
+        key.ValueKind == JsonValueKind.String && reader(key, out var value) ? value : throw new JsonException();
+
+    private static object ReadFormatted<T>(JsonElement key, StringTryParse<T> parser) where T : notnull =>
+        key.ValueKind == JsonValueKind.String && parser(key.GetString()!, out var value) ? value : throw new JsonException();
 }

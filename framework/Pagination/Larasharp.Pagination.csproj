@@ -3,7 +3,7 @@
     <PackageId>Larasharp.Pagination</PackageId>
     <AssemblyName>Larasharp.Pagination</AssemblyName>
     <RootNamespace>Larasharp.Framework.Pagination</RootNamespace>
-    <Description>Cursor-based pagination primitives and ASP.NET Core query binding for Larasharp.</Description>
+    <Description>Cursor, offset, and simple pagination primitives, URL builders, and ASP.NET Core query binding for Larasharp.</Description>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Http/Larasharp.Http.csproj" />

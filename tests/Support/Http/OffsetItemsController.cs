@@ -11,4 +11,8 @@ internal sealed class OffsetItemsController : Larasharp.Framework.Http.Controlle
     [HttpGet]
     public ActionResult<OffsetPage<int>> Index(OffsetPageQuery query) =>
         Ok(PageFactory.OffsetOf(Items, query));
+
+    [HttpGet("simple")]
+    public ActionResult<SimplePage<int>> Simple(OffsetPageQuery query) =>
+        Ok(PageFactory.SimpleOf(Items, query));
 }

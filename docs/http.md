@@ -149,6 +149,8 @@ Build pages with `PageFactory.From` from rows fetched in key order, or `PageFact
 Pass a source-generated `JsonTypeInfo<TKey>` to `PageQuery.Encode`, `PageQuery.GetKey`, `PageFactory.From` or `PageFactory.Of` for AOT-safe composite cursor keys; built-in scalar keys (`int`, `long`, `decimal`, `string`, `Guid`, `DateTimeOffset`) encode without reflection automatically.
 Use `PageQuery.Create` to build a cursor query outside HTTP requests.
 For numbered pages with total counts, bind `OffsetPageQuery` (`page` and `per_page`) and return `OffsetPage<T>` built with `PageFactory.OffsetFrom` or `PageFactory.OffsetOf`.
+For numbered pages without a total count query, return `SimplePage<T>` built with `PageFactory.SimpleFrom` or `PageFactory.SimpleOf`, and build navigation URLs with `Links(...)`.
+See [pagination.md](pagination.md) for scalar cursor keys, descending slicing, `MapAsync`, and link windows.
 
 A `PATCH` field of type `PatchField<T>` tells an absent field from `null`.
 Write its rules against `.Value` with `.When(x => x.Field.IsSet)`; the contract still shows their bounds.

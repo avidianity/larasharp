@@ -184,6 +184,11 @@ public sealed partial class PaginationOverhaulTests
         using var invalid = await client.GetPathAsync("/v1/test-offset-items?page=0");
         Assert.Equal(HttpStatusCode.UnprocessableEntity, invalid.StatusCode);
 
+        using var simpleResponse = await client.GetPathAsync("/v1/test-offset-items/simple?page=2&per_page=2");
+        Assert.Equal(HttpStatusCode.OK, simpleResponse.StatusCode);
+        var simpleJson = await TestApi.ReadAsync(simpleResponse);
+        Assert.Equal("""{"data":[3,4],"meta":{"page":2,"per_page":2,"from":3,"to":4,"has_more":true}}""", simpleJson.ToJsonString());
+
         var contract = JsonNode.Parse(await PublishedContract.PublishAsync(app.Services, TestContext.Current.CancellationToken))!.AsObject();
         var parameters = contract["paths"]!["/v1/test-offset-items"]!["get"]!["parameters"]!.AsArray();
         Assert.Contains(parameters, item => item!["name"]!.GetValue<string>() == OffsetPageQuery.PageField);
