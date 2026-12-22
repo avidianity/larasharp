@@ -64,4 +64,8 @@ internal static class TestApi
         var text = await response.Content.ReadAsStringAsync(Cancellation).ConfigureAwait(false);
         return JsonNode.Parse(text) as JsonObject ?? throw new InvalidDataException("Expected a JSON object: " + text);
     }
+
+    public static JsonObject Errors(JsonObject body) => body["errors"]?.AsObject() ?? [];
+
+    public static JsonObject Parse(string json) => JsonNode.Parse(json)!.AsObject();
 }

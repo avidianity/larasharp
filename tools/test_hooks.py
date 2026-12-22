@@ -92,7 +92,25 @@ class CheckModeTests(unittest.TestCase):
         scripts = [cmd[2] for cmd, _ in calls if len(cmd) == 3 and cmd[1] == "-B"]
         self.assertEqual(list(check.SELF_TESTS), scripts)
         self.assertNotIn("tools/verify_packages.py", scripts)
-        self.assertEqual((("dotnet", "run", "--no-build", "--project", "tests"), check.TEST_TIMEOUT), calls[-1])
+        test_calls = calls[len(check.SELF_TESTS):]
+        expected_calls = [
+            (("dotnet", "run", "--no-build", "--project", project), check.TEST_TIMEOUT)
+            for project in check.TEST_PROJECTS
+        ]
+        self.assertEqual(expected_calls, test_calls)
+
+    def test_unit_runs_fast_tiers_without_integration(self):
+        calls = []
+        with patch.object(check, "run", side_effect=lambda *cmd, timeout=None: calls.append((cmd, timeout))):
+            check.unit()
+
+        self.assertEqual((("dotnet", "build", "--no-restore"), None), calls[0])
+        expected = [
+            (("dotnet", "run", "--no-build", "--project", project), check.TEST_TIMEOUT)
+            for project in check.FAST_TEST_PROJECTS
+        ]
+        self.assertEqual(expected, calls[1:])
+        self.assertNotIn("tests/Integration", check.FAST_TEST_PROJECTS)
 
     def test_release_runs_verify_and_package_verification(self):
         calls = []

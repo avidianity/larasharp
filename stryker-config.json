@@ -8,7 +8,8 @@
     "mutate": [
       "**/*.cs",
       "!**/obj/**",
-      "!**/bin/**"
+      "!**/bin/**",
+      "!tests/**"
     ],
     "ignore-methods": [
       "ConfigureAwait"
@@ -20,8 +21,8 @@
     ],
     "thresholds": {
       "high": 80,
-      "low": 60,
-      "break": 0
+      "low": 75,
+      "break": 75
     },
     "since": {
       "enabled": false,

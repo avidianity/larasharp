@@ -49,7 +49,7 @@ public sealed class JobProviderTests
     public async Task CustomConnectionCanBeTheConfiguredDefault()
     {
         var services = Services("custom");
-        var fake = new QueueFake(JobDiscovery.Discover(typeof(JobProviderTests).Assembly));
+        var fake = new QueueFake(JobDiscovery.Discover(typeof(JobProviderTests).Assembly, typeof(Harness).Assembly));
         services.AddSingleton(new QueueConnection("custom", fake));
         await using var root = services.BuildServiceProvider(validateScopes: true);
         await new QueueServiceProvider().BootAsync(root, Token);

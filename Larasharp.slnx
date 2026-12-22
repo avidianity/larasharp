@@ -37,5 +37,9 @@
   <Project Path="framework/Testing/Larasharp.Testing.csproj" />
   <Project Path="framework/Validation/Larasharp.Validation.csproj" />
   <Project Path="installer/Larasharp.Installer.csproj" />
-  <Project Path="tests/Larasharp.Tests.csproj" />
+  <Project Path="tests/Architecture/Larasharp.Tests.Architecture.csproj" />
+  <Project Path="tests/Feature/Larasharp.Tests.Feature.csproj" />
+  <Project Path="tests/Integration/Larasharp.Tests.Integration.csproj" />
+  <Project Path="tests/Support/Larasharp.Tests.Support.csproj" />
+  <Project Path="tests/Unit/Larasharp.Tests.Unit.csproj" />
 </Solution>

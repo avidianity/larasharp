@@ -65,7 +65,7 @@ public sealed class EventOverhaulTests
         var journal = new Journal();
         var primary = new TimedMemoryDriver(clock);
         var secondary = new TimedMemoryDriver(clock);
-        var registry = JobDiscovery.Discover(typeof(EventOverhaulTests).Assembly);
+        var registry = JobDiscovery.Discover(typeof(EventOverhaulTests).Assembly, typeof(Harness).Assembly);
         await using var provider = new ServiceCollection()
             .AddSingleton(new ConfigurableQueuedListener(journal))
             .AddSingleton(new DefaultHooksQueuedListener(journal))

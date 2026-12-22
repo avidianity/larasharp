@@ -1,5 +1,5 @@
 using Larasharp.Framework.OpenApi;
-using Larasharp.Tests.Feature.Http;
+using Larasharp.Tests.Support.Http;
 using System.Text.Json.Nodes;
 using Xunit;
 
@@ -86,7 +86,7 @@ public sealed class ContractComparisonTests
     [Fact]
     public void CanonicalOutputSortsKeysAndRequiredLists()
     {
-        var document = ValidationTests.Parse("""{"b":1,"a":{"required":["z","a"],"d":[3,1]}}""");
+        var document = TestApi.Parse("""{"b":1,"a":{"required":["z","a"],"d":[3,1]}}""");
         Assert.Equal("{\n  \"a\": {\n    \"d\": [\n      3,\n      1\n    ],\n    \"required\": [\n      \"a\",\n      \"z\"\n    ]\n  },\n  \"b\": 1\n}\n", Contract.Serialize(document));
     }
 
@@ -208,7 +208,7 @@ public sealed class ContractComparisonTests
             target = target is JsonArray list ? list[int.Parse(segment, System.Globalization.CultureInfo.InvariantCulture)]! : target[segment]!;
         }
 
-        foreach (var (key, value) in ValidationTests.Parse(patch))
+        foreach (var (key, value) in TestApi.Parse(patch))
         {
             if (value is null)
             {

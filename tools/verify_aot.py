@@ -46,6 +46,7 @@ WARNING_RE = re.compile(
     r"(?P<code>IL[23]\d{3}):\s*(?P<message>.*?)(?:\s+\[(?P<project>[^\]]+)\])?\s*$"
 )
 LOCATION_RE = re.compile(r"^(?P<path>.+?)\((?P<line>\d+)(?:,\d+)*\)\s*:\s*$")
+DETERMINISTIC_PREFIX_RE = re.compile(r"^/_\d*/")
 FRAMEWORK_PATH_RE = re.compile(r"(?:^|[\\/])framework[\\/](?P<module>[^\\/]+)[\\/]")
 FRAMEWORK_NS_RE = re.compile(r"\bLarasharp\.Framework\.(?P<module>[A-Za-z0-9_]+)\b")
 
@@ -168,6 +169,7 @@ def normalize_location(prefix, repo_root=ROOT):
     raw_path = match.group("path").replace("\\", "/")
     root_prefix = str(Path(repo_root).resolve()).replace("\\", "/").rstrip("/") + "/"
     rel_path = raw_path[len(root_prefix):] if raw_path.startswith(root_prefix) else raw_path
+    rel_path = DETERMINISTIC_PREFIX_RE.sub("", rel_path)
     return f"{rel_path}:{match.group('line')}"
 
 

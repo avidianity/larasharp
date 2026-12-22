@@ -10,20 +10,38 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
+TEST_ASSEMBLIES = (
+    ("tests/Architecture/bin/Debug/net11.0/Larasharp.Tests.Architecture.dll", False),
+    ("tests/Unit/bin/Debug/net11.0/Larasharp.Tests.Unit.dll", False),
+    ("tests/Feature/bin/Debug/net11.0/Larasharp.Tests.Feature.dll", False),
+    ("tests/Integration/bin/Debug/net11.0/Larasharp.Tests.Integration.dll", True),
+)
+
+
+def coverlet_command(assembly, report, dotnet, merge=False, use_services=False):
+    command = [
+        "dotnet", "tool", "run", "coverlet", "--", assembly,
+        "--target", dotnet, "--targetargs", assembly,
+        "--include", "[Larasharp.*]*", "--exclude", "[Larasharp.Tests.*]*",
+        "--exclude-by-file", "**/obj/**",
+        "--format", "json", "--output", str(report),
+    ]
+    if merge:
+        command.extend(["--merge-with", str(report)])
+    if use_services:
+        return [sys.executable, "-B", "tools/services.py", *command]
+    return command
 
 
 def collect(folder):
     subprocess.run(["dotnet", "tool", "restore"], check=True)
     subprocess.run(["dotnet", "build", "-p:RestoreLockedMode=true", "-p:ContinuousIntegrationBuild=false"], check=True)
-    assembly = "tests/bin/Debug/net11.0/Larasharp.Tests.dll"
     # Per-line Cobertura summaries can omit branches that share a source location.
     report = folder / "coverage.json"
-    subprocess.run([sys.executable, "-B", "tools/services.py",
-                    "dotnet", "tool", "run", "coverlet", "--", assembly,
-                    "--target", shutil.which("dotnet"), "--targetargs", assembly,
-                    "--include", "[Larasharp.*]*", "--exclude", "[Larasharp.Tests]*",
-                    "--exclude-by-file", "**/obj/**",
-                    "--format", "json", "--output", str(report)], check=True)
+    dotnet = shutil.which("dotnet")
+    for index, (assembly, use_services) in enumerate(TEST_ASSEMBLIES):
+        command = coverlet_command(assembly, report, dotnet, merge=index > 0, use_services=use_services)
+        subprocess.run(command, check=True)
     return json.loads(report.read_bytes())
 
 

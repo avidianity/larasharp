@@ -93,17 +93,21 @@ jobs:
         run: dotnet restore --locked-mode
       - name: Build
         run: dotnet build --no-restore
-      - name: Run cross-platform test suite
-        run: dotnet run --no-build --project tests -- -trait- Category=Integration -result-xml "${{ runner.temp }}/test-results.xml"
+      - name: Run architecture tests
+        run: dotnet run --no-build --project tests/Architecture -- -result-xml "${{ runner.temp }}/test-results-architecture.xml"
+      - name: Run unit tests
+        run: dotnet run --no-build --project tests/Unit -- -result-xml "${{ runner.temp }}/test-results-unit.xml"
+      - name: Run feature tests
+        run: dotnet run --no-build --project tests/Feature -- -result-xml "${{ runner.temp }}/test-results-feature.xml"
       - name: Test summary and slowest tests
         if: always()
-        run: python -B tools/test_report.py "${{ runner.temp }}/test-results.xml" --title "${{ matrix.os }}" --github-summary --allow-missing
-      - name: Upload xUnit XML report
+        run: python -B tools/test_report.py "${{ runner.temp }}/test-results-architecture.xml" "${{ runner.temp }}/test-results-unit.xml" "${{ runner.temp }}/test-results-feature.xml" --title "${{ matrix.os }}" --github-summary --allow-missing
+      - name: Upload xUnit XML reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: test-results-${{ matrix.os }}
-          path: ${{ runner.temp }}/test-results.xml
+          path: ${{ runner.temp }}/test-results-*.xml
           if-no-files-found: ignore
       - name: Pack NuGet packages and run installer E2E
         run: python -B tools/verify_packages.py

@@ -30,16 +30,35 @@ def parse_args(argv=None):
     return parser.parse_args(argv)
 
 
-def build_command(output_dir, args):
+def resolve_module_project(name, root=ROOT):
+    if name == "Application":
+        candidate = root / "app" / "Larasharp.App.csproj"
+        return candidate.name if candidate.is_file() else None
+    if name == "Installer":
+        candidate = root / "installer" / "Larasharp.Installer.csproj"
+        return candidate.name if candidate.is_file() else None
+    folder = root / "framework" / name
+    if folder.is_dir():
+        projects = sorted(folder.glob("*.csproj"))
+        if len(projects) == 1:
+            return projects[0].name
+    return None
+
+
+def build_command(output_dir, args, root=ROOT):
     command = [
         "dotnet", "tool", "run", "dotnet-stryker", "--",
         "--config-file", "stryker-config.json",
         "--output", str(output_dir),
         "--skip-version-check",
     ]
-    globs = [*args.mutate, *(f"**/{name}/**/*.cs" for name in args.module)]
-    for pattern in globs:
-        command.extend(["--mutate", pattern])
+    single_project = resolve_module_project(args.module[0], root) if len(args.module) == 1 and not args.mutate else None
+    if single_project:
+        command.extend(["--project", single_project])
+    else:
+        globs = [*args.mutate, *(f"**/{name}/**/*.cs" for name in args.module)]
+        for pattern in globs:
+            command.extend(["--mutate", pattern])
     if args.since:
         command.append(f"--since:{args.since}")
     if args.fast:

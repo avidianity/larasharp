@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Larasharp.Tests.Integration</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Npgsql" />
+    <PackageReference Include="StackExchange.Redis" />
+    <PackageReference Include="xunit.v3" />
+    <ProjectReference Include="../Support/Larasharp.Tests.Support.csproj" />
+    <ProjectReference Include="../../app/Larasharp.App.csproj" />
+    <ProjectReference Include="../../framework/Database.Generators/Larasharp.Database.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../../framework/Testing/Larasharp.Testing.csproj" />
+  </ItemGroup>
+</Project>

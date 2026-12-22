@@ -42,7 +42,7 @@ class CoverageTests(unittest.TestCase):
             })
         self.assertEqual([1, 2, 1, 4, 1, 2], counts)
 
-    def test_collect_uses_local_tool_manifest(self):
+    def test_collect_uses_local_tool_manifest_and_merges_all_tiers(self):
         commands = []
 
         def fake_run(command, check=False):
@@ -56,8 +56,14 @@ class CoverageTests(unittest.TestCase):
             self.assertEqual({}, coverage.collect(Path(folder)))
 
         self.assertEqual(["dotnet", "tool", "restore"], commands[0])
-        self.assertIn("dotnet", commands[2])
-        self.assertIn("coverlet", commands[2])
+        coverlet_calls = commands[2:]
+        self.assertEqual(len(coverage.TEST_ASSEMBLIES), len(coverlet_calls))
+        self.assertNotIn("--merge-with", coverlet_calls[0])
+        self.assertNotIn("tools/services.py", coverlet_calls[0])
+        for cmd in coverlet_calls[1:]:
+            self.assertIn("--merge-with", cmd)
+            self.assertIn("[Larasharp.Tests.*]*", cmd)
+        self.assertIn("tools/services.py", coverlet_calls[-1])
 
 
 if __name__ == "__main__":

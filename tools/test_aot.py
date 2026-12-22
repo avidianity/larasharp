@@ -39,6 +39,33 @@ class VerifyAotTests(unittest.TestCase):
         self.assertEqual(1, len(grouped["Larasharp.Authentication.Jwt"]))
         self.assertEqual("IL3050", grouped["Larasharp.Authentication.Jwt"][0].code)
 
+    def test_parse_warnings_deduplicates_deterministic_ci_paths_with_local_paths(self):
+        repo = Path("/repo/larasharp")
+        sample = "\n".join([
+            "/repo/larasharp/framework/Context/ContextValues.cs(37,16): warning IL2026: "
+            "Using member 'JsonSerializer.SerializeToElement'. [/repo/larasharp/framework/Context/Larasharp.Context.csproj]",
+            "/_/framework/Context/ContextValues.cs(37): Trim analysis warning IL2026: "
+            "Larasharp.Framework.Context.ContextValues.Serialize(Object): Using member 'JsonSerializer.SerializeToElement'. "
+            "[/tmp/aot/app/AotSmoke.csproj]",
+            "/repo/larasharp/framework/Pagination/CursorCodec.cs(81,16): warning IL3050: "
+            "Using member 'JsonSerializer.Deserialize'. [/repo/larasharp/framework/Pagination/Larasharp.Pagination.csproj]",
+            "/_/framework/Pagination/CursorCodec.cs(81): AOT analysis warning IL3050: "
+            "Larasharp.Framework.Pagination.CursorCodec.Deserialize(): Using member 'JsonSerializer.Deserialize'. "
+            "[/tmp/aot/app/AotSmoke.csproj]",
+            "/_1/framework/Pagination/CursorCodec.cs(81): Aot analysis warning IL3050: "
+            "Larasharp.Framework.Pagination.CursorCodec.Deserialize(): Using member 'JsonSerializer.Deserialize'. "
+            "[/tmp/aot/app/AotSmoke.csproj]",
+        ])
+
+        grouped, third_party = verify_aot.parse_warnings(sample, repo_root=repo)
+
+        self.assertEqual(0, third_party)
+        self.assertEqual(["Larasharp.Context", "Larasharp.Pagination"], sorted(grouped))
+        self.assertEqual(1, len(grouped["Larasharp.Context"]))
+        self.assertEqual("framework/Context/ContextValues.cs:37", grouped["Larasharp.Context"][0].location)
+        self.assertEqual(1, len(grouped["Larasharp.Pagination"]))
+        self.assertEqual("framework/Pagination/CursorCodec.cs:81", grouped["Larasharp.Pagination"][0].location)
+
     def test_attribute_project_falls_back_to_namespace_and_ignores_external(self):
         self.assertEqual(
             "Larasharp.Encryption",

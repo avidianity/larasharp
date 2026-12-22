@@ -26,12 +26,12 @@ public sealed class SharedHttpTests
     [Theory]
     [InlineData("redis")]
     [InlineData("database")]
-    public Task ReplayedFailuresKeepRetryAfter(string store) => WithHostsAsync(store, Unit.Http.ReplayTests.CheckRetryAsync);
+    public Task ReplayedFailuresKeepRetryAfter(string store) => WithHostsAsync(store, ReplayChecks.CheckRetryAsync);
 
     [Theory]
     [InlineData("redis")]
     [InlineData("database")]
-    public Task PendingClaimsSurviveWaiterTimeouts(string store) => WithHostsAsync(store, Unit.Http.ReplayTests.CheckPendingAsync);
+    public Task PendingClaimsSurviveWaiterTimeouts(string store) => WithHostsAsync(store, ReplayChecks.CheckPendingAsync);
 
     [Theory]
     [InlineData("redis")]

@@ -149,7 +149,7 @@ public sealed class QueueFakeTests
         clock.Freeze(Now);
         var services = new ServiceCollection();
         services.AddSingleton<TimeProvider>(clock);
-        services.AddSingleton(_ => JobDiscovery.Discover(typeof(QueueFakeTests).Assembly));
+        services.AddSingleton(_ => JobDiscovery.Discover(typeof(QueueFakeTests).Assembly, typeof(Harness).Assembly));
         var fake = QueueFake.Register(services);
 
         // Before DI builds QueueSetup, reading jobs throws a clear error.
@@ -236,7 +236,7 @@ public sealed class QueueFakeTests
     [Fact]
     public async Task StandaloneQueueFakeSupportsSizeClearAndConcurrency()
     {
-        var registry = JobDiscovery.Discover(typeof(QueueFakeTests).Assembly);
+        var registry = JobDiscovery.Discover(typeof(QueueFakeTests).Assembly, typeof(Harness).Assembly);
         var fake = new QueueFake(registry);
         var queue = new QueueManager(new QueueSetup
         {
@@ -273,7 +273,7 @@ public sealed class QueueFakeTests
         var clock = new Clock();
         clock.Freeze(Now);
         services.AddSingleton<TimeProvider>(clock);
-        services.AddSingleton<IBatchStore>(new QueueFake(JobDiscovery.Discover(typeof(QueueFakeTests).Assembly)));
+        services.AddSingleton<IBatchStore>(new QueueFake(JobDiscovery.Discover(typeof(QueueFakeTests).Assembly, typeof(Harness).Assembly)));
 
         var fake = QueueFake.Register(services);
         await using var root = services.BuildServiceProvider(validateScopes: true);
@@ -294,7 +294,7 @@ public sealed class QueueFakeTests
     {
         var clock = new Clock();
         clock.Freeze(Now);
-        var registry = JobDiscovery.Discover(typeof(QueueFakeTests).Assembly);
+        var registry = JobDiscovery.Discover(typeof(QueueFakeTests).Assembly, typeof(Harness).Assembly);
         var fake = new QueueFake(registry, null, clock);
         IBatchStore store = fake;
 
@@ -415,7 +415,7 @@ public sealed class QueueFakeTests
         Assert.Single(customDriver.Pushed);
 
         // Only() on standalone QueueFake forwards non-matching jobs to inner driver.
-        var registry = JobDiscovery.Discover(typeof(QueueFakeTests).Assembly);
+        var registry = JobDiscovery.Discover(typeof(QueueFakeTests).Assembly, typeof(Harness).Assembly);
         var inner = new RecordingDriver();
         var onlyFake = new QueueFake(registry, inner).Only(typeof(ControlJob));
         var standaloneQueue = new QueueManager(new QueueSetup

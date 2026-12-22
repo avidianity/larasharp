@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <RootNamespace>Larasharp.Tests.Support</RootNamespace>
+    <NoWarn>$(NoWarn);CA1064</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Larasharp.Tests.Architecture" />
+    <InternalsVisibleTo Include="Larasharp.Tests.Unit" />
+    <InternalsVisibleTo Include="Larasharp.Tests.Feature" />
+    <InternalsVisibleTo Include="Larasharp.Tests.Integration" />
+    <PackageReference Include="Npgsql" />
+    <PackageReference Include="StackExchange.Redis" />
+    <PackageReference Include="xunit.v3" ExcludeAssets="build;buildTransitive" />
+    <ProjectReference Include="../../app/Larasharp.App.csproj" />
+    <Content Include="../../contract/*.json" Link="contract/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../database/**/*.sql" Link="database/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Http/Fixtures/*.json" Link="Http/Fixtures/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

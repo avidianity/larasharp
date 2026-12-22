@@ -2,7 +2,6 @@ using FluentValidation;
 using Larasharp.Framework.Http;
 using Larasharp.Framework.Http.Exceptions;
 using Larasharp.Framework.Validation;
-using Larasharp.Tests.Feature.Http;
 using Larasharp.Tests.Support.Http;
 using System.Linq.Expressions;
 using System.Net;
@@ -70,7 +69,7 @@ public sealed class PatchFieldTests
         var validator = new InlineValidator<UpdateWidget>();
         validator.RuleFor(widget => widget.Name.Value).MaximumLength(50).When(widget => widget.Name.IsSet);
         var body = await AssertPatchNullRejectedAsync("""{"name":null}""", "name", services => services.AddRequestValidator(validator));
-        Assert.Equal("The name field is required.", ErrorTests.Errors(body)["name"]?[0]?.GetValue<string>());
+        Assert.Equal("The name field is required.", TestApi.Errors(body)["name"]?[0]?.GetValue<string>());
     }
 
     private static async Task<System.Text.Json.Nodes.JsonObject> AssertPatchNullRejectedAsync(
@@ -87,7 +86,7 @@ public sealed class PatchFieldTests
         var body = await TestApi.ReadAsync(response).ConfigureAwait(false);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-        Assert.True(ErrorTests.Errors(body).ContainsKey(field));
+        Assert.True(TestApi.Errors(body).ContainsKey(field));
         return body;
     }
 
@@ -186,7 +185,7 @@ public sealed class PatchFieldTests
     {
         var (status, body) = await SendNestedPatchAsync(path, json);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, status);
-        Assert.Equal("The city field is required.", ErrorTests.Errors(body)[field]?[0]?.GetValue<string>());
+        Assert.Equal("The city field is required.", TestApi.Errors(body)[field]?[0]?.GetValue<string>());
     }
 
     [Fact]
@@ -244,7 +243,7 @@ public sealed class PatchFieldTests
     {
         var (status, body) = await SendNestedPatchAsync("/v1/nested-map-orders", """{"addresses":{"home":{"city":null}}}""");
         Assert.Equal(HttpStatusCode.UnprocessableEntity, status);
-        var errors = ErrorTests.Errors(body);
+        var errors = TestApi.Errors(body);
         Assert.True(errors.ContainsKey("addresses.home.city"), body.ToJsonString());
         Assert.False(errors.ContainsKey("addresses.0.value.city"), body.ToJsonString());
     }
@@ -254,17 +253,17 @@ public sealed class PatchFieldTests
     {
         var (nestedStatus, nestedBody) = await SendNestedPatchAsync("/v1/nested-patch-list-orders", """{"lines":[{"city":null}]}""");
         Assert.Equal(HttpStatusCode.UnprocessableEntity, nestedStatus);
-        var nestedErrors = ErrorTests.Errors(nestedBody);
+        var nestedErrors = TestApi.Errors(nestedBody);
         Assert.True(nestedErrors.ContainsKey("lines.0.city"), nestedBody.ToJsonString());
         Assert.False(nestedErrors.ContainsKey("lines.0.value.city"), nestedBody.ToJsonString());
 
         var (nullLineStatus, nullLineBody) = await SendNestedPatchAsync("/v1/nested-patch-list-orders", """{"lines":[null]}""");
         Assert.Equal(HttpStatusCode.UnprocessableEntity, nullLineStatus);
-        Assert.True(ErrorTests.Errors(nullLineBody).ContainsKey("lines.0"), nullLineBody.ToJsonString());
+        Assert.True(TestApi.Errors(nullLineBody).ContainsKey("lines.0"), nullLineBody.ToJsonString());
 
         var (nullTagStatus, nullTagBody) = await SendNestedPatchAsync("/v1/nested-patch-list-orders", """{"tags":["ok",null]}""");
         Assert.Equal(HttpStatusCode.UnprocessableEntity, nullTagStatus);
-        Assert.True(ErrorTests.Errors(nullTagBody).ContainsKey("tags.1"), nullTagBody.ToJsonString());
+        Assert.True(TestApi.Errors(nullTagBody).ContainsKey("tags.1"), nullTagBody.ToJsonString());
     }
 
     [Fact]
@@ -272,7 +271,7 @@ public sealed class PatchFieldTests
     {
         var (status, body) = await SendNestedPatchAsync("/v1/nested-orders", """{"lines":[{"city":"Austin"},{"city":null}]}""");
         Assert.Equal(HttpStatusCode.UnprocessableEntity, status);
-        Assert.True(ErrorTests.Errors(body).ContainsKey("lines.1.city"), body.ToJsonString());
+        Assert.True(TestApi.Errors(body).ContainsKey("lines.1.city"), body.ToJsonString());
 
         var validator = new MaxItemsValidator<NullablePatchPayload, string[]?>(2);
         var context = new ValidationContext<NullablePatchPayload>(new NullablePatchPayload(default, default, default, default));

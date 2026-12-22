@@ -63,10 +63,17 @@ class MutationTests(unittest.TestCase):
         fast_args = mutation.parse_args(["--fast", "--module", "Authorization", "--since", "origin/main", "--concurrency", "2"])
         fast_cmd = mutation.build_command(Path("/tmp/out"), fast_args)
         self.assertEqual(["dotnet", "tool", "run", "dotnet-stryker", "--"], fast_cmd[:5])
-        self.assertIn("**/Authorization/**/*.cs", fast_cmd)
+        self.assertIn("--project", fast_cmd)
+        self.assertIn("Larasharp.Authorization.csproj", fast_cmd)
         self.assertIn("--since:origin/main", fast_cmd)
         self.assertIn("--test-case-filter", fast_cmd)
         self.assertIn("--concurrency", fast_cmd)
+
+        multi_args = mutation.parse_args(["--fast", "--module", "Authorization", "--module", "Hashing"])
+        multi_cmd = mutation.build_command(Path("/tmp/out"), multi_args)
+        self.assertNotIn("--project", multi_cmd)
+        self.assertIn("**/Authorization/**/*.cs", multi_cmd)
+        self.assertIn("**/Hashing/**/*.cs", multi_cmd)
 
         full_args = mutation.parse_args(["--mutate", "**/Support/Money.cs"])
         full_cmd = mutation.build_command(Path("/tmp/out"), full_args)

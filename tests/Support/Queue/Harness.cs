@@ -1,3 +1,4 @@
+using System.Reflection;
 using Larasharp.Framework.Support;
 using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Bootstrap;
@@ -99,11 +100,15 @@ internal sealed class Harness : IAsyncDisposable
             RetryAfter = retryAfter ?? TimeSpan.FromSeconds(90),
             AfterCommit = afterCommit,
         };
+        var entry = Assembly.GetEntryAssembly();
+        var assemblies = entry is not null && entry != typeof(Harness).Assembly
+            ? new[] { typeof(Harness).Assembly, entry }
+            : new[] { typeof(Harness).Assembly };
         var manager = new QueueManager(new QueueSetup
         {
             Connections = [connection, new QueueConnection("sync", new SyncQueueDriver())],
             Default = "main",
-            Registry = JobDiscovery.Discover(typeof(Harness).Assembly),
+            Registry = JobDiscovery.Discover(assemblies),
             Time = Time,
             Atomics = CreateAtomics(),
             Failed = DataSource is null ? new NullFailedJobStore() : new DatabaseFailedJobStore(DataSource),

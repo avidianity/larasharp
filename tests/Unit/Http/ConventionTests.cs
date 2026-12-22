@@ -2,7 +2,6 @@ using Larasharp.Framework.Http;
 using Larasharp.Framework.Http.Middleware;
 using Larasharp.Framework.Bootstrap;
 using Larasharp.Framework.Pagination;
-using Larasharp.Tests.Feature.Http;
 using Larasharp.Tests.Support.Http;
 using System.Net;
 using System.Text.Json.Nodes;
@@ -88,7 +87,7 @@ public sealed class ConventionTests
         using var response = await api.GetPathAsync("/v1/test-widgets?" + query);
         var body = await TestApi.ReadAsync(response);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-        Assert.True(ErrorTests.Errors(body).ContainsKey(field), body.ToJsonString());
+        Assert.True(TestApi.Errors(body).ContainsKey(field), body.ToJsonString());
     }
 
     [Fact]
@@ -107,7 +106,7 @@ public sealed class ConventionTests
         Assert.Null(cleared["notes"]);
         using var invalid = await api.SendJsonAsync(HttpMethod.Patch, path, """{"name":null}""");
         Assert.Equal(HttpStatusCode.UnprocessableEntity, invalid.StatusCode);
-        Assert.Equal("The name field is required.", ErrorTests.Errors(await TestApi.ReadAsync(invalid))["name"]?[0]?.GetValue<string>());
+        Assert.Equal("The name field is required.", TestApi.Errors(await TestApi.ReadAsync(invalid))["name"]?[0]?.GetValue<string>());
     }
 
     [Fact]
@@ -117,7 +116,7 @@ public sealed class ConventionTests
         using var api = await app.StartClientAsync();
         using var camel = await api.SendJsonAsync(HttpMethod.Post, "/v1/test-widgets", """{"name":"Bolt","quantity":5,"availableOn":"2026-01-01"}""");
         Assert.Equal(HttpStatusCode.UnprocessableEntity, camel.StatusCode);
-        Assert.True(ErrorTests.Errors(await TestApi.ReadAsync(camel)).ContainsKey("availableOn"));
+        Assert.True(TestApi.Errors(await TestApi.ReadAsync(camel)).ContainsKey("availableOn"));
     }
 
     [Fact]
@@ -217,7 +216,7 @@ public sealed class ConventionTests
         await using var app = TestApi.Create();
         using var api = await app.StartClientAsync();
         using var missing = await api.SendJsonAsync(HttpMethod.Post, "/v1/test-charges", """{"amount":10}""");
-        Assert.True(ErrorTests.Errors(await TestApi.ReadAsync(missing)).ContainsKey(IdempotencyMiddleware.Field));
+        Assert.True(TestApi.Errors(await TestApi.ReadAsync(missing)).ContainsKey(IdempotencyMiddleware.Field));
         const string Body = """{"amount":10}""";
         const string Path = "/v1/test-charges";
         using var first = await api.SendJsonAsync(HttpMethod.Post, Path, Body, "same");

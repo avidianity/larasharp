@@ -183,7 +183,7 @@ public sealed class EventDeferralTests
     public Task DiscoversAndDispatchesStructEventsInlineAndQueued() =>
         Harness.RunAsync(Harness.Memory, async harness =>
         {
-            var registry = JobDiscovery.Discover(typeof(EventDeferralTests).Assembly);
+            var registry = JobDiscovery.Discover(typeof(EventDeferralTests).Assembly, typeof(Harness).Assembly);
             Assert.Equal(typeof(StructReceipt), registry.Resolve(JobRegistry.NameOf(typeof(StructReceipt))));
 
             harness.Register(typeof(InlineReceipt), new InlineReceipt(harness.Journal));
@@ -252,7 +252,7 @@ public sealed class EventDeferralTests
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton(TimeProvider.System);
-        services.AddSingleton(JobDiscovery.Discover(typeof(EventDeferralTests).Assembly));
+        services.AddSingleton(JobDiscovery.Discover(typeof(EventDeferralTests).Assembly, typeof(Harness).Assembly));
         services.AddSingleton<Func<IServiceProvider, Func<Task>, Task>>((_, run) => run());
         services.AddSingleton<Journal>();
         services.AddSingleton<HashSet<int>>();

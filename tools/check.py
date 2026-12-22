@@ -5,6 +5,13 @@ import subprocess
 import sys
 
 TEST_TIMEOUT = 180
+TEST_PROJECTS = (
+    "tests/Architecture",
+    "tests/Unit",
+    "tests/Feature",
+    "tests/Integration",
+)
+FAST_TEST_PROJECTS = TEST_PROJECTS[:-1]
 SELF_TESTS = (
     "tools/test_coverage.py",
     "tools/test_mutation.py",
@@ -51,12 +58,19 @@ def precommit():
     run("codeint", "check", "--ignore-baseline", "--format", "text")
 
 
+def unit():
+    run("dotnet", "build", "--no-restore")
+    for project in FAST_TEST_PROJECTS:
+        run("dotnet", "run", "--no-build", "--project", project, timeout=TEST_TIMEOUT)
+
+
 def verify():
     precommit()
     check_vulnerabilities()
     for script in SELF_TESTS:
         run(sys.executable, "-B", script)
-    run("dotnet", "run", "--no-build", "--project", "tests", timeout=TEST_TIMEOUT)
+    for project in TEST_PROJECTS:
+        run("dotnet", "run", "--no-build", "--project", project, timeout=TEST_TIMEOUT)
 
 
 def aot():
@@ -71,11 +85,12 @@ def release():
 if __name__ == "__main__":
     modes = {
         "precommit": precommit,
+        "unit": unit,
         "verify": verify,
         "release": release,
         "vulnerabilities": check_vulnerabilities,
         "aot": aot,
     }
     if len(sys.argv) != 2 or sys.argv[1] not in modes:
-        sys.exit("Usage: python3 -B tools/check.py <precommit|verify|release|vulnerabilities|aot>")
+        sys.exit("Usage: python3 -B tools/check.py <precommit|unit|verify|release|vulnerabilities|aot>")
     modes[sys.argv[1]]()

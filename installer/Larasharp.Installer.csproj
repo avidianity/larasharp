@@ -24,7 +24,11 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <InternalsVisibleTo Include="Larasharp.Tests" />
+    <InternalsVisibleTo Include="Larasharp.Tests.Support" />
+    <InternalsVisibleTo Include="Larasharp.Tests.Architecture" />
+    <InternalsVisibleTo Include="Larasharp.Tests.Unit" />
+    <InternalsVisibleTo Include="Larasharp.Tests.Feature" />
+    <InternalsVisibleTo Include="Larasharp.Tests.Integration" />
     <None Include="../README.md" Pack="true" PackagePath="\" Visible="false" />
     <EmbeddedResource Include="../app/**/*.cs" Exclude="../app/bin/**;../app/obj/**" LogicalName="starter/app/%(RecursiveDir)%(Filename)%(Extension)" />
     <EmbeddedResource Include="../bootstrap/**/*.cs" LogicalName="starter/bootstrap/%(RecursiveDir)%(Filename)%(Extension)" />
