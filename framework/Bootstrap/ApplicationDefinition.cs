@@ -46,6 +46,13 @@ public sealed class ApplicationDefinition
         return this;
     }
 
+    public ApplicationDefinition WithConfig(Action<ApplicationOptionsBuilder, Env> configure)
+    {
+        ArgumentNullException.ThrowIfNull(configure);
+        ConfigureOptions += builder => configure(builder, builder.Vars);
+        return this;
+    }
+
     public ApplicationDefinition WithHttp(Action<HttpOptions, ApplicationOptions> configure)
     {
         ArgumentNullException.ThrowIfNull(configure);

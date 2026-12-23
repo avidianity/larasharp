@@ -149,6 +149,26 @@ public sealed class ConfigRepository : IConfigRepository
             Set(key, value);
     }
 
+    public void SetSection(string prefix, ConfigMap values)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(prefix);
+        ArgumentNullException.ThrowIfNull(values);
+        values.Flatten(prefix, Set);
+    }
+
+    public IReadOnlyDictionary<string, object?> Section(string prefix)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(prefix);
+        var needle = prefix + ".";
+        var result = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (key, value) in entries)
+        {
+            if (value is not null && key.StartsWith(needle, StringComparison.OrdinalIgnoreCase))
+                result[key[needle.Length..]] = value;
+        }
+        return result;
+    }
+
     public IReadOnlyDictionary<string, object?> All() =>
         new Dictionary<string, object?>(entries, StringComparer.OrdinalIgnoreCase);
 
@@ -200,11 +220,51 @@ public sealed class ConfigRepository : IConfigRepository
         entries["logging.level"] = options.Log.DefaultLevel;
         entries["rate_limits.per_minute"] = options.RateLimits.PerMinute;
         entries["telemetry.enabled"] = options.Telemetry.Enabled;
+        SeedNestedSubsystems(options);
         foreach (var (key, value) in options.Services)
         {
             if (value is not null)
                 entries["services." + key] = value;
         }
+        foreach (var (key, value) in options.Custom)
+        {
+            if (value is not null)
+                entries[key] = value;
+        }
+    }
+
+    private void SeedNestedSubsystems(ApplicationOptions options)
+    {
+        entries["database.default"] = options.Database.Driver;
+        entries["database.connections.pgsql.driver"] = options.Database.Driver;
+        entries["database.connections.pgsql.host"] = options.Database.Host;
+        entries["database.connections.pgsql.port"] = options.Database.Port;
+        entries["database.connections.pgsql.database"] = options.Database.Database;
+        entries["database.connections.pgsql.username"] = options.Database.Username;
+        entries["database.connections.pgsql.sticky"] = options.Database.Sticky;
+        entries["database.connections.pgsql.require_history_triggers"] = options.Database.RequireHistoryTriggers;
+        entries["cache.default"] = options.Cache.Store;
+        entries["queue.default"] = options.Queue.Connection;
+        entries["filesystems.default"] = options.Storage.Disk;
+        entries["filesystems.disks.local.url"] = options.FileOrigin.AbsoluteUri;
+        if (options.AzureContainer is not null)
+            entries["filesystems.disks.azure.container"] = options.AzureContainer;
+        entries["mail.default"] = options.Mail.Mailer;
+        if (options.Mail.From is not null)
+            entries["mail.from.address"] = options.Mail.From;
+        if (options.Mail.FromName is not null)
+            entries["mail.from.name"] = options.Mail.FromName;
+        if (options.Mail.Smtp is { } smtp)
+        {
+            entries["mail.mailers.smtp.host"] = smtp.Host;
+            entries["mail.mailers.smtp.port"] = smtp.Port;
+            entries["mail.mailers.smtp.starttls"] = smtp.StartTls;
+        }
+        entries["logging.default"] = options.Log.Channel;
+        entries["logging.channels.stack.channels"] = options.Log.Stack;
+        entries["logging.channels.daily.days"] = options.Log.DailyDays;
+        entries["auth.defaults.guard"] = options.Auth.Default;
+        entries["broadcasting.connections.websocket.path"] = options.Broadcast.WebSocket.Path;
     }
 
     private bool TryGetRaw(string key, out object value)

@@ -5,16 +5,25 @@ namespace Larasharp.App.Config;
 
 internal static class AppConfig
 {
-    internal static void Configure(ApplicationOptionsBuilder config)
+    internal static void Configure(ApplicationOptionsBuilder config, Env env)
     {
-        config.App = config.App with
+        config.App = new AppOptions(
+            Name: env.String("APP_NAME", config.App.Name),
+            Environment: env.String("APP_ENV", config.App.Environment))
         {
-            Timezone = config.Env("APP_TIMEZONE", config.App.Timezone)!,
-            Locale = config.Env("APP_LOCALE", config.App.Locale)!,
-            FallbackLocale = config.Env("APP_FALLBACK_LOCALE", config.App.FallbackLocale)!,
+            Debug = env.Bool("APP_DEBUG", config.App.Debug),
+            Url = env.OptionalUri("APP_URL") ?? config.App.Url,
+            Timezone = env.String("APP_TIMEZONE", "UTC"),
+            Locale = env.String("APP_LOCALE", "en"),
+            FallbackLocale = env.String("APP_FALLBACK_LOCALE", "en"),
         };
+
+        config.RateLimits = new RateLimitOptions(
+            PerMinute: env.Int("RATE_LIMIT_PER_MINUTE", config.RateLimits.PerMinute));
     }
 
-    internal static void ConfigureHttp(HttpOptions http, ApplicationOptions settings) =>
+    internal static void ConfigureHttp(HttpOptions http, ApplicationOptions settings)
+    {
         http.RateLimits[HttpOptions.DefaultLimiter] = settings.RateLimits.PerMinute;
+    }
 }

@@ -26,44 +26,44 @@
       "larasharp.authorization": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Foundation": "[0.2.2, )"
+          "Larasharp.Foundation": "[0.3.0, )"
         }
       },
       "larasharp.configuration": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Foundation": "[0.2.2, )",
-          "Larasharp.Support": "[0.2.2, )",
+          "Larasharp.Foundation": "[0.3.0, )",
+          "Larasharp.Support": "[0.3.0, )",
           "dotenv.net": "[4.2.0, )"
         }
       },
       "larasharp.context": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Foundation": "[0.2.2, )",
-          "Larasharp.Support": "[0.2.2, )"
+          "Larasharp.Foundation": "[0.3.0, )",
+          "Larasharp.Support": "[0.3.0, )"
         }
       },
       "larasharp.foundation": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Support": "[0.2.2, )"
+          "Larasharp.Support": "[0.3.0, )"
         }
       },
       "larasharp.http": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Authorization": "[0.2.2, )",
-          "Larasharp.Configuration": "[0.2.2, )",
-          "Larasharp.Context": "[0.2.2, )",
-          "Larasharp.Foundation": "[0.2.2, )",
+          "Larasharp.Authorization": "[0.3.0, )",
+          "Larasharp.Configuration": "[0.3.0, )",
+          "Larasharp.Context": "[0.3.0, )",
+          "Larasharp.Foundation": "[0.3.0, )",
           "Toon.Format": "[1.0.0, )"
         }
       },
       "larasharp.pagination": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Http": "[0.2.2, )"
+          "Larasharp.Http": "[0.3.0, )"
         }
       },
       "larasharp.support": {
@@ -73,9 +73,9 @@
         "type": "Project",
         "dependencies": {
           "FluentValidation": "[12.2.0, )",
-          "Larasharp.Foundation": "[0.2.2, )",
-          "Larasharp.Http": "[0.2.2, )",
-          "Larasharp.Pagination": "[0.2.2, )"
+          "Larasharp.Foundation": "[0.3.0, )",
+          "Larasharp.Http": "[0.3.0, )",
+          "Larasharp.Pagination": "[0.3.0, )"
         }
       },
       "dotenv.net": {

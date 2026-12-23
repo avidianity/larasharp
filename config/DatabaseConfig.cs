@@ -4,12 +4,22 @@ namespace Larasharp.App.Config;
 
 internal static class DatabaseConfig
 {
-    internal static void Configure(ApplicationOptionsBuilder config)
+    internal static void Configure(ApplicationOptionsBuilder config, Env env)
     {
-        config.Database = config.Database with
+        config.Database = new DatabaseOptions(
+            Host: env.String("DB_HOST", config.Database.Host),
+            Port: env.Int("DB_PORT", config.Database.Port),
+            Database: env.String("DB_DATABASE", config.Database.Database),
+            Username: env.String("DB_USERNAME", config.Database.Username),
+            Password: env.OptionalSecret("DB_PASSWORD") ?? config.Database.Password)
         {
-            Sticky = config.Database.Sticky,
-            RequireHistoryTriggers = config.Database.RequireHistoryTriggers,
+            Driver = env.String("DB_CONNECTION", "pgsql"),
+            ReadHosts = env.List("DB_READ_HOSTS"),
+            Sticky = env.Bool("DB_STICKY", true),
+            SslMode = env.OptionalString("DB_SSLMODE"),
+            CommandTimeoutSeconds = env.OptionalInt("DB_TIMEOUT"),
+            MaxPoolSize = env.OptionalInt("DB_MAX_POOL_SIZE"),
+            RequireHistoryTriggers = env.Bool("DB_REQUIRE_HISTORY_TRIGGERS", true),
         };
     }
 }

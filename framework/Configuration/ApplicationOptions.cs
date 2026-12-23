@@ -42,6 +42,7 @@ public sealed class ApplicationOptions
         Raw = values.Raw;
         Display = values.Display.ToFrozenDictionary(StringComparer.Ordinal);
         Services = FrozenDictionary<string, object?>.Empty;
+        Custom = FrozenDictionary<string, object?>.Empty;
     }
 
     private ApplicationOptions(ApplicationOptions source, ApplicationOptionsBuilder builder)
@@ -73,6 +74,7 @@ public sealed class ApplicationOptions
         Raw = source.Raw;
         Display = source.Display;
         Services = builder.Services.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
+        Custom = builder.Custom.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
     }
 
     private void ValidateDatabase()
@@ -114,6 +116,7 @@ public sealed class ApplicationOptions
     public TelemetryOptions Telemetry { get; }
     public FrozenDictionary<string, string> Display { get; }
     public FrozenDictionary<string, object?> Services { get; }
+    public FrozenDictionary<string, object?> Custom { get; }
     internal IReadOnlyDictionary<string, string> Raw { get; }
 
     /// <summary>Returns a new <see cref="ApplicationOptions"/> with code-level configuration overrides applied.</summary>

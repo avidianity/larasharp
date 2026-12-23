@@ -7,10 +7,12 @@ public sealed class ApplicationOptionsBuilder
 {
     private readonly IReadOnlyDictionary<string, string> raw;
     private readonly Dictionary<string, object?> services;
+    private readonly Dictionary<string, object?> custom;
 
     internal ApplicationOptionsBuilder(ApplicationOptions source)
     {
         raw = source.Raw;
+        Vars = new Env(raw);
         App = source.App;
         Encryption = source.Encryption;
         Database = source.Database;
@@ -31,7 +33,10 @@ public sealed class ApplicationOptionsBuilder
         FileOrigin = source.FileOrigin;
         FileKey = source.FileKey;
         services = new Dictionary<string, object?>(source.Services, StringComparer.OrdinalIgnoreCase);
+        custom = new Dictionary<string, object?>(source.Custom, StringComparer.OrdinalIgnoreCase);
     }
+
+    public Env Vars { get; }
 
     public AppOptions App { get; set; }
     public EncryptionOptions Encryption { get; set; }
@@ -54,15 +59,33 @@ public sealed class ApplicationOptionsBuilder
     public Secret FileKey { get; set; }
 
     internal IReadOnlyDictionary<string, object?> Services => services;
+    internal IReadOnlyDictionary<string, object?> Custom => custom;
 
     /// <summary>Reads an environment variable from the process environment or loaded <c>.env</c> values.</summary>
-    public string? Env(string key, string? defaultValue = null)
+    public string? Env(string key, string? defaultValue = null) => Vars.OptionalString(key) ?? defaultValue;
+
+    /// <summary>Registers a nested configuration section flattened into dot-notation keys in <see cref="ConfigRepository"/>.</summary>
+    public void Section(string name, ConfigMap values)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentNullException.ThrowIfNull(values);
+        var isServices = string.Equals(name, "services", StringComparison.OrdinalIgnoreCase);
+        values.Flatten(name, (fullKey, value) =>
+        {
+            Set(fullKey, value);
+            if (isServices)
+                SetService(fullKey[(name.Length + 1)..], value);
+        });
+    }
+
+    /// <summary>Sets or removes a dot-notation configuration entry exposed in <see cref="ConfigRepository"/>.</summary>
+    public void Set(string key, object? value)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
-        var processValue = Environment.GetEnvironmentVariable(key);
-        if (!string.IsNullOrWhiteSpace(processValue))
-            return processValue;
-        return raw.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value) ? value : defaultValue;
+        if (value is null)
+            custom.Remove(key);
+        else
+            custom[key] = value;
     }
 
     /// <summary>Registers a third-party service setting exposed under <c>services.&lt;key&gt;</c> in <see cref="ConfigRepository"/>.</summary>

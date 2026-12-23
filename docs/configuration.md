@@ -15,11 +15,13 @@ Run `env:init` to create an owner-only `.env` file from `.env.example` with a fr
 `AppOptions` parses `APP_NAME`, `APP_ENV`, and optional `APP_DEBUG` (default `false`), `APP_URL`, `APP_TIMEZONE` (default `UTC`), `APP_LOCALE` (default `en`), and `APP_FALLBACK_LOCALE` (default `en`).
 Check the active environment with `IsLocal`, `IsTesting`, `IsStaging`, `IsProduction`, or `IsEnvironment(...)`.
 
-## Typed configuration repository
+## Typed configuration repository and nested configs
 
-`ConfigurationServiceProvider` registers `IConfigRepository` (`ConfigRepository`), seeded with built-in dot-notation keys (`app.name`, `app.env`, `app.debug`, `database.driver`, `cache.store`, `queue.connection`, `filesystem.disk`, `mail.mailer`, `logging.channel`, `logging.level`, `rate_limits.per_minute`, `telemetry.enabled`) and all non-blank `.env` keys.
+Use `WithConfig((config, env) => ...)` in `bootstrap/Application.cs` to configure typed subsystem options and nested `ConfigMap` sections with the typed `Env` reader (`String`, `Int`, `Bool`, `Secret`, `Uri`, `List`, `Enum`).
+Register arbitrary nested app or third-party sections with `config.Section("services", new() { ["stripe"] = new ConfigMap { ["secret"] = env.OptionalSecret("STRIPE_SECRET") } })`.
+`ConfigurationServiceProvider` registers `IConfigRepository` (`ConfigRepository`), seeded with built-in and nested dot-notation keys (`app.name`, `database.connections.pgsql.host`, `filesystems.disks.azure.container`, `mail.mailers.smtp.port`, `services.stripe.secret`) and all non-blank `.env` keys.
 Read values with strict getters that throw on missing values or type mismatches: `String`, `Integer`, `Float`, `Boolean`, `Array`, `Enum<T>`, and `Secret`.
-Update values at runtime with `Set`, check presence with `Has`, and inspect redacted values with `Masked` (passwords, secrets, tokens, keys, credentials, webhooks, and connection strings mask to `***`).
+Update values at runtime with `Set` or `SetSection`, read subtrees with `Section`, check presence with `Has`, and inspect redacted values with `Masked` (passwords, secrets, tokens, keys, credentials, webhooks, and connection strings mask to `***`).
 
 ## Encrypted environment files
 

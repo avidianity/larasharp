@@ -14,17 +14,17 @@ internal static class Application
     private static ApplicationDefinition Build() =>
         ApplicationDefinition.Create(typeof(Application).Assembly)
             .WithProviders(Providers.All)
-            .WithConfig(config =>
+            .WithConfig((config, env) =>
             {
-                AppConfig.Configure(config);
-                AuthConfig.Configure(config);
-                CacheConfig.Configure(config);
-                DatabaseConfig.Configure(config);
-                FilesystemsConfig.Configure(config);
-                LoggingConfig.Configure(config);
-                MailConfig.Configure(config);
-                QueueConfig.Configure(config);
-                ServicesConfig.Configure(config);
+                AppConfig.Configure(config, env);
+                AuthConfig.Configure(config, env);
+                CacheConfig.Configure(config, env);
+                DatabaseConfig.Configure(config, env);
+                FilesystemsConfig.Configure(config, env);
+                LoggingConfig.Configure(config, env);
+                MailConfig.Configure(config, env);
+                QueueConfig.Configure(config, env);
+                ServicesConfig.Configure(config, env);
             })
             .WithHttp(AppConfig.ConfigureHttp)
             .WithOpenApi(OpenApiConfig.Document)

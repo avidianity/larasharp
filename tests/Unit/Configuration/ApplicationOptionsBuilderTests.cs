@@ -137,4 +137,76 @@ public sealed class ApplicationOptionsBuilderTests
             Environment.SetEnvironmentVariable(overrideKey, previous);
         }
     }
+
+    [Fact]
+    public void NestedConfigMapsAndTypedEnvFlattenIntoConfigRepositoryWithMasking()
+    {
+        using var fixture = new Fixture();
+        var envKey = "LARASHARP_NESTED_PORT_" + Guid.NewGuid().ToString("N");
+        Environment.SetEnvironmentVariable(envKey, "8443");
+        try
+        {
+            var customized = ApplicationOptions.Load(fixture.PathName).Configure(config =>
+            {
+                var env = config.Vars;
+                Assert.Equal(8443, env.Int(envKey, 8080));
+                Assert.Equal(42, env.Int("LARASHARP_MISSING_INT", 42));
+                Assert.True(env.Bool("LARASHARP_MISSING_BOOL", true));
+                Assert.Empty(env.List("LARASHARP_MISSING_LIST"));
+                Assert.Equal(Severity.Info, env.Enum("LARASHARP_MISSING_ENUM", Severity.Info));
+
+                config.Section("services", new()
+                {
+                    ["stripe"] = new ConfigMap
+                    {
+                        ["public_key"] = "pk_live_123",
+                        ["secret"] = new Secret("sk_live_hidden"),
+                        ["webhook"] = new ConfigMap
+                        {
+                            ["secret"] = new Secret("whsec_hidden"),
+                            ["tolerance_seconds"] = 300,
+                        },
+                    },
+                });
+
+                config.Section("billing", new()
+                {
+                    ["currency"] = "USD",
+                    ["tax"] = new ConfigMap
+                    {
+                        ["enabled"] = true,
+                        ["rate"] = 0.08,
+                    },
+                });
+            });
+
+            var repo = new ConfigRepository(customized);
+            Assert.Equal("pk_live_123", repo.String("services.stripe.public_key"));
+            Assert.Equal("sk_live_hidden", repo.Secret("services.stripe.secret").Reveal());
+            Assert.Equal("whsec_hidden", repo.Secret("services.stripe.webhook.secret").Reveal());
+            Assert.Equal(300, repo.Integer("services.stripe.webhook.tolerance_seconds"));
+            Assert.Equal("USD", repo.String("billing.currency"));
+            Assert.True(repo.Boolean("billing.tax.enabled"));
+            Assert.Equal(0.08, repo.Float("billing.tax.rate"));
+
+            var stripeSection = repo.Section("services.stripe");
+            Assert.Equal("pk_live_123", stripeSection["public_key"]);
+            Assert.Equal(300, stripeSection["webhook.tolerance_seconds"]);
+
+            var masked = repo.Masked();
+            Assert.Equal("USD", masked["billing.currency"]);
+            Assert.Equal("***", masked["services.stripe.public_key"]);
+            Assert.Equal("***", masked["services.stripe.secret"]);
+            Assert.Equal("***", masked["services.stripe.webhook.secret"]);
+
+            // Built-in nested keys are also seeded automatically.
+            Assert.Equal("pgsql", repo.String("database.default"));
+            Assert.Equal("local", repo.String("filesystems.default"));
+            Assert.Equal("log", repo.String("mail.default"));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(envKey, null);
+        }
+    }
 }

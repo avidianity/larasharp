@@ -13,9 +13,13 @@ internal sealed class ConfigPublishCommand(string root) : RuntimeCommand("config
 
             internal static class BroadcastingConfig
             {
-                internal static void Configure(ApplicationOptionsBuilder config)
+                internal static void Configure(ApplicationOptionsBuilder config, Env env)
                 {
-                    // Customize config.Broadcast (Default, Pusher, Redis, WebSocket, EncryptionMasterKey) here.
+                    config.Broadcast = config.Broadcast with
+                    {
+                        Default = env.String("BROADCAST_CONNECTION", config.Broadcast.Default),
+                        EncryptionMasterKey = env.OptionalSecret("BROADCAST_ENCRYPTION_MASTER_KEY") ?? config.Broadcast.EncryptionMasterKey,
+                    };
                 }
             }
             """),
@@ -26,9 +30,13 @@ internal sealed class ConfigPublishCommand(string root) : RuntimeCommand("config
 
             internal static class EncryptionConfig
             {
-                internal static void Configure(ApplicationOptionsBuilder config)
+                internal static void Configure(ApplicationOptionsBuilder config, Env env)
                 {
-                    // Customize config.Encryption (Cipher, Key, PreviousKeys) here.
+                    config.Encryption = config.Encryption with
+                    {
+                        Cipher = env.String("APP_CIPHER", config.Encryption.Cipher),
+                        Key = env.OptionalSecret("APP_KEY") ?? config.Encryption.Key,
+                    };
                 }
             }
             """),
@@ -39,9 +47,25 @@ internal sealed class ConfigPublishCommand(string root) : RuntimeCommand("config
 
             internal static class HashingConfig
             {
-                internal static void Configure(ApplicationOptionsBuilder config)
+                internal static void Configure(ApplicationOptionsBuilder config, Env env)
                 {
-                    // Customize config.Hashing (Driver, Bcrypt, Argon) here.
+                    config.Hashing = config.Hashing with
+                    {
+                        Driver = env.String("HASH_DRIVER", config.Hashing.Driver),
+                        Bcrypt = config.Hashing.Bcrypt with
+                        {
+                            Rounds = env.Int("BCRYPT_ROUNDS", config.Hashing.Bcrypt.Rounds),
+                            Verify = env.Bool("HASH_VERIFY", config.Hashing.Bcrypt.Verify),
+                            Limit = env.OptionalInt("BCRYPT_LIMIT") ?? config.Hashing.Bcrypt.Limit,
+                        },
+                        Argon = config.Hashing.Argon with
+                        {
+                            Memory = env.Int("ARGON_MEMORY", config.Hashing.Argon.Memory),
+                            Threads = env.Int("ARGON_THREADS", config.Hashing.Argon.Threads),
+                            Time = env.Int("ARGON_TIME", config.Hashing.Argon.Time),
+                            Verify = env.Bool("HASH_VERIFY", config.Hashing.Argon.Verify),
+                        },
+                    };
                 }
             }
             """),
@@ -52,9 +76,11 @@ internal sealed class ConfigPublishCommand(string root) : RuntimeCommand("config
 
             internal static class TelemetryConfig
             {
-                internal static void Configure(ApplicationOptionsBuilder config)
+                internal static void Configure(ApplicationOptionsBuilder config, Env env)
                 {
-                    // Customize config.Telemetry (Enabled, Endpoint) here.
+                    config.Telemetry = new TelemetryOptions(
+                        Enabled: env.Bool("OTEL_ENABLED", config.Telemetry.Enabled),
+                        Endpoint: env.Uri("OTEL_EXPORTER_OTLP_ENDPOINT", config.Telemetry.Endpoint));
                 }
             }
             """),

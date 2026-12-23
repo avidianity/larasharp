@@ -25,15 +25,15 @@
       "larasharp.configuration": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Foundation": "[0.2.2, )",
-          "Larasharp.Support": "[0.2.2, )",
+          "Larasharp.Foundation": "[0.3.0, )",
+          "Larasharp.Support": "[0.3.0, )",
           "dotenv.net": "[4.2.0, )"
         }
       },
       "larasharp.foundation": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Support": "[0.2.2, )"
+          "Larasharp.Support": "[0.3.0, )"
         }
       },
       "larasharp.support": {

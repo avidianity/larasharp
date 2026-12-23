@@ -19,6 +19,26 @@ public interface IConfigRepository
     Secret Secret(string key);
     void Set(string key, object? value);
     void Set(IEnumerable<KeyValuePair<string, object?>> values);
+    void SetSection(string prefix, ConfigMap values)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(prefix);
+        ArgumentNullException.ThrowIfNull(values);
+        values.Flatten(prefix, Set);
+    }
+
+    IReadOnlyDictionary<string, object?> Section(string prefix)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(prefix);
+        var needle = prefix + ".";
+        var result = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (key, value) in All())
+        {
+            if (key.StartsWith(needle, StringComparison.OrdinalIgnoreCase))
+                result[key[needle.Length..]] = value;
+        }
+        return result;
+    }
+
     IReadOnlyDictionary<string, object?> All();
     IReadOnlyDictionary<string, string> Masked();
 }
