@@ -8,15 +8,17 @@ namespace Larasharp.Framework.Validation.Validators;
 internal sealed class UrlValidator<T> : PropertyValidator<T, string?>, IFormatValidator
 {
     private readonly HashSet<string> schemes;
+    private readonly bool skipEmpty;
 
-    public UrlValidator(bool requireHttps)
-        : this(requireHttps ? [Uri.UriSchemeHttps] : [Uri.UriSchemeHttp, Uri.UriSchemeHttps])
+    public UrlValidator(bool requireHttps, bool skipEmpty = false)
+        : this(requireHttps ? [Uri.UriSchemeHttps] : [Uri.UriSchemeHttp, Uri.UriSchemeHttps], skipEmpty)
     {
     }
 
-    public UrlValidator(IEnumerable<string> allowedSchemes)
+    public UrlValidator(IEnumerable<string> allowedSchemes, bool skipEmpty = false)
     {
         ArgumentNullException.ThrowIfNull(allowedSchemes);
+        this.skipEmpty = skipEmpty;
         var normalized = allowedSchemes
             .Where(static scheme => !string.IsNullOrWhiteSpace(scheme))
             .Select(static scheme => scheme.Trim())
@@ -37,7 +39,7 @@ internal sealed class UrlValidator<T> : PropertyValidator<T, string?>, IFormatVa
     public override bool IsValid(ValidationContext<T> context, string? value)
     {
         ArgumentNullException.ThrowIfNull(context);
-        if (value is null)
+        if (value is null || (skipEmpty && value.Length == 0))
         {
             return true;
         }

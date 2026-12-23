@@ -71,6 +71,7 @@ make:mail Demo InvoiceSent
 make:notification Demo PaymentFailed
 make:policy Demo Invoice
 make:controller Demo ReadItem
+make:validator Demo CreateItem
 config:publish broadcasting
 lang:publish
 ```

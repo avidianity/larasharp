@@ -39,6 +39,7 @@ internal sealed class DateRuleValidator<T, TProperty, TDate>(DateRule<T, TDate> 
             {
                 ErrorCode = component?.ErrorCode ?? errorCode,
             });
+            ValidationSetup.MarkFieldFailed(context, context.PropertyPath);
         }
 
         return true;

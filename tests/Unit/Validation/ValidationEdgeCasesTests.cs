@@ -130,16 +130,16 @@ public sealed class ValidationEdgeCasesTests
     public void NumericDecimalAndDigitValidatorsCoverAllTypesAndNulls()
     {
         AssertObjectRule(r => r.MultipleOf(2.5m),
-            [null, 5m, 7.5m, 5, 10L, 5.0d, 5.0f, 7.5f],
-            [3m, 3, 3L, 3.1d, 3.1f, double.NaN, double.PositiveInfinity, double.MaxValue, double.MinValue, 1e30d, float.NaN, float.PositiveInfinity, float.MaxValue, float.MinValue, "5"]);
+            [null, 5m, 7.5m, 5, (short)5, 10L, 5.0d, 5.0f, 7.5f, "5", "7.5"],
+            [3m, 3, 3L, 3.1d, 3.1f, double.NaN, double.PositiveInfinity, double.MaxValue, double.MinValue, 1e30d, float.NaN, float.PositiveInfinity, float.MaxValue, float.MinValue, "abc"]);
 
         AssertObjectRule(r => r.Digits(3),
             [null, 123, 123L, "007"],
             [-123, -123L, "", "12a", 123.0m]);
 
         AssertObjectRule(r => r.DecimalPlaces(0),
-            [null, 42m, "42"],
-            ["", "abc", 42, "42.1"]);
+            [null, 42m, 42, "42"],
+            ["", "abc", "42.1"]);
 
         var dec = new InlineValidator<ObjectBox>();
         Assert.Throws<ArgumentOutOfRangeException>(() => dec.RuleFor(x => x.Value).DecimalPlaces(-1));

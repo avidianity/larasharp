@@ -62,6 +62,7 @@ public sealed class MakeAndPublishCommandsTests
             ["make:provider", "OrdersServiceProvider"],
             ["make:job", "Orders", "ProcessOrderJob"],
             ["make:channel", "Orders", "OrderUpdatesChannel"],
+            ["make:validator", "Orders", "UpdateOrderValidator"],
             ["make:controller", "Orders", "CreateOrderController"],
             ["make:test", "CheckoutTests"],
             ["make:test", "MoneyTest", "--unit"],
@@ -80,12 +81,20 @@ public sealed class MakeAndPublishCommandsTests
             "app/Providers/OrdersServiceProvider.cs",
             "app/Modules/Orders/Jobs/ProcessOrderJob.cs",
             "app/Modules/Orders/Channels/OrderUpdatesChannel.cs",
+            "app/Modules/Orders/Http/Validators/UpdateOrderValidator.cs",
             "app/Modules/Orders/Http/Controllers/CreateOrderController.cs",
             "tests/Feature/CheckoutTests.cs",
             "tests/Unit/MoneyTests.cs",
         ];
         foreach (var path in expectedFiles)
             Assert.True(File.Exists(Path.Combine(workspace.Root, path)), path);
+
+        var validatorSource = await File.ReadAllTextAsync(
+            Path.Combine(workspace.Root, "app/Modules/Orders/Http/Validators/UpdateOrderValidator.cs"), Token);
+        Assert.Contains("using Larasharp.Framework.Validation;", validatorSource, StringComparison.Ordinal);
+        Assert.DoesNotContain("FluentValidation", validatorSource, StringComparison.Ordinal);
+        Assert.Contains(": Validator<UpdateOrderRequest>", validatorSource, StringComparison.Ordinal);
+        Assert.Contains("protected override void Rules(RuleBuilder<UpdateOrderRequest> rules)", validatorSource, StringComparison.Ordinal);
 
         using var badOut = new StringWriter(CultureInfo.InvariantCulture);
         using var badErr = new StringWriter(CultureInfo.InvariantCulture);

@@ -14,7 +14,7 @@ internal sealed class RequestValidator(IServiceProvider services, MessageCatalog
         ArgumentNullException.ThrowIfNull(value);
         var validator = services.GetService<IValidator<T>>()
             ?? throw new InvalidOperationException($"No request validator is registered for {typeof(T).Name}.");
-        return await RequestValidation.ValidateValueAsync(validator, value, messages, cancellationToken).ConfigureAwait(false);
+        return await RequestValidation.ValidateValueAsync(validator, value, messages, services, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task ValidateOrThrowAsync<T>(T value, CancellationToken cancellationToken = default)

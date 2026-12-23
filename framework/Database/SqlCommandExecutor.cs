@@ -30,7 +30,12 @@ internal static class SqlCommandExecutor
             if (typed.DbType is { } dbType)
                 parameter.DbType = dbType;
             if (!string.IsNullOrWhiteSpace(typed.DataTypeName) && parameter is NpgsqlParameter npgsql)
-                npgsql.DataTypeName = typed.DataTypeName;
+            {
+                if (typed.DataTypeName.Equals("unknown", StringComparison.OrdinalIgnoreCase))
+                    npgsql.NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Unknown;
+                else
+                    npgsql.DataTypeName = typed.DataTypeName;
+            }
             return;
         }
         parameter.Value = value ?? DBNull.Value;

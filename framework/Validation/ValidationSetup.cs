@@ -17,7 +17,12 @@ internal static class ValidationSetup
 {
     private static readonly Lock Gate = new();
     private static readonly AsyncLocal<MessageCatalog?> Scoped = new();
+    private static readonly AsyncLocal<IServiceProvider?> ScopedServices = new();
+    private const string FailedFieldsKey = "__larasharp_failed_fields";
+    private const string AnyFailedKey = "__larasharp_any_failed";
     private static MessageLanguage? language;
+
+    public static IServiceProvider? CurrentServices => ScopedServices.Value;
 
     public static void Apply(MessageCatalog messages)
     {
@@ -45,6 +50,41 @@ internal static class ValidationSetup
         Scoped.Value = messages;
         return new CatalogScope(previous);
     }
+
+    public static IDisposable UseServices(IServiceProvider? services)
+    {
+        var previous = ScopedServices.Value;
+        ScopedServices.Value = services;
+        return new ServiceScope(previous);
+    }
+
+    public static TService? ResolveService<TService>(object? instance)
+        where TService : class
+    {
+        var provider = ScopedServices.Value
+            ?? (instance is DynamicRuleEvaluator.IDynamicFieldBox box ? box.Services : null);
+        return provider?.GetService(typeof(TService)) as TService;
+    }
+
+    public static void MarkFieldFailed(IValidationContext context, string propertyPath)
+    {
+        if (!context.RootContextData.TryGetValue(FailedFieldsKey, out var existing) || existing is not HashSet<string> set)
+        {
+            set = new HashSet<string>(StringComparer.Ordinal);
+            context.RootContextData[FailedFieldsKey] = set;
+        }
+
+        set.Add(propertyPath);
+    }
+
+    public static void MarkAnyFieldFailed(IValidationContext context) =>
+        context.RootContextData[AnyFailedKey] = true;
+
+    public static bool HasFieldFailed(IValidationContext context, string propertyPath) =>
+        (context.RootContextData.TryGetValue(AnyFailedKey, out var any) && any is true)
+        || (context.RootContextData.TryGetValue(FailedFieldsKey, out var existing)
+            && existing is HashSet<string> set
+            && set.Contains(propertyPath));
 
     /// <summary>Returns the JSON property name for a member, honoring <see cref="JsonPropertyNameAttribute"/> before snake_case conversion.</summary>
     public static string MemberJsonName(MemberInfo member) =>
@@ -103,5 +143,10 @@ internal static class ValidationSetup
     private sealed class CatalogScope(MessageCatalog? previous) : IDisposable
     {
         public void Dispose() => Scoped.Value = previous;
+    }
+
+    private sealed class ServiceScope(IServiceProvider? previous) : IDisposable
+    {
+        public void Dispose() => ScopedServices.Value = previous;
     }
 }

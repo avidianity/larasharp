@@ -8,6 +8,7 @@ make:controller Create a controller, request, validator, action and tests
 make:event Create an event
 make:listener Create a listener
 make:channel Create a broadcast channel
+make:validator Create a request validator
 make:mail Create a mailable class
 make:notification Create a notification class
 make:policy Create an authorization policy

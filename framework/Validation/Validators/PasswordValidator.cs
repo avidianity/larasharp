@@ -103,5 +103,6 @@ internal sealed class PasswordValidator<T>(PasswordRule policy) : PropertyValida
         {
             ErrorCode = component?.ErrorCode ?? key,
         });
+        ValidationSetup.MarkFieldFailed(context, context.PropertyPath);
     }
 }

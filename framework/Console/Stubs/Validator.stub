@@ -1,9 +1,10 @@
 using Larasharp.App.Modules.{{module}}.Http.Requests;
-using FluentValidation;
+using Larasharp.Framework.Validation;
 
 namespace Larasharp.App.Modules.{{module}}.Http.Validators;
 
-internal sealed class {{name}}Validator : AbstractValidator<{{name}}Request>
+internal sealed class {{name}}Validator : Validator<{{name}}Request>
 {
-    public {{name}}Validator() => RuleFor(request => request.Id).NotEmpty();
+    protected override void Rules(RuleBuilder<{{name}}Request> rules) =>
+        rules.Field(request => request.Id, "required");
 }

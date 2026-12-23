@@ -68,6 +68,7 @@ public sealed class PackageDependencyTests
     {
         AssertNoClosureReference(typeof(Controller).Assembly, "StackExchange.Redis", "Larasharp.Queue", "Larasharp.Redis", "Npgsql");
         AssertNoClosureReference(typeof(RedisServiceProvider).Assembly, "Larasharp.Http", "Npgsql");
+        AssertNoClosureReference(typeof(Larasharp.Framework.Database.DatabaseConnection).Assembly, "Larasharp.Validation", "Larasharp.Http", "FluentValidation");
     }
 
     private static void AssertNoClosureReference(Assembly root, params string[] forbidden)

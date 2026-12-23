@@ -7,7 +7,7 @@ using System.Net.Sockets;
 namespace Larasharp.Framework.Validation.Validators;
 
 /// <summary>Fails when a string is not a valid IPv4 or IPv6 address.</summary>
-internal sealed class IpAddressValidator<T>(AddressFamily? requiredFamily) : PropertyValidator<T, string?>, IFormatValidator
+internal sealed class IpAddressValidator<T>(AddressFamily? requiredFamily, bool skipEmpty = false) : PropertyValidator<T, string?>, IFormatValidator
 {
     public override string Name => requiredFamily switch
     {
@@ -26,7 +26,7 @@ internal sealed class IpAddressValidator<T>(AddressFamily? requiredFamily) : Pro
     public override bool IsValid(ValidationContext<T> context, string? value)
     {
         ArgumentNullException.ThrowIfNull(context);
-        if (value is null)
+        if (value is null || (skipEmpty && value.Length == 0))
         {
             return true;
         }

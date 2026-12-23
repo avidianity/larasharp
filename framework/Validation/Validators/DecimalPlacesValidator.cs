@@ -44,17 +44,17 @@ internal sealed class DecimalPlacesValidator<T, TProperty> : PropertyValidator<T
 
     private static bool TryGetScale(object value, out int scale)
     {
-        if (value is decimal dec)
-        {
-            scale = dec.Scale;
-            return true;
-        }
-
         if (value is string text && text.Length > 0
             && decimal.TryParse(text, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out _))
         {
             var dot = text.IndexOf('.', StringComparison.Ordinal);
             scale = dot < 0 ? 0 : text.Length - dot - 1;
+            return true;
+        }
+
+        if (value is not string && RulePattern.TryToDecimalSafe(value, out var dec))
+        {
+            scale = dec.Scale;
             return true;
         }
 

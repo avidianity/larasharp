@@ -30,15 +30,18 @@ internal sealed class ValidationSchemaTransformer : IOpenApiSchemaTransformer
         var scope = context.ApplicationServices.CreateAsyncScope();
         await using var lifetime = scope.ConfigureAwait(false);
         var validator = (IValidator)scope.ServiceProvider.GetRequiredService(contract);
+        ApplyValidatorRules(schema, validator, new HashSet<IValidator>(ReferenceEqualityComparer.Instance));
+    }
 
+    private static void ApplyValidatorRules(OpenApiSchema schema, IValidator validator, HashSet<IValidator> visited)
+    {
+        if (!visited.Add(validator)) return;
         schema.AdditionalPropertiesAllowed = false;
         schema.Required = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var rule in validator.CreateDescriptor().Rules)
         {
             if (rule.PropertyName is { } name && ResolveTarget(schema, name) is var (owner, leaf, property))
-            {
-                Apply(owner, leaf, property, rule);
-            }
+                Apply(owner, leaf, property, rule, visited);
         }
     }
 
@@ -178,7 +181,7 @@ internal sealed class ValidationSchemaTransformer : IOpenApiSchemaTransformer
         return copy;
     }
 
-    private static void Apply(OpenApiSchema owner, string name, IOpenApiSchema property, IValidationRule rule)
+    private static void Apply(OpenApiSchema owner, string name, IOpenApiSchema property, IValidationRule rule, HashSet<IValidator> visited)
     {
         var isCollection = IsCollectionRule(rule);
         OpenApiSchema? target = null;
@@ -187,12 +190,14 @@ internal sealed class ValidationSchemaTransformer : IOpenApiSchemaTransformer
             var (required, bounded) = Effects(rule, component);
             if (required)
                 (owner.Required ??= new SortedSet<string>(StringComparer.Ordinal)).Add(name);
-
             if (!bounded)
                 continue;
-
             target ??= ResolveBoundTarget(owner, name, property, isCollection);
-            if (target is not null)
+            if (target is null)
+                continue;
+            if (component.Validator is IChildValidatorAdaptor adaptor && ValidationSchemaBounds.TryGetChildValidator(adaptor) is { } child)
+                ApplyValidatorRules(target, child, visited);
+            else
                 ValidationSchemaBounds.Apply(target, component.Validator);
         }
     }

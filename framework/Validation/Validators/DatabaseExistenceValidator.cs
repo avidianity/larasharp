@@ -1,0 +1,68 @@
+using FluentValidation;
+using FluentValidation.Validators;
+using Larasharp.Framework.Validation.Contracts;
+
+namespace Larasharp.Framework.Validation.Validators;
+
+/// <summary>Executes <c>exists</c> and <c>unique</c> database checks via <see cref="IDatabaseRuleChecker"/>.</summary>
+internal sealed class DatabaseExistenceValidator<T, TProperty>(
+    string table,
+    string column,
+    bool expectExists,
+    object? ignoreValue,
+    string? ignoreColumn,
+    IReadOnlyList<DatabaseRuleClause> clauses,
+    string? connectionName,
+    bool skipEmpty) : AsyncPropertyValidator<T, TProperty>
+{
+    public override string Name => expectExists ? "ExistsValidator" : "UniqueValidator";
+
+    public override async Task<bool> IsValidAsync(ValidationContext<T> context, TProperty value, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        if (value is null || (skipEmpty && value is string { Length: 0 }))
+        {
+            return true;
+        }
+
+        if (ValidationSetup.HasFieldFailed(context, context.PropertyPath))
+        {
+            return true;
+        }
+
+        if (!IsSupportedScalar(value))
+        {
+            return false;
+        }
+
+        var checker = ValidationSetup.ResolveService<IDatabaseRuleChecker>(context.InstanceToValidate)
+            ?? throw new InvalidOperationException(
+                $"Validation rule '{(expectExists ? "exists" : "unique")}' requires an '{nameof(IDatabaseRuleChecker)}' service to be registered.");
+
+        var query = new DatabaseRuleQuery(table, column, value, ignoreValue, ignoreColumn, clauses, connectionName);
+        var exists = await checker.ExistsAsync(query, cancellation).ConfigureAwait(false);
+        return expectExists ? exists : !exists;
+    }
+
+    protected override string GetDefaultMessageTemplate(string errorCode) => Localized(errorCode, Name);
+
+    private static bool IsSupportedScalar(object value)
+    {
+        if (value is string text)
+        {
+            return !text.Contains('\0', StringComparison.Ordinal);
+        }
+
+        if (value is char ch)
+        {
+            return ch != '\0';
+        }
+
+        if (value is decimal or Guid or DateTime or DateTimeOffset or DateOnly or TimeOnly or Enum)
+        {
+            return true;
+        }
+
+        return value.GetType().IsPrimitive;
+    }
+}

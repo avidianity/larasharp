@@ -1,7 +1,9 @@
+using FluentValidation;
 using FluentValidation.Validators;
 using Larasharp.Framework.Validation.Contracts;
 using Microsoft.OpenApi;
 using System.Globalization;
+using System.Reflection;
 using System.Text.Json.Nodes;
 
 namespace Larasharp.Framework.OpenApi;
@@ -11,6 +13,12 @@ internal static class ValidationSchemaBounds
 {
     public static void Apply(OpenApiSchema schema, IPropertyValidator validator)
     {
+        if (validator is IPreflightInspectable { AppliesUnconditionallyToItems: true } inspectable)
+        {
+            ApplyNestedItemRules(schema, inspectable);
+            return;
+        }
+
         if (validator is IBetweenValidator between && Numeric(schema))
         {
             Range(schema, between.From, between.To, exclusive: validator is not IInclusiveBetweenValidator);
@@ -31,6 +39,26 @@ internal static class ValidationSchemaBounds
 
         ApplyCollection(schema, validator);
         ApplyText(schema, validator);
+    }
+
+    public static IValidator? TryGetChildValidator(IChildValidatorAdaptor adaptor) =>
+        adaptor.GetType().GetField("_validator", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(adaptor) as IValidator;
+
+    private static void ApplyNestedItemRules(OpenApiSchema schema, IPreflightInspectable inspectable)
+    {
+        foreach (var nested in inspectable.GetNestedValidators())
+        {
+            foreach (var rule in nested.CreateDescriptor().Rules)
+            {
+                if (rule.HasCondition || rule.HasAsyncCondition)
+                    continue;
+                foreach (var component in rule.Components)
+                {
+                    if (!component.HasCondition && !component.HasAsyncCondition)
+                        Apply(schema, component.Validator);
+                }
+            }
+        }
     }
 
     private static void ApplyCollection(OpenApiSchema schema, IPropertyValidator validator)
@@ -81,6 +109,11 @@ internal static class ValidationSchemaBounds
 
     private static void BoundPattern(OpenApiSchema schema, string expression)
     {
+        if (string.IsNullOrEmpty(expression))
+        {
+            return;
+        }
+
         if (schema.Pattern is null)
         {
             schema.Pattern = expression;
@@ -123,11 +156,17 @@ internal static class ValidationSchemaBounds
     {
         string text => JsonValue.Create(text),
         bool flag => JsonValue.Create(flag),
-        int integer => JsonValue.Create(integer),
-        long number => JsonValue.Create(number),
         decimal amount => JsonValue.Create(amount),
         double number => JsonValue.Create(number),
         Guid id => JsonValue.Create(id.ToString("D")),
+        _ => CreateIntegerNode(value),
+    };
+
+    private static JsonValue? CreateIntegerNode(object value) => value switch
+    {
+        byte or sbyte or short or ushort or int => JsonValue.Create(Convert.ToInt32(value, CultureInfo.InvariantCulture)),
+        uint or long => JsonValue.Create(Convert.ToInt64(value, CultureInfo.InvariantCulture)),
+        ulong number => JsonValue.Create(number),
         _ => null,
     };
 

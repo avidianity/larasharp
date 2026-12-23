@@ -68,7 +68,7 @@ public static class RequestValidation
 
             messages ??= context.RequestServices.GetRequiredService<MessageCatalog>();
             var validator = (IValidator)context.RequestServices.GetRequiredService(validatorType);
-            await ValidateOneAsync(validator, value, context, messages, failures, context.RequestAborted).ConfigureAwait(false);
+            await ValidateOneAsync(validator, value, context, messages, context.RequestServices, failures, context.RequestAborted).ConfigureAwait(false);
             if (validator is IValidationLifecycle lifecycle)
             {
                 passed.Add((lifecycle, value));
@@ -90,10 +90,11 @@ public static class RequestValidation
         IValidator validator,
         object value,
         MessageCatalog messages,
+        IServiceProvider? services,
         CancellationToken cancellationToken)
     {
         var failures = new List<ValidationFailure>();
-        await ValidateOneAsync(validator, value, httpContext: null, messages, failures, cancellationToken).ConfigureAwait(false);
+        await ValidateOneAsync(validator, value, httpContext: null, messages, services, failures, cancellationToken).ConfigureAwait(false);
         if (failures.Count > 0)
         {
             return Errors(failures);
@@ -112,6 +113,7 @@ public static class RequestValidation
         object value,
         HttpContext? httpContext,
         MessageCatalog messages,
+        IServiceProvider? services,
         List<ValidationFailure> failures,
         CancellationToken cancellationToken)
     {
@@ -128,6 +130,7 @@ public static class RequestValidation
 
         var stopOnFirst = lifecycle?.StopOnFirstFailure == true;
         using var catalogScope = ValidationSetup.UseCatalog(messages);
+        using var serviceScope = ValidationSetup.UseServices(services ?? httpContext?.RequestServices);
         var result = await validator.ValidateAsync(new ValidationContext<object>(value), cancellationToken).ConfigureAwait(false);
         failures.AddRange(result.Errors);
         if (stopOnFirst && failures.Count > 0)

@@ -8,8 +8,9 @@ namespace Larasharp.Framework.Validation.Validators;
 internal sealed class UuidValidator<T> : PropertyValidator<T, string?>, IFormatValidator
 {
     private readonly int? version;
+    private readonly bool skipEmpty;
 
-    public UuidValidator(int? version = null)
+    public UuidValidator(int? version = null, bool skipEmpty = false)
     {
         if (version is < 1 or > 8)
         {
@@ -17,6 +18,7 @@ internal sealed class UuidValidator<T> : PropertyValidator<T, string?>, IFormatV
         }
 
         this.version = version;
+        this.skipEmpty = skipEmpty;
     }
 
     public override string Name => "UuidValidator";
@@ -26,7 +28,7 @@ internal sealed class UuidValidator<T> : PropertyValidator<T, string?>, IFormatV
     public override bool IsValid(ValidationContext<T> context, string? value)
     {
         ArgumentNullException.ThrowIfNull(context);
-        if (value is null)
+        if (value is null || (skipEmpty && value.Length == 0))
         {
             return true;
         }

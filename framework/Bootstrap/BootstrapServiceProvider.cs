@@ -9,6 +9,7 @@ using Larasharp.Framework.Http;
 using Larasharp.Framework.Http.Contracts;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Scheduling;
+using Larasharp.Framework.Validation.Contracts;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Npgsql;
@@ -36,6 +37,8 @@ public sealed class BootstrapServiceProvider(
         new RedisQueueServiceProvider().Register(services);
         new RedisBroadcastingServiceProvider().Register(services);
         new JwtAuthenticationServiceProvider().Register(services);
+        if (options.DatabaseConfigured)
+            services.TryAddScoped<IDatabaseRuleChecker, DatabaseRuleChecker>();
 
         if (options.RedisConnection is not null && options.Cache.Store == "redis")
         {

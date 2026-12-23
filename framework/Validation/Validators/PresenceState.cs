@@ -20,6 +20,8 @@ internal static class PresenceState
             return ReadPatchSet(value) && IsFilled(ReadPatchValue(value));
         if (value is string text)
             return !string.IsNullOrWhiteSpace(text);
+        if (value is Guid id)
+            return id != Guid.Empty;
         if (value is IEnumerable items)
             return HasAnyElement(items);
         return true;
