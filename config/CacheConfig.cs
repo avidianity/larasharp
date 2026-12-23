@@ -9,7 +9,7 @@ internal static class CacheConfig
         config.Cache = new CacheOptions(
             Store: env.String("CACHE_STORE", config.Cache.Store));
 
-        config.RedisConnection = env.OptionalSecret("REDIS_CONNECTION") ?? config.RedisConnection;
+        config.RedisConnection = env.OptionalSecret("REDIS_CONNECTION", config.RedisConnection);
 
         config.Section("cache", new()
         {

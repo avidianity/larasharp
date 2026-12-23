@@ -11,7 +11,7 @@ internal static class DatabaseConfig
             Port: env.Int("DB_PORT", config.Database.Port),
             Database: env.String("DB_DATABASE", config.Database.Database),
             Username: env.String("DB_USERNAME", config.Database.Username),
-            Password: env.OptionalSecret("DB_PASSWORD") ?? config.Database.Password)
+            Password: env.Secret("DB_PASSWORD", config.Database.Password))
         {
             Driver = env.String("DB_CONNECTION", "pgsql"),
             ReadHosts = env.List("DB_READ_HOSTS"),

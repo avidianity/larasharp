@@ -10,15 +10,15 @@ internal static class ServicesConfig
         {
             ["sendgrid"] = new ConfigMap
             {
-                ["api_key"] = env.OptionalSecret("SENDGRID_API_KEY") ?? config.Mail.SendGridApiKey,
+                ["api_key"] = env.OptionalSecret("SENDGRID_API_KEY", config.Mail.SendGridApiKey),
             },
             ["slack"] = new ConfigMap
             {
-                ["webhook_url"] = env.OptionalSecret("LOG_SLACK_WEBHOOK_URL") ?? config.Log.SlackWebhook,
+                ["webhook_url"] = env.OptionalSecret("LOG_SLACK_WEBHOOK_URL", config.Log.SlackWebhook),
             },
             ["azure"] = new ConfigMap
             {
-                ["storage_container"] = env.OptionalString("AZURE_STORAGE_CONTAINER") ?? config.AzureContainer,
+                ["storage_container"] = env.OptionalString("AZURE_STORAGE_CONTAINER", config.AzureContainer),
             },
         });
     }

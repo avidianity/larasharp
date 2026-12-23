@@ -15,13 +15,13 @@ public sealed class Env
 
     public string String(string key, string defaultValue) => OptionalString(key) ?? defaultValue;
 
-    public string? OptionalString(string key)
+    public string? OptionalString(string key, string? defaultValue = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
         var processValue = Environment.GetEnvironmentVariable(key);
         if (!string.IsNullOrWhiteSpace(processValue))
             return processValue.Trim();
-        return raw.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value) ? value.Trim() : null;
+        return raw.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value) ? value.Trim() : defaultValue;
     }
 
     public int Int(string key, int defaultValue) => OptionalInt(key) ?? defaultValue;
@@ -46,23 +46,25 @@ public sealed class Env
 
     public Secret Secret(string key, string defaultValue = "") => new(OptionalString(key) ?? defaultValue);
 
-    public Secret? OptionalSecret(string key) => OptionalString(key) is { } value ? new Secret(value) : null;
+    public Secret Secret(string key, Secret defaultValue) => OptionalSecret(key) ?? defaultValue;
+
+    public Secret? OptionalSecret(string key, Secret? defaultValue = null) => OptionalString(key) is { } value ? new Secret(value) : defaultValue;
 
     public Uri Uri(string key, Uri defaultValue) => OptionalUri(key) ?? defaultValue;
 
-    public Uri? OptionalUri(string key)
+    public Uri? OptionalUri(string key, Uri? defaultValue = null)
     {
         var text = OptionalString(key);
         if (text is null)
-            return null;
+            return defaultValue;
         return System.Uri.TryCreate(text, UriKind.Absolute, out var uri) ? uri : throw new InvalidDataException(key);
     }
 
-    public IReadOnlyList<string> List(string key)
+    public IReadOnlyList<string> List(string key, IReadOnlyList<string>? defaultValue = null)
     {
         var text = OptionalString(key);
         return text is null
-            ? []
+            ? defaultValue ?? []
             : text.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
     }
 

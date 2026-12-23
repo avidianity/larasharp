@@ -12,7 +12,7 @@ internal static class AppConfig
             Environment: env.String("APP_ENV", config.App.Environment))
         {
             Debug = env.Bool("APP_DEBUG", config.App.Debug),
-            Url = env.OptionalUri("APP_URL") ?? config.App.Url,
+            Url = env.OptionalUri("APP_URL", config.App.Url),
             Timezone = env.String("APP_TIMEZONE", "UTC"),
             Locale = env.String("APP_LOCALE", "en"),
             FallbackLocale = env.String("APP_FALLBACK_LOCALE", "en"),

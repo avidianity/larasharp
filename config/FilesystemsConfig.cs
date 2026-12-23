@@ -10,8 +10,8 @@ internal static class FilesystemsConfig
             Disk: env.String("FILESYSTEM_DISK", config.Storage.Disk));
 
         config.FileOrigin = env.Uri("FILESYSTEM_URL", config.FileOrigin);
-        config.AzureConnection = env.OptionalSecret("AZURE_STORAGE_CONNECTION") ?? config.AzureConnection;
-        config.AzureContainer = env.OptionalString("AZURE_STORAGE_CONTAINER") ?? config.AzureContainer;
+        config.AzureConnection = env.OptionalSecret("AZURE_STORAGE_CONNECTION", config.AzureConnection);
+        config.AzureContainer = env.OptionalString("AZURE_STORAGE_CONTAINER", config.AzureContainer);
 
         config.Section("filesystems", new()
         {
