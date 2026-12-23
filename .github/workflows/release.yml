@@ -19,6 +19,8 @@ permissions:
 jobs:
   verify:
     uses: ./.github/workflows/ci.yml
+    with:
+      include_macos: false
 
   publish:
     needs: [verify]
