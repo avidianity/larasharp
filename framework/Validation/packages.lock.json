@@ -11,44 +11,44 @@
       "larasharp.authorization": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Foundation": "[0.2.1, )"
+          "Larasharp.Foundation": "[0.2.2, )"
         }
       },
       "larasharp.configuration": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Foundation": "[0.2.1, )",
-          "Larasharp.Support": "[0.2.1, )",
+          "Larasharp.Foundation": "[0.2.2, )",
+          "Larasharp.Support": "[0.2.2, )",
           "dotenv.net": "[4.2.0, )"
         }
       },
       "larasharp.context": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Foundation": "[0.2.1, )",
-          "Larasharp.Support": "[0.2.1, )"
+          "Larasharp.Foundation": "[0.2.2, )",
+          "Larasharp.Support": "[0.2.2, )"
         }
       },
       "larasharp.foundation": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Support": "[0.2.1, )"
+          "Larasharp.Support": "[0.2.2, )"
         }
       },
       "larasharp.http": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Authorization": "[0.2.1, )",
-          "Larasharp.Configuration": "[0.2.1, )",
-          "Larasharp.Context": "[0.2.1, )",
-          "Larasharp.Foundation": "[0.2.1, )",
+          "Larasharp.Authorization": "[0.2.2, )",
+          "Larasharp.Configuration": "[0.2.2, )",
+          "Larasharp.Context": "[0.2.2, )",
+          "Larasharp.Foundation": "[0.2.2, )",
           "Toon.Format": "[1.0.0, )"
         }
       },
       "larasharp.pagination": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Http": "[0.2.1, )"
+          "Larasharp.Http": "[0.2.2, )"
         }
       },
       "larasharp.support": {
