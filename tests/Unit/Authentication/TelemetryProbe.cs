@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 
@@ -14,7 +15,7 @@ internal sealed class TelemetryProbe : IDisposable
         {
             ShouldListenTo = source => source.Name == sourceName,
             Sample = (ref _) => ActivitySamplingResult.AllDataAndRecorded,
-            ActivityStopped = Activities.Add,
+            ActivityStopped = Activities.Enqueue,
         };
         ActivitySource.AddActivityListener(activityListener);
 
@@ -27,13 +28,13 @@ internal sealed class TelemetryProbe : IDisposable
             },
         };
         meterListener.SetMeasurementEventCallback<long>((instrument, measurement, _, _) =>
-            Counters.Add((instrument.Name, measurement)));
+            Counters.Enqueue((instrument.Name, measurement)));
         meterListener.Start();
     }
 
-    public List<Activity> Activities { get; } = [];
+    public ConcurrentQueue<Activity> Activities { get; } = [];
 
-    public List<(string Name, long Value)> Counters { get; } = [];
+    public ConcurrentQueue<(string Name, long Value)> Counters { get; } = [];
 
     public void Dispose()
     {

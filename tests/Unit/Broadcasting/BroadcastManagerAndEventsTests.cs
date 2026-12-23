@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using System.Security.Claims;
@@ -28,18 +29,18 @@ public sealed class BroadcastManagerAndEventsTests
         var secondary = new FailingDriver();
         var manager = new BroadcastManager(primary, additionalDrivers: [secondary]);
 
-        var activities = new List<Activity>();
+        var activities = new ConcurrentQueue<Activity>();
         using var activityListener = new ActivityListener
         {
             ShouldListenTo = source => source.Name == BroadcastingTelemetry.SourceName,
             Sample = (ref _) => ActivitySamplingResult.AllDataAndRecorded,
-            ActivityStopped = activity => activities.Add(activity),
+            ActivityStopped = activities.Enqueue,
         };
         ActivitySource.AddActivityListener(activityListener);
 
         long eventCount = 0;
         long errorCount = 0;
-        var durations = new List<double>();
+        var durations = new ConcurrentQueue<double>();
         using var meterListener = new MeterListener();
         meterListener.InstrumentPublished = (instrument, listener) =>
         {
@@ -56,7 +57,7 @@ public sealed class BroadcastManagerAndEventsTests
         meterListener.SetMeasurementEventCallback<double>((instrument, measurement, _, _) =>
         {
             if (instrument.Name == "broadcast.duration")
-                durations.Add(measurement);
+                durations.Enqueue(measurement);
         });
         meterListener.Start();
 

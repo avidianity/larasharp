@@ -7,6 +7,7 @@ using Larasharp.Framework.Queue.Drivers;
 using Larasharp.Framework.Queue.Locks;
 using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Support;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using Xunit;
@@ -77,12 +78,12 @@ public sealed class EventAuditTests
     [Fact]
     public async Task TelemetryListenerCountIncludesRuntimeTypedAndWildcardListeners()
     {
-        var activities = new List<Activity>();
+        var activities = new ConcurrentQueue<Activity>();
         using var listener = new ActivityListener
         {
             ShouldListenTo = source => source.Name == "Larasharp.Events",
             Sample = (ref _) => ActivitySamplingResult.AllDataAndRecorded,
-            ActivityStopped = activity => activities.Add(activity),
+            ActivityStopped = activities.Enqueue,
         };
         ActivitySource.AddActivityListener(listener);
 
