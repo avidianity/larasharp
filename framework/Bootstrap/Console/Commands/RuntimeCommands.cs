@@ -82,6 +82,8 @@ public static class RuntimeCommands
         catch (Exception error) when (IsRuntimeFailure(error))
         {
             Trace.TraceError("Console command failed: {0}", error);
+            if (error is RuntimeCommandException)
+                throw;
             throw new InvalidDataException(Message("failed"), error);
         }
     }

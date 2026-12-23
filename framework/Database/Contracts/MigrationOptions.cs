@@ -16,6 +16,6 @@ public sealed record MigrationOptions(
     internal void Validate()
     {
         if (Step is <= 0)
-            throw new ArgumentOutOfRangeException(nameof(Step), "Step must be a positive integer.");
+            throw MigrationFailure.MarkSafe(new ArgumentOutOfRangeException(nameof(Step), "Step must be a positive integer."));
     }
 }

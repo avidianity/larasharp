@@ -4,13 +4,16 @@ using Larasharp.App.Bootstrap;
 using Larasharp.App.Providers;
 using Larasharp.Framework.Authentication.Contracts;
 using Larasharp.Framework.Bootstrap;
+using Larasharp.Framework.Bootstrap.Console.Commands.Database;
 using Larasharp.Framework.Bootstrap.Http;
 using Larasharp.Framework.Broadcasting;
 using Larasharp.Framework.Broadcasting.Contracts;
 using Larasharp.Framework.Cache;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Context.Contracts;
+using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
+using Larasharp.Framework.Database.Migrations;
 using Larasharp.Framework.Encryption.Contracts;
 using Larasharp.Framework.Events;
 using Larasharp.Framework.Events.Contracts;
@@ -28,6 +31,7 @@ using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Support;
 using Larasharp.Tests.Support.Core;
 using Microsoft.Extensions.Hosting;
+using Npgsql;
 using StackExchange.Redis;
 using Xunit;
 
@@ -237,6 +241,75 @@ public sealed class BootstrapWiringUnitTests
         Assert.Null(builderOptions.Middleware);
         await using var contractApp = Application.Configure().CreateContract();
         Assert.NotNull(contractApp.Services);
+    }
+
+    [Fact]
+    public async Task DatabaseCommandDescribeFiltersUnsafeErrorsAndAllowsFrameworkReasons()
+    {
+        foreach (var state in new[] { "08006", "28P01", "3D000", "53300", "57P01", "55000" })
+        {
+            var untagged = new PostgresException("secret host detail", "ERROR", "ERROR", state);
+            Assert.Null(DatabaseCommand.Describe(untagged));
+
+            var tagged = new PostgresException("secret host detail", "ERROR", "ERROR", state);
+            tagged.Data[MigrationRunner.FailedMigrationKey] = "20270101000000_step.sql";
+            Assert.Null(DatabaseCommand.Describe(tagged));
+        }
+
+        var permUntagged = new PostgresException("permission denied for table secret_users", "ERROR", "ERROR", "42501");
+        Assert.Equal("Database command failed: 42501", DatabaseCommand.Describe(permUntagged));
+
+        var permTagged = new PostgresException("permission denied for table secret_users", "ERROR", "ERROR", "42501");
+        permTagged.Data[MigrationRunner.FailedMigrationKey] = "20270101000000_priv.sql";
+        Assert.Equal("Migration '20270101000000_priv.sql' failed: 42501", DatabaseCommand.Describe(permTagged));
+
+        var syntaxTagged = new PostgresException("relation \"missing\" does not exist", "ERROR", "ERROR", "42P01");
+        syntaxTagged.Data[MigrationRunner.FailedMigrationKey] = "20270101000000_broken.sql";
+        Assert.Equal(
+            "Migration '20270101000000_broken.sql' failed: 42P01: relation \"missing\" does not exist",
+            DatabaseCommand.Describe(syntaxTagged));
+
+        var taggedTimeout = new NpgsqlException("internal socket timeout detail");
+        taggedTimeout.Data[MigrationRunner.FailedMigrationKey] = "20270101000000_slow.sql";
+        Assert.Equal("Migration '20270101000000_slow.sql' failed.", DatabaseCommand.Describe(taggedTimeout));
+        Assert.Null(DatabaseCommand.Describe(new NpgsqlException("internal socket timeout detail")));
+
+        Assert.Null(DatabaseCommand.Describe(new InvalidOperationException("application seeder detail")));
+        Assert.Null(DatabaseCommand.Describe(new InvalidDataException("application seeder detail")));
+        Assert.Null(DatabaseCommand.Describe(new KeyNotFoundException("application seeder detail")));
+
+        var envError = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            MigrationCommand.RunAsync(["db:wipe"], "", "production", cancellationToken: Token));
+        Assert.Equal("Requires local or testing environment.", DatabaseCommand.Describe(envError));
+
+        var stepZeroError = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+            MigrationCommand.RunAsync(["migrate:rollback", "--step=0"], "", "local", cancellationToken: Token));
+        Assert.Contains("Step must be a positive integer.", DatabaseCommand.Describe(stepZeroError), StringComparison.Ordinal);
+
+        var stepTextError = await Assert.ThrowsAsync<ArgumentException>(() =>
+            MigrationCommand.RunAsync(["migrate:rollback", "--step=abc"], "", "local", cancellationToken: Token));
+        Assert.Contains("Step must be a positive integer.", DatabaseCommand.Describe(stepTextError), StringComparison.Ordinal);
+
+        var badNameError = await Assert.ThrowsAsync<ArgumentException>(() =>
+            MigrationCommand.RunAsync(["make:migration", "bad/name"], "", "local", cancellationToken: Token));
+        Assert.Contains("Use letters, digits and underscores.", DatabaseCommand.Describe(badNameError), StringComparison.Ordinal);
+
+        using var workspace = new TempWorkspace("describe-mig-");
+        var emptyPath = workspace.WriteFile("20270101000000_empty.sql", "   ");
+        var emptyError = Assert.Throws<ArgumentException>(() => MigrationFile.Load(emptyPath));
+        Assert.Contains("20270101000000_empty.sql", DatabaseCommand.Describe(emptyError), StringComparison.Ordinal);
+
+        var badFileCharsPath = workspace.WriteFile("20270101000000_bad-name.sql", "select 1;");
+        var badFileCharsError = Assert.Throws<ArgumentException>(() => MigrationFile.Load(badFileCharsPath));
+        Assert.Contains("20270101000000_bad-name.sql", DatabaseCommand.Describe(badFileCharsError), StringComparison.Ordinal);
+
+        var missingDownError = Assert.Throws<InvalidOperationException>(() =>
+            MigrationFormatter.EnsureHasDown([new MigrationFile("20270101000000_no_down.sql", "abc", "select 1;", null, false)]));
+        Assert.Equal("Migration '20270101000000_no_down.sql' has no Down section.", DatabaseCommand.Describe(missingDownError));
+
+        var driftError = Assert.Throws<InvalidDataException>(() =>
+            MigrationFormatter.Verify([new AppliedMigration("20270101000000_init.sql", "abc", 1)], []));
+        Assert.Equal("Migration drift: 20270101000000_init.sql", DatabaseCommand.Describe(driftError));
     }
 
     private static string FindRepoRoot()

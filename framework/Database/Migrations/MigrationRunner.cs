@@ -1,10 +1,14 @@
 using Larasharp.Framework.Database.Contracts;
+using System.Data.Common;
 
 namespace Larasharp.Framework.Database.Migrations;
 
 /// <summary>Driver-agnostic SQL migration and seeding runner.</summary>
 public sealed class MigrationRunner
 {
+    /// <summary>Key in <see cref="Exception.Data"/> holding the file name of the migration whose SQL failed.</summary>
+    public const string FailedMigrationKey = "larasharp.migration";
+
     private readonly IDatabaseConnection connection;
     private readonly IDatabaseMigrationDialect dialect;
     private readonly string migrationsFolder;
@@ -119,7 +123,7 @@ public sealed class MigrationRunner
             if (!string.IsNullOrWhiteSpace(resolved.SeederClass))
             {
                 if (!seeders.TryGetValue(resolved.SeederClass, out var seeder))
-                    throw new KeyNotFoundException($"Seeder '{resolved.SeederClass}' is not registered.");
+                    throw MigrationFailure.MarkSafe(new KeyNotFoundException($"Seeder '{resolved.SeederClass}' is not registered."));
                 await seeder.SeedAsync(connection, ct).ConfigureAwait(false);
                 return $"Seeded: {resolved.SeederClass}";
             }
@@ -230,23 +234,32 @@ public sealed class MigrationRunner
             await action(cancellationToken).ConfigureAwait(false);
             return;
         }
-        await connection.WithContextAsync(NewContext(), async _ =>
-        {
-            await action(cancellationToken).ConfigureAwait(false);
-            return 0;
-        }, cancellationToken).ConfigureAwait(false);
+        await connection.WithContextAsync(NewContext(), _ => action(cancellationToken), cancellationToken).ConfigureAwait(false);
     }
 
     private async Task ApplyFileAsync(MigrationFile file, int batch, CancellationToken cancellationToken)
     {
-        await connection.ExecuteAsync(SqlQuery.Raw(file.UpSql), cancellationToken).ConfigureAwait(false);
+        await ExecuteSqlAsync(file.Name, file.UpSql, cancellationToken).ConfigureAwait(false);
         await dialect.RecordAsync(connection, new AppliedMigration(file.Name, file.Checksum, batch), cancellationToken).ConfigureAwait(false);
     }
 
     private async Task RevertFileAsync(MigrationFile file, CancellationToken cancellationToken)
     {
-        await connection.ExecuteAsync(SqlQuery.Raw(file.DownSql!), cancellationToken).ConfigureAwait(false);
+        await ExecuteSqlAsync(file.Name, file.DownSql!, cancellationToken).ConfigureAwait(false);
         await dialect.RemoveAsync(connection, file.Name, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task ExecuteSqlAsync(string name, string sql, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await connection.ExecuteAsync(SqlQuery.Raw(sql), cancellationToken).ConfigureAwait(false);
+        }
+        catch (DbException error)
+        {
+            error.Data[FailedMigrationKey] = name;
+            throw;
+        }
     }
 
     private Task<string> RunTransactionalAsync(Func<CancellationToken, Task<string>> work, CancellationToken cancellationToken) =>
@@ -290,7 +303,7 @@ public sealed class MigrationRunner
     private void EnsureDestructiveAllowed(MigrationOptions options)
     {
         if (options.ProhibitDestructive || (connection is DatabaseConnection concrete && concrete.IsDestructiveProhibited))
-            throw new InvalidOperationException("Destructive database commands are prohibited.");
+            throw MigrationFailure.MarkSafe(new InvalidOperationException("Destructive database commands are prohibited."));
     }
 
     private static DatabaseSessionContext NewContext() =>

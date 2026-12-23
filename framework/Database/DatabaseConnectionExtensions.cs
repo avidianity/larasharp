@@ -3,7 +3,7 @@ using System.Data.Common;
 
 namespace Larasharp.Framework.Database;
 
-/// <summary>Interpolated SQL overloads for <see cref="IDatabaseConnection"/>.</summary>
+/// <summary>Interpolated SQL and result-free overloads for <see cref="IDatabaseConnection"/>.</summary>
 public static class DatabaseConnectionExtensions
 {
     public static Task<int> ExecuteAsync(this IDatabaseConnection connection, SqlQueryBuilder query, CancellationToken cancellationToken = default) =>
@@ -35,6 +35,17 @@ public static class DatabaseConnectionExtensions
 
     public static Task<T?> QuerySingleOrDefaultAsync<T>(this IDatabaseConnection connection, SqlQueryBuilder query, Func<DbDataReader, T> map, CancellationToken cancellationToken = default) =>
         Check(connection).QuerySingleOrDefaultAsync(query.Build(), map, cancellationToken);
+
+    /// <summary>Runs work that returns no result inside a transaction carrying the audit context.</summary>
+    public static Task WithContextAsync(this IDatabaseConnection connection, DatabaseSessionContext context, Func<IDatabaseConnection, Task> work, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(work);
+        return Check(connection).WithContextAsync(context, async scoped =>
+        {
+            await work(scoped).ConfigureAwait(false);
+            return true;
+        }, cancellationToken);
+    }
 
     internal static IDatabaseConnection Check(IDatabaseConnection connection)
     {

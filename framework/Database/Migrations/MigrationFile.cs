@@ -1,3 +1,4 @@
+using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Support;
 using System.Globalization;
 using System.Security.Cryptography;
@@ -26,10 +27,11 @@ public sealed record MigrationFile(
         var name = Path.GetFileName(path);
         if (name.IndexOf('_', StringComparison.Ordinal) != Stamp.Length ||
             !DateTime.TryParseExact(name.AsSpan(0, Stamp.Length), Stamp, CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
-            throw new InvalidDataException(name);
-        ValidateName(name[(Stamp.Length + 1)..^4]);
+            throw MigrationFailure.MarkSafe(new InvalidDataException($"Migration file '{name}' must be named {Stamp}_name.sql."));
+        ValidateName(name[(Stamp.Length + 1)..^4], name);
         var raw = File.ReadAllText(path).ReplaceLineEndings("\n");
-        ArgumentException.ThrowIfNullOrWhiteSpace(raw);
+        if (string.IsNullOrWhiteSpace(raw))
+            throw MigrationFailure.MarkSafe(new ArgumentException($"Migration '{name}' is empty.", nameof(path)));
         var checksum = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(raw)));
         return Parse(name, checksum, raw);
     }
@@ -49,11 +51,15 @@ public sealed record MigrationFile(
         return file;
     }
 
-    internal static void ValidateName(string name)
+    internal static void ValidateName(string name, string? fileName = null)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        if (name.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '_'))
-            throw new ArgumentException("Use letters, digits and underscores.", nameof(name));
+        if (string.IsNullOrWhiteSpace(name) || name.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '_'))
+        {
+            var message = fileName is null
+                ? "Use letters, digits and underscores."
+                : $"Migration file '{fileName}' must use letters, digits and underscores in its name.";
+            throw MigrationFailure.MarkSafe(new ArgumentException(message, nameof(name)));
+        }
     }
 
     private static MigrationFile Parse(string name, string checksum, string raw)
@@ -89,7 +95,7 @@ public sealed record MigrationFile(
 
         var upSql = hasMarkers ? string.Join("\n", up).Trim() : raw;
         if (string.IsNullOrWhiteSpace(upSql))
-            throw new InvalidDataException($"Migration '{name}' has no Up SQL.");
+            throw MigrationFailure.MarkSafe(new InvalidDataException($"Migration '{name}' has no Up SQL."));
         var downSql = down.Count > 0 ? string.Join("\n", down).Trim() : null;
         return new(name, checksum, upSql, string.IsNullOrWhiteSpace(downSql) ? null : downSql, noTransaction);
     }

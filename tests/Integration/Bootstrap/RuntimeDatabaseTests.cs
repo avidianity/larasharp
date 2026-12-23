@@ -69,6 +69,7 @@ public sealed class RuntimeDatabaseTests : IDisposable
         var batches = await Migrate().ConfigureAwait(true);
         Assert.Contains("history.sql", batches, StringComparison.Ordinal);
         Assert.Equal(batches, await Migrate().ConfigureAwait(true));
+        await VerifyFailureReasonsAsync(line, token).ConfigureAwait(true);
         var app = Application.Configure().CreateWeb(["--urls", "http://127.0.0.1:0"], new ApplicationBuilderOptions { Services = TestRoutes.Controllers(typeof(HealthController)) }, Root);
         await using var lifetime = app.ConfigureAwait(true);
         await app.StartAsync(token).ConfigureAwait(true);
@@ -78,6 +79,53 @@ public sealed class RuntimeDatabaseTests : IDisposable
         await VerifyQueueAsync(app.Services, token).ConfigureAwait(true);
         Assert.Equal(0, await line.RunAsync(["queue:work", "--once"], TextWriter.Null, TextWriter.Null).ConfigureAwait(true));
         await app.StopAsync(token).ConfigureAwait(true);
+    }
+
+    private async Task VerifyFailureReasonsAsync(CommandRegistry line, CancellationToken token)
+    {
+        async Task<string> Fail(params string[] args)
+        {
+            using var error = new StringWriter(CultureInfo.InvariantCulture);
+            Assert.Equal(1, await line.RunAsync(args, TextWriter.Null, error).ConfigureAwait(true));
+            return error.ToString();
+        }
+        var broken = Path.Combine(Root, "database", "migrations", "20270101000000_broken.sql");
+        await File.WriteAllTextAsync(broken, "insert into missing_table values (1);", token).ConfigureAwait(true);
+        Assert.Contains("Migration '20270101000000_broken.sql' failed: 42P01: relation \"missing_table\" does not exist", await Fail("migrate").ConfigureAwait(true), StringComparison.Ordinal);
+        File.Delete(broken);
+        Assert.Contains("Seeder 'Missing' is not registered.", await Fail("db:seed", "--class=Missing").ConfigureAwait(true), StringComparison.Ordinal);
+        Assert.Contains("Step must be a positive integer.", await Fail("migrate:rollback", "--step=0").ConfigureAwait(true), StringComparison.Ordinal);
+        Assert.Contains("Use letters, digits and underscores.", await Fail("make:migration", "bad/name").ConfigureAwait(true), StringComparison.Ordinal);
+
+        var generic = RuntimeCommands.Message("failed");
+        var originalEnv = await File.ReadAllTextAsync(PathName, token).ConfigureAwait(true);
+        try
+        {
+            await ReplaceEnvLineAsync("DB_PASSWORD=", "DB_PASSWORD=wrong-password-sentinel", token).ConfigureAwait(true);
+            var wrongPassword = await Fail("migrate:status").ConfigureAwait(true);
+            Assert.Contains(generic, wrongPassword, StringComparison.Ordinal);
+            Assert.DoesNotContain("28P01", wrongPassword, StringComparison.Ordinal);
+
+            await File.WriteAllTextAsync(PathName, originalEnv, token).ConfigureAwait(true);
+            await ReplaceEnvLineAsync("DB_DATABASE=", "DB_DATABASE=missing_db_sentinel", token).ConfigureAwait(true);
+            var missingDatabase = await Fail("migrate:status").ConfigureAwait(true);
+            Assert.Contains(generic, missingDatabase, StringComparison.Ordinal);
+            Assert.DoesNotContain("3D000", missingDatabase, StringComparison.Ordinal);
+            Assert.DoesNotContain("missing_db_sentinel", missingDatabase, StringComparison.Ordinal);
+        }
+        finally
+        {
+            await File.WriteAllTextAsync(PathName, originalEnv, token).ConfigureAwait(true);
+        }
+    }
+
+    private async Task ReplaceEnvLineAsync(string prefix, string replacement, CancellationToken token)
+    {
+        var lines = await File.ReadAllLinesAsync(PathName, token).ConfigureAwait(true);
+        await File.WriteAllLinesAsync(
+            PathName,
+            lines.Select(row => row.StartsWith(prefix, StringComparison.Ordinal) ? replacement : row),
+            token).ConfigureAwait(true);
     }
 
     private static async Task VerifyQueueAsync(IServiceProvider provider, CancellationToken token)

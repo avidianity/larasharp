@@ -69,7 +69,7 @@ public static class MigrationCommand
         ArgumentNullException.ThrowIfNull(args);
         ArgumentNullException.ThrowIfNull(manager);
         if (args.Length == 0)
-            throw new ArgumentException("Unknown migration command.", nameof(args));
+            throw MigrationFailure.MarkSafe(new ArgumentException("Unknown migration command.", nameof(args)));
         var command = args[0];
         if (command == "make:migration")
             return RunMakeMigration(args, directory);
@@ -95,7 +95,7 @@ public static class MigrationCommand
     {
         ArgumentNullException.ThrowIfNull(args);
         if (args.Length == 0)
-            throw new ArgumentException("Unknown migration command.", nameof(args));
+            throw MigrationFailure.MarkSafe(new ArgumentException("Unknown migration command.", nameof(args)));
         var command = args[0];
         if (command == "make:migration")
             return RunMakeMigration(args, directory);
@@ -114,20 +114,20 @@ public static class MigrationCommand
     private static Func<MigrationRunner, MigrationOptions, CancellationToken, Task<string>> ResolveHandler(string[] args) =>
         Commands.TryGetValue(args[0], out var handler)
             ? handler
-            : throw new ArgumentException("Unknown migration command.", nameof(args));
+            : throw MigrationFailure.MarkSafe(new ArgumentException("Unknown migration command.", nameof(args)));
 
     private static void EnsureEnvironmentAllowed(string command, string? environment, MigrationOptions options)
     {
         if (options.ProhibitDestructive && Prohibitable.Contains(command))
-            throw new InvalidOperationException("Destructive database commands are prohibited.");
+            throw MigrationFailure.MarkSafe(new InvalidOperationException("Destructive database commands are prohibited."));
         if (Destructive.Contains(command) && !options.Force && environment is not ("local" or "testing"))
-            throw new InvalidOperationException("Requires local or testing environment.");
+            throw MigrationFailure.MarkSafe(new InvalidOperationException("Requires local or testing environment."));
     }
 
     private static string RunMakeMigration(string[] args, string? directory)
     {
         if (args.Length is < 2 or > 3 || (args.Length == 3 && args[2] != "--down"))
-            throw new ArgumentException("Unknown migration command.", nameof(args));
+            throw MigrationFailure.MarkSafe(new ArgumentException("Unknown migration command.", nameof(args)));
         return MigrationFile.Create(Path.Combine(directory ?? "database", "migrations"), args[1], includeDown: args.Length == 3);
     }
 
@@ -135,7 +135,7 @@ public static class MigrationCommand
     {
         var current = baseOptions ?? MigrationOptions.Default;
         for (var i = 1; i < args.Length; i++)
-            current = ApplyFlag(current, args[i]) ?? throw new ArgumentException("Unknown migration command.", nameof(args));
+            current = ApplyFlag(current, args[i]) ?? throw MigrationFailure.MarkSafe(new ArgumentException("Unknown migration command.", nameof(args)));
         current.Validate();
         return current;
     }
@@ -150,9 +150,12 @@ public static class MigrationCommand
             return current with { Seed = true };
         if (flag == "--no-history-check")
             return current with { RequireHistoryTriggers = false };
-        if (flag.StartsWith("--step=", StringComparison.Ordinal)
-            && int.TryParse(flag["--step=".Length..], NumberStyles.None, CultureInfo.InvariantCulture, out var step))
-            return current with { Step = step };
+        if (flag.StartsWith("--step=", StringComparison.Ordinal))
+        {
+            return int.TryParse(flag["--step=".Length..], NumberStyles.None, CultureInfo.InvariantCulture, out var step)
+                ? current with { Step = step }
+                : throw MigrationFailure.MarkSafe(new ArgumentException("Step must be a positive integer.", nameof(flag)));
+        }
         if (flag.StartsWith("--class=", StringComparison.Ordinal) && flag.Length > "--class=".Length)
             return current with { SeederClass = flag["--class=".Length..] };
         return null;

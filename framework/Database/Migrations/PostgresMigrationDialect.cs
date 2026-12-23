@@ -105,6 +105,6 @@ public sealed class PostgresMigrationDialect : IDatabaseMigrationDialect
             return;
         var uncovered = await connection.QueryFileAsync("uncovered", static r => r.GetString(0), cancellationToken: cancellationToken).ConfigureAwait(false);
         if (uncovered.Count > 0)
-            throw new InvalidOperationException("Missing history triggers: " + string.Join(", ", uncovered));
+            throw MigrationFailure.MarkSafe(new InvalidOperationException("Missing history triggers: " + string.Join(", ", uncovered)));
     }
 }

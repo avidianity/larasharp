@@ -26,6 +26,12 @@ public sealed partial class DatabaseTypedQueriesTests
     private sealed partial record WrongTypeRow(string Id);
 
     [SqlRow]
+    private sealed partial record MomentRow(DateTimeOffset CreatedAt, DateOnly Day, TimeOnly Hour);
+
+    [SqlRow]
+    private sealed partial record LocalMomentRow(DateTimeOffset CreatedAt);
+
+    [SqlRow]
     private sealed partial record MissingColRow(int DoesNotExist);
 
     [Fact(SkipUnless = nameof(DatabaseTests.Configured), SkipType = typeof(DatabaseTests), Skip = "Set TEST_DATABASE_URL to a disposable PostgreSQL server.")]
@@ -118,6 +124,16 @@ public sealed partial class DatabaseTypedQueriesTests
             SqlSchemaVerifier.VerifyAsync<WrongTypeRow>(db, $"select id from widgets", Token)).ConfigureAwait(true);
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             SqlSchemaVerifier.VerifyAsync<MissingColRow>(db, $"select id from widgets", Token)).ConfigureAwait(true);
+
+        await db.ExecuteAsync(SqlQuery.Raw("create table moments(created_at timestamptz not null, local_at timestamp not null, day date not null, hour time not null);"), Token).ConfigureAwait(true);
+        await db.ExecuteAsync(SqlQuery.Raw("insert into moments values ('2026-01-02 03:04:05+00', '2026-01-02 03:04:05', '2026-01-02', '03:04:05');"), Token).ConfigureAwait(true);
+        var momentQuery = SqlQuery.Raw("select created_at, day, hour from moments");
+        await SqlSchemaVerifier.VerifyAsync<MomentRow>(db, momentQuery, Token).ConfigureAwait(true);
+        Assert.Equal(
+            new MomentRow(new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero), new DateOnly(2026, 1, 2), new TimeOnly(3, 4, 5)),
+            await db.QuerySingleAsync<MomentRow>(momentQuery, Token).ConfigureAwait(true));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            SqlSchemaVerifier.VerifyAsync<LocalMomentRow>(db, $"select local_at as created_at from moments", Token)).ConfigureAwait(true);
 
         var fromFile = await db.QueryFileAsync<WidgetRow>("widgets_by_min", [("min", 2)], Token).ConfigureAwait(true);
         Assert.Single(fromFile);

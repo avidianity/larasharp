@@ -1,3 +1,4 @@
+-- +migrate Up
 create schema history;
 
 create table history.changes (
@@ -88,3 +89,11 @@ $$;
 
 create trigger append_only before update or delete or truncate on public.security_audit
 for each statement execute function history.prevent_change();
+
+-- +migrate Down
+-- codeint-ignore-next-line drop -- Rolling back removes the audit tables this migration added; destructive commands are environment-guarded.
+drop table public.security_audit, history.changes;
+-- codeint-ignore-next-line drop -- Rolling back removes only the trigger functions this migration added.
+drop function history.prevent_change(), history.stamp_audit(), history.capture();
+-- codeint-ignore-next-line drop -- Fails instead of cascading when other objects still live in the schema.
+drop schema history;

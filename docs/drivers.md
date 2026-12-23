@@ -69,7 +69,7 @@ Expose a download controller only for disks your application serves.
 The default disk keeps the configured origin.
 `FilesystemManager` derives separate signing keys and prefixes named disk paths with `~` and the escaped disk name.
 For example, map `/files/~array/{**path}` to `SignedDownload.DownloadAsync(HttpContext, files.Disk("array"), options)`.
-Map `/files/{**path}` to the default disk.
+Map `/files/{**path}` to the default disk; [runtime.md](runtime.md) shows the full controller.
 Only route explicitly allowed names.
 Regenerate existing named disk links after changing routes.
 Custom drivers must enforce `publicOnly` on reads, even when the caller knows a private path.

@@ -58,7 +58,22 @@ Keep query strings out of proxy access logs.
 Use a distinct `FILESYSTEM_KEY` for each disk and environment.
 Inject `StorageDisk` and call `TemporaryUrl` to share a private file until its deadline.
 No download route is registered by default.
-Call `SignedDownload.DownloadAsync(HttpContext, disk, options)` from a controller action to stream the file or return 404 for missing files and invalid signatures.
+Call `SignedDownload.DownloadAsync(HttpContext, disk, options)` from a controller action to stream the file or return 404 for missing files and invalid signatures:
+
+```csharp
+using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Filesystem;
+using Microsoft.AspNetCore.Mvc;
+
+internal sealed class FilesController(FilesystemManager files, ApplicationOptions options)
+    : Larasharp.Framework.Http.Controllers.Controller
+{
+    [HttpGet("/files/{**path}")]
+    public Task Download() => SignedDownload.DownloadAsync(HttpContext, files.Disk(), options);
+}
+```
+
+For this route, set `FILESYSTEM_URL` to a URL ending in `/files/`, for example `https://example.org/files/`.
 Unsigned requests can read only public files.
 
 Resolve `Clock`, `Log`, `CacheStore` and `StorageDisk` within a request or dependency injection scope.

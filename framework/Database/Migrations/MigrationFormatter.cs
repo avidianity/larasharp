@@ -1,3 +1,4 @@
+using Larasharp.Framework.Database.Contracts;
 using System.Globalization;
 
 namespace Larasharp.Framework.Database.Migrations;
@@ -9,7 +10,7 @@ internal static class MigrationFormatter
         foreach (var file in targets)
         {
             if (!file.HasDown)
-                throw new InvalidOperationException($"Migration '{file.Name}' has no Down section.");
+                throw MigrationFailure.MarkSafe(new InvalidOperationException($"Migration '{file.Name}' has no Down section."));
         }
     }
 
@@ -44,7 +45,7 @@ internal static class MigrationFormatter
         for (var i = 0; i < applied.Count; i++)
         {
             if (i >= files.Length || applied[i].Name != files[i].Name || applied[i].Checksum != files[i].Checksum)
-                throw new InvalidDataException("Migration drift: " + applied[i].Name);
+                throw MigrationFailure.MarkSafe(new InvalidDataException("Migration drift: " + applied[i].Name));
         }
     }
 

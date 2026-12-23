@@ -233,5 +233,16 @@ public sealed class RedisTests
         Assert.True(await diRedis.PingAsync(Token).ConfigureAwait(true) >= TimeSpan.Zero);
     }
 
+    [Fact(Skip = "Requires disposable Redis service", SkipUnless = nameof(RedisEnabled))]
+    public async Task SubscriptionDisposesCleanlyAfterItsMultiplexer()
+    {
+        var manager = new RedisManager(new RedisConnectionOptions("default", RedisAddress!, KeyPrefix: $"dispose:{Guid.NewGuid():N}:"));
+        await using var lifetime = manager.ConfigureAwait(true);
+        var subscription = await manager.Connection().SubscribeAsync("events", (_, _) => Task.CompletedTask).ConfigureAwait(true);
+
+        await manager.DisposeAsync().ConfigureAwait(true);
+        await subscription.DisposeAsync().ConfigureAwait(true);
+    }
+
     private sealed record SamplePayload(int Id, string Name);
 }

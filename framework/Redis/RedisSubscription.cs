@@ -188,6 +188,10 @@ internal sealed class RedisSubscription : IAsyncDisposable
             {
                 await subscriber.UnsubscribeAsync(channel, callback).ConfigureAwait(false);
             }
+            catch (ObjectDisposedException)
+            {
+                // The multiplexer was disposed first, which already ended every subscription.
+            }
             catch (Exception ex)
             {
                 errors ??= [];

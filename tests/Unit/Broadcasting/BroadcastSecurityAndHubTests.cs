@@ -457,6 +457,21 @@ public sealed class BroadcastSecurityAndHubTests
         }
     }
 
+    [Fact]
+    public async Task BackplaneCoordinatorAndHubSurviveSubscriptionDisposeFailure()
+    {
+        var backplane = new ThrowingDisposeBackplane();
+        var coordinator = new BroadcastBackplaneCoordinator(backplane, _ => Task.CompletedTask, logger: null);
+        await coordinator.StartAsync(Token);
+        await coordinator.DisposeAsync();
+        Assert.Equal(1, backplane.DisposeAttempts);
+
+        var hub = new BroadcastWebSocketHub(new WebSocketBroadcastOptions { Key = "app-key", Secret = new("app-secret") }, backplane);
+        await hub.BroadcastAsync(["news"], "Updated", "{}", null, Token);
+        await hub.DisposeAsync();
+        Assert.Equal(2, backplane.DisposeAttempts);
+    }
+
     private static async Task AdvanceUntilAsync(Clock clock, TimeSpan step, Task target, CancellationToken cancellationToken)
     {
         var deadline = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(5);
@@ -466,6 +481,27 @@ public sealed class BroadcastSecurityAndHubTests
             await Task.WhenAny(target, Task.Delay(10, cancellationToken)).ConfigureAwait(false);
         }
         await target.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken).ConfigureAwait(false);
+    }
+
+    private sealed class ThrowingDisposeBackplane : IBroadcastBackplane
+    {
+        private int disposeAttempts;
+        public int DisposeAttempts => Volatile.Read(ref disposeAttempts);
+
+        public Task PublishAsync(BroadcastBackplaneMessage message, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+
+        public Task<IAsyncDisposable> SubscribeAsync(Func<BroadcastBackplaneMessage, Task> handler, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IAsyncDisposable>(new ThrowingDisposable(this));
+
+        private sealed class ThrowingDisposable(ThrowingDisposeBackplane owner) : IAsyncDisposable
+        {
+            public ValueTask DisposeAsync()
+            {
+                Interlocked.Increment(ref owner.disposeAttempts);
+                return ValueTask.FromException(new IOException("Backplane subscription already disposed."));
+            }
+        }
     }
 
     private sealed class FailingPublishBackplane : IBroadcastBackplane

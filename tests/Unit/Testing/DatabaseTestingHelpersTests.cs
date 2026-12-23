@@ -80,4 +80,18 @@ public sealed class DatabaseTestingHelpersTests
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             SqlSchemaVerifier.VerifyAsync(db, SqlQuery.Raw("select 1"), [("value", typeof(int))], Token)).ConfigureAwait(true);
     }
+
+    [Fact]
+    public void SqlColumnSchemaEqualityUsesOnlyNameDataTypeAndAllowNull()
+    {
+        var first = new SqlColumnSchema("created_at", typeof(DateTime), AllowNull: false);
+        var second = new SqlColumnSchema("created_at", typeof(DateTime), AllowNull: false);
+
+        Assert.Equal(first, second);
+        Assert.Equal(first.GetHashCode(), second.GetHashCode());
+        Assert.Equal(
+            $"SqlColumnSchema {{ Name = created_at, DataType = {typeof(DateTime)}, AllowNull = False }}",
+            first.ToString());
+        Assert.Equal(3, typeof(SqlColumnSchema).GetProperties().Length);
+    }
 }

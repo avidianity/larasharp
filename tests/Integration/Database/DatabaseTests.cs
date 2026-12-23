@@ -106,7 +106,6 @@ public sealed class DatabaseTests
         {
             await conn.ExecuteAsync($"insert into countries(code, name) values ({"US"}, {"United States"})", Token).ConfigureAwait(false);
             await conn.ExecuteAsync($"insert into memberships(org_id, user_id, role) values ({1}, {2}, {"admin"})", Token).ConfigureAwait(false);
-            return 0;
         }, Token).ConfigureAwait(true);
 
         Assert.Equal("US", await db.ScalarAsync<string>(SqlQuery.Raw("select record_id from history.changes where table_name = 'countries'"), Token).ConfigureAwait(true));

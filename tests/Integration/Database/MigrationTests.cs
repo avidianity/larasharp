@@ -1,3 +1,4 @@
+using Larasharp.Framework.Cache;
 using Larasharp.Framework.Cache.Drivers;
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
@@ -33,6 +34,10 @@ public sealed class MigrationTests
                 File.Copy(file, Path.Combine(migrations.FullName, Path.GetFileName(file)));
             var first = await Run("migrate").ConfigureAwait(true);
             Assert.Equal(first, await Run("migrate:fresh").ConfigureAwait(true));
+            var reset = await Run("migrate:reset").ConfigureAwait(true);
+            Assert.Contains("Rolled back: 20260101000000_history.sql", reset, StringComparison.Ordinal);
+            Assert.Equal(first, await Run("migrate").ConfigureAwait(true));
+            Assert.Contains(first, await Run("migrate:refresh").ConfigureAwait(true), StringComparison.Ordinal);
             await Run("db:seed").ConfigureAwait(true);
             var name = await Run("make:migration", "sample").ConfigureAwait(true);
             var filePath = Path.Combine(directory.FullName, "migrations", name);
@@ -69,10 +74,20 @@ public sealed class MigrationTests
     {
         var source = NpgsqlDataSource.Create(database);
         await using var lifetime = source.ConfigureAwait(true);
-        await new PostgresCache(source).InitializeAsync().ConfigureAwait(true);
+        var backend = new PostgresCache(source);
+        await backend.InitializeAsync().ConfigureAwait(true);
+        var cache = new CacheStore(backend, "reset-test", () => DateTimeOffset.UnixEpoch);
+        await cache.PutAsync("survivor", "kept", TimeSpan.FromMinutes(5)).ConfigureAwait(true);
+
+        var token = TestContext.Current.CancellationToken;
         var result = await MigrationCommand.RunAsync(["migrate"], database, "testing",
-            cancellationToken: TestContext.Current.CancellationToken).ConfigureAwait(true);
+            cancellationToken: token).ConfigureAwait(true);
         Assert.Contains("history.sql", result, StringComparison.Ordinal);
+
+        var reset = await MigrationCommand.RunAsync(["migrate:reset"], database, "testing",
+            cancellationToken: token).ConfigureAwait(true);
+        Assert.Contains("Rolled back: 20260101000001_jobs.sql", reset, StringComparison.Ordinal);
+        Assert.Equal("kept", await cache.GetAsync("survivor").ConfigureAwait(true));
     }
 
     [Fact(SkipUnless = nameof(DatabaseTests.Configured), SkipType = typeof(DatabaseTests), Skip = "Requires PostgreSQL")]

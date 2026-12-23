@@ -25,20 +25,10 @@ public static class SqlSchemaVerifier
         IReadOnlyList<(string Name, Type Type)>? expectedColumns = null,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(connection);
-        ArgumentNullException.ThrowIfNull(query);
-        var (sql, parameters) = query.Render(connection.Driver);
-        if (string.IsNullOrWhiteSpace(sql))
-            throw new ArgumentException("SQL query cannot be empty.", nameof(query));
-
-        var columns = await InspectAsync(
-            connection,
-            sql,
-            command => BindPositional(connection.Driver, command, parameters),
-            cancellationToken).ConfigureAwait(false);
+        var columns = await InspectQueryAsync(connection, query, cancellationToken).ConfigureAwait(false);
         if (expectedColumns is not null)
             AssertColumnsMatch(columns, expectedColumns);
-        return columns;
+        return ToSchemas(columns);
     }
 
     public static Task<IReadOnlyList<SqlColumnSchema>> VerifyAsync<TRow>(
@@ -52,9 +42,9 @@ public static class SqlSchemaVerifier
         SqlQuery query,
         CancellationToken cancellationToken = default) where TRow : ISqlRow<TRow>
     {
-        var columns = await VerifyAsync(connection, query, expectedColumns: null, cancellationToken).ConfigureAwait(false);
+        var columns = await InspectQueryAsync(connection, query, cancellationToken).ConfigureAwait(false);
         AssertRowMatches<TRow>(columns);
-        return columns;
+        return ToSchemas(columns);
     }
 
     public static async Task<IReadOnlyList<SqlColumnSchema>> VerifyFileAsync(
@@ -65,14 +55,10 @@ public static class SqlSchemaVerifier
         string? directory = null,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(connection);
-        var queriesDirectory = Path.Combine(directory ?? Path.Combine(AppContext.BaseDirectory, "database"), "queries");
-        var sql = SqlFileCatalog.Read(queriesDirectory, name);
-        var values = parameters ?? [];
-        var columns = await InspectAsync(connection, sql, command => BindNamed(command, values), cancellationToken).ConfigureAwait(false);
+        var columns = await InspectFileAsync(connection, name, parameters, directory, cancellationToken).ConfigureAwait(false);
         if (expectedColumns is not null)
             AssertColumnsMatch(columns, expectedColumns);
-        return columns;
+        return ToSchemas(columns);
     }
 
     public static async Task<IReadOnlyList<SqlColumnSchema>> VerifyFileAsync<TRow>(
@@ -82,14 +68,41 @@ public static class SqlSchemaVerifier
         string? directory = null,
         CancellationToken cancellationToken = default) where TRow : ISqlRow<TRow>
     {
-        var columns = await VerifyFileAsync(connection, name, parameters, expectedColumns: null, directory, cancellationToken).ConfigureAwait(false);
+        var columns = await InspectFileAsync(connection, name, parameters, directory, cancellationToken).ConfigureAwait(false);
         AssertRowMatches<TRow>(columns);
-        return columns;
+        return ToSchemas(columns);
+    }
+
+    private static Task<InspectedColumn[]> InspectQueryAsync(
+        IDatabaseConnection connection,
+        SqlQuery query,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentNullException.ThrowIfNull(query);
+        var (sql, parameters) = query.Render(connection.Driver);
+        if (string.IsNullOrWhiteSpace(sql))
+            throw new ArgumentException("SQL query cannot be empty.", nameof(query));
+        return InspectAsync(connection, sql, command => BindPositional(connection.Driver, command, parameters), cancellationToken);
+    }
+
+    private static Task<InspectedColumn[]> InspectFileAsync(
+        IDatabaseConnection connection,
+        string name,
+        IReadOnlyList<(string Name, object? Value)>? parameters,
+        string? directory,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        var queriesDirectory = Path.Combine(directory ?? Path.Combine(AppContext.BaseDirectory, "database"), "queries");
+        var sql = SqlFileCatalog.Read(queriesDirectory, name);
+        var values = parameters ?? [];
+        return InspectAsync(connection, sql, command => BindNamed(command, values), cancellationToken);
     }
 
     [SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities",
         Justification = "Test verifier inspects rendered parameterized SqlQuery statements and trusted SQL files.")]
-    private static Task<IReadOnlyList<SqlColumnSchema>> InspectAsync(
+    private static Task<InspectedColumn[]> InspectAsync(
         IDatabaseConnection connection,
         string sql,
         Action<DbCommand> bind,
@@ -104,18 +117,23 @@ public static class SqlSchemaVerifier
             await using (reader.ConfigureAwait(false))
             {
                 var metadata = await reader.GetColumnSchemaAsync(ct).ConfigureAwait(false);
-                var schema = new SqlColumnSchema[metadata.Count];
+                var schema = new InspectedColumn[metadata.Count];
                 for (var i = 0; i < metadata.Count; i++)
                 {
                     var column = metadata[i];
-                    schema[i] = new SqlColumnSchema(
-                        column.ColumnName,
-                        column.DataType ?? typeof(object),
-                        column.AllowDBNull ?? true);
+                    schema[i] = new InspectedColumn(
+                        new SqlColumnSchema(
+                            column.ColumnName,
+                            column.DataType ?? typeof(object),
+                            column.AllowDBNull ?? true),
+                        column.DataTypeName);
                 }
-                return (IReadOnlyList<SqlColumnSchema>)schema;
+                return schema;
             }
         }, useReadReplica: true, cancellationToken);
+
+    private static SqlColumnSchema[] ToSchemas(InspectedColumn[] columns) =>
+        Array.ConvertAll(columns, static column => column.Schema);
 
     private static void BindPositional(IDatabaseDriver driver, DbCommand command, IReadOnlyList<object?> parameters)
     {
@@ -139,31 +157,53 @@ public static class SqlSchemaVerifier
     }
 
     private static void AssertColumnsMatch(
-        IReadOnlyList<SqlColumnSchema> actual,
+        InspectedColumn[] actual,
         IReadOnlyList<(string Name, Type Type)> expected)
     {
-        if (actual.Count != expected.Count)
-            throw new InvalidOperationException($"Expected {expected.Count} columns, got {actual.Count}.");
+        if (actual.Length != expected.Count)
+            throw new InvalidOperationException($"Expected {expected.Count} columns, got {actual.Length}.");
         for (var i = 0; i < expected.Count; i++)
         {
-            if (!string.Equals(actual[i].Name, expected[i].Name, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException($"Column {i} expected '{expected[i].Name}', got '{actual[i].Name}'.");
-            if (actual[i].DataType != expected[i].Type)
-                throw new InvalidOperationException($"Column '{actual[i].Name}' expected {expected[i].Type.Name}, got {actual[i].DataType.Name}.");
+            var column = actual[i].Schema;
+            if (!string.Equals(column.Name, expected[i].Name, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException($"Column {i} expected '{expected[i].Name}', got '{column.Name}'.");
+            if (!CanRead(actual[i], expected[i].Type))
+                throw new InvalidOperationException($"Column '{column.Name}' expected {expected[i].Type.Name}, got {column.DataType.Name}.");
         }
     }
 
-    private static void AssertRowMatches<TRow>(IReadOnlyList<SqlColumnSchema> actual) where TRow : ISqlRow<TRow>
+    /// <summary>Accepts the reported CLR type and the alternative CLR types that drivers read from the same date or time column.</summary>
+    private static bool CanRead(InspectedColumn column, Type expected)
     {
-        var byName = actual.ToDictionary(column => column.Name, StringComparer.OrdinalIgnoreCase);
+        var actual = column.Schema.DataType;
+        if (actual == expected)
+            return true;
+        var name = column.DataTypeName ?? "";
+        if (IsPair(actual, expected, typeof(DateTime), typeof(DateTimeOffset)))
+            return name.StartsWith("timestamp", StringComparison.OrdinalIgnoreCase)
+                && (name.EndsWith("with time zone", StringComparison.OrdinalIgnoreCase) || name.StartsWith("timestamptz", StringComparison.OrdinalIgnoreCase));
+        if (IsPair(actual, expected, typeof(DateTime), typeof(DateOnly)))
+            return name.Equals("date", StringComparison.OrdinalIgnoreCase);
+        return IsPair(actual, expected, typeof(TimeSpan), typeof(TimeOnly))
+            && name.StartsWith("time", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsPair(Type actual, Type expected, Type first, Type second) =>
+        (actual == first && expected == second) || (actual == second && expected == first);
+
+    private static void AssertRowMatches<TRow>(InspectedColumn[] actual) where TRow : ISqlRow<TRow>
+    {
+        var byName = actual.ToDictionary(column => column.Schema.Name, StringComparer.OrdinalIgnoreCase);
         foreach (var expected in TRow.Columns)
         {
             if (!byName.TryGetValue(expected.Name, out var found))
                 throw new InvalidOperationException($"Column '{expected.Name}' required by {typeof(TRow).Name} was not returned.");
-            if (found.DataType != expected.DataType)
-                throw new InvalidOperationException($"Column '{expected.Name}' expected {expected.DataType.Name}, got {found.DataType.Name}.");
-            if (found.AllowNull && !expected.AllowNull)
+            if (!CanRead(found, expected.DataType))
+                throw new InvalidOperationException($"Column '{expected.Name}' expected {expected.DataType.Name}, got {found.Schema.DataType.Name}.");
+            if (found.Schema.AllowNull && !expected.AllowNull)
                 throw new InvalidOperationException($"Column '{expected.Name}' is nullable in the database but non-nullable on {typeof(TRow).Name}.");
         }
     }
+
+    private readonly record struct InspectedColumn(SqlColumnSchema Schema, string? DataTypeName);
 }

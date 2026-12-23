@@ -1,3 +1,4 @@
+-- +migrate Up
 create schema if not exists framework;
 create table if not exists framework.jobs (
     id bigint generated always as identity primary key,
@@ -43,3 +44,8 @@ create table if not exists framework.job_atomics (
     expires_at timestamptz not null
 );
 create index if not exists job_atomics_expires_at on framework.job_atomics (expires_at);
+
+-- +migrate Down
+-- The framework schema stays because the database cache store shares it.
+-- codeint-ignore-next-line drop -- Rolling back removes only the queue tables this migration added.
+drop table if exists framework.job_atomics, framework.job_batches, framework.failed_jobs, framework.jobs;

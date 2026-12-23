@@ -97,6 +97,11 @@ public sealed class RedisPubSubAndScanTests
         var multiErrSub = await raw.SubscribeAsync(["u1", "u2"], (_, _) => Task.CompletedTask).ConfigureAwait(true);
         var aggregate = await Assert.ThrowsAsync<AggregateException>(() => multiErrSub.DisposeAsync().AsTask()).ConfigureAwait(true);
         Assert.Equal(2, aggregate.InnerExceptions.Count);
+
+        // A multiplexer disposed first has already ended its subscriptions
+        host.UnsubscribeError = _ => new ObjectDisposedException("multiplexer");
+        var disposedSub = await raw.SubscribeAsync(["u1", "u2"], (_, _) => Task.CompletedTask).ConfigureAwait(true);
+        await disposedSub.DisposeAsync().ConfigureAwait(true);
         host.UnsubscribeError = null;
 
         // Argument guards

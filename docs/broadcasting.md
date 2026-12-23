@@ -117,13 +117,32 @@ Register typed handlers with `channels.Channel<OrderUpdatesChannel>("orders.{ord
 ## Opt-In HTTP and WebSocket Endpoints
 
 Larasharp registers zero broadcasting HTTP routes by default.
-Opt in explicitly inside your HTTP pipeline when enabling browser or Echo clients:
+Opt in explicitly when enabling browser or Echo clients.
+Import `Larasharp.Framework.Broadcasting.Server` in both files.
+
+Add the middleware to `Application.ConfigureMiddleware` in `bootstrap/Application.cs`:
 
 ```csharp
-app.UseWebSockets();
-app.UseBroadcastingSocketId();
-app.MapBroadcastingAuth();
-app.MapBroadcastingWebSockets();
+using Larasharp.Framework.Broadcasting.Server;
+
+internal static void ConfigureMiddleware(IApplicationBuilder pipeline)
+{
+    pipeline.UseWebSockets();
+    pipeline.UseBroadcastingSocketId();
+}
+```
+
+Map the endpoints in `routes/ApiRoutes.cs`:
+
+```csharp
+using Larasharp.Framework.Broadcasting.Server;
+
+internal static void Map(WebApplication app)
+{
+    app.MapControllers();
+    app.MapBroadcastingAuth();
+    app.MapBroadcastingWebSockets();
+}
 ```
 
 `UseBroadcastingSocketId()` captures the incoming `X-Socket-ID` request header into the ambient `IBroadcaster` scope so events returning `DontBroadcastToCurrentUser() => true` exclude the sender.

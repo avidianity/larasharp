@@ -80,6 +80,11 @@ internal sealed partial class BroadcastBackplaneCoordinator(
                 subscription = null;
             }
         }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            if (logger is not null)
+                BackplaneUnsubscribeFailed(logger, error);
+        }
         finally
         {
             subscriptionLock.Release();
@@ -100,6 +105,9 @@ internal sealed partial class BroadcastBackplaneCoordinator(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Failed to subscribe to broadcast backplane; will retry on subsequent operations.")]
     private static partial void BackplaneSubscribeFailed(ILogger logger, Exception error);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Failed to unsubscribe from broadcast backplane during shutdown.")]
+    private static partial void BackplaneUnsubscribeFailed(ILogger logger, Exception error);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Failed to publish broadcast event [{EventName}] to backplane.")]
     private static partial void BackplanePublishFailed(ILogger logger, string eventName, Exception error);
