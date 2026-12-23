@@ -6,6 +6,7 @@
 
 Without `APP_ENV`, the host loads `.env`.
 When `APP_ENV` is set to `local`, `testing`, `staging`, or `production`, `EnvironmentSelection.Load` selects `.env.<environment>` when present or falls back to `.env`, rejecting any mismatch between `APP_ENV` and the file.
+Process environment variables always override values loaded from `.env`, and when no `.env` file exists on disk (such as in container deployments), the host boots directly from the process environment when `APP_NAME` is set.
 Private files must have owner-only permissions (`0600` on Unix or an owner-only ACL on Windows) and cannot be symbolic links.
 Run `env:init` to create an owner-only `.env` file from `.env.example` with a fresh 32-byte signing key.
 

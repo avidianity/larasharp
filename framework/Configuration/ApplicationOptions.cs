@@ -126,24 +126,73 @@ public sealed class ApplicationOptions
         return new ApplicationOptions(this, builder);
     }
 
-    public static ApplicationOptions Load(string path)
+    public static ApplicationOptions Load(string path) => Load(path, overrides: null);
+
+    public static ApplicationOptions Load(string path, IReadOnlyDictionary<string, string>? overrides)
     {
         FileProtection.Check(path);
-        return Read(path);
+        return Read(path, overrides);
+    }
+
+    public static ApplicationOptions FromEnvironment(IReadOnlyDictionary<string, string>? variables = null, string sourceName = "environment")
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sourceName);
+        var data = variables is null
+            ? ReadProcessEnvironment()
+            : CopyOverrides(variables);
+        return new(new EnvironmentValues(data), sourceName);
     }
 
     public static ApplicationOptions LoadLocalDefaults(string root)
     {
-        var options = Read(Path.Combine(root, ".env.example"));
+        var options = Read(Path.Combine(root, ".env.example"), overrides: null);
         if (options.App.Environment != "local" || options.DatabaseConfigured)
             throw new InvalidDataException("APP_ENV");
         return options;
     }
 
-    private static ApplicationOptions Read(string path)
+    internal static Dictionary<string, string> ReadProcessEnvironment()
     {
-        var data = DotEnv.Read(new DotEnvOptions(ignoreExceptions: false, envFilePaths: [path],
+        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (System.Collections.DictionaryEntry entry in Environment.GetEnvironmentVariables())
+        {
+            if (entry.Key is not string key || entry.Value is not string raw)
+                continue;
+            var trimmed = raw.Trim();
+            if (trimmed.Length > 0)
+                result[key] = trimmed;
+        }
+        return result;
+    }
+
+    internal static IDictionary<string, string> ReadFileRaw(string path) =>
+        DotEnv.Read(new DotEnvOptions(ignoreExceptions: false, envFilePaths: [path],
             trimValues: true, overwriteExistingVars: true, supportVariableExpansion: false));
+
+    private static ApplicationOptions Read(string path, IReadOnlyDictionary<string, string>? overrides)
+    {
+        var data = new Dictionary<string, string>(ReadFileRaw(path), StringComparer.Ordinal);
+        if (overrides is not null)
+        {
+            foreach (var (key, value) in overrides)
+            {
+                var trimmed = value?.Trim();
+                if (!string.IsNullOrEmpty(trimmed))
+                    data[key] = trimmed;
+            }
+        }
         return new(new EnvironmentValues(data), Path.GetFileName(path));
+    }
+
+    private static Dictionary<string, string> CopyOverrides(IReadOnlyDictionary<string, string> variables)
+    {
+        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (key, value) in variables)
+        {
+            var trimmed = value?.Trim();
+            if (!string.IsNullOrEmpty(trimmed))
+                result[key] = trimmed;
+        }
+        return result;
     }
 }

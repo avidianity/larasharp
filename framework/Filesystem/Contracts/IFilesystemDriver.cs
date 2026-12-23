@@ -7,6 +7,8 @@ public interface IFilesystemDriver
     Task<bool> ExistsAsync(string path, CancellationToken cancellationToken);
     Task<bool> DeleteAsync(string path, CancellationToken cancellationToken);
 
+    Uri? TemporaryUrl(string path, DateTimeOffset expiresAt) => null;
+
     async Task<(Stream Content, Visibility Visibility)?> GetWithVisibilityAsync(string path, CancellationToken cancellationToken)
     {
         var publicStream = await GetAsync(path, publicOnly: true, cancellationToken).ConfigureAwait(false);

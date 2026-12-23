@@ -128,6 +128,43 @@ public sealed class AzureStorageTests
         Assert.Null(await rwStorage.GetAsync("missing", publicOnly: false, token));
     }
 
+    [Fact]
+    public void TemporaryUrlGeneratesAzureSasUriForSharedKeyAndFallsBackWhenUnsupported()
+    {
+        var key = Convert.ToBase64String(new byte[64]);
+        var azuriteConn = $"DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey={key};BlobEndpoint=http://127.0.0.1:10000/devstoreaccount1;";
+        var prodConn = $"DefaultEndpointsProtocol=https;AccountName=prodacct;AccountKey={key};EndpointSuffix=core.windows.net;";
+
+        var azuriteStorage = new AzureStorage(new BlobContainerClient(azuriteConn, "uploads"));
+        var disk = new StorageDisk(
+            azuriteStorage,
+            new Uri("https://app.example.test/files/"),
+            new byte[32],
+            () => DateTimeOffset.UtcNow);
+        var azuriteSas = disk.DirectTemporaryUrl("reports/q1.pdf", TimeSpan.FromMinutes(10));
+        Assert.Equal("http", azuriteSas.Scheme);
+        Assert.Contains("sig=", azuriteSas.Query, StringComparison.Ordinal);
+        Assert.Contains("spr=https,http", Uri.UnescapeDataString(azuriteSas.Query), StringComparison.Ordinal);
+        Assert.StartsWith("https://app.example.test/files/reports/q1.pdf?expires=", disk.TemporaryUrl("reports/q1.pdf", TimeSpan.FromMinutes(10)).AbsoluteUri, StringComparison.Ordinal);
+
+        var prodStorage = new AzureStorage(new BlobContainerClient(prodConn, "uploads"));
+        var prodSas = prodStorage.TemporaryUrl("reports/q1.pdf", DateTimeOffset.UtcNow.AddMinutes(10));
+        Assert.NotNull(prodSas);
+        Assert.Equal("https", prodSas.Scheme);
+        Assert.Contains("spr=https", prodSas.Query, StringComparison.Ordinal);
+        Assert.DoesNotContain("spr=https,http", Uri.UnescapeDataString(prodSas.Query), StringComparison.Ordinal);
+
+        var unsignedStorage = new AzureStorage(new BlobContainerClient(new Uri("https://example.blob.core.windows.net/uploads")));
+        Assert.Null(unsignedStorage.TemporaryUrl("reports/q1.pdf", DateTimeOffset.UtcNow.AddMinutes(10)));
+        var fallbackDisk = new StorageDisk(
+            unsignedStorage,
+            new Uri("https://app.example.test/files/"),
+            new byte[32],
+            () => DateTimeOffset.UtcNow);
+        var fallbackUrl = fallbackDisk.DirectTemporaryUrl("reports/q1.pdf", TimeSpan.FromMinutes(10));
+        Assert.StartsWith("https://app.example.test/files/reports/q1.pdf?expires=", fallbackUrl.AbsoluteUri, StringComparison.Ordinal);
+    }
+
     private static BlobProperties PublicProps(string etag) =>
         BlobsModelFactory.BlobProperties(eTag: new global::Azure.ETag(etag), metadata: new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["visibility"] = "public" });
 

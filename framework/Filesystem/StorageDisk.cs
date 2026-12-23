@@ -126,6 +126,13 @@ public sealed class StorageDisk
         return new Uri(resource + "&signature=" + Convert.ToHexString(Sign(resource)));
     }
 
+    public Uri DirectTemporaryUrl(string path, TimeSpan ttl)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(ttl, TimeSpan.FromMilliseconds(1));
+        var cleanPath = Validate(path);
+        return backend.TemporaryUrl(cleanPath, clock() + ttl) ?? TemporaryUrl(cleanPath, ttl);
+    }
+
     public Task<Stream?> OpenUrlAsync(Uri url, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(url);

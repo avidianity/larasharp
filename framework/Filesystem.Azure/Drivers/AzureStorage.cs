@@ -117,4 +117,20 @@ public sealed class AzureStorage(BlobContainerClient container) : IFilesystemDri
 
     public async Task<bool> DeleteAsync(string path, CancellationToken cancellationToken) =>
         (await container.GetBlobClient(path).DeleteIfExistsAsync(cancellationToken: cancellationToken).ConfigureAwait(false)).Value;
+
+    public Uri? TemporaryUrl(string path, DateTimeOffset expiresAt)
+    {
+        var blob = container.GetBlobClient(path);
+        if (!blob.CanGenerateSasUri)
+            return null;
+        var builder = new global::Azure.Storage.Sas.BlobSasBuilder(global::Azure.Storage.Sas.BlobSasPermissions.Read, expiresAt)
+        {
+            BlobContainerName = container.Name,
+            BlobName = path,
+            Protocol = string.Equals(blob.Uri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase)
+                ? global::Azure.Storage.Sas.SasProtocol.HttpsAndHttp
+                : global::Azure.Storage.Sas.SasProtocol.Https,
+        };
+        return blob.GenerateSasUri(builder);
+    }
 }

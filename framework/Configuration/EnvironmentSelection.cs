@@ -4,15 +4,39 @@ public static class EnvironmentSelection
 {
     public static ApplicationOptions Load(string root, bool allowSample = false)
     {
-        var target = Environment.GetEnvironmentVariable("APP_ENV");
+        var processEnv = ApplicationOptions.ReadProcessEnvironment();
+        var target = processEnv.TryGetValue("APP_ENV", out var envTarget) ? envTarget : null;
         var path = SelectFile(root, target);
-        if (allowSample && target is null or "local" && !File.Exists(path))
-            return ApplicationOptions.LoadLocalDefaults(root);
 
-        var settings = ApplicationOptions.Load(path);
-        if (target is not null && target != settings.App.Environment)
+        if (!File.Exists(path))
+            return LoadWithoutFile(root, path, target, allowSample, processEnv);
+
+        ValidateTargetConflict(path, target);
+        return ApplicationOptions.Load(path, processEnv);
+    }
+
+    private static ApplicationOptions LoadWithoutFile(
+        string root,
+        string path,
+        string? target,
+        bool allowSample,
+        Dictionary<string, string> processEnv)
+    {
+        if (processEnv.ContainsKey("APP_NAME"))
+            return ApplicationOptions.FromEnvironment(processEnv);
+        if (allowSample && target is null or "local")
+            return ApplicationOptions.LoadLocalDefaults(root);
+        return ApplicationOptions.Load(path, processEnv);
+    }
+
+    private static void ValidateTargetConflict(string path, string? target)
+    {
+        if (target is null)
+            return;
+        FileProtection.Check(path);
+        var fileData = ApplicationOptions.ReadFileRaw(path);
+        if (fileData.TryGetValue("APP_ENV", out var fileEnv) && !string.IsNullOrWhiteSpace(fileEnv) && fileEnv != target)
             throw new InvalidDataException("APP_ENV conflicts with " + Path.GetFileName(path));
-        return settings;
     }
 
     private static string SelectFile(string root, string? target)

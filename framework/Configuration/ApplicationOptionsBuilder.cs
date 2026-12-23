@@ -55,14 +55,14 @@ public sealed class ApplicationOptionsBuilder
 
     internal IReadOnlyDictionary<string, object?> Services => services;
 
-    /// <summary>Reads an environment variable from the loaded <c>.env</c> values or process environment.</summary>
+    /// <summary>Reads an environment variable from the process environment or loaded <c>.env</c> values.</summary>
     public string? Env(string key, string? defaultValue = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
-        if (raw.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value))
-            return value;
         var processValue = Environment.GetEnvironmentVariable(key);
-        return !string.IsNullOrWhiteSpace(processValue) ? processValue : defaultValue;
+        if (!string.IsNullOrWhiteSpace(processValue))
+            return processValue;
+        return raw.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value) ? value : defaultValue;
     }
 
     /// <summary>Registers a third-party service setting exposed under <c>services.&lt;key&gt;</c> in <see cref="ConfigRepository"/>.</summary>
