@@ -42,7 +42,6 @@ public static class BroadcastPayloadBuilder
         string? explicitSocketId,
         out BroadcastEnvelope envelope)
     {
-        ArgumentNullException.ThrowIfNull(broadcastEvent);
         if (!broadcastEvent.BroadcastWhen())
         {
             envelope = null!;

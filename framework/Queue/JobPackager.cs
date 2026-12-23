@@ -10,7 +10,6 @@ internal static class JobPackager
     public static JobPayload Package(
         Job job, QueueConnection connection, string? queue, JobRuntime runtime, bool deferRetryUntil = false)
     {
-        ArgumentNullException.ThrowIfNull(job);
         var now = runtime.Time.GetUtcNow();
         var settings = EffectiveSettings.From(job);
         var timeout = ValidateJob(job, settings, connection);

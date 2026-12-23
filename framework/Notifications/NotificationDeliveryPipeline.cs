@@ -13,7 +13,6 @@ internal static class NotificationDeliveryPipeline
         ArgumentException.ThrowIfNullOrWhiteSpace(recipient.Id, nameof(recipient));
         ArgumentException.ThrowIfNullOrWhiteSpace(recipient.TimeZone, nameof(recipient));
         _ = TimeZoneInfo.FindSystemTimeZoneById(recipient.TimeZone);
-        ArgumentNullException.ThrowIfNull(notification);
         var via = notification.Via(recipient)
             ?? throw new InvalidOperationException($"{notification.GetType().Name}.Via returned null.");
         var channels = new List<string>(via.Count);

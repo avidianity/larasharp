@@ -28,7 +28,6 @@ public sealed class InvokedProcess : IInvokedProcess, IDisposable
 
     internal InvokedProcess(PendingProcess pending, Action<ProcessOutputType, string>? outputCallback)
     {
-        ArgumentNullException.ThrowIfNull(pending);
         command = pending.DisplayCommand;
         executable = ProcessStartInfoBuilder.ExtractExecutableName(pending);
         timeoutDuration = pending.TimeoutDuration;

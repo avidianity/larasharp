@@ -35,9 +35,14 @@ internal static class Application
             .WithMiddleware(ConfigureMiddleware)
             .WithExceptions(ConfigureExceptions);
 
-    internal static void ConfigureMiddleware(IApplicationBuilder pipeline) =>
-        ArgumentNullException.ThrowIfNull(pipeline);
+    internal static void ConfigureMiddleware(IApplicationBuilder pipeline)
+    {
+        // Register custom middleware with `pipeline.UseMiddleware<T>()`.
+    }
 
-    internal static void ConfigureExceptions(ExceptionConfiguration exceptions) =>
-        ArgumentNullException.ThrowIfNull(exceptions);
+    internal static void ConfigureExceptions(ExceptionConfiguration exceptions)
+    {
+        // Report exceptions with `exceptions.Report<TException>(...)`.
+        // Customize responses with `exceptions.Render<TException>(...)`.
+    }
 }

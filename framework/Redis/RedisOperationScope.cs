@@ -28,7 +28,6 @@ internal sealed class RedisOperationScope : IDisposable
 
     internal void RecordFailure(Exception exception)
     {
-        ArgumentNullException.ThrowIfNull(exception);
         if (activity is not null)
         {
             activity.SetStatus(ActivityStatusCode.Error, exception.Message);

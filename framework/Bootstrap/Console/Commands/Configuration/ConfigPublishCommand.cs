@@ -16,7 +16,6 @@ internal sealed class ConfigPublishCommand(string root) : RuntimeCommand("config
                 internal static void Configure(ApplicationOptionsBuilder config)
                 {
                     // Customize config.Broadcast (Default, Pusher, Redis, WebSocket, EncryptionMasterKey) here.
-                    ArgumentNullException.ThrowIfNull(config);
                 }
             }
             """),
@@ -30,7 +29,6 @@ internal sealed class ConfigPublishCommand(string root) : RuntimeCommand("config
                 internal static void Configure(ApplicationOptionsBuilder config)
                 {
                     // Customize config.Encryption (Cipher, Key, PreviousKeys) here.
-                    ArgumentNullException.ThrowIfNull(config);
                 }
             }
             """),
@@ -44,7 +42,6 @@ internal sealed class ConfigPublishCommand(string root) : RuntimeCommand("config
                 internal static void Configure(ApplicationOptionsBuilder config)
                 {
                     // Customize config.Hashing (Driver, Bcrypt, Argon) here.
-                    ArgumentNullException.ThrowIfNull(config);
                 }
             }
             """),
@@ -58,7 +55,6 @@ internal sealed class ConfigPublishCommand(string root) : RuntimeCommand("config
                 internal static void Configure(ApplicationOptionsBuilder config)
                 {
                     // Customize config.Telemetry (Enabled, Endpoint) here.
-                    ArgumentNullException.ThrowIfNull(config);
                 }
             }
             """),

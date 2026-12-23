@@ -4,5 +4,8 @@ namespace Larasharp.App.Routes;
 
 internal static class Channels
 {
-    internal static void Register(IBroadcastChannelRegistry channels) => ArgumentNullException.ThrowIfNull(channels);
+    internal static void Register(IBroadcastChannelRegistry channels)
+    {
+        // Authorize broadcast channels with `channels.Channel("orders.{id}", (user, parameters) => ...)`.
+    }
 }

@@ -6,7 +6,6 @@ internal sealed class DatabaseSeeder : ISeeder
 {
     public Task SeedAsync(IDatabaseConnection connection, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(connection);
         cancellationToken.ThrowIfCancellationRequested();
         return Task.CompletedTask;
     }

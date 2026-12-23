@@ -37,23 +37,14 @@ internal sealed class IdempotencyStore(
     }
 
     /// <summary>Keeps the response for the key and wakes requests waiting on it.</summary>
-    public Task CompleteAsync(IdempotencyOwner owner, StoredResponse response)
-    {
-        ArgumentNullException.ThrowIfNull(owner);
-        return backend.CompleteAsync(owner, response);
-    }
+    public Task CompleteAsync(IdempotencyOwner owner, StoredResponse response) =>
+        backend.CompleteAsync(owner, response);
 
     /// <summary>Schedules an unfinished claim to expire after the store lifetime.</summary>
-    public Task AbandonAsync(IdempotencyOwner owner)
-    {
-        ArgumentNullException.ThrowIfNull(owner);
-        return backend.AbandonAsync(owner);
-    }
+    public Task AbandonAsync(IdempotencyOwner owner) =>
+        backend.AbandonAsync(owner);
 
     /// <summary>Releases a key only when the action is known to be safe to retry.</summary>
-    public Task ReleaseAsync(IdempotencyOwner owner)
-    {
-        ArgumentNullException.ThrowIfNull(owner);
-        return backend.ReleaseAsync(owner);
-    }
+    public Task ReleaseAsync(IdempotencyOwner owner) =>
+        backend.ReleaseAsync(owner);
 }

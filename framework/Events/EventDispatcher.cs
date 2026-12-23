@@ -36,7 +36,6 @@ public sealed class EventDispatcher : IEventDispatcher
 
     internal EventDispatcher(QueueManager queue, IEnumerable<IEventDispatchInterceptor> interceptors, RuntimeListeners runtimeListeners)
     {
-        ArgumentNullException.ThrowIfNull(queue);
         ArgumentNullException.ThrowIfNull(interceptors);
         ArgumentNullException.ThrowIfNull(runtimeListeners);
         this.queue = queue;
