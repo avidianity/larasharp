@@ -212,7 +212,8 @@ public sealed class RuntimeTests : IDisposable
         EnvironmentFile.Initialize(Root);
         var token = TestContext.Current.CancellationToken;
         var order = new List<string>();
-        var definition = Application.Configure().WithMiddleware(pipeline => pipeline.Use(async (_, next) =>
+        // Application.Configure() is shared by tests that run at the same time, so this test must not change it.
+        var definition = ApplicationDefinition.Create(typeof(Application).Assembly).WithProviders(Providers.All).WithMiddleware(pipeline => pipeline.Use(async (_, next) =>
         {
             order.Add("app");
             await next().ConfigureAwait(false);

@@ -22,16 +22,14 @@ public sealed class Scheduler(Schedule schedule, QueueManager queue, IApplicatio
         ArgumentNullException.ThrowIfNull(schedule);
         ArgumentNullException.ThrowIfNull(queue);
         var now = queue.Runtime.Time.GetUtcNow();
-        IEnumerable<ScheduleEntry> entries = schedule.Jobs.Select(job =>
+        var entries = schedule.Jobs.Select(job =>
         {
             var next = job.NextDue(now);
             if (next is { } due && displayTimeZone is not null)
                 next = TimeZoneInfo.ConvertTime(due, displayTimeZone);
             return new ScheduleEntry(job.DisplayExpression, job.Name, next) { Description = job.TaskDescription };
         });
-        if (sortByNext)
-            entries = entries.OrderBy(entry => entry.Next ?? DateTimeOffset.MaxValue);
-        return [.. entries];
+        return [.. sortByNext ? entries.OrderBy(entry => entry.Next ?? DateTimeOffset.MaxValue) : entries];
     }
 
     /// <summary>Dispatches every task due in the current minute, looping across sub-minute ticks when configured.</summary>
