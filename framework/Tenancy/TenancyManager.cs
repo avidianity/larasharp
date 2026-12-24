@@ -33,6 +33,16 @@ internal sealed class TenancyManager(IServiceScopeFactory scopes, IContextReposi
 
     public Task<T> RunCentralAsync<T>(Func<IServiceProvider, Task<T>> action) => RunInNewScopeAsync(null, action);
 
+    Func<Func<Task>, Task> IIsolationScope.Capture()
+    {
+        var tenant = Current;
+        return work => RunAmbientAsync(tenant, async () =>
+        {
+            await work().ConfigureAwait(false);
+            return true;
+        });
+    }
+
     /// <summary>Sets the tenant for work that opens its own service scope.</summary>
     internal async Task<T> RunAmbientAsync<T>(Tenant? tenant, Func<Task<T>> action)
     {

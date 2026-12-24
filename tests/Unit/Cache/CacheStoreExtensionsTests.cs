@@ -179,6 +179,18 @@ public sealed class CacheStoreExtensionsTests
     }
 
     [Fact]
+    public async Task FlexibleFactoryWithServicesNeedsTheCacheManager()
+    {
+        using var cache = new ArrayCache();
+        var store = new CacheStore(cache, "app:flex", () => DateTimeOffset.UnixEpoch);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => store.FlexibleAsync(
+            "k", TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2), static (IServiceProvider _) => Task.FromResult(1))).ConfigureAwait(true);
+
+        Assert.Contains("CacheManager", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task FlexibleSwallowsLockFailuresAndCacheLockCapsSleepToRemainingTimeout()
     {
         var now = DateTimeOffset.UnixEpoch.AddHours(1);

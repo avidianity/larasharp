@@ -11,13 +11,18 @@ public sealed class CacheStore
     internal const string DataScopePrefix = "data:";
     internal const string LocksScopePrefix = "locks:";
     internal const string RememberLocksScopePrefix = "locks::remember:";
-    private static readonly TimeSpan MaxFlexibleLockTtl = TimeSpan.FromSeconds(30);
     private readonly ICacheDriver backend;
     private readonly string scope;
     private readonly Func<DateTimeOffset> clock;
     private readonly TimeProvider time;
+    private readonly CacheStoreServices? services;
 
     public CacheStore(ICacheDriver backend, string scope, Func<DateTimeOffset> clock, TimeProvider? time = null)
+        : this(backend, scope, clock, time, services: null)
+    {
+    }
+
+    internal CacheStore(ICacheDriver backend, string scope, Func<DateTimeOffset> clock, TimeProvider? time, CacheStoreServices? services)
     {
         ArgumentNullException.ThrowIfNull(backend);
         ArgumentException.ThrowIfNullOrWhiteSpace(scope);
@@ -26,12 +31,15 @@ public sealed class CacheStore
         this.scope = scope;
         this.clock = clock;
         this.time = time ?? TimeProvider.System;
+        this.services = services;
     }
+
+    internal long Now => clock().ToUnixTimeMilliseconds();
 
     public CacheStore Scoped(string segment)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(segment);
-        return new(backend, $"{scope}:{segment}", clock, time);
+        return new(backend, $"{scope}:{segment}", clock, time, services);
     }
 
     public Task<string?> GetAsync(string key) => RunAsync("get", key);
@@ -165,7 +173,10 @@ public sealed class CacheStore
     /// Stale-while-revalidate caching: serves fresh hits directly, serves stale hits while refreshing
     /// once under a single-flight lock, and computes synchronously on miss.
     /// </summary>
-    public async Task<T> FlexibleAsync<T>(
+    /// <remarks>
+    /// The refresh can outlive the caller. Use the overload whose factory receives services when the factory needs any.
+    /// </remarks>
+    public Task<T> FlexibleAsync<T>(
         string key,
         TimeSpan freshTtl,
         TimeSpan staleTtl,
@@ -173,22 +184,22 @@ public sealed class CacheStore
         JsonSerializerOptions? options = null,
         Action<Task>? onBackgroundRefresh = null)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(key);
         ArgumentNullException.ThrowIfNull(factory);
-        ArgumentOutOfRangeException.ThrowIfLessThan(freshTtl, TimeSpan.FromMilliseconds(1));
-        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(staleTtl, freshTtl);
-        var raw = await GetAsync(key).ConfigureAwait(false);
-        if (raw is not null)
-        {
-            var entry = JsonSerializer.Deserialize<FlexibleEntry<T>>(raw, options)!;
-            if (clock().ToUnixTimeMilliseconds() >= entry.FreshUntil)
-            {
-                var refresh = ScheduleRefreshFlexible(key, freshTtl, staleTtl, factory, options);
-                onBackgroundRefresh?.Invoke(refresh);
-            }
-            return entry.Value;
-        }
-        return await ComputeAndStoreFlexibleAsync(key, freshTtl, staleTtl, factory, options).ConfigureAwait(false);
+        return Flexible<T>(key, freshTtl, staleTtl, options).GetAsync(factory, onBackgroundRefresh);
+    }
+
+    /// <summary>Stale-while-revalidate caching with a factory that receives the services of its own scope.</summary>
+    /// <remarks>The scope belongs to the tenant of the caller, and it lives until the factory finishes.</remarks>
+    public Task<T> FlexibleAsync<T>(
+        string key,
+        TimeSpan freshTtl,
+        TimeSpan staleTtl,
+        Func<IServiceProvider, Task<T>> factory,
+        JsonSerializerOptions? options = null,
+        Action<Task>? onBackgroundRefresh = null)
+    {
+        ArgumentNullException.ThrowIfNull(factory);
+        return Flexible<T>(key, freshTtl, staleTtl, options).GetAsync(factory, onBackgroundRefresh);
     }
 
     public CacheLock Lock(string key, TimeSpan ttl)
@@ -226,74 +237,12 @@ public sealed class CacheStore
         return await backend.PruneAsync(clock(), cancellationToken).ConfigureAwait(false);
     }
 
-    private Task ScheduleRefreshFlexible<T>(
-        string key,
-        TimeSpan freshTtl,
-        TimeSpan staleTtl,
-        Func<Task<T>> factory,
-        JsonSerializerOptions? options)
+    private FlexibleValue<T> Flexible<T>(string key, TimeSpan freshTtl, TimeSpan staleTtl, JsonSerializerOptions? options)
     {
-        if (ExecutionContext.IsFlowSuppressed())
-            return Task.Run(() => RefreshFlexibleAsync(key, freshTtl, staleTtl, factory, options));
-        using var suppressed = ExecutionContext.SuppressFlow();
-        return Task.Run(() => RefreshFlexibleAsync(key, freshTtl, staleTtl, factory, options));
-    }
-
-    private async Task RefreshFlexibleAsync<T>(
-        string key,
-        TimeSpan freshTtl,
-        TimeSpan staleTtl,
-        Func<Task<T>> factory,
-        JsonSerializerOptions? options)
-    {
-        var lockKey = $"flexible:{key}";
-        var lockTtl = staleTtl < MaxFlexibleLockTtl ? staleTtl : MaxFlexibleLockTtl;
-        string? owner = null;
-        try
-        {
-            owner = await AcquireAsync(lockKey, lockTtl).ConfigureAwait(false);
-            if (owner is null)
-                return;
-            var latestRaw = await GetAsync(key).ConfigureAwait(false);
-            if (latestRaw is not null)
-            {
-                var latest = JsonSerializer.Deserialize<FlexibleEntry<T>>(latestRaw, options)!;
-                if (clock().ToUnixTimeMilliseconds() < latest.FreshUntil)
-                    return;
-            }
-            await ComputeAndStoreFlexibleAsync(key, freshTtl, staleTtl, factory, options).ConfigureAwait(false);
-        }
-        catch (Exception exception) when (exception is not OutOfMemoryException)
-        {
-            // Keep serving the stale entry when a background refresh or lock operation fails.
-        }
-        finally
-        {
-            if (owner is not null)
-            {
-                try
-                {
-                    await ReleaseAsync(lockKey, owner).ConfigureAwait(false);
-                }
-                catch (Exception exception) when (exception is not OutOfMemoryException)
-                {
-                    // Ignore lock release failures; TTL expiry cleans up the lock.
-                }
-            }
-        }
-    }
-
-    private async Task<T> ComputeAndStoreFlexibleAsync<T>(
-        string key,
-        TimeSpan freshTtl,
-        TimeSpan staleTtl,
-        Func<Task<T>> factory,
-        JsonSerializerOptions? options)
-    {
-        var value = await factory().ConfigureAwait(false);
-        var freshUntil = (clock() + freshTtl).ToUnixTimeMilliseconds();
-        await PutAsync(key, new FlexibleEntry<T>(freshUntil, value), staleTtl, options).ConfigureAwait(false);
-        return value;
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
+        ArgumentOutOfRangeException.ThrowIfLessThan(freshTtl, TimeSpan.FromMilliseconds(1));
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(staleTtl, freshTtl);
+        return new(this, services, key, freshTtl, staleTtl, options);
     }
 
     private async Task<string?> RunAsync(
@@ -332,6 +281,4 @@ public sealed class CacheStore
 
     private static T? Deserialize<T>(string? raw, JsonSerializerOptions? options) =>
         raw is null ? default : JsonSerializer.Deserialize<T>(raw, options);
-
-    private sealed record FlexibleEntry<T>(long FreshUntil, T Value);
 }

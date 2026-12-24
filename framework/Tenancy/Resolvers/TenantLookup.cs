@@ -1,3 +1,4 @@
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Tenancy.Contracts;
 using System.Diagnostics.CodeAnalysis;
 
@@ -46,8 +47,7 @@ internal sealed class TenantLookup(ITenantStore store, TenancyOptions options, T
         }
 
         // The query serves several requests, so it must not join a transaction or a cancellation of the first one.
-        using (ExecutionContext.SuppressFlow())
-            _ = Task.Run(() => RunAsync(key, find, source), CancellationToken.None);
+        _ = DetachedFlow.Run(() => RunAsync(key, find, source));
         return source.Task.WaitAsync(cancellationToken);
     }
 

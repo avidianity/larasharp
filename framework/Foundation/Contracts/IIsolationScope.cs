@@ -5,4 +5,8 @@ public interface IIsolationScope
 {
     /// <summary>Gets the current isolation scope identifier, or null when none is active.</summary>
     string? Current { get; }
+
+    /// <summary>Remembers the current scope, and returns a function that runs work in it from any other flow.</summary>
+    /// <remarks>Work that outlives its caller has lost the caller's scope, so it must run through this function.</remarks>
+    Func<Func<Task>, Task> Capture();
 }

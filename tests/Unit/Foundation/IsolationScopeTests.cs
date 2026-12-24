@@ -168,6 +168,16 @@ public sealed class IsolationScopeTests
     private sealed class MutableIsolationScope : IIsolationScope
     {
         public string? Current { get; set; }
+
+        public Func<Func<Task>, Task> Capture()
+        {
+            var captured = Current;
+            return work =>
+            {
+                Current = captured;
+                return work();
+            };
+        }
     }
 
     private sealed class RecordingCacheDriver(ICacheDriver inner) : ICacheDriver

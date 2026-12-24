@@ -58,6 +58,16 @@ Use positive millisecond TTLs.
 Store counters as canonical signed decimal integers.
 `RememberAsync` serializes cold-key computations across concurrent callers and servers through an internal lock namespace (30-second lock TTL, 5-second bounded wait fallback, 25 ms to 250 ms exponential backoff with jitter) while warm hits cost a single read with no lock round trip.
 Factory failures release the lock immediately without caching the error, cancelling one caller does not cancel others, reentrant calls for the same key compute directly without deadlocking, and the `null` driver computes directly.
+`FlexibleAsync` serves a stale value at once and computes the next one in the background.
+The background refresh keeps the tenant of the caller, but not its transaction, its request or its services, because the caller can finish first.
+Give it a factory that receives services when the factory needs any; they belong to a new scope that lives until the factory finishes:
+
+```csharp
+var total = await cache.FlexibleAsync("total", TimeSpan.FromMinutes(1), TimeSpan.FromHours(1), static services =>
+    services.GetRequiredService<IDatabaseConnection>().ScalarAsync<long>($"select count(*) from orders"));
+```
+
+A failed refresh writes an error to the log and keeps the stale value until its lifetime ends.
 `AddAsync` atomically inserts only missing or expired entries.
 `AcquireAsync` returns a random owner token or null.
 Release with the same key and token in a finally block.

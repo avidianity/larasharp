@@ -67,5 +67,7 @@ public sealed class JobIsolationTests
     private sealed class FixedScope : IIsolationScope
     {
         public string Current => "one";
+
+        public Func<Func<Task>, Task> Capture() => static work => work();
     }
 }

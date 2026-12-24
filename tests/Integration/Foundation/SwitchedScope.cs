@@ -6,4 +6,14 @@ namespace Larasharp.Tests.Integration.Foundation;
 internal sealed class SwitchedScope : IIsolationScope
 {
     public string? Current { get; set; }
+
+    public Func<Func<Task>, Task> Capture()
+    {
+        var captured = Current;
+        return work =>
+        {
+            Current = captured;
+            return work();
+        };
+    }
 }

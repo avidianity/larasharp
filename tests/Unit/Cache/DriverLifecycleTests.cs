@@ -124,6 +124,19 @@ public sealed class DriverLifecycleTests
         }
     }
 
+    [Fact]
+    public async Task SetupDoesNotKeepTheFlowOfTheFirstCaller()
+    {
+        var ambient = new AsyncLocal<string?> { Value = "first caller" };
+        using var probe = new Probe { OnInitialize = () => ambient.Value ??= "setup" };
+        probe.Ready.SetResult();
+
+        await DriverLifecycle.InitializeAsync(probe, TestContext.Current.CancellationToken).ConfigureAwait(true);
+
+        Assert.Equal("setup", probe.Seen);
+        Assert.Equal("first caller", ambient.Value);
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static async Task<WeakReference> CancelAndFaultAsync(Probe probe, Exception fault)
     {
@@ -146,6 +159,8 @@ public sealed class DriverLifecycleTests
         internal int Calls { get; private set; }
         internal int Disposals { get; private set; }
         internal int FailuresRemaining { get; set; }
+        internal Func<string?>? OnInitialize { get; init; }
+        internal string? Seen { get; private set; }
 
         internal void ResetReady()
         {
@@ -156,6 +171,7 @@ public sealed class DriverLifecycleTests
         public Task InitializeAsync(CancellationToken cancellationToken)
         {
             Calls++;
+            Seen = OnInitialize?.Invoke();
             if (FailuresRemaining > 0)
             {
                 FailuresRemaining--;

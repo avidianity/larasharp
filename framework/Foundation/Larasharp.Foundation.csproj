@@ -13,5 +13,6 @@
     <InternalsVisibleTo Include="Larasharp.Filesystem" />
     <InternalsVisibleTo Include="Larasharp.Redis" />
     <InternalsVisibleTo Include="Larasharp.Framework" />
+    <InternalsVisibleTo Include="Larasharp.Tenancy" />
   </ItemGroup>
 </Project>

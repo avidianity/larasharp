@@ -49,7 +49,9 @@ internal sealed class DriverLifecycle
             if (setup is null or { IsCanceled: true } or { IsFaulted: true })
             {
                 started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                setup = RunAsync(driver, started.Task);
+                var ready = started.Task;
+                // Every caller shares the setup, so it must not keep the transaction or the tenant of the first one.
+                setup = DetachedFlow.Run(() => RunAsync(driver, ready));
                 _ = setup.ContinueWith(
                     static task => _ = task.Exception,
                     CancellationToken.None,
