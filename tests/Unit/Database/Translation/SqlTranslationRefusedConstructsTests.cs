@@ -255,6 +255,6 @@ public sealed class SqlTranslationRefusedConstructsTests
     {
         var output = new SqliteTranslationTarget().Translate(SqliteTranslationTargetTests.Parse("20260101000001_a.sql", SqlFileKind.Migration, sql));
 
-        Assert.Contains($"RENAME {type}", output.Diagnostics.Select(static d => d.Construct));
+        Assert.Equal($"RENAME {type}", Assert.Single(output.Diagnostics).Construct);
     }
 }

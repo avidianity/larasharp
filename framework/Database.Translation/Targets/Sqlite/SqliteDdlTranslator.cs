@@ -107,15 +107,15 @@ internal static class SqliteDdlTranslator
 
     internal static string TranslateRename(RenameStmt rename, SqliteTranslationContext context)
     {
-        SqliteFieldGuard.Verify(rename, context);
-        context.RejectIf(rename.Behavior == DropBehavior.DropCascade, "RENAME ... CASCADE",
-            "SQLite does not support CASCADE on RENAME statements.",
-            "Remove CASCADE.");
         if (rename.RenameType is not (ObjectType.ObjectTable or ObjectType.ObjectColumn) || rename.Relation is null)
         {
             context.Fail($"RENAME {rename.RenameType}", $"Renaming '{rename.RenameType}' is not supported in SQLite.", "Write a handwritten SQLite migration.");
             return string.Empty;
         }
+        SqliteFieldGuard.Verify(rename, context);
+        context.RejectIf(rename.Behavior == DropBehavior.DropCascade, "RENAME ... CASCADE",
+            "SQLite does not support CASCADE on RENAME statements.",
+            "Remove CASCADE.");
         if (SqliteAlterRebuildPlanner.RejectUnknownIfExists(rename.MissingOk, rename.Relation.Relname, context))
             return string.Empty;
         if (rename.RenameType == ObjectType.ObjectTable)
