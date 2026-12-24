@@ -90,7 +90,7 @@ internal static class SqliteFromTranslator
     }
 
     /// <summary>Names the columns of a derived table or CTE, and refuses names that SQLite would rename or confuse.</summary>
-    private static List<SqliteColumnInfo> DescribeOutput(
+    internal static List<SqliteColumnInfo> DescribeOutput(
         string relation,
         List<SqliteOutputColumn> outputCols,
         Google.Protobuf.Collections.RepeatedField<Node>? columnAliases,
@@ -128,7 +128,7 @@ internal static class SqliteFromTranslator
 
         var isSelfReading = isRecursive && select.Op == SetOperation.SetopUnion && select.Larg is not null && select.Rarg is not null;
         var (innerSql, outputCols) = HideSources(context, () => isSelfReading
-            ? TranslateRecursiveCteSelect(cte, select, context)
+            ? SqliteRecursiveCteTranslator.Translate(cte, select, context)
             : SqliteSelectTranslator.TranslateWithOutputTypes(select, context));
         context.Scope.AddCte(cte.Ctename, DescribeOutput($"CTE '{cte.Ctename}'", outputCols, cte.Aliascolnames, context));
 
@@ -137,54 +137,6 @@ internal static class SqliteFromTranslator
             : string.Empty;
         var mat = FormatMaterializeHint(cte.Ctematerialized);
         return $"{SqliteIdentifierHelper.QuoteIdentifier(cte.Ctename)}{cols} AS{mat} ({innerSql})";
-    }
-
-    private static (string Sql, List<SqliteOutputColumn> OutputCols) TranslateRecursiveCteSelect(
-        CommonTableExpr cte,
-        SelectStmt select,
-        SqliteTranslationContext context)
-    {
-        SqliteFieldGuard.Verify(select, context);
-        var (leftSql, leftCols) = SqliteSelectTranslator.TranslateWithOutputTypes(select.Larg, context);
-        if (SqliteSelectValuesHelper.NeedsSetOpWrapper(select.Larg))
-            leftSql = $"SELECT * FROM ({leftSql})";
-        context.RejectIf(SqliteSelectValuesHelper.NeedsSetOpWrapper(select.Rarg), $"WITH RECURSIVE '{cte.Ctename}'",
-            "SQLite cannot read a recursive CTE from a nested set operation, ORDER BY or LIMIT.",
-            "Write one plain SELECT as the recursive term.");
-        var recScope = context.PushScope();
-        try
-        {
-            recScope.AddCte(cte.Ctename, DescribeOutput($"CTE '{cte.Ctename}'", leftCols, cte.Aliascolnames, context));
-            var (rightSql, rightCols) = SqliteSelectTranslator.TranslateWithOutputTypes(select.Rarg, context);
-            ValidateRecursiveTermTypes(cte.Ctename, leftCols, rightCols, context);
-            var parts = new List<string> { $"{leftSql} {(select.All ? "UNION ALL" : "UNION")} {rightSql}" };
-            SqliteOrderByHelper.AppendCompoundOrderAndLimit(select, parts, leftCols, context);
-            return (string.Join(' ', parts), leftCols);
-        }
-        finally
-        {
-            context.PopScope();
-        }
-    }
-
-    private static void ValidateRecursiveTermTypes(
-        string cteName,
-        List<SqliteOutputColumn> leftCols,
-        List<SqliteOutputColumn> rightCols,
-        SqliteTranslationContext context)
-    {
-        if (leftCols.Count != rightCols.Count)
-        {
-            context.Fail($"WITH RECURSIVE '{cteName}'", "Recursive CTE terms must have the same number of columns.", "Match the column counts of both terms.");
-            return;
-        }
-        for (var i = 0; i < leftCols.Count; i++)
-        {
-            if (leftCols[i].Type == SqlValueType.Unknown)
-                context.Fail($"WITH RECURSIVE '{cteName}'", "Cannot verify recursive CTE column with unknown type.", "Cast the non-recursive term column explicitly.");
-            else if (rightCols[i].Type != SqlValueType.Null && rightCols[i].Type != leftCols[i].Type)
-                context.Fail($"WITH RECURSIVE '{cteName}'", $"Recursive term column type '{rightCols[i].Type}' does not match non-recursive term type '{leftCols[i].Type}'.", "Cast the recursive term column to match the non-recursive term.");
-        }
     }
 
     private static string FormatMaterializeHint(CTEMaterialize materialize) =>

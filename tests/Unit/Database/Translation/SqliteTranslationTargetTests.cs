@@ -153,8 +153,8 @@ public sealed class SqliteTranslationTargetTests
         Assert.Contains("GLOB 'Admin_*'", body, StringComparison.Ordinal);
         Assert.Contains("lower(\"email\") LIKE lower(@search) ESCAPE '\\'", body, StringComparison.Ordinal);
         Assert.Contains("strftime('%Y-%m-%dT%H:%M:%f0000Z', 'now', '-7 days')", body, StringComparison.Ordinal);
-        Assert.Contains("SELECT MAX(_v) FROM (SELECT", body, StringComparison.Ordinal);
-        Assert.Contains("SELECT MIN(_v) FROM (SELECT", body, StringComparison.Ordinal);
+        Assert.Contains("MAX(coalesce(\"score\", 10, NULL), coalesce(10, \"score\", 10, NULL)", body, StringComparison.Ordinal);
+        Assert.Contains("MIN(coalesce(", body, StringComparison.Ordinal);
         Assert.Contains("\"score\" DESC NULLS FIRST, \"email\" ASC NULLS LAST", body, StringComparison.Ordinal);
         Assert.Contains("LIMIT COALESCE(@limit, -1) OFFSET COALESCE(@p0, 0)", body, StringComparison.Ordinal);
     }

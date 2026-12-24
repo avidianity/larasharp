@@ -99,7 +99,7 @@ internal static class SqliteTypeRules
             return true;
         context.Fail(construct,
             "SQLite has no exact fixed-point decimal type (NUMERIC/REAL uses approximate IEEE 754 floating point).",
-            "Use bigint minor units, cast explicitly to double precision, or enable SqliteTranslationOptions.AllowApproximateNumeric.");
+            "Use bigint minor units, cast sum(bigint) to bigint, cast to double precision, or enable SqliteTranslationOptions.AllowApproximateNumeric.");
         return false;
     }
 

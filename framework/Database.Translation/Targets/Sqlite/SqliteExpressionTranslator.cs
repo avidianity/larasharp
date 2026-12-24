@@ -23,7 +23,7 @@ internal static class SqliteExpressionTranslator
             [typeof(BooleanTest)] = static (n, c) => TranslateBooleanTest((BooleanTest)n, c),
             [typeof(CoalesceExpr)] = static (n, c) => TranslateCoalesce((CoalesceExpr)n, c),
             [typeof(MinMaxExpr)] = static (n, c) => TranslateMinMax((MinMaxExpr)n, c),
-            [typeof(CaseExpr)] = static (n, c) => TranslateCaseExpr((CaseExpr)n, c),
+            [typeof(CaseExpr)] = static (n, c) => SqliteCaseTranslator.Translate((CaseExpr)n, c),
             [typeof(SubLink)] = static (n, c) => TranslateSubLink((SubLink)n, c),
             [typeof(SetToDefault)] = static (_, c) => c.FailExpr("DEFAULT expression", "DEFAULT keyword in this expression is not supported in SQLite.", "Omit the column or supply an explicit value."),
             [typeof(RowExpr)] = static (n, c) => TranslateRowExpr((RowExpr)n, c),
@@ -203,65 +203,14 @@ internal static class SqliteExpressionTranslator
         var (commonType, unified) = SqliteTypeUnifier.Unify(raw, ConversionContext.Implicit, opName, context);
         if (commonType != SqlValueType.Unknown)
             SqliteTypeRules.EnsureOrderable(commonType, opName, context);
-        var branches = string.Join(" UNION ALL ", unified.Select(static a => $"SELECT {a.Sql} AS _v"));
-        return new TranslatedExpr($"(SELECT {fn}(_v) FROM ({branches}))", commonType);
-    }
+        if (unified.Length == 1)
+            return new TranslatedExpr(unified[0].Sql, commonType);
 
-    private static TranslatedExpr TranslateCaseExpr(CaseExpr caseExpr, SqliteTranslationContext context)
-    {
-        SqliteFieldGuard.Verify(caseExpr, context);
-        var whenNodes = caseExpr.Args.Select(static w => w.CaseWhen).ToArray();
-        foreach (var when in whenNodes)
-            SqliteFieldGuard.Verify(when, context);
-
-        var (switchSql, whenSqls) = TranslateCaseConditions(caseExpr.Arg, whenNodes, context);
-        var rawResults = new List<TranslatedExpr>(whenNodes.Length + 1);
-        foreach (var when in whenNodes)
-            rawResults.Add(Translate(when.Result, context));
-        if (caseExpr.Defresult is not null)
-            rawResults.Add(Translate(caseExpr.Defresult, context));
-
-        var (commonType, unifiedResults) = SqliteTypeUnifier.Unify(rawResults, ConversionContext.Implicit, "CASE", context);
-        var parts = new List<string> { "CASE" };
-        if (switchSql is not null)
-            parts.Add(switchSql);
-        for (var i = 0; i < whenSqls.Length; i++)
-            parts.Add($"WHEN {whenSqls[i]} THEN {unifiedResults[i].Sql}");
-        if (caseExpr.Defresult is not null)
-            parts.Add($"ELSE {unifiedResults[^1].Sql}");
-        parts.Add("END");
-        return new TranslatedExpr($"({string.Join(' ', parts)})", commonType);
-    }
-
-    private static (string? SwitchSql, string[] WhenSqls) TranslateCaseConditions(
-        Node? switchNode,
-        CaseWhen[] whenNodes,
-        SqliteTranslationContext context)
-    {
-        if (switchNode is null)
-        {
-            var boolWhens = new string[whenNodes.Length];
-            for (var i = 0; i < whenNodes.Length; i++)
-            {
-                var cond = Translate(whenNodes[i].Expr, context);
-                boolWhens[i] = SqliteConversionTable.Convert(cond, SqlValueType.Boolean, ConversionContext.Implicit, "CASE WHEN", context).Sql;
-            }
-            return (null, boolWhens);
-        }
-
-        var all = new TranslatedExpr[whenNodes.Length + 1];
-        all[0] = Translate(switchNode, context);
-        for (var i = 0; i < whenNodes.Length; i++)
-            all[i + 1] = Translate(whenNodes[i].Expr, context);
-
-        var (common, unified) = SqliteTypeUnifier.Unify(all, ConversionContext.Comparison, "CASE", context);
-        if (common != SqlValueType.Unknown)
-            SqliteTypeRules.EnsureEqualityAllowed(common, context);
-
-        var whenSqls = new string[whenNodes.Length];
-        for (var i = 0; i < whenNodes.Length; i++)
-            whenSqls[i] = unified[i + 1].Sql;
-        return (unified[0].Sql, whenSqls);
+        // PostgreSQL ignores NULL arguments, and SQLite returns NULL for them, so each NULL takes the first value that is not NULL.
+        // A subquery cannot hold the arguments, because a window function there sees only the rows of the subquery.
+        var all = string.Join(", ", unified.Select(static a => a.Sql));
+        var operands = unified.Select((a, i) => i == 0 ? $"coalesce({all})" : $"coalesce({a.Sql}, {all})");
+        return new TranslatedExpr($"{fn}({string.Join(", ", operands)})", commonType);
     }
 
     private static TranslatedExpr TranslateSubLink(SubLink subLink, SqliteTranslationContext context)

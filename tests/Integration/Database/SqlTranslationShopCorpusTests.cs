@@ -127,7 +127,7 @@ public sealed class SqlTranslationShopCorpusTests
                             Assert.Null(sqRows.Error);
                             Assert.True(pgRows.Columns.SequenceEqual(sqRows.Columns, StringComparer.Ordinal),
                                 $"[{name}] Column mismatch: PG=[{string.Join(", ", pgRows.Columns)}] SQLite=[{string.Join(", ", sqRows.Columns)}]");
-                            Assert.True(pgRows.Rows.SequenceEqual(sqRows.Rows, StringComparer.Ordinal),
+                            Assert.True(SqlResultComparison.SameRows(pgRows.Rows, sqRows.Rows),
                                 $"[{name}] Row mismatch: PG=[{string.Join("; ", pgRows.Rows)}] SQLite=[{string.Join("; ", sqRows.Rows)}]");
                         }
                     }

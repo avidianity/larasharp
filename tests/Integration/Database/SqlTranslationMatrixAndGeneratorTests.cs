@@ -408,7 +408,7 @@ public sealed class SqlTranslationMatrixAndGeneratorTests
         }
         var pgRows = await QueryRowsAsync(pgConn, pgDriver, readSql, null, ct).ConfigureAwait(false);
         var sqRows = await QueryRowsAsync(sqConn, sqDriver, readSql, null, ct).ConfigureAwait(false);
-        Assert.True(pgRows.Rows.SequenceEqual(sqRows.Rows, StringComparer.Ordinal),
+        Assert.True(SqlResultComparison.SameRows(pgRows.Rows, sqRows.Rows),
             $"[{label}] Read mismatch!\nPG: [{string.Join("; ", pgRows.Rows)}]\nSQLite: [{string.Join("; ", sqRows.Rows)}]");
     }
 
@@ -441,11 +441,11 @@ public sealed class SqlTranslationMatrixAndGeneratorTests
         Assert.True(pgRes.Columns.SequenceEqual(sqRes.Columns, StringComparer.Ordinal),
             $"[{label}] Column name mismatch!\nPG:     [{string.Join(", ", pgRes.Columns)}]\nSQLite: [{string.Join(", ", sqRes.Columns)}]\nPG SQL: {pgSql}\nSQLite SQL: {sqSql}");
 
-        Assert.True(pgRes.Rows.SequenceEqual(sqRes.Rows, StringComparer.Ordinal),
+        Assert.True(SqlResultComparison.SameRows(pgRes.Rows, sqRes.Rows),
             $"[{label}] Row mismatch!\nPG:     [{string.Join("; ", pgRes.Rows)}]\nSQLite: [{string.Join("; ", sqRes.Rows)}]\nPG SQL: {pgSql}\nSQLite SQL: {sqSql}");
     }
 
-    private static async Task<(string[] Columns, string[] Rows, string? Error)> ExecuteInRollbackAsync(
+    internal static async Task<(string[] Columns, string[] Rows, string? Error)> ExecuteInRollbackAsync(
         DbConnection conn,
         IDatabaseDriver driver,
         string sql,
@@ -525,7 +525,7 @@ public sealed class SqlTranslationMatrixAndGeneratorTests
                 var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
                 await using (reader.ConfigureAwait(false))
                 {
-                    var (cols, rows) = await SqlTranslationDifferentialTests.ReadFormattedRowsAsync(reader, ct).ConfigureAwait(false);
+                    var (cols, rows) = await SqlResultComparison.ReadFormattedRowsAsync(reader, ct).ConfigureAwait(false);
                     return (cols, rows, null);
                 }
             }

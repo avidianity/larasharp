@@ -85,11 +85,22 @@ internal static class SqliteConversionTable
             return ConvertDoubleToInteger(expr, targetType, construct, context);
         }
 
-        if (SqliteConversionRules.Render(expr, targetType, conversionContext) is not { } rendered)
+        if (RenderConversion(expr, targetType, conversionContext) is not { } rendered)
             return FailUnsupportedConversion(expr, targetType, conversionContext, construct, context);
         if (targetType == SqlValueType.Numeric && !SqliteTypeRules.EnsureApproximateNumeric(construct, context))
             return new TranslatedExpr("NULL", SqlValueType.Unknown);
         return ApplyTextLimit(new TranslatedExpr(rendered, targetType), targetType, conversionContext, maxLength);
+    }
+
+    /// <summary>Renders the conversion, with a range check for an explicit cast to a narrower integer type.</summary>
+    private static string? RenderConversion(TranslatedExpr expr, SqlValueType targetType, ConversionContext conversionContext)
+    {
+        if (conversionContext != ConversionContext.ExplicitCast || !IsNarrowing(expr.Type, targetType))
+            return SqliteConversionRules.Render(expr, targetType, conversionContext);
+        var unguarded = expr with { Sql = expr.UnguardedSql ?? expr.Sql };
+        return SqliteConversionRules.Render(unguarded, targetType, conversionContext) is { } rendered
+            ? SqliteRuntimeGuard.NarrowInteger(rendered, targetType)
+            : null;
     }
 
     private static TranslatedExpr FailUnsupportedConversion(
@@ -126,8 +137,16 @@ internal static class SqliteConversionTable
         }
         var x = expr.Sql;
         var sql = $"(CASE WHEN abs({x} - trunc({x})) = 0.5 THEN CAST(2 * round({x} / 2.0) AS INTEGER) ELSE CAST(round({x}) AS INTEGER) END)";
-        return new TranslatedExpr(sql, targetType);
+        return new TranslatedExpr(SqliteRuntimeGuard.DoubleInIntegerRange(x, targetType, sql), targetType);
     }
+
+    private static bool IsNarrowing(SqlValueType source, SqlValueType target) =>
+        (source, target) switch
+        {
+            (SqlValueType.Integer or SqlValueType.BigInt or SqlValueType.IntegralNumeric or SqlValueType.IntegerAverage, SqlValueType.SmallInt) => true,
+            (SqlValueType.BigInt or SqlValueType.IntegralNumeric or SqlValueType.IntegerAverage, SqlValueType.Integer) => true,
+            _ => false,
+        };
 
     private static TranslatedExpr ConvertParameter(
         TranslatedExpr expr,

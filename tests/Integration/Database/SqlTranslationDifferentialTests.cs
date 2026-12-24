@@ -5,7 +5,6 @@ using Larasharp.Framework.Database.Parsing;
 using Larasharp.Framework.Database.Targets;
 using Larasharp.Tests.Support.Database;
 using System.Data.Common;
-using System.Globalization;
 using Xunit;
 
 namespace Larasharp.Tests.Integration.Database;
@@ -102,12 +101,8 @@ public sealed class SqlTranslationDifferentialTests
                 pgResult.Columns.SequenceEqual(sqliteResult.Columns, StringComparer.Ordinal),
                 $"[{diffCase.Name}] Column name mismatch!\nPG:     [{string.Join(", ", pgResult.Columns)}]\nSQLite: [{string.Join(", ", sqliteResult.Columns)}]\nSQLite SQL:\n{string.Join("\n---\n", sqliteBodies)}");
 
-            var pgRows = diffCase.Options?.AllowApproximateNumeric == true
-                ? pgResult.Rows.Select(static r => r.Replace("dec:", "dbl:", StringComparison.Ordinal)).ToArray()
-                : pgResult.Rows;
-
             Assert.True(
-                pgRows.SequenceEqual(sqliteResult.Rows, StringComparer.Ordinal),
+                SqlResultComparison.SameRows(pgResult.Rows, sqliteResult.Rows),
                 $"[{diffCase.Name}] Row mismatch!\nPG:     [{string.Join("; ", pgResult.Rows)}]\nSQLite: [{string.Join("; ", sqliteResult.Rows)}]\nSQLite SQL:\n{string.Join("\n---\n", sqliteBodies)}");
         }
         finally
@@ -236,7 +231,7 @@ public sealed class SqlTranslationDifferentialTests
             var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
             await using (reader.ConfigureAwait(false))
             {
-                return await ReadFormattedRowsAsync(reader, ct).ConfigureAwait(false);
+                return await SqlResultComparison.ReadFormattedRowsAsync(reader, ct).ConfigureAwait(false);
             }
         }
     }
@@ -253,65 +248,6 @@ public sealed class SqlTranslationDifferentialTests
             cmd.Parameters.Add(p);
         }
     }
-
-    internal static async Task<(string[] Columns, string[] Rows)> ReadFormattedRowsAsync(DbDataReader reader, CancellationToken ct)
-    {
-        var columns = new string[reader.FieldCount];
-        for (var i = 0; i < reader.FieldCount; i++)
-            columns[i] = reader.GetName(i);
-
-        var rows = new List<string>();
-        while (await reader.ReadAsync(ct).ConfigureAwait(false))
-        {
-            var cols = new string[reader.FieldCount];
-            for (var i = 0; i < reader.FieldCount; i++)
-                cols[i] = FormatCell(reader.GetValue(i));
-            rows.Add(string.Join('|', cols));
-        }
-        return (columns, [.. rows]);
-    }
-
-    internal static string FormatCell(object value)
-    {
-        if (value is DBNull)
-            return "<NULL>";
-        if (value is bool b)
-            return b ? "int:1" : "int:0";
-        if (TryFormatNumericCell(value, out var numeric))
-            return numeric;
-        if (value is Guid g)
-            return "str:" + g.ToString("D");
-        if (value is byte[] bytes)
-            return "blob:" + Convert.ToHexString(bytes);
-        return "str:" + FormatTemporalOrFallback(value);
-    }
-
-    private static bool TryFormatNumericCell(object value, out string formatted)
-    {
-        formatted = value switch
-        {
-            decimal m => "dec:" + m.ToString("G29", CultureInfo.InvariantCulture),
-            double d => "dbl:" + d.ToString("G15", CultureInfo.InvariantCulture),
-            float f => "dbl:" + f.ToString("G7", CultureInfo.InvariantCulture),
-            short or int or long => "int:" + Convert.ToInt64(value, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture),
-            _ => string.Empty,
-        };
-        return formatted.Length > 0;
-    }
-
-    private static string FormatTemporalOrFallback(object value) =>
-        value switch
-        {
-            DateOnly d => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-            TimeOnly t => t.ToString("HH:mm:ss.fffffff", CultureInfo.InvariantCulture),
-            TimeSpan ts => ts.ToString(@"hh\:mm\:ss\.fffffff", CultureInfo.InvariantCulture),
-            DateTimeOffset dto => dto.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffffffZ", CultureInfo.InvariantCulture),
-            DateTime dt => dt.Kind == DateTimeKind.Utc
-                ? dt.ToString("yyyy-MM-ddTHH:mm:ss.fffffffZ", CultureInfo.InvariantCulture)
-                : dt.ToString("yyyy-MM-ddTHH:mm:ss.fffffff", CultureInfo.InvariantCulture),
-            IFormattable f => f.ToString(null, CultureInfo.InvariantCulture),
-            _ => value.ToString() ?? string.Empty,
-        };
 
     private static string StripMigrationDirectives(string sql, out bool withoutForeignKeys)
     {

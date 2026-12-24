@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Larasharp.Framework.Database.Targets.Sqlite;
 
 /// <summary>Builds SQLite expressions that raise a runtime error where PostgreSQL would give a value or an error that SQLite cannot match.</summary>
@@ -17,6 +19,30 @@ internal static class SqliteRuntimeGuard
     /// <summary>SQLite turns 64-bit integer overflow into an approximate real, while PostgreSQL numeric stays exact.</summary>
     internal static string ExactInteger(string sql) =>
         $"(CASE WHEN typeof({sql}) = 'real' THEN {Raise("numeric value exceeds 64-bit integer range", sql)} ELSE {sql} END)";
+
+    /// <summary>PostgreSQL raises an error for a cast to a narrower integer type that cannot hold the value. SQLite keeps the value.</summary>
+    internal static string NarrowInteger(string sql, SqlValueType type)
+    {
+        var (name, min, max) = type == SqlValueType.SmallInt
+            ? ("smallint", -32768L, 32767L)
+            : ("integer", -2147483648L, 2147483647L);
+        if (long.TryParse(sql.Trim('(', ')'), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var constant) && constant >= min && constant <= max)
+            return sql;
+        return string.Create(CultureInfo.InvariantCulture,
+            $"(CASE WHEN {sql} NOT BETWEEN {min} AND {max} THEN {Raise(name + " out of range", sql)} ELSE {sql} END)");
+    }
+
+    /// <summary>Raises an error for a double that rounds to a value outside the integer type. PostgreSQL rounds half to even.</summary>
+    internal static string DoubleInIntegerRange(string sql, SqlValueType type, string convertedSql)
+    {
+        var (name, tooLow, tooHigh) = type switch
+        {
+            SqlValueType.SmallInt => ("smallint", "< -32768.5", ">= 32767.5"),
+            SqlValueType.Integer => ("integer", "< -2147483648.5", ">= 2147483647.5"),
+            _ => ("bigint", "< -9223372036854775808.0", ">= 9223372036854775808.0"),
+        };
+        return $"(CASE WHEN {sql} {tooLow} OR {sql} {tooHigh} THEN {Raise(name + " out of range", sql)} ELSE {convertedSql} END)";
+    }
 
     /// <summary>Rounds an average of integers half away from zero, as PostgreSQL casts numeric to integer.</summary>
     internal static string RoundAverage(string sql) => IntegerInDoubleRange(sql, $"round({sql})");

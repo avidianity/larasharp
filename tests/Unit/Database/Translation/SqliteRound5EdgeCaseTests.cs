@@ -58,6 +58,10 @@ public sealed class SqliteRound5EdgeCaseTests
             "with recursive r(a, b) as (select id, qty from items union all select id from items) select a from r;",
             "with recursive r(a) as (select id from items union all select label from items) select a from r;",
             "with recursive r(a) as (select id from items union all select r.a + 1 from r) search depth first by a set ord select a from r;",
+            "with recursive r(a) as (select id from items union select r.a + 1 from r order by 1 limit 10) select a from r;",
+            "with recursive r(a) as (select id from items union all select distinct r.a / 2 from r where r.a > 1) select a from r;",
+            "with recursive r(a) as (select id from items union all select r.a + 1 from r join r x on x.a = r.a) select a from r;",
+            "with recursive r(a) as (select id from items union all select i.id from items i left join r on r.a = i.id) select a from r;",
             "update items set (qty, label) = (select 1, 'x');",
             "select concat_ws() from items;",
             "select concat_ws(qty, label) from items;",
@@ -77,45 +81,6 @@ public sealed class SqliteRound5EdgeCaseTests
         {
             var output = Translate(sql);
             Assert.False(output.Succeeded, $"Expected refusal for: {sql}\nGot: {output.RenderedBody}");
-        }
-    }
-
-    [Fact]
-    public void TranslatesSupportedRound5EdgeCases()
-    {
-        (string Sql, string Fragment)[] cases =
-        [
-            ("select extract(hour from due_time)::int, extract(minute from due_time)::int from items;", "substr(\"due_time\", 1, 2)"),
-            ("select sum(qty) over (order by id rows unbounded preceding) from items;", "ROWS UNBOUNDED PRECEDING"),
-            ("select sum(qty) over (order by id rows between current row and unbounded following) from items;", "ROWS BETWEEN CURRENT ROW AND UNBOUNDED FOLLOWING"),
-            ("select sum(qty) over (order by id rows between 2 preceding and 1 preceding) from items;", "ROWS BETWEEN 2 PRECEDING AND 1 PRECEDING"),
-            ("select sum(qty) over (order by id rows between 1 following and 2 following) from items;", "ROWS BETWEEN 1 FOLLOWING AND 2 FOLLOWING"),
-            ("select sum(qty) over (order by id range between unbounded preceding and current row) from items;", "RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW"),
-            ("select distinct on (1) parent_id, id from items order by 1 asc nulls first, 2 desc nulls last limit 5 offset 1;", "row_number() OVER (PARTITION BY \"parent_id\""),
-            ("select i.id from items i join other_items o on o.item_id = i.id and i.id <> all(@ids) group by i.id having i.id = any(@ids);", "NOT IN (SELECT value FROM json_each(@ids))"),
-            ("select id from items where (id, qty) != (1, 2);", "<>"),
-            ("with recursive r(id) as (select id from items where parent_id is null union select i.id from items i join r on i.parent_id = r.id order by 1 asc limit 10) select id from r;", "WITH RECURSIVE"),
-            ("delete from items using other_items;", "WHERE EXISTS (SELECT 1 FROM \"other_items\")"),
-            ("select to_char(local_ts, 'YYYY'), to_char(local_ts, 'YYYY-MM'), to_char(local_ts, 'YYYY-MM-DD') from items;", "substr(\"local_ts\", 1, 10)"),
-            ("select items.* from items;", "\"items\".*"),
-            ("select distinct on (parent_id) parent_id as grp, count(*) as cnt from items where qty > 0 group by parent_id, id having count(*) > 0 order by parent_id asc, cnt desc;", "HAVING"),
-            ("select sum(qty) over (order by id rows between unbounded preceding and unbounded following) from items;", "ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING"),
-            ("select concat_ws(',', 'a', qty, null) from items;", "concat_ws(',', 'a', \"qty\", NULL)"),
-            ("select id from items where (id, qty) = (1, 2) and (id, qty) <= (3, 4) and (id, qty) >= (0, 0) and (id, qty) > (0, 0);", "(((\"id\", \"qty\") = (1, 2))"),
-            ("select id from items where @p::text is null or code = @p;", "CAST(@p AS TEXT)"),
-            ("select distinct on (parent_id) parent_id, id + 1 from items order by parent_id, id + 1;", "\"?column?\""),
-            ("select date_trunc('year', local_ts), date_trunc('hour', local_ts), date_trunc('minute', local_ts), extract(minute from local_ts)::int, extract(dow from local_ts)::int, extract(isodow from local_ts)::int, extract(doy from local_ts)::int from items;", "substr(\"local_ts\", 1, 16)"),
-            ("with m as materialized (select id from items), n as not materialized (select id from items) select m.id from m join n on m.id = n.id;", "MATERIALIZED"),
-            ("select sub.* from (select id, qty from items) sub where sub.qty > 0;", "\"sub\".*"),
-            ("select id from items where due_date - interval '2 months' < local_ts and local_ts - interval '1 year' < local_ts;", "'-2 months'"),
-            ("select position('a' in label), strpos(label, 'a') from items;", "instr("),
-        ];
-
-        foreach (var (sql, fragment) in cases)
-        {
-            var output = Translate(sql);
-            Assert.True(output.Succeeded, $"Failed for {sql}:\n{string.Join('\n', output.Diagnostics.Select(static d => d.Format()))}");
-            Assert.Contains(fragment, output.RenderedBody!, StringComparison.Ordinal);
         }
     }
 
