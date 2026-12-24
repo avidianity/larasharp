@@ -192,13 +192,13 @@ public sealed class ClockTests
         var start = DateTimeOffset.UnixEpoch;
         clock.Freeze(start);
         var calls = 0;
-        var interval = TimeSpan.FromMilliseconds(60);
+        var interval = TimeSpan.FromSeconds(1);
         await using var timer = clock.CreateTimer(_ => Interlocked.Increment(ref calls), null, interval, interval);
         clock.Resume();
         clock.Freeze(start);
         Assert.Equal(1, clock.PendingTimerCount);
 
-        await Task.Delay(TimeSpan.FromMilliseconds(100), TestContext.Current.CancellationToken);
+        await Task.Delay(TimeSpan.FromMilliseconds(1100), TestContext.Current.CancellationToken);
         Assert.Equal(0, Volatile.Read(ref calls));
 
         clock.Advance(interval);
