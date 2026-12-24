@@ -137,7 +137,7 @@ internal static void ConfigureMiddleware(IApplicationBuilder pipeline)
 }
 ```
 
-With [`Larasharp.Tenancy`](tenancy.md#broadcasting), call `UseTenancy` between these two lines.
+With [`Larasharp.Tenancy`](tenancy.md#broadcasting), call `UseTenancy` between these two lines, or the server does not start.
 
 Map the endpoints in `routes/ApiRoutes.cs`:
 

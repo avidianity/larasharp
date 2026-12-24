@@ -46,7 +46,9 @@ Enable ambient authentication middleware in `bootstrap/Application.cs` inside `C
 pipeline.UseLarasharpAuthentication();
 ```
 
-`AuthenticationMiddleware` preserves an already-authenticated `HttpContext.User` (such as identities populated by `TestAuth` and `TestClient.ActingAs`) and syncs it into `IAuthManager`.
+With [`Larasharp.Tenancy`](tenancy.md#install), call `UseTenancy` first, or the server does not start.
+
+The middleware preserves an already-authenticated `HttpContext.User` (such as identities populated by `TestAuth` and `TestClient.ActingAs`) and syncs it into `IAuthManager`.
 
 Protect controllers or actions with attributes:
 

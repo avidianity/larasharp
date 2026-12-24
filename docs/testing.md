@@ -153,6 +153,7 @@ Use `AssertRan`, `AssertRanTimes`, `AssertNotRan`, and `AssertNothingRan` to ver
 
 `TenantLeak.AssertNoneAsync(client, "acme", "globex", action)` runs an action in two tenants of [`Larasharp.Tenancy`](tenancy.md#finding-leaks).
 It throws `TestAssertionException` when data of one tenant reaches the other, and the message names the store, the key or table, and both tenants.
+It also throws when the action proves nothing about a tenant, for example because it sent no request to that tenant.
 It needs `CacheFake`, `FilesystemFake`, `QueueFake` and `BroadcastFake`.
 
 ## Context assertions

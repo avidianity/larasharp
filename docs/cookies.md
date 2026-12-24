@@ -47,6 +47,7 @@ internal static void ConfigureMiddleware(IApplicationBuilder pipeline)
 
 Register `UseCookies` before `UseLarasharpAuthentication` so incoming encrypted cookies (including `JWT_COOKIE_NAME`) are decrypted before authentication guards inspect `HttpContext.Request.Cookies`.
 Register `UseCookies` after `UseTenancy` when the application uses [`Larasharp.Tenancy`](tenancy.md), because each tenant has its own encrypted cookies.
+The server does not start with the other order.
 When encryption is enabled (the default), `UseCookies` validates `IEncrypter` at startup and fails fast with `MissingAppKeyException` if `APP_KEY` is missing outside `local` and `testing` environments.
 Calling `UseCookies` a second time with a configuration callback throws `InvalidOperationException` at startup; configure options on the first `UseCookies` call or through `CookieEncryptionOptions`.
 Register `UseCookies` on the main pipeline before any `UseWhen` or `Map` branches; calling `UseCookies` with options inside an earlier branch is not detected as a conflict at startup and its options take precedence for requests that enter that branch.
@@ -91,7 +92,7 @@ internal sealed class PreferencesController : Controller
 - `GetQueuedCookies()`: returns all queued cookies for the current request.
 
 `HttpContext` extension methods mirror these helpers: `Cookie(name)`, `HasCookie(name)`, `Cookies()`, `QueueCookie(...)`, `AppendCookie(cookie)`, and `ForgetCookie(name, path, domain)`.
-If an application registers a custom `ICookieJar`, `CookieMiddleware` flushes it in `OnStarting` and throws `InvalidOperationException` if cookies remain queued after the response has started, while `HttpContext` and `Controller` helpers enforce queue-time validation.
+If an application registers a custom `ICookieJar`, the middleware of `UseCookies` flushes it in `OnStarting` and throws `InvalidOperationException` if cookies remain queued after the response has started, while `HttpContext` and `Controller` helpers enforce queue-time validation.
 A custom `ICookieJar` called directly without `UseCookies` registered must enforce its own middleware-active check.
 
 ## Encryption, name binding, and exceptions

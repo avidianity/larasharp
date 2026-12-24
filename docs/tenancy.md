@@ -36,8 +36,24 @@ internal static void ConfigureMiddleware(IApplicationBuilder pipeline)
 }
 ```
 
-The HTTP server does not start without this call.
+The HTTP server does not start without this call, or when the call is only inside a branch of `Map` or `UseWhen`.
 Register `UseCookies` and every other middleware that uses tenant data after `UseTenancy`.
+The server also does not start when one of these calls comes before `UseTenancy`, in the main pipeline or in a branch:
+
+- `UseCookies`, `UseLarasharpAuthentication` and `UseBroadcastingSocketId`.
+- `MapBroadcastingAuth`, `MapBroadcastingWebSockets`, `MapOAuth` and `MapMcpServer`.
+- `UseAuthentication` and `UseAuthorization` of ASP.NET Core, in the main pipeline only.
+
+The check knows only middleware that declares its need.
+Declare it in the method that adds your own middleware, and an application without tenants ignores it:
+
+```text
+using Larasharp.Framework.Foundation;
+
+app.NeedsIsolationScope("UseCustomerTheme").UseMiddleware<CustomerThemeMiddleware>();
+```
+
+Your other middleware, and your own routes in a branch, run without a tenant when they come before `UseTenancy`.
 
 Then create the central tables and the first tenant:
 
@@ -277,12 +293,15 @@ internal static void Register(Schedule schedule)
 - A failure in one tenant is reported, and the other tenants still run.
 - Paused, provisioning and closed tenants are skipped.
   The scheduler reads the list of tenants on every pass, so a new tenant joins without a restart.
+  It reads the status of the tenant again before each task, so a tenant that stops during a pass runs no more tasks.
 - When the clock changes, a local time that does not exist is skipped, and one that occurs twice runs twice.
   Tasks without a tenant behave in the same way.
 - `TENANCY_SCHEDULE_PARALLELISM` limits how many tenants run at the same time.
   The tasks of one tenant run one after another, and its idle connections close afterwards.
-- `Schedule.Call` and `Schedule.Command` run inside the scheduler, so a slow one delays the next pass.
-  Use `Schedule.Job` for long work, which the queue workers then do inside the tenant.
+- `Schedule.Call` and `Schedule.Command` run inside the scheduler, and have no timeout.
+  A pass ends only when all of its tasks end, so one task that hangs in one tenant stops the central tasks and the tasks of all other tenants.
+  Let a `PerTenant()` task dispatch a job: `schedule.Job(() => new CountOrders()).PerTenant()`.
+  The queue workers then do the work inside the tenant, and stop the job at its [timeout](jobs.md).
 - `PerTenant()` refuses the commands that `tenant:run` refuses.
 - `schedule:list` shows such a task once, for `each tenant`.
 - `schedule:test` runs it at once in every active tenant.
@@ -362,7 +381,11 @@ Any other host is an external authorization server, and stays.
 - When you remove a hostname, its tokens stop working, and its refresh tokens answer `invalid_grant`.
   The user approves the client again on the new hostname.
 - All tenants share the signing key, so `/oauth/jwks` publishes the same keys everywhere.
-  Another API must check `iss`, and not only the signature.
+  The signature alone does not name the tenant.
+  An API outside this application that accepts these tokens must do three things:
+  - Map `iss` to exactly one known tenant.
+  - Refuse every other issuer.
+  - Compare the claim `larasharp:scope` with the ID of that tenant, because a hostname can move to another tenant before a token expires.
 - The server does not start when the OAuth migration is only in `database/migrations`.
   The error names the commands to run.
 
@@ -484,7 +507,11 @@ An action with a second parameter also gets a `TenantProbe`.
 Store its `Marker`, for example as the name of an order.
 The check then also looks for the marker of the first tenant in the rows, responses, cache values, files, jobs and broadcasts of the second one.
 Pass `allowed: ["latest"]` for a key or table that both tenants share on purpose.
-The check fails when every request of a tenant fails, because such a test proves nothing.
+The check fails when the test proves nothing about a tenant:
+
+- Every request of the tenant fails.
+- No request gets a 2xx response, and the tenant uses no cache, disk, queue or broadcast.
+  An empty action, an action that uses the client of the test instead of its own, and an action that only gets redirects do this.
 
 The check does not see:
 
