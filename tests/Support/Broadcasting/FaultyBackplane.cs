@@ -16,17 +16,20 @@ internal sealed class FaultyBackplane : IBroadcastBackplane
     public Func<BroadcastBackplaneMessage, bool>? DropPredicate { get; set; }
     public Func<BroadcastBackplaneMessage, bool>? DelayPredicate { get; set; }
     public Func<BroadcastBackplaneMessage, int>? DuplicateCount { get; set; }
+    public TimeSpan PublishDelay { get; set; }
     public bool BufferAll { get; set; }
     public int SubscribeCalls { get; private set; }
 
     public void IsolateNode(string nodeId) { lock (gate) isolatedNodes.Add(nodeId); }
     public void HealNode(string nodeId) { lock (gate) isolatedNodes.Remove(nodeId); }
-    public void HealAll() { lock (gate) { isolatedNodes.Clear(); DropPredicate = null; DelayPredicate = null; DuplicateCount = null; BufferAll = false; } }
+    public void HealAll() { lock (gate) { isolatedNodes.Clear(); DropPredicate = null; DelayPredicate = null; DuplicateCount = null; PublishDelay = TimeSpan.Zero; BufferAll = false; } }
 
     public int DelayedCount { get { lock (gate) return delayed.Count; } }
 
     public async Task PublishAsync(BroadcastBackplaneMessage message, CancellationToken cancellationToken = default)
     {
+        if (PublishDelay > TimeSpan.Zero)
+            await Task.Delay(PublishDelay, cancellationToken).ConfigureAwait(false);
         Published.Enqueue(message);
         Subscriber[] targets;
         var shouldDelay = false;

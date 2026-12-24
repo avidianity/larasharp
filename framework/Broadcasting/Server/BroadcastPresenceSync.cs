@@ -9,14 +9,16 @@ internal sealed class BroadcastPresenceSync(
     Action expireDeadPeers,
     Action<string, Exception> onPublishFailed,
     TimeProvider timeProvider,
-    int maxSnapshotPartBytes = BroadcastPresenceProtocol.MaxSnapshotPartBytes) : IAsyncDisposable
+    int maxSnapshotPartBytes = BroadcastPresenceProtocol.MaxSnapshotPartBytes,
+    Action<string>? onPublishTimedOut = null) : IAsyncDisposable
 {
     internal static readonly TimeSpan HeartbeatInterval = TimeSpan.FromSeconds(5);
     internal static readonly TimeSpan PeerTimeout = TimeSpan.FromSeconds(15);
     internal static readonly TimeSpan MaintenanceTickInterval = TimeSpan.FromSeconds(1);
     internal static readonly TimeSpan FullSyncCoalesceWindow = TimeSpan.FromSeconds(1);
     internal static readonly TimeSpan SyncRequestCooldown = TimeSpan.FromSeconds(1);
-    private static readonly TimeSpan PublishTimeout = TimeSpan.FromSeconds(2);
+    internal static readonly TimeSpan PublishTimeout = TimeSpan.FromSeconds(2);
+    internal static readonly TimeSpan TimeoutLogInterval = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan ShutdownGoodbyeTimeout = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan ShutdownLoopTimeout = TimeSpan.FromMilliseconds(500);
 
@@ -25,8 +27,8 @@ internal sealed class BroadcastPresenceSync(
     private readonly CancellationTokenSource shutdownCts = new();
     private Task? publishLoopTask, maintenanceLoopTask;
     private TaskCompletionSource? workSignal;
-    private bool active, snapshotRequested, heartbeatRequested, hasPublishedSnapshot, dirtyPending;
-    private long lastSnapshotSeq, lastSnapshotTimestamp, lastHeartbeatTimestamp;
+    private bool active, snapshotRequested, snapshotDeferred, heartbeatRequested, hasPublishedSnapshot, dirtyPending, hasLoggedTimeout;
+    private long lastSnapshotSeq, lastSnapshotTimestamp, lastHeartbeatTimestamp, lastTimeoutLogTimestamp;
     private int disposed;
 
     internal void OnSubscriptionReady()
@@ -47,12 +49,10 @@ internal sealed class BroadcastPresenceSync(
 
     internal void NotifyDirty()
     {
-        if (Volatile.Read(ref disposed) != 0)
-            return;
+        if (Volatile.Read(ref disposed) != 0) return;
         lock (gate)
         {
-            if (Volatile.Read(ref disposed) != 0 || !active)
-                return;
+            if (Volatile.Read(ref disposed) != 0 || !active) return;
             dirtyPending = true;
             EnsurePublishLoopLocked();
             SignalWorkLocked();
@@ -61,12 +61,10 @@ internal sealed class BroadcastPresenceSync(
 
     internal void RequestPeerSync(string targetNodeId)
     {
-        if (Volatile.Read(ref disposed) != 0)
-            return;
+        if (Volatile.Read(ref disposed) != 0) return;
         lock (gate)
         {
-            if (Volatile.Read(ref disposed) != 0 || !active)
-                return;
+            if (Volatile.Read(ref disposed) != 0 || !active) return;
             controlQueue.Enqueue(MakeMessage(BroadcastPresenceProtocol.EventSyncRequest, BroadcastPresenceProtocol.EncodeSyncRequest(targetNodeId)));
             EnsurePublishLoopLocked();
             SignalWorkLocked();
@@ -75,22 +73,11 @@ internal sealed class BroadcastPresenceSync(
 
     internal void OnSyncRequestReceived(string? targetNodeId)
     {
-        if (targetNodeId is not null && !string.Equals(targetNodeId, nodeId, StringComparison.Ordinal))
+        if ((targetNodeId is not null && !string.Equals(targetNodeId, nodeId, StringComparison.Ordinal)) || Volatile.Read(ref disposed) != 0)
             return;
-        if (Volatile.Read(ref disposed) != 0)
-            return;
-
-        var currentSeq = getLocalSequence();
         lock (gate)
         {
-            if (Volatile.Read(ref disposed) != 0 || !active)
-                return;
-            if (hasPublishedSnapshot
-                && lastSnapshotSeq == currentSeq
-                && timeProvider.GetElapsedTime(lastSnapshotTimestamp) < FullSyncCoalesceWindow)
-            {
-                return;
-            }
+            if (Volatile.Read(ref disposed) != 0 || !active) return;
             snapshotRequested = true;
             EnsurePublishLoopLocked();
             SignalWorkLocked();
@@ -99,36 +86,18 @@ internal sealed class BroadcastPresenceSync(
 
     public async ValueTask DisposeAsync()
     {
-        if (Interlocked.Exchange(ref disposed, 1) != 0)
-            return;
-
+        if (Interlocked.Exchange(ref disposed, 1) != 0) return;
         bool wasActive;
-        Task? pubTask;
-        Task? maintTask;
-        lock (gate)
-        {
-            wasActive = active;
-            pubTask = publishLoopTask;
-            maintTask = maintenanceLoopTask;
-            SignalWorkLocked();
-        }
-
+        Task? pubTask, maintTask;
+        lock (gate) { (wasActive, pubTask, maintTask) = (active, publishLoopTask, maintenanceLoopTask); SignalWorkLocked(); }
         await shutdownCts.CancelAsync().ConfigureAwait(false);
         await WaitForLoopsAsync(pubTask, maintTask).ConfigureAwait(false);
-
         if (wasActive)
-        {
-            var goodbye = MakeMessage(BroadcastPresenceProtocol.EventGoodbye, BroadcastPresenceProtocol.EncodeGoodbye());
-            await PublishBoundedAsync(goodbye, ShutdownGoodbyeTimeout, CancellationToken.None).ConfigureAwait(false);
-        }
-
+            await PublishBoundedAsync(MakeMessage(BroadcastPresenceProtocol.EventGoodbye, BroadcastPresenceProtocol.EncodeGoodbye()), ShutdownGoodbyeTimeout, CancellationToken.None).ConfigureAwait(false);
         shutdownCts.Dispose();
     }
 
-    private void EnsurePublishLoopLocked()
-    {
-        publishLoopTask ??= Task.Run(RunPublishLoopAsync);
-    }
+    private void EnsurePublishLoopLocked() => publishLoopTask ??= Task.Run(RunPublishLoopAsync);
 
     private void SignalWorkLocked()
     {
@@ -147,10 +116,7 @@ internal sealed class BroadcastPresenceSync(
                 CheckHeartbeatDue();
             }
         }
-        catch (OperationCanceledException)
-        {
-            // Disposed.
-        }
+        catch (OperationCanceledException) { }
     }
 
     private void CheckHeartbeatDue()
@@ -174,24 +140,21 @@ internal sealed class BroadcastPresenceSync(
         {
             while (!shutdownCts.IsCancellationRequested)
             {
-                if (await ProcessOneWorkItemAsync().ConfigureAwait(false))
+                if (await ProcessOneCycleAsync().ConfigureAwait(false))
                     continue;
-                var waitTask = GetWaitSignal();
-                await waitTask.WaitAsync(shutdownCts.Token).ConfigureAwait(false);
+                await GetWaitSignal().WaitAsync(shutdownCts.Token).ConfigureAwait(false);
             }
         }
-        catch (OperationCanceledException)
-        {
-            // Disposed.
-        }
+        catch (OperationCanceledException) { }
     }
 
-    private async Task<bool> ProcessOneWorkItemAsync()
+    private async Task<bool> ProcessOneCycleAsync()
     {
+        var didWork = false;
         if (TryDequeueControl(out var control))
         {
             await PublishBoundedAsync(control, PublishTimeout, shutdownCts.Token).ConfigureAwait(false);
-            return true;
+            didWork = true;
         }
         if (TryConsumeFlag(ref dirtyPending))
         {
@@ -202,46 +165,68 @@ internal sealed class BroadcastPresenceSync(
                 lock (gate) dirtyPending = true;
                 var payload = BroadcastPresenceProtocol.EncodeDelta(seq, batch);
                 await PublishBoundedAsync(MakeMessage(BroadcastPresenceProtocol.EventDelta, payload), PublishTimeout, shutdownCts.Token).ConfigureAwait(false);
-                return true;
+                didWork = true;
             }
         }
-        if (TryConsumeFlag(ref snapshotRequested))
-        {
-            await PublishFullSnapshotAsync().ConfigureAwait(false);
-            return true;
-        }
+        if (await ProcessSnapshotIfDueAsync().ConfigureAwait(false))
+            didWork = true;
         if (TryConsumeFlag(ref heartbeatRequested))
         {
             var payload = BroadcastPresenceProtocol.EncodeHeartbeat(getLocalSequence());
             await PublishBoundedAsync(MakeMessage(BroadcastPresenceProtocol.EventHeartbeat, payload), PublishTimeout, shutdownCts.Token).ConfigureAwait(false);
-            return true;
+            didWork = true;
         }
-        return false;
+        return didWork;
     }
 
-    private async Task PublishFullSnapshotAsync()
+    private async Task<bool> ProcessSnapshotIfDueAsync()
     {
+        var currentSeq = getLocalSequence();
+        TimeSpan deferBy;
+        lock (gate)
+        {
+            if (!snapshotRequested)
+                return false;
+            if (hasPublishedSnapshot && lastSnapshotSeq == currentSeq)
+            {
+                var elapsed = timeProvider.GetElapsedTime(lastSnapshotTimestamp);
+                if (elapsed < FullSyncCoalesceWindow)
+                {
+                    deferBy = FullSyncCoalesceWindow - elapsed;
+                    if (!snapshotDeferred)
+                    {
+                        snapshotDeferred = true;
+                        _ = Task.Run(() => RunDeferredSnapshotWakeupAsync(deferBy));
+                    }
+                    return false;
+                }
+            }
+            snapshotRequested = false;
+            snapshotDeferred = false;
+        }
+
         var (seq, members) = captureLocalSnapshot();
         lock (gate)
         {
-            if (hasPublishedSnapshot
-                && lastSnapshotSeq == seq
-                && timeProvider.GetElapsedTime(lastSnapshotTimestamp) < FullSyncCoalesceWindow)
-            {
-                return;
-            }
             hasPublishedSnapshot = true;
             lastSnapshotSeq = seq;
             lastSnapshotTimestamp = timeProvider.GetTimestamp();
         }
-
         var parts = BroadcastPresenceProtocol.EncodeSnapshotParts(Guid.NewGuid().ToString("N"), seq, members, maxSnapshotPartBytes);
         foreach (var partPayload in parts)
         {
             if (shutdownCts.IsCancellationRequested)
-                return;
+                return true;
             await PublishBoundedAsync(MakeMessage(BroadcastPresenceProtocol.EventSnapshot, partPayload), PublishTimeout, shutdownCts.Token).ConfigureAwait(false);
         }
+        return true;
+    }
+
+    private async Task RunDeferredSnapshotWakeupAsync(TimeSpan delay)
+    {
+        try { await Task.Delay(delay, timeProvider, shutdownCts.Token).ConfigureAwait(false); }
+        catch (OperationCanceledException) { return; }
+        lock (gate) { snapshotDeferred = false; SignalWorkLocked(); }
     }
 
     private bool TryDequeueControl(out BroadcastBackplaneMessage message)
@@ -256,19 +241,14 @@ internal sealed class BroadcastPresenceSync(
 
     private bool TryConsumeFlag(ref bool flag)
     {
-        lock (gate)
-        {
-            if (!flag) return false;
-            flag = false;
-            return true;
-        }
+        lock (gate) { if (!flag) return false; flag = false; return true; }
     }
 
     private Task GetWaitSignal()
     {
         lock (gate)
         {
-            if (controlQueue.Count > 0 || dirtyPending || snapshotRequested || heartbeatRequested)
+            if (controlQueue.Count > 0 || dirtyPending || heartbeatRequested || (snapshotRequested && !snapshotDeferred))
                 return Task.CompletedTask;
             workSignal ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             return workSignal.Task;
@@ -286,18 +266,37 @@ internal sealed class BroadcastPresenceSync(
             if (completed != publishTask)
             {
                 ObserveFaultedTask(publishTask);
+                if (!cancellationToken.IsCancellationRequested)
+                    RecordPublishTimeout(envelope.EventName);
                 return;
             }
             await publishTask.ConfigureAwait(false);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            // Cancelled or timed out.
+            RecordPublishTimeout(envelope.EventName);
         }
+        catch (OperationCanceledException) { }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
             onPublishFailed(envelope.EventName, error);
         }
+    }
+
+    private void RecordPublishTimeout(string eventName)
+    {
+        var shouldLog = false;
+        lock (gate)
+        {
+            if (!hasLoggedTimeout || timeProvider.GetElapsedTime(lastTimeoutLogTimestamp) >= TimeoutLogInterval)
+            {
+                hasLoggedTimeout = true;
+                lastTimeoutLogTimestamp = timeProvider.GetTimestamp();
+                shouldLog = true;
+            }
+        }
+        if (shouldLog)
+            onPublishTimedOut?.Invoke(eventName);
     }
 
     private static async Task WaitForLoopsAsync(Task? pubTask, Task? maintTask)

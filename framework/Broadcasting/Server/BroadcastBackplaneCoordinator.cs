@@ -49,7 +49,8 @@ internal sealed class BroadcastBackplaneCoordinator : IAsyncDisposable
             {
                 presenceSync = new BroadcastPresenceSync(
                     nodeId, PublishDirectAsync, takeDeltaBatch, captureLocalSnapshot, getLocalSequence, expireDeadPeers,
-                    (eventName, error) => BroadcastServerLog.LogPublishFailed(logger, eventName, error), this.timeProvider, maxSnapshotPartBytes);
+                    (eventName, error) => BroadcastServerLog.LogPublishFailed(logger, eventName, error), this.timeProvider,
+                    maxSnapshotPartBytes, eventName => BroadcastServerLog.LogPublishTimedOut(logger, eventName));
             }
             whisperPublisher = new BroadcastWhisperPublisher(
                 StartAndPublishAsync,

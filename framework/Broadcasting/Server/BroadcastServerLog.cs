@@ -44,6 +44,12 @@ internal static partial class BroadcastServerLog
             BackplanePublishFailed(logger, eventName, error);
     }
 
+    internal static void LogPublishTimedOut(ILogger? logger, string eventName)
+    {
+        if (logger is not null)
+            BackplanePublishTimedOut(logger, eventName);
+    }
+
     internal static void LogWhisperPublishDropped(ILogger? logger, string eventName, long droppedCount)
     {
         if (logger is not null)
@@ -64,6 +70,9 @@ internal static partial class BroadcastServerLog
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Failed to publish broadcast event [{EventName}] to backplane.")]
     private static partial void BackplanePublishFailed(ILogger logger, string eventName, Exception error);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Timed out publishing presence event [{EventName}] to backplane.")]
+    private static partial void BackplanePublishTimedOut(ILogger logger, string eventName);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Dropped client whisper backplane event [{EventName}]; {DroppedCount} whisper events dropped because the whisper publish queue was full.")]
     private static partial void BackplaneWhisperPublishDropped(ILogger logger, string eventName, long droppedCount);
