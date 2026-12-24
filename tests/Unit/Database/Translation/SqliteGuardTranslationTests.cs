@@ -149,6 +149,14 @@ public sealed class SqliteGuardTranslationTests
     public void TwoCausesAreBothReported() =>
         Assert.Equal(2, Run("select n / 100.0 + 1 as x, m % 1.5 + 1 as y from e;", SqlFileKind.Query, new SqliteTranslationOptions()).Diagnostics.Count);
 
+    [Fact]
+    public void ABranchWithAFullJoinBecomesASubquery()
+    {
+        const string Union = "select e.id from e union all select e.id from e full join e f on f.id = e.id";
+
+        Assert.Contains("UNION ALL SELECT * FROM (", Translate($"select id from ({Union}) z where id > 1;"), StringComparison.Ordinal);
+    }
+
     private static SqliteTranslationOptions Options => new() { AllowApproximateNumeric = true };
 
     private static string Translate(string sql)

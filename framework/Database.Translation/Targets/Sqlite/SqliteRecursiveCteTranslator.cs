@@ -5,6 +5,10 @@ namespace Larasharp.Framework.Database.Targets.Sqlite;
 /// <summary>Translates the two terms of a PostgreSQL <c>WITH RECURSIVE</c> query into SQLite SQL.</summary>
 internal static class SqliteRecursiveCteTranslator
 {
+    /// <summary>Returns whether a CTE after <c>WITH RECURSIVE</c> reads itself. Both databases treat any other one as a plain CTE.</summary>
+    internal static bool IsSelfReading(string cteName, SelectStmt select) =>
+        select.Op == SetOperation.SetopUnion && select.Descendants<RangeVar>().Any(r => IsReferenceTo(r, cteName));
+
     internal static (SqlFragment Sql, List<SqliteOutputColumn> OutputCols) Translate(
         CommonTableExpr cte,
         SelectStmt select,
@@ -42,9 +46,6 @@ internal static class SqliteRecursiveCteTranslator
     {
         var term = union.Rarg;
         var references = term.Descendants<RangeVar>().Count(r => IsReferenceTo(r, cteName));
-        if (references == 0)
-            return;
-
         var construct = $"WITH RECURSIVE '{cteName}'";
         context.RejectIf(union.SortClause.Count > 0 || union.LimitCount is not null || union.LimitOffset is not null, construct,
             "PostgreSQL does not support ORDER BY, LIMIT or OFFSET in a recursive query.",

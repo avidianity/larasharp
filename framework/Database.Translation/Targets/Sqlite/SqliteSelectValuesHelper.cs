@@ -37,15 +37,13 @@ internal static class SqliteSelectValuesHelper
         }
 
         (leftSql, rightSql, var finalCols) = UnifySetOperationBranches(select, isMerged, leftSql, leftCols, rightSql, rightCols, context);
-        if (NeedsSetOpWrapper(select.Larg))
-            leftSql = $"SELECT * FROM ({leftSql})";
-        if (NeedsSetOpWrapper(select.Rarg))
-            rightSql = $"SELECT * FROM ({rightSql})";
-
-        var parts = new List<SqlFragment> { leftSql, op, rightSql };
+        var parts = new List<SqlFragment> { WrapBranch(select, select.Larg, leftSql), op, WrapBranch(select, select.Rarg, rightSql) };
         SqliteOrderByHelper.AppendCompoundOrderAndLimit(select, parts, finalCols, context);
         return (SqlFragment.Join(" ", parts), ApplyExpectedTypes(finalCols, expectedTypes, expectedContext, op, context));
     }
+
+    private static SqlFragment WrapBranch(SelectStmt union, SelectStmt branch, SqlFragment sql) =>
+        NeedsSetOpWrapper(branch) || SqliteUnionJoins.NeedsSubquery(union, branch) ? $"SELECT * FROM ({sql})" : sql;
 
     internal static (SqlFragment Sql, List<SqliteOutputColumn> OutputColumns) TranslateValues(
         SelectStmt select,

@@ -158,7 +158,7 @@ internal static class SqliteFromTranslator
             return $"{SqliteIdentifierHelper.QuoteIdentifier(cte.Ctename)} AS (SELECT 0)";
         }
 
-        var isSelfReading = isRecursive && select.Op == SetOperation.SetopUnion && select.Larg is not null && select.Rarg is not null;
+        var isSelfReading = isRecursive && SqliteRecursiveCteTranslator.IsSelfReading(cte.Ctename, select);
         var ((innerSql, outputCols), sources) = HideSources(context, () => isSelfReading || cte.Ctematerialized == CTEMaterialize.Always
             ? (TranslateSeparateCte(cte, select, isSelfReading, context), [])
             : context.OuterConditions.Merge(() => SqliteSelectTranslator.TranslateWithOutputTypes(select, context)));
