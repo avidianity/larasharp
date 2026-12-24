@@ -7,6 +7,8 @@ using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Filesystem.Contracts;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Http.Contracts;
+using Larasharp.Framework.Http.Idempotency;
+using Larasharp.Framework.Http.RateLimiting;
 using Larasharp.Framework.Mail.Contracts;
 using Larasharp.Framework.Notifications.Contracts;
 using Larasharp.Framework.Queue;
@@ -66,8 +68,8 @@ internal static class MultiServerValidator
 
     private static void CheckHttp(IServiceProvider services, List<Issue> issues)
     {
-        CheckInstance(issues, "RATE_LIMIT_PER_MINUTE", services.GetService<IThrottleStore>());
-        CheckInstance(issues, "HTTP_IDEMPOTENCY", services.GetService<IIdempotencyClaimStore>());
+        CheckInstance(issues, "RATE_LIMIT_PER_MINUTE", services.GetService<IThrottleStore>() ?? services.GetService<RequestLimiter>()?.Store);
+        CheckInstance(issues, "HTTP_IDEMPOTENCY", services.GetService<IIdempotencyClaimStore>() ?? services.GetService<IdempotencyStore>()?.Store);
     }
 
     private static void CheckQueue(IServiceProvider services, List<Issue> issues)

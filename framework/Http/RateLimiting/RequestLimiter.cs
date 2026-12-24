@@ -15,6 +15,7 @@ public sealed class RequestLimiter(TimeProvider time, IThrottleStore? store = nu
 
     private readonly IThrottleStore backend = store ?? new MemoryThrottleStore(time);
 
+    internal IThrottleStore Store => backend;
     internal int TrackedCount => backend is MemoryThrottleStore local ? local.TrackedCount : 0;
 
     /// <summary>Counts one request and returns how many remain in this minute.</summary>

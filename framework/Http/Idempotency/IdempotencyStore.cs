@@ -16,6 +16,7 @@ internal sealed class IdempotencyStore(
         options.Value.MaxIdempotencyEntries,
         options.Value.MaxIdempotencyBodyBytes);
 
+    internal IIdempotencyClaimStore Store => backend;
     internal int TrackedCount => backend is MemoryIdempotencyClaimStore local ? local.TrackedCount : 0;
     internal long TrackedBodyBytes => backend is MemoryIdempotencyClaimStore local ? local.TrackedBodyBytes : 0;
 

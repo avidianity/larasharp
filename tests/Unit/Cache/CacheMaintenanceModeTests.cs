@@ -4,9 +4,9 @@ using Larasharp.Framework.Cache.Contracts;
 using Larasharp.Framework.Cache.Drivers;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Configuration.Contracts;
-using Larasharp.Framework.Console;
 using Larasharp.Framework.Http.Middleware;
 using Larasharp.Framework.Support;
+using Larasharp.Tests.Support.Bootstrap;
 using Larasharp.Tests.Support.Http;
 using System.Net;
 using Xunit;
@@ -188,16 +188,25 @@ public sealed class CacheMaintenanceModeTests
         var shared = new CacheMaintenanceMode(new SharedStubCache(), "demo:production", () => DateTimeOffset.UnixEpoch);
         Assert.False(shared.IsSingleServerOnly);
 
-        var envPath = Path.Combine(ProjectRoot.Find(AppContext.BaseDirectory), ".env.example");
-        var options = ApplicationOptions.Load(envPath, new Dictionary<string, string>(StringComparer.Ordinal)
+        var temp = RuntimeProcess.CreateWorkspace("maint-cfg ");
+        try
         {
-            ["MAINTENANCE_DRIVER"] = "cache",
-        });
-        Assert.Equal("cache", options.App.MaintenanceDriver);
-        Assert.Throws<InvalidDataException>(() => ApplicationOptions.Load(envPath, new Dictionary<string, string>(StringComparer.Ordinal)
+            TestEnvFile.Write(temp.FullName, new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["MAINTENANCE_DRIVER"] = "cache",
+            });
+            var envPath = Path.Combine(temp.FullName, ".env");
+            var options = ApplicationOptions.Load(envPath);
+            Assert.Equal("cache", options.App.MaintenanceDriver);
+            Assert.Throws<InvalidDataException>(() => ApplicationOptions.Load(envPath, new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["MAINTENANCE_DRIVER"] = "invalid",
+            }));
+        }
+        finally
         {
-            ["MAINTENANCE_DRIVER"] = "invalid",
-        }));
+            temp.Delete(true);
+        }
     }
 
     private static Clock CreateFrozenClock()
