@@ -159,7 +159,7 @@ internal sealed class TenancyWorkspace : IAsyncDisposable
         public void Register(IServiceCollection services)
         {
             services.AddSingleton(new ApplicationAssembly(typeof(TenancyWorkspace).Assembly));
-            ((JobRegistry)services.Last(static service => service.ServiceType == typeof(JobRegistry)).ImplementationInstance!).Add(typeof(AddItemJob));
+            (services.LastOrDefault(static service => service.ServiceType == typeof(JobRegistry))?.ImplementationInstance as JobRegistry)?.Add(typeof(AddItemJob));
         }
     }
 }

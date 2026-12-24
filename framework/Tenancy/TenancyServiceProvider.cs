@@ -63,10 +63,12 @@ public sealed class TenancyServiceProvider(Action<TenancyOptions>? configure = n
     }
 
     /// <summary>Fixes the tenant of every service scope when its work starts, and adds it to the logs.</summary>
+    /// <remarks>The host that only reads the routes, as for <c>contract:generate</c>, has no such work.</remarks>
     private static void StartScopesWithTenant(IServiceCollection services)
     {
-        var bind = (Func<IServiceProvider, Func<Task>, Task>)services
-            .Last(static service => service.ServiceType == typeof(Func<IServiceProvider, Func<Task>, Task>)).ImplementationInstance!;
+        var binding = services.LastOrDefault(static service => service.ServiceType == typeof(Func<IServiceProvider, Func<Task>, Task>));
+        if (binding?.ImplementationInstance is not Func<IServiceProvider, Func<Task>, Task> bind)
+            return;
         services.AddSingleton<Func<IServiceProvider, Func<Task>, Task>>((provider, action) =>
         {
             _ = provider.GetRequiredService<TenantScope>();

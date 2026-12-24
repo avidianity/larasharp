@@ -85,12 +85,21 @@ public static class ApplicationHost
             services.AddSingleton(setup.Exceptions);
         if (configuration is not null)
             services.Configure<HttpOptions>(http => ConfigureHttp(http, configuration, definition));
+        else
+            builder.Host.UseDefaultServiceProvider(SkipUnusedServices);
         setup.Services?.Invoke(services);
         HttpServiceProvider.RegisterPreflight(services);
         var app = builder.Build();
         var mapRoutes = definition.MapApiRoutes ?? (static web => web.MapControllers());
         return app.UseHttpFramework(mapRoutes, setup.Middleware,
             root is null ? null : MapRuntime, root is null ? null : FrameworkProviders.BindAsync);
+    }
+
+    /// <summary>Without configuration the host only reads the routes, so services that need a database or a queue cannot be built.</summary>
+    private static void SkipUnusedServices(HostBuilderContext context, ServiceProviderOptions options)
+    {
+        options.ValidateOnBuild = false;
+        options.ValidateScopes = context.HostingEnvironment.IsDevelopment();
     }
 
     private static void ConfigureHttp(HttpOptions http, ApplicationOptions settings, ApplicationDefinition definition)
