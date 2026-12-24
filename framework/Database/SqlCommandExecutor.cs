@@ -108,7 +108,7 @@ internal static class SqlCommandExecutor
             [typeof(bool)] = static v => Convert.ToBoolean(v, CultureInfo.InvariantCulture),
             [typeof(double)] = static v => Convert.ToDouble(v, CultureInfo.InvariantCulture),
             [typeof(float)] = static v => Convert.ToSingle(v, CultureInfo.InvariantCulture),
-            [typeof(decimal)] = static v => Convert.ToDecimal(v, CultureInfo.InvariantCulture),
+            [typeof(decimal)] = static v => DecimalConversion.ToDecimal(v),
             [typeof(Guid)] = static v => v switch
             {
                 string text => Guid.Parse(text),

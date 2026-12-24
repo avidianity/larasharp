@@ -52,6 +52,7 @@ Keep reads inside the active transaction on `:memory:`, or use a file database i
 - Timestamps: bound `DateTimeOffset`, `DateTimeKind.Utc`, and `DateTimeKind.Local` values normalize to UTC in fixed-width ISO-8601 format (`yyyy-MM-ddTHH:mm:ss.fffffffZ`), matching the `strftime('%Y-%m-%dT%H:%M:%f0000Z', 'now')` default so text ordering and equality match chronological order across offsets and precisions.
   `DateTimeKind.Unspecified` values bind as wall-clock text (`yyyy-MM-ddTHH:mm:ss.fffffff`) without a timezone suffix.
 - Decimals: decimals bound into `TEXT` columns compare lexicographically as text, while decimals stored in `NUMERIC` or `REAL` columns are converted to IEEE 754 floating-point values and lose precision beyond 15 significant digits.
+  A stored value with at most 15 significant digits is read back unchanged as `decimal`.
 - Unsigned 64-bit integers: binding a `ulong` value above `long.MaxValue` throws `OverflowException` because SQLite stores signed 64-bit integers.
 - Cancellation: `CancellationToken` is checked before executing SQLite commands, but `Microsoft.Data.Sqlite` does not interrupt an already-running query.
 - Validation rules (`unique` and `exists`): on SQLite, `DatabaseRuleChecker` classifies the input once and compares per stored cell type using `typeof()`.

@@ -1,4 +1,5 @@
 using Larasharp.Framework.Database.Contracts;
+using Larasharp.Framework.Database.Connections;
 using Microsoft.Data.Sqlite;
 using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
@@ -63,13 +64,13 @@ public sealed class SqliteDataSource : DbDataSource
     protected override DbConnection CreateDbConnection()
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
-        return new SqliteConnection(settings.ConnectionString);
+        return new SqliteDriverConnection(settings.ConnectionString);
     }
 
     protected override DbConnection OpenDbConnection()
     {
         EnsureReadable();
-        var connection = new SqliteConnection(settings.ConnectionString);
+        var connection = new SqliteDriverConnection(settings.ConnectionString);
         try
         {
             connection.Open();
@@ -88,7 +89,7 @@ public sealed class SqliteDataSource : DbDataSource
     protected override async ValueTask<DbConnection> OpenDbConnectionAsync(CancellationToken cancellationToken = default)
     {
         EnsureReadable();
-        var connection = new SqliteConnection(settings.ConnectionString);
+        var connection = new SqliteDriverConnection(settings.ConnectionString);
         try
         {
             await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
