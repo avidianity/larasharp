@@ -11,8 +11,6 @@ internal static class SqliteWindowFrameHelper
     private const int Groups = 0x00008;
     private const int Between = 0x00010;
     private const int StartUnboundedPreceding = 0x00020;
-    private const int EndUnboundedPreceding = 0x00040;
-    private const int StartUnboundedFollowing = 0x00080;
     private const int EndUnboundedFollowing = 0x00100;
     private const int StartCurrentRow = 0x00200;
     private const int EndCurrentRow = 0x00400;
@@ -59,8 +57,6 @@ internal static class SqliteWindowFrameHelper
             return "UNBOUNDED PRECEDING";
         if ((opts & StartCurrentRow) != 0)
             return "CURRENT ROW";
-        if ((opts & StartUnboundedFollowing) != 0)
-            return "UNBOUNDED FOLLOWING";
         if ((opts & StartOffsetPreceding) != 0)
             return $"{SqliteExpressionTranslator.Translate(offset, context).Sql} PRECEDING";
         if ((opts & StartOffsetFollowing) != 0)
@@ -75,8 +71,6 @@ internal static class SqliteWindowFrameHelper
             return "UNBOUNDED FOLLOWING";
         if ((opts & EndCurrentRow) != 0)
             return "CURRENT ROW";
-        if ((opts & EndUnboundedPreceding) != 0)
-            return "UNBOUNDED PRECEDING";
         if ((opts & EndOffsetPreceding) != 0)
             return $"{SqliteExpressionTranslator.Translate(offset, context).Sql} PRECEDING";
         if ((opts & EndOffsetFollowing) != 0)
