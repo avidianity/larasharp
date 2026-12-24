@@ -8,7 +8,7 @@ namespace Larasharp.Framework.Tenancy.Databases;
 /// <summary>Reads and changes the tenants and their hostnames in the central database.</summary>
 internal sealed class TenantStore(IDatabaseManager manager, TimeProvider time) : ITenantStore
 {
-    private EmbeddedSql Sql => TenantSql.On(manager.Connection().OnWrite());
+    private EmbeddedSql Sql => TenantSql.On(manager.CentralConnection().OnWrite());
 
     public Task<Tenant?> FindAsync(Guid id, CancellationToken cancellationToken = default) =>
         Sql.FirstAsync("find_tenant_by_id", ReadTenant, cancellationToken, ("id", id));

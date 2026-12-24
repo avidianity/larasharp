@@ -76,8 +76,11 @@ public static class MigrationCommand
             environment,
             directory,
             effectiveOptions,
-            () => manager.Connection(connectionName).Driver.Name,
-            (handler, parsed, resolvedDir) => handler(new MigrationRunner(manager.Connection(connectionName), resolvedDir, seeders), parsed, cancellationToken)).ConfigureAwait(false);
+            () => Connect().Driver.Name,
+            (handler, parsed, resolvedDir) => handler(new MigrationRunner(Connect(), resolvedDir, seeders), parsed, cancellationToken)).ConfigureAwait(false);
+
+        IDatabaseConnection Connect() =>
+            string.IsNullOrWhiteSpace(connectionName) ? manager.CentralConnection() : manager.Connection(connectionName);
     }
 
     /// <summary>Runs a command on an open connection, which stays open.</summary>

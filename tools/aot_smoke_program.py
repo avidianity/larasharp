@@ -153,7 +153,7 @@ try
     new DatabaseServiceProvider(application).Register(tenancyServices);
     new TenancyServiceProvider().Register(tenancyServices);
     await using var tenancyProvider = tenancyServices.BuildServiceProvider();
-    var central = tenancyProvider.GetRequiredService<IDatabaseManager>().Connection();
+    var central = tenancyProvider.GetRequiredService<IDatabaseManager>().CentralConnection();
     using var tables = new StreamReader(typeof(TenancyServiceProvider).Assembly
         .GetManifestResourceStream("Larasharp.Framework.Tenancy.Sql.sqlite.create_tenancy_tables.sql")!);
     await central.ExecuteAsync(SqlQuery.Raw((await tables.ReadToEndAsync()).Split("-- +migrate Down")[0]));

@@ -85,7 +85,9 @@ public sealed class TenancyServiceProvider(Action<TenancyOptions>? configure = n
         services.AddSingleton<TenantStore>();
         services.AddSingleton<ITenantStore>(static provider => provider.GetRequiredService<TenantStore>());
         services.AddScoped<ICentralDatabase, CentralDatabase>();
-        services.Replace(ServiceDescriptor.Scoped<IDatabaseConnection, TenantDatabaseConnection>());
+        services.AddScoped<TenantDatabaseConnection>();
+        services.Replace(ServiceDescriptor.Scoped<IDatabaseConnection>(static provider => provider.GetRequiredService<TenantDatabaseConnection>()));
+        services.AddSingleton<ICurrentConnection, CurrentTenantConnection>();
     }
 
     private static void RegisterHttp(IServiceCollection services)

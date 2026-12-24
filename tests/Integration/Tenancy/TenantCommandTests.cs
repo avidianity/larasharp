@@ -10,6 +10,9 @@ namespace Larasharp.Tests.Integration.Tenancy;
 [Trait("Category", "Integration")]
 public sealed class TenantCommandTests
 {
+    private static readonly string[] CentralCommands = ["migrate", "migrate:fresh", "db:seed", "tenant:list", "queue:work", "schedule:run", "down", "up", "serve"];
+    private static readonly string[] SimilarCommands = ["migrate-orders", "db-report", "queue-report", "schedule-report", "tenant-report", "down-payments", "upgrade", "serve:report"];
+
     [DatabaseTheory, EveryDatabase]
     public Task TenantMovesThroughItsStates(string driver) => TenancyDrivers.RunAsync(driver, async app =>
     {
@@ -135,7 +138,7 @@ public sealed class TenantCommandTests
     {
         await app.CreateTenantsAsync("a-b").ConfigureAwait(false);
         var table = driver == "pgsql" ? "framework.tenants" : "tenants";
-        await app.UseAsync(services => services.GetRequiredService<IDatabaseManager>().Connection().ExecuteAsync(SqlQuery.Raw($"delete from {table}"), TenancyWorkspace.Token)).ConfigureAwait(false);
+        await app.UseAsync(services => services.GetRequiredService<IDatabaseManager>().CentralConnection().ExecuteAsync(SqlQuery.Raw($"delete from {table}"), TenancyWorkspace.Token)).ConfigureAwait(false);
 
         await RefusesAsync(app, $"Database '{app.DatabaseName("a-b")}' already exists and does not belong to tenant", "tenant:create", "a-b").ConfigureAwait(false);
     });
@@ -151,7 +154,10 @@ public sealed class TenantCommandTests
         Assert.Contains("bb: none", await app.RunAsync("tenant:run", "bb", "items:list").ConfigureAwait(false), StringComparison.Ordinal);
         Assert.NotEqual(0, (await app.TryRunAsync("items:list").ConfigureAwait(false)).ExitCode);
         Assert.NotEqual(0, (await app.TryRunAsync("tenant:run", "aa", "items:nope").ConfigureAwait(false)).ExitCode);
-        await RefusesAsync(app, "'migrate' works on the central application", "tenant:run", "aa", "migrate").ConfigureAwait(false);
+        foreach (var name in CentralCommands)
+            await RefusesAsync(app, $"'{name}' works on the central application", "tenant:run", "aa", name).ConfigureAwait(false);
+        foreach (var name in SimilarCommands)
+            Assert.Contains("aa: first", await app.RunAsync("tenant:run", "aa", name).ConfigureAwait(false), StringComparison.Ordinal);
         await app.RunAsync("tenant:close", "aa").ConfigureAwait(false);
         await RefusesAsync(app, "Tenant 'aa' is closed.", "tenant:run", "aa", "items:list").ConfigureAwait(false);
     }, modules: new ItemCommands());

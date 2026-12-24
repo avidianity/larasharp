@@ -63,29 +63,12 @@ public sealed class DatabaseManager : IDatabaseManager
     public IDatabaseConnection Connection(string? name = null)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
-        var key = string.IsNullOrWhiteSpace(name) ? defaultConnection : name;
-        if (!entries.TryGetValue(key, out var entry))
-            throw new KeyNotFoundException($"Database connection '{key}' is not configured.");
-        if (Volatile.Read(ref entry.Connection) is { } existing)
-        {
-            ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
-            return existing;
-        }
-        lock (entry.Sync)
-        {
-            ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
-            if (entry.Connection is { } cached)
-                return cached;
-            var created = BuildConnection(entry.Options, directory);
-            if (Volatile.Read(ref disposed) != 0)
-            {
-                created.Dispose();
-                throw new ObjectDisposedException(nameof(DatabaseManager));
-            }
-            Volatile.Write(ref entry.Connection, created);
-            return created;
-        }
+        return string.IsNullOrWhiteSpace(name)
+            ? services?.GetService<ICurrentConnection>()?.Find() ?? CentralConnection()
+            : Named(name);
     }
+
+    public IDatabaseConnection CentralConnection() => Named(defaultConnection);
 
     public DatabaseConnection CreateConnection(DatabaseConnectionOptions options, string? directory = null)
     {
@@ -131,6 +114,32 @@ public sealed class DatabaseManager : IDatabaseManager
             }
         }
         return DriverLifecycle.DisposeAllAsync(created);
+    }
+
+    private DatabaseConnection Named(string key)
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
+        if (!entries.TryGetValue(key, out var entry))
+            throw new KeyNotFoundException($"Database connection '{key}' is not configured.");
+        if (Volatile.Read(ref entry.Connection) is { } existing)
+        {
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
+            return existing;
+        }
+        lock (entry.Sync)
+        {
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
+            if (entry.Connection is { } cached)
+                return cached;
+            var created = BuildConnection(entry.Options, directory);
+            if (Volatile.Read(ref disposed) != 0)
+            {
+                created.Dispose();
+                throw new ObjectDisposedException(nameof(DatabaseManager));
+            }
+            Volatile.Write(ref entry.Connection, created);
+            return created;
+        }
     }
 
     private DatabaseConnection BuildConnection(DatabaseConnectionOptions options, string? queryDirectory)

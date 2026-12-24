@@ -43,7 +43,7 @@ public sealed class TenantRequestTests
         await workspace.CreateTenantsAsync("active", "paused", "closed", "started");
         await workspace.RunAsync("tenant:pause", "paused");
         await workspace.RunAsync("tenant:close", "closed");
-        await workspace.UseAsync(services => services.GetRequiredService<Framework.Database.Contracts.IDatabaseManager>().Connection().ExecuteAsync(
+        await workspace.UseAsync(services => services.GetRequiredService<Framework.Database.Contracts.IDatabaseManager>().CentralConnection().ExecuteAsync(
             Framework.Database.SqlQuery.Raw("update tenants set status = 'provisioning' where code = 'started'"), TenancyWorkspace.Token));
         var app = await TenancyWebApp.StartAsync(workspace);
         await using var appLifetime = app.ConfigureAwait(true);

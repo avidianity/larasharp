@@ -15,7 +15,7 @@ internal sealed class TenantInstallCommand(IHostEnvironment environment, IDataba
 
     protected override async Task<int> RunAsync(ConsoleContext context)
     {
-        var driver = SqlFileCatalog.NormalizeDriver(manager.Connection().Driver.Name, nameof(manager));
+        var driver = SqlFileCatalog.NormalizeDriver(manager.CentralConnection().Driver.Name, nameof(manager));
         var central = Directory.CreateDirectory(PathOf("migrations", driver)).FullName;
         var tenant = Directory.CreateDirectory(PathOf("tenant", "migrations", driver)).FullName;
         Directory.CreateDirectory(PathOf("tenant", "queries", driver));

@@ -17,7 +17,7 @@ internal sealed class TenantCreator(
             await hostnames.CheckAsync(draft.Code, hostname, cancellationToken).ConfigureAwait(false);
 
         Tenant? tenant = null;
-        var central = manager.Connection();
+        var central = manager.CentralConnection();
         await central.Driver.Migrations.WithSessionLockAsync(central, async token =>
             tenant = await RunStepsAsync(draft, report, token).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
         return tenant!;

@@ -27,7 +27,7 @@ public sealed class TenantConnectionTests
             foreach (var code in Codes)
                 await TenancyWorkspace.InTenantAsync(services, code, async scoped => Assert.Equal([code], await NamesAsync(scoped).ConfigureAwait(false))).ConfigureAwait(false);
 
-            var central = services.GetRequiredService<IDatabaseManager>().Connection();
+            var central = services.GetRequiredService<IDatabaseManager>().CentralConnection();
             await Assert.ThrowsAnyAsync<System.Data.Common.DbException>(() => central.QueryAsync(SqlQuery.Raw("select name from items"), static row => row.GetString(0), Token)).ConfigureAwait(false);
             await services.GetRequiredService<ITenancy>().RunCentralAsync(async scoped =>
             {
@@ -197,7 +197,7 @@ public sealed class TenantConnectionTests
     });
 
     private static Task CentralAsync(TenancyWorkspace app, string sql) => app.UseAsync(services =>
-        services.GetRequiredService<IDatabaseManager>().Connection().ExecuteAsync(SqlQuery.Raw(sql), Token));
+        services.GetRequiredService<IDatabaseManager>().CentralConnection().ExecuteAsync(SqlQuery.Raw(sql), Token));
 
     private static string TenantsTable(string driver) => driver == "pgsql" ? "framework.tenants" : "tenants";
 

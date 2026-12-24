@@ -27,11 +27,11 @@ public sealed class DatabaseServiceProvider(ApplicationOptions options) : IServi
         services.AddSingleton<IDatabaseManager>(provider => provider.GetRequiredService<DatabaseManager>());
         services.AddScoped<IDatabaseConnection>(provider =>
         {
-            var connection = provider.GetRequiredService<IDatabaseManager>().Connection();
+            var connection = provider.GetRequiredService<IDatabaseManager>().CentralConnection();
             return connection is DatabaseConnection concrete ? concrete.CreateScope() : connection;
         });
         if (options.Database.Driver == "pgsql")
-            services.AddSingleton(provider => (NpgsqlDataSource)provider.GetRequiredService<IDatabaseManager>().Connection().WriteSource);
+            services.AddSingleton(provider => (NpgsqlDataSource)provider.GetRequiredService<IDatabaseManager>().CentralConnection().WriteSource);
         if (options.App.Environment == "production" || options.Cache.Store == "database" || options.Queue.Connection == "database")
             services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database", timeout: TimeSpan.FromSeconds(5));
     }
@@ -48,7 +48,7 @@ public sealed class DatabaseServiceProvider(ApplicationOptions options) : IServi
     {
         public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
         {
-            var connection = manager.Connection();
+            var connection = manager.CentralConnection();
             if (connection is DatabaseConnection concrete)
             {
                 using var scoped = concrete.CreateScope();

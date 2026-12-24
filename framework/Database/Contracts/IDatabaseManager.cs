@@ -5,7 +5,15 @@ public interface IDatabaseManager : IAsyncDisposable
 {
     bool DestructiveCommandsProhibited { get; }
 
+    /// <summary>
+    /// Gets a connection by its name. Without a name it is the connection of the current work, which is
+    /// <see cref="CentralConnection"/> unless an <see cref="ICurrentConnection"/> service has another one.
+    /// </summary>
+    /// <param name="name">The name of a registered connection, or null for the connection of the current work.</param>
     IDatabaseConnection Connection(string? name = null);
+
+    /// <summary>Gets the connection of the application configuration, whatever the current work is.</summary>
+    IDatabaseConnection CentralConnection();
 
     /// <summary>
     /// Creates a connection that the caller owns and disposes. The manager does not keep it, but its query listeners

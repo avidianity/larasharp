@@ -11,7 +11,7 @@ internal sealed class CentralDatabase(IDatabaseManager manager) : ICentralDataba
 
     internal static IDatabaseConnection Open(IDatabaseManager manager)
     {
-        var connection = manager.Connection();
+        var connection = manager.CentralConnection();
         return connection is DatabaseConnection concrete ? concrete.CreateScope() : connection;
     }
 }

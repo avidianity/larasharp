@@ -26,7 +26,7 @@ internal abstract class TenantCommand(IDatabaseManager manager) : ConsoleCommand
     protected string? Describe(Exception error) =>
         error is TenancyException
             ? error.Message
-            : MigrationFailure.Describe(error, manager.Connection().Driver.DescribeFailure(error));
+            : MigrationFailure.Describe(error, manager.CentralConnection().Driver.DescribeFailure(error));
 
     protected static async Task<Tenant> FindAsync(TenantStore store, ConsoleContext context, string code) =>
         await store.FindByCodeAsync(code, context.CancellationToken).ConfigureAwait(false)
