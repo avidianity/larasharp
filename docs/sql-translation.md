@@ -58,6 +58,7 @@ Run the tool from the repository root:
 dotnet run --project tools/SqlTranslate
 dotnet run --project tools/SqlTranslate -- --from=pgsql --to=sqlite,mysql
 dotnet run --project tools/SqlTranslate -- --check
+dotnet run --project tools/SqlTranslate -- --base-path=/srv/shop
 ```
 
 - `--from` selects the source driver folder (defaults to `SqlTranslationOptions.SourceDriver`, which is `pgsql`).
@@ -65,7 +66,7 @@ dotnet run --project tools/SqlTranslate -- --check
   If no targets are registered and `--to` is omitted, the tool prints how to add targets and exits non-zero.
 - `--check` writes nothing and exits non-zero when any generated file is missing, out of date, or left over after its source file was removed or skipped.
   Use `--check` in CI to keep committed generated files in sync with your PostgreSQL sources.
-- `--base-path` overrides the repository root directory (defaults to the current directory).
+- `--base-path=<dir>` overrides the repository root directory (defaults to the current directory).
 
 The tool translates all `.sql` files in `database/migrations/<from>/` and `database/queries/<from>/`, including `seed.sql`.
 A missing or empty source folder is an error, including under `--check`.
@@ -86,8 +87,24 @@ Every generated file begins with a four-line header:
 
 - A file with no header, or a file whose body no longer matches `Body-Hash`, is treated as handwritten and is never overwritten or deleted.
 - A handwritten migration with the same filename counts as your own version for that target, so PostgreSQL-only constructs in the source file do not fail translation for that target.
+- A handwritten migration without a PostgreSQL source with the same name is read too, in the order of the filenames.
 - When a handwritten file still carries an original `Source-Hash` from before it was edited and the source file has changed since, the command reports that the source changed since generation.
 - Unmodified generated files whose source file was removed are deleted on normal runs and reported as orphaned by `--check`.
+
+### Handwritten SQLite migrations and later table rebuilds
+
+SQLite can change some parts of a table only by a rebuild, which creates the table again from the PostgreSQL migrations.
+A rebuild would undo the columns, indexes, and triggers that a handwritten SQLite migration added or dropped.
+The translator therefore reads every handwritten SQLite migration and treats each table that it names as unknown from then on.
+
+- A table counts as named when it appears anywhere in the file, including in a trigger body or a view.
+- A named index or view stands for the tables that it belongs to or reads, so `DROP INDEX accounts_email_idx` makes `accounts` unknown.
+- Renaming a table or column also makes the tables that reference it unknown.
+- Every later rebuild is refused after a file that the translator does not understand, such as one with an unclosed quote, `ATTACH`, `PRAGMA writable_schema`, or `DROP INDEX` with an unknown name.
+- `CREATE OR REPLACE VIEW` is refused for a view that a handwritten migration names, because SQLite must drop the view together with its triggers.
+
+A later migration that rebuilds an unknown table fails with an error, and you write that migration by hand as well.
+A query that needs the column types of an unknown table can also be refused, because the translator no longer knows them.
 
 ## Skipping whole files and individual statements
 
@@ -201,6 +218,8 @@ SQLite has no function that raises an error in a query, so such an error reads `
 - **String concatenation**: `||` requires at least one text operand (`n || n` is refused) and accepts only text and integer operands; `concat(...)` accepts only text and integer operands.
 - **JSON (`->` and `->>`)**: requires a `json` or `jsonb` column and a constant string key or non-negative integer index.
   String keys are quoted as JSON paths (`$."key"`), and `->>` uses `CASE json_type(...)` so booleans return `'true'`/`'false'`, integers return text, and `null` returns SQL `NULL`.
+  `->>` on an array or object returns the same JSON with different spacing: `jsonb` gives `{"x": 1, "y": 2}` and `json` keeps the text as written on PostgreSQL, but SQLite gives `{"x":1,"y":2}`.
+  Parse such a result as JSON instead of comparing its text.
   `jsonb` read as raw text keeps the text as written in SQLite (PostgreSQL normalizes key order and whitespace); deserialized JSON values are equal.
   Whole-document `jsonb` equality (`j = '...'`), JSON literals with duplicate object keys, and JSON literals with scientific-notation numbers (`1e2`) are refused.
   Stored or bound JSON text with duplicate keys or scientific notation is not normalized by SQLite.
@@ -231,6 +250,9 @@ SQLite has no function that raises an error in a query, so such an error reads `
   `ADD COLUMN` puts the new column in scope for its own `CHECK` constraint, and `ADD COLUMN` with `REFERENCES` and a non-NULL `DEFAULT` uses a rebuild.
   `ALTER COLUMN TYPE` allows only integer widening (`smallint` to `integer`/`bigint`, `integer` to `bigint`) and `text`/`varchar` widening (`varchar(n)` to `text` or `varchar(m)` with `m >= n`).
   Rebuilds emit `-- +migrate WithoutForeignKeys` and carry over `sqlite_sequence` for identity columns.
+  A migration with a rebuild runs without foreign keys for the whole file, so `ON DELETE` and `ON UPDATE` actions do not run in it.
+  In such a file, these writes are refused before and after the rebuild when a foreign key with `CASCADE`, `SET NULL`, or `SET DEFAULT` references the table: `DELETE`, and `UPDATE` or `ON CONFLICT DO UPDATE` of a referenced column.
+  Put the rebuild and the write in separate migration files.
   Rebuilds are refused when the table was touched by a handwritten migration or skipped statement (including `DROP TABLE`, `ALTER TABLE`, and `RENAME`), has generated columns, or is referenced by a view.
   `ALTER COLUMN ... TYPE ... USING` and combining a rebuild with `-- +migrate NoTransaction` are also refused.
 
@@ -276,6 +298,7 @@ Common refusals and recommended workarounds:
 
 Other explicitly refused constructs for SQLite:
 
+- A table alias used as a value, such as `count(s)` or `select s from seat s`, because SQLite has no whole-row value (use `count(*)` or name one column).
 - `numeric`/`decimal` columns and casts, arithmetic and integer comparisons with decimal literals (unless `AllowApproximateNumeric` is enabled), `real`/`float4`, time/timestamp precision modifiers (`timestamptz(0)`, `timestamp(3)`, `time(0)`), `time '24:00'`, `'nan'::float8`/`'infinity'::float8`, casting time/timestamp/timestamptz to `text`, `char(n)`/`bpchar`, array columns, array constructors, data-modifying CTEs, CTE `SEARCH`/`CYCLE`, CTEs that read a table of their own name, `LATERAL` subqueries, comma `FROM` mixed with `RIGHT`/`FULL` joins, `AS alias(col1, col2)` subquery column lists, `CREATE VIEW` with `SELECT *`, `UPDATE ... FROM ... RETURNING *`, `DELETE ... USING ... RETURNING *`, `RETURNING table.*`, `RETURNING` columns that PostgreSQL finds ambiguous between the target and the joined tables, `ORDER BY`/`LIMIT`/`OFFSET` in a recursive query, `DISTINCT`/`GROUP BY`/`HAVING`/window functions in a recursive term, dynamic `LIKE` patterns, trailing unescaped `\` in `LIKE`/`ILIKE`, non-ASCII `ILIKE`/`lower`/`upper` literals, bit shifts (`<<`, `>>`), `round()`, non-integer `%`, `min(boolean)`/`max(boolean)`, negative/dynamic `left()`/`substr()`, regex `substring()`, `||` without a text operand, `||`/`concat()` on non-text/non-integer types, `jsonb` equality and operators (`@>`, `<@`, `?`, `?|`, `?&`, `#-`), JSON literals with duplicate keys or exponents, timestamp subtraction, non-deterministic functions in `CHECK`, `sqlite_` reserved names, names that differ from an existing name only by case (also with `IF EXISTS` and `IF NOT EXISTS`), non-btree indexes (`GIN`, `GIST`, `HASH`, `BRIN`), `INCLUDE` covering columns, `NULLS NOT DISTINCT`, `DROP ... CASCADE`, `NOT VALID`, `NOT ENFORCED`, `MATCH FULL`, `ON DELETE SET NULL (cols)`, `ALTER COLUMN TYPE` other than integer or text/varchar widening, `ALTER COLUMN TYPE ... USING`, locale collations, untyped comparisons/casts/arithmetic, and any unhandled AST field.
 
 ## Adding a custom target
