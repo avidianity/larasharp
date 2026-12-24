@@ -20,7 +20,7 @@ public sealed class ThreeServerClusterProofTests
 {
     private const string AppKey = "base64:MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
     private const string WsKey = "proof-ws-key";
-    private const string WsSecret = "proof-ws-secret-0123456789abcdef";
+    private const string WsSecret = "proof-ws-secret-proof-ws-secret";
     private static readonly string SharedFileKey = new('c', 64);
 
     public static bool ServicesReady =>
@@ -43,6 +43,7 @@ public sealed class ThreeServerClusterProofTests
         var clients = new List<WsPresenceClient>();
         using var loadCts = CancellationTokenSource.CreateLinkedTokenSource(token);
         var httpFailures = new ConcurrentQueue<string>();
+        var httpCompleted = 0;
         Task loadTask = Task.CompletedTask;
 
         try
@@ -96,20 +97,28 @@ public sealed class ThreeServerClusterProofTests
             var blockedResp = await PostJsonAsync(survivors[0].Http, "/proof/acquire-lock", new { key = lockKey, ttlSeconds = 4, hold = false }, token).ConfigureAwait(true);
             Assert.Equal(HttpStatusCode.Conflict, blockedResp);
 
-            // Start steady HTTP load to the two surviving servers.
-            loadTask = RunSteadyHttpLoadAsync(survivors, httpFailures, loadCts.Token);
+            // Start concurrent steady HTTP load to the two surviving servers.
+            loadTask = RunSteadyHttpLoadAsync(survivors, httpFailures, () => Interlocked.Increment(ref httpCompleted), loadCts.Token);
 
             // SIGKILL the victim process group without warning.
             var killSw = Stopwatch.StartNew();
-            KillProcessGroup(nodes[victimIndex]);
+            var killSlot = DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 2 * 2;
+            KillProcessGroup(nodes[victimIndex].Process);
             var ticksAtKill = await db.ListLengthAsync($"{proofPrefix}:sched:ticks").ConfigureAwait(true);
 
-            // 1. Presence members of dead server leave within 20s.
+            // 1. Lock held by dead server is still refused before its 4s TTL expires, then granted after expiry.
+            var stillBlockedResp = await PostJsonAsync(survivors[0].Http, "/proof/acquire-lock", new { key = lockKey, ttlSeconds = 4, hold = false }, token).ConfigureAwait(true);
+            Assert.Equal(HttpStatusCode.Conflict, stillBlockedResp);
+            await WaitUntilAsync(async () =>
+                await PostJsonAsync(survivors[0].Http, "/proof/acquire-lock", new { key = lockKey, ttlSeconds = 4, hold = false }, token).ConfigureAwait(false) == HttpStatusCode.OK,
+                TimeSpan.FromSeconds(8), token).ConfigureAwait(true);
+
+            // 2. Presence members of dead server leave within 20s.
             var expectedWithoutVictim = allSix.Except(victimUsers).ToHashSet(StringComparer.Ordinal);
             await WaitUntilAsync(() => survivorClients.All(c => c.CurrentMembers().SetEquals(expectedWithoutVictim)), TimeSpan.FromSeconds(20), token).ConfigureAwait(true);
             Assert.True(killSw.Elapsed < TimeSpan.FromSeconds(20), $"Dead server presence took {killSw.Elapsed.TotalSeconds:F1}s to expire.");
 
-            // 2. Reconnect victim clients to survivor -> cluster view is complete again (all 6).
+            // 3. Reconnect victim clients to survivor -> cluster view is complete again (all 6).
             var reconnectedA = await ConnectPresenceClientAsync(survivors[0], victimUsers[0], channel, token).ConfigureAwait(true);
             var reconnectedB = await ConnectPresenceClientAsync(survivors[1], victimUsers[1], channel, token).ConfigureAwait(true);
             clients.Add(reconnectedA);
@@ -123,28 +132,29 @@ public sealed class ThreeServerClusterProofTests
                 Assert.Equal(0, replay.UnknownRemovals);
             }
 
-            // 3. Every job is done, including job-victim retried on a survivor after RetryAfter.
+            // 4. Every job is done, and job-victim ran twice (first on victim, second on a survivor).
             await WaitUntilAsync(async () => await db.SetLengthAsync($"{proofPrefix}:jobs:done").ConfigureAwait(false) == 11, TimeSpan.FromSeconds(15), token).ConfigureAwait(true);
             var doneJobs = (await db.SetMembersAsync($"{proofPrefix}:jobs:done").ConfigureAwait(true)).Select(v => v.ToString()).ToHashSet(StringComparer.Ordinal);
             Assert.Contains("job-victim", doneJobs);
             Assert.Equal(11, doneJobs.Count);
+            var victimAttempts = await db.StringGetAsync($"{proofPrefix}:job:attempts:job-victim").ConfigureAwait(true);
+            var victimStarters = (await db.ListRangeAsync($"{proofPrefix}:job:started:job-victim").ConfigureAwait(true)).Select(v => v.ToString()).ToArray();
+            Assert.Equal("2", victimAttempts.ToString());
+            Assert.Equal(2, victimStarters.Length);
+            Assert.Equal(victimNodeName, victimStarters[0]);
+            Assert.NotEqual(victimNodeName, victimStarters[1]);
 
-            // 4. Lock held by dead server is free after its expiry.
-            await WaitUntilAsync(async () =>
-                await PostJsonAsync(survivors[0].Http, "/proof/acquire-lock", new { key = lockKey, ttlSeconds = 4, hold = false }, token).ConfigureAwait(false) == HttpStatusCode.OK,
-                TimeSpan.FromSeconds(8), token).ConfigureAwait(true);
-
-            // 5. Scheduled OnOneServer task runs once per due time, before and after kill.
+            // 5. Scheduled OnOneServer task runs once per due time with no missing slots apart from the kill moment.
             await WaitUntilAsync(async () => await db.ListLengthAsync($"{proofPrefix}:sched:ticks").ConfigureAwait(false) >= ticksAtKill + 2, TimeSpan.FromSeconds(10), token).ConfigureAwait(true);
             var allTicks = (await db.ListRangeAsync($"{proofPrefix}:sched:ticks").ConfigureAwait(true)).Select(v => v.ToString()).ToArray();
             Assert.True(allTicks.Length >= ticksAtKill + 2);
-            var countsBySecond = allTicks.GroupBy(static t => t.Split(':')[0], StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
-            Assert.All(countsBySecond.Values, count => Assert.Equal(1, count));
+            VerifyScheduledTicks(allTicks, killSlot);
 
-            // Stop steady HTTP load and verify 0 failures.
+            // Stop steady HTTP load and verify concurrent requests succeeded with 0 failures.
             await loadCts.CancelAsync().ConfigureAwait(true);
             await loadTask.ConfigureAwait(true);
             Assert.Empty(httpFailures);
+            Assert.True(Volatile.Read(ref httpCompleted) >= 20, $"Expected >= 20 concurrent HTTP requests, got {httpCompleted}.");
 
             // 6. Maintenance down on survivor 0 applies to survivor 1 within 3s, and up too.
             var (downExit, downOut) = await RuntimeProcess.ExecuteAsync(survivors[0].Workspace.FullName, "down", "testing").ConfigureAwait(true);
@@ -239,9 +249,28 @@ public sealed class ThreeServerClusterProofTests
         startInfo.ArgumentList.Add(nodeName);
         startInfo.ArgumentList.Add(proofPrefix);
 
-        var process = Process.Start(startInfo) ?? throw new InvalidOperationException($"Failed to start {nodeName}.");
-        var readyUrl = await WaitForReadyLineAsync(process, nodeName, token).ConfigureAwait(false);
-        return new NodeProcess(nodeName, process, workspace, readyUrl);
+        Process process;
+        try
+        {
+            process = Process.Start(startInfo) ?? throw new InvalidOperationException($"Failed to start {nodeName}.");
+        }
+        catch
+        {
+            try { workspace.Delete(recursive: true); } catch (IOException) { }
+            throw;
+        }
+        try
+        {
+            var readyUrl = await WaitForReadyLineAsync(process, nodeName, token).ConfigureAwait(false);
+            return new NodeProcess(nodeName, process, workspace, readyUrl);
+        }
+        catch
+        {
+            KillProcessGroup(process);
+            process.Dispose();
+            try { workspace.Delete(recursive: true); } catch (IOException) { }
+            throw;
+        }
     }
 
     private static async Task<string> WaitForReadyLineAsync(Process process, string nodeName, CancellationToken token)
@@ -259,7 +288,17 @@ public sealed class ThreeServerClusterProofTests
         while (await process.StandardOutput.ReadLineAsync(cts.Token).ConfigureAwait(false) is { } line)
         {
             if (line.StartsWith("READY ", StringComparison.Ordinal))
+            {
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        while (await process.StandardOutput.ReadLineAsync(CancellationToken.None).ConfigureAwait(false) is not null) { }
+                    }
+                    catch (ObjectDisposedException) { }
+                }, CancellationToken.None);
                 return line["READY ".Length..].Trim();
+            }
             stdout.AppendLine(line);
         }
         await process.WaitForExitAsync(cts.Token).ConfigureAwait(false);
@@ -267,22 +306,22 @@ public sealed class ThreeServerClusterProofTests
         throw new InvalidOperationException($"Node {nodeName} exited before READY (exit={process.ExitCode}).\nSTDOUT:\n{stdout}\nSTDERR:\n{stderr}");
     }
 
-    private static void KillProcessGroup(NodeProcess node)
+    private static void KillProcessGroup(Process process)
     {
         try
         {
             if (OperatingSystem.IsLinux())
             {
-                using var killer = Process.Start(new ProcessStartInfo("kill", ["-9", $"-{node.Process.Id}"])
+                using var killer = Process.Start(new ProcessStartInfo("kill", ["-9", $"-{process.Id}"])
                 {
                     UseShellExecute = false,
                     RedirectStandardError = true,
                 });
                 killer?.WaitForExit(3000);
             }
-            if (!node.Process.HasExited)
-                node.Process.Kill(entireProcessTree: true);
-            node.Process.WaitForExit(3000);
+            if (!process.HasExited)
+                process.Kill(entireProcessTree: true);
+            process.WaitForExit(3000);
         }
         catch (InvalidOperationException)
         {
@@ -290,10 +329,31 @@ public sealed class ThreeServerClusterProofTests
         }
     }
 
-    private static async Task RunSteadyHttpLoadAsync(
-        NodeProcess[] survivors, ConcurrentQueue<string> failures, CancellationToken token)
+    private static void VerifyScheduledTicks(string[] allTicks, long killSlot)
     {
-        var i = 0;
+        var countsBySecond = allTicks.GroupBy(static t => long.Parse(t.Split(':')[0], CultureInfo.InvariantCulture))
+            .ToDictionary(g => g.Key, g => g.Count());
+        Assert.All(countsBySecond.Values, count => Assert.Equal(1, count));
+
+        var ordered = countsBySecond.Keys.Order().ToArray();
+        var missing = new List<long>();
+        for (var slot = ordered[0]; slot <= ordered[^1]; slot += 2)
+        {
+            if (!countsBySecond.ContainsKey(slot))
+                missing.Add(slot);
+        }
+        Assert.True(missing.Count <= 1, $"Expected at most 1 missing scheduled slot around kill ({killSlot}), missing: {string.Join(',', missing)}.");
+        Assert.All(missing, slot => Assert.True(Math.Abs(slot - killSlot) <= 2, $"Missing scheduled slot {slot} was outside kill window ({killSlot})."));
+    }
+
+    private static Task RunSteadyHttpLoadAsync(
+        NodeProcess[] survivors, ConcurrentQueue<string> failures, Action onSuccess, CancellationToken token) =>
+        Task.WhenAll(Enumerable.Range(0, 4).Select(w => RunHttpWorkerAsync(w, survivors, failures, onSuccess, token)));
+
+    private static async Task RunHttpWorkerAsync(
+        int workerIndex, NodeProcess[] survivors, ConcurrentQueue<string> failures, Action onSuccess, CancellationToken token)
+    {
+        var i = workerIndex;
         while (!token.IsCancellationRequested)
         {
             var target = survivors[i++ % survivors.Length];
@@ -302,6 +362,8 @@ public sealed class ThreeServerClusterProofTests
                 using var response = await target.Http.GetAsync(new Uri("/proof/ping", UriKind.Relative), token).ConfigureAwait(false);
                 if (response.StatusCode != HttpStatusCode.OK)
                     failures.Enqueue($"{target.Name} returned {(int)response.StatusCode}");
+                else
+                    onSuccess();
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
@@ -311,7 +373,7 @@ public sealed class ThreeServerClusterProofTests
             {
                 failures.Enqueue($"{target.Name} threw {ex.GetType().Name}: {ex.Message}");
             }
-            try { await Task.Delay(100, token).ConfigureAwait(false); } catch (OperationCanceledException) { break; }
+            try { await Task.Delay(50, token).ConfigureAwait(false); } catch (OperationCanceledException) { break; }
         }
     }
 
@@ -371,7 +433,7 @@ public sealed class ThreeServerClusterProofTests
 
         public void Dispose()
         {
-            KillProcessGroup(this);
+            KillProcessGroup(process);
             Http.Dispose();
             process.Dispose();
             try { workspace.Delete(recursive: true); } catch (IOException) { }

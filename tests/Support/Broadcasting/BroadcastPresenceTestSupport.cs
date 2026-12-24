@@ -103,6 +103,8 @@ internal static class BroadcastPresenceTestSupport
         var deadline = DateTimeOffset.UtcNow + timeout;
         while (!condition() && DateTimeOffset.UtcNow < deadline)
             await Task.Delay(20, token).ConfigureAwait(false);
+        if (!condition())
+            throw new TimeoutException($"Condition was not met within {timeout.TotalSeconds:F1}s.");
     }
 
     internal static async Task VerifyTwoHubJoinAndCleanStopAsync(

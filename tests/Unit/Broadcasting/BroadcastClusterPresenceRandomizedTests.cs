@@ -28,6 +28,8 @@ public sealed class BroadcastClusterPresenceRandomizedTests
         const int totalSteps = 2000;
 
         var rng = new XorShift32((uint)seed);
+        var publisherRngs = new Dictionary<string, XorShift32>(StringComparer.Ordinal);
+        var nextServerSeq = 0;
         var clock = new Clock();
         clock.Freeze(new DateTimeOffset(2026, 12, 24, 12, 0, 0, TimeSpan.Zero));
         var backplane = new FaultyBackplane();
@@ -35,11 +37,11 @@ public sealed class BroadcastClusterPresenceRandomizedTests
 
         var servers = new ServerNode[serverCount];
         for (var s = 0; s < serverCount; s++)
-            servers[s] = await StartServerAsync(backplane, clock, userCount, channelCount);
+            servers[s] = await StartServerAsync(backplane, clock, userCount, channelCount, seed, nextServerSeq++, publisherRngs);
 
         try
         {
-            await RunStepsAsync(servers, backplane, clock, rng, channels, userCount, channelCount, totalSteps);
+            await RunStepsAsync(servers, backplane, clock, rng, publisherRngs, seed, () => nextServerSeq++, channels, userCount, channelCount, totalSteps);
             await HealAndConvergeAsync(servers, backplane, clock, channels);
             VerifyExactConvergence(servers, channels);
         }
@@ -52,11 +54,12 @@ public sealed class BroadcastClusterPresenceRandomizedTests
 
     private static async Task RunStepsAsync(
         ServerNode[] servers, FaultyBackplane backplane, Clock clock, XorShift32 rng,
+        Dictionary<string, XorShift32> publisherRngs, int seed, Func<int> nextServerSeq,
         string[] channels, int userCount, int channelCount, int totalSteps)
     {
         for (var step = 0; step < totalSteps; step++)
         {
-            await ExecuteStepAsync(servers, backplane, clock, rng, channels, userCount, channelCount).ConfigureAwait(false);
+            await ExecuteStepAsync(servers, backplane, clock, rng, publisherRngs, seed, nextServerSeq, channels, userCount, channelCount).ConfigureAwait(false);
             if (step % 50 == 0)
                 await Task.Yield();
         }
@@ -64,6 +67,7 @@ public sealed class BroadcastClusterPresenceRandomizedTests
 
     private static async Task ExecuteStepAsync(
         ServerNode[] servers, FaultyBackplane backplane, Clock clock, XorShift32 rng,
+        Dictionary<string, XorShift32> publisherRngs, int seed, Func<int> nextServerSeq,
         string[] channels, int userCount, int channelCount)
     {
         var roll = rng.Next(100);
@@ -75,7 +79,9 @@ public sealed class BroadcastClusterPresenceRandomizedTests
         }
         if (roll < 88)
         {
-            backplane.DropPredicate = rng.Next(2) == 0 ? (_ => rng.Next(3) == 0) : null;
+            backplane.DropPredicate = rng.Next(2) == 0
+                ? (m => publisherRngs.TryGetValue(m.OriginNodeId, out var prng) && prng.Next(3) == 0)
+                : null;
             backplane.DuplicateCount = rng.Next(3) == 0 ? (static _ => 2) : null;
             backplane.BufferAll = rng.Next(4) == 0;
             if (!backplane.BufferAll && backplane.DelayedCount > 0)
@@ -89,17 +95,18 @@ public sealed class BroadcastClusterPresenceRandomizedTests
                 await backplane.FlushDelayedAsync(nextInt: rng.Next).ConfigureAwait(false);
             return;
         }
-        await MutateServerLifecycleAsync(servers, backplane, clock, rng, userCount, channelCount).ConfigureAwait(false);
+        await MutateServerLifecycleAsync(servers, backplane, clock, rng, publisherRngs, seed, nextServerSeq, userCount, channelCount).ConfigureAwait(false);
     }
 
     private static async Task MutateServerLifecycleAsync(
-        ServerNode[] servers, FaultyBackplane backplane, Clock clock, XorShift32 rng, int userCount, int channelCount)
+        ServerNode[] servers, FaultyBackplane backplane, Clock clock, XorShift32 rng,
+        Dictionary<string, XorShift32> publisherRngs, int seed, Func<int> nextServerSeq, int userCount, int channelCount)
     {
         var s = rng.Next(servers.Length);
         if (!servers[s].Dead && servers.Count(static n => !n.Dead) > 2)
             await KillServerAbruptlyAsync(servers[s], backplane).ConfigureAwait(false);
         else if (servers[s].Dead)
-            servers[s] = await StartServerAsync(backplane, clock, userCount, channelCount).ConfigureAwait(false);
+            servers[s] = await StartServerAsync(backplane, clock, userCount, channelCount, seed, nextServerSeq(), publisherRngs).ConfigureAwait(false);
     }
 
     private static async Task HealAndConvergeAsync(
@@ -148,26 +155,31 @@ public sealed class BroadcastClusterPresenceRandomizedTests
         foreach (var server in servers.Where(static s => !s.Dead))
         {
             for (var c = 0; c < channels.Length; c++)
-            {
-                var ch = channels[c];
-                var serverView = server.Hub.GetMergedPresenceMembers(ch).Keys.ToHashSet(StringComparer.Ordinal);
-                Assert.True(serverView.SetEquals(truth[c]),
-                    $"Server {server.Hub.NodeId} view mismatch on {ch}: missing={string.Join(',', truth[c].Except(serverView))}, extra={string.Join(',', serverView.Except(truth[c]))}.");
+                VerifyServerChannelConvergence(server, c, channels[c], truth[c]);
+        }
+    }
 
-                for (var u = 0; u < server.Clients.Length; u++)
-                {
-                    var frames = server.Clients[u].Socket.SentFrames.Where(f => f.Contains(ch, StringComparison.Ordinal)).ToArray();
-                    if (frames.Length == 0)
-                        continue;
-                    var replayed = ReplayPusherPresence(frames);
-                    Assert.Equal(0, replayed.DuplicateJoins);
-                    Assert.Equal(0, replayed.UnknownRemovals);
-                    if (server.Subscribed[u][c])
-                    {
-                        Assert.True(replayed.Members.SetEquals(truth[c]),
-                            $"Client u{u} on server {server.Hub.NodeId} mismatch on {ch}: missing={string.Join(',', truth[c].Except(replayed.Members))}, extra={string.Join(',', replayed.Members.Except(truth[c]))}.");
-                    }
-                }
+    private static void VerifyServerChannelConvergence(ServerNode server, int channelIndex, string ch, Dictionary<string, string> expected)
+    {
+        var merged = server.Hub.GetMergedPresenceMembers(ch);
+        var serverView = merged.Keys.ToHashSet(StringComparer.Ordinal);
+        Assert.True(serverView.SetEquals(expected.Keys),
+            $"Server {server.Hub.NodeId} view mismatch on {ch}: missing={string.Join(',', expected.Keys.Except(serverView))}, extra={string.Join(',', serverView.Except(expected.Keys))}.");
+        foreach (var (uid, expectedName) in expected)
+            Assert.Equal(expectedName, merged[uid].UserInfo.GetProperty("name").GetString());
+
+        for (var u = 0; u < server.Clients.Length; u++)
+        {
+            var frames = server.Clients[u].Socket.SentFrames.Where(f => f.Contains(ch, StringComparison.Ordinal)).ToArray();
+            if (frames.Length == 0)
+                continue;
+            var replayed = ReplayPusherPresence(frames);
+            Assert.Equal(0, replayed.DuplicateJoins);
+            Assert.Equal(0, replayed.UnknownRemovals);
+            if (server.SubscribedName[u][channelIndex] is not null)
+            {
+                Assert.True(replayed.Members.SetEquals(expected.Keys),
+                    $"Client u{u} on server {server.Hub.NodeId} mismatch on {ch}: missing={string.Join(',', expected.Keys.Except(replayed.Members))}, extra={string.Join(',', replayed.Members.Except(expected.Keys))}.");
             }
         }
     }
@@ -177,51 +189,61 @@ public sealed class BroadcastClusterPresenceRandomizedTests
         if (server.Dead)
             return;
         var client = server.Clients[u];
-        if (!server.Subscribed[u][c])
+        if (server.SubscribedName[u][c] is null)
         {
-            EnqueuePresenceSubscribe(client.Socket, channel, client.SocketIdValue, $"u{u}", $"User{u}");
-            server.Subscribed[u][c] = true;
+            var userName = $"User{u}-s{server.Sequence}-v{++server.SubscribeVersion[u][c]}";
+            EnqueuePresenceSubscribe(client.Socket, channel, client.SocketIdValue, $"u{u}", userName);
+            server.SubscribedName[u][c] = userName;
         }
         else
         {
             client.Socket.EnqueueIncoming(JsonSerializer.Serialize(new { @event = "pusher:unsubscribe", data = new { channel } }));
-            server.Subscribed[u][c] = false;
+            server.SubscribedName[u][c] = null;
         }
     }
 
-    private static HashSet<string>[] ComputeTruth(ServerNode[] servers, string[] channels)
+    private static Dictionary<string, string>[] ComputeTruth(ServerNode[] servers, string[] channels)
     {
-        var truth = Enumerable.Range(0, channels.Length).Select(_ => new HashSet<string>(StringComparer.Ordinal)).ToArray();
-        foreach (var server in servers.Where(static s => !s.Dead))
+        var liveOrdered = servers.Where(static s => !s.Dead).OrderBy(static s => s.Hub.NodeId, StringComparer.Ordinal).ToArray();
+        var truth = Enumerable.Range(0, channels.Length).Select(_ => new Dictionary<string, string>(StringComparer.Ordinal)).ToArray();
+        foreach (var server in liveOrdered)
         {
             for (var c = 0; c < channels.Length; c++)
             {
                 for (var u = 0; u < server.Clients.Length; u++)
                 {
-                    if (server.Subscribed[u][c])
-                        truth[c].Add($"u{u}");
+                    if (server.SubscribedName[u][c] is { } name)
+                        truth[c].TryAdd($"u{u}", name);
                 }
             }
         }
         return truth;
     }
 
-    private static bool AllServersMatchTruth(ServerNode[] servers, string[] channels, HashSet<string>[] truth)
+    private static bool AllServersMatchTruth(ServerNode[] servers, string[] channels, Dictionary<string, string>[] truth)
     {
         foreach (var server in servers.Where(static s => !s.Dead))
         {
             for (var c = 0; c < channels.Length; c++)
             {
-                if (!server.Hub.GetMergedPresenceMembers(channels[c]).Keys.ToHashSet(StringComparer.Ordinal).SetEquals(truth[c]))
+                var merged = server.Hub.GetMergedPresenceMembers(channels[c]);
+                if (merged.Count != truth[c].Count)
                     return false;
+                foreach (var (uid, expectedName) in truth[c])
+                {
+                    if (!merged.TryGetValue(uid, out var member) || member.UserInfo.GetProperty("name").GetString() != expectedName)
+                        return false;
+                }
             }
         }
         return true;
     }
 
-    private static async Task<ServerNode> StartServerAsync(FaultyBackplane backplane, Clock clock, int userCount, int channelCount)
+    private static async Task<ServerNode> StartServerAsync(
+        FaultyBackplane backplane, Clock clock, int userCount, int channelCount, int seed, int serverSeq, Dictionary<string, XorShift32> publisherRngs)
     {
-        var server = new ServerNode(backplane, clock, userCount, channelCount);
+        var server = new ServerNode(backplane, clock, userCount, channelCount, serverSeq);
+        publisherRngs[server.Hub.NodeId] = new XorShift32((uint)(seed * 397 + serverSeq + 1));
         await server.Hub.StartBackplaneAsync(Token).ConfigureAwait(false);
         backplane.TagLatestSubscriber(server.Hub.NodeId);
 
@@ -251,13 +273,15 @@ public sealed class BroadcastClusterPresenceRandomizedTests
         await server.DisposeAsync().ConfigureAwait(false);
     }
 
-    private sealed class ServerNode(FaultyBackplane backplane, Clock clock, int userCount, int channelCount) : IAsyncDisposable
+    private sealed class ServerNode(FaultyBackplane backplane, Clock clock, int userCount, int channelCount, int sequence) : IAsyncDisposable
     {
+        public int Sequence => sequence;
         public BroadcastWebSocketHub Hub { get; } = new(
-            new WebSocketBroadcastOptions { Key = "app-key", Secret = new("app-secret"), MaxPresenceMembers = 0 },
+            new WebSocketBroadcastOptions { Key = "app-key", Secret = new("app-secret"), MaxPresenceMembers = 0, ActivityTimeout = TimeSpan.Zero },
             backplane, clock, logger: null, maxSnapshotPartBytes: 512);
         public ClientConn[] Clients { get; } = new ClientConn[userCount];
-        public bool[][] Subscribed { get; } = Enumerable.Range(0, userCount).Select(_ => new bool[channelCount]).ToArray();
+        public string?[][] SubscribedName { get; } = Enumerable.Range(0, userCount).Select(_ => new string?[channelCount]).ToArray();
+        public int[][] SubscribeVersion { get; } = Enumerable.Range(0, userCount).Select(_ => new int[channelCount]).ToArray();
         public bool Dead { get; set; }
         public ValueTask DisposeAsync() => Hub.DisposeAsync();
     }

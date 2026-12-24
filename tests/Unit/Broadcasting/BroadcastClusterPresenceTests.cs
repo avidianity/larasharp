@@ -128,26 +128,26 @@ public sealed class BroadcastClusterPresenceTests
 
             await SubscribeAsync(obsB, channel, sidB, "obs", "Observer");
 
-            // 1. Drop delta #1 from A (lost change) + drop first heartbeat (lost heartbeat).
+            // 1. Drop delta #1 from A (lost change) + drop all heartbeats from A until asserted.
             var droppedDelta = 0;
             var droppedHb = 0;
             backplane.DropPredicate = m =>
                 (m.OriginNodeId == hubA.NodeId && m.EventName == BroadcastPresenceProtocol.EventDelta && Interlocked.Increment(ref droppedDelta) == 1)
-                || (m.OriginNodeId == hubA.NodeId && m.EventName == BroadcastPresenceProtocol.EventHeartbeat && Interlocked.Increment(ref droppedHb) == 1);
+                || (m.OriginNodeId == hubA.NodeId && m.EventName == BroadcastPresenceProtocol.EventHeartbeat && Interlocked.Increment(ref droppedHb) > 0);
 
             await SubscribeAsync(clientA, channel, sidA, "u1", "Alice");
             await WaitUntilAsync(() => Volatile.Read(ref droppedDelta) == 1, Deadline, Token);
 
-            // First 5s heartbeat dropped -> B still missing u1.
+            // Heartbeats dropped -> B still missing u1.
             await AdvanceClockUntilAsync(clock, TimeSpan.FromSeconds(5), () => Volatile.Read(ref droppedHb) >= 1);
             Assert.DoesNotContain("u1", hubB.GetMergedPresenceMembers(channel).Keys);
 
-            // 2. Drop part 0 of first full snapshot so B cannot assemble it; second heartbeat after cooldown repairs it.
+            // 2. Drop all snapshot parts from A until asserted so B cannot assemble a full snapshot yet.
             var droppedSnapPart = 0;
             backplane.DropPredicate = m =>
                 m.OriginNodeId == hubA.NodeId
                 && m.EventName == BroadcastPresenceProtocol.EventSnapshot
-                && Interlocked.Increment(ref droppedSnapPart) == 1;
+                && Interlocked.Increment(ref droppedSnapPart) > 0;
 
             await AdvanceClockUntilAsync(clock, TimeSpan.FromSeconds(5), () => Volatile.Read(ref droppedSnapPart) >= 1);
             Assert.DoesNotContain("u1", hubB.GetMergedPresenceMembers(channel).Keys);
@@ -157,11 +157,16 @@ public sealed class BroadcastClusterPresenceTests
             backplane.DuplicateCount = static _ => 2;
             backplane.BufferAll = true;
             clock.Advance(TimeSpan.FromSeconds(5));
-            await WaitUntilAsync(() => backplane.DelayedCount > 0, Deadline, Token);
-            await backplane.FlushDelayedAsync(reverseOrder: true);
-            await WaitUntilAsync(() => backplane.DelayedCount > 0, Deadline, Token);
-            await backplane.FlushDelayedAsync(reverseOrder: true);
+            var repairDeadline = DateTimeOffset.UtcNow + Deadline;
+            while (!ReplayChannel(obsB.Socket, channel).Members.SetEquals(["obs", "u1"]) && DateTimeOffset.UtcNow < repairDeadline)
+            {
+                if (backplane.DelayedCount > 0)
+                    await backplane.FlushDelayedAsync(reverseOrder: true);
+                else
+                    await Task.Delay(15, Token);
+            }
             backplane.HealAll();
+            await backplane.FlushDelayedAsync(reverseOrder: true);
 
             await WaitUntilAsync(() => ReplayChannel(obsB.Socket, channel).Members.SetEquals(["obs", "u1"]), Deadline, Token);
             AssertCleanReplay(obsB.Socket, channel);
