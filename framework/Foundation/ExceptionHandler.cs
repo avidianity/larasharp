@@ -65,6 +65,8 @@ public sealed partial class ExceptionHandler : IApplicationExceptionHandler
         if (IsIgnored(mapped))
             return;
 
+        if (!ReferenceEquals(exception, mapped))
+            IsolationFlow.CopyScope(exception, mapped);
         if (deduplicate && !TryMarkReported(exception, mapped))
             return;
 

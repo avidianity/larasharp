@@ -1,11 +1,12 @@
 using System.Collections.Concurrent;
 using System.Diagnostics.Metrics;
+using Larasharp.Framework.Foundation;
 using Microsoft.Extensions.Options;
 
 namespace Larasharp.Framework.Http.Exceptions;
 
 /// <summary>
-/// Reports every 5xx to the log once per window for identical errors, and counts 401 and 403 responses.
+/// Reports every 5xx to the log once per window for identical errors of one isolation scope, and counts 401 and 403 responses.
 /// 4xx responses are not reported.
 /// </summary>
 internal sealed partial class ErrorReporter : IDisposable
@@ -51,7 +52,8 @@ internal sealed partial class ErrorReporter : IDisposable
         HttpException error,
         LogLevel level,
         IReadOnlyDictionary<string, object?>? contextData = null,
-        bool countStatus = false)
+        bool countStatus = false,
+        Exception? reported = null)
     {
         if (countStatus)
             ReportStatus(error.Status);
@@ -63,7 +65,8 @@ internal sealed partial class ErrorReporter : IDisposable
 
         var cause = error.InnerException ?? error;
         var route = (context.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText ?? context.Request.Path.Value ?? string.Empty;
-        if (ShouldReport(string.Join('|', error.Status, cause.GetType().FullName, cause.Message, route)))
+        var fingerprint = string.Join('|', error.Status, cause.GetType().FullName, cause.Message, route);
+        if (ShouldReport(IsolationFlow.ReportKey(reported ?? cause, fingerprint)))
         {
             using var scope = contextData is { Count: > 0 } ? logger.BeginScope(contextData) : null;
             ServerError(logger, level, cause, error.Status, error.Code, route, context.TraceIdentifier);

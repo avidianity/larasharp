@@ -44,6 +44,35 @@ internal sealed class TenantItemsController(ITenancy tenancy, IServiceProvider s
     [HttpGet("/failure")]
     public string Failure() => throw new TimeoutException("failure of " + tenancy.Required.Code);
 
+    [HttpGet("/failure/{message}")]
+    public string SameFailure(string message) => throw new TimeoutException(tenancy.Current is null ? "none" : message);
+
+    /// <summary>Reads the tenant and its rows in the callbacks that run when the response starts and after it ends.</summary>
+    [HttpGet("/callbacks")]
+    public string Callbacks()
+    {
+        var context = HttpContext;
+        var completed = services.GetRequiredService<TaskCompletionSource<string>>();
+        context.Response.OnStarting(() =>
+        {
+            context.Response.Headers["X-Starting"] = tenancy.Current?.Code ?? "none";
+            return Task.CompletedTask;
+        });
+        context.Response.OnCompleted(async () =>
+        {
+            try
+            {
+                var names = await ReadNamesAsync(context.RequestServices, CancellationToken.None).ConfigureAwait(false);
+                completed.SetResult($"{tenancy.Current?.Code}:{string.Concat(names)}");
+            }
+            catch (InvalidOperationException error)
+            {
+                completed.SetException(error);
+            }
+        });
+        return tenancy.Required.Code;
+    }
+
     /// <summary>Names the user that work sees in this tenant, in another tenant, and without a tenant.</summary>
     [HttpGet("/actor/{other}")]
     public async Task<string> Actor(string other, CancellationToken cancellationToken)

@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace Larasharp.Framework.Foundation;
 
 /// <summary>
@@ -9,10 +11,30 @@ internal static class IsolationFlow
     /// <summary>The key in the items of a request that holds the scope of that request.</summary>
     internal static readonly object RequestItem = new();
     private static readonly AsyncLocal<string?> Scope = new();
+    private static readonly ConditionalWeakTable<Exception, string> Failures = new();
 
     internal static string? Current
     {
         get => Scope.Value;
         set => Scope.Value = value;
     }
+
+    /// <summary>Remembers the innermost scope that an error leaves, because it is often reported outside. Returns false to act as an exception filter.</summary>
+    internal static bool Remember(Exception error, string? scope)
+    {
+        if (scope is not null)
+            Failures.TryAdd(error, scope);
+        return false;
+    }
+
+    /// <summary>Gives the scope of an error to the error that replaces it.</summary>
+    internal static void CopyScope(Exception error, Exception replacement)
+    {
+        if (Failures.TryGetValue(error, out var scope))
+            Failures.TryAdd(replacement, scope);
+    }
+
+    /// <summary>Adds the scope of an error to the key that limits how often it is reported.</summary>
+    internal static string ReportKey(Exception error, string key) =>
+        (Failures.TryGetValue(error, out var scope) ? scope : Current) is { } found ? $"{found}|{key}" : key;
 }

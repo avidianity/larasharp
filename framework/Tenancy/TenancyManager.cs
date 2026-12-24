@@ -91,6 +91,10 @@ internal sealed class TenancyManager(IServiceScopeFactory scopes, IContextReposi
                 return action();
             }).ConfigureAwait(false);
         }
+        catch (Exception error) when (IsolationFlow.Remember(error, ScopeOf(tenant)))
+        {
+            throw;
+        }
         finally
         {
             SetAmbient(previous);

@@ -89,7 +89,7 @@ Any other exception becomes a 500, except client-aborted cancellations which rec
 
 Unknown routes, wrong methods, oversized bodies and wrong content types use the same shape.
 A 500 says `Server Error`; only the `Development` environment adds `exception`, `file`, `line` and `trace`.
-Every 5xx is logged with route and request ID, and identical errors are logged once per `ErrorReportWindow` (capped at 4096 tracked fingerprints per window).
+Every 5xx is logged with route and request ID, and identical errors of one tenant are logged once per `ErrorReportWindow` (capped at 4096 tracked fingerprints per window).
 401 and 403 responses increment the `http.server.denials` counter on the `Larasharp.Http` meter.
 
 ## Content negotiation and TOON

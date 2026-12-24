@@ -2,6 +2,7 @@ using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Http.Exceptions;
 using Larasharp.Framework.Tenancy.Contracts;
 using Larasharp.Framework.Tenancy.Routing;
+using Microsoft.AspNetCore.Http.Features;
 
 namespace Larasharp.Framework.Tenancy.Middleware;
 
@@ -62,7 +63,9 @@ internal sealed class TenancyMiddleware(RequestDelegate next, TenancyManager ten
     private Task RunInTenantAsync(HttpContext context, Tenant tenant) => tenancy.RunAsync(tenant, async services =>
     {
         var outer = context.RequestServices;
+        var response = context.Features.GetRequiredFeature<IHttpResponseFeature>();
         context.RequestServices = services;
+        context.Features.Set<IHttpResponseFeature>(new TenantResponse(response, tenancy));
         context.Items[IsolationFlow.RequestItem] = IsolationFlow.Current;
         try
         {
@@ -71,6 +74,7 @@ internal sealed class TenancyMiddleware(RequestDelegate next, TenancyManager ten
         finally
         {
             context.Items.Remove(IsolationFlow.RequestItem);
+            context.Features.Set(response);
             context.RequestServices = outer;
         }
     });

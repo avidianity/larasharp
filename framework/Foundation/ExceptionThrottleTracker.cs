@@ -14,7 +14,7 @@ internal sealed class ExceptionThrottleTracker(TimeProvider time)
         if (policy.Lottery is { } lottery)
             return lottery.Choose();
 
-        var key = policy.Key ?? exception.GetType().FullName ?? exception.GetType().Name;
+        var key = IsolationFlow.ReportKey(exception, policy.Key ?? exception.GetType().FullName ?? exception.GetType().Name);
         var now = time.GetUtcNow();
         if (buckets.TryGetValue(key, out var existing))
             return existing.TryAcquire(now, policy.Window, policy.MaxAttempts, NextSequence());

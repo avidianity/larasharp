@@ -55,6 +55,7 @@ Call `DontReportDuplicates()` to report each exception object instance at most o
 Register one or more throttle selectors with `Throttle(Func<Exception, ExceptionThrottle?>)`.
 Use `ExceptionThrottle.FromLottery(...)` or `ExceptionThrottle.Odds(chances, outOf)` for probabilistic sampling.
 Use `ExceptionThrottle.PerMinute(maxAttempts)`, `ExceptionThrottle.PerHour(maxAttempts)`, or `ExceptionThrottle.PerWindow(maxAttempts, window)` for fixed-window rate limits, and chain `.By(key)` to partition buckets.
+With the [tenancy](tenancy.md) package, every tenant has its own buckets.
 
 ## Log levels, context, and sinks
 

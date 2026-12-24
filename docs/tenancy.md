@@ -128,6 +128,9 @@ Work that you start in another tenant or without a tenant acts as a guest, and i
 Scopes that you open with `ILogger.BeginScope`, `CultureInfo.CurrentCulture` and OpenTelemetry's `Baggage.Current` follow the .NET flow into another tenant.
 Close or replace them yourself when they hold data of one tenant.
 
+The callbacks of `Response.OnStarting` and `Response.OnCompleted` run in the tenant that registered them.
+The services of the tenant have ended when `OnCompleted` runs, so resolve services from `HttpContext.RequestServices` inside the callback.
+
 `NpgsqlDataSource` is always the central database, so do not inject it for tenant data.
 
 The background refresh of `CacheStore.FlexibleAsync` runs inside the tenant that asked for the value.
@@ -284,6 +287,7 @@ A tenant without a hostname gets a `TenancyException` that names the command to 
 - Rate limits and idempotency keys.
 - The locks of unique jobs, `WithoutOverlapping`, job rate limits, schedules and `--isolated` commands.
 - The tenant code in log entries.
+- The limits for repeated error reports, so an error of one tenant never hides the same error of another.
 
 ## What all tenants share
 

@@ -24,7 +24,7 @@ internal sealed partial class HttpErrorReportSink(
     {
         if (Current.Value is { } active)
         {
-            reporter.Report(active.Context, active.Error, level, context, countStatus: false);
+            reporter.Report(active.Context, active.Error, level, context, countStatus: false, exception);
             return Task.CompletedTask;
         }
 
