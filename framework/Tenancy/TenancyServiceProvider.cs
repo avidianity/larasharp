@@ -1,0 +1,79 @@
+using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Console.Contracts;
+using Larasharp.Framework.Database.Contracts;
+using Larasharp.Framework.Foundation.Contracts;
+using Larasharp.Framework.Tenancy.Commands;
+using Larasharp.Framework.Tenancy.Contracts;
+using Larasharp.Framework.Tenancy.Databases;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+
+namespace Larasharp.Framework.Tenancy;
+
+/// <summary>Registers the current tenant, the tenant databases, the request and job handling, and the <c>tenant:*</c> commands.</summary>
+public sealed class TenancyServiceProvider(Action<TenancyOptions>? configure = null) : IServiceProviderModule, ICommandProvider
+{
+    /// <inheritdoc />
+    public IReadOnlyList<Type> Commands { get; } =
+    [
+        typeof(TenantInstallCommand),
+        typeof(TenantListCommand),
+        typeof(TenantCreateCommand),
+        typeof(TenantPauseCommand),
+        typeof(TenantResumeCommand),
+        typeof(TenantCloseCommand),
+        typeof(TenantHostnameCommand),
+        typeof(TenantMigrateCommand),
+        typeof(TenantMigrateStatusCommand),
+        typeof(TenantMigrateRollbackCommand),
+        typeof(TenantSeedCommand),
+        typeof(TenantRunCommand),
+    ];
+
+    /// <inheritdoc />
+    public void Register(IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton(provider =>
+        {
+            var options = TenancyOptionsLoader.Load(provider.GetService<ApplicationOptions>());
+            configure?.Invoke(options);
+            return options.Validated();
+        });
+        RegisterTenant(services);
+        RegisterDatabases(services);
+        foreach (var command in Commands)
+            services.AddScoped(command);
+    }
+
+    private static void RegisterTenant(IServiceCollection services)
+    {
+        services.AddSingleton<TenancyManager>();
+        services.AddSingleton<ITenancy>(static provider => provider.GetRequiredService<TenancyManager>());
+        services.Replace(ServiceDescriptor.Singleton<IIsolationScope>(static provider => provider.GetRequiredService<TenancyManager>()));
+        services.AddScoped<TenantScope>();
+        AddTenantToLogs(services);
+    }
+
+    private static void AddTenantToLogs(IServiceCollection services)
+    {
+        var bind = (Func<IServiceProvider, Func<Task>, Task>)services
+            .Last(static service => service.ServiceType == typeof(Func<IServiceProvider, Func<Task>, Task>)).ImplementationInstance!;
+        services.AddSingleton<Func<IServiceProvider, Func<Task>, Task>>((provider, action) =>
+            provider.GetRequiredService<TenancyManager>().AddToLogsAsync(() => bind(provider, action)));
+    }
+
+    private static void RegisterDatabases(IServiceCollection services)
+    {
+        services.AddSingleton<TenantConnections>();
+        services.AddSingleton<TenantDatabasePool>();
+        services.AddSingleton<TenantDatabases>();
+        services.AddSingleton<TenantCreator>();
+        services.AddSingleton<TenantHostnames>();
+        services.AddSingleton<TenantSeeders>();
+        services.AddSingleton<TenantStore>();
+        services.AddSingleton<ITenantStore>(static provider => provider.GetRequiredService<TenantStore>());
+        services.AddScoped<ICentralDatabase, CentralDatabase>();
+        services.Replace(ServiceDescriptor.Scoped<IDatabaseConnection, TenantDatabaseConnection>());
+    }
+}

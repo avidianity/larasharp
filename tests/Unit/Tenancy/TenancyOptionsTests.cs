@@ -1,0 +1,80 @@
+using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Support;
+using Larasharp.Framework.Tenancy;
+using Larasharp.Tests.Support.Core;
+using Xunit;
+
+namespace Larasharp.Tests.Unit.Tenancy;
+
+public sealed class TenancyOptionsTests
+{
+    [Fact]
+    public void DefaultsAreValid()
+    {
+        var options = TenancyOptionsLoader.Load(null).Validated();
+        Assert.Equal((10, 300d, 5d), (options.DatabaseMaxPoolSize, options.DatabaseIdleTimeout.TotalSeconds, options.CacheLifetime.TotalSeconds));
+        Assert.Null(options.Header);
+        Assert.Empty(options.NormalizedCentralHosts);
+    }
+
+    [Fact]
+    public void EveryVariableIsRead()
+    {
+        var options = Load(new()
+        {
+            ["TENANCY_DB_PREFIX"] = "customer_",
+            ["TENANCY_DB_MAX_POOL_SIZE"] = "4",
+            ["TENANCY_DB_IDLE_SECONDS"] = "60",
+            ["TENANCY_DB_HOST"] = " db.internal ",
+            ["TENANCY_DB_PORT"] = "6432",
+            ["TENANCY_DB_USERNAME"] = "tenants",
+            ["TENANCY_DB_PASSWORD"] = "hidden",
+            ["TENANCY_SQLITE_DIR"] = "storage/tenants",
+            ["TENANCY_HEADER"] = "X-Tenant",
+            ["TENANCY_CACHE_SECONDS"] = "0",
+            ["TENANCY_CACHE_MAX_ENTRIES"] = "50",
+            ["TENANCY_CENTRAL_HOSTS"] = "Admin.Example.com, localhost:5000",
+            ["TENANCY_PAUSE_RETRY_AFTER_SECONDS"] = "90",
+        }).Validated();
+
+        Assert.Equal(("customer_", 4, 60d), (options.DatabasePrefix, options.DatabaseMaxPoolSize, options.DatabaseIdleTimeout.TotalSeconds));
+        Assert.Equal(("db.internal", 6432, "tenants", "hidden"), (options.DatabaseHost, options.DatabasePort, options.DatabaseUsername, options.DatabasePassword!.Reveal()));
+        Assert.Equal(("storage/tenants", "X-Tenant", 50), (options.SqliteDirectory, options.Header, options.MaxCacheEntries));
+        Assert.Equal((0d, 90d), (options.CacheLifetime.TotalSeconds, options.PauseRetryAfter.TotalSeconds));
+        Assert.Equal(["admin.example.com", "localhost"], options.NormalizedCentralHosts.Order());
+    }
+
+    [Fact]
+    public void BrokenNumberNamesTheVariable() =>
+        Assert.Equal("TENANCY_DB_PORT", Assert.Throws<InvalidDataException>(() => Load(new() { ["TENANCY_DB_PORT"] = "many" })).Message);
+
+    [Fact]
+    public void InvalidSettingsNameTheVariable()
+    {
+        Check(options => options.DatabasePrefix = "Tenant-", "TENANCY_DB_PREFIX");
+        Check(options => options.DatabasePrefix = new string('a', 33), "TENANCY_DB_PREFIX");
+        Check(options => options.DatabaseMaxPoolSize = 0, "TENANCY_DB_MAX_POOL_SIZE");
+        Check(options => options.DatabaseIdleTimeout = TimeSpan.Zero, "TENANCY_DB_IDLE_SECONDS");
+        Check(options => options.DatabasePort = 0, "TENANCY_DB_PORT");
+        Check(options => options.SqliteDirectory = " ", "TENANCY_SQLITE_DIR");
+        Check(options => options.CacheLifetime = TimeSpan.FromSeconds(-1), "TENANCY_CACHE_SECONDS");
+        Check(options => options.MaxCacheEntries = 0, "TENANCY_CACHE_MAX_ENTRIES");
+        Check(options => options.PauseRetryAfter = TimeSpan.Zero, "TENANCY_PAUSE_RETRY_AFTER_SECONDS");
+        Check(options => options.Header = "X Tenant", "TENANCY_HEADER");
+        Check(options => options.CentralHosts = ["a b"], "TENANCY_CENTRAL_HOSTS");
+
+        static void Check(Action<TenancyOptions> change, string name)
+        {
+            var options = new TenancyOptions { DatabasePassword = new Secret("hidden") };
+            change(options);
+            Assert.Contains(name, Assert.Throws<InvalidOperationException>(options.Validated).Message, StringComparison.Ordinal);
+        }
+    }
+
+    private static TenancyOptions Load(Dictionary<string, string> values)
+    {
+        using var fixture = new Fixture();
+        File.AppendAllLines(fixture.PathName, values.Select(value => $"{value.Key}={value.Value}"));
+        return TenancyOptionsLoader.Load(ApplicationOptions.Load(fixture.PathName));
+    }
+}

@@ -117,6 +117,7 @@ public sealed class DatabaseRuleCheckerUnitTests
     {
         public bool DestructiveCommandsProhibited => false;
         public IDatabaseConnection Connection(string? name = null) => target;
+        public DatabaseConnection CreateConnection(DatabaseConnectionOptions options, string? directory = null) => throw new NotSupportedException();
         public void ProhibitDestructiveCommands(bool prohibit = true) { }
         public IDisposable Listen(Action<QueryExecuted> listener) => throw new NotSupportedException();
         public IDisposable WhenQueryingForLongerThan(TimeSpan threshold, Action<QueryExecuted> listener) => throw new NotSupportedException();

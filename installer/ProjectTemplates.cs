@@ -54,6 +54,7 @@ internal static class ProjectTemplates
             <Compile Include="../config/**/*.cs" Link="Config/%(RecursiveDir)%(Filename)%(Extension)" />
             <Compile Include="../routes/**/*.cs" Link="Routes/%(RecursiveDir)%(Filename)%(Extension)" />
             <Compile Include="../database/seeders/**/*.cs" Link="Database/Seeders/%(RecursiveDir)%(Filename)%(Extension)" />
+            <Compile Include="../database/tenant/seeders/**/*.cs" Link="Database/Tenant/Seeders/%(RecursiveDir)%(Filename)%(Extension)" />
             <InternalsVisibleTo Include="{name}.Tests" />
             <PackageReference Include="Larasharp.Framework" />
             <Content Include="../.env.example" Link=".env.example" CopyToPublishDirectory="PreserveNewest" />
@@ -61,6 +62,7 @@ internal static class ProjectTemplates
             <Content Include="../lang/en/*.*" Link="lang/en/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
             <Content Include="../database/migrations/**/*.sql" Link="database/migrations/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
             <Content Include="../database/queries/**/*.sql" Link="database/queries/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+            <Content Include="../database/tenant/**/*.sql" Link="database/tenant/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
           </ItemGroup>
         </Project>
         """;
@@ -85,6 +87,7 @@ internal static class ProjectTemplates
             <Content Include="../contract/*.json" Link="contract/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
             <Content Include="../database/migrations/**/*.sql" Link="database/migrations/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
             <Content Include="../database/queries/**/*.sql" Link="database/queries/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+            <Content Include="../database/tenant/**/*.sql" Link="database/tenant/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
           </ItemGroup>
         </Project>
         """;
@@ -224,6 +227,7 @@ internal static class ProjectTemplates
         database/*.sqlite-shm
         database/*.sqlite-journal
         database/*.migrate.lock
+        database/tenants/
         storage/app/*
         !storage/app/.gitignore
         storage/framework/*

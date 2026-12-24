@@ -1,0 +1,82 @@
+using Larasharp.Framework.Database;
+using Larasharp.Framework.Database.Contracts;
+using Larasharp.Framework.Tenancy.Contracts;
+using System.Data.Common;
+
+namespace Larasharp.Framework.Tenancy.Databases;
+
+/// <summary>Reads and changes the tenants and their hostnames in the central database.</summary>
+internal sealed class TenantStore(IDatabaseManager manager, TimeProvider time) : ITenantStore
+{
+    private EmbeddedSql Sql => TenantSql.On(manager.Connection());
+
+    public Task<Tenant?> FindAsync(Guid id, CancellationToken cancellationToken = default) =>
+        Sql.FirstAsync("find_tenant_by_id", ReadTenant, cancellationToken, ("id", id));
+
+    public Task<Tenant?> FindByCodeAsync(string code, CancellationToken cancellationToken = default) =>
+        Sql.FirstAsync("find_tenant_by_code", ReadTenant, cancellationToken, ("code", code));
+
+    public Task<Tenant?> FindByHostnameAsync(string hostname, CancellationToken cancellationToken = default) =>
+        TenantHostname.TryNormalize(hostname) is { } normalized
+            ? Sql.FirstAsync("find_tenant_by_hostname", ReadTenant, cancellationToken, ("hostname", normalized))
+            : Task.FromResult<Tenant?>(null);
+
+    public async Task<IReadOnlyList<Tenant>> ListAsync(CancellationToken cancellationToken = default) =>
+        await Sql.ListAsync("list_tenants", ReadTenant, cancellationToken).ConfigureAwait(false);
+
+    public async Task<IReadOnlyList<string>> HostnamesAsync(Tenant tenant, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(tenant);
+        return await Sql.ListAsync("list_hostnames", static reader => reader.GetString(0), cancellationToken, ("tenant_id", tenant.Id)).ConfigureAwait(false);
+    }
+
+    internal async Task<ILookup<Guid, string>> AllHostnamesAsync(CancellationToken cancellationToken) =>
+        (await Sql.ListAsync("list_all_hostnames", static reader => Tuple.Create(reader.Get<Guid>(0), reader.GetString(1)), cancellationToken).ConfigureAwait(false))
+        .ToLookup(static row => row.Item1, static row => row.Item2);
+
+    internal async Task<Tenant> CreateAsync(string code, string name, string timeZone, string databaseName, CancellationToken cancellationToken)
+    {
+        var now = time.GetUtcNow();
+        var tenant = new Tenant(Guid.CreateVersion7(now), Tenant.ValidateCode(code), name, timeZone, TenantStatus.Provisioning, TenantDatabaseName.Validate(databaseName));
+        await Sql.ExecuteAsync(
+            "insert_tenant",
+            cancellationToken,
+            ("id", tenant.Id),
+            ("code", tenant.Code),
+            ("name", tenant.Name),
+            ("time_zone", tenant.TimeZone),
+            ("status", Tenant.StatusToString(tenant.Status)),
+            ("database_name", tenant.DatabaseName),
+            ("now", now)).ConfigureAwait(false);
+        return tenant;
+    }
+
+    /// <summary>Changes the status only when the tenant still has the expected one, and returns whether it changed.</summary>
+    internal async Task<bool> ChangeStatusAsync(Tenant tenant, TenantStatus status, CancellationToken cancellationToken) =>
+        await Sql.ExecuteAsync(
+            "update_tenant_status",
+            cancellationToken,
+            ("id", tenant.Id),
+            ("expected", Tenant.StatusToString(tenant.Status)),
+            ("status", Tenant.StatusToString(status)),
+            ("now", time.GetUtcNow())).ConfigureAwait(false) > 0;
+
+    /// <summary>Gives a hostname to a tenant and returns the tenant that has it now, which can be another one.</summary>
+    internal async Task<Tenant?> AddHostnameAsync(Tenant tenant, string hostname, CancellationToken cancellationToken)
+    {
+        await Sql.ExecuteAsync(
+            "insert_hostname", cancellationToken, ("hostname", hostname), ("tenant_id", tenant.Id), ("now", time.GetUtcNow())).ConfigureAwait(false);
+        return await FindByHostnameAsync(hostname, cancellationToken).ConfigureAwait(false);
+    }
+
+    internal async Task<bool> RemoveHostnameAsync(Tenant tenant, string hostname, CancellationToken cancellationToken) =>
+        await Sql.ExecuteAsync("delete_hostname", cancellationToken, ("tenant_id", tenant.Id), ("hostname", hostname)).ConfigureAwait(false) > 0;
+
+    private static Tenant ReadTenant(DbDataReader reader) => new(
+        reader.Get<Guid>(0),
+        reader.GetString(1),
+        reader.GetString(2),
+        reader.GetString(3),
+        Tenant.ParseStatus(reader.GetString(4)),
+        reader.GetString(5));
+}

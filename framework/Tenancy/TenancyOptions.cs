@@ -1,0 +1,91 @@
+using Larasharp.Framework.Support;
+using Larasharp.Framework.Tenancy.Databases;
+
+namespace Larasharp.Framework.Tenancy;
+
+/// <summary>Settings of the tenancy package. The provider fills them from the <c>TENANCY_*</c> variables first.</summary>
+public sealed class TenancyOptions
+{
+    /// <summary>Gets or sets the text before the tenant code in the name of a new tenant database.</summary>
+    public string DatabasePrefix { get; set; } = "tenant_";
+
+    /// <summary>Gets or sets the most connections that one server opens to one PostgreSQL tenant database.</summary>
+    public int DatabaseMaxPoolSize { get; set; } = 10;
+
+    /// <summary>Gets or sets how long the connection pool of an unused tenant stays open.</summary>
+    public TimeSpan DatabaseIdleTimeout { get; set; } = TimeSpan.FromSeconds(300);
+
+    /// <summary>Gets or sets the PostgreSQL host of tenant databases. The central host is the default.</summary>
+    public string? DatabaseHost { get; set; }
+
+    /// <summary>Gets or sets the PostgreSQL port of tenant databases. The central port is the default.</summary>
+    public int? DatabasePort { get; set; }
+
+    /// <summary>Gets or sets the PostgreSQL user of tenant databases. The central user is the default.</summary>
+    public string? DatabaseUsername { get; set; }
+
+    /// <summary>Gets or sets the PostgreSQL password of tenant databases. The central password is the default.</summary>
+    public Secret? DatabasePassword { get; set; }
+
+    /// <summary>Gets or sets the folder of the SQLite tenant files, relative to the project.</summary>
+    public string SqliteDirectory { get; set; } = Path.Combine("database", "tenants");
+
+    /// <summary>Gets or sets the request header that holds a tenant code. Only a trusted proxy may set it. Off by default.</summary>
+    public string? Header { get; set; }
+
+    /// <summary>Gets or sets how long one server remembers a tenant lookup, also for unknown hostnames.</summary>
+    public TimeSpan CacheLifetime { get; set; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>Gets or sets the most lookups that one server remembers.</summary>
+    public int MaxCacheEntries { get; set; } = 10_000;
+
+    /// <summary>Gets or sets the hostnames that serve central routes.</summary>
+    public IReadOnlyList<string> CentralHosts { get; set; } = [];
+
+    /// <summary>Gets or sets the <c>Retry-After</c> value of responses for a paused tenant.</summary>
+    public TimeSpan PauseRetryAfter { get; set; } = TimeSpan.FromSeconds(30);
+
+    internal IReadOnlySet<string> NormalizedCentralHosts { get; private set; } = new HashSet<string>(StringComparer.Ordinal);
+
+    internal TenancyOptions Validated()
+    {
+        ValidateDatabase();
+        ValidateHttp();
+        NormalizedCentralHosts = BuildCentralHosts();
+        return this;
+    }
+
+    private void ValidateDatabase()
+    {
+        TenantDatabaseName.ValidatePrefix(DatabasePrefix);
+        Require(DatabaseMaxPoolSize >= 1, "TENANCY_DB_MAX_POOL_SIZE must be at least 1.");
+        Require(DatabaseIdleTimeout > TimeSpan.Zero, "TENANCY_DB_IDLE_SECONDS must be positive.");
+        Require(DatabasePort is null or (>= 1 and <= 65535), "TENANCY_DB_PORT must be between 1 and 65535.");
+        Require(!string.IsNullOrWhiteSpace(SqliteDirectory), "TENANCY_SQLITE_DIR must not be empty.");
+    }
+
+    private void ValidateHttp()
+    {
+        Require(CacheLifetime >= TimeSpan.Zero, "TENANCY_CACHE_SECONDS must not be negative.");
+        Require(MaxCacheEntries >= 1, "TENANCY_CACHE_MAX_ENTRIES must be at least 1.");
+        Require(PauseRetryAfter > TimeSpan.Zero, "TENANCY_PAUSE_RETRY_AFTER_SECONDS must be positive.");
+        Require(Header is null || IsValidHeaderName(Header), "TENANCY_HEADER must be a header name of letters, digits, dashes, and underscores.");
+    }
+
+    private HashSet<string> BuildCentralHosts()
+    {
+        var hosts = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var host in CentralHosts)
+            hosts.Add(TenantHostname.TryNormalize(host) ?? throw new InvalidOperationException($"TENANCY_CENTRAL_HOSTS contains '{host}', which is not a hostname."));
+        return hosts;
+    }
+
+    private static bool IsValidHeaderName(string header) =>
+        header.Length > 0 && header.All(static character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_');
+
+    private static void Require(bool condition, string message)
+    {
+        if (!condition)
+            throw new InvalidOperationException(message);
+    }
+}
