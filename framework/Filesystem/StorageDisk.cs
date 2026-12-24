@@ -14,6 +14,7 @@ public sealed class StorageDisk
     private readonly byte[] signingKey;
     private readonly Func<DateTimeOffset> clock;
     private readonly string? pathPrefix;
+    private readonly IsolationGuard? guard;
 
     public StorageDisk(IFilesystemDriver backend, Uri origin, ReadOnlySpan<byte> signingKey, Func<DateTimeOffset> clock)
         : this(backend, origin, signingKey, clock, pathPrefix: null)
@@ -26,6 +27,17 @@ public sealed class StorageDisk
         ReadOnlySpan<byte> signingKey,
         Func<DateTimeOffset> clock,
         string? pathPrefix)
+        : this(backend, origin, signingKey, clock, pathPrefix, guard: null)
+    {
+    }
+
+    internal StorageDisk(
+        IFilesystemDriver backend,
+        Uri origin,
+        ReadOnlySpan<byte> signingKey,
+        Func<DateTimeOffset> clock,
+        string? pathPrefix,
+        IsolationGuard? guard)
     {
         ArgumentNullException.ThrowIfNull(backend);
         ArgumentNullException.ThrowIfNull(origin);
@@ -47,6 +59,7 @@ public sealed class StorageDisk
         this.signingKey = signingKey.ToArray();
         this.clock = clock;
         this.pathPrefix = pathPrefix;
+        this.guard = guard;
     }
 
     public static string GeneratePath(string directory) => Validate(Validate(directory) + "/" + Guid.NewGuid().ToString("N"));
@@ -129,7 +142,8 @@ public sealed class StorageDisk
         });
     }
 
-    public Uri Url(string path) => new(origin, Validate(path));
+    /// <summary>Returns the address of a file. It contains the whole path of the backend, so a CDN or a public bucket can serve it.</summary>
+    public Uri Url(string path) => new(origin, ResolvePath(path));
 
     public Uri TemporaryUrl(string path, TimeSpan ttl)
     {
@@ -149,16 +163,17 @@ public sealed class StorageDisk
     public Task<Stream?> OpenUrlAsync(Uri url, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(url);
+        guard?.EnsureCurrent();
         if (!url.IsAbsoluteUri || !url.AbsoluteUri.StartsWith(origin.AbsoluteUri, StringComparison.Ordinal) ||
             url.Fragment.Length != 0 || (url.Query.Length != 0 && !ValidSignature(url)))
         {
             return Task.FromResult<Stream?>(null);
         }
 
-        var path = url.AbsolutePath[origin.AbsolutePath.Length..];
-        return !IsValidPath(path) || Resolve(path).Length > MaxPathLength
-            ? Task.FromResult<Stream?>(null)
-            : ReadAsync(path, url.Query.Length == 0, cancellationToken);
+        var resolved = url.AbsolutePath[origin.AbsolutePath.Length..];
+        return Unresolve(resolved) is { } path && IsValidPath(path) && resolved.Length <= MaxPathLength
+            ? ReadAsync(path, url.Query.Length == 0, cancellationToken)
+            : Task.FromResult<Stream?>(null);
     }
 
     private Task<Stream?> ReadAsync(string path, bool publicOnly, CancellationToken token)
@@ -183,13 +198,20 @@ public sealed class StorageDisk
 
     private string ResolvePath(string path)
     {
-        var resolved = Resolve(Validate(path));
+        guard?.EnsureCurrent();
+        var clean = Validate(path);
+        var resolved = pathPrefix is null ? clean : $"{pathPrefix}/{clean}";
         return resolved.Length <= MaxPathLength
             ? resolved
             : throw new ArgumentException("Invalid storage path.", nameof(path));
     }
 
-    private string Resolve(string path) => pathPrefix is null ? path : $"{pathPrefix}/{path}";
+    private string? Unresolve(string resolved)
+    {
+        if (pathPrefix is null)
+            return resolved;
+        return resolved.StartsWith(pathPrefix + "/", StringComparison.Ordinal) ? resolved[(pathPrefix.Length + 1)..] : null;
+    }
 
     private bool ValidSignature(Uri url)
     {

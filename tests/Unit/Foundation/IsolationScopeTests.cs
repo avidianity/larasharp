@@ -112,9 +112,9 @@ public sealed class IsolationScopeTests
         await diskA.PutAsync("docs/a.txt", StreamOf("alpha"), Visibility.Private, ct);
         Assert.StartsWith("~iso/", backend.LastPutPath, StringComparison.Ordinal);
         Assert.EndsWith("/docs/a.txt", backend.LastPutPath, StringComparison.Ordinal);
-        Assert.DoesNotContain("~iso/", diskA.Url("docs/a.txt").AbsoluteUri, StringComparison.Ordinal);
+        Assert.EndsWith("/" + backend.LastPutPath, diskA.Url("docs/a.txt").AbsoluteUri, StringComparison.Ordinal);
         var signedA = diskA.TemporaryUrl("docs/a.txt", TimeSpan.FromMinutes(5));
-        Assert.DoesNotContain("~iso/", signedA.AbsoluteUri, StringComparison.Ordinal);
+        Assert.EndsWith("/" + backend.LastPutPath, signedA.AbsolutePath, StringComparison.Ordinal);
         var directA = diskA.DirectTemporaryUrl("docs/a.txt", TimeSpan.FromMinutes(5));
         Assert.Contains(backend.LastPutPath!, directA.AbsoluteUri, StringComparison.Ordinal);
 
@@ -123,7 +123,13 @@ public sealed class IsolationScopeTests
         Assert.False(await diskB.ExistsAsync("docs/a.txt", ct));
         await diskB.PutAsync("docs/a.txt", StreamOf("beta"), Visibility.Private, ct);
         Assert.Null(await diskB.OpenUrlAsync(signedA, ct));
+        await diskB.PutAsync("docs/open.txt", StreamOf("open"), Visibility.Public, ct);
+        var open = diskB.Url("docs/open.txt");
+        var streamB = await diskB.OpenUrlAsync(open, ct);
+        Assert.NotNull(streamB);
+        await streamB.DisposeAsync();
 
+        scope.Current = "tenant-a";
         var streamA = await diskA.OpenUrlAsync(signedA, ct);
         Assert.NotNull(streamA);
         await using (streamA.ConfigureAwait(false))
@@ -132,13 +138,16 @@ public sealed class IsolationScopeTests
             Assert.Equal("alpha", await reader.ReadToEndAsync(ct));
         }
 
+        scope.Current = "tenant-b";
         var longest = new string('a', 1024);
         await Assert.ThrowsAsync<ArgumentException>(() => diskB.ExistsAsync(longest, ct));
-        Assert.Null(await diskB.OpenUrlAsync(diskB.TemporaryUrl(longest, TimeSpan.FromMinutes(5)), ct));
+        Assert.Throws<ArgumentException>(() => diskB.Url(longest));
+        Assert.Null(await diskB.OpenUrlAsync(new Uri(options.FileOrigin, "docs/a.txt"), ct));
         await Assert.ThrowsAsync<ArgumentException>(() => diskB.GetAsync("../docs/a.txt", ct));
+        await Assert.ThrowsAsync<ArgumentException>(() => diskB.GetAsync("docs/../a.txt", ct));
         scope.Current = null;
         await Assert.ThrowsAsync<ArgumentException>(() => manager.Disk().GetAsync(backend.LastPutPath!, ct));
-        await Assert.ThrowsAsync<ArgumentException>(() => diskB.GetAsync("docs/../a.txt", ct));
+        Assert.Null(await manager.Disk().OpenUrlAsync(open, ct));
     }
 
     private static ApplicationOptions TestOptions() =>

@@ -11,6 +11,8 @@ public sealed class CacheStore
     internal const string DataScopePrefix = "data:";
     internal const string LocksScopePrefix = "locks:";
     internal const string RememberLocksScopePrefix = "locks::remember:";
+    /// <summary>The one verb that every scope may use, because only the holder of a lock knows its owner token.</summary>
+    private const string ReleaseVerb = "release";
     private readonly ICacheDriver backend;
     private readonly string scope;
     private readonly Func<DateTimeOffset> clock;
@@ -227,7 +229,7 @@ public sealed class CacheStore
     public Task<bool> ReleaseAsync(string key, string owner) => ReleaseAsync(key, owner, LocksScopePrefix);
 
     internal async Task<bool> ReleaseAsync(string key, string owner, string scopePrefix) =>
-        await RunAsync("release", key, owner, scopePrefix: scopePrefix).ConfigureAwait(false) != null;
+        await RunAsync(ReleaseVerb, key, owner, scopePrefix: scopePrefix).ConfigureAwait(false) != null;
 
     public Task ClearAsync() => RunAsync("clear", "*");
 
@@ -256,6 +258,8 @@ public sealed class CacheStore
         ArgumentNullException.ThrowIfNull(value);
         if (ttl is { } duration)
             ArgumentOutOfRangeException.ThrowIfLessThan(duration, TimeSpan.FromMilliseconds(1), nameof(ttl));
+        if (verb != ReleaseVerb)
+            services?.Guard.EnsureCurrent();
         await DriverLifecycle.InitializeAsync(backend, CancellationToken.None).ConfigureAwait(false);
         var now = clock();
         var start = now.ToUnixTimeMilliseconds();
