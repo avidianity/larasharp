@@ -6,6 +6,7 @@ using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Filesystem;
 using Larasharp.Framework.Http.Idempotency;
 using Larasharp.Framework.Http.RateLimiting;
+using Larasharp.Framework.Queue;
 using Larasharp.Framework.Tenancy.Contracts;
 using Larasharp.Framework.Tenancy.Routing;
 using Microsoft.AspNetCore.Mvc;
@@ -45,6 +46,10 @@ internal sealed class TenantItemsController(ITenancy tenancy, IServiceProvider s
             .ExecuteAsync($"insert into items (id, name) values ({id}, {name})", cancellationToken).ConfigureAwait(false);
         return tenancy.Required.Code;
     }
+
+    [HttpPost("/jobs/{name}")]
+    public Task QueueItem(string name, CancellationToken cancellationToken) =>
+        services.GetRequiredService<QueueManager>().DispatchAsync(new AddItemJob { Name = name }, cancellationToken);
 
     [HttpGet("/cookie")]
     public string QueueCookie()

@@ -40,8 +40,11 @@ internal sealed class TenantQueue : IServiceProviderModule
                     },
                     queue).ConfigureAwait(false);
             },
-            $"QUEUE_CONNECTION={connection}\nAPP_NAME=t{Guid.NewGuid():N}\nMAIL_MAILER=log"
-            + (connection == "redis" ? "\nREDIS_CONNECTION=" + Environment.GetEnvironmentVariable("DRIVER_REDIS") : null));
+            EnvironmentOf(connection));
+
+    internal static string EnvironmentOf(string connection) =>
+        $"QUEUE_CONNECTION={connection}\nAPP_NAME=t{Guid.NewGuid():N}\nMAIL_MAILER=log"
+        + (connection == "redis" ? "\nREDIS_CONNECTION=" + Environment.GetEnvironmentVariable("DRIVER_REDIS") : null);
 
     public void Register(IServiceCollection services)
     {

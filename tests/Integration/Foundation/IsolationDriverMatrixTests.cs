@@ -173,11 +173,6 @@ public sealed class IsolationDriverMatrixTests
         _ => null,
     };
 
-    private sealed class SwitchedScope : IIsolationScope
-    {
-        public string? Current { get; set; }
-    }
-
     internal sealed class UniqueReportJob : Job
     {
         protected internal override string UniqueId => "42";

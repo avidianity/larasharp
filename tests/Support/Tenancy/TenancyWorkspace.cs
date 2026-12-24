@@ -3,6 +3,7 @@ using Larasharp.Framework.Bootstrap;
 using Larasharp.Framework.Console;
 using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
+using Larasharp.Framework.Queue;
 using Larasharp.Framework.Tenancy;
 using Larasharp.Framework.Tenancy.Contracts;
 using Larasharp.Tests.Support.Core;
@@ -155,7 +156,10 @@ internal sealed class TenancyWorkspace : IAsyncDisposable
 
     private sealed class TestTypes : IServiceProviderModule
     {
-        public void Register(IServiceCollection services) =>
+        public void Register(IServiceCollection services)
+        {
             services.AddSingleton(new ApplicationAssembly(typeof(TenancyWorkspace).Assembly));
+            ((JobRegistry)services.Last(static service => service.ServiceType == typeof(JobRegistry)).ImplementationInstance!).Add(typeof(AddItemJob));
+        }
     }
 }
