@@ -76,6 +76,7 @@ Plan the connection limit of the PostgreSQL server for the number of servers and
 - `database/tenant/migrations/<driver>` holds the migrations that run in every tenant database.
 - `database/tenant/queries/<driver>` holds the SQL files that `ExecuteFileAsync` and `QueryFileAsync` find inside a tenant.
 - `database/tenant/seeders` holds the classes that implement `ITenantSeeder`.
+  `tenant:create --seed` and `tenant:db:seed` run the class named `DatabaseSeeder`, so call your other seeders from it.
 - `database/tenants` holds the SQLite tenant files.
   Keep it out of version control.
 
@@ -155,7 +156,7 @@ Work that starts from a timer or a hosted service has no tenant.
 Call `ITenancy.RunAsync` in both cases.
 
 A tenant that moves to another database uses it from the next service scope of a server, after at most `TENANCY_CACHE_SECONDS`.
-A lost SQLite tenant file makes every request of that tenant fail until you restore it.
+A lost tenant database makes every request of that tenant fail with an error that names the tenant and the database, until you restore it.
 `tenant:migrate` and `tenant:db:seed` refuse a database that is lost or that belongs to another tenant, and never create an empty one in its place.
 
 ## Requests
@@ -238,7 +239,9 @@ Loop over `ITenantStore.ListAsync` and call `RunAsync`, or dispatch one job insi
 - `tenant:migrate [--tenant=] [--pretend] [--no-history-check] [--force]` migrates one tenant, or every active and paused tenant.
 - `tenant:migrate:status [--tenant=]` shows the state of the migrations.
 - `tenant:migrate:rollback [--tenant=] [--step=] [--pretend] [--force]` reverts migrations.
-- `tenant:db:seed [--tenant=] [--class=] [--force]` runs the tenant seeders.
+- `tenant:db:seed [--tenant=] [--class=] [--force]` runs one tenant seeder.
+  Without `--class` it runs the seeder named `DatabaseSeeder`, or else `database/tenant/queries/<driver>/seed.sql`.
+  `--class=OrderSeeder` runs another one.
 - `tenant:run {code} {command*}` runs another command inside a tenant.
   Put `--` before a command that has options: `tenant:run acme -- make:report --month=5`.
 

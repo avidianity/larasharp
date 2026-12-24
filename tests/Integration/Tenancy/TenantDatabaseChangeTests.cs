@@ -1,5 +1,6 @@
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
+using Larasharp.Framework.Tenancy.Exceptions;
 using Larasharp.Tests.Support.Tenancy;
 using Npgsql;
 using System.Data.Common;
@@ -129,8 +130,8 @@ public sealed class TenantDatabaseChangeTests
             foreach (var part in FileParts)
                 File.Delete(file + part);
 
-            await Assert.ThrowsAsync<FileNotFoundException>(() => NamesAsync(services, "aa")).ConfigureAwait(false);
-            await Assert.ThrowsAsync<FileNotFoundException>(() => AddAsync(services, "aa", "lost")).ConfigureAwait(false);
+            await Assert.ThrowsAsync<TenancyException>(() => NamesAsync(services, "aa")).ConfigureAwait(false);
+            await Assert.ThrowsAsync<TenancyException>(() => AddAsync(services, "aa", "lost")).ConfigureAwait(false);
             Assert.Equal(["of bb"], await NamesAsync(services, "bb").ConfigureAwait(false));
             foreach (var command in DatabaseCommands)
             {

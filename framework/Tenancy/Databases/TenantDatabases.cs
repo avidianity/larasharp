@@ -75,17 +75,7 @@ internal sealed class TenantDatabases(
     /// <summary>Refuses a lost or foreign database, because a migration would create an empty one in its place.</summary>
     private static async Task EnsureOwnedAsync(DatabaseConnection connection, Tenant tenant, CancellationToken cancellationToken)
     {
-        DatabaseOwner? owner;
-        try
-        {
-            owner = await ReadOwnerAsync(TenantSql.On(connection), cancellationToken).ConfigureAwait(false);
-        }
-        catch (FileNotFoundException error)
-        {
-            throw MigrationFailure.MarkSafe(new InvalidOperationException(
-                $"Database '{tenant.DatabaseName}' of tenant '{tenant.Code}' does not exist. Restore it from a backup.", error));
-        }
-
+        var owner = await LostDatabase.NameAsync(ReadOwnerAsync(TenantSql.On(connection), cancellationToken), tenant).ConfigureAwait(false);
         if (owner?.TenantId != tenant.Id)
             throw Foreign(tenant);
     }

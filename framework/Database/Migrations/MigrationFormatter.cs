@@ -13,12 +13,15 @@ internal static class MigrationFormatter
         {
             return seeders.TryGetValue(options.SeederClass, out var seeder)
                 ? ($"Seeded: {options.SeederClass}", seeder)
-                : throw MigrationFailure.MarkSafe(new KeyNotFoundException($"Seeder '{options.SeederClass}' is not registered."));
+                : throw MigrationFailure.MarkSafe(new KeyNotFoundException($"Seeder '{options.SeederClass}' is not registered.{FormatChoices(seeders)}"));
         }
         return seeders.TryGetValue("DatabaseSeeder", out var defaultSeeder)
             ? ("Seeded: DatabaseSeeder", defaultSeeder)
             : ("Seeded", null);
     }
+
+    internal static string FormatChoices(IReadOnlyDictionary<string, ISeeder> seeders) =>
+        seeders.Count == 0 ? "" : $" Choose a seeder with --class: {string.Join(", ", seeders.Keys.Order(StringComparer.Ordinal))}.";
 
     internal static void EnsureHasDown(MigrationFile[] targets)
     {

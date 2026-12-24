@@ -200,7 +200,8 @@ Call `MigrationRunner` directly or run CLI commands:
 - `migrate:refresh [--pretend] [--force] [--seed] [--class=SeederName]` resets, re-runs all migrations, and optionally seeds.
 - `migrate:fresh [--pretend] [--force] [--seed] [--class=SeederName]` wipes schemas, re-runs all migrations, and optionally seeds.
 - `db:wipe [--force]` drops application schemas.
-- `db:seed [--class=SeederName] [--force]` runs a discovered `ISeeder` or `database/queries/<driver>/seed.sql`.
+- `db:seed [--class=SeederName] [--force]` runs the `ISeeder` named `DatabaseSeeder`, or else `database/queries/<driver>/seed.sql`.
+  `--class` runs another seeder, and the error for a missing seeder names the ones that exist.
 
 Before any destructive work, `migrate:fresh` and `migrate:refresh` validate the migration layout, check driver directives (such as rejecting `-- +migrate WithoutForeignKeys` on PostgreSQL), and verify the requested seeder or `seed.sql` file.
 When all migrations are transactional, `migrate:fresh` and `migrate:refresh` execute the wipe or rollback, the migrations, and any requested seed inside a single outer transaction, so a rejected statement rolls everything back without losing data.

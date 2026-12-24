@@ -39,13 +39,26 @@ internal static class MigrationPreflight
             return null;
         if (MigrationFormatter.ResolveSeeder(seeders, options).Seeder is not null)
             return null;
-        var sql = SqlFileCatalog.Read(queriesFolder, connection.Driver.Name, "seed");
+        var sql = ReadSeed(connection, queriesFolder, seeders);
         if (!SqlDialectDirectory.HasExecutableSql(sql, dialect.SupportsNestedBlockComments))
         {
             throw MigrationFailure.MarkSafe(new InvalidOperationException(
                 "SQL seed file 'seed.sql' is empty or contains only comments."));
         }
         return sql;
+    }
+
+    private static string ReadSeed(IDatabaseConnection connection, string queriesFolder, IReadOnlyDictionary<string, ISeeder> seeders)
+    {
+        try
+        {
+            return SqlFileCatalog.Read(queriesFolder, connection.Driver.Name, "seed");
+        }
+        catch (FileNotFoundException error)
+        {
+            throw MigrationFailure.MarkSafe(new FileNotFoundException(
+                $"There is no seeder 'DatabaseSeeder' and no SQL file 'seed.sql'.{MigrationFormatter.FormatChoices(seeders)}", error.FileName, error));
+        }
     }
 
     private static void ValidateFreshNotEmpty(string migrationsFolder, MigrationFile[] files)
