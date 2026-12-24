@@ -14,7 +14,7 @@ internal sealed class UlidBindingController : Larasharp.Framework.Http.Controlle
 
     [HttpGet("/ulids/typed/{id}")]
     public OkObjectResult GetTypedUlid(UlidId<OrderTag> id) =>
-        Ok(new { id = id.ToString() });
+        Ok(new { id });
 
     [HttpGet("/guids/{id}")]
     public OkObjectResult GetGuid(Guid id, [FromQuery] Guid? after) =>

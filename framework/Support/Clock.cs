@@ -5,6 +5,7 @@ namespace Larasharp.Framework.Support;
 public sealed class Clock : TimeProvider
 {
     private readonly Lock gate = new();
+    private readonly UlidGenerator ulidGenerator = new();
     private readonly HashSet<FrozenClockTimer> timers = [];
     private readonly HashSet<FrozenClockTimer> active = [];
     private DateTimeOffset? frozen;
@@ -184,7 +185,7 @@ public sealed class Clock : TimeProvider
         DateTimeOffset? instant;
         lock (gate)
             instant = frozen;
-        return instant is { } value ? Ulid.New(value) : Ulid.New();
+        return instant is { } value ? ulidGenerator.New(value) : Ulid.New();
     }
 
     public UlidId<T> NewUlidId<T>() => new(NewUlid());

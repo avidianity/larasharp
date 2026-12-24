@@ -106,9 +106,12 @@ public sealed class UlidCursorTests
             new UlidValidatedInput(Ulid.Empty, Ulid.New(), PatchFields.Set(Ulid.Empty), "not-a-ulid"),
             TestContext.Current.CancellationToken).ConfigureAwait(true);
         Assert.False(invalidResult.IsValid);
-        var fields = invalidResult.Errors.Select(static e => Str.Snake(e.PropertyName)).ToHashSet(StringComparer.Ordinal);
+        var fields = invalidResult.Errors
+            .Select(static e => Str.Snake(e.PropertyName.Replace(".Value", "", StringComparison.Ordinal)))
+            .ToHashSet(StringComparer.Ordinal);
         Assert.Contains("id", fields);
         Assert.Contains("allowed_id", fields);
+        Assert.Contains("patch_id", fields);
         Assert.Contains("ulid_text", fields);
     }
 }

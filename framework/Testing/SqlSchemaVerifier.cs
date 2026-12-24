@@ -195,7 +195,7 @@ public static class SqlSchemaVerifier
 
     private static bool CanReadPostgres(InspectedColumn column, Type actual, Type expected)
     {
-        if (actual == typeof(string) && expected == typeof(Ulid))
+        if (IsPostgresUlidColumn(actual, expected))
             return true;
         var name = column.DataTypeName ?? "";
         if (IsPair(actual, expected, typeof(DateTime), typeof(DateTimeOffset)))
@@ -206,6 +206,10 @@ public static class SqlSchemaVerifier
         return IsPair(actual, expected, typeof(TimeSpan), typeof(TimeOnly))
             && name.StartsWith("time", StringComparison.OrdinalIgnoreCase);
     }
+
+    private static bool IsPostgresUlidColumn(Type actual, Type expected) =>
+        (actual == typeof(string) && expected == typeof(Ulid))
+        || (actual == typeof(string[]) && (expected == typeof(Ulid[]) || expected == typeof(Ulid?[])));
 
     private static readonly FrozenSet<Type> SqliteIntegerTypes =
         new[] { typeof(int), typeof(short), typeof(byte), typeof(sbyte), typeof(uint), typeof(ushort), typeof(bool) }.ToFrozenSet();

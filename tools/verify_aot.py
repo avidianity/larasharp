@@ -91,6 +91,8 @@ def render_csproj(repo_root=ROOT, modules=CORE_MODULES, native_aot=False):
 
 def render_program():
     return """using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Larasharp.Framework.Authentication;
 using Larasharp.Framework.Cache;
 using Larasharp.Framework.Cache.Drivers;
@@ -112,6 +114,9 @@ static void Assert(bool ok, string msg) { if (!ok) throw new InvalidOperationExc
 
 var clock = new Clock();
 clock.Freeze(new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero));
+var tU = clock.NewUlidId<AotTag>(); var tE = clock.NewId<AotTag>(); var tL = new LegacyId<AotTag>(7);
+Assert(JsonSerializer.Deserialize(JsonSerializer.Serialize(tU, AotJson.Default.UlidIdAotTag), AotJson.Default.UlidIdAotTag) == tU && JsonSerializer.Serialize(new UlidId<AotTag>(Ulid.MaxValue), AotJson.Default.UlidIdAotTag) == '"' + Ulid.MaxValue.ToString() + '"', "AOT UlidId failed");
+Assert(JsonSerializer.Deserialize(JsonSerializer.Serialize(tE, AotJson.Default.EntityIdAotTag), AotJson.Default.EntityIdAotTag) == tE && JsonSerializer.Deserialize(JsonSerializer.Serialize(tL, AotJson.Default.LegacyIdAotTag), AotJson.Default.LegacyIdAotTag) == tL, "AOT TypedId failed");
 Assert(Str.Limit("hello world", 5) == "hello...", "Str.Limit failed");
 Assert(Str.Mask("secret@example.com", '*', 2, 4) == "se****@example.com", "Str.Mask failed");
 Assert(await new Timebox(clock).CallAsync((_, _) => Task.FromResult(42), TimeSpan.Zero) == 42, "Timebox failed");
@@ -180,6 +185,9 @@ await using (var sqliteDb = new DatabaseConnection("aot", sqliteDriver, sqliteDr
     Assert(await sqliteDb.ScalarAsync<DayOfWeek>($"SELECT kind FROM aot_items WHERE id = {id}") == DayOfWeek.Monday, "SQLite Enum failed");
 }
 Console.WriteLine("AOT_SMOKE_OK");
+readonly struct AotTag;
+[JsonSerializable(typeof(UlidId<AotTag>)), JsonSerializable(typeof(EntityId<AotTag>)), JsonSerializable(typeof(LegacyId<AotTag>))]
+sealed partial class AotJson : JsonSerializerContext;
 """
 
 

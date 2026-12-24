@@ -38,7 +38,10 @@ public readonly struct Ulid :
     /// <summary>The maximum possible ULID value (<c>7zzzzzzzzzzzzzzzzzzzzzzzzz</c>).</summary>
     public static Ulid MaxValue => new(ulong.MaxValue, ulong.MaxValue);
 
-    /// <summary>The UTC millisecond timestamp encoded in the high 48 bits.</summary>
+    /// <summary>
+    /// The UTC millisecond timestamp encoded in the high 48 bits.
+    /// Throws <see cref="ArgumentOutOfRangeException"/> when the encoded 48-bit millisecond timestamp exceeds <see cref="DateTimeOffset.MaxValue"/> (year 9999).
+    /// </summary>
     public DateTimeOffset Timestamp => DateTimeOffset.FromUnixTimeMilliseconds((long)(high >> 16));
 
     /// <summary>

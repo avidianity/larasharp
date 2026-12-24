@@ -48,6 +48,7 @@ internal static class RuleCompiler
         var hasUnconditionalSometimes = HasUnconditional(entries, "sometimes");
         var hasUnconditionalRequired = HasUnconditional(entries, "required");
         var treatAsNumeric = treatAsNumericOverride || HasUnconditionalNumeric(entries);
+        var hasUnconditionalUlid = HasUnconditional(entries, "ulid");
         var customName = RuleMessageFormatter.ResolveAttribute(attributes, fieldKey, prefixedFieldKey);
 
         if (forceBail || HasUnconditional(entries, "bail"))
@@ -62,16 +63,14 @@ internal static class RuleCompiler
             hasUnconditionalRequired,
             BuildModifierPredicate(entries, "required"),
             treatAsNumeric,
+            hasUnconditionalUlid,
             stopOnFirstFailure,
             messages, attributes, customName, valueGetter,
             BuildExcludeGuard(entries));
 
         foreach (var entry in entries)
         {
-            if (!IsModifier(entry.Descriptor))
-            {
-                ApplyOne(rule, entry, ctx);
-            }
+            if (!IsModifier(entry.Descriptor)) ApplyOne(rule, entry, ctx);
         }
     }
 
@@ -148,22 +147,17 @@ internal static class RuleCompiler
     private static List<ConditionalDescriptor<T>> FlattenWithConditions<T>(
         IReadOnlyList<RuleDescriptor> descriptors,
         Func<T, bool>? condition,
-        bool branchNumeric = false)
+        bool branchNumeric = false,
+        bool branchUlid = false)
     {
         var hasNumericHere = branchNumeric || descriptors.Any(static d => d is NamedRule { Name: "numeric" or "integer" });
+        var hasUlidHere = branchUlid || descriptors.Any(static d => d is NamedRule { Name: "ulid" });
         var list = new List<ConditionalDescriptor<T>>(descriptors.Count);
         foreach (var descriptor in descriptors)
         {
-            if (descriptor is WhenRule when)
-            {
-                FlattenWhen(when, condition, hasNumericHere, list);
-            }
-            else
-            {
-                list.Add(new ConditionalDescriptor<T>(descriptor, condition, hasNumericHere));
-            }
+            if (descriptor is WhenRule when) FlattenWhen(when, condition, hasNumericHere, hasUlidHere, list);
+            else list.Add(new ConditionalDescriptor<T>(descriptor, condition, hasNumericHere, hasUlidHere));
         }
-
         return list;
     }
 
@@ -171,18 +165,19 @@ internal static class RuleCompiler
         WhenRule when,
         Func<T, bool>? condition,
         bool branchNumeric,
+        bool branchUlid,
         List<ConditionalDescriptor<T>> target)
     {
         if (when.StaticCondition is { } staticResult)
         {
             var chosen = staticResult ? when.ThenRules : when.OtherwiseRules;
-            target.AddRange(FlattenWithConditions(chosen, condition, branchNumeric));
+            target.AddRange(FlattenWithConditions(chosen, condition, branchNumeric, branchUlid));
             return;
         }
 
         var cond = when.Condition;
-        target.AddRange(FlattenWithConditions(when.ThenRules, Combine(condition, _ => cond()), branchNumeric));
-        target.AddRange(FlattenWithConditions(when.OtherwiseRules, Combine(condition, _ => !cond()), branchNumeric));
+        target.AddRange(FlattenWithConditions(when.ThenRules, Combine(condition, _ => cond()), branchNumeric, branchUlid));
+        target.AddRange(FlattenWithConditions(when.OtherwiseRules, Combine(condition, _ => !cond()), branchNumeric, branchUlid));
     }
 
     private static bool HasUnconditional<T>(List<ConditionalDescriptor<T>> entries, string name) =>
@@ -221,7 +216,8 @@ internal static class RuleCompiler
         var descriptor = entry.Descriptor;
         var skipEmpty = !ctx.HasUnconditionalRequired && !IsImplicit(descriptor.Name);
         var treatAsNumeric = ctx.TreatAsNumeric || entry.BranchNumeric;
-        var emitted = Dispatch(rule, descriptor, ctx, treatAsNumeric, skipEmpty);
+        var normalizeUlid = ctx.HasUnconditionalUlid || entry.BranchUlid;
+        var emitted = Dispatch(rule, descriptor, ctx, treatAsNumeric, normalizeUlid, skipEmpty);
         if (emitted is null || emitted.Count == 0)
             throw new InvalidOperationException($"Unknown validation rule '{descriptor.Name}' on field '{ctx.PrefixedFieldKey ?? ctx.FieldKey}'.");
 
@@ -236,6 +232,7 @@ internal static class RuleCompiler
         RuleDescriptor descriptor,
         CompileContext<T, TProperty> ctx,
         bool treatAsNumeric,
+        bool normalizeUlid,
         bool skipEmpty)
     {
         if (descriptor is CustomRule custom)
@@ -243,12 +240,14 @@ internal static class RuleCompiler
 
         if (descriptor is NamedRule named)
         {
+            if (named.Name is "exists" or "unique")
+                return [(StructuredRuleCompiler.ApplyDatabaseNamed(rule, named, ctx.FieldKey, expectExists: named.Name == "exists", skipEmpty, normalizeUlid), named.Name)];
             if (PresenceRuleCompiler.TryApply(rule, named) is { } presence) return [(presence, named.Name)];
             if (BoundRuleCompiler.TryApply(rule, named, ctx.FieldKey, ctx.Attributes, treatAsNumeric, skipEmpty) is { } bound) return [(bound, named.Name)];
             return FormatRuleCompiler.TryApply(rule, named, ctx.FieldKey, ctx.Attributes, skipEmpty);
         }
 
-        return StructuredRuleCompiler.TryApply(rule, descriptor, ctx.FieldKey, ctx.Messages, ctx.Attributes, skipEmpty, ctx.ModelType, ctx.StopOnFirstFailure);
+        return StructuredRuleCompiler.TryApply(rule, descriptor, ctx.FieldKey, ctx.Messages, ctx.Attributes, skipEmpty, ctx.ModelType, ctx.StopOnFirstFailure, normalizeUlid);
     }
 
     private static void Decorate<T, TProperty>(
@@ -319,7 +318,7 @@ internal static class RuleCompiler
         : second is null ? first
         : (model, ctx) => first(model, ctx) && second(model, ctx);
 
-    private sealed record ConditionalDescriptor<T>(RuleDescriptor Descriptor, Func<T, bool>? Condition, bool BranchNumeric);
+    private sealed record ConditionalDescriptor<T>(RuleDescriptor Descriptor, Func<T, bool>? Condition, bool BranchNumeric, bool BranchUlid);
 
     private sealed record CompileContext<T, TProperty>(
         string FieldKey,
@@ -332,6 +331,7 @@ internal static class RuleCompiler
         bool HasUnconditionalRequired,
         Func<T, bool>? RequiredActive,
         bool TreatAsNumeric,
+        bool HasUnconditionalUlid,
         bool StopOnFirstFailure,
         IReadOnlyDictionary<string, string> Messages,
         IReadOnlyDictionary<string, string> Attributes,

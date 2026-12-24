@@ -14,8 +14,19 @@ public sealed partial class UlidTests
 
     private sealed record UlidEnvelope(Ulid Id, Ulid? OptionalId, Dictionary<Ulid, string> Labels);
 
+    private sealed record TypedIdEnvelope(
+        UlidId<Tag> UlidId,
+        EntityId<Tag> EntityId,
+        LegacyId<Tag> LegacyId,
+        Dictionary<UlidId<Tag>, string> ByUlid,
+        Dictionary<EntityId<Tag>, string> ByEntity);
+
     [JsonSerializable(typeof(Ulid))]
     [JsonSerializable(typeof(UlidEnvelope))]
+    [JsonSerializable(typeof(UlidId<Tag>))]
+    [JsonSerializable(typeof(EntityId<Tag>))]
+    [JsonSerializable(typeof(LegacyId<Tag>))]
+    [JsonSerializable(typeof(TypedIdEnvelope))]
     private sealed partial class UlidJsonContext : JsonSerializerContext;
 
     [Fact]
@@ -267,5 +278,77 @@ public sealed partial class UlidTests
         clock.Resume();
         var live = clock.NewUlid();
         Assert.True(live.Timestamp > DateTimeOffset.UnixEpoch);
+    }
+
+    [Fact]
+    public void FrozenClocksKeepIndependentMonotonicStateAndDistinctIds()
+    {
+        var t1 = new DateTimeOffset(2031, 6, 1, 12, 0, 0, TimeSpan.Zero);
+        var t2 = t1.AddSeconds(10);
+        var clockA = new Clock();
+        var clockB = new Clock();
+        clockA.Freeze(t1);
+        clockB.Freeze(t2);
+
+        var prevA = clockA.NewUlid();
+        var prevB = clockB.NewUlid();
+        for (var i = 0; i < 32; i++)
+        {
+            var nextA = clockA.NewUlid();
+            var nextB = clockB.NewUlid();
+            Assert.True(prevA < nextA);
+            Assert.True(prevB < nextB);
+            prevA = nextA;
+            prevB = nextB;
+        }
+
+        var same1 = new Clock();
+        var same2 = new Clock();
+        same1.Freeze(t1);
+        same2.Freeze(t1);
+        var seen = new HashSet<Ulid>();
+        for (var i = 0; i < 32; i++)
+        {
+            Assert.True(seen.Add(same1.NewUlid()));
+            Assert.True(seen.Add(same2.NewUlid()));
+        }
+    }
+
+    [Fact]
+    public void TypedIdsSerializeAsPlainValuesAndHandleMaxUlid()
+    {
+        var ulidId = UlidId<Tag>.New();
+        var maxUlidId = new UlidId<Tag>(Ulid.MaxValue);
+        var entityId = EntityId<Tag>.New();
+        var legacyId = new LegacyId<Tag>(42);
+
+        Assert.Equal($"\"{ulidId}\"", JsonSerializer.Serialize(ulidId));
+        Assert.Equal(ulidId, JsonSerializer.Deserialize<UlidId<Tag>>($"\"{ulidId.Value.ToString("U", CultureInfo.InvariantCulture)}\""));
+        Assert.Equal($"\"{Ulid.MaxValue}\"", JsonSerializer.Serialize(maxUlidId));
+        Assert.Equal(maxUlidId, JsonSerializer.Deserialize<UlidId<Tag>>($"\"{Ulid.MaxValue}\""));
+
+        Assert.Equal($"\"{entityId}\"", JsonSerializer.Serialize(entityId));
+        Assert.Equal(entityId, JsonSerializer.Deserialize<EntityId<Tag>>($"\"{entityId}\""));
+
+        Assert.Equal("42", JsonSerializer.Serialize(legacyId));
+        Assert.Equal(legacyId, JsonSerializer.Deserialize<LegacyId<Tag>>("42"));
+
+        var envelope = new TypedIdEnvelope(
+            maxUlidId,
+            entityId,
+            legacyId,
+            new Dictionary<UlidId<Tag>, string> { [ulidId] = "u" },
+            new Dictionary<EntityId<Tag>, string> { [entityId] = "e" });
+        var aotJson = JsonSerializer.Serialize(envelope, UlidJsonContext.Default.TypedIdEnvelope);
+        Assert.Contains($"\"{Ulid.MaxValue}\"", aotJson, StringComparison.Ordinal);
+        Assert.Contains($"\"{ulidId}\":\"u\"", aotJson, StringComparison.Ordinal);
+        Assert.Contains($"\"{entityId}\":\"e\"", aotJson, StringComparison.Ordinal);
+
+        var restored = JsonSerializer.Deserialize(aotJson, UlidJsonContext.Default.TypedIdEnvelope)!;
+        Assert.Equal(maxUlidId, restored.UlidId);
+        Assert.Equal(entityId, restored.EntityId);
+        Assert.Equal(legacyId, restored.LegacyId);
+        Assert.Equal("u", restored.ByUlid[ulidId]);
+        Assert.Equal("e", restored.ByEntity[entityId]);
     }
 }

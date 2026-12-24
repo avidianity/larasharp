@@ -48,6 +48,10 @@ internal static class SqlCommandExecutor
     {
         null => DBNull.Value,
         Ulid ulid => ulid.ToString(),
+        Ulid[] array => Array.ConvertAll(array, static u => u.ToString()),
+        Ulid?[] nullableArray => Array.ConvertAll(nullableArray, static u => u?.ToString()),
+        IEnumerable<Ulid> sequence => sequence.Select(static u => u.ToString()).ToArray(),
+        IEnumerable<Ulid?> nullableSequence => nullableSequence.Select(static u => u?.ToString()).ToArray(),
         _ => value,
     };
 
@@ -101,6 +105,8 @@ internal static class SqlCommandExecutor
                 _ => v,
             },
             [typeof(Ulid)] = static v => v is string text ? Ulid.Parse(text, CultureInfo.InvariantCulture) : v,
+            [typeof(Ulid[])] = static v => v is string[] texts ? Array.ConvertAll(texts, static t => Ulid.Parse(t, CultureInfo.InvariantCulture)) : v,
+            [typeof(Ulid?[])] = static v => v is string?[] texts ? Array.ConvertAll(texts, static t => t is null ? (Ulid?)null : Ulid.Parse(t, CultureInfo.InvariantCulture)) : v,
             [typeof(DateTimeOffset)] = static v => v is string text ? DateTimeOffset.Parse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind) : v,
             [typeof(DateTime)] = static v => v is string text ? DateTime.Parse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind) : v,
             [typeof(DateOnly)] = static v => v is string text ? DateOnly.Parse(text, CultureInfo.InvariantCulture) : v,

@@ -161,14 +161,15 @@ internal static class SqlRowParser
         if (type is INamedTypeSymbol named && named.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T)
         {
             var inner = named.TypeArguments[0];
-            return new(name, columnName, inner.ToDisplayString(TypeFormat), isValueType: true, isNullable: true, isConstructorParameter);
+            return new(name, columnName, inner.ToDisplayString(TypeFormat), isValueType: true, isNullable: true, isConstructorParameter, isTypeParameter: inner is ITypeParameterSymbol);
         }
 
         var isValueType = type.IsValueType;
+        var isTypeParameter = type is ITypeParameterSymbol;
         var isUnconstrainedTypeParameter = type is ITypeParameterSymbol tp && !tp.HasReferenceTypeConstraint && !tp.HasValueTypeConstraint;
         var isNullable = !isValueType && type.NullableAnnotation == NullableAnnotation.Annotated;
         var clean = isNullable ? type.WithNullableAnnotation(NullableAnnotation.NotAnnotated) : type;
-        return new(name, columnName, clean.ToDisplayString(TypeFormat), isValueType, isNullable, isConstructorParameter, isUnconstrainedTypeParameter);
+        return new(name, columnName, clean.ToDisplayString(TypeFormat), isValueType, isNullable, isConstructorParameter, isUnconstrainedTypeParameter, isTypeParameter);
     }
 
     private static string? ReadColumnName(ImmutableArray<AttributeData>? attributes)

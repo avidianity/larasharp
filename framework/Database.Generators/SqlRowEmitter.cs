@@ -8,6 +8,8 @@ internal static class SqlRowEmitter
 {
     private const string ContractsNamespace = "global::Larasharp.Framework.Database.Contracts";
     private const string UlidTypeName = "global::Larasharp.Framework.Support.Ulid";
+    private const string UlidArrayTypeName = "global::Larasharp.Framework.Support.Ulid[]";
+    private const string NullableUlidArrayTypeName = "global::Larasharp.Framework.Support.Ulid?[]";
 
     internal static string Emit(SqlRowSpec spec)
     {
@@ -107,8 +109,9 @@ internal static class SqlRowEmitter
     private static string ReadExpression(SqlRowMember member, int index)
     {
         var ord = "__ord" + index.ToString(CultureInfo.InvariantCulture);
-        var readValue = member.TypeName == UlidTypeName
-            ? $"{UlidTypeName}.Parse(reader.GetString({ord}), global::System.Globalization.CultureInfo.InvariantCulture)"
+        var useHelper = member.IsTypeParameter || member.TypeName is UlidTypeName or UlidArrayTypeName or NullableUlidArrayTypeName;
+        var readValue = useHelper
+            ? $"global::Larasharp.Framework.Database.DbDataReaderExtensions.Get<{member.TypeName}>(reader, {ord})"
             : $"reader.GetFieldValue<{member.TypeName}>({ord})";
         if (!member.IsNullable)
             return readValue;

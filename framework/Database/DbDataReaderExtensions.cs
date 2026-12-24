@@ -46,8 +46,16 @@ public static class DbDataReaderExtensions
         return reader.GetOrNull<T>(reader.GetOrdinal(name));
     }
 
-    private static T ReadValue<T>(DbDataReader reader, int ordinal) =>
-        typeof(T) == typeof(Ulid)
-            ? (T)(object)Ulid.Parse(reader.GetString(ordinal), CultureInfo.InvariantCulture)
-            : reader.GetFieldValue<T>(ordinal);
+    private static T ReadValue<T>(DbDataReader reader, int ordinal)
+    {
+        if (typeof(T) == typeof(Ulid))
+            return (T)(object)Ulid.Parse(reader.GetString(ordinal), CultureInfo.InvariantCulture);
+        if (typeof(T) == typeof(Ulid?))
+            return reader.IsDBNull(ordinal) ? default! : (T)(object)(Ulid?)Ulid.Parse(reader.GetString(ordinal), CultureInfo.InvariantCulture);
+        if (typeof(T) == typeof(Ulid[]))
+            return (T)(object)Array.ConvertAll(reader.GetFieldValue<string[]>(ordinal), static t => Ulid.Parse(t, CultureInfo.InvariantCulture));
+        if (typeof(T) == typeof(Ulid?[]))
+            return (T)(object)Array.ConvertAll(reader.GetFieldValue<string?[]>(ordinal), static t => t is null ? (Ulid?)null : Ulid.Parse(t, CultureInfo.InvariantCulture));
+        return reader.GetFieldValue<T>(ordinal);
+    }
 }

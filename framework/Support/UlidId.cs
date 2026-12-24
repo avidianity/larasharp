@@ -1,10 +1,21 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Text.Json.Serialization;
 
 namespace Larasharp.Framework.Support;
 
 [SuppressMessage("Design", "CA1000:Do not declare static members on generic types", Justification = "Implements IParsable<T> for route and query binding and provides strongly-typed ULID construction.")]
+[JsonConverter(typeof(TypedIdJsonConverterFactory))]
 public sealed record UlidId<T>(Ulid Value) : TypedId<UlidId<T>, Ulid>(Value), IParsable<UlidId<T>>
 {
+    static UlidId() => TypedIdJsonRegistry.Register(
+        TypedIdJsonRegistry.ValueKind.Ulid,
+        static raw => new UlidId<T>((Ulid)raw),
+        static id => id.Value);
+
+    /// <summary>
+    /// The UTC millisecond timestamp encoded in <see cref="TypedId{TSelf, TValue}.Value"/>.
+    /// Throws <see cref="ArgumentOutOfRangeException"/> when the encoded 48-bit millisecond timestamp exceeds <see cref="DateTimeOffset.MaxValue"/> (year 9999).
+    /// </summary>
     public DateTimeOffset Timestamp => Value.Timestamp;
 
     public static UlidId<T> New(DateTimeOffset? timestamp = null) => new(Ulid.New(timestamp));

@@ -9,7 +9,8 @@ internal sealed class SqlRowMember : IEquatable<SqlRowMember>
         bool isValueType,
         bool isNullable,
         bool isConstructorParameter,
-        bool isUnconstrainedTypeParameter = false)
+        bool isUnconstrainedTypeParameter = false,
+        bool isTypeParameter = false)
     {
         Name = name;
         ColumnName = columnName;
@@ -18,6 +19,7 @@ internal sealed class SqlRowMember : IEquatable<SqlRowMember>
         IsNullable = isNullable;
         IsConstructorParameter = isConstructorParameter;
         IsUnconstrainedTypeParameter = isUnconstrainedTypeParameter;
+        IsTypeParameter = isTypeParameter;
     }
 
     public string Name { get; }
@@ -27,6 +29,7 @@ internal sealed class SqlRowMember : IEquatable<SqlRowMember>
     public bool IsNullable { get; }
     public bool IsConstructorParameter { get; }
     public bool IsUnconstrainedTypeParameter { get; }
+    public bool IsTypeParameter { get; }
 
     public bool Equals(SqlRowMember? other) =>
         other is not null
@@ -36,7 +39,8 @@ internal sealed class SqlRowMember : IEquatable<SqlRowMember>
         && IsValueType == other.IsValueType
         && IsNullable == other.IsNullable
         && IsConstructorParameter == other.IsConstructorParameter
-        && IsUnconstrainedTypeParameter == other.IsUnconstrainedTypeParameter;
+        && IsUnconstrainedTypeParameter == other.IsUnconstrainedTypeParameter
+        && IsTypeParameter == other.IsTypeParameter;
 
     public override bool Equals(object? obj) => Equals(obj as SqlRowMember);
 
@@ -51,6 +55,7 @@ internal sealed class SqlRowMember : IEquatable<SqlRowMember>
             hash = (hash * 397) ^ (IsNullable ? 2 : 0);
             hash = (hash * 397) ^ (IsConstructorParameter ? 4 : 0);
             hash = (hash * 397) ^ (IsUnconstrainedTypeParameter ? 8 : 0);
+            hash = (hash * 397) ^ (IsTypeParameter ? 16 : 0);
             return hash;
         }
     }

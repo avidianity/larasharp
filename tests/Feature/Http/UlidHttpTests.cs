@@ -31,6 +31,11 @@ public sealed class UlidHttpTests
         Assert.Equal(HttpStatusCode.OK, typedResponse.StatusCode);
         var typedBody = await TestApi.ReadAsync(typedResponse);
         Assert.Equal(typed.ToString(), typedBody["id"]?.GetValue<string>());
+
+        using var maxResponse = await client.GetAsync(new Uri("/ulids/typed/7ZZZZZZZZZZZZZZZZZZZZZZZZZ", UriKind.Relative), TestApi.Cancellation).ConfigureAwait(true);
+        Assert.Equal(HttpStatusCode.OK, maxResponse.StatusCode);
+        var maxBody = await TestApi.ReadAsync(maxResponse);
+        Assert.Equal("7zzzzzzzzzzzzzzzzzzzzzzzzz", maxBody["id"]?.GetValue<string>());
     }
 
     [Fact]

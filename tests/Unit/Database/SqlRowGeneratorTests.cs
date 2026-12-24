@@ -89,6 +89,39 @@ public sealed class SqlRowGeneratorTests
     }
 
     [Fact]
+    public void GeneratesDbDataReaderExtensionsCallsForGenericAndUlidMembers()
+    {
+        const string source = """
+            using Larasharp.Framework.Database.Contracts;
+            using Larasharp.Framework.Support;
+
+            namespace Demo.Generic;
+
+            [SqlRow]
+            public sealed partial record GenericHolder<T>(T Id, T? OptionalId);
+
+            [SqlRow]
+            public sealed partial record StructHolder<T>(T Id, T? OptionalId) where T : struct;
+
+            [SqlRow]
+            public sealed partial record UlidHolder(Ulid Id, Ulid[] Tags, Ulid?[] OptionalTags);
+            """;
+
+        var result = RunGenerator(source);
+        var generic = result.GeneratedTrees.Single(t => t.FilePath.EndsWith("GenericHolder_1.SqlRow.g.cs", StringComparison.Ordinal)).ToString();
+        Assert.Contains("DbDataReaderExtensions.Get<T>(reader, __ord0)", generic, StringComparison.Ordinal);
+        Assert.Contains("DbDataReaderExtensions.Get<T>(reader, __ord1)", generic, StringComparison.Ordinal);
+
+        var structCode = result.GeneratedTrees.Single(t => t.FilePath.EndsWith("StructHolder_1.SqlRow.g.cs", StringComparison.Ordinal)).ToString();
+        Assert.Contains("reader.IsDBNull(__ord1) ? (T?)null : global::Larasharp.Framework.Database.DbDataReaderExtensions.Get<T>(reader, __ord1)", structCode, StringComparison.Ordinal);
+
+        var ulidCode = result.GeneratedTrees.Single(t => t.FilePath.EndsWith("UlidHolder.SqlRow.g.cs", StringComparison.Ordinal)).ToString();
+        Assert.Contains("DbDataReaderExtensions.Get<global::Larasharp.Framework.Support.Ulid>(reader, __ord0)", ulidCode, StringComparison.Ordinal);
+        Assert.Contains("DbDataReaderExtensions.Get<global::Larasharp.Framework.Support.Ulid[]>(reader, __ord1)", ulidCode, StringComparison.Ordinal);
+        Assert.Contains("DbDataReaderExtensions.Get<global::Larasharp.Framework.Support.Ulid?[]>(reader, __ord2)", ulidCode, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ReportsDiagnosticsForNonPartialAndEmptyTypes()
     {
         const string source = """
