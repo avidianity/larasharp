@@ -9,6 +9,7 @@ using Xunit;
 namespace Larasharp.Tests.Integration.Broadcasting;
 
 [Trait("Category", "Integration")]
+[Collection(BroadcastBurstGroup.Name)]
 public sealed class RedisBroadcastBackplaneTests
 {
     public static bool HasRedis => !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DRIVER_REDIS"));
