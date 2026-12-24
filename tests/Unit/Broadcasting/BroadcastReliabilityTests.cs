@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Net.WebSockets;
 using System.Text.Json;
 using Larasharp.Framework.Broadcasting;
@@ -161,7 +162,11 @@ public sealed class BroadcastReliabilityTests
             await bobTask.WaitAsync(OperationTimeout, Token);
             Assert.Equal(0, hub.ConnectedCount);
 
-            await hub.DisposeAsync().AsTask().WaitAsync(OperationTimeout, Token);
+            var stopTimeout = TimeSpan.FromSeconds(8);
+            var stopSw = Stopwatch.StartNew();
+            await hub.DisposeAsync().AsTask().WaitAsync(stopTimeout, Token);
+            stopSw.Stop();
+            Assert.True(stopSw.Elapsed < stopTimeout, $"Hub stop took {stopSw.Elapsed.TotalSeconds:F2}s (limit {stopTimeout.TotalSeconds:F0}s).");
         }
         finally
         {

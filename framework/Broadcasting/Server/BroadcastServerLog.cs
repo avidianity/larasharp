@@ -8,6 +8,12 @@ internal static partial class BroadcastServerLog
             MessageHandlingFailed(logger, socketId, error);
     }
 
+    internal static void LogPresenceSnapshotFailed(ILogger? logger, string socketId, string channelName, Exception error)
+    {
+        if (logger is not null)
+            PresenceSnapshotFailed(logger, socketId, channelName, error);
+    }
+
     internal static void LogSubscribeFailed(ILogger? logger, Exception error)
     {
         if (logger is not null)
@@ -82,4 +88,7 @@ internal static partial class BroadcastServerLog
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Failed to handle WebSocket frame for socket [{SocketId}].")]
     private static partial void MessageHandlingFailed(ILogger logger, string socketId, Exception error);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Failed to build presence snapshot for socket [{SocketId}] on channel [{ChannelName}].")]
+    private static partial void PresenceSnapshotFailed(ILogger logger, string socketId, string channelName, Exception error);
 }

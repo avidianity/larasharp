@@ -36,11 +36,7 @@ internal sealed class BroadcastClientConnection(
         timeProvider.GetElapsedTime(Volatile.Read(ref lastActivityTimestamp));
 
     internal async Task RunIdleMonitorAsync(
-        TimeProvider timeProvider,
-        TimeSpan activityTimeout,
-        TimeSpan pingInterval,
-        Func<Task> onIdleTimeout,
-        CancellationToken monitorToken)
+        TimeProvider timeProvider, TimeSpan activityTimeout, TimeSpan pingInterval, Func<Task> onIdleTimeout, CancellationToken monitorToken)
     {
         var pingGrace = pingInterval > TimeSpan.Zero ? pingInterval : activityTimeout;
         try
@@ -93,30 +89,30 @@ internal sealed class BroadcastClientConnection(
         }
     }
 
-    internal bool EnqueueText(string payload, bool isProtected = false, string? subscriptionSucceededChannel = null, string? localPresenceDeltaChannel = null) =>
+    internal bool EnqueueText(string payload, bool isProtected = false, string? subscriptionSucceededChannel = null,
+        string? localPresenceDeltaChannel = null, string? presenceDeltaUserId = null, string? remotePresenceDeltaChannel = null) =>
         Volatile.Read(ref disposed) == 0 && Socket.State == WebSocketState.Open
-        && outbound.TryEnqueue(payload, isProtected, subscriptionSucceededChannel, localPresenceDeltaChannel);
+        && outbound.TryEnqueue(payload, isProtected, subscriptionSucceededChannel, localPresenceDeltaChannel, presenceDeltaUserId, remotePresenceDeltaChannel);
 
     internal bool EnqueuePresenceSnapshot(string channelName, long generation) =>
         Volatile.Read(ref disposed) == 0 && Socket.State == WebSocketState.Open && outbound.TryEnqueuePresenceSnapshot(channelName, generation);
 
     internal void CompleteOutbound() => outbound.Complete();
 
-    internal async Task RunSendLoopAsync(CancellationToken cancellationToken, Func<string, long, string?>? buildPresenceSnapshot = null)
+    internal async Task RunSendLoopAsync(
+        CancellationToken cancellationToken, Func<string, long, string?>? buildPresenceSnapshot = null, Action<string, Exception>? onSnapshotBuildFailed = null)
     {
         Volatile.Write(ref sendLoopStarted, 1);
         try
         {
-            while (true)
+            while (await outbound.DequeueItemAsync(cancellationToken).ConfigureAwait(false) is { } item)
             {
-                var item = await outbound.DequeueItemAsync(cancellationToken).ConfigureAwait(false);
-                if (item is null)
-                    break;
                 try
                 {
                     if (Volatile.Read(ref disposed) != 0 || Socket.State != WebSocketState.Open)
                         break;
-                    var payload = item.Value.Payload ?? buildPresenceSnapshot?.Invoke(item.Value.PresenceSnapshotChannel!, item.Value.PresenceSnapshotGeneration);
+                    if (!TryResolvePayload(item, buildPresenceSnapshot, onSnapshotBuildFailed, out var payload))
+                        break;
                     if (payload is not null)
                         await SendTextAsync(payload, cancellationToken).ConfigureAwait(false);
                 }
@@ -125,6 +121,14 @@ internal sealed class BroadcastClientConnection(
         }
         catch (OperationCanceledException) { }
         finally { outboundDrained.TrySetResult(); }
+    }
+
+    private static bool TryResolvePayload(
+        BroadcastOutboundQueue.DequeuedItem item, Func<string, long, string?>? buildPresenceSnapshot, Action<string, Exception>? onSnapshotBuildFailed, out string? payload)
+    {
+        if (item.Payload is not null) { payload = item.Payload; return true; }
+        try { payload = buildPresenceSnapshot?.Invoke(item.PresenceSnapshotChannel!, item.PresenceSnapshotGeneration); return true; }
+        catch (Exception error) when (error is not OutOfMemoryException) { payload = null; onSnapshotBuildFailed?.Invoke(item.PresenceSnapshotChannel!, error); return false; }
     }
 
     internal Task SendTextAsync(string payload, CancellationToken cancellationToken)
@@ -194,10 +198,7 @@ internal sealed class BroadcastClientConnection(
     }
 
     internal async Task<(bool Closed, string? Text)> ReceiveTextFrameAsync(
-        byte[] buffer,
-        MemoryStream stream,
-        int maxMessageBytes,
-        CancellationToken cancellationToken)
+        byte[] buffer, MemoryStream stream, int maxMessageBytes, CancellationToken cancellationToken)
     {
         stream.SetLength(0);
         WebSocketReceiveResult result;
@@ -237,11 +238,7 @@ internal sealed class BroadcastClientConnection(
         $"{RandomNumberGenerator.GetInt32(100_000, 999_999)}.{RandomNumberGenerator.GetInt32(1_000_000, 9_999_999)}";
 
     internal static async Task SendAndCloseUnregisteredAsync(
-        WebSocket socket,
-        string? message,
-        WebSocketCloseStatus status,
-        string description,
-        CancellationToken cancellationToken)
+        WebSocket socket, string? message, WebSocketCloseStatus status, string description, CancellationToken cancellationToken)
     {
         try
         {

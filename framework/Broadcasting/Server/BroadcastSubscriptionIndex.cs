@@ -167,7 +167,8 @@ internal sealed class BroadcastSubscriptionIndex
     {
         var dataJson = BroadcastProtocol.MemberAddedData(member);
         var addedFrame = BroadcastProtocol.ChannelEvent(channelName, "pusher_internal:member_added", dataJson);
-        EnqueueToPeersLocked(bucket, socketId, addedFrame, isProtected: true, clients, ref overflowed, localPresenceDeltaChannel: channelName);
+        EnqueueToPeersLocked(bucket, socketId, addedFrame, isProtected: true, clients, ref overflowed,
+            localPresenceDeltaChannel: channelName, presenceDeltaUserId: member.UserId);
         enqueueBackplanePresence(channelName, member.UserId, "pusher_internal:member_added", dataJson, socketId, member.UserInfo.GetRawText());
     }
 
@@ -208,7 +209,8 @@ internal sealed class BroadcastSubscriptionIndex
                 if (bucket is not null)
                 {
                     var removedFrame = BroadcastProtocol.ChannelEvent(channelName, "pusher_internal:member_removed", dataJson);
-                    EnqueueToPeersLocked(bucket, client.SocketId, removedFrame, isProtected: true, clients, ref overflowed, localPresenceDeltaChannel: channelName);
+                    EnqueueToPeersLocked(bucket, client.SocketId, removedFrame, isProtected: true, clients, ref overflowed,
+                        localPresenceDeltaChannel: channelName, presenceDeltaUserId: member.UserId);
                 }
                 enqueueBackplanePresence(channelName, member.UserId, "pusher_internal:member_removed", dataJson, client.SocketId, member.UserInfo.GetRawText());
             }
@@ -228,7 +230,8 @@ internal sealed class BroadcastSubscriptionIndex
         lock (gate)
         {
             if (subscriptions.TryGetValue(channelName, out var bucket) && bucket.Count > 0 && !HasPresenceUserLocked(channelName, userId, clients))
-                EnqueueToPeersLocked(bucket, excludeSocketId, frame, isProtected: true, clients, ref overflowed);
+                EnqueueToPeersLocked(bucket, excludeSocketId, frame, isProtected: true, clients, ref overflowed,
+                    presenceDeltaUserId: userId, remotePresenceDeltaChannel: channelName);
         }
         return overflowed;
     }
@@ -256,7 +259,9 @@ internal sealed class BroadcastSubscriptionIndex
         bool isProtected,
         ConcurrentDictionary<string, BroadcastClientConnection> clients,
         ref List<BroadcastClientConnection>? overflowed,
-        string? localPresenceDeltaChannel = null)
+        string? localPresenceDeltaChannel = null,
+        string? presenceDeltaUserId = null,
+        string? remotePresenceDeltaChannel = null)
     {
         foreach (var socketId in bucket)
         {
@@ -264,9 +269,8 @@ internal sealed class BroadcastSubscriptionIndex
                 continue;
             if (!clients.TryGetValue(socketId, out var target))
                 continue;
-            if (localPresenceDeltaChannel is not null && target.Outbound.HasPendingPresenceSnapshot(localPresenceDeltaChannel))
-                continue;
-            if (target.EnqueueText(frame, isProtected, localPresenceDeltaChannel: localPresenceDeltaChannel))
+            if (target.EnqueueText(frame, isProtected, localPresenceDeltaChannel: localPresenceDeltaChannel,
+                presenceDeltaUserId: presenceDeltaUserId, remotePresenceDeltaChannel: remotePresenceDeltaChannel))
                 (overflowed ??= []).Add(target);
         }
     }

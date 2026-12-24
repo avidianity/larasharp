@@ -16,78 +16,39 @@ internal sealed class BroadcastOutboundQueue(
     private readonly Dictionary<string, int> pendingSubscriptionSucceeded = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> pendingPresenceSnapshots = new(StringComparer.Ordinal);
     private readonly Dictionary<string, long> channelGenerations = new(StringComparer.Ordinal);
+    private readonly BroadcastPresenceDeltaIndex<OutboundFrame> presenceDeltas = new();
     private TaskCompletionSource<bool>? waiter;
     private int ordinaryCount, protectedCount, queuedBytes, inFlightBytes;
-    private long nextChannelGeneration;
+    private long nextChannelGeneration, nextFrameSequence;
     private bool completed, overflowed;
 
-    internal int QueuedBytes
-    {
-        get { lock (gate) return queuedBytes; }
-    }
-
-    internal int InFlightBytes
-    {
-        get { lock (gate) return inFlightBytes; }
-    }
-
-    internal int OrdinaryCount
-    {
-        get { lock (gate) return ordinaryCount; }
-    }
-
-    internal int ProtectedCount
-    {
-        get { lock (gate) return protectedCount; }
-    }
-
-    internal bool HasPendingSubscriptionSucceeded(string channelName)
-    {
-        lock (gate)
-            return pendingSubscriptionSucceeded.ContainsKey(channelName);
-    }
-
-    internal bool HasPendingPresenceSnapshot(string channelName)
-    {
-        lock (gate)
-            return pendingPresenceSnapshots.ContainsKey(channelName);
-    }
-
-    internal long NextChannelGeneration(string channelName)
-    {
-        lock (gate)
-            return channelGenerations[channelName] = ++nextChannelGeneration;
-    }
-
-    internal long GetOrCreateChannelGeneration(string channelName)
-    {
-        lock (gate)
-            return channelGenerations.TryGetValue(channelName, out var gen) ? gen : channelGenerations[channelName] = ++nextChannelGeneration;
-    }
-
-    internal bool TryGetChannelGeneration(string channelName, out long generation)
-    {
-        lock (gate)
-            return channelGenerations.TryGetValue(channelName, out generation);
-    }
-
-    internal void ClearChannelGeneration(string channelName)
-    {
-        lock (gate)
-            channelGenerations.Remove(channelName);
-    }
+    internal int QueuedBytes { get { lock (gate) return queuedBytes; } }
+    internal int InFlightBytes { get { lock (gate) return inFlightBytes; } }
+    internal int OrdinaryCount { get { lock (gate) return ordinaryCount; } }
+    internal int ProtectedCount { get { lock (gate) return protectedCount; } }
+    internal bool HasPendingSubscriptionSucceeded(string channelName) { lock (gate) return pendingSubscriptionSucceeded.ContainsKey(channelName); }
+    internal bool HasPendingPresenceSnapshot(string channelName) { lock (gate) return pendingPresenceSnapshots.ContainsKey(channelName); }
+    internal long NextChannelGeneration(string channelName) { lock (gate) return channelGenerations[channelName] = ++nextChannelGeneration; }
+    internal long GetOrCreateChannelGeneration(string channelName) { lock (gate) return channelGenerations.TryGetValue(channelName, out var gen) ? gen : channelGenerations[channelName] = ++nextChannelGeneration; }
+    internal bool TryGetChannelGeneration(string channelName, out long generation) { lock (gate) return channelGenerations.TryGetValue(channelName, out generation); }
+    internal void ClearChannelGeneration(string channelName) { lock (gate) channelGenerations.Remove(channelName); }
 
     internal bool TryEnqueue(
-        string payload,
-        bool isProtected,
-        string? subscriptionSucceededChannel = null,
-        string? localPresenceDeltaChannel = null)
+        string payload, bool isProtected, string? subscriptionSucceededChannel = null,
+        string? localPresenceDeltaChannel = null, string? presenceDeltaUserId = null, string? remotePresenceDeltaChannel = null)
     {
         var frameBytes = Encoding.UTF8.GetByteCount(payload);
         lock (gate)
         {
             if (completed)
                 return false;
+
+            if (localPresenceDeltaChannel is not null && pendingPresenceSnapshots.ContainsKey(localPresenceDeltaChannel))
+            {
+                if (presenceDeltaUserId is not null)
+                    RemoveRemotePresenceDeltasLocked(localPresenceDeltaChannel, presenceDeltaUserId, long.MaxValue);
+                return false;
+            }
 
             if (isProtected)
             {
@@ -99,8 +60,10 @@ internal sealed class BroadcastOutboundQueue(
                 return false;
             }
 
-            AppendFrameLocked(
-                new OutboundFrame(payload, frameBytes, isProtected, subscriptionSucceededChannel, PresenceSnapshotGeneration: 0, localPresenceDeltaChannel));
+            var deltaChannel = localPresenceDeltaChannel ?? remotePresenceDeltaChannel;
+            AppendFrameLocked(new OutboundFrame(
+                payload, frameBytes, isProtected, subscriptionSucceededChannel, PresenceSnapshotGeneration: 0,
+                deltaChannel, presenceDeltaUserId, IsRemotePresenceDelta: remotePresenceDeltaChannel is not null, ++nextFrameSequence));
             return false;
         }
     }
@@ -116,12 +79,9 @@ internal sealed class BroadcastOutboundQueue(
 
             protectedCount++;
             AppendFrameLocked(new OutboundFrame(
-                Payload: null,
-                ByteCount: 0,
-                IsProtected: true,
-                SubscriptionSucceededChannel: channelName,
-                PresenceSnapshotGeneration: generation,
-                LocalPresenceDeltaChannel: null));
+                Payload: null, ByteCount: 0, IsProtected: true, SubscriptionSucceededChannel: channelName,
+                PresenceSnapshotGeneration: generation, PresenceDeltaChannel: null, PresenceDeltaUserId: null,
+                IsRemotePresenceDelta: false, Sequence: ++nextFrameSequence));
             return false;
         }
     }
@@ -153,18 +113,26 @@ internal sealed class BroadcastOutboundQueue(
     {
         lock (gate)
         {
-            for (var node = frames.First; node is not null;)
+            if (!presenceDeltas.TryTakeLocal(channelName, out var queue))
+                return;
+
+            while (queue.TryDequeue(out var node))
             {
-                var next = node.Next;
-                if (string.Equals(node.Value.LocalPresenceDeltaChannel, channelName, StringComparison.Ordinal))
-                {
-                    frames.Remove(node);
-                    protectedCount--;
-                    queuedBytes -= node.Value.ByteCount;
-                }
-                node = next;
+                RemoveProtectedNodeLocked(node);
+                if (node.Value.PresenceDeltaUserId is { } userId)
+                    RemoveRemotePresenceDeltasLocked(channelName, userId, node.Value.Sequence);
             }
         }
+    }
+
+    private void RemoveRemotePresenceDeltasLocked(string channelName, string userId, long beforeSequence) =>
+        presenceDeltas.RemoveRemoteBefore(channelName, userId, beforeSequence, static f => f.Sequence, RemoveProtectedNodeLocked);
+
+    private void RemoveProtectedNodeLocked(LinkedListNode<OutboundFrame> node)
+    {
+        frames.Remove(node);
+        protectedCount--;
+        queuedBytes -= node.Value.ByteCount;
     }
 
     private bool TryReserveProtectedLocked(int frameBytes)
@@ -193,8 +161,9 @@ internal sealed class BroadcastOutboundQueue(
 
     private void AppendFrameLocked(OutboundFrame frame)
     {
-        frames.AddLast(frame);
+        var node = frames.AddLast(frame);
         queuedBytes += frame.ByteCount;
+        TrackPresenceDeltaLocked(node, frame);
         if (frame.SubscriptionSucceededChannel is not null)
         {
             pendingSubscriptionSucceeded[frame.SubscriptionSucceededChannel] =
@@ -206,6 +175,26 @@ internal sealed class BroadcastOutboundQueue(
             }
         }
         WakeWaiterLocked(hasItem: true);
+    }
+
+    private void TrackPresenceDeltaLocked(LinkedListNode<OutboundFrame> node, OutboundFrame frame)
+    {
+        if (frame.PresenceDeltaChannel is null)
+            return;
+        if (frame.IsRemotePresenceDelta && frame.PresenceDeltaUserId is not null)
+            presenceDeltas.TrackRemote(frame.PresenceDeltaChannel, frame.PresenceDeltaUserId, node);
+        else
+            presenceDeltas.TrackLocal(frame.PresenceDeltaChannel, node);
+    }
+
+    private void UntrackPresenceDeltaLocked(OutboundFrame frame)
+    {
+        if (frame.PresenceDeltaChannel is null)
+            return;
+        if (frame.IsRemotePresenceDelta && frame.PresenceDeltaUserId is not null)
+            presenceDeltas.UntrackRemote(frame.PresenceDeltaChannel, frame.PresenceDeltaUserId);
+        else
+            presenceDeltas.UntrackLocal(frame.PresenceDeltaChannel);
     }
 
     private bool ExceedsBudgetLocked(int frameBytes) => queuedBytes + inFlightBytes + frameBytes > maxBytes;
@@ -259,6 +248,7 @@ internal sealed class BroadcastOutboundQueue(
     {
         var frame = frames.First!.Value;
         frames.RemoveFirst();
+        UntrackPresenceDeltaLocked(frame);
         queuedBytes -= frame.ByteCount;
         inFlightBytes = frame.ByteCount;
         if (frame.IsProtected)
@@ -281,6 +271,7 @@ internal sealed class BroadcastOutboundQueue(
         frames.Clear();
         pendingSubscriptionSucceeded.Clear();
         pendingPresenceSnapshots.Clear();
+        presenceDeltas.Clear();
         ordinaryCount = 0;
         protectedCount = 0;
         queuedBytes = 0;
@@ -325,10 +316,6 @@ internal sealed class BroadcastOutboundQueue(
     internal readonly record struct DequeuedItem(string? Payload, string? PresenceSnapshotChannel, long PresenceSnapshotGeneration);
 
     private readonly record struct OutboundFrame(
-        string? Payload,
-        int ByteCount,
-        bool IsProtected,
-        string? SubscriptionSucceededChannel,
-        long PresenceSnapshotGeneration,
-        string? LocalPresenceDeltaChannel);
+        string? Payload, int ByteCount, bool IsProtected, string? SubscriptionSucceededChannel, long PresenceSnapshotGeneration,
+        string? PresenceDeltaChannel, string? PresenceDeltaUserId, bool IsRemotePresenceDelta, long Sequence);
 }

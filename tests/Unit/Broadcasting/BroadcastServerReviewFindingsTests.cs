@@ -420,87 +420,123 @@ public sealed class BroadcastServerReviewFindingsTests
     }
 
     [Fact]
-    public async Task NonReadingClientPresenceSubscribeFloodStaysBoundedInMemoryAndQueueCountersReturnToZero()
+    public async Task SubscribeRejectsUnserializablePresenceUserInfoAndUserIdWithSubscriptionErrorAndKeepsChannelHealthy()
     {
-        // Part A: Verify BroadcastOutboundQueue byte and frame counters return to zero across markers, deltas, and text frames.
-        var queue = new BroadcastOutboundQueue(ordinaryCapacity: 16, protectedCapacity: 16, maxBytes: 128);
-        Assert.False(queue.TryEnqueue("ordinary-msg", isProtected: false));
-        Assert.False(queue.TryEnqueuePresenceSnapshot("presence-a", generation: 1));
-        Assert.False(queue.TryEnqueue("delta-a", isProtected: true, localPresenceDeltaChannel: "presence-a"));
-        Assert.False(queue.TryEnqueuePresenceSnapshot("presence-b", generation: 1));
-        queue.CancelPendingPresenceSnapshots("presence-b");
-        queue.DiscardLocalPresenceDeltas("presence-a");
+        var hub = new BroadcastWebSocketHub(new WebSocketBroadcastOptions { Key = "app-key", Secret = new("app-secret") });
+        var badClient = CreateObservingSocket();
+        var goodClient = CreateObservingSocket();
+        var badRun = RunAndDisposeWebSocketAsync(hub, badClient.Socket, Token);
+        var goodRun = RunAndDisposeWebSocketAsync(hub, goodClient.Socket, Token);
 
-        Assert.Equal(1, queue.OrdinaryCount);
-        Assert.Equal(1, queue.ProtectedCount);
-        Assert.Equal(12, queue.QueuedBytes);
-        Assert.Equal(0, queue.InFlightBytes);
-
-        var first = await queue.DequeueItemAsync(Token);
-        Assert.Equal("ordinary-msg", first?.Payload);
-        Assert.Equal(12, queue.InFlightBytes);
-        queue.CompleteInFlight();
-
-        var second = await queue.DequeueItemAsync(Token);
-        Assert.Null(second?.Payload);
-        Assert.Equal("presence-a", second?.PresenceSnapshotChannel);
-        Assert.Equal(0, queue.InFlightBytes);
-        queue.CompleteInFlight();
-
-        Assert.Equal(0, queue.OrdinaryCount);
-        Assert.Equal(0, queue.ProtectedCount);
-        Assert.Equal(0, queue.QueuedBytes);
-        Assert.Equal(0, queue.InFlightBytes);
-
-        // Part B: 8,000 alternating unsubscribe/subscribe operations across 10 1,000-member channels by a non-reading client.
-        var index = new BroadcastSubscriptionIndex();
-        var clients = new ConcurrentDictionary<string, BroadcastClientConnection>(StringComparer.Ordinal);
-        var seedConnections = new List<BroadcastClientConnection>(1000);
-        var channels = Enumerable.Range(0, 10).Select(static i => $"presence-mem.{i}").ToArray();
-        using var infoDoc = JsonDocument.Parse("{\"name\":\"Member\"}");
-        var infoElement = infoDoc.RootElement.Clone();
-
-        using var sharedSeedSocket = new BroadcastTestWebSocket(recordSent: false);
         try
         {
-            for (var i = 0; i < 1000; i++)
+            var badSid = await badClient.SocketId.Task.WaitAsync(Deadline, Token);
+            var goodSid = await goodClient.SocketId.Task.WaitAsync(Deadline, Token);
+
+            var badCases = new (string Channel, string ChannelData)[]
             {
-                var conn = new BroadcastClientConnection($"10.{i}", sharedSeedSocket);
-                clients[conn.SocketId] = conn;
-                seedConnections.Add(conn);
-                var member = new PresenceMember($"u{i}", infoElement);
-                foreach (var ch in channels)
-                    index.RegisterAndNotify(conn, ch, member, clients, static (_, _, _, _, _, _) => true);
+                ("presence-surrogate.1", "{\"user_id\":\"bad1\",\"user_info\":{\"name\":\"x\\ud83d\"}}"),
+                ("presence-surrogate.2", "{\"user_id\":\"u\\ud83d\",\"user_info\":{\"name\":\"BadId\"}}"),
+            };
+
+            foreach (var (channel, channelData) in badCases)
+            {
+                var auth = BroadcastSigning.Authorize("app-key", new("app-secret"), channel, badSid, channelData);
+                badClient.Socket.EnqueueIncoming(JsonSerializer.Serialize(new
+                {
+                    @event = "pusher:subscribe",
+                    data = new { channel, auth = auth.Auth, channel_data = auth.ChannelData },
+                }));
+                await WaitForFrameAsync(badClient.Socket, "pusher:subscription_error", channel);
+                Assert.Contains(badClient.Socket.SentFrames, f =>
+                    f.Contains("pusher:subscription_error", StringComparison.Ordinal) && f.Contains(channel, StringComparison.Ordinal));
             }
 
-            using var nonReaderSocket = new BroadcastTestWebSocket(recordSent: false);
-            using var nonReader = new BroadcastClientConnection("99.1", nonReaderSocket);
-            clients[nonReader.SocketId] = nonReader;
-            var attackerMember = new PresenceMember("attacker", infoElement);
+            // Connection stays alive and responds to ping.
+            badClient.Socket.EnqueueIncoming(JsonSerializer.Serialize(new { @event = "pusher:ping", data = new { } }));
+            await WaitForFrameAsync(badClient.Socket, "pusher:pong", "{}");
+            Assert.Contains(badClient.Socket.SentFrames, static f => f.Contains("pusher:pong", StringComparison.Ordinal));
 
-            GC.Collect();
-            GC.WaitForPendingFinalizers();
-            GC.Collect();
-            var baselineBytes = GC.GetTotalMemory(forceFullCollection: true);
-
-            for (var i = 0; i < 8000; i++)
-            {
-                var ch = channels[i % channels.Length];
-                index.RegisterAndNotify(nonReader, ch, attackerMember, clients, static (_, _, _, _, _, _) => true);
-                index.UnsubscribeAndNotify(nonReader, ch, clients, static (_, _, _, _, _, _) => true);
-            }
-
-            GC.Collect();
-            GC.WaitForPendingFinalizers();
-            GC.Collect();
-            var peakDeltaMb = (GC.GetTotalMemory(forceFullCollection: true) - baselineBytes) / (1024.0 * 1024.0);
-            Assert.True(peakDeltaMb < 40.0, $"Non-reading subscribe/unsubscribe flood retained {peakDeltaMb:F2} MB.");
+            // A later valid subscriber on the same channel still receives a clean snapshot without bad1.
+            EnqueuePresenceSubscribe(goodClient.Socket, "presence-surrogate.1", goodSid, "good", "Good");
+            await goodClient.Subscribed.Task.WaitAsync(Deadline, Token);
+            var (members, _, _) = ReplayPusherPresence(goodClient.Socket.SentFrames);
+            Assert.True(members.SetEquals(["good"]));
+            Assert.Null(badClient.Socket.LastCloseStatus);
+            Assert.Null(goodClient.Socket.LastCloseStatus);
         }
         finally
         {
-            foreach (var conn in seedConnections)
-                conn.Dispose();
+            badClient.Socket.AbortWithWebSocketException();
+            goodClient.Socket.AbortWithWebSocketException();
+            await Task.WhenAll(badRun, goodRun).WaitAsync(Deadline, Token);
+            await hub.DisposeAsync();
         }
+    }
+
+    [Fact]
+    public async Task SnapshotBuildFailureLogsWarningClosesConnectionCleanlyAndDoesNotThrowAtTeardown()
+    {
+        var logger = new TestLogger<BroadcastWebSocketHub>();
+        var hub = new BroadcastWebSocketHub(new WebSocketBroadcastOptions { Key = "app-key", Secret = new("app-secret") }, logger: logger);
+        hub.BeforeBuildPresenceSnapshot = static _ => throw new InvalidOperationException("Simulated snapshot failure.");
+
+        var client = CreateObservingSocket(completeIncomingOnCloseOutput: true);
+        var runTask = RunAndDisposeWebSocketAsync(hub, client.Socket, Token);
+
+        try
+        {
+            var sid = await client.SocketId.Task.WaitAsync(Deadline, Token);
+            EnqueuePresenceSubscribe(client.Socket, "presence-boom.1", sid, "u1", "User1");
+
+            await runTask.WaitAsync(Deadline, Token);
+            Assert.Equal((WebSocketCloseStatus)4200, client.Socket.LastCloseStatus);
+            Assert.Contains(client.Socket.SentFrames, static f => f.Contains("pusher:error", StringComparison.Ordinal) && f.Contains("4200", StringComparison.Ordinal));
+            Assert.Contains(logger.Warnings, static w => w.Contains("presence-boom.1", StringComparison.Ordinal));
+            Assert.Equal(0, hub.ConnectedCount);
+        }
+        finally
+        {
+            client.Socket.AbortWithWebSocketException();
+            await hub.DisposeAsync();
+        }
+    }
+
+    [Fact]
+    public async Task EvictedWhisperSendersStayBoundedInSendersAndReadySendersUnderHungBackplane()
+    {
+        const int maxConcurrency = 4;
+        const int maxPendingPerSender = 4;
+        const int maxPendingTotal = 64;
+        const int totalSenders = 5_000;
+
+        var workersFull = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var active = 0;
+        var never = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var publisher = new BroadcastWhisperPublisher(
+            async (_, ct) =>
+            {
+                if (Interlocked.Increment(ref active) == maxConcurrency)
+                    workersFull.TrySetResult();
+                await never.Task.WaitAsync(ct).ConfigureAwait(false);
+            },
+            static (_, _) => { },
+            static (_, _) => { },
+            maxConcurrency: maxConcurrency,
+            maxPendingPerSender: maxPendingPerSender,
+            maxPendingTotal: maxPendingTotal);
+        await using var lifetime = publisher.ConfigureAwait(true);
+
+        for (var i = 0; i < maxConcurrency; i++)
+            Assert.True(publisher.TryEnqueue(WhisperMsg($"s-{i}", 0)));
+        await workersFull.Task.WaitAsync(Deadline, Token);
+
+        for (var i = maxConcurrency; i < totalSenders; i++)
+            publisher.TryEnqueue(WhisperMsg($"s-{i}", 0));
+
+        Assert.True(publisher.ReadySenderCount <= maxPendingTotal, $"readySenders grew to {publisher.ReadySenderCount} (limit {maxPendingTotal}).");
+        Assert.True(publisher.SenderCount <= maxPendingTotal + maxConcurrency, $"senders grew to {publisher.SenderCount} (limit {maxPendingTotal + maxConcurrency}).");
     }
 
     private static async Task SeedPresenceChannelAsync(

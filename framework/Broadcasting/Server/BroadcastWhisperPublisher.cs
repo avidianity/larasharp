@@ -17,11 +17,14 @@ internal sealed class BroadcastWhisperPublisher(
     private readonly Lock gate = new();
     private readonly Dictionary<string, SenderState> senders = new(StringComparer.Ordinal);
     private readonly LinkedList<SenderState>?[] buckets = new LinkedList<SenderState>?[Math.Max(1, maxPendingPerSender) + 1];
-    private readonly Queue<string> readySenders = new();
+    private readonly LinkedList<SenderState> readySenders = new();
     private readonly CancellationTokenSource shutdownCts = new();
     private TaskCompletionSource? drainWaiter;
     private int pendingCount, maxBucketIndex, activeWorkers, disposed;
     private long droppedCount, lastLoggedDroppedCount;
+
+    internal int SenderCount { get { lock (gate) return senders.Count; } }
+    internal int ReadySenderCount { get { lock (gate) return readySenders.Count; } }
 
     internal bool TryEnqueue(BroadcastBackplaneMessage message)
     {
@@ -144,8 +147,13 @@ internal sealed class BroadcastWhisperPublisher(
         evictedEventName = dropped.EventName;
         MoveToBucketLocked(victim, oldCount, oldCount - 1);
         pendingCount--;
-        if (victim.Messages.Count == 0 && !victim.InFlight && !victim.Queued)
-            senders.Remove(victim.SenderKey);
+        if (victim.Messages.Count == 0)
+        {
+            if (victim.ReadyNode.List is not null)
+                readySenders.Remove(victim.ReadyNode);
+            if (!victim.InFlight)
+                senders.Remove(victim.SenderKey);
+        }
         return true;
     }
 
@@ -179,8 +187,7 @@ internal sealed class BroadcastWhisperPublisher(
     {
         if (state.InFlight || state.Queued || state.Messages.Count == 0)
             return false;
-        state.Queued = true;
-        readySenders.Enqueue(senderKey);
+        readySenders.AddLast(state.ReadyNode);
         if (activeWorkers >= maxConcurrency)
             return false;
         activeWorkers++;
@@ -200,12 +207,11 @@ internal sealed class BroadcastWhisperPublisher(
     {
         lock (gate)
         {
-            while (Volatile.Read(ref disposed) == 0 && readySenders.Count > 0)
+            while (Volatile.Read(ref disposed) == 0 && readySenders.First is { } readyNode)
             {
-                senderKey = readySenders.Dequeue();
-                if (!senders.TryGetValue(senderKey, out state!))
-                    continue;
-                state.Queued = false;
+                readySenders.RemoveFirst();
+                state = readyNode.Value;
+                senderKey = state.SenderKey;
                 if (state.InFlight)
                     continue;
                 var oldCount = state.Messages.Count;
@@ -236,14 +242,9 @@ internal sealed class BroadcastWhisperPublisher(
                 || !ReferenceEquals(current, state) || state.Queued)
                 return;
             if (state.Messages.Count > 0)
-            {
-                state.Queued = true;
-                readySenders.Enqueue(senderKey);
-            }
+                readySenders.AddLast(state.ReadyNode);
             else
-            {
                 senders.Remove(senderKey);
-            }
         }
     }
 
@@ -284,11 +285,14 @@ internal sealed class BroadcastWhisperPublisher(
         {
             SenderKey = senderKey;
             BucketNode = new LinkedListNode<SenderState>(this);
+            ReadyNode = new LinkedListNode<SenderState>(this);
         }
 
         internal string SenderKey { get; }
         internal LinkedListNode<SenderState> BucketNode { get; }
+        internal LinkedListNode<SenderState> ReadyNode { get; }
         internal readonly Queue<BroadcastBackplaneMessage> Messages = new();
-        internal bool InFlight, Queued;
+        internal bool InFlight;
+        internal bool Queued => ReadyNode.List is not null;
     }
 }

@@ -13,6 +13,7 @@ public sealed class BroadcastWebSocketHub : IAsyncDisposable
     private readonly WebSocketBroadcastOptions options;
     private readonly BroadcastBackplaneCoordinator backplane;
     private readonly TimeProvider timeProvider;
+    private readonly ILogger<BroadcastWebSocketHub>? logger;
     private readonly ConcurrentDictionary<string, BroadcastClientConnection> clients = new(StringComparer.Ordinal);
     private readonly BroadcastSubscriptionIndex subscriptions = new();
     private readonly BroadcastFrameDispatcher dispatcher;
@@ -31,6 +32,7 @@ public sealed class BroadcastWebSocketHub : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(options);
         this.options = options;
         this.timeProvider = timeProvider ?? TimeProvider.System;
+        this.logger = logger;
         this.backplane = new BroadcastBackplaneCoordinator(backplane, OnBackplaneMessageAsync, logger, () => !clients.IsEmpty, this.timeProvider);
         dispatcher = new BroadcastFrameDispatcher(
             options,
@@ -46,6 +48,7 @@ public sealed class BroadcastWebSocketHub : IAsyncDisposable
     public int ConnectedCount => clients.Count;
 
     internal Action? BeforeRegisterClient { get; set; }
+    internal Action<string>? BeforeBuildPresenceSnapshot { get; set; }
 
     /// <summary>Subscribes to the configured <see cref="IBroadcastBackplane"/>, if any.</summary>
     public Task StartBackplaneAsync(CancellationToken cancellationToken = default) =>
@@ -189,7 +192,19 @@ public sealed class BroadcastWebSocketHub : IAsyncDisposable
                 _ = TriggerServerCloseAsync(BroadcastProtocol.CloseServerShutdown, "Server shutting down", null));
             sendLoop = client.RunSendLoopAsync(
                 sendCts.Token,
-                (channelName, generation) => subscriptions.BuildPresenceSnapshot(client, channelName, generation, clients));
+                (channelName, generation) =>
+                {
+                    BeforeBuildPresenceSnapshot?.Invoke(channelName);
+                    return subscriptions.BuildPresenceSnapshot(client, channelName, generation, clients);
+                },
+                (channelName, error) =>
+                {
+                    BroadcastServerLog.LogPresenceSnapshotFailed(logger, client.SocketId, channelName, error);
+                    _ = TriggerServerCloseAsync(
+                        BroadcastProtocol.CloseServerShutdown,
+                        "Failed to build presence snapshot",
+                        BroadcastProtocol.Error("Failed to build presence snapshot.", 4200));
+                });
             if (options.ActivityTimeout > TimeSpan.Zero)
             {
                 idleMonitor = client.RunIdleMonitorAsync(timeProvider, options.ActivityTimeout, options.PingInterval,

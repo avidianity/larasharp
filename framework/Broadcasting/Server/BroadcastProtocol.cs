@@ -255,8 +255,32 @@ internal static class BroadcastProtocol
             using var empty = JsonDocument.Parse("{}");
             userInfo = empty.RootElement.Clone();
         }
-        member = new PresenceMember(userId, userInfo);
+        if (HasLoneSurrogate(userId))
+            return false;
+        var candidate = new PresenceMember(userId, userInfo);
+        try
+        {
+            _ = MemberAddedData(candidate);
+        }
+        catch (Exception ex) when (ex is JsonException or ArgumentException or InvalidOperationException)
+        {
+            return false;
+        }
+        member = candidate;
         return true;
+    }
+
+    private static bool HasLoneSurrogate(string value)
+    {
+        for (var i = 0; i < value.Length; i++)
+        {
+            if (!char.IsSurrogate(value[i]))
+                continue;
+            if (!char.IsHighSurrogate(value[i]) || i + 1 >= value.Length || !char.IsLowSurrogate(value[i + 1]))
+                return true;
+            i++;
+        }
+        return false;
     }
 
     private static bool TryExtractUserId(JsonElement root, out string userId)
@@ -264,12 +288,20 @@ internal static class BroadcastProtocol
         userId = "";
         if (!root.TryGetProperty("user_id", out var idProp))
             return false;
-        var parsed = idProp.ValueKind switch
+        string? parsed;
+        try
         {
-            JsonValueKind.String => idProp.GetString(),
-            JsonValueKind.Number => idProp.GetRawText(),
-            _ => Convert.ToString(idProp.ToString(), CultureInfo.InvariantCulture),
-        };
+            parsed = idProp.ValueKind switch
+            {
+                JsonValueKind.String => idProp.GetString(),
+                JsonValueKind.Number => idProp.GetRawText(),
+                _ => Convert.ToString(idProp.ToString(), CultureInfo.InvariantCulture),
+            };
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
         if (string.IsNullOrWhiteSpace(parsed))
             return false;
         userId = parsed;
