@@ -152,15 +152,37 @@ public sealed class TenantOAuthTests
         await using var appLifetime = app.ConfigureAwait(true);
         var (access, _) = await new TenantOAuthBrowser(app.Web, A).SignInAsync(await app.CreateClientAsync("aa"), "/mcp/orders");
 
-        var (_, metadata, _) = await app.Web.SendAsync("GET", B, "/.well-known/oauth-protected-resource/mcp/orders");
-        Assert.Equal($"https://{B}/mcp/orders", TenantOAuthBrowser.Json(metadata, "resource"));
-        Assert.Equal($"[\"https://{B}\",\"https://login.partner.example\"]", TenantOAuthBrowser.Json(metadata, "authorization_servers"));
-
         Assert.Contains("tool of aa", (await CallToolAsync(app.Web, A, access, "https://" + A)).Body, StringComparison.Ordinal);
         Assert.Equal(403, (await CallToolAsync(app.Web, A, access, "https://" + B)).Status);
         Assert.Equal(403, (await CallToolAsync(app.Web, A, access, "https://" + Central)).Status);
         Assert.Equal(401, (await CallToolAsync(app.Web, B, access, "https://" + B)).Status);
         Assert.Equal(404, (await CallToolAsync(app.Web, Central, access, "https://" + Central)).Status);
+    }
+
+    [Fact]
+    public async Task McpMetadataNamesOnlyTheHostOfTheRequest()
+    {
+        const string path = "/.well-known/oauth-protected-resource/mcp/orders";
+        var app = await TenantOAuthApp.StartAsync();
+        await using var appLifetime = app.ConfigureAwait(true);
+
+        foreach (var (host, other) in ((string, string)[])[(A, B), (B, A), (A, B)])
+        {
+            var (status, metadata, _) = await app.Web.SendAsync("GET", host, path);
+            Assert.Equal(200, status);
+            Assert.Equal($"https://{host}/mcp/orders", TenantOAuthBrowser.Json(metadata, "resource"));
+            Assert.Equal($"[\"https://{host}\",\"https://login.partner.example\"]", TenantOAuthBrowser.Json(metadata, "authorization_servers"));
+            Assert.DoesNotContain(other, metadata, StringComparison.Ordinal);
+            Assert.DoesNotContain(Central, metadata, StringComparison.Ordinal);
+
+            var refused = await app.Web.SendAsync("POST", host, "/mcp/orders");
+            Assert.Equal(401, refused.Status);
+            Assert.Contains($"resource_metadata=\"https://{host}{path}\"", refused.Response.Headers.WwwAuthenticate.ToString(), StringComparison.Ordinal);
+        }
+
+        var central = await app.Web.SendAsync("GET", Central, path);
+        Assert.Equal(404, central.Status);
+        Assert.DoesNotContain("authorization_servers", central.Body, StringComparison.Ordinal);
     }
 
     private static async Task<(int Status, string Body)> CallToolAsync(TenancyWebApp app, string host, string token, string origin)

@@ -1,4 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Text;
+using System.Text.Json.Nodes;
 using Larasharp.Framework.Authentication;
 using Larasharp.Framework.Authentication.Contracts;
 using Larasharp.Framework.Authentication.Drivers;
@@ -54,6 +56,34 @@ public sealed class JwtScopeTests
             Assert.DoesNotContain(Claim, tokens.Validate(tokens.CreateToken(claims)).Claims.Keys);
         else
             Assert.Throws<InvalidOperationException>(() => tokens.CreateToken(claims));
+    }
+
+    [Theory]
+    [InlineData("aa", "aa", "aa")]
+    [InlineData("aa", "aa", "bb")]
+    [InlineData("aa", "bb", "aa")]
+    [InlineData(null, "aa", "bb")]
+    public void SignedTokenWithTheScopeTwiceIsRefusedEverywhere(string? current, string first, string second)
+    {
+        var tokens = new JwtTokenService(Options, isolation: new SettableScope { Current = current });
+        var parts = tokens.CreateToken(new Dictionary<string, object?> { ["sub"] = "7" }).Split('.');
+        Assert.True(JwtCrypto.TryBase64UrlDecode(parts[1], out var payload));
+        var claims = JsonNode.Parse(payload)!.AsObject();
+        claims.Remove(Claim);
+
+        Assert.Equal(current is null, tokens.TryValidate(Sign(claims.ToJsonString()), out _, out _));
+        Assert.Equal(current == first, tokens.TryValidate(Sign(With(first)), out _, out _));
+        Assert.False(tokens.TryValidate(Sign(With(first, second)), out _, out var reason));
+        Assert.Equal("malformed_payload", reason);
+
+        string With(params string[] scopes) =>
+            claims.ToJsonString()[..^1] + string.Concat(scopes.Select(static scope => $",\"{Claim}\":\"{scope}\"")) + "}";
+
+        string Sign(string json)
+        {
+            var input = parts[0] + "." + JwtCrypto.Base64UrlEncode(Encoding.UTF8.GetBytes(json));
+            return input + "." + JwtCrypto.Base64UrlEncode(JwtCrypto.Sign(Options.Algorithm, Options.SigningKey!, Encoding.ASCII.GetBytes(input)));
+        }
     }
 
     [Fact]
