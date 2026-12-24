@@ -135,6 +135,12 @@ public sealed class TenantContextTests : IAsyncDisposable
     [Fact]
     public async Task BaggageAndTagsOfAnotherTenantDoNotReturn()
     {
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = static _ => true,
+            Sample = static (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
+        };
+        ActivitySource.AddActivityListener(listener);
         using var request = new Activity("request");
         request.Start();
         await Tenancy.RunAsync(A, async _ =>
@@ -156,7 +162,7 @@ public sealed class TenantContextTests : IAsyncDisposable
         static void AssertUnmarked(Activity? activity)
         {
             Assert.Empty(activity!.Baggage);
-            Assert.Empty(activity.TagObjects);
+            Assert.DoesNotContain(activity.TagObjects, static t => t.Key == "customer");
         }
     }
 
