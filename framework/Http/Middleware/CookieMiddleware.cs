@@ -9,7 +9,7 @@ using Microsoft.Extensions.Options;
 namespace Larasharp.Framework.Http.Middleware;
 
 /// <summary>Decrypts incoming cookies and encrypts outgoing queued and direct response cookies.</summary>
-public sealed class CookieMiddleware
+internal sealed class CookieMiddleware
 {
     private const int MinEnvelopeBase64Length = 52;
     private static readonly CookieEncryptionOptions DefaultOptions = new();

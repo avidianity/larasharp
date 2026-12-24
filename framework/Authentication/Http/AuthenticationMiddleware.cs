@@ -3,7 +3,7 @@ using Larasharp.Framework.Authentication.Contracts;
 namespace Larasharp.Framework.Authentication.Http;
 
 /// <summary>Middleware that populates <see cref="HttpContext.User"/> and <see cref="IAuthManager"/> on each request.</summary>
-public sealed class AuthenticationMiddleware
+internal sealed class AuthenticationMiddleware
 {
     private readonly RequestDelegate next;
     private readonly string? guardName;

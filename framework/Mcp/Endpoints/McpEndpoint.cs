@@ -1,4 +1,5 @@
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Mcp.Server;
 using ModelContextProtocol.Server;
 
@@ -15,6 +16,7 @@ public static partial class McpEndpoint
     {
         ArgumentNullException.ThrowIfNull(endpoints);
         ArgumentException.ThrowIfNullOrWhiteSpace(pattern);
+        endpoints.NeedsIsolationScope(nameof(MapMcpServer));
         var definition = McpServerRegistry.From(endpoints.ServiceProvider).Get(server);
         if (definition.IsStdioOnly)
             throw new InvalidOperationException($"The MCP server '{server}' is StdioOnly(), so it cannot be mapped to a route.");

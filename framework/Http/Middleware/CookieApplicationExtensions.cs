@@ -1,4 +1,5 @@
 using Larasharp.Framework.Encryption.Contracts;
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Http.Cookies;
 
 namespace Larasharp.Framework.Http.Middleware;
@@ -21,6 +22,7 @@ public static class CookieApplicationExtensions
         if (options.Encrypt && app.ApplicationServices.GetService<IEncrypter>() is null)
             throw new InvalidOperationException("Cookie encryption is enabled, but no IEncrypter service is registered.");
 
+        app.NeedsIsolationScope(nameof(UseCookies));
         app.Properties[RegisteredKey] = true;
         return configure is null
             ? app.UseMiddleware<CookieMiddleware>()

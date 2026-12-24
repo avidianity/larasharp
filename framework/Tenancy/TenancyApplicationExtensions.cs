@@ -1,3 +1,4 @@
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Tenancy.Middleware;
 
 namespace Larasharp.Framework.Tenancy;
@@ -9,7 +10,7 @@ public static class TenancyApplicationExtensions
     public static IApplicationBuilder UseTenancy(this IApplicationBuilder app)
     {
         ArgumentNullException.ThrowIfNull(app);
-        app.ApplicationServices.GetRequiredService<TenancyPipeline>().IsAdded = true;
+        app.ApplicationServices.GetRequiredService<ScopePipeline>().Open(app);
         return app.UseMiddleware<TenancyMiddleware>();
     }
 }

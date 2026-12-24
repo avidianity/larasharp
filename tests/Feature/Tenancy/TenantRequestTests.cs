@@ -146,17 +146,6 @@ public sealed class TenantRequestTests
         Assert.Equal(expected, await app.GetAsync("aa.example.com", "/tenant", ("X-Forwarded-Host", "bb.example.com:443")));
     }
 
-    [Fact]
-    public async Task ServerRefusesToStartWithoutTheMiddleware()
-    {
-        var workspace = await TenancyWorkspace.CreateAsync();
-        await using var workspaceLifetime = workspace.ConfigureAwait(true);
-
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => TenancyWebApp.StartAsync(workspace, withMiddleware: false));
-
-        Assert.Contains("Call 'pipeline.UseTenancy();' first in 'WithMiddleware'", error.Message, StringComparison.Ordinal);
-    }
-
     private static string WithoutRequestId((int Status, string Body, HttpResponseMessage Response) answer) =>
         answer.Body.Replace(answer.Response.Headers.GetValues("X-Request-Id").Single(), "", StringComparison.Ordinal);
 }

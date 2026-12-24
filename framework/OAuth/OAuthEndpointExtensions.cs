@@ -1,3 +1,4 @@
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Http.Exceptions;
 using Larasharp.Framework.Http.RateLimiting;
@@ -13,6 +14,7 @@ public static class OAuthEndpointExtensions
     public static IEndpointConventionBuilder MapOAuth(this IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
+        endpoints.NeedsIsolationScope(nameof(MapOAuth));
         var options = endpoints.ServiceProvider.GetRequiredService<OAuthOptions>();
         var group = endpoints.MapGroup(string.Empty).WithMetadata(new OAuthEndpointMetadata());
         var issuerPath = OAuthResource.RouteOf(OAuthResource.PathOf(options.Issuer));

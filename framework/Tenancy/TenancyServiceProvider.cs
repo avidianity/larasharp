@@ -1,6 +1,7 @@
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Console.Contracts;
 using Larasharp.Framework.Database.Contracts;
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Http.Contracts;
 using Larasharp.Framework.Queue.Contracts;
@@ -8,7 +9,6 @@ using Larasharp.Framework.Scheduling.Contracts;
 using Larasharp.Framework.Tenancy.Commands;
 using Larasharp.Framework.Tenancy.Contracts;
 using Larasharp.Framework.Tenancy.Databases;
-using Larasharp.Framework.Tenancy.Middleware;
 using Larasharp.Framework.Tenancy.Resolvers;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -100,7 +100,7 @@ public sealed class TenancyServiceProvider(Action<TenancyOptions>? configure = n
         services.AddHttpContextAccessor();
         services.AddSingleton<IScopedApplication, TenantApplication>();
         services.AddSingleton<ITenantGateway, TenantGateway>();
-        services.AddSingleton<TenancyPipeline>();
+        services.AddSingleton(static _ => new ScopePipeline(nameof(TenancyApplicationExtensions.UseTenancy), "tenant"));
         services.AddSingleton<IPreflightCheck, TenancyPreflightCheck>();
         services.AddSingleton<TenantLookup>();
         services.AddSingleton<ITenantResolver, HostnameTenantResolver>();

@@ -1,3 +1,4 @@
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Http.ContentNegotiation;
 using Larasharp.Framework.Http.Exceptions;
 using Larasharp.Framework.Http.Middleware;
@@ -37,6 +38,7 @@ public static class HttpKernel
         app.UseMiddleware<MaintenanceModeMiddleware>();
         app.UseRouting();
         middleware?.Invoke(app);
+        app.Services.GetService<ScopePipeline>()?.CloseMiddleware(app);
         app.UseMiddleware<ThrottleMiddleware>();
         if (bind is not null)
             app.Use((context, next) => bind(context.RequestServices, () => next(context)));

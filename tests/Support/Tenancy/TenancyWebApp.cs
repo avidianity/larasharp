@@ -43,7 +43,7 @@ internal sealed class TenancyWebApp : IAsyncDisposable
     internal static async Task<TenancyWebApp> StartAsync(
         TenancyWorkspace workspace,
         Action<IServiceCollection>? services = null,
-        bool withMiddleware = true,
+        Action<IApplicationBuilder>? middleware = null,
         Action<WebApplication>? routes = null,
         Action<IBroadcastChannelRegistry>? channels = null,
         Type[]? controllers = null,
@@ -57,16 +57,15 @@ internal sealed class TenancyWebApp : IAsyncDisposable
                     routes?.Invoke(web);
                 },
                 channels: channels)
-            .WithMiddleware(pipeline =>
+            .WithMiddleware(middleware ?? (pipeline =>
             {
                 if (channels is not null)
                     pipeline.UseWebSockets();
-                if (withMiddleware)
-                    pipeline.UseTenancy();
+                pipeline.UseTenancy();
                 pipeline.UseCookies();
                 if (channels is not null)
                     pipeline.UseBroadcastingSocketId();
-            });
+            }));
         var web = definition.CreateWeb(
             ["--urls", "http://127.0.0.1:0", "--Logging:Console:LogLevel:Default=None"],
             new ApplicationBuilderOptions

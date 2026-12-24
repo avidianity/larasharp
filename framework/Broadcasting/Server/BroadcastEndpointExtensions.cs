@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Larasharp.Framework.Broadcasting.Contracts;
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Http.RateLimiting;
 
 namespace Larasharp.Framework.Broadcasting.Server;
@@ -14,7 +15,7 @@ public static class BroadcastEndpointExtensions
     public static IApplicationBuilder UseBroadcastingSocketId(this IApplicationBuilder app)
     {
         ArgumentNullException.ThrowIfNull(app);
-        return app.Use(async (context, next) =>
+        return app.NeedsIsolationScope(nameof(UseBroadcastingSocketId)).Use(async (context, next) =>
         {
             var broadcaster = context.RequestServices.GetService<IBroadcaster>();
             var socketId = context.Request.Headers[SocketIdHeader].FirstOrDefault();
@@ -36,7 +37,7 @@ public static class BroadcastEndpointExtensions
     {
         ArgumentNullException.ThrowIfNull(endpoints);
         ArgumentException.ThrowIfNullOrWhiteSpace(pattern);
-        return endpoints.MapPost(pattern, HandleAuthAsync)
+        return endpoints.NeedsIsolationScope(nameof(MapBroadcastingAuth)).MapPost(pattern, HandleAuthAsync)
             .WithMetadata(new BroadcastEndpointMetadata());
     }
 
@@ -49,7 +50,7 @@ public static class BroadcastEndpointExtensions
         var path = pattern
             ?? endpoints.ServiceProvider.GetService<ApplicationOptions>()?.Broadcast.WebSocket.Path
             ?? "/app/{key}";
-        return endpoints.MapGet(path, HandleWebSocketAsync)
+        return endpoints.NeedsIsolationScope(nameof(MapBroadcastingWebSockets)).MapGet(path, HandleWebSocketAsync)
             .WithMetadata(new BroadcastEndpointMetadata())
             .WithMetadata(new BroadcastScopeRefusal())
             .WithMetadata(new DisableThrottleAttribute());
