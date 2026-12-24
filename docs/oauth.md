@@ -37,6 +37,9 @@ dotnet run --project app -- migrate
 The PostgreSQL migration needs the history functions from the migrations that ship with a new application, so keep those migrations.
 The HTTP server does not start without a signing key.
 
+With [`Larasharp.Tenancy`](tenancy.md#oauth), each tenant is its own authorization server.
+`oauth:install` then writes the migration to `database/tenant/migrations/<driver>`, and `tenant:migrate` runs it.
+
 ## Configuration
 
 - `OAUTH_ISSUER`: the public URL of the authorization server, without a trailing slash.

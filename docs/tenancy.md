@@ -6,16 +6,7 @@ The package finds the tenant of each request, job and command, and then connects
 The package is optional.
 An application without it has no tenancy code, routes or tables.
 
-This is part 1 of the package.
-**JWT tokens, OAuth tokens and broadcasting are not yet bound to a tenant.**
-A JWT that one tenant issues is also valid on the hostname of another tenant.
-There it signs in the user of that tenant who has the same id, with the roles and permissions that the token carries.
-Revoking it stops it only inside the tenant that revoked it.
-A refresh token works once in each tenant.
-`Larasharp.OAuth` reads its tables through `IDatabaseConnection`, so its endpoints do not work on a central host.
-Do not use both packages in one application until part 2.
-All tenants share the names of broadcast channels.
-Read [what part 2 will add](#what-part-2-will-add) before you use them.
+Read [what all tenants share](#what-all-tenants-share) before you put it into production.
 
 ## Install
 
@@ -76,6 +67,7 @@ Set these variables in `.env`:
 - `TENANCY_DB_HOST`, `TENANCY_DB_PORT`, `TENANCY_DB_USERNAME` and `TENANCY_DB_PASSWORD`: the PostgreSQL server of the tenant databases.
   Each one defaults to the value of the central connection.
   The application reads them at start, so restart it after a password change.
+- `TENANCY_SCHEDULE_PARALLELISM`: how many tenants one scheduler serves at the same time, 4 by default.
 - `TENANCY_SQLITE_DIR`: the folder of the SQLite tenant files, `database/tenants` by default.
 
 Code replaces these values with `new TenancyServiceProvider(tenancy => { ... })`.
@@ -256,8 +248,45 @@ A rollback of the outer transaction does not withdraw a job whose inner transact
 A job of another tenant, or of the central application, does not wait for that transaction: the queue publishes it at once.
 A crash between the commit and the publication loses the job.
 
-A scheduled task runs without a tenant.
-Loop over `ITenantStore.ListAsync` and call `RunAsync`, or dispatch one job inside each tenant.
+## Schedules
+
+A scheduled task runs once, without a tenant.
+Add `PerTenant()` to run it once for each active tenant, inside that tenant.
+This `Register` method in `routes/ConsoleRoutes.cs` counts the orders of each tenant at six in the morning:
+
+```csharp
+using Larasharp.Framework.Cache;
+using Larasharp.Framework.Database;
+using Larasharp.Framework.Database.Contracts;
+using Larasharp.Framework.Tenancy;
+
+internal static void Register(Schedule schedule)
+{
+    schedule.Call("count-orders", static async (services, token) =>
+    {
+        var count = await services!.GetRequiredService<IDatabaseConnection>().ScalarAsync<long>($"select count(*) from orders", token);
+        await services!.GetRequiredService<CacheStore>().PutAsync("orders.count", count, TimeSpan.FromDays(1));
+    }).PerTenant().DailyAt("06:00");
+}
+```
+
+- The time expression uses the time zone of the tenant.
+  `Timezone(...)` on the task sets one time zone for all tenants.
+  A tenant with an unknown time zone is reported and skipped, and the task never uses UTC instead.
+- Each tenant has its own locks for `WithoutOverlapping` and `OnOneServer`.
+- A failure in one tenant is reported, and the other tenants still run.
+- Paused, provisioning and closed tenants are skipped.
+  The scheduler reads the list of tenants on every pass, so a new tenant joins without a restart.
+- When the clock changes, a local time that does not exist is skipped, and one that occurs twice runs twice.
+  Tasks without a tenant behave in the same way.
+- `TENANCY_SCHEDULE_PARALLELISM` limits how many tenants run at the same time.
+  The tasks of one tenant run one after another, and its idle connections close afterwards.
+- `Schedule.Call` and `Schedule.Command` run inside the scheduler, so a slow one delays the next pass.
+  Use `Schedule.Job` for long work, which the queue workers then do inside the tenant.
+- `PerTenant()` refuses the commands that `tenant:run` refuses.
+- `schedule:list` shows such a task once, for `each tenant`.
+- `schedule:test` runs it at once in every active tenant.
+- `schedule:clear-cache` also removes the locks of every active and paused tenant.
 
 ## Commands
 
@@ -293,6 +322,79 @@ Other servers notice a paused, resumed or closed tenant, or a changed hostname, 
 One hostname belongs to one tenant.
 Do not add the hostname of a tenant to `TENANCY_CENTRAL_HOSTS`.
 
+## Tokens
+
+A JWT or an OAuth access token belongs to the tenant that issued it.
+It carries the tenant in the signed claim `larasharp:scope`.
+
+- A token of one tenant is refused in another tenant and on a central host.
+- A token without the claim is a central token, and every tenant refuses it.
+- Refresh tokens, their revocation and the detection of a reused token follow the same rule.
+- The refusal is the usual 401, and does not say that the token belongs to another tenant.
+- A custom claims factory cannot add, change or remove the claim.
+- A token of a paused tenant works again after `tenant:resume`.
+
+[MCP servers](mcp.md) and the WebSocket endpoints use the same guards, so the same rules apply there.
+The default token store separates the revoked tokens of the tenants.
+Your own `ITokenRevocationStore` must do that itself.
+
+## OAuth
+
+With [`Larasharp.OAuth`](oauth.md), each tenant is its own authorization server.
+Its clients, codes, consents, registrations and tokens are in the tenant database, so another tenant does not know them.
+
+1. Register both providers.
+2. Run `oauth:install`, which writes the OAuth migration to `database/tenant/migrations/<driver>`, and creates one signing key.
+3. Run `tenant:migrate` for the tenants that already exist.
+   `tenant:create` creates the tables of a new tenant.
+4. Run the other commands inside a tenant: `tenant:run acme -- oauth:client "Portal" --public --redirect=https://portal.example.com/callback`.
+   `oauth:keys` runs without a tenant.
+
+The host of `OAUTH_ISSUER`, of the consent page and of each local resource becomes the hostname of the request.
+Their scheme, port and path stay.
+Serve the consent page on every hostname of a tenant, because its cookie belongs to one host.
+An MCP server names the issuer of the tenant only when the host in `AuthorizationServer(...)` is the host of `APP_URL`, `localhost`, or a host in `TENANCY_CENTRAL_HOSTS`.
+Any other host is an external authorization server, and stays.
+
+- The OAuth endpoints and the metadata documents answer 404 on central hosts.
+- Each hostname of a tenant is its own issuer.
+  A token works only on the hostname that issued it.
+- When you remove a hostname, its tokens stop working, and its refresh tokens answer `invalid_grant`.
+  The user approves the client again on the new hostname.
+- All tenants share the signing key, so `/oauth/jwks` publishes the same keys everywhere.
+  Another API must check `iss`, and not only the signature.
+- The server does not start when the OAuth migration is only in `database/migrations`.
+  The error names the commands to run.
+
+## Broadcasting
+
+Channels belong to the tenant that uses them.
+The application, Laravel Echo and pusher-js use the plain name, such as `orders.1`.
+
+- A socket gets its tenant from the hostname when it connects, and keeps it until it closes.
+  Channel authorization callbacks run inside that tenant.
+- An event reaches only the sockets of its tenant, on every server.
+  This includes presence members, whispers and events from queued jobs.
+- An event without a tenant reaches only sockets that connected through a central host.
+- The signature of a private channel and the key of an encrypted channel are different for each tenant.
+- The `redis` driver publishes to a channel name that contains the encoded tenant.
+- The `pusher` and `reverb` drivers send to one application at another service, which does not know tenants.
+  They throw an exception inside a tenant.
+  Your own `IBroadcastDriver` must separate the channels itself.
+
+Call `UseWebSockets` before `UseTenancy`, and `UseBroadcastingSocketId` after it.
+To accept sockets on a central host as well, map the endpoints a second time with another path and `.CentralRoute()`.
+
+Open sockets of a tenant that stops working close within `TENANCY_CACHE_SECONDS`, or one second if that is more:
+
+- Code `4101` closes the sockets of a paused tenant.
+  The official client tries again after a delay, and connects after `tenant:resume`.
+- Code `4003` closes the sockets of a closed or deleted tenant.
+  The official client does not try again.
+
+Sockets stay open when the central database does not answer.
+A socket also stays open when you remove the hostname that it used, because it still belongs to the same tenant.
+
 ## Tests
 
 A test request to `127.0.0.1` answers 404, because that host belongs to no tenant.
@@ -324,6 +426,77 @@ public sealed class ShowOrderTests
   Create it once with `tenant:create`, with the environment of the tests.
 - `ForHost("admin.example.com")` sends the requests to a central host.
 
+### Finding leaks
+
+`TenantLeak` runs an action in one tenant and then in another one, and fails when data crosses.
+Create a second tenant for it, with the environment of the tests:
+
+```sh
+dotnet run --project app -- tenant:create globex --name=Globex --hostname=globex.example.com
+```
+
+The check sees caches, disks, jobs and broadcasts through their fakes, so the test registers all four, as in `tests/Feature/Modules/Orders/OrderLeakTests.cs`:
+
+```csharp
+using Larasharp.Framework.Bootstrap;
+using Larasharp.Framework.Testing;
+using MyApp.Tests.Support.Http;
+using Xunit;
+
+namespace MyApp.Tests.Feature.Modules.Orders;
+
+public sealed class OrderLeakTests
+{
+    [Fact]
+    public async Task OrdersStayInTheirTenant()
+    {
+        await using var app = TestApi.Create(new ApplicationBuilderOptions
+        {
+            Services = static services =>
+            {
+                CacheFake.Register(services);
+                FilesystemFake.Register(services);
+                QueueFake.Register(services);
+                BroadcastFake.Register(services);
+            },
+        });
+        var client = await app.StartTestClientAsync(TestApi.Cancellation);
+
+        await TenantLeak.AssertNoneAsync(
+            client,
+            "acme",
+            "globex",
+            static async tenant => (await tenant.GetJsonAsync("/orders/show-order/" + Guid.NewGuid(), TestApi.Cancellation)).AssertOk(),
+            cancellationToken: TestApi.Cancellation);
+    }
+}
+```
+
+A failure names the store, the key or table, and both tenants:
+
+```text
+Data crossed between tenant 'acme' and tenant 'globex':
+- database table 'orders' of tenant 'acme' changed while only tenant 'globex' worked
+- cache key 'latest' has no tenant: tenant 'acme' wrote it and tenant 'globex' wrote it
+```
+
+An action with a second parameter also gets a `TenantProbe`.
+Store its `Marker`, for example as the name of an order.
+The check then also looks for the marker of the first tenant in the rows, responses, cache values, files, jobs and broadcasts of the second one.
+Pass `allowed: ["latest"]` for a key or table that both tenants share on purpose.
+The check fails when every request of a tenant fails, because such a test proves nothing.
+
+The check does not see:
+
+- The tables of the central database.
+  The marker still finds a central value that the second tenant reads back.
+- Redis, `IAtomicStore`, static fields and external services, unless a marker comes back through a response or a store that it checks.
+- Mail and notifications.
+- The text inside encrypted values.
+- Work that continues after the action ends.
+- The work of queued jobs, because `QueueFake` does not run them.
+  `QueueFake.Except(typeof(MyJob))` runs that job.
+
 ## File URLs
 
 `TemporaryUrl` and `Url` link to a hostname of the current tenant, and keep the scheme, the port and the path of `FILESYSTEM_URL`.
@@ -349,7 +522,10 @@ A tenant without a hostname gets a `TenancyException` that names the command to 
   Each tenant has its own folder on the disk, and `StorageDisk.Url` includes that folder.
 - The notifications in `MemoryNotificationStore`.
   Your own `INotificationStore` must save through the `IDatabaseConnection` of the current scope.
-- Encrypted cookies.
+- Encrypted cookies and values that `IEncrypter` encrypts.
+- JWT tokens, and everything that `Larasharp.OAuth` issues and stores.
+- Broadcast channels, presence members, whispers, channel signatures and channel encryption keys.
+- The runs of a task with `PerTenant()`.
 - Rate limits and idempotency keys.
 - The locks of unique jobs, `WithoutOverlapping`, job rate limits, schedules and `--isolated` commands.
 - The tenant code in log entries.
@@ -360,15 +536,13 @@ A tenant without a hostname gets a `TenancyException` that names the command to 
 - The central database, the queues, the failed jobs and the batches.
 - Maintenance mode, `queue:restart` and `schedule:interrupt`.
 - `APP_KEY` and the rest of the configuration, including the mail account.
-- JWT and OAuth tokens, and broadcasting channels, until part 2.
+  The keys for cookies, encrypted values and signed URLs are derived from `APP_KEY` and the tenant.
+- The cookie that bypasses maintenance mode, because maintenance mode stops the whole application.
+- The JWT secret and the OAuth signing keys.
+  The signed claim separates the tokens.
+- The Redis channel that connects the WebSocket servers.
+  Each message names its tenant, and a server delivers it only there.
+- The limits for WebSocket connections and servers.
+- Scheduled tasks without `PerTenant()`.
 - Everything that you store through Redis, `IAtomicStore` or an `ICacheDriver` directly, and in static or singleton state.
   Add the tenant to such keys yourself, or use `CacheStore`.
-
-## What part 2 will add
-
-- JWT and OAuth tokens that are valid only for the tenant that issued them.
-- Broadcasting channels that are separate for each tenant.
-- Schedules that run once for each tenant.
-- A test helper that finds leaks between tenants in your own code.
-
-Until then, do not issue JWT or OAuth tokens to users of more than one tenant, and put the tenant code in the name of every broadcast channel.

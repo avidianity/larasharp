@@ -2,7 +2,7 @@
 
 Larasharp provides real-time event broadcasting across Pusher, Reverb, Redis pub/sub, and a built-in ASP.NET Core Pusher-protocol WebSocket server.
 Events remain decoupled from broadcasting through `IEventDispatchInterceptor`, keeping `Larasharp.Events` free of broadcasting dependencies.
-Channels are not yet separate for each tenant of [`Larasharp.Tenancy`](tenancy.md).
+Channels are separate for each tenant of [`Larasharp.Tenancy`](tenancy.md#broadcasting).
 
 ## Configuration
 
@@ -137,6 +137,8 @@ internal static void ConfigureMiddleware(IApplicationBuilder pipeline)
 }
 ```
 
+With [`Larasharp.Tenancy`](tenancy.md#broadcasting), call `UseTenancy` between these two lines.
+
 Map the endpoints in `routes/ApiRoutes.cs`:
 
 ```csharp
@@ -154,7 +156,7 @@ internal static void Map(WebApplication app)
 `MapBroadcastingAuth()` exposes `POST /broadcasting/auth` accepting both `application/x-www-form-urlencoded` and `application/json` under standard rate limiting, validating socket IDs (`^\d+\.\d+$`) and channel names, and rejecting presence `channel_data` that cannot fit inside `MaxMessageBytes` with HTTP `413`.
 `MapBroadcastingWebSockets()` exposes the built-in Pusher-protocol WebSocket server at `BROADCAST_WEBSOCKET_PATH` (default `/app/{key}`).
 
-The built-in WebSocket hub supports `pusher:connection_established`, `pusher:ping`/`pusher:pong`, `pusher:subscribe`/`pusher:unsubscribe`, HMAC signature verification for private and presence channels, `pusher:subscription_error` for server-side subscription rejections, `pusher_internal:member_added`/`pusher_internal:member_removed`, client whisper events (`client-*`) on authorized private and presence channels (with server-supplied `user_id` on presence whispers), `socket_id` exclusion, `MaxMessageBytes` enforcement, `MaxChannelsPerConnection` (`BROADCAST_WEBSOCKET_MAX_CHANNELS`, default `100`) enforcement, `MaxPresenceMembers` (`BROADCAST_WEBSOCKET_MAX_PRESENCE_MEMBERS`, default `1000`, `0` for unlimited) enforcement, Pusher 4xxx close codes (`4001` unknown app key, `4007` unsupported protocol version, `4100` outbound queue overflow or failed presence snapshot, `4200` server shutdown, `4201` pong timeout, `4301` payload too large), and idle connection timeout checks with server-initiated `pusher:ping` frames.
+The built-in WebSocket hub supports `pusher:connection_established`, `pusher:ping`/`pusher:pong`, `pusher:subscribe`/`pusher:unsubscribe`, HMAC signature verification for private and presence channels, `pusher:subscription_error` for server-side subscription rejections, `pusher_internal:member_added`/`pusher_internal:member_removed`, client whisper events (`client-*`) on authorized private and presence channels (with server-supplied `user_id` on presence whispers), `socket_id` exclusion, `MaxMessageBytes` enforcement, `MaxChannelsPerConnection` (`BROADCAST_WEBSOCKET_MAX_CHANNELS`, default `100`) enforcement, `MaxPresenceMembers` (`BROADCAST_WEBSOCKET_MAX_PRESENCE_MEMBERS`, default `1000`, `0` for unlimited) enforcement, Pusher 4xxx close codes (`4001` unknown app key, `4003` closed or deleted tenant, `4007` unsupported protocol version, `4100` outbound queue overflow or failed presence snapshot, `4101` paused tenant, `4200` server shutdown, `4201` pong timeout, `4301` payload too large), and idle connection timeout checks with server-initiated `pusher:ping` frames.
 Connections supplying an unsupported `protocol` query parameter now receive close code `4007`, whereas Larasharp `0.4.0` accepted any value.
 Each client outbound queue enforces a limit of `256` ordinary events, a separate limit of `8192` protected frames (`pusher_internal:subscription_succeeded`, `pusher_internal:member_added`, `pusher_internal:member_removed`, and replies to client messages such as `pusher:pong`, `pusher:error`, and `pusher:subscription_error`), and a `4 MB` total UTF-8 byte budget across all queued and currently sending frames, preserving enqueue order across all frames.
 Presence `pusher_internal:subscription_succeeded` snapshots are queued as small per-channel markers and built when dequeued so they retain no queued memory and do not count against the `4 MB` byte budget, while still counting toward the `8192` protected frame limit; a single non-snapshot frame larger than `4 MB` is still allowed when nothing else is queued or being sent.
@@ -260,7 +262,7 @@ Supported with unmodified `laravel-echo` and `pusher-js`:
 - Sender exclusion (`DontBroadcastToCurrentUser() => true` / `toOthers`) via the `X-Socket-ID` header.
 - Form-encoded and JSON `/broadcasting/auth` requests with `bearerToken` and custom `auth.headers`.
 - Subscription error reporting via `.error(...)` for both HTTP auth failures and server-side `pusher:subscription_error` rejections.
-- Pusher protocol v5-v7 handshake, bidirectional `pusher:ping`/`pusher:pong` heartbeats, automatic reconnect with resubscribe on `4100`/`4200`/`4201`, and non-reconnecting refusal on `4001`/`4007`/`4301`.
+- Pusher protocol v5-v7 handshake, bidirectional `pusher:ping`/`pusher:pong` heartbeats, automatic reconnect with resubscribe on `4100`/`4101`/`4200`/`4201`, and non-reconnecting refusal on `4001`/`4003`/`4007`/`4301`.
 - Full UTF-8 Unicode payloads on both plain and encrypted channels.
 
 ### Oversized Frames and 4301 Recovery

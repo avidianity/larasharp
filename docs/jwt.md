@@ -43,6 +43,13 @@ Calling `RefreshAsync` validates the refresh token, atomically claims and revoke
 
 Calling `RevokeAsync` accepts either a raw JWT or a bare `jti` identifier and records it in `ITokenRevocationStore`.
 
+## Tenants
+
+With [`Larasharp.Tenancy`](tenancy.md#tokens), a token carries its tenant in the signed claim `larasharp:scope`, and is valid only there.
+`IJwtTokenService` writes and checks the claim, so every guard that uses it follows the rule.
+A claims factory or `IssueAsync` with extra claims cannot change it.
+An application without that package issues tokens without the claim, and refuses tokens that have it.
+
 ## Deterministic testing
 
 `JwtTokenService` reads time through `TimeProvider` (`Clock`), so `Clock.Freeze` and `Clock.Advance` test `exp`, `nbf`, and `Leeway` behavior deterministically.

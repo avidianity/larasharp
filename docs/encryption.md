@@ -85,6 +85,12 @@ For CBC ciphers, `iv` is a 16-byte random IV, `mac` is the lowercase hex `HMACSH
 CBC decryption verifies the MAC in constant time using `CryptographicOperations.FixedTimeEquals` before attempting decryption to prevent padding oracle attacks.
 Malformed envelopes, extra or missing fields, wrong lengths, wrong ciphers, and tampered ciphertext, IVs, tags, or MACs all throw `DecryptException`.
 
+## Tenants
+
+With [`Larasharp.Tenancy`](tenancy.md), each tenant has its own key, derived from `APP_KEY` and the tenant.
+A value that one tenant encrypts cannot be decrypted by another tenant or without a tenant.
+Use `RunCentralAsync` on both sides for a value that tenants share.
+
 ## Telemetry
 
 `Larasharp.Encryption` emits standard `System.Diagnostics` spans and metrics under the `Larasharp.Encryption` source and meter:

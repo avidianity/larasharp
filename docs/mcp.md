@@ -267,6 +267,7 @@ services.AddMcpServer("orders", server => server
 The resource must equal the `resource` value in the metadata of the MCP server, and the authorization server must equal `OAUTH_ISSUER`.
 Define every scope that the server or its primitives use with `oauth.Scope(...)`.
 The guard already checks everything listed above, and its claims need no conversion.
+With [`Larasharp.Tenancy`](tenancy.md#oauth), both addresses use the hostname of the request, so each tenant has its own server.
 
 ## HTTP
 

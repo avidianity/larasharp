@@ -36,7 +36,7 @@ Built-in driver-agnostic guards in `Larasharp.Authentication`:
 
 For RFC 7515 and RFC 7519 JWT support, install `Larasharp.Authentication.Jwt` (documented in [jwt.md](jwt.md)).
 To let other applications and MCP clients act for your users, install `Larasharp.OAuth` (documented in [oauth.md](oauth.md)).
-Tokens are not yet bound to a tenant of [`Larasharp.Tenancy`](tenancy.md).
+Tokens of both packages belong to the tenant of [`Larasharp.Tenancy`](tenancy.md#tokens) that issued them.
 
 ## HTTP middleware and attributes
 

@@ -178,7 +178,7 @@ schedule.Call("refresh-metrics", (services, token) => RefreshAsync(services, tok
 schedule.Command<PruneReportsCommand>("--days=30").LastDayOfMonth("23:30").Environments("Production").OnFailure(ex => Alert(ex));
 ```
 
-`Scheduler.RunAsync` is `schedule:run`, `Scheduler.WorkAsync` is `schedule:work`, `Scheduler.List` is `schedule:list` (with `--next` and `--timezone`), `Scheduler.TestAsync` is `schedule:test`, `Scheduler.InterruptAsync` is `schedule:interrupt`, and `Scheduler.ClearLocksAsync` is `schedule:clear-cache`.
+`Scheduler.RunAsync` is `schedule:run`, `Scheduler.WorkAsync` is `schedule:work`, `Scheduler.ListAsync` is `schedule:list` (with `--next` and `--timezone`), `Scheduler.TestAsync` is `schedule:test` and returns every run of the task, `Scheduler.InterruptAsync` is `schedule:interrupt`, and `Scheduler.ClearLocksAsync` is `schedule:clear-cache`.
 Due jobs are pushed onto the queue so they keep retries and failed-job tracking.
 Use `Schedule.Job<T>(factory, options)`, `Schedule.Job<T>(queue, connection)`, or `Schedule.Command<TCommand>(args)` for fresh per-tick instances, queue routing, and strongly-typed command scheduling.
 `Schedule.Call` and `Schedule.Command` run inline inside a fresh dependency injection scope with `WithoutOverlapping` and `OnOneServer` locks.
@@ -196,6 +196,7 @@ Steps larger than the field maximum wrap to a single offset within the whole fie
 For example, `*/61 * * * *` runs at minute 1 of every hour.
 
 `WithoutOverlapping` skips a due run until the previous run's job finishes or fails.
+With [`Larasharp.Tenancy`](tenancy.md#schedules), `PerTenant()` runs a task once for each active tenant, in the time zone of that tenant.
 `OnOneServer` lets one of several racing schedulers dispatch each due minute (or due second for sub-minute schedules).
 During maintenance mode, `schedule:run` and `schedule:work` skip scheduled tasks unless the entry calls `EvenInMaintenanceMode()`.
 

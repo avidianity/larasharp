@@ -149,6 +149,12 @@ Use `AssertRan`, `AssertRanTimes`, `AssertNotRan`, and `AssertNothingRan` to ver
 
 `Larasharp.Mcp` ships its own in-process test client, which the [MCP guide](mcp.md#testing) describes.
 
+## Tenant leaks
+
+`TenantLeak.AssertNoneAsync(client, "acme", "globex", action)` runs an action in two tenants of [`Larasharp.Tenancy`](tenancy.md#finding-leaks).
+It throws `TestAssertionException` when data of one tenant reaches the other, and the message names the store, the key or table, and both tenants.
+It needs `CacheFake`, `FilesystemFake`, `QueueFake` and `BroadcastFake`.
+
 ## Context assertions
 
 `ContextAssertions` adds fluent extension methods on `IContextRepository` that throw `TestAssertionException` on mismatch.

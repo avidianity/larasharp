@@ -13,6 +13,7 @@ BLOCK = re.compile(r"^```(\w+)\n(.*?)^```$", re.MULTILINE | re.DOTALL)
 FILE_NAME = re.compile(r"`([\w/]+\.cs)`")
 USING = re.compile(r"^using [\w.= ]+;\n", re.MULTILINE)
 ORDERS = "-- +migrate Up\ncreate table orders (id integer primary key);\ninsert into orders (id) values (1), (2);\n-- +migrate Down\ndrop table orders;\n"
+UNFINISHED = "Results.StatusCode(StatusCodes.Status501NotImplemented)"
 CHECKS = """using Larasharp.Framework.Tenancy.Contracts;
 using Larasharp.Framework.Testing;
 using DemoApp.App.Modules.Orders.Actions;
@@ -102,6 +103,8 @@ def verify_tenancy_guide(app_dir, version, env):
     steps = commands(text)
     console("make:controller", "Orders", "ShowOrder")
     write_samples(app_dir, text)
+    action = app_dir / "app/Modules/Orders/Actions/ShowOrderAction.cs"
+    action.write_text(action.read_text(encoding="utf-8").replace(UNFINISHED, "Results.Ok(new { id })"), encoding="utf-8")
     (app_dir / "tests/Feature/GuideTests.cs").write_text(CHECKS.replace("DemoApp", app_dir.name), encoding="utf-8")
     migration = app_dir / "database/tenant/migrations/sqlite/20260201000000_orders.sql"
     migration.parent.mkdir(parents=True)
@@ -111,6 +114,10 @@ def verify_tenancy_guide(app_dir, version, env):
         run(*shlex.split(step), *extra)
     env["ASPNETCORE_ENVIRONMENT"] = "Development"
     console("contract:generate")
+    tested = subprocess.check_output(
+        ["dotnet", "run", "--project", "app", "--", "schedule:test", "--name=count-orders"], cwd=app_dir, env=env, text=True)
+    if any(f"count-orders for {tenant}" not in tested for tenant in ("acme", "globex")):
+        sys.exit(f"The scheduled task of the guide must run in both tenants, got: {tested!r}")
     del env["ASPNETCORE_ENVIRONMENT"]
     run("dotnet", "run", "--project", "tests")
     print("The code of docs/tenancy.md builds and runs in a new application.")
