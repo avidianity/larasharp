@@ -45,7 +45,7 @@ public sealed class CacheStore
     public Task PutAsync(string key, string value, TimeSpan ttl) => RunAsync("put", key, value, ttl);
 
     public Task PutAsync<T>(string key, T value, TimeSpan ttl, JsonSerializerOptions? options = null) =>
-        PutAsync(key, JsonSerializer.Serialize(value, options), ttl);
+        PutAsync(key, Serialize(value, options), ttl);
 
     public async Task<bool> ForgetAsync(string key) =>
         await RunAsync("forget", key).ConfigureAwait(false) != null;
@@ -59,7 +59,7 @@ public sealed class CacheStore
         await RunAsync("add", key, value, ttl).ConfigureAwait(false) != null;
 
     public Task<bool> AddAsync<T>(string key, T value, TimeSpan ttl, JsonSerializerOptions? options = null) =>
-        AddAsync(key, JsonSerializer.Serialize(value, options), ttl);
+        AddAsync(key, Serialize(value, options), ttl);
 
     public Task<long> IncrementAsync(string key, TimeSpan ttl) =>
         IncrementAsync(key, 1, ttl);
@@ -132,9 +132,9 @@ public sealed class CacheStore
             time,
             key,
             ttl,
-            async () => JsonSerializer.Serialize(await factory().ConfigureAwait(false), options),
+            async () => Serialize(await factory().ConfigureAwait(false), options),
             cancellationToken).ConfigureAwait(false);
-        return JsonSerializer.Deserialize<T>(raw, options)!;
+        return Deserialize<T>(raw, options)!;
     }
 
     /// <summary>
@@ -285,6 +285,9 @@ public sealed class CacheStore
             throw;
         }
     }
+
+    private static string Serialize<T>(T value, JsonSerializerOptions? options) =>
+        JsonSerializer.Serialize(value, options);
 
     private static T? Deserialize<T>(string? raw, JsonSerializerOptions? options) =>
         raw is null ? default : JsonSerializer.Deserialize<T>(raw, options);
