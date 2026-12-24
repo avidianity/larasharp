@@ -94,7 +94,7 @@ public sealed class Schedule
         var trimmed = command.Trim();
         var args = arguments.ToArray();
         var displayName = args.Length == 0 ? trimmed : $"{trimmed} {string.Join(' ', args)}";
-        return Add(new ScheduledJob(displayName, (services, token) => RunCommandAsync(trimmed, args, services, token)));
+        return Add(new ScheduledJob(displayName, (services, token) => RunCommandAsync(trimmed, args, services, token)) { CommandName = trimmed });
     }
 
     private ScheduledJob Add(ScheduledJob entry)

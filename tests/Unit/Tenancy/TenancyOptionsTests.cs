@@ -35,12 +35,13 @@ public sealed class TenancyOptionsTests
             ["TENANCY_CACHE_MAX_ENTRIES"] = "50",
             ["TENANCY_CENTRAL_HOSTS"] = "Admin.Example.com, localhost:5000",
             ["TENANCY_PAUSE_RETRY_AFTER_SECONDS"] = "90",
+            ["TENANCY_SCHEDULE_PARALLELISM"] = "8",
         }).Validated();
 
         Assert.Equal(("customer_", 4, 60d), (options.DatabasePrefix, options.DatabaseMaxPoolSize, options.DatabaseIdleTimeout.TotalSeconds));
         Assert.Equal(("db.internal", 6432, "tenants", "hidden"), (options.DatabaseHost, options.DatabasePort, options.DatabaseUsername, options.DatabasePassword!.Reveal()));
         Assert.Equal(("storage/tenants", "X-Tenant", 50), (options.SqliteDirectory, options.Header, options.MaxCacheEntries));
-        Assert.Equal((0d, 90d), (options.CacheLifetime.TotalSeconds, options.PauseRetryAfter.TotalSeconds));
+        Assert.Equal((0d, 90d, 8), (options.CacheLifetime.TotalSeconds, options.PauseRetryAfter.TotalSeconds, options.ScheduleParallelism));
         Assert.Equal(["admin.example.com", "localhost"], options.NormalizedCentralHosts.Order());
     }
 
@@ -82,6 +83,7 @@ public sealed class TenancyOptionsTests
         Check(options => options.CacheLifetime = TimeSpan.FromSeconds(-1), "TENANCY_CACHE_SECONDS");
         Check(options => options.MaxCacheEntries = 0, "TENANCY_CACHE_MAX_ENTRIES");
         Check(options => options.PauseRetryAfter = TimeSpan.Zero, "TENANCY_PAUSE_RETRY_AFTER_SECONDS");
+        Check(options => options.ScheduleParallelism = 0, "TENANCY_SCHEDULE_PARALLELISM");
         Check(options => options.Header = "X Tenant", "TENANCY_HEADER");
         Check(options => options.CentralHosts = ["a b"], "TENANCY_CENTRAL_HOSTS");
 

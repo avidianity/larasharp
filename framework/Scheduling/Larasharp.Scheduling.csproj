@@ -10,5 +10,6 @@
     <ProjectReference Include="../Queue/Larasharp.Queue.csproj" />
     <InternalsVisibleTo Include="Larasharp.Console" />
     <InternalsVisibleTo Include="Larasharp.Framework" />
+    <InternalsVisibleTo Include="Larasharp.Tenancy" />
   </ItemGroup>
 </Project>

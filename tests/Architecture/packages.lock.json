@@ -424,8 +424,6 @@
       "larasharp.database.translation": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Console": "[0.4.0, )",
-          "Larasharp.Foundation": "[0.4.0, )",
           "pgsqlparser": "[2.1.0, )"
         }
       },
@@ -682,6 +680,7 @@
           "Larasharp.Foundation": "[0.4.0, )",
           "Larasharp.Http": "[0.4.0, )",
           "Larasharp.Queue": "[0.4.0, )",
+          "Larasharp.Scheduling": "[0.4.0, )",
           "Larasharp.Support": "[0.4.0, )",
           "Npgsql": "[11.0.0, )"
         }

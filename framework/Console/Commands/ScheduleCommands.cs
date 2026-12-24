@@ -26,17 +26,15 @@ public static class ScheduleCommands
                 return 1;
             }
         }
-        foreach (var entry in scheduler.List(sortByNext, displayZone))
+        foreach (var entry in await scheduler.ListAsync(sortByNext, displayZone, cancellationToken).ConfigureAwait(false))
         {
             var next = entry.Next is { } due
                 ? displayZone is null
                     ? due.ToString("u", CultureInfo.InvariantCulture)
                     : due.ToString("yyyy-MM-dd HH:mm:ss zzz", CultureInfo.InvariantCulture)
                 : "never";
-            string[] columns = entry.Description is { Length: > 0 } description
-                ? [entry.Expression, entry.Name, next, description]
-                : [entry.Expression, entry.Name, next];
-            await output.WriteLineAsync(string.Join('\t', columns).AsMemory(), cancellationToken).ConfigureAwait(false);
+            string?[] columns = [entry.Expression, entry.Name, next, entry.RunsFor, entry.Description];
+            await output.WriteLineAsync(string.Join('\t', columns.Where(static column => !string.IsNullOrEmpty(column))).AsMemory(), cancellationToken).ConfigureAwait(false);
         }
         return 0;
     }
@@ -54,15 +52,14 @@ public static class ScheduleCommands
             await error.WriteLineAsync(resolutionError!.AsMemory(), cancellationToken).ConfigureAwait(false);
             return 1;
         }
-        var run = await scheduler.TestAsync(targetName, cancellationToken).ConfigureAwait(false);
-        if (run is null)
+        var runs = await scheduler.TestAsync(targetName, cancellationToken).ConfigureAwait(false);
+        if (runs is null)
         {
             await error.WriteLineAsync($"Unable to find scheduled job [{targetName}].".AsMemory(), cancellationToken).ConfigureAwait(false);
             return 1;
         }
-        var line = run.Dispatched ? $"Dispatched {run.Name}." : $"Skipped {run.Name}: {run.Reason}.";
-        await output.WriteLineAsync(line.AsMemory(), cancellationToken).ConfigureAwait(false);
-        return string.Equals(run.Reason, "dispatch failed", StringComparison.Ordinal) ? 1 : 0;
+        await JobCommands.ScheduleRunsAsync(output, runs, cancellationToken).ConfigureAwait(false);
+        return runs.Any(static run => string.Equals(run.Reason, Scheduler.FailedReason, StringComparison.Ordinal)) ? 1 : 0;
     }
 
     /// <summary>Runs <c>schedule:interrupt</c>.</summary>

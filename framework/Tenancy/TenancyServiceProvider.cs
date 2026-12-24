@@ -4,6 +4,7 @@ using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Http.Contracts;
 using Larasharp.Framework.Queue.Contracts;
+using Larasharp.Framework.Scheduling.Contracts;
 using Larasharp.Framework.Tenancy.Commands;
 using Larasharp.Framework.Tenancy.Contracts;
 using Larasharp.Framework.Tenancy.Databases;
@@ -59,6 +60,7 @@ public sealed class TenancyServiceProvider(Action<TenancyOptions>? configure = n
         services.Replace(ServiceDescriptor.Singleton<IIsolationScope>(static provider => provider.GetRequiredService<TenancyManager>()));
         services.AddSingleton<IJobIsolation, TenantJobs>();
         services.AddSingleton<IScopeStates, TenantStates>();
+        services.AddSingleton<IScheduleScopes, TenantSchedules>();
         services.AddScoped<TenantScope>();
         StartScopesWithTenant(services);
     }

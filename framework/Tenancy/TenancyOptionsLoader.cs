@@ -14,6 +14,7 @@ internal static class TenancyOptionsLoader
             return options;
         LoadDatabase(application, options);
         LoadHttp(application, options);
+        options.ScheduleParallelism = ReadInt(application, "TENANCY_SCHEDULE_PARALLELISM") ?? options.ScheduleParallelism;
         return options;
     }
 

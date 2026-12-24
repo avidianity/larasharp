@@ -40,17 +40,22 @@ internal sealed class TenantDatabasePool : IAsyncDisposable
             ObjectDisposedException.ThrowIf(disposed, this);
             var key = (tenant.Id, tenant.DatabaseName);
             if (!open.TryGetValue(key, out var database))
-                open[key] = database = new PooledDatabase(connections.Open(tenant));
+                open[key] = database = new PooledDatabase(tenant.Id, connections.Open(tenant));
             database.Leases++;
             return new TenantDatabaseLease(database.Connection.CreateScope(), () => Release(database));
         }
     }
 
+    internal Task CloseIdleAsync() => CloseAsync(database => time.GetElapsedTime(database.ReleasedAt) >= idleTimeout);
+
+    /// <summary>Closes the pool of a tenant at once, unless other work uses it. A pass over all tenants then keeps few connections open.</summary>
+    internal Task CloseUnusedAsync(Tenant tenant) => CloseAsync(database => database.Tenant == tenant.Id);
+
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "A pool that fails to close is already unreachable, and a timer callback must not end the process.")]
-    internal async Task CloseIdleAsync()
+    private async Task CloseAsync(Func<PooledDatabase, bool> condition)
     {
-        foreach (var connection in TakeIdle())
+        foreach (var connection in TakeUnused(condition))
         {
             try
             {
@@ -80,12 +85,12 @@ internal sealed class TenantDatabasePool : IAsyncDisposable
             await connection.DisposeAsync().ConfigureAwait(false);
     }
 
-    private List<DatabaseConnection> TakeIdle()
+    private List<DatabaseConnection> TakeUnused(Func<PooledDatabase, bool> condition)
     {
         lock (gate)
         {
             var idle = open
-                .Where(entry => entry.Value.Leases == 0 && time.GetElapsedTime(entry.Value.ReleasedAt) >= idleTimeout)
+                .Where(entry => entry.Value.Leases == 0 && condition(entry.Value))
                 .ToList();
             foreach (var (key, _) in idle)
                 open.Remove(key);
@@ -102,8 +107,9 @@ internal sealed class TenantDatabasePool : IAsyncDisposable
         }
     }
 
-    private sealed class PooledDatabase(DatabaseConnection connection)
+    private sealed class PooledDatabase(Guid tenant, DatabaseConnection connection)
     {
+        public Guid Tenant { get; } = tenant;
         public DatabaseConnection Connection { get; } = connection;
         public int Leases { get; set; }
         public long ReleasedAt { get; set; }

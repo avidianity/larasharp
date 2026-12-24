@@ -45,12 +45,16 @@ public sealed class TenancyOptions
     /// <summary>Gets or sets the <c>Retry-After</c> value of responses for a paused tenant.</summary>
     public TimeSpan PauseRetryAfter { get; set; } = TimeSpan.FromSeconds(30);
 
+    /// <summary>Gets or sets in how many tenants one scheduler works at the same time.</summary>
+    public int ScheduleParallelism { get; set; } = 4;
+
     internal IReadOnlySet<string> NormalizedCentralHosts { get; private set; } = new HashSet<string>(StringComparer.Ordinal);
 
     internal TenancyOptions Validated()
     {
         ValidateDatabase();
         ValidateHttp();
+        Require(ScheduleParallelism >= 1, "TENANCY_SCHEDULE_PARALLELISM must be at least 1.");
         NormalizedCentralHosts = BuildCentralHosts();
         return this;
     }

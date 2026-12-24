@@ -8,4 +8,14 @@ public sealed record ScheduleEntry(string Expression, string Name, DateTimeOffse
 {
     /// <summary>Gets the optional human-readable description.</summary>
     public string? Description { get; init; }
+
+    /// <summary>Gets what the task repeats for, such as <c>each tenant</c>, or null for a task that runs once.</summary>
+    public string? RunsFor { get; init; }
+
+    internal static ScheduleEntry Of(ScheduledJob job, DateTimeOffset? next, TimeZoneInfo? displayTimeZone, string? runsFor) =>
+        new(job.DisplayExpression, job.Name, next is { } due && displayTimeZone is not null ? TimeZoneInfo.ConvertTime(due, displayTimeZone) : next)
+        {
+            Description = job.TaskDescription,
+            RunsFor = runsFor,
+        };
 }

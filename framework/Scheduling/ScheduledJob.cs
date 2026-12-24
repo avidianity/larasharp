@@ -40,6 +40,15 @@ public sealed class ScheduledJob
     /// <summary>Gets the time zone in which <see cref="Expression"/> and time windows are evaluated. Defaults to UTC.</summary>
     public TimeZoneInfo Zone { get; private set; } = TimeZoneInfo.Utc;
 
+    /// <summary>Gets a value indicating whether the task sets its time zone itself.</summary>
+    internal bool HasOwnZone { get; private set; }
+
+    /// <summary>Gets a value indicating whether the task runs once in each isolation scope.</summary>
+    internal bool IsPerScope { get; private set; }
+
+    /// <summary>Gets the console command that the task runs, or null.</summary>
+    internal string? CommandName { get; init; }
+
     /// <summary>Gets the lock lifetime when overlap prevention is on, or null when off.</summary>
     public TimeSpan? OverlapExpiry { get; private set; }
 
@@ -124,7 +133,22 @@ public sealed class ScheduledJob
     {
         ArgumentNullException.ThrowIfNull(timeZone);
         Zone = timeZone;
+        HasOwnZone = true;
         return this;
+    }
+
+    internal ScheduledJob InEachScope()
+    {
+        IsPerScope = true;
+        return this;
+    }
+
+    /// <summary>Returns the same task on the clock of another time zone.</summary>
+    internal ScheduledJob InZone(TimeZoneInfo timeZone)
+    {
+        var copy = (ScheduledJob)MemberwiseClone();
+        copy.Zone = timeZone;
+        return copy;
     }
 
     /// <summary>Runs the entry only when <paramref name="predicate"/> returns true.</summary>
@@ -280,6 +304,7 @@ public sealed class ScheduledJob
         return this;
     }
 
+    /// <summary>Adds a filter that receives the due time as local time of the task.</summary>
     internal ScheduledJob AddInstantFilter(Func<IServiceProvider?, DateTimeOffset, CancellationToken, Task<bool>> filter)
     {
         filters.Add(filter);
@@ -326,9 +351,10 @@ public sealed class ScheduledJob
 
     internal async Task<bool> ShouldRunAsync(IServiceProvider? services, DateTimeOffset instant, CancellationToken cancellationToken)
     {
+        var local = TimeZoneInfo.ConvertTime(instant, Zone);
         foreach (var filter in filters)
         {
-            if (!await filter(services, instant, cancellationToken).ConfigureAwait(false))
+            if (!await filter(services, local, cancellationToken).ConfigureAwait(false))
                 return false;
         }
         return true;
@@ -341,30 +367,14 @@ public sealed class ScheduledJob
     }
 
     internal Task RunOnSuccessAsync(IServiceProvider? services, ILogger logger, DateTimeOffset instant, CancellationToken cancellationToken) =>
-        RunIsolatedHooksAsync(successHooks, services, logger, instant, cancellationToken);
+        ScheduleHooks.RunAsync(successHooks, hook => hook(services, cancellationToken), logger, Name, instant, cancellationToken);
 
-    internal async Task RunOnFailureAsync(
-        IServiceProvider? services, Exception error, ILogger logger, DateTimeOffset instant, CancellationToken cancellationToken)
-    {
-        foreach (var hook in failureHooks)
-        {
-            try
-            {
-                await hook(services, error, cancellationToken).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception hookError) when (hookError is not OutOfMemoryException)
-            {
-                JobsLog.ScheduleFailed(logger, Name, instant, hookError);
-            }
-        }
-    }
+    internal Task RunOnFailureAsync(
+        IServiceProvider? services, Exception error, ILogger logger, DateTimeOffset instant, CancellationToken cancellationToken) =>
+        ScheduleHooks.RunAsync(failureHooks, hook => hook(services, error, cancellationToken), logger, Name, instant, cancellationToken);
 
     internal Task RunAfterAsync(IServiceProvider? services, ILogger logger, DateTimeOffset instant, CancellationToken cancellationToken) =>
-        RunIsolatedHooksAsync(afterHooks, services, logger, instant, cancellationToken);
+        ScheduleHooks.RunAsync(afterHooks, hook => hook(services, cancellationToken), logger, Name, instant, cancellationToken);
 
     private bool MatchesMinute(DateTimeOffset instant) =>
         Expression.IsDue(instant, Zone) && (!LastDayOfMonthOnly || IsLastDayOfLocalMonth(instant));
@@ -373,29 +383,5 @@ public sealed class ScheduledJob
     {
         var local = TimeZoneInfo.ConvertTime(instant, Zone).DateTime;
         return local.Day == DateTime.DaysInMonth(local.Year, local.Month);
-    }
-
-    private async Task RunIsolatedHooksAsync(
-        List<Func<IServiceProvider?, CancellationToken, Task>> hooks,
-        IServiceProvider? services,
-        ILogger logger,
-        DateTimeOffset instant,
-        CancellationToken cancellationToken)
-    {
-        foreach (var hook in hooks)
-        {
-            try
-            {
-                await hook(services, cancellationToken).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception hookError) when (hookError is not OutOfMemoryException)
-            {
-                JobsLog.ScheduleFailed(logger, Name, instant, hookError);
-            }
-        }
     }
 }

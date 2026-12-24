@@ -100,8 +100,8 @@ public sealed class ScheduleLifecycleAndCliTests
 
         // Concurrent scheduler at the same second (:00) cannot re-run sub-task because of per-second OnOneServer lock.
         var competing = await new Scheduler(schedule, queue).TestAsync("sub-task", Token).ConfigureAwait(true);
-        Assert.NotNull(competing);
-        Assert.Equal("another scheduler ran it", competing.Reason);
+        var refused = Assert.Single(competing!);
+        Assert.Equal("another scheduler ran it", refused.Reason);
 
         clock.Advance(TimeSpan.FromSeconds(20));
         Assert.Equal(2, subTicks.Count);

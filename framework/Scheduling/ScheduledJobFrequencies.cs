@@ -151,7 +151,7 @@ public static class ScheduledJobFrequencies
         var end = ScheduledJob.ParseTime(endTime);
         return job.AddInstantFilter((_, instant, _) =>
         {
-            var local = TimeOnly.FromDateTime(TimeZoneInfo.ConvertTime(instant, job.Zone).DateTime);
+            var local = TimeOnly.FromDateTime(instant.DateTime);
             var inside = start <= end
                 ? local >= start && local <= end
                 : local >= start || local <= end;

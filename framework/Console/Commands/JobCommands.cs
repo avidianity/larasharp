@@ -196,16 +196,22 @@ public static class JobCommands
         ArgumentNullException.ThrowIfNull(scheduler);
         ArgumentNullException.ThrowIfNull(output);
         var runs = await scheduler.RunAsync(cancellationToken).ConfigureAwait(false);
-        return await LinesAsync(output, runs, "No scheduled jobs are ready to run.",
-            run => run.Dispatched ? $"Dispatched {run.Name}." : $"Skipped {run.Name}: {run.Reason}.", cancellationToken).ConfigureAwait(false);
+        return await ScheduleRunsAsync(output, runs, cancellationToken).ConfigureAwait(false);
     }
+
+    internal static Task<int> ScheduleRunsAsync(TextWriter output, IReadOnlyList<ScheduleRun> runs, CancellationToken cancellationToken) =>
+        LinesAsync(output, runs, "No scheduled jobs are ready to run.", static run =>
+        {
+            var name = run.Scope is null ? run.Name : $"{run.Name} for {run.Scope}";
+            return run.Dispatched ? $"Dispatched {name}." : $"Skipped {name}: {run.Reason}.";
+        }, cancellationToken);
 
     /// <summary>Runs <c>schedule:list</c>.</summary>
     public static async Task<int> ScheduleListAsync(Scheduler scheduler, TextWriter output, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(scheduler);
         ArgumentNullException.ThrowIfNull(output);
-        foreach (var entry in scheduler.List())
+        foreach (var entry in await scheduler.ListAsync(sortByNext: false, displayTimeZone: null, cancellationToken).ConfigureAwait(false))
             await Row(output, [entry.Expression, entry.Name,
                 entry.Next?.ToString("u", CultureInfo.InvariantCulture) ?? "never"], cancellationToken).ConfigureAwait(false);
         return 0;

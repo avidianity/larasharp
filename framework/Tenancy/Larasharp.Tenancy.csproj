@@ -13,6 +13,7 @@
     <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
     <ProjectReference Include="../Http/Larasharp.Http.csproj" />
     <ProjectReference Include="../Queue/Larasharp.Queue.csproj" />
+    <ProjectReference Include="../Scheduling/Larasharp.Scheduling.csproj" />
     <ProjectReference Include="../Support/Larasharp.Support.csproj" />
     <PackageReference Include="Npgsql" />
     <EmbeddedResource Include="Sql/pgsql/*.sql" LogicalName="Larasharp.Framework.Tenancy.Sql.pgsql.%(Filename).sql" />
