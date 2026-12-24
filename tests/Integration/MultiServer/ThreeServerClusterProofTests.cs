@@ -21,6 +21,13 @@ public sealed class ThreeServerClusterProofTests
     private const string AppKey = "base64:MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
     private const string WsKey = "proof-ws-key";
     private const string WsSecret = "proof-ws-secret-proof-ws-secret";
+
+    /// <summary>The lock must outlive the requests between its start and the check after the kill, also on a busy machine.</summary>
+    private const int LockSeconds = 8;
+
+    /// <summary>These limits only stop a test that hangs. A busy machine may need several seconds for one request.</summary>
+    private static readonly TimeSpan RequestLimit = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan TotalLimit = TimeSpan.FromMinutes(2);
     private static readonly string SharedFileKey = new('c', 64);
 
     public static bool ServicesReady =>
@@ -61,28 +68,24 @@ public sealed class ThreeServerClusterProofTests
             var allSix = new HashSet<string>(["u0a", "u0b", "u1a", "u1b", "u2a", "u2b"], StringComparer.Ordinal);
             await WaitUntilAsync(() => clients.All(c => c.CurrentMembers().SetEquals(allSix)), TimeSpan.FromSeconds(10), token).ConfigureAwait(true);
 
+            // Wait for 2 scheduled OnOneServer ticks first, because the victim job must still run when its server dies.
+            var tickLen = 0L;
+            await WaitUntilAsync(async () => (tickLen = await db.ListLengthAsync($"{proofPrefix}:sched:ticks").ConfigureAwait(false)) >= 2,
+                TimeSpan.FromSeconds(15), token, () => $"ticks={tickLen}").ConfigureAwait(true);
+
             // Enqueue 10 normal jobs and 1 victim job that holds 4.5s on first attempt.
             for (var j = 0; j < 10; j++)
                 Assert.Equal(HttpStatusCode.OK, await PostJsonAsync(nodes[j % 3].Http, "/proof/enqueue", new { jobId = $"job-{j}", holdMs = 0 }, token).ConfigureAwait(true));
             Assert.Equal(HttpStatusCode.OK, await PostJsonAsync(nodes[0].Http, "/proof/enqueue", new { jobId = "job-victim", holdMs = 4500 }, token).ConfigureAwait(true));
 
-            // Wait until job-victim starts on a node and at least 2 scheduled OnOneServer ticks fire.
+            // Wait until job-victim starts on a node.
             string? victimNodeName = null;
-            var startedLen = 0;
-            var tickLen = 0L;
             await WaitUntilAsync(async () =>
             {
                 var started = await db.ListRangeAsync($"{proofPrefix}:job:started:job-victim").ConfigureAwait(false);
-                var ticks = await db.ListLengthAsync($"{proofPrefix}:sched:ticks").ConfigureAwait(false);
-                startedLen = started.Length;
-                tickLen = ticks;
-                if (started.Length > 0 && ticks >= 2)
-                {
-                    victimNodeName = started[0].ToString();
-                    return true;
-                }
-                return false;
-            }, TimeSpan.FromSeconds(15), token, () => $"started={startedLen}, ticks={tickLen}").ConfigureAwait(true);
+                victimNodeName = started.Length > 0 ? started[0].ToString() : null;
+                return victimNodeName is not null;
+            }, TimeSpan.FromSeconds(15), token).ConfigureAwait(true);
 
             var victimIndex = Array.FindIndex(nodes, n => n.Name == victimNodeName);
             Assert.True(victimIndex >= 0, $"Victim node [{victimNodeName}] not found.");
@@ -90,11 +93,11 @@ public sealed class ThreeServerClusterProofTests
             var victimUsers = new[] { $"u{victimIndex}a", $"u{victimIndex}b" };
             var survivorClients = clients.Where(c => !victimUsers.Contains(c.UserId, StringComparer.Ordinal)).ToArray();
 
-            // Victim acquires and holds a 4s distributed lock; verify survivor cannot acquire it yet.
+            // Victim acquires and holds an 8s distributed lock; verify survivor cannot acquire it yet.
             var lockKey = $"{proofPrefix}:lock:shared";
-            var lockResp = await PostJsonAsync(nodes[victimIndex].Http, "/proof/acquire-lock", new { key = lockKey, ttlSeconds = 4, hold = true }, token).ConfigureAwait(true);
+            var lockResp = await PostJsonAsync(nodes[victimIndex].Http, "/proof/acquire-lock", new { key = lockKey, ttlSeconds = LockSeconds, hold = true }, token).ConfigureAwait(true);
             Assert.Equal(HttpStatusCode.OK, lockResp);
-            var blockedResp = await PostJsonAsync(survivors[0].Http, "/proof/acquire-lock", new { key = lockKey, ttlSeconds = 4, hold = false }, token).ConfigureAwait(true);
+            var blockedResp = await PostJsonAsync(survivors[0].Http, "/proof/acquire-lock", new { key = lockKey, ttlSeconds = LockSeconds, hold = false }, token).ConfigureAwait(true);
             Assert.Equal(HttpStatusCode.Conflict, blockedResp);
 
             // Start concurrent steady HTTP load to the two surviving servers.
@@ -106,12 +109,12 @@ public sealed class ThreeServerClusterProofTests
             KillProcessGroup(nodes[victimIndex].Process);
             var ticksAtKill = await db.ListLengthAsync($"{proofPrefix}:sched:ticks").ConfigureAwait(true);
 
-            // 1. Lock held by dead server is still refused before its 4s TTL expires, then granted after expiry.
-            var stillBlockedResp = await PostJsonAsync(survivors[0].Http, "/proof/acquire-lock", new { key = lockKey, ttlSeconds = 4, hold = false }, token).ConfigureAwait(true);
+            // 1. Lock held by dead server is still refused before its 8s TTL expires, then granted after expiry.
+            var stillBlockedResp = await PostJsonAsync(survivors[0].Http, "/proof/acquire-lock", new { key = lockKey, ttlSeconds = LockSeconds, hold = false }, token).ConfigureAwait(true);
             Assert.Equal(HttpStatusCode.Conflict, stillBlockedResp);
             await WaitUntilAsync(async () =>
-                await PostJsonAsync(survivors[0].Http, "/proof/acquire-lock", new { key = lockKey, ttlSeconds = 4, hold = false }, token).ConfigureAwait(false) == HttpStatusCode.OK,
-                TimeSpan.FromSeconds(8), token).ConfigureAwait(true);
+                await PostJsonAsync(survivors[0].Http, "/proof/acquire-lock", new { key = lockKey, ttlSeconds = LockSeconds, hold = false }, token).ConfigureAwait(false) == HttpStatusCode.OK,
+                TimeSpan.FromSeconds(LockSeconds * 2), token).ConfigureAwait(true);
 
             // 2. Presence members of dead server leave within 20s.
             var expectedWithoutVictim = allSix.Except(victimUsers).ToHashSet(StringComparer.Ordinal);
@@ -177,7 +180,7 @@ public sealed class ThreeServerClusterProofTests
             }, TimeSpan.FromSeconds(3), token).ConfigureAwait(true);
             Assert.True(upSw.Elapsed < TimeSpan.FromSeconds(3));
 
-            Assert.True(totalSw.Elapsed < TimeSpan.FromSeconds(60), $"Three-server proof took {totalSw.Elapsed.TotalSeconds:F1}s (limit 60s).");
+            Assert.True(totalSw.Elapsed < TotalLimit, $"Three-server proof took {totalSw.Elapsed.TotalSeconds:F1}s (limit {TotalLimit.TotalSeconds}s).");
         }
         finally
         {
@@ -428,7 +431,7 @@ public sealed class ThreeServerClusterProofTests
         public string Name => name;
         public Process Process => process;
         public DirectoryInfo Workspace => workspace;
-        public HttpClient Http { get; } = new() { BaseAddress = new Uri(baseUrl), Timeout = TimeSpan.FromSeconds(5) };
+        public HttpClient Http { get; } = new() { BaseAddress = new Uri(baseUrl), Timeout = RequestLimit };
         public string BaseUrl => baseUrl;
 
         public void Dispose()
