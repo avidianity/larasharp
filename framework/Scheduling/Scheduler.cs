@@ -15,7 +15,7 @@ public sealed class Scheduler(Schedule schedule, QueueManager queue, IApplicatio
     internal const string FailedReason = "dispatch failed";
 
     private readonly ScopedTasks scoped = new(queue, exceptions);
-    private readonly ScheduleLocks locks = new(queue);
+    private readonly ScheduleLocks locks = new(queue, schedule);
 
     /// <summary>Lists scheduled entries with their next due time in UTC.</summary>
     public IReadOnlyList<ScheduleEntry> List() => List(sortByNext: false, displayTimeZone: null);
@@ -243,21 +243,21 @@ public sealed class Scheduler(Schedule schedule, QueueManager queue, IApplicatio
         if (!ignoreFilters && !await job.ShouldRunAsync(queue.Runtime.Services, tick, cancellationToken).ConfigureAwait(false))
             return new ScheduleRun(job.Name, tick, false, "skipped by filter");
         if (job.Callback is { } callback)
-            return await RunInlineAsync(job, tick, callback, started, cancellationToken).ConfigureAwait(false);
+            return await RunInlineAsync(job, tick, ignoreFilters, callback, started, cancellationToken).ConfigureAwait(false);
         var connection = queue.Connection(job.Options.Connection);
         var payload = queue.Package(job.JobFactory!(), connection, job.Options.Queue);
-        var server = await locks.ClaimServerAsync(job, tick, payload.Id.ToString(), cancellationToken).ConfigureAwait(false);
-        return job.OneServer && server is null
-            ? new ScheduleRun(job.Name, tick, false, "another scheduler ran it")
-            : await DispatchClaimedAsync(job, tick, connection, payload, server, started, cancellationToken).ConfigureAwait(false);
+        var claim = await locks.ClaimTickAsync(job, tick, ignoreFilters, payload.Id.ToString(), cancellationToken).ConfigureAwait(false);
+        return claim.Granted
+            ? await DispatchClaimedAsync(job, tick, connection, payload, claim.Lock, started, cancellationToken).ConfigureAwait(false)
+            : new ScheduleRun(job.Name, tick, false, "another scheduler ran it");
     }
 
     private async Task<ScheduleRun> RunInlineAsync(
-        ScheduledJob job, DateTimeOffset tick, Func<IServiceProvider?, CancellationToken, Task> callback, long started, CancellationToken cancellationToken)
+        ScheduledJob job, DateTimeOffset tick, bool manual, Func<IServiceProvider?, CancellationToken, Task> callback, long started, CancellationToken cancellationToken)
     {
         var owner = Guid.CreateVersion7(queue.Runtime.Time.GetUtcNow()).ToString();
-        var server = await locks.ClaimServerAsync(job, tick, owner, cancellationToken).ConfigureAwait(false);
-        if (job.OneServer && server is null)
+        var claim = await locks.ClaimTickAsync(job, tick, manual, owner, cancellationToken).ConfigureAwait(false);
+        if (!claim.Granted)
             return new ScheduleRun(job.Name, tick, false, "another scheduler ran it");
         JobLock? overlap = null;
         var releaseServer = true;
@@ -286,7 +286,7 @@ public sealed class Scheduler(Schedule schedule, QueueManager queue, IApplicatio
         }
         finally
         {
-            await locks.ReleaseAsync(overlap, releaseServer ? server : null).ConfigureAwait(false);
+            await locks.ReleaseAsync(overlap, releaseServer ? claim.Lock : null).ConfigureAwait(false);
         }
     }
 

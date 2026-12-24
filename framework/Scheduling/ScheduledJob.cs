@@ -46,6 +46,9 @@ public sealed class ScheduledJob
     /// <summary>Gets a value indicating whether the task runs once in each isolation scope.</summary>
     internal bool IsPerScope { get; private set; }
 
+    /// <summary>Gets the place of the task in the schedule.</summary>
+    internal int Position { get; set; }
+
     /// <summary>Gets the console command that the task runs, or null.</summary>
     internal string? CommandName { get; init; }
 

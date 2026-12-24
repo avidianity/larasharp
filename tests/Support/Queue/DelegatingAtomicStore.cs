@@ -8,8 +8,14 @@ internal sealed class DelegatingAtomicStore(IAtomicStore inner) : IAtomicStore
 
     public Func<string, Task>? OnUnlock { get; init; }
 
-    public Task<bool> LockAsync(string key, string owner, TimeSpan ttl, CancellationToken cancellationToken) =>
-        inner.LockAsync(key, owner, ttl, cancellationToken);
+    public Func<string, Task>? OnLock { get; init; }
+
+    public async Task<bool> LockAsync(string key, string owner, TimeSpan ttl, CancellationToken cancellationToken)
+    {
+        if (OnLock is not null)
+            await OnLock(key).ConfigureAwait(false);
+        return await inner.LockAsync(key, owner, ttl, cancellationToken).ConfigureAwait(false);
+    }
 
     public async Task UnlockAsync(string key, string owner, CancellationToken cancellationToken)
     {

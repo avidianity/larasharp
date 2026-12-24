@@ -99,6 +99,7 @@ public sealed class Schedule
 
     private ScheduledJob Add(ScheduledJob entry)
     {
+        entry.Position = jobs.Count;
         jobs.Add(entry);
         return entry;
     }
