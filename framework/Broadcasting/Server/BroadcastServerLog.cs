@@ -50,6 +50,12 @@ internal static partial class BroadcastServerLog
             BackplanePublishTimedOut(logger, eventName);
     }
 
+    internal static void LogPresenceLimitReached(ILogger? logger, string limitKind, string originNodeId, int limit)
+    {
+        if (logger is not null)
+            PresenceLimitReached(logger, limitKind, originNodeId, limit);
+    }
+
     internal static void LogWhisperPublishDropped(ILogger? logger, string eventName, long droppedCount)
     {
         if (logger is not null)
@@ -73,6 +79,9 @@ internal static partial class BroadcastServerLog
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Timed out publishing presence event [{EventName}] to backplane.")]
     private static partial void BackplanePublishTimedOut(ILogger logger, string eventName);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Ignored presence message from node [{OriginNodeId}] because the {LimitKind} limit ({Limit}) was reached.")]
+    private static partial void PresenceLimitReached(ILogger logger, string limitKind, string originNodeId, int limit);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Dropped client whisper backplane event [{EventName}]; {DroppedCount} whisper events dropped because the whisper publish queue was full.")]
     private static partial void BackplaneWhisperPublishDropped(ILogger logger, string eventName, long droppedCount);

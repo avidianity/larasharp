@@ -175,8 +175,14 @@ internal static class BroadcastPresenceProtocol
             return false;
         using (doc)
         {
-            if (doc.RootElement.TryGetProperty("target", out var prop) && prop.ValueKind == JsonValueKind.String)
-                targetNodeId = prop.GetString();
+            if (!doc.RootElement.TryGetProperty("target", out var prop) || prop.ValueKind == JsonValueKind.Null)
+                return true;
+            if (prop.ValueKind != JsonValueKind.String)
+                return false;
+            var target = prop.GetString();
+            if (string.IsNullOrEmpty(target))
+                return false;
+            targetNodeId = target;
             return true;
         }
     }
@@ -291,13 +297,18 @@ internal static class BroadcastPresenceProtocol
     private static bool TryGetNonNegativeInt64(JsonElement obj, string name, out long value)
     {
         value = 0;
-        return obj.TryGetProperty(name, out var prop) && prop.TryGetInt64(out value) && value >= 0;
+        return obj.TryGetProperty(name, out var prop)
+            && prop.ValueKind == JsonValueKind.Number
+            && prop.TryGetInt64(out value)
+            && value >= 0;
     }
 
     private static bool TryGetInt32(JsonElement obj, string name, out int value)
     {
         value = 0;
-        return obj.TryGetProperty(name, out var prop) && prop.TryGetInt32(out value);
+        return obj.TryGetProperty(name, out var prop)
+            && prop.ValueKind == JsonValueKind.Number
+            && prop.TryGetInt32(out value);
     }
 
     private static JsonElement EmptyObject()

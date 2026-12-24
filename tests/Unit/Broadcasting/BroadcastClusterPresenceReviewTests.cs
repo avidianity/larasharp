@@ -80,11 +80,8 @@ public sealed class BroadcastClusterPresenceReviewTests
     [Fact]
     public async Task FullStateRequestInsideOneSecondWindowIsRememberedAndAnsweredWhenWindowEnds()
     {
-        var clock = new Clock();
-        clock.Freeze(new DateTimeOffset(2026, 12, 24, 12, 0, 0, TimeSpan.Zero));
-        var backplane = new FaultyBackplane();
-        var opts = new WebSocketBroadcastOptions { Key = "app-key", Secret = new("app-secret") };
-        var hubA = new BroadcastWebSocketHub(opts, backplane, clock);
+        var (clock, backplane) = CreateFrozenCluster();
+        var hubA = new BroadcastWebSocketHub(DefaultOpts, backplane, clock);
         await using var lifeA = hubA.ConfigureAwait(true);
 
         var cA = CreateObservingSocket();
@@ -310,5 +307,112 @@ public sealed class BroadcastClusterPresenceReviewTests
             cLow2.Socket.AbortWithWebSocketException();
             await Task.WhenAll(runHigh, runLow1, runLow2).WaitAsync(Deadline, Token);
         }
+    }
+
+    [Fact]
+    public async Task LateDeltaAfterGoodbyeIsIgnoredFor15sWhileSilentExpiredServerCanReturn()
+    {
+        var (clock, backplane) = CreateFrozenCluster();
+        var hub = new BroadcastWebSocketHub(DefaultOpts, backplane, clock);
+        await using var hubLife = hub.ConfigureAwait(true);
+        await hub.StartBackplaneAsync(Token);
+
+        const string channel = "presence-depart.1";
+        var delta1 = BroadcastPresenceProtocol.EncodeDelta(1, [new(channel, "u1", new PresenceMember("u1", JsonElement.Parse("{\"name\":\"A\"}")))]);
+
+        await backplane.PublishAsync(new BroadcastBackplaneMessage("peer-bye", [], BroadcastPresenceProtocol.EventDelta, delta1, null), Token);
+        Assert.Contains("u1", hub.GetMergedPresenceMembers(channel).Keys);
+
+        await backplane.PublishAsync(new BroadcastBackplaneMessage("peer-bye", [], BroadcastPresenceProtocol.EventGoodbye, "{}", null), Token);
+        Assert.DoesNotContain("u1", hub.GetMergedPresenceMembers(channel).Keys);
+
+        // Late/replayed delta #1 after goodbye must be ignored for 15s!
+        await backplane.PublishAsync(new BroadcastBackplaneMessage("peer-bye", [], BroadcastPresenceProtocol.EventDelta, delta1, null), Token);
+        Assert.DoesNotContain("u1", hub.GetMergedPresenceMembers(channel).Keys);
+
+        // A peer that was only silent (no goodbye) and expired after 15s MUST still be able to return.
+        await backplane.PublishAsync(new BroadcastBackplaneMessage("peer-silent", [], BroadcastPresenceProtocol.EventDelta, delta1, null), Token);
+        Assert.Contains("u1", hub.GetMergedPresenceMembers(channel).Keys);
+        clock.Advance(TimeSpan.FromSeconds(16));
+        await WaitUntilAsync(() => !hub.GetMergedPresenceMembers(channel).ContainsKey("u1"), Deadline, Token);
+
+        await backplane.PublishAsync(new BroadcastBackplaneMessage("peer-silent", [], BroadcastPresenceProtocol.EventDelta, delta1, null), Token);
+        Assert.Contains("u1", hub.GetMergedPresenceMembers(channel).Keys);
+    }
+
+    [Fact]
+    public void MalformedPresenceJsonWithWrongTypesNullNegativeOrOverflowNeverThrows()
+    {
+        string[] badDeltas =
+        [
+            "{\"seq\":\"x\",\"changes\":[]}",
+            "{\"seq\":null,\"changes\":[]}",
+            "{\"seq\":-1,\"changes\":[]}",
+            "{\"seq\":99999999999999999999999999,\"changes\":[]}",
+            "{\"seq\":1,\"changes\":null}",
+            "{\"seq\":1,\"changes\":[{\"c\":123,\"u\":\"u1\",\"p\":true}]}",
+            "{\"seq\":1,\"changes\":[{\"c\":\"ch\",\"u\":null,\"p\":true}]}",
+            "{\"seq\":1,\"changes\":[{\"c\":\"ch\",\"u\":\"u1\",\"p\":\"yes\"}]}",
+        ];
+        foreach (var raw in badDeltas)
+            Assert.False(BroadcastPresenceProtocol.TryParseDelta(raw, out _, out _));
+
+        string[] badHeartbeats = ["{\"seq\":\"x\"}", "{\"seq\":null}", "{\"seq\":-5}", "{\"seq\":99999999999999999999999999}"];
+        foreach (var raw in badHeartbeats)
+            Assert.False(BroadcastPresenceProtocol.TryParseHeartbeat(raw, out _));
+
+        string[] badSnapshots =
+        [
+            "{\"id\":123,\"seq\":1,\"part\":0,\"total\":1,\"members\":[]}",
+            "{\"id\":\"s\",\"seq\":\"1\",\"part\":0,\"total\":1,\"members\":[]}",
+            "{\"id\":\"s\",\"seq\":-1,\"part\":0,\"total\":1,\"members\":[]}",
+            "{\"id\":\"s\",\"seq\":99999999999999999999999999,\"part\":0,\"total\":1,\"members\":[]}",
+            "{\"id\":\"s\",\"seq\":1,\"part\":\"0\",\"total\":1,\"members\":[]}",
+            "{\"id\":\"s\",\"seq\":1,\"part\":-1,\"total\":1,\"members\":[]}",
+            "{\"id\":\"s\",\"seq\":1,\"part\":0,\"total\":\"1\",\"members\":[]}",
+            "{\"id\":\"s\",\"seq\":1,\"part\":0,\"total\":null,\"members\":[]}",
+            "{\"id\":\"s\",\"seq\":1,\"part\":0,\"total\":999999999999,\"members\":[]}",
+            "{\"id\":\"s\",\"seq\":1,\"part\":0,\"total\":1,\"members\":null}",
+        ];
+        foreach (var raw in badSnapshots)
+            Assert.False(BroadcastPresenceProtocol.TryParseSnapshotPart(raw, out _));
+
+        Assert.False(BroadcastPresenceProtocol.TryParseSyncRequest("{\"target\":123}", out _));
+        Assert.True(BroadcastPresenceProtocol.TryParseSyncRequest("{\"target\":null}", out var nullTarget));
+        Assert.Null(nullTarget);
+    }
+
+    [Fact]
+    public async Task PeerCountAndSnapshotPartBoundsAreEnforcedAndLogWarnings()
+    {
+        var (clock, backplane) = CreateFrozenCluster();
+        var logger = new TestLogger<BroadcastWebSocketHub>();
+        var hub = new BroadcastWebSocketHub(DefaultOpts, backplane, clock, logger, BroadcastPresenceProtocol.MaxSnapshotPartBytes, maxPeers: 2, maxSnapshotParts: 2);
+        await using var hubLife = hub.ConfigureAwait(true);
+        await hub.StartBackplaneAsync(Token);
+
+        const string channel = "presence-bounds.1";
+        await PublishRemotePresenceMembersAsync(backplane, "peer-1", 1, channel, "u", 1, 1, Token);
+        await PublishRemotePresenceMembersAsync(backplane, "peer-2", 1, channel, "u", 1, 1, Token);
+        Assert.Equal(2, hub.PeerCount);
+
+        // 3rd peer exceeds maxPeers=2 -> ignored and warning logged.
+        await PublishRemotePresenceMembersAsync(backplane, "peer-3", 1, channel, "u", 1, 1, Token);
+        Assert.Equal(2, hub.PeerCount);
+        Assert.Contains(logger.Warnings, static w => w.Contains("peers limit (2)", StringComparison.Ordinal));
+
+        // Snapshot with total=3 exceeds maxSnapshotParts=2 -> ignored and warning logged.
+        var bigSnap = "{\"id\":\"s1\",\"seq\":2,\"part\":0,\"total\":3,\"members\":[]}";
+        await backplane.PublishAsync(new BroadcastBackplaneMessage("peer-1", [], BroadcastPresenceProtocol.EventSnapshot, bigSnap, null), Token);
+        Assert.Contains(logger.Warnings, static w => w.Contains("snapshot parts limit (2)", StringComparison.Ordinal));
+    }
+
+    private static readonly WebSocketBroadcastOptions DefaultOpts = new() { Key = "app-key", Secret = new("app-secret") };
+
+    private static (Clock Clock, FaultyBackplane Backplane) CreateFrozenCluster()
+    {
+        var clock = new Clock();
+        clock.Freeze(new DateTimeOffset(2026, 12, 24, 12, 0, 0, TimeSpan.Zero));
+        return (clock, new FaultyBackplane());
     }
 }

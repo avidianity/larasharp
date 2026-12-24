@@ -1,12 +1,16 @@
 namespace Larasharp.Framework.Broadcasting.Server;
 
-internal sealed class BroadcastPresenceState(string localNodeId)
+internal sealed class BroadcastPresenceState(
+    string localNodeId,
+    int maxPeers = BroadcastPresencePeerTracker.DefaultMaxPeers,
+    int maxSnapshotParts = BroadcastPresencePeerTracker.DefaultMaxSnapshotParts,
+    Action<string, string, int>? onLimitReached = null)
 {
     private readonly Dictionary<string, Dictionary<string, Dictionary<string, LocalSocketEntry>>> localSockets = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Dictionary<string, PresenceMember>> localMembers = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Dictionary<string, MergedEntry>> merged = new(StringComparer.Ordinal);
     private readonly HashSet<ChannelUserKey> dirtyKeys = [];
-    private readonly BroadcastPresencePeerTracker peerTracker = new();
+    private readonly BroadcastPresencePeerTracker peerTracker = new(maxPeers, maxSnapshotParts, onLimitReached);
     private long localSequence, localSocketOrder;
 
     internal long LocalSequence => localSequence;
@@ -98,11 +102,11 @@ internal sealed class BroadcastPresenceState(string localNodeId)
         peerTracker.ApplyHeartbeat(originNodeId, seq, nowTimestamp, requestCooldown, timeProvider);
 
     internal void ApplySnapshotPart(
-        string originNodeId, BroadcastPresenceProtocol.SnapshotPart part, long nowTimestamp, List<PresenceTransition> transitions) =>
-        peerTracker.ApplySnapshotPart(originNodeId, part, nowTimestamp, this, transitions);
+        string originNodeId, BroadcastPresenceProtocol.SnapshotPart part, long nowTimestamp, TimeProvider timeProvider, List<PresenceTransition> transitions) =>
+        peerTracker.ApplySnapshotPart(originNodeId, part, nowTimestamp, timeProvider, this, transitions);
 
-    internal void RemovePeer(string originNodeId, List<PresenceTransition> transitions) =>
-        peerTracker.RemovePeer(originNodeId, this, transitions);
+    internal void RemovePeer(string originNodeId, List<PresenceTransition> transitions, bool isGoodbye = false, long nowTimestamp = 0) =>
+        peerTracker.RemovePeer(originNodeId, this, transitions, isGoodbye, nowTimestamp);
 
     internal void ExpireDeadPeers(TimeSpan timeout, TimeProvider timeProvider, List<PresenceTransition> transitions) =>
         peerTracker.ExpireDeadPeers(timeout, timeProvider, this, transitions);

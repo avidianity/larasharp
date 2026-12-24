@@ -33,18 +33,17 @@ public sealed class BroadcastWebSocketHub : IAsyncDisposable
     }
 
     internal BroadcastWebSocketHub(
-        WebSocketBroadcastOptions options,
-        IBroadcastBackplane? backplane,
-        TimeProvider? timeProvider,
-        ILogger<BroadcastWebSocketHub>? logger,
-        int maxSnapshotPartBytes)
+        WebSocketBroadcastOptions options, IBroadcastBackplane? backplane, TimeProvider? timeProvider,
+        ILogger<BroadcastWebSocketHub>? logger, int maxSnapshotPartBytes,
+        int maxPeers = BroadcastPresencePeerTracker.DefaultMaxPeers,
+        int maxSnapshotParts = BroadcastPresencePeerTracker.DefaultMaxSnapshotParts)
     {
         ArgumentNullException.ThrowIfNull(options);
-        this.options = options;
-        this.timeProvider = timeProvider ?? TimeProvider.System;
-        this.logger = logger;
+        (this.options, this.timeProvider, this.logger) = (options, timeProvider ?? TimeProvider.System, logger);
         var nodeId = Guid.NewGuid().ToString("N");
-        subscriptions = new BroadcastSubscriptionIndex(nodeId);
+        subscriptions = new BroadcastSubscriptionIndex(
+            nodeId, maxPeers, maxSnapshotParts,
+            (kind, origin, limit) => BroadcastServerLog.LogPresenceLimitReached(logger, kind, origin, limit));
         this.backplane = new BroadcastBackplaneCoordinator(
             backplane, OnBackplaneMessageAsync, logger, () => !clients.IsEmpty, this.timeProvider,
             subscriptions.TryTakeDeltaBatch, subscriptions.CaptureLocalSnapshot, () => subscriptions.LocalPresenceSequence,

@@ -1,37 +1,30 @@
 namespace Larasharp.Framework.Broadcasting.Server;
 
-internal sealed class BroadcastPresencePeerTracker
+internal sealed class BroadcastPresencePeerTracker(
+    int maxPeers = BroadcastPresencePeerTracker.DefaultMaxPeers,
+    int maxSnapshotParts = BroadcastPresencePeerTracker.DefaultMaxSnapshotParts,
+    Action<string, string, int>? onLimitReached = null)
 {
+    internal const int DefaultMaxPeers = 256;
+    internal const int DefaultMaxSnapshotParts = 1024;
     private const int MaxBufferedDeltasPerPeer = 256;
+    private const int MaxDepartedNodes = 1024;
 
     private readonly Dictionary<string, PeerTable> peers = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, long> departedNodes = new(StringComparer.Ordinal);
+    private readonly Queue<string> departedOrder = new();
 
     internal int PeerCount => peers.Count;
 
     internal bool ApplyRemoteDelta(
-        string originNodeId,
-        long seq,
-        List<BroadcastPresenceProtocol.DeltaEntry> changes,
-        long nowTimestamp,
-        TimeSpan requestCooldown,
-        TimeProvider timeProvider,
-        BroadcastPresenceState state,
-        List<BroadcastPresenceState.PresenceTransition> transitions)
+        string originNodeId, long seq, List<BroadcastPresenceProtocol.DeltaEntry> changes,
+        long nowTimestamp, TimeSpan requestCooldown, TimeProvider timeProvider,
+        BroadcastPresenceState state, List<BroadcastPresenceState.PresenceTransition> transitions)
     {
-        if (!peers.TryGetValue(originNodeId, out var peer))
-        {
-            peer = new PeerTable { LastSeenTimestamp = nowTimestamp, Synced = seq == 1 };
-            peers[originNodeId] = peer;
-            if (!peer.Synced)
-            {
-                BufferDelta(peer, seq, changes);
-                return ShouldRequestSync(peer, nowTimestamp, requestCooldown, timeProvider);
-            }
-        }
-        else
-        {
-            peer.LastSeenTimestamp = nowTimestamp;
-        }
+        if (IsDeparted(originNodeId, timeProvider))
+            return false;
+        if (!TryGetOrAddPeer(originNodeId, nowTimestamp, initialSynced: seq == 1, out var peer))
+            return false;
 
         if (!peer.Synced)
         {
@@ -55,57 +48,62 @@ internal sealed class BroadcastPresencePeerTracker
     internal bool ApplyHeartbeat(
         string originNodeId, long seq, long nowTimestamp, TimeSpan requestCooldown, TimeProvider timeProvider)
     {
-        if (!peers.TryGetValue(originNodeId, out var peer))
-        {
-            peer = new PeerTable { LastSeenTimestamp = nowTimestamp, Synced = seq == 0 };
-            peers[originNodeId] = peer;
-            return !peer.Synced && ShouldRequestSync(peer, nowTimestamp, requestCooldown, timeProvider);
-        }
+        if (IsDeparted(originNodeId, timeProvider))
+            return false;
+        if (!TryGetOrAddPeer(originNodeId, nowTimestamp, initialSynced: seq == 0, out var peer))
+            return false;
 
-        peer.LastSeenTimestamp = nowTimestamp;
         return (!peer.Synced || seq > peer.LastSequence)
             && ShouldRequestSync(peer, nowTimestamp, requestCooldown, timeProvider);
     }
 
     internal void ApplySnapshotPart(
-        string originNodeId,
-        BroadcastPresenceProtocol.SnapshotPart part,
-        long nowTimestamp,
-        BroadcastPresenceState state,
-        List<BroadcastPresenceState.PresenceTransition> transitions)
+        string originNodeId, BroadcastPresenceProtocol.SnapshotPart part, long nowTimestamp,
+        TimeProvider timeProvider, BroadcastPresenceState state, List<BroadcastPresenceState.PresenceTransition> transitions)
     {
-        if (!peers.TryGetValue(originNodeId, out var peer))
-        {
-            peer = new PeerTable { LastSeenTimestamp = nowTimestamp };
-            peers[originNodeId] = peer;
-        }
-        else
-        {
-            peer.LastSeenTimestamp = nowTimestamp;
-            if (peer.Synced && part.Seq <= peer.LastSequence)
-                return;
-        }
-
-        if (peer.PendingSnapshot is not { } pending || pending.Id != part.Id)
-        {
-            if (peer.PendingSnapshot is not null && part.Seq < peer.PendingSnapshot.Seq)
-                return;
-            pending = new IncomingSnapshot(part.Id, part.Seq, part.Total);
-            peer.PendingSnapshot = pending;
-        }
-        if (!pending.Parts.TryAdd(part.Part, part.Members) || pending.Parts.Count < pending.Total)
+        if (IsDeparted(originNodeId, timeProvider))
             return;
+        if (part.Total > maxSnapshotParts)
+        {
+            onLimitReached?.Invoke("snapshot parts", originNodeId, maxSnapshotParts);
+            return;
+        }
+        if (!TryGetOrAddPeer(originNodeId, nowTimestamp, initialSynced: false, out var peer)
+            || (peer.Synced && part.Seq <= peer.LastSequence)
+            || !TryCompleteSnapshot(peer, part, out var completed))
+        {
+            return;
+        }
 
-        ReplacePeerChannels(peer, pending, state, transitions);
-        peer.LastSequence = pending.Seq;
+        ReplacePeerChannels(peer, completed, state, transitions);
+        peer.LastSequence = completed.Seq;
         peer.Synced = true;
         peer.PendingSnapshot = null;
         DrainBufferedDeltas(peer, state, transitions);
     }
 
-    internal void RemovePeer(
-        string originNodeId, BroadcastPresenceState state, List<BroadcastPresenceState.PresenceTransition> transitions)
+    private static bool TryCompleteSnapshot(PeerTable peer, BroadcastPresenceProtocol.SnapshotPart part, out IncomingSnapshot completed)
     {
+        completed = null!;
+        if (peer.PendingSnapshot is not { } pending || pending.Id != part.Id)
+        {
+            if (peer.PendingSnapshot is not null && part.Seq < peer.PendingSnapshot.Seq)
+                return false;
+            pending = new IncomingSnapshot(part.Id, part.Seq, part.Total);
+            peer.PendingSnapshot = pending;
+        }
+        if (!pending.Parts.TryAdd(part.Part, part.Members) || pending.Parts.Count < pending.Total)
+            return false;
+        completed = pending;
+        return true;
+    }
+
+    internal void RemovePeer(
+        string originNodeId, BroadcastPresenceState state, List<BroadcastPresenceState.PresenceTransition> transitions,
+        bool isGoodbye = false, long nowTimestamp = 0)
+    {
+        if (isGoodbye)
+            RecordDepartedNode(originNodeId, nowTimestamp);
         if (!peers.Remove(originNodeId, out var peer))
             return;
         foreach (var (channel, users) in peer.Channels)
@@ -118,6 +116,7 @@ internal sealed class BroadcastPresencePeerTracker
     internal void ExpireDeadPeers(
         TimeSpan timeout, TimeProvider timeProvider, BroadcastPresenceState state, List<BroadcastPresenceState.PresenceTransition> transitions)
     {
+        PruneDepartedNodes(timeout, timeProvider);
         List<string>? expired = null;
         foreach (var (nodeId, peer) in peers)
         {
@@ -147,11 +146,55 @@ internal sealed class BroadcastPresencePeerTracker
         return bestNodeId is not null ? (bestNodeId, bestMember!) : null;
     }
 
+    private bool TryGetOrAddPeer(string originNodeId, long nowTimestamp, bool initialSynced, out PeerTable peer)
+    {
+        if (peers.TryGetValue(originNodeId, out peer!))
+        {
+            peer.LastSeenTimestamp = nowTimestamp;
+            return true;
+        }
+        if (peers.Count >= maxPeers)
+        {
+            onLimitReached?.Invoke("peers", originNodeId, maxPeers);
+            return false;
+        }
+        peer = new PeerTable { LastSeenTimestamp = nowTimestamp, Synced = initialSynced };
+        peers[originNodeId] = peer;
+        return true;
+    }
+
+    private bool IsDeparted(string originNodeId, TimeProvider timeProvider)
+    {
+        if (!departedNodes.TryGetValue(originNodeId, out var ts))
+            return false;
+        if (timeProvider.GetElapsedTime(ts) < BroadcastPresenceSync.PeerTimeout)
+            return true;
+        departedNodes.Remove(originNodeId);
+        return false;
+    }
+
+    private void RecordDepartedNode(string originNodeId, long nowTimestamp)
+    {
+        if (!departedNodes.ContainsKey(originNodeId))
+            departedOrder.Enqueue(originNodeId);
+        departedNodes[originNodeId] = nowTimestamp;
+        while (departedNodes.Count > MaxDepartedNodes && departedOrder.Count > 0)
+            departedNodes.Remove(departedOrder.Dequeue());
+    }
+
+    private void PruneDepartedNodes(TimeSpan timeout, TimeProvider timeProvider)
+    {
+        while (departedOrder.TryPeek(out var oldest))
+        {
+            if (!departedNodes.TryGetValue(oldest, out var ts)) { departedOrder.Dequeue(); continue; }
+            if (timeProvider.GetElapsedTime(ts) < timeout) break;
+            departedOrder.Dequeue();
+            departedNodes.Remove(oldest);
+        }
+    }
+
     private static void ReplacePeerChannels(
-        PeerTable peer,
-        IncomingSnapshot snapshot,
-        BroadcastPresenceState state,
-        List<BroadcastPresenceState.PresenceTransition> transitions)
+        PeerTable peer, IncomingSnapshot snapshot, BroadcastPresenceState state, List<BroadcastPresenceState.PresenceTransition> transitions)
     {
         var nextChannels = BuildChannelMap(snapshot);
         var oldChannels = peer.Channels;
@@ -178,8 +221,7 @@ internal sealed class BroadcastPresencePeerTracker
     private static void DiffRemovedPeerUsers(
         Dictionary<string, Dictionary<string, PresenceMember>> oldChannels,
         Dictionary<string, Dictionary<string, PresenceMember>> nextChannels,
-        BroadcastPresenceState state,
-        List<BroadcastPresenceState.PresenceTransition> transitions)
+        BroadcastPresenceState state, List<BroadcastPresenceState.PresenceTransition> transitions)
     {
         foreach (var (channel, oldUsers) in oldChannels)
         {
@@ -195,8 +237,7 @@ internal sealed class BroadcastPresencePeerTracker
     private static void DiffAddedPeerUsers(
         Dictionary<string, Dictionary<string, PresenceMember>> oldChannels,
         Dictionary<string, Dictionary<string, PresenceMember>> nextChannels,
-        BroadcastPresenceState state,
-        List<BroadcastPresenceState.PresenceTransition> transitions)
+        BroadcastPresenceState state, List<BroadcastPresenceState.PresenceTransition> transitions)
     {
         foreach (var (channel, newUsers) in nextChannels)
         {
@@ -212,10 +253,7 @@ internal sealed class BroadcastPresencePeerTracker
     }
 
     private static void ApplyPeerChanges(
-        PeerTable peer,
-        List<BroadcastPresenceProtocol.DeltaEntry> changes,
-        BroadcastPresenceState state,
-        List<BroadcastPresenceState.PresenceTransition> transitions)
+        PeerTable peer, List<BroadcastPresenceProtocol.DeltaEntry> changes, BroadcastPresenceState state, List<BroadcastPresenceState.PresenceTransition> transitions)
     {
         foreach (var change in changes)
         {
@@ -225,15 +263,12 @@ internal sealed class BroadcastPresencePeerTracker
                     peer.Channels[change.Channel] = users = new Dictionary<string, PresenceMember>(StringComparer.Ordinal);
                 var wasPresent = users.ContainsKey(change.UserId);
                 users[change.UserId] = change.Member;
-                if (!wasPresent)
-                    state.IncrementMerged(change.Channel, change.Member, transitions);
-                else
-                    state.RefreshMergedMember(change.Channel, change.UserId);
+                if (!wasPresent) state.IncrementMerged(change.Channel, change.Member, transitions);
+                else state.RefreshMergedMember(change.Channel, change.UserId);
             }
             else if (peer.Channels.TryGetValue(change.Channel, out var users) && users.Remove(change.UserId))
             {
-                if (users.Count == 0)
-                    peer.Channels.Remove(change.Channel);
+                if (users.Count == 0) peer.Channels.Remove(change.Channel);
                 state.DecrementMerged(change.Channel, change.UserId, transitions);
             }
         }
@@ -245,13 +280,8 @@ internal sealed class BroadcastPresencePeerTracker
         while (peer.PendingDeltas.Count > 0)
         {
             var firstSeq = peer.PendingDeltas.Keys.First();
-            if (firstSeq <= peer.LastSequence)
-            {
-                peer.PendingDeltas.Remove(firstSeq);
-                continue;
-            }
-            if (firstSeq != peer.LastSequence + 1)
-                break;
+            if (firstSeq <= peer.LastSequence) { peer.PendingDeltas.Remove(firstSeq); continue; }
+            if (firstSeq != peer.LastSequence + 1) break;
             var changes = peer.PendingDeltas[firstSeq];
             peer.PendingDeltas.Remove(firstSeq);
             ApplyPeerChanges(peer, changes, state, transitions);
@@ -277,11 +307,8 @@ internal sealed class BroadcastPresencePeerTracker
 
     private sealed class PeerTable
     {
-        internal long LastSequence;
-        internal bool Synced;
-        internal long LastSeenTimestamp;
-        internal bool HasRequestedSync;
-        internal long LastSyncRequestedTimestamp;
+        internal long LastSequence, LastSeenTimestamp, LastSyncRequestedTimestamp;
+        internal bool Synced, HasRequestedSync;
         internal Dictionary<string, Dictionary<string, PresenceMember>> Channels = new(StringComparer.Ordinal);
         internal SortedDictionary<long, List<BroadcastPresenceProtocol.DeltaEntry>> PendingDeltas = new();
         internal IncomingSnapshot? PendingSnapshot;

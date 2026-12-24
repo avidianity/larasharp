@@ -4,10 +4,14 @@ using Larasharp.Framework.Configuration;
 
 namespace Larasharp.Framework.Broadcasting.Server;
 
-internal sealed class BroadcastSubscriptionIndex(string? localNodeId = null)
+internal sealed class BroadcastSubscriptionIndex(
+    string? localNodeId = null,
+    int maxPeers = BroadcastPresencePeerTracker.DefaultMaxPeers,
+    int maxSnapshotParts = BroadcastPresencePeerTracker.DefaultMaxSnapshotParts,
+    Action<string, string, int>? onLimitReached = null)
 {
     private readonly Dictionary<string, HashSet<string>> subscriptions = new(StringComparer.Ordinal);
-    private readonly BroadcastPresenceState presence = new(localNodeId ?? Guid.NewGuid().ToString("N"));
+    private readonly BroadcastPresenceState presence = new(localNodeId ?? Guid.NewGuid().ToString("N"), maxPeers, maxSnapshotParts, onLimitReached);
     private readonly Lock gate = new();
 
     internal long LocalPresenceSequence { get { lock (gate) return presence.LocalSequence; } }
@@ -205,10 +209,10 @@ internal sealed class BroadcastSubscriptionIndex(string? localNodeId = null)
                         message.OriginNodeId, hbSeq, now, BroadcastPresenceSync.SyncRequestCooldown, timeProvider);
                     break;
                 case BroadcastPresenceProtocol.EventSnapshot when BroadcastPresenceProtocol.TryParseSnapshotPart(message.DataJson, out var part):
-                    presence.ApplySnapshotPart(message.OriginNodeId, part, now, transitions);
+                    presence.ApplySnapshotPart(message.OriginNodeId, part, now, timeProvider, transitions);
                     break;
                 case BroadcastPresenceProtocol.EventGoodbye:
-                    presence.RemovePeer(message.OriginNodeId, transitions);
+                    presence.RemovePeer(message.OriginNodeId, transitions, isGoodbye: true, nowTimestamp: now);
                     break;
             }
             EnqueueTransitionsLocked(transitions, excludeSocketId: null, clients, ref overflowed);
