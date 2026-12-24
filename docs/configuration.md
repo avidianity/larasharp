@@ -12,7 +12,7 @@ Run `env:init` to create an owner-only `.env` file from `.env.example` with a fr
 
 ## App options
 
-`AppOptions` parses `APP_NAME`, `APP_ENV`, and optional `APP_DEBUG` (default `false`), `APP_URL`, `APP_TIMEZONE` (default `UTC`), `APP_LOCALE` (default `en`), and `APP_FALLBACK_LOCALE` (default `en`).
+`AppOptions` parses `APP_NAME`, `APP_ENV`, and optional `APP_DEBUG` (default `false`), `APP_MULTI_SERVER` (default `false`), `MAINTENANCE_DRIVER` (`file` or `cache`, default `file`), `APP_URL`, `APP_TIMEZONE` (default `UTC`), `APP_LOCALE` (default `en`), and `APP_FALLBACK_LOCALE` (default `en`).
 Check the active environment with `IsLocal`, `IsTesting`, `IsStaging`, `IsProduction`, or `IsEnvironment(...)`.
 `CookieDefaultsOptions` (`ApplicationOptions.Cookies`) parses `COOKIE_PATH`, `COOKIE_DOMAIN`, `COOKIE_SECURE`, `COOKIE_HTTP_ONLY`, and `COOKIE_SAME_SITE` (see [cookies.md](cookies.md)).
 For SQLite, set `DB_CONNECTION=sqlite` and `DB_DATABASE` (a path relative to the application root or `:memory:`), with optional `DB_FOREIGN_KEYS`, `DB_BUSY_TIMEOUT`, `DB_JOURNAL_MODE`, and `DB_SYNCHRONOUS`; `DB_HOST`, `DB_PORT`, `DB_USERNAME`, and `DB_PASSWORD` are not required, and `DB_READ_HOSTS` and `DB_SSLMODE` are rejected.
@@ -39,7 +39,9 @@ Decrypted files are created directly with owner-only permissions.
 
 ## Maintenance mode
 
-Toggle maintenance mode with `down` and `up`, backed by `storage/framework/down` (`IMaintenanceMode` / `FileMaintenanceMode`).
+Toggle maintenance mode with `down` and `up` through the async `IMaintenanceMode` service.
+By default (`MAINTENANCE_DRIVER=file`), state is stored in `storage/framework/down` (`FileMaintenanceMode`).
+For multi-server deployments, set `MAINTENANCE_DRIVER=cache` (`CacheMaintenanceMode`), which stores state in a dedicated `maintenance:<APP_NAME>:<APP_ENV>` cache scope that `cache:clear` and `CacheStore.ClearAsync()` never delete; see [scaling.md](scaling.md).
 
 ```bash
 dotnet run --project app -- down --secret=my-token --retry=60 --except=/health
@@ -48,6 +50,7 @@ dotnet run --project app -- up
 
 While active, `MaintenanceModeMiddleware` returns the configured status (default `503`) with `Retry-After` in JSON or TOON.
 Requests matching `--except` paths, carrying `X-Maintenance-Secret`, presenting the signed `larasharp_maintenance` cookie, or visiting `/{secret}` (which sets the signed cookie and redirects to `/`) bypass maintenance mode.
+With `MAINTENANCE_DRIVER=cache`, each process caches the maintenance state for 1 second, shares concurrent refreshes, keeps the last known state during cache outages, and fails open (serves as live) if the cache is unreachable before any state has been observed.
 
 ## Diagnostics
 

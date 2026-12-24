@@ -1,0 +1,92 @@
+# Scaling across multiple servers
+
+Set `APP_MULTI_SERVER=true` in `.env` when running more than one web server, queue worker, or scheduler instance against the same application.
+With the default `APP_MULTI_SERVER=false`, single-server development and testing setups behave unchanged.
+
+When `APP_MULTI_SERVER=true`, Larasharp inspects every selected driver and store at startup across web hosts, queue workers, and schedulers.
+Any driver or store implementing `ISingleServerOnly` with `IsSingleServerOnly == true` is refused before the process begins serving requests or jobs.
+All problems are reported together in a single startup error with their setting name, reason, and fix, and secrets are never printed.
+
+## Recommended configuration
+
+Use a shared cache, shared database, shared filesystem, shared maintenance driver, and fixed signing keys across every node:
+
+```env
+APP_MULTI_SERVER=true
+APP_KEY=base64:<shared-32-byte-key>
+FILESYSTEM_KEY=<shared-64-hex-char-key>
+
+DB_CONNECTION=pgsql
+DB_HOST=db.internal
+DB_PORT=5432
+DB_DATABASE=app
+DB_USERNAME=app
+DB_PASSWORD=<secret>
+
+CACHE_STORE=redis
+REDIS_CONNECTION=redis.internal:6379
+MAINTENANCE_DRIVER=cache
+
+QUEUE_CONNECTION=redis
+FILESYSTEM_DISK=azure
+AZURE_STORAGE_CONNECTION=<secret>
+AZURE_STORAGE_CONTAINER=uploads
+
+BROADCAST_CONNECTION=websocket
+BROADCAST_WEBSOCKET_SECRET=<secret>
+```
+
+If you store files on a shared network filesystem (such as NFS or Azure Files) mounted at `storage/app` on every node, you may keep `FILESYSTEM_DISK=local` and set `FILESYSTEM_SHARED=true`.
+`QUEUE_CONNECTION=sync` is also permitted in multi-server deployments as long as `IAtomicStore` is backed by Redis, PostgreSQL, or a custom shared store.
+
+## Compatible drivers
+
+| Subsystem | Multi-server drivers | Refused when `APP_MULTI_SERVER=true` |
+| --- | --- | --- |
+| Cache (`CACHE_STORE`) | `redis`, `database` (PostgreSQL), custom shared `ICacheDriver` | `array`, `null`, custom `ISingleServerOnly` |
+| Filesystem (`FILESYSTEM_DISK`) | `azure`, `local` with `FILESYSTEM_SHARED=true`, custom shared `IFilesystemDriver` | `array`, `local` without `FILESYSTEM_SHARED=true` |
+| Filesystem signing (`FILESYSTEM_KEY`) | Shared 64-character hex key | Auto-generated `change-me` key |
+| Database (`DB_CONNECTION`) | `pgsql`, custom shared `IDatabaseDriver` | `sqlite` |
+| Maintenance (`MAINTENANCE_DRIVER`) | `cache` (with a shared cache), custom shared `IMaintenanceMode` | `file` |
+| HTTP throttling (`IThrottleStore`) | Redis or PostgreSQL store (wired automatically when `CACHE_STORE` is `redis` or `database`), custom shared store | In-memory `MemoryThrottleStore` |
+| HTTP idempotency (`IIdempotencyClaimStore`) | Redis or PostgreSQL store (wired automatically when `CACHE_STORE` is `redis` or `database`), custom shared store | In-memory `MemoryIdempotencyClaimStore` |
+| Queue & scheduler atomics (`IAtomicStore`) | Redis or PostgreSQL atomic store, custom shared store | In-memory `MemoryAtomicStore` |
+| Broadcasting (`BROADCAST_CONNECTION`) | `redis`, `pusher`, `reverb`, `websocket` with Redis backplane (`REDIS_CONNECTION`), `log`, `null` | `array`, `websocket` without a backplane |
+| Mail (`MAIL_MAILER`) | `smtp`, `sendgrid`, `log`, `failover` / `roundrobin` of shared transports | `array` (directly or inside `MAIL_FAILOVER_MAILERS` / `MAIL_ROUNDROBIN_MAILERS`) |
+| Notifications (`NOTIFICATION_TRANSPORT`, `INotificationStore`) | `log`, custom shared transport and store | `array`, `MemoryNotificationStore` |
+| Authentication (`AUTH_GUARD`, `IAuthUserProvider`) | `jwt`, `oauth`, `null`, database-backed `IAuthUserProvider` | `InMemoryUserProvider`, custom `ISingleServerOnly` |
+
+## What each check protects
+
+- **Cache (`array`, `null`)**: Prevents stale per-node caches, broken token revocation, and ineffective distributed locks (`CacheLock` and `RememberAsync`).
+- **Filesystem (`array`, unshared `local`)**: Prevents uploads written on one node from returning 404 on another node.
+- **Generated `FILESYSTEM_KEY`**: Prevents each process from signing temporary file URLs with a different random key.
+- **SQLite (`DB_CONNECTION=sqlite`)**: Prevents split-brain local database files or lock contention across machines.
+- **File maintenance mode (`MAINTENANCE_DRIVER=file`)**: Ensures `down` and `up` run on one server apply to every server in the cluster.
+- **In-memory HTTP throttle and idempotency stores**: Prevents callers from multiplying rate limits by server count or re-executing non-idempotent requests across nodes.
+- **In-memory queue and scheduler atomics (`MemoryAtomicStore`)**: Protects `[UniqueFor]`, `WithoutOverlapping`, `OnOneServer`, job rate limits, `queue:restart`, `schedule:interrupt`, and `--isolated` commands across nodes.
+- **WebSocket server without a backplane**: Prevents broadcasts triggered on one server from missing WebSocket clients connected to another server.
+- **In-memory mail, notification, broadcast, and user stores**: Prevents test-only memory doubles from silently swallowing state in multi-server deployments.
+
+Custom drivers and stores can opt into the same startup check by implementing `ISingleServerOnly` from `Larasharp.Framework.Foundation.Contracts`.
+
+## Shared maintenance mode
+
+Set `MAINTENANCE_DRIVER=cache` to store maintenance state in the configured cache store under a dedicated `maintenance:<APP_NAME>:<APP_ENV>` scope.
+Running `cache:clear` or `CacheStore.ClearAsync()` never deletes maintenance mode state.
+Each process caches the observed maintenance state for 1 second, and concurrent requests share a single refresh call.
+
+If the cache becomes unreachable after a process has observed maintenance mode, the process keeps its last known state and retries every second so maintenance never ends silently and live servers do not fail requests.
+If the cache is unreachable before a process has observed any state at startup, requests fail open (served as live) so a cache outage does not take the application down.
+
+## Single-flight `RememberAsync`
+
+`CacheStore.RememberAsync` coordinates cold-key computations across concurrent callers and servers using `CacheLock` with a 30-second lock TTL and a 5-second bounded wait.
+Warm hits return after a single cache read with no lock round trip.
+If a factory throws, the lock is released immediately, failures are not cached, and waiting callers retry.
+Cancelling a waiter or the computing caller does not cancel other waiters.
+
+## Not covered yet
+
+Multi-server presence channel membership synchronization for the built-in WebSocket server is not covered in this release and will be addressed in part 2.
+Until then, use a dedicated Pusher or Reverb service if you require cluster-wide presence member lists across multiple WebSocket nodes.

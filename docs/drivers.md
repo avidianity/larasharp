@@ -54,7 +54,8 @@ Cache and queue drivers manage their own namespaces.
 Use positive millisecond TTLs.
 `IncrementAsync` starts absent counters at one and preserves existing deadlines.
 Store counters as canonical signed decimal integers.
-`RememberAsync` computes misses without serializing concurrent factories.
+`RememberAsync` serializes cold-key computations across concurrent callers and servers through `CacheLock` (30-second lock TTL, 5-second bounded wait fallback, 25 ms cross-server poll interval) while warm hits cost a single read with no lock round trip.
+Factory failures release the lock immediately without caching the error, cancelling one caller does not cancel others, reentrant calls for the same key compute directly without deadlocking, and the `null` driver computes directly.
 `AddAsync` atomically inserts only missing or expired entries.
 `AcquireAsync` returns a random owner token or null.
 Release with the same key and token in a finally block.
@@ -91,6 +92,7 @@ Serialize source writes and handle a failed delete leaving both copies.
 
 Use a private Azure container and supply an authenticated `BlobContainerClient`.
 Keep local roots outside the web root in trusted directories writable only by the application.
+In multi-server deployments (`APP_MULTI_SERVER=true`), local storage is refused unless `FILESYSTEM_SHARED=true` confirms that `storage/app` is mounted on a shared filesystem; see [scaling.md](scaling.md).
 Local storage hashes logical paths into flat filenames and stores visibility in the first byte.
 The application must control the root and its parents throughout each operation.
 Local writes replace the destination only after copying completes.
