@@ -10,5 +10,7 @@
     <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
     <ProjectReference Include="../Support/Larasharp.Support.csproj" />
     <InternalsVisibleTo Include="Larasharp.Framework" />
+    <InternalsVisibleTo Include="Larasharp.Http" />
+    <InternalsVisibleTo Include="Larasharp.Tests.Unit" />
   </ItemGroup>
 </Project>

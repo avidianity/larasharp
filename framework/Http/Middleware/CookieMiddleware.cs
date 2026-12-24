@@ -46,7 +46,7 @@ public sealed class CookieMiddleware
 
         var options = ResolveOptions(context.RequestServices, configure);
         var encrypter = options.Encrypt
-            ? context.RequestServices.GetService<IEncrypter>()
+            ? FixScope(context.RequestServices.GetService<IEncrypter>())
                 ?? throw new InvalidOperationException("Cookie encryption is enabled, but no IEncrypter service is registered.")
             : null;
 
@@ -70,6 +70,9 @@ public sealed class CookieMiddleware
         if ((feature.ResponseStarting || context.Response.HasStarted) && feature.HasQueuedCookies())
             throw new InvalidOperationException("Cannot queue cookies after the HTTP response has already started.");
     }
+
+    /// <summary>Keeps the scope of the request, because code that sets a cookie can run in another scope.</summary>
+    private static IEncrypter? FixScope(IEncrypter? encrypter) => encrypter is ScopedEncrypter scoped ? scoped.Current : encrypter;
 
     internal static CookieEncryptionOptions ResolveOptions(
         IServiceProvider services,

@@ -12,8 +12,11 @@
     <InternalsVisibleTo Include="Larasharp.Cache" />
     <InternalsVisibleTo Include="Larasharp.Cache.Postgres" />
     <InternalsVisibleTo Include="Larasharp.Database" />
+    <InternalsVisibleTo Include="Larasharp.Encryption" />
     <InternalsVisibleTo Include="Larasharp.Filesystem" />
     <InternalsVisibleTo Include="Larasharp.Http" />
+    <InternalsVisibleTo Include="Larasharp.Mcp" />
+    <InternalsVisibleTo Include="Larasharp.OAuth" />
     <InternalsVisibleTo Include="Larasharp.Redis" />
     <InternalsVisibleTo Include="Larasharp.Framework" />
     <InternalsVisibleTo Include="Larasharp.Tenancy" />

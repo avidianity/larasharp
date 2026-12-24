@@ -141,6 +141,14 @@ internal sealed class TenantItemsController(ITenancy tenancy, IServiceProvider s
         return tenancy.Required.Code;
     }
 
+    /// <summary>Sets a cookie of this response in work without a tenant.</summary>
+    [HttpGet("/cookie/central")]
+    public Task SetCookieInCentralWork() => tenancy.RunCentralAsync(_ =>
+    {
+        Response.Cookies.Append("tenant", "from central work");
+        return Task.CompletedTask;
+    });
+
     [HttpGet("/cookie/value")]
     public string ReadCookie() => Request.Cookies["tenant"] ?? "none";
 

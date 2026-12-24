@@ -1,5 +1,6 @@
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Encryption.Contracts;
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using System.Security.Cryptography;
@@ -12,7 +13,13 @@ public sealed class EncryptionServiceProvider : IServiceProviderModule
     public void Register(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
-        services.TryAddSingleton<IEncrypter>(CreateEncrypter);
+        services.TryAddSingleton<IEncrypter>(static provider =>
+        {
+            var encrypter = CreateEncrypter(provider);
+            return provider.GetService<IIsolationScope>() is null or NullIsolationScope
+                ? encrypter
+                : new ScopedEncrypter(encrypter, provider.GetRequiredService<IIsolationScope>());
+        });
     }
 
     private static Encrypter CreateEncrypter(IServiceProvider provider)

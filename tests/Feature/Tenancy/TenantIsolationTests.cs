@@ -102,17 +102,19 @@ public sealed class TenantIsolationTests
         Assert.Equal("aa.example.com,bb.example.com,localhost", await app.GetAsync(Hosts[0], "/file-hosts/bb"));
     }
 
-    [Fact]
-    public async Task EncryptedCookieOpensOnlyInItsTenant()
+    [Theory]
+    [InlineData("/cookie", "aa")]
+    [InlineData("/cookie/central", "from central work")]
+    public async Task EncryptedCookieOpensOnlyInTheTenantOfItsRequest(string path, string value)
     {
         var app = await TenancyWebApp.StartWithTenantsAsync("aa", "bb");
         await using var appLifetime = app.ConfigureAwait(true);
 
-        var answer = await app.SendAsync("GET", Hosts[0], "/cookie");
+        var answer = await app.SendAsync("GET", Hosts[0], path);
 
         Assert.Equal(200, answer.Status);
         var cookie = Assert.Single(answer.Response.Headers.GetValues("Set-Cookie")).Split(';')[0];
-        Assert.Equal("aa", await app.GetAsync(Hosts[0], "/cookie/value", ("Cookie", cookie)));
+        Assert.Equal(value, await app.GetAsync(Hosts[0], "/cookie/value", ("Cookie", cookie)));
         Assert.Equal("none", await app.GetAsync(Hosts[1], "/cookie/value", ("Cookie", cookie)));
     }
 
