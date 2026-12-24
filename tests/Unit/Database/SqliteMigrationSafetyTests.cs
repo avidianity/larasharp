@@ -6,6 +6,7 @@ using Larasharp.Framework.Database.Migrations;
 using Larasharp.Tests.Support.Core;
 using Microsoft.Data.Sqlite;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using Xunit;
 
 namespace Larasharp.Tests.Unit.Database;
@@ -391,15 +392,11 @@ public sealed class SqliteMigrationSafetyTests
                 }
 
                 // 1500 ms must not double to ~3.3 s.
-                var limit1500 = TimeSpan.FromMilliseconds(2600);
-                var elapsed1500 = await MeasureBusyFailureAsync(driver, setupOpts with { BusyTimeoutMilliseconds = 1500 }, limit1500);
-                Assert.True(elapsed1500 < limit1500, $"1500ms busy timeout took {elapsed1500}.");
+                await AssertWaitsOnceAsync(driver, setupOpts with { BusyTimeoutMilliseconds = 1500 }, dbPath, 1500);
 
                 // DB_BUSY_TIMEOUT=5000 with DB_TIMEOUT=2 must respect DB_TIMEOUT=2.
-                var limitCapped = TimeSpan.FromMilliseconds(3200);
-                var elapsedCapped = await MeasureBusyFailureAsync(
-                    driver, setupOpts with { BusyTimeoutMilliseconds = 5000, CommandTimeoutSeconds = 2 }, limitCapped);
-                Assert.True(elapsedCapped < limitCapped, $"Capped timeout took {elapsedCapped}.");
+                await AssertWaitsOnceAsync(
+                    driver, setupOpts with { BusyTimeoutMilliseconds = 5000, CommandTimeoutSeconds = 2 }, dbPath, 2000);
 
                 await tx.CommitAsync(Token);
             }
@@ -660,12 +657,37 @@ public sealed class SqliteMigrationSafetyTests
     }
 
     /// <summary>Returns the first wait under the limit, or the last of three, so one pause of a slow machine does not count as a long wait.</summary>
-    private static async Task<TimeSpan> MeasureBusyFailureAsync(SqliteDatabaseDriver driver, DatabaseConnectionOptions options, TimeSpan limit)
+    /// <summary>Compares the wait with one wait of SQLite itself at the same time, because a busy machine stretches both.</summary>
+    private static async Task AssertWaitsOnceAsync(SqliteDatabaseDriver driver, DatabaseConnectionOptions options, string dbPath, int expectedMilliseconds)
     {
-        var elapsed = TimeSpan.MaxValue;
-        for (var attempt = 0; attempt < 3 && elapsed >= limit; attempt++)
-            elapsed = await MeasureBusyFailureAsync(driver, options).ConfigureAwait(false);
-        return elapsed;
+        const double limit = 1.6;
+        var ratio = double.MaxValue;
+        for (var attempt = 0; attempt < 3 && ratio >= limit; attempt++)
+        {
+            var single = Task.Run(() => MeasureSingleWaitAsync(dbPath, expectedMilliseconds), Token);
+            var elapsed = await MeasureBusyFailureAsync(driver, options).ConfigureAwait(false);
+            ratio = elapsed / await single.ConfigureAwait(false);
+        }
+
+        Assert.True(ratio < limit, $"The command waited {ratio:F2} times as long as one busy timeout of {expectedMilliseconds} ms.");
+    }
+
+    [SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities", Justification = "The statement contains only a number.")]
+    private static async Task<TimeSpan> MeasureSingleWaitAsync(string dbPath, int milliseconds)
+    {
+        // The driver does not start a second wait after its own timeout of one second.
+        var connection = new SqliteConnection($"Data Source={dbPath};Mode=ReadWrite;Pooling=false;Default Timeout=1");
+        await using (connection.ConfigureAwait(false))
+        {
+            await connection.OpenAsync(Token).ConfigureAwait(false);
+            using var command = connection.CreateCommand();
+            command.CommandText = $"PRAGMA busy_timeout = {milliseconds};";
+            await command.ExecuteNonQueryAsync(Token).ConfigureAwait(false);
+            command.CommandText = "INSERT INTO t VALUES (3);";
+            var started = Stopwatch.GetTimestamp();
+            await Assert.ThrowsAsync<SqliteException>(() => command.ExecuteNonQueryAsync(Token)).ConfigureAwait(false);
+            return Stopwatch.GetElapsedTime(started);
+        }
     }
 
     private static async Task<TimeSpan> MeasureBusyFailureAsync(SqliteDatabaseDriver driver, DatabaseConnectionOptions options)
