@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using Larasharp.Framework.Broadcasting;
 using Larasharp.Framework.Broadcasting.Contracts;
@@ -34,10 +35,10 @@ public sealed class RedisBroadcastingTests
             cancellationToken: Token);
 
         Assert.Equal(2, redis.Published.Count);
-        Assert.Equal("app:orders.1", redis.Published[0].Channel);
-        Assert.Equal("app:private-orders.2", redis.Published[1].Channel);
+        Assert.Equal("app:orders.1", redis.Published.ElementAt(0).Channel);
+        Assert.Equal("app:private-orders.2", redis.Published.ElementAt(1).Channel);
 
-        using var doc = JsonDocument.Parse(redis.Published[0].Message);
+        using var doc = JsonDocument.Parse(redis.Published.ElementAt(0).Message);
         Assert.Equal("OrderCreated", doc.RootElement.GetProperty("event").GetString());
         Assert.Equal("12.34", doc.RootElement.GetProperty("socket").GetString());
         Assert.Equal(25, doc.RootElement.GetProperty("data").GetProperty("total").GetInt32());
@@ -185,9 +186,9 @@ public sealed class RedisBroadcastingTests
 
     private sealed class FakeRedisConnection : IRedisConnection
     {
-        private readonly List<(string Channel, Func<string, string, Task> Handler)> subscribers = [];
+        private readonly ConcurrentDictionary<Guid, (string Channel, Func<string, string, Task> Handler)> subscribers = new();
 
-        public List<(string Channel, string Message)> Published { get; } = [];
+        public ConcurrentQueue<(string Channel, string Message)> Published { get; } = new();
 
         public string Name => "fake";
         public string KeyPrefix => "";
@@ -195,8 +196,8 @@ public sealed class RedisBroadcastingTests
 
         public async Task<long> PublishAsync(string channel, string message)
         {
-            Published.Add((channel, message));
-            var matches = subscribers.Where(sub => string.Equals(sub.Channel, channel, StringComparison.Ordinal)).ToArray();
+            Published.Enqueue((channel, message));
+            var matches = subscribers.Values.Where(sub => string.Equals(sub.Channel, channel, StringComparison.Ordinal)).ToArray();
             foreach (var match in matches)
                 await match.Handler(channel, message).ConfigureAwait(false);
             return matches.Length;
@@ -204,9 +205,9 @@ public sealed class RedisBroadcastingTests
 
         public Task<IAsyncDisposable> SubscribeAsync(string channel, Func<string, string, Task> handler)
         {
-            var entry = (channel, handler);
-            subscribers.Add(entry);
-            return Task.FromResult<IAsyncDisposable>(new Unsubscribe(() => subscribers.Remove(entry)));
+            var id = Guid.NewGuid();
+            subscribers[id] = (channel, handler);
+            return Task.FromResult<IAsyncDisposable>(new Unsubscribe(() => subscribers.TryRemove(id, out _)));
         }
 
         public Task<TimeSpan> PingAsync(CancellationToken cancellationToken = default) => Task.FromResult(TimeSpan.Zero);

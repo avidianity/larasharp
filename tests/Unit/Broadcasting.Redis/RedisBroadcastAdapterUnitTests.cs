@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Text.Json;
@@ -151,14 +152,14 @@ public sealed class RedisBroadcastAdapterUnitTests
     [SuppressMessage("Performance", "CA1852:Seal internal types", Justification = "DispatchProxy requires a non-sealed proxy base class.")]
     private class ConnectionStub : DispatchProxy
     {
-        private readonly List<(string Channel, Func<string, string, Task> Handler)> subscriptions = [];
+        private readonly ConcurrentDictionary<Guid, (string Channel, Func<string, string, Task> Handler)> subscriptions = new();
 
-        public List<(string Channel, string Message)> Published { get; } = [];
+        public ConcurrentQueue<(string Channel, string Message)> Published { get; } = new();
         public Exception? SubscribeFailure { get; set; }
 
         public async Task DeliverAsync(string channel, string message)
         {
-            foreach (var entry in subscriptions.Where(s => string.Equals(s.Channel, channel, StringComparison.Ordinal)).ToArray())
+            foreach (var entry in subscriptions.Values.Where(s => string.Equals(s.Channel, channel, StringComparison.Ordinal)).ToArray())
                 await entry.Handler(channel, message).ConfigureAwait(false);
         }
 
@@ -172,9 +173,9 @@ public sealed class RedisBroadcastAdapterUnitTests
             {
                 if (SubscribeFailure is not null)
                     return Task.FromException<IAsyncDisposable>(SubscribeFailure);
-                var entry = (subChannel, handler);
-                subscriptions.Add(entry);
-                return Task.FromResult<IAsyncDisposable>(new SubscriptionHandle(() => subscriptions.Remove(entry)));
+                var id = Guid.NewGuid();
+                subscriptions[id] = (subChannel, handler);
+                return Task.FromResult<IAsyncDisposable>(new SubscriptionHandle(() => subscriptions.TryRemove(id, out _)));
             }
 
             throw new NotSupportedException($"Unexpected IRedisConnection call: {targetMethod?.Name}");
@@ -182,9 +183,9 @@ public sealed class RedisBroadcastAdapterUnitTests
 
         private async Task<long> PublishAndEchoAsync(string channel, string message)
         {
-            Published.Add((channel, message));
+            Published.Enqueue((channel, message));
             await DeliverAsync(channel, message).ConfigureAwait(false);
-            return subscriptions.Count(s => string.Equals(s.Channel, channel, StringComparison.Ordinal));
+            return subscriptions.Values.Count(s => string.Equals(s.Channel, channel, StringComparison.Ordinal));
         }
 
         private sealed class SubscriptionHandle(Action onDispose) : IAsyncDisposable

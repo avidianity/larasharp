@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.WebSockets;
 using System.Text;
@@ -600,20 +601,21 @@ public sealed class BroadcastWebSocketAndAuthTests
 
     private sealed class InMemoryBackplane : IBroadcastBackplane
     {
-        private readonly List<Func<BroadcastBackplaneMessage, Task>> handlers = [];
+        private readonly ConcurrentDictionary<Guid, Func<BroadcastBackplaneMessage, Task>> handlers = new();
 
         public Task PublishAsync(BroadcastBackplaneMessage message, CancellationToken cancellationToken = default) =>
             DeliverRemoteAsync(message);
 
         public Task<IAsyncDisposable> SubscribeAsync(Func<BroadcastBackplaneMessage, Task> handler, CancellationToken cancellationToken = default)
         {
-            handlers.Add(handler);
-            return Task.FromResult<IAsyncDisposable>(new Subscription(() => handlers.Remove(handler)));
+            var id = Guid.NewGuid();
+            handlers[id] = handler;
+            return Task.FromResult<IAsyncDisposable>(new Subscription(() => handlers.TryRemove(id, out _)));
         }
 
         public async Task DeliverRemoteAsync(BroadcastBackplaneMessage message)
         {
-            foreach (var handler in handlers.ToArray())
+            foreach (var handler in handlers.Values)
                 await handler(message).ConfigureAwait(false);
         }
 
