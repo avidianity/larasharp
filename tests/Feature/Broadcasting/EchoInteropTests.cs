@@ -10,6 +10,7 @@ using Larasharp.Framework.Broadcasting.Contracts;
 using Larasharp.Framework.Broadcasting.Server;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Foundation;
+using Larasharp.Tests.Support.Broadcasting;
 using Larasharp.Tests.Support.Core;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
@@ -47,15 +48,20 @@ public sealed class EchoInteropTests
         var unknownKeyAttempts = 0;
         var socketCtsMap = new ConcurrentDictionary<string, CancellationTokenSource>(StringComparer.Ordinal);
 
-        await using var app = BuildInteropHost(options, socketCtsMap, () => Interlocked.Increment(ref unknownKeyAttempts), () => Volatile.Read(ref unknownKeyAttempts));
+        var sharedBackplane = new FaultyBackplane();
+        await using var app = BuildInteropHost(options, socketCtsMap, () => Interlocked.Increment(ref unknownKeyAttempts), () => Volatile.Read(ref unknownKeyAttempts), sharedBackplane);
+        await using var app2 = BuildInteropHost(options, new ConcurrentDictionary<string, CancellationTokenSource>(StringComparer.Ordinal), static () => { }, static () => 0, sharedBackplane);
         await app.StartAsync(Token);
+        await app2.StartAsync(Token);
         try
         {
             var address = new Uri(app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single());
+            var address2 = new Uri(app2.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single());
             var baseUrl = $"{address.Scheme}://{address.Host}:{address.Port}";
+            var baseUrl2 = $"{address2.Scheme}://{address2.Host}:{address2.Port}";
             var (exitCode, stdout, stderr) = await RunNodeProcessAsync(
                 nodeExecutable,
-                [scriptPath, baseUrl, address.Host, address.Port.ToString(CultureInfo.InvariantCulture), AppKey, broadcaster],
+                [scriptPath, baseUrl, address.Host, address.Port.ToString(CultureInfo.InvariantCulture), AppKey, broadcaster, baseUrl2, address2.Host, address2.Port.ToString(CultureInfo.InvariantCulture)],
                 interopDir,
                 TimeSpan.FromSeconds(45),
                 Token);
@@ -80,11 +86,13 @@ public sealed class EchoInteropTests
                     "unknown-key-no-reconnect",
                     "reconnect-resubscribe",
                     "leave",
+                    "cluster-presence",
                 ],
                 scenarios);
         }
         finally
         {
+            await app2.StopAsync(Token);
             await app.StopAsync(Token);
         }
     }
@@ -93,12 +101,14 @@ public sealed class EchoInteropTests
         ApplicationOptions options,
         ConcurrentDictionary<string, CancellationTokenSource> socketCtsMap,
         Action recordUnknownKey,
-        Func<int> getUnknownKeyAttempts)
+        Func<int> getUnknownKeyAttempts,
+        IBroadcastBackplane backplane)
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Logging.ClearProviders();
         builder.Services.AddSingleton(options);
+        builder.Services.AddSingleton(backplane);
         var registry = new ProviderRegistry();
         registry.Register(builder.Services, new BroadcastingServiceProvider(RegisterChannels));
         registry.Attach(builder.Services);

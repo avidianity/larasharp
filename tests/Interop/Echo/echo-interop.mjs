@@ -2,12 +2,13 @@ import assert from 'node:assert/strict';
 import Echo from 'laravel-echo';
 import Pusher from 'pusher-js';
 
-const [baseUrl, wsHost, wsPortRaw, appKey, broadcaster] = process.argv.slice(2);
+const [baseUrl, wsHost, wsPortRaw, appKey, broadcaster, baseUrl2, wsHost2, wsPort2Raw] = process.argv.slice(2);
 if (!baseUrl || !wsHost || !wsPortRaw || !appKey || !broadcaster) {
-  throw new Error('Usage: node echo-interop.mjs <baseUrl> <wsHost> <wsPort> <appKey> <reverb|pusher>');
+  throw new Error('Usage: node echo-interop.mjs <baseUrl> <wsHost> <wsPort> <appKey> <reverb|pusher> [baseUrl2 wsHost2 wsPort2]');
 }
 
 const wsPort = Number(wsPortRaw);
+const wsPort2 = wsPort2Raw ? Number(wsPort2Raw) : null;
 const TIMEOUT_MS = 8000;
 const instances = [];
 
@@ -33,14 +34,14 @@ function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function createEcho({ key = appKey, bearerToken = 'token-alice', extraHeaders = {}, namespace = 'App.Events', authorizer = undefined, authEndpoint = `${baseUrl}/broadcasting/auth` } = {}) {
+function createEcho({ key = appKey, bearerToken = 'token-alice', extraHeaders = {}, namespace = 'App.Events', authorizer = undefined, authEndpoint = `${baseUrl}/broadcasting/auth`, host = wsHost, port = wsPort } = {}) {
   const options = {
     broadcaster,
     Pusher,
     key,
-    wsHost,
-    wsPort,
-    wssPort: wsPort,
+    wsHost: host,
+    wsPort: port,
+    wssPort: port,
     forceTLS: false,
     enabledTransports: ['ws', 'wss'],
     disableStats: true,
@@ -543,6 +544,57 @@ try {
   assert.equal(afterLeavePayload.seq, 1);
   assert.equal(aliceRawSawAfterLeave, false, 'server must not send channel frames after pusher:unsubscribe');
   completed.push('leave');
+
+  // 11. Cluster-wide presence across two servers (when second server is provided).
+  if (baseUrl2 && wsHost2 && wsPort2) {
+    const clusterAlice1 = createEcho({ bearerToken: 'token-alice', authEndpoint: `${baseUrl}/broadcasting/auth`, host: wsHost, port: wsPort });
+    const clusterBob2 = createEcho({ bearerToken: 'token-bob', authEndpoint: `${baseUrl2}/broadcasting/auth`, host: wsHost2, port: wsPort2 });
+    const clusterAlice2 = createEcho({ bearerToken: 'token-alice', authEndpoint: `${baseUrl2}/broadcasting/auth`, host: wsHost2, port: wsPort2 });
+    await Promise.all([
+      waitForConnected(clusterAlice1, 'clusterAlice1 connected'),
+      waitForConnected(clusterBob2, 'clusterBob2 connected'),
+      waitForConnected(clusterAlice2, 'clusterAlice2 connected'),
+    ]);
+
+    const alice1Here = deferred();
+    const alice1JoiningBob = deferred();
+    clusterAlice1.join('chat.cluster')
+      .here((members) => alice1Here.resolve(members))
+      .joining((member) => {
+        if (member.name === 'Bob') alice1JoiningBob.resolve(member);
+      });
+    assert.equal((await withTimeout(alice1Here.promise, 'clusterAlice1 here')).length, 1);
+    await delay(150);
+
+    const bob2Here = deferred();
+    let bob2SawAliceLeaving = false;
+    const bob2AliceLeft = deferred();
+    clusterBob2.join('chat.cluster')
+      .here((members) => bob2Here.resolve(members))
+      .leaving((member) => {
+        if (member.name === 'Alice') {
+          bob2SawAliceLeaving = true;
+          bob2AliceLeft.resolve(member);
+        }
+      });
+    const bob2Members = await withTimeout(bob2Here.promise, 'clusterBob2 here');
+    assert.equal(bob2Members.length, 2, `Expected cluster here to have 2 members, got ${JSON.stringify(bob2Members)}`);
+    assert.equal((await withTimeout(alice1JoiningBob.promise, 'clusterAlice1 sees Bob joining')).name, 'Bob');
+
+    // Second tab for Alice on server 2; leaving on server 1 must NOT emit leaving on server 2.
+    const alice2Here = deferred();
+    clusterAlice2.join('chat.cluster').here((members) => alice2Here.resolve(members));
+    assert.equal((await withTimeout(alice2Here.promise, 'clusterAlice2 here')).length, 2);
+    await delay(150);
+
+    clusterAlice1.leave('chat.cluster');
+    await delay(300);
+    assert.equal(bob2SawAliceLeaving, false, 'leaving one of two tabs across servers must not emit leaving');
+
+    clusterAlice2.leave('chat.cluster');
+    assert.equal((await withTimeout(bob2AliceLeft.promise, 'clusterBob2 sees Alice leaving after last tab')).name, 'Alice');
+    completed.push('cluster-presence');
+  }
 
   console.log(JSON.stringify({ broadcaster, scenarios: completed }));
 } catch (error) {
