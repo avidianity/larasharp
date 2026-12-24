@@ -295,56 +295,6 @@ public sealed class BroadcastServerReviewFindingsTests
     }
 
     [Fact]
-    public async Task FailedPresenceMemberAddedIsNotRecordedAsPublishedAndDoesNotCancelSubsequentLeaveRejoin()
-    {
-        var failedSignal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var holdBlocker = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var blockerEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var published = new ConcurrentQueue<(string UserId, string EventName)>();
-        var failFirstU1Add = 1;
-
-        var publisher = new BroadcastPresencePublisher(
-            async (msg, ct) =>
-            {
-                var uid = JsonElement.Parse(msg.DataJson).GetProperty("user_id").GetString()!;
-                if (uid == "blocker")
-                {
-                    blockerEntered.TrySetResult();
-                    await holdBlocker.Task.WaitAsync(ct).ConfigureAwait(false);
-                    return;
-                }
-                if (uid == "u1" && msg.EventName == "pusher_internal:member_added"
-                    && Interlocked.Exchange(ref failFirstU1Add, 0) == 1)
-                {
-                    throw new InvalidOperationException("Transient backplane error.");
-                }
-                published.Enqueue((uid, msg.EventName));
-            },
-            static (_, _) => { },
-            (_, _) => failedSignal.TrySetResult(),
-            static _ => { },
-            maxConcurrency: 1);
-        await using var lifetime = publisher.ConfigureAwait(true);
-
-        const string info = "{\"name\":\"Alice\"}";
-        publisher.TryEnqueue("presence-fail.1", "u1", PresenceMsg("presence-fail.1", "u1", true, "1.1"), isAdded: true, info);
-        await failedSignal.Task.WaitAsync(Deadline, Token);
-
-        // Hold the worker so u1's leave + rejoin coalesce while pending.
-        publisher.TryEnqueue("presence-fail.1", "blocker", PresenceMsg("presence-fail.1", "blocker", true, "1.0"), isAdded: true, "{}");
-        await blockerEntered.Task.WaitAsync(Deadline, Token);
-
-        publisher.TryEnqueue("presence-fail.1", "u1", PresenceMsg("presence-fail.1", "u1", false, "1.1"), isAdded: false, info);
-        publisher.TryEnqueue("presence-fail.1", "u1", PresenceMsg("presence-fail.1", "u1", true, "1.2"), isAdded: true, info);
-
-        holdBlocker.TrySetResult();
-        await publisher.DisposeAsync();
-
-        var u1Events = published.Where(static e => e.UserId == "u1").Select(static e => e.EventName).ToArray();
-        Assert.Equal(["pusher_internal:member_removed", "pusher_internal:member_added"], u1Events);
-    }
-
-    [Fact]
     public async Task ConnectionSubscribesWhenRetryLoopExitsBeforeRegistrationWithoutAddingHangLatency()
     {
         var clock = new Clock();

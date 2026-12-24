@@ -90,9 +90,9 @@ internal sealed class BroadcastClientConnection(
     }
 
     internal bool EnqueueText(string payload, bool isProtected = false, string? subscriptionSucceededChannel = null,
-        string? localPresenceDeltaChannel = null, string? presenceDeltaUserId = null, string? remotePresenceDeltaChannel = null) =>
+        string? presenceDeltaChannel = null) =>
         Volatile.Read(ref disposed) == 0 && Socket.State == WebSocketState.Open
-        && outbound.TryEnqueue(payload, isProtected, subscriptionSucceededChannel, localPresenceDeltaChannel, presenceDeltaUserId, remotePresenceDeltaChannel);
+        && outbound.TryEnqueue(payload, isProtected, subscriptionSucceededChannel, presenceDeltaChannel);
 
     internal bool EnqueuePresenceSnapshot(string channelName, long generation) =>
         Volatile.Read(ref disposed) == 0 && Socket.State == WebSocketState.Open && outbound.TryEnqueuePresenceSnapshot(channelName, generation);

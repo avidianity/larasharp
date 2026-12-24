@@ -8,8 +8,6 @@ internal sealed class BroadcastBackplaneCoordinator : IAsyncDisposable
     private static readonly TimeSpan UnsubscribeTimeout = TimeSpan.FromSeconds(1), InitialRetryDelay = TimeSpan.FromSeconds(1), MaxRetryDelay = TimeSpan.FromSeconds(30);
 
     private readonly IBroadcastBackplane? backplane;
-
-    internal bool HasBackplane => backplane is not null;
     private readonly Func<BroadcastBackplaneMessage, Task> onMessage;
     private readonly Func<bool> hasConnectedClients;
     private readonly TimeProvider timeProvider;
@@ -17,7 +15,7 @@ internal sealed class BroadcastBackplaneCoordinator : IAsyncDisposable
     private readonly string nodeId = Guid.NewGuid().ToString("N");
     private readonly Lock subscribeGate = new();
     private readonly CancellationTokenSource subscribeShutdownCts = new();
-    private readonly BroadcastPresencePublisher? presencePublisher;
+    private readonly BroadcastPresenceSync? presenceSync;
     private readonly BroadcastWhisperPublisher? whisperPublisher;
     private Task? pendingSubscribe, retryLoopTask;
     private IAsyncDisposable? subscription;
@@ -25,13 +23,20 @@ internal sealed class BroadcastBackplaneCoordinator : IAsyncDisposable
     private long retryLoopGeneration;
     private int disposed;
 
+    internal bool HasBackplane => backplane is not null;
+    internal string NodeId => nodeId;
+
     internal BroadcastBackplaneCoordinator(
         IBroadcastBackplane? backplane,
         Func<BroadcastBackplaneMessage, Task> onMessage,
         ILogger? logger,
         Func<bool>? hasConnectedClients = null,
         TimeProvider? timeProvider = null,
-        int maxPendingPresenceChanges = BroadcastPresencePublisher.DefaultMaxPendingChanges)
+        Func<int, int, (bool HasBatch, long Seq, List<BroadcastPresenceProtocol.DeltaEntry> Batch)>? takeDeltaBatch = null,
+        Func<(long Seq, List<BroadcastPresenceProtocol.SnapshotEntry> Members)>? captureLocalSnapshot = null,
+        Func<long>? getLocalSequence = null,
+        Action? expireDeadPeers = null,
+        int maxSnapshotPartBytes = BroadcastPresenceProtocol.MaxSnapshotPartBytes)
     {
         this.backplane = backplane;
         this.onMessage = onMessage;
@@ -40,12 +45,12 @@ internal sealed class BroadcastBackplaneCoordinator : IAsyncDisposable
         this.timeProvider = timeProvider ?? TimeProvider.System;
         if (backplane is not null)
         {
-            presencePublisher = new BroadcastPresencePublisher(
-                StartAndPublishAsync,
-                (eventName, count) => BroadcastServerLog.LogPresencePublishDropped(logger, eventName, count),
-                (eventName, error) => BroadcastServerLog.LogPublishFailed(logger, eventName, error),
-                remaining => BroadcastServerLog.LogPresenceFlushTimedOut(logger, remaining),
-                maxPendingChanges: maxPendingPresenceChanges);
+            if (takeDeltaBatch is not null && captureLocalSnapshot is not null && getLocalSequence is not null && expireDeadPeers is not null)
+            {
+                presenceSync = new BroadcastPresenceSync(
+                    nodeId, PublishDirectAsync, takeDeltaBatch, captureLocalSnapshot, getLocalSequence, expireDeadPeers,
+                    (eventName, error) => BroadcastServerLog.LogPublishFailed(logger, eventName, error), this.timeProvider, maxSnapshotPartBytes);
+            }
             whisperPublisher = new BroadcastWhisperPublisher(
                 StartAndPublishAsync,
                 (eventName, count) => BroadcastServerLog.LogWhisperPublishDropped(logger, eventName, count),
@@ -75,28 +80,11 @@ internal sealed class BroadcastBackplaneCoordinator : IAsyncDisposable
         BroadcastServerLog.LogSubscribeTimedOut(logger);
     }
 
-    private Task? TryGetOrStartSubscribeTask(bool forceAttempt)
-    {
-        lock (subscribeGate)
-        {
-            if (subscription is not null || Volatile.Read(ref disposed) != 0 || (!forceAttempt && retryLoopActive))
-                return null;
-            if (pendingSubscribe is null || pendingSubscribe.IsCompleted)
-                pendingSubscribe = SubscribeOnceAsync();
-            return pendingSubscribe;
-        }
-    }
+    internal void NotifyLocalPresenceChanged() => presenceSync?.NotifyDirty();
 
-    internal bool TryEnqueuePresencePublish(
-        string channelName, string userId, string eventName, string dataJson, string socketId, string? memberInfoKey = null)
-    {
-        if (presencePublisher is null || Volatile.Read(ref disposed) != 0)
-            return true;
+    internal void RequestPeerSync(string targetNodeId) => presenceSync?.RequestPeerSync(targetNodeId);
 
-        var isAdded = string.Equals(eventName, "pusher_internal:member_added", StringComparison.Ordinal);
-        var envelope = new BroadcastBackplaneMessage(nodeId, [channelName], eventName, dataJson, socketId);
-        return presencePublisher.TryEnqueue(channelName, userId, envelope, isAdded, memberInfoKey);
-    }
+    internal void OnSyncRequestReceived(string? targetNodeId) => presenceSync?.OnSyncRequestReceived(targetNodeId);
 
     internal bool TryEnqueueWhisperPublish(string channelName, string eventName, string dataJson, string socketId, string? userId)
     {
@@ -113,7 +101,6 @@ internal sealed class BroadcastBackplaneCoordinator : IAsyncDisposable
         if (backplane is null || Volatile.Read(ref disposed) != 0)
             return;
 
-        await StartAsync(cancellationToken).ConfigureAwait(false);
         var envelope = new BroadcastBackplaneMessage(nodeId, [.. channels], eventName, dataJson, socketId) { UserId = userId };
         try
         {
@@ -123,7 +110,7 @@ internal sealed class BroadcastBackplaneCoordinator : IAsyncDisposable
             var completed = await Task.WhenAny(publishTask, Task.Delay(Timeout.InfiniteTimeSpan, timeoutCts.Token)).ConfigureAwait(false);
             if (completed != publishTask)
             {
-                BroadcastPresencePublisher.ObserveFaultedTask(publishTask);
+                BroadcastPresenceSync.ObserveFaultedTask(publishTask);
                 cancellationToken.ThrowIfCancellationRequested();
                 throw new TimeoutException($"Timed out publishing broadcast event [{eventName}] to backplane.");
             }
@@ -144,16 +131,31 @@ internal sealed class BroadcastBackplaneCoordinator : IAsyncDisposable
         if (Interlocked.Exchange(ref disposed, 1) != 0)
             return;
 
-        var presenceDispose = presencePublisher?.DisposeAsync().AsTask() ?? Task.CompletedTask;
+        var presenceDispose = presenceSync?.DisposeAsync().AsTask() ?? Task.CompletedTask;
         var whisperDispose = whisperPublisher?.DisposeAsync().AsTask() ?? Task.CompletedTask;
         await Task.WhenAll(presenceDispose, whisperDispose).ConfigureAwait(false);
         await DisposeSubscriptionAsync().ConfigureAwait(false);
     }
 
+    private Task PublishDirectAsync(BroadcastBackplaneMessage envelope, CancellationToken cancellationToken) =>
+        backplane!.PublishAsync(envelope, cancellationToken);
+
     private async Task StartAndPublishAsync(BroadcastBackplaneMessage envelope, CancellationToken cancellationToken)
     {
         await StartAsync(cancellationToken).ConfigureAwait(false);
         await backplane!.PublishAsync(envelope, cancellationToken).ConfigureAwait(false);
+    }
+
+    private Task? TryGetOrStartSubscribeTask(bool forceAttempt)
+    {
+        lock (subscribeGate)
+        {
+            if (subscription is not null || Volatile.Read(ref disposed) != 0 || (!forceAttempt && retryLoopActive))
+                return null;
+            if (pendingSubscribe is null || pendingSubscribe.IsCompleted)
+                pendingSubscribe = SubscribeOnceAsync();
+            return pendingSubscribe;
+        }
     }
 
     private async Task SubscribeOnceAsync()
@@ -274,9 +276,13 @@ internal sealed class BroadcastBackplaneCoordinator : IAsyncDisposable
             }
         }
         if (shouldDispose)
+        {
             await DisposeSubSafelyAsync(sub).ConfigureAwait(false);
-        else if (recovered)
+            return;
+        }
+        if (recovered)
             BroadcastServerLog.LogSubscribeRecovered(logger);
+        presenceSync?.OnSubscriptionReady();
     }
 
     private async Task DisposeSubscriptionAsync()
@@ -305,7 +311,7 @@ internal sealed class BroadcastBackplaneCoordinator : IAsyncDisposable
             using var timeoutCts = new CancellationTokenSource(UnsubscribeTimeout);
             var completed = await Task.WhenAny(disposeTask, Task.Delay(Timeout.InfiniteTimeSpan, timeoutCts.Token)).ConfigureAwait(false);
             if (completed != disposeTask)
-                BroadcastPresencePublisher.ObserveFaultedTask(disposeTask);
+                BroadcastPresenceSync.ObserveFaultedTask(disposeTask);
             else
                 await disposeTask.ConfigureAwait(false);
         }

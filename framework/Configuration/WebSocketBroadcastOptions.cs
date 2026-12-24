@@ -13,4 +13,5 @@ public sealed record WebSocketBroadcastOptions
     public TimeSpan ActivityTimeout { get; init; } = TimeSpan.FromSeconds(120);
     public int MaxMessageBytes { get; init; } = 65_536;
     public int MaxChannelsPerConnection { get; init; } = 100;
+    public int MaxPresenceMembers { get; init; } = 1000;
 }

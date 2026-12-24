@@ -18,10 +18,10 @@ public sealed class BroadcastPresenceMemoryTests
         var queue = new BroadcastOutboundQueue(ordinaryCapacity: 16, protectedCapacity: 16, maxBytes: 128);
         Assert.False(queue.TryEnqueue("ordinary-msg", isProtected: false));
         Assert.False(queue.TryEnqueuePresenceSnapshot("presence-a", generation: 1));
-        Assert.False(queue.TryEnqueue("delta-a", isProtected: true, localPresenceDeltaChannel: "presence-a"));
+        Assert.False(queue.TryEnqueue("delta-a", isProtected: true, presenceDeltaChannel: "presence-a"));
         Assert.False(queue.TryEnqueuePresenceSnapshot("presence-b", generation: 1));
         queue.CancelPendingPresenceSnapshots("presence-b");
-        queue.DiscardLocalPresenceDeltas("presence-a");
+        queue.DiscardPresenceDeltas("presence-a");
 
         Assert.Equal(1, queue.OrdinaryCount);
         Assert.Equal(1, queue.ProtectedCount);
@@ -52,6 +52,7 @@ public sealed class BroadcastPresenceMemoryTests
         using var infoDoc = JsonDocument.Parse("{\"name\":\"Member\"}");
         var infoElement = infoDoc.RootElement.Clone();
 
+        var options = new Larasharp.Framework.Configuration.WebSocketBroadcastOptions { MaxPresenceMembers = 0 };
         using var sharedSeedSocket = new BroadcastTestWebSocket(recordSent: false);
         try
         {
@@ -62,7 +63,7 @@ public sealed class BroadcastPresenceMemoryTests
                 seedConnections.Add(conn);
                 var member = new PresenceMember($"u{i}", infoElement);
                 foreach (var ch in channels)
-                    index.RegisterAndNotify(conn, ch, member, clients, static (_, _, _, _, _, _) => true);
+                    index.TryRegisterAndNotify(options, conn, ch, member, clients, static () => { }, out _, out _, out _);
             }
 
             using var nonReaderSocket = new BroadcastTestWebSocket(recordSent: false);
@@ -78,8 +79,8 @@ public sealed class BroadcastPresenceMemoryTests
             for (var i = 0; i < 8000; i++)
             {
                 var ch = channels[i % channels.Length];
-                index.RegisterAndNotify(nonReader, ch, attackerMember, clients, static (_, _, _, _, _, _) => true);
-                index.UnsubscribeAndNotify(nonReader, ch, clients, static (_, _, _, _, _, _) => true);
+                index.TryRegisterAndNotify(options, nonReader, ch, attackerMember, clients, static () => { }, out _, out _, out _);
+                index.UnsubscribeAndNotify(nonReader, ch, clients, static () => { });
             }
 
             GC.Collect();

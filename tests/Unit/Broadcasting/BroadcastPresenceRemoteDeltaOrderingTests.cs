@@ -16,102 +16,82 @@ public sealed class BroadcastPresenceRemoteDeltaOrderingTests
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task OutboundQueuePreservesRemoteDeltasAfterLocalChangeAndKeepsCountersExact()
+    public async Task OutboundQueueSkipsPresenceDeltasWhileSnapshotPendingAndDiscardsInFlightWindowDeltas()
     {
         var queue = new BroadcastOutboundQueue(ordinaryCapacity: 16, protectedCapacity: 32, maxBytes: 4096);
 
-        // 1. Pending marker: remote before local is removed; remote after local stays.
+        // 1. Pending marker: all presence deltas for the channel are skipped while snapshot is pending.
         Assert.False(queue.TryEnqueuePresenceSnapshot("presence-q.1", generation: 1));
-        Assert.False(queue.TryEnqueue("remote-before", isProtected: true, presenceDeltaUserId: "u1", remotePresenceDeltaChannel: "presence-q.1"));
-        Assert.False(queue.TryEnqueue("remote-other", isProtected: true, presenceDeltaUserId: "u2", remotePresenceDeltaChannel: "presence-q.1"));
-        Assert.False(queue.TryEnqueue("local-skipped", isProtected: true, localPresenceDeltaChannel: "presence-q.1", presenceDeltaUserId: "u1"));
-        Assert.False(queue.TryEnqueue("remote-after", isProtected: true, presenceDeltaUserId: "u1", remotePresenceDeltaChannel: "presence-q.1"));
+        Assert.False(queue.TryEnqueue("delta-skipped-1", isProtected: true, presenceDeltaChannel: "presence-q.1"));
+        Assert.False(queue.TryEnqueue("delta-other-channel", isProtected: true, presenceDeltaChannel: "presence-other.1"));
 
-        Assert.Equal(3, queue.ProtectedCount);
-        Assert.Equal("remote-other".Length + "remote-after".Length, queue.QueuedBytes);
+        Assert.Equal(2, queue.ProtectedCount);
+        Assert.Equal("delta-other-channel".Length, queue.QueuedBytes);
 
-        // 2. Pop marker, then enqueue local + remote before DiscardLocalPresenceDeltas.
+        // 2. Pop marker, then enqueue deltas before DiscardPresenceDeltas.
         var marker = await queue.DequeueItemAsync(Token);
         Assert.Equal("presence-q.1", marker?.PresenceSnapshotChannel);
         queue.CompleteInFlight();
 
-        Assert.False(queue.TryEnqueue("local-discarded", isProtected: true, localPresenceDeltaChannel: "presence-q.1", presenceDeltaUserId: "u1"));
-        Assert.False(queue.TryEnqueue("remote-kept", isProtected: true, presenceDeltaUserId: "u1", remotePresenceDeltaChannel: "presence-q.1"));
-        queue.DiscardLocalPresenceDeltas("presence-q.1");
+        Assert.False(queue.TryEnqueue("delta-discarded", isProtected: true, presenceDeltaChannel: "presence-q.1"));
+        queue.DiscardPresenceDeltas("presence-q.1");
 
-        Assert.Equal(2, queue.ProtectedCount);
-        Assert.Equal("remote-other".Length + "remote-kept".Length, queue.QueuedBytes);
+        Assert.Equal(1, queue.ProtectedCount);
+        Assert.Equal("delta-other-channel".Length, queue.QueuedBytes);
 
-        var remaining = new List<string>();
-        while (queue.ProtectedCount > 0)
-        {
-            var item = await queue.DequeueItemAsync(Token);
-            remaining.Add(item!.Value.Payload!);
-            queue.CompleteInFlight();
-        }
+        var remaining = await queue.DequeueItemAsync(Token);
+        Assert.Equal("delta-other-channel", remaining?.Payload);
+        queue.CompleteInFlight();
 
-        Assert.Equal(["remote-other", "remote-kept"], remaining);
         Assert.Equal(0, queue.OrdinaryCount);
         Assert.Equal(0, queue.ProtectedCount);
         Assert.Equal(0, queue.QueuedBytes);
         Assert.Equal(0, queue.InFlightBytes);
     }
 
-    [Fact]
-    public Task PendingMarkerDiscardsEarlierRemoteLeaveBeforeLocalJoin() =>
-        RunTwoHubSequenceAsync("presence-seq1.1", ["obs", "u"], async ctx =>
+    [Theory]
+    [InlineData("presence-seq1.1", 0)]
+    [InlineData("presence-seq2.1", 1)]
+    [InlineData("presence-seq3.1", 2)]
+    public Task PendingMarkerKeepsRemoteAndLocalMovesConsistent(string channel, int scenario) =>
+        RunTwoHubSequenceAsync(channel, scenario == 2 ? ["obs"] : ["obs", "u"], async ctx =>
         {
-            // u starts on B before obs subscribes.
-            EnqueuePresenceSubscribe(ctx.UserB.Socket, ctx.Channel, ctx.SidB, "u", "User");
-            await ctx.UserB.Subscribed.Task.WaitAsync(Deadline, Token).ConfigureAwait(false);
+            if (scenario == 0)
+            {
+                await SubscribeAndWaitAsync(ctx.UserB, ctx.Channel, ctx.SidB, "u", ctx.Backplane, waitDelta: false).ConfigureAwait(false);
+                await ctx.PauseObserverAndSubscribeAsync().ConfigureAwait(false);
+                await UnsubscribeAndWaitAsync(ctx.UserB, ctx.Channel, "u", ctx.Backplane).ConfigureAwait(false);
+                await SubscribeAndWaitAsync(ctx.UserA, ctx.Channel, ctx.SidA, "u", ctx.Backplane, waitDelta: false).ConfigureAwait(false);
+                return;
+            }
             await ctx.PauseObserverAndSubscribeAsync().ConfigureAwait(false);
-
-            // u leaves B (remote member_removed queued behind obs marker), then joins A.
-            ctx.UserB.Socket.EnqueueIncoming(UnsubscribeJson(ctx.Channel));
-            await ctx.Backplane.WaitForPublishAsync(ctx.Channel, "pusher_internal:member_removed", "u", Deadline, Token).ConfigureAwait(false);
-
-            EnqueuePresenceSubscribe(ctx.UserA.Socket, ctx.Channel, ctx.SidA, "u", "User");
-            await ctx.UserA.Subscribed.Task.WaitAsync(Deadline, Token).ConfigureAwait(false);
+            await SubscribeAndWaitAsync(ctx.UserB, ctx.Channel, ctx.SidB, "u", ctx.Backplane, waitDelta: true).ConfigureAwait(false);
+            if (scenario == 1)
+            {
+                await UnsubscribeAndWaitAsync(ctx.UserB, ctx.Channel, "u", ctx.Backplane).ConfigureAwait(false);
+                await SubscribeAndWaitAsync(ctx.UserA, ctx.Channel, ctx.SidA, "u", ctx.Backplane, waitDelta: false).ConfigureAwait(false);
+            }
+            else
+            {
+                await SubscribeAndWaitAsync(ctx.UserA, ctx.Channel, ctx.SidA, "u", ctx.Backplane, waitDelta: false).ConfigureAwait(false);
+                await UnsubscribeAndWaitAsync(ctx.UserB, ctx.Channel, "u", ctx.Backplane).ConfigureAwait(false);
+                await UnsubscribeAndWaitAsync(ctx.UserA, ctx.Channel, "u", ctx.Backplane, minCount: 2).ConfigureAwait(false);
+            }
         });
 
-    [Fact]
-    public Task PendingMarkerDiscardsEarlierRemoteJoinAndLeaveBeforeLocalJoin() =>
-        RunTwoHubSequenceAsync("presence-seq2.1", ["obs", "u"], async ctx =>
-        {
-            await ctx.PauseObserverAndSubscribeAsync().ConfigureAwait(false);
+    private static async Task SubscribeAndWaitAsync(ObservingClient client, string channel, string sid, string userId, TwoHubBackplane backplane, bool waitDelta)
+    {
+        EnqueuePresenceSubscribe(client.Socket, channel, sid, userId, "User");
+        await client.Subscribed.Task.WaitAsync(Deadline, Token).ConfigureAwait(false);
+        if (waitDelta)
+            await backplane.WaitForPublishAsync(channel, present: true, userId, Deadline, Token).ConfigureAwait(false);
+    }
 
-            // u joins B, leaves B, then joins A.
-            EnqueuePresenceSubscribe(ctx.UserB.Socket, ctx.Channel, ctx.SidB, "u", "User");
-            await ctx.UserB.Subscribed.Task.WaitAsync(Deadline, Token).ConfigureAwait(false);
-            await ctx.Backplane.WaitForPublishAsync(ctx.Channel, "pusher_internal:member_added", "u", Deadline, Token).ConfigureAwait(false);
-
-            ctx.UserB.Socket.EnqueueIncoming(UnsubscribeJson(ctx.Channel));
-            await ctx.Backplane.WaitForPublishAsync(ctx.Channel, "pusher_internal:member_removed", "u", Deadline, Token).ConfigureAwait(false);
-
-            EnqueuePresenceSubscribe(ctx.UserA.Socket, ctx.Channel, ctx.SidA, "u", "User");
-            await ctx.UserA.Subscribed.Task.WaitAsync(Deadline, Token).ConfigureAwait(false);
-        });
-
-    [Fact]
-    public Task PendingMarkerDiscardsEarlierRemoteJoinWhenUserJoinsAndLeavesLocally() =>
-        RunTwoHubSequenceAsync("presence-seq3.1", ["obs"], async ctx =>
-        {
-            await ctx.PauseObserverAndSubscribeAsync().ConfigureAwait(false);
-
-            // u joins B, joins A, leaves B (suppressed while local on A), leaves A.
-            EnqueuePresenceSubscribe(ctx.UserB.Socket, ctx.Channel, ctx.SidB, "u", "User");
-            await ctx.UserB.Subscribed.Task.WaitAsync(Deadline, Token).ConfigureAwait(false);
-            await ctx.Backplane.WaitForPublishAsync(ctx.Channel, "pusher_internal:member_added", "u", Deadline, Token).ConfigureAwait(false);
-
-            EnqueuePresenceSubscribe(ctx.UserA.Socket, ctx.Channel, ctx.SidA, "u", "User");
-            await ctx.UserA.Subscribed.Task.WaitAsync(Deadline, Token).ConfigureAwait(false);
-
-            ctx.UserB.Socket.EnqueueIncoming(UnsubscribeJson(ctx.Channel));
-            await ctx.Backplane.WaitForPublishAsync(ctx.Channel, "pusher_internal:member_removed", "u", Deadline, Token).ConfigureAwait(false);
-
-            ctx.UserA.Socket.EnqueueIncoming(UnsubscribeJson(ctx.Channel));
-            await ctx.Backplane.WaitForPublishAsync(ctx.Channel, "pusher_internal:member_removed", "u", Deadline, Token, minCount: 2).ConfigureAwait(false);
-        });
+    private static async Task UnsubscribeAndWaitAsync(ObservingClient client, string channel, string userId, TwoHubBackplane backplane, int minCount = 1)
+    {
+        client.Socket.EnqueueIncoming(UnsubscribeJson(channel));
+        await backplane.WaitForPublishAsync(channel, present: false, userId, Deadline, Token, minCount).ConfigureAwait(false);
+    }
 
     [Theory]
     [InlineData(1337)]
@@ -250,7 +230,7 @@ public sealed class BroadcastPresenceRemoteDeltaOrderingTests
         obsSocket.EnqueueIncoming(JsonSerializer.Serialize(new { @event = "pusher:subscribe", data = new { channel = "public-blocker" } }));
         await blockerEntered.Task.WaitAsync(Deadline, Token).ConfigureAwait(false);
         EnqueuePresenceSubscribe(obsSocket, channel, obsSid, "obs", "Obs");
-        await backplane.WaitForPublishAsync(channel, "pusher_internal:member_added", "obs", Deadline, Token).ConfigureAwait(false);
+        await backplane.WaitForPublishAsync(channel, present: true, "obs", Deadline, Token).ConfigureAwait(false);
     }
 
     private static async Task<HashSet<string>> ReleaseAndReplayObserverAsync(
@@ -266,14 +246,13 @@ public sealed class BroadcastPresenceRemoteDeltaOrderingTests
     private static async Task ToggleUserAsync(
         BroadcastTestWebSocket socket, string socketId, string channel, string userId, bool join, TwoHubBackplane backplane, bool[] state, int index)
     {
-        var eventName = join ? "pusher_internal:member_added" : "pusher_internal:member_removed";
-        var before = backplane.CountPublishes(channel, eventName, userId);
+        var before = backplane.CountPublishes(channel, join, userId);
         if (join)
             EnqueuePresenceSubscribe(socket, channel, socketId, userId, userId);
         else
             socket.EnqueueIncoming(UnsubscribeJson(channel));
         state[index] = join;
-        await backplane.WaitForPublishAsync(channel, eventName, userId, Deadline, Token, minCount: before + 1).ConfigureAwait(false);
+        await backplane.WaitForPublishAsync(channel, join, userId, Deadline, Token, minCount: before + 1).ConfigureAwait(false);
     }
 
     private static string UnsubscribeJson(string channel) =>
@@ -347,22 +326,22 @@ public sealed class BroadcastPresenceRemoteDeltaOrderingTests
     {
         private readonly Lock gate = new();
         private readonly ConcurrentDictionary<int, Func<BroadcastBackplaneMessage, Task>> handlers = new();
-        private readonly ConcurrentQueue<(string Channel, string EventName, string UserId)> delivered = new();
+        private readonly ConcurrentQueue<(string Channel, bool Present, string UserId)> delivered = new();
         private readonly List<Action> waiters = [];
         private int nextHandlerId;
 
-        public int CountPublishes(string channel, string eventName, string userId) =>
-            delivered.Count(x => x.Channel == channel && x.EventName == eventName && x.UserId == userId);
+        public int CountPublishes(string channel, bool present, string userId) =>
+            delivered.Count(x => x.Channel == channel && x.Present == present && x.UserId == userId);
 
-        public async Task WaitForPublishAsync(string channel, string eventName, string userId, TimeSpan timeout, CancellationToken token, int minCount = 1)
+        public async Task WaitForPublishAsync(string channel, bool present, string userId, TimeSpan timeout, CancellationToken token, int minCount = 1)
         {
-            if (CountPublishes(channel, eventName, userId) >= minCount)
+            if (CountPublishes(channel, present, userId) >= minCount)
                 return;
 
             var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             Action check = () =>
             {
-                if (CountPublishes(channel, eventName, userId) >= minCount)
+                if (CountPublishes(channel, present, userId) >= minCount)
                     tcs.TrySetResult();
             };
 
@@ -385,10 +364,13 @@ public sealed class BroadcastPresenceRemoteDeltaOrderingTests
             foreach (var handler in handlers.Values)
                 await handler(message).ConfigureAwait(false);
 
-            if (!BroadcastProtocol.TryGetPresenceUserId(message.DataJson, out var userId))
+            if (message.EventName != BroadcastPresenceProtocol.EventDelta
+                || !BroadcastPresenceProtocol.TryParseDelta(message.DataJson, out _, out var changes))
+            {
                 return;
-            foreach (var ch in message.Channels)
-                delivered.Enqueue((ch, message.EventName, userId));
+            }
+            foreach (var entry in changes)
+                delivered.Enqueue((entry.Channel, entry.Member is not null, entry.UserId));
             Action[] notify;
             lock (gate)
                 notify = [.. waiters];

@@ -94,6 +94,7 @@ internal static class BroadcastEnvironmentReader
             ActivityTimeout = ReadSeconds(values, "BROADCAST_WEBSOCKET_ACTIVITY_TIMEOUT", 86400, 120),
             MaxMessageBytes = values.OptionalNumber("BROADCAST_WEBSOCKET_MAX_MESSAGE_BYTES", 10_485_760) ?? 65_536,
             MaxChannelsPerConnection = values.OptionalNumber("BROADCAST_WEBSOCKET_MAX_CHANNELS", 10_000) ?? 100,
+            MaxPresenceMembers = values.OptionalNonNegativeNumber("BROADCAST_WEBSOCKET_MAX_PRESENCE_MEMBERS", 1_000_000) ?? 1000,
         };
     }
 

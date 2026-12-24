@@ -6,6 +6,7 @@ using Larasharp.Framework.Broadcasting.Server;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Support;
 using Xunit;
+using Larasharp.Tests.Support.Broadcasting;
 using static Larasharp.Tests.Support.Broadcasting.BroadcastPresenceTestSupport;
 
 namespace Larasharp.Tests.Unit.Broadcasting;
@@ -275,62 +276,16 @@ public sealed class BroadcastServerHardeningTests
         {
             stuckSend.TrySetResult();
             slowSend.TrySetResult();
-            stuck.Socket.AbortWithWebSocketException();
-            slow.Socket.AbortWithWebSocketException();
-            await Task.WhenAll(stuckRun, slowRun).WaitAsync(OperationTimeout, Token);
-            await hub.DisposeAsync();
+            await CleanupSocketsAsync(hub, [stuck.Socket, slow.Socket], [stuckRun, slowRun]);
         }
     }
 
-    [Fact]
-    public async Task PresencePublisherOnlyCancelsRemovedAddedWhenMatchingLastPublishedInfoAndDropsDepartedKeys()
+    private static async Task CleanupSocketsAsync(BroadcastWebSocketHub hub, BroadcastTestWebSocket[] sockets, Task[] runs)
     {
-        var (holdBlocker, blockerActive, firstAddedDone) = (Signal(), Signal(), Signal());
-        var log = new ConcurrentQueue<(string UserId, string EventName)>();
-
-        async Task PublishAsync(BroadcastBackplaneMessage message, CancellationToken ct)
-        {
-            var uid = JsonElement.Parse(message.DataJson).GetProperty("user_id").GetString()!;
-            if (uid == "hold")
-            {
-                blockerActive.TrySetResult();
-                await holdBlocker.Task.WaitAsync(ct).ConfigureAwait(false);
-            }
-            log.Enqueue((uid, message.EventName));
-            if (uid == "u1" && message.EventName == "pusher_internal:member_added")
-                firstAddedDone.TrySetResult();
-        }
-
-        var publisher = new BroadcastPresencePublisher(PublishAsync, static (_, _) => { }, static (_, _) => { }, static _ => { }, maxConcurrency: 1);
-        await using var lifetime = publisher.ConfigureAwait(true);
-
-        void Push(string uid, bool added, string sid, string info) =>
-            publisher.TryEnqueue("presence-info", uid, PresenceMsg("presence-info", uid, added, sid), added, info);
-
-        // Tab 1 joins with "Tab1" and publishes; TrackedKeyCount holds that user's last published info.
-        Push("u1", added: true, "1.1", "{\"name\":\"Tab1\"}");
-        await firstAddedDone.Task.WaitAsync(OperationTimeout, Token);
-        Assert.Equal(1, publisher.TrackedKeyCount);
-
-        // Pause the single worker so u1's subsequent remove+add coalesce while pending.
-        Push("hold", added: true, "1.0", "{}");
-        await blockerActive.Task.WaitAsync(OperationTimeout, Token);
-
-        // Tab 2 (info "Tab2") closes as the last tab and reopens before removal publishes; must not cancel against "Tab1".
-        Push("u1", added: false, "1.2", "{\"name\":\"Tab2\"}");
-        Push("u1", added: true, "1.3", "{\"name\":\"Tab2\"}");
-
-        holdBlocker.TrySetResult();
-        await WaitUntilAsync(() => log.Count(static e => e.UserId == "u1") == 3, OperationTimeout, Token);
-        Assert.Equal(
-            ["pusher_internal:member_added", "pusher_internal:member_removed", "pusher_internal:member_added"],
-            log.Where(static e => e.UserId == "u1").Select(static e => e.EventName).ToArray());
-
-        // After both keys leave and drain, tracked key count drops back to zero.
-        Push("u1", added: false, "1.3", "{\"name\":\"Tab2\"}");
-        Push("hold", added: false, "1.0", "{}");
-        await WaitUntilAsync(() => publisher.TrackedKeyCount == 0, OperationTimeout, Token);
-        Assert.Equal(0, publisher.TrackedKeyCount);
+        foreach (var socket in sockets)
+            socket.AbortWithWebSocketException();
+        await Task.WhenAll(runs).WaitAsync(OperationTimeout, Token).ConfigureAwait(false);
+        await hub.DisposeAsync().ConfigureAwait(false);
     }
 
     [Fact]

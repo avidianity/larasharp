@@ -24,7 +24,7 @@ public sealed class RedisBroadcastBackplaneTests
         await using var nodeALifetime = nodeA.ConfigureAwait(true);
         await using var nodeBLifetime = nodeB.ConfigureAwait(true);
 
-        var options = new WebSocketBroadcastOptions { Key = "app-key", Secret = new("app-secret") };
+        var options = new WebSocketBroadcastOptions { Key = "app-key", Secret = new("app-secret"), MaxPresenceMembers = 0 };
         var hubA = new BroadcastWebSocketHub(options, new RedisBroadcastBackplane(nodeA.Connection(), prefix));
         var hubB = new BroadcastWebSocketHub(options, new RedisBroadcastBackplane(nodeB.Connection(), prefix));
         await using var hubALifetime = hubA.ConfigureAwait(true);

@@ -44,22 +44,10 @@ internal static partial class BroadcastServerLog
             BackplanePublishFailed(logger, eventName, error);
     }
 
-    internal static void LogPresencePublishDropped(ILogger? logger, string eventName, long droppedCount)
-    {
-        if (logger is not null)
-            BackplanePresencePublishDropped(logger, eventName, droppedCount);
-    }
-
     internal static void LogWhisperPublishDropped(ILogger? logger, string eventName, long droppedCount)
     {
         if (logger is not null)
             BackplaneWhisperPublishDropped(logger, eventName, droppedCount);
-    }
-
-    internal static void LogPresenceFlushTimedOut(ILogger? logger, int remaining)
-    {
-        if (logger is not null)
-            BackplanePresenceFlushTimedOut(logger, remaining);
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Failed to subscribe to broadcast backplane; will retry in background.")]
@@ -77,14 +65,8 @@ internal static partial class BroadcastServerLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "Failed to publish broadcast event [{EventName}] to backplane.")]
     private static partial void BackplanePublishFailed(ILogger logger, string eventName, Exception error);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Dropped presence backplane event [{EventName}]; {DroppedCount} presence events dropped at pending safety limit.")]
-    private static partial void BackplanePresencePublishDropped(ILogger logger, string eventName, long droppedCount);
-
     [LoggerMessage(Level = LogLevel.Warning, Message = "Dropped client whisper backplane event [{EventName}]; {DroppedCount} whisper events dropped because the whisper publish queue was full.")]
     private static partial void BackplaneWhisperPublishDropped(ILogger logger, string eventName, long droppedCount);
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Timed out flushing queued presence backplane events during shutdown; {RemainingCount} events dropped.")]
-    private static partial void BackplanePresenceFlushTimedOut(ILogger logger, int remainingCount);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Failed to handle WebSocket frame for socket [{SocketId}].")]
     private static partial void MessageHandlingFailed(ILogger logger, string socketId, Exception error);

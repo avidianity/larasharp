@@ -32,7 +32,7 @@ public sealed class BroadcastReliabilityTests
     }
 
     private static BroadcastWebSocketHub CreateTestHub(IBroadcastBackplane? backplane = null, TimeProvider? clock = null, ILogger<BroadcastWebSocketHub>? logger = null) =>
-        new(new WebSocketBroadcastOptions { Key = "app-key", Secret = new("app-secret") }, backplane, clock, logger);
+        new(new WebSocketBroadcastOptions { Key = "app-key", Secret = new("app-secret"), MaxPresenceMembers = 0 }, backplane, clock, logger);
 
     [Fact]
     public async Task TwoHubsAcrossMultipleChannelsHaveZeroMissingAndZeroGhostsAfterCleanStop()
@@ -283,9 +283,15 @@ public sealed class BroadcastReliabilityTests
             SubscribePresence(observer.Socket, "presence-local.1", sidObs, "obs", "Observer");
             await observer.Subscribed.Task.WaitAsync(OperationTimeout, Token);
 
-            await backplane.PublishAsync(new BroadcastBackplaneMessage("remote-node", ["presence-local.1"], "pusher_internal:member_removed", "{\"user_id\":\"u1\"}", "9.1"), Token);
-            await backplane.PublishAsync(new BroadcastBackplaneMessage("remote-node", ["presence-local.1"], "pusher_internal:member_added", "{\"user_id\":\"u1\",\"user_info\":{\"name\":\"Alice\"}}", "9.2"), Token);
-            await backplane.PublishAsync(new BroadcastBackplaneMessage("remote-node", ["presence-local.1"], "pusher_internal:member_added", "{\"user_id\":\"u3\",\"user_info\":{\"name\":\"Carol\"}}", "9.3"), Token);
+            var delta = BroadcastPresenceProtocol.EncodeDelta(1, [
+                new BroadcastPresenceProtocol.DeltaEntry("presence-local.1", "u1", new PresenceMember("u1", JsonElement.Parse("{\"name\":\"Alice\"}"))),
+                new BroadcastPresenceProtocol.DeltaEntry("presence-local.1", "u3", new PresenceMember("u3", JsonElement.Parse("{\"name\":\"Carol\"}"))),
+            ]);
+            var deltaLeave = BroadcastPresenceProtocol.EncodeDelta(2, [
+                new BroadcastPresenceProtocol.DeltaEntry("presence-local.1", "u1", null),
+            ]);
+            await backplane.PublishAsync(new BroadcastBackplaneMessage("remote-node", [], BroadcastPresenceProtocol.EventDelta, delta, null), Token);
+            await backplane.PublishAsync(new BroadcastBackplaneMessage("remote-node", [], BroadcastPresenceProtocol.EventDelta, deltaLeave, null), Token);
 
             await WaitUntilAsync(() => ReplayPresence(observer.Socket.SentFrames).Contains("u3"), OperationTimeout);
             var remoteEventsForU1 = observer.Socket.SentFrames
@@ -304,118 +310,6 @@ public sealed class BroadcastReliabilityTests
             await hub.DisposeAsync();
         }
     }
-
-    [Fact]
-    public async Task PresencePublisherCoalescesCancellingPendingChangesAndPreservesChangedMemberInfo()
-    {
-        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var blockerEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var seedPublished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var published = new ConcurrentQueue<BroadcastBackplaneMessage>();
-
-        var publisher = new BroadcastPresencePublisher(
-            async (msg, ct) =>
-            {
-                if (msg.DataJson.Contains("blocker", StringComparison.Ordinal))
-                {
-                    blockerEntered.TrySetResult();
-                    await gate.Task.WaitAsync(ct).ConfigureAwait(false);
-                }
-                published.Enqueue(msg);
-                if (msg.DataJson.Contains("u-cancel-ra", StringComparison.Ordinal) && msg.EventName == "pusher_internal:member_added")
-                    seedPublished.TrySetResult();
-            },
-            (_, _) => { },
-            (_, _) => { },
-            _ => { },
-            maxConcurrency: 1);
-        await using var publisherLifetime = publisher.ConfigureAwait(true);
-
-        // Seed u-cancel-ra as previously published with {"name":"Same"}.
-        publisher.TryEnqueue("presence-c", "u-cancel-ra", PresenceMsg("presence-c", "u-cancel-ra", true, "1.2"), isAdded: true, "{\"name\":\"Same\"}");
-        await seedPublished.Task.WaitAsync(OperationTimeout, Token);
-
-        // Hold worker with a blocker key so subsequent keys stay pending.
-        publisher.TryEnqueue("presence-c", "blocker", PresenceMsg("presence-c", "blocker", true, "1.0"), isAdded: true, "{}");
-        await blockerEntered.Task.WaitAsync(OperationTimeout, Token);
-
-        // 1. Added then removed while pending -> cancels both (0 published).
-        publisher.TryEnqueue("presence-c", "u-cancel-ar", PresenceMsg("presence-c", "u-cancel-ar", true, "1.1"), isAdded: true, "{\"name\":\"A\"}");
-        publisher.TryEnqueue("presence-c", "u-cancel-ar", PresenceMsg("presence-c", "u-cancel-ar", false, "1.1"), isAdded: false, "{\"name\":\"A\"}");
-
-        // 2. Removed then added with identical member info to last published -> cancels both (0 additional published).
-        publisher.TryEnqueue("presence-c", "u-cancel-ra", PresenceMsg("presence-c", "u-cancel-ra", false, "1.2"), isAdded: false, "{\"name\":\"Same\"}");
-        publisher.TryEnqueue("presence-c", "u-cancel-ra", PresenceMsg("presence-c", "u-cancel-ra", true, "1.2"), isAdded: true, "{\"name\":\"Same\"}");
-
-        // 3. Removed then added with different member info -> keeps both in order.
-        publisher.TryEnqueue("presence-c", "u-keep", PresenceMsg("presence-c", "u-keep", false, "1.3"), isAdded: false, "{\"name\":\"Old\"}");
-        publisher.TryEnqueue("presence-c", "u-keep", PresenceMsg("presence-c", "u-keep", true, "1.4"), isAdded: true, "{\"name\":\"New\"}");
-
-        gate.TrySetResult();
-        await publisher.DisposeAsync();
-
-        var events = published.ToArray();
-        Assert.DoesNotContain(events, static m => m.DataJson.Contains("u-cancel-ar", StringComparison.Ordinal));
-        Assert.Single(events, static m => m.DataJson.Contains("u-cancel-ra", StringComparison.Ordinal));
-        var keepEvents = events.Where(static m => m.DataJson.Contains("u-keep", StringComparison.Ordinal)).Select(static m => m.EventName).ToArray();
-        Assert.Equal(["pusher_internal:member_removed", "pusher_internal:member_added"], keepEvents);
-    }
-
-    [Fact]
-    public async Task PresencePublisherHandlesEdgeTransitionsFailuresAndPostDisposeEnqueues()
-    {
-        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var firstEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var failedEvents = new ConcurrentQueue<string>();
-        var first = 0;
-
-        var publisher = new BroadcastPresencePublisher(
-            async (msg, ct) =>
-            {
-                if (Interlocked.Exchange(ref first, 1) == 0)
-                {
-                    firstEntered.TrySetResult();
-                    await gate.Task.WaitAsync(ct).ConfigureAwait(false);
-                }
-                if (msg.DataJson.Contains("throw-err", StringComparison.Ordinal))
-                    throw new InvalidOperationException("Simulated publish failure.");
-                if (msg.DataJson.Contains("throw-cancel", StringComparison.Ordinal))
-                    throw new OperationCanceledException("Simulated cancellation.");
-            },
-            (_, _) => { },
-            (ev, _) => failedEvents.Enqueue(ev),
-            _ => { },
-            maxConcurrency: 1,
-            maxPendingChanges: 4);
-        await using var publisherLifetime = publisher.ConfigureAwait(true);
-
-        publisher.TryEnqueue("presence-e", "blocker", PresenceMsg("presence-e", "blocker", true, "1.0"), isAdded: true, "{}");
-        await firstEntered.Task.WaitAsync(OperationTimeout, Token);
-
-        // Same-type replacement on First, and Second cancellation + replacement.
-        publisher.TryEnqueue("presence-e", "u-dup", PresenceMsg("presence-e", "u-dup", true, "1.1"), isAdded: true, "{\"v\":1}");
-        publisher.TryEnqueue("presence-e", "u-dup", PresenceMsg("presence-e", "u-dup", true, "1.2"), isAdded: true, "{\"v\":2}");
-
-        publisher.TryEnqueue("presence-e", "u-two", PresenceMsg("presence-e", "u-two", false, "1.3"), isAdded: false, "{\"v\":1}");
-        publisher.TryEnqueue("presence-e", "u-two", PresenceMsg("presence-e", "u-two", true, "1.4"), isAdded: true, "{\"v\":2}");
-        publisher.TryEnqueue("presence-e", "u-two", PresenceMsg("presence-e", "u-two", true, "1.5"), isAdded: true, "{\"v\":3}");
-        publisher.TryEnqueue("presence-e", "u-two", PresenceMsg("presence-e", "u-two", false, "1.6"), isAdded: false, "{\"v\":3}");
-
-        // Fill remaining 2 slots with error/cancel cases, then verify safety limit on Second.
-        publisher.TryEnqueue("presence-e", "u-err", PresenceMsg("presence-e", "throw-err", true, "1.7"), isAdded: true, "{}");
-        publisher.TryEnqueue("presence-e", "u-cancel", PresenceMsg("presence-e", "throw-cancel", false, "1.8"), isAdded: false, "{\"v\":1}");
-        Assert.False(publisher.TryEnqueue("presence-e", "u-cancel", PresenceMsg("presence-e", "throw-cancel", true, "1.9"), isAdded: true, "{\"v\":2}"));
-
-        gate.TrySetResult();
-        await publisher.DisposeAsync();
-        await publisher.DisposeAsync();
-
-        Assert.True(publisher.TryEnqueue("presence-e", "after-dispose", PresenceMsg("presence-e", "after-dispose", true, "2.0"), isAdded: true, "{}"));
-        Assert.Contains("pusher_internal:member_added", failedEvents);
-    }
-
-    private static BroadcastBackplaneMessage PresenceMsg(string channel, string userId, bool added, string socketId) =>
-        new("n", [channel], added ? "pusher_internal:member_added" : "pusher_internal:member_removed", $"{{\"user_id\":\"{userId}\"}}", socketId);
 
     [Fact]
     public async Task WhisperPublisherDropsAndLogsWarningWhenQueueIsFull()

@@ -28,20 +28,26 @@ public sealed class BroadcastWebSocketHub : IAsyncDisposable
         IBroadcastBackplane? backplane = null,
         TimeProvider? timeProvider = null,
         ILogger<BroadcastWebSocketHub>? logger = null)
+        : this(options, backplane, timeProvider, logger, BroadcastPresenceProtocol.MaxSnapshotPartBytes)
+    {
+    }
+
+    internal BroadcastWebSocketHub(
+        WebSocketBroadcastOptions options,
+        IBroadcastBackplane? backplane,
+        TimeProvider? timeProvider,
+        ILogger<BroadcastWebSocketHub>? logger,
+        int maxSnapshotPartBytes)
     {
         ArgumentNullException.ThrowIfNull(options);
         this.options = options;
         this.timeProvider = timeProvider ?? TimeProvider.System;
         this.logger = logger;
-        this.backplane = new BroadcastBackplaneCoordinator(backplane, OnBackplaneMessageAsync, logger, () => !clients.IsEmpty, this.timeProvider);
-        dispatcher = new BroadcastFrameDispatcher(
-            options,
-            subscriptions,
-            this.backplane,
-            clients,
-            DeliverLocal,
-            this.timeProvider,
-            logger);
+        this.backplane = new BroadcastBackplaneCoordinator(
+            backplane, OnBackplaneMessageAsync, logger, () => !clients.IsEmpty, this.timeProvider,
+            subscriptions.TryTakeDeltaBatch, subscriptions.CaptureLocalSnapshot, () => subscriptions.LocalPresenceSequence,
+            ExpireDeadPeers, maxSnapshotPartBytes);
+        dispatcher = new BroadcastFrameDispatcher(options, subscriptions, this.backplane, clients, DeliverLocal, this.timeProvider, logger);
     }
 
     /// <summary>Gets the number of currently connected WebSocket clients.</summary>
@@ -50,8 +56,13 @@ public sealed class BroadcastWebSocketHub : IAsyncDisposable
     /// <summary>Gets whether this hub is connected to a multi-server broadcast backplane.</summary>
     public bool HasBackplane => backplane.HasBackplane;
 
+    internal string NodeId => backplane.NodeId;
+    internal int PeerCount => subscriptions.PeerCount;
     internal Action? BeforeRegisterClient { get; set; }
     internal Action<string>? BeforeBuildPresenceSnapshot { get; set; }
+
+    internal Dictionary<string, PresenceMember> GetMergedPresenceMembers(string channelName) =>
+        subscriptions.SnapshotMergedMembers(channelName);
 
     /// <summary>Subscribes to the configured <see cref="IBroadcastBackplane"/>, if any.</summary>
     public Task StartBackplaneAsync(CancellationToken cancellationToken = default) =>
@@ -159,14 +170,8 @@ public sealed class BroadcastWebSocketHub : IAsyncDisposable
 
         async Task CancelReceiveSafelyAsync()
         {
-            try
-            {
-                await receiveCts.CancelAsync().ConfigureAwait(false);
-            }
-            catch (ObjectDisposedException)
-            {
-                // Session teardown already disposed receiveCts.
-            }
+            try { await receiveCts.CancelAsync().ConfigureAwait(false); }
+            catch (ObjectDisposedException) { }
         }
 
         async Task TriggerServerCloseAsync(WebSocketCloseStatus status, string description, string? errorPayload)
@@ -198,7 +203,7 @@ public sealed class BroadcastWebSocketHub : IAsyncDisposable
                 (channelName, generation) =>
                 {
                     BeforeBuildPresenceSnapshot?.Invoke(channelName);
-                    return subscriptions.BuildPresenceSnapshot(client, channelName, generation, clients);
+                    return subscriptions.BuildPresenceSnapshot(client, channelName, generation);
                 },
                 (channelName, error) =>
                 {
@@ -218,14 +223,8 @@ public sealed class BroadcastWebSocketHub : IAsyncDisposable
             await client.SendTextAsync(BroadcastProtocol.ConnectionEstablished(client.SocketId, timeout), sendCts.Token).ConfigureAwait(false);
             await dispatcher.ReceiveLoopAsync(client, () => Volatile.Read(ref closeInitiated) != 0, receiveCts.Token).ConfigureAwait(false);
         }
-        catch (WebSocketException)
-        {
-            // Client disconnected abruptly without completing a close handshake.
-        }
-        catch (OperationCanceledException) when (receiveCts.IsCancellationRequested || sendCts.IsCancellationRequested || cancellationToken.IsCancellationRequested)
-        {
-            // Connection cancelled by host shutdown, request abort, or idle timeout.
-        }
+        catch (WebSocketException) { }
+        catch (OperationCanceledException) when (receiveCts.IsCancellationRequested || sendCts.IsCancellationRequested || cancellationToken.IsCancellationRequested) { }
         finally
         {
             receiveCompleted.TrySetResult();
@@ -256,14 +255,8 @@ public sealed class BroadcastWebSocketHub : IAsyncDisposable
 
     private async Task EnsureBackplaneStartedAfterRegistrationAsync(CancellationToken cancellationToken)
     {
-        try
-        {
-            await backplane.StartAsync(cancellationToken).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            // Connection or hub shut down before background subscribe finished.
-        }
+        try { await backplane.StartAsync(cancellationToken).ConfigureAwait(false); }
+        catch (OperationCanceledException) { }
     }
 
     private async Task WaitForActiveSessionsAsync()
@@ -303,21 +296,34 @@ public sealed class BroadcastWebSocketHub : IAsyncDisposable
 
     private Task OnBackplaneMessageAsync(BroadcastBackplaneMessage message)
     {
-        if (message.EventName is "pusher_internal:member_added" or "pusher_internal:member_removed"
-            && BroadcastProtocol.TryGetPresenceUserId(message.DataJson, out var presenceUserId))
+        if (BroadcastPresenceProtocol.IsPresenceEvent(message.EventName))
         {
-            foreach (var channelName in message.Channels)
-            {
-                var frame = BroadcastProtocol.ChannelEvent(channelName, message.EventName, message.DataJson, message.UserId);
-                BroadcastFrameDispatcher.NotifyOverflowedClients(
-                    subscriptions.EnqueueRemotePresenceToChannel(channelName, presenceUserId, frame, message.SocketId, clients));
-            }
+            HandlePresenceBackplaneMessage(message);
             return Task.CompletedTask;
         }
 
         DeliverLocal(message.Channels, message.EventName, message.DataJson, message.SocketId, message.UserId);
         return Task.CompletedTask;
     }
+
+    private void HandlePresenceBackplaneMessage(BroadcastBackplaneMessage message)
+    {
+        if (string.Equals(message.EventName, BroadcastPresenceProtocol.EventSyncRequest, StringComparison.Ordinal))
+        {
+            if (BroadcastPresenceProtocol.TryParseSyncRequest(message.DataJson, out var targetNodeId))
+                backplane.OnSyncRequestReceived(targetNodeId);
+            return;
+        }
+
+        var (overflowed, shouldRequestSync) = subscriptions.ApplyRemotePresenceMessage(message, timeProvider, clients);
+        BroadcastFrameDispatcher.NotifyOverflowedClients(overflowed);
+        if (shouldRequestSync)
+            backplane.RequestPeerSync(message.OriginNodeId);
+    }
+
+    private void ExpireDeadPeers() =>
+        BroadcastFrameDispatcher.NotifyOverflowedClients(
+            subscriptions.ExpireDeadPeers(BroadcastPresenceSync.PeerTimeout, timeProvider, clients));
 
     private void DeliverLocal(IReadOnlyList<string> channels, string eventName, string dataJson, string? excludeSocketId, string? userId = null)
     {

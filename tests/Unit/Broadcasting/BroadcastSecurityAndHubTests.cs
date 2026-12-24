@@ -368,12 +368,12 @@ public sealed class BroadcastSecurityAndHubTests
             }));
             await subscribedPresence.Task.WaitAsync(OperationTimeout, Token);
             var addedMsg = await failingBackplane.MemberAddedPublished.Task.WaitAsync(OperationTimeout, Token);
-            Assert.Contains("presence-room.1", addedMsg.Channels);
+            Assert.Equal(BroadcastPresenceProtocol.EventDelta, addedMsg.EventName);
 
             socket.AbortWithWebSocketException();
             await connTask.WaitAsync(OperationTimeout, Token);
             var removedMsg = await failingBackplane.MemberRemovedPublished.Task.WaitAsync(OperationTimeout, Token);
-            Assert.Contains("presence-room.1", removedMsg.Channels);
+            Assert.Equal(BroadcastPresenceProtocol.EventDelta, removedMsg.EventName);
         }
         finally
         {
@@ -507,6 +507,7 @@ public sealed class BroadcastSecurityAndHubTests
         Assert.Equal(1, backplane.DisposeAttempts);
 
         var hub = new BroadcastWebSocketHub(new WebSocketBroadcastOptions { Key = "app-key", Secret = new("app-secret") }, backplane);
+        await hub.StartBackplaneAsync(Token);
         await hub.BroadcastAsync(["news"], "Updated", "{}", null, Token);
         await hub.DisposeAsync();
         Assert.Equal(2, backplane.DisposeAttempts);
@@ -637,10 +638,14 @@ public sealed class BroadcastSecurityAndHubTests
             PublishAttempted.TrySetResult();
             if (ShouldFailPublish)
                 throw new InvalidOperationException("Backplane publish failed.");
-            if (message.EventName == "pusher_internal:member_added")
-                MemberAddedPublished.TrySetResult(message);
-            else if (message.EventName == "pusher_internal:member_removed")
-                MemberRemovedPublished.TrySetResult(message);
+            if (message.EventName == BroadcastPresenceProtocol.EventDelta
+                && BroadcastPresenceProtocol.TryParseDelta(message.DataJson, out _, out var changes))
+            {
+                if (changes.Any(c => c.Channel == "presence-room.1" && c.Member is not null))
+                    MemberAddedPublished.TrySetResult(message);
+                if (changes.Any(c => c.Channel == "presence-room.1" && c.Member is null))
+                    MemberRemovedPublished.TrySetResult(message);
+            }
             return Task.CompletedTask;
         }
 

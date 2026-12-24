@@ -207,11 +207,7 @@ public sealed class BroadcastPresenceOrderingTests
                 }
 
                 await stopTask.WaitAsync(OperationTimeout, Token);
-                var removedUsers = recordingBackplane.Published
-                    .Where(m => m.EventName == "pusher_internal:member_removed")
-                    .Select(m => JsonElement.Parse(m.DataJson).GetProperty("user_id").GetString()!)
-                    .ToHashSet(StringComparer.Ordinal);
-                Assert.Equal(["u0", "u1", "u2"], removedUsers.OrderBy(static x => x, StringComparer.Ordinal).ToArray());
+                Assert.Contains(recordingBackplane.Published, m => m.EventName == BroadcastPresenceProtocol.EventGoodbye);
             }
             finally
             {
@@ -326,7 +322,7 @@ public sealed class BroadcastPresenceOrderingTests
 
             EnqueuePresenceSubscribe(tab1, "presence-tabs.1", sid1, "u1", "Alice");
             await tab1Sub.Task.WaitAsync(OperationTimeout, Token);
-            await backplane.WaitForCountAsync(1, Token);
+            await WaitUntilAsync(() => backplane.Published.Any(m => m.EventName == BroadcastPresenceProtocol.EventDelta), OperationTimeout, Token);
 
             backplane.HoldNextPublish();
             tab1.EnqueueIncoming(JsonSerializer.Serialize(new { @event = "pusher:unsubscribe", data = new { channel = "presence-tabs.1" } }));
@@ -336,10 +332,17 @@ public sealed class BroadcastPresenceOrderingTests
             await tab2Sub.Task.WaitAsync(OperationTimeout, Token);
 
             backplane.ReleaseHeldPublish();
-            await backplane.WaitForCountAsync(3, Token);
+            await WaitUntilAsync(() => backplane.Published.Count(m => m.EventName == BroadcastPresenceProtocol.EventDelta) >= 3, OperationTimeout, Token);
 
-            var events = backplane.Published.Select(static m => m.EventName).ToArray();
-            Assert.Equal(["pusher_internal:member_added", "pusher_internal:member_removed", "pusher_internal:member_added"], events);
+            var deltas = backplane.Published
+                .Where(static m => m.EventName == BroadcastPresenceProtocol.EventDelta)
+                .Select(static m =>
+                {
+                    Assert.True(BroadcastPresenceProtocol.TryParseDelta(m.DataJson, out var seq, out var changes));
+                    return (seq, changes.Single().Member is not null);
+                })
+                .ToArray();
+            Assert.Equal([(1L, true), (2L, false), (3L, true)], deltas);
         }
         finally
         {
@@ -426,34 +429,6 @@ public sealed class BroadcastPresenceOrderingTests
         {
             releaseSlowSend.TrySetResult();
             await hub.DisposeAsync();
-        }
-    }
-
-    [Fact]
-    public async Task PresenceBackplaneQueueDropsAndLogsWarningWhenFull()
-    {
-        var hungBackplane = new HangingPublishBackplane();
-        var logger = new TestLogger<BroadcastWebSocketHub>();
-        var coordinator = new BroadcastBackplaneCoordinator(
-            hungBackplane,
-            _ => Task.CompletedTask,
-            logger,
-            maxPendingPresenceChanges: 16);
-        try
-        {
-            var dropped = 0;
-            for (var i = 0; i < 64; i++)
-            {
-                if (!coordinator.TryEnqueuePresencePublish("presence-full.1", $"u{i}", "pusher_internal:member_added", $"{{\"user_id\":\"u{i}\"}}", $"1.{i}"))
-                    dropped++;
-            }
-
-            Assert.True(dropped > 0, "Pending safety limit must reject excess items when backplane is hung.");
-            Assert.Contains(logger.Warnings, static msg => msg.Contains("Dropped presence backplane event", StringComparison.Ordinal));
-        }
-        finally
-        {
-            await coordinator.DisposeAsync();
         }
     }
 

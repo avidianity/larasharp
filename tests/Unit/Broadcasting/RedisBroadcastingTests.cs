@@ -108,7 +108,7 @@ public sealed class RedisBroadcastingTests
         var hub = new BroadcastWebSocketHub(new WebSocketBroadcastOptions(), backplane);
         await hub.StartBackplaneAsync(Token);
         await hub.BroadcastAsync(["news"], "Ping", "{}", null, Token);
-        Assert.Single(redis.Published);
+        Assert.Contains(redis.Published, item => item.Message.Contains("Ping", StringComparison.Ordinal));
         await hub.DisposeAsync();
 
         // Verify IRedisManager + ApplicationOptions resolution path.

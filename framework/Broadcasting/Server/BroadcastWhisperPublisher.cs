@@ -258,7 +258,7 @@ internal sealed class BroadcastWhisperPublisher(
             var completed = await Task.WhenAny(publishTask, Task.Delay(Timeout.InfiniteTimeSpan, timeoutCts.Token)).ConfigureAwait(false);
             if (completed != publishTask)
             {
-                BroadcastPresencePublisher.ObserveFaultedTask(publishTask);
+                BroadcastPresenceSync.ObserveFaultedTask(publishTask);
                 if (Volatile.Read(ref disposed) == 0)
                     onFailed(envelope.EventName, new TimeoutException($"Timed out publishing whisper event [{envelope.EventName}] to backplane."));
                 return;

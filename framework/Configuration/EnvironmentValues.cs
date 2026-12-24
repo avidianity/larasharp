@@ -164,6 +164,11 @@ internal sealed class EnvironmentValues(IDictionary<string, string> data)
     internal string? OptionalString(string key) => Has(key) ? Get(key) : null;
     internal bool OptionalBool(string key, bool fallback) => Has(key) ? Boolean(key) : fallback;
     internal int? OptionalNumber(string key, int maximum) => Has(key) ? Number(key, maximum) : null;
+    internal int? OptionalNonNegativeNumber(string key, int maximum) => Has(key) ? NonNegativeNumber(key, maximum) : null;
+
+    internal int NonNegativeNumber(string key, int maximum) =>
+        int.TryParse(Get(key), NumberStyles.None, CultureInfo.InvariantCulture, out var number)
+        && number >= 0 && number <= maximum ? number : throw new InvalidDataException(key);
     internal string[] OptionalList(string key) => Has(key)
         ? Get(key).Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
         : [];

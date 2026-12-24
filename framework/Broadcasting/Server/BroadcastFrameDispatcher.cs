@@ -88,12 +88,22 @@ internal sealed class BroadcastFrameDispatcher(
     {
         if (!BroadcastSubscriptionIndex.TryValidateSubscribe(options, client, data, out var channelName, out var member, out var errorMessage, out var errorCode))
         {
-            EnqueueReply(client, BroadcastProtocol.Error(errorMessage, errorCode));
-            if (BroadcastSigning.IsValidChannelName(channelName))
-                EnqueueReply(client, BroadcastProtocol.SubscriptionError(channelName, errorMessage, errorCode));
+            SendSubscriptionRefusal(client, channelName, errorMessage, errorCode);
             return;
         }
-        NotifyOverflowedClients(subscriptions.RegisterAndNotify(client, channelName, member, clients, backplane.TryEnqueuePresencePublish));
+        if (!subscriptions.TryRegisterAndNotify(options, client, channelName, member, clients, backplane.NotifyLocalPresenceChanged, out var overflowed, out errorMessage, out errorCode))
+        {
+            SendSubscriptionRefusal(client, channelName, errorMessage, errorCode);
+            return;
+        }
+        NotifyOverflowedClients(overflowed);
+    }
+
+    private static void SendSubscriptionRefusal(BroadcastClientConnection client, string channelName, string errorMessage, int errorCode)
+    {
+        EnqueueReply(client, BroadcastProtocol.Error(errorMessage, errorCode));
+        if (BroadcastSigning.IsValidChannelName(channelName))
+            EnqueueReply(client, BroadcastProtocol.SubscriptionError(channelName, errorMessage, errorCode));
     }
 
     private void HandleUnsubscribe(BroadcastClientConnection client, JsonElement data)
@@ -116,7 +126,7 @@ internal sealed class BroadcastFrameDispatcher(
     }
 
     private void UnsubscribeChannel(BroadcastClientConnection client, string channelName) =>
-        NotifyOverflowedClients(subscriptions.UnsubscribeAndNotify(client, channelName, clients, backplane.TryEnqueuePresencePublish));
+        NotifyOverflowedClients(subscriptions.UnsubscribeAndNotify(client, channelName, clients, backplane.NotifyLocalPresenceChanged));
 
     private static void EnqueueReply(BroadcastClientConnection client, string payload)
     {
