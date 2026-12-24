@@ -53,8 +53,12 @@ Note: database/migrations/pgsql/20260101000001_jobs.sql [sqlite]: skipped this L
 
 - The files are `20260101000000_history.sql`, `20260101000001_jobs.sql`, and `20261222000000_jobs_ready_index.sql`.
 - A handwritten SQLite version of such a file is used instead.
-- A file counts as a Larasharp migration only when each statement in it works on Larasharp's own objects.
-  When you add a statement to such a file, the translator treats it as your own file.
+- Only an unedited file is skipped automatically.
+  Whitespace and comments may differ.
+- A file that you edited, for example with an extra column on `security_audit`, is refused with one message, because the edit can matter to your own SQL.
+  Skip it with `options.SkipFile(...)`, or write the SQLite version by hand.
+- A file from an older Larasharp version counts as edited too.
+- Your own file with the same name is translated when it does not touch the schema `history` or `framework`.
 
 Because `app/Larasharp.App.csproj` never references `Larasharp.Database.Translation`, `dotnet restore app --locked-mode` and `dotnet publish app --no-restore -c Release` never include `Larasharp.Database.Translation`, `pgsqlparser`, or its native libraries.
 
@@ -186,6 +190,8 @@ PostgreSQL rejects a write to such a table outside `WithContextAsync`, because t
 SQLite has no trigger and accepts that write, so run at least one test of each write path on PostgreSQL.
 
 A `before` trigger with this function is refused, because the function returns null and PostgreSQL then skips the row.
+When any of your files defines another `history.capture()`, its triggers can do anything, so the translator refuses them like every other trigger.
+This includes a skipped file, a handwritten file, and a definition inside a `do` block.
 
 ### What a skipped statement does to its table
 
@@ -203,6 +209,11 @@ These skipped statements keep the table known, and the same rule applies to each
   Skip a later `drop index` for the same index too, because SQLite has no such index.
 
 An `alter table` with several actions keeps the table known only when each action is in this list.
+
+A skipped `do` block, `call`, or function call can hide a change such as `alter table ... drop column`.
+The translator no longer knows each table whose name occurs in the text of the block or in the arguments of the function.
+It cannot find a table that this text does not name, such as in `select upgrade_all()`.
+Skip the later migrations of such a table too, or write them by hand.
 
 ## SQLite target options
 
@@ -282,7 +293,8 @@ SQLite has no function that raises an error in a query, so such an error reads `
   `position(a IN b)` and `strpos(b, a)` translate to `instr(b, a)`, and `concat_ws(sep, ...)` translates to SQLite's built-in `concat_ws(...)`.
   Bit shifts (`<<`, `>>`), `'nan'::float8`, `'infinity'::float8`, `round()` of `double precision`, non-integer modulo (`%`), `min(boolean)`/`max(boolean)`, `min(uuid)`/`max(uuid)`, negative or dynamic `left()`/`substr()` positions, and regex `substring(s FROM pattern)` are refused.
   Hex `bytea` literals (`'\x...'`) translate to `X'...'`; escape-format `bytea` literals are refused.
-  Integer division (`5 / 2 = 2`) and floating-point division match PostgreSQL, except division by zero raises an error in PostgreSQL and returns `NULL` in SQLite.
+  Integer division (`5 / 2 = 2`) and floating-point division match PostgreSQL.
+  Division by zero raises an error on both databases, also for `%`, `mod()`, and rounded quotients, and `NULL / 0` is `NULL`.
 - **String concatenation**: `||` requires at least one text operand (`n || n` is refused) and accepts only text and integer operands; `concat(...)` accepts only text and integer operands.
 - **JSON (`->` and `->>`)**: requires a `json` or `jsonb` column and a constant string key or non-negative integer index.
   String keys are quoted as JSON paths (`$."key"`), and `->>` uses `CASE json_type(...)` so booleans return `'true'`/`'false'`, integers return text, and `null` returns SQL `NULL`.
@@ -300,11 +312,15 @@ SQLite has no function that raises an error in a query, so such an error reads `
   `GENERATED ... (START WITH ...)`, explicit inserts into `GENERATED ALWAYS AS IDENTITY`, `MATCH FULL`, `ON DELETE SET NULL (cols)`, `NOT ENFORCED`, and `NOT VALID` constraints are refused.
 - **Parameters and .NET bound types**: named `@param` parameters are preserved as `@param`; positional `$1, $2` parameters translate to `@p0, @p1`.
   Temporal parameters are normalized with `CASE WHEN length(@p) = 10 THEN @p || 'T00:00:00.0000000' ELSE rtrim(@p, 'Z') END` (with `'Z'` appended for `timestamptz`), and comparisons with `date` columns widen the `date` side to `d || 'T00:00:00.0000000'` so `DateOnly` and `DateTime` (at midnight or with a time-of-day) match PostgreSQL.
+  A parameter with a cast to `date`, `timestamp`, or `timestamptz` must hold a day and a time that exist, so `2026-02-30` raises an error.
   Assignments to `date` columns use `COALESCE(date(@p), @p)` so invalid non-date text is rejected by the column `CHECK` constraint instead of silently becoming `NULL`.
   `COALESCE`, `GREATEST`, `LEAST`, `CASE`, and `NULLIF` combining a `date` with an untyped parameter are refused because PostgreSQL's result type depends on the bound .NET type; cast the parameter explicitly (`CAST(@p AS date)`).
   Bind `string` for `text` columns, `Guid` for `uuid`, `bool` for `boolean`, `DateOnly` or `DateTime` for `date`, `TimeOnly` or `TimeSpan` for `time`, `DateTime`/`DateTimeOffset` for `timestamp`/`timestamptz`, and `int`/`long`/`double`/`decimal` for numeric columns.
   Parameters can be cast to `smallint`, `integer`, `bigint`, `double precision`, `boolean`, `uuid`, `text`, `date`, `timestamp`, and `timestamptz`, such as `@p::int IS NULL OR col = @p`.
   The generated SQL checks the bound value and raises an error on SQLite when it does not have the declared type.
+  Text for a numeric type may hold one sign, digits, and one point, such as `-12.50`.
+  Other text raises an error on SQLite, also the forms ` 1 `, `1e3`, `1_000`, and `NaN` that PostgreSQL accepts.
+  A negative `LIMIT` or `OFFSET` raises an error, as on PostgreSQL.
   A parameter can follow an operator without a space (`n<@p`), as Npgsql allows.
   `x = ANY(@ids)` and `x <> ALL(@ids)` are supported in boolean conditions (`WHERE`, `ON`, `HAVING`, `FILTER`), also with an array cast (`@ids::bigint[]`), using `json_each(@ids)` with explicit `NULL` array guards; `SqliteDatabaseDriver` encodes arrays and lists of `short`, `int`, `long`, `string`, `Guid`, `Ulid`, and typed IDs (`EntityId<T>`, `LegacyId<T>`, `UlidId<T>`) as JSON arrays using `Utf8JsonWriter` without reflection.
 - **Schemas**: unqualified names and `public.` are accepted (`public.` is stripped).
@@ -351,6 +367,8 @@ The generated SQL calculates with whole units of the last decimal, such as cents
   Mixing with unscaled `numeric`, and conversion of unscaled `numeric` or `double precision` to `numeric(p, s)`, are refused because those values are approximate.
 - **Parameters**: `price = @p`, `price + @p`, and `coalesce(@p, price)` accept an untyped parameter.
   A product needs a type, such as `price * @rate::numeric(5, 4)`, because the scale of the result depends on it.
+- **Lists**: in `price in (@p, 2.35)`, bind `decimal` or an integer type.
+  A `float` or `double` raises an error on SQLite, because a `float` changes the type of the whole list on PostgreSQL.
 - **Text**: casts to `text`, `||`, `concat`, `to_char`, and JSON building are refused, because PostgreSQL keeps trailing zeros (`1.50`).
 - **Type changes**: `ALTER COLUMN TYPE` accepts a wider `numeric(p, s)` that keeps every decimal and every integer digit.
 - **Reading**: read the column into `decimal`, because an untyped reader returns `double` or `long` on SQLite.
@@ -363,7 +381,9 @@ Some invalid or edge-case queries fail on PostgreSQL but succeed on SQLite becau
 
 - **Integer overflow**: SQLite calculates every integer with 64 bits, so `2147483647 + 1` returns `2147483648` instead of raising an error.
   `smallint` and `integer` column `CHECK` constraints and explicit casts still catch out-of-range values.
-- **Division by zero**: SQLite returns `NULL` instead of raising an error.
+- **Floating-point overflow**: `1e308 * 10` gives infinity and `1e-200 * 1e-200` gives `0` instead of an error.
+- **Size of a recursive column**: PostgreSQL refuses a recursive query when the first term has the type `numeric(12, 2)` or `varchar(20)` and the recursive term has another size or none, such as `total + 1`.
+  Cast the column to the same type in both terms, such as `(total + 1)::numeric(12, 2)`.
 - **Ungrouped columns**: SQLite allows selecting non-aggregated columns that are not listed in `GROUP BY` and picks an arbitrary row from each group.
 - **Scalar subqueries returning several rows**: SQLite takes the first row instead of raising a cardinality error.
 - **Upsert hitting one row twice**: `ON CONFLICT DO UPDATE` updating the same target row twice in one statement succeeds in SQLite and fails in PostgreSQL.
@@ -371,6 +391,8 @@ Some invalid or edge-case queries fail on PostgreSQL but succeed on SQLite becau
 - **Identity values after explicit inserts**: after inserting an explicit `id = 1`, the next default insert succeeds with `2` on SQLite but fails with unique violation `23505` on PostgreSQL unless the sequence is advanced.
 - **Gaps in identity values**: SQLite `AUTOINCREMENT` and PostgreSQL sequences can leave different gaps after rolled-back transactions or failed inserts.
 - **Wrongly typed bound values**: binding a .NET value whose type does not match the target column (for example, binding a `bool` to a `text` column) can store a coerced SQLite value (`'1'`) instead of failing or formatting like PostgreSQL.
+  A comparison with such a value can find other rows.
+  A `float` in a list is one example: `d in (@p, 2.35)` compares with the `real` value of `2.35` on PostgreSQL, so bind `double` instead.
 - **`UPDATE ... FROM` with several matches**: when several joined rows match one target row, PostgreSQL does not specify which row it uses, and SQLite can choose another one.
   Make the join match at most one row for each target row.
 - **`DateTimeOffset` with a non-zero offset**: `SqliteDatabaseDriver` converts `DateTimeOffset` values to UTC before binding, so the original offset is not preserved.
