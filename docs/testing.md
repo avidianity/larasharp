@@ -73,6 +73,8 @@ Call `app.CreateClient()` whenever a test needs an additional clean `TestClient`
 Each helper returns a new `TestClient` instance without mutating the original client.
 
 - Headers and negotiation: `WithHeader`, `WithHeaders`, `WithoutHeader`, `WithIdempotencyKey`, `Accept`, `AcceptJson`, `AcceptToon`, `WithQuery`.
+- Host and tenant: `ForHost(hostname)` sends the requests to another hostname of the test server.
+  `ForTenant(code)` sends them to the first hostname of a tenant of [Larasharp.Tenancy](tenancy.md#tests).
 - Authentication: `WithToken`, `WithBearerToken`, `WithoutBearerToken`, `WithBasicAuth`, `ActingAs(ClaimsPrincipal)`, `ActingAs(userId, roles, claims)`, and `AsGuest()`.
 - Requests: `GetAsync`, `GetJsonAsync`, `PostJsonAsync`, `PutJsonAsync`, `PatchJsonAsync`, `DeleteJsonAsync`, `HeadAsync`, `PostMultipartAsync`, `SendAsync`, `SendJsonAsync`, `SendToonAsync`, plus `GetToonAsync`, `PostToonAsync`, `PutToonAsync`, and `PatchToonAsync` extensions.
 

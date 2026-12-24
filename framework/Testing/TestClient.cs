@@ -3,10 +3,12 @@ using System.Diagnostics.CodeAnalysis;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Http.Bootstrap;
 using Larasharp.Framework.Http.Client;
 using Larasharp.Framework.Http.ContentNegotiation;
 using Larasharp.Framework.Http.Middleware;
+using Microsoft.Net.Http.Headers;
 
 namespace Larasharp.Framework.Testing;
 
@@ -23,9 +25,10 @@ public sealed class TestClient
     private readonly JsonSerializerOptions jsonOptions;
     private readonly ImmutableDictionary<string, string> headers;
     private readonly ImmutableArray<KeyValuePair<string, string?>> query;
+    private readonly string? tenant;
 
     public TestClient(HttpClient httpClient, IServiceProvider? services = null, JsonSerializerOptions? jsonOptions = null)
-        : this(httpClient ?? throw new ArgumentNullException(nameof(httpClient)), services, jsonOptions ?? DefaultJsonOptions, EmptyHeaders, [])
+        : this(httpClient ?? throw new ArgumentNullException(nameof(httpClient)), services, jsonOptions ?? DefaultJsonOptions, EmptyHeaders, [], tenant: null)
     {
     }
 
@@ -34,13 +37,29 @@ public sealed class TestClient
         IServiceProvider? services,
         JsonSerializerOptions jsonOptions,
         ImmutableDictionary<string, string> headers,
-        ImmutableArray<KeyValuePair<string, string?>> query)
+        ImmutableArray<KeyValuePair<string, string?>> query,
+        string? tenant)
     {
         this.httpClient = httpClient;
         this.services = services;
         this.jsonOptions = jsonOptions;
         this.headers = headers;
         this.query = query;
+        this.tenant = tenant;
+    }
+
+    /// <summary>Sends subsequent requests to <paramref name="hostname"/>, still on the address of the test server.</summary>
+    public TestClient ForHost(string hostname)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(hostname);
+        return new TestClient(httpClient, services, jsonOptions, headers.SetItem(HeaderNames.Host, hostname), query, tenant: null);
+    }
+
+    /// <summary>Sends subsequent requests to the first hostname of a tenant of the <c>Larasharp.Tenancy</c> package.</summary>
+    public TestClient ForTenant(string code)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(code);
+        return new TestClient(httpClient, services, jsonOptions, headers.Remove(HeaderNames.Host), query, code);
     }
 
     public TestClient WithHeader(string name, string value)
@@ -215,14 +234,21 @@ public sealed class TestClient
         object? body,
         CancellationToken cancellationToken)
     {
+        if (tenant is not null)
+            pending = pending.WithHeader(HeaderNames.Host, await FindHostAsync(tenant, cancellationToken).ConfigureAwait(false));
         var response = await pending.SendAsync(method, url, body, cancellationToken).ConfigureAwait(false);
         return new TestResponse(response, jsonOptions);
     }
 
+    private Task<string> FindHostAsync(string code, CancellationToken cancellationToken) =>
+        (services?.GetService<ITenantHosts>()
+            ?? throw new InvalidOperationException("This application has no tenants. Register TenancyServiceProvider to use ForTenant."))
+        .FindAsync(code, cancellationToken);
+
     private TestClient Clone(
         ImmutableDictionary<string, string>? headers = null,
         ImmutableArray<KeyValuePair<string, string?>>? query = null) =>
-        new(httpClient, services, jsonOptions, headers ?? this.headers, query ?? this.query);
+        new(httpClient, services, jsonOptions, headers ?? this.headers, query ?? this.query, tenant);
 
     private static JsonSerializerOptions CreateDefaultJsonOptions()
     {

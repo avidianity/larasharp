@@ -96,6 +96,7 @@ public sealed class TenancyServiceProvider(Action<TenancyOptions>? configure = n
     {
         services.AddHttpContextAccessor();
         services.AddSingleton<IFileUrlHost, TenantFileUrlHost>();
+        services.AddSingleton<ITenantHosts, TenantHosts>();
         services.AddSingleton<TenancyPipeline>();
         services.AddSingleton<IPreflightCheck, TenancyPreflightCheck>();
         services.AddSingleton<TenantLookup>();
