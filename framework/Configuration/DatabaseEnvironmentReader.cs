@@ -13,13 +13,8 @@ internal static class DatabaseEnvironmentReader
         if (!values.Raw.Keys.Any(key => key.StartsWith("DB_", StringComparison.Ordinal)))
             return new("", 5432, "", "", new Secret("")) { BasePath = basePath };
 
-        var rawDriver = values.OptionalString("DB_CONNECTION") ?? "pgsql";
-        var driver = string.Create(rawDriver.Length, rawDriver, static (span, text) =>
-        {
-            for (var i = 0; i < span.Length; i++)
-                span[i] = char.ToLowerInvariant(text[i]);
-        });
-        var isSqlite = string.Equals(driver, "sqlite", StringComparison.Ordinal);
+        var driver = values.OptionalString("DB_CONNECTION") ?? "pgsql";
+        var isSqlite = string.Equals(driver, "sqlite", StringComparison.OrdinalIgnoreCase);
         var host = isSqlite ? values.OptionalString("DB_HOST") ?? "" : values.Get("DB_HOST");
         var port = isSqlite ? values.OptionalNumber("DB_PORT", 65535) ?? 0 : values.Number("DB_PORT", 65535);
         var database = values.Get("DB_DATABASE");

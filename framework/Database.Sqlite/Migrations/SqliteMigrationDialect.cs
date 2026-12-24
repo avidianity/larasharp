@@ -5,6 +5,7 @@ namespace Larasharp.Framework.Database.Migrations;
 /// <summary>SQLite migration dialect using file locks, a schema-free migrations table, and SQLite catalog wipes.</summary>
 public sealed class SqliteMigrationDialect : IDatabaseMigrationDialect
 {
+    public bool SupportsWithoutForeignKeys => true;
 
     public Task EnsureDatabaseAsync(IDatabaseConnection connection, CancellationToken cancellationToken = default)
     {

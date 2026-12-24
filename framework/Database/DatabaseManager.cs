@@ -1,3 +1,4 @@
+using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Foundation;
 using System.Collections.Concurrent;
@@ -9,7 +10,7 @@ namespace Larasharp.Framework.Database;
 public sealed class DatabaseManager : IDatabaseManager
 {
     private readonly IServiceProvider? services;
-    private readonly IReadOnlyDictionary<string, IDatabaseDriver>? drivers;
+    private readonly Dictionary<string, IDatabaseDriver>? drivers;
     private readonly string defaultConnection;
     private readonly string? directory;
     private readonly ConcurrentDictionary<string, Entry> entries = new(StringComparer.Ordinal);
@@ -37,7 +38,10 @@ public sealed class DatabaseManager : IDatabaseManager
     {
         ArgumentNullException.ThrowIfNull(drivers);
         ArgumentNullException.ThrowIfNull(defaultOptions);
-        this.drivers = drivers;
+        this.drivers = drivers.ToDictionary(
+            pair => DatabaseOptions.NormalizeDriver(pair.Key),
+            pair => pair.Value,
+            StringComparer.Ordinal);
         defaultConnection = defaultOptions.Name;
         this.directory = directory;
         entries[defaultOptions.Name] = new Entry(defaultOptions);
@@ -143,13 +147,14 @@ public sealed class DatabaseManager : IDatabaseManager
 
     private IDatabaseDriver ResolveDriver(string driverName)
     {
+        var normalized = DatabaseOptions.NormalizeDriver(driverName);
         if (drivers is not null)
         {
-            return drivers.TryGetValue(driverName, out var driver)
+            return drivers.TryGetValue(normalized, out var driver)
                 ? driver
                 : throw new InvalidOperationException($"Database driver '{driverName}' is not registered.");
         }
-        return services!.GetKeyedService<IDatabaseDriver>(driverName)
+        return services!.GetKeyedService<IDatabaseDriver>(normalized)
             ?? throw new InvalidOperationException($"Database driver '{driverName}' is not registered.");
     }
 

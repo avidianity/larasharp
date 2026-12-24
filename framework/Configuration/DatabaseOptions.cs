@@ -4,7 +4,14 @@ namespace Larasharp.Framework.Configuration;
 
 public sealed record DatabaseOptions(string Host, int Port, string Database, string Username, Secret Password)
 {
-    public string Driver { get; init; } = "pgsql";
+    private readonly string driver = "pgsql";
+
+    public string Driver
+    {
+        get => driver;
+        init => driver = NormalizeDriver(value);
+    }
+
     public IReadOnlyList<string> ReadHosts { get; init; } = [];
     public bool Sticky { get; init; } = true;
     public string? SslMode { get; init; }
@@ -16,4 +23,15 @@ public sealed record DatabaseOptions(string Host, int Port, string Database, str
     public string? JournalMode { get; init; }
     public string? Synchronous { get; init; }
     public string? BasePath { get; init; }
+
+    internal static string NormalizeDriver(string value)
+    {
+        if (string.IsNullOrEmpty(value))
+            return value;
+        return string.Create(value.Length, value, static (span, text) =>
+        {
+            for (var i = 0; i < span.Length; i++)
+                span[i] = char.ToLowerInvariant(text[i]);
+        });
+    }
 }

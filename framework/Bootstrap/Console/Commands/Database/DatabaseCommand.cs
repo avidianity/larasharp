@@ -67,7 +67,7 @@ internal abstract class DatabaseCommand(string root, string signature) : Runtime
     internal static bool IsRegisteredDriver(string driver) =>
         driver is "pgsql" or "sqlite";
 
-    private static IDatabaseDriver ResolveDriver(string driver) => SqlFileCatalog.NormalizeDriver(driver, nameof(driver)) switch
+    private static IDatabaseDriver ResolveDriver(string driver) => driver switch
     {
         "pgsql" => new PostgresDatabaseDriver(),
         "sqlite" => new SqliteDatabaseDriver(),

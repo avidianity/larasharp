@@ -13,6 +13,7 @@ public sealed class MigrationRunner
     private readonly IDatabaseMigrationDialect dialect;
     private readonly string migrationsRoot;
     private readonly string migrationsFolder;
+    private readonly string queriesFolder;
     private readonly IReadOnlyDictionary<string, ISeeder> seeders;
 
     public MigrationRunner(
@@ -24,8 +25,10 @@ public sealed class MigrationRunner
         var driver = SqlFileCatalog.NormalizeDriver(connection.Driver.Name, nameof(connection));
         this.connection = connection;
         dialect = connection.Driver.Migrations;
-        migrationsRoot = Path.Combine(directory ?? Path.Combine(AppContext.BaseDirectory, "database"), "migrations");
+        var baseDir = directory ?? Path.Combine(AppContext.BaseDirectory, "database");
+        migrationsRoot = Path.Combine(baseDir, "migrations");
         migrationsFolder = Path.Combine(migrationsRoot, driver);
+        queriesFolder = Path.Combine(baseDir, "queries");
         this.seeders = seeders ?? new Dictionary<string, ISeeder>(StringComparer.Ordinal);
     }
 
@@ -88,6 +91,7 @@ public sealed class MigrationRunner
         EnsureDestructiveAllowed(resolved);
         if (resolved.Pretend)
             return await PretendRefreshAsync(cancellationToken).ConfigureAwait(false);
+        await PreflightDestructiveAsync(resolved, isRefresh: true, cancellationToken).ConfigureAwait(false);
         var reset = await ResetAsync(resolved, cancellationToken).ConfigureAwait(false);
         var migrated = await MigrateAsync(resolved, cancellationToken).ConfigureAwait(false);
         var output = string.IsNullOrEmpty(reset) ? migrated : reset + Environment.NewLine + migrated;
@@ -98,9 +102,9 @@ public sealed class MigrationRunner
     {
         var resolved = Validate(options);
         EnsureDestructiveAllowed(resolved);
-        var files = LoadFiles();
         if (resolved.Pretend)
-            return MigrationFormatter.FormatPretendMigrate(files);
+            return MigrationFormatter.FormatPretendMigrate(LoadFiles());
+        await PreflightDestructiveAsync(resolved, isRefresh: false, cancellationToken).ConfigureAwait(false);
         await dialect.EnsureDatabaseAsync(connection, cancellationToken).ConfigureAwait(false);
         await WipeAsync(resolved, cancellationToken).ConfigureAwait(false);
         var migrated = await MigrateAsync(resolved, cancellationToken).ConfigureAwait(false);
@@ -122,20 +126,12 @@ public sealed class MigrationRunner
         var resolved = Validate(options);
         return RunTransactionalAsync(async ct =>
         {
-            if (!string.IsNullOrWhiteSpace(resolved.SeederClass))
-            {
-                if (!seeders.TryGetValue(resolved.SeederClass, out var seeder))
-                    throw MigrationFailure.MarkSafe(new KeyNotFoundException($"Seeder '{resolved.SeederClass}' is not registered."));
+            var (label, seeder) = MigrationFormatter.ResolveSeeder(seeders, resolved);
+            if (seeder is not null)
                 await seeder.SeedAsync(connection, ct).ConfigureAwait(false);
-                return $"Seeded: {resolved.SeederClass}";
-            }
-            if (seeders.TryGetValue("DatabaseSeeder", out var defaultSeeder))
-            {
-                await defaultSeeder.SeedAsync(connection, ct).ConfigureAwait(false);
-                return "Seeded: DatabaseSeeder";
-            }
-            await connection.ExecuteFileAsync("seed", cancellationToken: ct).ConfigureAwait(false);
-            return "Seeded";
+            else
+                await connection.ExecuteFileAsync("seed", cancellationToken: ct).ConfigureAwait(false);
+            return label;
         }, cancellationToken);
     }
 
@@ -302,6 +298,13 @@ public sealed class MigrationRunner
         return await dialect.ReadAppliedAsync(connection, limit, cancellationToken).ConfigureAwait(false);
     }
 
+    private async Task PreflightDestructiveAsync(MigrationOptions options, bool isRefresh, CancellationToken cancellationToken)
+    {
+        var files = LoadFiles();
+        var applied = isRefresh ? await ReadAppliedAsync(bootstrap: false, files.Length + 1, cancellationToken).ConfigureAwait(false) : null;
+        MigrationFormatter.ValidateDestructive(connection, dialect, migrationsRoot, migrationsFolder, queriesFolder, seeders, files, applied, options);
+    }
+
     private MigrationFile[] LoadFiles() =>
         MigrationFile.LoadDirectory(migrationsRoot, migrationsFolder);
 
@@ -322,7 +325,7 @@ public sealed class MigrationRunner
 
     private void EnsureDestructiveAllowed(MigrationOptions options)
     {
-        if (options.ProhibitDestructive || (connection is DatabaseConnection concrete && concrete.IsDestructiveProhibited))
+        if (options.ProhibitDestructive || (connection is DatabaseConnection { IsDestructiveProhibited: true }))
             throw MigrationFailure.MarkSafe(new InvalidOperationException("Destructive database commands are prohibited."));
     }
 

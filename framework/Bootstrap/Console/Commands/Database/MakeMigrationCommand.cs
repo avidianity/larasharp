@@ -1,6 +1,5 @@
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Console;
-using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Database.Migrations;
 
@@ -28,51 +27,34 @@ internal sealed class MakeMigrationCommand(string root) : RuntimeCommand("make:m
 
     private string ResolveDriver()
     {
-        var configured = ReadConfiguredDriver(out var hasPostgresHost);
-        if (configured is not null)
+        var values = LoadMergedEnvironment();
+        if (values.Keys.Any(static key => key.StartsWith("DB_", StringComparison.Ordinal)))
+        {
+            var configured = values.TryGetValue("DB_CONNECTION", out var raw) && !string.IsNullOrWhiteSpace(raw)
+                ? raw.Trim()
+                : "pgsql";
             return ValidateRegisteredDriver(configured);
+        }
 
         if (InferSingleDriverFolder() is { } inferred)
             return inferred;
-
-        if (hasPostgresHost)
-            return "pgsql";
 
         throw MigrationFailure.MarkSafe(new InvalidOperationException(
             "Cannot determine database driver. Set DB_CONNECTION to one of: pgsql, sqlite."));
     }
 
-    private string? ReadConfiguredDriver(out bool hasPostgresHost)
+    private Dictionary<string, string> LoadMergedEnvironment()
     {
-        hasPostgresHost = false;
-        var processDriver = Environment.GetEnvironmentVariable("DB_CONNECTION");
-        if (!string.IsNullOrWhiteSpace(processDriver))
-            return processDriver.Trim();
-
-        foreach (var path in CandidateEnvFiles())
-        {
-            if (!File.Exists(path))
-                continue;
-            var values = ApplicationOptions.ReadFileRaw(path);
-            if (values.TryGetValue("DB_CONNECTION", out var driver) && !string.IsNullOrWhiteSpace(driver))
-                return driver.Trim();
-            if (values.TryGetValue("DB_HOST", out var host) && !string.IsNullOrWhiteSpace(host))
-                hasPostgresHost = true;
-        }
-        return null;
-    }
-
-    private IEnumerable<string> CandidateEnvFiles()
-    {
-        var target = Environment.GetEnvironmentVariable("APP_ENV");
-        if (!string.IsNullOrWhiteSpace(target))
-        {
-            var targeted = Path.Combine(root, ".env." + target.Trim());
-            if (File.Exists(targeted))
-                yield return targeted;
-        }
-        yield return Path.Combine(root, ".env");
-        yield return Path.Combine(root, ".env.example");
+        var processEnv = ApplicationOptions.ReadProcessEnvironment();
+        var target = processEnv.TryGetValue("APP_ENV", out var envTarget) ? envTarget : null;
+        var selected = EnvironmentSelection.SelectFile(root, target);
+        var path = File.Exists(selected) ? selected : Path.Combine(root, ".env.example");
+        var merged = File.Exists(path)
+            ? new Dictionary<string, string>(ApplicationOptions.ReadFileRaw(path), StringComparer.Ordinal)
+            : new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (key, value) in processEnv)
+            merged[key] = value;
+        return merged;
     }
 
     private string? InferSingleDriverFolder()
@@ -83,7 +65,7 @@ internal sealed class MakeMigrationCommand(string root) : RuntimeCommand("make:m
         var found = Directory.EnumerateDirectories(migrationsRoot)
             .Select(Path.GetFileName)
             .OfType<string>()
-            .Select(static name => SqlFileCatalog.NormalizeDriver(name, nameof(name)))
+            .Select(DatabaseOptions.NormalizeDriver)
             .Where(DatabaseCommand.IsRegisteredDriver)
             .Distinct(StringComparer.Ordinal)
             .ToArray();
@@ -99,7 +81,7 @@ internal sealed class MakeMigrationCommand(string root) : RuntimeCommand("make:m
 
     private static string ValidateRegisteredDriver(string raw)
     {
-        var normalized = SqlFileCatalog.NormalizeDriver(raw, "DB_CONNECTION");
+        var normalized = DatabaseOptions.NormalizeDriver(raw);
         if (!DatabaseCommand.IsRegisteredDriver(normalized))
         {
             throw MigrationFailure.MarkSafe(new InvalidOperationException(

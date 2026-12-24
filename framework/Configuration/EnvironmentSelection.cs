@@ -39,7 +39,7 @@ public static class EnvironmentSelection
             throw new InvalidDataException("APP_ENV conflicts with " + Path.GetFileName(path));
     }
 
-    private static string SelectFile(string root, string? target)
+    internal static string SelectFile(string root, string? target)
     {
         if (target is not (null or "local" or "testing" or "staging" or "production"))
             throw new InvalidDataException("APP_ENV");

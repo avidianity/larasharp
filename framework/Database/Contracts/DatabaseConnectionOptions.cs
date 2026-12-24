@@ -13,6 +13,14 @@ public sealed record DatabaseConnectionOptions(
     string Username,
     Secret Password)
 {
+    private readonly string driver = DatabaseOptions.NormalizeDriver(Driver);
+
+    public string Driver
+    {
+        get => driver;
+        init => driver = DatabaseOptions.NormalizeDriver(value);
+    }
+
     public string? ConnectionString { get; init; }
     public string? ReadConnectionString { get; init; }
     public IReadOnlyList<string> ReadHosts { get; init; } = [];

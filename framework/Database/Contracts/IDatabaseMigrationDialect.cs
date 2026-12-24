@@ -3,6 +3,7 @@ namespace Larasharp.Framework.Database.Contracts;
 /// <summary>Database-specific DDL and locking hooks used by <see cref="Migrations.MigrationRunner"/>.</summary>
 public interface IDatabaseMigrationDialect
 {
+    bool SupportsWithoutForeignKeys => false;
     Task EnsureDatabaseAsync(IDatabaseConnection connection, CancellationToken cancellationToken = default) => Task.CompletedTask;
     Task<T> WithTransactionLockAsync<T>(IDatabaseConnection connection, Func<CancellationToken, Task<T>> work, CancellationToken cancellationToken = default)
     {

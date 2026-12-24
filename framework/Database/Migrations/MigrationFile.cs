@@ -53,6 +53,7 @@ public sealed record MigrationFile(
                 throw MigrationFailure.MarkSafe(new InvalidOperationException(
                     $"Migration files must not be placed directly in '{migrationsRoot}': {files}. Move them to '{migrationsFolder}'."));
             }
+            EnsureMatchingFolderCase(migrationsRoot, migrationsFolder);
         }
         if (!Directory.Exists(migrationsFolder))
             return [];
@@ -71,6 +72,33 @@ public sealed record MigrationFile(
             .Order(StringComparer.Ordinal)
             .Select(Load)
             .ToArray();
+    }
+
+    internal static bool HasOtherDialectSqlFiles(string migrationsRoot, string migrationsFolder)
+    {
+        if (!Directory.Exists(migrationsRoot))
+            return false;
+        var activeName = Path.GetFileName(migrationsFolder);
+        return Directory.EnumerateDirectories(migrationsRoot)
+            .Where(dir => !string.Equals(Path.GetFileName(dir), activeName, StringComparison.OrdinalIgnoreCase))
+            .Any(dir => FindSqlFiles(dir, SearchOption.AllDirectories).Any());
+    }
+
+    private static void EnsureMatchingFolderCase(string migrationsRoot, string migrationsFolder)
+    {
+        var activeName = Path.GetFileName(migrationsFolder);
+        var actual = Directory.EnumerateDirectories(migrationsRoot)
+            .Select(Path.GetFileName)
+            .OfType<string>()
+            .ToArray();
+        if (actual.Contains(activeName, StringComparer.Ordinal))
+            return;
+        var mismatched = actual.FirstOrDefault(name => string.Equals(name, activeName, StringComparison.OrdinalIgnoreCase));
+        if (mismatched is not null)
+        {
+            throw MigrationFailure.MarkSafe(new InvalidOperationException(
+                $"Migration folder '{mismatched}' differs from active driver '{activeName}' only by case. Rename it to '{activeName}'."));
+        }
     }
 
     private static IEnumerable<string> FindSqlFiles(string directory, SearchOption option) =>
