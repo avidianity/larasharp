@@ -36,6 +36,22 @@ public sealed partial class DatabaseConnection
         return StreamCoreAsync(sql, values.Count, command => SqlCommandExecutor.BindNamed(Driver, command, values), map, cancellationToken);
     }
 
+    internal Task<int> ExecuteRawObservedAsync(string sql, IReadOnlyList<object?> parameters, CancellationToken cancellationToken = default)
+    {
+        MarkWrite();
+        return RunCommandAsync(sql, parameters.Count, useReadReplica: false,
+            command => SqlCommandExecutor.BindPositional(Driver, command, parameters),
+            command => SqlCommandExecutor.ExecuteNonQueryAsync(command, cancellationToken), cancellationToken);
+    }
+
+    internal Task<IReadOnlyList<T>> QueryRawObservedAsync<T>(string sql, IReadOnlyList<object?> parameters, Func<DbDataReader, T> map, CancellationToken cancellationToken = default)
+    {
+        MarkWrite();
+        return RunCommandAsync(sql, parameters.Count, useReadReplica: false,
+            command => SqlCommandExecutor.BindPositional(Driver, command, parameters),
+            command => SqlCommandExecutor.ExecuteReaderAsync(command, reader => SqlCommandExecutor.ReadRowsAsync(reader, map, cancellationToken), cancellationToken), cancellationToken);
+    }
+
     private Task<T> RunFileReadAsync<T>(string name, IReadOnlyList<(string Name, object? Value)>? parameters, Func<DbDataReader, Task<T>> read, CancellationToken cancellationToken) =>
         RunFileAsync(name, parameters, useReadReplica: !forceWrite, command => SqlCommandExecutor.ExecuteReaderAsync(command, read, cancellationToken), cancellationToken);
 

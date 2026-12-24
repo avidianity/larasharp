@@ -77,7 +77,7 @@ public sealed class InstallerTests : IDisposable
         Assert.True(File.Exists(Path.Combine(appDir, "database", "migrations", "pgsql", "20260101000000_history.sql")));
         Assert.True(File.Exists(Path.Combine(appDir, "database", "migrations", "pgsql", "20260101000001_jobs.sql")));
         Assert.True(File.Exists(Path.Combine(appDir, "database", "seeders", "DatabaseSeeder.cs")));
-        Assert.False(File.Exists(Path.Combine(appDir, "database", "queries", "lock.sql")));
+        Assert.False(File.Exists(Path.Combine(appDir, "database", "queries", "pgsql", "lock.sql")));
         Assert.True(File.Exists(Path.Combine(appDir, "config", "AppConfig.cs")));
         Assert.True(File.Exists(Path.Combine(appDir, "config", "AuthConfig.cs")));
         Assert.True(File.Exists(Path.Combine(appDir, "config", "CacheConfig.cs")));

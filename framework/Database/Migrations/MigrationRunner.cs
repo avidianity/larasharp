@@ -21,11 +21,11 @@ public sealed class MigrationRunner
         IReadOnlyDictionary<string, ISeeder>? seeders = null)
     {
         ArgumentNullException.ThrowIfNull(connection);
-        SqlFileCatalog.ValidateSegment(connection.Driver.Name, "Expected a database driver name.", nameof(connection));
+        var driver = SqlFileCatalog.NormalizeDriver(connection.Driver.Name, nameof(connection));
         this.connection = connection;
         dialect = connection.Driver.Migrations;
         migrationsRoot = Path.Combine(directory ?? Path.Combine(AppContext.BaseDirectory, "database"), "migrations");
-        migrationsFolder = Path.Combine(migrationsRoot, connection.Driver.Name);
+        migrationsFolder = Path.Combine(migrationsRoot, driver);
         this.seeders = seeders ?? new Dictionary<string, ISeeder>(StringComparer.Ordinal);
     }
 
@@ -98,8 +98,9 @@ public sealed class MigrationRunner
     {
         var resolved = Validate(options);
         EnsureDestructiveAllowed(resolved);
+        var files = LoadFiles();
         if (resolved.Pretend)
-            return MigrationFormatter.FormatPretendMigrate(LoadFiles());
+            return MigrationFormatter.FormatPretendMigrate(files);
         await dialect.EnsureDatabaseAsync(connection, cancellationToken).ConfigureAwait(false);
         await WipeAsync(resolved, cancellationToken).ConfigureAwait(false);
         var migrated = await MigrateAsync(resolved, cancellationToken).ConfigureAwait(false);

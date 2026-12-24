@@ -8,18 +8,31 @@ public static class SqlFileCatalog
 {
     private static readonly ConcurrentDictionary<(Assembly Assembly, string Resource), string> Embedded = new();
     private static readonly ConcurrentDictionary<string, CachedFile> Disk = new(StringComparer.Ordinal);
+    private static readonly ConcurrentDictionary<string, string[]> RootSqlFiles = new(StringComparer.Ordinal);
 
     public static string Read(string queriesDirectory, string driver, string name, Assembly? fallbackAssembly = null, string? resourcePrefix = null)
     {
-        ValidateSegment(driver, "Expected a database driver name.", nameof(driver));
+        ArgumentException.ThrowIfNullOrWhiteSpace(driver);
+        var normalizedDriver = NormalizeDriver(driver, nameof(driver));
         ValidateSegment(name, "Expected a query name.", nameof(name));
-        var file = Path.Combine(queriesDirectory, driver, name + ".sql");
+        EnsureNoRootQueries(queriesDirectory, normalizedDriver);
+        var file = Path.Combine(queriesDirectory, normalizedDriver, name + ".sql");
         if (File.Exists(file))
             return ReadDisk(file);
         var assembly = fallbackAssembly ?? typeof(SqlFileCatalog).Assembly;
         var prefix = resourcePrefix ?? "Larasharp.Framework.Database.Queries.";
-        var resource = $"{prefix}{driver}.{name}.sql";
+        var resource = $"{prefix}{normalizedDriver}.{name}.sql";
         return ReadEmbedded(assembly, resource, name, file);
+    }
+
+    internal static string NormalizeDriver(string driver, string paramName)
+    {
+        ValidateSegment(driver, "Expected a database driver name.", paramName);
+        return string.Create(driver.Length, driver, static (span, text) =>
+        {
+            for (var i = 0; i < span.Length; i++)
+                span[i] = char.ToLowerInvariant(text[i]);
+        });
     }
 
     internal static void ValidateSegment(string value, string message, string paramName)
@@ -30,6 +43,25 @@ public static class SqlFileCatalog
         {
             throw new ArgumentException(message, paramName);
         }
+    }
+
+    private static void EnsureNoRootQueries(string queriesDirectory, string driver)
+    {
+        var fullRoot = Path.GetFullPath(queriesDirectory);
+        var misplaced = RootSqlFiles.GetOrAdd(fullRoot, static dir =>
+            Directory.Exists(dir)
+                ? Directory.EnumerateFiles(dir, "*", SearchOption.TopDirectoryOnly)
+                    .Where(static path => path.EndsWith(".sql", StringComparison.OrdinalIgnoreCase))
+                    .Select(Path.GetFileName)
+                    .OfType<string>()
+                    .Order(StringComparer.Ordinal)
+                    .ToArray()
+                : []);
+        if (misplaced.Length == 0)
+            return;
+        var target = Path.Combine(queriesDirectory, driver);
+        throw new InvalidOperationException(
+            $"SQL query files must not be placed directly in '{queriesDirectory}': {string.Join(", ", misplaced)}. Move them to '{target}'.");
     }
 
     private static string ReadDisk(string file)

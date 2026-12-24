@@ -172,8 +172,8 @@ public static class MigrationCommand
     {
         if (args.Length is < 2 or > 3 || (args.Length == 3 && args[2] != "--down"))
             throw MigrationFailure.MarkSafe(new ArgumentException("Unknown migration command.", nameof(args)));
-        SqlFileCatalog.ValidateSegment(driver, "Expected a database driver name.", nameof(driver));
-        return MigrationFile.Create(Path.Combine(directory ?? "database", "migrations", driver), args[1], includeDown: args.Length == 3);
+        var normalized = SqlFileCatalog.NormalizeDriver(driver, nameof(driver));
+        return MigrationFile.Create(Path.Combine(directory ?? "database", "migrations", normalized), args[1], includeDown: args.Length == 3);
     }
 
     private static MigrationOptions ParseOptions(string[] args, MigrationOptions? baseOptions)

@@ -67,7 +67,7 @@ Start with `app/Program.cs` for commands and `bootstrap/Application.cs` for HTTP
 - `config` loads typed settings from `.env`.
 - `framework` contains the modular NuGet library packages.
 - `installer` contains the `Larasharp.Installer` global CLI tool.
-- `database` contains PostgreSQL migrations and parameterized queries.
+- `database` contains driver-scoped migrations (`database/migrations/<driver>`) and parameterized queries (`database/queries/<driver>`).
 - `lang/en` contains messages for HTTP responses, validation and commands.
 - `storage` holds runtime files and logs.
 - `tests` separates architecture, feature, integration and unit tests from shared test helpers.

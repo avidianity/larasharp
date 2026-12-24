@@ -1,5 +1,4 @@
 using Larasharp.Framework.Database.Contracts;
-using System.Data.Common;
 
 namespace Larasharp.Framework.Database.Migrations;
 
@@ -79,9 +78,9 @@ public sealed class SqliteMigrationDialect : IDatabaseMigrationDialect
     public Task<IReadOnlyList<AppliedMigration>> ReadAppliedAsync(IDatabaseConnection connection, int limit, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connection);
-        return QueryEmbeddedAsync(
+        return SqlCommandExecutor.QueryObservedAsync(
             connection,
-            "applied",
+            SqliteMigrationSql.Read("applied"),
             [limit],
             static reader => new AppliedMigration(reader.GetString(0), reader.GetString(1), reader.GetInt32(2)),
             cancellationToken);
@@ -91,9 +90,9 @@ public sealed class SqliteMigrationDialect : IDatabaseMigrationDialect
     {
         ArgumentNullException.ThrowIfNull(connection);
         ArgumentNullException.ThrowIfNull(migration);
-        await ExecuteEmbeddedAsync(
+        await SqlCommandExecutor.ExecuteObservedAsync(
             connection,
-            "record",
+            SqliteMigrationSql.Read("record"),
             [migration.Name, migration.Checksum, migration.Batch],
             cancellationToken).ConfigureAwait(false);
     }
@@ -153,7 +152,7 @@ public sealed class SqliteMigrationDialect : IDatabaseMigrationDialect
     {
         ArgumentNullException.ThrowIfNull(connection);
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        return ExecuteEmbeddedAsync(connection, "remove", [name], cancellationToken);
+        return SqlCommandExecutor.ExecuteObservedAsync(connection, SqliteMigrationSql.Read("remove"), [name], cancellationToken);
     }
 
     public void ValidateMigrationSql(string name, string sql, bool noTransaction)
@@ -183,9 +182,9 @@ public sealed class SqliteMigrationDialect : IDatabaseMigrationDialect
 
     private static async Task DropAllAsync(IDatabaseConnection connection, string masterType, string dropKeyword, CancellationToken cancellationToken)
     {
-        var names = await QueryEmbeddedAsync(
+        var names = await SqlCommandExecutor.QueryObservedAsync(
             connection,
-            "list_objects",
+            SqliteMigrationSql.Read("list_objects"),
             [masterType],
             static reader => reader.GetString(0),
             cancellationToken).ConfigureAwait(false);
@@ -195,42 +194,4 @@ public sealed class SqliteMigrationDialect : IDatabaseMigrationDialect
             await connection.ExecuteAsync(SqlQuery.Raw($"DROP {dropKeyword} IF EXISTS {quoted};"), cancellationToken).ConfigureAwait(false);
         }
     }
-
-    private static Task<int> ExecuteEmbeddedAsync(
-        IDatabaseConnection connection,
-        string name,
-        object?[] parameters,
-        CancellationToken cancellationToken) =>
-        connection.WithRawConnectionAsync(async (dbConnection, transaction, ct) =>
-        {
-            var command = SqlCommandExecutor.CreateCommand(
-                dbConnection,
-                transaction,
-                SqliteMigrationSql.Read(name),
-                cmd => SqlCommandExecutor.BindPositional(connection.Driver, cmd, parameters));
-            await using (command.ConfigureAwait(false))
-                return await SqlCommandExecutor.ExecuteNonQueryAsync(command, ct).ConfigureAwait(false);
-        }, useReadReplica: false, cancellationToken);
-
-    private static Task<IReadOnlyList<T>> QueryEmbeddedAsync<T>(
-        IDatabaseConnection connection,
-        string name,
-        object?[] parameters,
-        Func<DbDataReader, T> map,
-        CancellationToken cancellationToken) =>
-        connection.WithRawConnectionAsync(async (dbConnection, transaction, ct) =>
-        {
-            var command = SqlCommandExecutor.CreateCommand(
-                dbConnection,
-                transaction,
-                SqliteMigrationSql.Read(name),
-                cmd => SqlCommandExecutor.BindPositional(connection.Driver, cmd, parameters));
-            await using (command.ConfigureAwait(false))
-            {
-                return await SqlCommandExecutor.ExecuteReaderAsync(
-                    command,
-                    reader => SqlCommandExecutor.ReadRowsAsync(reader, map, ct),
-                    ct).ConfigureAwait(false);
-            }
-        }, useReadReplica: false, cancellationToken);
 }

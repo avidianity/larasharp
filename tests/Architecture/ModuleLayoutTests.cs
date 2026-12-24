@@ -95,15 +95,17 @@ public sealed class ModuleLayoutTests
         var root = ProjectRoot.Find(AppContext.BaseDirectory);
         var found = 0;
 
-        foreach (var area in new[] { "framework", "database" })
+        foreach (var area in new[] { "framework", "database", "app" })
         {
             var areaPath = Path.Combine(root, area);
             Assert.True(Directory.Exists(areaPath), $"Expected directory '{area}' to exist.");
-            var files = Directory.EnumerateFiles(areaPath, "*.sql", SearchOption.AllDirectories)
-                .Where(path => !IsBuildOutput(Path.GetRelativePath(root, path)))
+            var files = Directory.EnumerateFiles(areaPath, "*", SearchOption.AllDirectories)
+                .Where(path => path.EndsWith(".sql", StringComparison.OrdinalIgnoreCase)
+                    && !IsBuildOutput(Path.GetRelativePath(root, path)))
                 .OrderBy(path => path, StringComparer.Ordinal)
                 .ToArray();
-            Assert.NotEmpty(files);
+            if (area is "framework" or "database")
+                Assert.NotEmpty(files);
             found += files.Length;
             foreach (var file in files)
             {

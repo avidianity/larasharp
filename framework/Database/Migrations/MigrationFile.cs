@@ -42,8 +42,9 @@ public sealed record MigrationFile(
     {
         if (Directory.Exists(migrationsRoot))
         {
-            var misplaced = Directory.GetFiles(migrationsRoot, "*.sql")
+            var misplaced = FindSqlFiles(migrationsRoot, SearchOption.TopDirectoryOnly)
                 .Select(Path.GetFileName)
+                .OfType<string>()
                 .Order(StringComparer.Ordinal)
                 .ToArray();
             if (misplaced.Length > 0)
@@ -53,10 +54,28 @@ public sealed record MigrationFile(
                     $"Migration files must not be placed directly in '{migrationsRoot}': {files}. Move them to '{migrationsFolder}'."));
             }
         }
-        return Directory.Exists(migrationsFolder)
-            ? Directory.GetFiles(migrationsFolder, "*.sql").Order(StringComparer.Ordinal).Select(Load).ToArray()
-            : [];
+        if (!Directory.Exists(migrationsFolder))
+            return [];
+        var nested = Directory.EnumerateDirectories(migrationsFolder)
+            .SelectMany(sub => FindSqlFiles(sub, SearchOption.AllDirectories))
+            .Select(file => Path.GetRelativePath(migrationsFolder, file))
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+        if (nested.Length > 0)
+        {
+            var files = string.Join(", ", nested);
+            throw MigrationFailure.MarkSafe(new InvalidOperationException(
+                $"Migration files must not be placed in nested folders under '{migrationsFolder}': {files}. Move them directly into '{migrationsFolder}'."));
+        }
+        return FindSqlFiles(migrationsFolder, SearchOption.TopDirectoryOnly)
+            .Order(StringComparer.Ordinal)
+            .Select(Load)
+            .ToArray();
     }
+
+    private static IEnumerable<string> FindSqlFiles(string directory, SearchOption option) =>
+        Directory.EnumerateFiles(directory, "*", option)
+            .Where(static path => path.EndsWith(".sql", StringComparison.OrdinalIgnoreCase));
 
     internal static string Create(string folder, string name, bool includeDown)
     {

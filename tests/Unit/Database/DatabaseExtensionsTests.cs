@@ -204,6 +204,7 @@ public sealed partial class DatabaseExtensionsTests
             Assert.Equal("", await runner.StatusAsync(Token));
             Assert.Equal("Nothing to migrate.", await runner.MigrateAsync(new MigrationOptions(Pretend: true), Token));
 
+            Directory.CreateDirectory(Path.Combine(temp.FullName, "database", "migrations", "pgsql"));
             var line = CommandRegistry.Create(temp.FullName);
             RuntimeCommands.Register(line, Application.Configure(), temp.FullName);
             using var output = new StringWriter();

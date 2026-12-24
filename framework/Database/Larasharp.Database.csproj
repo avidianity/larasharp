@@ -18,5 +18,6 @@
     <InternalsVisibleTo Include="Larasharp.Database.Sqlite" />
     <InternalsVisibleTo Include="Larasharp.Framework" />
     <EmbeddedResource Include="Queries/pgsql/*.sql" LogicalName="Larasharp.Framework.Database.Queries.pgsql.%(Filename).sql" />
+    <EmbeddedResource Include="Queries/sqlite/*.sql" LogicalName="Larasharp.Framework.Database.Queries.sqlite.%(Filename).sql" />
   </ItemGroup>
 </Project>

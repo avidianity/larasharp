@@ -77,6 +77,35 @@ internal static class SqlCommandExecutor
         }
     }
 
+    internal static Task<int> ExecuteObservedAsync(
+        IDatabaseConnection connection,
+        string sql,
+        object?[] parameters,
+        CancellationToken cancellationToken) =>
+        connection is DatabaseConnection concrete
+            ? concrete.ExecuteRawObservedAsync(sql, parameters, cancellationToken)
+            : connection.WithRawConnectionAsync(async (dbConnection, transaction, ct) =>
+            {
+                var command = CreateCommand(dbConnection, transaction, sql, cmd => BindPositional(connection.Driver, cmd, parameters));
+                await using (command.ConfigureAwait(false))
+                    return await ExecuteNonQueryAsync(command, ct).ConfigureAwait(false);
+            }, useReadReplica: false, cancellationToken);
+
+    internal static Task<IReadOnlyList<T>> QueryObservedAsync<T>(
+        IDatabaseConnection connection,
+        string sql,
+        object?[] parameters,
+        Func<DbDataReader, T> map,
+        CancellationToken cancellationToken) =>
+        connection is DatabaseConnection concrete
+            ? concrete.QueryRawObservedAsync(sql, parameters, map, cancellationToken)
+            : connection.WithRawConnectionAsync(async (dbConnection, transaction, ct) =>
+            {
+                var command = CreateCommand(dbConnection, transaction, sql, cmd => BindPositional(connection.Driver, cmd, parameters));
+                await using (command.ConfigureAwait(false))
+                    return await ExecuteReaderAsync(command, reader => ReadRowsAsync(reader, map, ct), ct).ConfigureAwait(false);
+            }, useReadReplica: false, cancellationToken);
+
     internal static Task<int> ExecuteNonQueryAsync(DbCommand command, CancellationToken cancellationToken) =>
         DatabaseTelemetry.RunAsync("nonquery", command.Parameters.Count, () => command.ExecuteNonQueryAsync(cancellationToken));
 
