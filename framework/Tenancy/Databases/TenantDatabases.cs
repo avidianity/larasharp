@@ -10,7 +10,7 @@ namespace Larasharp.Framework.Tenancy.Databases;
 /// <summary>Creates, migrates, and seeds the databases of tenants. Every step can run again after a stop.</summary>
 internal sealed class TenantDatabases(
     TenantConnections connections,
-    TenantDatabasePool pool,
+    TenancyManager tenancy,
     TenantSeeders seeders,
     ApplicationOptions application,
     IHostEnvironment environment,
@@ -23,33 +23,33 @@ internal sealed class TenantDatabases(
     {
         if (!connections.IsSqlite)
             await CreatePostgresAsync(tenant, cancellationToken).ConfigureAwait(false);
-        using var lease = pool.Lease(tenant);
-        var connection = lease.Connection;
-        await connection.Driver.Migrations.EnsureDatabaseAsync(connection, cancellationToken).ConfigureAwait(false);
-        await connection.TransactionAsync(_ => ClaimAsync(connection, tenant, cancellationToken), cancellationToken: cancellationToken).ConfigureAwait(false);
+        await tenancy.RunAsync(tenant, async services =>
+        {
+            var connection = ConnectionOf(services);
+            await connection.Driver.Migrations.EnsureDatabaseAsync(connection, cancellationToken).ConfigureAwait(false);
+            await connection.TransactionAsync(_ => ClaimAsync(connection, tenant, cancellationToken), cancellationToken: cancellationToken).ConfigureAwait(false);
+        }).ConfigureAwait(false);
     }
 
-    /// <summary>Runs a migration or seed command with the options and guards of <see cref="MigrationCommand"/>.</summary>
-    internal async Task<string> RunAsync(Tenant tenant, string[] arguments, CancellationToken cancellationToken)
-    {
-        using var lease = pool.Lease(tenant);
-        return await RunAsync(lease.Connection, arguments, cancellationToken).ConfigureAwait(false);
-    }
+    /// <summary>Runs a migration or seed command inside the tenant, with the options and guards of <see cref="MigrationCommand"/>.</summary>
+    internal Task<string> RunAsync(Tenant tenant, string[] arguments, CancellationToken cancellationToken) =>
+        tenancy.RunAsync(tenant, services => RunAsync(ConnectionOf(services), arguments, cancellationToken));
 
     /// <summary>Seeds a new database once. The rows and the note that they exist commit together.</summary>
-    internal async Task SeedOnceAsync(Tenant tenant, CancellationToken cancellationToken)
+    internal Task SeedOnceAsync(Tenant tenant, CancellationToken cancellationToken) => tenancy.RunAsync(tenant, services =>
     {
-        using var lease = pool.Lease(tenant);
-        var connection = lease.Connection;
+        var connection = ConnectionOf(services);
         var sql = TenantSql.On(connection);
-        await connection.TransactionAsync(async _ =>
+        return connection.TransactionAsync(async _ =>
         {
             if (await ReadOwnerAsync(sql, cancellationToken).ConfigureAwait(false) is { Seeded: true })
                 return;
             await RunAsync(connection, [SeedCommand, "--force"], cancellationToken).ConfigureAwait(false);
             await sql.ExecuteAsync("mark_seeded", cancellationToken, ("tenant_id", tenant.Id), ("now", time.GetUtcNow())).ConfigureAwait(false);
-        }, cancellationToken: cancellationToken).ConfigureAwait(false);
-    }
+        }, cancellationToken: cancellationToken);
+    });
+
+    private static DatabaseConnection ConnectionOf(IServiceProvider services) => services.GetRequiredService<TenantDatabaseConnection>().Owned;
 
     private static async Task ClaimAsync(DatabaseConnection connection, Tenant tenant, CancellationToken cancellationToken)
     {

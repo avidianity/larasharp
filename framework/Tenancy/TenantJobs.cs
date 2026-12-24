@@ -42,9 +42,11 @@ internal sealed partial class TenantJobs(TenancyManager tenancy, TenantLookup lo
     private static (Tenant? Tenant, JobAdmission Admission) Unknown(string scope) =>
         (null, JobAdmission.Refused(new TenantUnavailableException($"The job belongs to tenant '{scope}', which does not exist."), isInScope: false));
 
-    private static JobAdmission Admit(Tenant tenant) => tenant.Status switch
+    /// <summary>A tenant that is not ready yet runs only the jobs that its own seeder runs at once.</summary>
+    private JobAdmission Admit(Tenant tenant) => tenant.Status switch
     {
         TenantStatus.Active => JobAdmission.Granted,
+        TenantStatus.Provisioning when tenancy.Current?.Id == tenant.Id => JobAdmission.Granted,
         TenantStatus.Closed => JobAdmission.Refused(Unavailable(tenant), isInScope: true),
         _ => JobAdmission.Postponed(Unavailable(tenant), PostponeDelay, isInScope: true),
     };

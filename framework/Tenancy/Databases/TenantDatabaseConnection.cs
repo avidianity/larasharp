@@ -35,6 +35,16 @@ internal sealed class TenantDatabaseConnection : IDatabaseConnection, IDisposabl
     public DbDataSource WriteSource => Inner.WriteSource;
     public DbDataSource ReadSource => Inner.ReadSource;
 
+    /// <summary>Gets the connection itself, for migrations and seeders.</summary>
+    internal DatabaseConnection Owned
+    {
+        get
+        {
+            EnsureCurrent();
+            return handle.Connection;
+        }
+    }
+
     private IDatabaseConnection Inner
     {
         get

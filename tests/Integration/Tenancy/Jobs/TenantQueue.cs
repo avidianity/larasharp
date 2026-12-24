@@ -25,7 +25,7 @@ internal sealed class TenantQueue : IServiceProviderModule
 
     internal QueueManager Queue => Services.GetRequiredService<QueueManager>();
 
-    internal static Task RunAsync(string database, string connection, Func<TenantQueue, Task> test) =>
+    internal static Task RunAsync(string database, string connection, Func<TenantQueue, Task> test, params IServiceProviderModule[] modules) =>
         TenancyDrivers.RunAsync(
             database,
             async workspace =>
@@ -40,7 +40,8 @@ internal sealed class TenantQueue : IServiceProviderModule
                     },
                     queue).ConfigureAwait(false);
             },
-            EnvironmentOf(connection));
+            EnvironmentOf(connection),
+            modules);
 
     internal static string EnvironmentOf(string connection) =>
         $"QUEUE_CONNECTION={connection}\nAPP_NAME=t{Guid.NewGuid():N}\nMAIL_MAILER=log"
