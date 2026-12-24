@@ -27,7 +27,7 @@ internal static class SqliteDmlTranslator
                 : "DEFAULT VALUES");
 
             if (insert.OnConflictClause is not null)
-                parts.Add(SqliteReturningAndConflictHelper.TranslateOnConflict(insert.OnConflictClause, tableModel, context));
+                parts.Add(SqliteReturningAndConflictHelper.TranslateOnConflict(insert.OnConflictClause, tableModel, insert.Relation.Relname, insert.WithClause, context));
 
             SqliteReturningAndConflictHelper.AppendReturning(insert.ReturningClause, insert.Relation.Relname, insert.Relation.Alias?.Aliasname, hasFromClause: false, parts, context);
         });
@@ -38,6 +38,9 @@ internal static class SqliteDmlTranslator
         SqliteFieldGuard.Verify(update, context);
         return RunInDmlScope(update.Relation, update.WithClause, addExcluded: false, context, (tableModel, parts) =>
         {
+            if (SqliteUpdateSubqueryHelper.TryTranslateSnapshotUpdate(update, tableModel, parts, context))
+                return;
+
             parts.Add($"UPDATE {SqliteIdentifierHelper.TranslateRangeVar(update.Relation, context)}");
             var fromSql = update.FromClause.Count > 0
                 ? string.Join(", ", update.FromClause.Select(f => SqliteFromTranslator.TranslateFromItem(f, context)))
@@ -45,8 +48,7 @@ internal static class SqliteDmlTranslator
             parts.Add($"SET {string.Join(", ", update.TargetList.Select(t => TranslateAssignment(t, tableModel, context)))}");
             if (fromSql is not null)
                 parts.Add($"FROM {fromSql}");
-            if (update.WhereClause is not null)
-                parts.Add($"WHERE {SqliteExpressionTranslator.Translate(update.WhereClause, context).Sql}");
+            AppendWhereClause(update.WhereClause, "UPDATE WHERE clause", parts, context);
             SqliteReturningAndConflictHelper.AppendReturning(update.ReturningClause, update.Relation.Relname, update.Relation.Alias?.Aliasname, hasFromClause: update.FromClause.Count > 0, parts, context);
         });
     }
@@ -61,10 +63,18 @@ internal static class SqliteDmlTranslator
         return RunInDmlScope(delete.Relation, delete.WithClause, addExcluded: false, context, (_, parts) =>
         {
             parts.Add($"DELETE FROM {SqliteIdentifierHelper.TranslateRangeVar(delete.Relation, context)}");
-            if (delete.WhereClause is not null)
-                parts.Add($"WHERE {SqliteExpressionTranslator.Translate(delete.WhereClause, context).Sql}");
+            AppendWhereClause(delete.WhereClause, "DELETE WHERE clause", parts, context);
             SqliteReturningAndConflictHelper.AppendReturning(delete.ReturningClause, delete.Relation.Relname, delete.Relation.Alias?.Aliasname, hasFromClause: false, parts, context);
         });
+    }
+
+    private static void AppendWhereClause(Node? whereClause, string construct, List<string> parts, SqliteTranslationContext context)
+    {
+        if (whereClause is null)
+            return;
+        var where = SqliteExpressionTranslator.Translate(whereClause, context);
+        SqliteTypeRules.EnsureBooleanCondition(where, construct, context);
+        parts.Add($"WHERE {where.Sql}");
     }
 
     internal static string TranslateAssignment(
@@ -79,7 +89,7 @@ internal static class SqliteDmlTranslator
             "Assign whole column values.");
         var col = tableModel?.Columns.FirstOrDefault(c => string.Equals(c.Name, target.Name, StringComparison.OrdinalIgnoreCase));
         var value = SqliteExpressionTranslator.Translate(target.Val, context);
-        return $"{SqliteIdentifierHelper.QuoteIdentifier(target.Name)} = {CoerceAssignedValue(value, col?.ValueType ?? SqlValueType.Unknown, $"assignment to '{target.Name}'", context)}";
+        return $"{SqliteIdentifierHelper.QuoteIdentifier(target.Name)} = {CoerceAssignedValue(value, col, $"assignment to '{target.Name}'", context)}";
     }
 
     private static string RunInDmlScope(
@@ -175,7 +185,7 @@ internal static class SqliteDmlTranslator
             : null;
 
         if (IsPlainValues(select))
-            return TranslateInsertValues(select, expectedTypes, context);
+            return TranslateInsertValues(select, targetColumns, context);
 
         var (sql, _) = SqliteSelectTranslator.TranslateWithOutputTypes(select, context, expectedTypes, ConversionContext.Assignment);
         if (hasOnConflict && select.Op != SetOperation.SetopNone)
@@ -193,7 +203,7 @@ internal static class SqliteDmlTranslator
 
     private static string TranslateInsertValues(
         SelectStmt select,
-        SqlValueType[]? targetTypes,
+        List<SqliteColumnModel?> targetColumns,
         SqliteTranslationContext context)
     {
         SqliteFieldGuard.Verify(select, context);
@@ -205,27 +215,28 @@ internal static class SqliteDmlTranslator
             for (var i = 0; i < items.Count; i++)
             {
                 var expr = SqliteExpressionTranslator.Translate(items[i], context);
-                var targetType = targetTypes is not null && i < targetTypes.Length ? targetTypes[i] : SqlValueType.Unknown;
-                rendered.Add(CoerceAssignedValue(expr, targetType, "INSERT VALUES", context));
+                var col = i < targetColumns.Count ? targetColumns[i] : null;
+                rendered.Add(CoerceAssignedValue(expr, col, "INSERT VALUES", context));
             }
             rows.Add($"({string.Join(", ", rendered)})");
         }
         return "VALUES " + string.Join(", ", rows);
     }
 
-    private static string CoerceAssignedValue(
+    internal static string CoerceAssignedValue(
         TranslatedExpr expr,
-        SqlValueType targetType,
+        SqliteColumnModel? column,
         string construct,
         SqliteTranslationContext context)
     {
+        var targetType = column?.ValueType ?? SqlValueType.Unknown;
         if (targetType == SqlValueType.Unknown)
         {
             if (expr.Type == SqlValueType.DecimalLiteral)
                 SqliteTypeRules.EnsureApproximateNumeric("decimal literal value", context);
             return expr.Sql;
         }
-        return SqliteConversionTable.Convert(expr, targetType, ConversionContext.Assignment, construct, context).Sql;
+        return SqliteConversionTable.Convert(expr, targetType, ConversionContext.Assignment, construct, context, column?.MaxLength).Sql;
     }
 
     private static string TranslateColumnTarget(Node node, SqliteTranslationContext context)

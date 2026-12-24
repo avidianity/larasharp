@@ -8,6 +8,8 @@ internal static class SqliteReturningAndConflictHelper
     internal static string TranslateOnConflict(
         OnConflictClause conflict,
         SqliteTableModel? tableModel,
+        string targetTable,
+        WithClause? withClause,
         SqliteTranslationContext context)
     {
         SqliteFieldGuard.Verify(conflict, context);
@@ -15,7 +17,7 @@ internal static class SqliteReturningAndConflictHelper
         return conflict.Action switch
         {
             OnConflictAction.OnconflictNothing => $"ON CONFLICT{target} DO NOTHING",
-            OnConflictAction.OnconflictUpdate => TranslateOnConflictUpdate(target, conflict, tableModel, context),
+            OnConflictAction.OnconflictUpdate => TranslateOnConflictUpdate(target, conflict, tableModel, targetTable, withClause, context),
             _ => RejectConflict(context),
         };
     }
@@ -55,7 +57,11 @@ internal static class SqliteReturningAndConflictHelper
             ? $" ({string.Join(", ", infer.IndexElems.Select(e => TranslateIndexElem(e, context)))})"
             : string.Empty;
         if (infer.WhereClause is not null)
-            target += $" WHERE {SqliteExpressionTranslator.Translate(infer.WhereClause, context).Sql}";
+        {
+            var where = SqliteExpressionTranslator.Translate(infer.WhereClause, context);
+            SqliteTypeRules.EnsureBooleanCondition(where, "ON CONFLICT WHERE clause", context);
+            target += $" WHERE {where.Sql}";
+        }
         return target;
     }
 
@@ -63,13 +69,24 @@ internal static class SqliteReturningAndConflictHelper
         string target,
         OnConflictClause conflict,
         SqliteTableModel? tableModel,
+        string targetTable,
+        WithClause? withClause,
         SqliteTranslationContext context)
     {
+        if (SqliteUpdateSubqueryHelper.HasSelfReferencingSubquery(conflict.TargetList, targetTable, withClause))
+        {
+            context.Fail("ON CONFLICT DO UPDATE with self-referencing subquery",
+                "SQLite cannot preserve PostgreSQL snapshot semantics when ON CONFLICT DO UPDATE SET contains a subquery reading the target table.",
+                "Compute the value in a separate statement or write a handwritten SQLite query.");
+            return string.Empty;
+        }
         var assignments = conflict.TargetList.Select(t => SqliteDmlTranslator.TranslateAssignment(t, tableModel, context));
         var sql = $"ON CONFLICT{target} DO UPDATE SET {string.Join(", ", assignments)}";
-        return conflict.WhereClause is not null
-            ? $"{sql} WHERE {SqliteExpressionTranslator.Translate(conflict.WhereClause, context).Sql}"
-            : sql;
+        if (conflict.WhereClause is null)
+            return sql;
+        var where = SqliteExpressionTranslator.Translate(conflict.WhereClause, context);
+        SqliteTypeRules.EnsureBooleanCondition(where, "ON CONFLICT DO UPDATE WHERE clause", context);
+        return $"{sql} WHERE {where.Sql}";
     }
 
     private static string TranslateIndexElem(Node node, SqliteTranslationContext context)
