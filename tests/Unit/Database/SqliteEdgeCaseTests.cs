@@ -14,31 +14,6 @@ public sealed class SqliteEdgeCaseTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    [Theory]
-    [InlineData("PRAGMA foreign_keys", false)]
-    [InlineData("PRAGMA foreign_keys -- = OFF", false)]
-    [InlineData("PRAGMA foreign_keys /* = OFF", false)]
-    [InlineData("PRAGMA main.", false)]
-    [InlineData("PRAGMA", false)]
-    [InlineData("SELECT 1; -- PRAGMA foreign_keys = OFF", false)]
-    [InlineData("SELECT 1 -", false)]
-    [InlineData("SELECT 'it''s PRAGMA foreign_keys = OFF'", false)]
-    [InlineData("PRAGMA \"foreign\"\"keys\" = OFF", false)]
-    [InlineData("PRAGMA /* why */ main . foreign_keys -- off\n = OFF", true)]
-    [InlineData("SELECT a$b FROM t; pragma FOREIGN_KEYS(0)", true)]
-    public void PragmaGuardFindsOnlyRealForeignKeyAssignments(string sql, bool expected) =>
-        Assert.Equal(expected, SqlitePragmaGuard.SetsForeignKeys(sql));
-
-    [Theory]
-    [InlineData("SELECT 1; -- COMMIT", null)]
-    [InlineData("SELECT 1; /* COMMIT", null)]
-    [InlineData("SELECT 'a''; COMMIT'", null)]
-    [InlineData("/* note */ commit", "COMMIT")]
-    [InlineData("SELECT 1;\n-- done\nROLLBACK;", "ROLLBACK")]
-    [InlineData("CREATE TEMPORARY TRIGGER t AFTER INSERT ON a BEGIN SELECT 1; END; SAVEPOINT s;", "SAVEPOINT")]
-    public void TransactionGuardIgnoresCommentsAndStrings(string sql, string? expected) =>
-        Assert.Equal(expected, SqlitePragmaGuard.FindTopLevelTransactionStatement(sql));
-
     [Fact]
     public async Task DisabledForeignKeysStayDisabledAfterAConnectionReset()
     {

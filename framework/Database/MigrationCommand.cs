@@ -150,6 +150,12 @@ public static class MigrationCommand
             return Task.FromResult(RunMakeMigration(args, directory, resolveDriver()));
         var handler = ResolveHandler(args);
         var parsed = ParseOptions(args, options);
+        if (parsed.Seed && args[0] is not ("migrate:fresh" or "migrate:refresh"))
+        {
+            throw MigrationFailure.MarkSafe(new ArgumentException(
+                $"Option '--seed' is not supported by '{args[0]}'. Use 'migrate:fresh --seed', 'migrate:refresh --seed', or 'db:seed'.",
+                nameof(args)));
+        }
         EnsureEnvironmentAllowed(args[0], environment, parsed);
         var resolvedDirectory = directory ?? Path.Combine(AppContext.BaseDirectory, "database");
         return invoke(handler, parsed, resolvedDirectory);

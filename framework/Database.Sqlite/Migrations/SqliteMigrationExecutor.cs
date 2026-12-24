@@ -41,7 +41,6 @@ internal static class SqliteMigrationExecutor
         CancellationToken cancellationToken)
     {
         var sql = batch.HasValue ? file.UpSql : file.DownSql!;
-        connection.Driver.Migrations.ValidateMigrationSql(file.Name, sql, noTransaction: false);
         var dbConnection = await connection.WriteSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using (dbConnection.ConfigureAwait(false))
         {
@@ -52,7 +51,10 @@ internal static class SqliteMigrationExecutor
                 await using (transaction.ConfigureAwait(false))
                 {
                     var beforeViolations = await ReadForeignKeyViolationsAsync(dbConnection, transaction, cancellationToken).ConfigureAwait(false);
-                    await ExecuteRawAsync(dbConnection, transaction, file.Name, sql, cancellationToken).ConfigureAwait(false);
+                    await SqliteMigrationAuthorizer.RunAsync(
+                        dbConnection,
+                        file.Name,
+                        () => ExecuteRawAsync(dbConnection, transaction, file.Name, sql, cancellationToken)).ConfigureAwait(false);
                     if (!SqliteDataSource.HasOpenTransaction(dbConnection))
                     {
                         throw MigrationFailure.MarkSafe(new InvalidOperationException(

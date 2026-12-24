@@ -154,27 +154,6 @@ public sealed class SqliteFinalFixesTests
     }
 
     [Fact]
-    public void PragmaGuardAllowsTriggerWithUnquotedEndColumnAndRejectsTrailingCommitAndBom()
-    {
-        (string Sql, string? Expected)[] cases =
-        [
-            ("CREATE TRIGGER tr_range BEFORE INSERT ON intervals BEGIN SELECT RAISE(ABORT, 'x') WHERE new.end < new.start; END;", null),
-            ("CREATE TRIGGER tr_log AFTER INSERT ON intervals BEGIN INSERT INTO l(start,end) VALUES (new.start, new.end); END;", null),
-            ("CREATE TRIGGER tr_alias AFTER INSERT ON intervals BEGIN SELECT 1 AS end; END;", null),
-            ("CREATE TRIGGER tr_nested_case AFTER INSERT ON intervals BEGIN SELECT CASE WHEN new.end > 0 THEN CASE WHEN new.start > 0 THEN 1 ELSE 0 END ELSE -1 END; END;", null),
-            ("CREATE TRIGGER tr_trailing_commit BEFORE INSERT ON intervals BEGIN SELECT RAISE(ABORT, 'x') WHERE new.end < new.start; /* c */ -- c\n END; COMMIT;", "COMMIT"),
-            ("CREATE TRIGGER tr_case_then_commit AFTER INSERT ON intervals BEGIN SELECT CASE WHEN 1 THEN CASE WHEN 2 THEN 2 END END; END; COMMIT;", "COMMIT"),
-            ("\uFEFFCOMMIT;", "COMMIT"),
-            ("SELECT 1;\uFEFFROLLBACK;", "ROLLBACK"),
-        ];
-
-        foreach (var (sql, expected) in cases)
-            Assert.Equal(expected, SqlitePragmaGuard.FindTopLevelTransactionStatement(sql));
-
-        Assert.True(SqlitePragmaGuard.SetsForeignKeys("\uFEFFPRAGMA foreign_keys = OFF;"));
-    }
-
-    [Fact]
     public void RedactPathsTreatsDoubledApostropheAsPartOfQuotedPath()
     {
         (string Message, string Expected)[] exactCases =

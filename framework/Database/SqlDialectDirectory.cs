@@ -88,7 +88,7 @@ internal static class SqlDialectDirectory
         }
     }
 
-    internal static bool HasExecutableSql(string sql)
+    internal static bool HasExecutableSql(string sql, bool nestedBlockComments)
     {
         var index = 0;
         while (index < sql.Length)
@@ -98,29 +98,14 @@ internal static class SqlDialectDirectory
                 index++;
                 continue;
             }
-            if (TrySkipComment(sql, ref index))
+            if (TrySkipComment(sql, ref index, nestedBlockComments))
                 continue;
             return true;
         }
         return false;
     }
 
-    internal static void SkipTrivia(string sql, ref int index)
-    {
-        while (index < sql.Length)
-        {
-            if (char.IsWhiteSpace(sql[index]) || sql[index] == '\uFEFF')
-            {
-                index++;
-                continue;
-            }
-            if (TrySkipComment(sql, ref index))
-                continue;
-            return;
-        }
-    }
-
-    internal static bool TrySkipComment(string sql, ref int index)
+    private static bool TrySkipComment(string sql, ref int index, bool nestedBlockComments)
     {
         if (index + 1 >= sql.Length)
             return false;
@@ -132,30 +117,21 @@ internal static class SqlDialectDirectory
         }
         if (sql[index] == '/' && sql[index + 1] == '*')
         {
-            SkipBlockComment(sql, ref index);
+            SkipBlockComment(sql, ref index, nestedBlockComments);
             return true;
         }
         return false;
     }
 
-    internal static void SkipQuoted(string sql, ref int index, char quote)
-    {
-        index++;
-        while (index < sql.Length)
-        {
-            if (sql[index] == quote && index + 1 < sql.Length && sql[index + 1] == quote)
-            {
-                index += 2;
-                continue;
-            }
-            if (sql[index++] == quote)
-                return;
-        }
-    }
-
-    private static void SkipBlockComment(string sql, ref int index)
+    private static void SkipBlockComment(string sql, ref int index, bool nestedBlockComments)
     {
         index += 2;
+        if (!nestedBlockComments)
+        {
+            var end = sql.AsSpan(index).IndexOf("*/");
+            index = end < 0 ? sql.Length : index + end + 2;
+            return;
+        }
         var depth = 1;
         while (index + 1 < sql.Length && depth > 0)
         {

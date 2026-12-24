@@ -4,7 +4,7 @@ using System.Data.Common;
 namespace Larasharp.Framework.Database.Migrations;
 
 /// <summary>Driver-agnostic SQL migration and seeding runner.</summary>
-public sealed class MigrationRunner
+public sealed partial class MigrationRunner
 {
     /// <summary>Key in <see cref="Exception.Data"/> holding the file name of the migration whose SQL failed.</summary>
     public const string FailedMigrationKey = "larasharp.migration";
@@ -85,32 +85,6 @@ public sealed class MigrationRunner
         return RollbackCoreAsync(resolved, resetAll: true, cancellationToken);
     }
 
-    public async Task<string> RefreshAsync(MigrationOptions? options = null, CancellationToken cancellationToken = default)
-    {
-        var resolved = Validate(options);
-        EnsureDestructiveAllowed(resolved);
-        if (resolved.Pretend)
-            return await PretendRefreshAsync(cancellationToken).ConfigureAwait(false);
-        await PreflightDestructiveAsync(resolved, isRefresh: true, cancellationToken).ConfigureAwait(false);
-        var reset = await ResetAsync(resolved, cancellationToken).ConfigureAwait(false);
-        var migrated = await MigrateAsync(resolved, cancellationToken).ConfigureAwait(false);
-        var output = string.IsNullOrEmpty(reset) ? migrated : reset + Environment.NewLine + migrated;
-        return await AppendSeedAsync(output, resolved, cancellationToken).ConfigureAwait(false);
-    }
-
-    public async Task<string> FreshAsync(MigrationOptions? options = null, CancellationToken cancellationToken = default)
-    {
-        var resolved = Validate(options);
-        EnsureDestructiveAllowed(resolved);
-        if (resolved.Pretend)
-            return MigrationFormatter.FormatPretendMigrate(LoadFiles());
-        await PreflightDestructiveAsync(resolved, isRefresh: false, cancellationToken).ConfigureAwait(false);
-        await dialect.EnsureDatabaseAsync(connection, cancellationToken).ConfigureAwait(false);
-        await WipeAsync(resolved, cancellationToken).ConfigureAwait(false);
-        var migrated = await MigrateAsync(resolved, cancellationToken).ConfigureAwait(false);
-        return await AppendSeedAsync(migrated, resolved, cancellationToken).ConfigureAwait(false);
-    }
-
     public Task<string> WipeAsync(CancellationToken cancellationToken = default) =>
         WipeAsync(options: null, cancellationToken);
 
@@ -122,19 +96,20 @@ public sealed class MigrationRunner
     }
 
     public Task<string> SeedAsync(MigrationOptions? options = null, CancellationToken cancellationToken = default) =>
-        RunTransactionalAsync(async ct =>
+        RunTransactionalAsync(ct => RunSeedCoreAsync(Validate(options), ct), cancellationToken);
+
+    private async Task<string> RunSeedCoreAsync(MigrationOptions resolved, CancellationToken cancellationToken)
+    {
+        var (label, seeder) = MigrationFormatter.ResolveSeeder(seeders, resolved);
+        if (seeder is not null)
         {
-            var resolved = Validate(options);
-            var (label, seeder) = MigrationFormatter.ResolveSeeder(seeders, resolved);
-            if (seeder is not null)
-            {
-                await seeder.SeedAsync(connection, ct).ConfigureAwait(false);
-                return label;
-            }
-            MigrationFormatter.ValidateSeed(connection, queriesFolder, seeders, resolved with { Seed = true });
-            await connection.ExecuteFileAsync("seed", cancellationToken: ct).ConfigureAwait(false);
+            await seeder.SeedAsync(connection, cancellationToken).ConfigureAwait(false);
             return label;
-        }, cancellationToken);
+        }
+        var sql = MigrationPreflight.ValidateSeed(connection, dialect, queriesFolder, seeders, resolved with { Seed = true })!;
+        await dialect.ExecuteTransactionalSqlAsync(connection, "seed.sql", sql, cancellationToken).ConfigureAwait(false);
+        return label;
+    }
 
     private async Task<string> MigrateWithSessionLockAsync(MigrationFile[] files, MigrationOptions options, CancellationToken cancellationToken)
     {
@@ -263,13 +238,12 @@ public sealed class MigrationRunner
 
     private async Task ExecuteSqlAsync(string name, string sql, bool noTransaction, CancellationToken cancellationToken)
     {
-        dialect.ValidateMigrationSql(name, sql, noTransaction);
         try
         {
             if (noTransaction)
                 await dialect.ExecuteNoTransactionAsync(connection, name, sql, cancellationToken).ConfigureAwait(false);
             else
-                await connection.ExecuteAsync(SqlQuery.Raw(sql), cancellationToken).ConfigureAwait(false);
+                await dialect.ExecuteTransactionalSqlAsync(connection, name, sql, cancellationToken).ConfigureAwait(false);
         }
         catch (DbException error)
         {
@@ -299,23 +273,8 @@ public sealed class MigrationRunner
         return await dialect.ReadAppliedAsync(connection, limit, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task PreflightDestructiveAsync(MigrationOptions options, bool isRefresh, CancellationToken cancellationToken)
-    {
-        var files = LoadFiles();
-        var applied = isRefresh ? await ReadAppliedAsync(bootstrap: false, files.Length + 1, cancellationToken).ConfigureAwait(false) : null;
-        MigrationFormatter.ValidateDestructive(connection, dialect, migrationsFolder, queriesFolder, seeders, files, applied, options);
-    }
-
     private MigrationFile[] LoadFiles() =>
         MigrationFile.LoadDirectory(migrationsRoot, migrationsFolder);
-
-    private async Task<string> AppendSeedAsync(string output, MigrationOptions options, CancellationToken cancellationToken)
-    {
-        if (!options.Seed)
-            return output;
-        var seeded = await SeedAsync(options, cancellationToken).ConfigureAwait(false);
-        return string.IsNullOrEmpty(output) ? seeded : output + Environment.NewLine + seeded;
-    }
 
     private static MigrationOptions Validate(MigrationOptions? options)
     {

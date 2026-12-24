@@ -1,4 +1,6 @@
 using Larasharp.Framework.Database.Contracts;
+using Npgsql;
+using System.Globalization;
 
 namespace Larasharp.Framework.Database.Migrations;
 
@@ -7,6 +9,8 @@ public sealed class PostgresMigrationDialect : IDatabaseMigrationDialect
 {
     private const string AcquireSessionLockSql = "select pg_advisory_lock(792640031);";
     private const string ReleaseSessionLockSql = "select pg_advisory_unlock(792640031);";
+
+    public bool SupportsNestedBlockComments => true;
 
     public async Task AcquireTransactionLockAsync(IDatabaseConnection connection, CancellationToken cancellationToken = default)
     {
@@ -98,18 +102,52 @@ public sealed class PostgresMigrationDialect : IDatabaseMigrationDialect
         await connection.ExecuteFileAsync("fresh", cancellationToken: cancellationToken).ConfigureAwait(false);
     }
 
-    public void ValidateMigrationSql(string name, string sql, bool noTransaction)
+    public async Task ExecuteTransactionalSqlAsync(
+        IDatabaseConnection connection,
+        string name,
+        string sql,
+        CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(connection);
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(sql);
-        if (noTransaction)
+        if (connection.WriteSource is not NpgsqlDataSource)
+        {
+            await connection.ExecuteAsync(SqlQuery.Raw(sql), cancellationToken).ConfigureAwait(false);
             return;
-        if (PostgresTransactionGuard.FindTopLevelTransactionStatement(sql) is { } keyword)
+        }
+        await connection.ExecuteAsync(SqlQuery.Raw("set local standard_conforming_strings = on;"), cancellationToken).ConfigureAwait(false);
+        var tag = ChooseDollarTag(sql);
+        var escaped = sql.Replace("'", "''", StringComparison.Ordinal);
+        var wrapped = $"do {tag} begin execute '{escaped}'; end {tag};";
+        try
+        {
+            await connection.ExecuteAsync(SqlQuery.Raw(wrapped), cancellationToken).ConfigureAwait(false);
+        }
+        catch (PostgresException error) when (IsTransactionControlError(error))
         {
             throw MigrationFailure.MarkSafe(new InvalidOperationException(
-                $"Migration '{name}' contains a top-level '{keyword}' transaction statement inside a transactional migration. Remove explicit transaction control or add '-- +migrate NoTransaction'."));
+                $"Migration '{name}' failed: transaction statements and savepoints are not allowed in a transactional migration; use '-- +migrate NoTransaction'.",
+                error));
         }
     }
+
+    private static string ChooseDollarTag(string text)
+    {
+        var suffix = 0;
+        while (true)
+        {
+            var tag = $"$larasharp_{suffix.ToString(CultureInfo.InvariantCulture)}$";
+            if (!text.Contains(tag, StringComparison.Ordinal))
+                return tag;
+            suffix++;
+        }
+    }
+
+    private static bool IsTransactionControlError(PostgresException error) =>
+        error.SqlState == PostgresErrorCodes.InvalidTransactionTermination
+        || (error.SqlState == PostgresErrorCodes.FeatureNotSupported
+            && string.Equals(error.Routine, "exec_stmt_dynexecute", StringComparison.Ordinal));
 
     public async Task VerifyAfterMigrateAsync(IDatabaseConnection connection, bool requireHistoryTriggers, CancellationToken cancellationToken = default)
     {

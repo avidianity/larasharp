@@ -27,36 +27,41 @@ internal sealed class MakeMigrationCommand(string root) : RuntimeCommand("make:m
 
     private string ResolveDriver()
     {
-        var values = LoadMergedEnvironment();
-        var configured = values.TryGetValue("DB_CONNECTION", out var raw) && !string.IsNullOrWhiteSpace(raw)
-            ? raw.Trim()
-            : "pgsql";
-        return ValidateRegisteredDriver(configured);
+        string? configured;
+        try
+        {
+            configured = Definition.LoadConfiguration(root).Database.Driver;
+        }
+        catch (Exception error) when (error is FileNotFoundException or InvalidDataException or InvalidOperationException or FormatException or ArgumentException)
+        {
+            configured = ReadEnvironmentDriver();
+        }
+        return ValidateRegisteredDriver(configured ?? "pgsql");
     }
 
-    private Dictionary<string, string> LoadMergedEnvironment()
+    private string? ReadEnvironmentDriver()
     {
         var processEnv = ApplicationOptions.ReadProcessEnvironment();
+        if (TryGetNonEmpty(processEnv, "DB_CONNECTION") is { } fromProcess)
+            return fromProcess;
+        var path = SelectFallbackEnvironmentFile(processEnv);
+        return path is null ? null : TryGetNonEmpty(ApplicationOptions.ReadFileRaw(path), "DB_CONNECTION");
+    }
+
+    private string? SelectFallbackEnvironmentFile(Dictionary<string, string> processEnv)
+    {
         var target = processEnv.TryGetValue("APP_ENV", out var envTarget) ? envTarget : null;
         var selected = EnvironmentSelection.SelectFile(root, target);
-        string? path = null;
         if (File.Exists(selected))
-        {
-            path = selected;
-        }
-        else if (!processEnv.ContainsKey("APP_NAME") && target is null or "local")
-        {
-            var sample = Path.Combine(root, ".env.example");
-            if (File.Exists(sample))
-                path = sample;
-        }
-        var merged = path is not null
-            ? new Dictionary<string, string>(ApplicationOptions.ReadFileRaw(path), StringComparer.Ordinal)
-            : new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var (key, value) in processEnv)
-            merged[key] = value;
-        return merged;
+            return selected;
+        if (processEnv.ContainsKey("APP_NAME") || target is not (null or "local"))
+            return null;
+        var sample = Path.Combine(root, ".env.example");
+        return File.Exists(sample) ? sample : null;
     }
+
+    private static string? TryGetNonEmpty(IDictionary<string, string> values, string key) =>
+        values.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value) ? value.Trim() : null;
 
     private static string ValidateRegisteredDriver(string raw)
     {

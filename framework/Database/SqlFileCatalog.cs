@@ -23,10 +23,16 @@ public static class SqlFileCatalog
         var driverDir = Path.Combine(queriesDirectory, normalizedDriver);
         EnsureCleanDriverDir(driverDir);
         var fileName = name + ".sql";
-        SqlDialectDirectory.EnsureExactQueryFileCase(driverDir, fileName);
         var file = Path.Combine(driverDir, fileName);
+        if (TryReadCachedDisk(file, out var cached))
+            return cached;
         if (File.Exists(file))
+        {
+            if (!OperatingSystem.IsLinux())
+                SqlDialectDirectory.EnsureExactQueryFileCase(driverDir, fileName);
             return ReadDisk(file);
+        }
+        SqlDialectDirectory.EnsureExactQueryFileCase(driverDir, fileName);
         var resource = $"{DefaultResourcePrefix}{normalizedDriver}.{fileName}";
         return ReadEmbedded(typeof(SqlFileCatalog).Assembly, resource, name, file);
     }
@@ -66,15 +72,35 @@ public static class SqlFileCatalog
         CleanDriverDirs.TryAdd(fullDriverDir, 0);
     }
 
+    private static bool TryReadCachedDisk(string file, out string content)
+    {
+        if (!Disk.TryGetValue(file, out var cached))
+        {
+            content = "";
+            return false;
+        }
+        var info = new FileInfo(file);
+        if (!info.Exists)
+        {
+            Disk.TryRemove(file, out _);
+            content = "";
+            return false;
+        }
+        if (cached.Ticks == info.LastWriteTimeUtc.Ticks && cached.Length == info.Length)
+        {
+            content = cached.Content;
+            return true;
+        }
+        content = File.ReadAllText(file);
+        Disk[file] = new(info.LastWriteTimeUtc.Ticks, info.Length, content);
+        return true;
+    }
+
     private static string ReadDisk(string file)
     {
         var info = new FileInfo(file);
-        var ticks = info.LastWriteTimeUtc.Ticks;
-        var length = info.Length;
-        if (Disk.TryGetValue(file, out var cached) && cached.Ticks == ticks && cached.Length == length)
-            return cached.Content;
         var content = File.ReadAllText(file);
-        Disk[file] = new(ticks, length, content);
+        Disk[file] = new(info.LastWriteTimeUtc.Ticks, info.Length, content);
         return content;
     }
 

@@ -4,6 +4,7 @@ namespace Larasharp.Framework.Database.Contracts;
 public interface IDatabaseMigrationDialect
 {
     bool SupportsWithoutForeignKeys => false;
+    bool SupportsNestedBlockComments => false;
     Task EnsureDatabaseAsync(IDatabaseConnection connection, CancellationToken cancellationToken = default) => Task.CompletedTask;
     Task<T> WithTransactionLockAsync<T>(IDatabaseConnection connection, Func<CancellationToken, Task<T>> work, CancellationToken cancellationToken = default)
     {
@@ -31,6 +32,17 @@ public interface IDatabaseMigrationDialect
         }, cancellationToken);
     }
     void ValidateMigrationSql(string name, string sql, bool noTransaction) { }
+    Task ExecuteTransactionalSqlAsync(
+        IDatabaseConnection connection,
+        string name,
+        string sql,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentNullException.ThrowIfNull(sql);
+        return connection.ExecuteAsync(SqlQuery.Raw(sql), cancellationToken);
+    }
     Task ExecuteNoTransactionAsync(
         IDatabaseConnection connection,
         string name,

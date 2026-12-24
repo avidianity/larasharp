@@ -198,7 +198,15 @@ Call `MigrationRunner` directly or run CLI commands:
 - `db:wipe [--force]` drops application schemas.
 - `db:seed [--class=SeederName] [--force]` runs a discovered `ISeeder` or `database/queries/<driver>/seed.sql`.
 
-Before any destructive work, `migrate:fresh` and `migrate:refresh` validate the migration layout, check SQL statements against driver transaction rules, and verify the requested seeder or `seed.sql` file.
+Before any destructive work, `migrate:fresh` and `migrate:refresh` validate the migration layout, check driver directives (such as rejecting `-- +migrate WithoutForeignKeys` on PostgreSQL), and verify the requested seeder or `seed.sql` file.
+When all migrations are transactional, `migrate:fresh` and `migrate:refresh` execute the wipe or rollback, the migrations, and any requested seed inside a single outer transaction, so a rejected statement rolls everything back without losing data.
+Transaction control inside transactional migrations and `seed.sql` is enforced by the database engine at execution time rather than by scanning SQL text:
+
+- PostgreSQL executes each transactional migration and `seed.sql` inside a `DO ... BEGIN EXECUTE ... END` block, so PostgreSQL refuses `BEGIN`, `START TRANSACTION`, `COMMIT`, `ROLLBACK`, `ABORT`, `PREPARE TRANSACTION`, `SAVEPOINT`, `RELEASE SAVEPOINT`, `ROLLBACK TO SAVEPOINT`, and transaction control inside nested `DO` blocks.
+  Savepoints inside transactional migrations are deliberately not supported on PostgreSQL; use `-- +migrate NoTransaction` when explicit transaction control is required.
+- SQLite installs a connection authorizer (`sqlite3_set_authorizer`) while each transactional migration, `-- +migrate WithoutForeignKeys` body, and `seed.sql` runs, refusing `BEGIN`, `COMMIT`, `END`, `ROLLBACK`, and `PRAGMA foreign_keys` assignments.
+  Savepoints (`SAVEPOINT`, `RELEASE`, `ROLLBACK TO`) remain allowed on SQLite.
+
 `migrate:fresh` refuses to run when `database/migrations/<driver>` is missing or contains no migration files; use `db:wipe` to empty a database on purpose.
 Stray `.sql` files placed directly in `database/migrations` or `database/queries`, SQL files nested in subdirectories below the active driver folder, wrong-case driver folders, and wrong-case query filenames or extensions fail with an error before modifying the database.
 When seeding without a registered `ISeeder`, a missing, empty, whitespace-only, or comment-only `seed.sql` file fails in `db:seed` and during preflight of `migrate:fresh --seed` and `migrate:refresh --seed`.

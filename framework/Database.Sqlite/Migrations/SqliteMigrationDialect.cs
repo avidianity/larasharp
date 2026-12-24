@@ -116,6 +116,18 @@ public sealed class SqliteMigrationDialect : IDatabaseMigrationDialect
         return SqliteMigrationExecutor.ExecuteWipeAsync(connection, cancellationToken);
     }
 
+    public Task ExecuteTransactionalSqlAsync(
+        IDatabaseConnection connection,
+        string name,
+        string sql,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentNullException.ThrowIfNull(sql);
+        return SqliteMigrationAuthorizer.ExecuteTransactionalSqlAsync(connection, name, sql, cancellationToken);
+    }
+
     public Task ExecuteNoTransactionAsync(
         IDatabaseConnection connection,
         string name,
@@ -154,24 +166,6 @@ public sealed class SqliteMigrationDialect : IDatabaseMigrationDialect
         ArgumentNullException.ThrowIfNull(connection);
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         return DatabaseConnection.ExecuteObservedAsync(connection, SqliteMigrationSql.Read("remove"), [name], cancellationToken);
-    }
-
-    public void ValidateMigrationSql(string name, string sql, bool noTransaction)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        ArgumentNullException.ThrowIfNull(sql);
-        if (noTransaction)
-            return;
-        if (SqlitePragmaGuard.SetsForeignKeys(sql))
-        {
-            throw MigrationFailure.MarkSafe(new InvalidOperationException(
-                $"Migration '{name}' sets PRAGMA foreign_keys inside a transaction, where SQLite ignores it. Remove the PRAGMA statements and add '-- +migrate WithoutForeignKeys' to the migration file."));
-        }
-        if (SqlitePragmaGuard.FindTopLevelTransactionStatement(sql) is { } keyword)
-        {
-            throw MigrationFailure.MarkSafe(new InvalidOperationException(
-                $"Migration '{name}' contains a top-level '{keyword}' transaction statement inside a transactional migration. Remove explicit transaction control or add '-- +migrate NoTransaction'."));
-        }
     }
 
     public Task VerifyAfterMigrateAsync(IDatabaseConnection connection, bool requireHistoryTriggers, CancellationToken cancellationToken = default)
