@@ -130,7 +130,7 @@ public sealed class BroadcastClusterPresenceTests
             await SubscribeAsync(obsB, channel, sidB, "obs", "Observer");
 
             // 1. Drop delta #1 from A (lost change) + drop all heartbeats from A until asserted.
-            // Drop snapshots too: A can still owe B the snapshot that B requested on connecting, and it would contain u1.
+            // The answer to the sync request at startup can already contain u1, so it is dropped too.
             var droppedDelta = 0;
             var droppedHb = 0;
             backplane.DropPredicate = m =>
@@ -166,7 +166,10 @@ public sealed class BroadcastClusterPresenceTests
                 if (backplane.DelayedCount > 0)
                     await backplane.FlushDelayedAsync(reverseOrder: true);
                 else
+                {
                     await Task.Delay(15, Token);
+                    clock.Advance(TimeSpan.FromSeconds(1));
+                }
             }
             backplane.HealAll();
             await backplane.FlushDelayedAsync(reverseOrder: true);
@@ -193,20 +196,19 @@ public sealed class BroadcastClusterPresenceTests
             const string channel = "presence-cross.1";
             await SubscribeAsync(obs, channel, sidObs, "obs", "Observer");
 
-            // Drop delta 1 so B does not know u1.
+            // Drop delta 1, and the answer to the sync request at startup, so B does not know u1.
             var dropFirst = 1;
             backplane.DropPredicate = m => m.OriginNodeId == hubA.NodeId
-                && m.EventName == BroadcastPresenceProtocol.EventDelta
-                && Interlocked.Exchange(ref dropFirst, 0) == 1;
+                && (m.EventName == BroadcastPresenceProtocol.EventSnapshot
+                    || (m.EventName == BroadcastPresenceProtocol.EventDelta && Interlocked.Exchange(ref dropFirst, 0) == 1));
 
             await SubscribeAsync(c1, channel, sid1, "u1", "Alice");
             await WaitUntilAsync(() => Volatile.Read(ref dropFirst) == 0, Deadline, Token);
-            backplane.DropPredicate = null;
 
             // Buffer snapshot from A, let delta 2 (u2) arrive BEFORE snapshot 1!
             backplane.DelayPredicate = m => m.OriginNodeId == hubA.NodeId && m.EventName == BroadcastPresenceProtocol.EventSnapshot;
-            clock.Advance(TimeSpan.FromSeconds(5));
-            await WaitUntilAsync(() => backplane.DelayedCount >= 1, Deadline, Token);
+            backplane.DropPredicate = null;
+            await clock.AdvanceUntilAsync(TimeSpan.FromSeconds(5), () => backplane.DelayedCount >= 1, Deadline, Token);
 
             await SubscribeAsync(c2, channel, sid2, "u2", "Bob");
             await WaitUntilAsync(() => backplane.Published.Any(m => m.OriginNodeId == hubA.NodeId && m.DataJson.Contains("\"u2\"", StringComparison.Ordinal)), Deadline, Token);
@@ -272,7 +274,9 @@ public sealed class BroadcastClusterPresenceTests
             {
                 var sidA2 = await cA2.SocketId.Task.WaitAsync(Deadline, Token);
                 await SubscribeAsync(cA2, channel, sidA2, "uA2", "Alice2");
-                await WaitUntilAsync(() => ReplayChannel(cA2.Socket, channel).Members.SetEquals(["obs", "uA2"]), Deadline, Token);
+                // hubB defers its answer when it sent the same state less than a second ago, so the clock must move.
+                await clock.AdvanceUntilAsync(
+                    TimeSpan.FromSeconds(1), () => ReplayChannel(cA2.Socket, channel).Members.SetEquals(["obs", "uA2"]), Deadline, Token);
                 await WaitUntilAsync(() => ReplayChannel(obsB.Socket, channel).Members.SetEquals(["obs", "uA2"]), Deadline, Token);
             }
             finally
