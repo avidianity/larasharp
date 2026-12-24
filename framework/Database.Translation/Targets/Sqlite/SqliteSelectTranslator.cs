@@ -52,7 +52,8 @@ internal static class SqliteSelectTranslator
             SqliteFieldGuard.Verify(target, context);
             var expr = SqliteExpressionTranslator.Translate(target.Val, context);
             var name = ResolveTargetName(target, context);
-            var isPlainColumn = string.IsNullOrEmpty(target.Name) && target.Val.ColumnRef is not null && !context.InViewDefinition;
+            var isPlainColumn = string.IsNullOrEmpty(target.Name) && target.Val.ColumnRef is not null && !context.InViewDefinition
+                && !context.Scope.IsMergedColumn(name);
             targets.Add(new SqliteSelectTarget(expr.Sql, !isPlainColumn, new SqliteOutputColumn(name, expr.Type, expr)));
         }
         return expectedTypes is null ? targets : ConvertTargets(select, targets, expectedTypes, expectedContext, context);

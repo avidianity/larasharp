@@ -5,6 +5,7 @@ internal sealed class SqliteQueryScope(SqliteQueryScope? parent = null)
 {
     private readonly List<(string Alias, IReadOnlyList<SqliteColumnInfo> Columns)> sources = [];
     private readonly List<(string Name, IReadOnlyList<SqliteColumnInfo> Columns)> ctes = [];
+    private readonly HashSet<string> mergedNames = new(StringComparer.Ordinal);
     private IReadOnlyList<string> selectAliases = [];
 
     internal SqliteQueryScope? Parent => parent;
@@ -12,7 +13,7 @@ internal sealed class SqliteQueryScope(SqliteQueryScope? parent = null)
     /// <summary>Gets the columns in the order that PostgreSQL expands <c>*</c>.</summary>
     internal List<SqliteVisibleColumn> VisibleColumns { get; } = [];
 
-    internal bool HasMergedColumns { get; private set; }
+    internal bool HasMergedColumns => mergedNames.Count > 0;
 
     /// <summary>Gets or sets whether nested queries skip this level, as subqueries in <c>FROM</c> do.</summary>
     internal bool HidesSources { get; set; }
@@ -40,8 +41,15 @@ internal sealed class SqliteQueryScope(SqliteQueryScope? parent = null)
                 VisibleColumns.RemoveAt(i);
         }
         VisibleColumns.InsertRange(start, merged);
-        HasMergedColumns = true;
+        mergedNames.UnionWith(names.OfType<string>());
     }
+
+    /// <summary>Whether <c>USING</c> or <c>NATURAL</c> merged the column. SQLite can name such a column with its quotes.</summary>
+    internal bool IsMergedColumn(string name) => mergedNames.Contains(name);
+
+    /// <summary>Whether this level or an outer one reads a table, subquery or CTE with this name.</summary>
+    internal bool HasSourceNamed(string alias) =>
+        sources.Exists(s => string.Equals(s.Alias, alias, StringComparison.Ordinal)) || parent?.HasSourceNamed(alias) == true;
 
     internal string? FindSourceDifferingOnlyByCase(string alias) =>
         sources.Select(static s => s.Alias).FirstOrDefault(a => SqliteNameComparison.DiffersOnlyByCase(a, alias));
@@ -121,7 +129,7 @@ internal sealed class SqliteQueryScope(SqliteQueryScope? parent = null)
             return SqliteColumnResolution.Conflict(caseVariant);
         if (exact.Count == 0 && !hasOpaque)
             return null;
-        return new SqliteColumnResolution(exact.Count == 1 ? exact[0] : SqlValueType.Unknown, IsFound: true);
+        return new SqliteColumnResolution(exact.Count == 1 ? exact[0] : SqlValueType.Unknown, IsFound: true, IsAssumed: exact.Count == 0);
     }
 
     /// <summary>Finds a name of this level that SQLite prefers over an outer column: a select alias or an implicit row identifier.</summary>

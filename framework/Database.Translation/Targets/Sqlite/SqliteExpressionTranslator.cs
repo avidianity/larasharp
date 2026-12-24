@@ -109,6 +109,11 @@ internal static class SqliteExpressionTranslator
         if (parts.Length > 2 || Array.Exists(rawNames, static n => n is null))
             return new TranslatedExpr(string.Join('.', parts), SqlValueType.Unknown, IsSimpleRepeatable: true);
 
+        return ResolveColumnName(parts, rawNames, context);
+    }
+
+    private static TranslatedExpr ResolveColumnName(string[] parts, string?[] rawNames, SqliteTranslationContext context)
+    {
         var name = rawNames[^1]!;
         var resolved = context.Scope.ResolveColumn(parts.Length == 2 ? rawNames[0] : null, name);
         if (resolved.ConflictingName is { } conflict)
@@ -116,6 +121,12 @@ internal static class SqliteExpressionTranslator
             return context.FailExpr($"column reference '{string.Join('.', rawNames)}'",
                 $"SQLite ignores case and prefers names of the inner query, so it can read '{conflict}' where PostgreSQL reads another column or fails.",
                 "Qualify the column with its table alias, and use names that differ by more than case.");
+        }
+        if (parts.Length == 1 && (!resolved.IsFound || resolved.IsAssumed) && context.Scope.HasSourceNamed(name))
+        {
+            return context.FailExpr($"whole-row reference '{name}'",
+                $"No known column has the name '{name}', so PostgreSQL reads the whole row of '{name}', and SQLite has no such value.",
+                "Name one column, use count(*) to count rows, or write the column with its table alias.");
         }
         return new TranslatedExpr(string.Join('.', parts), resolved.Type, IsSimpleRepeatable: true);
     }
