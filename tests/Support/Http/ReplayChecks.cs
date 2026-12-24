@@ -27,11 +27,10 @@ internal static class ReplayChecks
 
     internal static async Task CheckPendingAsync(WebApplication first, WebApplication second)
     {
-        var ownerStore = first.Service<IdempotencyStore>();
         var settings = Options.Create(new HttpOptions { IdempotencyWait = TimeSpan.FromMilliseconds(100) });
         var waiter = new IdempotencyStore(second.Service<TimeProvider>(), settings, second.Services.GetService<IIdempotencyClaimStore>());
-        if (ReferenceEquals(first, second))
-            ownerStore = waiter;
+        var patient = new IdempotencyStore(second.Service<TimeProvider>(), Options.Create(new HttpOptions()), waiter.Store);
+        var ownerStore = ReferenceEquals(first, second) ? patient : first.Service<IdempotencyStore>();
 
         var token = TestApi.Cancellation;
         var owner = Assert.IsType<IdempotencyOwner>(await ownerStore.ClaimAsync("pending", "body", token).ConfigureAwait(true));
@@ -44,7 +43,7 @@ internal static class ReplayChecks
         Assert.Equal(503, failure.Status);
         Assert.Equal("1", failure.Headers["Retry-After"]);
         await ownerStore.CompleteAsync(owner, new StoredResponse(201, null, null, ReadOnlyMemory<byte>.Empty)).ConfigureAwait(true);
-        var late = Assert.IsType<IdempotencyReplay>(await waiter.ClaimAsync("pending", "body", token).ConfigureAwait(true));
+        var late = Assert.IsType<IdempotencyReplay>(await patient.ClaimAsync("pending", "body", token).ConfigureAwait(true));
         Assert.Equal(201, late.Response.Status);
     }
 }
