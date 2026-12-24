@@ -78,7 +78,10 @@ public sealed class TenantRequestTests
         Assert.Equal("500", await app.GetAsync(Admin, "/central/database"));
         Assert.Equal("404", await app.GetAsync(Admin, "/nothing"));
         foreach (var host in new[] { Admin, "aa.example.com", "unknown.example.com", "127.0.0.1" })
+        {
             Assert.Equal("ok", await app.GetAsync(host, "/health"));
+            Assert.Equal("ready", await app.GetAsync(host, "/health/ready"));
+        }
     }
 
     [Fact]

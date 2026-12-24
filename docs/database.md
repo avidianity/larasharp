@@ -101,6 +101,7 @@ As a second defence, `SqliteDataSource` checks every connection opened from the 
 ## Queries, compile-time row mapping, and composition
 
 Resolve `IDatabaseConnection` (default connection) or `IDatabaseManager` (named connections, destructive command guards, and query listeners).
+`IDatabaseManager.CentralConnection()` is the default connection of the application, also inside a [tenant](tenancy.md), where `Connection()` without a name is the connection of the tenant.
 Use interpolated `SqlQuery` strings so every interpolated value becomes a positional parameter (`$1, $2` on PostgreSQL, `@p0, @p1` on named-parameter drivers) and SQL injection is impossible by construction.
 
 Annotate `partial` DTOs with `[SqlRow]` so `Larasharp.Database.Generators` emits a reflection-free `ISqlRow<T>` mapper and column metadata at compile time.

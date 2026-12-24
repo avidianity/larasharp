@@ -32,6 +32,14 @@ internal sealed class TenantItemsController(ITenancy tenancy, IServiceProvider s
     [HealthRoute]
     public string Health() => tenancy.Current?.Code ?? "ok";
 
+    [HttpGet("/health/ready")]
+    [HealthRoute]
+    public async Task<string> Ready(CancellationToken cancellationToken)
+    {
+        await services.GetRequiredService<ICentralDatabase>().Connection.ScalarAsync<int>($"select 1", cancellationToken).ConfigureAwait(false);
+        return tenancy.Current?.Code ?? "ready";
+    }
+
     [HttpGet("/failure")]
     public string Failure() => throw new TimeoutException("failure of " + tenancy.Required.Code);
 

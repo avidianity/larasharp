@@ -16,6 +16,7 @@ The sample groups keys by origin and has no shared secrets.
 Inject scoped services through controller constructors or action parameters marked with `[FromServices]`.
 The container shares one clock and creates a fresh log for each scope.
 Use `ServiceScope.Services` for typed access within a bound request, console command or job.
+With [tenancy](tenancy.md), its cache, files, queue and `Database.Connection()` belong to the current tenant, and `Database.CentralConnection()` is the central database.
 Scope exit invalidates captured bindings and restores the previous scope.
 Await all work before leaving a scope and let the host dispose the services it owns.
 

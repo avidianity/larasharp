@@ -62,6 +62,7 @@ Set these variables in `.env`:
 - `TENANCY_DB_IDLE_SECONDS`: how long the connection pool of an unused tenant stays open, 300 by default.
 - `TENANCY_DB_HOST`, `TENANCY_DB_PORT`, `TENANCY_DB_USERNAME` and `TENANCY_DB_PASSWORD`: the PostgreSQL server of the tenant databases.
   Each one defaults to the value of the central connection.
+  The application reads them at start, so restart it after a password change.
 - `TENANCY_SQLITE_DIR`: the folder of the SQLite tenant files, `database/tenants` by default.
 
 Code replaces these values with `new TenancyServiceProvider(tenancy => { ... })`.
@@ -83,7 +84,8 @@ Add the same `Content` items to the project file of an older application.
 
 ## The current tenant
 
-Code that uses `IDatabaseConnection`, `CacheStore`, `StorageDisk` or `Queue` needs no change.
+Code that injects `IDatabaseConnection`, `CacheStore`, `StorageDisk` or `QueueManager` and uses it within one request, job or command needs no change.
+Code that keeps such an object, for example in a singleton or a static field, must resolve it again inside each tenant.
 `IDatabaseConnection` is always the database of the current tenant.
 Without a tenant it throws `NoCurrentTenantException`, so tenant data never reaches the central database by mistake.
 
@@ -104,11 +106,32 @@ internal sealed class CountOrders(ITenancy tenancy, ITenantStore tenants)
 - `Current` is the tenant or null, and `Required` throws `NoCurrentTenantException` without one.
 - `RunAsync` and `RunCentralAsync` create a new service scope and restore the previous tenant afterwards.
   Resolve services from the provider that they pass to the action.
-- A connection that was resolved for one tenant throws `TenantScopeMismatchException` when it is used inside another.
+- A connection that was resolved for one tenant throws `TenantScopeMismatchException` when it is used inside another, or without a tenant.
+- A cache store or disk that was resolved for one tenant throws `IsolationScopeMismatchException` there.
+  Only a cache lock can be released from anywhere, because it needs the owner token.
+- `IDatabaseManager.Connection()` without a name, also through `ServiceScope.Services.Database`, is the connection of the current tenant.
+  It throws `NoTenantConnectionException` when the tenant has no live service scope, and never uses the central database instead.
+  Without a tenant it is the central connection.
+- `IDatabaseManager.Connection("name")` is always the connection with that name, and `IDatabaseManager.CentralConnection()` is always the central one.
 - Inject `ICentralDatabase` to reach the central database, in central routes and from inside a tenant.
 - `ITenantStore` reads tenants from the central database on every call.
 
 `NpgsqlDataSource` is always the central database, so do not inject it for tenant data.
+
+The background refresh of `CacheStore.FlexibleAsync` runs inside the tenant that asked for the value.
+Use the overload whose factory receives the services, because the services of the request have ended by then.
+
+An `[AfterCommit]` listener, and a job that waits for a commit, also runs inside the tenant that dispatched it.
+A callback that you give to `AfterCommit` yourself runs where the transaction commits.
+When a central transaction contains work of a tenant, call `ITenancy.RunAsync` inside that callback.
+
+Work that you start yourself with `Task.Run` keeps the tenant, but not the services of the request.
+Work that starts from a timer or a hosted service has no tenant.
+Call `ITenancy.RunAsync` in both cases.
+
+A tenant that moves to another database uses it from the next service scope of a server, after at most `TENANCY_CACHE_SECONDS`.
+A lost SQLite tenant file makes every request of that tenant fail until you restore it.
+`tenant:migrate` and `tenant:db:seed` refuse a database that is lost or that belongs to another tenant, and never create an empty one in its place.
 
 ## Requests
 
@@ -123,7 +146,23 @@ The hostname of a request selects the tenant.
 Mark the routes that belong to no tenant with `[CentralRoute]` on a controller or an action, or with `.CentralRoute()` on a mapped endpoint.
 Mark your own health check with `[HealthRoute]` or `.HealthRoute()`.
 It then runs without a tenant on every host.
-The built-in `/health/live` and `/health/ready` need no mark.
+The framework maps no health check itself:
+
+```csharp
+[ApiController]
+public sealed class ReadinessController(ICentralDatabase central) : ControllerBase
+{
+    [HttpGet("/health/ready")]
+    [HealthRoute]
+    public async Task<IActionResult> Ready(CancellationToken cancellationToken)
+    {
+        await central.Connection.ScalarAsync<int>($"select 1", cancellationToken);
+        return Ok(new { status = "ready" });
+    }
+}
+```
+
+A health route that asks for `IDatabaseConnection` gets `NoCurrentTenantException`, because it has no tenant.
 
 During development, add `localhost` to `TENANCY_CENTRAL_HOSTS`, or give it to a tenant with `tenant:hostname`.
 
@@ -147,9 +186,11 @@ All tenants share the queue tables in the central database or in Redis, so one w
 - The worker postpones the job of a paused tenant without using one of its attempts.
   A deadline from `RetryUntil` still passes, and a long pause can outlast the lock of a unique job.
 - The job of a closed or deleted tenant fails and goes to the failed jobs.
+  The worker does not call the `FailedAsync` method of such a job, because that method would run without its tenant.
 - When the central database does not answer, the worker postpones the job for 30 seconds.
 - The `sync` connection runs the job at once and throws when the tenant is not active.
-  A seeder that `tenant:create --seed` runs therefore cannot dispatch `sync` jobs.
+- A seeder of `tenant:create --seed` runs inside the new tenant.
+  Its `sync` jobs run at once, and its queued jobs wait until the tenant is active.
 - Dispatch from `RunCentralAsync` to run a job without a tenant.
 
 The queue tables are in the central database, so a job cannot join a transaction of a tenant database.
@@ -175,7 +216,8 @@ Loop over `ITenantStore.ListAsync` and call `RunAsync`, or dispatch one job insi
 - `tenant:run {code} {command*}` runs another command inside a tenant.
   Put `--` before a command that has options: `tenant:run acme -- make:report --month=5`.
 
-`tenant:run` refuses commands that work on the whole application, such as `migrate`, `db:seed`, `queue:work`, `schedule:run`, `serve` and `down`.
+`tenant:run` refuses the commands `migrate`, `serve`, `down` and `up`, and every command that starts with `migrate:`, `db:`, `tenant:`, `queue:` or `schedule:`, because they work on the whole application.
+Your own command `migrate-orders` runs.
 Run `migrate` and `tenant:migrate` in each deployment.
 Other servers notice a paused, resumed or closed tenant, or a changed hostname, after at most `TENANCY_CACHE_SECONDS`.
 
@@ -196,6 +238,9 @@ Do not add the hostname of a tenant to `TENANCY_CENTRAL_HOSTS`.
 - Cache values and cache locks.
   `cache:clear` clears only the current tenant, or only the central values without a tenant.
 - Files, temporary file URLs and signed URLs.
+  Each tenant has its own folder on the disk, and `StorageDisk.Url` includes that folder.
+- The notifications in `MemoryNotificationStore`.
+  Your own `INotificationStore` must save through the `IDatabaseConnection` of the current scope.
 - Encrypted cookies.
 - Rate limits and idempotency keys.
 - The locks of unique jobs, `WithoutOverlapping`, job rate limits, schedules and `--isolated` commands.
