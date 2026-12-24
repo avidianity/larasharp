@@ -333,7 +333,7 @@ public sealed class BroadcastWebSocketHub : IAsyncDisposable
         foreach (var channelName in channels)
         {
             var frame = BroadcastProtocol.ChannelEvent(channelName, eventName, dataJson, userId);
-            BroadcastFrameDispatcher.NotifyOverflowedClients(subscriptions.EnqueueToChannel(channelName, frame, excludeSocketId, isProtected: false, clients));
+            BroadcastFrameDispatcher.NotifyOverflowedClients(subscriptions.EnqueueToChannel(channelName, frame, excludeSocketId, clients));
         }
     }
 }

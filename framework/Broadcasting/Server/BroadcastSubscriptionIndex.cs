@@ -238,14 +238,13 @@ internal sealed class BroadcastSubscriptionIndex(
         string channelName,
         string frame,
         string? excludeSocketId,
-        bool isProtected,
         ConcurrentDictionary<string, BroadcastClientConnection> clients)
     {
         List<BroadcastClientConnection>? overflowed = null;
         lock (gate)
         {
             if (subscriptions.TryGetValue(channelName, out var bucket) && bucket.Count > 0)
-                EnqueueToPeersLocked(bucket, excludeSocketId, frame, isProtected, clients, ref overflowed);
+                EnqueueToPeersLocked(bucket, excludeSocketId, frame, isProtected: false, clients, ref overflowed);
         }
         return overflowed;
     }
