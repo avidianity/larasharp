@@ -81,7 +81,7 @@ internal sealed class McpHttpGate
         var granted = resource.GrantedScopes(user);
         McpHttpScope.SetGrantedScopes(context, granted);
         var needed = server.HasPrimitiveScopes
-            ? resource.RequiredScopes.Concat(await McpScopeReader.ReadAsync(context, server).ConfigureAwait(false))
+            ? resource.RequiredScopes.Concat(await McpScopeReader.ReadAsync(context, server, granted).ConfigureAwait(false))
             : resource.RequiredScopes;
         var scopes = needed.Distinct(StringComparer.Ordinal).ToArray();
         if (!scopes.All(granted.Contains))

@@ -220,10 +220,6 @@ internal sealed class BroadcastSubscriptionIndex
                     bucket = null;
                 }
             }
-            else
-            {
-                bucket = null;
-            }
 
             NotifyIfMemberRemovedLocked(bucket, client.SocketId, channelName, member, clients, enqueueBackplanePresence, ref overflowed);
         }

@@ -11,7 +11,7 @@ internal static class McpPromptCalls
 
     private static Task<GetPromptResult> GetAsync(
         McpInvocation call, McpEntry<McpPromptAttribute>? entry, GetPromptRequestParams parameters, CancellationToken cancellationToken) =>
-        McpOperation.RunAsync(call, "prompts/get", entry?.Key, async () =>
+        McpOperation.RunAsync(call, "prompts/get", () => entry?.Key, async () =>
         {
             var request = call.Request();
             if (entry?.Resolve(call.Services) is not McpPromptBase prompt

@@ -10,7 +10,7 @@ internal static class McpToolCalls
     {
         var entry = call.Server.Tools.Find(parameters.Name);
         return McpOperation.RunAsync(
-            call, "tools/call", entry?.Key, () => InvokeAsync(call, entry, parameters, cancellationToken), cancellationToken, result => result.IsError == true);
+            call, "tools/call", () => entry?.Key, () => InvokeAsync(call, entry, parameters, cancellationToken), cancellationToken, result => result.IsError == true);
     }
 
     private static async Task<CallToolResult> InvokeAsync(

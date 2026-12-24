@@ -19,10 +19,14 @@ internal sealed partial class McpUriTemplate
             throw new InvalidOperationException($"The resource URI '{entry.Key}' may only use distinct {{name}} variables.");
         if (!Uri.TryCreate(Variable().Replace(entry.Key, "x"), UriKind.Absolute, out _))
             throw new InvalidOperationException($"The resource URI '{entry.Key}' must be absolute, such as orders://orders/{{number}}.");
+        LiteralLength = literal.Length;
         pattern = names.Length == 0 ? null : Compile(entry.Key, variables);
     }
 
     public McpEntry<McpResourceAttribute> Entry { get; }
+
+    /// <summary>Gets how many characters are not part of a variable. More of them make a template more specific.</summary>
+    public int LiteralLength { get; }
 
     public bool IsTemplate => pattern is not null;
 

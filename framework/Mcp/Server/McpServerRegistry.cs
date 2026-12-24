@@ -4,6 +4,7 @@ namespace Larasharp.Framework.Mcp.Server;
 internal sealed class McpServerRegistry
 {
     private readonly SortedDictionary<string, McpServerDefinition> servers = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> metadataPaths = new(StringComparer.OrdinalIgnoreCase);
 
     public McpServerRegistry(IEnumerable<McpServerDefinition> definitions)
     {
@@ -20,6 +21,15 @@ internal sealed class McpServerRegistry
     public static McpServerRegistry From(IServiceProvider services) =>
         services.GetService<McpServerRegistry>()
         ?? throw new InvalidOperationException("Add new McpServiceProvider() to the application providers before using MCP.");
+
+    /// <summary>Reserves the address of a server's OAuth metadata, which only one route can answer.</summary>
+    public void ReserveMetadataPath(string path, string server)
+    {
+        if (!metadataPaths.TryAdd(path, server))
+            throw new InvalidOperationException(
+                $"The MCP servers '{metadataPaths[path]}' and '{server}' both publish OAuth metadata at {path}. "
+                + "Give each mapped server its own path in Resource(...).");
+    }
 
     public McpServerDefinition Get(string name) =>
         servers.GetValueOrDefault(name)

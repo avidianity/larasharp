@@ -23,6 +23,8 @@ internal sealed class McpServerDefinition
     public int PageSize { get; set; } = 50;
     public IReadOnlyList<string> Guards { get; set; } = [];
     public McpOAuthOptions? OAuth { get; set; }
+    public bool AllowsAnonymous { get; set; }
+    public bool IsStdioOnly { get; set; }
     public HashSet<string> AllowedOrigins { get; } = new(StringComparer.OrdinalIgnoreCase);
     public Func<IServiceProvider, CancellationToken, Task<ClaimsPrincipal?>>? LocalUser { get; set; }
     public List<IJsonTypeInfoResolver> Resolvers { get; } = [];
@@ -46,11 +48,31 @@ internal sealed class McpServerDefinition
 
     public void Validate()
     {
-        if (OAuth is null)
-            return;
+        ValidateAccess();
+        if (OAuth is not null)
+            ValidateOAuth(OAuth);
+        else if (HasPrimitiveScopes && !IsStdioOnly)
+            // Scopes that nothing checks would look like protection.
+            throw new InvalidOperationException(
+                $"The MCP server '{Name}' has primitives with Scopes, but only OAuth(...) checks them. "
+                + "Add OAuth(...), remove the scopes, or call StdioOnly() when the server is never mapped to a route.");
+    }
+
+    private void ValidateAccess()
+    {
+        var guarded = Guards.Count > 0;
+        if (IsStdioOnly && (guarded || OAuth is not null || AllowsAnonymous))
+            throw new InvalidOperationException(
+                $"The MCP server '{Name}' has HTTP access rules, so remove StdioOnly(), or remove Guard(...), OAuth(...) and AllowAnonymous().");
+        if (AllowsAnonymous && guarded)
+            throw new InvalidOperationException($"The MCP server '{Name}' uses both Guard(...) and AllowAnonymous(), so remove one of them.");
+    }
+
+    private void ValidateOAuth(McpOAuthOptions oauth)
+    {
         if (Guards.Count == 0)
             throw new InvalidOperationException($"The MCP server '{Name}' uses OAuth, so it needs Guard(...) to check tokens.");
-        if (OAuth.Servers.Count == 0)
+        if (oauth.Servers.Count == 0)
             throw new InvalidOperationException($"The MCP server '{Name}' uses OAuth, so it needs an AuthorizationServer(...).");
     }
 }

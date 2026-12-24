@@ -55,7 +55,23 @@ public sealed class McpTestClientTests
         var partners = app.Services.Mcp("partners").ActingAs("ada");
         (await partners.WithScopes("orders:read").CallToolAsync("export-orders", cancellationToken: Token)).AssertRefused();
         (await partners.WithScopes("orders:read").GetPromptAsync("export-plan", cancellationToken: Token)).AssertRefused();
-        (await partners.WithScopes("orders:export").CallToolAsync("export-orders", cancellationToken: Token)).AssertOk();
+        (await partners.WithScopes("orders:read", "orders:export").CallToolAsync("export-orders", cancellationToken: Token)).AssertOk();
+    }
+
+    [Fact]
+    public async Task OAuthServersRefuseATestCallerWithoutTheRequiredScopes()
+    {
+        await using var app = McpTestHost.Build();
+        var partners = app.Services.Mcp("partners").ActingAs("ada");
+        foreach (var client in new[] { partners, partners.WithScopes("orders:export") })
+        {
+            (await client.CallToolAsync("who-am-i", cancellationToken: Token)).AssertRefused().AssertSee("WithScopes(\"orders:read\")");
+            (await client.ReadResourceAsync("exports://7", Token)).AssertRefused().AssertSee("orders:read");
+            var list = await Assert.ThrowsAsync<McpAssertionException>(() => client.ListToolsAsync(Token));
+            Assert.Contains("orders:read", list.Message, StringComparison.Ordinal);
+        }
+
+        (await partners.WithScopes("orders:read").CallToolAsync("who-am-i", cancellationToken: Token)).AssertOk();
     }
 
     [Fact]

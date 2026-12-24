@@ -14,11 +14,15 @@ internal sealed record McpFailure(int Status, string Message)
 
     public McpProtocolException ToProtocol() => new(Message, IsServerError ? McpErrorCode.InternalError : McpErrorCode.InvalidParams);
 
+    /// <summary>Tells whether an exception refuses the caller, unlike one that means the application failed.</summary>
+    public static bool IsRefusal(Exception exception, McpInvocation call) =>
+        exception is not McpException && Translate(exception, call).Status < StatusCodes.Status500InternalServerError;
+
     public static async Task<McpFailure> FromAsync(Exception exception, McpInvocation call, string? primitive, CancellationToken cancellationToken)
     {
         var messages = call.Services.GetRequiredService<MessageCatalog>();
         var handler = call.Services.GetService<IApplicationExceptionHandler>();
-        var error = ErrorTranslation.Translate(exception, messages, handler);
+        var error = Translate(exception, call);
         if (error.Status < StatusCodes.Status500InternalServerError)
             return new McpFailure(error.Status, Describe(error, messages));
 
@@ -31,6 +35,9 @@ internal sealed record McpFailure(int Status, string Message)
 
         return new McpFailure(error.Status, messages.Get(error.MessageKey));
     }
+
+    private static HttpException Translate(Exception exception, McpInvocation call) => ErrorTranslation.Translate(
+        exception, call.Services.GetRequiredService<MessageCatalog>(), call.Services.GetService<IApplicationExceptionHandler>());
 
     private static string Describe(HttpException error, MessageCatalog messages)
     {

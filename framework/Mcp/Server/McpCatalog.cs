@@ -21,7 +21,7 @@ internal sealed class McpCatalog
 
     public FrozenDictionary<string, Prompt> Prompts { get; }
 
-    /// <summary>Gets resource addresses with exact URIs before templates.</summary>
+    /// <summary>Gets resource addresses from the most to the least specific: exact URIs, then templates with more literal characters.</summary>
     public IReadOnlyList<McpUriTemplate> Templates { get; }
 
     public static McpCatalog Create(McpServerDefinition server, IServiceProvider services)
@@ -32,7 +32,9 @@ internal sealed class McpCatalog
         return new McpCatalog(
             server.Tools.All.ToFrozenDictionary(entry => entry.Key, entry => Describe(entry, server, services), StringComparer.Ordinal),
             server.Prompts.All.ToFrozenDictionary(entry => entry.Key, entry => Describe(entry, server, services), StringComparer.Ordinal),
-            [.. server.Resources.All.Select(entry => new McpUriTemplate(entry)).OrderBy(template => template.IsTemplate)]);
+            [.. server.Resources.All.Select(entry => new McpUriTemplate(entry))
+                .OrderBy(template => template.IsTemplate)
+                .ThenByDescending(template => template.LiteralLength)]);
     }
 
     private static Tool Describe(McpEntry<McpToolAttribute> entry, McpServerDefinition server, IServiceProvider services)

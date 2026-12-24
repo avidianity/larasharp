@@ -1,10 +1,11 @@
+using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Mcp.Server;
 using ModelContextProtocol.Server;
 
 namespace Larasharp.Framework.Mcp.Endpoints;
 
 /// <summary>Maps MCP servers onto routes.</summary>
-public static class McpEndpoint
+public static partial class McpEndpoint
 {
     /// <summary>
     /// Serves a registered MCP server over Streamable HTTP. With OAuth it also maps the protected resource metadata.
@@ -15,6 +16,9 @@ public static class McpEndpoint
         ArgumentNullException.ThrowIfNull(endpoints);
         ArgumentException.ThrowIfNullOrWhiteSpace(pattern);
         var definition = McpServerRegistry.From(endpoints.ServiceProvider).Get(server);
+        if (definition.IsStdioOnly)
+            throw new InvalidOperationException($"The MCP server '{server}' is StdioOnly(), so it cannot be mapped to a route.");
+        WarnWhenOpen(definition, pattern, endpoints.ServiceProvider);
         var gate = new McpHttpGate(definition, McpProtectedResource.Create(definition, pattern, endpoints.ServiceProvider), endpoints.ServiceProvider);
         gate.Resource?.Map(endpoints);
         var endpoint = endpoints.MapMcp(pattern);
@@ -26,6 +30,21 @@ public static class McpEndpoint
         });
         return endpoint;
     }
+
+    /// <summary>Names a server that anyone may call. Local development and tests are expected to have some.</summary>
+    private static void WarnWhenOpen(McpServerDefinition server, string route, IServiceProvider services)
+    {
+        if (server.Guards.Count == 0
+            && !server.AllowsAnonymous
+            && services.GetService<ApplicationOptions>() is { App: { IsLocal: false, IsTesting: false } }
+            && services.GetService<ILoggerFactory>()?.CreateLogger(McpTelemetry.SourceName) is { } logger)
+            Open(logger, server.Name, route);
+    }
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "The MCP server '{Server}' at {Route} accepts callers without authentication. Add Guard(...), or AllowAnonymous() when this is intended.")]
+    private static partial void Open(ILogger logger, string server, string route);
 
     internal static Task ConfigureAsync(HttpContext context, McpServerOptions options, CancellationToken cancellationToken)
     {

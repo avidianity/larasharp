@@ -1,9 +1,11 @@
+using FluentValidation;
 using Larasharp.Framework.Http.Contracts;
 using Larasharp.Framework.Mcp;
 using Larasharp.Framework.Mcp.Endpoints;
 using Larasharp.Framework.Mcp.Server;
 using Larasharp.Framework.Mcp.Testing;
 using Larasharp.Framework.Testing;
+using Larasharp.Tests.McpHost;
 using Xunit;
 
 namespace Larasharp.Tests.Unit.Mcp;
@@ -27,6 +29,13 @@ public sealed class McpRegistrationTests
         { server => server.OAuth(oauth => oauth.AuthorizationServer("ftp://auth.example.com")), "absolute http or https URL" },
         { server => server.OAuth(oauth => oauth.AuthorizationServer("https://auth.example.com")), "needs Guard(...)" },
         { server => server.Guard("api").OAuth(_ => { }), "needs an AuthorizationServer(...)" },
+        { server => server.Guard("api").Tool<ExportTool>(), "only OAuth(...) checks" },
+        { server => server.Tool<ExportTool>(), "only OAuth(...) checks" },
+        { server => server.Guard("api").Resource<ExportResource>(), "only OAuth(...) checks" },
+        { server => server.AllowAnonymous().Prompt<ExportPrompt>(), "only OAuth(...) checks" },
+        { server => server.StdioOnly().Guard("api"), "remove StdioOnly()" },
+        { server => server.StdioOnly().AllowAnonymous(), "remove StdioOnly()" },
+        { server => server.Guard("api").AllowAnonymous(), "remove one of them" },
         { server => server.OAuth(oauth => oauth.AuthorizationServer("auth")), "absolute http or https URL" },
         { server => server.OAuth(oauth => oauth.Resource("https://shop.example.com/mcp?tenant=1")), "without a query or fragment" },
         { server => server.OAuth(oauth => oauth.Resource("https://example.com/#part")), "absolute http or https URL" },
@@ -43,6 +52,9 @@ public sealed class McpRegistrationTests
         { server => server.Resource<McpBadPrimitives.RelativeResource>(), "must be absolute" },
         { server => server.Resource<McpBadPrimitives.RepeatedResource>(), "distinct {name} variables" },
         { server => server.Resource<McpBadPrimitives.OperatorResource>(), "distinct {name} variables" },
+        { server => server.Json(McpShapesJson.Default).Prompt<McpShapes.ListPrompt>(), "'tags' of ListArguments is a list or an object" },
+        { server => server.Json(McpShapesJson.Default).Prompt<McpShapes.ObjectPrompt>(), "'home' of ObjectArguments is a list or an object" },
+        { server => server.Json(McpShapesJson.Default).Prompt<McpShapes.MapPrompt>(), "'labels' of MapArguments is a list or an object" },
     };
 
     [Theory]
@@ -57,7 +69,11 @@ public sealed class McpRegistrationTests
     [MemberData(nameof(WrongPrimitives), DisableDiscoveryEnumeration = true)]
     public async Task WrongPrimitivesStopStartup(Action<McpServerBuilder> configure, string expected)
     {
-        await using var app = McpTestHost.Create(services => services.AddMcpServer("docs", server => configure(server.Json(McpBadJson.Default)))).Build();
+        await using var app = McpTestHost.Create(services => services
+            .AddSingleton<IValidator<McpShapes.ListArguments>, McpShapes.ListArgumentsValidator>()
+            .AddSingleton<IValidator<McpShapes.ObjectArguments>, McpShapes.ObjectArgumentsValidator>()
+            .AddSingleton<IValidator<McpShapes.MapArguments>, McpShapes.MapArgumentsValidator>()
+            .AddMcpServer("docs", server => configure(server.Json(McpBadJson.Default)))).Build();
         using var scope = app.Services.CreateScope();
         var check = app.Services.GetServices<IPreflightCheck>().OfType<McpPreflightCheck>().Single();
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => check.CheckAsync(scope.ServiceProvider, Token));
@@ -93,5 +109,33 @@ public sealed class McpRegistrationTests
             builder.WithEnv("APP_URL", origin);
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => builder.BuildHttpAsync(Token));
         Assert.Contains(expected, error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AStdioOnlyServerCannotBeMapped()
+    {
+        var builder = McpTestHost
+            .Create(services => services.AddMcpServer("local", server => server.StdioOnly().Tool<ExportTool>()))
+            .MapRoutes(routes => routes.MapMcpServer("/mcp", "local"));
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => builder.BuildHttpAsync(Token));
+        Assert.Contains("'local' is StdioOnly()", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task TwoRoutesCannotShareOneMetadataAddress()
+    {
+        static void Protect(McpServerBuilder server, string resource) =>
+            server.Guard("api").OAuth(oauth => oauth.AuthorizationServer("https://auth.example.com").Resource(resource));
+        var builder = McpTestHost
+            .Create(services => services
+                .AddMcpServer("one", server => Protect(server, "https://a.example.com/mcp"))
+                .AddMcpServer("two", server => Protect(server, "https://b.example.com/MCP/")))
+            .MapRoutes(routes =>
+            {
+                routes.MapMcpServer("/one", "one");
+                routes.MapMcpServer("/two", "two");
+            });
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => builder.BuildHttpAsync(Token));
+        Assert.Contains("'one' and 'two' both publish OAuth metadata at /.well-known/oauth-protected-resource/MCP", error.Message, StringComparison.Ordinal);
     }
 }

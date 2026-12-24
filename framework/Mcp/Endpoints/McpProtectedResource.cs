@@ -43,6 +43,7 @@ internal sealed class McpProtectedResource
 
     public void Map(IEndpointRouteBuilder endpoints)
     {
+        McpServerRegistry.From(endpoints.ServiceProvider).ReserveMetadataPath(metadataPath, server.Name);
         var document = Document();
         endpoints.MapGet(metadataPath, async context =>
         {

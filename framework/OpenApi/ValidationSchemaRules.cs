@@ -12,8 +12,10 @@ internal static class ValidationSchemaRules
     public static JsonObject Apply(JsonObject schema, IValidator validator)
     {
         var parsed = OpenApiModelFactory.Parse<OpenApiSchema>(
-            schema.ToJsonString(), OpenApiSpecVersion.OpenApi3_1, new OpenApiDocument(), out _)
-            ?? throw new InvalidOperationException("The JSON Schema could not be read.");
+            schema.ToJsonString(), OpenApiSpecVersion.OpenApi3_1, new OpenApiDocument(), out var diagnostic);
+        if (parsed is null || diagnostic is { Errors.Count: > 0 })
+            throw new InvalidOperationException(
+                "The JSON Schema could not be read. " + string.Join(' ', diagnostic?.Errors.Select(error => error.Message) ?? []));
         ValidationSchemaTransformer.ApplyValidatorRules(parsed, validator);
         using var text = new StringWriter(CultureInfo.InvariantCulture);
         parsed.SerializeAsV31(new OpenApiJsonWriter(text));

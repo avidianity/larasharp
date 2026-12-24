@@ -143,6 +143,25 @@ public sealed class McpSecurityTests
     }
 
     [Theory]
+    [InlineData("tools/call", """{"name":"\ud800"}""")]
+    [InlineData("tools/call", """{"name":"who-am-i","\ud800":1}""")]
+    [InlineData("prompts/get", """{"name":"\ud800"}""")]
+    [InlineData("resources/read", """{"uri":"\ud800"}""")]
+    [InlineData("resources/read", """{"uri":"exports://\ud800"}""")]
+    [InlineData("\\ud800", "{}")]
+    public async Task TextThatIsNotUnicodeGetsAProtocolError(string method, string parameters)
+    {
+        await using var server = await McpHttpServer.StartAsync();
+        foreach (var name in new[] { "open", "partners" })
+        {
+            using var response = await server.PostAsync(name, McpHttpServer.Message(method, parameters), McpHttpServer.PartnerToken);
+            var body = await response.Content.ReadAsStringAsync(Token);
+            Assert.True((int)response.StatusCode < 500, $"{name}: {response.StatusCode} {body}");
+            Assert.Contains("\"error\"", body, StringComparison.Ordinal);
+        }
+    }
+
+    [Theory]
     [InlineData("open")]
     [InlineData("partners")]
     public async Task OversizedBodiesAreRefused(string name)

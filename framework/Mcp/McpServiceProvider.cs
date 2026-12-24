@@ -16,7 +16,7 @@ public sealed class McpServiceProvider : IServiceProviderModule, ICommandProvide
     private const string ServerCategory = "ModelContextProtocol.Server.McpServer";
 
     /// <inheritdoc />
-    public IReadOnlyList<Type> Commands => [typeof(McpListCommand), typeof(McpServeCommand)];
+    public IReadOnlyList<Type> Commands { get; } = [typeof(McpListCommand), typeof(McpServeCommand)];
 
     /// <inheritdoc />
     public void Register(IServiceCollection services)

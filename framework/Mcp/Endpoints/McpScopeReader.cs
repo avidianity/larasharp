@@ -9,34 +9,43 @@ namespace Larasharp.Framework.Mcp.Endpoints;
 /// </summary>
 internal static class McpScopeReader
 {
-    public static async Task<IReadOnlyList<string>> ReadAsync(HttpContext context, McpServerDefinition server)
+    public static async Task<IReadOnlyList<string>> ReadAsync(HttpContext context, McpServerDefinition server, IReadOnlySet<string> granted)
     {
         var body = new MemoryStream();
         context.Response.RegisterForDispose(body);
         await context.Request.Body.CopyToAsync(body, context.RequestAborted).ConfigureAwait(false);
         body.Position = 0;
         context.Request.Body = body;
+        return Target(body) switch
+        {
+            ("tools/call", { } name) => server.Tools.Find(name)?.Attribute.Scopes ?? [],
+            ("prompts/get", { } name) => server.Prompts.Find(name)?.Attribute.Scopes ?? [],
+            ("resources/read", { } uri) => ResourceScopes(new McpInvocation(server, context.RequestServices, null, granted), uri),
+            _ => [],
+        };
+    }
+
+    /// <summary>Asks for more access only when the token covers none of the resources that match the URI.</summary>
+    private static string[] ResourceScopes(McpInvocation call, string uri)
+    {
+        var matches = McpResourceCalls.Matches(call, uri).Select(match => match.Entry.Attribute.Scopes).ToArray();
+        return matches is [var mostSpecific, ..] && !Array.Exists(matches, scopes => scopes.All(call.Scopes!.Contains)) ? mostSpecific : [];
+    }
+
+    private static (string? Method, string? Target) Target(MemoryStream body)
+    {
         try
         {
             using var document = JsonDocument.Parse(body.GetBuffer().AsMemory(0, (int)body.Length));
-            return Declared(document.RootElement, context, server)?.Scopes ?? [];
+            var method = Text(document.RootElement, "method");
+            return (method, Parameter(document.RootElement, method == "resources/read" ? "uri" : "name"));
         }
-        catch (JsonException)
+        catch (Exception error) when (error is JsonException or InvalidOperationException)
         {
-            // The protocol library answers malformed bodies.
-            return [];
+            // The protocol library answers malformed bodies. Text with half a surrogate pair throws InvalidOperationException.
+            return (null, null);
         }
     }
-
-    private static McpPrimitiveAttribute? Declared(JsonElement message, HttpContext context, McpServerDefinition server) =>
-        Text(message, "method") switch
-        {
-            "tools/call" when Parameter(message, "name") is { } name => server.Tools.Find(name)?.Attribute,
-            "prompts/get" when Parameter(message, "name") is { } name => server.Prompts.Find(name)?.Attribute,
-            "resources/read" when Parameter(message, "uri") is { } uri =>
-                McpResourceCalls.Find(new McpInvocation(server, context.RequestServices, null, null), uri).Entry?.Attribute,
-            _ => null,
-        };
 
     private static string? Parameter(JsonElement message, string name) =>
         message.TryGetProperty("params", out var parameters) ? Text(parameters, name) : null;

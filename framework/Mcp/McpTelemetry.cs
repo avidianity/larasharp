@@ -14,17 +14,17 @@ public static class McpTelemetry
     private static readonly Counter<long> Requests = McpMeter.CreateCounter<long>("mcp.requests", "{request}");
     private static readonly Histogram<double> Duration = McpMeter.CreateHistogram<double>("mcp.request.duration", "s");
 
-    internal static Activity? Start(string server, string method, string? primitive)
+    internal static Activity? Start(string server, string method)
     {
         var activity = McpTrace.StartActivity($"mcp.{method}");
         activity?.SetTag("mcp.server", server);
         activity?.SetTag("mcp.method", method);
-        activity?.SetTag("mcp.primitive", primitive);
         return activity;
     }
 
     internal static void Record(Activity? activity, string server, string method, string? primitive, string outcome, TimeSpan elapsed)
     {
+        activity?.SetTag("mcp.primitive", primitive);
         activity?.SetTag("mcp.outcome", outcome);
         if (outcome == McpOperation.Failed)
             activity?.SetStatus(ActivityStatusCode.Error);

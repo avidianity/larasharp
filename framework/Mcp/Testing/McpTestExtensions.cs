@@ -9,6 +9,7 @@ public static class McpTestExtensions
     public static McpTestClient Mcp(this IServiceProvider services, string server)
     {
         ArgumentNullException.ThrowIfNull(services);
-        return new McpTestClient(services, McpServerRegistry.From(services).Get(server), null, null);
+        var definition = McpServerRegistry.From(services).Get(server);
+        return new McpTestClient(services, definition, null, definition.OAuth is null ? null : new HashSet<string>());
     }
 }

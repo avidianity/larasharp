@@ -13,7 +13,7 @@ internal static class McpInputSchema
         where T : class
     {
         var type = types.Get<T>();
-        var schema = types.Schema<T>();
+        var schema = types.InputSchema<T>();
         if (type.Properties.Count == 0)
         {
             schema["properties"] = new JsonObject();

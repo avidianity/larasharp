@@ -13,7 +13,7 @@ public abstract class McpPrompt<TInput> : McpPromptBase
     protected abstract Task<McpPromptResult> HandleAsync(TInput input, McpRequest request, CancellationToken cancellationToken);
 
     internal sealed override IList<PromptArgument> Arguments(McpTypes types, IServiceProvider services) =>
-        McpPromptArguments.From(McpInputSchema.Create<TInput>(types, services));
+        McpPromptArguments.From<TInput>(McpInputSchema.Create<TInput>(types, services));
 
     internal sealed override async Task<McpPromptResult> GetAsync(
         McpTypes types,

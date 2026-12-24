@@ -50,6 +50,8 @@ Call `AddMcpServer` and `MapMcpServer` once for each server.
 Servers in one application are separate: each has its own primitives, guards, scopes and route.
 Map servers at the root and not inside a route group, so that the OAuth metadata address matches the route.
 A server without `Guard` is open to everyone who can reach the route.
+Outside local development and tests, the application logs a warning at startup that names each such server.
+Call `AllowAnonymous()` on the server when public access is intended, which silences the warning.
 
 ## Tools
 
@@ -107,6 +109,13 @@ An input record with properties needs a registered validator.
 The application fails its preflight check when a validator or JSON metadata is missing, instead of skipping the rules.
 Input records cannot use `PatchField<T>` or contain themselves.
 
+The schema marks a field as required only when a call without it fails.
+A `required` rule makes a field mandatory.
+Without that rule a client may leave out a field, even when its type is not nullable.
+The field then has the default value of its type: null for a string or record, 0 for a number and false for a boolean.
+Add `required` to every field the handler needs, including the fields of nested records.
+A C# `required` property of a nested record is mandatory too.
+
 Invalid input returns a tool error that names each field, so the model can correct the call:
 
 ```json
@@ -137,6 +146,16 @@ internal sealed class OrderResource(OrderRepository orders) : McpResource
 ```
 
 Return null when the resource does not exist.
+
+Several resources can match one URI, and the most specific one the caller may use answers:
+
+1. A fixed URI comes before every template.
+2. A template with more literal characters comes before one with fewer.
+3. Templates with equally many literal characters are tried in alphabetical order.
+
+A resource the caller may not use is skipped, as if it did not exist.
+When the chosen resource returns null, the answer is "not found", and no other resource is tried.
+
 Return `McpContent.Bytes(...)` for binary content.
 A variable never matches `/`, `?` or `#`, but its decoded value can contain them.
 Variables come from the client and have no validator, so check them.
@@ -155,6 +174,7 @@ internal sealed class SummarizeOrderPrompt : McpPrompt<SummarizeOrderInput>
 
 Prompt input follows the rules of tool input.
 Clients send every prompt argument as a string, and the package converts numbers, booleans and enum names.
+Prompt input cannot have list or object properties, and the preflight check refuses them.
 
 ## Callers and authorization
 
@@ -164,12 +184,14 @@ The user is then available as `request.User`, and to every service that uses `IA
 Restrict one primitive in three ways, which all have to pass:
 
 - `Ability = "orders.cancel"` on the attribute checks a [gate ability](authorization.md).
-- `Scopes = ["orders:write"]` on the attribute requires OAuth scopes.
+- `Scopes = ["orders:write"]` on the attribute requires OAuth scopes, so the server needs `OAuth(...)`.
 - Overriding `AuthorizeAsync(McpRequest, CancellationToken)` runs any other check.
+  Return false or throw a "forbidden" error to refuse the caller.
 
 A primitive that the caller may not use is absent from lists.
 A call to it gets the same answer as a call to a name that does not exist.
 The exception is a missing OAuth scope over HTTP, which answers 403 so that the client can ask for the scope.
+For a resource URI that several resources match, the 403 comes only when the token covers none of them.
 Lists run these checks for each primitive, so keep `AuthorizeAsync` fast.
 Authorize access to a single record inside the handler, with `IGate`.
 
@@ -189,6 +211,7 @@ services.AddMcpServer("orders", server => server
 
 Set `APP_URL`, because the resource identifier is `APP_URL` plus the route.
 Call `Resource("https://...")` when the public address differs.
+Each mapped server needs its own path there, because the path decides the metadata address.
 For `/mcp/orders` the package publishes `/.well-known/oauth-protected-resource/mcp/orders`:
 
 ```json
@@ -250,6 +273,8 @@ Console logs and `Console.Write` go to standard error.
 Start the published binary, because `dotnet run` can print build messages to standard output.
 
 Guards and scopes do not apply to stdio, because the operating system user already controls the process.
+Call `StdioOnly()` on a server that is never mapped to a route.
+`MapMcpServer` then refuses the server, and its primitives may declare scopes without `OAuth(...)`.
 Calls act as a guest, unless the server sets a user:
 
 ```csharp
@@ -275,6 +300,10 @@ Each call writes one log line in the `Larasharp.Mcp` category with the method, p
 Arguments, results and resource URIs are never logged, because they can hold personal data.
 For the same reason the package turns off the SDK's own logs below the warning level.
 Do not lower the `ModelContextProtocol` log level in production, because the SDK then logs whole messages.
+
+The SDK also has its own trace source, `Experimental.ModelContextProtocol`.
+Its spans record resource URIs, which can hold personal data.
+Do not add that source to your telemetry in production, unless your trace storage may hold such data.
 
 The [telemetry](telemetry.md) source and meter are both named `Larasharp.Mcp`.
 
@@ -302,6 +331,7 @@ var orders = app.Services.Mcp("orders").ActingAs("ada", "manager");
 
 - `ReadResourceAsync`, `GetPromptAsync`, `ListToolsAsync`, `ListResourcesAsync` and `ListPromptsAsync` cover the other calls.
 - `WithScopes(...)` tests a caller with those OAuth scopes.
+  A server with `OAuth` refuses every call until the test grants the scopes that the server requires.
 - `AssertError` expects a tool error, and `AssertRefused` expects a call that never reached the handler.
 - `Exception` holds the original exception when the server failed, and a failed assertion prints it.
 

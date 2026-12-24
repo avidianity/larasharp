@@ -53,7 +53,7 @@ public sealed class McpEndpointTests
     [Fact]
     public void ServersOfferOnlyWhatTheyRegister()
     {
-        var server = new ServiceCollection().AddMcpServer("docs", docs => docs.Prompt<ExportPrompt>())
+        var server = new ServiceCollection().AddMcpServer("docs", docs => docs.StdioOnly().Prompt<ExportPrompt>())
             .BuildServiceProvider().GetRequiredService<McpServerDefinition>();
         var options = new McpServerOptions();
         McpProtocolServer.Configure(options, server, new McpHttpScope(new DefaultHttpContext()));
@@ -62,23 +62,70 @@ public sealed class McpEndpointTests
         Assert.Null(options.Handlers.ReadResourceHandler);
     }
 
-    private static async Task<TestApplication> StartAsync()
+    [Theory]
+    [InlineData("staging", false, true)]
+    [InlineData("production", false, true)]
+    [InlineData("local", false, false)]
+    [InlineData("testing", false, false)]
+    [InlineData("production", true, false)]
+    public async Task OpenServersAreNamedInAStartupWarning(string environment, bool allowed, bool warns)
+    {
+        using var logs = new WarningCapture();
+        await using var app = await McpTestHost
+            .Create(services => services
+                .AddLogging(logging => logging.AddProvider(logs))
+                .AddMcpServer("docs", server => _ = allowed ? server.AllowAnonymous() : server)
+                .AddMcpServer("unmapped", _ => { })
+                .AddMcpServer("private", server => server.Guard("api")))
+            .MapRoutes(routes =>
+            {
+                routes.MapMcpServer("/docs", "docs");
+                routes.MapMcpServer("/private", "private");
+            })
+            .WithEnv("APP_ENV", environment)
+            .WithEnv("DB_CONNECTION", "sqlite")
+            .WithEnv("DB_DATABASE", "database.sqlite")
+            .WithEnv("FILESYSTEM_KEY", new string('a', 64))
+            .BuildHttpAsync(Token);
+        var warnings = logs.Messages.Where(message => message.Contains("MCP server", StringComparison.Ordinal)).ToArray();
+        if (warns)
+            Assert.Contains("'docs' at /docs", Assert.Single(warnings), StringComparison.Ordinal);
+        else
+            Assert.Empty(warnings);
+    }
+
+    [Theory]
+    [InlineData("notes://team/scoped-plan", "aud=x", "team")]
+    [InlineData("notes://team/scoped-plan", "notes:secret", "scoped")]
+    public async Task AResourceTheTokenCoversAnswersBeforeAScopeIsAskedFor(string address, string scope, string expected)
+    {
+        await using var app = await StartAsync(server => server.Resource<McpNotes.TeamNote>().Resource<McpNotes.ScopedNote>());
+        var client = app.Client.ActingAs("ada", claims: [new("aud", Resource), new("scope", scope)], authenticationType: "token");
+        var message = """{"jsonrpc":"2.0","id":1,"method":"resources/read","params":{"uri":"URI"}}""".Replace("URI", address, StringComparison.Ordinal);
+        (await PostAsync(client, message)).AssertOk().AssertSee($"\"text\":\"{expected}\"");
+    }
+
+    private static async Task<TestApplication> StartAsync(Action<McpServerBuilder>? configure = null)
     {
         var app = await McpTestHost
-            .Create(services => services.AddScoped<CallMarker>().AddMcpServer("callers", server => server
-                .Json(HostJson.Default)
-                .Guard("token")
-                .OAuth(oauth => oauth.AuthorizationServer(McpHostServiceProvider.Issuer).Resource(Resource))
-                .Tool<WhoAmITool>()))
+            .Create(services => services.AddScoped<CallMarker>().AddMcpServer("callers", server =>
+            {
+                server
+                    .Json(HostJson.Default)
+                    .Guard("token")
+                    .OAuth(oauth => oauth.AuthorizationServer(McpHostServiceProvider.Issuer).Resource(Resource))
+                    .Tool<WhoAmITool>();
+                configure?.Invoke(server);
+            }))
             .MapRoutes(routes => routes.MapMcpServer("/mcp", "callers"))
             .BuildHttpAsync(Token);
         app.Services.GetRequiredService<AuthGuardRegistry>().ViaRequest("token", TokenGuard.ResolveAsync);
         return app;
     }
 
-    private static async Task<TestResponse> PostAsync(TestClient client)
+    private static async Task<TestResponse> PostAsync(TestClient client, string message = Call)
     {
-        using var body = new StringContent(Call, Encoding.UTF8, "application/json");
+        using var body = new StringContent(message, Encoding.UTF8, "application/json");
         return await client.WithHeader("Accept", "application/json, text/event-stream").SendAsync(HttpMethod.Post, "/mcp", body, Token);
     }
 }

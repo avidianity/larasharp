@@ -39,7 +39,7 @@ public sealed class McpTestClient
         return ActingAs(new ClaimsPrincipal(new ClaimsIdentity(claims, "Test")));
     }
 
-    /// <summary>Returns a client whose token grants exactly these scopes. Without it, scopes are not checked.</summary>
+    /// <summary>Returns a client whose token grants exactly these scopes. Without it, the token of an OAuth server grants none.</summary>
     public McpTestClient WithScopes(params string[] granted) =>
         new(services, server, user, granted.ToHashSet(StringComparer.Ordinal));
 
@@ -98,15 +98,24 @@ public sealed class McpTestClient
         {
             return await RunAsync(action, error => cause = error, cancellationToken).ConfigureAwait(false);
         }
-        catch (McpProtocolException error) when (cause is not null)
+        catch (McpProtocolException error)
         {
-            throw new McpAssertionException($"{error.Message}. Cause: {cause.Message}", cause);
+            throw cause is null
+                ? new McpAssertionException(error.Message, error)
+                : new McpAssertionException($"{error.Message}. Cause: {cause.Message}", cause);
         }
     }
 
-    private Task<T> RunAsync<T>(Func<McpInvocation, Task<T>> action, Action<Exception> onServerError, CancellationToken cancellationToken) =>
-        new McpOwnedScope(services, (_, _) => Task.FromResult(user), scopes)
+    private Task<T> RunAsync<T>(Func<McpInvocation, Task<T>> action, Action<Exception> onServerError, CancellationToken cancellationToken)
+    {
+        // Over HTTP the same token gets a 403 before the request reaches the server.
+        if (scopes is not null && server.OAuth is { RequiredScopes: var required } && !required.All(scopes.Contains))
+            throw new McpProtocolException(
+                $"The token does not have the scopes this server requires. Call WithScopes({string.Join(", ", required.Select(scope => $"\"{scope}\""))}).",
+                McpErrorCode.InvalidRequest);
+        return new McpOwnedScope(services, (_, _) => Task.FromResult(user), scopes)
             .RunAsync((scope, caller, granted) => action(new McpInvocation(server, scope, caller, granted, OnServerError: onServerError)), cancellationToken);
+    }
 
     private static Dictionary<string, JsonElement> Parse(string arguments)
     {

@@ -17,6 +17,14 @@ internal static class McpAccess
         if (declared.Ability is { } ability
             && !await call.Services.GetRequiredService<IGate>().AllowsAsync(ability, cancellationToken).ConfigureAwait(false))
             return false;
-        return await primitive.AuthorizeAsync(request, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return await primitive.AuthorizeAsync(request, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception error) when (!cancellationToken.IsCancellationRequested && McpFailure.IsRefusal(error, call))
+        {
+            // A check that throws "forbidden" hides the primitive like one that returns false.
+            return false;
+        }
     }
 }

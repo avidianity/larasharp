@@ -18,7 +18,7 @@ public abstract class McpPrimitiveAttribute(string name, string description) : A
     /// <summary>Gets the gate ability the caller needs. Callers without it neither see nor reach the primitive.</summary>
     public string? Ability { get; init; }
 
-    /// <summary>Gets the OAuth scopes the token needs. Servers without OAuth ignore them.</summary>
+    /// <summary>Gets the OAuth scopes the token needs. Only servers with OAuth may declare them, or stdio-only servers, which ignore them.</summary>
     [SuppressMessage("Performance", "CA1819:Properties should not return arrays", Justification = "C# attribute named properties require array types for collection arguments.")]
     public string[] Scopes { get; init; } = [];
 }

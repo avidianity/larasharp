@@ -98,6 +98,23 @@ public sealed class McpServerBuilder
         return this;
     }
 
+    /// <summary>States that callers without authentication may use this server over HTTP, which silences the startup warning.</summary>
+    public McpServerBuilder AllowAnonymous()
+    {
+        definition.AllowsAnonymous = true;
+        return this;
+    }
+
+    /// <summary>
+    /// States that the server runs only through <c>mcp:serve</c>, so it cannot be mapped to a route.
+    /// Its primitives may declare scopes, but stdio never checks them.
+    /// </summary>
+    public McpServerBuilder StdioOnly()
+    {
+        definition.IsStdioOnly = true;
+        return this;
+    }
+
     /// <summary>Accepts browser requests from these origins as well as from <c>APP_URL</c>.</summary>
     public McpServerBuilder AllowedOrigins(params string[] origins)
     {

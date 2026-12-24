@@ -11,11 +11,12 @@ internal static partial class McpOperation
     public const string Refused = "refused";
     public const string Canceled = "canceled";
 
+    /// <summary>Runs one request. The primitive is read again at the end, because the action can choose it.</summary>
     public static async Task<T> RunAsync<T>(
-        McpInvocation call, string method, string? primitive, Func<Task<T>> action, CancellationToken cancellationToken, Func<T, bool>? failed = null)
+        McpInvocation call, string method, Func<string?> primitive, Func<Task<T>> action, CancellationToken cancellationToken, Func<T, bool>? failed = null)
     {
         var started = Stopwatch.GetTimestamp();
-        using var activity = McpTelemetry.Start(call.Server.Name, method, primitive);
+        using var activity = McpTelemetry.Start(call.Server.Name, method);
         var outcome = Failed;
         try
         {
@@ -35,15 +36,15 @@ internal static partial class McpOperation
         }
         catch (Exception error) when (error is not McpException)
         {
-            var failure = await McpFailure.FromAsync(error, call, primitive, cancellationToken).ConfigureAwait(false);
+            var failure = await McpFailure.FromAsync(error, call, primitive(), cancellationToken).ConfigureAwait(false);
             outcome = failure.IsServerError ? Failed : Refused;
             throw failure.ToProtocol();
         }
         finally
         {
             var elapsed = Stopwatch.GetElapsedTime(started);
-            McpTelemetry.Record(activity, call.Server.Name, method, primitive, outcome, elapsed);
-            Log(call, method, primitive ?? "-", outcome, elapsed.TotalMilliseconds);
+            McpTelemetry.Record(activity, call.Server.Name, method, primitive(), outcome, elapsed);
+            Log(call, method, primitive() ?? "-", outcome, elapsed.TotalMilliseconds);
         }
     }
 

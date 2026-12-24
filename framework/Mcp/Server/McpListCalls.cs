@@ -51,7 +51,7 @@ internal static class McpListCalls
         Func<List<McpEntry<TAttribute>>, string?, TResult> build,
         CancellationToken cancellationToken)
         where TAttribute : McpPrimitiveAttribute =>
-        McpOperation.RunAsync(call, method, null, async () =>
+        McpOperation.RunAsync(call, method, () => null, async () =>
         {
             var (items, next) = await PageAsync(entries, page, call, cancellationToken).ConfigureAwait(false);
             return build(items, next);
@@ -78,7 +78,10 @@ internal static class McpListCalls
     }
 
     private static IEnumerable<McpEntry<McpResourceAttribute>> Entries(McpInvocation call, bool templates) =>
-        call.Catalog.Templates.Where(template => template.IsTemplate == templates).Select(template => template.Entry);
+        call.Catalog.Templates
+            .Where(template => template.IsTemplate == templates)
+            .Select(template => template.Entry)
+            .OrderBy(entry => entry.Key, StringComparer.Ordinal);
 
     private static Resource Describe(McpEntry<McpResourceAttribute> entry) => new()
     {

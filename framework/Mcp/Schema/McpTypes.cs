@@ -12,11 +12,11 @@ namespace Larasharp.Framework.Mcp.Schema;
 /// <summary>Reads input and output types through source-generated JSON metadata with the framework's JSON rules.</summary>
 internal sealed class McpTypes
 {
-    private static readonly JsonSchemaExporterOptions Exporter = new()
-    {
-        TreatNullObliviousAsNonNullable = true,
-        TransformSchemaNode = Describe,
-    };
+    /// <summary>The binder accepts input without a property unless its type requires it. The validator adds its own rules later.</summary>
+    private static readonly JsonSchemaExporterOptions Input = Exporter(property => property.IsRequired);
+
+    /// <summary>The serializer always writes a property unless a condition can leave it out.</summary>
+    private static readonly JsonSchemaExporterOptions Output = Exporter(IsAlwaysWritten);
 
     public McpTypes(IEnumerable<IJsonTypeInfoResolver> resolvers)
     {
@@ -42,15 +42,17 @@ internal sealed class McpTypes
                 $"No JSON metadata is registered for {typeof(T).Name}. Add [JsonSerializable(typeof({typeof(T).Name}))] to a "
                 + "JsonSerializerContext and pass it to the server with Json(...).");
 
-    public JsonObject Schema<T>()
+    public JsonObject InputSchema<T>() => Schema<T>(Input);
+
+    public JsonElement OutputSchema<T>() => Element(Schema<T>(Output));
+
+    private JsonObject Schema<T>(JsonSchemaExporterOptions exporter)
     {
         var type = Get<T>();
-        if (type.Kind != JsonTypeInfoKind.Object || type.GetJsonSchemaAsNode(Exporter) is not JsonObject schema)
+        if (type.Kind != JsonTypeInfoKind.Object || type.GetJsonSchemaAsNode(exporter) is not JsonObject schema)
             throw new InvalidOperationException($"{typeof(T).Name} must serialize to a JSON object.");
         return schema;
     }
-
-    public JsonElement OutputSchema<T>() => Element(Schema<T>());
 
     public static JsonElement Element(JsonObject schema)
     {
@@ -58,13 +60,40 @@ internal sealed class McpTypes
         return document.RootElement.Clone();
     }
 
-    private static JsonNode Describe(JsonSchemaExporterContext context, JsonNode schema)
+    private static JsonSchemaExporterOptions Exporter(Func<JsonPropertyInfo, bool> isRequired) => new()
+    {
+        TreatNullObliviousAsNonNullable = true,
+        TransformSchemaNode = (context, schema) =>
+        {
+            // The exporter writes "any value" as true, but clients expect every property to have an object schema.
+            var node = schema as JsonObject ?? [];
+            KeepRequired(node, context.TypeInfo, isRequired);
+            Describe(node, context);
+            return node;
+        },
+    };
+
+    private static void KeepRequired(JsonObject schema, JsonTypeInfo type, Func<JsonPropertyInfo, bool> isRequired)
+    {
+        if (schema["required"] is not JsonArray required)
+            return;
+        var optional = type.Properties.Where(property => !isRequired(property)).Select(property => property.Name).ToHashSet(StringComparer.Ordinal);
+        required.RemoveAll(name => optional.Contains(name!.GetValue<string>()));
+        if (required.Count == 0)
+            schema.Remove("required");
+    }
+
+    /// <summary>A JsonIgnore condition other than Never sets the same callback that a resolver modifier can set.</summary>
+    private static bool IsAlwaysWritten(JsonPropertyInfo property) =>
+        property.ShouldSerialize is null
+        || property.AttributeProvider?.GetCustomAttributes(typeof(JsonIgnoreAttribute), inherit: false) is [JsonIgnoreAttribute { Condition: JsonIgnoreCondition.Never }, ..];
+
+    private static void Describe(JsonObject schema, JsonSchemaExporterContext context)
     {
         var description = Description(context.PropertyInfo?.AttributeProvider)
             ?? Description(context.PropertyInfo?.AssociatedParameter?.AttributeProvider);
-        if (description is not null && schema is JsonObject node)
-            node["description"] = description;
-        return schema;
+        if (description is not null)
+            schema["description"] = description;
     }
 
     private static string? Description(ICustomAttributeProvider? provider) =>
