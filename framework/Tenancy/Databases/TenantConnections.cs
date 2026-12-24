@@ -10,6 +10,9 @@ internal sealed class TenantConnections(IDatabaseManager manager, ApplicationOpt
     private const string MaintenanceDatabase = "postgres";
     private static readonly string QueryDirectory = Path.Combine(AppContext.BaseDirectory, "database", "tenant");
 
+    /// <summary>Gets a value indicating whether tenant databases are on the server of the central database.</summary>
+    private bool IsCentralServer => options.DatabaseHost is null && options.DatabasePort is null;
+
     internal bool IsSqlite => application.Database.Driver == "sqlite";
 
     internal DatabaseConnection Open(Tenant tenant) => manager.CreateConnection(Settings(tenant), QueryDirectory);
@@ -18,7 +21,7 @@ internal sealed class TenantConnections(IDatabaseManager manager, ApplicationOpt
     internal DatabaseConnection OpenServer() =>
         manager.CreateConnection(Postgres(
             "tenancy",
-            options.DatabaseHost is null && options.DatabasePort is null ? application.Database.Database : MaintenanceDatabase,
+            IsCentralServer ? application.Database.Database : MaintenanceDatabase,
             maxPoolSize: 1));
 
     internal DatabaseConnectionOptions Settings(Tenant tenant)
@@ -48,7 +51,7 @@ internal sealed class TenantConnections(IDatabaseManager manager, ApplicationOpt
             Password = options.DatabasePassword ?? central.Password,
             Database = database,
             MaxPoolSize = maxPoolSize,
-            ReadHosts = options.DatabaseHost is null ? central.ReadHosts : [],
+            ReadHosts = IsCentralServer ? central.ReadHosts : [],
         };
     }
 }
