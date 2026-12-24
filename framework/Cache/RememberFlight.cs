@@ -81,8 +81,6 @@ internal static class RememberFlight
                 .ConfigureAwait(false);
         }
 
-        if (await store.GetAsync(key).ConfigureAwait(false) is { } finalHit)
-            return finalHit;
         return await ComputeDirectAsync(store, key, ttl, computeRaw).ConfigureAwait(false);
     }
 

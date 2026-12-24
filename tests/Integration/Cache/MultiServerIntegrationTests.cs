@@ -124,9 +124,6 @@ public sealed class MultiServerIntegrationTests
 
             var clockA = new Clock();
             var clockB = new Clock();
-            var now = DateTimeOffset.UtcNow;
-            clockA.Freeze(now);
-            clockB.Freeze(now);
 
             var setupA = new ApplicationBuilderOptions
             {
@@ -182,15 +179,13 @@ public sealed class MultiServerIntegrationTests
                     var callB = cacheB.RememberAsync(key, TimeSpan.FromMinutes(1), Compute, token);
 
                     gate.SetResult("shared-across-hosts");
-                    await callA.ConfigureAwait(true);
-                    while (!callB.IsCompleted)
-                    {
-                        clockB.Advance(TimeSpan.FromMilliseconds(25));
-                        await Task.Delay(5, token).ConfigureAwait(true);
-                    }
                     var values = await Task.WhenAll(callA, callB).ConfigureAwait(true);
                     Assert.Equal(1, Volatile.Read(ref executions));
                     Assert.Equal(["shared-across-hosts", "shared-across-hosts"], values);
+
+                    var now = DateTimeOffset.UtcNow;
+                    clockA.Freeze(now);
+                    clockB.Freeze(now);
 
                     // 2. Maintenance down on Host A is seen by Host B; cache:clear preserves it.
                     var maintenanceA = hostA.Services.GetRequiredService<IMaintenanceMode>();

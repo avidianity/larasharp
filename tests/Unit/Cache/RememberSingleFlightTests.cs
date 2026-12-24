@@ -215,6 +215,27 @@ public sealed class RememberSingleFlightTests : IDisposable
 
         scopeAGate.SetResult("from-a");
         Assert.Equal("from-a", await scopeA.WaitAsync(token));
+
+        // In-process waiter times out after 5s and computes directly when owner stalls.
+        var (stalledOwner, stalledGate) = await StartBlockedAsync("inproc-timeout", TimeSpan.FromMinutes(1), token);
+        var timedOutWaiter = store.RememberAsync("inproc-timeout", TimeSpan.FromMinutes(1), () => Task.FromResult("inproc-fallback"), token);
+        clock.Advance(TimeSpan.FromSeconds(5));
+        Assert.Equal("inproc-fallback", await timedOutWaiter.WaitAsync(token));
+        stalledGate.SetResult("stalled-done");
+        Assert.Equal("stalled-done", await stalledOwner.WaitAsync(token));
+
+        // Lock release failure does not mask the computed value.
+        var flakyRelease = new FailingReleaseCacheDriver(backend);
+        var flakyStore = new CacheStore(flakyRelease, "demo:flaky", clock.Now, clock);
+        Assert.Equal("still-returned", await flakyStore.RememberAsync("rel-key", TimeSpan.FromMinutes(1), () => Task.FromResult("still-returned"), token));
+    }
+
+    private sealed class FailingReleaseCacheDriver(ICacheDriver inner) : ICacheDriver
+    {
+        public Task<string?> ExecuteAsync(CacheOperation operation) =>
+            operation.Verb == "release"
+                ? Task.FromException<string?>(new IOException("release failed"))
+                : inner.ExecuteAsync(operation);
     }
 
     private async Task<(Task<string> Call, TaskCompletionSource<string> Gate)> StartBlockedAsync(

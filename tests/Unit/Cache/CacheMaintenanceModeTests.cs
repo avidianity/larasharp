@@ -187,6 +187,8 @@ public sealed class CacheMaintenanceModeTests
 
         var shared = new CacheMaintenanceMode(new SharedStubCache(), "demo:production", () => DateTimeOffset.UnixEpoch);
         Assert.False(shared.IsSingleServerOnly);
+        Assert.Empty(shared.SingleServerReason);
+        Assert.Empty(shared.SingleServerFix);
 
         var temp = RuntimeProcess.CreateWorkspace("maint-cfg ");
         try
