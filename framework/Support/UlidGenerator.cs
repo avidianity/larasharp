@@ -5,6 +5,8 @@ namespace Larasharp.Framework.Support;
 
 internal sealed class UlidGenerator
 {
+    private static readonly UInt128 MaxRandom = new(ushort.MaxValue, ulong.MaxValue);
+
     private readonly Lock gate = new();
     private readonly Func<long> getUnixTimeMilliseconds;
     private readonly Action<Span<byte>> fillRandom;
@@ -41,14 +43,17 @@ internal sealed class UlidGenerator
             return new ExplicitState(hasLastExplicit, lastExplicitMs, lastExplicitHigh, lastExplicitLow);
     }
 
+    /// <summary>Continues after a captured state, at a random distance so that IDs created since the capture at the same instant are not repeated.</summary>
     internal void RestoreExplicitState(ExplicitState state)
     {
         lock (gate)
         {
             hasLastExplicit = state.HasLast;
             lastExplicitMs = state.LastMs;
-            lastExplicitHigh = state.LastHigh;
-            lastExplicitLow = state.LastLow;
+            var last = new UInt128(state.LastHigh, state.LastLow);
+            var next = UInt128.Min(last + (NextRandom().Low >> 16), MaxRandom);
+            lastExplicitHigh = (ushort)(next >> 64);
+            lastExplicitLow = (ulong)next;
         }
     }
 

@@ -329,6 +329,31 @@ public sealed partial class UlidTests
     }
 
     [Fact]
+    public void FreezeScopesAtTheSameInstantNeverRepeatAnId()
+    {
+        var clock = new Clock();
+        clock.Freeze(new DateTimeOffset(2031, 6, 1, 12, 0, 0, TimeSpan.Zero));
+        var seen = new HashSet<Ulid>();
+        var outer = clock.NewUlid();
+        Assert.True(seen.Add(outer));
+        for (var i = 0; i < 32; i++)
+        {
+            using (clock.FreezeScope())
+            {
+                Assert.True(seen.Add(clock.NewUlid()));
+                using (clock.FreezeScope())
+                    Assert.True(seen.Add(clock.NewUlid()));
+                Assert.True(seen.Add(clock.NewUlid()));
+            }
+
+            var next = clock.NewUlid();
+            Assert.True(seen.Add(next));
+            Assert.True(outer < next);
+            outer = next;
+        }
+    }
+
+    [Fact]
     public void TypedIdsSerializeAsPlainValuesAndHandleMaxUlid()
     {
         var ulidId = UlidId<Tag>.New();
