@@ -85,7 +85,7 @@ Run `lefthook install` once after cloning to enable commit and push checks.
 The [delivery guide](docs/delivery.md) lists the required tools.
 
 Run `python3 -B tools/verify_packages.py` from this checkout.
-It packs all 40 library packages and `Larasharp.Installer`, verifies package metadata and symbols, installs `larasharp` into a temporary directory, scaffolds `DemoApp`, generates a controller, checks the OpenAPI contract and runs `DemoApp.Tests`.
+It packs all 41 library packages and `Larasharp.Installer`, verifies package metadata and symbols, installs `larasharp` into a temporary directory, scaffolds `DemoApp`, generates a controller, checks the OpenAPI contract and runs `DemoApp.Tests`.
 
 ## License
 
