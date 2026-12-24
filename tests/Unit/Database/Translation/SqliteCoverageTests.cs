@@ -302,8 +302,36 @@ public sealed class SqliteCoverageTests
             update t set a = 2;
             delete from t;
             select count(*) over w2 from t window w1 as (partition by a), w2 as (w1 order by a);
+            select a from t order by a limit 5;
             """);
         Assert.True(dmlVariants.Succeeded, string.Join('\n', dmlVariants.Diagnostics.Select(static d => d.Format())));
+
+        // Skip directive separated from statement by a regular SQL comment, plus plain CREATE VIEW (no OR REPLACE)
+        var skipWithComment = target.Translate(Parse("20260101000002_view.sql", SqlFileKind.Migration, """
+            -- +migrate Up
+            -- +translate skip sqlite: skipped with comment below
+            -- explanatory comment
+            create extension pgcrypto;
+            create view plain_view as select 1 as one;
+            """));
+        Assert.True(skipWithComment.Succeeded, string.Join('\n', skipWithComment.Diagnostics.Select(static d => d.Format())));
+
+        // Orphaned handwritten file in target directory is preserved when source does not exist
+        var orphanDir = Path.Combine(Path.GetTempPath(), "larasharp-orphan-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(orphanDir, "database", "queries", "pgsql"));
+        Directory.CreateDirectory(Path.Combine(orphanDir, "database", "queries", "sqlite"));
+        try
+        {
+            File.WriteAllText(Path.Combine(orphanDir, "database", "queries", "pgsql", "a.sql"), "select 1;\n");
+            File.WriteAllText(Path.Combine(orphanDir, "database", "queries", "sqlite", "handwritten_only.sql"), "-- custom\nselect 2;\n");
+            var report = new SqlTranslator([new SqliteTranslationTarget()]).TranslateDirectory(orphanDir, "pgsql", ["sqlite"]);
+            Assert.True(report.Succeeded);
+            Assert.True(File.Exists(Path.Combine(orphanDir, "database", "queries", "sqlite", "handwritten_only.sql")));
+        }
+        finally
+        {
+            Directory.Delete(orphanDir, recursive: true);
+        }
     }
 
     [Fact]
