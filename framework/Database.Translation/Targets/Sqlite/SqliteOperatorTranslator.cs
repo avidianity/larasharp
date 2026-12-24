@@ -19,15 +19,15 @@ internal static class SqliteOperatorTranslator
         {
             [A_Expr_Kind.AexprOp] = TranslateOperator,
             [A_Expr_Kind.AexprIn] = TranslateIn,
-            [A_Expr_Kind.AexprLike] = SqliteLikeAndIntervalHelper.TranslateLike,
-            [A_Expr_Kind.AexprIlike] = SqliteLikeAndIntervalHelper.TranslateILike,
+            [A_Expr_Kind.AexprLike] = SqliteLikeTranslator.TranslateLike,
+            [A_Expr_Kind.AexprIlike] = SqliteLikeTranslator.TranslateILike,
             [A_Expr_Kind.AexprBetween] = static (e, c) => TranslateBetween(e, negated: false, c),
             [A_Expr_Kind.AexprNotBetween] = static (e, c) => TranslateBetween(e, negated: true, c),
             [A_Expr_Kind.AexprDistinct] = static (e, c) => TranslatePairEquality(e, "IS NOT", SqlValueType.Boolean, c),
             [A_Expr_Kind.AexprNotDistinct] = static (e, c) => TranslatePairEquality(e, "IS", SqlValueType.Boolean, c),
             [A_Expr_Kind.AexprNullif] = static (e, c) => TranslatePairEquality(e, null, null, c),
-            [A_Expr_Kind.AexprOpAny] = static (e, c) => SqliteJsonAndArrayHelper.TranslateAnyAll(e, isAll: false, c),
-            [A_Expr_Kind.AexprOpAll] = static (e, c) => SqliteJsonAndArrayHelper.TranslateAnyAll(e, isAll: true, c),
+            [A_Expr_Kind.AexprOpAny] = static (e, c) => SqliteArrayMembershipTranslator.Translate(e, isAll: false, c),
+            [A_Expr_Kind.AexprOpAll] = static (e, c) => SqliteArrayMembershipTranslator.Translate(e, isAll: true, c),
         }.ToFrozenDictionary();
 
     internal static TranslatedExpr Translate(A_Expr expr, SqliteTranslationContext context)
@@ -51,7 +51,7 @@ internal static class SqliteOperatorTranslator
 
         if (TryRejectUnsupportedOperator(op, context, out var rejected))
             return rejected;
-        if (SqliteLikeAndIntervalHelper.TryTranslateIntervalArithmetic(op, expr.Lexpr, expr.Rexpr, context, out var intervalResult))
+        if (SqliteTemporalArithmeticTranslator.TryTranslateIntervalArithmetic(op, expr.Lexpr, expr.Rexpr, context, out var intervalResult))
             return intervalResult;
 
         return TranslateBinaryOperator(op, expr.Lexpr!, expr.Rexpr!, context);
@@ -91,7 +91,7 @@ internal static class SqliteOperatorTranslator
         if (op == "||")
             return TranslateConcat(lexpr, rexpr, context);
         if (op is "->" or "->>")
-            return SqliteJsonAndArrayHelper.TranslateJsonExtract(op, lexpr, rexpr, context);
+            return SqliteJsonTranslator.TranslateJsonExtract(op, lexpr, rexpr, context);
         return context.FailExpr($"operator '{op}'", $"PostgreSQL operator '{op}' is not supported in SQLite.", "Rewrite using standard SQL operators.");
     }
 
@@ -203,6 +203,11 @@ internal static class SqliteOperatorTranslator
     {
         var isNot = string.Equals(expr.Name[0].String.Sval, "<>", StringComparison.Ordinal);
         var rawItems = expr.Rexpr.List.Items;
+        if (expr.Lexpr.RowExpr is { } row && rawItems.All(static i => i.RowExpr is not null))
+        {
+            var comparisons = rawItems.Select(i => TranslateRowComparison("=", isOrdering: false, row, i.RowExpr, context).Sql);
+            return new TranslatedExpr($"({(isNot ? "NOT " : string.Empty)}({string.Join(" OR ", comparisons)}))", SqlValueType.Boolean);
+        }
         var all = new TranslatedExpr[rawItems.Count + 1];
         all[0] = SqliteExpressionTranslator.Translate(expr.Lexpr, context);
         for (var i = 0; i < rawItems.Count; i++)

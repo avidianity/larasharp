@@ -7,6 +7,8 @@ internal static class SqliteAlterRebuildPlanner
 {
     internal static bool ValidateMissingOk(AlterTableStmt alter, string tableName, SqliteTranslationContext context)
     {
+        if (RejectUnknownIfExists(alter.MissingOk, tableName, context))
+            return false;
         foreach (var node in alter.Cmds)
         {
             var cmd = node.AlterTableCmd;
@@ -29,6 +31,11 @@ internal static class SqliteAlterRebuildPlanner
         }
         return true;
     }
+
+    internal static bool RejectUnknownIfExists(bool missingOk, string tableName, SqliteTranslationContext context) =>
+        context.RejectIf(missingOk && !context.Catalog.TryGetTable(tableName, out _), $"ALTER TABLE IF EXISTS {tableName}",
+            $"No translated migration creates the table '{tableName}', so the translator cannot know whether PostgreSQL runs or skips this statement.",
+            "Create the table in an earlier translated migration, or skip the statement with '-- +translate skip sqlite: <reason>'.");
 
     internal static bool IsMissingOkNoOp(AlterTableCmd cmd, SqliteTableModel? model, SqliteTranslationContext context)
     {

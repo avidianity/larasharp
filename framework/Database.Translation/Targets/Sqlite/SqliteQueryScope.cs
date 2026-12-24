@@ -67,6 +67,9 @@ internal sealed class SqliteQueryScope(SqliteQueryScope? parent = null)
         return parent?.FindCte(name);
     }
 
+    internal bool MayOtherSourceHave(string name, string alias) =>
+        sources.Any(s => !string.Equals(s.Alias, alias, StringComparison.Ordinal) && FindColumn(name, s.Columns) is not null);
+
     internal bool HasLocalColumn(string name) => FindUnqualified(name) is not null;
 
     internal SqliteColumnResolution ResolveColumn(string? qualifier, string name)

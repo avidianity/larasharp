@@ -29,7 +29,7 @@ internal static class SqliteDmlTranslator
             if (insert.OnConflictClause is not null)
                 parts.Add(SqliteReturningAndConflictHelper.TranslateOnConflict(insert.OnConflictClause, tableModel, insert.Relation.Relname, insert.WithClause, context));
 
-            SqliteReturningAndConflictHelper.AppendReturning(insert.ReturningClause, insert.Relation.Relname, insert.Relation.Alias?.Aliasname, hasFromClause: false, parts, context);
+            SqliteReturningAndConflictHelper.AppendReturning(insert.ReturningClause, insert.Relation.Relname, insert.Relation.Alias?.Aliasname, joinConstruct: null, parts, context);
         });
     }
 
@@ -49,7 +49,7 @@ internal static class SqliteDmlTranslator
             if (fromSql is not null)
                 parts.Add($"FROM {fromSql}");
             AppendWhereClause(update.WhereClause, "UPDATE WHERE clause", parts, context);
-            SqliteReturningAndConflictHelper.AppendReturning(update.ReturningClause, update.Relation.Relname, update.Relation.Alias?.Aliasname, hasFromClause: update.FromClause.Count > 0, parts, context);
+            SqliteReturningAndConflictHelper.AppendReturning(update.ReturningClause, update.Relation.Relname, update.Relation.Alias?.Aliasname, joinConstruct: update.FromClause.Count > 0 ? "UPDATE ... FROM" : null, parts, context);
         });
     }
 
@@ -60,17 +60,19 @@ internal static class SqliteDmlTranslator
         {
             parts.Add($"DELETE FROM {SqliteIdentifierHelper.TranslateRangeVar(delete.Relation, context)}");
             if (delete.UsingClause.Count > 0)
-                AppendDeleteUsingWhere(delete, parts, context);
-            else
-                AppendWhereClause(delete.WhereClause, "DELETE WHERE clause", parts, context);
+            {
+                AppendDeleteUsing(delete, parts, context);
+                return;
+            }
+            AppendWhereClause(delete.WhereClause, "DELETE WHERE clause", parts, context);
             SqliteReturningAndConflictHelper.AppendReturning(
-                delete.ReturningClause, delete.Relation.Relname, delete.Relation.Alias?.Aliasname,
-                hasFromClause: delete.UsingClause.Count > 0, parts, context);
+                delete.ReturningClause, delete.Relation.Relname, delete.Relation.Alias?.Aliasname, joinConstruct: null, parts, context);
         });
     }
 
-    private static void AppendDeleteUsingWhere(DeleteStmt delete, List<string> parts, SqliteTranslationContext context)
+    private static void AppendDeleteUsing(DeleteStmt delete, List<string> parts, SqliteTranslationContext context)
     {
+        var target = context.Scope;
         context.PushScope();
         try
         {
@@ -78,11 +80,30 @@ internal static class SqliteDmlTranslator
             var whereSql = delete.WhereClause is not null
                 ? $" WHERE {SqliteExpressionTranslator.TranslateCondition(delete.WhereClause, "DELETE USING WHERE clause", context).Sql}"
                 : string.Empty;
+            RejectAmbiguousColumns(delete.WhereClause, target, context);
             parts.Add($"WHERE EXISTS (SELECT 1 FROM {usingSql}{whereSql})");
+            SqliteReturningAndConflictHelper.AppendReturning(
+                delete.ReturningClause, delete.Relation.Relname, delete.Relation.Alias?.Aliasname, "DELETE ... USING", parts, context);
         }
         finally
         {
             context.PopScope();
+        }
+    }
+
+    /// <summary>The rewritten <c>EXISTS</c> hides the target columns, where PostgreSQL rejects a name that both sides have.</summary>
+    private static void RejectAmbiguousColumns(Node? whereClause, SqliteQueryScope target, SqliteTranslationContext context)
+    {
+        if (whereClause is null)
+            return;
+        foreach (var colRef in whereClause.Descendants<ColumnRef>().Concat(whereClause.ColumnRef is { } root ? [root] : []))
+        {
+            if (colRef.Fields.Count != 1 || colRef.Fields[0].String is not { } name)
+                continue;
+            context.RejectIf(target.HasLocalColumn(name.Sval) && context.Scope.HasLocalColumn(name.Sval),
+                $"DELETE ... USING column '{name.Sval}'",
+                $"The target table and a USING table both have, or may have, a column named '{name.Sval}', and PostgreSQL rejects the ambiguous name.",
+                "Qualify the column with its table name or alias.");
         }
     }
 
@@ -247,13 +268,27 @@ internal static class SqliteDmlTranslator
             var rendered = new List<string>(items.Count);
             for (var i = 0; i < items.Count; i++)
             {
-                var expr = SqliteExpressionTranslator.Translate(items[i], context);
                 var col = i < targetColumns.Count ? targetColumns[i] : null;
+                if (items[i].SetToDefault is not null)
+                {
+                    rendered.Add(TranslateDefaultValue(col, context));
+                    continue;
+                }
+                var expr = SqliteExpressionTranslator.Translate(items[i], context);
                 rendered.Add(CoerceAssignedValue(expr, col, "INSERT VALUES", context));
             }
             rows.Add($"({string.Join(", ", rendered)})");
         }
         return "VALUES " + string.Join(", ", rows);
+    }
+
+    private static string TranslateDefaultValue(SqliteColumnModel? column, SqliteTranslationContext context)
+    {
+        if (column is { IsAutoIncrement: false, IsPrimaryKey: false, GeneratedKind: null })
+            return column.DefaultExpression ?? "NULL";
+        return context.FailExpr("DEFAULT in INSERT VALUES",
+            "SQLite has no DEFAULT keyword for one value, and the default of this column is generated or not known.",
+            "Omit the column from the INSERT column list.").Sql;
     }
 
     internal static string CoerceAssignedValue(

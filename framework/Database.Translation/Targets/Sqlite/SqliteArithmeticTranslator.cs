@@ -9,7 +9,7 @@ internal static class SqliteArithmeticTranslator
     {
         var lhs = SqliteExpressionTranslator.Translate(lexpr, context);
         var rhs = SqliteExpressionTranslator.Translate(rexpr, context);
-        if (SqliteLikeAndIntervalHelper.TryTranslateTemporalArithmetic(op, lhs, rhs, context, out var temporal))
+        if (SqliteTemporalArithmeticTranslator.TryTranslateTemporalArithmetic(op, lhs, rhs, context, out var temporal))
             return temporal;
 
         var (lhsType, lhsSql) = ResolveOperand(lhs, rhs.Type, op, context);

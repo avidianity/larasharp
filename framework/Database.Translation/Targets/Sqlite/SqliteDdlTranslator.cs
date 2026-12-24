@@ -96,6 +96,8 @@ internal static class SqliteDdlTranslator
         context.RejectIf(rename.Behavior == DropBehavior.DropCascade, "RENAME ... CASCADE",
             "SQLite does not support CASCADE on RENAME statements.",
             "Remove CASCADE.");
+        if (SqliteAlterRebuildPlanner.RejectUnknownIfExists(rename.MissingOk, rename.Relation.Relname, context))
+            return string.Empty;
         if (rename.RenameType == ObjectType.ObjectTable)
         {
             var oldName = SqliteIdentifierHelper.TranslateRangeVar(rename.Relation, context, allowAlias: false);

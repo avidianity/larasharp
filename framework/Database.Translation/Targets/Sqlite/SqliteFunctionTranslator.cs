@@ -47,7 +47,11 @@ internal static class SqliteFunctionTranslator
             ["round"] = TranslateRound,
             ["concat"] = TranslateConcat,
             ["concat_ws"] = TranslateConcatWs,
-            ["string_agg"] = TranslateStringAgg,
+            ["string_agg"] = SqliteAggregateTranslator.TranslateStringAgg,
+            ["bool_or"] = static (call, context) => SqliteAggregateTranslator.TranslateBoolean("max", "bool_or", call, context),
+            ["bool_and"] = static (call, context) => SqliteAggregateTranslator.TranslateBoolean("min", "bool_and", call, context),
+            ["every"] = static (call, context) => SqliteAggregateTranslator.TranslateBoolean("min", "every", call, context),
+            ["starts_with"] = TranslateStartsWith,
             ["date_trunc"] = SqliteTemporalFunctionHelper.TranslateDateTrunc,
             ["extract"] = SqliteTemporalFunctionHelper.RejectUncastExtract,
             ["to_char"] = SqliteTemporalFunctionHelper.TranslateToChar,
@@ -284,24 +288,18 @@ internal static class SqliteFunctionTranslator
         return new TranslatedExpr($"concat_ws({string.Join(", ", rendered)})", SqlValueType.Text);
     }
 
-    private static TranslatedExpr TranslateStringAgg(FuncCall call, SqliteTranslationContext context)
+    private static TranslatedExpr TranslateStartsWith(FuncCall call, SqliteTranslationContext context)
     {
-        context.RejectIf(call.AggDistinct, "string_agg(DISTINCT ...)",
-            "SQLite group_concat(DISTINCT ...) does not accept a custom separator.",
-            "Remove DISTINCT or write a handwritten SQLite query.");
         if (call.Args.Count != 2)
-            return context.FailExpr("string_agg", "Expected 2 arguments to string_agg(value, delimiter).", "Pass value and delimiter arguments.");
-        var value = SqliteExpressionTranslator.Translate(call.Args[0], context);
-        var delimiter = SqliteExpressionTranslator.Translate(call.Args[1], context);
-        SqliteFunctionValidator.EnsureTextArg("string_agg", value, context);
-        SqliteFunctionValidator.EnsureTextArg("string_agg", delimiter, context);
-        var order = call.AggOrder.Count > 0
-            ? $" ORDER BY {SqliteOrderByHelper.TranslateExpressionSort(call.AggOrder, context)}"
-            : string.Empty;
-        return new TranslatedExpr($"group_concat({value.Sql}, {delimiter.Sql}{order})", SqlValueType.Text);
+            return FailUnsupportedFunction("starts_with", context);
+        var text = SqliteExpressionTranslator.Translate(call.Args[0], context);
+        var prefix = SqliteExpressionTranslator.Translate(call.Args[1], context);
+        SqliteFunctionValidator.EnsureTextArg("starts_with", text, context);
+        SqliteFunctionValidator.EnsureTextArg("starts_with", prefix, context);
+        return new TranslatedExpr($"(substr({text.Sql}, 1, length({prefix.Sql})) = {prefix.Sql})", SqlValueType.Boolean);
     }
 
-    private static TranslatedExpr FailUnsupportedFunction(string name, SqliteTranslationContext context) =>
+    internal static TranslatedExpr FailUnsupportedFunction(string name, SqliteTranslationContext context) =>
         context.FailExpr(
             $"function '{name}'",
             $"PostgreSQL function '{name}' is not in the supported SQLite translation set.",

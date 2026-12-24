@@ -22,6 +22,7 @@ internal static class SqliteTemporalFunctionHelper
         new Dictionary<string, Func<string, string>>(StringComparer.OrdinalIgnoreCase)
         {
             ["year"] = static x => $"CAST(substr({x}, 1, 4) AS INTEGER)",
+            ["quarter"] = static x => $"((CAST(substr({x}, 6, 2) AS INTEGER) + 2) / 3)",
             ["month"] = static x => $"CAST(substr({x}, 6, 2) AS INTEGER)",
             ["day"] = static x => $"CAST(substr({x}, 9, 2) AS INTEGER)",
             ["dow"] = static x => $"CAST(strftime('%w', substr({x}, 1, 10)) AS INTEGER)",
@@ -61,16 +62,36 @@ internal static class SqliteTemporalFunctionHelper
 
     internal static TranslatedExpr TranslateDateTrunc(FuncCall call, SqliteTranslationContext context)
     {
+        if (call.Args.Count == 3)
+            return TranslateUtcDateTrunc(call, context);
         if (!TryReadTwoArgs(call, "date_trunc()", context, out var fieldExpr, out var src))
             return new TranslatedExpr("NULL", SqlValueType.Unknown);
         if (src.Type == SqlValueType.Date)
             return context.FailExpr("date_trunc() on date", "PostgreSQL date_trunc() on a date returns timestamptz depending on the session time zone.", "Cast the date to timestamp first: date_trunc(..., col::timestamp).");
         if (src.Type == SqlValueType.Timestamptz)
-            return RejectTimestamptz("date_trunc()", "date_trunc(..., col AT TIME ZONE 'UTC')", context);
+            return RejectTimestamptz("date_trunc()", "date_trunc(..., col, 'UTC') or date_trunc(..., col AT TIME ZONE 'UTC')", context);
         if (src.Type != SqlValueType.Timestamp || fieldExpr.StringLiteral is null || !DateTruncRenderers.TryGetValue(fieldExpr.StringLiteral, out var render))
             return context.FailExpr("date_trunc()", $"date_trunc() requires a supported literal field ('year', 'quarter', 'month', 'week', 'day', 'hour', 'minute') and a timestamp operand (got '{src.Type}').", "Cast to timestamp or use a supported field.");
 
         return new TranslatedExpr(render(src.Sql), SqlValueType.Timestamp);
+    }
+
+    /// <summary>Translates <c>date_trunc(field, timestamptz, 'UTC')</c>, which does not depend on the session time zone.</summary>
+    private static TranslatedExpr TranslateUtcDateTrunc(FuncCall call, SqliteTranslationContext context)
+    {
+        var field = SqliteExpressionTranslator.Translate(call.Args[0], context).StringLiteral;
+        var src = SqliteExpressionTranslator.Translate(call.Args[1], context);
+        var zone = SqliteExpressionTranslator.Translate(call.Args[2], context).StringLiteral;
+        if (src.Type != SqlValueType.Timestamptz
+            || !string.Equals(zone, "UTC", StringComparison.OrdinalIgnoreCase)
+            || field is null
+            || !DateTruncRenderers.TryGetValue(field, out var render))
+        {
+            return context.FailExpr("date_trunc(field, source, zone)",
+                $"date_trunc() with a time zone requires a supported literal field, a timestamptz operand and the zone 'UTC' (got '{src.Type}' and '{zone}').",
+                "Use date_trunc('day', col, 'UTC') or compute in application code.");
+        }
+        return new TranslatedExpr($"({render(src.Sql)} || 'Z')", SqlValueType.Timestamptz);
     }
 
     internal static TranslatedExpr RejectUncastExtract(FuncCall _, SqliteTranslationContext context) =>
@@ -144,14 +165,14 @@ internal static class SqliteTemporalFunctionHelper
         if (src.Type == SqlValueType.Timestamptz)
             return RejectTimestamptz("extract()", "EXTRACT(... FROM col AT TIME ZONE 'UTC')::int", context);
         if (string.IsNullOrEmpty(field))
-            return context.FailExpr("extract()", "EXTRACT requires a constant field name.", "Use year, month, day, hour, minute, dow, isodow, or doy.");
+            return context.FailExpr("extract()", "EXTRACT requires a constant field name.", "Use year, quarter, month, day, hour, minute, dow, isodow, or doy.");
 
         if (string.Equals(field, "hour", StringComparison.OrdinalIgnoreCase) || string.Equals(field, "minute", StringComparison.OrdinalIgnoreCase))
             return TranslateExtractTimePart(field, src, targetType, context);
         if (src.Type is not (SqlValueType.Date or SqlValueType.Timestamp))
             return context.FailExpr($"extract({field})", $"EXTRACT({field}) requires a date or timestamp operand (got '{src.Type}').", "Pass a date or timestamp.");
         if (!ExtractDateRenderers.TryGetValue(field, out var render))
-            return context.FailExpr($"extract({field})", $"EXTRACT field '{field}' is not supported in SQLite.", "Use year, month, day, hour, minute, dow, isodow, or doy.");
+            return context.FailExpr($"extract({field})", $"EXTRACT field '{field}' is not supported in SQLite.", "Use year, quarter, month, day, hour, minute, dow, isodow, or doy.");
 
         return new TranslatedExpr(render(src.Sql), targetType);
     }

@@ -100,10 +100,11 @@ internal static class SqliteDefaultNaming
         var candidate = baseName;
         for (var number = 1; ; number++)
         {
-            var users = taken.Where(t => t.Name.IsPossibly(candidate) || string.Equals(t.Name.Value, candidate, StringComparison.Ordinal)).ToArray();
+            isCertain &= !taken.Any(t => t.Name.IsPossibly(candidate));
+            var users = taken.Where(t => string.Equals(t.Name.Value, candidate, StringComparison.Ordinal)).ToArray();
             if (users.Length == 0)
                 break;
-            isCertain &= !context.ReordersConstraints && users.All(u => u.Kind == kind && u.Name.IsCertain);
+            isCertain &= !context.ReordersConstraints && users.All(u => u.Kind == kind);
             candidate = SqlitePostgresNaming.MakeObjectName(table, columnPart, label + number.ToString(CultureInfo.InvariantCulture));
         }
         return isCertain ? SqliteObjectName.Certain(candidate) : new SqliteObjectName(candidate, IsCertain: false, isTruncated ? "" : stem, label);

@@ -162,10 +162,10 @@ public sealed class SqlTranslationRefusedConstructsTests
             "CreateStmt.oncommit"
         },
         {
-            "Unhandled AST field (ALTER TABLE IF EXISTS)",
-            "alter table if exists items add column note text;",
+            "ALTER TABLE IF EXISTS on an unknown table",
+            "alter table if exists unknown_t add column note text;",
             1,
-            "AlterTableStmt.missing_ok"
+            "ALTER TABLE IF EXISTS unknown_t"
         },
         {
             "DO block",

@@ -69,7 +69,7 @@ internal static class SqliteUpdateSubqueryHelper
         parts.Add($"WHERE {quotedSub}.{quotedKey} = {quotedTargetRef}.rowid");
 
         SqliteReturningAndConflictHelper.AppendReturning(
-            update.ReturningClause, targetTable, update.Relation.Alias?.Aliasname, hasFromClause: false, parts, context);
+            update.ReturningClause, targetTable, update.Relation.Alias?.Aliasname, joinConstruct: null, parts, context);
         return true;
     }
 

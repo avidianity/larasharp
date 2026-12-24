@@ -7,6 +7,9 @@ internal static class SqliteRuntimeGuard
 
     private static readonly int[] UuidGroupLengths = [8, 4, 4, 4, 12];
 
+    internal static string UuidPattern { get; } =
+        string.Join('-', UuidGroupLengths.Select(static count => string.Concat(Enumerable.Repeat("[0-9a-f]", count))));
+
     /// <summary>Raises an SQLite error when the branch that contains it is evaluated: <c>bad JSON path: 'message: value'</c>.</summary>
     internal static string Raise(string message, string valueSql) =>
         $"json_extract('{{}}', {SqliteIdentifierHelper.QuoteStringLiteral(message + ": ")} || {valueSql})";
@@ -21,6 +24,10 @@ internal static class SqliteRuntimeGuard
     /// <summary>Converts an integral real computed from an average of integers to a 64-bit integer.</summary>
     internal static string IntegerInDoubleRange(string sql, string integralSql) =>
         $"(CASE WHEN abs({sql}) > 2147483648 THEN {Raise("average is too large to round exactly", sql)} ELSE CAST({integralSql} AS INTEGER) END)";
+
+    /// <summary>SQLite dates cover the years 1 to 9999. PostgreSQL continues past them, so the value raises an error.</summary>
+    internal static string InDateRange(string sql, string sourceSql) =>
+        $"(CASE WHEN {sourceSql} IS NULL THEN NULL WHEN {sql} >= '0001' THEN {sql} ELSE {Raise("date is outside the years 1 to 9999", sourceSql)} END)";
 
     internal static string IntegerParameter(string parameter, SqlValueType type)
     {
@@ -39,11 +46,8 @@ internal static class SqliteRuntimeGuard
     internal static string DoubleParameter(string parameter) =>
         Require($"typeof({parameter}) IN ('integer', 'real') OR {LooksNumeric(parameter)}", $"CAST({parameter} AS REAL)", parameter, "double precision");
 
-    internal static string UuidParameter(string parameter)
-    {
-        var hex = string.Join('-', UuidGroupLengths.Select(static count => string.Concat(Enumerable.Repeat("[0-9a-f]", count))));
-        return Require($"lower({parameter}) GLOB '{hex}'", $"lower({parameter})", parameter, "uuid");
-    }
+    internal static string UuidParameter(string parameter) =>
+        Require($"lower({parameter}) GLOB '{UuidPattern}'", $"lower({parameter})", parameter, "uuid");
 
     internal static string DateParameter(string parameter) =>
         Require($"{parameter} GLOB '{DatePattern}*' AND date({parameter}) IS NOT NULL", $"date({parameter})", parameter, "date");

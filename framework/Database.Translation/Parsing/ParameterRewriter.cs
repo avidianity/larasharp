@@ -63,17 +63,16 @@ internal static class ParameterRewriter
         for (var i = 0; i < tokens.Count - 1; i++)
         {
             var current = tokens[i];
-            if (!IsAtSignOperator(sql, current))
-                continue;
-
             var next = tokens[i + 1];
-            if (next.Start != current.End || !IsParameterNameToken(next))
+            if (next.Start != current.End || !IsParameterNameToken(next) || !EndsWithParameterMarker(sql, current))
                 continue;
 
-            if (i > 0 && IsImmediatelyPrecededByValueToken(tokens[i - 1], current.Start))
+            var markerStart = current.End - 1;
+            var isAttachedToOperator = markerStart > current.Start;
+            if (!isAttachedToOperator && i > 0 && IsImmediatelyPrecededByValueToken(tokens[i - 1], markerStart))
                 continue;
 
-            var paramName = sql[current.Start..next.End];
+            var paramName = sql[markerStart..next.End];
             if (!indexByName.TryGetValue(paramName, out var index))
             {
                 index = nextIndex++;
@@ -81,15 +80,19 @@ internal static class ParameterRewriter
                 namedByIndex[index] = paramName;
             }
 
-            replacements.Add((current.Start, next.End, $"${index.ToString(CultureInfo.InvariantCulture)}"));
+            var separator = isAttachedToOperator ? " " : string.Empty;
+            replacements.Add((markerStart, next.End, $"{separator}${index.ToString(CultureInfo.InvariantCulture)}"));
             i++;
         }
 
         return replacements;
     }
 
-    private static bool IsAtSignOperator(string sql, ScanToken token) =>
-        token.End - token.Start == 1 && sql[token.Start] == '@';
+    /// <summary>The scanner reads <c>&gt;=@name</c> as one operator. Npgsql reads a last single <c>@</c> before a name as a parameter.</summary>
+    private static bool EndsWithParameterMarker(string sql, ScanToken token) =>
+        token.Token == Token.Op
+        && sql[token.End - 1] == '@'
+        && (token.End - token.Start == 1 || sql[token.End - 2] != '@');
 
     private static bool IsParameterNameToken(ScanToken token) =>
         token.Token == Token.Ident || token.KeywordKind != KeywordKind.NoKeyword;

@@ -26,7 +26,7 @@ internal static class SqliteReturningAndConflictHelper
         ReturningClause? returning,
         string tableName,
         string? tableAlias,
-        bool hasFromClause,
+        string? joinConstruct,
         List<string> parts,
         SqliteTranslationContext context)
     {
@@ -40,7 +40,7 @@ internal static class SqliteReturningAndConflictHelper
         {
             var target = node.ResTarget;
             SqliteFieldGuard.Verify(target, context);
-            var exprSql = TranslateReturningExpr(target.Val, tableName, tableAlias, hasFromClause, context);
+            var exprSql = TranslateReturningExpr(target.Val, tableName, tableAlias, joinConstruct, context);
             return string.IsNullOrEmpty(target.Name) ? exprSql : $"{exprSql} AS {SqliteIdentifierHelper.QuoteIdentifier(target.Name)}";
         });
         parts.Add($"RETURNING {string.Join(", ", items)}");
@@ -102,21 +102,24 @@ internal static class SqliteReturningAndConflictHelper
         Node val,
         string tableName,
         string? tableAlias,
-        bool hasFromClause,
+        string? joinConstruct,
         SqliteTranslationContext context)
     {
-        if (hasFromClause && val.ColumnRef is { Fields.Count: 1 } starRef && starRef.Fields[0].AStar is not null)
+        if (joinConstruct is not null && val.ColumnRef is { Fields.Count: 1 } starRef && starRef.Fields[0].AStar is not null)
         {
-            return context.FailExpr("UPDATE ... FROM ... RETURNING *",
-                "SQLite RETURNING * on UPDATE ... FROM only returns columns from the target table, whereas PostgreSQL also returns columns from FROM tables.",
+            return context.FailExpr($"{joinConstruct} ... RETURNING *",
+                "SQLite RETURNING * only returns the columns of the target table, whereas PostgreSQL also returns the columns of the joined tables.",
                 "List only target-table columns explicitly in RETURNING.").Sql;
         }
 
         if (TryRewriteDirectAliasColumn(val, tableAlias, out var rewritten))
             return rewritten;
 
-        if (!ValidateReturningColumnRefs(val, tableName, context))
+        if (!ValidateReturningColumnRefs(val, tableName, context)
+            || (joinConstruct is not null && !ValidateTargetColumns(val, tableName, tableAlias, $"{joinConstruct} ... RETURNING", context)))
+        {
             return "NULL";
+        }
 
         return SqliteExpressionTranslator.Translate(val, context).Sql;
     }
@@ -143,6 +146,22 @@ internal static class SqliteReturningAndConflictHelper
         {
             if (!ValidateReturningColumnRef(colRef, tableName, context))
                 return false;
+        }
+        return true;
+    }
+
+    /// <summary>Refuses an unqualified name that a joined table has, because PostgreSQL rejects it or reads the joined table.</summary>
+    internal static bool ValidateTargetColumns(Node expression, string tableName, string? tableAlias, string construct, SqliteTranslationContext context)
+    {
+        var target = string.IsNullOrEmpty(tableAlias) ? tableName : tableAlias;
+        foreach (var colRef in expression.Descendants<ColumnRef>().Concat(expression.ColumnRef is { } root ? [root] : []))
+        {
+            if (colRef.Fields.Count != 1 || colRef.Fields[0].String is not { } name || !context.Scope.MayOtherSourceHave(name.Sval, target))
+                continue;
+            context.Fail($"{construct} '{name.Sval}'",
+                $"A joined table has, or may have, a column named '{name.Sval}', so PostgreSQL rejects the name as ambiguous or reads the joined table.",
+                $"Write {target}.{name.Sval} for a column of the target table, and read other columns in a separate query.");
+            return false;
         }
         return true;
     }
