@@ -9,7 +9,7 @@ internal sealed class TenantDatabasePool : IAsyncDisposable
     private readonly TenantConnections connections;
     private readonly TimeProvider time;
     private readonly TimeSpan idleTimeout;
-    private readonly Dictionary<Guid, PooledDatabase> open = [];
+    private readonly Dictionary<(Guid Tenant, string Database), PooledDatabase> open = [];
     private readonly Lock gate = new();
     private readonly ITimer sweep;
     private bool disposed;
@@ -38,8 +38,9 @@ internal sealed class TenantDatabasePool : IAsyncDisposable
         lock (gate)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            if (!open.TryGetValue(tenant.Id, out var database))
-                open[tenant.Id] = database = new PooledDatabase(connections.Open(tenant));
+            var key = (tenant.Id, tenant.DatabaseName);
+            if (!open.TryGetValue(key, out var database))
+                open[key] = database = new PooledDatabase(connections.Open(tenant));
             database.Leases++;
             return new TenantDatabaseLease(database.Connection.CreateScope(), () => Release(database));
         }
@@ -86,8 +87,8 @@ internal sealed class TenantDatabasePool : IAsyncDisposable
             var idle = open
                 .Where(entry => entry.Value.Leases == 0 && time.GetElapsedTime(entry.Value.ReleasedAt) >= idleTimeout)
                 .ToList();
-            foreach (var (id, _) in idle)
-                open.Remove(id);
+            foreach (var (key, _) in idle)
+                open.Remove(key);
             return idle.ConvertAll(entry => entry.Value.Connection);
         }
     }

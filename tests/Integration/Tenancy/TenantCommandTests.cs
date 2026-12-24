@@ -140,7 +140,7 @@ public sealed class TenantCommandTests
         var table = driver == "pgsql" ? "framework.tenants" : "tenants";
         await app.UseAsync(services => services.GetRequiredService<IDatabaseManager>().CentralConnection().ExecuteAsync(SqlQuery.Raw($"delete from {table}"), TenancyWorkspace.Token)).ConfigureAwait(false);
 
-        await RefusesAsync(app, $"Database '{app.DatabaseName("a-b")}' already exists and does not belong to tenant", "tenant:create", "a-b").ConfigureAwait(false);
+        await RefusesAsync(app, $"Database '{app.DatabaseName("a-b")}' exists and does not belong to tenant", "tenant:create", "a-b").ConfigureAwait(false);
     });
 
     [DatabaseTheory, EveryDatabase]

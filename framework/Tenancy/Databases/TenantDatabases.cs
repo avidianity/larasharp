@@ -33,7 +33,12 @@ internal sealed class TenantDatabases(
 
     /// <summary>Runs a migration or seed command inside the tenant, with the options and guards of <see cref="MigrationCommand"/>.</summary>
     internal Task<string> RunAsync(Tenant tenant, string[] arguments, CancellationToken cancellationToken) =>
-        tenancy.RunAsync(tenant, services => RunAsync(ConnectionOf(services), arguments, cancellationToken));
+        tenancy.RunAsync(tenant, async services =>
+        {
+            var connection = ConnectionOf(services);
+            await EnsureOwnedAsync(connection, tenant, cancellationToken).ConfigureAwait(false);
+            return await RunAsync(connection, arguments, cancellationToken).ConfigureAwait(false);
+        });
 
     /// <summary>Seeds a new database once. The rows and the note that they exist commit together.</summary>
     internal Task SeedOnceAsync(Tenant tenant, CancellationToken cancellationToken) => tenancy.RunAsync(tenant, services =>
@@ -67,6 +72,24 @@ internal sealed class TenantDatabases(
         await sql.ExecuteAsync("insert_owner", cancellationToken, ("tenant_id", tenant.Id)).ConfigureAwait(false);
     }
 
+    /// <summary>Refuses a lost or foreign database, because a migration would create an empty one in its place.</summary>
+    private static async Task EnsureOwnedAsync(DatabaseConnection connection, Tenant tenant, CancellationToken cancellationToken)
+    {
+        DatabaseOwner? owner;
+        try
+        {
+            owner = await ReadOwnerAsync(TenantSql.On(connection), cancellationToken).ConfigureAwait(false);
+        }
+        catch (FileNotFoundException error)
+        {
+            throw MigrationFailure.MarkSafe(new InvalidOperationException(
+                $"Database '{tenant.DatabaseName}' of tenant '{tenant.Code}' does not exist. Restore it from a backup.", error));
+        }
+
+        if (owner?.TenantId != tenant.Id)
+            throw Foreign(tenant);
+    }
+
     private static async Task<DatabaseOwner?> ReadOwnerAsync(EmbeddedSql sql, CancellationToken cancellationToken) =>
         await IsTrueAsync(sql, "owner_exists", cancellationToken).ConfigureAwait(false)
             ? await sql.FirstAsync("read_owner", static reader => new DatabaseOwner(reader.Get<Guid>(0), reader.GetBoolean(1)), cancellationToken).ConfigureAwait(false)
@@ -76,7 +99,7 @@ internal sealed class TenantDatabases(
         (await sql.ListAsync(name, static reader => reader.GetBoolean(0), cancellationToken).ConfigureAwait(false)).Single();
 
     private static InvalidOperationException Foreign(Tenant tenant) => MigrationFailure.MarkSafe(new InvalidOperationException(
-        $"Database '{tenant.DatabaseName}' already exists and does not belong to tenant '{tenant.Code}'."));
+        $"Database '{tenant.DatabaseName}' exists and does not belong to tenant '{tenant.Code}'."));
 
     private Task<string> RunAsync(DatabaseConnection connection, string[] arguments, CancellationToken cancellationToken) =>
         MigrationCommand.RunAsync(

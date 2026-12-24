@@ -156,6 +156,7 @@ public sealed class SqliteDataSource : DbDataSource
         ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
         if (settings.RequireExistingFile && settings.FilePath is not null && !File.Exists(settings.FilePath))
         {
+            ClearPool();
             throw MigrationFailure.MarkSafe(
                 new FileNotFoundException($"SQLite database file '{settings.DisplayName}' does not exist. Run 'migrate' to create it."));
         }
