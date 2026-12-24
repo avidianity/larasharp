@@ -38,6 +38,9 @@ internal sealed class SqlFragment
     /// <summary>Gets whether the fragment is one call of an aggregate function, without <c>OVER</c>.</summary>
     internal bool IsAggregateCall { get; private init; }
 
+    /// <summary>Gets whether the fragment raises an error on purpose whenever SQLite evaluates it.</summary>
+    internal bool IsRaise { get; private init; }
+
     /// <summary>Whether PostgreSQL computes the value once, while it plans the query.</summary>
     internal bool IsConstant => !Has(SqlFacts.NotConstant);
 
@@ -62,11 +65,11 @@ internal sealed class SqlFragment
     /// <summary>Builds a fragment from an interpolated string where the target type does not already ask for one.</summary>
     internal static SqlFragment Of(SqlFragment sql) => sql;
 
-    internal static SqlFragment ReadColumn(string? qualifier, string name, SqlFacts facts = SqlFacts.None)
+    internal static SqlFragment ReadColumn(string? qualifier, string name, SqlFacts facts = SqlFacts.None, string? reads = null)
     {
         var quoted = SqliteIdentifierHelper.QuoteIdentifier(name);
         var sql = qualifier is null ? quoted : $"{SqliteIdentifierHelper.QuoteIdentifier(qualifier)}.{quoted}";
-        return new SqlFragment(0, 1) { Column = (qualifier, name), Facts = facts | SqlFacts.ReadsRow }.With(sql);
+        return new SqlFragment(0, 1) { Column = (qualifier, name), Facts = facts | SqlFacts.ReadsRow }.With(sql + reads);
     }
 
     /// <summary>Compares two values for equality.</summary>
@@ -125,6 +128,27 @@ internal sealed class SqlFragment
 
     /// <summary>Marks the call of an aggregate function, which a window function can read like a column.</summary>
     internal SqlFragment AsAggregateCall() => new SqlFragment(0, 1) { IsAggregateCall = true }.With(this);
+
+    /// <summary>Marks a call that raises an error.</summary>
+    internal SqlFragment AsRaise() => new SqlFragment(0, 1) { IsRaise = true }.With(this);
+
+    /// <summary>Returns the SQL without its runtime checks, for a value that nobody reads.</summary>
+    internal SqlFragment WithoutChecks()
+    {
+        if (IsRaise)
+            return Null;
+        if (!IsGuarded)
+            return this;
+        var result = new SqlFragment(0, parts.Count);
+        foreach (var (literal, child) in parts)
+        {
+            if (child is null)
+                result.AppendLiteral(literal!);
+            else
+                result.AppendFormatted(child.WithoutChecks());
+        }
+        return result;
+    }
 
     /// <summary>Replaces each column that the fragment reads, or returns <see langword="null"/> when one has no replacement.</summary>
     internal SqlFragment? Substitute(Func<(string? Qualifier, string Name), SqlFragment?> replace) =>

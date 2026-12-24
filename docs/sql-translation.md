@@ -361,6 +361,9 @@ select sum(n / m) filter (where m <> 0) over () from e;
 - **Filters**: in `WHERE`, `HAVING`, and `ON`, the generated SQL evaluates the conditions with a check last.
   It also uses the conditions of inner joins, and the outer conditions on a subquery, view, or CTE that PostgreSQL merges into the query.
   A divisor that `WHERE` or `CASE WHEN` compares with a constant, such as `visits > 0`, needs no check.
+- **Columns that nobody reads**: PostgreSQL does not compute a column of a subquery, view, or CTE that the query never reads, so the generated SQL does not check such a column.
+  With `sum(n) * 100 / sum(m) as rate` in the view `rates`, `select g, c from rates` returns rows, and `select rate from rates` raises the error.
+  PostgreSQL does compute the column for `DISTINCT`, `UNION`, `EXCEPT`, `INTERSECT`, `MATERIALIZED`, and a CTE that the query reads twice.
 - **Statements that fail only on PostgreSQL**: PostgreSQL chooses the order of filters and joins, so it can raise an error for a row that a later condition or join excludes, and SQLite returns the rows.
   It can also raise an error for a column of a CTE that the query reads twice, for a row that the query does not use.
   For `create index ... where n / m > 1 and false`, PostgreSQL computes the division, and SQLite does not.
@@ -374,8 +377,10 @@ select sum(n / m) filter (where m <> 0) over () from e;
   They refuse such an argument when it contains a subquery or `random()`, when the offset is not a constant, or when it reads a column of a subquery, view, or CTE whose expression can raise an error.
   Exclude the error where the column is computed, for example with `where visits > 0` or `nullif(visits, 0)`.
   Other window functions refuse such an argument when their frame does not contain the current row.
-- **Views**: a view whose filter can raise an error is written into each query that reads it.
-  It is refused after a rename of its table or column, and in a query whose CTE has the name of a table in the view.
+- **Views**: a view whose filter or column can raise an error is written into each query that reads it.
+  After a rename of its table or column, and in a query whose CTE has the name of a table in the view, a view with such a filter is refused.
+  A view with only such a column stays a plain view there, and SQLite can raise the error for a column that the query does not read.
+  Write `nullif(sum(m), 0)` in the view to avoid the error on both databases.
 - **Size**: a check repeats its operands, so an expression that needs more than 100,000 characters is refused.
   Compute the inner part in a subquery, or write `nullif(m, 0)` for the divisors.
 

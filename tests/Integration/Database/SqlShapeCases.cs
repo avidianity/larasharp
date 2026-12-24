@@ -14,7 +14,30 @@ internal static class SqlShapeCases
         insert into u values (1, 1, 4, 1), (2, 3, 2, 0), (4, null, 2, 0), (9, 2, 0, 0);
         """;
 
+    private const string Rates = "select g, sum(n) * 100 / sum(m) as rate, count(*)::int as c from t group by g";
     private const string Pairs = "select t.id, t.n as v from t join u on u.g = t.g union all select t.id, u.m from t full join u on u.id = t.id";
+
+    internal static readonly SqlResultCase[] UnreadColumns =
+    [
+        new(Same, "select g, c from rates order by g;"),
+        new(Same, "select count(*) as k from rates;"),
+        new(Same, "select u.id, r.c from u join rates r on r.g = u.g order by u.id;"),
+        new(Same, "select r.c from rates r where r.g = 3;"),
+        new(Same, "create view named as select g, c, rate from rates; select g, c from named order by g;"),
+        new(Same, $"with r as ({Rates}) select g, c from r order by g;"),
+        new(Same, $"select g, c from ({Rates}) r order by g;"),
+        new(Same, "select id, k from (select id, row_number() over (order by id) as k, n / m as x from t) r order by id;"),
+        new(Same, "select g, rate from rates where g = 3;"),
+        new(BothFail, "select g, rate from rates order by g;"),
+        new(BothFail, "select * from rates order by g;"),
+        new(BothFail, "select g from rates order by rate, g;"),
+        new(BothFail, "select g from rates where rate > 1 order by g;"),
+        new(BothFail, "select max(rate) as x from rates;"),
+        new(BothFail, $"with r as materialized ({Rates}) select g, c from r order by g;"),
+        new(BothFail, $"with r as ({Rates}) select a.g, b.c from r a join r b on a.g = b.g order by a.g;"),
+        new(BothFail, $"select g, c from (select distinct * from ({Rates}) q) r order by g;"),
+        new(SqliteRaises, "with t as (select 1 as x) select r.g, r.c, t.x from rates r, t order by r.g;"),
+    ];
 
     internal static readonly SqlResultCase[] Unions =
     [

@@ -138,7 +138,7 @@ internal sealed class SqliteSchemaCatalog
             MarkTableUnknown(child.Name);
     }
 
-    /// <summary>Finds a view whose filter contains a runtime check.</summary>
+    /// <summary>Finds a view whose filter or output column contains a runtime check.</summary>
     internal SqliteViewModel? FindGuardedView(string name) =>
         views.TryGetValue(name, out var view) && view.GuardedQuery is not null && !unknownTables.Contains(name) ? view : null;
 
@@ -168,7 +168,7 @@ internal sealed class SqliteSchemaCatalog
     internal IEnumerable<(string ChildTable, Constraint ForeignKey)> ForeignKeysTo(string parentTable) =>
         TablesWithLastKnown.SelectMany(t => t.ForeignKeysTo(parentTable).Select(f => (t.Name, f)));
 
-    internal void RegisterView(string viewName, RawStmt viewStmt, IReadOnlyList<SqliteColumnInfo> columns, bool hasGuardedFilter)
+    internal void RegisterView(string viewName, RawStmt viewStmt, IReadOnlyList<SqliteColumnInfo> columns, bool hasGuardedFilter, bool hasGuardedOutput)
     {
         var dependencies = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var range in viewStmt.Descendants<RangeVar>())
@@ -180,7 +180,13 @@ internal sealed class SqliteSchemaCatalog
             }
         }
         unknownTables.Remove(viewName);
-        views[viewName] = new SqliteViewModel(viewName, columns, dependencies, hasGuardedFilter || dependencies.Any(d => FindGuardedView(d) is not null) ? viewStmt.Stmt.SelectStmt.Clone() : null);
+        var guarded = dependencies.Select(FindGuardedView).OfType<SqliteViewModel>().ToArray();
+        views[viewName] = new SqliteViewModel(
+            viewName,
+            columns,
+            dependencies,
+            hasGuardedFilter || hasGuardedOutput || guarded.Length > 0 ? viewStmt.Stmt.SelectStmt.Clone() : null,
+            hasGuardedFilter || Array.Exists(guarded, static v => v.HasGuardedFilter));
     }
 
     internal void DropView(string viewName)

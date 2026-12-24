@@ -114,6 +114,8 @@ internal static class SqliteSelectTranslator
         ConversionContext expectedContext)
     {
         var targets = TranslateTargetList(select, expandStar: false, expectedTypes, expectedContext, context);
+        if (isMerged && select.DistinctClause.Count == 0)
+            context.OuterConditions.Outputs.Reserve(targets);
         var outputCols = targets.Select(static t => t.Column).ToList();
         context.Scope.ShowSelectAliases(outputCols.Where(static c => !c.IsOpaque).Select(static c => c.Name!).ToArray());
 
@@ -127,6 +129,7 @@ internal static class SqliteSelectTranslator
         {
             SqliteQueryFilters.Export(select, slot, outputCols, context);
             SqliteQueryFilters.ProtectTargets(select, targets, context);
+            context.OuterConditions.Outputs.Define(targets);
         }
         var distinct = select.DistinctClause.Count > 0 ? "DISTINCT " : string.Empty;
         parts.Insert(0, $"SELECT {distinct}{SqlFragment.Join(", ", targets.Select(static t => t.Render()).OfType<SqlFragment>())}");
@@ -148,11 +151,15 @@ internal static class SqliteSelectTranslator
         var scope = context.Scope;
         var qualifier = star.Fields.Count >= 2 ? star.Fields[^2].String?.Sval : null;
         var columns = qualifier is null ? scope.VisibleColumns : scope.ExpandSource(qualifier);
-        if (expand || (qualifier is null && scope.HasMergedColumns))
+        if (expand || HasUnreadChecks(columns) || (qualifier is null && scope.HasMergedColumns))
             ExpandStar(columns, targets, context);
         else
             KeepStar(qualifier is null ? "*" : $"{SqliteIdentifierHelper.QuoteIdentifier(qualifier)}.*", columns ?? [], targets);
     }
+
+    /// <summary>Whether a query that reads this one can leave out a column that would raise an error.</summary>
+    private static bool HasUnreadChecks(IReadOnlyList<SqliteVisibleColumn>? columns) =>
+        columns?.Any(static c => c.Reads.Length > 0) == true && !columns.Any(static c => c.IsOpaque);
 
     private static void ExpandStar(
         IReadOnlyList<SqliteVisibleColumn>? columns,
@@ -168,6 +175,7 @@ internal static class SqliteSelectTranslator
 
     private static void KeepStar(SqlFragment sql, IReadOnlyList<SqliteVisibleColumn> columns, List<SqliteSelectTarget> targets)
     {
+        sql += string.Concat(columns.Select(static c => c.Reads));
         if (columns.Count == 0)
             targets.Add(new SqliteSelectTarget(sql, NeedsAlias: false, SqliteOutputColumn.Opaque));
         for (var i = 0; i < columns.Count; i++)

@@ -33,7 +33,8 @@ internal static class SqliteJoinTranslator
             SqliteQueryFilters.PassToSubqueries(join.Jointype, equalities, leftSources, rightSources, context);
             if (join.Jointype == JoinType.JoinInner && !scope.IsOptionalSide)
                 scope.JoinConditions.AddRange(equalities);
-            return $"{sql} USING ({SqlFragment.Join(", ", names.Select(SqliteIdentifierHelper.QuoteIdentifier))})";
+            var reads = string.Concat(scope.VisibleColumns.Skip(leftStart).Take(names.Length).Select(static c => c.Reads));
+            return $"{sql} USING ({SqlFragment.Join(", ", names.Select(SqliteIdentifierHelper.QuoteIdentifier))}){reads}";
         }
         return join.Quals is not null
             ? $"{sql} ON {SqliteQueryFilters.RenderJoin(join, leftSources, rightSources, context)}"
@@ -103,7 +104,7 @@ internal static class SqliteJoinTranslator
                 _ => left.Sql,
             };
             equalities.Add(SqlFragment.Equal(left.Sql, right.Sql));
-            merged.Add(new SqliteVisibleColumn(name, UnifyJoinTypes(name, left.Type, right.Type, context), sql));
+            merged.Add(new SqliteVisibleColumn(name, UnifyJoinTypes(name, left.Type, right.Type, context), sql, left.Reads + right.Reads));
         }
         scope.MergeColumns(leftStart, merged);
         return [.. equalities];

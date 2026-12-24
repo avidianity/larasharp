@@ -26,7 +26,7 @@ internal static class SqliteRuntimeGuard
         var dependsOnRow = false;
         foreach (var value in values)
             dependsOnRow |= value.Has(SqlFacts.DependsOnRow);
-        return SqlFragment.Of($"json_extract('{{}}', {text})").WithFacts(dependsOnRow ? SqlFacts.RowCheck : SqlFacts.ParameterCheck);
+        return SqlFragment.Of($"json_extract('{{}}', {text})").AsRaise().WithFacts(dependsOnRow ? SqlFacts.RowCheck : SqlFacts.ParameterCheck);
     }
 
     private static SqlFragment MarkFailure(SqlFragment check) => check.IsRowGuarded ? check.WithFacts(SqlFacts.Failure) : check;

@@ -16,6 +16,8 @@ internal sealed partial class SqliteOuterConditions
 
     internal SqliteFences Fences { get; } = new();
 
+    internal SqliteUnreadOutputs Outputs { get; } = new();
+
     /// <summary>Translates a query that PostgreSQL may merge into the outer one, and returns its filters that need the outer conditions, without those of an earlier branch of a set operation.</summary>
     internal (T Result, IReadOnlyList<SqliteFilterSource> Sources) Merge<T>(Func<T> translate)
     {
@@ -99,9 +101,7 @@ internal sealed partial class SqliteOuterConditions
     /// <summary>Replaces the reserved places in a statement. PostgreSQL does not merge a CTE that the statement reads twice.</summary>
     internal string Resolve(SqlFragment statement)
     {
-        var sql = statement.Text;
-        while (slots.Count > 0 && Placeholder().IsMatch(sql))
-            sql = Placeholder().Replace(sql, m => Render(int.Parse(m.Groups[1].ValueSpan, CultureInfo.InvariantCulture)));
+        var sql = Outputs.Resolve(statement.Text, FillConditions);
         sql = Fences.Resolve(sql, slot => FindConditions(slot).Select(static c => WriteAsIs(c).Text));
         sql = Equality().Replace(sql, m =>
         {
@@ -110,6 +110,13 @@ internal sealed partial class SqliteOuterConditions
         });
         slots.Clear();
         equalities.Clear();
+        return sql;
+    }
+
+    private string FillConditions(string sql)
+    {
+        while (slots.Count > 0 && Placeholder().IsMatch(sql))
+            sql = Placeholder().Replace(sql, m => Render(int.Parse(m.Groups[1].ValueSpan, CultureInfo.InvariantCulture)));
         return sql;
     }
 

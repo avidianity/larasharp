@@ -80,10 +80,11 @@ internal static class SqliteIndexAndViewTranslator
         RejectDuplicateViewColumns(view.View.Relname, columns, context);
         context.Catalog.RegisterView(
             view.View.Relname, new RawStmt { Stmt = view.Query },
-            columns.Select(c => new SqliteColumnInfo(c.Name, c.ReadType, c.Checks)).ToArray(),
-            hasGuardedFilter: sources.Any(s => query.Text.Contains(SqliteOuterConditions.FormatPlaceholder(s.Slot).Text, StringComparison.Ordinal)));
+            columns.Select(c => new SqliteColumnInfo(c.Name, c.ReadType, c.Checks & ~SqlFacts.Refused)).ToArray(),
+            hasGuardedFilter: sources.Any(s => query.Text.Contains(SqliteOuterConditions.FormatPlaceholder(s.Slot).Text, StringComparison.Ordinal)),
+            hasGuardedOutput: columns.Exists(static c => c.Reads.Length > 0));
         var prefix = view.Replace ? $"DROP VIEW IF EXISTS {name};\n" : string.Empty;
-        return $"{prefix}CREATE VIEW {name} AS {query};";
+        return $"{prefix}CREATE VIEW {name} AS {query}{string.Concat(columns.Select(static c => c.Reads))};";
     }
 
     private static void RejectDuplicateViewColumns(string view, List<SqliteOutputColumn> columns, SqliteTranslationContext context)

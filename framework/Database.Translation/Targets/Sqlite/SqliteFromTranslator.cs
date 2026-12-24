@@ -47,7 +47,7 @@ internal static class SqliteFromTranslator
             return sql;
         }
         var columns = context.Catalog.DescribeRelation(range.Relname);
-        if (SqliteGuardedViews.TryTranslate(range, context, out var viewSql, out var sources))
+        if (SqliteGuardedViews.TryTranslate(range, context, ref columns, out var viewSql, out var sources))
             sql = $"{viewSql} AS {SqliteIdentifierHelper.QuoteIdentifier(alias)}";
         else if (context.Catalog.IsKnownView(range.Relname))
             sql = FenceView(range, sql, columns, ref sources, context);
@@ -100,7 +100,7 @@ internal static class SqliteFromTranslator
         var ((innerSql, outputCols), sources) = HideSources(context, () => context.OuterConditions.Merge(
             () => SqliteSelectTranslator.TranslateWithOutputTypes(sub.Subquery.SelectStmt, context)));
         if (sub.Alias is null)
-            return $"({innerSql})";
+            return $"({innerSql}{string.Concat(outputCols.Select(static c => c.Reads))})";
         innerSql = context.OuterConditions.AddFence(innerSql, outputCols.Select(static c => c.Name), ref sources);
         RegisterSource(sub.Alias.Aliasname, DescribeOutput($"subquery '{sub.Alias.Aliasname}'", outputCols, null, context), sources, context);
         return $"({innerSql}) {SqliteIdentifierHelper.TranslateAlias(sub.Alias, context)}";
@@ -139,7 +139,7 @@ internal static class SqliteFromTranslator
                     $"More than one column has the name '{name}'; SQLite ignores case and renames the second one.",
                     "Give each column of the subquery its own name with AS.");
             }
-            columns.Add(new SqliteColumnInfo(name, outputCols[i].ReadType, outputCols[i].Checks));
+            columns.Add(new SqliteColumnInfo(name, outputCols[i].ReadType, outputCols[i].Checks, outputCols[i].Reads));
         }
         return columns;
     }
@@ -166,6 +166,7 @@ internal static class SqliteFromTranslator
             innerSql = context.OuterConditions.AddFence(innerSql, outputCols.Select(static c => c.Name), ref sources);
         var described = new SqliteCte(cte.Ctename, DescribeOutput($"CTE '{cte.Ctename}'", outputCols, cte.Aliascolnames, context), sources);
         context.OuterConditions.BindToCte(sources, described.References);
+        context.OuterConditions.Outputs.BindToCte(described.Columns, described.References);
         context.Scope.AddCte(described);
 
         var cols = cte.Aliascolnames.Count > 0

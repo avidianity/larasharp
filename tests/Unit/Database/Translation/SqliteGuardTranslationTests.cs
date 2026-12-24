@@ -149,6 +149,12 @@ public sealed class SqliteGuardTranslationTests
     public void TwoCausesAreBothReported() =>
         Assert.Equal(2, Run("select n / 100.0 + 1 as x, m % 1.5 + 1 as y from e;", SqlFileKind.Query, new SqliteTranslationOptions()).Diagnostics.Count);
 
+    [Theory]
+    [InlineData("select g, k from (select m as g, count(*) as k, sum(n)::int / sum(m)::int as x from e group by m) q;", false)]
+    [InlineData("select g, x from (select m as g, count(*) as k, sum(n)::int / sum(m)::int as x from e group by m) q;", true)]
+    public void AColumnThatNobodyReadsHasNoCheck(string sql, bool hasCheck) =>
+        Assert.Equal(hasCheck, Translate(sql).Contains("division by zero", StringComparison.Ordinal));
+
     [Fact]
     public void ABranchWithAFullJoinBecomesASubquery()
     {

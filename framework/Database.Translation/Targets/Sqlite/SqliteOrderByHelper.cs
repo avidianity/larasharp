@@ -189,10 +189,10 @@ internal static class SqliteOrderByHelper
     {
         var sameName = outputCols.Count(c => string.Equals(c.Name, outputCols[index].Name, StringComparison.OrdinalIgnoreCase));
         if (BareColumnName(node) is { } name && sameName == 1)
-            return SqliteIdentifierHelper.QuoteIdentifier(name);
+            return SqliteIdentifierHelper.QuoteIdentifier(name) + outputCols[index].Reads;
         return FindPosition(index + 1, outputCols, clause, context) is null
             ? "NULL"
-            : (index + 1).ToString(CultureInfo.InvariantCulture);
+            : (index + 1).ToString(CultureInfo.InvariantCulture) + outputCols[index].Reads;
     }
 
     /// <summary>Prefixes an input column with a unary plus when SQLite would read an output column of the same name instead.</summary>

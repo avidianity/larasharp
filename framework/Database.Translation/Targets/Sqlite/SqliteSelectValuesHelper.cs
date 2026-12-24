@@ -36,8 +36,8 @@ internal static class SqliteSelectValuesHelper
             return ("SELECT 0", []);
         }
 
-        (leftSql, rightSql, var finalCols) = UnifySetOperationBranches(select, isMerged, leftSql, leftCols, rightSql, rightCols, context);
-        var parts = new List<SqlFragment> { WrapBranch(select, select.Larg, leftSql), op, WrapBranch(select, select.Rarg, rightSql) };
+        (leftSql, rightSql, var finalCols, var reads) = UnifySetOperationBranches(select, isMerged, leftSql, leftCols, rightSql, rightCols, context);
+        var parts = new List<SqlFragment> { WrapBranch(select, select.Larg, leftSql), op, WrapBranch(select, select.Rarg, rightSql) + reads };
         SqliteOrderByHelper.AppendCompoundOrderAndLimit(select, parts, finalCols, context);
         return (SqlFragment.Join(" ", parts), ApplyExpectedTypes(finalCols, expectedTypes, expectedContext, op, context));
     }
@@ -118,7 +118,7 @@ internal static class SqliteSelectValuesHelper
             _ => null,
         };
 
-    private static (SqlFragment LeftSql, SqlFragment RightSql, List<SqliteOutputColumn> FinalCols) UnifySetOperationBranches(
+    private static (SqlFragment LeftSql, SqlFragment RightSql, List<SqliteOutputColumn> FinalCols, string Reads) UnifySetOperationBranches(
         SelectStmt select,
         bool isMerged,
         SqlFragment leftSql,
@@ -147,13 +147,28 @@ internal static class SqliteSelectValuesHelper
         if (retranslateLeft)
             (leftSql, leftCols) = TranslateBranch(select.Larg, isMerged, unifiedTypes, context);
         if (retranslateRight)
-            (rightSql, _) = TranslateBranch(select.Rarg, isMerged, unifiedTypes, context);
+            (rightSql, rightCols) = TranslateBranch(select.Rarg, isMerged, unifiedTypes, context);
 
-        var finalCols = new List<SqliteOutputColumn>(leftCols.Count);
-        for (var i = 0; i < leftCols.Count; i++)
-            finalCols.Add(new SqliteOutputColumn(leftCols[i].Name, unifiedTypes[i], Checks: (leftCols[i].Checks | rightCols[i].Checks) & SqlFacts.RowCheck));
-        return (leftSql, rightSql, finalCols);
+        var (columns, reads) = CombineColumns(leftCols, rightCols, unifiedTypes, canDrop: CanDropColumns(select) && !(retranslateLeft | retranslateRight));
+        return (leftSql, rightSql, columns, reads);
     }
+
+    /// <summary>Returns whether PostgreSQL drops an unread column in both branches. It does so only for a plain <c>UNION ALL</c> of equal types.</summary>
+    private static bool CanDropColumns(SelectStmt select) =>
+        select is { Op: SetOperation.SetopUnion, All: true, SortClause.Count: 0 };
+
+    /// <summary>Returns the columns of a set operation, and the marks that read the columns of both branches when PostgreSQL computes them all.</summary>
+    private static (List<SqliteOutputColumn> Columns, string Reads) CombineColumns(
+        List<SqliteOutputColumn> left, List<SqliteOutputColumn> right, SqlValueType[] types, bool canDrop)
+    {
+        var columns = left.Zip(right, types).Select(static c => CombineColumn(c.First, c.Second, c.Third)).ToList();
+        return canDrop
+            ? (columns, string.Empty)
+            : (columns.ConvertAll(static c => c with { Reads = string.Empty }), string.Concat(columns.Select(static c => c.Reads)));
+    }
+
+    private static SqliteOutputColumn CombineColumn(SqliteOutputColumn left, SqliteOutputColumn right, SqlValueType type) =>
+        new(left.Name, type, Checks: (left.Checks | right.Checks) & (SqlFacts.Refused | SqlFacts.RowCheck), Reads: left.Reads + right.Reads);
 
     private static (SqlFragment Sql, List<SqliteOutputColumn> OutputColumns) TranslateBranch(
         SelectStmt branch,

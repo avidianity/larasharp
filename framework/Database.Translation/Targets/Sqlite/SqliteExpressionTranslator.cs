@@ -129,7 +129,7 @@ internal static class SqliteExpressionTranslator
                 "Name one column, use count(*) to count rows, or write the column with its table alias.");
         }
         return new TranslatedExpr(
-            SqlFragment.ReadColumn(parts.Length == 2 ? rawNames[0] : null, name, resolved.Facts), resolved.Type, IsSimpleRepeatable: true);
+            SqlFragment.ReadColumn(parts.Length == 2 ? rawNames[0] : null, name, resolved.Facts, resolved.Reads), resolved.Type, IsSimpleRepeatable: true);
     }
 
     private static string[] FormatColumnParts(ColumnRef columnRef, SqliteTranslationContext context)
