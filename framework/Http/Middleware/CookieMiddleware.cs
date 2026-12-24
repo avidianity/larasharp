@@ -1,5 +1,6 @@
 using Larasharp.Framework.Encryption;
 using Larasharp.Framework.Encryption.Contracts;
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Http.Contracts;
 using Larasharp.Framework.Http.Cookies;
 using Microsoft.AspNetCore.Http.Features;
@@ -49,12 +50,13 @@ public sealed class CookieMiddleware
                 ?? throw new InvalidOperationException("Cookie encryption is enabled, but no IEncrypter service is registered.")
             : null;
 
-        var feature = new CookieMiddlewareFeature(context, options, encrypter);
+        var isolationScope = context.RequestServices.GetService<IIsolationScope>()?.Current;
+        var feature = new CookieMiddlewareFeature(context, options, encrypter, isolationScope);
         context.Features.Set(feature);
         feature.AttachJar(context.RequestServices.GetService<ICookieJar>(), context.RequestServices);
 
-        DecryptIncomingCookies(context, encrypter, options);
-        WrapOutgoingCookies(context, encrypter, options);
+        DecryptIncomingCookies(context, encrypter, options, isolationScope);
+        WrapOutgoingCookies(context, encrypter, options, isolationScope);
 
         context.Response.OnStarting(() =>
         {
@@ -86,7 +88,8 @@ public sealed class CookieMiddleware
         return copy;
     }
 
-    private static void DecryptIncomingCookies(HttpContext context, IEncrypter? encrypter, CookieEncryptionOptions options)
+    private static void DecryptIncomingCookies(
+        HttpContext context, IEncrypter? encrypter, CookieEncryptionOptions options, string? isolationScope)
     {
         var incoming = context.Request.Cookies;
         var decrypted = new Dictionary<string, string>(incoming.Count, StringComparer.Ordinal);
@@ -104,7 +107,7 @@ public sealed class CookieMiddleware
                 continue;
 
             keys ??= encrypter.GetAllKeys();
-            if (TryDecryptCookie(encrypter, keys, name, rawValue, out var plainValue))
+            if (TryDecryptCookie(encrypter, keys, name, rawValue, isolationScope, out var plainValue))
                 decrypted[name] = plainValue;
         }
 
@@ -116,6 +119,7 @@ public sealed class CookieMiddleware
         IReadOnlyList<ReadOnlyMemory<byte>> keys,
         string name,
         string rawValue,
+        string? isolationScope,
         out string plainValue)
     {
         plainValue = string.Empty;
@@ -128,7 +132,7 @@ public sealed class CookieMiddleware
         try
         {
             var decrypted = encrypter.DecryptString(rawValue);
-            return CookieValuePrefix.TryStrip(name, decrypted, keys, out plainValue);
+            return CookieValuePrefix.TryStrip(name, decrypted, keys, out plainValue, isolationScope);
         }
         catch (DecryptException)
         {
@@ -149,10 +153,11 @@ public sealed class CookieMiddleware
         return span[0] == (byte)'{' && span[^1] == (byte)'}' && span.IndexOf("\"iv\""u8) >= 0;
     }
 
-    private static void WrapOutgoingCookies(HttpContext context, IEncrypter? encrypter, CookieEncryptionOptions options)
+    private static void WrapOutgoingCookies(
+        HttpContext context, IEncrypter? encrypter, CookieEncryptionOptions options, string? isolationScope)
     {
         var existing = context.Features.Get<IResponseCookiesFeature>() ?? new ResponseCookiesFeature(context.Features);
-        var wrapped = new EncryptingResponseCookiesFeature(existing.Cookies, encrypter, options);
+        var wrapped = new EncryptingResponseCookiesFeature(existing.Cookies, encrypter, options, isolationScope);
         context.Features.Set<IResponseCookiesFeature>(wrapped);
     }
 

@@ -8,9 +8,10 @@ namespace Larasharp.Framework.Http.Cookies;
 internal sealed class EncryptingResponseCookiesFeature(
     IResponseCookies inner,
     IEncrypter? encrypter,
-    CookieEncryptionOptions encryptionOptions) : IResponseCookiesFeature
+    CookieEncryptionOptions encryptionOptions,
+    string? isolationScope) : IResponseCookiesFeature
 {
-    private readonly EncryptingResponseCookies cookies = new(inner, encrypter, encryptionOptions);
+    private readonly EncryptingResponseCookies cookies = new(inner, encrypter, encryptionOptions, isolationScope);
 
     public IResponseCookies Cookies => cookies;
 
@@ -20,7 +21,8 @@ internal sealed class EncryptingResponseCookiesFeature(
     private sealed class EncryptingResponseCookies(
         IResponseCookies inner,
         IEncrypter? encrypter,
-        CookieEncryptionOptions encryptionOptions) : IResponseCookies
+        CookieEncryptionOptions encryptionOptions,
+        string? isolationScope) : IResponseCookies
     {
         public void Append(string key, string value) =>
             Append(key, value, new CookieOptions());
@@ -42,7 +44,7 @@ internal sealed class EncryptingResponseCookiesFeature(
                 ?? throw new InvalidOperationException("Cookie encryption is enabled, but no IEncrypter service is registered.");
             if (activeEncrypter is Encrypter)
                 CookieValidator.ValidateEncryptedPlaintextSize(key, value, activeEncrypter.Cipher);
-            var prefixed = CookieValuePrefix.Create(key, activeEncrypter.Key.Span) + value;
+            var prefixed = CookieValuePrefix.Create(key, activeEncrypter.Key.Span, isolationScope) + value;
             var encrypted = activeEncrypter.EncryptString(prefixed);
             CookieValidator.ValidateSize(key, encrypted, encrypted: true);
             inner.Append(key, encrypted, options);

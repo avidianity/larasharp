@@ -1,16 +1,18 @@
+using Larasharp.Framework.Foundation;
 using System.Security.Cryptography;
 using System.Text;
 
 namespace Larasharp.Framework.Http.Cookies;
 
+/// <summary>Binds an encrypted cookie to its name and to the isolation scope that set it.</summary>
 internal static class CookieValuePrefix
 {
     private const int HexPrefixLength = 64;
     private const string VersionSuffix = "|v1";
 
-    internal static string Create(string cookieName, ReadOnlySpan<byte> key)
+    internal static string Create(string cookieName, ReadOnlySpan<byte> key, string? isolationScope = null)
     {
-        var input = Encoding.UTF8.GetBytes(cookieName + VersionSuffix);
+        var input = Encoding.UTF8.GetBytes(IsolationKey.Scope(cookieName, isolationScope) + VersionSuffix);
         Span<byte> hash = stackalloc byte[HMACSHA256.HashSizeInBytes];
         HMACSHA256.HashData(key, input, hash);
         return Convert.ToHexStringLower(hash) + "|";
@@ -20,14 +22,15 @@ internal static class CookieValuePrefix
         string cookieName,
         string decrypted,
         IReadOnlyList<ReadOnlyMemory<byte>> keys,
-        out string value)
+        out string value,
+        string? isolationScope = null)
     {
         value = string.Empty;
         if (decrypted.Length <= HexPrefixLength || decrypted[HexPrefixLength] != '|')
             return false;
 
         var provided = Encoding.UTF8.GetBytes(decrypted[..HexPrefixLength]);
-        var input = Encoding.UTF8.GetBytes(cookieName + VersionSuffix);
+        var input = Encoding.UTF8.GetBytes(IsolationKey.Scope(cookieName, isolationScope) + VersionSuffix);
         Span<byte> hash = stackalloc byte[HMACSHA256.HashSizeInBytes];
 
         foreach (var candidateKey in keys)

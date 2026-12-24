@@ -2,9 +2,12 @@ using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Console.Contracts;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Foundation.Contracts;
+using Larasharp.Framework.Http.Contracts;
 using Larasharp.Framework.Tenancy.Commands;
 using Larasharp.Framework.Tenancy.Contracts;
 using Larasharp.Framework.Tenancy.Databases;
+using Larasharp.Framework.Tenancy.Middleware;
+using Larasharp.Framework.Tenancy.Resolvers;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Larasharp.Framework.Tenancy;
@@ -42,6 +45,7 @@ public sealed class TenancyServiceProvider(Action<TenancyOptions>? configure = n
         });
         RegisterTenant(services);
         RegisterDatabases(services);
+        RegisterHttp(services);
         foreach (var command in Commands)
             services.AddScoped(command);
     }
@@ -75,5 +79,14 @@ public sealed class TenancyServiceProvider(Action<TenancyOptions>? configure = n
         services.AddSingleton<ITenantStore>(static provider => provider.GetRequiredService<TenantStore>());
         services.AddScoped<ICentralDatabase, CentralDatabase>();
         services.Replace(ServiceDescriptor.Scoped<IDatabaseConnection, TenantDatabaseConnection>());
+    }
+
+    private static void RegisterHttp(IServiceCollection services)
+    {
+        services.AddSingleton<TenancyPipeline>();
+        services.AddSingleton<IPreflightCheck, TenancyPreflightCheck>();
+        services.AddSingleton<TenantLookup>();
+        services.AddSingleton<ITenantResolver, HostnameTenantResolver>();
+        services.AddSingleton<ITenantResolver, HeaderTenantResolver>();
     }
 }

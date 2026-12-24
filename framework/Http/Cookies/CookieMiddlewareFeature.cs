@@ -8,7 +8,8 @@ namespace Larasharp.Framework.Http.Cookies;
 internal sealed class CookieMiddlewareFeature(
     HttpContext context,
     CookieEncryptionOptions options,
-    IEncrypter? encrypter)
+    IEncrypter? encrypter,
+    string? isolationScope)
 {
     private readonly List<ICookieJar> jars = [];
     private readonly OrderedDictionary<string, OrderedDictionary<string, HttpCookie>> captured = new(StringComparer.Ordinal);
@@ -74,7 +75,7 @@ internal sealed class CookieMiddlewareFeature(
             return;
         }
 
-        var prefixed = CookieValuePrefix.Create(cookie.Name, encrypter.Key.Span) + cookie.Value;
+        var prefixed = CookieValuePrefix.Create(cookie.Name, encrypter.Key.Span, isolationScope) + cookie.Value;
         var encrypted = encrypter.EncryptString(prefixed);
         CookieValidator.ValidateSize(cookie.Name, encrypted, encrypted: true);
         preEncrypted ??= new Dictionary<HttpCookie, string>(ReferenceEqualityComparer.Instance);

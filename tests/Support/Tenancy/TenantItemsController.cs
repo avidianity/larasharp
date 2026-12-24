@@ -1,0 +1,103 @@
+using Larasharp.Framework.Cache;
+using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Context.Contracts;
+using Larasharp.Framework.Database;
+using Larasharp.Framework.Database.Contracts;
+using Larasharp.Framework.Filesystem;
+using Larasharp.Framework.Http.Idempotency;
+using Larasharp.Framework.Http.RateLimiting;
+using Larasharp.Framework.Tenancy.Contracts;
+using Larasharp.Framework.Tenancy.Routing;
+using Microsoft.AspNetCore.Mvc;
+using System.Text;
+
+namespace Larasharp.Tests.Support.Tenancy;
+
+/// <summary>Uses every kind of storage that must be separate per tenant.</summary>
+internal sealed class TenantItemsController(ITenancy tenancy, IServiceProvider services) : Larasharp.Framework.Http.Controllers.Controller
+{
+    [HttpGet("/tenant")]
+    public string Tenant() => $"{tenancy.Required.Code}:{services.GetRequiredService<IContextRepository>().Get("tenant")}";
+
+    [HttpGet("/central")]
+    [CentralRoute]
+    public string Central() => tenancy.Current?.Code ?? "none";
+
+    [HttpGet("/central/database")]
+    [CentralRoute]
+    public string CentralDatabase() => services.GetRequiredService<IDatabaseConnection>().Name;
+
+    [HttpGet("/health")]
+    [HealthRoute]
+    public string Health() => tenancy.Current?.Code ?? "ok";
+
+    [HttpGet("/failure")]
+    public string Failure() => throw new TimeoutException("failure of " + tenancy.Required.Code);
+
+    [HttpGet("/items")]
+    public Task<IReadOnlyList<string>> Items(CancellationToken cancellationToken) => ReadNamesAsync(services, cancellationToken);
+
+    [HttpPost("/items/{id}/{name}")]
+    [Idempotent]
+    public async Task<string> Add(string id, string name, CancellationToken cancellationToken)
+    {
+        await services.GetRequiredService<IDatabaseConnection>()
+            .ExecuteAsync($"insert into items (id, name) values ({id}, {name})", cancellationToken).ConfigureAwait(false);
+        return tenancy.Required.Code;
+    }
+
+    [HttpGet("/cookie")]
+    public string QueueCookie()
+    {
+        Cookies.Queue("tenant", tenancy.Required.Code);
+        return tenancy.Required.Code;
+    }
+
+    [HttpGet("/cookie/value")]
+    public string ReadCookie() => Request.Cookies["tenant"] ?? "none";
+
+    [HttpGet("/limited")]
+    [Throttle("sign-in")]
+    public string Limited() => tenancy.Required.Code;
+
+    [HttpPut("/cache/{key}/{value}")]
+    public async Task<bool> PutCache(string key, string value) =>
+        await services.GetRequiredService<CacheStore>().AddAsync(key, value, TimeSpan.FromMinutes(1)).ConfigureAwait(false);
+
+    [HttpGet("/cache/{key}")]
+    public async Task<string> GetCache(string key) =>
+        await services.GetRequiredService<CacheStore>().GetAsync(key).ConfigureAwait(false) ?? "none";
+
+    [HttpPut("/disk/{path}")]
+    public async Task<Uri> PutFile(string path, CancellationToken cancellationToken)
+    {
+        var disk = services.GetRequiredService<FilesystemManager>().Disk();
+        using var content = new MemoryStream(Encoding.UTF8.GetBytes("file of " + tenancy.Required.Code));
+        await disk.PutAsync(path, content, cancellationToken: cancellationToken).ConfigureAwait(false);
+        return disk.TemporaryUrl(path, TimeSpan.FromMinutes(5));
+    }
+
+    [HttpGet("/files/{**path}")]
+    public Task Download() => SignedDownload.DownloadAsync(
+        HttpContext, services.GetRequiredService<FilesystemManager>().Disk(), services.GetRequiredService<ApplicationOptions>());
+
+    /// <summary>Reads the tenant many times across awaits, parallel tasks, and work that outlives none of them.</summary>
+    [HttpGet("/busy")]
+    public async Task<string> Busy(CancellationToken cancellationToken)
+    {
+        var code = tenancy.Required.Code;
+        await Task.Yield();
+        var parallel = await Task.WhenAll(Enumerable.Range(0, 5).Select(_ => Task.Run(
+            () => tenancy.RunAsync(tenancy.Required, async scoped =>
+            {
+                await Task.Delay(1, cancellationToken).ConfigureAwait(false);
+                return string.Concat(await ReadNamesAsync(scoped, cancellationToken).ConfigureAwait(false));
+            }), cancellationToken))).ConfigureAwait(false);
+        var names = await ReadNamesAsync(services, cancellationToken).ConfigureAwait(false);
+        return string.Join(',', parallel.Append(code).Append(tenancy.Required.Code).Concat(names).Distinct());
+    }
+
+    private static Task<IReadOnlyList<string>> ReadNamesAsync(IServiceProvider services, CancellationToken cancellationToken) =>
+        services.GetRequiredService<IDatabaseConnection>().QueryAsync(
+            SqlQuery.Raw("select name from items order by id"), static row => row.GetString(0), cancellationToken);
+}

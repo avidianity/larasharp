@@ -61,6 +61,9 @@ internal sealed class TenancyManager(IServiceScopeFactory scopes, IContextReposi
             ? context.ScopeAsync(action, new Dictionary<string, object?>(StringComparer.Ordinal) { [LogContextKey] = tenant.Code })
             : action();
 
+    /// <summary>Adds the tenant to the logs that a request writes outside of the tenant's own scope.</summary>
+    internal void AddToLogs(Tenant tenant) => context.Add(LogContextKey, tenant.Code);
+
     private static Func<IServiceProvider, Task<bool>> WithResult(Func<IServiceProvider, Task> action)
     {
         ArgumentNullException.ThrowIfNull(action);
