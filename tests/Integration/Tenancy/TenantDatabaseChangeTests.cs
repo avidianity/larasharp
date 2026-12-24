@@ -1,6 +1,5 @@
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
-using Larasharp.Framework.Tenancy.Contracts;
 using Larasharp.Tests.Support.Tenancy;
 using Npgsql;
 using System.Data.Common;

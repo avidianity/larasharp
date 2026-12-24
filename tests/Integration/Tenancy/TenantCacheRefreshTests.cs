@@ -27,14 +27,11 @@ public sealed class TenantCacheRefreshTests
         await app.CreateTenantsAsync("aa", "bb").ConfigureAwait(false);
         await app.UseAsync(async services =>
         {
-            foreach (var code in Codes)
-                await TenancyWorkspace.InTenantAsync(services, code, scoped => PrepareAsync(scoped, code)).ConfigureAwait(false);
+            await InEachTenantAsync(services, PrepareAsync).ConfigureAwait(false);
             services.GetRequiredService<Clock>().Travel(TimeSpan.FromSeconds(15));
-            foreach (var code in Codes)
-                await TenancyWorkspace.InTenantAsync(services, code, scoped => RefreshAsync(scoped, code)).ConfigureAwait(false);
-            foreach (var code in Codes)
-                await TenancyWorkspace.InTenantAsync(services, code, async scoped =>
-                    Assert.Equal($"secret of {code}, file of {code}, row of {code}", await ReportAsync(scoped, code, null).ConfigureAwait(false))).ConfigureAwait(false);
+            await InEachTenantAsync(services, RefreshAsync).ConfigureAwait(false);
+            await InEachTenantAsync(services, static async (provider, code) =>
+                Assert.Equal($"secret of {code}, file of {code}, row of {code}", await ReportAsync(provider, code, null).ConfigureAwait(false))).ConfigureAwait(false);
 
             Assert.Null(await services.GetRequiredService<CacheManager>().Store().GetAsync("rates").ConfigureAwait(false));
         }).ConfigureAwait(false);
@@ -127,5 +124,11 @@ public sealed class TenantCacheRefreshTests
         using var reader = new StreamReader(content!);
         var row = await scoped.GetRequiredService<IDatabaseConnection>().ScalarAsync<string>($"select name from items", Token).ConfigureAwait(false);
         return $"{rates}, {await reader.ReadToEndAsync(Token).ConfigureAwait(false)}, {row}";
+    }
+
+    private static async Task InEachTenantAsync(IServiceProvider services, Func<IServiceProvider, string, Task> action)
+    {
+        foreach (var code in Codes)
+            await TenancyWorkspace.InTenantAsync(services, code, scoped => action(scoped, code)).ConfigureAwait(false);
     }
 }
