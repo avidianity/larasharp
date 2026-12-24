@@ -30,9 +30,6 @@ internal enum SqlFacts
     /// <summary>The fragment stands for an expression with a reported problem.</summary>
     Refused = 1 << 9,
 
-    /// <summary>The value is a <c>varchar</c> or comes from one. The value type <see cref="SqlValueType.Text"/> does not tell it from <c>text</c>.</summary>
-    Varchar = 1 << 10,
-
     AnyCheck = ParameterCheck | RowCheck,
     DependsOnRow = ReadsRow | Aggregate | Window,
     NotConstant = DependsOnRow | Subquery | Volatile | Stable,

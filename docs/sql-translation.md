@@ -362,20 +362,22 @@ select sum(n / m) filter (where m <> 0) over () from e;
 - **Filters**: in `WHERE`, `HAVING`, and `ON`, the generated SQL evaluates the conditions with a check last.
   It also uses the conditions of inner joins, and the outer conditions on a subquery, view, or CTE that PostgreSQL merges into the query.
   A divisor that `WHERE` or `CASE WHEN` compares with a constant, such as `visits > 0`, needs no check.
-- **Columns that nobody reads**: a `SELECT` statement does not check a column of a plain subquery, view, or CTE in `FROM` that it never reads, because PostgreSQL does not compute such a column.
+- **Columns that nobody reads**: a `SELECT` statement does not check a column that it never reads from a subquery, view, or CTE without a set operation, `DISTINCT`, or a `WINDOW` clause, because PostgreSQL does not compute such a column.
   With `sum(n) * 100 / sum(m) as rate` in the view `rates`, `select g, c from rates` returns rows, and `select rate from rates` raises the error.
-  The select list of a plain `EXISTS` counts as unread, and so does a column of a `UNION ALL` whose branches have the same types.
-  PostgreSQL does compute the column in the other set operations, in `SELECT DISTINCT`, and in a CTE that is `MATERIALIZED`, read twice, or calls `gen_random_uuid()`.
+  The select list of a plain `EXISTS` counts as unread.
+  The check stays in a CTE that is `MATERIALIZED`, read twice, or calls `gen_random_uuid()`.
 - **Statements that fail only on SQLite**: the generated SQL keeps the check in every other case, so SQLite can raise an error for a column that PostgreSQL does not compute.
   This applies to every column that `INSERT`, `UPDATE`, or `DELETE` reads through a subquery, view, or CTE.
   It applies to an unread column with a window function, and to an unread column of `DISTINCT ON`.
   It applies to `EXISTS` with a grouped, sorted, or limited query.
-  It applies to a `UNION ALL` with a `varchar` column or with different numeric types; cast such a column in each branch, for example to `text`.
+  It applies to every column of `UNION`, `UNION ALL`, `INTERSECT`, and `EXCEPT`, for example when `union all` adds a total row to the rates of each group; write `nullif(sum(m), 0)` there.
+  It applies to a query with a `WINDOW` clause.
   It applies to a column that only the condition of an outer join reads, when PostgreSQL removes that join.
   It applies to a view that reads another view, when a later migration replaces the inner view by one that can raise an error.
   Write `nullif(m, 0)` for the divisor to avoid the error on both databases.
 - **Statements that fail only on PostgreSQL**: PostgreSQL chooses the order of filters and joins, so it can raise an error for a row that a later condition or join excludes, and SQLite returns the rows.
   It can also raise an error for a column of a CTE that the query reads twice, for a row that the query does not use.
+  It computes the expressions of a named window that no function uses, and SQLite does not.
   In `UPDATE` and `DELETE`, it can raise an error for an unread column of a subquery with `LIMIT`, or of a `UNION ALL` without groups, because it reads whole rows there and SQLite does not.
   For `create index ... where n / m > 1 and false`, PostgreSQL computes the division, and SQLite does not.
   PostgreSQL also computes an expression that holds only constants and parameters before it reads a row, so `case when id > 100 then 1 / @p::int end` fails there for 0 even when no row has such an id.

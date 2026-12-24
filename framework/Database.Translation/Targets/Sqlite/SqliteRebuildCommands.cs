@@ -159,7 +159,6 @@ internal static class SqliteRebuildCommands
         col.TypeName = mapped.SqliteType;
         col.ValueType = mapped.ValueType;
         col.SizeLimit = mapped.SizeLimit;
-        col.IsVarchar = mapped.IsVarchar;
         col.TypeCheckSql = SqliteTypeTranslator.BuildTypeCheckSql(col.Name, col.ValueType, col.SizeLimit);
     }
 

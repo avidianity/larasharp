@@ -234,7 +234,7 @@ internal static class SqliteExpressionTranslator
     {
         SqliteFieldGuard.Verify(subLink, context);
         var (inner, outputTypes) = SqliteSelectTranslator.TranslateWithOutputTypes(
-            subLink.Subselect.SelectStmt, context, isExists: context.IsQuery && subLink.SubLinkType == SubLinkType.ExistsSublink);
+            subLink.Subselect.SelectStmt, context, role: context.IsQuery && subLink.SubLinkType == SubLinkType.ExistsSublink ? SqliteQueryRole.Exists : SqliteQueryRole.Source);
         inner = inner.WithoutFacts(SqlFacts.Aggregate | SqlFacts.Window).WithFacts(SqlFacts.Subquery);
         var subType = outputTypes.Count > 0 ? outputTypes[0].Type : SqlValueType.Unknown;
         return subLink.SubLinkType switch

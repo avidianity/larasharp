@@ -4,8 +4,8 @@ using System.Text.RegularExpressions;
 namespace Larasharp.Framework.Database.Targets.Sqlite;
 
 /// <summary>
-/// Removes the runtime checks of an output column that a <c>SELECT</c> statement never reads. PostgreSQL surely drops such a column of a plain
-/// subquery, CTE or view, and SQLite computes it for a grouped query. Each read of a checked column leaves a mark in the SQL. A column keeps its
+/// Removes the runtime checks of an output column that a <c>SELECT</c> statement never reads. PostgreSQL surely drops such a column of a
+/// subquery, CTE or view without a set operation, and SQLite computes it for a grouped query. Each read of a checked column leaves a mark in the SQL. A column keeps its
 /// checks when it has a mark, and in every shape where PostgreSQL may compute it.
 /// </summary>
 internal sealed partial class SqliteUnreadOutputs

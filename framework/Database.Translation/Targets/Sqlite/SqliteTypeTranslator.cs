@@ -72,7 +72,7 @@ internal static class SqliteTypeTranslator
         if (ColumnTypes.TryGetValue(name, out var mapped))
         {
             var sizeLimit = ExtractSizeLimit(name, typeName, context);
-            return mapped with { SizeLimit = sizeLimit, IsVarchar = name is "varchar" or "character varying" };
+            return mapped with { SizeLimit = sizeLimit };
         }
 
         context.Fail(
@@ -173,5 +173,5 @@ internal static class SqliteTypeTranslator
         return ok;
     }
 
-    internal readonly record struct SqliteColumnType(string SqliteType, SqlValueType ValueType, bool IsSerial, int? SizeLimit, bool IsVarchar = false);
+    internal readonly record struct SqliteColumnType(string SqliteType, SqlValueType ValueType, bool IsSerial, int? SizeLimit);
 }

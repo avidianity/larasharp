@@ -10,13 +10,13 @@ internal static class SqliteSelectTranslator
         SqliteTranslationContext context,
         IReadOnlyList<SqlValueType>? expectedTypes = null,
         ConversionContext expectedContext = ConversionContext.Implicit,
-        bool isExists = false)
+        SqliteQueryRole role = SqliteQueryRole.Source)
     {
         SqliteFieldGuard.Verify(select, context);
         ValidateUnsupportedClauses(select, context);
 
         var isMerged = context.OuterConditions.TakeMerged();
-        context.PushScope().IsExists = isExists;
+        context.PushScope().Role = role;
         try
         {
             var prefix = select.WithClause is not null
@@ -115,7 +115,7 @@ internal static class SqliteSelectTranslator
         ConversionContext expectedContext)
     {
         var targets = TranslateTargetList(select, expandStar: false, expectedTypes, expectedContext, context);
-        if (isMerged && select.DistinctClause.Count == 0)
+        if (isMerged && CanLeaveColumnsUnread(select, context.Scope.Role))
             context.OuterConditions.Outputs.Reserve(targets);
         var outputCols = targets.Select(static t => t.Column).ToList();
         context.Scope.ShowSelectAliases(outputCols.Where(static c => !c.IsOpaque).Select(static c => c.Name!).ToArray());
@@ -132,17 +132,28 @@ internal static class SqliteSelectTranslator
             SqliteQueryFilters.ProtectTargets(select, targets, context);
             context.OuterConditions.Outputs.Define(targets);
         }
-        if (context.Scope.IsExists && CanSkipTargets(select, targets))
-            targets = [new SqliteSelectTarget("1", NeedsAlias: false, SqliteOutputColumn.Opaque)];
+        if (context.Scope.Role == SqliteQueryRole.Exists && CanSkipTargets(select, targets))
+            targets = [SkipTargets(targets)];
         var distinct = select.DistinctClause.Count > 0 ? "DISTINCT " : string.Empty;
         parts.Insert(0, $"SELECT {distinct}{SqlFragment.Join(", ", targets.Select(static t => t.Render()).OfType<SqlFragment>())}");
         SqliteOrderByHelper.AppendOrderAndLimit(select, parts, outputCols, context);
         return (SqlFragment.Join(" ", parts), outputCols.ConvertAll(c => c.DescribeChecks(isComputedFirst: !isMerged || IsComputedFirst(select, outputCols))));
     }
 
+    /// <summary>Whether PostgreSQL surely drops a column that nobody reads. It does not for a set operation, for <c>DISTINCT</c>, and for a key of a named window.</summary>
+    private static bool CanLeaveColumnsUnread(SelectStmt select, SqliteQueryRole role) =>
+        role != SqliteQueryRole.Branch && select.DistinctClause.Count == 0 && select.WindowClause.Count == 0;
+
     /// <summary>Whether PostgreSQL leaves out a select list with a runtime check in <c>EXISTS</c>. It computes the list of a grouped or limited query.</summary>
     private static bool CanSkipTargets(SelectStmt select, List<SqliteSelectTarget> targets) =>
         targets.Exists(static t => t.ValueSql?.IsRowGuarded == true) && select.SortClause.Count == 0 && !IsComputedFirst(select, targets.ConvertAll(static t => t.Column));
+
+    /// <summary>Replaces the select list by a constant. PostgreSQL looks for volatile functions before it drops the list, so their fact stays.</summary>
+    private static SqliteSelectTarget SkipTargets(List<SqliteSelectTarget> targets)
+    {
+        var facts = targets.Aggregate(SqlFacts.None, static (all, t) => all | (t.ValueSql?.Facts ?? SqlFacts.None));
+        return new SqliteSelectTarget(SqlFragment.Of("1").WithFacts(facts & (SqlFacts.Volatile | SqlFacts.Window)), NeedsAlias: false, SqliteOutputColumn.Opaque);
+    }
 
     /// <summary>Whether PostgreSQL computes the select list as a whole before another query reads it, instead of merging both queries.</summary>
     private static bool IsComputedFirst(SelectStmt select, List<SqliteOutputColumn> outputCols) =>

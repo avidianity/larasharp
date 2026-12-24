@@ -39,8 +39,8 @@ internal sealed class SqliteQueryScope(SqliteQueryScope? parent = null)
     /// <summary>Gets or sets whether an operand of the current expression node has a reported problem, or <see langword="null"/> outside an expression.</summary>
     internal bool? HasRefusedOperand { get; set; }
 
-    /// <summary>Gets or sets whether the query is the argument of <c>EXISTS</c> in a <c>SELECT</c> statement, so that nobody reads its select list.</summary>
-    internal bool IsExists { get; set; }
+    /// <summary>Gets or sets how the statement uses the rows of this query.</summary>
+    internal SqliteQueryRole Role { get; set; }
 
     /// <summary>Gets or sets whether an outer join may add rows for the tables that are translated now.</summary>
     internal bool IsOptionalSide { get; set; }
