@@ -72,6 +72,16 @@ internal sealed class LeakyController(IServiceProvider services, ITenancy tenanc
     [HttpPost("/refused")]
     public IActionResult Refuse() => NotFound();
 
+    [HttpPost("/moved")]
+    public IActionResult Move() => Redirect("/elsewhere");
+
+    [HttpPost("/correct-and-moved/{value}")]
+    public async Task<IActionResult> StoreAndMove(string value, CancellationToken cancellationToken)
+    {
+        await StoreCorrectly(value, cancellationToken).ConfigureAwait(false);
+        return Move();
+    }
+
     private static MemoryStream Text(string value) => new(Encoding.UTF8.GetBytes(value));
 
     private static Task<int> InsertAsync(IServiceProvider scoped, string value, CancellationToken cancellationToken) =>

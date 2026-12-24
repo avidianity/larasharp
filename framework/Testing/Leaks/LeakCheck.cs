@@ -50,17 +50,26 @@ internal sealed class LeakCheck(
 
         if (responses.Count > 0 && responses.TrueForAll(static entry => entry.Response.Status >= 400))
             throw new TestAssertionException($"No request of tenant '{code}' succeeded, so the test proves nothing. {responses[0].Request} answered {responses[0].Response.Status}.");
+        LeakAccess[] accesses = [.. stores.Read().Zip(before, static (now, earlier) => now.Skip(earlier.Count)).SelectMany(static uses => uses)];
+        if (!responses.Exists(static entry => entry.Response.Status is >= 200 and < 300) && !Array.Exists(accesses, access => access.Scope == scope))
+            throw new TestAssertionException(ExplainNothing(code, responses));
         return new LeakRun(
             tenant,
             scope,
             [
-                .. stores.Read().Zip(before, static (now, earlier) => now.Skip(earlier.Count)).SelectMany(static uses => uses),
+                .. accesses,
                 .. responses.Select(entry => new LeakAccess("response", entry.Request, entry.Request, scope, IsWrite: false, TextOf(entry.Response))),
             ]);
     }
 
     private Task<DatabaseSnapshot> SnapshotAsync(string code) => tenants.RunAsync(
         code, services => DatabaseSnapshot.ReadAsync(services.GetRequiredService<IDatabaseConnection>(), cancellationToken), cancellationToken);
+
+    private static string ExplainNothing(string code, List<(string Request, TestResponse Response)> responses) =>
+        (responses.Count == 0
+            ? $"The action sent no request to tenant '{code}'"
+            : $"No request of tenant '{code}' got a 2xx response ({responses[0].Request} answered {responses[0].Response.Status})")
+        + $", and tenant '{code}' used no cache, disk, queue or broadcast, so the test proves nothing. Send the requests with the client that the action receives.";
 
     private static LeakFinding Changed(string table, string worker, string owner) =>
         new(table, $"database table '{table}' of tenant '{owner}' changed while only tenant '{worker}' worked");

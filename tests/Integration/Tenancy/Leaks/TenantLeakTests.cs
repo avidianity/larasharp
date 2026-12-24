@@ -51,6 +51,21 @@ public sealed class TenantLeakTests
 
     [DatabaseTheory]
     [InlineData("sqlite")]
+    public Task CheckRefusesAnActionThatNeverWorksInItsTenant(string driver) => RunAsync(driver, async client =>
+    {
+        const string end = ", and tenant 'aa' used no cache, disk, queue or broadcast, so the test proves nothing. Send the requests with the client that the action receives.";
+        Assert.Equal("The action sent no request to tenant 'aa'" + end, await RefusalAsync(client, static _ => Task.CompletedTask).ConfigureAwait(false));
+        var outer = client.ForTenant("bb");
+        Assert.Equal("The action sent no request to tenant 'aa'" + end, await RefusalAsync(client, _ => outer.PostJsonAsync("/correct/same")).ConfigureAwait(false));
+        Assert.Equal(
+            "No request of tenant 'aa' got a 2xx response (POST /moved answered 302)" + end,
+            await RefusalAsync(client, static tenant => tenant.PostJsonAsync("/moved")).ConfigureAwait(false));
+
+        await TenantLeak.AssertNoneAsync(client, "aa", "bb", static tenant => tenant.PostJsonAsync("/correct-and-moved/same")).ConfigureAwait(false);
+    });
+
+    [DatabaseTheory]
+    [InlineData("sqlite")]
     public Task CheckNamesTheFakesThatAreMissing(string driver) => RunAsync(
         driver,
         async client =>
@@ -63,6 +78,9 @@ public sealed class TenantLeakTests
 
     private static Func<TestClient, TenantProbe, Task> PostTo(string path) =>
         (client, tenant) => client.PostJsonAsync($"{path}/{tenant.Marker}");
+
+    private static async Task<string> RefusalAsync(TestClient client, Func<TestClient, Task> action) =>
+        (await Assert.ThrowsAsync<TestAssertionException>(() => TenantLeak.AssertNoneAsync(client, "aa", "bb", action)).ConfigureAwait(false)).Message;
 
     /// <summary>Returns the leaks of the failure message, with a star for each random marker.</summary>
     private static async Task<string> FindLeakAsync(TestClient client, string first, string second, Func<TestClient, TenantProbe, Task> action)
@@ -90,7 +108,7 @@ public sealed class TenantLeakTests
             },
             controllers: [typeof(LeakyController)]).ConfigureAwait(false);
         await using var lifetime = app.ConfigureAwait(false);
-        using var http = new HttpClient { BaseAddress = new Uri(app.Web.Urls.Single()) };
+        using var http = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false }) { BaseAddress = new Uri(app.Web.Urls.Single()) };
         await test(new TestClient(http, app.Web.Services)).ConfigureAwait(false);
     });
 
