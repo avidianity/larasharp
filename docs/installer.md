@@ -18,7 +18,7 @@ larasharp new DemoApp
 
 | Flag | Default | Description |
 | --- | --- | --- |
-| `--database`, `--db <postgres\|none>` | `postgres` | Database driver (`none` omits `DB_*` keys and forbids `database` cache or queue drivers). |
+| `--database`, `--db <postgres\|sqlite\|none>` | `postgres` | Database driver (`sqlite` scaffolds `DB_CONNECTION=sqlite` with SQLite starter migrations; `sqlite` and `none` forbid `database` cache or queue drivers). |
 | `--cache <array\|database\|redis>` | `array` | Cache store (`redis` enables `REDIS_CONNECTION=localhost:6379`). |
 | `--queue <sync\|database\|redis>` | `sync` | Queue connection (`redis` enables `REDIS_CONNECTION=localhost:6379`). |
 | `--mail <log\|array\|smtp\|sendgrid>` | `log` | Mail transport driver. |

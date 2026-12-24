@@ -9,6 +9,7 @@ using Larasharp.Framework.Console;
 using Larasharp.Framework.Console.Contracts;
 using Npgsql;
 using StackExchange.Redis;
+using System.Data.Common;
 using System.Diagnostics;
 using System.Reflection;
 using System.Security.Cryptography;
@@ -82,7 +83,7 @@ public static class RuntimeCommands
         catch (Exception error) when (IsRuntimeFailure(error))
         {
             Trace.TraceError("Console command failed: {0}", error);
-            if (error is RuntimeCommandException)
+            if (error is RuntimeCommandException || error.Data["larasharp.config.safe"] is true)
                 throw;
             throw new InvalidDataException(Message("failed"), error);
         }
@@ -91,7 +92,7 @@ public static class RuntimeCommands
     private static readonly Type[] RuntimeFailureTypes =
     [
         typeof(IOException), typeof(InvalidDataException), typeof(ArgumentException), typeof(InvalidOperationException),
-        typeof(UnauthorizedAccessException), typeof(CryptographicException), typeof(NpgsqlException), typeof(RedisException),
+        typeof(UnauthorizedAccessException), typeof(CryptographicException), typeof(DbException), typeof(NpgsqlException), typeof(RedisException),
         typeof(FormatException), typeof(TimeoutException), typeof(OverflowException),
     ];
 

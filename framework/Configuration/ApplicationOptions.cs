@@ -9,14 +9,14 @@ public sealed class ApplicationOptions
 {
     internal static readonly string[] Channels = ["daily", "single", "stderr", "stdout", "otel", "opentelemetry", "null"];
 
-    private ApplicationOptions(EnvironmentValues values, string fileName)
+    private ApplicationOptions(EnvironmentValues values, string fileName, string? basePath = null)
     {
         FileName = fileName;
         App = values.ReadApp();
         Cookies = values.ReadCookies(App.Environment);
         Encryption = values.ReadEncryption();
-        Database = values.ReadDatabase();
-        DatabaseConfigured = Database.Password.Reveal() is not ("" or "change-me");
+        Database = values.ReadDatabase(basePath);
+        DatabaseConfigured = IsDatabaseConfigured(Database);
         Queue = new(values.Get("QUEUE_CONNECTION"));
         Cache = new(values.Get("CACHE_STORE"));
         Storage = new(values.Get("FILESYSTEM_DISK"));
@@ -53,7 +53,7 @@ public sealed class ApplicationOptions
         Cookies = builder.Cookies;
         Encryption = builder.Encryption;
         Database = builder.Database;
-        DatabaseConfigured = Database.Password.Reveal() is not ("" or "change-me");
+        DatabaseConfigured = IsDatabaseConfigured(Database);
         Queue = builder.Queue;
         Cache = builder.Cache;
         Storage = builder.Storage;
@@ -79,10 +79,37 @@ public sealed class ApplicationOptions
         Custom = builder.Custom.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
     }
 
+    private static bool IsDatabaseConfigured(DatabaseOptions database) =>
+        string.Equals(database.Driver, "sqlite", StringComparison.Ordinal)
+            ? !string.IsNullOrWhiteSpace(database.Database)
+            : database.Password.Reveal() is not ("" or "change-me");
+
     private void ValidateDatabase()
     {
+        var isSqlite = string.Equals(Database.Driver, "sqlite", StringComparison.Ordinal);
         if (!DatabaseConfigured && (App.Environment == "production" || Cache.Store == "database" || Queue.Connection == "database"))
-            throw new InvalidDataException("DB_PASSWORD");
+            throw new InvalidDataException(isSqlite ? "DB_DATABASE" : "DB_PASSWORD");
+        if (isSqlite)
+            ValidateSqlite();
+    }
+
+    private void ValidateSqlite()
+    {
+        if (Database.ReadHosts.Count > 0)
+            throw SafeConfigError("DB_READ_HOSTS is not supported by the sqlite database driver.");
+        if (!string.IsNullOrWhiteSpace(Database.SslMode))
+            throw SafeConfigError("DB_SSLMODE is not supported by the sqlite database driver.");
+        if (Cache.Store == "database")
+            throw SafeConfigError("CACHE_STORE=database requires PostgreSQL (DB_CONNECTION=pgsql) and is not supported with DB_CONNECTION=sqlite. Use CACHE_STORE=array, redis, or null instead.");
+        if (Queue.Connection == "database")
+            throw SafeConfigError("QUEUE_CONNECTION=database requires PostgreSQL (DB_CONNECTION=pgsql) and is not supported with DB_CONNECTION=sqlite. Use QUEUE_CONNECTION=sync, redis, or null instead.");
+    }
+
+    private static InvalidDataException SafeConfigError(string message)
+    {
+        var error = new InvalidDataException(message);
+        error.Data["larasharp.config.safe"] = true;
+        return error;
     }
 
     private static Secret ReadFileKey(EnvironmentValues values, string environment)
@@ -140,13 +167,19 @@ public sealed class ApplicationOptions
         return Read(path, overrides);
     }
 
-    public static ApplicationOptions FromEnvironment(IReadOnlyDictionary<string, string>? variables = null, string sourceName = "environment")
+    public static ApplicationOptions FromEnvironment(IReadOnlyDictionary<string, string>? variables = null, string sourceName = "environment") =>
+        FromEnvironment(variables, sourceName, basePath: null);
+
+    internal static ApplicationOptions FromEnvironment(
+        IReadOnlyDictionary<string, string>? variables,
+        string sourceName,
+        string? basePath)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sourceName);
         var data = variables is null
             ? ReadProcessEnvironment()
             : CopyOverrides(variables);
-        return new(new EnvironmentValues(data), sourceName);
+        return new(new EnvironmentValues(data), sourceName, basePath);
     }
 
     public static ApplicationOptions LoadLocalDefaults(string root)
@@ -187,7 +220,7 @@ public sealed class ApplicationOptions
                     data[key] = trimmed;
             }
         }
-        return new(new EnvironmentValues(data), Path.GetFileName(path));
+        return new(new EnvironmentValues(data), Path.GetFileName(path), Path.GetDirectoryName(Path.GetFullPath(path)));
     }
 
     private static Dictionary<string, string> CopyOverrides(IReadOnlyDictionary<string, string> variables)

@@ -6,7 +6,7 @@ namespace Larasharp.Installer;
 
 internal sealed record InstallerOptions
 {
-    public static readonly string[] Databases = ["postgres", "none"];
+    public static readonly string[] Databases = ["postgres", "sqlite", "none"];
     public static readonly string[] Caches = ["array", "database", "redis"];
     public static readonly string[] NoDatabaseCaches = ["array", "redis"];
     public static readonly string[] Queues = ["sync", "database", "redis"];

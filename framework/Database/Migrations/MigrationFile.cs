@@ -6,7 +6,7 @@ using System.Text;
 
 namespace Larasharp.Framework.Database.Migrations;
 
-/// <summary>Parsed SQL migration file supporting optional Up, Down, and NoTransaction directives.</summary>
+/// <summary>Parsed SQL migration file supporting optional Up, Down, NoTransaction, and WithoutForeignKeys directives.</summary>
 public sealed record MigrationFile(
     string Name,
     string Checksum,
@@ -18,7 +18,9 @@ public sealed record MigrationFile(
     private const string UpDirective = "-- +migrate Up";
     private const string DownDirective = "-- +migrate Down";
     private const string NoTransactionDirective = "-- +migrate NoTransaction";
+    private const string WithoutForeignKeysDirective = "-- +migrate WithoutForeignKeys";
 
+    public bool WithoutForeignKeys { get; init; }
     public bool HasDown => !string.IsNullOrWhiteSpace(DownSql);
 
     public static MigrationFile Load(string path)
@@ -66,37 +68,63 @@ public sealed record MigrationFile(
     {
         var up = new List<string>();
         var down = new List<string>();
-        var inDown = false;
-        var hasMarkers = false;
-        var noTransaction = false;
+        var state = new ParseState();
 
         foreach (var line in raw.Split('\n'))
         {
-            var trimmed = line.Trim();
-            if (trimmed.Equals(NoTransactionDirective, StringComparison.OrdinalIgnoreCase))
-            {
-                noTransaction = true;
+            if (TryApplyDirective(line.Trim(), ref state))
                 continue;
-            }
-            if (trimmed.Equals(UpDirective, StringComparison.OrdinalIgnoreCase))
-            {
-                hasMarkers = true;
-                inDown = false;
-                continue;
-            }
-            if (trimmed.Equals(DownDirective, StringComparison.OrdinalIgnoreCase))
-            {
-                hasMarkers = true;
-                inDown = true;
-                continue;
-            }
-            (inDown ? down : up).Add(line);
+            (state.InDown ? down : up).Add(line);
         }
 
-        var upSql = hasMarkers ? string.Join("\n", up).Trim() : raw;
+        if (state.NoTransaction && state.WithoutForeignKeys)
+        {
+            throw MigrationFailure.MarkSafe(new InvalidDataException(
+                $"Migration '{name}' cannot combine '{NoTransactionDirective}' with '{WithoutForeignKeysDirective}'."));
+        }
+
+        var upSql = state.HasMarkers ? string.Join("\n", up).Trim() : raw;
         if (string.IsNullOrWhiteSpace(upSql))
             throw MigrationFailure.MarkSafe(new InvalidDataException($"Migration '{name}' has no Up SQL."));
         var downSql = down.Count > 0 ? string.Join("\n", down).Trim() : null;
-        return new(name, checksum, upSql, string.IsNullOrWhiteSpace(downSql) ? null : downSql, noTransaction);
+        return new(name, checksum, upSql, string.IsNullOrWhiteSpace(downSql) ? null : downSql, state.NoTransaction)
+        {
+            WithoutForeignKeys = state.WithoutForeignKeys,
+        };
+    }
+
+    private static bool TryApplyDirective(string trimmed, ref ParseState state)
+    {
+        if (trimmed.Equals(NoTransactionDirective, StringComparison.OrdinalIgnoreCase))
+        {
+            state.NoTransaction = true;
+            return true;
+        }
+        if (trimmed.Equals(WithoutForeignKeysDirective, StringComparison.OrdinalIgnoreCase))
+        {
+            state.WithoutForeignKeys = true;
+            return true;
+        }
+        if (trimmed.Equals(UpDirective, StringComparison.OrdinalIgnoreCase))
+        {
+            state.HasMarkers = true;
+            state.InDown = false;
+            return true;
+        }
+        if (trimmed.Equals(DownDirective, StringComparison.OrdinalIgnoreCase))
+        {
+            state.HasMarkers = true;
+            state.InDown = true;
+            return true;
+        }
+        return false;
+    }
+
+    private struct ParseState
+    {
+        public bool InDown;
+        public bool HasMarkers;
+        public bool NoTransaction;
+        public bool WithoutForeignKeys;
     }
 }

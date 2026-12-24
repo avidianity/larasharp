@@ -1,6 +1,7 @@
 using Larasharp.Framework.Console;
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
+using Larasharp.Framework.Database.Drivers;
 using Larasharp.Framework.Database.Migrations;
 using Larasharp.Framework.Foundation;
 using Npgsql;
@@ -21,21 +22,31 @@ internal abstract class DatabaseCommand(string root, string signature) : Runtime
         {
             RequireHistoryTriggers = options.Database.RequireHistoryTriggers,
         };
-        var connectionString = DatabaseServiceProvider.ConnectionString(options);
+        if (!options.DatabaseConfigured)
+            throw new InvalidDataException(string.Equals(options.Database.Driver, "sqlite", StringComparison.Ordinal) ? "DB_DATABASE" : "DB_PASSWORD");
+        var driver = ResolveDriver(options.Database.Driver);
+        var connectionOptions = DatabaseConnectionOptions.FromOptions(options.Database, "migration") with
+        {
+            BasePath = options.Database.BasePath ?? root,
+        };
         var seeders = DiscoverSeeders(Definition.ApplicationAssembly);
+        var knownDatabasePath = driver is SqliteDatabaseDriver
+            ? SqliteDatabaseDriver.ResolveKnownFilePath(connectionOptions)
+            : null;
         string result;
         try
         {
             result = await MigrationCommand.RunAsync(
                 BuildArgs(arguments),
-                connectionString,
+                connectionOptions,
+                driver,
                 options.App.Environment,
                 Path.Combine(root, "database"),
                 migrationOptions,
                 seeders,
                 cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception error) when (Describe(error) is { } reason)
+        catch (Exception error) when (Describe(error, knownDatabasePath) is { } reason)
         {
             throw new RuntimeCommandException(reason, error);
         }
@@ -43,13 +54,21 @@ internal abstract class DatabaseCommand(string root, string signature) : Runtime
     }
 
     /// <summary>Explains migration and SQL failures; returns null for connection, infrastructure, and unmarked failures.</summary>
-    internal static string? Describe(Exception error) => error switch
+    internal static string? Describe(Exception error, string? knownDatabasePath = null) => error switch
     {
         PostgresException sql => DescribePostgres(sql),
+        _ when SqliteDatabaseDriver.DescribeError(error, knownDatabasePath) is { } sqliteReason => sqliteReason,
         DbException db when db.Data[MigrationRunner.FailedMigrationKey] is string file =>
             $"Migration '{file}' failed.",
         _ when MigrationFailure.IsSafe(error) => error.Message,
         _ => null,
+    };
+
+    private static IDatabaseDriver ResolveDriver(string driver) => driver switch
+    {
+        "pgsql" => new PostgresDatabaseDriver(),
+        "sqlite" => new SqliteDatabaseDriver(),
+        _ => throw new InvalidOperationException($"Database driver '{driver}' is not supported by database commands."),
     };
 
     private static string? DescribePostgres(PostgresException sql)

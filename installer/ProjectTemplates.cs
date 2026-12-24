@@ -217,6 +217,11 @@ internal static class ProjectTemplates
         bin/
         obj/
         .env
+        database/*.sqlite
+        database/*.sqlite-wal
+        database/*.sqlite-shm
+        database/*.sqlite-journal
+        database/*.migrate.lock
         storage/app/*
         !storage/app/.gitignore
         storage/framework/*
@@ -225,6 +230,22 @@ internal static class ProjectTemplates
         !storage/logs/.gitignore
         .vs/
         *.user
+        """;
+
+    public static string SqliteStarterMigration() =>
+        """
+        -- +migrate Up
+        CREATE TABLE IF NOT EXISTS security_audit (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            actor TEXT NOT NULL,
+            request_id TEXT NOT NULL,
+            occurred_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f0000Z', 'now')),
+            event TEXT NOT NULL,
+            succeeded INTEGER NOT NULL CHECK (succeeded IN (0, 1))
+        );
+
+        -- +migrate Down
+        DROP TABLE IF EXISTS security_audit;
         """;
 
     public static string StorageGitIgnore() =>

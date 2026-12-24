@@ -2,7 +2,8 @@
 
 `Larasharp.Database` is a reflection-free, Native-AOT-friendly raw SQL database layer built on `System.Data.Common` (`DbDataSource`, `DbConnection`, `DbTransaction`, `DbBatch`, `DbDataReader`).
 PostgreSQL 19 (`Npgsql`) ships built-in under the `"pgsql"` driver.
-Future drivers (SQLite, MySQL, SQL Server) implement `IDatabaseDriver` and `IDatabaseMigrationDialect` and register through `services.AddDatabaseDriver<TDriver>("name")`.
+SQLite (`Microsoft.Data.Sqlite`) ships as a split driver package in `Larasharp.Database.Sqlite` under the `"sqlite"` driver and is registered automatically by `Larasharp.Framework`.
+Future drivers (MySQL, SQL Server) implement `IDatabaseDriver` and `IDatabaseMigrationDialect` and register through `services.AddDatabaseDriver<TDriver>("name")`.
 
 ## Configuration
 
@@ -20,6 +21,80 @@ Optional settings:
 
 Run migrations as the schema owner and run the application under a least-privilege runtime role.
 Grant the runtime role `INSERT` on `security_audit` and no write privileges on `history` or `migrations`.
+
+### SQLite configuration
+
+Set `DB_CONNECTION=sqlite` and `DB_DATABASE` in `.env` to a file path (relative paths resolve against the application root) or `:memory:`.
+Host, port, username, and password are not required for SQLite.
+Optional SQLite settings:
+
+- `DB_FOREIGN_KEYS` - Enforce foreign key constraints per connection (default `true`).
+- `DB_BUSY_TIMEOUT` - Lock wait timeout in milliseconds (`PRAGMA busy_timeout`, default unset).
+  Setting `DB_BUSY_TIMEOUT` delegates lock waiting to SQLite's `busy_timeout` handler and sets `Microsoft.Data.Sqlite` `DefaultTimeout` to 1 second so lock retries do not double the wait, without interrupting ordinary long-running queries.
+  When `DB_TIMEOUT` is also set and smaller than `DB_BUSY_TIMEOUT`, the effective `PRAGMA busy_timeout` is capped to `DB_TIMEOUT`.
+  Values below 1000 ms still wait up to about 1 second under contention because `Microsoft.Data.Sqlite` enforces a 1-second minimum finite `CommandTimeout`.
+- `DB_JOURNAL_MODE` - SQLite journal mode (`DELETE`, `TRUNCATE`, `PERSIST`, `MEMORY`, `WAL`, `OFF`; defaults to `WAL` for file databases, and skipped for `Mode=ReadOnly` connection strings).
+- `DB_SYNCHRONOUS` - SQLite synchronization mode (`OFF`, `NORMAL`, `FULL`, `EXTRA`).
+- `DB_TIMEOUT` - Default command timeout in seconds.
+
+`DB_READ_HOSTS` and `DB_SSLMODE` do not apply to SQLite and are rejected at startup when configured with `DB_CONNECTION=sqlite`.
+Opening a missing SQLite file at runtime throws a clear error instructing you to run `migrate`.
+Connection strings that omit `Mode` also default to `Mode=ReadWrite` and require an existing file unless `Mode=ReadWriteCreate` is specified explicitly.
+Running `migrate` or `migrate:fresh` creates the parent directory and SQLite file automatically.
+Running `migrate --pretend` on a new application prints pending migrations without creating the SQLite file.
+Each `:memory:` data source uses an isolated shared-cache in-memory database kept alive for the data source's lifetime so pooled connections share state without leaking across applications or tests.
+Because `:memory:` uses SQLite shared-cache mode, a read on a separate connection while another connection holds an open write transaction waits until the command timeout and fails with SQLite error 6 (`SQLITE_LOCKED`).
+Keep reads inside the active transaction on `:memory:`, or use a file database in WAL mode when testing concurrent readers and writers.
+
+### Differences from PostgreSQL
+
+- Session context: SQLite has no `set_config` or `current_setting`, so `WithContextAsync` tracks `DatabaseSessionContext` in memory per active transaction with full nested save and restore semantics (readable via `SqliteDatabaseDriver.GetSessionContext(tx)`).
+- Timestamps: bound `DateTimeOffset`, `DateTimeKind.Utc`, and `DateTimeKind.Local` values normalize to UTC in fixed-width ISO-8601 format (`yyyy-MM-ddTHH:mm:ss.fffffffZ`), matching the `strftime('%Y-%m-%dT%H:%M:%f0000Z', 'now')` default so text ordering and equality match chronological order across offsets and precisions.
+  `DateTimeKind.Unspecified` values bind as wall-clock text (`yyyy-MM-ddTHH:mm:ss.fffffff`) without a timezone suffix.
+- Decimals: decimals bound into `TEXT` columns compare lexicographically as text, while decimals stored in `NUMERIC` or `REAL` columns are converted to IEEE 754 floating-point values and lose precision beyond 15 significant digits.
+- Unsigned 64-bit integers: binding a `ulong` value above `long.MaxValue` throws `OverflowException` because SQLite stores signed 64-bit integers.
+- Cancellation: `CancellationToken` is checked before executing SQLite commands, but `Microsoft.Data.Sqlite` does not interrupt an already-running query.
+- Validation rules (`unique` and `exists`): on SQLite, `DatabaseRuleChecker` classifies the input once and compares per stored cell type using `typeof()`.
+  String input against a `text` cell matches exact text only, with no numeric or boolean equivalence in `unique`, `exists`, `ignore`, or extra clauses (pass a `decimal`, not a `string`, when validating decimals stored in `TEXT` columns).
+  String input against an `integer` or `real` cell compares numerically (exact 64-bit integer comparison for whole numbers in `Int64` range), and `"true"`/`"false"` match integer `1`/`0`.
+  CLR numeric inputs (`int`, `long`, `decimal`, `double`, `float`, `Enum`) and CLR `bool` compare numerically against `integer`/`real` cells and also match the canonical text form stored in `text` cells (for example, `5m` matches `"5.0"` and `5` matches `"5.0"`).
+  GUIDs (dashed `D`, braces `{...}` `B`, and undashed `N` against stored GUIDs without case-folding ordinary 32-character hex text), `DateOnly`, `TimeOnly`, and unambiguous ISO-8601 timestamps (with or without seconds, including `datetime-local` values like `2026-01-02T03:04` with optional `Z` or offset) match their canonical stored forms for string input.
+  Offset-free timestamps are ambiguous: `unique` fails closed by matching both wall-clock and UTC stored readings, while `exists`, `ignore`, and extra clauses use the wall-clock (offset-free) reading only.
+  Externally stored sub-millisecond timestamps with non-UTC offsets, non-ISO date/time text formats, scientific-notation decimals in `TEXT` columns, and case-insensitive text comparisons without `COLLATE NOCASE` are not matched automatically.
+- Migrations: the `migrations` table has no PostgreSQL schema prefix, `VerifyAfterMigrateAsync` skips history-trigger checks, and migration locking uses a cross-process `.migrate.lock` file beside file databases (or an in-process gate for `:memory:`) acquired before opening any transaction.
+  File locks on network drives (such as NFS or SMB) are unreliable, so run SQLite migrations against local disks only.
+- Transient retries: `TransactionAsync` retries on `SQLITE_BUSY` (5) and `SQLITE_LOCKED` (6) instead of PostgreSQL `40P01` and `40001`.
+- Batches: `Microsoft.Data.Sqlite` does not implement `DbBatch`, so `ExecuteBatchAsync` and multi-query `QueryMultipleAsync` fall back to sequential execution on the same connection and transaction.
+- PostgreSQL-only stores: `CACHE_STORE=database`, `QUEUE_CONNECTION=database`, the database failed-job store, and PostgreSQL HTTP throttle and idempotency stores require `DB_CONNECTION=pgsql`.
+  Selecting `CACHE_STORE=database` or `QUEUE_CONNECTION=database` with `DB_CONNECTION=sqlite` fails at startup with the supported alternatives.
+  Using `QUEUE_CONNECTION=redis` with `DB_CONNECTION=sqlite` logs a startup warning because no failed-job store is configured, and `queue:failed` reports that no failed-job store is configured.
+- Schema verification: `SqlSchemaVerifier` validates column names, SQLite storage affinities (`INTEGER`, `REAL`, `TEXT`, `BLOB`), and `NOT NULL` constraints on table columns, and throws `NotSupportedException` for computed expressions where SQLite `SchemaOnly` metadata reports no type or nullability.
+
+### Rebuilding SQLite tables safely
+
+SQLite ignores `PRAGMA foreign_keys` changes inside an active transaction, so dropping a parent table inside a default transactional migration silently deletes `ON DELETE CASCADE` child rows.
+The SQLite migration dialect rejects any transactional migration that sets `PRAGMA foreign_keys` and instructs you to add `-- +migrate WithoutForeignKeys`.
+To rebuild a table safely, add `-- +migrate WithoutForeignKeys` (valid for both `-- +migrate Up` and `-- +migrate Down`, and rejected on PostgreSQL or when combined with `-- +migrate NoTransaction`):
+
+```sql
+-- +migrate WithoutForeignKeys
+-- +migrate Up
+CREATE TABLE accounts_new (
+    id INTEGER PRIMARY KEY,
+    email TEXT NOT NULL UNIQUE,
+    display_name TEXT NOT NULL DEFAULT ''
+);
+
+INSERT INTO accounts_new (id, email)
+SELECT id, email FROM accounts;
+
+DROP TABLE accounts;
+ALTER TABLE accounts_new RENAME TO accounts;
+```
+
+For `-- +migrate WithoutForeignKeys` migrations on SQLite, `MigrationRunner` disables `PRAGMA foreign_keys` before starting a transaction, runs the migration SQL and its history update in one transaction, executes `PRAGMA foreign_key_check` before committing, rolls everything back if any foreign-key violation is found (reporting the table names and violation counts), and always restores the connection settings afterward.
+Nontransactional migrations (`-- +migrate NoTransaction`) also roll back any raw transaction left open on failure or completion, fail without recording the migration if a transaction was left open, and restore connection settings before returning the connection to the pool.
+As a second defence, `SqliteDataSource` checks every connection opened from the pool, rolls back any open raw transaction first, and then reapplies the configured `PRAGMA foreign_keys` setting and resets `PRAGMA query_only = OFF`.
 
 ## Queries, compile-time row mapping, and composition
 
@@ -105,7 +180,9 @@ On a disposable database, copy the new starter files and run `migrate:fresh`.
 Everywhere else, keep the applied files unchanged.
 
 Database commands print framework-authored reasons and SQL errors, for example `Migration '20260101000002_orders.sql' failed: 42P01: relation "customers" does not exist`.
-Permission errors (`42501`) print the SQLSTATE without server message text, and non-PostgreSQL driver errors print only the failing migration file name.
+Permission errors (`42501`) print the SQLSTATE without server message text.
+SQLite SQL errors (`SQLITE_ERROR`, `SQLITE_CONSTRAINT`, `SQLITE_MISMATCH`, `SQLITE_RANGE`) print the error code and sanitized message without file paths, while I/O, permission, and open failures print only a generic message.
+Other non-PostgreSQL driver errors print only the failing migration file name.
 Connection, authentication, and server failures print only a generic message, so infrastructure details stay out of the console.
 Exceptions from application seeder code also print only a generic message, except for SQL errors.
 

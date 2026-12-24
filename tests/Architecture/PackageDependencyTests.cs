@@ -66,9 +66,10 @@ public sealed class PackageDependencyTests
     [Fact]
     public void HttpAndRedisPackagesRemainDecoupled()
     {
-        AssertNoClosureReference(typeof(Controller).Assembly, "StackExchange.Redis", "Larasharp.Queue", "Larasharp.Redis", "Npgsql");
-        AssertNoClosureReference(typeof(RedisServiceProvider).Assembly, "Larasharp.Http", "Npgsql");
-        AssertNoClosureReference(typeof(Larasharp.Framework.Database.DatabaseConnection).Assembly, "Larasharp.Validation", "Larasharp.Http", "FluentValidation");
+        AssertNoClosureReference(typeof(Controller).Assembly, "StackExchange.Redis", "Larasharp.Queue", "Larasharp.Redis", "Npgsql", "Microsoft.Data.Sqlite");
+        AssertNoClosureReference(typeof(RedisServiceProvider).Assembly, "Larasharp.Http", "Npgsql", "Microsoft.Data.Sqlite");
+        AssertNoClosureReference(typeof(Larasharp.Framework.Database.DatabaseConnection).Assembly,
+            "Larasharp.Validation", "Larasharp.Http", "FluentValidation", "Microsoft.Data.Sqlite", "Larasharp.Database.Sqlite");
     }
 
     private static void AssertNoClosureReference(Assembly root, params string[] forbidden)

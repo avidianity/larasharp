@@ -1,5 +1,6 @@
 using Larasharp.Framework.Events;
 using Larasharp.Framework.Queue;
+using Larasharp.Framework.Queue.Failures;
 using Larasharp.Framework.Queue.Workers;
 using Larasharp.Framework.Scheduling;
 using System.Globalization;
@@ -34,6 +35,11 @@ public static class JobCommands
     {
         ArgumentNullException.ThrowIfNull(queue);
         ArgumentNullException.ThrowIfNull(output);
+        if (queue.Failed is NullFailedJobStore)
+        {
+            await Line(output, "No failed-job store is configured.", cancellationToken).ConfigureAwait(false);
+            return 0;
+        }
         var failed = await queue.Failed.ListAsync(null, cancellationToken).ConfigureAwait(false);
         if (failed.Count == 0)
             await Line(output, "No failed jobs found.", cancellationToken).ConfigureAwait(false);

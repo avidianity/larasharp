@@ -17,10 +17,25 @@ internal static class MigrationFormatter
     internal static string FormatPretendMigrate(MigrationFile[] pending) =>
         pending.Length == 0
             ? "Nothing to migrate."
-            : string.Join(Environment.NewLine, pending.Select(file => $"-- [pretend] {file.Name}{Environment.NewLine}{file.UpSql}"));
+            : string.Join(Environment.NewLine, pending.Select(file => FormatPretend("pretend", file, file.UpSql)));
 
     internal static string FormatPretendRollback(MigrationFile[] targets) =>
-        string.Join(Environment.NewLine, targets.Select(file => $"-- [pretend rollback] {file.Name}{Environment.NewLine}{file.DownSql}"));
+        string.Join(Environment.NewLine, targets.Select(file => FormatPretend("pretend rollback", file, file.DownSql!)));
+
+    private static string FormatPretend(string tag, MigrationFile file, string sql)
+    {
+        if (!file.WithoutForeignKeys)
+            return $"-- [{tag}] {file.Name}{Environment.NewLine}{sql}";
+        return string.Join(
+            Environment.NewLine,
+            $"-- [{tag}] {file.Name} (WithoutForeignKeys)",
+            "PRAGMA foreign_keys = OFF;",
+            "BEGIN TRANSACTION;",
+            sql,
+            "PRAGMA foreign_key_check;",
+            "COMMIT;",
+            "PRAGMA foreign_keys = ON;");
+    }
 
     internal static MigrationFile[] SelectRollbackTargets(MigrationFile[] files, IReadOnlyList<AppliedMigration> applied, int? step, bool resetAll)
     {

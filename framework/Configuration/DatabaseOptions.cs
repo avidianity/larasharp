@@ -11,4 +11,9 @@ public sealed record DatabaseOptions(string Host, int Port, string Database, str
     public int? CommandTimeoutSeconds { get; init; }
     public int? MaxPoolSize { get; init; }
     public bool RequireHistoryTriggers { get; init; } = true;
+    public bool ForeignKeys { get; init; } = true;
+    public int? BusyTimeoutMilliseconds { get; init; }
+    public string? JournalMode { get; init; }
+    public string? Synchronous { get; init; }
+    public string? BasePath { get; init; }
 }

@@ -33,7 +33,7 @@ public sealed partial class DatabaseConnection
         ArgumentNullException.ThrowIfNull(map);
         var sql = SqlFileCatalog.Read(queriesDirectory, name);
         var values = parameters ?? [];
-        return StreamCoreAsync(sql, values.Count, command => SqlCommandExecutor.BindNamed(command, values), map, cancellationToken);
+        return StreamCoreAsync(sql, values.Count, command => SqlCommandExecutor.BindNamed(Driver, command, values), map, cancellationToken);
     }
 
     private Task<T> RunFileReadAsync<T>(string name, IReadOnlyList<(string Name, object? Value)>? parameters, Func<DbDataReader, Task<T>> read, CancellationToken cancellationToken) =>
@@ -45,6 +45,6 @@ public sealed partial class DatabaseConnection
         var values = parameters ?? [];
         if (!useReadReplica)
             MarkWrite();
-        return RunCommandAsync(sql, values.Count, useReadReplica, command => SqlCommandExecutor.BindNamed(command, values), execute, cancellationToken);
+        return RunCommandAsync(sql, values.Count, useReadReplica, command => SqlCommandExecutor.BindNamed(Driver, command, values), execute, cancellationToken);
     }
 }

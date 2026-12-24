@@ -166,12 +166,12 @@ internal static class InstallerParser
             options = options with { Database = await PromptChoiceAsync("database", "Which database will your application use?", InstallerOptions.Databases, options.Database, input, output).ConfigureAwait(false) };
         if (!options.CacheSpecified)
         {
-            var cacheChoices = options.Database == "none" ? InstallerOptions.NoDatabaseCaches : InstallerOptions.Caches;
+            var cacheChoices = options.Database is "none" or "sqlite" ? InstallerOptions.NoDatabaseCaches : InstallerOptions.Caches;
             options = options with { Cache = await PromptChoiceAsync("cache", "Which cache store will your application use?", cacheChoices, options.Cache, input, output).ConfigureAwait(false) };
         }
         if (!options.QueueSpecified)
         {
-            var queueChoices = options.Database == "none" ? InstallerOptions.NoDatabaseQueues : InstallerOptions.Queues;
+            var queueChoices = options.Database is "none" or "sqlite" ? InstallerOptions.NoDatabaseQueues : InstallerOptions.Queues;
             options = options with { Queue = await PromptChoiceAsync("queue", "Which queue connection will your application use?", queueChoices, options.Queue, input, output).ConfigureAwait(false) };
         }
         if (!options.MailSpecified)

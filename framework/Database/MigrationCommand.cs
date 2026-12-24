@@ -68,22 +68,18 @@ public static class MigrationCommand
     {
         ArgumentNullException.ThrowIfNull(args);
         ArgumentNullException.ThrowIfNull(manager);
-        if (args.Length == 0)
-            throw MigrationFailure.MarkSafe(new ArgumentException("Unknown migration command.", nameof(args)));
-        var command = args[0];
-        if (command == "make:migration")
-            return RunMakeMigration(args, directory);
-        var handler = ResolveHandler(args);
-        var parsed = ParseOptions(args, options);
-        if (manager.DestructiveCommandsProhibited)
-            parsed = parsed with { ProhibitDestructive = true };
-        EnsureEnvironmentAllowed(command, environment, parsed);
-        directory ??= Path.Combine(AppContext.BaseDirectory, "database");
-        var connection = manager.Connection(connectionName);
-        return await handler(new MigrationRunner(connection, directory, seeders), parsed, cancellationToken).ConfigureAwait(false);
+        var effectiveOptions = manager.DestructiveCommandsProhibited
+            ? (options ?? MigrationOptions.Default) with { ProhibitDestructive = true }
+            : options;
+        return await ExecuteAsync(
+            args,
+            environment,
+            directory,
+            effectiveOptions,
+            (handler, parsed, resolvedDir) => handler(new MigrationRunner(manager.Connection(connectionName), resolvedDir, seeders), parsed, cancellationToken)).ConfigureAwait(false);
     }
 
-    public static async Task<string> RunAsync(
+    public static Task<string> RunAsync(
         string[] args,
         string connectionString,
         string? environment,
@@ -94,21 +90,65 @@ public static class MigrationCommand
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(args);
+        return ExecuteAsync(
+            args,
+            environment,
+            directory,
+            options,
+            async (handler, parsed, resolvedDir) =>
+            {
+                var resolvedDriver = driver ?? new PostgresDatabaseDriver();
+                var connOptions = DatabaseConnectionOptions.FromConnectionString("migration", resolvedDriver.Name, connectionString);
+                var source = resolvedDriver.CreateDataSource(connOptions, useReadReplica: false);
+                var connection = new DatabaseConnection("migration", resolvedDriver, source, directory: resolvedDir);
+                await using (connection.ConfigureAwait(false))
+                    return await handler(new MigrationRunner(connection, resolvedDir, seeders), parsed, cancellationToken).ConfigureAwait(false);
+            });
+    }
+
+    public static async Task<string> RunAsync(
+        string[] args,
+        DatabaseConnectionOptions connectionOptions,
+        IDatabaseDriver driver,
+        string? environment,
+        string? directory = null,
+        MigrationOptions? options = null,
+        IReadOnlyDictionary<string, ISeeder>? seeders = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        ArgumentNullException.ThrowIfNull(connectionOptions);
+        ArgumentNullException.ThrowIfNull(driver);
+        return await ExecuteAsync(
+            args,
+            environment,
+            directory,
+            options,
+            async (handler, parsed, resolvedDir) =>
+            {
+                var source = driver.CreateDataSource(connectionOptions, useReadReplica: false);
+                var connection = new DatabaseConnection(connectionOptions.Name, driver, source, directory: resolvedDir);
+                await using (connection.ConfigureAwait(false))
+                    return await handler(new MigrationRunner(connection, resolvedDir, seeders), parsed, cancellationToken).ConfigureAwait(false);
+            }).ConfigureAwait(false);
+    }
+
+    private static Task<string> ExecuteAsync(
+        string[] args,
+        string? environment,
+        string? directory,
+        MigrationOptions? options,
+        Func<Func<MigrationRunner, MigrationOptions, CancellationToken, Task<string>>, MigrationOptions, string, Task<string>> invoke)
+    {
         if (args.Length == 0)
             throw MigrationFailure.MarkSafe(new ArgumentException("Unknown migration command.", nameof(args)));
-        var command = args[0];
-        if (command == "make:migration")
-            return RunMakeMigration(args, directory);
+        if (args[0] == "make:migration")
+            return Task.FromResult(RunMakeMigration(args, directory));
         var handler = ResolveHandler(args);
         var parsed = ParseOptions(args, options);
-        EnsureEnvironmentAllowed(command, environment, parsed);
-        directory ??= Path.Combine(AppContext.BaseDirectory, "database");
-        var resolvedDriver = driver ?? new PostgresDatabaseDriver();
-        var connOptions = DatabaseConnectionOptions.FromConnectionString("migration", resolvedDriver.Name, connectionString);
-        var source = resolvedDriver.CreateDataSource(connOptions, useReadReplica: false);
-        var connection = new DatabaseConnection("migration", resolvedDriver, source, directory: directory);
-        await using (connection.ConfigureAwait(false))
-            return await handler(new MigrationRunner(connection, directory, seeders), parsed, cancellationToken).ConfigureAwait(false);
+        EnsureEnvironmentAllowed(args[0], environment, parsed);
+        var resolvedDirectory = directory ?? Path.Combine(AppContext.BaseDirectory, "database");
+        return invoke(handler, parsed, resolvedDirectory);
     }
 
     private static Func<MigrationRunner, MigrationOptions, CancellationToken, Task<string>> ResolveHandler(string[] args) =>

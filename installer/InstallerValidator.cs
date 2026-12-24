@@ -92,12 +92,12 @@ internal static partial class InstallerValidator
 
     public static void ValidateCompatibility(InstallerOptions options)
     {
-        if (options.Database != "none")
+        if (options.Database is not ("none" or "sqlite"))
             return;
         if (options.Cache == "database")
-            throw new InvalidDataException("Cache store 'database' cannot be used with --database=none.");
+            throw new InvalidDataException($"Cache store 'database' cannot be used with --database={options.Database}.");
         if (options.Queue == "database")
-            throw new InvalidDataException("Queue connection 'database' cannot be used with --database=none.");
+            throw new InvalidDataException($"Queue connection 'database' cannot be used with --database={options.Database}.");
     }
 
     public static string RequireNonEmpty(string flag, string value) =>

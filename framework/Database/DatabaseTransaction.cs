@@ -15,6 +15,7 @@ public sealed class DatabaseTransaction : ITransactionContext
     private static readonly AsyncLocal<DatabaseTransaction?> Active = new();
     private readonly List<Func<CancellationToken, Task>> committed = [];
     private readonly List<(int Level, Func<CancellationToken, Task> Callback)> rolledBack = [];
+    private readonly List<Func<CancellationToken, Task>> savepointRollbacks = [];
     private readonly Hooks hooks;
     private int depth;
     private bool completed;
@@ -102,6 +103,12 @@ public sealed class DatabaseTransaction : ITransactionContext
         rolledBack.Add((depth, callback));
     }
 
+    internal void OnSavepointRollback(Func<CancellationToken, Task> callback)
+    {
+        EnsureActive();
+        savepointRollbacks.Add(callback);
+    }
+
     internal static async Task RunForTestAsync(Hooks hooks, Func<DatabaseTransaction, Task> work, CancellationToken cancellationToken)
     {
         var afterCommit = await new DatabaseTransaction(null!, null!, null!, hooks)
@@ -132,6 +139,7 @@ public sealed class DatabaseTransaction : ITransactionContext
         var name = $"nested_{Guid.NewGuid():N}";
         var commitStart = committed.Count;
         var rollbackStart = rolledBack.Count;
+        var savepointRollbackStart = savepointRollbacks.Count;
         await hooks.SaveAsync(name, cancellationToken).ConfigureAwait(false);
         depth++;
         Exception? failure = null;
@@ -150,13 +158,20 @@ public sealed class DatabaseTransaction : ITransactionContext
         }
 
         if (failure is null)
+        {
+            savepointRollbacks.RemoveRange(savepointRollbackStart, savepointRollbacks.Count - savepointRollbackStart);
             return;
+        }
 
         await SuppressAsync(() => hooks.RollbackSavepointAsync(name, CancellationToken.None)).ConfigureAwait(false);
         await SuppressAsync(() => hooks.ReleaseAsync(name, CancellationToken.None)).ConfigureAwait(false);
+        var savepointCallbacks = savepointRollbacks[savepointRollbackStart..];
+        savepointRollbacks.RemoveRange(savepointRollbackStart, savepointCallbacks.Count);
         var callbacks = rolledBack[rollbackStart..];
         committed.RemoveRange(commitStart, committed.Count - commitStart);
         rolledBack.RemoveRange(rollbackStart, callbacks.Count);
+        for (var i = savepointCallbacks.Count - 1; i >= 0; i--)
+            await SuppressAsync(() => savepointCallbacks[i](CancellationToken.None)).ConfigureAwait(false);
         var errors = await CollectAsync(OrderRollbacks(callbacks), CancellationToken.None).ConfigureAwait(false);
         ThrowWithFailure(failure, errors);
     }

@@ -118,7 +118,7 @@ class VerifyAotTests(unittest.TestCase):
         self.assertNotIn("-p:PublishAot=true", trimmed)
 
         native = verify_aot.build_publish_command(scratch / "app/AotSmoke.csproj", scratch / "out", scratch, native_aot=True)
-        self.assertIn("-p:PublishAot=true", native)
+        self.assertNotIn("-p:PublishAot=true", native)
         self.assertNotIn("-p:PublishTrimmed=true", native)
 
     def test_execute_smoke_binary_validates_exit_code_and_marker(self):
@@ -157,6 +157,10 @@ class VerifyAotTests(unittest.TestCase):
         csproj = verify_aot.render_csproj(Path("/repo"))
         for module in verify_aot.CORE_MODULES:
             self.assertIn(f"Larasharp.{module}.csproj", csproj)
+        self.assertNotIn("<PublishAot>true</PublishAot>", csproj)
+
+        aot_csproj = verify_aot.render_csproj(Path("/repo"), native_aot=True)
+        self.assertIn("<PublishAot>true</PublishAot>", aot_csproj)
 
 
 if __name__ == "__main__":

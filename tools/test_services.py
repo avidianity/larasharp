@@ -26,8 +26,9 @@ def _make_fake_docker(barrier, started, removed, fail_image=None):
         if args[0] == "port":
             return f"127.0.0.1:{PORT_MAP[args[2]]}"
         if args[0] == "rm":
+            assert "--force" in args and "--volumes" in args, f"Expected --force and --volumes in {args}"
             with lock:
-                removed.append(args[1])
+                removed.append(args[-1])
             return ""
         raise AssertionError(f"Unexpected docker call: {args}")
 

@@ -8,4 +8,8 @@ public sealed record DatabaseRuleQuery(
     object? IgnoreValue = null,
     string? IgnoreColumn = null,
     IReadOnlyList<DatabaseRuleClause>? Clauses = null,
-    string? ConnectionName = null);
+    string? ConnectionName = null)
+{
+    /// <summary>When <see langword="true"/>, marks a <c>unique</c> lookup where ambiguous offset-free timestamps fail closed across wall-clock and UTC readings.</summary>
+    public bool IsUnique { get; init; }
+}

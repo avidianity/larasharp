@@ -20,6 +20,11 @@ public sealed record DatabaseConnectionOptions(
     public string? SslMode { get; init; }
     public int? CommandTimeoutSeconds { get; init; }
     public int? MaxPoolSize { get; init; }
+    public bool ForeignKeys { get; init; } = true;
+    public int? BusyTimeoutMilliseconds { get; init; }
+    public string? JournalMode { get; init; }
+    public string? Synchronous { get; init; }
+    public string? BasePath { get; init; }
 
     public bool HasReadReplica =>
         !string.IsNullOrWhiteSpace(ReadConnectionString) || ReadHosts.Count > 0;
@@ -60,6 +65,11 @@ public sealed record DatabaseConnectionOptions(
             SslMode = options.SslMode,
             CommandTimeoutSeconds = options.CommandTimeoutSeconds,
             MaxPoolSize = options.MaxPoolSize,
+            ForeignKeys = options.ForeignKeys,
+            BusyTimeoutMilliseconds = options.BusyTimeoutMilliseconds,
+            JournalMode = options.JournalMode,
+            Synchronous = options.Synchronous,
+            BasePath = options.BasePath,
         };
     }
 }

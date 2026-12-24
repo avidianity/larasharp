@@ -13,6 +13,10 @@ public sealed class PostgresCacheServiceProvider : IServiceProviderModule
     {
         ArgumentNullException.ThrowIfNull(services);
         services.TryAddKeyedSingleton<ICacheDriver>("database", (provider, _) =>
-            new PostgresCache(provider.GetRequiredService<NpgsqlDataSource>()));
+        {
+            var dataSource = provider.GetService<NpgsqlDataSource>()
+                ?? throw new InvalidOperationException("CACHE_STORE=database requires PostgreSQL (DB_CONNECTION=pgsql). Use CACHE_STORE=array, redis, or null instead.");
+            return new PostgresCache(dataSource);
+        });
     }
 }

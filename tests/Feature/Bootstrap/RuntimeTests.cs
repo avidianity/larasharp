@@ -61,7 +61,7 @@ public sealed class RuntimeTests : IDisposable
             Assert.Equal(0, await line.RunAsync([name], output, TextWriter.Null));
         Assert.Equal(1, await line.RunAsync(["schedule:test"], output, TextWriter.Null));
         Assert.Contains("No scheduled jobs", output.ToString(), StringComparison.Ordinal);
-        Assert.Contains("No failed jobs", output.ToString(), StringComparison.Ordinal);
+        Assert.Contains("No failed-job store is configured.", output.ToString(), StringComparison.Ordinal);
         Assert.Equal(1, await line.RunAsync(["queue:work", "--timeout=90", "--once"], output, TextWriter.Null));
         Assert.Equal(1, await line.RunAsync(["queue:prune-failed", "--hours=-1"], output, TextWriter.Null));
     }

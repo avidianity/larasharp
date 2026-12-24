@@ -3,6 +3,7 @@ using Larasharp.Framework.Bootstrap.Http;
 using Larasharp.Framework.Broadcasting;
 using Larasharp.Framework.Cache;
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Database;
 using Larasharp.Framework.Filesystem;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Http;
@@ -37,6 +38,7 @@ public sealed class BootstrapServiceProvider(
         new RedisQueueServiceProvider().Register(services);
         new RedisBroadcastingServiceProvider().Register(services);
         new JwtAuthenticationServiceProvider().Register(services);
+        new SqliteDatabaseServiceProvider().Register(services);
         if (options.DatabaseConfigured)
             services.TryAddScoped<IDatabaseRuleChecker, DatabaseRuleChecker>();
 
@@ -50,7 +52,7 @@ public sealed class BootstrapServiceProvider(
             return;
         }
 
-        if (options.DatabaseConfigured && options.Cache.Store == "database")
+        if (options.DatabaseConfigured && options.Database.Driver == "pgsql" && options.Cache.Store == "database")
         {
             RegisterHttpStores(
                 services,

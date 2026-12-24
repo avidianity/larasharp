@@ -62,7 +62,7 @@ public sealed class SqlGridReader
         if (!await reader!.ReadAsync(cancellationToken).ConfigureAwait(false))
             return default;
         var value = reader.GetValue(0);
-        return value is null or DBNull ? default : (T)value;
+        return value is null or DBNull ? default : SqlCommandExecutor.ConvertScalar<T>(value);
     }
 
     internal async ValueTask DisposeSequentialAsync()

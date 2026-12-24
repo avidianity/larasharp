@@ -25,22 +25,7 @@ internal sealed class EnvironmentValues(IDictionary<string, string> data)
         };
     }
 
-    internal DatabaseOptions ReadDatabase()
-    {
-        if (!data.Keys.Any(key => key.StartsWith("DB_", StringComparison.Ordinal)))
-            return new("", 5432, "", "", new Secret(""));
-        return new DatabaseOptions(Get("DB_HOST"), Number("DB_PORT", 65535), Get("DB_DATABASE"), Get("DB_USERNAME"),
-            new Secret(OptionalString("DB_PASSWORD") ?? ""))
-        {
-            Driver = OptionalString("DB_CONNECTION") ?? "pgsql",
-            ReadHosts = OptionalList("DB_READ_HOSTS"),
-            Sticky = OptionalBool("DB_STICKY", fallback: true),
-            SslMode = OptionalString("DB_SSLMODE"),
-            CommandTimeoutSeconds = OptionalNumber("DB_TIMEOUT", 3600),
-            MaxPoolSize = OptionalNumber("DB_MAX_POOL_SIZE", 10000),
-            RequireHistoryTriggers = OptionalBool("DB_REQUIRE_HISTORY_TRIGGERS", fallback: true),
-        };
-    }
+    internal DatabaseOptions ReadDatabase(string? basePath = null) => DatabaseEnvironmentReader.Read(this, basePath);
 
     internal MailOptions ReadMail()
     {
@@ -177,7 +162,7 @@ internal sealed class EnvironmentValues(IDictionary<string, string> data)
     internal string? OptionalString(string key) => Has(key) ? Get(key) : null;
     internal bool OptionalBool(string key, bool fallback) => Has(key) ? Boolean(key) : fallback;
     internal int? OptionalNumber(string key, int maximum) => Has(key) ? Number(key, maximum) : null;
-    private string[] OptionalList(string key) => Has(key)
+    internal string[] OptionalList(string key) => Has(key)
         ? Get(key).Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
         : [];
 

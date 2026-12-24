@@ -93,6 +93,24 @@ public sealed class ContainerIntegrityTests
     }
 
     [Fact]
+    public Task SqliteHttpStackPassesFullDiValidationWithDefaultStores()
+    {
+        var env = CreateBaseEnv(
+            "DB_CONNECTION=sqlite",
+            "DB_DATABASE=:memory:",
+            "CACHE_STORE=array",
+            "QUEUE_CONNECTION=sync",
+            "MAIL_MAILER=array",
+            "NOTIFICATION_TRANSPORT=array");
+
+        return RunValidatedHttpStackAsync(env, expectDatabase: true, expectRedis: false, services =>
+        {
+            var connection = services.GetRequiredService<IDatabaseConnection>();
+            Assert.Equal("sqlite", connection.Driver.Name);
+        });
+    }
+
+    [Fact]
     public Task PusherMailRotationAndEncryptionKeysHttpStackPassesFullDiValidation()
     {
         var currentKeyBytes = RandomNumberGenerator.GetBytes(32);

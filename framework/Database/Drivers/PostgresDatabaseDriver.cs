@@ -42,13 +42,7 @@ public sealed class PostgresDatabaseDriver : IDatabaseDriver
         SqlCommandExecutor.ApplyParameterValue(parameter, value);
     }
 
-    public string QuoteIdentifier(string identifier)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(identifier);
-        if (identifier.Contains('\0', StringComparison.Ordinal))
-            throw new ArgumentException("Identifiers cannot contain NUL characters.", nameof(identifier));
-        return $"\"{identifier.Replace("\"", "\"\"", StringComparison.Ordinal)}\"";
-    }
+    public string QuoteIdentifier(string identifier) => SqlQuery.QuoteDoubleQuotedIdentifier(identifier);
 
     public bool IsTransientFailure(Exception exception)
     {

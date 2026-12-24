@@ -10,7 +10,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 namespace Larasharp.Framework.Queue;
 
 /// <summary>Combines singleton queue connections and storage with scoped job execution.</summary>
-public sealed class QueueServiceProvider : IServiceProviderModule
+public sealed partial class QueueServiceProvider : IServiceProviderModule
 {
     public void Register(IServiceCollection services)
     {
@@ -31,8 +31,15 @@ public sealed class QueueServiceProvider : IServiceProviderModule
             throw new InvalidOperationException("Queue connection names must be unique.");
         if (!names.Contains(setup.Default))
             throw new InvalidDataException("QUEUE_CONNECTION");
+        if (setup.Failed is NullFailedJobStore && setup.Default is not ("sync" or "null"))
+            LogMissingFailedJobStore(setup.Logger, setup.Default);
         return Task.CompletedTask;
     }
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "No failed-job store is configured for queue connection '{Connection}'; failed jobs will be discarded. Configure PostgreSQL or register a custom IFailedJobStore.")]
+    private static partial void LogMissingFailedJobStore(ILogger logger, string connection);
 
     internal static string DefaultConnection(IServiceProvider provider) =>
         provider.GetService<ApplicationOptions>()?.Queue.Connection ?? "sync";

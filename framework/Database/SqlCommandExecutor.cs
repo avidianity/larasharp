@@ -1,7 +1,9 @@
 using Larasharp.Framework.Database.Contracts;
 using Npgsql;
+using System.Collections.Frozen;
 using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 
 namespace Larasharp.Framework.Database;
 
@@ -51,13 +53,14 @@ internal static class SqlCommandExecutor
         }
     }
 
-    internal static void BindNamed(DbCommand command, IReadOnlyList<(string Name, object? Value)> parameters)
+    internal static void BindNamed(IDatabaseDriver driver, DbCommand command, IReadOnlyList<(string Name, object? Value)> parameters)
     {
-        foreach (var (paramName, value) in parameters)
+        for (var i = 0; i < parameters.Count; i++)
         {
+            var (paramName, value) = parameters[i];
             var parameter = command.CreateParameter();
+            driver.BindParameter(parameter, i, value);
             parameter.ParameterName = paramName;
-            ApplyParameterValue(parameter, value);
             command.Parameters.Add(parameter);
         }
     }
@@ -69,8 +72,44 @@ internal static class SqlCommandExecutor
         DatabaseTelemetry.RunAsync("scalar", command.Parameters.Count, async () =>
         {
             var value = await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
-            return value is null or DBNull ? default : (T)value;
+            return value is null or DBNull ? default : ConvertScalar<T>(value);
         });
+
+    private static readonly FrozenDictionary<Type, Func<object, object>> ScalarConverters =
+        new Dictionary<Type, Func<object, object>>
+        {
+            [typeof(int)] = static v => Convert.ToInt32(v, CultureInfo.InvariantCulture),
+            [typeof(long)] = static v => Convert.ToInt64(v, CultureInfo.InvariantCulture),
+            [typeof(short)] = static v => Convert.ToInt16(v, CultureInfo.InvariantCulture),
+            [typeof(byte)] = static v => Convert.ToByte(v, CultureInfo.InvariantCulture),
+            [typeof(bool)] = static v => Convert.ToBoolean(v, CultureInfo.InvariantCulture),
+            [typeof(double)] = static v => Convert.ToDouble(v, CultureInfo.InvariantCulture),
+            [typeof(float)] = static v => Convert.ToSingle(v, CultureInfo.InvariantCulture),
+            [typeof(decimal)] = static v => Convert.ToDecimal(v, CultureInfo.InvariantCulture),
+            [typeof(Guid)] = static v => v switch
+            {
+                string text => Guid.Parse(text),
+                byte[] bytes when bytes.Length == 16 => new Guid(bytes),
+                _ => v,
+            },
+            [typeof(DateTimeOffset)] = static v => v is string text ? DateTimeOffset.Parse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind) : v,
+            [typeof(DateTime)] = static v => v is string text ? DateTime.Parse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind) : v,
+            [typeof(DateOnly)] = static v => v is string text ? DateOnly.Parse(text, CultureInfo.InvariantCulture) : v,
+            [typeof(TimeOnly)] = static v => v is string text ? TimeOnly.Parse(text, CultureInfo.InvariantCulture) : v,
+        }.ToFrozenDictionary();
+
+    internal static T ConvertScalar<T>(object value)
+    {
+        if (value is T typed)
+            return typed;
+        var target = Nullable.GetUnderlyingType(typeof(T)) ?? typeof(T);
+        if (target.IsEnum)
+        {
+            var underlying = Convert.ChangeType(value, Enum.GetUnderlyingType(target), CultureInfo.InvariantCulture);
+            return (T)Enum.ToObject(target, underlying);
+        }
+        return ScalarConverters.TryGetValue(target, out var convert) ? (T)convert(value) : (T)value;
+    }
 
     internal static async Task<IReadOnlyList<T>> ReadRowsAsync<T>(DbDataReader reader, Func<DbDataReader, T> map, CancellationToken cancellationToken)
     {

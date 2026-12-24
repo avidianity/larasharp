@@ -23,7 +23,7 @@ public static class EnvironmentSelection
         Dictionary<string, string> processEnv)
     {
         if (processEnv.ContainsKey("APP_NAME"))
-            return ApplicationOptions.FromEnvironment(processEnv);
+            return ApplicationOptions.FromEnvironment(processEnv, "environment", Path.GetFullPath(root));
         if (allowSample && target is null or "local")
             return ApplicationOptions.LoadLocalDefaults(root);
         return ApplicationOptions.Load(path, processEnv);

@@ -187,6 +187,8 @@ public sealed partial class DatabaseConnection : IDatabaseConnection, IDisposabl
         return TransactionAsync(async tx =>
         {
             var previous = nested ? await Driver.ReadSessionContextAsync(tx.Connection, tx.Transaction, cancellationToken).ConfigureAwait(false) : null;
+            if (nested)
+                tx.OnSavepointRollback(ct => Driver.ApplySessionContextAsync(tx.Connection, tx.Transaction, previous, ct));
             await Driver.ApplySessionContextAsync(tx.Connection, tx.Transaction, context, cancellationToken).ConfigureAwait(false);
             var result = await work(this).ConfigureAwait(false);
             if (nested)

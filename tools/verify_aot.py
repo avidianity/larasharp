@@ -19,13 +19,13 @@ SMOKE_MARKER = "AOT_SMOKE_OK"
 CORE_MODULES = (
     "Support", "Foundation", "Configuration", "Encryption", "Hashing",
     "Context", "Process", "Pagination", "Authentication", "Authentication.Jwt",
-    "Authorization", "Cache", "Filesystem", "Logging",
+    "Authorization", "Cache", "Database", "Database.Sqlite", "Filesystem", "Logging",
 )
 
 ZERO_WARNING_MODULES = frozenset({
     "Larasharp.Support", "Larasharp.Configuration", "Larasharp.Hashing",
     "Larasharp.Process", "Larasharp.Authentication", "Larasharp.Authentication.Jwt",
-    "Larasharp.Filesystem",
+    "Larasharp.Database", "Larasharp.Database.Sqlite", "Larasharp.Filesystem",
 })
 
 KNOWN_WARNING_CEILINGS = {
@@ -67,12 +67,13 @@ def parse_args(argv=None):
     return parser.parse_args(argv)
 
 
-def render_csproj(repo_root=ROOT, modules=CORE_MODULES):
+def render_csproj(repo_root=ROOT, modules=CORE_MODULES, native_aot=False):
     root = Path(repo_root).resolve()
     refs = "\n".join(
         f'    <ProjectReference Include="{root / "framework" / module / f"Larasharp.{module}.csproj"}" />'
         for module in modules
     )
+    aot_prop = "    <PublishAot>true</PublishAot>\n" if native_aot else ""
     return (
         '<Project Sdk="Microsoft.NET.Sdk">\n'
         "  <PropertyGroup>\n"
@@ -81,6 +82,7 @@ def render_csproj(repo_root=ROOT, modules=CORE_MODULES):
         "    <Nullable>enable</Nullable>\n"
         "    <ImplicitUsings>enable</ImplicitUsings>\n"
         "    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>\n"
+        f"{aot_prop}"
         "  </PropertyGroup>\n"
         f"  <ItemGroup>\n{refs}\n  </ItemGroup>\n"
         "</Project>\n"
@@ -93,6 +95,9 @@ using Larasharp.Framework.Authentication;
 using Larasharp.Framework.Cache;
 using Larasharp.Framework.Cache.Drivers;
 using Larasharp.Framework.Context;
+using Larasharp.Framework.Database;
+using Larasharp.Framework.Database.Contracts;
+using Larasharp.Framework.Database.Drivers;
 using Larasharp.Framework.Encryption;
 using Larasharp.Framework.Filesystem;
 using Larasharp.Framework.Filesystem.Contracts;
@@ -158,6 +163,19 @@ Assert(await disk.ExistsAsync("a/b.txt"), "Storage failed");
 var (exe, argv) = OperatingSystem.IsWindows() ? ("cmd", new[] { "/c", "echo", "ok" }) : ("/bin/echo", new[] { "ok" });
 var proc = await new ProcessFactory(new SystemProcessRunner()).RunAsync(exe, argv);
 Assert(proc.Successful && proc.Output.Contains("ok", StringComparison.Ordinal), "Process failed");
+
+var sqliteDriver = new SqliteDatabaseDriver();
+var sqliteOptions = new DatabaseConnectionOptions("aot", "sqlite", "", 0, ":memory:", "", new Secret(""));
+await using (var sqliteDb = new DatabaseConnection("aot", sqliteDriver, sqliteDriver.CreateDataSource(sqliteOptions)))
+{
+    await sqliteDb.ExecuteAsync(SqlQuery.Raw("CREATE TABLE aot_items (id TEXT PRIMARY KEY, created_at TEXT NOT NULL, kind INTEGER NOT NULL);"));
+    var id = Guid.Parse("11111111-2222-3333-4444-555555555555");
+    var stamp = new DateTimeOffset(2026, 6, 15, 12, 30, 0, TimeSpan.FromHours(8));
+    await sqliteDb.ExecuteAsync($"INSERT INTO aot_items (id, created_at, kind) VALUES ({id}, {stamp}, {DayOfWeek.Monday})");
+    Assert(await sqliteDb.ScalarAsync<Guid>($"SELECT id FROM aot_items WHERE id = {id}") == id, "SQLite Guid failed");
+    Assert(await sqliteDb.ScalarAsync<DateTimeOffset>($"SELECT created_at FROM aot_items WHERE id = {id}") == stamp, "SQLite DateTimeOffset failed");
+    Assert(await sqliteDb.ScalarAsync<DayOfWeek>($"SELECT kind FROM aot_items WHERE id = {id}") == DayOfWeek.Monday, "SQLite Enum failed");
+}
 Console.WriteLine("AOT_SMOKE_OK");
 """
 
@@ -243,9 +261,7 @@ def build_publish_command(app_csproj, out_dir, scratch, native_aot=False):
         f"-p:NuGetLockFilePath={scratch / 'unused.packages.lock.json'}",
         "-p:UseArtifactsOutput=true", f"-p:ArtifactsPath={scratch / 'artifacts'}",
     ]
-    if native_aot:
-        command.append("-p:PublishAot=true")
-    else:
+    if not native_aot:
         command.extend([
             "-p:PublishTrimmed=true", "-p:SelfContained=true",
             "-p:EnableTrimAnalyzer=true", "-p:EnableAotAnalyzer=true",
@@ -293,7 +309,7 @@ def main(argv=None):
         app_dir, out_dir = scratch / "app", scratch / "out"
         app_dir.mkdir()
         app_csproj = app_dir / "AotSmoke.csproj"
-        app_csproj.write_text(render_csproj(ROOT), encoding="utf-8")
+        app_csproj.write_text(render_csproj(ROOT, native_aot=args.native_aot), encoding="utf-8")
         (app_dir / "Program.cs").write_text(render_program(), encoding="utf-8")
         output, publish_seconds = publish_smoke_app(app_csproj, out_dir, scratch, native_aot=args.native_aot, timeout=args.timeout)
         warnings_by_project, third_party_count = parse_warnings(output, ROOT)

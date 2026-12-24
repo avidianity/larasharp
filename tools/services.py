@@ -25,7 +25,7 @@ def _docker(*args, timeout=15, **environment):
     except (OSError, subprocess.TimeoutExpired):
         raise RuntimeError(f"Docker {args[0]} unavailable or timed out") from None
     if result.returncode and not (args[0] == "rm" and "No such container" in result.stderr):
-        target = args[args.index("--publish") + 1] if args[0] == "run" else args[1]
+        target = args[args.index("--publish") + 1] if args[0] == "run" else args[-1] if args[0] == "rm" else args[1]
         raise RuntimeError(f"Docker {args[0]} failed for {target}")
     return result.stdout.strip()
 
@@ -55,7 +55,7 @@ def _start(stack, lock, cancel, spec):
     image, internal, probe, expected, command, environment, _ = spec
     name = "larasharp-" + secrets.token_hex(12)
     with lock:
-        stack.callback(_docker, "rm", name, "--force")
+        stack.callback(_docker, "rm", "--force", "--volumes", name)
     flags = [arg for key in environment for arg in ("--env", key)]
     _docker("run", "--rm", "--detach", "--name", name, "--publish",
             f"{HOST}::{internal}", *flags, image, *command, timeout=300, **environment)

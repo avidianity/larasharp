@@ -39,7 +39,10 @@ internal sealed class DatabaseExistenceValidator<T, TProperty>(
             ?? throw new InvalidOperationException(
                 $"Validation rule '{(expectExists ? "exists" : "unique")}' requires an '{nameof(IDatabaseRuleChecker)}' service to be registered.");
 
-        var query = new DatabaseRuleQuery(table, column, value, ignoreValue, ignoreColumn, clauses, connectionName);
+        var query = new DatabaseRuleQuery(table, column, value, ignoreValue, ignoreColumn, clauses, connectionName)
+        {
+            IsUnique = !expectExists,
+        };
         var exists = await checker.ExistsAsync(query, cancellation).ConfigureAwait(false);
         return expectExists ? exists : !exists;
     }

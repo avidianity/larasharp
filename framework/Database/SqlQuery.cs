@@ -28,6 +28,14 @@ public sealed class SqlQuery
         return sql.Length == 0 ? Empty : new([Part.Raw(sql)]);
     }
 
+    public static string QuoteDoubleQuotedIdentifier(string identifier)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(identifier);
+        if (identifier.Contains('\0', StringComparison.Ordinal))
+            throw new ArgumentException("Identifiers cannot contain NUL characters.", nameof(identifier));
+        return $"\"{identifier.Replace("\"", "\"\"", StringComparison.Ordinal)}\"";
+    }
+
     public static SqlQuery Identifier(string name)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);

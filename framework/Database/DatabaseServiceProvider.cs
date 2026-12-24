@@ -15,7 +15,15 @@ public sealed class DatabaseServiceProvider(ApplicationOptions options) : IServi
         if (!options.DatabaseConfigured)
             return;
         services.AddSingleton(provider =>
-            new DatabaseManager(provider, DatabaseConnectionOptions.FromOptions(options.Database)));
+        {
+            var connectionOptions = DatabaseConnectionOptions.FromOptions(options.Database);
+            if (string.IsNullOrWhiteSpace(connectionOptions.BasePath)
+                && provider.GetService<IHostEnvironment>() is { ContentRootPath.Length: > 0 } env)
+            {
+                connectionOptions = connectionOptions with { BasePath = env.ContentRootPath };
+            }
+            return new DatabaseManager(provider, connectionOptions);
+        });
         services.AddSingleton<IDatabaseManager>(provider => provider.GetRequiredService<DatabaseManager>());
         services.AddScoped<IDatabaseConnection>(provider =>
         {

@@ -45,6 +45,8 @@ internal static class ProjectScaffolder
         foreach (var resource in resources)
         {
             var relative = resource[Prefix.Length..].Replace('\\', '/');
+            if (options.Database == "sqlite" && relative.StartsWith("database/migrations/", StringComparison.Ordinal))
+                continue;
             using var stream = assembly.GetManifestResourceStream(resource)
                 ?? throw new InvalidDataException($"Missing embedded starter resource '{resource}'.");
             using var reader = new StreamReader(stream);
@@ -77,6 +79,8 @@ internal static class ProjectScaffolder
         await WriteFileAsync(targetDirectory, "storage/framework/.gitignore", ProjectTemplates.StorageGitIgnore() + "\n").ConfigureAwait(false);
         await WriteFileAsync(targetDirectory, "storage/logs/.gitignore", ProjectTemplates.StorageGitIgnore() + "\n").ConfigureAwait(false);
         Directory.CreateDirectory(Path.Combine(targetDirectory, "database", "migrations"));
+        if (options.Database == "sqlite")
+            await WriteFileAsync(targetDirectory, "database/migrations/20260101000000_sqlite_starter.sql", ProjectTemplates.SqliteStarterMigration() + "\n").ConfigureAwait(false);
         Directory.CreateDirectory(Path.Combine(targetDirectory, "app", "Console", "Commands"));
         if (!string.IsNullOrWhiteSpace(options.Source))
             await WriteFileAsync(targetDirectory, "NuGet.Config", ProjectTemplates.NuGetConfig(options.Source) + "\n").ConfigureAwait(false);
@@ -93,10 +97,25 @@ internal static class ProjectScaffolder
         {
             if (options.Database == "none" && raw.StartsWith("DB_", StringComparison.Ordinal))
                 continue;
+            if (options.Database == "sqlite" && IsPostgresOnlyDbLine(raw))
+                continue;
+            if (options.Database == "sqlite" && raw.StartsWith("DB_DATABASE=", StringComparison.Ordinal))
+            {
+                lines.Add("DB_CONNECTION=sqlite");
+                lines.Add("DB_DATABASE=database/database.sqlite");
+                continue;
+            }
             lines.Add(RewriteEnvLine(raw, appNamespace, options, generateKey));
         }
         return string.Join('\n', lines);
     }
+
+    private static bool IsPostgresOnlyDbLine(string line) =>
+        line.StartsWith("DB_CONNECTION=", StringComparison.Ordinal)
+        || line.StartsWith("DB_HOST=", StringComparison.Ordinal)
+        || line.StartsWith("DB_PORT=", StringComparison.Ordinal)
+        || line.StartsWith("DB_USERNAME=", StringComparison.Ordinal)
+        || line.StartsWith("DB_PASSWORD=", StringComparison.Ordinal);
 
     private static string RewriteEnvLine(string line, string appNamespace, InstallerOptions options, bool generateKey) =>
         RewriteSecretLine(line, generateKey)

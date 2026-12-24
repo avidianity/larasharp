@@ -15,6 +15,7 @@
     <InternalsVisibleTo Include="Larasharp.Queue" />
     <InternalsVisibleTo Include="Larasharp.Events" />
     <InternalsVisibleTo Include="Larasharp.Testing" />
+    <InternalsVisibleTo Include="Larasharp.Database.Sqlite" />
     <InternalsVisibleTo Include="Larasharp.Framework" />
     <EmbeddedResource Include="Queries/*.sql" LogicalName="Larasharp.Framework.Database.Queries.%(Filename).sql" />
   </ItemGroup>

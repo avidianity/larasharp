@@ -23,9 +23,9 @@ public sealed class DatabaseRuleChecker(IDatabaseConnection connection, IDatabas
             return false;
         }
 
-        var sql = BuildQuery(query);
         if (UsesAmbientConnection(query.ConnectionName))
         {
+            var sql = BuildQuery(query, connection.Driver.Name);
             return await ExecuteExistsAsync(connection.OnWrite(), query, sql, cancellationToken).ConfigureAwait(false);
         }
 
@@ -35,37 +35,41 @@ public sealed class DatabaseRuleChecker(IDatabaseConnection connection, IDatabas
         }
 
         var target = manager.Connection(query.ConnectionName);
+        var targetSql = BuildQuery(query, target.Driver.Name);
         if (target is DatabaseConnection concrete)
         {
             var scoped = concrete.CreateScope();
             await using var lifetime = scoped.ConfigureAwait(false);
-            return await ExecuteExistsAsync(scoped.OnWrite(), query, sql, cancellationToken).ConfigureAwait(false);
+            return await ExecuteExistsAsync(scoped.OnWrite(), query, targetSql, cancellationToken).ConfigureAwait(false);
         }
 
-        return await ExecuteExistsAsync(target.OnWrite(), query, sql, cancellationToken).ConfigureAwait(false);
+        return await ExecuteExistsAsync(target.OnWrite(), query, targetSql, cancellationToken).ConfigureAwait(false);
     }
 
-    internal static SqlQuery BuildQuery(DatabaseRuleQuery query)
+    internal static SqlQuery BuildQuery(DatabaseRuleQuery query) => BuildQuery(query, "pgsql");
+
+    internal static SqlQuery BuildQuery(DatabaseRuleQuery query, string driverName)
     {
+        var isSqlite = string.Equals(driverName, "sqlite", StringComparison.Ordinal);
         var table = ValidateTable(query.Table);
         var column = ValidateColumn(query.Column);
         var tableRef = SqlQuery.Qualified(table.Split('.'));
         var conditions = new List<SqlQuery>
         {
-            SqlQuery.From($"{SqlQuery.Identifier(column)} = {BindUnknown(query.Value)}"),
+            BuildComparison(SqlQuery.Identifier(column), query.Value, negate: false, isSqlite, allowAmbiguousTimestamp: query.IsUnique),
         };
 
         if (query.IgnoreValue is not null)
         {
             var ignoreColumn = ValidateColumn(query.IgnoreColumn ?? "id");
-            conditions.Add(SqlQuery.From($"{SqlQuery.Identifier(ignoreColumn)} <> {BindUnknown(query.IgnoreValue)}"));
+            conditions.Add(BuildComparison(SqlQuery.Identifier(ignoreColumn), query.IgnoreValue, negate: true, isSqlite, allowAmbiguousTimestamp: false));
         }
 
         if (query.Clauses is not null)
         {
             foreach (var clause in query.Clauses)
             {
-                conditions.Add(BuildClause(clause));
+                conditions.Add(BuildClause(clause, isSqlite));
             }
         }
 
@@ -148,20 +152,27 @@ public sealed class DatabaseRuleChecker(IDatabaseConnection connection, IDatabas
             or PostgresErrorCodes.DatetimeFieldOverflow
             or PostgresErrorCodes.InvalidTimeZoneDisplacementValue;
 
-    private static SqlQuery BuildClause(DatabaseRuleClause clause)
+    private static SqlQuery BuildClause(DatabaseRuleClause clause, bool isSqlite)
     {
         ArgumentNullException.ThrowIfNull(clause);
         var col = SqlQuery.Identifier(ValidateColumn(clause.Column));
         return clause.Kind switch
         {
             DatabaseRuleClauseKind.Equals when clause.Value is null => SqlQuery.From($"{col} IS NULL"),
-            DatabaseRuleClauseKind.Equals => SqlQuery.From($"{col} = {BindUnknown(clause.Value)}"),
+            DatabaseRuleClauseKind.Equals => BuildComparison(col, clause.Value, negate: false, isSqlite, allowAmbiguousTimestamp: false),
             DatabaseRuleClauseKind.NotEquals when clause.Value is null => SqlQuery.From($"{col} IS NOT NULL"),
-            DatabaseRuleClauseKind.NotEquals => SqlQuery.From($"{col} <> {BindUnknown(clause.Value)}"),
+            DatabaseRuleClauseKind.NotEquals => BuildComparison(col, clause.Value, negate: true, isSqlite, allowAmbiguousTimestamp: false),
             DatabaseRuleClauseKind.IsNull => SqlQuery.From($"{col} IS NULL"),
             DatabaseRuleClauseKind.IsNotNull => SqlQuery.From($"{col} IS NOT NULL"),
             _ => throw new ArgumentOutOfRangeException(nameof(clause), clause.Kind, "Unsupported database rule clause kind."),
         };
+    }
+
+    private static SqlQuery BuildComparison(SqlQuery col, object? value, bool negate, bool isSqlite, bool allowAmbiguousTimestamp)
+    {
+        if (isSqlite)
+            return SqliteRuleComparison.Build(col, value, negate, allowAmbiguousTimestamp);
+        return negate ? SqlQuery.From($"{col} <> {BindUnknown(value)}") : SqlQuery.From($"{col} = {BindUnknown(value)}");
     }
 
     private static SqlQuery BindUnknown(object? value) =>

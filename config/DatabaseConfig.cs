@@ -20,6 +20,11 @@ internal static class DatabaseConfig
             CommandTimeoutSeconds = env.OptionalInt("DB_TIMEOUT"),
             MaxPoolSize = env.OptionalInt("DB_MAX_POOL_SIZE"),
             RequireHistoryTriggers = env.Bool("DB_REQUIRE_HISTORY_TRIGGERS", true),
+            ForeignKeys = env.Bool("DB_FOREIGN_KEYS", config.Database.ForeignKeys),
+            BusyTimeoutMilliseconds = env.OptionalInt("DB_BUSY_TIMEOUT") ?? config.Database.BusyTimeoutMilliseconds,
+            JournalMode = env.OptionalString("DB_JOURNAL_MODE") ?? config.Database.JournalMode,
+            Synchronous = env.OptionalString("DB_SYNCHRONOUS") ?? config.Database.Synchronous,
+            BasePath = config.Database.BasePath,
         };
     }
 }

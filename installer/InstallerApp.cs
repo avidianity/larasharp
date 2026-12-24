@@ -94,7 +94,7 @@ internal static class InstallerApp
               larasharp --help
 
             Options:
-              --database, --db <postgres|none>         Database driver (default: postgres)
+              --database, --db <postgres|sqlite|none>  Database driver (default: postgres)
               --cache <array|database|redis>           Cache store (default: array)
               --queue <sync|database|redis>            Queue connection (default: sync)
               --mail <log|array|smtp|sendgrid>         Mail driver (default: log)

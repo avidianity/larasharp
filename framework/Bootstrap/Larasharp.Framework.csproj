@@ -18,6 +18,7 @@
     <ProjectReference Include="../Context/Larasharp.Context.csproj" />
     <ProjectReference Include="../Encryption/Larasharp.Encryption.csproj" />
     <ProjectReference Include="../Database/Larasharp.Database.csproj" />
+    <ProjectReference Include="../Database.Sqlite/Larasharp.Database.Sqlite.csproj" />
     <ProjectReference Include="../Cache/Larasharp.Cache.csproj" />
     <ProjectReference Include="../Cache.Postgres/Larasharp.Cache.Postgres.csproj" />
     <ProjectReference Include="../Cache.Redis/Larasharp.Cache.Redis.csproj" />

@@ -1,0 +1,200 @@
+using Larasharp.Framework.Database.Contracts;
+using Larasharp.Framework.Database.Migrations;
+using Microsoft.Data.Sqlite;
+using System.Data.Common;
+using System.Globalization;
+using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
+
+namespace Larasharp.Framework.Database.Drivers;
+
+/// <summary>SQLite database driver backed by Microsoft.Data.Sqlite.</summary>
+public sealed partial class SqliteDatabaseDriver : IDatabaseDriver
+{
+    private const int SqliteError = 1;
+    private const int SqliteBusy = 5;
+    private const int SqliteLocked = 6;
+    private const int SqliteConstraint = 19;
+    private const int SqliteMismatch = 20;
+    private const int SqliteRange = 25;
+    private const string UtcTimestampFormat = "yyyy-MM-ddTHH:mm:ss.fffffffZ";
+    private const string UnspecifiedTimestampFormat = "yyyy-MM-ddTHH:mm:ss.fffffff";
+
+    private static readonly SqliteMigrationDialect MigrationDialect = new();
+    private static readonly ConditionalWeakTable<DbTransaction, SessionContextBox> SessionContexts = new();
+
+    public string Name => "sqlite";
+    public IDatabaseMigrationDialect Migrations => MigrationDialect;
+
+    public DbDataSource CreateDataSource(DatabaseConnectionOptions options, bool useReadReplica = false)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        if (useReadReplica || options.HasReadReplica)
+            throw new InvalidDataException("DB_READ_HOSTS is not supported by the sqlite database driver.");
+        if (!string.IsNullOrWhiteSpace(options.SslMode))
+            throw new InvalidDataException("DB_SSLMODE is not supported by the sqlite database driver.");
+        return SqliteDataSource.Create(options);
+    }
+
+    public string FormatParameter(int index)
+    {
+        if (index < 0)
+            throw new ArgumentOutOfRangeException(nameof(index), "Parameter index cannot be negative.");
+        return $"@p{index}";
+    }
+
+    public void BindParameter(DbParameter parameter, int index, object? value)
+    {
+        ArgumentNullException.ThrowIfNull(parameter);
+        if (index < 0)
+            throw new ArgumentOutOfRangeException(nameof(index), "Parameter index cannot be negative.");
+        parameter.ParameterName = FormatParameter(index);
+        if (value is SqlParameter typed)
+        {
+            parameter.Value = NormalizeValue(typed.Value);
+            if (typed.DbType is { } dbType)
+                parameter.DbType = dbType;
+            return;
+        }
+        parameter.Value = NormalizeValue(value);
+    }
+
+    public string QuoteIdentifier(string identifier) => SqlQuery.QuoteDoubleQuotedIdentifier(identifier);
+
+    public bool IsTransientFailure(Exception exception)
+    {
+        for (var current = exception; current is not null; current = current.InnerException)
+        {
+            if (current is SqliteException sqlite && sqlite.SqliteErrorCode is SqliteBusy or SqliteLocked)
+                return true;
+        }
+        return false;
+    }
+
+    public Task ApplySessionContextAsync(
+        DbConnection connection,
+        DbTransaction transaction,
+        DatabaseSessionContext? context,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentNullException.ThrowIfNull(transaction);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (context is null)
+        {
+            SessionContexts.Remove(transaction);
+        }
+        else
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(context.Actor);
+            ArgumentException.ThrowIfNullOrWhiteSpace(context.RequestId);
+            SessionContexts.AddOrUpdate(transaction, new SessionContextBox(context));
+        }
+        return Task.CompletedTask;
+    }
+
+    public Task<DatabaseSessionContext?> ReadSessionContextAsync(
+        DbConnection connection,
+        DbTransaction transaction,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentNullException.ThrowIfNull(transaction);
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(GetSessionContext(transaction));
+    }
+
+    /// <summary>Returns the session context attached to an active SQLite transaction, if any.</summary>
+    public static DatabaseSessionContext? GetSessionContext(DbTransaction transaction)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+        return SessionContexts.TryGetValue(transaction, out var box) ? box.Context : null;
+    }
+
+    internal static string? ResolveKnownFilePath(DatabaseConnectionOptions options)
+    {
+        try
+        {
+            return SqliteConnectionSettings.Resolve(options).FilePath;
+        }
+        catch (InvalidDataException)
+        {
+            return null;
+        }
+    }
+
+    internal static string? DescribeError(Exception error, string? knownDatabasePath = null)
+    {
+        if (error is not SqliteException sqlite)
+            return null;
+        if (sqlite.SqliteErrorCode is not (SqliteError or SqliteConstraint or SqliteMismatch or SqliteRange))
+            return null;
+        var prefix = sqlite.Data[MigrationRunner.FailedMigrationKey] is string file
+            ? $"Migration '{file}' failed"
+            : "Database command failed";
+        var message = sqlite.Message;
+        if (string.IsNullOrWhiteSpace(message))
+            return $"{prefix}: SQLite Error {sqlite.SqliteErrorCode}.";
+        var path = knownDatabasePath ?? sqlite.Data[SqliteDataSource.DatabasePathKey] as string;
+        var sanitized = RedactPaths(message, path);
+        return $"{prefix}: {sanitized}";
+    }
+
+    internal static string RedactPaths(string text, string? knownPath = null)
+    {
+        var result = text;
+        if (!string.IsNullOrWhiteSpace(knownPath))
+        {
+            var comparison = OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+            result = result.Replace(knownPath, "<path>", comparison);
+            if (knownPath.Contains('\\', StringComparison.Ordinal))
+                result = result.Replace(knownPath.Replace('\\', '/'), "<path>", comparison);
+        }
+        result = QuotedPathPattern().Replace(result, "<path>");
+        return PathLikePattern().Replace(result, "<path>");
+    }
+
+    [GeneratedRegex(
+        @"(?<=(?<!')')(?:[A-Za-z][A-Za-z0-9+.-]*://(?:[^']|'')+|[A-Za-z]:[\\/](?:[^']|'')+|\\\\[^\\\s']+\\(?:[^']|'')+|/[A-Za-z0-9._-](?:[^']|'')*)(?='(?!'))|(?<='')(?:[A-Za-z][A-Za-z0-9+.-]*://[^']+|[A-Za-z]:[\\/][^']+|\\\\[^\\\s']+\\[^']+|/[A-Za-z0-9._-][^']*)(?='')|(?<=(?<!"")"")(?:[A-Za-z][A-Za-z0-9+.-]*://(?:[^""]|"""")+|[A-Za-z]:[\\/](?:[^""]|"""")+|\\\\[^\\\s""]+\\(?:[^""]|"""")+|/[A-Za-z0-9._-](?:[^""]|"""")*)(?=""(?!""))",
+        RegexOptions.CultureInvariant)]
+    private static partial Regex QuotedPathPattern();
+
+    [GeneratedRegex(
+        @"[A-Za-z][A-Za-z0-9+.-]*://[^\s'""()]+|[A-Za-z]:[\\/][^\s'""()]*|\\\\[^\\\s'""()]+\\[^\s'""()]*|(?<![A-Za-z0-9_])/[A-Za-z0-9._-]+(?:/[A-Za-z0-9._%/-]*)*",
+        RegexOptions.CultureInvariant)]
+    private static partial Regex PathLikePattern();
+
+    private static object NormalizeValue(object? value) =>
+        value switch
+        {
+            null => DBNull.Value,
+            ulong unsignedLong => NormalizeUInt64(unsignedLong),
+            DateTimeOffset dto => dto.ToUniversalTime().ToString(UtcTimestampFormat, CultureInfo.InvariantCulture),
+            DateTime dt => FormatDateTime(dt),
+            Enum enumValue => NormalizeValue(Convert.ChangeType(enumValue, Enum.GetUnderlyingType(enumValue.GetType()), CultureInfo.InvariantCulture)),
+            _ => value,
+        };
+
+    private static long NormalizeUInt64(ulong value)
+    {
+        if (value > long.MaxValue)
+        {
+            throw new OverflowException(
+                $"SQLite stores signed 64-bit integers and cannot bind ulong value {value.ToString(CultureInfo.InvariantCulture)} above Int64.MaxValue ({long.MaxValue.ToString(CultureInfo.InvariantCulture)}).");
+        }
+        return (long)value;
+    }
+
+    private static string FormatDateTime(DateTime value) =>
+        value.Kind switch
+        {
+            DateTimeKind.Utc => value.ToString(UtcTimestampFormat, CultureInfo.InvariantCulture),
+            DateTimeKind.Local => value.ToUniversalTime().ToString(UtcTimestampFormat, CultureInfo.InvariantCulture),
+            _ => value.ToString(UnspecifiedTimestampFormat, CultureInfo.InvariantCulture),
+        };
+
+    private sealed class SessionContextBox(DatabaseSessionContext context)
+    {
+        public DatabaseSessionContext Context { get; } = context;
+    }
+}
