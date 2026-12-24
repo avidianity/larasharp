@@ -160,6 +160,27 @@ public sealed class SqliteTranslationTargetTests
     }
 
     [Fact]
+    public void NonAsciiTextMovesNoDirectiveAndNoParameter()
+    {
+        var output = new SqliteTranslationTarget().Translate(Parse("20260101000001_a.sql", SqlFileKind.Migration, """
+            -- +migrate Up
+            create table prices (id int primary key, unit text not null default 'ééé 🎉 €');
+            -- Größe
+            -- +translate skip sqlite: only in PostgreSQL
+            create extension citext;
+            -- +migrate Down
+            drop table prices;
+            """));
+
+        Assert.Empty(output.Diagnostics.Select(static d => d.Format()));
+        Assert.Contains("-- +translate skipped (sqlite): only in PostgreSQL\n\n-- +migrate Down\nDROP TABLE", output.RenderedBody!, StringComparison.Ordinal);
+
+        var query = new SqliteTranslationTarget().Translate(Parse("q.sql", SqlFileKind.Query, "select 'ééé 🎉' as a, @first::int as b, 'ü' as c, @second::text as d;"));
+        Assert.Contains("@first", query.RenderedBody!, StringComparison.Ordinal);
+        Assert.Contains("@second", query.RenderedBody!, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void StarterApplicationMigrationsReportExactUntranslatableConstructs()
     {
         var root = ProjectRoot.Find(AppContext.BaseDirectory);

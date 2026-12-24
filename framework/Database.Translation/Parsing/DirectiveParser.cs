@@ -1,6 +1,5 @@
 using Larasharp.Framework.Database.Contracts;
 using PgSqlParser;
-using PgSqlParser.Utils;
 
 namespace Larasharp.Framework.Database.Parsing;
 
@@ -55,13 +54,12 @@ internal static class DirectiveParser
         if (!scan.IsSuccess)
             return commentLines;
 
-        var mapper = new Utf8OffsetMapper(sql);
         var lineOffsets = BuildLineStartOffsets(sql);
         foreach (var token in scan.Value.Tokens)
         {
             if (token.Token != Token.SqlComment)
                 continue;
-            var charStart = mapper.ToCharOffset(token.Start);
+            var charStart = token.Start;
             var lineNumber = FindLineNumber(lineOffsets, charStart);
             var lineStart = lineOffsets[lineNumber - 1];
             if (IsLeadingWhitespace(sql, lineStart, charStart))
