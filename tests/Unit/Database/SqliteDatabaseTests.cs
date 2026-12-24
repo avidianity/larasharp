@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Database.Drivers;
@@ -275,12 +276,12 @@ public sealed partial class SqliteDatabaseTests
         Assert.Equal(42, result);
         Assert.Equal(3, attempts);
 
-        var spans = new List<string>();
+        var spans = new ConcurrentQueue<string>();
         using var listener = new ActivityListener
         {
             ShouldListenTo = source => source.Name == "Larasharp.Database",
             Sample = (ref _) => ActivitySamplingResult.AllDataAndRecorded,
-            ActivityStopped = activity => spans.Add(activity.DisplayName),
+            ActivityStopped = activity => spans.Enqueue(activity.DisplayName),
         };
         ActivitySource.AddActivityListener(listener);
         Assert.Equal(1, await db.ScalarAsync<int>(SqlQuery.Raw("SELECT 1"), Token));
