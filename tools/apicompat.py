@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -47,6 +48,16 @@ def download_package(package_id, version, destination):
     return target
 
 
+def tool_env(base_env=None):
+    env = dict(os.environ if base_env is None else base_env)
+    if env.get("DOTNET_ROOT"):
+        return env
+    dotnet = shutil.which("dotnet", path=env.get("PATH"))
+    if dotnet:
+        env["DOTNET_ROOT"] = str(Path(dotnet).resolve().parent)
+    return env
+
+
 def main(argv=None):
     args = parse_args(argv)
     libraries = sorted(project.stem for project in (ROOT / "framework").glob("*/*.csproj"))
@@ -73,11 +84,12 @@ def main(argv=None):
             "dotnet", "tool", "install", TOOL_PACKAGE, "--version", TOOL_VERSION, "--tool-path", str(tool_dir),
         ], check=True)
         apicompat = tool_dir / ("apicompat.exe" if os.name == "nt" else "apicompat")
+        run_env = tool_env()
         for package_id, published, baseline, candidate in baselines:
             print(f"Checking API compatibility for {package_id} ({published} -> {args.version})...")
             subprocess.run([
                 str(apicompat), "package", str(candidate), "--baseline-package", str(baseline),
-            ], check=True)
+            ], check=True, env=run_env)
         print(f"API compatibility passed for {len(baselines)} published packages.")
 
 

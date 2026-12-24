@@ -14,6 +14,7 @@ Run `env:init` to create an owner-only `.env` file from `.env.example` with a fr
 
 `AppOptions` parses `APP_NAME`, `APP_ENV`, and optional `APP_DEBUG` (default `false`), `APP_URL`, `APP_TIMEZONE` (default `UTC`), `APP_LOCALE` (default `en`), and `APP_FALLBACK_LOCALE` (default `en`).
 Check the active environment with `IsLocal`, `IsTesting`, `IsStaging`, `IsProduction`, or `IsEnvironment(...)`.
+`CookieDefaultsOptions` (`ApplicationOptions.Cookies`) parses `COOKIE_PATH`, `COOKIE_DOMAIN`, `COOKIE_SECURE`, `COOKIE_HTTP_ONLY`, and `COOKIE_SAME_SITE` (see [cookies.md](cookies.md)).
 
 ## Typed configuration repository and nested configs
 

@@ -92,6 +92,8 @@ internal sealed class EnvironmentValues(IDictionary<string, string> data)
 
     internal BroadcastOptions ReadBroadcast() => BroadcastEnvironmentReader.Read(this);
 
+    internal CookieDefaultsOptions ReadCookies(string environment) => CookieEnvironmentReader.Read(this, environment);
+
     internal EncryptionOptions ReadEncryption() => EncryptionEnvironmentReader.Read(this);
 
     internal HashingOptions ReadHashing() => HashingEnvironmentReader.Read(this);

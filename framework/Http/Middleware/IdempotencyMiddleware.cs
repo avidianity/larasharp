@@ -1,4 +1,5 @@
 using Larasharp.Framework.Http.Contracts;
+using Larasharp.Framework.Http.Cookies;
 using Larasharp.Framework.Http.Idempotency;
 using Larasharp.Framework.Http.Exceptions;
 using Microsoft.AspNetCore.Http.Features;
@@ -99,7 +100,10 @@ public static class IdempotencyMiddleware
         var parts = new List<string>(5) { caller };
         if (HttpOptions.HashHeader(context.Request.Headers.Authorization) is { } authHash)
             parts.Add("auth:" + authHash);
-        if (HttpOptions.HashHeader(context.Request.Headers.Cookie) is { } cookieHash)
+        var cookieHash = context.Features.Get<IRequestCookiesFeature>() is DecryptedRequestCookiesFeature decryptedCookies
+            ? decryptedCookies.ComputeCanonicalHash()
+            : HttpOptions.HashHeader(context.Request.Headers.Cookie);
+        if (cookieHash is not null)
             parts.Add("cookie:" + cookieHash);
         parts.Add(operation);
         parts.Add(key);

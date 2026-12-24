@@ -167,6 +167,32 @@ public sealed class EncrypterTests
         Assert.Throws<DecryptException>(() => cbc.DecryptString(forged));
     }
 
+    [Fact]
+    public void RejectsInvalidUtf8AndLoneSurrogatesAsDecryptException()
+    {
+        var encrypter = new Encrypter(Encrypter.GenerateKey());
+        var loneSurrogate = EncodeJson("{\"iv\":\"\\ud800\"}");
+        var rawInvalidValue = Convert.ToBase64String([.. "{\"iv\":\""u8, 0xFF, .. "\"}"u8]);
+        var rawInvalidProperty = Convert.ToBase64String([.. "{\""u8, 0xFF, .. "\":\"a\"}"u8]);
+
+        Assert.Throws<DecryptException>(() => encrypter.DecryptString(loneSurrogate));
+        Assert.Throws<DecryptException>(() => encrypter.DecryptString(rawInvalidValue));
+        Assert.Throws<DecryptException>(() => encrypter.DecryptString(rawInvalidProperty));
+    }
+
+    [Theory]
+    [MemberData(nameof(AllCiphers))]
+    public void ProducesDeterministicEnvelopeLengthAcrossEncryptions(string cipher)
+    {
+        ArgumentNullException.ThrowIfNull(cipher);
+        var encrypter = new Encrypter(Encrypter.GenerateKey(cipher), cipher);
+        var plaintext = new string('x', 500);
+        var expectedLength = encrypter.EncryptString(plaintext).Length;
+
+        for (var i = 0; i < 32; i++)
+            Assert.Equal(expectedLength, encrypter.EncryptString(plaintext).Length);
+    }
+
     [Theory]
     [MemberData(nameof(AllCiphers))]
     public void SupportsKeyRotationAndDefensivelyCopiesKeyMaterial(string cipher)

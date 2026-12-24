@@ -13,6 +13,7 @@ public sealed class ApplicationOptions
     {
         FileName = fileName;
         App = values.ReadApp();
+        Cookies = values.ReadCookies(App.Environment);
         Encryption = values.ReadEncryption();
         Database = values.ReadDatabase();
         DatabaseConfigured = Database.Password.Reveal() is not ("" or "change-me");
@@ -49,6 +50,7 @@ public sealed class ApplicationOptions
     {
         FileName = source.FileName;
         App = builder.App;
+        Cookies = builder.Cookies;
         Encryption = builder.Encryption;
         Database = builder.Database;
         DatabaseConfigured = Database.Password.Reveal() is not ("" or "change-me");
@@ -101,6 +103,7 @@ public sealed class ApplicationOptions
     public Uri FileOrigin { get; }
     public Secret FileKey { get; }
     public AppOptions App { get; }
+    public CookieDefaultsOptions Cookies { get; }
     public EncryptionOptions Encryption { get; }
     public DatabaseOptions Database { get; }
     public QueueOptions Queue { get; }

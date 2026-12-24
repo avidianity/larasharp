@@ -81,6 +81,7 @@ public sealed class InstallerTests : IDisposable
         Assert.True(File.Exists(Path.Combine(appDir, "config", "AppConfig.cs")));
         Assert.True(File.Exists(Path.Combine(appDir, "config", "AuthConfig.cs")));
         Assert.True(File.Exists(Path.Combine(appDir, "config", "CacheConfig.cs")));
+        Assert.True(File.Exists(Path.Combine(appDir, "config", "CookiesConfig.cs")));
         Assert.True(File.Exists(Path.Combine(appDir, "config", "DatabaseConfig.cs")));
         Assert.True(File.Exists(Path.Combine(appDir, "config", "FilesystemsConfig.cs")));
         Assert.True(File.Exists(Path.Combine(appDir, "config", "LoggingConfig.cs")));

@@ -33,8 +33,9 @@ internal sealed class ReadItemController : Controller
 ```
 
 The abstract base class applies `[ApiController]` without imposing a URL prefix.
-It exposes `RequestId`, `ClientIp`, `BearerToken`, `AbortIf` and `AbortUnless` helpers on top of `ControllerBase`.
-The same request helpers (`RequestId()`, `ClientIp()`, `BearerToken()`, `ExpectsJson()`) are also available as `HttpContext` extension methods.
+It exposes `RequestId`, `ClientIp`, `BearerToken`, `Cookies`, `Cookie`, `HasCookie`, `QueueCookie`, `ForgetCookie`, `AbortIf` and `AbortUnless` helpers on top of `ControllerBase`.
+The same request and cookie helpers (`RequestId()`, `ClientIp()`, `BearerToken()`, `ExpectsJson()`, `Cookie()`, `HasCookie()`, `Cookies()`, `QueueCookie()`, `AppendCookie()`, `ForgetCookie()`) are also available as `HttpContext` extension methods.
+See [cookies.md](cookies.md) for request-scoped cookie queueing, encryption, key rotation, and `UseCookies` middleware.
 Declare each route and HTTP verb explicitly.
 Use constructor injection for services and `[FromBody]`, `[FromQuery]` or `[FromRoute]` for request models.
 The application discovers concrete controllers in its assembly, including internal controllers.
@@ -163,7 +164,8 @@ Shared keys contain hashes of caller and request identifiers, but cached respons
 Protect Redis and PostgreSQL access accordingly.
 Completed responses expire after `HttpOptions.IdempotencyLifetime` (24 hours by default).
 Replays retain the status, body, content type, `Location` and `Retry-After`, including on errors.
-They carry `Idempotent-Replayed: true` and a fresh request ID.
+They carry `Idempotent-Replayed: true` and a fresh request ID, and intentionally do not replay `Set-Cookie` headers.
+When `UseCookies` is enabled, unauthenticated idempotency scoping hashes decrypted cookies rather than the raw `Cookie` header so retries with re-encrypted cookies replay cleanly.
 Reusing the same key with different input returns 409.
 
 Concurrent duplicates wait up to `HttpOptions.IdempotencyWait` (five seconds by default) before returning 503 with `Retry-After: 1`.

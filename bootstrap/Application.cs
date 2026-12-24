@@ -19,6 +19,7 @@ internal static class Application
                 AppConfig.Configure(config, env);
                 AuthConfig.Configure(config, env);
                 CacheConfig.Configure(config, env);
+                CookiesConfig.Configure(config, env);
                 DatabaseConfig.Configure(config, env);
                 FilesystemsConfig.Configure(config, env);
                 LoggingConfig.Configure(config, env);

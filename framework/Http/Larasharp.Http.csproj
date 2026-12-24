@@ -10,6 +10,7 @@
     <ProjectReference Include="../Authorization/Larasharp.Authorization.csproj" />
     <ProjectReference Include="../Configuration/Larasharp.Configuration.csproj" />
     <ProjectReference Include="../Context/Larasharp.Context.csproj" />
+    <ProjectReference Include="../Encryption/Larasharp.Encryption.csproj" />
     <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
     <InternalsVisibleTo Include="Larasharp.Pagination" />
     <InternalsVisibleTo Include="Larasharp.Validation" />

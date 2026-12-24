@@ -6,6 +6,7 @@ using Larasharp.Framework.Http.Client;
 using Larasharp.Framework.Http.ContentNegotiation;
 using Larasharp.Framework.Http.Contracts;
 using Larasharp.Framework.Http.Controllers;
+using Larasharp.Framework.Http.Cookies;
 using Larasharp.Framework.Http.Exceptions;
 using Larasharp.Framework.Http.Idempotency;
 using Larasharp.Framework.Http.Middleware;
@@ -70,6 +71,12 @@ public sealed class HttpServiceProvider(Action<HttpOptions>? configure) : IServi
             provider.GetRequiredService<IOptions<SignedUrlOptions>>(),
             provider.GetService<TimeProvider>(),
             provider.GetService<ApplicationOptions>()));
+        services.AddOptions<CookieEncryptionOptions>();
+        services.TryAddScoped<CookieScopeCapture>();
+        services.TryAddScoped<ICookieJar>(provider => new CookieJar(
+            provider.GetService<ApplicationOptions>()?.Cookies,
+            provider.GetService<TimeProvider>(),
+            requireMiddleware: true));
         services.AddHttpClient();
         services.AddSingleton<IHttpClient, LarasharpHttpClient>();
         services.AddHealthChecks();

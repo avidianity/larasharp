@@ -14,6 +14,7 @@ public sealed class ApplicationOptionsBuilder
         raw = source.Raw;
         Vars = new Env(raw);
         App = source.App;
+        Cookies = source.Cookies;
         Encryption = source.Encryption;
         Database = source.Database;
         Queue = source.Queue;
@@ -39,6 +40,7 @@ public sealed class ApplicationOptionsBuilder
     public Env Vars { get; }
 
     public AppOptions App { get; set; }
+    public CookieDefaultsOptions Cookies { get; set; }
     public EncryptionOptions Encryption { get; set; }
     public DatabaseOptions Database { get; set; }
     public QueueOptions Queue { get; set; }

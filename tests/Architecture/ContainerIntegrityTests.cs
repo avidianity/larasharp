@@ -299,7 +299,10 @@ public sealed class ContainerIntegrityTests
         Assert.NotNull(services.GetRequiredService<TelemetryProvider>());
 
         if (expectHttp)
+        {
             Assert.NotNull(services.GetRequiredService<ISignedUrlGenerator>());
+            Assert.NotNull(services.GetRequiredService<ICookieJar>());
+        }
 
         if (expectDatabase)
         {

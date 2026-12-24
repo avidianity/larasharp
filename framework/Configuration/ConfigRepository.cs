@@ -25,7 +25,7 @@ public sealed class ConfigRepository : IConfigRepository
             if (!string.IsNullOrWhiteSpace(value))
                 entries[key] = value;
         }
-        SeedBuiltIns(options);
+        ConfigRepositorySeeder.Seed(entries, options);
     }
 
     public ConfigRepository(IEnumerable<KeyValuePair<string, object?>> initial)
@@ -182,89 +182,6 @@ public sealed class ConfigRepository : IConfigRepository
             result[key] = FormatDisplay(key, value);
         }
         return result;
-    }
-
-    private void SeedBuiltIns(ApplicationOptions options)
-    {
-        entries["app.name"] = options.App.Name;
-        entries["app.env"] = options.App.Environment;
-        entries["app.debug"] = options.App.Debug;
-        entries["app.timezone"] = options.App.Timezone;
-        entries["app.locale"] = options.App.Locale;
-        entries["app.fallback_locale"] = options.App.FallbackLocale;
-        if (options.App.Url is not null)
-            entries["app.url"] = options.App.Url.AbsoluteUri;
-        entries["app.cipher"] = options.Encryption.Cipher;
-        if (options.Encryption.Key is not null)
-            entries["app.key"] = options.Encryption.Key;
-        entries["database.driver"] = options.Database.Driver;
-        entries["database.host"] = options.Database.Host;
-        entries["database.port"] = options.Database.Port;
-        entries["database.name"] = options.Database.Database;
-        entries["cache.store"] = options.Cache.Store;
-        entries["queue.connection"] = options.Queue.Connection;
-        entries["filesystem.disk"] = options.Storage.Disk;
-        entries["broadcasting.default"] = options.Broadcast.Default;
-        entries["hashing.driver"] = options.Hashing.Driver;
-        entries["hashing.bcrypt.rounds"] = options.Hashing.Bcrypt.Rounds;
-        entries["hashing.bcrypt.verify"] = options.Hashing.Bcrypt.Verify;
-        if (options.Hashing.Bcrypt.Limit is { } bcryptLimit)
-            entries["hashing.bcrypt.limit"] = bcryptLimit;
-        entries["hashing.argon.memory"] = options.Hashing.Argon.Memory;
-        entries["hashing.argon.threads"] = options.Hashing.Argon.Threads;
-        entries["hashing.argon.time"] = options.Hashing.Argon.Time;
-        entries["hashing.argon.verify"] = options.Hashing.Argon.Verify;
-        entries["auth.guard"] = options.Auth.Default;
-        entries["mail.mailer"] = options.Mail.Mailer;
-        entries["logging.channel"] = options.Log.Channel;
-        entries["logging.level"] = options.Log.DefaultLevel;
-        entries["rate_limits.per_minute"] = options.RateLimits.PerMinute;
-        entries["telemetry.enabled"] = options.Telemetry.Enabled;
-        SeedNestedSubsystems(options);
-        foreach (var (key, value) in options.Services)
-        {
-            if (value is not null)
-                entries["services." + key] = value;
-        }
-        foreach (var (key, value) in options.Custom)
-        {
-            if (value is not null)
-                entries[key] = value;
-        }
-    }
-
-    private void SeedNestedSubsystems(ApplicationOptions options)
-    {
-        entries["database.default"] = options.Database.Driver;
-        entries["database.connections.pgsql.driver"] = options.Database.Driver;
-        entries["database.connections.pgsql.host"] = options.Database.Host;
-        entries["database.connections.pgsql.port"] = options.Database.Port;
-        entries["database.connections.pgsql.database"] = options.Database.Database;
-        entries["database.connections.pgsql.username"] = options.Database.Username;
-        entries["database.connections.pgsql.sticky"] = options.Database.Sticky;
-        entries["database.connections.pgsql.require_history_triggers"] = options.Database.RequireHistoryTriggers;
-        entries["cache.default"] = options.Cache.Store;
-        entries["queue.default"] = options.Queue.Connection;
-        entries["filesystems.default"] = options.Storage.Disk;
-        entries["filesystems.disks.local.url"] = options.FileOrigin.AbsoluteUri;
-        if (options.AzureContainer is not null)
-            entries["filesystems.disks.azure.container"] = options.AzureContainer;
-        entries["mail.default"] = options.Mail.Mailer;
-        if (options.Mail.From is not null)
-            entries["mail.from.address"] = options.Mail.From;
-        if (options.Mail.FromName is not null)
-            entries["mail.from.name"] = options.Mail.FromName;
-        if (options.Mail.Smtp is { } smtp)
-        {
-            entries["mail.mailers.smtp.host"] = smtp.Host;
-            entries["mail.mailers.smtp.port"] = smtp.Port;
-            entries["mail.mailers.smtp.starttls"] = smtp.StartTls;
-        }
-        entries["logging.default"] = options.Log.Channel;
-        entries["logging.channels.stack.channels"] = options.Log.Stack;
-        entries["logging.channels.daily.days"] = options.Log.DailyDays;
-        entries["auth.defaults.guard"] = options.Auth.Default;
-        entries["broadcasting.connections.websocket.path"] = options.Broadcast.WebSocket.Path;
     }
 
     private bool TryGetRaw(string key, out object value)

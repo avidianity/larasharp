@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 
 namespace Larasharp.Framework.Encryption;
@@ -22,10 +23,15 @@ internal sealed class EncryptionPayload(
     internal byte[] Ciphertext { get; } = ciphertext;
     internal byte[] Tag { get; } = tag;
 
+    private static readonly JsonWriterOptions WriterOptions = new()
+    {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
+
     internal static string Encode(string ivBase64, string valueBase64, string mac, string tagBase64)
     {
         var buffer = new ArrayBufferWriter<byte>();
-        using (var writer = new Utf8JsonWriter(buffer))
+        using (var writer = new Utf8JsonWriter(buffer, WriterOptions))
         {
             writer.WriteStartObject();
             writer.WriteString("iv", ivBase64);
@@ -82,6 +88,10 @@ internal sealed class EncryptionPayload(
             return ReadEnvelopeObject(jsonBytes);
         }
         catch (JsonException error)
+        {
+            throw new DecryptException("The payload is invalid.", error);
+        }
+        catch (InvalidOperationException error)
         {
             throw new DecryptException("The payload is invalid.", error);
         }

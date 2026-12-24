@@ -1,5 +1,6 @@
 using System.Collections;
 using FluentValidation;
+using Larasharp.Framework.Http;
 using Larasharp.Framework.Validation;
 using Xunit;
 
@@ -7,6 +8,9 @@ namespace Larasharp.Tests.Unit.Validation;
 
 public sealed class StructuralAndImageHeaderBranchTests
 {
+    public StructuralAndImageHeaderBranchTests() =>
+        ValidationSetup.Apply(MessageCatalog.Load(AppContext.BaseDirectory));
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]

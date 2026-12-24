@@ -9,6 +9,7 @@ import time
 import unittest
 from unittest.mock import Mock, patch
 
+import apicompat
 import check
 
 GRANDCHILD_SCRIPT = """
@@ -78,6 +79,17 @@ class RunTests(unittest.TestCase):
         process.wait()
         check.kill_process_tree(process)
         self.assertEqual(0, process.returncode)
+
+    def test_apicompat_tool_env_derives_dotnet_root_from_path_when_missing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            dotnet_dir = Path(directory).resolve()
+            dotnet_bin = dotnet_dir / ("dotnet.exe" if os.name == "nt" else "dotnet")
+            dotnet_bin.write_text("", encoding="utf-8")
+            with patch.object(apicompat.shutil, "which", return_value=str(dotnet_bin)):
+                derived = apicompat.tool_env({"PATH": str(dotnet_dir)})
+                self.assertEqual(str(dotnet_dir), derived["DOTNET_ROOT"])
+                preserved = apicompat.tool_env({"PATH": str(dotnet_dir), "DOTNET_ROOT": "/custom/dotnet"})
+                self.assertEqual("/custom/dotnet", preserved["DOTNET_ROOT"])
 
 
 if __name__ == "__main__":
