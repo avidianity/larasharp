@@ -9,4 +9,5 @@ public enum SqlFileActionKind
     Deleted,
     Handwritten,
     HandwrittenSourceChanged,
+    Skipped,
 }

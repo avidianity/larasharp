@@ -1,14 +1,13 @@
-using Larasharp.Framework.Console;
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Database.Drivers;
-using System.Diagnostics;
+using Larasharp.Framework.Database.Targets;
 using System.Text;
 using Xunit;
 
 namespace Larasharp.Tests.Unit.Database.Translation;
 
-public sealed class SqlTranslateCommandTests
+public sealed class SqlTranslationRunnerTests
 {
     [Fact]
     public async Task WritesIsIdempotentAndCheckDetectsMissingStaleAndOrphanedFiles()
@@ -19,51 +18,52 @@ public sealed class SqlTranslateCommandTests
         WriteSource(dir.Path, "queries", "seed.sql",
             "insert into items (id, name) values (1, 'alpha');\n");
 
-        var (checkMissingCode, checkMissingOut) = await RunCommandAsync(dir.Path, "--to=sqlite", "--check");
-        Assert.Equal(CommandExitCodes.Failure, checkMissingCode);
+        var (checkMissingCode, checkMissingOut, _) = await RunAsync(dir.Path, ["--to=sqlite", "--check"]);
+        Assert.Equal(1, checkMissingCode);
         Assert.Contains("Missing:", checkMissingOut, StringComparison.Ordinal);
         Assert.False(File.Exists(Path.Combine(dir.Path, "database/migrations/sqlite/20260101000001_items.sql")));
 
-        var (writeCode, writeOut) = await RunCommandAsync(dir.Path, "--to=sqlite");
-        Assert.Equal(CommandExitCodes.Success, writeCode);
+        var (writeCode, writeOut, _) = await RunAsync(dir.Path, ["--to=sqlite"]);
+        Assert.Equal(0, writeCode);
         Assert.Contains("Created:", writeOut, StringComparison.Ordinal);
 
         var targetMigration = Path.Combine(dir.Path, "database/migrations/sqlite/20260101000001_items.sql");
         var firstWriteTime = File.GetLastWriteTimeUtc(targetMigration);
 
-        var (secondCode, secondOut) = await RunCommandAsync(dir.Path, "--to=sqlite");
-        Assert.Equal(CommandExitCodes.Success, secondCode);
+        var (secondCode, secondOut, _) = await RunAsync(dir.Path, []);
+        Assert.Equal(0, secondCode);
         Assert.Contains("Unchanged:", secondOut, StringComparison.Ordinal);
         Assert.Equal(firstWriteTime, File.GetLastWriteTimeUtc(targetMigration));
 
-        var (checkOkCode, checkOkOut) = await RunCommandAsync(dir.Path, "--to=sqlite", "--check");
-        Assert.Equal(CommandExitCodes.Success, checkOkCode);
+        var (checkOkCode, checkOkOut, _) = await RunAsync(dir.Path, ["--check"]);
+        Assert.Equal(0, checkOkCode);
         Assert.Contains("up to date", checkOkOut, StringComparison.Ordinal);
 
-        // Modify source -> check reports out of date, then translate updates it
         WriteSource(dir.Path, "queries", "seed.sql",
             "insert into items (id, name) values (1, 'beta');\n");
-        var (checkStaleCode, checkStaleOut) = await RunCommandAsync(dir.Path, "--to=sqlite", "--check");
-        Assert.Equal(CommandExitCodes.Failure, checkStaleCode);
+        var (checkStaleCode, checkStaleOut, _) = await RunAsync(dir.Path, ["--check"]);
+        Assert.Equal(1, checkStaleCode);
         Assert.Contains("Out of date:", checkStaleOut, StringComparison.Ordinal);
 
-        var (updateCode, updateOut) = await RunCommandAsync(dir.Path, "--to=sqlite");
-        Assert.Equal(CommandExitCodes.Success, updateCode);
+        var (updateCode, updateOut, _) = await RunAsync(dir.Path, []);
+        Assert.Equal(0, updateCode);
         Assert.Contains("Updated:", updateOut, StringComparison.Ordinal);
 
-        // Invalid --from reports error cleanly
-        var (badFromCode, badFromOut) = await RunCommandAsync(dir.Path, "--from=mysql", "--to=sqlite");
-        Assert.Equal(CommandExitCodes.Failure, badFromCode);
-        Assert.Contains("Unsupported source dialect", badFromOut, StringComparison.Ordinal);
+        var (badFromCode, _, badFromErr) = await RunAsync(dir.Path, ["--from=mysql", "--to=sqlite"]);
+        Assert.Equal(1, badFromCode);
+        Assert.Contains("Unsupported source dialect", badFromErr, StringComparison.Ordinal);
 
-        // Remove source -> check reports orphaned, then translate deletes it
+        var (badArgCode, _, badArgErr) = await RunAsync(dir.Path, ["--bogus"]);
+        Assert.Equal(1, badArgCode);
+        Assert.Contains("Unknown option", badArgErr, StringComparison.Ordinal);
+
         File.Delete(Path.Combine(dir.Path, "database/queries/pgsql/seed.sql"));
-        var (checkOrphanCode, checkOrphanOut) = await RunCommandAsync(dir.Path, "--to=sqlite", "--check");
-        Assert.Equal(CommandExitCodes.Failure, checkOrphanCode);
+        var (checkOrphanCode, checkOrphanOut, _) = await RunAsync(dir.Path, ["--check"]);
+        Assert.Equal(1, checkOrphanCode);
         Assert.Contains("Orphaned:", checkOrphanOut, StringComparison.Ordinal);
 
-        var (cleanCode, cleanOut) = await RunCommandAsync(dir.Path, "--to=sqlite");
-        Assert.Equal(CommandExitCodes.Success, cleanCode);
+        var (cleanCode, cleanOut, _) = await RunAsync(dir.Path, []);
+        Assert.Equal(0, cleanCode);
         Assert.Contains("Deleted:", cleanOut, StringComparison.Ordinal);
         Assert.False(File.Exists(Path.Combine(dir.Path, "database/queries/sqlite/seed.sql")));
     }
@@ -73,7 +73,6 @@ public sealed class SqlTranslateCommandTests
     {
         using var dir = new TempDir();
         var ct = TestContext.Current.CancellationToken;
-        // Source uses untranslatable PL/pgSQL, but developer provides a handwritten SQLite migration
         WriteSource(dir.Path, "migrations", "20260101000000_custom.sql",
             "create function f() returns int language plpgsql as $$ begin return 1; end; $$;");
         var handwrittenMigration = Path.Combine(dir.Path, "database/migrations/sqlite/20260101000000_custom.sql");
@@ -82,29 +81,26 @@ public sealed class SqlTranslateCommandTests
 
         WriteSource(dir.Path, "queries", "find.sql", "select 1;\n");
 
-        var (firstCode, firstOut) = await RunCommandAsync(dir.Path, "--to=sqlite");
-        Assert.Equal(CommandExitCodes.Success, firstCode);
-        Assert.Contains("Handwritten (preserved):", firstOut, StringComparison.Ordinal);
+        var (firstCode, _, firstErr) = await RunAsync(dir.Path, []);
+        Assert.Equal(0, firstCode);
+        Assert.Contains("Handwritten (preserved):", firstErr, StringComparison.Ordinal);
 
-        // Edit the generated query file so its body no longer matches Body-Hash
         var generatedQuery = Path.Combine(dir.Path, "database/queries/sqlite/find.sql");
         var originalContent = await File.ReadAllTextAsync(generatedQuery, ct);
         var editedContent = originalContent + "-- developer customization\n";
         await File.WriteAllTextAsync(generatedQuery, editedContent, ct);
 
-        // Change source of the edited query file
         WriteSource(dir.Path, "queries", "find.sql", "select 2;\n");
 
-        var (secondCode, secondOut) = await RunCommandAsync(dir.Path, "--to=sqlite");
-        Assert.Equal(CommandExitCodes.Success, secondCode);
-        Assert.Contains("source changed since generation", secondOut, StringComparison.Ordinal);
+        var (secondCode, _, secondErr) = await RunAsync(dir.Path, []);
+        Assert.Equal(0, secondCode);
+        Assert.Contains("source changed since generation", secondErr, StringComparison.Ordinal);
         Assert.Equal(editedContent, await File.ReadAllTextAsync(generatedQuery, ct));
         Assert.Contains("Handwritten SQLite migration", await File.ReadAllTextAsync(handwrittenMigration, ct), StringComparison.Ordinal);
 
-        // Removing the source must not delete handwritten files
         File.Delete(Path.Combine(dir.Path, "database/queries/pgsql/find.sql"));
-        var (afterDeleteCode, _) = await RunCommandAsync(dir.Path, "--to=sqlite");
-        Assert.Equal(CommandExitCodes.Success, afterDeleteCode);
+        var (afterDeleteCode, _, _) = await RunAsync(dir.Path, []);
+        Assert.Equal(0, afterDeleteCode);
         Assert.True(File.Exists(generatedQuery));
     }
 
@@ -117,21 +113,20 @@ public sealed class SqlTranslateCommandTests
         WriteSource(dir.Path, "queries", "get_one.sql", "select 1;\n");
 
         var mysqlSuccess = new FakeMysqlTranslationTarget();
-        var (okCode, _) = await RunCommandAsync(dir.Path, ["--to=sqlite,mysql"], extraTargets: [mysqlSuccess]);
-        Assert.Equal(CommandExitCodes.Success, okCode);
+        var (okCode, _, _) = await RunAsync(dir.Path, ["--to=sqlite,mysql"], extraTargets: [mysqlSuccess]);
+        Assert.Equal(0, okCode);
         Assert.Equal(2, mysqlSuccess.ReceivedFiles.Count);
         Assert.True(File.Exists(Path.Combine(dir.Path, "database/migrations/sqlite/20260101000001_items.sql")));
         Assert.True(File.Exists(Path.Combine(dir.Path, "database/migrations/mysql/20260101000001_items.sql")));
 
-        // Now add a DROP statement that fails in the second target -> neither target writes anything
         using var dir2 = new TempDir();
         WriteSource(dir2.Path, "migrations", "20260101000001_items.sql",
             "create table items (id bigint primary key);\ndrop table items;\n");
         var mysqlFail = new FakeMysqlTranslationTarget(failOnDrop: true);
 
-        var (failCode, failOut) = await RunCommandAsync(dir2.Path, ["--to=sqlite,mysql"], extraTargets: [mysqlFail]);
-        Assert.Equal(CommandExitCodes.Failure, failCode);
-        Assert.Contains("No files were written", failOut, StringComparison.Ordinal);
+        var (failCode, _, failErr) = await RunAsync(dir2.Path, ["--to=sqlite,mysql"], extraTargets: [mysqlFail]);
+        Assert.Equal(1, failCode);
+        Assert.Contains("No files were written", failErr, StringComparison.Ordinal);
         Assert.False(File.Exists(Path.Combine(dir2.Path, "database/migrations/sqlite/20260101000001_items.sql")));
         Assert.False(File.Exists(Path.Combine(dir2.Path, "database/migrations/mysql/20260101000001_items.sql")));
     }
@@ -146,40 +141,15 @@ public sealed class SqlTranslateCommandTests
         await File.WriteAllBytesAsync(sourcePath, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true)
             .GetBytes("select 1 as one,\r\n  'ok' as status;\r\n"), ct);
 
-        var (noTargetCode, noTargetOut) = await RunCommandAsync(dir.Path);
-        Assert.Equal(CommandExitCodes.Failure, noTargetCode);
-        Assert.Contains("--to=sqlite", noTargetOut, StringComparison.Ordinal);
+        using var outWriter = new StringWriter();
+        using var errWriter = new StringWriter();
+        var noTargetCode = await SqlTranslation.RunAsync(["--base-path=" + dir.Path], static _ => { }, outWriter, errWriter);
+        Assert.Equal(1, noTargetCode);
+        Assert.Contains("AddTarget", errWriter.ToString(), StringComparison.Ordinal);
 
-        var (badFromCode, badFromOut) = await RunCommandAsync(dir.Path, "--from=mysql", "--to=sqlite");
-        Assert.Equal(CommandExitCodes.Failure, badFromCode);
-        Assert.Contains("Unsupported source dialect", badFromOut, StringComparison.Ordinal);
-
-        // Default target from SqlTranslationOptions.Targets works without --to
-        var services = new ServiceCollection();
-        var defaultProvider = new TranslationDatabaseServiceProvider();
-        defaultProvider.Register(services);
-        var configuredServices = new ServiceCollection();
-        var configuredProvider = new TranslationDatabaseServiceProvider(o =>
-        {
-            o.BasePath = dir.Path;
-            o.Targets.Add("sqlite");
-        });
-        configuredProvider.Register(configuredServices);
-        var configuredSp = configuredServices.BuildServiceProvider();
-        await using (configuredSp)
-        {
-            var registry = CommandRegistry.Create(dir.Path);
-            foreach (var commandType in configuredProvider.Commands)
-                registry.Register((Larasharp.Framework.Console.Contracts.ICommand)configuredSp.GetRequiredService(commandType));
-            using var writer = new StringWriter();
-            var defaultTargetCode = await registry.RunAsync(["sql:translate"], writer, writer, TextReader.Null, ct);
-            Assert.Equal(CommandExitCodes.Success, defaultTargetCode);
-        }
-
-        var (okCode, _) = await RunCommandAsync(dir.Path, "--to=sqlite");
-        Assert.Equal(CommandExitCodes.Success, okCode);
+        var (okCode, _, _) = await RunAsync(dir.Path, ["--base-path=" + dir.Path]);
+        Assert.Equal(0, okCode);
         var generatedBytes = await File.ReadAllBytesAsync(Path.Combine(dir.Path, "database/queries/sqlite/hello.sql"), ct);
-        // Output must be UTF-8 without BOM and LF line endings
         Assert.False(generatedBytes.Length >= 3 && generatedBytes[0] == 0xEF && generatedBytes[1] == 0xBB && generatedBytes[2] == 0xBF);
         var text = Encoding.UTF8.GetString(generatedBytes);
         Assert.DoesNotContain("\r\n", text, StringComparison.Ordinal);
@@ -217,8 +187,8 @@ public sealed class SqlTranslateCommandTests
             select title from books where published is true and title like 'The %' order by title asc;
             """);
 
-        var (translateCode, translateOut) = await RunCommandAsync(dir.Path, "--to=sqlite");
-        Assert.True(translateCode == CommandExitCodes.Success, translateOut);
+        var (translateCode, translateOut, translateErr) = await RunAsync(dir.Path, []);
+        Assert.True(translateCode == 0, translateOut + translateErr);
         Assert.Contains("SQL translation complete", translateOut, StringComparison.Ordinal);
 
         var dbFile = Path.Combine(dir.Path, "app.sqlite");
@@ -251,97 +221,24 @@ public sealed class SqlTranslateCommandTests
         }
     }
 
-    [Fact]
-    public async Task ConditionalDebugReferenceBuildsCleanlyInReleaseWithoutTranslationPackage()
-    {
-        using var dir = new TempDir();
-        var repoRoot = ProjectRoot.Find(AppContext.BaseDirectory);
-        var translationCsproj = Path.Combine(repoRoot, "framework", "Database.Translation", "Larasharp.Database.Translation.csproj");
-        var foundationCsproj = Path.Combine(repoRoot, "framework", "Foundation", "Larasharp.Foundation.csproj");
-
-        var csproj = $"""
-            <Project Sdk="Microsoft.NET.Sdk">
-              <PropertyGroup>
-                <OutputType>Exe</OutputType>
-                <TargetFramework>net11.0</TargetFramework>
-                <Nullable>enable</Nullable>
-                <ImplicitUsings>enable</ImplicitUsings>
-                <RestorePackagesWithLockFile>false</RestorePackagesWithLockFile>
-              </PropertyGroup>
-              <ItemGroup>
-                <ProjectReference Include="{foundationCsproj}" />
-                <ProjectReference Include="{translationCsproj}" Condition="'$(Configuration)' == 'Debug'" />
-              </ItemGroup>
-            </Project>
-            """;
-        var program = """
-            using Microsoft.Extensions.DependencyInjection;
-            #if DEBUG
-            using Larasharp.Framework.Database;
-            #endif
-
-            var services = new ServiceCollection();
-            #if DEBUG
-            new TranslationDatabaseServiceProvider(o => o.Targets.Add("sqlite")).Register(services);
-            #endif
-            Console.WriteLine("OK");
-            """;
-
-        var ct = TestContext.Current.CancellationToken;
-        await File.WriteAllTextAsync(Path.Combine(dir.Path, "ReleaseCheck.csproj"), csproj, ct);
-        await File.WriteAllTextAsync(Path.Combine(dir.Path, "Program.cs"), program, ct);
-
-        var outDir = Path.Combine(dir.Path, "out");
-        var psi = new ProcessStartInfo("dotnet", $"build \"{Path.Combine(dir.Path, "ReleaseCheck.csproj")}\" -c Release -o \"{outDir}\" --nologo -v q")
-        {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-        };
-        using var process = System.Diagnostics.Process.Start(psi)!;
-        var stdout = await process.StandardOutput.ReadToEndAsync(ct);
-        var stderr = await process.StandardError.ReadToEndAsync(ct);
-        await process.WaitForExitAsync(ct);
-
-        Assert.True(process.ExitCode == 0, $"Release build failed:\n{stdout}\n{stderr}");
-        Assert.False(File.Exists(Path.Combine(outDir, "Larasharp.Database.Translation.dll")));
-        Assert.False(File.Exists(Path.Combine(outDir, "pgsqlparser.dll")));
-    }
-
-    private static Task<(int ExitCode, string Output)> RunCommandAsync(
-        string rootPath,
-        params string[] args) =>
-        RunCommandAsync(rootPath, args, extraTargets: null);
-
-    private static async Task<(int ExitCode, string Output)> RunCommandAsync(
+    private static async Task<(int ExitCode, string Stdout, string Stderr)> RunAsync(
         string rootPath,
         string[] args,
-        ISqlTranslationTarget[]? extraTargets)
+        ISqlTranslationTarget[]? extraTargets = null)
     {
-        var services = new ServiceCollection();
-        var provider = new TranslationDatabaseServiceProvider(o => o.BasePath = rootPath);
-        provider.Register(services);
-        if (extraTargets is not null)
+        using var stdout = new StringWriter();
+        using var stderr = new StringWriter();
+        var code = await SqlTranslation.RunAsync(args, options =>
         {
-            foreach (var extra in extraTargets)
-                services.AddSqlTranslationTarget(extra);
-        }
-
-        var sp = services.BuildServiceProvider();
-        await using (sp.ConfigureAwait(false))
-        {
-            var registry = CommandRegistry.Create(rootPath);
-            foreach (var commandType in provider.Commands)
-                registry.Register((Larasharp.Framework.Console.Contracts.ICommand)sp.GetRequiredService(commandType));
-            using var writer = new StringWriter();
-            var exitCode = await registry.RunAsync(
-                ["sql:translate", .. args],
-                writer,
-                writer,
-                TextReader.Null,
-                TestContext.Current.CancellationToken).ConfigureAwait(false);
-            return (exitCode, writer.ToString());
-        }
+            options.BasePath = rootPath;
+            options.AddTarget(new SqliteTranslationTarget());
+            if (extraTargets is not null)
+            {
+                foreach (var extra in extraTargets)
+                    options.AddTarget(extra);
+            }
+        }, stdout, stderr).ConfigureAwait(false);
+        return (code, stdout.ToString(), stderr.ToString());
     }
 
     private static void WriteSource(string root, string kind, string fileName, string content)

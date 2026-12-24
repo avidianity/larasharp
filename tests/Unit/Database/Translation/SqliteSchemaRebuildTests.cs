@@ -98,10 +98,10 @@ public sealed class SqliteSchemaRebuildTests
             "-- +migrate Up\ncreate table users (id int primary key, slug text unique, tag text);\ncreate index idx_users_tag on users (tag);",
             "-- +migrate Up\nalter table users drop column slug;");
 
-        Assert.True(outputs[0].Succeeded);
-        Assert.True(outputs[1].Succeeded, string.Join('\n', outputs[1].Diagnostics.Select(static d => d.Format())));
-        Assert.True(outputs[1].RequiresWithoutForeignKeys);
-        Assert.Contains("__larasharp_rebuild_users", outputs[1].RenderedBody!, StringComparison.Ordinal);
+        Assert.All(outputs, static o => Assert.True(o.Succeeded, string.Join('\n', o.Diagnostics.Select(static d => d.Format()))));
+        var rebuildSql = outputs[1].RenderedBody!;
+        Assert.Contains("-- +migrate WithoutForeignKeys", rebuildSql, StringComparison.Ordinal);
+        Assert.Contains("__larasharp_rebuild_users", rebuildSql, StringComparison.Ordinal);
     }
 
     [Fact]

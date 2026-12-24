@@ -92,7 +92,7 @@ public sealed class PackageDependencyTests
     [Fact]
     public void SqlTranslationStaysOptionalAndIndependentOfRuntimeDrivers()
     {
-        var translation = typeof(Larasharp.Framework.Database.TranslationDatabaseServiceProvider).Assembly;
+        var translation = typeof(Larasharp.Framework.Database.SqlTranslation).Assembly;
         foreach (var core in new[]
         {
             typeof(Larasharp.Framework.Bootstrap.ApplicationServices).Assembly,
@@ -102,7 +102,7 @@ public sealed class PackageDependencyTests
         {
             AssertNoClosureReference(core, "Larasharp.Database.Translation", "pgsqlparser");
         }
-        AssertNoClosureReference(translation, "Npgsql", "Microsoft.Data.Sqlite", "Larasharp.Database", "Larasharp.Database.Sqlite", "Larasharp.Framework");
+        AssertNoClosureReference(translation, "Npgsql", "Microsoft.Data.Sqlite", "Larasharp.Database", "Larasharp.Database.Sqlite", "Larasharp.Framework", "Larasharp.Console", "Larasharp.Foundation");
     }
 
     private static void AssertNoClosureReference(Assembly root, params string[] forbidden)

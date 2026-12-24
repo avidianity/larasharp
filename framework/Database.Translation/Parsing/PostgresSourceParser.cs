@@ -20,25 +20,15 @@ internal static class PostgresSourceParser
         var directives = DirectiveParser.Parse(relativePath, kind, normalized);
         var diagnostics = new List<SqlTranslationDiagnostic>(directives.Diagnostics);
 
-        var consumedSkipLines = new HashSet<int>();
-        var upStatements = ParseSection(relativePath, directives.UpSql, directives.SkipDirectives, consumedSkipLines, diagnostics);
+        var upConsumed = new HashSet<int>();
+        var upStatements = ParseSection(relativePath, directives.UpSql, 0, directives.UpSkipDirectives, upConsumed, diagnostics);
+        var downConsumed = new HashSet<int>();
         var downStatements = directives.HasMigrationMarkers
-            ? ParseSection(relativePath, directives.DownSql, directives.SkipDirectives, consumedSkipLines, diagnostics)
+            ? ParseSection(relativePath, directives.DownSql, directives.DownStartLine, directives.DownSkipDirectives, downConsumed, diagnostics)
             : [];
 
-        foreach (var skip in directives.SkipDirectives.Values.OrderBy(static s => s.Line))
-        {
-            if (!consumedSkipLines.Contains(skip.Line))
-            {
-                diagnostics.Add(new SqlTranslationDiagnostic(
-                    relativePath,
-                    skip.Line,
-                    "parser",
-                    "-- +translate skip",
-                    $"Skip directive for '{skip.Target}' is not followed by a SQL statement.",
-                    "Place '-- +translate skip <target>: <reason>' directly above the statement to skip, or remove it."));
-            }
-        }
+        ReportUnconsumedSkips(relativePath, directives.UpSkipDirectives, upConsumed, diagnostics);
+        ReportUnconsumedSkips(relativePath, directives.DownSkipDirectives, downConsumed, diagnostics);
 
         if (diagnostics.Count > 0)
             return (null, diagnostics);
@@ -57,10 +47,32 @@ internal static class PostgresSourceParser
         return (file, []);
     }
 
+    private static void ReportUnconsumedSkips(
+        string relativePath,
+        IReadOnlyDictionary<int, DirectiveParser.SkipDirective> sectionSkips,
+        HashSet<int> consumedSkipLines,
+        List<SqlTranslationDiagnostic> diagnostics)
+    {
+        foreach (var skip in sectionSkips.Values.OrderBy(static s => s.Line))
+        {
+            if (!consumedSkipLines.Contains(skip.Line))
+            {
+                diagnostics.Add(new SqlTranslationDiagnostic(
+                    relativePath,
+                    skip.Line,
+                    "parser",
+                    "-- +translate skip",
+                    $"Skip directive for '{skip.Target}' is not followed by a SQL statement.",
+                    "Place '-- +translate skip <target>: <reason>' directly above the statement to skip, or remove it."));
+            }
+        }
+    }
+
     private static List<ParsedSqlStatement> ParseSection(
         string relativePath,
         string sectionSql,
-        IReadOnlyDictionary<int, DirectiveParser.SkipDirective> allSkips,
+        int sectionStartLine,
+        IReadOnlyDictionary<int, DirectiveParser.SkipDirective> sectionSkips,
         HashSet<int> consumedSkipLines,
         List<SqlTranslationDiagnostic> diagnostics)
     {
@@ -85,7 +97,7 @@ internal static class PostgresSourceParser
 
         var mapper = new Utf8OffsetMapper(rewritten.Sql);
         var lines = sectionSql.Split('\n');
-        var previousStatementEndLine = 0;
+        var previousStatementEndLine = sectionStartLine;
 
         foreach (var rawStmt in parse.Value.Stmts)
         {
@@ -96,7 +108,7 @@ internal static class PostgresSourceParser
                 : startChar;
             var endLine = CountLineNumber(rewritten.Sql, endChar);
 
-            var skips = CollectAttachedSkips(lines, previousStatementEndLine, startLine, allSkips, consumedSkipLines);
+            var skips = CollectAttachedSkips(lines, previousStatementEndLine, startLine, sectionSkips, consumedSkipLines);
             statements.Add(new ParsedSqlStatement(rawStmt, startLine, rewritten.NamedParameters, skips));
             previousStatementEndLine = endLine;
         }

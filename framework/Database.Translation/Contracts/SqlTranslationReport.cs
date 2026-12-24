@@ -6,8 +6,11 @@ public sealed record SqlTranslationReport(
     IReadOnlyList<string> Targets,
     bool CheckOnly,
     IReadOnlyList<SqlFileAction> Actions,
-    IReadOnlyList<SqlTranslationDiagnostic> Diagnostics)
+    IReadOnlyList<SqlTranslationDiagnostic> Diagnostics,
+    IReadOnlyList<string>? Warnings = null)
 {
+    /// <summary>Gets any non-fatal warnings produced during translation.</summary>
+    public IReadOnlyList<string> Warnings { get; } = Warnings ?? [];
     /// <summary>Gets a value indicating whether any translation or parse errors occurred.</summary>
     public bool HasErrors => Diagnostics.Count > 0;
 

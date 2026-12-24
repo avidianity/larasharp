@@ -1,27 +1,29 @@
 using Larasharp.Framework.Database.Contracts;
+using PgSqlParser;
+using PgSqlParser.Utils;
 
 namespace Larasharp.Framework.Database.Parsing;
 
-/// <summary>Extracts migration section directives and <c>-- +translate skip</c> annotations while preserving line numbers.</summary>
+/// <summary>Extracts migration section directives and <c>-- +translate skip</c> annotations from SQL comment tokens while preserving line numbers.</summary>
 internal static class DirectiveParser
 {
-    private const string UpDirective = "-- +migrate Up";
-    private const string DownDirective = "-- +migrate Down";
     private const string NoTransactionDirective = "-- +migrate NoTransaction";
     private const string WithoutForeignKeysDirective = "-- +migrate WithoutForeignKeys";
     private const string TranslatePrefix = "-- +translate";
 
     internal static ParsedDirectives Parse(string relativePath, SqlFileKind kind, string normalizedSource)
     {
+        var commentLines = FindSqlCommentLines(normalizedSource);
         var lines = normalizedSource.Split('\n');
         var upLines = new string[lines.Length];
         var downLines = new string[lines.Length];
-        var skipDirectives = new Dictionary<int, SkipDirective>();
+        var upSkips = new Dictionary<int, SkipDirective>();
+        var downSkips = new Dictionary<int, SkipDirective>();
         var diagnostics = new List<SqlTranslationDiagnostic>();
 
         var state = new SectionState();
         for (var i = 0; i < lines.Length; i++)
-            ProcessLine(lines[i], i, relativePath, kind, upLines, downLines, skipDirectives, diagnostics, ref state);
+            ProcessLine(lines[i], i, commentLines.Contains(i + 1), relativePath, kind, upLines, downLines, upSkips, downSkips, diagnostics, ref state);
 
         if (state.NoTransaction && state.WithoutForeignKeys)
         {
@@ -38,43 +40,109 @@ internal static class DirectiveParser
             state.HasMarkers,
             state.NoTransaction,
             state.WithoutForeignKeys,
+            state.DownStartLine,
             string.Join('\n', upLines),
             state.HasMarkers ? string.Join('\n', downLines) : string.Empty,
-            skipDirectives,
+            upSkips,
+            downSkips,
             diagnostics);
+    }
+
+    private static HashSet<int> FindSqlCommentLines(string sql)
+    {
+        var commentLines = new HashSet<int>();
+        var scan = Parser.Scan(sql);
+        if (!scan.IsSuccess)
+            return commentLines;
+
+        var mapper = new Utf8OffsetMapper(sql);
+        var lineOffsets = BuildLineStartOffsets(sql);
+        foreach (var token in scan.Value.Tokens)
+        {
+            if (token.Token != Token.SqlComment)
+                continue;
+            var charStart = mapper.ToCharOffset(token.Start);
+            var lineNumber = FindLineNumber(lineOffsets, charStart);
+            var lineStart = lineOffsets[lineNumber - 1];
+            if (IsLeadingWhitespace(sql, lineStart, charStart))
+                commentLines.Add(lineNumber);
+        }
+        return commentLines;
+    }
+
+    private static int[] BuildLineStartOffsets(string sql)
+    {
+        var offsets = new List<int> { 0 };
+        for (var i = 0; i < sql.Length; i++)
+        {
+            if (sql[i] == '\n')
+                offsets.Add(i + 1);
+        }
+        return [.. offsets];
+    }
+
+    private static int FindLineNumber(int[] lineOffsets, int charOffset)
+    {
+        var index = Array.BinarySearch(lineOffsets, charOffset);
+        return index >= 0 ? index + 1 : ~index;
+    }
+
+    private static bool IsLeadingWhitespace(string sql, int start, int end)
+    {
+        for (var i = start; i < end; i++)
+        {
+            if (!char.IsWhiteSpace(sql[i]))
+                return false;
+        }
+        return true;
     }
 
     private static void ProcessLine(
         string line,
         int index,
+        bool isCommentLine,
         string relativePath,
         SqlFileKind kind,
         string[] upLines,
         string[] downLines,
-        Dictionary<int, SkipDirective> skipDirectives,
+        Dictionary<int, SkipDirective> upSkips,
+        Dictionary<int, SkipDirective> downSkips,
         List<SqlTranslationDiagnostic> diagnostics,
         ref SectionState state)
     {
         upLines[index] = string.Empty;
         downLines[index] = string.Empty;
-        var trimmed = line.Trim();
 
-        if (kind == SqlFileKind.Migration && TryApplyMigrationDirective(trimmed, ref state.HasMarkers, ref state.InDown, ref state.NoTransaction, ref state.WithoutForeignKeys))
+        if (isCommentLine && TryHandleCommentDirective(line.Trim(), index + 1, relativePath, kind, upSkips, downSkips, diagnostics, ref state))
             return;
-
-        if (trimmed.StartsWith(TranslatePrefix, StringComparison.OrdinalIgnoreCase))
-        {
-            if (TryParseSkipDirective(trimmed, relativePath, index + 1, out var skip, out var error))
-                skipDirectives[index + 1] = skip!;
-            else
-                diagnostics.Add(error!);
-            return;
-        }
 
         if (state.InDown)
             downLines[index] = line;
         else
             upLines[index] = line;
+    }
+
+    private static bool TryHandleCommentDirective(
+        string trimmed,
+        int lineNumber,
+        string relativePath,
+        SqlFileKind kind,
+        Dictionary<int, SkipDirective> upSkips,
+        Dictionary<int, SkipDirective> downSkips,
+        List<SqlTranslationDiagnostic> diagnostics,
+        ref SectionState state)
+    {
+        if (kind == SqlFileKind.Migration && TryApplyMigrationDirective(trimmed, lineNumber, ref state))
+            return true;
+
+        if (!trimmed.StartsWith(TranslatePrefix, StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        if (TryParseSkipDirective(trimmed, relativePath, lineNumber, out var skip, out var error))
+            (state.InDown ? downSkips : upSkips)[lineNumber] = skip!;
+        else
+            diagnostics.Add(error!);
+        return true;
     }
 
     private struct SectionState
@@ -83,38 +151,31 @@ internal static class DirectiveParser
         public bool InDown;
         public bool NoTransaction;
         public bool WithoutForeignKeys;
+        public int DownStartLine;
     }
 
-    private static bool TryApplyMigrationDirective(
-        string trimmed,
-        ref bool hasMarkers,
-        ref bool inDown,
-        ref bool noTransaction,
-        ref bool withoutForeignKeys)
+    private static bool TryApplyMigrationDirective(string trimmed, int lineNumber, ref SectionState state)
     {
-        if (trimmed.Equals(NoTransactionDirective, StringComparison.OrdinalIgnoreCase))
+        switch (NormalizeAsciiLower(trimmed))
         {
-            noTransaction = true;
-            return true;
+            case "-- +migrate notransaction":
+                state.NoTransaction = true;
+                return true;
+            case "-- +migrate withoutforeignkeys":
+                state.WithoutForeignKeys = true;
+                return true;
+            case "-- +migrate up":
+                state.HasMarkers = true;
+                state.InDown = false;
+                return true;
+            case "-- +migrate down":
+                state.HasMarkers = true;
+                state.InDown = true;
+                state.DownStartLine = lineNumber;
+                return true;
+            default:
+                return false;
         }
-        if (trimmed.Equals(WithoutForeignKeysDirective, StringComparison.OrdinalIgnoreCase))
-        {
-            withoutForeignKeys = true;
-            return true;
-        }
-        if (trimmed.Equals(UpDirective, StringComparison.OrdinalIgnoreCase))
-        {
-            hasMarkers = true;
-            inDown = false;
-            return true;
-        }
-        if (trimmed.Equals(DownDirective, StringComparison.OrdinalIgnoreCase))
-        {
-            hasMarkers = true;
-            inDown = true;
-            return true;
-        }
-        return false;
     }
 
     private static bool TryParseSkipDirective(
@@ -131,10 +192,7 @@ internal static class DirectiveParser
             || (rest.Length > 4 && !char.IsWhiteSpace(rest[4])))
         {
             error = new SqlTranslationDiagnostic(
-                relativePath,
-                lineNumber,
-                "parser",
-                "-- +translate",
+                relativePath, lineNumber, "parser", "-- +translate",
                 $"Unsupported translation directive '{trimmed}'.",
                 "Use '-- +translate skip <target>: <reason>' directly above the statement to skip.");
             return false;
@@ -145,10 +203,7 @@ internal static class DirectiveParser
         if (colonIndex <= 0)
         {
             error = new SqlTranslationDiagnostic(
-                relativePath,
-                lineNumber,
-                "parser",
-                "-- +translate skip",
+                relativePath, lineNumber, "parser", "-- +translate skip",
                 "A target name and a reason separated by ':' are required.",
                 "Write '-- +translate skip <target>: <reason>'.");
             return false;
@@ -159,10 +214,7 @@ internal static class DirectiveParser
         if (string.IsNullOrWhiteSpace(target) || target.Any(static c => !char.IsAsciiLetterOrDigit(c) && c != '_' && c != '-'))
         {
             error = new SqlTranslationDiagnostic(
-                relativePath,
-                lineNumber,
-                "parser",
-                "-- +translate skip",
+                relativePath, lineNumber, "parser", "-- +translate skip",
                 $"Invalid target name '{target}' in skip directive.",
                 "Use a valid driver name such as 'sqlite'.");
             return false;
@@ -171,10 +223,7 @@ internal static class DirectiveParser
         if (string.IsNullOrWhiteSpace(reason))
         {
             error = new SqlTranslationDiagnostic(
-                relativePath,
-                lineNumber,
-                "parser",
-                "-- +translate skip",
+                relativePath, lineNumber, "parser", "-- +translate skip",
                 $"Skip directive for target '{target}' is missing a reason.",
                 "Provide a short reason after ':', for example '-- +translate skip sqlite: triggers are not needed in tests'.");
             return false;
@@ -201,8 +250,10 @@ internal static class DirectiveParser
         bool HasMigrationMarkers,
         bool NoTransaction,
         bool WithoutForeignKeys,
+        int DownStartLine,
         string UpSql,
         string DownSql,
-        IReadOnlyDictionary<int, SkipDirective> SkipDirectives,
+        IReadOnlyDictionary<int, SkipDirective> UpSkipDirectives,
+        IReadOnlyDictionary<int, SkipDirective> DownSkipDirectives,
         IReadOnlyList<SqlTranslationDiagnostic> Diagnostics);
 }

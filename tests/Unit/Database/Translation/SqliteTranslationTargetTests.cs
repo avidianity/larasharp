@@ -62,7 +62,6 @@ public sealed class SqliteTranslationTargetTests
 
         var outputs = target.TranslateAll([m1, m2]);
         AssertSucceeded(outputs[0]);
-        Assert.True(outputs[1].RequiresWithoutForeignKeys);
         AssertContainsAll(outputs[1],
             "-- +migrate WithoutForeignKeys",
             "CREATE TABLE \"__larasharp_rebuild_users\"",

@@ -5,7 +5,6 @@ public sealed record SqlTargetOutput(
     ParsedSqlFile Source,
     string TargetName,
     string? RenderedBody,
-    bool RequiresWithoutForeignKeys,
     IReadOnlyList<SqlTranslationDiagnostic> Diagnostics)
 {
     /// <summary>Gets a value indicating whether translation succeeded without diagnostics.</summary>

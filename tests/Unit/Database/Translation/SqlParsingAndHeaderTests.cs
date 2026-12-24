@@ -126,12 +126,12 @@ public sealed class SqlParsingAndHeaderTests
             """);
 
         var outputs = new SqliteTranslationTarget().TranslateAll([m1, m2, q1]);
-        foreach (var output in outputs)
-            Assert.True(output.Succeeded, string.Join('\n', output.Diagnostics.Select(static d => d.Format())));
-
-        Assert.True(outputs[1].RequiresWithoutForeignKeys);
-        Assert.Contains("SELECT * FROM (VALUES (1), (2), (3)) ORDER BY 1 DESC NULLS FIRST LIMIT 1 OFFSET 1;", outputs[2].RenderedBody!, StringComparison.Ordinal);
-        Assert.Contains("SELECT * FROM (SELECT 1 UNION ALL SELECT 2) EXCEPT SELECT 1;", outputs[2].RenderedBody!, StringComparison.Ordinal);
+        Assert.All(outputs, static o => Assert.True(o.Succeeded, string.Join('\n', o.Diagnostics.Select(static d => d.Format()))));
+        var alterBody = outputs[1].RenderedBody!;
+        var queryBody = outputs[2].RenderedBody!;
+        Assert.Contains("-- +migrate WithoutForeignKeys", alterBody, StringComparison.Ordinal);
+        Assert.Contains("SELECT * FROM (VALUES (1), (2), (3)) ORDER BY 1 DESC NULLS FIRST LIMIT 1 OFFSET 1;", queryBody, StringComparison.Ordinal);
+        Assert.Contains("SELECT * FROM (SELECT 1 UNION ALL SELECT 2) EXCEPT SELECT 1;", queryBody, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -1,6 +1,7 @@
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Database.Files;
 using Larasharp.Framework.Database.Parsing;
+using System.Globalization;
 
 namespace Larasharp.Framework.Database;
 
@@ -29,7 +30,8 @@ public sealed class SqlTranslator
         string rootPath,
         string sourceDriver,
         IReadOnlyList<string> targetNames,
-        bool checkOnly = false)
+        bool checkOnly = false,
+        IReadOnlyList<SkippedSqlFile>? skippedFiles = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(rootPath);
         ArgumentNullException.ThrowIfNull(targetNames);
@@ -45,15 +47,81 @@ public sealed class SqlTranslator
         if (parseDiagnostics.Count > 0)
             return new SqlTranslationReport(normalizedSource, targetNameList, checkOnly, [], parseDiagnostics);
 
-        var (outputsByTarget, handwrittenActions, targetDiagnostics) = TranslateAllTargets(rootPath, resolvedTargets, parsedFiles);
-        if (targetDiagnostics.Count > 0)
-            return new SqlTranslationReport(normalizedSource, targetNameList, checkOnly, handwrittenActions, targetDiagnostics);
+        var warnings = CollectSkipTargetWarnings(parsedFiles);
+        var (skippedLookup, skipDiagnostics) = BuildSkippedLookup(parsedFiles, skippedFiles, warnings);
+        if (skipDiagnostics.Count > 0)
+            return new SqlTranslationReport(normalizedSource, targetNameList, checkOnly, [], skipDiagnostics, warnings);
 
-        var (actions, writes, deletes) = SqlTranslationWorkspace.Plan(rootPath, targetNameList, parsedFiles, outputsByTarget, handwrittenActions);
+        var (outputsByTarget, presetActions, skippedByTarget, targetDiagnostics) =
+            TranslateAllTargets(rootPath, resolvedTargets, parsedFiles, skippedLookup);
+        if (targetDiagnostics.Count > 0)
+            return new SqlTranslationReport(normalizedSource, targetNameList, checkOnly, presetActions, targetDiagnostics, warnings);
+
+        var (actions, writes, deletes) = SqlTranslationWorkspace.Plan(
+            rootPath, targetNameList, parsedFiles, outputsByTarget, presetActions, skippedByTarget);
         if (!checkOnly)
             SqlTranslationWorkspace.Apply(writes, deletes);
 
-        return new SqlTranslationReport(normalizedSource, targetNameList, checkOnly, actions, []);
+        return new SqlTranslationReport(normalizedSource, targetNameList, checkOnly, actions, [], warnings);
+    }
+
+    private (Dictionary<string, HashSet<string>> ByTarget, List<SqlTranslationDiagnostic> Diagnostics) BuildSkippedLookup(
+        List<ParsedSqlFile> parsedFiles,
+        IReadOnlyList<SkippedSqlFile>? skippedFiles,
+        List<string> warnings)
+    {
+        var byTarget = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        var diagnostics = new List<SqlTranslationDiagnostic>();
+        if (skippedFiles is null || skippedFiles.Count == 0)
+            return (byTarget, diagnostics);
+
+        foreach (var entry in skippedFiles)
+        {
+            var normalizedTarget = NormalizeDriver(entry.Target);
+            if (!targets.ContainsKey(normalizedTarget))
+                warnings.Add($"SkipFile('{entry.Target}', '{entry.FileName}') targets unregistered dialect '{normalizedTarget}'.");
+
+            var matched = parsedFiles.FirstOrDefault(f =>
+                string.Equals(f.FileName, entry.FileName, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(f.RelativePath, entry.FileName.Replace('\\', '/'), StringComparison.OrdinalIgnoreCase));
+            if (matched is null)
+            {
+                diagnostics.Add(new SqlTranslationDiagnostic(
+                    entry.FileName, 0, normalizedTarget, "SkipFile",
+                    $"Skipped file '{entry.FileName}' does not match any source SQL file.",
+                    "Remove the stale SkipFile entry or correct the file name."));
+                continue;
+            }
+
+            if (!byTarget.TryGetValue(normalizedTarget, out var set))
+            {
+                set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                byTarget[normalizedTarget] = set;
+            }
+            set.Add(matched.RelativePath);
+        }
+
+        return (byTarget, diagnostics);
+    }
+
+    private List<string> CollectSkipTargetWarnings(IReadOnlyList<ParsedSqlFile> parsedFiles)
+    {
+        var warnings = new List<string>();
+        foreach (var file in parsedFiles)
+        {
+            foreach (var stmt in file.UpStatements.Concat(file.DownStatements))
+            {
+                foreach (var targetName in stmt.SkipDirectives.Keys)
+                {
+                    if (!targets.ContainsKey(targetName))
+                    {
+                        warnings.Add($"{file.RelativePath}:{stmt.StartLine.ToString(CultureInfo.InvariantCulture)} "
+                            + $"Skip directive targets unregistered dialect '{targetName}'.");
+                    }
+                }
+            }
+        }
+        return warnings;
     }
 
     private static (List<ParsedSqlFile> Files, List<SqlTranslationDiagnostic> Diagnostics) ParseAllSources(
@@ -76,46 +144,65 @@ public sealed class SqlTranslator
 
     private static (
         Dictionary<string, IReadOnlyList<SqlTargetOutput>> Outputs,
-        List<SqlFileAction> Handwritten,
+        List<SqlFileAction> PresetActions,
+        Dictionary<string, HashSet<string>> SkippedByTarget,
         List<SqlTranslationDiagnostic> Diagnostics) TranslateAllTargets(
         string rootPath,
         List<ISqlTranslationTarget> resolvedTargets,
-        List<ParsedSqlFile> parsedFiles)
+        List<ParsedSqlFile> parsedFiles,
+        Dictionary<string, HashSet<string>> skippedLookup)
     {
         var outputsByTarget = new Dictionary<string, IReadOnlyList<SqlTargetOutput>>(StringComparer.Ordinal);
-        var handwrittenActions = new List<SqlFileAction>();
+        var presetActions = new List<SqlFileAction>();
+        var skippedByTarget = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         var diagnostics = new List<SqlTranslationDiagnostic>();
 
         foreach (var target in resolvedTargets)
         {
-            var filesForTarget = FilterNonHandwritten(rootPath, target.Name, parsedFiles, handwrittenActions);
+            SqlTranslationWorkspace.EnsureNoTargetCaseCollisions(rootPath, target.Name, parsedFiles);
+            skippedLookup.TryGetValue(target.Name, out var configuredSkips);
+            var activeSkips = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            skippedByTarget[target.Name] = activeSkips;
+
+            var filesForTarget = FilterFilesForTarget(rootPath, target.Name, parsedFiles, configuredSkips, presetActions, activeSkips);
             var outputs = target.TranslateAll(filesForTarget);
             outputsByTarget[target.Name] = outputs;
             foreach (var output in outputs)
                 diagnostics.AddRange(output.Diagnostics);
         }
 
-        return (outputsByTarget, handwrittenActions, diagnostics);
+        return (outputsByTarget, presetActions, skippedByTarget, diagnostics);
     }
 
-    private static List<ParsedSqlFile> FilterNonHandwritten(
+    private static List<ParsedSqlFile> FilterFilesForTarget(
         string rootPath,
         string targetName,
         List<ParsedSqlFile> parsedFiles,
-        List<SqlFileAction> handwrittenActions)
+        HashSet<string>? configuredSkips,
+        List<SqlFileAction> presetActions,
+        HashSet<string> activeSkips)
     {
         var filesForTarget = new List<ParsedSqlFile>(parsedFiles.Count);
         foreach (var source in parsedFiles)
         {
             if (SqlTranslationWorkspace.TryDetectHandwritten(rootPath, targetName, source) is { } handwritten)
             {
-                handwrittenActions.Add(handwritten);
+                presetActions.Add(handwritten);
                 filesForTarget.Add(source with { IsHandwritten = true });
+                continue;
             }
-            else
+
+            if (configuredSkips is not null && configuredSkips.Contains(source.RelativePath))
             {
-                filesForTarget.Add(source);
+                var folderSegment = source.Kind == SqlFileKind.Migration ? "migrations" : "queries";
+                presetActions.Add(new SqlFileAction(
+                    targetName, $"database/{folderSegment}/{targetName}/{source.FileName}", SqlFileActionKind.Skipped, source.RelativePath));
+                activeSkips.Add(source.RelativePath);
+                filesForTarget.Add(source with { IsHandwritten = true });
+                continue;
             }
+
+            filesForTarget.Add(source);
         }
         return filesForTarget;
     }

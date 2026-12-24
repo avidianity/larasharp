@@ -4,56 +4,71 @@
 It parses each PostgreSQL file once with `pgsqlparser` (`libpg_query`, the PostgreSQL 18 parser, MIT license) and sends the parsed AST to every selected target in a single run.
 SQL inside C# interpolated strings (`SqlQuery`) is not translated by this package.
 
-## Development-only installation
+## Standalone tool project setup
 
-`Larasharp.Framework` and `Larasharp.Installer` do not reference `Larasharp.Database.Translation`.
-Add it only for `Debug` builds so the parser and its native libraries never ship in your published `Release` application.
+`Larasharp.Framework`, `Larasharp.Installer`, and `app/Larasharp.App.csproj` never reference `Larasharp.Database.Translation`.
+Instead, create a small console project at `tools/SqlTranslate/` that references `Larasharp.Database.Translation` and runs without your application, configuration file, database, or `APP_KEY`.
 
-In `app/Larasharp.App.csproj`:
+Add the central package version in `Directory.Packages.props`:
 
 ```xml
-<ItemGroup Condition="'$(Configuration)' == 'Debug'">
-  <PackageReference Include="Larasharp.Database.Translation" />
-</ItemGroup>
+<PackageVersion Include="Larasharp.Database.Translation" Version="0.4.0" />
 ```
 
-In `bootstrap/Application.cs`:
+Create `tools/SqlTranslate/SqlTranslate.csproj`:
+
+```xml
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Larasharp.Database.Translation" />
+  </ItemGroup>
+</Project>
+```
+
+Create `tools/SqlTranslate/Program.cs`:
 
 ```csharp
-#if DEBUG
 using Larasharp.Framework.Database;
-#endif
+using Larasharp.Framework.Database.Targets;
 
-// Inside provider registration:
-#if DEBUG
-providers.Add(new TranslationDatabaseServiceProvider(options =>
+return await SqlTranslation.RunAsync(args, options =>
 {
-    options.Targets.Add("sqlite");
-}));
-#endif
+    options.AddTarget(new SqliteTranslationTarget());
+    options.SkipFile("sqlite", "20260101000000_history.sql", "audit triggers and partitions exist only in PostgreSQL");
+    options.SkipFile("sqlite", "20260101000001_jobs.sql", "framework.jobs uses a PostgreSQL schema");
+    options.SkipFile("sqlite", "20261222000000_jobs_ready_index.sql", "framework.jobs uses a PostgreSQL schema");
+}).ConfigureAwait(false);
 ```
 
-Because `Larasharp.Database.Translation` is excluded in `Release`, `dotnet build -c Release` and `dotnet publish -c Release` produce zero references to `Larasharp.Database.Translation` or `pgsqlparser`.
+Because `app/Larasharp.App.csproj` never references `Larasharp.Database.Translation`, `dotnet restore app --locked-mode` and `dotnet publish app --no-restore -c Release` never include `Larasharp.Database.Translation`, `pgsqlparser`, or its native libraries.
 
-## Running `sql:translate`
+## Running the translator
 
-Run the command through your application's console:
+Run the tool from the repository root:
 
 ```text
-dotnet run --project app -- sql:translate --to=sqlite
-dotnet run --project app -- sql:translate --from=pgsql --to=sqlite,mysql
-dotnet run --project app -- sql:translate --check
+dotnet run --project tools/SqlTranslate
+dotnet run --project tools/SqlTranslate -- --from=pgsql --to=sqlite,mysql
+dotnet run --project tools/SqlTranslate -- --check
 ```
 
 - `--from` selects the source driver folder (defaults to `SqlTranslationOptions.SourceDriver`, which is `pgsql`).
-- `--to` selects a comma-separated list of target driver folders (defaults to `SqlTranslationOptions.Targets`).
-  If no targets are configured and `--to` is omitted, the command prints how to configure them and exits non-zero.
-- `--check` writes nothing and exits non-zero when any generated file is missing, out of date, or left over after its source file was removed.
+- `--to` selects a comma-separated list of target driver folders (defaults to all targets registered with `options.AddTarget(...)`).
+  If no targets are registered and `--to` is omitted, the tool prints how to add targets and exits non-zero.
+- `--check` writes nothing and exits non-zero when any generated file is missing, out of date, or left over after its source file was removed or skipped.
   Use `--check` in CI to keep committed generated files in sync with your PostgreSQL sources.
+- `--base-path` overrides the repository root directory (defaults to the current directory).
 
-The command translates all `.sql` files in `database/migrations/<from>/` and `database/queries/<from>/`, including `seed.sql`.
+The tool translates all `.sql` files in `database/migrations/<from>/` and `database/queries/<from>/`, including `seed.sql`.
+A missing or empty source folder is an error, including under `--check`.
 Nothing is written unless every chosen target succeeds for every file.
-Writes go through a sibling temporary file and atomic rename, so an interruption never leaves a half-written file.
+Writes happen in two phases: all temporary sibling files are written first, and then renamed into place, with cleanup and clear reporting if an I/O error occurs.
 
 ## Generated files and handwritten overrides
 
@@ -72,9 +87,20 @@ Every generated file begins with a four-line header:
 - When a handwritten file still carries an original `Source-Hash` from before it was edited and the source file has changed since, the command reports that the source changed since generation.
 - Unmodified generated files whose source file was removed are deleted on normal runs and reported as orphaned by `--check`.
 
-## Skipping individual statements
+## Skipping whole files and individual statements
 
-Place a `-- +translate skip <target>: <reason>` directive directly above any statement that should be omitted for a specific target:
+To skip an entire PostgreSQL file for a target without modifying the source file, call `options.SkipFile(target, fileName, reason)` in `tools/SqlTranslate/Program.cs`:
+
+```csharp
+options.SkipFile("sqlite", "20260101000000_history.sql", "audit triggers and partitions exist only in PostgreSQL");
+```
+
+- A skipped file is not written for that target, and any existing unmodified generated file is removed as an orphan (or reported under `--check`).
+- If a handwritten target file exists with the same filename, it is kept and used.
+- Naming a file that does not exist is an error so stale entries do not go unnoticed.
+- Tables touched by a skipped file are marked unknown for later migrations, just like after a handwritten migration.
+
+To skip a single statement inside a file, place a `-- +translate skip <target>: <reason>` comment directly above it:
 
 ```sql
 -- +translate skip sqlite: triggers are not needed in SQLite unit tests
@@ -82,8 +108,9 @@ create trigger audit_append_only before delete on audit_log
 for each statement execute function prevent_delete();
 ```
 
-A non-empty reason after `:` is required.
-The directive is a standard SQL comment, so PostgreSQL and `MigrationRunner` ignore it.
+A non-empty reason after `:` is required, and the directive applies only to the next statement in the same section (`Up` or `Down`).
+Adding a skip comment to a migration that has already been applied changes the file's checksum and causes `MigrationRunner` drift; use `options.SkipFile(...)` for already-applied migrations instead.
+Directives are read only from SQL line-comment tokens, never from inside string literals, dollar quotes, or block comments.
 The generated file keeps a comment noting what was skipped and why:
 
 ```sql
@@ -92,11 +119,14 @@ The generated file keeps a comment noting what was skipped and why:
 
 ## SQLite target options
 
-The SQLite target exposes two opt-in options on `SqlTranslationOptions.Sqlite`, both disabled by default:
+The SQLite target exposes two opt-in options on `SqliteTranslationOptions` passed to `SqliteTranslationTarget`, both disabled by default:
 
 ```csharp
-options.Sqlite.AllowBinaryTextOrder = true;
-options.Sqlite.AllowApproximateNumeric = true;
+options.AddTarget(new SqliteTranslationTarget(new SqliteTranslationOptions
+{
+    AllowBinaryTextOrder = true,
+    AllowApproximateNumeric = true,
+}));
 ```
 
 - `AllowBinaryTextOrder`: allows `ORDER BY`, `<`, `<=`, `>`, `>=`, `BETWEEN`, `MIN`, `MAX`, `GREATEST`, and `LEAST` on `text` columns without `COLLATE "C"`.
@@ -169,10 +199,10 @@ Explicitly refused for SQLite:
 
 ## Adding a custom target
 
-Implement `ISqlTranslationTarget` and register it with `services.AddSqlTranslationTarget<T>()`:
+Implement `ISqlTranslationTarget` and register it with `options.AddTarget(...)` in `tools/SqlTranslate/Program.cs`:
 
 ```csharp
-services.AddSqlTranslationTarget<MySqlTranslationTarget>();
+options.AddTarget(new MySqlTranslationTarget());
 ```
 
 No changes to `Larasharp.Database.Translation` or existing targets are required, and a multi-target run parses each source file only once.
@@ -180,4 +210,4 @@ No changes to `Larasharp.Database.Translation` or existing targets are required,
 ## Native AOT compatibility
 
 `Larasharp.Database.Translation` and `pgsqlparser` 2.1.0 are compatible with IL trimming and Native AOT with zero `IL2xxx`/`IL3xxx` warnings.
-Even so, keep the package conditional on `Debug` builds so the bundled native `libpg_query` libraries do not increase the size of published `Release` artifacts.
+Keep the package in its own `tools/SqlTranslate` project so the bundled native `libpg_query` libraries never ship in your published application.

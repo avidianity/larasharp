@@ -61,10 +61,10 @@ public sealed class SqliteTranslationTarget(SqliteTranslationOptions? options = 
             ? []
             : upContext.Diagnostics.Concat(downContext.Diagnostics).ToArray();
         if (diagnostics.Length > 0)
-            return new SqlTargetOutput(file, "sqlite", null, requiresWithoutForeignKeys, diagnostics);
+            return new SqlTargetOutput(file, "sqlite", null, diagnostics);
 
         var body = RenderFileBody(file, upRendered, downRendered, requiresWithoutForeignKeys);
-        return new SqlTargetOutput(file, "sqlite", body, requiresWithoutForeignKeys, []);
+        return new SqlTargetOutput(file, "sqlite", body, []);
     }
 
     private static List<string> TranslateSection(

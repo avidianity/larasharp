@@ -10,7 +10,18 @@ internal static class SqlTranslationWorkspace
         var entries = new List<SourceSqlEntry>();
         DiscoverFolder(rootPath, Path.Combine("database", "migrations", sourceDriver), SqlFileKind.Migration, entries);
         DiscoverFolder(rootPath, Path.Combine("database", "queries", sourceDriver), SqlFileKind.Query, entries);
+        if (entries.Count == 0)
+        {
+            throw new InvalidOperationException(
+                $"No SQL source files found under 'database/migrations/{sourceDriver}' or 'database/queries/{sourceDriver}'.");
+        }
         return entries;
+    }
+
+    internal static void EnsureNoTargetCaseCollisions(string rootPath, string target, IReadOnlyList<ParsedSqlFile> sources)
+    {
+        EnsureFolderCaseCollisions(rootPath, target, SqlFileKind.Migration, sources);
+        EnsureFolderCaseCollisions(rootPath, target, SqlFileKind.Query, sources);
     }
 
     internal static SqlFileAction? TryDetectHandwritten(
@@ -45,27 +56,24 @@ internal static class SqlTranslationWorkspace
         IReadOnlyList<string> targets,
         IReadOnlyList<ParsedSqlFile> sources,
         IReadOnlyDictionary<string, IReadOnlyList<SqlTargetOutput>> outputsByTarget,
-        IReadOnlyList<SqlFileAction> handwrittenActions)
+        IReadOnlyList<SqlFileAction> presetActions,
+        IReadOnlyDictionary<string, HashSet<string>> skippedByTarget)
     {
-        var actions = new List<SqlFileAction>(handwrittenActions);
+        var actions = new List<SqlFileAction>(presetActions);
         var writes = new List<PlannedWrite>();
         var deletes = new List<string>();
 
-        var expectedByKind = new Dictionary<SqlFileKind, HashSet<string>>
-        {
-            [SqlFileKind.Migration] = new(StringComparer.OrdinalIgnoreCase),
-            [SqlFileKind.Query] = new(StringComparer.OrdinalIgnoreCase),
-        };
-        foreach (var source in sources)
-            expectedByKind[source.Kind].Add(source.FileName);
-
         foreach (var target in targets)
         {
+            var skipped = skippedByTarget[target];
+            var expectedMigrations = BuildExpectedSet(sources, SqlFileKind.Migration, skipped);
+            var expectedQueries = BuildExpectedSet(sources, SqlFileKind.Query, skipped);
+
             foreach (var output in outputsByTarget[target])
                 PlanOutput(rootPath, target, output, actions, writes);
 
-            PlanOrphans(rootPath, target, SqlFileKind.Migration, expectedByKind[SqlFileKind.Migration], actions, deletes);
-            PlanOrphans(rootPath, target, SqlFileKind.Query, expectedByKind[SqlFileKind.Query], actions, deletes);
+            PlanOrphans(rootPath, target, SqlFileKind.Migration, expectedMigrations, actions, deletes);
+            PlanOrphans(rootPath, target, SqlFileKind.Query, expectedQueries, actions, deletes);
         }
 
         return (actions, writes, deletes);
@@ -73,13 +81,26 @@ internal static class SqlTranslationWorkspace
 
     internal static void Apply(IReadOnlyList<PlannedWrite> writes, IReadOnlyList<string> deletes)
     {
-        foreach (var write in writes)
-            AtomicFileWriter.Write(write.FullPath, write.Content);
+        AtomicFileWriter.WriteAll(writes);
         foreach (var deletePath in deletes)
         {
             if (File.Exists(deletePath))
                 File.Delete(deletePath);
         }
+    }
+
+    private static HashSet<string> BuildExpectedSet(
+        IReadOnlyList<ParsedSqlFile> sources,
+        SqlFileKind kind,
+        HashSet<string> skipped)
+    {
+        var expected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var source in sources)
+        {
+            if (source.Kind == kind && !skipped.Contains(source.RelativePath))
+                expected.Add(source.FileName);
+        }
+        return expected;
     }
 
     private static void DiscoverFolder(
@@ -105,6 +126,47 @@ internal static class SqlTranslationWorkspace
             var relativePath = $"{relativeFolder.Replace('\\', '/')}/{fileName}";
             var raw = File.ReadAllText(fullPath);
             entries.Add(new SourceSqlEntry(relativePath, fileName, kind, raw));
+        }
+    }
+
+    private static string[] ListTargetSqlFiles(string fullFolder) =>
+        Directory.Exists(fullFolder)
+            ? Directory.EnumerateFiles(fullFolder, "*", SearchOption.TopDirectoryOnly)
+                .Where(static path => path.EndsWith(".sql", StringComparison.OrdinalIgnoreCase))
+                .OrderBy(static path => Path.GetFileName(path), StringComparer.Ordinal)
+                .ToArray()
+            : [];
+
+    private static void EnsureFolderCaseCollisions(
+        string rootPath,
+        string target,
+        SqlFileKind kind,
+        IReadOnlyList<ParsedSqlFile> sources)
+    {
+        var folderSegment = kind == SqlFileKind.Migration ? "migrations" : "queries";
+        var fullFolder = Path.Combine(rootPath, "database", folderSegment, target);
+        var existingPaths = ListTargetSqlFiles(fullFolder);
+        if (existingPaths.Length == 0)
+            return;
+
+        EnsureNoCaseCollisions(existingPaths, $"database/{folderSegment}/{target}");
+
+        var byIgnoreCase = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var path in existingPaths)
+        {
+            var name = Path.GetFileName(path);
+            byIgnoreCase[name] = name;
+        }
+
+        foreach (var source in sources)
+        {
+            if (source.Kind == kind
+                && byIgnoreCase.TryGetValue(source.FileName, out var existing)
+                && !string.Equals(existing, source.FileName, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException(
+                    $"Target file 'database/{folderSegment}/{target}/{existing}' differs from source '{source.RelativePath}' only by case.");
+            }
         }
     }
 
@@ -141,24 +203,7 @@ internal static class SqlTranslationWorkspace
             return;
         }
 
-        var existing = File.ReadAllText(fullTarget);
-        var header = GeneratedFileHeader.TryParse(existing);
-        if (header is null)
-        {
-            actions.Add(new SqlFileAction(target, relativeTarget, SqlFileActionKind.Handwritten, output.Source.RelativePath));
-            return;
-        }
-
-        if (!header.BodyIntact)
-        {
-            var kind = string.Equals(header.SourceHash, output.Source.SourceHash, StringComparison.Ordinal)
-                ? SqlFileActionKind.Handwritten
-                : SqlFileActionKind.HandwrittenSourceChanged;
-            actions.Add(new SqlFileAction(target, relativeTarget, kind, output.Source.RelativePath));
-            return;
-        }
-
-        var existingNormalized = GeneratedFileHeader.NormalizeText(existing);
+        var existingNormalized = GeneratedFileHeader.NormalizeText(File.ReadAllText(fullTarget));
         if (string.Equals(existingNormalized, rendered, StringComparison.Ordinal))
         {
             actions.Add(new SqlFileAction(target, relativeTarget, SqlFileActionKind.Unchanged, output.Source.RelativePath));
@@ -179,14 +224,7 @@ internal static class SqlTranslationWorkspace
     {
         var folderSegment = kind == SqlFileKind.Migration ? "migrations" : "queries";
         var fullFolder = Path.Combine(rootPath, "database", folderSegment, target);
-        if (!Directory.Exists(fullFolder))
-            return;
-
-        var existingFiles = Directory.EnumerateFiles(fullFolder, "*", SearchOption.TopDirectoryOnly)
-            .Where(static path => path.EndsWith(".sql", StringComparison.OrdinalIgnoreCase))
-            .OrderBy(static path => Path.GetFileName(path), StringComparer.Ordinal);
-
-        foreach (var fullPath in existingFiles)
+        foreach (var fullPath in ListTargetSqlFiles(fullFolder))
         {
             var fileName = Path.GetFileName(fullPath);
             if (expectedFiles.Contains(fileName))

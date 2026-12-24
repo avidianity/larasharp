@@ -23,8 +23,8 @@ internal sealed class FakeMysqlTranslationTarget(bool failOnDrop = false) : ISql
             TranslateStatement(file, stmt, lines, diagnostics);
 
         return diagnostics.Count > 0
-            ? new SqlTargetOutput(file, Name, null, false, diagnostics)
-            : new SqlTargetOutput(file, Name, string.Join('\n', lines) + "\n", false, []);
+            ? new SqlTargetOutput(file, Name, null, diagnostics)
+            : new SqlTargetOutput(file, Name, string.Join('\n', lines) + "\n", []);
     }
 
     private void TranslateStatement(
