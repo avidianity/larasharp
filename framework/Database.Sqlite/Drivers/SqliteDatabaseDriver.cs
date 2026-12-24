@@ -177,8 +177,6 @@ public sealed partial class SqliteDatabaseDriver : IDatabaseDriver, ISingleServe
             return guid.ToString("D");
         if (value is Ulid ulid)
             return ulid.ToString();
-        if (value is decimal dec)
-            return (double)dec;
         return NormalizeExtendedValue(value);
     }
 

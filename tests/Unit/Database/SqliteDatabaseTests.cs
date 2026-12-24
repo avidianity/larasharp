@@ -454,6 +454,17 @@ public sealed partial class SqliteDatabaseTests
         Assert.Equal("2026-05-10T06:30:45.0000000Z", await db.ScalarAsync<string>(SqlQuery.Raw("SELECT stamp_utc FROM events WHERE id = 5"), Token));
         Assert.Equal("2026-05-10T06:30:45.0000000Z", await db.ScalarAsync<string>(SqlQuery.Raw("SELECT stamp_local FROM events WHERE id = 5"), Token));
         Assert.Equal("2026-05-10T14:30:45.0000000", await db.ScalarAsync<string>(SqlQuery.Raw("SELECT stamp_unspec FROM events WHERE id = 5"), Token));
+
+        // Exact decimal round-trip through TEXT and negative / >= 24h TimeSpan rejection on translated time CHECK.
+        await db.ExecuteAsync(SqlQuery.Raw("CREATE TABLE exact_vals (id INT PRIMARY KEY NOT NULL, amt TEXT NOT NULL, t TEXT CHECK (t IS NULL OR (typeof(t) = 'text' AND time(t) IS NOT NULL)));"), Token);
+        const decimal highPrecision = 12345678901234567.89m;
+        await db.ExecuteAsync($"INSERT INTO exact_vals (id, amt, t) VALUES ({1}, {highPrecision}, {new TimeSpan(9, 30, 0)})", Token);
+        Assert.Equal("12345678901234567.89", await db.ScalarAsync<string>(SqlQuery.Raw("SELECT amt FROM exact_vals WHERE id = 1"), Token));
+        Assert.Equal(highPrecision, await db.ScalarAsync<decimal>(SqlQuery.Raw("SELECT amt FROM exact_vals WHERE id = 1"), Token));
+        await Assert.ThrowsAsync<Microsoft.Data.Sqlite.SqliteException>(() =>
+            db.ExecuteAsync($"INSERT INTO exact_vals (id, amt, t) VALUES ({2}, {1m}, {TimeSpan.FromHours(-1)})", Token));
+        await Assert.ThrowsAsync<Microsoft.Data.Sqlite.SqliteException>(() =>
+            db.ExecuteAsync($"INSERT INTO exact_vals (id, amt, t) VALUES ({3}, {1m}, {TimeSpan.FromHours(24)})", Token));
     }
 
     [Fact]
