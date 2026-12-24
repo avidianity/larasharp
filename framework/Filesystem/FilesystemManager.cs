@@ -1,12 +1,18 @@
 using Larasharp.Framework.Filesystem.Contracts;
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Foundation;
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Support;
 using System.Security.Cryptography;
 using System.Text;
 
 namespace Larasharp.Framework.Filesystem;
 
-public sealed class FilesystemManager(IServiceProvider services, ApplicationOptions options, Clock clock)
+public sealed class FilesystemManager(
+    IServiceProvider services,
+    ApplicationOptions options,
+    Clock clock,
+    IIsolationScope? isolationScope = null)
 {
     public StorageDisk Disk(string? name = null)
     {
@@ -19,6 +25,9 @@ public sealed class FilesystemManager(IServiceProvider services, ApplicationOpti
             key = HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(name));
             origin = new Uri(origin, "~" + Uri.EscapeDataString(name) + "/");
         }
-        return new StorageDisk(driver, origin, key, clock.Now);
+        var current = isolationScope?.Current;
+        if (current is not null)
+            key = IsolationKey.DeriveKey(key, current);
+        return new StorageDisk(driver, origin, key, clock.Now, IsolationKey.PathPrefix(current));
     }
 }

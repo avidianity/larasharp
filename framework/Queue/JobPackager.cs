@@ -31,7 +31,9 @@ internal static class JobPackager
             Timeout = timeout,
             FailOnTimeout = settings.FailOnTimeout,
             RetryUntil = deferRetryUntil ? null : job.RetryUntil(now, runtime.Registry),
-            Unique = job.UniqueId is { } unique ? new JobLock($"unique:{name}:{unique}", id.ToString(), settings.UniqueFor) : null,
+            Unique = job.UniqueId is { } unique
+                ? new JobLock(runtime.Isolate($"unique:{name}:{unique}"), id.ToString(), settings.UniqueFor)
+                : null,
             UniqueUntilProcessing = job.UniqueUntilProcessing,
             CreatedAt = now,
             TraceParent = current?.Id,

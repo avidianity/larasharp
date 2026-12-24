@@ -28,7 +28,8 @@ public sealed class RateLimited : IJobMiddleware
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(proceed);
-        var count = await context.Runtime.Atomics.IncrementAsync($"rate:{key}", window, context.CancellationToken).ConfigureAwait(false);
+        var rateKey = context.Runtime.Isolate($"rate:{key}");
+        var count = await context.Runtime.Atomics.IncrementAsync(rateKey, window, context.CancellationToken).ConfigureAwait(false);
         if (count.Value > maxAttempts)
         {
             context.Release(Max(count.ResetAt - context.Runtime.Time.GetUtcNow()));

@@ -1,3 +1,5 @@
+using Larasharp.Framework.Foundation;
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Http.Contracts;
 using Microsoft.Extensions.Options;
 
@@ -8,7 +10,10 @@ namespace Larasharp.Framework.Http.Idempotency;
 /// Concurrent requests with the same key wait for the first one and replay its response.
 /// </summary>
 internal sealed class IdempotencyStore(
-    TimeProvider time, IOptions<HttpOptions> options, IIdempotencyClaimStore? store = null)
+    TimeProvider time,
+    IOptions<HttpOptions> options,
+    IIdempotencyClaimStore? store = null,
+    IIsolationScope? isolationScope = null)
 {
     private readonly IIdempotencyClaimStore backend = store ?? new MemoryIdempotencyClaimStore(
         time,
@@ -25,11 +30,12 @@ internal sealed class IdempotencyStore(
         cancellationToken.ThrowIfCancellationRequested();
         var wait = options.Value.IdempotencyWait;
         ArgumentOutOfRangeException.ThrowIfLessThan(wait, TimeSpan.FromMilliseconds(1));
+        var scopedKey = IsolationKey.Scope(key, isolationScope?.Current);
         using var timeout = new CancellationTokenSource(wait, time);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
         try
         {
-            return await backend.ClaimAsync(key, fingerprint, deadline.Token).ConfigureAwait(false);
+            return await backend.ClaimAsync(scopedKey, fingerprint, deadline.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && timeout.IsCancellationRequested)
         {

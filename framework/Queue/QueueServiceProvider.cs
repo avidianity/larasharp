@@ -70,6 +70,7 @@ public sealed partial class QueueServiceProvider : IServiceProviderModule
             Observers = provider.GetServices<IQueueObserver>().ToArray(),
             Logger = provider.GetRequiredService<ILogger<QueueManager>>(),
             Context = provider.GetService<IContextRepository>(),
+            IsolationScope = provider.GetService<IIsolationScope>(),
             RunInScope = action => RunJobAsync(provider, action),
             Router = provider.GetRequiredService<QueueRouter>(),
         };

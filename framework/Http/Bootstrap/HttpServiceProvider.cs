@@ -72,7 +72,8 @@ public sealed class HttpServiceProvider(Action<HttpOptions>? configure) : IServi
         services.TryAddSingleton<ISignedUrlGenerator>(provider => new SignedUrlGenerator(
             provider.GetRequiredService<IOptions<SignedUrlOptions>>(),
             provider.GetService<TimeProvider>(),
-            provider.GetService<ApplicationOptions>()));
+            provider.GetService<ApplicationOptions>(),
+            provider.GetService<IIsolationScope>()));
         services.AddOptions<CookieEncryptionOptions>();
         services.TryAddScoped<CookieScopeCapture>();
         services.TryAddScoped<ICookieJar>(provider => new CookieJar(

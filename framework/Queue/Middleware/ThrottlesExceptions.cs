@@ -48,7 +48,7 @@ public sealed class ThrottlesExceptions : IJobMiddleware
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(proceed);
         var atomics = context.Runtime.Atomics;
-        var counter = $"throttle:{key}";
+        var counter = context.Runtime.Isolate($"throttle:{key}");
         if (await TryThrottleAsync(atomics, counter, context).ConfigureAwait(false))
             return;
         try

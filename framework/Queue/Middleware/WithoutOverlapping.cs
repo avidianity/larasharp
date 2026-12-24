@@ -54,7 +54,7 @@ public sealed class WithoutOverlapping : IJobMiddleware
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(proceed);
         var atomics = context.Runtime.Atomics;
-        var lockKey = $"overlap:{key}";
+        var lockKey = context.Runtime.Isolate($"overlap:{key}");
         var owner = $"{context.Payload.Id}:{context.Attempts}";
         if (!await atomics.LockAsync(lockKey, owner, ExpireAfter, context.CancellationToken).ConfigureAwait(false))
         {

@@ -1,4 +1,5 @@
 using Larasharp.Framework.Context.Contracts;
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Queue.Failures;
 using Larasharp.Framework.Support;
@@ -46,6 +47,9 @@ public sealed record QueueSetup
 
     /// <summary>Gets the execution context repository propagated across dispatched jobs.</summary>
     public IContextRepository? Context { get; init; }
+
+    /// <summary>Gets the active isolation scope used to partition application-level queue locks.</summary>
+    public IIsolationScope? IsolationScope { get; init; }
 
     internal QueueRouter Router { get; init; } = new();
 }

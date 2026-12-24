@@ -1,5 +1,7 @@
 using Larasharp.Framework.Context;
 using Larasharp.Framework.Context.Contracts;
+using Larasharp.Framework.Foundation;
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Queue.Contracts;
 
 namespace Larasharp.Framework.Queue.Workers;
@@ -23,6 +25,10 @@ internal sealed class JobRuntime(QueueSetup setup)
     public IReadOnlyList<IQueueObserver> Observers => setup.Observers;
 
     public IContextRepository? Context => setup.Context ?? setup.Services?.GetService<IContextRepository>();
+
+    /// <summary>Separates a key that comes from application code by the current isolation scope.</summary>
+    public string Isolate(string key) =>
+        IsolationKey.Scope(key, (setup.IsolationScope ?? setup.Services?.GetService<IIsolationScope>())?.Current);
 
     internal QueueManager? Queue { get; set; }
 

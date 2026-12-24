@@ -19,6 +19,7 @@ public sealed class FoundationServiceProvider : IServiceProviderModule
             return configuration;
         });
         services.TryAddSingleton<IApplicationExceptionHandler, ExceptionHandler>();
+        services.TryAddSingleton<IIsolationScope>(NullIsolationScope.Instance);
         services.AddHttpContextAccessor();
     }
 }

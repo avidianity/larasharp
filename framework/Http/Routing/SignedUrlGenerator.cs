@@ -1,4 +1,6 @@
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Foundation;
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Http.Contracts;
 using Larasharp.Framework.Support;
 using Microsoft.Extensions.Options;
@@ -17,22 +19,26 @@ public sealed class SignedUrlGenerator : ISignedUrlGenerator
     private readonly IOptions<SignedUrlOptions> options;
     private readonly TimeProvider timeProvider;
     private readonly ApplicationOptions? applicationOptions;
+    private readonly IIsolationScope? isolationScope;
 
     public SignedUrlGenerator(
         IOptions<SignedUrlOptions> options,
         TimeProvider? timeProvider = null,
-        ApplicationOptions? applicationOptions = null)
+        ApplicationOptions? applicationOptions = null,
+        IIsolationScope? isolationScope = null)
     {
         this.options = options ?? throw new ArgumentNullException(nameof(options));
         this.timeProvider = timeProvider ?? TimeProvider.System;
         this.applicationOptions = applicationOptions;
+        this.isolationScope = isolationScope;
     }
 
     public SignedUrlGenerator(
         SignedUrlOptions options,
         TimeProvider? timeProvider = null,
-        ApplicationOptions? applicationOptions = null)
-        : this(Options.Create(options ?? throw new ArgumentNullException(nameof(options))), timeProvider, applicationOptions)
+        ApplicationOptions? applicationOptions = null,
+        IIsolationScope? isolationScope = null)
+        : this(Options.Create(options ?? throw new ArgumentNullException(nameof(options))), timeProvider, applicationOptions, isolationScope)
     {
     }
 
@@ -196,7 +202,7 @@ public sealed class SignedUrlGenerator : ISignedUrlGenerator
     private string ComputeSignatureHex(string canonicalUrl)
     {
         var (primarySecret, _) = ResolveSecretSources();
-        var key = SignedUrlCodec.ParseKeyBytes(primarySecret);
+        var key = DeriveForScope(SignedUrlCodec.ParseKeyBytes(primarySecret));
         try
         {
             var payload = Encoding.UTF8.GetBytes(canonicalUrl);
@@ -216,15 +222,29 @@ public sealed class SignedUrlGenerator : ISignedUrlGenerator
         var keys = new byte[1 + previousSecrets.Count][];
         try
         {
-            keys[0] = SignedUrlCodec.ParseKeyBytes(primarySecret);
+            keys[0] = DeriveForScope(SignedUrlCodec.ParseKeyBytes(primarySecret));
             for (var i = 0; i < previousSecrets.Count; i++)
-                keys[i + 1] = SignedUrlCodec.ParseKeyBytes(previousSecrets[i]);
+                keys[i + 1] = DeriveForScope(SignedUrlCodec.ParseKeyBytes(previousSecrets[i]));
             return keys;
         }
         catch
         {
             ZeroKeys(keys);
             throw;
+        }
+    }
+
+    private byte[] DeriveForScope(byte[] rawKey)
+    {
+        if (isolationScope?.Current is not { } current)
+            return rawKey;
+        try
+        {
+            return IsolationKey.DeriveKey(rawKey, current);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(rawKey);
         }
     }
 

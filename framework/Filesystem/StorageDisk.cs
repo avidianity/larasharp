@@ -8,12 +8,24 @@ namespace Larasharp.Framework.Filesystem;
 
 public sealed class StorageDisk
 {
+    private const int MaxPathLength = 1024;
     private readonly IFilesystemDriver backend;
     private readonly Uri origin;
     private readonly byte[] signingKey;
     private readonly Func<DateTimeOffset> clock;
+    private readonly string? pathPrefix;
 
     public StorageDisk(IFilesystemDriver backend, Uri origin, ReadOnlySpan<byte> signingKey, Func<DateTimeOffset> clock)
+        : this(backend, origin, signingKey, clock, pathPrefix: null)
+    {
+    }
+
+    public StorageDisk(
+        IFilesystemDriver backend,
+        Uri origin,
+        ReadOnlySpan<byte> signingKey,
+        Func<DateTimeOffset> clock,
+        string? pathPrefix)
     {
         ArgumentNullException.ThrowIfNull(backend);
         ArgumentNullException.ThrowIfNull(origin);
@@ -34,6 +46,7 @@ public sealed class StorageDisk
         this.origin = origin;
         this.signingKey = signingKey.ToArray();
         this.clock = clock;
+        this.pathPrefix = pathPrefix;
     }
 
     public static string GeneratePath(string directory) => Validate(Validate(directory) + "/" + Guid.NewGuid().ToString("N"));
@@ -41,11 +54,11 @@ public sealed class StorageDisk
     public Task PutAsync(string path, Stream content, Visibility visibility = Visibility.Private,
         CancellationToken cancellationToken = default)
     {
-        Validate(path);
+        var resolved = ResolvePath(path);
         return FilesystemTelemetry.RunAsync("put", backend.GetType().Name, async () =>
         {
             await DriverLifecycle.InitializeAsync(backend, cancellationToken).ConfigureAwait(false);
-            await backend.PutAsync(path, content, visibility, cancellationToken).ConfigureAwait(false);
+            await backend.PutAsync(resolved, content, visibility, cancellationToken).ConfigureAwait(false);
             return true;
         });
     }
@@ -98,21 +111,21 @@ public sealed class StorageDisk
 
     public Task<bool> ExistsAsync(string path, CancellationToken cancellationToken = default)
     {
-        Validate(path);
+        var resolved = ResolvePath(path);
         return FilesystemTelemetry.RunAsync("exists", backend.GetType().Name, async () =>
         {
             await DriverLifecycle.InitializeAsync(backend, cancellationToken).ConfigureAwait(false);
-            return await backend.ExistsAsync(path, cancellationToken).ConfigureAwait(false);
+            return await backend.ExistsAsync(resolved, cancellationToken).ConfigureAwait(false);
         });
     }
 
     public Task<bool> DeleteAsync(string path, CancellationToken cancellationToken = default)
     {
-        Validate(path);
+        var resolved = ResolvePath(path);
         return FilesystemTelemetry.RunAsync("delete", backend.GetType().Name, async () =>
         {
             await DriverLifecycle.InitializeAsync(backend, cancellationToken).ConfigureAwait(false);
-            return await backend.DeleteAsync(path, cancellationToken).ConfigureAwait(false);
+            return await backend.DeleteAsync(resolved, cancellationToken).ConfigureAwait(false);
         });
     }
 
@@ -130,7 +143,7 @@ public sealed class StorageDisk
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(ttl, TimeSpan.FromMilliseconds(1));
         var cleanPath = Validate(path);
-        return backend.TemporaryUrl(cleanPath, clock() + ttl) ?? TemporaryUrl(cleanPath, ttl);
+        return backend.TemporaryUrl(ResolvePath(cleanPath), clock() + ttl) ?? TemporaryUrl(cleanPath, ttl);
     }
 
     public Task<Stream?> OpenUrlAsync(Uri url, CancellationToken cancellationToken = default)
@@ -143,24 +156,40 @@ public sealed class StorageDisk
         }
 
         var path = url.AbsolutePath[origin.AbsolutePath.Length..];
-        return !IsValidPath(path)
+        return !IsValidPath(path) || Resolve(path).Length > MaxPathLength
             ? Task.FromResult<Stream?>(null)
             : ReadAsync(path, url.Query.Length == 0, cancellationToken);
     }
 
-    private Task<Stream?> ReadAsync(string path, bool publicOnly, CancellationToken token) =>
-        FilesystemTelemetry.RunAsync("get", backend.GetType().Name, async () =>
+    private Task<Stream?> ReadAsync(string path, bool publicOnly, CancellationToken token)
+    {
+        var resolved = ResolvePath(path);
+        return FilesystemTelemetry.RunAsync("get", backend.GetType().Name, async () =>
         {
             await DriverLifecycle.InitializeAsync(backend, token).ConfigureAwait(false);
-            return await backend.GetAsync(path, publicOnly, token).ConfigureAwait(false);
+            return await backend.GetAsync(resolved, publicOnly, token).ConfigureAwait(false);
         });
+    }
 
-    private Task<(Stream Content, Visibility Visibility)?> ReadWithVisibilityAsync(string path, CancellationToken token) =>
-        FilesystemTelemetry.RunAsync("get", backend.GetType().Name, async () =>
+    private Task<(Stream Content, Visibility Visibility)?> ReadWithVisibilityAsync(string path, CancellationToken token)
+    {
+        var resolved = ResolvePath(path);
+        return FilesystemTelemetry.RunAsync("get", backend.GetType().Name, async () =>
         {
             await DriverLifecycle.InitializeAsync(backend, token).ConfigureAwait(false);
-            return await backend.GetWithVisibilityAsync(path, token).ConfigureAwait(false);
+            return await backend.GetWithVisibilityAsync(resolved, token).ConfigureAwait(false);
         });
+    }
+
+    private string ResolvePath(string path)
+    {
+        var resolved = Resolve(Validate(path));
+        return resolved.Length <= MaxPathLength
+            ? resolved
+            : throw new ArgumentException("Invalid storage path.", nameof(path));
+    }
+
+    private string Resolve(string path) => pathPrefix is null ? path : $"{pathPrefix}/{path}";
 
     private bool ValidSignature(Uri url)
     {
@@ -179,7 +208,7 @@ public sealed class StorageDisk
     private byte[] Sign(string resource) => HMACSHA256.HashData(signingKey, Encoding.UTF8.GetBytes(resource));
 
     private static bool IsValidPath(string path) =>
-        !string.IsNullOrWhiteSpace(path) && path.Length <= 1024 && !path.Split('/').Any(InvalidSegment);
+        !string.IsNullOrWhiteSpace(path) && path.Length <= MaxPathLength && !path.Split('/').Any(InvalidSegment);
 
     private static string Validate(string path)
     {

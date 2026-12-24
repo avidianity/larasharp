@@ -1,4 +1,6 @@
 using Larasharp.Framework.Console.Contracts;
+using Larasharp.Framework.Foundation;
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Queue.Contracts;
 using System.Globalization;
 
@@ -31,7 +33,8 @@ internal static class CommandIsolation
         var atomics = fallbackAtomics ?? context.Services?.GetService(typeof(IAtomicStore)) as IAtomicStore
             ?? throw new InvalidOperationException("An IAtomicStore service is required to run an --isolated command.");
         var keySuffix = string.IsNullOrWhiteSpace(isolatable.IsolationLockKey) ? definition.Name : isolatable.IsolationLockKey;
-        var key = $"console:isolated:{keySuffix}";
+        var isolationScope = context.Services?.GetService(typeof(IIsolationScope)) as IIsolationScope;
+        var key = IsolationKey.Scope($"console:isolated:{keySuffix}", isolationScope?.Current);
         var owner = Guid.NewGuid().ToString("N");
         if (!await atomics.LockAsync(key, owner, isolatable.IsolationLockExpiresAfter, cancellationToken).ConfigureAwait(false))
             return blockedExitCode;

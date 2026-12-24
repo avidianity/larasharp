@@ -123,7 +123,7 @@ public sealed class Scheduler(Schedule schedule, QueueManager queue, IApplicatio
             .Distinct(StringComparer.Ordinal)
             .ToArray();
         foreach (var name in names)
-            await queue.Runtime.Atomics.ForgetAsync($"schedule-overlap:{name}", cancellationToken).ConfigureAwait(false);
+            await queue.Runtime.Atomics.ForgetAsync(queue.Runtime.Isolate($"schedule-overlap:{name}"), cancellationToken).ConfigureAwait(false);
         return names;
     }
 
@@ -304,7 +304,7 @@ public sealed class Scheduler(Schedule schedule, QueueManager queue, IApplicatio
 
     private async Task<JobLock?> ClaimOverlapAsync(ScheduledJob job, string owner, TimeSpan expiry, CancellationToken cancellationToken)
     {
-        var overlap = new JobLock($"schedule-overlap:{job.Name}", owner, expiry);
+        var overlap = new JobLock(queue.Runtime.Isolate($"schedule-overlap:{job.Name}"), owner, expiry);
         return await queue.Runtime.Atomics.LockAsync(overlap.Key, overlap.Owner, expiry, cancellationToken).ConfigureAwait(false)
             ? overlap
             : null;
@@ -317,7 +317,7 @@ public sealed class Scheduler(Schedule schedule, QueueManager queue, IApplicatio
         var isSubMinute = job.RepeatSeconds is not null;
         var stamp = tick.ToString(isSubMinute ? "yyyyMMddHHmmss" : "yyyyMMddHHmm", CultureInfo.InvariantCulture);
         var ttl = isSubMinute ? TimeSpan.FromMinutes(2) : TimeSpan.FromHours(1);
-        var claimed = new JobLock($"schedule:{job.Name}:{stamp}", owner, ttl);
+        var claimed = new JobLock(queue.Runtime.Isolate($"schedule:{job.Name}:{stamp}"), owner, ttl);
         return await queue.Runtime.Atomics.LockAsync(claimed.Key, claimed.Owner, claimed.Ttl, cancellationToken).ConfigureAwait(false)
             ? claimed
             : null;
