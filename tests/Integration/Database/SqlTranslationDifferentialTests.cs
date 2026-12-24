@@ -220,35 +220,43 @@ public sealed class SqlTranslationDifferentialTests
         {
             cmd.CommandText = sql;
             if (parameters is not null)
-            {
-                for (var i = 0; i < parameters.Length; i++)
-                {
-                    var (name, value) = parameters[i];
-                    var p = cmd.CreateParameter();
-                    driver.BindParameter(p, i, value);
-                    p.ParameterName = name.Length > 0 && name[0] == '@' ? name : "@" + name;
-                    cmd.Parameters.Add(p);
-                }
-            }
+                BindParameters(cmd, driver, parameters);
 
             var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
             await using (reader.ConfigureAwait(false))
             {
-                var rows = new List<string>();
-                while (await reader.ReadAsync(ct).ConfigureAwait(false))
-                {
-                    var cols = new string[reader.FieldCount];
-                    for (var i = 0; i < reader.FieldCount; i++)
-                        cols[i] = FormatCell(reader.GetValue(i));
-                    rows.Add(string.Join('|', cols));
-                }
-                return [.. rows];
+                return await ReadFormattedRowsAsync(reader, ct).ConfigureAwait(false);
             }
         }
     }
 #pragma warning restore CA2100
 
-    private static string FormatCell(object value) =>
+    internal static void BindParameters(DbCommand cmd, IDatabaseDriver driver, (string Name, object? Value)[] parameters)
+    {
+        for (var i = 0; i < parameters.Length; i++)
+        {
+            var (name, value) = parameters[i];
+            var p = cmd.CreateParameter();
+            driver.BindParameter(p, i, value);
+            p.ParameterName = name.Length > 0 && name[0] == '@' ? name : "@" + name;
+            cmd.Parameters.Add(p);
+        }
+    }
+
+    internal static async Task<string[]> ReadFormattedRowsAsync(DbDataReader reader, CancellationToken ct)
+    {
+        var rows = new List<string>();
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            var cols = new string[reader.FieldCount];
+            for (var i = 0; i < reader.FieldCount; i++)
+                cols[i] = FormatCell(reader.GetValue(i));
+            rows.Add(string.Join('|', cols));
+        }
+        return [.. rows];
+    }
+
+    internal static string FormatCell(object value) =>
         value switch
         {
             DBNull => "<NULL>",
@@ -264,8 +272,12 @@ public sealed class SqlTranslationDifferentialTests
         value switch
         {
             DateOnly d => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            TimeOnly t => t.ToString("HH:mm:ss.fffffff", CultureInfo.InvariantCulture),
+            TimeSpan ts => ts.ToString(@"hh\:mm\:ss\.fffffff", CultureInfo.InvariantCulture),
             DateTimeOffset dto => dto.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffffffZ", CultureInfo.InvariantCulture),
-            DateTime dt => dt.ToString("yyyy-MM-ddTHH:mm:ss.fffffff", CultureInfo.InvariantCulture),
+            DateTime dt => dt.Kind == DateTimeKind.Utc
+                ? dt.ToString("yyyy-MM-ddTHH:mm:ss.fffffffZ", CultureInfo.InvariantCulture)
+                : dt.ToString("yyyy-MM-ddTHH:mm:ss.fffffff", CultureInfo.InvariantCulture),
             IFormattable f => f.ToString(null, CultureInfo.InvariantCulture),
             _ => value.ToString() ?? string.Empty,
         };
@@ -341,7 +353,7 @@ public sealed class SqlTranslationDifferentialTests
                 ["create table t (id int primary key, ts timestamptz not null);"],
                 "select ts - now() from t;"),
 
-            new("F2_SubMillisecondIntervalRefused", Outcome.Refused,
+            new("F2_SubMillisecondIntervalPreserved", Outcome.Same,
                 [],
                 "select '2026-01-01T00:00:00.123456Z'::timestamptz + interval '1 second';"),
 
@@ -387,7 +399,8 @@ public sealed class SqlTranslationDifferentialTests
                 "select id, n::boolean, b::text, s::varchar(3) from t order by id asc;"),
 
             new("F6_DecimalToIntCastRefused", Outcome.Refused, [], "select 2.5::int;"),
-            new("F6_TextToByteaCastRefused", Outcome.Refused, [], @"select '\xDEAD'::bytea;"),
+            new("F6_HexByteaLiteralMatches", Outcome.Same, [], @"select '\xDEAD'::bytea;"),
+            new("F6_EscapeByteaCastRefused", Outcome.Refused, [], "select 'abc'::bytea;"),
             new("F6_InvalidTextToIntCastRefused", Outcome.Refused, [], "select 'abc'::int;"),
             new("F6_InvalidTextToBoolCastRefused", Outcome.Refused, [], "select 'maybe'::boolean;"),
 
@@ -503,8 +516,9 @@ public sealed class SqlTranslationDifferentialTests
                 "select id, name from a order by id asc;"),
 
             // "Not silent" list
-            new("NS_RenameColumnThenRebuildRefused", Outcome.Refused,
-                ["create table a (id int primary key, old_c text);", "alter table a rename column old_c to new_c;", "alter table a alter column new_c set not null;"]),
+            new("NS_RenameColumnThenRebuildSucceeds", Outcome.Same,
+                ["create table a (id int primary key, old_c text);", "alter table a rename column old_c to new_c;", "alter table a alter column new_c set not null;"],
+                "insert into a (id, new_c) values (1, 'ok'); select id, new_c from a;"),
             new("NS_RebuildWithGeneratedColumnRefused", Outcome.Refused,
                 ["create table a (id int primary key, x int, m int generated always as (x * 2) stored);", "alter table a alter column x set not null;"]),
             new("NS_RebuildUnderViewRefused", Outcome.Refused,
@@ -540,8 +554,134 @@ public sealed class SqlTranslationDifferentialTests
                 ["create table p (id int primary key);", "create table c (id int primary key, p_id int references p(id));", "drop table p, c;"]),
             new("NS_NotValidForeignKeyRefused", Outcome.Refused,
                 ["create table p (id int primary key);", "create table c (id int primary key, p_id int);", "alter table c add constraint fk_p foreign key (p_id) references p(id) not valid;"]),
-            new("NS_UnnamedExpressionInViewRefused", Outcome.Refused,
-                ["create table t (id int primary key);", "create view v as select count(*) from t;"]),
+            new("NS_UnnamedExpressionInViewUsesPostgresName", Outcome.Same,
+                ["create table t (id int primary key);", "insert into t values (1), (2);", "create view v as select count(*) from t;"],
+                "select count from v;"),
+
+            // Round 3 / Review 2 regression cases (causes 1-15 and section C)
+            new("R2_C1_BoundTimeOnlyAndTimeSpan", Outcome.Same,
+                ["create table t (id int primary key, h time not null);", "insert into t values (1, '09:30:00'), (2, '14:15:00');"],
+                "select id from t where h = @p or h = @q order by id asc;",
+                Parameters: [("p", new TimeOnly(9, 30)), ("q", new TimeSpan(14, 15, 0))]),
+
+            new("R2_C1_BoundDecimalAgainstIntCoalesce", Outcome.Same,
+                ["create table t (id int primary key, n int);", "insert into t values (1, 5), (2, null), (3, 10);"],
+                "select id from t where coalesce(n, 0) = @p order by id asc;",
+                Parameters: [("p", 5m)]),
+
+            new("R2_C1_BoundDateTimeAgainstDateAndTimestamptz", Outcome.Same,
+                ["create table t (id int primary key, d date not null, ts timestamptz not null);", "insert into t values (1, '2026-01-31', '2026-01-31T00:00:00Z');"],
+                "select id from t where d = @d and ts = @u;",
+                Parameters: [("d", new DateTime(2026, 1, 31, 0, 0, 0, DateTimeKind.Unspecified)), ("u", new DateTime(2026, 1, 31, 0, 0, 0, DateTimeKind.Unspecified))]),
+
+            new("R2_C2_StringLiteralCoercionInAllPositions", Outcome.Same,
+                ["create table t (id int primary key, n int, b boolean);", "insert into t values (1, 5, null), (2, 10, true);"],
+                "select id, coalesce(b, 'false'), case when id = 1 then b else 'false' end, greatest(n, '7'), lag(b, 1, 'false') over (order by id) from t where '5' in (n) or id = 2 order by id asc;"),
+
+            new("R2_C3_UnionAllAndInsertSelectCoercion", Outcome.Same,
+                ["create table a (id int primary key, ts timestamptz not null, b boolean not null);", "insert into a select 1, '2026-01-01', 'true';"],
+                "select b from a union all select 'false';"),
+
+            new("R2_C4_AssignmentsThroughConversionTable", Outcome.Same,
+                ["create table t (id int primary key, s text default true, b boolean not null, tp timestamp not null, ts timestamptz not null, d date not null);", "insert into t (id, b, tp, ts, d) values (1, true, '2026-01-31T00:00:00', '2026-01-31T00:00:00Z', '2026-01-01');"],
+                "update t set s = b, ts = tp, d = ts where id = 1; select id, s, ts = '2026-01-31', d from t;"),
+
+            new("R2_C5_AlterColumnTypeNonWideningRefused", Outcome.Refused,
+                ["create table t (id int primary key, b boolean);", "alter table t alter column b type text;"]),
+
+            new("R2_C6_VarcharCastTruncatesIntAndBool", Outcome.Same,
+                [],
+                "select 12345::varchar(3), true::varchar(3);"),
+
+            new("R2_C6_TimestampToTextCastRefused", Outcome.Refused,
+                [],
+                "select '2026-01-01'::timestamp::text;"),
+
+            new("R2_C6_NumericScaleRefusedEvenWithOption", Outcome.Refused,
+                [],
+                "select 1.239::numeric(10, 2);",
+                Options: new SqliteTranslationOptions { AllowApproximateNumeric = true }),
+
+            new("R2_C7_CeilFloorSignDivisionAndNumericDiv", Outcome.Same,
+                ["create table t (id int primary key, n int not null);", "insert into t values (1, 5);"],
+                "select ceil(n) / 2, floor(n) / 2, sign(n) / 2, 5::numeric / 2 from t;",
+                Options: new SqliteTranslationOptions { AllowApproximateNumeric = true }),
+
+            new("R2_C7_SumBigintDivisionRefusedByDefault", Outcome.Refused,
+                ["create table t (id int primary key, m bigint not null);"],
+                "select sum(m) / 2 from t;"),
+
+            new("R2_C7_BitShiftAndRealRefused", Outcome.Refused, [], "select 1 << 40;"),
+            new("R2_C7_RealTypeRefused", Outcome.Refused, [], "select 0.1::real = 0.1::double precision;"),
+
+            new("R2_C8_OrderByAliasBeforeColumnRefusedForText", Outcome.Refused,
+                ["create table t (id int primary key, s text not null);"],
+                "select s as id from t order by id;"),
+
+            new("R2_C8_OrderByOrdinalWithStarRefused", Outcome.Refused,
+                ["create table t (id int primary key, s text not null);"],
+                "select *, s from t order by 2;"),
+
+            new("R2_C9_IntervalArithmeticPreservesColumnMicroseconds", Outcome.Same,
+                ["create table t (id int primary key, ts timestamptz not null);", "insert into t values (1, '2026-01-31T12:00:00.123456Z');"],
+                "select ts + interval '1 second' from t;"),
+
+            new("R2_C10_JsonDuplicateKeyRefused", Outcome.Refused, [], """select '{"a":1,"a":2}'::json->>'a';"""),
+            new("R2_C10_JsonExponentRefused", Outcome.Refused, [], """select '{"a":1e2}'::jsonb->>'a';"""),
+
+            new("R2_C11_UpdateFromReturningStarRefused", Outcome.Refused,
+                ["create table p (id int primary key, v int);", "create table t (id int primary key, v int);"],
+                "update p set v = t.v from t where p.id = t.id returning *;"),
+
+            new("R2_C11_Time24AndNanRefused", Outcome.Refused, [], "select '24:00'::time;"),
+            new("R2_C11_NanFloat8Refused", Outcome.Refused, [], "select 'nan'::float8;"),
+
+            new("R2_C12_DropIndexedColumnAndTableConstraints", Outcome.Same,
+                [
+                    "create table a (id int primary key, n int, unique (n), check (n > 0));",
+                    "create index a_n on a (n);",
+                    "create index a_n_partial on a (id) where n > 0;",
+                    "create index a_n_expr on a ((n + 1));",
+                    "insert into a values (1, 10);",
+                    "alter table a drop column n;",
+                ],
+                "select id from a;"),
+
+            new("R2_C13_RenameParentColumnThenRebuildChild", Outcome.Same,
+                [
+                    "create table b (id int primary key);",
+                    "create table a (id int primary key, b_id int references b (id));",
+                    "insert into b values (1);",
+                    "alter table b rename column id to pk;",
+                    "alter table a alter column b_id set not null;",
+                    "insert into a values (1, 1);",
+                ],
+                "select id, b_id from a;"),
+
+            new("R2_C14_AddFkColumnWithNonNullDefault", Outcome.Same,
+                [
+                    "create table p (id int primary key);",
+                    "create table c (id int primary key);",
+                    "insert into p values (1); insert into c values (1);",
+                    "alter table c add column p_id int default 1 references p (id);",
+                ],
+                "select id, p_id from c;"),
+
+            new("R2_C15_InsertPartialColumnsAndUnionOnConflictAndSubqueryCount", Outcome.Same,
+                [
+                    "create table e (id int primary key, a int, b int default 9);",
+                    "insert into e values (1, 2);",
+                    "insert into e (id, a) select 2, 20 union select 3, 30 on conflict (id) do nothing;",
+                ],
+                "select count from (select count(*) from e) q;"),
+
+            new("R2_C15_NonRecursiveCteShadowingTableRefused", Outcome.Refused,
+                ["create table t (id int primary key);"],
+                "with t as (select id from t) select id from t;"),
+
+            new("R2_SecC_TypeErrorsRefused", Outcome.Refused,
+                ["create table t (id int primary key, n int, b boolean);"],
+                "select max(b), length(n), n like '5', n || n from t;"),
         ];
     }
 }
