@@ -176,11 +176,11 @@ public sealed class BroadcastServerHardeningTests
             blockFirstSub.TrySetResult();
 
             await WaitUntilAsync(() =>
-                client.Socket.SentFrames.Count(static f => f.Contains("subscription_succeeded", StringComparison.Ordinal)) >= 3,
+                client.Socket.SentFrames.Count(static f => f.Contains("subscription_succeeded", StringComparison.Ordinal)) >= 2,
                 TimeSpan.FromSeconds(5), Token);
 
             var succeededCount = client.Socket.SentFrames.Count(static f => f.Contains("subscription_succeeded", StringComparison.Ordinal));
-            Assert.Equal(3, succeededCount); // 1 in-flight + 1 coalesced duplicate + 1 after unsubscribe/resubscribe
+            Assert.Equal(2, succeededCount); // 1 in-flight + 1 after unsubscribe/resubscribe (pre-unsubscribe duplicate cancelled)
 
             var replayed = ReplayPusherPresence(client.Socket.SentFrames);
             Assert.True(replayed.Members.SetEquals(["u1", "u2"]));
@@ -416,44 +416,4 @@ public sealed class BroadcastServerHardeningTests
 
     private static BroadcastBackplaneMessage PresenceMsg(string channel, string userId, bool added, string socketId) =>
         new("n", [channel], added ? "pusher_internal:member_added" : "pusher_internal:member_removed", $"{{\"user_id\":\"{userId}\"}}", socketId);
-
-    private sealed class ControlledSubscribeBackplane : IBroadcastBackplane
-    {
-        private int attempts, failuresRemaining, hangNext;
-        private TaskCompletionSource<IAsyncDisposable>? hungTcs;
-        private Func<BroadcastBackplaneMessage, Task>? activeHandler;
-
-        public int Attempts => Volatile.Read(ref attempts);
-        public bool IsSubscribed => Volatile.Read(ref activeHandler) is not null;
-        public TaskCompletionSource HungAttemptEntered { get; private set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        public void FailNext(int count) => Volatile.Write(ref failuresRemaining, count);
-
-        public void HangNext()
-        {
-            HungAttemptEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            hungTcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            Volatile.Write(ref hangNext, 1);
-        }
-
-        public void ReleaseHung() => hungTcs?.TrySetResult(NoopDisposable.Instance);
-
-        public Task PublishAsync(BroadcastBackplaneMessage message, CancellationToken cancellationToken = default) => Task.CompletedTask;
-
-        public async Task<IAsyncDisposable> SubscribeAsync(Func<BroadcastBackplaneMessage, Task> handler, CancellationToken cancellationToken = default)
-        {
-            var attempt = Interlocked.Increment(ref attempts);
-            if (Interlocked.Exchange(ref hangNext, 0) == 1)
-            {
-                HungAttemptEntered.TrySetResult();
-                var sub = await hungTcs!.Task.ConfigureAwait(false);
-                Volatile.Write(ref activeHandler, handler);
-                return sub;
-            }
-            if (Interlocked.Decrement(ref failuresRemaining) >= 0)
-                throw new InvalidOperationException($"Fail #{attempt}");
-            Volatile.Write(ref activeHandler, handler);
-            return NoopDisposable.Instance;
-        }
-    }
 }

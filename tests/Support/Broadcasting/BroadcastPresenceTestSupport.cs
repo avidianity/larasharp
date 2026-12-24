@@ -1,6 +1,7 @@
 using System.Net.WebSockets;
 using System.Text.Json;
 using Larasharp.Framework.Broadcasting;
+using Larasharp.Framework.Broadcasting.Contracts;
 using Larasharp.Framework.Broadcasting.Server;
 
 namespace Larasharp.Tests.Support.Broadcasting;
@@ -32,9 +33,10 @@ internal static class BroadcastPresenceTestSupport
         return (socket, socketId, subscribed);
     }
 
-    internal static void EnqueuePresenceSubscribe(BroadcastTestWebSocket socket, string channel, string socketId, string userId, string userName)
+    internal static void EnqueuePresenceSubscribe(BroadcastTestWebSocket socket, string channel, string socketId, string userId, string userName, string? bio = null)
     {
-        var auth = BroadcastSigning.Authorize("app-key", new("app-secret"), channel, socketId, new { user_id = userId, user_info = new { name = userName } });
+        object userInfo = bio is null ? new { name = userName } : new { name = userName, bio };
+        var auth = BroadcastSigning.Authorize("app-key", new("app-secret"), channel, socketId, new { user_id = userId, user_info = userInfo });
         socket.EnqueueIncoming(JsonSerializer.Serialize(new
         {
             @event = "pusher:subscribe",
@@ -171,5 +173,45 @@ internal static class BroadcastPresenceTestSupport
     {
         public static NoopDisposable Instance { get; } = new();
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    internal sealed class ControlledSubscribeBackplane : IBroadcastBackplane
+    {
+        private int attempts, failuresRemaining, hangNext;
+        private TaskCompletionSource<IAsyncDisposable>? hungTcs;
+        private Func<BroadcastBackplaneMessage, Task>? activeHandler;
+
+        public int Attempts => Volatile.Read(ref attempts);
+        public bool IsSubscribed => Volatile.Read(ref activeHandler) is not null;
+        public TaskCompletionSource HungAttemptEntered { get; private set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void FailNext(int count) => Volatile.Write(ref failuresRemaining, count);
+
+        public void HangNext()
+        {
+            HungAttemptEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            hungTcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            Volatile.Write(ref hangNext, 1);
+        }
+
+        public void ReleaseHung() => hungTcs?.TrySetResult(NoopDisposable.Instance);
+
+        public Task PublishAsync(BroadcastBackplaneMessage message, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public async Task<IAsyncDisposable> SubscribeAsync(Func<BroadcastBackplaneMessage, Task> handler, CancellationToken cancellationToken = default)
+        {
+            var attempt = Interlocked.Increment(ref attempts);
+            if (Interlocked.Exchange(ref hangNext, 0) == 1)
+            {
+                HungAttemptEntered.TrySetResult();
+                var sub = await hungTcs!.Task.ConfigureAwait(false);
+                Volatile.Write(ref activeHandler, handler);
+                return sub;
+            }
+            if (Interlocked.Decrement(ref failuresRemaining) >= 0)
+                throw new InvalidOperationException($"Fail #{attempt}");
+            Volatile.Write(ref activeHandler, handler);
+            return NoopDisposable.Instance;
+        }
     }
 }

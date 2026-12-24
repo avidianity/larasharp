@@ -22,6 +22,7 @@ internal sealed class BroadcastClientConnection(
 
     internal string SocketId { get; } = socketId;
     internal WebSocket Socket { get; } = socket;
+    internal BroadcastOutboundQueue Outbound => outbound;
     internal ConcurrentDictionary<string, PresenceMember?> Channels { get; } = new(StringComparer.Ordinal);
 
     internal void SetOverflowHandler(Action handler) => onOverflow = handler;
@@ -92,33 +93,34 @@ internal sealed class BroadcastClientConnection(
         }
     }
 
-    internal bool EnqueueText(string payload, bool isProtected = false, string? subscriptionSucceededChannel = null) =>
-        Volatile.Read(ref disposed) == 0 && Socket.State == WebSocketState.Open && outbound.TryEnqueue(payload, isProtected, subscriptionSucceededChannel);
+    internal bool EnqueueText(string payload, bool isProtected = false, string? subscriptionSucceededChannel = null, string? localPresenceDeltaChannel = null) =>
+        Volatile.Read(ref disposed) == 0 && Socket.State == WebSocketState.Open
+        && outbound.TryEnqueue(payload, isProtected, subscriptionSucceededChannel, localPresenceDeltaChannel);
 
-    internal bool HasPendingSubscriptionSucceeded(string channelName) => outbound.HasPendingSubscriptionSucceeded(channelName);
+    internal bool EnqueuePresenceSnapshot(string channelName, long generation) =>
+        Volatile.Read(ref disposed) == 0 && Socket.State == WebSocketState.Open && outbound.TryEnqueuePresenceSnapshot(channelName, generation);
 
     internal void CompleteOutbound() => outbound.Complete();
 
-    internal async Task RunSendLoopAsync(CancellationToken cancellationToken)
+    internal async Task RunSendLoopAsync(CancellationToken cancellationToken, Func<string, long, string?>? buildPresenceSnapshot = null)
     {
         Volatile.Write(ref sendLoopStarted, 1);
         try
         {
             while (true)
             {
-                var payload = await outbound.DequeueAsync(cancellationToken).ConfigureAwait(false);
-                if (payload is null)
+                var item = await outbound.DequeueItemAsync(cancellationToken).ConfigureAwait(false);
+                if (item is null)
                     break;
                 try
                 {
                     if (Volatile.Read(ref disposed) != 0 || Socket.State != WebSocketState.Open)
                         break;
-                    await SendTextAsync(payload, cancellationToken).ConfigureAwait(false);
+                    var payload = item.Value.Payload ?? buildPresenceSnapshot?.Invoke(item.Value.PresenceSnapshotChannel!, item.Value.PresenceSnapshotGeneration);
+                    if (payload is not null)
+                        await SendTextAsync(payload, cancellationToken).ConfigureAwait(false);
                 }
-                finally
-                {
-                    outbound.CompleteInFlight();
-                }
+                finally { outbound.CompleteInFlight(); }
             }
         }
         catch (OperationCanceledException) { }

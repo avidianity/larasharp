@@ -45,6 +45,8 @@ public sealed class BroadcastWebSocketHub : IAsyncDisposable
     /// <summary>Gets the number of currently connected WebSocket clients.</summary>
     public int ConnectedCount => clients.Count;
 
+    internal Action? BeforeRegisterClient { get; set; }
+
     /// <summary>Subscribes to the configured <see cref="IBroadcastBackplane"/>, if any.</summary>
     public Task StartBackplaneAsync(CancellationToken cancellationToken = default) =>
         backplane.StartAsync(cancellationToken, forceAttempt: true);
@@ -179,11 +181,15 @@ public sealed class BroadcastWebSocketHub : IAsyncDisposable
             client.Touch(timeProvider);
             client.SetOverflowHandler(() => _ = TriggerServerCloseAsync(
                 BroadcastProtocol.CloseOutboundQueueOverflow, "Outbound queue overflow", BroadcastProtocol.Error("Outbound queue overflow.", 4100)));
+            BeforeRegisterClient?.Invoke();
             clients[client.SocketId] = client;
+            _ = EnsureBackplaneStartedAfterRegistrationAsync(cancellationToken);
             BroadcastingTelemetry.ConnectionOpened();
             shutdownRegistration = cancellationToken.Register(() =>
                 _ = TriggerServerCloseAsync(BroadcastProtocol.CloseServerShutdown, "Server shutting down", null));
-            sendLoop = client.RunSendLoopAsync(sendCts.Token);
+            sendLoop = client.RunSendLoopAsync(
+                sendCts.Token,
+                (channelName, generation) => subscriptions.BuildPresenceSnapshot(client, channelName, generation, clients));
             if (options.ActivityTimeout > TimeSpan.Zero)
             {
                 idleMonitor = client.RunIdleMonitorAsync(timeProvider, options.ActivityTimeout, options.PingInterval,
@@ -227,6 +233,18 @@ public sealed class BroadcastWebSocketHub : IAsyncDisposable
                         sessionsDrained?.TrySetResult();
                 }
             }
+        }
+    }
+
+    private async Task EnsureBackplaneStartedAfterRegistrationAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await backplane.StartAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // Connection or hub shut down before background subscribe finished.
         }
     }
 

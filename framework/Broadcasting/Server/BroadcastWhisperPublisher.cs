@@ -16,10 +16,11 @@ internal sealed class BroadcastWhisperPublisher(
 
     private readonly Lock gate = new();
     private readonly Dictionary<string, SenderState> senders = new(StringComparer.Ordinal);
+    private readonly LinkedList<SenderState>?[] buckets = new LinkedList<SenderState>?[Math.Max(1, maxPendingPerSender) + 1];
     private readonly Queue<string> readySenders = new();
     private readonly CancellationTokenSource shutdownCts = new();
     private TaskCompletionSource? drainWaiter;
-    private int pendingCount, activeWorkers, disposed;
+    private int pendingCount, maxBucketIndex, activeWorkers, disposed;
     private long droppedCount, lastLoggedDroppedCount;
 
     internal bool TryEnqueue(BroadcastBackplaneMessage message)
@@ -29,6 +30,7 @@ internal sealed class BroadcastWhisperPublisher(
 
         var senderKey = message.SocketId ?? "";
         var (startWorker, accepted) = (false, true);
+        string? droppedEventName = null;
         long? logDropped = null;
 
         lock (gate)
@@ -36,21 +38,28 @@ internal sealed class BroadcastWhisperPublisher(
             if (Volatile.Read(ref disposed) != 0)
                 return true;
 
-            if (!TryEnqueueLocked(senderKey, message, out var state))
+            if (!TryEnqueueLocked(senderKey, message, out var state, out var evictedEventName))
             {
                 accepted = false;
+                droppedEventName = message.EventName;
                 logDropped = RecordDropLocked();
             }
-            else if (state is not null)
+            else
             {
-                startWorker = TryScheduleSenderLocked(senderKey, state);
+                if (evictedEventName is not null)
+                {
+                    droppedEventName = evictedEventName;
+                    logDropped = RecordDropLocked();
+                }
+                if (state is not null)
+                    startWorker = TryScheduleSenderLocked(senderKey, state);
             }
         }
 
         if (startWorker)
             _ = Task.Run(RunWorkerAsync);
-        if (logDropped is not null)
-            onDropped(message.EventName, logDropped.Value);
+        if (logDropped is not null && droppedEventName is not null)
+            onDropped(droppedEventName, logDropped.Value);
         return accepted;
     }
 
@@ -65,6 +74,8 @@ internal sealed class BroadcastWhisperPublisher(
         {
             readySenders.Clear();
             senders.Clear();
+            Array.Clear(buckets);
+            maxBucketIndex = 0;
             pendingCount = 0;
             if (activeWorkers > 0)
             {
@@ -89,26 +100,70 @@ internal sealed class BroadcastWhisperPublisher(
             shutdownCts.Dispose();
     }
 
-    private bool TryEnqueueLocked(string senderKey, BroadcastBackplaneMessage message, out SenderState? state)
+    private bool TryEnqueueLocked(
+        string senderKey,
+        BroadcastBackplaneMessage message,
+        out SenderState? state,
+        out string? evictedEventName)
     {
+        evictedEventName = null;
+        var hasExisting = senders.TryGetValue(senderKey, out state);
+        var incomingCount = hasExisting ? state!.Messages.Count : 0;
+        if (incomingCount >= maxPendingPerSender)
+            return false;
+
         if (pendingCount >= maxPendingTotal)
         {
-            state = null;
-            return false;
-        }
-        if (senders.TryGetValue(senderKey, out state))
-        {
-            if (state.Messages.Count >= maxPendingPerSender)
+            if (maxBucketIndex <= incomingCount || !TryEvictFromLongestQueueLocked(out evictedEventName))
                 return false;
         }
-        else
+
+        if (!hasExisting)
         {
-            state = new SenderState();
+            state = new SenderState(senderKey);
             senders[senderKey] = state;
         }
-        state.Messages.Enqueue(message);
+
+        state!.Messages.Enqueue(message);
+        MoveToBucketLocked(state, incomingCount, incomingCount + 1);
         pendingCount++;
         return true;
+    }
+
+    private bool TryEvictFromLongestQueueLocked(out string? evictedEventName)
+    {
+        evictedEventName = null;
+        if (maxBucketIndex <= 0 || buckets[maxBucketIndex] is not { First: { } node })
+            return false;
+
+        var victim = node.Value;
+        var oldCount = victim.Messages.Count;
+        if (!victim.Messages.TryDequeue(out var dropped))
+            return false;
+
+        evictedEventName = dropped.EventName;
+        MoveToBucketLocked(victim, oldCount, oldCount - 1);
+        pendingCount--;
+        if (victim.Messages.Count == 0 && !victim.InFlight && !victim.Queued)
+            senders.Remove(victim.SenderKey);
+        return true;
+    }
+
+    private void MoveToBucketLocked(SenderState state, int oldCount, int newCount)
+    {
+        if (oldCount > 0 && state.BucketNode.List is { } oldList)
+            oldList.Remove(state.BucketNode);
+
+        if (newCount > 0)
+        {
+            var target = buckets[newCount] ??= new LinkedList<SenderState>();
+            target.AddLast(state.BucketNode);
+            if (newCount > maxBucketIndex)
+                maxBucketIndex = newCount;
+        }
+
+        while (maxBucketIndex > 0 && (buckets[maxBucketIndex] is null || buckets[maxBucketIndex]!.Count == 0))
+            maxBucketIndex--;
     }
 
     private long? RecordDropLocked()
@@ -153,11 +208,13 @@ internal sealed class BroadcastWhisperPublisher(
                 state.Queued = false;
                 if (state.InFlight)
                     continue;
+                var oldCount = state.Messages.Count;
                 if (!state.Messages.TryDequeue(out message!))
                 {
                     senders.Remove(senderKey);
                     continue;
                 }
+                MoveToBucketLocked(state, oldCount, oldCount - 1);
                 state.InFlight = true;
                 pendingCount--;
                 return true;
@@ -223,6 +280,14 @@ internal sealed class BroadcastWhisperPublisher(
 
     private sealed class SenderState
     {
+        internal SenderState(string senderKey)
+        {
+            SenderKey = senderKey;
+            BucketNode = new LinkedListNode<SenderState>(this);
+        }
+
+        internal string SenderKey { get; }
+        internal LinkedListNode<SenderState> BucketNode { get; }
         internal readonly Queue<BroadcastBackplaneMessage> Messages = new();
         internal bool InFlight, Queued;
     }

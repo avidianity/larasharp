@@ -213,7 +213,10 @@ internal sealed class BroadcastPresencePublisher(
     private async Task RunWorkerAsync()
     {
         while (TryDequeueWork(out var key, out var state, out var change))
-            CompleteWork(key, state, change, await PublishBoundedAsync(change.Message).ConfigureAwait(false));
+        {
+            var (madeProgress, succeeded) = await PublishBoundedAsync(change.Message).ConfigureAwait(false);
+            CompleteWork(key, state, change, madeProgress, succeeded);
+        }
     }
 
     private bool TryDequeueWork(out PresenceKey key, out KeyState state, out PendingChange change)
@@ -244,7 +247,7 @@ internal sealed class BroadcastPresencePublisher(
         }
     }
 
-    private void CompleteWork(PresenceKey key, KeyState state, PendingChange change, bool madeProgress)
+    private void CompleteWork(PresenceKey key, KeyState state, PendingChange change, bool madeProgress, bool succeeded)
     {
         lock (gate)
         {
@@ -252,7 +255,7 @@ internal sealed class BroadcastPresencePublisher(
             inFlightCount--;
             if (!change.IsAdded)
                 state.LastPublishedMemberInfoKey = null;
-            else if (madeProgress)
+            else if (succeeded)
                 state.LastPublishedMemberInfoKey = change.MemberInfoKey;
             if (madeProgress)
                 progressWaiter?.TrySetResult();
@@ -277,7 +280,7 @@ internal sealed class BroadcastPresencePublisher(
         }
     }
 
-    private async Task<bool> PublishBoundedAsync(BroadcastBackplaneMessage envelope)
+    private async Task<(bool MadeProgress, bool Succeeded)> PublishBoundedAsync(BroadcastBackplaneMessage envelope)
     {
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(abortCts.Token);
         timeoutCts.CancelAfter(PublishTimeout);
@@ -288,16 +291,16 @@ internal sealed class BroadcastPresencePublisher(
             if (completed != publishTask)
             {
                 ObserveFaultedTask(publishTask);
-                return false;
+                return (false, false);
             }
             await publishTask.ConfigureAwait(false);
-            return true;
+            return (true, true);
         }
-        catch (OperationCanceledException) { return false; }
+        catch (OperationCanceledException) { return (false, false); }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
             onFailed(envelope.EventName, error);
-            return true;
+            return (true, false);
         }
     }
 

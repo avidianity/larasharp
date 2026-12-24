@@ -9,6 +9,8 @@ internal sealed class BroadcastTestWebSocket(Func<string, Task>? onSend = null, 
     private readonly System.Threading.Channels.Channel<string?> incoming = System.Threading.Channels.Channel.CreateUnbounded<string?>();
     private readonly ConcurrentQueue<string> sent = new();
     private readonly TaskCompletionSource aborted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private byte[]? pendingBytes;
+    private int pendingOffset;
     private WebSocketState state = WebSocketState.Open;
 
     public IReadOnlyList<string> SentFrames => [.. sent];
@@ -50,13 +52,39 @@ internal sealed class BroadcastTestWebSocket(Func<string, Task>? onSend = null, 
 
     public override async Task<WebSocketReceiveResult> ReceiveAsync(ArraySegment<byte> buffer, CancellationToken cancellationToken)
     {
+        if (pendingBytes is not null)
+            return CopyPendingChunk(buffer);
+
         if (!await incoming.Reader.WaitToReadAsync(cancellationToken).ConfigureAwait(false))
             return new WebSocketReceiveResult(0, WebSocketMessageType.Close, endOfMessage: true, LastCloseStatus ?? WebSocketCloseStatus.NormalClosure, "Closed");
 
         var message = await incoming.Reader.ReadAsync(cancellationToken).ConfigureAwait(false)
             ?? throw new WebSocketException(WebSocketError.ConnectionClosedPrematurely, "Aborted.");
-        var count = Encoding.UTF8.GetBytes(message, buffer.AsSpan());
-        return new WebSocketReceiveResult(count, WebSocketMessageType.Text, endOfMessage: true);
+        var bytes = Encoding.UTF8.GetBytes(message);
+        if (bytes.Length <= buffer.Count)
+        {
+            bytes.CopyTo(buffer.AsSpan());
+            return new WebSocketReceiveResult(bytes.Length, WebSocketMessageType.Text, endOfMessage: true);
+        }
+
+        pendingBytes = bytes;
+        pendingOffset = 0;
+        return CopyPendingChunk(buffer);
+    }
+
+    private WebSocketReceiveResult CopyPendingChunk(ArraySegment<byte> buffer)
+    {
+        var remaining = pendingBytes!.Length - pendingOffset;
+        var count = Math.Min(remaining, buffer.Count);
+        pendingBytes.AsSpan(pendingOffset, count).CopyTo(buffer.AsSpan());
+        pendingOffset += count;
+        var endOfMessage = pendingOffset >= pendingBytes.Length;
+        if (endOfMessage)
+        {
+            pendingBytes = null;
+            pendingOffset = 0;
+        }
+        return new WebSocketReceiveResult(count, WebSocketMessageType.Text, endOfMessage);
     }
 
     public override Task SendAsync(ArraySegment<byte> buffer, WebSocketMessageType messageType, bool endOfMessage, CancellationToken cancellationToken)

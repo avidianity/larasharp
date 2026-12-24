@@ -14,9 +14,32 @@ internal sealed class BroadcastOutboundQueue(
     private readonly Lock gate = new();
     private readonly LinkedList<OutboundFrame> frames = new();
     private readonly Dictionary<string, int> pendingSubscriptionSucceeded = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, int> pendingPresenceSnapshots = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, long> channelGenerations = new(StringComparer.Ordinal);
     private TaskCompletionSource<bool>? waiter;
     private int ordinaryCount, protectedCount, queuedBytes, inFlightBytes;
+    private long nextChannelGeneration;
     private bool completed, overflowed;
+
+    internal int QueuedBytes
+    {
+        get { lock (gate) return queuedBytes; }
+    }
+
+    internal int InFlightBytes
+    {
+        get { lock (gate) return inFlightBytes; }
+    }
+
+    internal int OrdinaryCount
+    {
+        get { lock (gate) return ordinaryCount; }
+    }
+
+    internal int ProtectedCount
+    {
+        get { lock (gate) return protectedCount; }
+    }
 
     internal bool HasPendingSubscriptionSucceeded(string channelName)
     {
@@ -24,7 +47,41 @@ internal sealed class BroadcastOutboundQueue(
             return pendingSubscriptionSucceeded.ContainsKey(channelName);
     }
 
-    internal bool TryEnqueue(string payload, bool isProtected, string? subscriptionSucceededChannel = null)
+    internal bool HasPendingPresenceSnapshot(string channelName)
+    {
+        lock (gate)
+            return pendingPresenceSnapshots.ContainsKey(channelName);
+    }
+
+    internal long NextChannelGeneration(string channelName)
+    {
+        lock (gate)
+            return channelGenerations[channelName] = ++nextChannelGeneration;
+    }
+
+    internal long GetOrCreateChannelGeneration(string channelName)
+    {
+        lock (gate)
+            return channelGenerations.TryGetValue(channelName, out var gen) ? gen : channelGenerations[channelName] = ++nextChannelGeneration;
+    }
+
+    internal bool TryGetChannelGeneration(string channelName, out long generation)
+    {
+        lock (gate)
+            return channelGenerations.TryGetValue(channelName, out generation);
+    }
+
+    internal void ClearChannelGeneration(string channelName)
+    {
+        lock (gate)
+            channelGenerations.Remove(channelName);
+    }
+
+    internal bool TryEnqueue(
+        string payload,
+        bool isProtected,
+        string? subscriptionSucceededChannel = null,
+        string? localPresenceDeltaChannel = null)
     {
         var frameBytes = Encoding.UTF8.GetByteCount(payload);
         lock (gate)
@@ -42,8 +99,71 @@ internal sealed class BroadcastOutboundQueue(
                 return false;
             }
 
-            AppendFrameLocked(payload, frameBytes, isProtected, subscriptionSucceededChannel);
+            AppendFrameLocked(
+                new OutboundFrame(payload, frameBytes, isProtected, subscriptionSucceededChannel, PresenceSnapshotGeneration: 0, localPresenceDeltaChannel));
             return false;
+        }
+    }
+
+    internal bool TryEnqueuePresenceSnapshot(string channelName, long generation)
+    {
+        lock (gate)
+        {
+            if (completed)
+                return false;
+            if (protectedCount >= protectedCapacity)
+                return OverflowLocked();
+
+            protectedCount++;
+            AppendFrameLocked(new OutboundFrame(
+                Payload: null,
+                ByteCount: 0,
+                IsProtected: true,
+                SubscriptionSucceededChannel: channelName,
+                PresenceSnapshotGeneration: generation,
+                LocalPresenceDeltaChannel: null));
+            return false;
+        }
+    }
+
+    internal void CancelPendingPresenceSnapshots(string channelName)
+    {
+        lock (gate)
+        {
+            if (!pendingPresenceSnapshots.ContainsKey(channelName))
+                return;
+
+            for (var node = frames.First; node is not null;)
+            {
+                var next = node.Next;
+                if (node.Value.PresenceSnapshotGeneration != 0
+                    && string.Equals(node.Value.SubscriptionSucceededChannel, channelName, StringComparison.Ordinal))
+                {
+                    frames.Remove(node);
+                    protectedCount--;
+                    DecrementCounterLocked(pendingSubscriptionSucceeded, channelName);
+                    DecrementCounterLocked(pendingPresenceSnapshots, channelName);
+                }
+                node = next;
+            }
+        }
+    }
+
+    internal void DiscardLocalPresenceDeltas(string channelName)
+    {
+        lock (gate)
+        {
+            for (var node = frames.First; node is not null;)
+            {
+                var next = node.Next;
+                if (string.Equals(node.Value.LocalPresenceDeltaChannel, channelName, StringComparison.Ordinal))
+                {
+                    frames.Remove(node);
+                    protectedCount--;
+                    queuedBytes -= node.Value.ByteCount;
+                }
+                node = next;
+            }
         }
     }
 
@@ -71,12 +191,20 @@ internal sealed class BroadcastOutboundQueue(
         return true;
     }
 
-    private void AppendFrameLocked(string payload, int frameBytes, bool isProtected, string? subscriptionSucceededChannel)
+    private void AppendFrameLocked(OutboundFrame frame)
     {
-        frames.AddLast(new OutboundFrame(payload, frameBytes, isProtected, subscriptionSucceededChannel));
-        queuedBytes += frameBytes;
-        if (subscriptionSucceededChannel is not null)
-            pendingSubscriptionSucceeded[subscriptionSucceededChannel] = pendingSubscriptionSucceeded.GetValueOrDefault(subscriptionSucceededChannel) + 1;
+        frames.AddLast(frame);
+        queuedBytes += frame.ByteCount;
+        if (frame.SubscriptionSucceededChannel is not null)
+        {
+            pendingSubscriptionSucceeded[frame.SubscriptionSucceededChannel] =
+                pendingSubscriptionSucceeded.GetValueOrDefault(frame.SubscriptionSucceededChannel) + 1;
+            if (frame.PresenceSnapshotGeneration != 0)
+            {
+                pendingPresenceSnapshots[frame.SubscriptionSucceededChannel] =
+                    pendingPresenceSnapshots.GetValueOrDefault(frame.SubscriptionSucceededChannel) + 1;
+            }
+        }
         WakeWaiterLocked(hasItem: true);
     }
 
@@ -101,6 +229,12 @@ internal sealed class BroadcastOutboundQueue(
 
     internal async Task<string?> DequeueAsync(CancellationToken cancellationToken)
     {
+        var item = await DequeueItemAsync(cancellationToken).ConfigureAwait(false);
+        return item?.Payload;
+    }
+
+    internal async Task<DequeuedItem?> DequeueItemAsync(CancellationToken cancellationToken)
+    {
         while (true)
         {
             Task<bool> waitTask;
@@ -108,28 +242,36 @@ internal sealed class BroadcastOutboundQueue(
             {
                 if (overflowed)
                     return null;
-                if (frames.First is { } first)
-                {
-                    frames.RemoveFirst();
-                    queuedBytes -= first.Value.ByteCount;
-                    inFlightBytes = first.Value.ByteCount;
-                    if (first.Value.IsProtected)
-                        protectedCount--;
-                    else
-                        ordinaryCount--;
-                    DecrementPendingSubscriptionLocked(first.Value.SubscriptionSucceededChannel);
-                    return first.Value.Payload;
-                }
+                if (frames.First is not null)
+                    return PopHeadLocked();
                 if (completed)
                     return null;
                 waiter ??= new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
                 waitTask = waiter.Task;
             }
 
-            var hasItem = await waitTask.WaitAsync(cancellationToken).ConfigureAwait(false);
-            if (!hasItem)
+            if (!await waitTask.WaitAsync(cancellationToken).ConfigureAwait(false))
                 return null;
         }
+    }
+
+    private DequeuedItem PopHeadLocked()
+    {
+        var frame = frames.First!.Value;
+        frames.RemoveFirst();
+        queuedBytes -= frame.ByteCount;
+        inFlightBytes = frame.ByteCount;
+        if (frame.IsProtected)
+            protectedCount--;
+        else
+            ordinaryCount--;
+        DecrementCounterLocked(pendingSubscriptionSucceeded, frame.SubscriptionSucceededChannel);
+        if (frame.PresenceSnapshotGeneration != 0)
+            DecrementCounterLocked(pendingPresenceSnapshots, frame.SubscriptionSucceededChannel);
+        return new DequeuedItem(
+            frame.Payload,
+            frame.PresenceSnapshotGeneration != 0 ? frame.SubscriptionSucceededChannel : null,
+            frame.PresenceSnapshotGeneration);
     }
 
     private bool OverflowLocked()
@@ -138,6 +280,7 @@ internal sealed class BroadcastOutboundQueue(
         completed = true;
         frames.Clear();
         pendingSubscriptionSucceeded.Clear();
+        pendingPresenceSnapshots.Clear();
         ordinaryCount = 0;
         protectedCount = 0;
         queuedBytes = 0;
@@ -145,14 +288,14 @@ internal sealed class BroadcastOutboundQueue(
         return true;
     }
 
-    private void DecrementPendingSubscriptionLocked(string? channelName)
+    private static void DecrementCounterLocked(Dictionary<string, int> counters, string? channelName)
     {
-        if (channelName is null || !pendingSubscriptionSucceeded.TryGetValue(channelName, out var count))
+        if (channelName is null || !counters.TryGetValue(channelName, out var count))
             return;
         if (count <= 1)
-            pendingSubscriptionSucceeded.Remove(channelName);
+            counters.Remove(channelName);
         else
-            pendingSubscriptionSucceeded[channelName] = count - 1;
+            counters[channelName] = count - 1;
     }
 
     private bool TryDropOldestOrdinaryLocked()
@@ -179,5 +322,13 @@ internal sealed class BroadcastOutboundQueue(
         }
     }
 
-    private readonly record struct OutboundFrame(string Payload, int ByteCount, bool IsProtected, string? SubscriptionSucceededChannel);
+    internal readonly record struct DequeuedItem(string? Payload, string? PresenceSnapshotChannel, long PresenceSnapshotGeneration);
+
+    private readonly record struct OutboundFrame(
+        string? Payload,
+        int ByteCount,
+        bool IsProtected,
+        string? SubscriptionSucceededChannel,
+        long PresenceSnapshotGeneration,
+        string? LocalPresenceDeltaChannel);
 }
