@@ -12,9 +12,21 @@ internal static class SqliteRuntimeGuard
     internal static string UuidPattern { get; } =
         string.Join('-', UuidGroupLengths.Select(static count => string.Concat(Enumerable.Repeat("[0-9a-f]", count))));
 
-    /// <summary>Raises an SQLite error when the branch that contains it is evaluated: <c>bad JSON path: 'message: value'</c>.</summary>
+    /// <summary>
+    /// Raises an SQLite error when the branch that contains it is evaluated: <c>bad JSON path: 'message: value'</c>.
+    /// The value must not make the message NULL, because <c>json_extract</c> returns NULL for a NULL path and raises nothing.
+    /// </summary>
     internal static string Raise(string message, string valueSql) =>
-        $"json_extract('{{}}', {SqliteIdentifierHelper.QuoteStringLiteral(message + ": ")} || {valueSql})";
+        $"json_extract('{{}}', {SqliteIdentifierHelper.QuoteStringLiteral(message + ": ")} || coalesce({valueSql}, 'NULL'))";
+
+    /// <summary>
+    /// Returns the divisor, which raises an error when it is zero: SQLite would return NULL. PostgreSQL returns NULL for <c>NULL / 0</c>.
+    /// </summary>
+    internal static string Divisor(string dividendSql, string divisorSql) =>
+        $"(CASE WHEN {IsDivisionByZero(dividendSql, divisorSql)} THEN {Raise("division by zero", dividendSql)} ELSE {divisorSql} END)";
+
+    /// <summary>Whether PostgreSQL raises an error for a quotient because the divisor is zero.</summary>
+    internal static string IsDivisionByZero(string dividendSql, string divisorSql) => $"({divisorSql} = 0 AND {dividendSql} IS NOT NULL)";
 
     /// <summary>SQLite turns 64-bit integer overflow into an approximate real, while PostgreSQL numeric stays exact.</summary>
     internal static string ExactInteger(string sql) =>
@@ -72,19 +84,38 @@ internal static class SqliteRuntimeGuard
     internal static string DoubleParameter(string parameter) =>
         Require($"typeof({parameter}) IN ('integer', 'real') OR {LooksNumeric(parameter)}", $"CAST({parameter} AS REAL)", parameter, "double precision");
 
+    /// <summary>Accepts a number, or a decimal that the driver binds as text. PostgreSQL never reads other text as a number.</summary>
+    internal static string NumericParameter(string parameter) =>
+        $"(CASE WHEN typeof({parameter}) <> 'text' THEN {parameter} WHEN {LooksNumeric(parameter)} THEN CAST({parameter} AS REAL) "
+        + $"ELSE {Raise("parameter is not a decimal number", parameter)} END)";
+
+    /// <summary>
+    /// Refuses a <c>double</c> or <c>float</c> in a list of decimals. PostgreSQL converts the whole list to the type of a <c>float</c>,
+    /// and SQLite cannot tell the two types apart.
+    /// </summary>
+    internal static string DecimalListParameter(string parameter, string valueSql) =>
+        $"(CASE WHEN typeof({parameter}) = 'real' THEN {Raise("bind a decimal instead of a floating-point parameter in a list", parameter)} ELSE {valueSql} END)";
+
+    /// <summary>SQLite reads a negative <c>LIMIT</c> as no limit and a negative <c>OFFSET</c> as zero. PostgreSQL raises an error.</summary>
+    internal static string RowCount(string sql, string clause, string whenNull) =>
+        $"(CASE WHEN {sql} IS NULL THEN {whenNull} WHEN typeof({sql}) = 'integer' AND {sql} >= 0 THEN {sql} ELSE {Raise($"{clause} is not a row count", sql)} END)";
+
     internal static string UuidParameter(string parameter) =>
         Require($"lower({parameter}) GLOB '{UuidPattern}'", $"lower({parameter})", parameter, "uuid");
 
+    /// <summary>SQLite moves a day that does not exist into the next month, so the date must stay the same.</summary>
     internal static string DateParameter(string parameter) =>
-        Require($"{parameter} GLOB '{DatePattern}*' AND date({parameter}) IS NOT NULL", $"date({parameter})", parameter, "date");
+        Require($"{parameter} >= '0001' AND date({parameter}) = substr({parameter}, 1, 10)", $"date({parameter})", parameter, "date");
 
     internal static string TemporalParameter(string parameter, SqlValueType type)
     {
         const string fullTime = "[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9][0-9]";
         var suffix = type == SqlValueType.Timestamptz ? "Z" : string.Empty;
+        const string seconds = "'%Y-%m-%dT%H:%M:%S'";
         return $"(CASE WHEN {parameter} IS NULL THEN NULL "
-            + $"WHEN {parameter} GLOB '{DatePattern}' THEN {parameter} || 'T00:00:00.0000000{suffix}' "
-            + $"WHEN rtrim({parameter}, 'Z') GLOB '{DatePattern}T{fullTime}' THEN rtrim({parameter}, 'Z') || '{suffix}' "
+            + $"WHEN {parameter} GLOB '{DatePattern}' AND {parameter} >= '0001' AND date({parameter}) = {parameter} THEN {parameter} || 'T00:00:00.0000000{suffix}' "
+            + $"WHEN rtrim({parameter}, 'Z') GLOB '{DatePattern}T{fullTime}' AND {parameter} >= '0001' "
+            + $"AND strftime({seconds}, substr({parameter}, 1, 19)) = substr({parameter}, 1, 19) THEN rtrim({parameter}, 'Z') || '{suffix}' "
             + $"ELSE {Raise($"parameter is not of type {(type == SqlValueType.Timestamptz ? "timestamptz" : "timestamp")}", parameter)} END)";
     }
 
@@ -110,10 +141,14 @@ internal static class SqliteRuntimeGuard
         + $"THEN CAST({parameter} AS REAL) ELSE {Raise("parameter is not a number of at most 15 digits", parameter)} END)";
 
     private static string IsExactDecimalText(string parameter) =>
-        $"(typeof({parameter}) = 'text' AND {LooksNumeric(parameter)} AND length(trim(replace(replace({parameter}, '-', ''), '.', ''), '0')) <= 15)";
+        $"(typeof({parameter}) = 'text' AND {LooksNumeric(parameter)} AND length(trim(replace(ltrim({parameter}, '+-'), '.', ''), '0')) <= 15)";
 
+    /// <summary>
+    /// Accepts an optional sign and digits with at most one point. PostgreSQL also accepts spaces around the number, an exponent and special
+    /// values, which raise an error here. <c>CAST(... AS REAL)</c> would read any other text up to the first wrong character.
+    /// </summary>
     private static string LooksNumeric(string parameter) =>
-        $"({parameter} GLOB '*[0-9]*' AND {parameter} NOT GLOB '*[^0-9.-]*')";
+        $"({parameter} GLOB '*[0-9]*' AND {parameter} NOT GLOB '*[^0-9.+-]*' AND {parameter} NOT GLOB '?*[+-]*' AND {parameter} NOT GLOB '*.*.*')";
 
     private static string Require(string condition, string valueSql, string parameter, string typeName) =>
         $"(CASE WHEN {parameter} IS NULL THEN NULL WHEN {condition} THEN {valueSql} ELSE {Raise($"parameter is not of type {typeName}", parameter)} END)";

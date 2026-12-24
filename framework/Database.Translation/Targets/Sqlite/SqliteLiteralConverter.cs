@@ -52,7 +52,7 @@ internal static class SqliteLiteralConverter
 
     private static TranslatedExpr ConvertUuid(string literal, SqliteTranslationContext context)
     {
-        if (!Guid.TryParse(literal, out var guid))
+        if (!literal.All(static c => char.IsAsciiHexDigit(c) || c is '-' or '{' or '}') || !Guid.TryParse(literal, out var guid))
             return InvalidLiteral("uuid", literal, "Provide a valid UUID literal.", SqlValueType.Uuid, context);
         var lower = guid.ToString("D");
         return new TranslatedExpr(SqliteIdentifierHelper.QuoteStringLiteral(lower), SqlValueType.Uuid);

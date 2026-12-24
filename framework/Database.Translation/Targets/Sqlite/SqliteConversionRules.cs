@@ -21,9 +21,7 @@ internal static class SqliteConversionRules
 
     private static string FormatNormTemporal(string p) => $"(CASE WHEN length({p}) = 10 THEN {p} || 'T00:00:00.0000000' ELSE rtrim({p}, 'Z') END)";
 
-    internal static string FormatNumericParameter(string p) => $"(CASE WHEN typeof({p}) = 'text' THEN CAST({p} AS REAL) ELSE {p} END)";
-
-    private static FrozenDictionary<ParamKey, ConversionRenderer> BuildParamTable()
+        private static FrozenDictionary<ParamKey, ConversionRenderer> BuildParamTable()
     {
         var map = new Dictionary<ParamKey, ConversionRenderer>();
         static string NormTs(string p) => FormatNormTemporal(p);
@@ -49,13 +47,13 @@ internal static class SqliteConversionRules
             SqlValueType.IntegralNumeric, SqlValueType.IntegerAverage, SqlValueType.ParameterNumeric,
         })
         {
-            map[new ParamKey(type, ConversionContext.Comparison)] = FormatNumericParameter;
-            map[new ParamKey(type, ConversionContext.Implicit)] = FormatNumericParameter;
+            map[new ParamKey(type, ConversionContext.Comparison)] = SqliteRuntimeGuard.NumericParameter;
+            map[new ParamKey(type, ConversionContext.Implicit)] = SqliteRuntimeGuard.NumericParameter;
         }
         foreach (var type in new[] { SqlValueType.Double, SqlValueType.Numeric })
         {
-            map[new ParamKey(type, ConversionContext.Implicit)] = static p => $"CAST({p} AS REAL)";
-            map[new ParamKey(type, ConversionContext.Assignment)] = FormatNumericParameter;
+            map[new ParamKey(type, ConversionContext.Implicit)] = SqliteRuntimeGuard.DoubleParameter;
+            map[new ParamKey(type, ConversionContext.Assignment)] = SqliteRuntimeGuard.NumericParameter;
         }
         return map.ToFrozenDictionary();
     }

@@ -40,7 +40,7 @@ internal static class SqliteScaledQuotientTranslator
         var bottom = $"({denominator.Units} * {SqliteScaledNumeric.PowerOfTen(Math.Max(0, -shift))})";
         var limit = SqliteScaledNumeric.PowerOfTen(SqliteScaledNumeric.MaxDigits);
         var check = SqliteScaledOperand.Join(
-            numerator.RangeCheck, denominator.RangeCheck, $"abs({top}) >= {limit}", $"abs({bottom}) >= {limit}", $"{denominator.Units} = 0");
+            numerator.RangeCheck, denominator.RangeCheck, $"abs({top}) >= {limit}", $"abs({bottom}) >= {limit}", SqliteRuntimeGuard.IsDivisionByZero(numerator.Units, denominator.Units));
         return new SqliteScaledOperand($"round({top} / {bottom})", scale, check);
     }
 

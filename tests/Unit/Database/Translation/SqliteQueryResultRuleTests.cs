@@ -17,7 +17,7 @@ public sealed class SqliteQueryResultRuleTests
     [Theory]
     [InlineData("select sum(b) + 1 from t;", "numeric value exceeds 64-bit integer range")]
     [InlineData("select sum(q.x) + 1 from (select sum(b) as x from t) q;", "numeric value exceeds 64-bit integer range")]
-    [InlineData("select sum(b)::int from t;", "integer out of range: ' || SUM(\"b\")")]
+    [InlineData("select sum(b)::int from t;", "integer out of range: ' || coalesce(SUM(\"b\"), 'NULL')")]
     [InlineData("select sum(b)::float8 from t;", "CAST(SUM(\"b\") AS REAL) AS \"sum\"")]
     [InlineData("select sum(b)::bigint / 2 from t;", "(SUM(\"b\") / 2)")]
     [InlineData("select sum(n) + 1 from t;", "SELECT (SUM(\"n\") + 1)")]

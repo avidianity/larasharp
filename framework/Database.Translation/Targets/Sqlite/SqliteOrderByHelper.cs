@@ -100,14 +100,15 @@ internal static class SqliteOrderByHelper
         if (expr.Type == SqlValueType.Null)
             return whenNull;
         if (expr.IsParameter)
-            return $"COALESCE({expr.Sql}, {whenNull})";
+            return SqliteRuntimeGuard.RowCount(expr.Sql, clause, whenNull);
         if (!SqliteTypeRules.IsInteger(expr.Type))
         {
             context.Fail($"{clause} expression",
                 $"PostgreSQL rounds a {clause} value of type '{expr.Type}' to bigint, and SQLite does not.",
                 "Use an integer value or cast it, for example ::bigint.");
         }
-        return expr.IntLiteral is null ? $"COALESCE({expr.Sql}, {whenNull})" : expr.Sql;
+        context.RejectIf(expr.IntLiteral < 0, $"{clause} expression", $"PostgreSQL raises an error for a negative {clause}.", "Use zero or a positive number.");
+        return expr.IntLiteral is null ? SqliteRuntimeGuard.RowCount(expr.Sql, clause, whenNull) : expr.Sql;
     }
 
     private static string TranslateOutputSortItem(Node node, IReadOnlyList<SqliteOutputColumn> outputCols, SqliteTranslationContext context)

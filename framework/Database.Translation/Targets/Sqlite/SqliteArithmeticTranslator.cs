@@ -19,8 +19,25 @@ internal static class SqliteArithmeticTranslator
         if (lhsType == SqlValueType.Unknown || rhsType == SqlValueType.Unknown)
             return new TranslatedExpr("NULL", SqlValueType.Unknown);
 
+        if (op is "/" or "%" && !IsNeverZero(rexpr))
+            rhsSql = SqliteRuntimeGuard.Divisor(lhsSql, rhsSql);
         return FormatArithmeticResult(op, lhs with { Sql = lhsSql }, lhsType, rhs with { Sql = rhsSql }, rhsType, context);
     }
+
+    /// <summary>Recognizes a constant divisor and <c>nullif(x, 0)</c>, which need no check at run time.</summary>
+    private static bool IsNeverZero(Node divisor) =>
+        divisor.AExpr is { Kind: A_Expr_Kind.AexprNullif } nullIf
+            ? IsZero(nullIf.Rexpr) == true
+            : IsZero(divisor) == false;
+
+    /// <summary>Returns whether a numeric constant is zero, or <see langword="null"/> for any other expression.</summary>
+    private static bool? IsZero(Node node) =>
+        node.AConst switch
+        {
+            { Ival: { } integer } => integer.Ival == 0,
+            { Fval: { } number } => !number.Fval.AsSpan().ContainsAnyInRange('1', '9'),
+            _ => null,
+        };
 
     private static TranslatedExpr FormatArithmeticResult(
         string op,
@@ -112,7 +129,7 @@ internal static class SqliteArithmeticTranslator
         if (operand.IsParameter && SqliteTypeRules.IsNumeric(counterpartType))
         {
             var type = counterpartType is SqlValueType.Double or SqlValueType.Numeric ? counterpartType : SqlValueType.ParameterNumeric;
-            return (type, SqliteConversionRules.FormatNumericParameter(operand.Sql));
+            return (type, SqliteRuntimeGuard.NumericParameter(operand.Sql));
         }
         if (operand.Type == SqlValueType.DecimalLiteral)
             return SqliteTypeRules.EnsureApproximateNumeric($"arithmetic '{op}' with decimal literal", context)

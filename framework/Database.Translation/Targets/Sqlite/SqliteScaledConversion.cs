@@ -149,7 +149,7 @@ internal static class SqliteScaledConversion
     private static string RenderParameter(string parameter, int precision, int scale, ConversionContext conversionContext) =>
         conversionContext switch
         {
-            ConversionContext.Assignment => SqliteConversionRules.FormatNumericParameter(parameter),
+            ConversionContext.Assignment => SqliteRuntimeGuard.NumericParameter(parameter),
             ConversionContext.Comparison => SqliteRuntimeGuard.ComparedDecimalParameter(parameter),
             _ => SqliteRuntimeGuard.ScaledParameter(parameter, precision, scale, acceptsReal: conversionContext == ConversionContext.ExplicitCast),
         };

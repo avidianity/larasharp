@@ -217,7 +217,9 @@ internal static class SqliteOperatorTranslator
         if (commonType != SqlValueType.Unknown)
             SqliteTypeRules.EnsureEqualityAllowed(commonType, context);
 
-        var rhsList = string.Join(", ", unified.Skip(1).Select(static u => u.Sql));
+        var hasDecimalList = rawItems.Count > 1 && (SqliteScaledNumeric.IsScaled(commonType) || commonType == SqlValueType.Numeric);
+        var rhsList = string.Join(", ", unified.Skip(1).Select((u, i) =>
+            hasDecimalList && all[i + 1].IsParameter ? SqliteRuntimeGuard.DecimalListParameter(all[i + 1].Sql, u.Sql) : u.Sql));
         return new TranslatedExpr($"({unified[0].Sql} {(isNot ? "NOT IN" : "IN")} ({rhsList}))", SqlValueType.Boolean);
     }
 

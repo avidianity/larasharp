@@ -18,7 +18,7 @@ internal static class SqliteScaledArithmeticTranslator
         if (lhs.Type == SqlValueType.Null || rhs.Type == SqlValueType.Null)
             return new TranslatedExpr("NULL", lhs.Type == SqlValueType.Null ? rhs.Type : lhs.Type);
         if (op != "%" && (lhs.Type == SqlValueType.Double || rhs.Type == SqlValueType.Double))
-            return new TranslatedExpr($"(CAST({lhs.Sql} AS REAL) {op} CAST({rhs.Sql} AS REAL))", SqlValueType.Double);
+            return new TranslatedExpr($"(CAST({lhs.Sql} AS REAL) {op} CAST({(op == "/" ? SqliteRuntimeGuard.Divisor(lhs.Sql, rhs.Sql) : rhs.Sql)} AS REAL))", SqlValueType.Double);
 
         var construct = $"arithmetic '{op}' on numeric(p, s)";
         return op is "/" or "%"

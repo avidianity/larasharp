@@ -199,7 +199,7 @@ internal static class SqliteFunctionTranslator
         var b = SqliteExpressionTranslator.Translate(call.Args[1], context);
         if (!SqliteTypeRules.IsInteger(a.Type) || !SqliteTypeRules.IsInteger(b.Type))
             return context.FailExpr("mod()", "SQLite % only matches PostgreSQL mod() on integer operands.", "Use integer operands, or cast an untyped parameter (@p::int).");
-        return new TranslatedExpr($"({a.Sql} % {b.Sql})", SqliteTypeRules.PromoteNumeric(a.Type, b.Type));
+        return new TranslatedExpr($"({a.Sql} % {SqliteRuntimeGuard.Divisor(a.Sql, b.Sql)})", SqliteTypeRules.PromoteNumeric(a.Type, b.Type));
     }
 
     private static TranslatedExpr TranslateLeft(FuncCall call, SqliteTranslationContext context)
