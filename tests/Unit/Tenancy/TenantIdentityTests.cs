@@ -46,6 +46,7 @@ public sealed class TenantIdentityTests
     [InlineData("acme.example.com\n", null)]
     [InlineData("[::1]:80", null)]
     [InlineData("*.example.com", null)]
+    [InlineData(":80", null)]
     [InlineData(" ", null)]
     [InlineData("", null)]
     [InlineData(null, null)]
@@ -59,7 +60,6 @@ public sealed class TenantIdentityTests
         Assert.Equal(longest, TenantHostname.TryNormalize(longest));
         Assert.Null(TenantHostname.TryNormalize(longest + ".abcd"));
         Assert.Null(TenantHostname.TryNormalize(new string('a', 5000)));
-        Assert.Throws<ArgumentException>(() => TenantHostname.Normalize("a b"));
     }
 
     [Fact]

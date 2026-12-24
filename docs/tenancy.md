@@ -10,7 +10,8 @@ This is part 1 of the package.
 **JWT tokens, OAuth tokens and broadcasting are not yet bound to a tenant.**
 A JWT that one tenant issues is also valid on the hostname of another tenant.
 Revoking it stops it only inside the tenant that revoked it.
-The OAuth tables are in the central database, so the OAuth endpoints do not work on the hostname of a tenant.
+`Larasharp.OAuth` reads its tables through `IDatabaseConnection`, so its endpoints do not work on a central host.
+Do not use both packages in one application until part 2.
 All tenants share the names of broadcast channels.
 Read [what part 2 will add](#what-part-2-will-add) before you use them.
 
@@ -83,8 +84,8 @@ Add the same `Content` items to the project file of an older application.
 ## The current tenant
 
 Code that uses `IDatabaseConnection`, `CacheStore`, `StorageDisk` or `Queue` needs no change.
-Inside a tenant, `IDatabaseConnection` is the database of that tenant.
-Without a tenant, it is the central database.
+`IDatabaseConnection` is always the database of the current tenant.
+Without a tenant it throws `NoCurrentTenantException`, so tenant data never reaches the central database by mistake.
 
 Inject `ITenancy` to read the tenant or to change it:
 
@@ -104,7 +105,7 @@ internal sealed class CountOrders(ITenancy tenancy, ITenantStore tenants)
 - `RunAsync` and `RunCentralAsync` create a new service scope and restore the previous tenant afterwards.
   Resolve services from the provider that they pass to the action.
 - A connection that was resolved for one tenant throws `TenantScopeMismatchException` when it is used inside another.
-- Inject `ICentralDatabase` to reach the central database from inside a tenant.
+- Inject `ICentralDatabase` to reach the central database, in central routes and from inside a tenant.
 - `ITenantStore` reads tenants from the central database on every call.
 
 `NpgsqlDataSource` is always the central database, so do not inject it for tenant data.
@@ -134,7 +135,7 @@ Central hosts ignore the header.
 A caller can send many random hostnames, and each new one costs a query on the central database.
 Let the proxy accept only your hostnames, or set `AllowedHosts`.
 
-Implement `ITenantResolver` and register it as a singleton to find the tenant in another way.
+Implement `ITenantResolver` and register it to find the tenant in another way.
 Every resolver runs, and two that find different tenants answer 400.
 
 ## Jobs

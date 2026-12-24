@@ -13,6 +13,7 @@ public sealed class TenantCommandTests
     [DatabaseTheory, EveryDatabase]
     public Task TenantMovesThroughItsStates(string driver) => TenancyDrivers.RunAsync(driver, async app =>
     {
+        Assert.Contains("The migration already exists", await app.RunAsync("tenant:install").ConfigureAwait(false), StringComparison.Ordinal);
         Assert.Contains("There are no tenants.", await app.RunAsync("tenant:list").ConfigureAwait(false), StringComparison.Ordinal);
         await app.RunAsync("tenant:create", "acme", "--name=Acme GmbH", "--hostname=MÜNCHEN.example.com:443", "--hostname=acme.example.com", "--time-zone=Europe/Berlin").ConfigureAwait(false);
 
@@ -65,6 +66,9 @@ public sealed class TenantCommandTests
                 TenantStatus.Provisioning,
                 (await services.GetRequiredService<ITenantStore>().FindByCodeAsync(code, TenancyWorkspace.Token).ConfigureAwait(false))!.Status)).ConfigureAwait(false);
 
+            await RefusesAsync(app, $"was started as '{code}' in time zone 'UTC'", "tenant:create", code, "--name=Other").ConfigureAwait(false);
+            await RefusesAsync(app, $"was started as '{code}' in time zone 'UTC'", "tenant:create", code, "--time-zone=Europe/Paris").ConfigureAwait(false);
+            await RefusesAsync(app, $"Tenant '{code}' is provisioning.", "tenant:run", code, "about").ConfigureAwait(false);
             Assert.Contains($"Tenant '{code}' is active.", await app.RunAsync(command).ConfigureAwait(false), StringComparison.Ordinal);
             await HasRowsAsync(app, code, 1).ConfigureAwait(false);
         }

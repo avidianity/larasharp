@@ -30,9 +30,6 @@ internal static partial class TenantHostname
         }
     }
 
-    internal static string Normalize(string value) =>
-        TryNormalize(value) ?? throw new ArgumentException($"'{value}' is not a valid hostname.", nameof(value));
-
     [GeneratedRegex(@"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*\z", RegexOptions.CultureInvariant)]
     private static partial Regex Pattern();
 }

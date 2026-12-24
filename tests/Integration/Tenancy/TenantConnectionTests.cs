@@ -4,6 +4,7 @@ using Larasharp.Framework.Tenancy.Contracts;
 using Larasharp.Framework.Tenancy.Databases;
 using Larasharp.Framework.Tenancy.Exceptions;
 using Larasharp.Tests.Support.Tenancy;
+using Npgsql;
 using Xunit;
 
 namespace Larasharp.Tests.Integration.Tenancy;
@@ -82,6 +83,9 @@ public sealed class TenantConnectionTests
             var connection = scoped.GetRequiredService<IDatabaseConnection>();
             Assert.Equal("tenant:aa", connection.Name);
             Assert.Same(connection.OnWrite().Driver, connection.Driver);
+            var writer = connection.OnWrite();
+            Assert.Same(writer, writer.OnWrite());
+            await writer.DisposeAsync().ConfigureAwait(false);
             Assert.NotNull(connection.ReadSource);
             Assert.NotNull(connection.WriteSource);
             await connection.ExecuteBatchAsync([SqlQuery.Raw("insert into items values ('1', 'one')"), SqlQuery.Raw("insert into items values ('2', 'two')")], Token).ConfigureAwait(false);
@@ -105,6 +109,29 @@ public sealed class TenantConnectionTests
             Assert.Equal(System.Data.ConnectionState.Open, await connection.WithRawConnectionAsync(static (raw, _, _) => Task.FromResult(raw.State), cancellationToken: Token).ConfigureAwait(false));
         })).ConfigureAwait(false);
     });
+
+    [DatabaseTheory, InlineData("pgsql")]
+    public Task TenantDatabasesCanHaveTheirOwnServerAndUser(string driver)
+    {
+        var server = new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable("TEST_DATABASE_URL"));
+        var user = "u" + Guid.NewGuid().ToString("N");
+        return TenancyDrivers.RunAsync(
+            driver,
+            async app =>
+            {
+                await CentralAsync(app, $"create role {user} login createdb password '{user}'").ConfigureAwait(false);
+                await app.CreateTenantsAsync("aa").ConfigureAwait(false);
+                await app.UseAsync(services => TenancyWorkspace.InTenantAsync(services, "aa", async scoped =>
+                {
+                    var name = SqlQuery.Raw("select current_user::text");
+                    Assert.Equal(user, await scoped.GetRequiredService<IDatabaseConnection>().ScalarAsync<string>(name, Token).ConfigureAwait(false));
+                    Assert.NotEqual(user, await scoped.GetRequiredService<ICentralDatabase>().Connection.ScalarAsync<string>(name, Token).ConfigureAwait(false));
+                })).ConfigureAwait(false);
+                await CentralAsync(app, $"drop database {app.DatabaseName("aa")} with (force)").ConfigureAwait(false);
+                await CentralAsync(app, $"drop role {user}").ConfigureAwait(false);
+            },
+            $"TENANCY_DB_HOST={server.Host}\nTENANCY_DB_PORT={server.Port}\nTENANCY_DB_USERNAME={user}\nTENANCY_DB_PASSWORD={user}");
+    }
 
     [Fact]
     public Task IdlePoolClosesButNeverWhileAScopeUsesIt() => TenancyDrivers.RunAsync("sqlite", async app =>
@@ -167,6 +194,9 @@ public sealed class TenantConnectionTests
             await sweeper.ConfigureAwait(false);
         }, time).ConfigureAwait(false);
     });
+
+    private static Task CentralAsync(TenancyWorkspace app, string sql) => app.UseAsync(services =>
+        services.GetRequiredService<IDatabaseManager>().Connection().ExecuteAsync(SqlQuery.Raw(sql), Token));
 
     private static string TenantsTable(string driver) => driver == "pgsql" ? "framework.tenants" : "tenants";
 

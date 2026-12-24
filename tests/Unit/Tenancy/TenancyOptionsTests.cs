@@ -45,6 +45,27 @@ public sealed class TenancyOptionsTests
     }
 
     [Fact]
+    public void EmptyVariablesKeepTheDefaults()
+    {
+        var options = Load(new() { ["TENANCY_HEADER"] = "", ["TENANCY_CENTRAL_HOSTS"] = " ", ["TENANCY_CACHE_SECONDS"] = "" }).Validated();
+        Assert.Null(options.Header);
+        Assert.Empty(options.NormalizedCentralHosts);
+        Assert.Equal(5, options.CacheLifetime.TotalSeconds);
+    }
+
+    [Fact]
+    public void CodeReplacesTheVariables()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<Func<IServiceProvider, Func<Task>, Task>>(static (_, action) => action());
+        services.AddSingleton(Application(new() { ["TENANCY_HEADER"] = "X-Tenant", ["TENANCY_CACHE_SECONDS"] = "9" }));
+        new TenancyServiceProvider(static tenancy => tenancy.Header = "X-Customer").Register(services);
+        using var provider = services.BuildServiceProvider();
+        var options = provider.GetRequiredService<TenancyOptions>();
+        Assert.Equal(("X-Customer", 9d), (options.Header, options.CacheLifetime.TotalSeconds));
+    }
+
+    [Fact]
     public void BrokenNumberNamesTheVariable() =>
         Assert.Equal("TENANCY_DB_PORT", Assert.Throws<InvalidDataException>(() => Load(new() { ["TENANCY_DB_PORT"] = "many" })).Message);
 
@@ -56,6 +77,7 @@ public sealed class TenancyOptionsTests
         Check(options => options.DatabaseMaxPoolSize = 0, "TENANCY_DB_MAX_POOL_SIZE");
         Check(options => options.DatabaseIdleTimeout = TimeSpan.Zero, "TENANCY_DB_IDLE_SECONDS");
         Check(options => options.DatabasePort = 0, "TENANCY_DB_PORT");
+        Check(options => options.DatabasePort = 65536, "TENANCY_DB_PORT");
         Check(options => options.SqliteDirectory = " ", "TENANCY_SQLITE_DIR");
         Check(options => options.CacheLifetime = TimeSpan.FromSeconds(-1), "TENANCY_CACHE_SECONDS");
         Check(options => options.MaxCacheEntries = 0, "TENANCY_CACHE_MAX_ENTRIES");
@@ -71,10 +93,12 @@ public sealed class TenancyOptionsTests
         }
     }
 
-    private static TenancyOptions Load(Dictionary<string, string> values)
+    private static TenancyOptions Load(Dictionary<string, string> values) => TenancyOptionsLoader.Load(Application(values));
+
+    private static ApplicationOptions Application(Dictionary<string, string> values)
     {
         using var fixture = new Fixture();
         File.AppendAllLines(fixture.PathName, values.Select(value => $"{value.Key}={value.Value}"));
-        return TenancyOptionsLoader.Load(ApplicationOptions.Load(fixture.PathName));
+        return ApplicationOptions.Load(fixture.PathName);
     }
 }
