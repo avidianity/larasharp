@@ -80,7 +80,7 @@ internal static class SqliteConversionTable
         SqliteTranslationContext context)
     {
         if (expr.Type == SqlValueType.Unknown)
-            return context.FailExpr(construct, $"Cannot verify conversion from unknown type to '{targetType}'.", "Ensure the table is defined in an earlier translated migration or add an explicit cast.");
+            return FailUnknownType(expr, targetType, construct, context);
         if (expr.Type == targetType)
             return ApplyTextLimit(new TranslatedExpr(expr.Sql, targetType, IsSimpleRepeatable: expr.IsSimpleRepeatable, UnguardedSql: expr.UnguardedSql), targetType, conversionContext, sizeLimit);
 
@@ -94,7 +94,7 @@ internal static class SqliteConversionTable
         if (RenderConversion(expr, targetType, conversionContext) is not { } rendered)
             return FailUnsupportedConversion(expr, targetType, conversionContext, construct, context);
         if (targetType == SqlValueType.Numeric && !SqliteTypeRules.EnsureApproximateNumeric(construct, context))
-            return new TranslatedExpr("NULL", SqlValueType.Unknown);
+            return TranslatedExpr.Refused;
         return ApplyTextLimit(new TranslatedExpr(rendered, targetType), targetType, conversionContext, sizeLimit);
     }
 
@@ -108,6 +108,12 @@ internal static class SqliteConversionTable
             ? SqliteRuntimeGuard.NarrowInteger(rendered, targetType, expr.IntLiteral)
             : null;
     }
+
+    /// <summary>Reports an operand without a known type, unless its own problem is already reported.</summary>
+    private static TranslatedExpr FailUnknownType(TranslatedExpr expr, SqlValueType targetType, string construct, SqliteTranslationContext context) =>
+        expr.Sql.Has(SqlFacts.Refused)
+            ? expr
+            : context.FailExpr(construct, $"Cannot verify conversion from unknown type to '{targetType}'.", "Ensure the table is defined in an earlier translated migration or add an explicit cast.");
 
     private static TranslatedExpr FailUnsupportedConversion(
         TranslatedExpr expr,
@@ -164,7 +170,7 @@ internal static class SqliteConversionTable
         SqliteTranslationContext context)
     {
         if (targetType == SqlValueType.Numeric && !SqliteTypeRules.EnsureApproximateNumeric(construct, context))
-            return new TranslatedExpr("NULL", SqlValueType.Unknown);
+            return TranslatedExpr.Refused;
 
         if (SqliteConversionRules.RenderParameter(expr.Sql, targetType, conversionContext) is { } rendered)
             return new TranslatedExpr(rendered, targetType, IsParameter: conversionContext != ConversionContext.ExplicitCast);
@@ -227,7 +233,7 @@ internal static class SqliteConversionTable
         SqliteTranslationContext context)
     {
         if (targetType == SqlValueType.Numeric && !SqliteTypeRules.EnsureApproximateNumeric(construct, context))
-            return new TranslatedExpr("NULL", SqlValueType.Unknown);
+            return TranslatedExpr.Refused;
         if (!double.TryParse(expr.StringLiteral!.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed)
             || !double.IsFinite(parsed))
         {
@@ -251,7 +257,7 @@ internal static class SqliteConversionTable
         if (targetType == SqlValueType.Numeric)
             return SqliteTypeRules.EnsureApproximateNumeric(construct, context)
                 ? new TranslatedExpr($"CAST({expr.Sql} AS REAL)", SqlValueType.Numeric)
-                : new TranslatedExpr("NULL", SqlValueType.Unknown);
+                : TranslatedExpr.Refused;
         return context.FailExpr(construct,
             $"Converting decimal literal to '{targetType}' has different rounding/conversion semantics in PostgreSQL and SQLite.",
             "Use an integer literal or cast explicitly to double precision.");

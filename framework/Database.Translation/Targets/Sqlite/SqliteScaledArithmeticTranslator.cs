@@ -33,7 +33,7 @@ internal static class SqliteScaledArithmeticTranslator
     private static TranslatedExpr CombineExact(string op, TranslatedExpr lhs, TranslatedExpr rhs, string construct, SqliteTranslationContext context)
     {
         if (!TryResolve(op, lhs, rhs, construct, context, out var left) || !TryResolve(op, rhs, lhs, construct, context, out var right))
-            return new TranslatedExpr("NULL", SqlValueType.Unknown);
+            return TranslatedExpr.Refused;
         return op == "*" ? Multiply(left, right, construct, context) : Add(op, left, right);
     }
 

@@ -133,6 +133,22 @@ public sealed class SqliteGuardTranslationTests
     public void ARefusedPageExpressionShowsTheFormThatWorks() =>
         Assert.Contains("offset (@page::int - 1) * @size::int", Refuse("select id from e order by id offset 1.5 * @page::numeric;").Suggestion, StringComparison.Ordinal);
 
+    [Theory]
+    [InlineData("select sum(n * n * (1 + n / 100.0)) as x from e;")]
+    [InlineData("select id, abs(coalesce(n / 100.0, 0) + 1)::int as x from e;")]
+    [InlineData("select id from e where n / 100.0 + 1 > 2 order by id;")]
+    [InlineData("select x + 1 as y from (select n / 100.0 as x from e) q;")]
+    public void OneCauseIsReportedOnce(string sql) =>
+        Assert.Single(Run(sql, SqlFileKind.Query, new SqliteTranslationOptions()).Diagnostics);
+
+    [Fact]
+    public void AnInexactDivisionIsTheOnlyReportedCause() =>
+        Assert.Equal("arithmetic '/' on numeric(p, s)", Assert.Single(Run("select sum(n * a * (1 + b / 100)) as x from e;", SqlFileKind.Query).Diagnostics).Construct);
+
+    [Fact]
+    public void TwoCausesAreBothReported() =>
+        Assert.Equal(2, Run("select n / 100.0 + 1 as x, m % 1.5 + 1 as y from e;", SqlFileKind.Query, new SqliteTranslationOptions()).Diagnostics.Count);
+
     private static SqliteTranslationOptions Options => new() { AllowApproximateNumeric = true };
 
     private static string Translate(string sql)

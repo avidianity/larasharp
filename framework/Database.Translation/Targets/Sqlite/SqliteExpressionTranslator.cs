@@ -49,10 +49,10 @@ internal static class SqliteExpressionTranslator
                 "Rewrite using standard SQL expressions or write a handwritten SQLite query.");
         }
         if (unwrapped is BoolExpr or A_Expr)
-            return SqliteExpressionSize.Limit(handler(unwrapped, context), context);
+            return context.TranslateNode(() => SqliteExpressionSize.Limit(handler(unwrapped, context), context));
         var prev = context.InConditionContext;
         context.InConditionContext = false;
-        try { return SqliteExpressionSize.Limit(handler(unwrapped, context), context); }
+        try { return context.TranslateNode(() => SqliteExpressionSize.Limit(handler(unwrapped, context), context)); }
         finally { context.InConditionContext = prev; }
     }
 

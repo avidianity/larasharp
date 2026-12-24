@@ -27,6 +27,9 @@ internal enum SqlFacts
     /// <summary>PostgreSQL also raises an error for some rows. Without this fact, the check only protects a limit of SQLite.</summary>
     Failure = 1 << 8,
 
+    /// <summary>The fragment stands for an expression with a reported problem.</summary>
+    Refused = 1 << 9,
+
     AnyCheck = ParameterCheck | RowCheck,
     DependsOnRow = ReadsRow | Aggregate | Window,
     NotConstant = DependsOnRow | Subquery | Volatile | Stable,

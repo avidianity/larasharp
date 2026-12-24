@@ -65,7 +65,7 @@ internal static class SqliteTemporalFunctionHelper
         if (call.Args.Count == 3)
             return TranslateUtcDateTrunc(call, context);
         if (!TryReadTwoArgs(call, "date_trunc()", context, out var fieldExpr, out var src))
-            return new TranslatedExpr("NULL", SqlValueType.Unknown);
+            return TranslatedExpr.Refused;
         if (src.Type == SqlValueType.Date)
             return context.FailExpr("date_trunc() on date", "PostgreSQL date_trunc() on a date returns timestamptz depending on the session time zone.", "Cast the date to timestamp first: date_trunc(..., col::timestamp).");
         if (src.Type == SqlValueType.Timestamptz)
@@ -126,7 +126,7 @@ internal static class SqliteTemporalFunctionHelper
     internal static TranslatedExpr TranslateToChar(FuncCall call, SqliteTranslationContext context)
     {
         if (!TryReadTwoArgs(call, "to_char()", context, out var src, out var fmt))
-            return new TranslatedExpr("NULL", SqlValueType.Unknown);
+            return TranslatedExpr.Refused;
         if (src.Type == SqlValueType.Timestamptz)
             return RejectTimestamptz("to_char()", "to_char(col AT TIME ZONE 'UTC', ...)", context);
         if (src.Type is not (SqlValueType.Date or SqlValueType.Timestamp))

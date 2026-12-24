@@ -17,4 +17,7 @@ internal readonly record struct TranslatedExpr(
 {
     /// <summary>Gets whether the expression computes a number from parameters and integers only, so that its bound value decides the type.</summary>
     internal bool IsParameterArithmetic => Type == SqlValueType.ParameterNumeric && Sql.IsConstant;
+
+    /// <summary>Gets the result for an expression with a reported problem.</summary>
+    internal static TranslatedExpr Refused { get; } = new(SqlFragment.Null.WithFacts(SqlFacts.Refused), SqlValueType.Unknown);
 }

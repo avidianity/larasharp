@@ -19,7 +19,7 @@ internal static class SqliteArithmeticTranslator
         var (lhsType, lhsSql) = ResolveOperand(lhs, rhs.Type, op, context);
         var (rhsType, rhsSql) = ResolveOperand(rhs, lhs.Type, op, context);
         if (lhsType == SqlValueType.Unknown || rhsType == SqlValueType.Unknown)
-            return new TranslatedExpr("NULL", SqlValueType.Unknown);
+            return TranslatedExpr.Refused;
 
         lhs = lhs with { Sql = lhsSql };
         rhs = rhs with { Sql = rhsSql };
@@ -59,7 +59,7 @@ internal static class SqliteArithmeticTranslator
         if (resultType is SqlValueType.IntegralNumeric or SqlValueType.IntegerAverage)
             resultType = SqlValueType.Numeric;
         if (resultType == SqlValueType.Numeric && !SqliteTypeRules.EnsureApproximateNumeric($"arithmetic '{op}' on numeric (sum(bigint) and avg() are numeric)", context))
-            return new TranslatedExpr("NULL", SqlValueType.Unknown);
+            return TranslatedExpr.Refused;
 
         return op == "/" && resultType is SqlValueType.Double or SqlValueType.Numeric
             ? new TranslatedExpr($"(CAST({lhs.Sql} AS REAL) {op} CAST({rhs.Sql} AS REAL))", resultType)

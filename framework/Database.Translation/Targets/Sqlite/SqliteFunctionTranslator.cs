@@ -72,7 +72,7 @@ internal static class SqliteFunctionTranslator
         var name = SqliteIdentifierHelper.ExtractCatalogOrPublicName(
             call.Funcname, context, "function", "Use a standard SQL function or write a handwritten SQLite query.");
         if (string.IsNullOrEmpty(name))
-            return new TranslatedExpr("NULL", SqlValueType.Unknown);
+            return TranslatedExpr.Refused;
 
         if (name.StartsWith("pg_advisory", StringComparison.OrdinalIgnoreCase))
         {

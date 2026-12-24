@@ -41,8 +41,10 @@ internal sealed class SqliteTranslationContext(
     /// <summary>Translates an expression to look at its SQL, without a report of its problems.</summary>
     internal SqlFragment TranslateSilently(Node node)
     {
+        var hasRefusedOperand = Scope.HasRefusedOperand;
         var (count, withoutForeignKeys) = (diagnostics.Count, withoutForeignKeysDiagnostics.Count);
         var sql = SqliteExpressionTranslator.Translate(node, this).Sql;
+        Scope.HasRefusedOperand = hasRefusedOperand;
         diagnostics.RemoveRange(count, diagnostics.Count - count);
         withoutForeignKeysDiagnostics.RemoveRange(withoutForeignKeys, withoutForeignKeysDiagnostics.Count - withoutForeignKeys);
         return sql;
@@ -63,6 +65,19 @@ internal sealed class SqliteTranslationContext(
         return Scope;
     }
 
+    /// <summary>
+    /// Translates one node of an expression. After a problem in an operand, a further problem of the node itself is only a consequence of it, so
+    /// <see cref="Fail(int, string, string, string)"/> drops it. A query inside the expression has its own scope and starts again.
+    /// </summary>
+    internal TranslatedExpr TranslateNode(Func<TranslatedExpr> translate)
+    {
+        var outer = Scope.HasRefusedOperand;
+        Scope.HasRefusedOperand = false;
+        var result = translate();
+        Scope.HasRefusedOperand = outer is null ? null : outer.Value || result.Sql.Has(SqlFacts.Refused);
+        return result;
+    }
+
     internal void PopScope() => Scope = Scope.Parent ?? new SqliteQueryScope();
 
     internal void Fail(string construct, string reason, string suggestion) =>
@@ -71,6 +86,8 @@ internal sealed class SqliteTranslationContext(
     /// <summary>Reports a problem once for each line, because one statement can repeat it many times.</summary>
     internal void Fail(int line, string construct, string reason, string suggestion)
     {
+        if (Scope.HasRefusedOperand == true)
+            return;
         var diagnostic = new SqlTranslationDiagnostic(File.RelativePath, line, "sqlite", construct, reason, suggestion);
         if (!diagnostics.Contains(diagnostic))
             diagnostics.Add(diagnostic);
@@ -82,7 +99,7 @@ internal sealed class SqliteTranslationContext(
     internal TranslatedExpr FailExpr(string construct, string reason, string suggestion)
     {
         Fail(construct, reason, suggestion);
-        return new TranslatedExpr("NULL", SqlValueType.Unknown);
+        return TranslatedExpr.Refused;
     }
 
     internal bool RejectIf(bool condition, string construct, string reason, string suggestion)

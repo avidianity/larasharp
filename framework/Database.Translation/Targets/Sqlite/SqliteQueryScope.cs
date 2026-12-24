@@ -36,6 +36,9 @@ internal sealed class SqliteQueryScope(SqliteQueryScope? parent = null)
     /// <summary>Gets the subqueries, CTEs and views whose own filter must run before a runtime check of this level.</summary>
     internal List<int> Fences { get; } = [];
 
+    /// <summary>Gets or sets whether an operand of the current expression node has a reported problem, or <see langword="null"/> outside an expression.</summary>
+    internal bool? HasRefusedOperand { get; set; }
+
     /// <summary>Gets or sets whether an outer join may add rows for the tables that are translated now.</summary>
     internal bool IsOptionalSide { get; set; }
 

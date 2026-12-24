@@ -102,7 +102,7 @@ internal static class SqliteOperatorTranslator
 
         var operand = SqliteExpressionTranslator.Translate(operandNode, context);
         if (!ValidateUnaryOperand(op, operand.Type, context))
-            return new TranslatedExpr("NULL", SqlValueType.Unknown);
+            return TranslatedExpr.Refused;
 
         if (op == "-" && operand.IntLiteral.HasValue)
         {
@@ -266,7 +266,7 @@ internal static class SqliteOperatorTranslator
         var effLhs = SqliteConversionTable.ResolveConcatOperand(lhs, "concatenation (||)", context);
         var effRhs = SqliteConversionTable.ResolveConcatOperand(rhs, "concatenation (||)", context);
         if (effLhs == SqlValueType.Unknown || effRhs == SqlValueType.Unknown)
-            return new TranslatedExpr("NULL", SqlValueType.Unknown);
+            return TranslatedExpr.Refused;
 
         if (!SqliteTypeRules.IsText(effLhs) && !SqliteTypeRules.IsText(effRhs) && effLhs != SqlValueType.Null && effRhs != SqlValueType.Null)
         {
