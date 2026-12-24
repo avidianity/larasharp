@@ -1,0 +1,36 @@
+using Larasharp.Framework.Database.Contracts;
+
+namespace Larasharp.Framework.Database.Targets.Sqlite;
+
+/// <summary>Tracks diagnostics, schema state, and statement metadata during SQLite translation.</summary>
+internal sealed class SqliteTranslationContext(ParsedSqlFile file, SqliteSchemaCatalog catalog)
+{
+    private readonly List<SqlTranslationDiagnostic> diagnostics = [];
+
+    internal ParsedSqlFile File { get; } = file;
+    internal SqliteSchemaCatalog Catalog { get; } = catalog;
+    internal int CurrentLine { get; private set; } = 1;
+    internal IReadOnlyDictionary<int, string> NamedParameters { get; private set; } = new Dictionary<int, string>();
+    internal bool RequiresWithoutForeignKeys { get; set; }
+    internal IReadOnlyList<SqlTranslationDiagnostic> Diagnostics => diagnostics;
+
+    internal void BeginStatement(ParsedSqlStatement statement)
+    {
+        CurrentLine = statement.StartLine;
+        NamedParameters = statement.NamedParameters;
+    }
+
+    internal void Fail(string construct, string reason, string suggestion) =>
+        Fail(CurrentLine, construct, reason, suggestion);
+
+    internal void Fail(int line, string construct, string reason, string suggestion) =>
+        diagnostics.Add(new SqlTranslationDiagnostic(File.RelativePath, line, "sqlite", construct, reason, suggestion));
+
+    internal bool RejectIf(bool condition, string construct, string reason, string suggestion)
+    {
+        if (!condition)
+            return false;
+        Fail(construct, reason, suggestion);
+        return true;
+    }
+}

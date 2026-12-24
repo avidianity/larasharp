@@ -100,8 +100,9 @@ dialects:
 # BCrypt.Net-Next exposes the BCrypt.Net namespace whose hyphenated NuGet ID does not match its C# namespace.
 # BouncyCastle.Cryptography exposes the Org.BouncyCastle.* namespace instead of a BouncyCastle.* root namespace.
 # ModelContextProtocol.AspNetCore exposes the ModelContextProtocol namespace of the core package it brings in.
+# pgsqlparser exposes Google.Protobuf AST types directly from its transitive Google.Protobuf dependency.
 dependencies:
-  ignore: [ModelContextProtocol, OpenTelemetry.Exporter.OpenTelemetryProtocol, BCrypt.Net-Next, BouncyCastle.Cryptography, Org]
+  ignore: [ModelContextProtocol, Google.Protobuf, OpenTelemetry.Exporter.OpenTelemetryProtocol, BCrypt.Net-Next, BouncyCastle.Cryptography, Org]
 
 policies:
   structural: [multiple-top-level-types, type-filename-mismatch, namespace-folder-mismatch]

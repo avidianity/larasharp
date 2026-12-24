@@ -1,0 +1,126 @@
+using Larasharp.Framework.Database.Contracts;
+using Larasharp.Framework.Database.Targets.Sqlite;
+using System.Text;
+
+namespace Larasharp.Framework.Database.Targets;
+
+/// <summary>Translates parsed PostgreSQL migrations and queries into SQLite SQL compatible with <c>Larasharp.Database.Sqlite</c>.</summary>
+public sealed class SqliteTranslationTarget : ISqlTranslationTarget
+{
+    /// <inheritdoc />
+    public string Name => "sqlite";
+
+    /// <inheritdoc />
+    public SqlTargetOutput Translate(ParsedSqlFile file)
+    {
+        ArgumentNullException.ThrowIfNull(file);
+        var catalog = new SqliteSchemaCatalog();
+        return TranslateFile(file, catalog);
+    }
+
+    /// <inheritdoc />
+    public IReadOnlyList<SqlTargetOutput> TranslateAll(IReadOnlyList<ParsedSqlFile> files)
+    {
+        ArgumentNullException.ThrowIfNull(files);
+        var catalog = new SqliteSchemaCatalog();
+        var results = new SqlTargetOutput[files.Count];
+        for (var i = 0; i < files.Count; i++)
+            results[i] = TranslateFile(files[i], catalog);
+        return results;
+    }
+
+    private static SqlTargetOutput TranslateFile(ParsedSqlFile file, SqliteSchemaCatalog catalog)
+    {
+        var upContext = new SqliteTranslationContext(file, catalog);
+        var upRendered = TranslateSection(file.UpStatements, upContext);
+        var downContext = new SqliteTranslationContext(file, catalog.Clone());
+        var downRendered = file.HasMigrationMarkers
+            ? TranslateSection(file.DownStatements, downContext)
+            : [];
+
+        var requiresWithoutForeignKeys = upContext.RequiresWithoutForeignKeys || downContext.RequiresWithoutForeignKeys;
+        if (requiresWithoutForeignKeys && file.NoTransaction)
+        {
+            upContext.Fail(
+                file.UpStatements.Count > 0 ? file.UpStatements[0].StartLine : 1,
+                "WithoutForeignKeys + NoTransaction",
+                "This migration requires a SQLite table rebuild (-- +migrate WithoutForeignKeys), which cannot be combined with -- +migrate NoTransaction.",
+                "Split the non-transactional statement into its own migration or write a handwritten SQLite migration.");
+        }
+
+        var diagnostics = upContext.Diagnostics.Count == 0 && downContext.Diagnostics.Count == 0
+            ? []
+            : upContext.Diagnostics.Concat(downContext.Diagnostics).ToArray();
+        if (diagnostics.Length > 0)
+            return new SqlTargetOutput(file, "sqlite", null, requiresWithoutForeignKeys, diagnostics);
+
+        var body = RenderFileBody(file, upRendered, downRendered, requiresWithoutForeignKeys);
+        return new SqlTargetOutput(file, "sqlite", body, requiresWithoutForeignKeys, []);
+    }
+
+    private static List<string> TranslateSection(
+        IReadOnlyList<ParsedSqlStatement> statements,
+        SqliteTranslationContext context)
+    {
+        var rendered = new List<string>(statements.Count);
+        foreach (var statement in statements)
+        {
+            if (statement.SkipDirectives.TryGetValue("sqlite", out var skipReason))
+            {
+                rendered.Add($"-- +translate skipped (sqlite): {skipReason}");
+                continue;
+            }
+
+            context.BeginStatement(statement);
+            var sql = SqliteStatementTranslator.Translate(statement.RawStmt, context);
+            if (!string.IsNullOrWhiteSpace(sql))
+                rendered.Add(sql);
+        }
+        return rendered;
+    }
+
+    private static string RenderFileBody(
+        ParsedSqlFile file,
+        List<string> upStatements,
+        List<string> downStatements,
+        bool requiresWithoutForeignKeys)
+    {
+        var builder = new StringBuilder();
+        if (file.Kind == SqlFileKind.Migration)
+            AppendMigrationHeader(builder, file, requiresWithoutForeignKeys);
+
+        AppendStatements(builder, upStatements);
+
+        if (file.Kind == SqlFileKind.Migration && file.HasMigrationMarkers && downStatements.Count > 0)
+        {
+            if (builder.Length > 0 && builder[^1] == '\n')
+                builder.Append('\n');
+            builder.Append("-- +migrate Down\n");
+            AppendStatements(builder, downStatements);
+        }
+
+        return builder.ToString();
+    }
+
+    private static void AppendMigrationHeader(StringBuilder builder, ParsedSqlFile file, bool requiresWithoutForeignKeys)
+    {
+        if (file.NoTransaction)
+            builder.Append("-- +migrate NoTransaction\n");
+        else if (file.WithoutForeignKeys || requiresWithoutForeignKeys)
+            builder.Append("-- +migrate WithoutForeignKeys\n");
+
+        if (file.HasMigrationMarkers)
+            builder.Append("-- +migrate Up\n");
+    }
+
+    private static void AppendStatements(StringBuilder builder, List<string> statements)
+    {
+        for (var i = 0; i < statements.Count; i++)
+        {
+            if (i > 0)
+                builder.Append('\n');
+            builder.Append(statements[i]);
+            builder.Append('\n');
+        }
+    }
+}

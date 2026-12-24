@@ -15,6 +15,7 @@
   <Project Path="framework/Database/Larasharp.Database.csproj" />
   <Project Path="framework/Database.Generators/Larasharp.Database.Generators.csproj" />
   <Project Path="framework/Database.Sqlite/Larasharp.Database.Sqlite.csproj" />
+  <Project Path="framework/Database.Translation/Larasharp.Database.Translation.csproj" />
   <Project Path="framework/Encryption/Larasharp.Encryption.csproj" />
   <Project Path="framework/Events/Larasharp.Events.csproj" />
   <Project Path="framework/Filesystem/Larasharp.Filesystem.csproj" />

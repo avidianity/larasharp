@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Larasharp.Database.Translation</PackageId>
+    <AssemblyName>Larasharp.Database.Translation</AssemblyName>
+    <RootNamespace>Larasharp.Framework.Database</RootNamespace>
+    <Description>PostgreSQL SQL migration and query translator for Larasharp.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Console/Larasharp.Console.csproj" />
+    <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
+    <PackageReference Include="pgsqlparser" />
+  </ItemGroup>
+</Project>
