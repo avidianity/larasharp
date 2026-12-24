@@ -232,14 +232,6 @@ internal static class BroadcastProtocol
     private static string ExtractStringOrRaw(JsonElement element) =>
         element.ValueKind == JsonValueKind.String ? element.GetString() ?? "{}" : element.GetRawText();
 
-    internal static bool TryGetPresenceUserId(string? dataJson, out string userId)
-    {
-        userId = "";
-        return !string.IsNullOrWhiteSpace(dataJson)
-            && TryParseObject(dataJson, out var root)
-            && TryExtractUserId(root, out userId);
-    }
-
     internal static bool TryParsePresenceMember(string? channelDataJson, out PresenceMember member)
     {
         member = null!;
