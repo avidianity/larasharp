@@ -17,7 +17,8 @@ public sealed class JwtAuthenticationServiceProvider : IServiceProviderModule
         services.TryAddSingleton(ResolveOptions);
         services.TryAddSingleton<IJwtTokenService>(provider => new JwtTokenService(
             provider.GetRequiredService<JwtOptions>(),
-            provider.GetService<TimeProvider>()));
+            provider.GetService<TimeProvider>(),
+            provider.GetService<IIsolationScope>()));
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IAuthGuard, JwtAuthGuard>());
     }
 

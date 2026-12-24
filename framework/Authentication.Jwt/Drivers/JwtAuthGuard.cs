@@ -1,6 +1,8 @@
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using Larasharp.Framework.Authentication.Contracts;
+using Larasharp.Framework.Foundation;
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Hashing.Contracts;
 
 namespace Larasharp.Framework.Authentication.Drivers;
@@ -17,6 +19,7 @@ public sealed class JwtAuthGuard : IAuthGuard
     private readonly TimeProvider time;
     private readonly IAuthUserProvider? users;
     private readonly IHashManager? hasher;
+    private readonly IIsolationScope? isolation;
 
     public JwtAuthGuard(
         IJwtTokenService tokens,
@@ -24,7 +27,8 @@ public sealed class JwtAuthGuard : IAuthGuard
         JwtOptions options,
         TimeProvider? time = null,
         IAuthUserProvider? users = null,
-        IHashManager? hasher = null)
+        IHashManager? hasher = null,
+        IIsolationScope? isolation = null)
     {
         ArgumentNullException.ThrowIfNull(tokens);
         ArgumentNullException.ThrowIfNull(revocations);
@@ -36,6 +40,7 @@ public sealed class JwtAuthGuard : IAuthGuard
         this.time = time ?? TimeProvider.System;
         this.users = users;
         this.hasher = hasher;
+        this.isolation = isolation;
     }
 
     public string Name => GuardName;
@@ -51,6 +56,8 @@ public sealed class JwtAuthGuard : IAuthGuard
 
         if (!tokens.TryValidate(rawToken, out var parsed, out var failureReason, expectedTokenType: "access"))
             return AuthResult.Failed(Name, failureReason ?? "invalid_token");
+        if (!BelongsToScope(parsed))
+            return AuthResult.Failed(Name, "invalid_token");
 
         if (!string.IsNullOrWhiteSpace(parsed.TokenId)
             && await revocations.IsRevokedAsync(parsed.TokenId, cancellationToken).ConfigureAwait(false))
@@ -144,7 +151,7 @@ public sealed class JwtAuthGuard : IAuthGuard
         if (!tokens.TryValidate(refreshToken, out var parsed, out _, expectedTokenType: "refresh"))
             return null;
 
-        if (string.IsNullOrWhiteSpace(parsed.Subject))
+        if (!BelongsToScope(parsed) || string.IsNullOrWhiteSpace(parsed.Subject))
             return null;
 
         if (!string.IsNullOrWhiteSpace(parsed.TokenId))
@@ -180,6 +187,7 @@ public sealed class JwtAuthGuard : IAuthGuard
         if (tokenOrId.Contains('.', StringComparison.Ordinal))
         {
             if (tokens.TryValidate(tokenOrId, out var parsed, out _, expectedTokenType: null)
+                && BelongsToScope(parsed)
                 && !string.IsNullOrWhiteSpace(parsed.TokenId))
             {
                 var remaining = ComputeRevocationTtl(parsed.ExpiresAt, options.AccessTokenTtl);
@@ -193,6 +201,10 @@ public sealed class JwtAuthGuard : IAuthGuard
         var ttl = options.RefreshTokenTtl > options.AccessTokenTtl ? options.RefreshTokenTtl : options.AccessTokenTtl;
         await revocations.RevokeAsync(tokenOrId, ttl, cancellationToken).ConfigureAwait(false);
     }
+
+    /// <summary>Checks the scope again, because an application can replace the token service.</summary>
+    private bool BelongsToScope(JwtToken token) =>
+        JwtScopeClaim.Matches(token.Claims, isolation is null ? IsolationFlow.Current : isolation.Current);
 
     private TimeSpan ComputeRevocationTtl(DateTimeOffset? expiresAt, TimeSpan fallbackTtl) =>
         expiresAt is { } exp ? (exp + options.Leeway) - time.GetUtcNow() : fallbackTtl;

@@ -1,6 +1,8 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using Larasharp.Framework.Authentication.Contracts;
+using Larasharp.Framework.Foundation;
+using Larasharp.Framework.Foundation.Contracts;
 
 namespace Larasharp.Framework.Authentication;
 
@@ -9,13 +11,19 @@ public sealed class JwtTokenService : IJwtTokenService
 {
     private readonly JwtOptions options;
     private readonly TimeProvider time;
+    private readonly JwtClaimChecks checks;
+    private readonly IIsolationScope? isolation;
 
-    public JwtTokenService(JwtOptions options, TimeProvider? time = null)
+    public JwtTokenService(JwtOptions options, TimeProvider? time = null, IIsolationScope? isolation = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         this.options = options;
         this.time = time ?? TimeProvider.System;
+        this.isolation = isolation;
+        checks = new JwtClaimChecks(options, this.time);
     }
+
+    private string? Scope => isolation is null ? IsolationFlow.Current : isolation.Current;
 
     public string CreateToken(
         IReadOnlyDictionary<string, object?> claims,
@@ -79,7 +87,10 @@ public sealed class JwtTokenService : IJwtTokenService
         if (!JwtJsonCodec.TryParseObject(decoded.PayloadBytes, out var payload))
             return Reject(out failureReason, "malformed_payload");
 
-        if (!TryValidateClaims(payload, expectedTokenType, out var validated, out failureReason))
+        if (!JwtScopeClaim.Matches(payload, Scope))
+            return Reject(out failureReason, "invalid_token");
+
+        if (!checks.TryValidate(payload, expectedTokenType, out var validated, out failureReason))
             return Reject(out failureReason, failureReason!);
 
         parsed = new JwtToken(
@@ -165,111 +176,9 @@ public sealed class JwtTokenService : IJwtTokenService
             payload["iss"] = options.Issuer;
         if (!string.IsNullOrWhiteSpace(options.Audience) && !payload.ContainsKey("aud"))
             payload["aud"] = options.Audience;
+        JwtScopeClaim.Write(payload, Scope);
 
         return payload;
-    }
-
-    private bool TryValidateClaims(
-        Dictionary<string, object?> payload,
-        string? expectedTokenType,
-        out ValidatedClaims validated,
-        out string? failureReason)
-    {
-        validated = default;
-        if (!TryValidateTimestamps(payload, out var iat, out var nbf, out var exp, out failureReason)
-            || !TryValidateStandardClaims(payload, expectedTokenType, out var issuer, out var audiences, out var tokenType, out failureReason))
-        {
-            return false;
-        }
-
-        validated = new ValidatedClaims(
-            JwtJsonCodec.GetString(payload, "sub"),
-            JwtJsonCodec.GetString(payload, "jti"),
-            tokenType,
-            issuer,
-            audiences,
-            iat,
-            nbf,
-            exp);
-        return true;
-    }
-
-    private bool TryValidateTimestamps(
-        Dictionary<string, object?> payload,
-        out DateTimeOffset? iat,
-        out DateTimeOffset? nbf,
-        out DateTimeOffset? exp,
-        out string? failureReason)
-    {
-        iat = null;
-        nbf = null;
-        exp = null;
-        if (!JwtJsonCodec.TryGetNumericDate(payload, "exp", out exp)
-            || !JwtJsonCodec.TryGetNumericDate(payload, "nbf", out nbf)
-            || !JwtJsonCodec.TryGetNumericDate(payload, "iat", out iat))
-        {
-            failureReason = "malformed_timestamp";
-            return false;
-        }
-
-        if (options.RequireExpiration && exp is null)
-        {
-            failureReason = "missing_expiration";
-            return false;
-        }
-
-        var now = time.GetUtcNow();
-        if (exp is not null && now - exp.Value >= options.Leeway)
-        {
-            failureReason = "token_expired";
-            return false;
-        }
-
-        if (nbf is not null && nbf.Value - now > options.Leeway)
-        {
-            failureReason = "token_not_yet_valid";
-            return false;
-        }
-
-        failureReason = null;
-        return true;
-    }
-
-    private bool TryValidateStandardClaims(
-        Dictionary<string, object?> payload,
-        string? expectedTokenType,
-        out string? issuer,
-        out IReadOnlyList<string> audiences,
-        out string? tokenType,
-        out string? failureReason)
-    {
-        issuer = JwtJsonCodec.GetString(payload, "iss");
-        audiences = JwtJsonCodec.GetAudiences(payload);
-        tokenType = JwtJsonCodec.GetString(payload, "typ");
-
-        if (!string.IsNullOrEmpty(options.Issuer)
-            && !string.Equals(issuer, options.Issuer, StringComparison.Ordinal))
-        {
-            failureReason = "invalid_issuer";
-            return false;
-        }
-
-        if (!string.IsNullOrEmpty(options.Audience)
-            && !audiences.Contains(options.Audience, StringComparer.Ordinal))
-        {
-            failureReason = "invalid_audience";
-            return false;
-        }
-
-        if (!string.IsNullOrEmpty(expectedTokenType)
-            && !string.Equals(tokenType, expectedTokenType, StringComparison.Ordinal))
-        {
-            failureReason = "invalid_token_type";
-            return false;
-        }
-
-        failureReason = null;
-        return true;
     }
 
     private List<JwtSigningKey> OrderedVerificationKeys(string? keyId)
@@ -300,14 +209,4 @@ public sealed class JwtTokenService : IJwtTokenService
     };
 
     private readonly record struct DecodedParts(byte[] HeaderBytes, byte[] PayloadBytes, byte[] SignatureBytes, byte[] SigningInput);
-
-    private readonly record struct ValidatedClaims(
-        string? Subject,
-        string? TokenId,
-        string? TokenType,
-        string? Issuer,
-        IReadOnlyList<string> Audiences,
-        DateTimeOffset? IssuedAt,
-        DateTimeOffset? NotBefore,
-        DateTimeOffset? ExpiresAt);
 }
