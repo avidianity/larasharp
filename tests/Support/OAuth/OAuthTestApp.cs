@@ -2,6 +2,7 @@ using Larasharp.App.Bootstrap;
 using Larasharp.Framework.Authentication;
 using Larasharp.Framework.Bootstrap;
 using Larasharp.Framework.Console;
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Http;
 using Larasharp.Framework.OAuth;
 using Larasharp.Framework.OAuth.Clients;
@@ -56,7 +57,8 @@ internal sealed class OAuthTestApp : IAsyncDisposable
     internal StubMetadataHandler Metadata { get; }
 
     internal static async Task<OAuthTestApp> StartAsync(
-        Action<OAuthOptions>? configure = null, string? postgres = null, string? environment = null, bool isInstalled = false)
+        Action<OAuthOptions>? configure = null, string? postgres = null, string? environment = null, bool isInstalled = false,
+        IServiceProviderModule[]? modules = null, Action<IEndpointRouteBuilder>? routes = null)
     {
         var workspace = new TempWorkspace("oauth-");
         var time = new ManualTime();
@@ -66,7 +68,7 @@ internal sealed class OAuthTestApp : IAsyncDisposable
             await File.WriteAllBytesAsync(workspace.PathOf(DatabaseFile), await SharedDatabase.Value.ConfigureAwait(false), Token).ConfigureAwait(false);
         else if (!isInstalled)
             await InstallWithStarterMigrationsAsync(workspace).ConfigureAwait(false);
-        var web = Define(configure).CreateWeb(
+        var web = Define(configure, modules, routes).CreateWeb(
             ["--urls", "http://127.0.0.1:0", "--Logging:Console:LogLevel:Default=None"],
             new ApplicationBuilderOptions
             {
@@ -123,7 +125,8 @@ internal sealed class OAuthTestApp : IAsyncDisposable
         workspace.Dispose();
     }
 
-    internal static ApplicationDefinition Define(Action<OAuthOptions>? configure = null) =>
+    internal static ApplicationDefinition Define(
+        Action<OAuthOptions>? configure = null, IServiceProviderModule[]? modules = null, Action<IEndpointRouteBuilder>? routes = null) =>
         ApplicationDefinition.Create(typeof(Application).Assembly)
             .WithProviders(() => [new OAuthServiceProvider(options =>
             {
@@ -134,11 +137,12 @@ internal sealed class OAuthTestApp : IAsyncDisposable
                 options.Resource(Api, new Uri("https://auth.example.com/.well-known/oauth-protected-resource/api"));
                 options.Resource(Files);
                 configure?.Invoke(options);
-            })])
+            }), .. modules ?? []])
             .WithRouting(api: web =>
             {
                 web.MapControllers();
                 web.MapOAuth();
+                routes?.Invoke(web);
             });
 
     private static async Task<byte[]> BuildDatabaseAsync()
