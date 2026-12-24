@@ -182,6 +182,9 @@ The tool says so once per file:
 Note: database/migrations/pgsql/20260101000002_invoices.sql [sqlite]: left out the history.capture() triggers, because the change history exists only in PostgreSQL.
 ```
 
+PostgreSQL rejects a write to such a table outside `WithContextAsync`, because the trigger needs an actor.
+SQLite has no trigger and accepts that write, so run at least one test of each write path on PostgreSQL.
+
 A `before` trigger with this function is refused, because the function returns null and PostgreSQL then skips the row.
 
 ### What a skipped statement does to its table

@@ -120,10 +120,10 @@ def _planned_services():
 
 
 @contextmanager
-def services():
+def services(specs=None):
     """Supply missing test connections for the duration of the context."""
     with ExitStack() as stack:
-        specs = _planned_services()
+        specs = _planned_services() if specs is None else specs
         if specs:
             lock = threading.Lock()
             cancel = threading.Event()
@@ -140,6 +140,11 @@ def services():
                 for key, value in bind(port):
                     _provide(stack, key, value)
         yield
+
+
+def application_postgres(key):
+    """Supply an empty PostgreSQL server for one application, and its connection string in the variable."""
+    return services([_postgres_spec([key])])
 
 
 def _terminate(signum, frame):
