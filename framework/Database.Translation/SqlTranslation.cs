@@ -102,6 +102,8 @@ public static class SqlTranslation
     {
         foreach (var warning in report.Warnings)
             stderr.WriteLine($"Warning: {warning}");
+        foreach (var note in report.Notes)
+            stdout.WriteLine($"Note: {note}");
 
         if (report.HasErrors)
         {

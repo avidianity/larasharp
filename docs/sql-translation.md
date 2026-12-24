@@ -42,11 +42,19 @@ using Larasharp.Framework.Database.Targets;
 return await SqlTranslation.RunAsync(args, options =>
 {
     options.AddTarget(new SqliteTranslationTarget());
-    options.SkipFile("sqlite", "20260101000000_history.sql", "audit triggers and partitions exist only in PostgreSQL");
-    options.SkipFile("sqlite", "20260101000001_jobs.sql", "framework.jobs uses a PostgreSQL schema");
-    options.SkipFile("sqlite", "20261222000000_jobs_ready_index.sql", "framework.jobs uses a PostgreSQL schema");
 }).ConfigureAwait(false);
 ```
+
+The SQLite target recognizes the three migrations that the installer copies into your application, and skips them with a note:
+
+```text
+Note: database/migrations/pgsql/20260101000001_jobs.sql [sqlite]: skipped this Larasharp migration, because the database queue needs the PostgreSQL schema 'framework'.
+```
+
+- The files are `20260101000000_history.sql`, `20260101000001_jobs.sql`, and `20261222000000_jobs_ready_index.sql`.
+- A handwritten SQLite version of such a file is used instead.
+- A file counts as a Larasharp migration only when each statement in it works on Larasharp's own objects.
+  When you add a statement to such a file, the translator treats it as your own file.
 
 Because `app/Larasharp.App.csproj` never references `Larasharp.Database.Translation`, `dotnet restore app --locked-mode` and `dotnet publish app --no-restore -c Release` never include `Larasharp.Database.Translation`, `pgsqlparser`, or its native libraries.
 
@@ -140,13 +148,13 @@ A query that needs the column types of an unknown table can also be refused, bec
 To skip an entire PostgreSQL file for a target without modifying the source file, call `options.SkipFile(target, fileName, reason)` in `tools/SqlTranslate/Program.cs`:
 
 ```csharp
-options.SkipFile("sqlite", "20260101000000_history.sql", "audit triggers and partitions exist only in PostgreSQL");
+options.SkipFile("sqlite", "20270301000000_reporting.sql", "the reporting functions exist only in PostgreSQL");
 ```
 
 - A skipped file is not written for that target, and any existing unmodified generated file is removed as an orphan (or reported under `--check`).
 - If a handwritten target file exists with the same filename, it is kept and used.
 - Naming a file that does not exist is an error so stale entries do not go unnoticed.
-- Tables touched by a skipped file are marked unknown for later migrations, just like after a handwritten migration.
+- A table that a skipped file can change is marked unknown for later migrations, just like after a handwritten migration.
 
 To skip a single statement inside a file, place a `-- +translate skip <target>: <reason>` comment directly above it:
 
@@ -164,6 +172,34 @@ The generated file keeps a comment noting what was skipped and why:
 ```sql
 -- +translate skipped (sqlite): triggers are not needed in SQLite unit tests
 ```
+
+### History triggers
+
+The translator leaves out every `after ... for each row` trigger that executes `history.capture()`, and the matching `drop trigger`, without a skip comment.
+The tool says so once per file:
+
+```text
+Note: database/migrations/pgsql/20260101000002_invoices.sql [sqlite]: left out the history.capture() triggers, because the change history exists only in PostgreSQL.
+```
+
+A `before` trigger with this function is refused, because the function returns null and PostgreSQL then skips the row.
+
+### What a skipped statement does to its table
+
+The translator no longer knows a table after a skipped statement that could change its columns, types, constraints, or rows, such as `alter table ... add column`, `create unique index`, or `update`.
+It then refuses a later rebuild of the table and each query that needs the column types.
+These skipped statements keep the table known, and the same rule applies to each statement in a skipped file:
+
+- `create trigger`, `drop trigger`, and `alter trigger ... rename`.
+- `comment`, `grant`, `revoke`, `alter default privileges`, `security label`, and `alter ... owner to`.
+- `create policy`, `alter policy`, `drop policy`, and `alter table ... enable`, `disable`, `force`, or `no force row level security`.
+- `alter table ... enable trigger` and `disable trigger`.
+- `create statistics`, `alter statistics`, `drop statistics`, `analyze`, `vacuum`, `reindex`, `cluster`, and `lock table`.
+- `alter table` with only storage settings, such as `set (fillfactor = 70)`, `set tablespace`, `set logged`, or `alter column ... set statistics`.
+- `create index` without `unique`.
+  Skip a later `drop index` for the same index too, because SQLite has no such index.
+
+An `alter table` with several actions keeps the table known only when each action is in this list.
 
 ## SQLite target options
 

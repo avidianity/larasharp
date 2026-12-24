@@ -53,17 +53,18 @@ public sealed class SqlTranslator
         if (skipDiagnostics.Count > 0)
             return new SqlTranslationReport(normalizedSource, targetNameList, checkOnly, [], skipDiagnostics, warnings);
 
+        var notes = new List<string>();
         var (outputsByTarget, presetActions, skippedByTarget, targetDiagnostics) =
-            TranslateAllTargets(folders, resolvedTargets, parsedFiles, skippedLookup);
+            TranslateAllTargets(folders, resolvedTargets, parsedFiles, skippedLookup, notes);
         if (targetDiagnostics.Count > 0)
-            return new SqlTranslationReport(normalizedSource, targetNameList, checkOnly, presetActions, targetDiagnostics, warnings);
+            return new SqlTranslationReport(normalizedSource, targetNameList, checkOnly, presetActions, targetDiagnostics, warnings, notes);
 
         var (actions, writes, deletes) = SqlTranslationWorkspace.Plan(
             folders, targetNameList, parsedFiles, outputsByTarget, presetActions, skippedByTarget);
         if (!checkOnly)
             SqlTranslationWorkspace.Apply(writes, deletes);
 
-        return new SqlTranslationReport(normalizedSource, targetNameList, checkOnly, actions, [], warnings);
+        return new SqlTranslationReport(normalizedSource, targetNameList, checkOnly, actions, [], warnings, notes);
     }
 
     private (Dictionary<string, HashSet<string>> ByTarget, List<SqlTranslationDiagnostic> Diagnostics) BuildSkippedLookup(
@@ -151,7 +152,8 @@ public sealed class SqlTranslator
         SqlFolders folders,
         List<ISqlTranslationTarget> resolvedTargets,
         List<ParsedSqlFile> parsedFiles,
-        Dictionary<string, HashSet<string>> skippedLookup)
+        Dictionary<string, HashSet<string>> skippedLookup,
+        List<string> notes)
     {
         var outputsByTarget = new Dictionary<string, IReadOnlyList<SqlTargetOutput>>(StringComparer.Ordinal);
         var presetActions = new List<SqlFileAction>();
@@ -165,11 +167,14 @@ public sealed class SqlTranslator
             var activeSkips = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             skippedByTarget[target.Name] = activeSkips;
 
-            var filesForTarget = FilterFilesForTarget(folders, target.Name, parsedFiles, configuredSkips, presetActions, activeSkips);
+            var filesForTarget = FilterFilesForTarget(folders, target, parsedFiles, configuredSkips, presetActions, activeSkips, notes);
             var outputs = target.TranslateAll(AddHandwrittenMigrations(folders, target.Name, filesForTarget));
             outputsByTarget[target.Name] = outputs;
             foreach (var output in outputs)
+            {
                 diagnostics.AddRange(output.Diagnostics);
+                notes.AddRange(output.Notes);
+            }
         }
 
         return (outputsByTarget, presetActions, skippedByTarget, diagnostics);
@@ -177,12 +182,14 @@ public sealed class SqlTranslator
 
     private static List<ParsedSqlFile> FilterFilesForTarget(
         SqlFolders folders,
-        string targetName,
+        ISqlTranslationTarget target,
         List<ParsedSqlFile> parsedFiles,
         HashSet<string>? configuredSkips,
         List<SqlFileAction> presetActions,
-        HashSet<string> activeSkips)
+        HashSet<string> activeSkips,
+        List<string> notes)
     {
+        var targetName = target.Name;
         var filesForTarget = new List<ParsedSqlFile>(parsedFiles.Count);
         foreach (var source in parsedFiles)
         {
@@ -193,7 +200,13 @@ public sealed class SqlTranslator
                 continue;
             }
 
-            if (configuredSkips is not null && configuredSkips.Contains(source.RelativePath))
+            var isSkipped = configuredSkips?.Contains(source.RelativePath) == true;
+            if (!isSkipped && target.ExplainFrameworkSkip(source) is { } reason)
+            {
+                isSkipped = true;
+                notes.Add($"{source.RelativePath} [{targetName}]: skipped this Larasharp migration, because {reason}.");
+            }
+            if (isSkipped)
             {
                 presetActions.Add(new SqlFileAction(
                     targetName, $"{folders.RelativePath(source.Kind, targetName)}/{source.FileName}", SqlFileActionKind.Skipped, source.RelativePath));

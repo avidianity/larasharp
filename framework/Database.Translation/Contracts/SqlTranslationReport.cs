@@ -7,10 +7,15 @@ public sealed record SqlTranslationReport(
     bool CheckOnly,
     IReadOnlyList<SqlFileAction> Actions,
     IReadOnlyList<SqlTranslationDiagnostic> Diagnostics,
-    IReadOnlyList<string>? Warnings = null)
+    IReadOnlyList<string>? Warnings = null,
+    IReadOnlyList<string>? Notes = null)
 {
     /// <summary>Gets any non-fatal warnings produced during translation.</summary>
     public IReadOnlyList<string> Warnings { get; } = Warnings ?? [];
+
+    /// <summary>Gets remarks about parts that a target left out on purpose.</summary>
+    public IReadOnlyList<string> Notes { get; } = Notes ?? [];
+
     /// <summary>Gets a value indicating whether any translation or parse errors occurred.</summary>
     public bool HasErrors => Diagnostics.Count > 0;
 

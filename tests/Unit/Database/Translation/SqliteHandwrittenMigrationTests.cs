@@ -110,7 +110,7 @@ public sealed class SqliteHandwrittenMigrationTests
     [Theory]
     [InlineData("drop index b_k;")]
     [InlineData("drop view v;")]
-    [InlineData("drop trigger tg on b;")]
+    [InlineData("drop rule r on b;")]
     [InlineData("alter index b_k rename to b_k2;")]
     public void ASkippedStatementMarksTheTableThatOwnsTheObject(string skipped)
     {

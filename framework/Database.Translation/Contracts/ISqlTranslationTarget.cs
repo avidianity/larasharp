@@ -6,6 +6,12 @@ public interface ISqlTranslationTarget
     /// <summary>Gets the normalized driver folder name for this target (for example, <c>sqlite</c>).</summary>
     string Name { get; }
 
+    /// <summary>
+    /// Returns why this target leaves out a migration that Larasharp itself ships, or <see langword="null"/> for each other file. The answer
+    /// depends on the statements of the file, so an application's own file with the same name is not left out.
+    /// </summary>
+    string? ExplainFrameworkSkip(ParsedSqlFile file) => null;
+
     /// <summary>Translates a single parsed SQL file into this target dialect.</summary>
     SqlTargetOutput Translate(ParsedSqlFile file);
 

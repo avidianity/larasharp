@@ -51,34 +51,46 @@ internal static class SqliteDdlTranslator
             .ToList();
 
         if (drop.RemoveType == ObjectType.ObjectTable)
-        {
-            var droppedSet = new HashSet<string>(names, StringComparer.OrdinalIgnoreCase);
-            foreach (var plainName in names)
-            {
-                if (context.Catalog.HasReferencingTableOutside(plainName, droppedSet, out var childTable))
-                {
-                    context.Fail($"DROP TABLE '{plainName}'",
-                        $"Table '{plainName}' is referenced by a foreign key on '{childTable}'; PostgreSQL rejects DROP TABLE without CASCADE.",
-                        "Drop the referencing child table first or include both tables in the same DROP TABLE statement.");
-                }
-            }
-            if (names.Count > 1)
-                OrderTablesForDrop(names, context.Catalog);
-        }
+            PrepareTableDrop(names, context);
 
         var lines = new List<string>(names.Count);
         foreach (var plainName in names)
         {
             SqliteIdentifierHelper.RejectRelationCaseVariant(plainName, context);
             if (drop.RemoveType == ObjectType.ObjectIndex)
-            {
-                SqliteDefaultNaming.RejectUncertainRelation("DROP INDEX", plainName, context);
-                SqliteReferencedKeys.RejectIndexDrop(plainName, context);
-            }
+                ValidateIndexDrop(plainName, context);
             UpdateCatalogOnDrop(drop.RemoveType, plainName, context.Catalog);
             lines.Add($"DROP {keyword} {ifExists}{SqliteIdentifierHelper.QuoteIdentifier(plainName)};");
         }
         return string.Join('\n', lines);
+    }
+
+    private static void PrepareTableDrop(List<string> names, SqliteTranslationContext context)
+    {
+        var droppedSet = new HashSet<string>(names, StringComparer.OrdinalIgnoreCase);
+        foreach (var plainName in names)
+        {
+            if (context.Catalog.HasReferencingTableOutside(plainName, droppedSet, out var childTable))
+            {
+                context.Fail($"DROP TABLE '{plainName}'",
+                    $"Table '{plainName}' is referenced by a foreign key on '{childTable}'; PostgreSQL rejects DROP TABLE without CASCADE.",
+                    "Drop the referencing child table first or include both tables in the same DROP TABLE statement.");
+            }
+        }
+        if (names.Count > 1)
+            OrderTablesForDrop(names, context.Catalog);
+    }
+
+    private static void ValidateIndexDrop(string index, SqliteTranslationContext context)
+    {
+        if (context.RejectIf(context.Catalog.Omitted.HasIndex(index), $"DROP INDEX '{index}'",
+            "The CREATE INDEX statement was skipped, so SQLite has no such index.",
+            "Skip this statement too with '-- +translate skip sqlite: <reason>'."))
+        {
+            return;
+        }
+        SqliteDefaultNaming.RejectUncertainRelation("DROP INDEX", index, context);
+        SqliteReferencedKeys.RejectIndexDrop(index, context);
     }
 
     internal static string TranslateCreateSchema(CreateSchemaStmt schema, SqliteTranslationContext context)

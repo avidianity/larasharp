@@ -19,6 +19,8 @@ internal static class SqliteTouchedTables
 
     internal static void MarkUnknown(RawStmt rawStmt, SqliteSchemaCatalog catalog)
     {
+        if (SqliteHarmlessStatements.TryRecord(rawStmt.Stmt?.Unwrap(), catalog))
+            return;
         foreach (var range in rawStmt.Descendants<RangeVar>())
             catalog.MarkRelationUnknown(range.Relname);
 

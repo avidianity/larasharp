@@ -1,5 +1,6 @@
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Database.Targets.Sqlite;
+using PgSqlParser;
 using System.Text;
 
 namespace Larasharp.Framework.Database.Targets;
@@ -11,6 +12,13 @@ public sealed class SqliteTranslationTarget(SqliteTranslationOptions? options = 
 
     /// <inheritdoc />
     public string Name => "sqlite";
+
+    /// <inheritdoc />
+    public string? ExplainFrameworkSkip(ParsedSqlFile file)
+    {
+        ArgumentNullException.ThrowIfNull(file);
+        return SqliteFrameworkMigrations.ExplainSkip(file);
+    }
 
     /// <inheritdoc />
     public SqlTargetOutput Translate(ParsedSqlFile file)
@@ -40,11 +48,12 @@ public sealed class SqliteTranslationTarget(SqliteTranslationOptions? options = 
 
     private SqlTargetOutput TranslateFile(ParsedSqlFile file, SqliteSchemaCatalog catalog)
     {
+        var history = new SqliteHistoryTriggers(file, catalog);
         var upContext = new SqliteTranslationContext(file, catalog, options);
-        var upRendered = TranslateSection(file.UpStatements, upContext);
+        var upRendered = TranslateSection(file.UpStatements, upContext, history);
         var downContext = new SqliteTranslationContext(file, catalog.Clone(), options);
         var downRendered = file.HasMigrationMarkers
-            ? TranslateSection(file.DownStatements, downContext)
+            ? TranslateSection(file.DownStatements, downContext, history)
             : [];
 
         var requiresWithoutForeignKeys = upContext.RequiresWithoutForeignKeys || downContext.RequiresWithoutForeignKeys;
@@ -61,15 +70,16 @@ public sealed class SqliteTranslationTarget(SqliteTranslationOptions? options = 
         if (requiresWithoutForeignKeys || file.WithoutForeignKeys)
             diagnostics.AddRange([.. upContext.WithoutForeignKeysDiagnostics, .. downContext.WithoutForeignKeysDiagnostics]);
         if (diagnostics.Count > 0)
-            return new SqlTargetOutput(file, "sqlite", null, diagnostics);
+            return new SqlTargetOutput(file, "sqlite", null, diagnostics) { Notes = history.Notes };
 
         var body = RenderFileBody(file, upRendered, downRendered, requiresWithoutForeignKeys);
-        return new SqlTargetOutput(file, "sqlite", body, []);
+        return new SqlTargetOutput(file, "sqlite", body, []) { Notes = history.Notes };
     }
 
     private static List<string> TranslateSection(
         IReadOnlyList<ParsedSqlStatement> statements,
-        SqliteTranslationContext context)
+        SqliteTranslationContext context,
+        SqliteHistoryTriggers history)
     {
         var rendered = new List<string>(statements.Count);
         foreach (var statement in statements)
@@ -80,6 +90,9 @@ public sealed class SqliteTranslationTarget(SqliteTranslationOptions? options = 
                 rendered.Add($"-- +translate skipped (sqlite): {skipReason}");
                 continue;
             }
+
+            if (history.TryOmit(statement.RawStmt.Stmt?.Unwrap(), context.Catalog))
+                continue;
 
             context.BeginStatement(statement);
             SqliteCascadeGuard.Check(statement.RawStmt, context);

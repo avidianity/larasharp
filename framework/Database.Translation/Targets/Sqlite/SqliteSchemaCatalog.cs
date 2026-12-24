@@ -14,6 +14,9 @@ internal sealed class SqliteSchemaCatalog
 
     internal IEnumerable<SqliteTableModel> Tables => tables.Values;
 
+    /// <summary>Gets the PostgreSQL objects that the SQLite database lacks.</summary>
+    internal SqliteOmittedObjects Omitted { get; private init; } = new();
+
     /// <summary>Gets the reason why no table can be rebuilt, or <see langword="null"/> when each handwritten file was understood.</summary>
     internal string? RebuildRefusal { get; private set; }
 
@@ -22,7 +25,7 @@ internal sealed class SqliteSchemaCatalog
 
     internal SqliteSchemaCatalog Clone()
     {
-        var copy = new SqliteSchemaCatalog();
+        var copy = new SqliteSchemaCatalog { Omitted = Omitted.Clone() };
         foreach (var (key, table) in tables)
             copy.tables[key] = table.Clone();
         foreach (var (key, index) in indexes)
@@ -57,7 +60,8 @@ internal sealed class SqliteSchemaCatalog
         tables.Values.Where(t => !ReferenceEquals(t, except)).SelectMany(static t => t.EnumerateNames())
             .Concat(tables.Values.Select(static t => (SqliteObjectName.Certain(t.Name), SqliteObjectKind.Relation)))
             .Concat(views.Values.Select(static v => (SqliteObjectName.Certain(v.Name), SqliteObjectKind.Relation)))
-            .Concat(indexes.Values.Select(static i => (i.Name, SqliteObjectKind.Index)));
+            .Concat(indexes.Values.Select(static i => (i.Name, SqliteObjectKind.Index)))
+            .Concat(Omitted.IndexNames.Select(static n => (n, SqliteObjectKind.Index)));
 
     internal bool HasReferencingTableOutside(string parentTable, IReadOnlySet<string> excludedTables, out string? childTable)
     {
@@ -199,6 +203,7 @@ internal sealed class SqliteSchemaCatalog
         tables.Remove(name);
         unknownTables.Remove(name);
         lastKnownTables.Remove(name);
+        Omitted.DropTable(name);
         var toRemove = indexes.Values
             .Where(idx => string.Equals(idx.TableName, name, StringComparison.OrdinalIgnoreCase))
             .Select(static idx => idx.IndexName)
@@ -209,6 +214,7 @@ internal sealed class SqliteSchemaCatalog
 
     internal void RenameTable(string oldName, string newName)
     {
+        Omitted.RenameTable(oldName, newName);
         if (!tables.Remove(oldName, out var table))
         {
             MarkTableUnknown(newName);

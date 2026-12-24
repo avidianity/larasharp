@@ -213,9 +213,6 @@ def verify_sql_translation_tool(app_dir, version, env):
         'return await SqlTranslation.RunAsync(args, options =>\n'
         '{\n'
         '    options.AddTarget(new SqliteTranslationTarget());\n'
-        '    options.SkipFile("sqlite", "20260101000000_history.sql", "audit triggers and partitions exist only in PostgreSQL");\n'
-        '    options.SkipFile("sqlite", "20260101000001_jobs.sql", "framework.jobs uses a PostgreSQL schema");\n'
-        '    options.SkipFile("sqlite", "20261222000000_jobs_ready_index.sql", "framework.jobs uses a PostgreSQL schema");\n'
         '}).ConfigureAwait(false);\n',
         encoding="utf-8",
     )
