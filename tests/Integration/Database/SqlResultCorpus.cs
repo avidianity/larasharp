@@ -49,6 +49,9 @@ internal static class SqlResultCorpus
         ("DefaultNames", string.Empty, DefaultNames()),
         ("RecursiveQueries", string.Empty, RecursiveQueries()),
         ("GreatestAndNarrowCasts", GeneralSchema, GreatestAndNarrowCasts()),
+        ("JoinsOrderingAndFunctions", GeneralSchema, SqlQueryResultCases.JoinsOrderingAndFunctions()),
+        ("WritesAndExpressions", GeneralSchema, SqlQueryResultCases.WritesAndExpressions()),
+        ("ReturningExpressions", GeneralSchema, SqlQueryResultCases.ReturningExpressions()),
     ];
 
     /// <summary>Date, time, window, CTE and array constructs on a schema with several rows.</summary>

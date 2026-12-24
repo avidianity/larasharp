@@ -159,7 +159,8 @@ internal static class SqliteSelectTranslator
     private static SqliteOutputColumn DescribeStarColumn(SqliteVisibleColumn column) =>
         new(column.Name, column.Type, new TranslatedExpr(column.Sql, column.Type));
 
-    private static string? ResolveTargetName(ResTarget target, SqliteTranslationContext context)
+    /// <summary>Returns the name that PostgreSQL gives the output column, which SQLite would otherwise take from the text of the expression.</summary>
+    internal static string ResolveTargetName(ResTarget target, SqliteTranslationContext context)
     {
         if (!string.IsNullOrEmpty(target.Name))
             return target.Name;

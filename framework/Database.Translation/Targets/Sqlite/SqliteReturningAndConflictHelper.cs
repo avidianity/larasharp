@@ -41,7 +41,9 @@ internal static class SqliteReturningAndConflictHelper
             var target = node.ResTarget;
             SqliteFieldGuard.Verify(target, context);
             var exprSql = TranslateReturningExpr(target.Val, tableName, tableAlias, joinConstruct, context);
-            return string.IsNullOrEmpty(target.Name) ? exprSql : $"{exprSql} AS {SqliteIdentifierHelper.QuoteIdentifier(target.Name)}";
+            if (string.IsNullOrEmpty(target.Name) && target.Val.ColumnRef is not null)
+                return exprSql;
+            return $"{exprSql} AS {SqliteIdentifierHelper.QuoteIdentifier(SqliteSelectTranslator.ResolveTargetName(target, context))}";
         });
         parts.Add($"RETURNING {string.Join(", ", items)}");
     }
