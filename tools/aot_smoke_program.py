@@ -142,7 +142,9 @@ await using (var mcpProvider = mcpServices.BuildServiceProvider())
     (await mcp.CallToolAsync("echo", "{\\"word\\":\\"hello\\",\\"id\\":\\"bad\\"}")).AssertError().AssertSee("id: ");
 }
 var translatorDir = Path.Combine(Path.GetTempPath(), "larasharp-aot-sql-" + Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(Path.Combine(translatorDir, "database", "migrations", "pgsql"));
 Directory.CreateDirectory(Path.Combine(translatorDir, "database", "queries", "pgsql"));
+File.WriteAllText(Path.Combine(translatorDir, "database", "migrations", "pgsql", "20260101000001_users.sql"), "create table public.users (id bigint primary key, email text not null, active boolean not null);");
 File.WriteAllText(Path.Combine(translatorDir, "database", "queries", "pgsql", "smoke.sql"), "select id, email from public.users where active is true order by id asc;");
 var sqlReport = new SqlTranslator([new SqliteTranslationTarget()]).TranslateDirectory(translatorDir, "pgsql", ["sqlite"]);
 Assert(sqlReport.Succeeded && File.ReadAllText(Path.Combine(translatorDir, "database", "queries", "sqlite", "smoke.sql")).Contains("ASC NULLS LAST", StringComparison.Ordinal), "SQL translation AOT failed");
