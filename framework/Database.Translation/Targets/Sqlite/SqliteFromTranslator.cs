@@ -47,6 +47,8 @@ internal static class SqliteFromTranslator
         var alias = range.Alias?.Aliasname ?? range.Relname;
         if (context.Catalog.TryGetTable(range.Relname, out var table) && table is not null)
             context.Scope.AddTable(alias, table);
+        else if (context.Scope.TryGetOrderedCte(range.Relname, out var orderedCte) && orderedCte is not null)
+            context.Scope.AddOrderedColumns(alias, orderedCte);
         else if (context.Scope.TryGetSource(range.Relname, out var cteCols) && cteCols is not null)
             context.Scope.AddColumns(alias, cteCols);
         return sql;
@@ -103,13 +105,13 @@ internal static class SqliteFromTranslator
         var (innerSql, outputCols) = SqliteSelectTranslator.TranslateWithOutputTypes(sub.Subquery.SelectStmt, context);
         if (sub.Alias is not null)
         {
-            var cols = new Dictionary<string, SqlValueType>(StringComparer.OrdinalIgnoreCase);
+            var ordered = new List<(string Name, SqlValueType Type)>(outputCols.Count);
             foreach (var col in outputCols)
             {
                 if (!string.IsNullOrEmpty(col.Name))
-                    cols[col.Name] = col.Type;
+                    ordered.Add((col.Name, col.Type));
             }
-            context.Scope.AddColumns(sub.Alias.Aliasname, cols);
+            context.Scope.AddOrderedColumns(sub.Alias.Aliasname, ordered);
         }
         var sql = $"({innerSql})";
         return sub.Alias is null ? sql : $"{sql} {SqliteIdentifierHelper.TranslateAlias(sub.Alias, context)}";
@@ -136,7 +138,9 @@ internal static class SqliteFromTranslator
                 "Rename the CTE so it does not match the underlying table name.");
         }
 
-        var (innerSql, outputCols) = SqliteSelectTranslator.TranslateWithOutputTypes(select, context);
+        var (innerSql, outputCols) = isRecursive && select.Op == SetOperation.SetopUnion && select.Larg is not null && select.Rarg is not null
+            ? TranslateRecursiveCteSelect(cte, select, context)
+            : SqliteSelectTranslator.TranslateWithOutputTypes(select, context);
         RegisterCteInScope(cte, outputCols, context);
 
         var cols = cte.Aliascolnames.Count > 0
@@ -146,20 +150,70 @@ internal static class SqliteFromTranslator
         return $"{SqliteIdentifierHelper.QuoteIdentifier(cte.Ctename)}{cols} AS{mat} ({innerSql})";
     }
 
-    private static void RegisterCteInScope(
+    private static (string Sql, List<SqliteSelectTranslator.OutputColumn> OutputCols) TranslateRecursiveCteSelect(
         CommonTableExpr cte,
-        List<SqliteSelectTranslator.OutputColumn> outputCols,
+        SelectStmt select,
         SqliteTranslationContext context)
     {
-        var cteCols = new Dictionary<string, SqlValueType>(StringComparer.OrdinalIgnoreCase);
+        SqliteFieldGuard.Verify(select, context);
+        var (leftSql, leftCols) = SqliteSelectTranslator.TranslateWithOutputTypes(select.Larg, context);
+        var recScope = context.PushScope();
+        try
+        {
+            var seedCols = BuildCteColumnList(cte, leftCols);
+            recScope.AddCte(cte.Ctename, seedCols);
+            var (rightSql, rightCols) = SqliteSelectTranslator.TranslateWithOutputTypes(select.Rarg, context);
+            ValidateRecursiveTermTypes(cte.Ctename, leftCols, rightCols, context);
+            var op = select.All ? "UNION ALL" : "UNION";
+            var parts = new List<string> { $"{leftSql} {op} {rightSql}" };
+            SqliteSelectTranslator.AppendOrderAndLimit(select, parts, leftCols, hasStar: false, context);
+            return (string.Join(' ', parts), leftCols);
+        }
+        finally
+        {
+            context.PopScope();
+        }
+    }
+
+    private static void ValidateRecursiveTermTypes(
+        string cteName,
+        List<SqliteSelectTranslator.OutputColumn> leftCols,
+        List<SqliteSelectTranslator.OutputColumn> rightCols,
+        SqliteTranslationContext context)
+    {
+        if (leftCols.Count != rightCols.Count)
+        {
+            context.Fail($"WITH RECURSIVE '{cteName}'", "Recursive CTE terms must have the same number of columns.", "Match the column counts of both terms.");
+            return;
+        }
+        for (var i = 0; i < leftCols.Count; i++)
+        {
+            if (leftCols[i].Type == SqlValueType.Unknown)
+                context.Fail($"WITH RECURSIVE '{cteName}'", "Cannot verify recursive CTE column with unknown type.", "Cast the non-recursive term column explicitly.");
+            else if (rightCols[i].Type != SqlValueType.Null && rightCols[i].Type != leftCols[i].Type)
+                context.Fail($"WITH RECURSIVE '{cteName}'", $"Recursive term column type '{rightCols[i].Type}' does not match non-recursive term type '{leftCols[i].Type}'.", "Cast the recursive term column to match the non-recursive term.");
+        }
+    }
+
+    private static List<(string Name, SqlValueType Type)> BuildCteColumnList(
+        CommonTableExpr cte,
+        List<SqliteSelectTranslator.OutputColumn> outputCols)
+    {
+        var cteCols = new List<(string Name, SqlValueType Type)>(outputCols.Count);
         for (var i = 0; i < outputCols.Count; i++)
         {
             var colName = i < cte.Aliascolnames.Count ? cte.Aliascolnames[i].String.Sval : outputCols[i].Name;
             if (!string.IsNullOrEmpty(colName))
-                cteCols[colName] = outputCols[i].Type;
+                cteCols.Add((colName, outputCols[i].Type));
         }
-        context.Scope.AddCte(cte.Ctename, cteCols);
+        return cteCols;
     }
+
+    private static void RegisterCteInScope(
+        CommonTableExpr cte,
+        List<SqliteSelectTranslator.OutputColumn> outputCols,
+        SqliteTranslationContext context) =>
+        context.Scope.AddCte(cte.Ctename, BuildCteColumnList(cte, outputCols));
 
     private static string FormatMaterializeHint(CTEMaterialize materialize) =>
         materialize switch

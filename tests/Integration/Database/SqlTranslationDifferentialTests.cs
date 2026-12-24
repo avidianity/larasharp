@@ -966,6 +966,48 @@ public sealed class SqlTranslationDifferentialTests
                     "insert into t values (1, '2026-05-17', '2026-05-17T14:35:49'), (2, null, null);",
                 ],
                 "select id, to_char(d, 'YYYY'), to_char(d, 'YYYY-MM'), to_char(ts, 'YYYY-MM-DD'), d::text from t order by id asc;"),
+
+            // Round 5 Group D: row-value comparisons, SELECT * type propagation, recursive CTEs, DISTINCT ON
+            new("R5_8_RowValueKeysetPaging", Outcome.Same,
+                [
+                    "create table t (id int primary key, total int not null);",
+                    "insert into t values (1, 10), (2, 20), (3, 20), (4, 30);",
+                ],
+                "select id from t where (total, id) < (@p, @id) order by total desc, id desc;",
+                Parameters: [("p", 20), ("id", 3)]),
+
+            new("R5_8_RowValueWithTextWithoutCollateCRefused", Outcome.Refused,
+                ["create table t (id int primary key, name text not null);"],
+                "select id from t where (name, id) < ('b', 2);"),
+
+            new("R5_9_SelectStarDerivedTableTopNPerGroup", Outcome.Same,
+                [
+                    "create table t (id int primary key, grp int not null, score int not null);",
+                    "insert into t values (1, 1, 10), (2, 1, 30), (3, 2, 20), (4, 2, 20);",
+                ],
+                "select * from (select id, grp, score, row_number() over (partition by grp order by score desc, id asc) as rn from t) x where rn = 1 order by grp asc;"),
+
+            new("R5_10_RecursiveCteWithDepthAndNullParent", Outcome.Same,
+                [
+                    "create table nodes (id int primary key, parent_id int);",
+                    "insert into nodes values (1, null), (2, 1), (3, 2), (4, 1);",
+                ],
+                "with recursive tree(id, depth) as (select id, 0 from nodes where parent_id is null union all select n.id, t.depth + 1 from nodes n join tree t on n.parent_id = t.id) select id, depth from tree order by depth asc, id asc;"),
+
+            new("R5_10_RecursiveCteTypeMismatchRefused", Outcome.Refused,
+                ["create table nodes (id int primary key, parent_id int, name text not null);"],
+                "with recursive tree(v) as (select id from nodes where parent_id is null union all select n.name from nodes n join tree t on n.parent_id = t.v) select v from tree;"),
+
+            new("R5_11_DistinctOnWithNullsOrderAndLimit", Outcome.Same,
+                [
+                    "create table t (id int primary key, grp int, score int not null);",
+                    "insert into t values (1, 1, 10), (2, 1, 30), (3, null, 5), (4, null, 25), (5, 2, 15);",
+                ],
+                "select distinct on (grp) grp, id, score from t order by grp asc nulls last, score desc, id asc limit 2;"),
+
+            new("R5_11_DistinctOnWithoutMatchingOrderByRefused", Outcome.Refused,
+                ["create table t (id int primary key, grp int);"],
+                "select distinct on (grp) grp, id from t order by id asc;"),
         ];
     }
 }

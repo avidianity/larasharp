@@ -78,8 +78,8 @@ public sealed class SqlTranslationRefusedConstructsTests
             "ANY"
         },
         {
-            "DISTINCT ON",
-            "select distinct on (org_id) org_id, id from members order by org_id, id;",
+            "DISTINCT ON without matching ORDER BY",
+            "select distinct on (org_id) org_id, id from members order by id;",
             1,
             "DISTINCT ON"
         },

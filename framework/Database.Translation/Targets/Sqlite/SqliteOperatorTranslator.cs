@@ -1,6 +1,5 @@
 using PgSqlParser;
 using System.Collections.Frozen;
-using System.Globalization;
 
 namespace Larasharp.Framework.Database.Targets.Sqlite;
 
@@ -14,11 +13,6 @@ internal static class SqliteOperatorTranslator
     private static readonly FrozenSet<string> ShiftOps = new[] { "<<", ">>" }.ToFrozenSet(StringComparer.Ordinal);
     private static readonly FrozenSet<string> RegexOps = new[] { "~", "~*", "!~", "!~*" }.ToFrozenSet(StringComparer.Ordinal);
     private static readonly FrozenSet<string> JsonbOps = new[] { "@>", "<@", "?", "?|", "?&", "#>", "#>>", "#-" }.ToFrozenSet(StringComparer.Ordinal);
-    private static readonly FrozenSet<SqlValueType> AnyAllSupportedTypes = new[]
-    {
-        SqlValueType.SmallInt, SqlValueType.Integer, SqlValueType.BigInt,
-        SqlValueType.Text, SqlValueType.BinaryText, SqlValueType.Uuid,
-    }.ToFrozenSet();
 
     private static readonly FrozenDictionary<A_Expr_Kind, Func<A_Expr, SqliteTranslationContext, TranslatedExpr>> KindHandlers =
         new Dictionary<A_Expr_Kind, Func<A_Expr, SqliteTranslationContext, TranslatedExpr>>
@@ -32,8 +26,8 @@ internal static class SqliteOperatorTranslator
             [A_Expr_Kind.AexprDistinct] = static (e, c) => TranslatePairEquality(e, "IS NOT", SqlValueType.Boolean, c),
             [A_Expr_Kind.AexprNotDistinct] = static (e, c) => TranslatePairEquality(e, "IS", SqlValueType.Boolean, c),
             [A_Expr_Kind.AexprNullif] = static (e, c) => TranslatePairEquality(e, null, null, c),
-            [A_Expr_Kind.AexprOpAny] = static (e, c) => TranslateAnyAll(e, isAll: false, c),
-            [A_Expr_Kind.AexprOpAll] = static (e, c) => TranslateAnyAll(e, isAll: true, c),
+            [A_Expr_Kind.AexprOpAny] = static (e, c) => SqliteJsonAndArrayHelper.TranslateAnyAll(e, isAll: false, c),
+            [A_Expr_Kind.AexprOpAll] = static (e, c) => SqliteJsonAndArrayHelper.TranslateAnyAll(e, isAll: true, c),
         }.ToFrozenDictionary();
 
     internal static TranslatedExpr Translate(A_Expr expr, SqliteTranslationContext context)
@@ -97,7 +91,7 @@ internal static class SqliteOperatorTranslator
         if (op == "||")
             return TranslateConcat(lexpr, rexpr, context);
         if (op is "->" or "->>")
-            return TranslateJsonExtract(op, lexpr, rexpr, context);
+            return SqliteJsonAndArrayHelper.TranslateJsonExtract(op, lexpr, rexpr, context);
         return context.FailExpr($"operator '{op}'", $"PostgreSQL operator '{op}' is not supported in SQLite.", "Rewrite using standard SQL operators.");
     }
 
@@ -135,19 +129,51 @@ internal static class SqliteOperatorTranslator
 
     private static TranslatedExpr TranslateComparison(string op, Node lexpr, Node rexpr, SqliteTranslationContext context)
     {
+        var sqlOp = op == "!=" ? "<>" : op;
+        var isOrdering = OrderingOps.Contains(op);
+        if (lexpr.RowExpr is { } leftRow && rexpr.RowExpr is { } rightRow)
+            return TranslateRowComparison(sqlOp, isOrdering, leftRow, rightRow, context);
+
+        var (lSql, rSql) = UnifyComparisonPair(lexpr, rexpr, $"comparison '{op}'", isOrdering, context);
+        return new TranslatedExpr($"({lSql} {sqlOp} {rSql})", SqlValueType.Boolean);
+    }
+
+    private static TranslatedExpr TranslateRowComparison(
+        string sqlOp,
+        bool isOrdering,
+        RowExpr leftRow,
+        RowExpr rightRow,
+        SqliteTranslationContext context)
+    {
+        SqliteFieldGuard.Verify(leftRow, context);
+        SqliteFieldGuard.Verify(rightRow, context);
+        if (leftRow.Args.Count == 0 || leftRow.Args.Count != rightRow.Args.Count)
+            return context.FailExpr($"row comparison '{sqlOp}'", "Row-value comparisons require matching non-empty tuples on both sides.", "Match the number of expressions on both sides.");
+
+        var leftSqls = new string[leftRow.Args.Count];
+        var rightSqls = new string[rightRow.Args.Count];
+        for (var i = 0; i < leftRow.Args.Count; i++)
+            (leftSqls[i], rightSqls[i]) = UnifyComparisonPair(leftRow.Args[i], rightRow.Args[i], $"row comparison '{sqlOp}'", isOrdering, context);
+        return new TranslatedExpr($"(({string.Join(", ", leftSqls)}) {sqlOp} ({string.Join(", ", rightSqls)}))", SqlValueType.Boolean);
+    }
+
+    private static (string LeftSql, string RightSql) UnifyComparisonPair(
+        Node lexpr,
+        Node rexpr,
+        string construct,
+        bool isOrdering,
+        SqliteTranslationContext context)
+    {
         var rawLeft = SqliteExpressionTranslator.Translate(lexpr, context);
         var rawRight = SqliteExpressionTranslator.Translate(rexpr, context);
-        var (commonType, unified) = SqliteTypeUnifier.Unify([rawLeft, rawRight], ConversionContext.Comparison, $"comparison '{op}'", context);
-
+        var (commonType, unified) = SqliteTypeUnifier.Unify([rawLeft, rawRight], ConversionContext.Comparison, construct, context);
         if (commonType != SqlValueType.Unknown)
         {
             SqliteTypeRules.EnsureEqualityAllowed(commonType, context);
-            if (OrderingOps.Contains(op))
-                SqliteTypeRules.EnsureOrderable(commonType, $"comparison '{op}'", context);
+            if (isOrdering)
+                SqliteTypeRules.EnsureOrderable(commonType, construct, context);
         }
-
-        var sqlOp = op == "!=" ? "<>" : op;
-        return new TranslatedExpr($"({unified[0].Sql} {sqlOp} {unified[1].Sql})", SqlValueType.Boolean);
+        return (unified[0].Sql, unified[1].Sql);
     }
 
     private static TranslatedExpr TranslatePairEquality(
@@ -283,51 +309,5 @@ internal static class SqliteOperatorTranslator
                 "Cast at least one operand to text explicitly.");
         }
         return new TranslatedExpr($"({lhs.Sql} || {rhs.Sql})", SqlValueType.Text);
-    }
-
-    private static TranslatedExpr TranslateJsonExtract(string op, Node lexpr, Node rexpr, SqliteTranslationContext context)
-    {
-        var lhs = SqliteExpressionTranslator.Translate(lexpr, context);
-        var rhs = SqliteExpressionTranslator.Translate(rexpr, context);
-        if (lhs.Type is not (SqlValueType.Json or SqlValueType.Jsonb))
-            return context.FailExpr($"JSON operator '{op}'", $"JSON operator '{op}' requires a json or jsonb left operand (got '{lhs.Type}').", "Ensure the column is typed as json or jsonb.");
-
-        string jsonPath;
-        if (rhs.StringLiteral is not null)
-        {
-            var escaped = rhs.StringLiteral.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal);
-            jsonPath = SqliteIdentifierHelper.QuoteStringLiteral($"$.\"{escaped}\"");
-        }
-        else if (rhs.IntLiteral is >= 0)
-        {
-            jsonPath = SqliteIdentifierHelper.QuoteStringLiteral($"$[{rhs.IntLiteral.Value.ToString(CultureInfo.InvariantCulture)}]");
-        }
-        else
-        {
-            return context.FailExpr($"JSON operator '{op}'",
-                "JSON extraction requires a constant string key or non-negative integer array index.",
-                "Use a literal key/index or write a handwritten SQLite query.");
-        }
-
-        if (op == "->")
-            return new TranslatedExpr($"({lhs.Sql} -> {jsonPath})", lhs.Type);
-
-        var sql = $"(CASE json_type({lhs.Sql}, {jsonPath}) WHEN 'null' THEN NULL WHEN 'true' THEN 'true' WHEN 'false' THEN 'false' WHEN 'text' THEN ({lhs.Sql} ->> {jsonPath}) ELSE ({lhs.Sql} -> {jsonPath}) END)";
-        return new TranslatedExpr(sql, SqlValueType.Text);
-    }
-
-    private static TranslatedExpr TranslateAnyAll(A_Expr expr, bool isAll, SqliteTranslationContext context)
-    {
-        if (!context.InConditionContext)
-            return context.FailExpr("= ANY(...) / <> ALL(...)", "SQLite translation of = ANY(@param) and <> ALL(@param) is only allowed in boolean conditions (WHERE, ON, HAVING, FILTER), not in select lists.", "Move the condition to WHERE/ON/HAVING/FILTER or write a handwritten SQLite query.");
-        var op = expr.Name.Count == 1 ? expr.Name[0].String?.Sval : null;
-        if (!(isAll ? op is "<>" or "!=" : op == "=") || expr.Lexpr is null || expr.Rexpr?.ParamRef is null)
-            return context.FailExpr("= ANY(...) / ALL(...)", "Only 'expr = ANY(@param)' and 'expr <> ALL(@param)' with a bound array parameter are supported in SQLite.", "Use '= ANY(@param)' or '<> ALL(@param)' with a bound parameter, or write a handwritten SQLite query.");
-        var lhs = SqliteExpressionTranslator.Translate(expr.Lexpr, context);
-        var rhs = SqliteExpressionTranslator.Translate(expr.Rexpr, context);
-        if (!AnyAllSupportedTypes.Contains(lhs.Type))
-            return context.FailExpr("= ANY(@param) / <> ALL(@param)", $"Array membership comparison is not supported for '{lhs.Type}' in SQLite.", "Use integer, bigint, text, or uuid columns with '= ANY(@param)' / '<> ALL(@param)'.");
-        var inOp = isAll ? "NOT IN" : "IN";
-        return new TranslatedExpr($"(CASE WHEN {rhs.Sql} IS NULL THEN NULL ELSE ({lhs.Sql} {inOp} (SELECT value FROM json_each({rhs.Sql}))) END)", SqlValueType.Boolean);
     }
 }
