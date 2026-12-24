@@ -88,6 +88,30 @@ internal static class SqliteRuntimeGuard
             + $"ELSE {Raise($"parameter is not of type {(type == SqlValueType.Timestamptz ? "timestamptz" : "timestamp")}", parameter)} END)";
     }
 
+    /// <summary>Raises an error when the condition is true: PostgreSQL would fail, or its exact result has too many digits for a double.</summary>
+    internal static string NumericInRange(string failure, string valueSql, string reportedSql) =>
+        $"(CASE WHEN {failure} THEN {Raise("numeric value has too many digits or divides by zero", reportedSql)} ELSE {valueSql} END)";
+
+    /// <summary>Accepts a parameter that a <c>numeric(p, s)</c> holds without rounding.</summary>
+    internal static string ScaledParameter(string parameter, int precision, int scale, bool acceptsReal)
+    {
+        var power = SqliteScaledNumeric.PowerOfTen(scale);
+        var real = $"CAST({parameter} AS REAL)";
+        var types = acceptsReal ? "'integer', 'real'" : "'integer'";
+        return Require(
+            $"(typeof({parameter}) IN ({types}) OR {IsExactDecimalText(parameter)}) "
+                + $"AND round({real} * {power}) / {power} = {real} AND abs({real}) < {SqliteScaledNumeric.PowerOfTen(precision - scale)}",
+            real, parameter, $"numeric({precision}, {scale})");
+    }
+
+    /// <summary>Accepts a parameter that keeps its value as a double, so that a comparison is exact.</summary>
+    internal static string ComparedDecimalParameter(string parameter) =>
+        $"(CASE WHEN {parameter} IS NULL OR typeof({parameter}) IN ('integer', 'real') THEN {parameter} WHEN {IsExactDecimalText(parameter)} "
+        + $"THEN CAST({parameter} AS REAL) ELSE {Raise("parameter is not a number of at most 15 digits", parameter)} END)";
+
+    private static string IsExactDecimalText(string parameter) =>
+        $"(typeof({parameter}) = 'text' AND {LooksNumeric(parameter)} AND length(trim(replace(replace({parameter}, '-', ''), '.', ''), '0')) <= 15)";
+
     private static string LooksNumeric(string parameter) =>
         $"({parameter} GLOB '*[0-9]*' AND {parameter} NOT GLOB '*[^0-9.-]*')";
 

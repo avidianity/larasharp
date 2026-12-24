@@ -47,7 +47,7 @@ internal static class SqliteFunctionValidator
 
     internal static void EnsureNumericArg(string name, TranslatedExpr arg, SqliteTranslationContext context)
     {
-        if (arg.Type is SqlValueType.Null or SqlValueType.DecimalLiteral || arg.IsParameter || SqliteTypeRules.IsNumeric(arg.Type))
+        if (arg.Type is SqlValueType.Null or SqlValueType.DecimalLiteral || arg.IsParameter || SqliteTypeRules.IsNumeric(arg.Type) || SqliteScaledNumeric.IsScaled(arg.Type))
         {
             if (arg.Type == SqlValueType.DecimalLiteral)
                 SqliteTypeRules.EnsureApproximateNumeric($"{name}() with decimal literal", context);
@@ -65,6 +65,12 @@ internal static class SqliteFunctionValidator
             context.Fail($"{name}() with an untyped parameter",
                 $"The result type of {name}() depends on the bound .NET type.",
                 "Cast the parameter, for example @p::int or @p::bigint.");
+        }
+        else if (name == "avg" && SqliteScaledNumeric.IsScaled(arg.Type))
+        {
+            context.Fail("avg() of numeric(p, s)",
+                "PostgreSQL returns an average with more digits than a double holds.",
+                "Round the average at once, for example round(avg(price), 2).");
         }
         else if (arg.Type == SqlValueType.IntegerAverage)
         {

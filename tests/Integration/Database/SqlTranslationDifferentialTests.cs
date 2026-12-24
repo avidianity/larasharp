@@ -570,7 +570,7 @@ public sealed class SqlTranslationDifferentialTests
                 [],
                 "select '2026-01-01'::timestamp::text;"),
 
-            new("R2_C6_NumericScaleRefusedEvenWithOption", Outcome.Refused,
+            new("R2_C6_NumericScaleRoundsWithOption", Outcome.Same,
                 [],
                 "select 1.239::numeric(10, 2);",
                 Options: new SqliteTranslationOptions { AllowApproximateNumeric = true }),

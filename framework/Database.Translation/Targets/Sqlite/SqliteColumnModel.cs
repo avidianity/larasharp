@@ -8,7 +8,10 @@ internal sealed class SqliteColumnModel(string name, string typeName, SqlValueTy
     internal string Name { get; set; } = name;
     internal string TypeName { get; set; } = typeName;
     internal SqlValueType ValueType { get; set; } = valueType;
-    internal int? MaxLength { get; set; }
+
+    /// <summary>The length of a <c>varchar(n)</c>, or the precision of a <c>numeric(p, s)</c>.</summary>
+    internal int? SizeLimit { get; set; }
+
     internal bool IsNotNull { get; set; }
     internal bool IsPrimaryKey { get; set; }
     internal SqliteObjectName? PrimaryKeyConstraintName { get; set; }
@@ -41,7 +44,7 @@ internal sealed class SqliteColumnModel(string name, string typeName, SqlValueTy
     {
         var copy = new SqliteColumnModel(Name, TypeName, ValueType)
         {
-            MaxLength = MaxLength,
+            SizeLimit = SizeLimit,
             IsNotNull = IsNotNull,
             IsPrimaryKey = IsPrimaryKey,
             PrimaryKeyConstraintName = PrimaryKeyConstraintName,
@@ -74,6 +77,15 @@ internal sealed class SqliteColumnModel(string name, string typeName, SqlValueTy
         return string.Join(' ', parts);
     }
 
+    /// <summary>PostgreSQL rounds the value of a generated column to the scale of the column.</summary>
+    private string TranslateGeneratedValue(Node expression, SqliteTranslationContext context)
+    {
+        var value = SqliteExpressionTranslator.Translate(expression, context);
+        return SqliteScaledNumeric.IsScaled(ValueType) || SqliteScaledNumeric.IsScaled(value.Type)
+            ? SqliteConversionTable.Convert(value, ValueType, ConversionContext.Assignment, $"generated column '{Name}'", context, SizeLimit).Sql
+            : value.Sql;
+    }
+
     private void AppendKeyAndNullability(List<string> parts)
     {
         if (IsPrimaryKey)
@@ -91,7 +103,7 @@ internal sealed class SqliteColumnModel(string name, string typeName, SqlValueTy
         if (Collation is not null)
             parts.Add($"COLLATE {Collation}");
         if (GeneratedExprAst is not null && GeneratedKind is not null)
-            parts.Add($"GENERATED ALWAYS AS ({SqliteExpressionTranslator.Translate(GeneratedExprAst, context).Sql}) {GeneratedKind}");
+            parts.Add($"GENERATED ALWAYS AS ({TranslateGeneratedValue(GeneratedExprAst, context)}) {GeneratedKind}");
         if (TypeCheckSql is not null)
             parts.Add($"CHECK ({TypeCheckSql})");
     }

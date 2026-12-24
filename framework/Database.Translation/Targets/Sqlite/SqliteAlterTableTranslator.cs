@@ -99,8 +99,8 @@ internal static class SqliteAlterTableTranslator
         try
         {
             var columns = (model?.DescribeColumns() ?? SqliteColumnInfo.UnknownSchema).ToList();
-            var addedType = colDef.TypeName.Names.LastOrDefault()?.String?.Sval is { } rawType
-                ? SqliteTypeTranslator.TryGetKnownType(rawType)
+            var addedType = colDef.TypeName is { Names.Count: > 0 } typeName
+                ? SqliteTypeTranslator.TryGetKnownType(typeName)
                 : SqlValueType.Unknown;
             columns.Add(new SqliteColumnInfo(colDef.Colname, addedType));
             scope.AddSource(tableName, columns);
@@ -284,7 +284,7 @@ internal static class SqliteAlterTableTranslator
         var mapped = SqliteTypeTranslator.TranslateColumnType(typeDef.TypeName, context);
         if (mapped.ValueType == SqlValueType.Unknown)
             return;
-        if (!SqliteConversionTable.CanAlterColumnType(col.ValueType, col.MaxLength, mapped.ValueType, mapped.MaxLength))
+        if (!SqliteConversionTable.CanAlterColumnType(col.ValueType, col.SizeLimit, mapped.ValueType, mapped.SizeLimit))
         {
             context.Fail($"ALTER COLUMN '{columnName}' TYPE",
                 $"Changing column '{columnName}' from '{col.ValueType}' to '{mapped.ValueType}' requires data conversion that SQLite table rebuilds cannot perform safely.",
@@ -293,8 +293,8 @@ internal static class SqliteAlterTableTranslator
         }
         col.TypeName = mapped.SqliteType;
         col.ValueType = mapped.ValueType;
-        col.MaxLength = mapped.MaxLength;
-        col.TypeCheckSql = SqliteTypeTranslator.BuildTypeCheckSql(col.Name, col.ValueType, col.MaxLength);
+        col.SizeLimit = mapped.SizeLimit;
+        col.TypeCheckSql = SqliteTypeTranslator.BuildTypeCheckSql(col.Name, col.ValueType, col.SizeLimit);
     }
 
     private static void ApplyColumnDefault(
@@ -307,7 +307,7 @@ internal static class SqliteAlterTableTranslator
             return;
         col.DefaultExpression = cmd.Def is null
             ? null
-            : SqliteConstraintTranslator.FormatDefaultExpression(cmd.Def, col.ValueType, col.MaxLength, context);
+            : SqliteConstraintTranslator.FormatDefaultExpression(cmd.Def, col.ValueType, col.SizeLimit, context);
     }
 
     private static SqliteColumnModel? FindColumn(

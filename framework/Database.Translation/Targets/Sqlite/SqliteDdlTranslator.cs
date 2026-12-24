@@ -174,7 +174,7 @@ internal static class SqliteDdlTranslator
         var cols = new Dictionary<string, SqlValueType>(StringComparer.OrdinalIgnoreCase);
         foreach (var elt in create.TableElts)
         {
-            if (elt.ColumnDef is { TypeName.Names.Count: > 0 } colDef && colDef.TypeName.Names[^1].String?.Sval is { } name)
+            if (elt.ColumnDef is { TypeName.Names.Count: > 0 } colDef)
             {
                 if (cols.ContainsKey(colDef.Colname))
                 {
@@ -182,15 +182,15 @@ internal static class SqliteDdlTranslator
                         $"SQLite treats column names case-insensitively and cannot have two columns differing only by case ('{colDef.Colname}').",
                         "Use distinct column names.");
                 }
-                cols[colDef.Colname] = InferSeedType(name, colDef.CollClause);
+                cols[colDef.Colname] = InferSeedType(colDef.TypeName, colDef.CollClause);
             }
         }
         scope.AddSource(create.Relation.Relname, cols.Select(static c => new SqliteColumnInfo(c.Key, c.Value)).ToArray());
     }
 
-    private static SqlValueType InferSeedType(string rawType, CollateClause? collate)
+    private static SqlValueType InferSeedType(TypeName typeName, CollateClause? collate)
     {
-        var type = SqliteTypeTranslator.TryGetKnownType(rawType);
+        var type = SqliteTypeTranslator.TryGetKnownType(typeName);
         if (type == SqlValueType.Text && IsBinaryCollation(collate))
             return SqlValueType.BinaryText;
         return type;

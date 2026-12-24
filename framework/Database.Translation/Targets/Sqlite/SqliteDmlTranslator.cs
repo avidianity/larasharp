@@ -304,7 +304,7 @@ internal static class SqliteDmlTranslator
                 SqliteTypeRules.EnsureApproximateNumeric("decimal literal value", context);
             return expr.Sql;
         }
-        return SqliteConversionTable.Convert(expr, targetType, ConversionContext.Assignment, construct, context, column?.MaxLength).Sql;
+        return SqliteConversionTable.Convert(expr, targetType, ConversionContext.Assignment, construct, context, column?.SizeLimit).Sql;
     }
 
     private static string TranslateColumnTarget(Node node, SqliteTranslationContext context)

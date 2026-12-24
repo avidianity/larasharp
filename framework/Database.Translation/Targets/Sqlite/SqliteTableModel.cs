@@ -93,7 +93,7 @@ internal sealed class SqliteTableModel(string name)
             if (string.Equals(col.Name, oldColumn, StringComparison.OrdinalIgnoreCase))
             {
                 col.Name = newColumn;
-                col.TypeCheckSql = SqliteTypeTranslator.BuildTypeCheckSql(col.Name, col.ValueType, col.MaxLength);
+                col.TypeCheckSql = SqliteTypeTranslator.BuildTypeCheckSql(col.Name, col.ValueType, col.SizeLimit);
             }
             if (col.GeneratedExprAst is not null)
                 SqliteAstRewriter.RenameColumnInExpression(col.GeneratedExprAst, Name, oldColumn, newColumn);

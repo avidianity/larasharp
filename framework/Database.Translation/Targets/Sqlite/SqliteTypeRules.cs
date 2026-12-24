@@ -49,7 +49,7 @@ internal static class SqliteTypeRules
 
     internal static bool EnsureOrderable(SqlValueType type, string construct, SqliteTranslationContext context)
     {
-        if (AlwaysOrderableTypes.Contains(type))
+        if (AlwaysOrderableTypes.Contains(type) || SqliteScaledNumeric.IsScaled(type))
             return true;
 
         if (type == SqlValueType.Text)
@@ -99,7 +99,7 @@ internal static class SqliteTypeRules
             return true;
         context.Fail(construct,
             "SQLite has no exact fixed-point decimal type (NUMERIC/REAL uses approximate IEEE 754 floating point).",
-            "Use bigint minor units, cast sum(bigint) to bigint, cast to double precision, or enable SqliteTranslationOptions.AllowApproximateNumeric.");
+            "Use bigint minor units, cast sum(bigint) to bigint, cast to double precision, or enable SqliteTranslationOptions.AllowApproximateNumeric, which accepts numeric(p, s) up to 15 digits and approximate numeric.");
         return false;
     }
 

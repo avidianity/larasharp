@@ -11,6 +11,8 @@ internal static class SqliteArithmeticTranslator
         var rhs = SqliteExpressionTranslator.Translate(rexpr, context);
         if (SqliteTemporalArithmeticTranslator.TryTranslateTemporalArithmetic(op, lhs, rhs, context, out var temporal))
             return temporal;
+        if (SqliteScaledArithmeticTranslator.Applies(op, lhs, rhs, context))
+            return SqliteScaledArithmeticTranslator.Translate(op, lhs, rhs, context);
 
         var (lhsType, lhsSql) = ResolveOperand(lhs, rhs.Type, op, context);
         var (rhsType, rhsSql) = ResolveOperand(rhs, lhs.Type, op, context);

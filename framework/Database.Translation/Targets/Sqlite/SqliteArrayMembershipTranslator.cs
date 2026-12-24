@@ -43,7 +43,7 @@ internal static class SqliteArrayMembershipTranslator
             var element = cast.TypeName.Clone();
             element.ArrayBounds.Clear();
             var columnType = SqliteTypeTranslator.TranslateColumnType(element, context);
-            if (columnType.MaxLength is not null)
+            if (columnType.SizeLimit is not null)
                 return false;
             elementType = columnType.ValueType;
             node = cast.Arg;

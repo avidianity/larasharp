@@ -22,8 +22,8 @@ internal static class SqliteConstraintTranslator
         var colType = SqliteTypeTranslator.TranslateColumnType(colDef.TypeName, context);
         var col = new SqliteColumnModel(colDef.Colname, colType.SqliteType, colType.ValueType)
         {
-            MaxLength = colType.MaxLength,
-            TypeCheckSql = SqliteTypeTranslator.BuildTypeCheckSql(colDef.Colname, colType.ValueType, colType.MaxLength),
+            SizeLimit = colType.SizeLimit,
+            TypeCheckSql = SqliteTypeTranslator.BuildTypeCheckSql(colDef.Colname, colType.ValueType, colType.SizeLimit),
         };
 
         if (colDef.CollClause is not null)
@@ -90,7 +90,7 @@ internal static class SqliteConstraintTranslator
             : $"CONSTRAINT {SqliteIdentifierHelper.QuoteIdentifier(model.Ast.Conname)} {sql}";
     }
 
-    internal static string FormatDefaultExpression(Node expr, SqlValueType targetType, int? maxLength, SqliteTranslationContext context)
+    internal static string FormatDefaultExpression(Node expr, SqlValueType targetType, int? sizeLimit, SqliteTranslationContext context)
     {
         if (IsCurrentTimestampDefault(expr) && SqliteConversionTable.TryTranslateTimestampDefault(targetType) is { } tsDefault)
             return tsDefault;
@@ -98,7 +98,7 @@ internal static class SqliteConstraintTranslator
         var translated = SqliteExpressionTranslator.Translate(expr, context);
         var converted = targetType == SqlValueType.Unknown
             ? translated
-            : SqliteConversionTable.Convert(translated, targetType, ConversionContext.Assignment, "column DEFAULT", context, maxLength);
+            : SqliteConversionTable.Convert(translated, targetType, ConversionContext.Assignment, "column DEFAULT", context, sizeLimit);
 
         var isSimpleConst = expr.Unwrap() is A_Const && converted.Sql == translated.Sql;
         return isSimpleConst ? converted.Sql : $"({converted.Sql})";

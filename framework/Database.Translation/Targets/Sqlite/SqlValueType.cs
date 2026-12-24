@@ -21,6 +21,25 @@ internal enum SqlValueType
 
     /// <summary>Integer combined with an untyped parameter, so the bound .NET type decides the PostgreSQL type.</summary>
     ParameterNumeric,
+
+    /// <summary>Exact <c>numeric</c> with at most this many decimals and 15 digits, stored as the nearest double. See <see cref="SqliteScaledNumeric"/>.</summary>
+    NumericScale0,
+    NumericScale1,
+    NumericScale2,
+    NumericScale3,
+    NumericScale4,
+    NumericScale5,
+    NumericScale6,
+    NumericScale7,
+    NumericScale8,
+    NumericScale9,
+    NumericScale10,
+    NumericScale11,
+    NumericScale12,
+    NumericScale13,
+    NumericScale14,
+    NumericScale15,
+
     Text,
     BinaryText,
     Uuid,

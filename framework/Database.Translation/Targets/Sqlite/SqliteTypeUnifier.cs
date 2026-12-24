@@ -48,11 +48,17 @@ internal static class SqliteTypeUnifier
         var comparesAverage = conversionContext == ConversionContext.Comparison
             && exprs.Any(static e => e.Type == SqlValueType.IntegerAverage);
 
+        var hasScaled = UsesExactDecimals(exprs, context);
+
         foreach (var expr in exprs)
         {
             if (TryClassifyDeferred(expr, ref hasUntypedString, ref hasParameter))
                 continue;
-            var type = comparesAverage && SqliteTypeRules.IsShortDecimalLiteral(expr) ? SqlValueType.IntegerAverage : expr.Type;
+            var type = expr.Type;
+            if (hasScaled && type == SqlValueType.DecimalLiteral)
+                type = SqliteScaledConversion.TypeOfConstant(expr, construct, context);
+            else if (comparesAverage && SqliteTypeRules.IsShortDecimalLiteral(expr))
+                type = SqlValueType.IntegerAverage;
             current = MergeOperandType(current, type, construct, context);
             if (current == SqlValueType.Unknown)
                 return SqlValueType.Unknown;
@@ -60,6 +66,12 @@ internal static class SqliteTypeUnifier
 
         return FinalizeCommonType(current, hasUntypedString, hasParameter, conversionContext, construct, context);
     }
+
+    /// <summary>Constants keep their exact decimals next to an exact numeric, and next to integers when the option allows decimals.</summary>
+    private static bool UsesExactDecimals(IReadOnlyList<TranslatedExpr> exprs, SqliteTranslationContext context) =>
+        exprs.Any(static e => SqliteScaledNumeric.IsScaled(e.Type))
+        || (context.Options.AllowApproximateNumeric
+            && exprs.All(static e => e.IsParameter || e.StringLiteral is not null || e.Type is SqlValueType.DecimalLiteral or SqlValueType.Null || SqliteTypeRules.IsInteger(e.Type)));
 
     private static bool TryClassifyDeferred(TranslatedExpr expr, ref bool hasUntypedString, ref bool hasParameter)
     {
@@ -174,7 +186,22 @@ internal static class SqliteTypeUnifier
             unified = SqliteTypeRules.PromoteNumeric(left, right);
             return true;
         }
-        return TemporalPromotions.TryGetValue((left, right), out unified);
+        return TryCombineScaled(left, right, out unified) || TryCombineScaled(right, left, out unified)
+            || TemporalPromotions.TryGetValue((left, right), out unified);
+    }
+
+    private static bool TryCombineScaled(SqlValueType scaled, SqlValueType other, out SqlValueType unified)
+    {
+        unified = SqlValueType.Unknown;
+        if (!SqliteScaledNumeric.IsScaled(scaled))
+            return false;
+        if (SqliteScaledNumeric.IsScaled(other))
+            unified = scaled > other ? scaled : other;
+        else if (SqliteTypeRules.IsInteger(other) || other == SqlValueType.IntegralNumeric)
+            unified = scaled;
+        else if (other == SqlValueType.Double)
+            unified = SqlValueType.Double;
+        return unified != SqlValueType.Unknown;
     }
 
     private static SqlValueType CombineWithDecimalLiteral(SqlValueType other, string construct, SqliteTranslationContext context)

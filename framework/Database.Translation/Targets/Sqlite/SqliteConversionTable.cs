@@ -11,33 +11,39 @@ internal static class SqliteConversionTable
         ConversionContext conversionContext,
         string construct,
         SqliteTranslationContext context,
-        int? maxLength = null)
+        int? sizeLimit = null)
     {
         if (targetType == SqlValueType.Unknown)
             return context.FailExpr(construct, "Cannot verify conversion when the target type is unknown.", "Ensure the table is defined in an earlier translated migration or add an explicit cast.");
 
         if (expr.Type == SqlValueType.Null)
             return new TranslatedExpr("NULL", targetType);
+        if (SqliteScaledNumeric.IsScaled(targetType))
+            return SqliteScaledConversion.ToScaled(expr, targetType, conversionContext, sizeLimit, construct, context);
+        if (SqliteScaledNumeric.IsScaled(expr.Type))
+            return SqliteScaledConversion.FromScaled(expr, targetType, conversionContext, construct, context);
         if (expr.IsParameter)
             return ConvertParameter(expr, targetType, conversionContext, construct, context);
         if (expr.StringLiteral is not null)
-            return ConvertUntypedStringLiteral(expr, targetType, conversionContext, maxLength, construct, context);
+            return ConvertUntypedStringLiteral(expr, targetType, conversionContext, sizeLimit, construct, context);
         if (expr.Type == SqlValueType.DecimalLiteral)
             return ConvertDecimalLiteral(expr, targetType, construct, context);
 
-        return ConvertTypedExpr(expr, targetType, conversionContext, maxLength, construct, context);
+        return ConvertTypedExpr(expr, targetType, conversionContext, sizeLimit, construct, context);
     }
 
     internal static bool CanAlterColumnType(
         SqlValueType sourceType,
-        int? sourceMaxLength,
+        int? sourceSizeLimit,
         SqlValueType targetType,
-        int? targetMaxLength)
+        int? targetSizeLimit)
     {
+        if (SqliteScaledNumeric.IsScaled(targetType))
+            return SqliteScaledNumeric.CanWiden(sourceType, sourceSizeLimit, targetType, targetSizeLimit);
         if (sourceType == targetType)
             return !SqliteTypeRules.IsText(sourceType)
-                || !targetMaxLength.HasValue
-                || (sourceMaxLength.HasValue && targetMaxLength.Value >= sourceMaxLength.Value);
+                || !targetSizeLimit.HasValue
+                || (sourceSizeLimit.HasValue && targetSizeLimit.Value >= sourceSizeLimit.Value);
 
         return (sourceType, targetType) is
             (SqlValueType.SmallInt, SqlValueType.Integer)
@@ -69,14 +75,14 @@ internal static class SqliteConversionTable
         TranslatedExpr expr,
         SqlValueType targetType,
         ConversionContext conversionContext,
-        int? maxLength,
+        int? sizeLimit,
         string construct,
         SqliteTranslationContext context)
     {
         if (expr.Type == SqlValueType.Unknown)
             return context.FailExpr(construct, $"Cannot verify conversion from unknown type to '{targetType}'.", "Ensure the table is defined in an earlier translated migration or add an explicit cast.");
         if (expr.Type == targetType)
-            return ApplyTextLimit(new TranslatedExpr(expr.Sql, targetType, IsSimpleRepeatable: expr.IsSimpleRepeatable, UnguardedSql: expr.UnguardedSql), targetType, conversionContext, maxLength);
+            return ApplyTextLimit(new TranslatedExpr(expr.Sql, targetType, IsSimpleRepeatable: expr.IsSimpleRepeatable, UnguardedSql: expr.UnguardedSql), targetType, conversionContext, sizeLimit);
 
         if (expr.Type == SqlValueType.Double
             && SqliteTypeRules.IsInteger(targetType)
@@ -89,7 +95,7 @@ internal static class SqliteConversionTable
             return FailUnsupportedConversion(expr, targetType, conversionContext, construct, context);
         if (targetType == SqlValueType.Numeric && !SqliteTypeRules.EnsureApproximateNumeric(construct, context))
             return new TranslatedExpr("NULL", SqlValueType.Unknown);
-        return ApplyTextLimit(new TranslatedExpr(rendered, targetType), targetType, conversionContext, maxLength);
+        return ApplyTextLimit(new TranslatedExpr(rendered, targetType), targetType, conversionContext, sizeLimit);
     }
 
     /// <summary>Renders the conversion, with a range check for an explicit cast to a narrower integer type.</summary>
@@ -175,16 +181,16 @@ internal static class SqliteConversionTable
         TranslatedExpr expr,
         SqlValueType targetType,
         ConversionContext conversionContext,
-        int? maxLength,
+        int? sizeLimit,
         string construct,
         SqliteTranslationContext context)
     {
         if (SqliteTypeRules.IsText(targetType))
-            return ConvertTextStringLiteral(expr, targetType, conversionContext, maxLength, construct, context);
+            return ConvertTextStringLiteral(expr, targetType, conversionContext, sizeLimit, construct, context);
         if (targetType is SqlValueType.Double or SqlValueType.Numeric)
             return ConvertFloatStringLiteral(expr, targetType, construct, context);
         if (SqliteLiteralConverter.TryConvertStringLiteral(expr.StringLiteral!, targetType, context, out var converted))
-            return ApplyTextLimit(converted, targetType, conversionContext, maxLength);
+            return ApplyTextLimit(converted, targetType, conversionContext, sizeLimit);
 
         return context.FailExpr(construct,
             $"Converting string literal to '{targetType}' is not supported safely in SQLite.",
@@ -195,21 +201,21 @@ internal static class SqliteConversionTable
         TranslatedExpr expr,
         SqlValueType targetType,
         ConversionContext conversionContext,
-        int? maxLength,
+        int? sizeLimit,
         string construct,
         SqliteTranslationContext context)
     {
         var raw = expr.StringLiteral!;
-        if (conversionContext == ConversionContext.Assignment && maxLength.HasValue && raw.Length > maxLength.Value)
+        if (conversionContext == ConversionContext.Assignment && sizeLimit.HasValue && raw.Length > sizeLimit.Value)
         {
-            if (raw.AsSpan(maxLength.Value).Trim(' ').IsEmpty)
-                return new TranslatedExpr(SqliteIdentifierHelper.QuoteStringLiteral(raw[..maxLength.Value]), targetType);
+            if (raw.AsSpan(sizeLimit.Value).Trim(' ').IsEmpty)
+                return new TranslatedExpr(SqliteIdentifierHelper.QuoteStringLiteral(raw[..sizeLimit.Value]), targetType);
             return context.FailExpr(construct,
-                $"String literal exceeds varchar({maxLength.Value.ToString(CultureInfo.InvariantCulture)}) with non-space characters.",
+                $"String literal exceeds varchar({sizeLimit.Value.ToString(CultureInfo.InvariantCulture)}) with non-space characters.",
                 "Shorten the string literal to fit the column length.");
         }
         var baseExpr = new TranslatedExpr(expr.Sql, targetType, StringLiteral: conversionContext == ConversionContext.ExplicitCast ? null : raw);
-        return ApplyTextLimit(baseExpr, targetType, conversionContext, maxLength);
+        return ApplyTextLimit(baseExpr, targetType, conversionContext, sizeLimit);
     }
 
     private static TranslatedExpr ConvertFloatStringLiteral(
@@ -253,8 +259,8 @@ internal static class SqliteConversionTable
         TranslatedExpr expr,
         SqlValueType targetType,
         ConversionContext conversionContext,
-        int? maxLength) =>
-        conversionContext == ConversionContext.ExplicitCast && maxLength.HasValue && SqliteTypeRules.IsText(targetType)
-            ? new TranslatedExpr($"substr({expr.Sql}, 1, {maxLength.Value.ToString(CultureInfo.InvariantCulture)})", targetType)
+        int? sizeLimit) =>
+        conversionContext == ConversionContext.ExplicitCast && sizeLimit.HasValue && SqliteTypeRules.IsText(targetType)
+            ? new TranslatedExpr($"substr({expr.Sql}, 1, {sizeLimit.Value.ToString(CultureInfo.InvariantCulture)})", targetType)
             : expr;
 }

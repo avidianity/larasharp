@@ -18,6 +18,12 @@ internal static class SqliteCastTranslator
             return extracted;
         }
 
+        if (SqliteScaledNumeric.IsScaled(target.ValueType)
+            && SqliteScaledQuotientTranslator.TryTranslate(typeCast.Arg, SqliteScaledNumeric.ScaleOf(target.ValueType), context, out var quotient))
+        {
+            return quotient.LimitDigits(target.SizeLimit ?? SqliteScaledNumeric.MaxDigits).ToExpr();
+        }
+
         var arg = SqliteExpressionTranslator.Translate(typeCast.Arg, context);
 
         return SqliteConversionTable.Convert(
@@ -26,6 +32,6 @@ internal static class SqliteCastTranslator
             ConversionContext.ExplicitCast,
             $"cast to '{target.ValueType}'",
             context,
-            target.MaxLength);
+            target.SizeLimit);
     }
 }

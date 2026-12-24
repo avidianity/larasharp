@@ -37,14 +37,14 @@ internal static class SqliteFunctionTranslator
             ["statement_timestamp"] = TranslateNow,
             ["gen_random_uuid"] = TranslateUuid,
             ["mod"] = TranslateMod,
-            ["floor"] = static (call, context) => TranslateRounding("floor", call, context),
-            ["ceil"] = static (call, context) => TranslateRounding("ceil", call, context),
-            ["ceiling"] = static (call, context) => TranslateRounding("ceil", call, context),
-            ["sign"] = static (call, context) => TranslateRounding("sign", call, context),
+            ["floor"] = static (call, context) => SqliteRoundTranslator.TranslateWhole("floor", call, context),
+            ["ceil"] = static (call, context) => SqliteRoundTranslator.TranslateWhole("ceil", call, context),
+            ["ceiling"] = static (call, context) => SqliteRoundTranslator.TranslateWhole("ceil", call, context),
+            ["sign"] = static (call, context) => SqliteRoundTranslator.TranslateWhole("sign", call, context),
             ["left"] = TranslateLeft,
             ["substr"] = TranslateSubstr,
             ["substring"] = TranslateSubstr,
-            ["round"] = TranslateRound,
+            ["round"] = SqliteRoundTranslator.Translate,
             ["concat"] = TranslateConcat,
             ["concat_ws"] = TranslateConcatWs,
             ["string_agg"] = SqliteAggregateTranslator.TranslateStringAgg,
@@ -60,14 +60,7 @@ internal static class SqliteFunctionTranslator
 
     internal static TranslatedExpr Translate(FuncCall call, SqliteTranslationContext context)
     {
-        SqliteFieldGuard.Verify(call, context);
-        context.RejectIf(call.AggWithinGroup, "WITHIN GROUP",
-            "Ordered-set aggregates (WITHIN GROUP) are not supported in SQLite.",
-            "Rewrite without WITHIN GROUP or write a handwritten SQLite query.");
-        context.RejectIf(call.FuncVariadic, "VARIADIC",
-            "VARIADIC function calls are not supported in SQLite.",
-            "Pass arguments directly or write a handwritten SQLite query.");
-
+        VerifyCall(call, context);
         var name = SqliteIdentifierHelper.ExtractCatalogOrPublicName(
             call.Funcname, context, "function", "Use a standard SQL function or write a handwritten SQLite query.");
         if (string.IsNullOrEmpty(name))
@@ -79,16 +72,35 @@ internal static class SqliteFunctionTranslator
                 "Remove the advisory lock, skip with '-- +translate skip sqlite: <reason>', or write a handwritten SQLite query.");
         }
 
-        var result = TranslateCoreCall(name, call, context);
-        var sql = result.Sql;
-        if (call.AggFilter is not null)
+        var suffix = TranslateAggregateSuffix(call, context);
+        if (string.Equals(name, "sum", StringComparison.OrdinalIgnoreCase) && call.Args.Count == 1)
         {
-            var filter = SqliteExpressionTranslator.TranslateCondition(call.AggFilter, "FILTER (WHERE ...)", context);
-            sql = $"{sql} FILTER (WHERE {filter.Sql})";
+            var argument = SqliteExpressionTranslator.Translate(call.Args[0], context);
+            if (SqliteScaledNumeric.IsScaled(argument.Type))
+                return SqliteScaledAggregateTranslator.Sum(call, argument, suffix);
         }
-        if (call.Over is not null)
-            sql = $"{sql} OVER {TranslateOver(call.Over, context)}";
-        return result with { Sql = sql };
+        var result = TranslateCoreCall(name, call, context);
+        return result with { Sql = result.Sql + suffix };
+    }
+
+    internal static void VerifyCall(FuncCall call, SqliteTranslationContext context)
+    {
+        SqliteFieldGuard.Verify(call, context);
+        context.RejectIf(call.AggWithinGroup, "WITHIN GROUP",
+            "Ordered-set aggregates (WITHIN GROUP) are not supported in SQLite.",
+            "Rewrite without WITHIN GROUP or write a handwritten SQLite query.");
+        context.RejectIf(call.FuncVariadic, "VARIADIC",
+            "VARIADIC function calls are not supported in SQLite.",
+            "Pass arguments directly or write a handwritten SQLite query.");
+    }
+
+    /// <summary>Translates the <c>FILTER</c> and <c>OVER</c> clauses that follow an aggregate or window function.</summary>
+    internal static string TranslateAggregateSuffix(FuncCall call, SqliteTranslationContext context)
+    {
+        var filter = call.AggFilter is null
+            ? string.Empty
+            : $" FILTER (WHERE {SqliteExpressionTranslator.TranslateCondition(call.AggFilter, "FILTER (WHERE ...)", context).Sql})";
+        return call.Over is null ? filter : $"{filter} OVER {TranslateOver(call.Over, context)}";
     }
 
     /// <summary>Translates the target of <c>OVER</c>: the bare name of a window, or a definition in parentheses.</summary>
@@ -181,28 +193,6 @@ internal static class SqliteFunctionTranslator
         return new TranslatedExpr($"{renamed}({string.Join(", ", args.Select(static a => a.Sql))})", retType);
     }
 
-    /// <summary>PostgreSQL floor(), ceil() and sign() return double precision for integers and numeric for numeric.</summary>
-    private static TranslatedExpr TranslateRounding(string name, FuncCall call, SqliteTranslationContext context)
-    {
-        if (call.Args.Count != 1)
-            return FailUnsupportedFunction(name, context);
-        var arg = SqliteExpressionTranslator.Translate(call.Args[0], context);
-        SqliteFunctionValidator.EnsureNumericArg(name, arg, context);
-        var sql = $"{name}({arg.Sql})";
-        return arg.Type switch
-        {
-            SqlValueType.IntegralNumeric when name != "sign" => arg,
-            SqlValueType.IntegralNumeric => new TranslatedExpr(sql, SqlValueType.IntegralNumeric),
-            SqlValueType.IntegerAverage => new TranslatedExpr(SqliteRuntimeGuard.IntegerInDoubleRange(arg.Sql, sql), SqlValueType.IntegralNumeric),
-            SqlValueType.Numeric or SqlValueType.DecimalLiteral => new TranslatedExpr($"CAST({sql} AS REAL)", SqlValueType.Numeric),
-            SqlValueType.ParameterNumeric => new TranslatedExpr(sql, SqlValueType.ParameterNumeric),
-            _ when arg.IsParameter => context.FailExpr($"{name}(@p)",
-                $"The result type of {name}() depends on the bound .NET type.",
-                "Cast the parameter, for example @p::double precision."),
-            _ => new TranslatedExpr($"CAST({sql} AS REAL)", SqlValueType.Double),
-        };
-    }
-
     private static TranslatedExpr TranslateMod(FuncCall call, SqliteTranslationContext context)
     {
         var a = SqliteExpressionTranslator.Translate(call.Args[0], context);
@@ -252,11 +242,6 @@ internal static class SqliteFunctionTranslator
         }
         return new TranslatedExpr($"substr({str.Sql}, {start.Sql}, {len.Sql})", SqlValueType.Text);
     }
-
-    private static TranslatedExpr TranslateRound(FuncCall call, SqliteTranslationContext context) =>
-        context.FailExpr("round()",
-            "PostgreSQL round() uses half-to-even for double precision and half-away-from-zero for numeric, and accepts negative scales, which differs from SQLite round().",
-            "Round in application code or write a handwritten SQLite query.");
 
     private static TranslatedExpr TranslateConcat(FuncCall call, SqliteTranslationContext context)
     {
