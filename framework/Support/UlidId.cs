@@ -36,12 +36,12 @@ public sealed record UlidId<T>(Ulid Value) : TypedId<UlidId<T>, Ulid>(Value), IP
     static UlidId<T> ITypedIdJson<UlidId<T>>.ReadJson(ref Utf8JsonReader reader) =>
         reader.TokenType == JsonTokenType.String && Ulid.TryParse(reader.GetString(), out var ulid)
             ? new UlidId<T>(ulid)
-            : throw new JsonException("Expected a valid ULID string.");
+            : throw new JsonException();
 
     static UlidId<T> ITypedIdJson<UlidId<T>>.ReadJsonPropertyName(ref Utf8JsonReader reader) =>
         Ulid.TryParse(reader.GetString(), out var ulid)
             ? new UlidId<T>(ulid)
-            : throw new JsonException("Expected a valid ULID property name.");
+            : throw new JsonException();
 
     void ITypedIdJson<UlidId<T>>.WriteJson(Utf8JsonWriter writer)
     {

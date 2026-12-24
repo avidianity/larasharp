@@ -126,7 +126,7 @@ internal static class PatchNullScanner
     }
 
     private static bool IsReadOnlyDictionary(Type type) =>
-        type.GetInterfaces().Any(iface => iface.IsGenericType && iface.GetGenericTypeDefinition() == typeof(IReadOnlyDictionary<,>));
+        GenericInterface.Find(type, typeof(IReadOnlyDictionary<,>)) is not null;
 
     private static void ScanSequence(IEnumerable items, string prefix, string label, NullabilityInfo? nullability, PatchScan context)
     {

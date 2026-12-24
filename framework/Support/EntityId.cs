@@ -59,12 +59,12 @@ public sealed record EntityId<T> : TypedId<EntityId<T>, Guid>, IParsable<EntityI
     static EntityId<T> ITypedIdJson<EntityId<T>>.ReadJson(ref Utf8JsonReader reader) =>
         reader.TokenType == JsonTokenType.String && TryParse(reader.GetString(), CultureInfo.InvariantCulture, out var id)
             ? id
-            : throw new JsonException("Expected a valid UUID v7 string.");
+            : throw new JsonException();
 
     static EntityId<T> ITypedIdJson<EntityId<T>>.ReadJsonPropertyName(ref Utf8JsonReader reader) =>
         TryParse(reader.GetString(), CultureInfo.InvariantCulture, out var id)
             ? id
-            : throw new JsonException("Expected a valid UUID v7 property name.");
+            : throw new JsonException();
 
     void ITypedIdJson<EntityId<T>>.WriteJson(Utf8JsonWriter writer) => writer.WriteStringValue(Value.ToString("D"));
 

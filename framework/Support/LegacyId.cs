@@ -33,12 +33,12 @@ public sealed record LegacyId<T>(int Value) : TypedId<LegacyId<T>, int>(Value), 
     static LegacyId<T> ITypedIdJson<LegacyId<T>>.ReadJson(ref Utf8JsonReader reader) =>
         reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out var number)
             ? new LegacyId<T>(number)
-            : throw new JsonException("Expected an integer identifier.");
+            : throw new JsonException();
 
     static LegacyId<T> ITypedIdJson<LegacyId<T>>.ReadJsonPropertyName(ref Utf8JsonReader reader) =>
         TryParse(reader.GetString(), CultureInfo.InvariantCulture, out var id)
             ? id
-            : throw new JsonException("Expected an integer identifier property name.");
+            : throw new JsonException();
 
     void ITypedIdJson<LegacyId<T>>.WriteJson(Utf8JsonWriter writer) => writer.WriteNumberValue(Value);
 

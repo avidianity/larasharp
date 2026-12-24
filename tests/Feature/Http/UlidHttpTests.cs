@@ -1,8 +1,10 @@
+using FluentValidation;
 using Larasharp.Framework.Bootstrap;
 using Larasharp.Framework.Support;
 using Larasharp.Tests.Support.Http;
 using System.Globalization;
 using System.Net;
+using System.Text;
 using Xunit;
 
 namespace Larasharp.Tests.Feature.Http;
@@ -69,12 +71,30 @@ public sealed class UlidHttpTests
             ErrorTests.Errors(ulidQueryBody)["after"]?[0]?.GetValue<string>());
     }
 
+    [Theory]
+    [InlineData("id", "\"bad\"")]
+    [InlineData("id", "7")]
+    [InlineData("typed", "\"bad\"")]
+    [InlineData("entity", "\"bad\"")]
+    [InlineData("legacy", "\"7\"")]
+    public async Task AnInvalidIdInABodyIsReportedWithItsField(string field, string value)
+    {
+        await using var app = Create();
+        using var client = await app.StartClientAsync();
+        using var content = new StringContent($$"""{"{{field}}":{{value}}}""", Encoding.UTF8, "application/json");
+        using var response = await client.PostAsync(new Uri("/ulids", UriKind.Relative), content, TestApi.Cancellation).ConfigureAwait(true);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        var errors = ErrorTests.Errors(await TestApi.ReadAsync(response));
+        Assert.Equal($"The {field} field has an invalid type.", errors[field]?[0]?.GetValue<string>());
+    }
+
     private static WebApplication Create() => TestApi.Create(new ApplicationBuilderOptions
     {
         Services = static services =>
         {
             TestRoutes.Controllers(typeof(UlidBindingController))(services);
             services.AddTransient(_ => new UlidBindingController());
+            services.AddSingleton<IValidator<UlidBindingController.UlidBody>>(new InlineValidator<UlidBindingController.UlidBody>());
         },
     });
 }

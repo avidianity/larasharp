@@ -42,7 +42,7 @@ KNOWN_WARNING_CEILINGS = {
     "Larasharp.Foundation": 4,
     "Larasharp.Http": 24,
     "Larasharp.Logging": 4,
-    "Larasharp.OpenApi": 4,
+    "Larasharp.OpenApi": 3,
     "Larasharp.Pagination": 4,
     "Larasharp.Queue": 10,
     "Larasharp.Validation": 37,

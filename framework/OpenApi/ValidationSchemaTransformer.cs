@@ -38,6 +38,7 @@ internal sealed class ValidationSchemaTransformer : IOpenApiSchemaTransformer
 
     private static void ApplyValidatorRules(OpenApiSchema schema, IValidator validator, HashSet<IValidator> visited)
     {
+        // Only a validator inside itself stops here. One that is used for two fields bounds both.
         if (!visited.Add(validator)) return;
         schema.AdditionalPropertiesAllowed = false;
         schema.Required = new SortedSet<string>(StringComparer.Ordinal);
@@ -46,6 +47,8 @@ internal sealed class ValidationSchemaTransformer : IOpenApiSchemaTransformer
             if (rule.PropertyName is { } name && ResolveTarget(schema, name) is var (owner, leaf, property))
                 Apply(owner, leaf, property, rule, visited);
         }
+
+        visited.Remove(validator);
     }
 
     private static (OpenApiSchema Owner, string Leaf, IOpenApiSchema Property)? ResolveTarget(OpenApiSchema root, string path)
@@ -144,17 +147,12 @@ internal sealed class ValidationSchemaTransformer : IOpenApiSchemaTransformer
             return (ContainerKind.Sequence, item, info?.ElementType);
         if (type == typeof(string))
             return default;
-        if (FindInterface(type, typeof(IDictionary<,>), typeof(IReadOnlyDictionary<,>)) is { } dictionary)
+        if (GenericInterface.Find(type, typeof(IDictionary<,>), typeof(IReadOnlyDictionary<,>)) is { } dictionary)
             return (ContainerKind.Dictionary, dictionary.GetGenericArguments()[1], GenericArgInfo(type, info, 1, 2));
-        if (FindInterface(type, typeof(IEnumerable<>)) is { } sequence)
+        if (GenericInterface.Find(type, typeof(IEnumerable<>)) is { } sequence)
             return (ContainerKind.Sequence, sequence.GetGenericArguments()[0], GenericArgInfo(type, info, 0, 1));
         return default;
     }
-
-    private static Type? FindInterface(Type type, params Type[] definitions) =>
-        type.IsInterface && type.IsGenericType && definitions.Contains(type.GetGenericTypeDefinition())
-            ? type
-            : type.GetInterfaces().FirstOrDefault(iface => iface.IsGenericType && definitions.Contains(iface.GetGenericTypeDefinition()));
 
     private static NullabilityInfo? GenericArgInfo(Type type, NullabilityInfo? info, int index, int expectedArity) =>
         type.IsGenericType && info is { GenericTypeArguments: var args } && args.Length == expectedArity ? args[index] : null;

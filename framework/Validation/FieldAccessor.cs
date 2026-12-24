@@ -104,14 +104,7 @@ internal static class FieldAccessor
     {
         if (type == typeof(string)) { elementType = typeof(object); return false; }
         if (type.IsArray && type.GetElementType() is { } elem) { elementType = elem; return true; }
-        if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(IEnumerable<>))
-        {
-            elementType = type.GetGenericArguments()[0];
-            return true;
-        }
-
-        var iface = type.GetInterfaces().FirstOrDefault(static i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IEnumerable<>));
-        if (iface is not null) { elementType = iface.GetGenericArguments()[0]; return true; }
+        if (GenericInterface.Find(type, typeof(IEnumerable<>)) is { } sequence) { elementType = sequence.GetGenericArguments()[0]; return true; }
         elementType = typeof(object);
         return false;
     }

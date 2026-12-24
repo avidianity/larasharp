@@ -1,4 +1,5 @@
 using Larasharp.Framework.Support;
+using Larasharp.Framework.Validation;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.OpenApi;
 using System.Globalization;
@@ -42,8 +43,8 @@ internal sealed class UlidSchemaTransformer : IOpenApiSchemaTransformer
 
     internal static OpenApiSchema? TryCreateSchema(Type type, bool nullable)
     {
-        if (ResolveKind(type) is { } scalarKind)
-            return CreateScalarSchema(scalarKind, nullable);
+        if (TryCreateScalarSchema(type, nullable) is { } scalar)
+            return scalar;
         if (TryGetSequenceElementType(type) is { } elemType && ResolveKind(elemType) is { } elemKind)
         {
             return new OpenApiSchema
@@ -55,6 +56,9 @@ internal sealed class UlidSchemaTransformer : IOpenApiSchemaTransformer
         return null;
     }
 
+    internal static OpenApiSchema? TryCreateScalarSchema(Type type, bool nullable) =>
+        ResolveKind(type) is { } kind ? CreateScalarSchema(kind, nullable) : null;
+
     private static bool IsNullable(Type type, OpenApiSchema schema) =>
         Nullable.GetUnderlyingType(type) is not null || (schema.Type?.HasFlag(JsonSchemaType.Null) ?? false);
 
@@ -65,38 +69,11 @@ internal sealed class UlidSchemaTransformer : IOpenApiSchemaTransformer
         return schema;
     }
 
-    private static Type? TryGetDictionaryValueType(Type type)
-    {
-        if (type == typeof(string))
-            return null;
-        if (type.IsInterface && type.IsGenericType && IsDictionaryDefinition(type.GetGenericTypeDefinition()))
-            return type.GetGenericArguments()[1];
-        foreach (var iface in type.GetInterfaces())
-        {
-            if (iface.IsGenericType && IsDictionaryDefinition(iface.GetGenericTypeDefinition()))
-                return iface.GetGenericArguments()[1];
-        }
-        return null;
-    }
+    private static Type? TryGetDictionaryValueType(Type type) =>
+        GenericInterface.Find(type, typeof(IDictionary<,>), typeof(IReadOnlyDictionary<,>))?.GetGenericArguments()[1];
 
-    private static Type? TryGetSequenceElementType(Type type)
-    {
-        if (type == typeof(string) || TryGetDictionaryValueType(type) is not null)
-            return null;
-        if (type.IsArray)
-            return type.GetElementType();
-        if (type.IsInterface && type.IsGenericType && type.GetGenericTypeDefinition() == typeof(IEnumerable<>))
-            return type.GetGenericArguments()[0];
-        foreach (var iface in type.GetInterfaces())
-        {
-            if (iface.IsGenericType && iface.GetGenericTypeDefinition() == typeof(IEnumerable<>))
-                return iface.GetGenericArguments()[0];
-        }
-        return null;
-    }
-
-    private static bool IsDictionaryDefinition(Type def) =>
-        def == typeof(IDictionary<,>) || def == typeof(IReadOnlyDictionary<,>);
+    private static Type? TryGetSequenceElementType(Type type) =>
+        TryGetDictionaryValueType(type) is null && FieldAccessor.TryGetSequenceElementType(type, out var element) ? element : null;
 
     private static IdKind? ResolveKind(Type type)
     {

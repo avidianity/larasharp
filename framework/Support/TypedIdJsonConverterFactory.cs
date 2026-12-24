@@ -44,7 +44,9 @@ public sealed class TypedIdJsonConverterFactory : JsonConverterFactory
         where TSelf : class, ITypedIdJson<TSelf>
     {
         public override TSelf Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
-            TSelf.ReadJson(ref reader);
+            reader.TokenType == JsonTokenType.String && options.NumberHandling.HasFlag(JsonNumberHandling.AllowReadingFromString)
+                ? TSelf.ReadJsonPropertyName(ref reader)
+                : TSelf.ReadJson(ref reader);
 
         public override void Write(Utf8JsonWriter writer, TSelf value, JsonSerializerOptions options)
         {

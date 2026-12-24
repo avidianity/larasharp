@@ -10,8 +10,8 @@ public sealed class UlidJsonConverter : JsonConverter<Ulid>
     public override Ulid Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
         if (reader.TokenType != JsonTokenType.String)
-            throw new JsonException("Expected a ULID string.");
-        return ParseToken(reader.GetString(), "Value");
+            throw new JsonException();
+        return Parse(reader.GetString());
     }
 
     public override void Write(Utf8JsonWriter writer, Ulid value, JsonSerializerOptions options)
@@ -23,7 +23,7 @@ public sealed class UlidJsonConverter : JsonConverter<Ulid>
     }
 
     public override Ulid ReadAsPropertyName(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
-        ParseToken(reader.GetString(), "Property name");
+        Parse(reader.GetString());
 
     public override void WriteAsPropertyName(Utf8JsonWriter writer, Ulid value, JsonSerializerOptions options)
     {
@@ -33,10 +33,8 @@ public sealed class UlidJsonConverter : JsonConverter<Ulid>
         writer.WritePropertyName(utf8);
     }
 
-    private static Ulid ParseToken(string? text, string label) =>
-        Ulid.TryParse(text, out var value)
-            ? value
-            : throw new JsonException($"{label} '{text}' is not a valid ULID.");
+    /// <summary>An exception without a message makes the serializer name the type and the path, which validation errors need.</summary>
+    private static Ulid Parse(string? text) => Ulid.TryParse(text, out var value) ? value : throw new JsonException();
 
     private static void FormatUtf8(Ulid value, Span<byte> destination) =>
         value.TryFormat(destination, out _, default, CultureInfo.InvariantCulture);
