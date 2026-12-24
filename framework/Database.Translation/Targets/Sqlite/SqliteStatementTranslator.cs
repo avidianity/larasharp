@@ -74,7 +74,7 @@ internal static class SqliteStatementTranslator
             DropStmt drop => SqliteDdlTranslator.TranslateDrop(drop, context),
             CreateSchemaStmt schema => SqliteDdlTranslator.TranslateCreateSchema(schema, context),
             RenameStmt rename => SqliteDdlTranslator.TranslateRename(rename, context),
-            CommentStmt comment => SqliteDdlTranslator.TranslateComment(comment),
+            CommentStmt comment => SqliteDdlTranslator.TranslateComment(comment, context),
             _ => null!,
         };
         return sql is not null;

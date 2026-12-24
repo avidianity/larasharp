@@ -13,9 +13,12 @@ public interface ISqlTranslationTarget
     IReadOnlyList<SqlTargetOutput> TranslateAll(IReadOnlyList<ParsedSqlFile> files)
     {
         ArgumentNullException.ThrowIfNull(files);
-        var results = new SqlTargetOutput[files.Count];
+        var results = new List<SqlTargetOutput>(files.Count);
         for (var i = 0; i < files.Count; i++)
-            results[i] = Translate(files[i]);
+        {
+            if (!files[i].IsHandwritten)
+                results.Add(Translate(files[i]));
+        }
         return results;
     }
 }

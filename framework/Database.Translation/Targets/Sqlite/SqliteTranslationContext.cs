@@ -2,13 +2,18 @@ using Larasharp.Framework.Database.Contracts;
 
 namespace Larasharp.Framework.Database.Targets.Sqlite;
 
-/// <summary>Tracks diagnostics, schema state, and statement metadata during SQLite translation.</summary>
-internal sealed class SqliteTranslationContext(ParsedSqlFile file, SqliteSchemaCatalog catalog)
+/// <summary>Tracks diagnostics, schema state, query scope, and options during SQLite translation.</summary>
+internal sealed class SqliteTranslationContext(
+    ParsedSqlFile file,
+    SqliteSchemaCatalog catalog,
+    SqliteTranslationOptions options)
 {
     private readonly List<SqlTranslationDiagnostic> diagnostics = [];
 
     internal ParsedSqlFile File { get; } = file;
     internal SqliteSchemaCatalog Catalog { get; } = catalog;
+    internal SqliteTranslationOptions Options { get; } = options;
+    internal SqliteQueryScope Scope { get; private set; } = new();
     internal int CurrentLine { get; private set; } = 1;
     internal IReadOnlyDictionary<int, string> NamedParameters { get; private set; } = new Dictionary<int, string>();
     internal bool RequiresWithoutForeignKeys { get; set; }
@@ -18,7 +23,16 @@ internal sealed class SqliteTranslationContext(ParsedSqlFile file, SqliteSchemaC
     {
         CurrentLine = statement.StartLine;
         NamedParameters = statement.NamedParameters;
+        Scope = new SqliteQueryScope();
     }
+
+    internal SqliteQueryScope PushScope()
+    {
+        Scope = new SqliteQueryScope(Scope);
+        return Scope;
+    }
+
+    internal void PopScope() => Scope = Scope.Parent ?? new SqliteQueryScope();
 
     internal void Fail(string construct, string reason, string suggestion) =>
         Fail(CurrentLine, construct, reason, suggestion);

@@ -11,4 +11,7 @@ public sealed class SqlTranslationOptions
 
     /// <summary>Gets or sets an optional application root path override.</summary>
     public string? BasePath { get; set; }
+
+    /// <summary>Gets the SQLite target translation options.</summary>
+    public SqliteTranslationOptions Sqlite { get; } = new();
 }

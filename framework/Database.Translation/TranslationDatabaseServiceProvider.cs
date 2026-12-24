@@ -24,6 +24,7 @@ public sealed class TranslationDatabaseServiceProvider(Action<SqlTranslationOpti
             configure?.Invoke(options);
             return options;
         });
+        services.TryAddSingleton(provider => provider.GetRequiredService<SqlTranslationOptions>().Sqlite);
         services.TryAddEnumerable(ServiceDescriptor.Singleton<ISqlTranslationTarget, SqliteTranslationTarget>());
         services.TryAddSingleton<SqlTranslator>();
         services.AddScoped<SqlTranslateCommand>();

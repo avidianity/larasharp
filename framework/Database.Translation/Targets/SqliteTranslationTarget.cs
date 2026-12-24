@@ -5,8 +5,10 @@ using System.Text;
 namespace Larasharp.Framework.Database.Targets;
 
 /// <summary>Translates parsed PostgreSQL migrations and queries into SQLite SQL compatible with <c>Larasharp.Database.Sqlite</c>.</summary>
-public sealed class SqliteTranslationTarget : ISqlTranslationTarget
+public sealed class SqliteTranslationTarget(SqliteTranslationOptions? options = null) : ISqlTranslationTarget
 {
+    private readonly SqliteTranslationOptions options = options ?? new SqliteTranslationOptions();
+
     /// <inheritdoc />
     public string Name => "sqlite";
 
@@ -23,17 +25,24 @@ public sealed class SqliteTranslationTarget : ISqlTranslationTarget
     {
         ArgumentNullException.ThrowIfNull(files);
         var catalog = new SqliteSchemaCatalog();
-        var results = new SqlTargetOutput[files.Count];
-        for (var i = 0; i < files.Count; i++)
-            results[i] = TranslateFile(files[i], catalog);
+        var results = new List<SqlTargetOutput>(files.Count);
+        foreach (var file in files)
+        {
+            if (file.IsHandwritten)
+            {
+                catalog.MarkTouchedTablesUnknown(file);
+                continue;
+            }
+            results.Add(TranslateFile(file, catalog));
+        }
         return results;
     }
 
-    private static SqlTargetOutput TranslateFile(ParsedSqlFile file, SqliteSchemaCatalog catalog)
+    private SqlTargetOutput TranslateFile(ParsedSqlFile file, SqliteSchemaCatalog catalog)
     {
-        var upContext = new SqliteTranslationContext(file, catalog);
+        var upContext = new SqliteTranslationContext(file, catalog, options);
         var upRendered = TranslateSection(file.UpStatements, upContext);
-        var downContext = new SqliteTranslationContext(file, catalog.Clone());
+        var downContext = new SqliteTranslationContext(file, catalog.Clone(), options);
         var downRendered = file.HasMigrationMarkers
             ? TranslateSection(file.DownStatements, downContext)
             : [];
@@ -67,6 +76,7 @@ public sealed class SqliteTranslationTarget : ISqlTranslationTarget
         {
             if (statement.SkipDirectives.TryGetValue("sqlite", out var skipReason))
             {
+                context.Catalog.MarkTouchedTablesUnknown(statement.RawStmt);
                 rendered.Add($"-- +translate skipped (sqlite): {skipReason}");
                 continue;
             }

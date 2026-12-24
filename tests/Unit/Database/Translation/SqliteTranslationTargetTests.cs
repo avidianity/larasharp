@@ -115,13 +115,23 @@ public sealed class SqliteTranslationTargetTests
     [Fact]
     public void TranslatesQueriesWithParametersLikeIlikeIntervalGreatestOrderByNullsAndJson()
     {
+        var schema = Parse("20260101000001_accounts.sql", SqlFileKind.Migration, """
+            -- +migrate Up
+            create table accounts (
+                id bigint primary key,
+                email text collate "C" not null,
+                score integer not null,
+                meta jsonb,
+                created_at timestamptz not null
+            );
+            """);
         var sql = """
             with recent as (
                 select id, email, score, meta, created_at
                 from accounts
                 where email like 'Admin\_%'
                   and email ilike @search
-                  and created_at >= @since - interval '7 days'
+                  and created_at >= now() - interval '7 days'
             )
             select
                 id,
@@ -136,12 +146,14 @@ public sealed class SqliteTranslationTargetTests
             limit @limit offset $1;
             """;
 
-        var output = TranslateSingle("find_accounts.sql", SqlFileKind.Query, sql);
+        var query = Parse("find_accounts.sql", SqlFileKind.Query, sql);
+        var outputs = target.TranslateAll([schema, query]);
+        var output = outputs[1];
         Assert.True(output.Succeeded, string.Join('\n', output.Diagnostics.Select(static d => d.Format())));
         var body = output.RenderedBody!;
         Assert.Contains("GLOB 'Admin_*'", body, StringComparison.Ordinal);
-        Assert.Contains("lower(\"email\") LIKE lower(@search)", body, StringComparison.Ordinal);
-        Assert.Contains("strftime('%Y-%m-%dT%H:%M:%f0000Z', @since, '-7 days')", body, StringComparison.Ordinal);
+        Assert.Contains("lower(\"email\") LIKE lower(@search) ESCAPE '\\'", body, StringComparison.Ordinal);
+        Assert.Contains("strftime('%Y-%m-%dT%H:%M:%f0000Z', strftime('%Y-%m-%dT%H:%M:%f0000Z', 'now'), '-7 days')", body, StringComparison.Ordinal);
         Assert.Contains("SELECT MAX(_v) FROM (SELECT", body, StringComparison.Ordinal);
         Assert.Contains("SELECT MIN(_v) FROM (SELECT", body, StringComparison.Ordinal);
         Assert.Contains("\"score\" DESC NULLS FIRST, \"email\" ASC NULLS LAST", body, StringComparison.Ordinal);

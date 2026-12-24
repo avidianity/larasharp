@@ -26,18 +26,13 @@ internal static class SqliteIdentifierHelper
 
     internal static string TranslateRangeVar(RangeVar range, SqliteTranslationContext context, bool allowAlias = true)
     {
-        SqliteFieldGuard.EnsureOnlyHandledFields(range,
-        [
-            RangeVar.CatalognameFieldNumber,
-            RangeVar.SchemanameFieldNumber,
-            RangeVar.RelnameFieldNumber,
-            RangeVar.InhFieldNumber,
-            RangeVar.RelpersistenceFieldNumber,
-            RangeVar.AliasFieldNumber,
-        ], context);
+        SqliteFieldGuard.Verify(range, context);
         context.RejectIf(!string.IsNullOrEmpty(range.Catalogname), "catalog qualifier",
             $"Cross-database reference '{range.Catalogname}' is not supported in SQLite.",
             "Remove the catalog qualifier or write a handwritten SQLite query.");
+        context.RejectIf(!range.Inh, "ONLY table",
+            "PostgreSQL ONLY inheritance modifier is not supported in SQLite.",
+            "Remove ONLY or write a handwritten SQLite query.");
         TranslateSchema(range.Schemaname, context);
         context.RejectIf(string.Equals(range.Relpersistence, "u", StringComparison.OrdinalIgnoreCase), "UNLOGGED table",
             "SQLite does not support PostgreSQL UNLOGGED tables.",
@@ -50,16 +45,15 @@ internal static class SqliteIdentifierHelper
             "Remove the alias or write a handwritten SQLite query.");
 
         var name = QuoteIdentifier(range.Relname);
-        return range.Alias is null ? name : $"{name} {TranslateAlias(range.Alias)}";
+        return range.Alias is null ? name : $"{name} {TranslateAlias(range.Alias, context)}";
     }
 
-    internal static string TranslateAlias(Alias alias)
+    internal static string TranslateAlias(Alias alias, SqliteTranslationContext context)
     {
-        if (alias.Colnames.Count > 0)
-        {
-            var cols = alias.Colnames.Select(static c => QuoteIdentifier(c.String.Sval));
-            return $"AS {QuoteIdentifier(alias.Aliasname)} ({string.Join(", ", cols)})";
-        }
+        SqliteFieldGuard.Verify(alias, context);
+        context.RejectIf(alias.Colnames.Count > 0, "table alias column list",
+            "SQLite does not support AS alias (col1, col2) column lists on FROM items or subqueries.",
+            "Alias columns inside the SELECT list or a CTE column list instead.");
         return $"AS {QuoteIdentifier(alias.Aliasname)}";
     }
 

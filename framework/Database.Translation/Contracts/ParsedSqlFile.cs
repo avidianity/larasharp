@@ -11,4 +11,8 @@ public sealed record ParsedSqlFile(
     bool NoTransaction,
     bool WithoutForeignKeys,
     IReadOnlyList<ParsedSqlStatement> UpStatements,
-    IReadOnlyList<ParsedSqlStatement> DownStatements);
+    IReadOnlyList<ParsedSqlStatement> DownStatements)
+{
+    /// <summary>Gets a value indicating whether the active target already has a handwritten version of this file.</summary>
+    public bool IsHandwritten { get; init; }
+}

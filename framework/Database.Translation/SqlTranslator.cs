@@ -108,9 +108,14 @@ public sealed class SqlTranslator
         foreach (var source in parsedFiles)
         {
             if (SqlTranslationWorkspace.TryDetectHandwritten(rootPath, targetName, source) is { } handwritten)
+            {
                 handwrittenActions.Add(handwritten);
+                filesForTarget.Add(source with { IsHandwritten = true });
+            }
             else
+            {
                 filesForTarget.Add(source);
+            }
         }
         return filesForTarget;
     }

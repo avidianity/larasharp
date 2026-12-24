@@ -150,6 +150,10 @@ public sealed class SqlTranslateCommandTests
         Assert.Equal(CommandExitCodes.Failure, noTargetCode);
         Assert.Contains("--to=sqlite", noTargetOut, StringComparison.Ordinal);
 
+        var (badFromCode, badFromOut) = await RunCommandAsync(dir.Path, "--from=mysql", "--to=sqlite");
+        Assert.Equal(CommandExitCodes.Failure, badFromCode);
+        Assert.Contains("Unsupported source dialect", badFromOut, StringComparison.Ordinal);
+
         // Default target from SqlTranslationOptions.Targets works without --to
         var services = new ServiceCollection();
         var defaultProvider = new TranslationDatabaseServiceProvider();
@@ -190,7 +194,7 @@ public sealed class SqlTranslateCommandTests
             -- +migrate Up
             create table books (
                 id bigint generated always as identity primary key,
-                title text not null,
+                title text collate "C" not null,
                 published boolean not null default false,
                 created_at timestamptz not null default now()
             );
