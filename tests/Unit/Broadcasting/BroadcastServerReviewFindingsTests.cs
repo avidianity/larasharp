@@ -309,12 +309,15 @@ public sealed class BroadcastServerReviewFindingsTests
         {
             await client1.SocketId.Task.WaitAsync(Deadline, Token);
             Assert.Equal(1, backplane.Attempts);
-            await WaitUntilAsync(() => clock.PendingTimerCount > 0, Deadline, Token);
 
             // Client 1 disconnects so clients.IsEmpty becomes true while retry loop is still waiting.
             client1.Socket.AbortWithWebSocketException();
             await run1.WaitAsync(Deadline, Token);
             Assert.Equal(0, hub.ConnectedCount);
+
+            // Only now is the retry loop's timer the only one left: before, the idle timer of Client 1 counted too,
+            // and advancing the clock before the retry timer exists would leave the loop waiting forever.
+            await WaitUntilAsync(() => clock.PendingTimerCount > 0, Deadline, Token);
 
             // Next subscribe attempt will hang until released, verifying post-registration StartAsync adds no connection latency.
             backplane.HangNext();

@@ -330,8 +330,13 @@ public sealed class BroadcastServerHardeningTests
         var backplane = new ControlledSubscribeBackplane();
         backplane.FailNext(2);
         var clientsConnected = true;
+        var clientChecks = 0;
         var coordinator = new BroadcastBackplaneCoordinator(
-            backplane, _ => Task.CompletedTask, logger: null, hasConnectedClients: () => Volatile.Read(ref clientsConnected), timeProvider: clock);
+            backplane, _ => Task.CompletedTask, logger: null, hasConnectedClients: () =>
+            {
+                Interlocked.Increment(ref clientChecks);
+                return Volatile.Read(ref clientsConnected);
+            }, timeProvider: clock);
         await using var lifetime = coordinator.ConfigureAwait(true);
 
         // First attempt fails -> retry loop waits 1s.
@@ -342,8 +347,7 @@ public sealed class BroadcastServerHardeningTests
         await WaitUntilAsync(() => clock.PendingTimerCount > 0, OperationTimeout, Token);
         Volatile.Write(ref clientsConnected, false);
         clock.Advance(TimeSpan.FromSeconds(1));
-        await WaitUntilAsync(() => clock.PendingTimerCount == 0, OperationTimeout, Token);
-        await Task.Delay(25, Token);
+        await WaitUntilAsync(() => Volatile.Read(ref clientChecks) == 1, OperationTimeout, Token);
         Assert.Equal(1, backplane.Attempts);
 
         // New client arrives and its attempt fails -> a fresh retry loop must be scheduled and recover on the next tick.
