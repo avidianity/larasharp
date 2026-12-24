@@ -130,11 +130,13 @@ public sealed class BroadcastClusterPresenceTests
             await SubscribeAsync(obsB, channel, sidB, "obs", "Observer");
 
             // 1. Drop delta #1 from A (lost change) + drop all heartbeats from A until asserted.
+            // Drop snapshots too: A can still owe B the snapshot that B requested on connecting, and it would contain u1.
             var droppedDelta = 0;
             var droppedHb = 0;
             backplane.DropPredicate = m =>
                 (m.OriginNodeId == hubA.NodeId && m.EventName == BroadcastPresenceProtocol.EventDelta && Interlocked.Increment(ref droppedDelta) == 1)
-                || (m.OriginNodeId == hubA.NodeId && m.EventName == BroadcastPresenceProtocol.EventHeartbeat && Interlocked.Increment(ref droppedHb) > 0);
+                || (m.OriginNodeId == hubA.NodeId && m.EventName == BroadcastPresenceProtocol.EventHeartbeat && Interlocked.Increment(ref droppedHb) > 0)
+                || (m.OriginNodeId == hubA.NodeId && m.EventName == BroadcastPresenceProtocol.EventSnapshot);
 
             await SubscribeAsync(clientA, channel, sidA, "u1", "Alice");
             await WaitUntilAsync(() => Volatile.Read(ref droppedDelta) == 1, Deadline, Token);
