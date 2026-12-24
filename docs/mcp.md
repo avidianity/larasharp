@@ -108,6 +108,8 @@ Add `[property: Description("...")]` to explain an argument to the model.
 An input record with properties needs a registered validator.
 The application fails its preflight check when a validator or JSON metadata is missing, instead of skipping the rules.
 Input records cannot use `PatchField<T>` or contain themselves.
+A record may use the same type for several properties.
+`Ulid`, `UlidId<T>`, `EntityId<T>` and `LegacyId<T>` properties get an exact schema, and an invalid ID is refused with the name of its field.
 
 The schema marks a field as required only when a call without it fails.
 A `required` rule makes a field mandatory.
@@ -159,6 +161,8 @@ When the chosen resource returns null, the answer is "not found", and no other r
 Return `McpContent.Bytes(...)` for binary content.
 A variable never matches `/`, `?` or `#`, but its decoded value can contain them.
 Variables come from the client and have no validator, so check them.
+Call `request.Variable<Ulid>("id")` to read a variable as a type that can parse text, such as a typed ID, a `Guid` or an `int`.
+An address with an invalid value then answers "not found".
 
 ## Prompts
 

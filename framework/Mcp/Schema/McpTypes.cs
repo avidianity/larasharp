@@ -1,4 +1,5 @@
 using Larasharp.Framework.Http.Bootstrap;
+using Larasharp.Framework.OpenApi;
 using System.ComponentModel;
 using System.Reflection;
 using System.Text.Json;
@@ -67,11 +68,18 @@ internal sealed class McpTypes
         {
             // The exporter writes "any value" as true, but clients expect every property to have an object schema.
             var node = schema as JsonObject ?? [];
-            KeepRequired(node, context.TypeInfo, isRequired);
+            var type = Underlying(context.TypeInfo);
+            KeepRequired(node, type, isRequired);
+            AllowExtensionData(node, type);
+            DescribeId(node, context);
             Describe(node, context);
             return node;
         },
     };
+
+    /// <summary>Metadata of a nullable value type has no properties, but its schema has those of the value.</summary>
+    private static JsonTypeInfo Underlying(JsonTypeInfo type) =>
+        Nullable.GetUnderlyingType(type.Type) is { } value ? type.Options.GetTypeInfo(value) : type;
 
     private static void KeepRequired(JsonObject schema, JsonTypeInfo type, Func<JsonPropertyInfo, bool> isRequired)
     {
@@ -81,6 +89,27 @@ internal sealed class McpTypes
         required.RemoveAll(name => optional.Contains(name!.GetValue<string>()));
         if (required.Count == 0)
             schema.Remove("required");
+    }
+
+    /// <summary>A type with extension data reads and writes any other property, but the exporter still forbids them.</summary>
+    private static void AllowExtensionData(JsonObject schema, JsonTypeInfo type)
+    {
+        if (type.Properties.Any(property => property.IsExtensionData))
+            schema.Remove("additionalProperties");
+    }
+
+    /// <summary>The exporter knows nothing about ULIDs and typed IDs, because converters of the framework write them.</summary>
+    private static void DescribeId(JsonObject schema, JsonSchemaExporterContext context)
+    {
+        var type = context.TypeInfo.Type;
+        var nullable = Nullable.GetUnderlyingType(type) is not null || context.PropertyInfo is { IsGetNullable: true } or { IsSetNullable: true };
+        foreach (var (name, value) in ValidationSchemaRules.Id(type, nullable) ?? [])
+            schema[name] = value?.DeepClone();
+
+        // The exporter leaves out the schema of elements it knows nothing about.
+        if (context.TypeInfo is { Kind: JsonTypeInfoKind.Enumerable or JsonTypeInfoKind.Dictionary, ElementType: { } element }
+            && ValidationSchemaRules.Id(element, Nullable.GetUnderlyingType(element) is not null) is { } item)
+            schema[context.TypeInfo.Kind == JsonTypeInfoKind.Dictionary ? "additionalProperties" : "items"] = item;
     }
 
     /// <summary>A JsonIgnore condition other than Never sets the same callback that a resolver modifier can set.</summary>

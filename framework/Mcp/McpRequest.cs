@@ -1,4 +1,6 @@
+using Larasharp.Framework.Http.Exceptions;
 using ModelContextProtocol;
+using System.Globalization;
 using System.Security.Claims;
 
 namespace Larasharp.Framework.Mcp;
@@ -32,6 +34,14 @@ public sealed class McpRequest
         variables.TryGetValue(name, out var value)
             ? value
             : throw new ArgumentException($"The resource URI template has no variable '{name}'.", nameof(name));
+
+    /// <summary>
+    /// Returns a variable of the resource URI template as a type such as <see cref="Guid"/>, <see cref="int"/> or a typed ID.
+    /// A value that is not valid for the type answers "not found", because no resource has that address.
+    /// </summary>
+    public T Variable<T>(string name)
+        where T : IParsable<T> =>
+        T.TryParse(Variable(name), CultureInfo.InvariantCulture, out var value) ? value : throw HttpException.NotFound();
 
     /// <summary>Tells the client how far the call is. Does nothing when the client did not ask for progress.</summary>
     public Task ReportProgressAsync(

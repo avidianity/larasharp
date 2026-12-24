@@ -17,8 +17,17 @@ internal static class ValidationSchemaRules
             throw new InvalidOperationException(
                 "The JSON Schema could not be read. " + string.Join(' ', diagnostic?.Errors.Select(error => error.Message) ?? []));
         ValidationSchemaTransformer.ApplyValidatorRules(parsed, validator);
+        return Write(parsed);
+    }
+
+    /// <summary>Returns the schema of a ULID or a typed ID, or null for any other type.</summary>
+    public static JsonObject? Id(Type type, bool nullable) =>
+        UlidSchemaTransformer.TryCreateScalarSchema(type, nullable) is { } schema ? Write(schema) : null;
+
+    private static JsonObject Write(OpenApiSchema schema)
+    {
         using var text = new StringWriter(CultureInfo.InvariantCulture);
-        parsed.SerializeAsV31(new OpenApiJsonWriter(text));
+        schema.SerializeAsV31(new OpenApiJsonWriter(text));
         return JsonNode.Parse(text.ToString())!.AsObject();
     }
 }

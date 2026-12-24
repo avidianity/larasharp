@@ -132,10 +132,13 @@ mcpServices.AddMcpServer("smoke", server => server.Json(EchoJson.Default).Tool<E
 await using (var mcpProvider = mcpServices.BuildServiceProvider())
 {
     var mcp = mcpProvider.Mcp("smoke");
-    var schema = (await mcp.ListToolsAsync())[0].InputSchema.GetProperty("properties").GetProperty("word");
+    var fields = (await mcp.ListToolsAsync())[0].InputSchema.GetProperty("properties");
+    var schema = fields.GetProperty("word");
     Assert(schema.GetProperty("maxLength").GetInt32() == 5 && schema.GetProperty("description").GetString() == "A word.", "MCP schema failed");
-    (await mcp.CallToolAsync("echo", "{\\"word\\":\\"hello\\",\\"tone\\":\\"very_loud\\"}")).AssertOk().AssertStructured("{\\"echoed\\":\\"hello\\",\\"tone\\":\\"very_loud\\"}");
-    (await mcp.CallToolAsync("echo", "{\\"word\\":\\"too long\\",\\"tone\\":\\"calm\\"}")).AssertError().AssertSee("word: ");
+    Assert(fields.GetProperty("id").GetProperty("maxLength").GetInt32() == 26 && fields.GetProperty("others").GetProperty("items").GetProperty("minLength").GetInt32() == 26, "MCP ID schema failed");
+    (await mcp.CallToolAsync("echo", "{\\"word\\":\\"hello\\",\\"tone\\":\\"very_loud\\",\\"id\\":\\"01arz3ndektsv4rrffq69g5fav\\"}")).AssertOk().AssertStructured("{\\"echoed\\":\\"hello\\",\\"tone\\":\\"very_loud\\",\\"id\\":\\"01arz3ndektsv4rrffq69g5fav\\"}");
+    (await mcp.CallToolAsync("echo", "{\\"word\\":\\"too long\\",\\"tone\\":\\"calm\\",\\"id\\":\\"01arz3ndektsv4rrffq69g5fav\\"}")).AssertError().AssertSee("word: ");
+    (await mcp.CallToolAsync("echo", "{\\"word\\":\\"hello\\",\\"id\\":\\"bad\\"}")).AssertError().AssertSee("id: ");
 }
 Console.WriteLine("AOT_SMOKE_OK");
 readonly struct AotTag; sealed class DeserClassTag; readonly struct DeserStructTag;
@@ -143,9 +146,9 @@ sealed record DeserDto(UlidId<DeserClassTag> U1, UlidId<DeserStructTag> U2, Enti
 [JsonSerializable(typeof(UlidId<AotTag>)), JsonSerializable(typeof(EntityId<AotTag>)), JsonSerializable(typeof(LegacyId<AotTag>)), JsonSerializable(typeof(DeserDto))]
 sealed partial class AotJson : JsonSerializerContext;
 
-internal sealed record EchoInput([property: System.ComponentModel.Description("A word.")] string Word, EchoTone Tone);
+internal sealed record EchoInput([property: System.ComponentModel.Description("A word.")] string Word, EchoTone Tone, UlidId<AotTag> Id, IReadOnlyList<Ulid>? Others);
 
-internal sealed record EchoOutput(string Echoed, EchoTone Tone);
+internal sealed record EchoOutput(string Echoed, EchoTone Tone, UlidId<AotTag> Id);
 
 internal enum EchoTone { Calm, VeryLoud }
 
@@ -162,6 +165,6 @@ internal sealed class EchoInputValidator : Validator<EchoInput>
 internal sealed class EchoTool : McpStructuredTool<EchoInput, EchoOutput>
 {
     protected override Task<McpStructuredResult<EchoOutput>> HandleAsync(EchoInput input, McpRequest request, CancellationToken cancellationToken) =>
-        Task.FromResult<McpStructuredResult<EchoOutput>>(new EchoOutput(input.Word, input.Tone));
+        Task.FromResult<McpStructuredResult<EchoOutput>>(new EchoOutput(input.Word, input.Tone, input.Id));
 }
 """
