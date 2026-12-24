@@ -122,6 +122,17 @@ public sealed class SqliteGuardTranslationTests
     public void APageSizeHasAShortCheck(string size, int length) =>
         Assert.InRange(Translate($"select id from e order by id limit {size};").Length, 60, 60 + length);
 
+    [Theory]
+    [InlineData("limit @size offset (@page - 1) * @size")]
+    [InlineData("offset ((@page - 1) * @size)::int")]
+    [InlineData("offset (@page::int - 1) * @size::int")]
+    public void APageCanBeComputedFromParameters(string clause) =>
+        Assert.Contains("OFFSET is not a row count", Translate($"select id from e order by id {clause};"), StringComparison.Ordinal);
+
+    [Fact]
+    public void ARefusedPageExpressionShowsTheFormThatWorks() =>
+        Assert.Contains("offset (@page::int - 1) * @size::int", Refuse("select id from e order by id offset 1.5 * @page::numeric;").Suggestion, StringComparison.Ordinal);
+
     private static SqliteTranslationOptions Options => new() { AllowApproximateNumeric = true };
 
     private static string Translate(string sql)
@@ -133,8 +144,8 @@ public sealed class SqliteGuardTranslationTests
 
     private static SqlTranslationDiagnostic Refuse(string sql) => Run(sql, SqlFileKind.Query).Diagnostics[0];
 
-    private static SqlTargetOutput Run(string sql, SqlFileKind kind) =>
-        new SqliteTranslationTarget(Options).TranslateAll(
+    private static SqlTargetOutput Run(string sql, SqlFileKind kind, SqliteTranslationOptions? options = null) =>
+        new SqliteTranslationTarget(options ?? Options).TranslateAll(
         [
             SqliteTranslationTargetTests.Parse("20260101000001_a.sql", SqlFileKind.Migration, Schema),
             SqliteTranslationTargetTests.Parse(kind == SqlFileKind.Query ? "q.sql" : "20260101000002_b.sql", kind, sql),

@@ -13,4 +13,8 @@ internal readonly record struct TranslatedExpr(
     SqlFragment? UnitsSql = null,
     SqlFragment? RangeCheckSql = null,
     SqlFragment? NotNullSql = null,
-    IReadOnlyList<SqlFragment>? Conjuncts = null);
+    IReadOnlyList<SqlFragment>? Conjuncts = null)
+{
+    /// <summary>Gets whether the expression computes a number from parameters and integers only, so that its bound value decides the type.</summary>
+    internal bool IsParameterArithmetic => Type == SqlValueType.ParameterNumeric && Sql.IsConstant;
+}

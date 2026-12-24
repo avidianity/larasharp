@@ -325,6 +325,7 @@ SQLite has no function that raises an error in a query, so such an error reads `
   Other text raises an error on SQLite, also the forms ` 1 `, `1e3`, `1_000`, and `NaN` that PostgreSQL accepts.
   A negative `LIMIT` or `OFFSET` raises an error, as on PostgreSQL.
   A plain parameter in `LIMIT` or `OFFSET` must be an integer on SQLite, and a `decimal` or `double` raises an error there.
+  The same applies to integer arithmetic on parameters, such as `limit @size offset (@page - 1) * @size`, also with a cast of the result to an integer type.
   With a cast, SQLite rounds as PostgreSQL does: `limit @take::numeric` reads `decimal` 2.5 as 3, and `limit @take::float8` reads `double` 2.5 as 2.
   A parameter can follow an operator without a space (`n<@p`), as Npgsql allows.
   `x = ANY(@ids)` and `x <> ALL(@ids)` are supported in boolean conditions (`WHERE`, `ON`, `HAVING`, `FILTER`), also with an array cast (`@ids::bigint[]`), using `json_each(@ids)` with explicit `NULL` array guards; `SqliteDatabaseDriver` encodes arrays and lists of `short`, `int`, `long`, `string`, `Guid`, `Ulid`, and typed IDs (`EntityId<T>`, `LegacyId<T>`, `UlidId<T>`) as JSON arrays using `Utf8JsonWriter` without reflection.

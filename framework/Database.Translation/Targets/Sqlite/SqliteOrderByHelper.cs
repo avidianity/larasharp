@@ -99,19 +99,22 @@ internal static class SqliteOrderByHelper
         var expr = SqliteExpressionTranslator.Translate(node, context);
         if (expr.Type == SqlValueType.Null)
             return whenNull;
-        if (expr.IsParameter)
+        if (expr.IsParameter || expr.IsParameterArithmetic)
             return SqliteRuntimeGuard.RowCount(expr.Sql, clause, whenNull);
-        if (node.TypeCast?.Arg.ParamRef is not null && (expr.Type is SqlValueType.Numeric or SqlValueType.Double || SqliteScaledNumeric.IsScaled(expr.Type)))
+        if (node.TypeCast?.Arg.ParamRef is not null && IsRounded(expr.Type))
             return SqliteRuntimeGuard.RoundedRowCount(expr, clause, whenNull);
         if (!SqliteTypeRules.IsInteger(expr.Type))
         {
             context.Fail($"{clause} expression",
                 $"PostgreSQL rounds a {clause} value of type '{expr.Type}' to bigint, and SQLite does not.",
-                "Use an integer value or cast it, for example ::bigint.");
+                "Compute with integers and cast each parameter before the arithmetic, for example offset (@page::int - 1) * @size::int.");
         }
         context.RejectIf(expr.IntLiteral < 0, $"{clause} expression", $"PostgreSQL raises an error for a negative {clause}.", "Use zero or a positive number.");
         return expr.IntLiteral is null ? SqliteRuntimeGuard.IntegerRowCount(expr.Sql, clause, whenNull) : expr.Sql;
     }
+
+    private static bool IsRounded(SqlValueType type) =>
+        type is SqlValueType.Numeric or SqlValueType.Double || SqliteScaledNumeric.IsScaled(type);
 
     private static SqlFragment TranslateOutputSortItem(Node node, IReadOnlyList<SqliteOutputColumn> outputCols, SqliteTranslationContext context)
     {

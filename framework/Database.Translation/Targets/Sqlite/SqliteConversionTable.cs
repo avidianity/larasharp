@@ -116,6 +116,8 @@ internal static class SqliteConversionTable
         string construct,
         SqliteTranslationContext context)
     {
+        if (expr.IsParameterArithmetic && SqliteTypeRules.IsInteger(targetType) && conversionContext == ConversionContext.ExplicitCast)
+            return new TranslatedExpr(SqliteRuntimeGuard.IntegerParameter(expr.Sql, targetType), targetType);
         if (expr.Type == SqlValueType.ParameterNumeric)
         {
             return context.FailExpr(construct,
