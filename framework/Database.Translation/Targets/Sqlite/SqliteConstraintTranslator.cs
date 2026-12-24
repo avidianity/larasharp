@@ -23,6 +23,7 @@ internal static class SqliteConstraintTranslator
         var col = new SqliteColumnModel(colDef.Colname, colType.SqliteType, colType.ValueType)
         {
             SizeLimit = colType.SizeLimit,
+            IsVarchar = colType.IsVarchar,
             TypeCheckSql = SqliteTypeTranslator.BuildTypeCheckSql(colDef.Colname, colType.ValueType, colType.SizeLimit),
         };
 

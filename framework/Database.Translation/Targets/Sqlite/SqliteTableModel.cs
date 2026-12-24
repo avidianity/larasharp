@@ -11,7 +11,7 @@ internal sealed class SqliteTableModel(string name)
     internal HashSet<string> ReferencedTables { get; } = new(StringComparer.OrdinalIgnoreCase);
 
     internal IReadOnlyList<SqliteColumnInfo> DescribeColumns() =>
-        Columns.Select(static c => new SqliteColumnInfo(c.Name, c.ValueType)).ToArray();
+        Columns.Select(static c => new SqliteColumnInfo(c.Name, c.ValueType, c.IsVarchar ? SqlFacts.Varchar : SqlFacts.None)).ToArray();
 
     internal bool ReferencesTable(string targetTable) => ReferencedTables.Contains(targetTable);
 

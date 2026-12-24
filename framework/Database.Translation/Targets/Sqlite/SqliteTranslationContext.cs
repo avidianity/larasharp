@@ -21,6 +21,9 @@ internal sealed class SqliteTranslationContext(
     internal bool RequiresWithoutForeignKeys { get; set; }
     /// <summary>Whether PostgreSQL may create the constraints of this statement in another order than the statement lists them.</summary>
     internal bool ReordersConstraints { get; set; }
+    /// <summary>Gets whether the statement is a <c>SELECT</c>. In <c>UPDATE</c> and <c>DELETE</c>, PostgreSQL reads whole rows of the joined queries.</summary>
+    internal bool IsQuery { get; private set; }
+
     internal bool InCheckConstraint { get; set; }
     internal bool InViewDefinition { get; set; }
     internal bool InConditionContext { get; set; }
@@ -36,6 +39,7 @@ internal sealed class SqliteTranslationContext(
         NamedParameters = statement.NamedParameters;
         Scope = new SqliteQueryScope();
         ReordersConstraints = false;
+        IsQuery = statement.RawStmt.Stmt?.Unwrap() is SelectStmt;
     }
 
     /// <summary>Translates an expression to look at its SQL, without a report of its problems.</summary>

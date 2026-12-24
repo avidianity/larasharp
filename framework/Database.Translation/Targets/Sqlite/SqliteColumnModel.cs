@@ -12,6 +12,8 @@ internal sealed class SqliteColumnModel(string name, string typeName, SqlValueTy
     /// <summary>The length of a <c>varchar(n)</c>, or the precision of a <c>numeric(p, s)</c>.</summary>
     internal int? SizeLimit { get; set; }
 
+    internal bool IsVarchar { get; set; }
+
     internal bool IsNotNull { get; set; }
     internal bool IsPrimaryKey { get; set; }
     internal SqliteObjectName? PrimaryKeyConstraintName { get; set; }
@@ -45,6 +47,7 @@ internal sealed class SqliteColumnModel(string name, string typeName, SqlValueTy
         var copy = new SqliteColumnModel(Name, TypeName, ValueType)
         {
             SizeLimit = SizeLimit,
+            IsVarchar = IsVarchar,
             IsNotNull = IsNotNull,
             IsPrimaryKey = IsPrimaryKey,
             PrimaryKeyConstraintName = PrimaryKeyConstraintName,

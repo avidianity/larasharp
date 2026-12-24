@@ -99,9 +99,9 @@ internal sealed partial class SqliteOuterConditions
         sql.ConstantEquality is var (column, value) ? $"({column} IS {value} AND {value} IS NOT NULL)" : sql;
 
     /// <summary>Replaces the reserved places in a statement. PostgreSQL does not merge a CTE that the statement reads twice.</summary>
-    internal string Resolve(SqlFragment statement)
+    internal string Resolve(SqlFragment statement, bool isQuery)
     {
-        var sql = Outputs.Resolve(statement.Text, FillConditions);
+        var sql = Outputs.Resolve(statement.Text, isQuery, FillConditions);
         sql = Fences.Resolve(sql, slot => FindConditions(slot).Select(static c => WriteAsIs(c).Text));
         sql = Equality().Replace(sql, m =>
         {
@@ -123,7 +123,7 @@ internal sealed partial class SqliteOuterConditions
     private string Render(int slot) => string.Concat(FindConditions(slot).Select(static c => " AND " + c.Text));
 
     private IEnumerable<SqlFragment> FindConditions(int slot) =>
-        slot >= slots.Count || slots[slot].Ctes.Exists(static c => c.Count > 1) ? [] : slots[slot].Conditions.DistinctBy(static c => c.Text, StringComparer.Ordinal);
+        slot >= slots.Count || slots[slot].Ctes.Exists(static c => c.IsComputedOnce) ? [] : slots[slot].Conditions.DistinctBy(static c => c.Text, StringComparer.Ordinal);
 
     private static SqlFragment? Substitute(SqlFragment sql, SqliteFilterSource source) =>
         sql.Has(SqlFacts.Subquery | SqlFacts.Window) ? null : sql.Substitute(source.FindColumn);

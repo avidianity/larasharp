@@ -4,19 +4,26 @@ using System.Text.RegularExpressions;
 namespace Larasharp.Framework.Database.Targets.Sqlite;
 
 /// <summary>
-/// Removes the runtime checks of an output column that no query reads. PostgreSQL drops such a column of a subquery, CTE or view, and SQLite
-/// computes it for a grouped query. Each read of a checked column leaves a mark in the SQL, and a column without a mark loses its checks.
+/// Removes the runtime checks of an output column that a <c>SELECT</c> statement never reads. PostgreSQL surely drops such a column of a plain
+/// subquery, CTE or view, and SQLite computes it for a grouped query. Each read of a checked column leaves a mark in the SQL. A column keeps its
+/// checks when it has a mark, and in every shape where PostgreSQL may compute it.
 /// </summary>
 internal sealed partial class SqliteUnreadOutputs
 {
     private readonly List<(SqlFragment Sql, List<SqliteCteReferences> Ctes)> outputs = [];
 
-    /// <summary>Gives each output column with a runtime check the mark that its readers write. PostgreSQL computes a volatile column even when nobody reads it.</summary>
+    /// <summary>Gets whether the current statement has a column that can lose its checks.</summary>
+    internal bool HasAny => outputs.Count > 0;
+
+    /// <summary>
+    /// Gives each output column with a runtime check the mark that its readers write. PostgreSQL computes a volatile column, and the sort and
+    /// partition keys of a window function, even when nobody reads the column.
+    /// </summary>
     internal void Reserve(List<SqliteSelectTarget> targets)
     {
         for (var i = 0; i < targets.Count; i++)
         {
-            if (targets[i].ValueSql is not { IsRowGuarded: true } sql || sql.Has(SqlFacts.Volatile) || targets[i].Column.IsOpaque)
+            if (targets[i].ValueSql is not { IsRowGuarded: true } sql || sql.Has(SqlFacts.Volatile | SqlFacts.Window) || targets[i].Column.IsOpaque)
                 continue;
             outputs.Add((sql, []));
             targets[i] = targets[i] with { Column = targets[i].Column with { Reads = FormatRead(outputs.Count - 1) } };
@@ -36,7 +43,7 @@ internal sealed partial class SqliteUnreadOutputs
         }
     }
 
-    /// <summary>Ties output columns to their CTE. PostgreSQL computes all columns of a CTE that the statement reads twice.</summary>
+    /// <summary>Ties output columns to their CTE. PostgreSQL computes all columns of a CTE that it does not merge into its reader.</summary>
     internal void BindToCte(IEnumerable<SqliteColumnInfo> columns, SqliteCteReferences references)
     {
         foreach (var id in columns.SelectMany(static c => FindReads(c.Reads)))
@@ -44,9 +51,9 @@ internal sealed partial class SqliteUnreadOutputs
     }
 
     /// <summary>Fills the places of the output columns. The SQL of a column can read other columns, so the search for readers repeats.</summary>
-    internal string Resolve(string sql, Func<string, string> fillConditions)
+    internal string Resolve(string sql, bool isQuery, Func<string, string> fillConditions)
     {
-        var read = Enumerable.Range(0, outputs.Count).Where(i => outputs[i].Ctes.Exists(static c => c.Count > 1)).ToHashSet();
+        var read = Enumerable.Range(0, outputs.Count).Where(i => !isQuery || outputs[i].Ctes.Exists(static c => c.IsComputedOnce)).ToHashSet();
         string previous;
         do
         {

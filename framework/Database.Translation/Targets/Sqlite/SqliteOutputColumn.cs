@@ -13,7 +13,7 @@ internal sealed record SqliteOutputColumn(string? Name, SqlValueType Type, Trans
     /// failure there happens before the reading query runs, and only the check of SQLite can still move.
     /// </summary>
     internal SqliteOutputColumn DescribeChecks(bool isComputedFirst) =>
-        this with { Checks = (Source?.Sql.Facts ?? Checks) & (SqlFacts.Refused | SqlFacts.RowCheck | (isComputedFirst ? SqlFacts.None : SqlFacts.Failure)) };
+        this with { Checks = (Source?.Sql.Facts ?? Checks) & (SqlFacts.Refused | SqlFacts.RowCheck | SqlFacts.Varchar | (isComputedFirst ? SqlFacts.None : SqlFacts.Failure)) };
 
     /// <summary>Gets the type for a query that reads the column.</summary>
     internal SqlValueType ReadType => Type == SqlValueType.DecimalLiteral && Source is { } source ? SqliteScaledConversion.KeepWrittenScale(source).Type : Type;

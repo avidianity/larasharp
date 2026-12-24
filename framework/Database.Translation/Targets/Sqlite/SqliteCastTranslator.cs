@@ -27,13 +27,16 @@ internal static class SqliteCastTranslator
         var arg = SqliteExpressionTranslator.Translate(typeCast.Arg, context);
         RejectConstantOutOfRange(typeCast, target.ValueType, context);
 
-        return SqliteConversionTable.Convert(
+        var result = SqliteConversionTable.Convert(
             arg,
             target.ValueType,
             ConversionContext.ExplicitCast,
             $"cast to '{target.ValueType}'",
             context,
             target.SizeLimit);
+        return result.Sql.Has(SqlFacts.Varchar) == target.IsVarchar
+            ? result
+            : result with { Sql = target.IsVarchar ? result.Sql.WithFacts(SqlFacts.Varchar) : result.Sql.WithoutFacts(SqlFacts.Varchar) };
     }
 
     /// <summary>PostgreSQL converts a constant while it plans the query, so it fails even when no row needs the value.</summary>

@@ -144,6 +144,8 @@ internal sealed class SqliteSchemaCatalog
 
     internal bool IsKnownView(string name) => views.ContainsKey(name);
 
+    internal bool IsVolatileView(string name) => views.TryGetValue(name, out var view) && view.IsVolatile;
+
     internal IReadOnlyList<string> KnownRelations => [.. tables.Keys, .. Indexes.All.Select(static i => i.IndexName), .. views.Keys];
 
     internal bool IsKnownRelation(string name) => tables.ContainsKey(name) || Indexes.Find(name) is not null || views.ContainsKey(name);
@@ -168,7 +170,7 @@ internal sealed class SqliteSchemaCatalog
     internal IEnumerable<(string ChildTable, Constraint ForeignKey)> ForeignKeysTo(string parentTable) =>
         TablesWithLastKnown.SelectMany(t => t.ForeignKeysTo(parentTable).Select(f => (t.Name, f)));
 
-    internal void RegisterView(string viewName, RawStmt viewStmt, IReadOnlyList<SqliteColumnInfo> columns, bool hasGuardedFilter, bool hasGuardedOutput)
+    internal void RegisterView(string viewName, RawStmt viewStmt, IReadOnlyList<SqliteColumnInfo> columns, bool hasGuardedFilter, bool hasGuardedOutput, bool isVolatile)
     {
         var dependencies = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var range in viewStmt.Descendants<RangeVar>())
@@ -186,7 +188,8 @@ internal sealed class SqliteSchemaCatalog
             columns,
             dependencies,
             hasGuardedFilter || hasGuardedOutput || guarded.Length > 0 ? viewStmt.Stmt.SelectStmt.Clone() : null,
-            hasGuardedFilter || Array.Exists(guarded, static v => v.HasGuardedFilter));
+            hasGuardedFilter || Array.Exists(guarded, static v => v.HasGuardedFilter),
+            isVolatile);
     }
 
     internal void DropView(string viewName)

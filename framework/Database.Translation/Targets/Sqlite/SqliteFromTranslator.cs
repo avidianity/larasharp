@@ -52,7 +52,7 @@ internal static class SqliteFromTranslator
         else if (context.Catalog.IsKnownView(range.Relname))
             sql = FenceView(range, sql, columns, ref sources, context);
         RegisterSource(alias, columns, sources, context);
-        return sql;
+        return context.Catalog.IsVolatileView(range.Relname) ? sql.WithFacts(SqlFacts.Volatile) : sql;
     }
 
     private static SqlFragment FenceView(
@@ -165,14 +165,16 @@ internal static class SqliteFromTranslator
         if (!isSelfReading && cte.Ctematerialized != CTEMaterialize.Always)
             innerSql = context.OuterConditions.AddFence(innerSql, outputCols.Select(static c => c.Name), ref sources);
         var described = new SqliteCte(cte.Ctename, DescribeOutput($"CTE '{cte.Ctename}'", outputCols, cte.Aliascolnames, context), sources);
+        described.References.IsVolatile = innerSql.Has(SqlFacts.Volatile);
         context.OuterConditions.BindToCte(sources, described.References);
-        context.OuterConditions.Outputs.BindToCte(described.Columns, described.References);
+        if (described.References.IsVolatile || cte.Ctematerialized != CTEMaterialize.Never)
+            context.OuterConditions.Outputs.BindToCte(described.Columns, described.References);
         context.Scope.AddCte(described);
 
         var cols = cte.Aliascolnames.Count > 0
             ? $" ({SqlFragment.Join(", ", cte.Aliascolnames.Select(static c => SqliteIdentifierHelper.QuoteIdentifier(c.String.Sval)))})"
             : SqlFragment.Empty;
-        var mat = FormatMaterializeHint(cte.Ctematerialized);
+        var mat = FormatMaterializeHint(described.References.IsVolatile ? CTEMaterialize.Always : cte.Ctematerialized);
         return $"{SqliteIdentifierHelper.QuoteIdentifier(cte.Ctename)}{cols} AS{mat} ({innerSql})";
     }
 
@@ -186,6 +188,7 @@ internal static class SqliteFromTranslator
             ? SqliteRecursiveCteTranslator.Translate(cte, select, context)
             : SqliteSelectTranslator.TranslateWithOutputTypes(select, context);
 
+    /// <summary>Returns the hint of the CTE. PostgreSQL ignores the written one when a function such as <c>gen_random_uuid()</c> forces it to compute the CTE once.</summary>
     private static SqlFragment FormatMaterializeHint(CTEMaterialize materialize) =>
         materialize switch
         {

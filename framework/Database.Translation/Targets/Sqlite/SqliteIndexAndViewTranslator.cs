@@ -82,7 +82,8 @@ internal static class SqliteIndexAndViewTranslator
             view.View.Relname, new RawStmt { Stmt = view.Query },
             columns.Select(c => new SqliteColumnInfo(c.Name, c.ReadType, c.Checks & ~SqlFacts.Refused)).ToArray(),
             hasGuardedFilter: sources.Any(s => query.Text.Contains(SqliteOuterConditions.FormatPlaceholder(s.Slot).Text, StringComparison.Ordinal)),
-            hasGuardedOutput: columns.Exists(static c => c.Reads.Length > 0));
+            hasGuardedOutput: context.OuterConditions.Outputs.HasAny,
+            isVolatile: query.Has(SqlFacts.Volatile));
         var prefix = view.Replace ? $"DROP VIEW IF EXISTS {name};\n" : string.Empty;
         return $"{prefix}CREATE VIEW {name} AS {query}{string.Concat(columns.Select(static c => c.Reads))};";
     }
