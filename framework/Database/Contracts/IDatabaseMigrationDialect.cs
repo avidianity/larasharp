@@ -31,11 +31,11 @@ public interface IDatabaseMigrationDialect
             return "Wiped";
         }, cancellationToken);
     }
-    void ValidateMigrationSql(string name, string sql, bool noTransaction) { }
     Task ExecuteTransactionalSqlAsync(
         IDatabaseConnection connection,
         string name,
         string sql,
+        bool isSeed = false,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connection);
@@ -52,7 +52,6 @@ public interface IDatabaseMigrationDialect
         ArgumentNullException.ThrowIfNull(connection);
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(sql);
-        ValidateMigrationSql(name, sql, noTransaction: true);
         return connection.ExecuteAsync(SqlQuery.Raw(sql), cancellationToken);
     }
     Task ApplyWithoutForeignKeysAsync(

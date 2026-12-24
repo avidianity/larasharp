@@ -200,10 +200,15 @@ Call `MigrationRunner` directly or run CLI commands:
 
 Before any destructive work, `migrate:fresh` and `migrate:refresh` validate the migration layout, check driver directives (such as rejecting `-- +migrate WithoutForeignKeys` on PostgreSQL), and verify the requested seeder or `seed.sql` file.
 When all migrations are transactional, `migrate:fresh` and `migrate:refresh` execute the wipe or rollback, the migrations, and any requested seed inside a single outer transaction, so a rejected statement rolls everything back without losing data.
+If any migration uses `-- +migrate NoTransaction` or `-- +migrate WithoutForeignKeys`, the whole `migrate:fresh` or `migrate:refresh` run becomes non-atomic, and a later failure loses the old data.
+Seeders run inside that transaction before migrations commit, so an `ISeeder` must use the `IDatabaseConnection` passed to `SeedAsync`; opening a separate connection blocks on locks until timeout on PostgreSQL and reads old data on SQLite.
+C# `ISeeder` implementations are not guarded against raw transaction commands on an unmanaged connection, and a raw `COMMIT` ends the outer transaction.
+On PostgreSQL, a value added with `ALTER TYPE ... ADD VALUE` to an enum type outside the wiped schemas cannot be used by the seed in the same transactional run.
 Transaction control inside transactional migrations and `seed.sql` is enforced by the database engine at execution time rather than by scanning SQL text:
 
 - PostgreSQL executes each transactional migration and `seed.sql` inside a `DO ... BEGIN EXECUTE ... END` block, so PostgreSQL refuses `BEGIN`, `START TRANSACTION`, `COMMIT`, `ROLLBACK`, `ABORT`, `PREPARE TRANSACTION`, `SAVEPOINT`, `RELEASE SAVEPOINT`, `ROLLBACK TO SAVEPOINT`, and transaction control inside nested `DO` blocks.
   Savepoints inside transactional migrations are deliberately not supported on PostgreSQL; use `-- +migrate NoTransaction` when explicit transaction control is required.
+  Before running the `DO` block, the runner saves the current PostgreSQL `statement_timeout`, sets `statement_timeout = 0` locally so a server-side per-statement timeout does not abort a multi-statement file (the Npgsql command timeout remains the limit), and restores the saved value afterward if the file left it at `0` (preserving any non-zero value the file set itself).
 - SQLite installs a connection authorizer (`sqlite3_set_authorizer`) while each transactional migration, `-- +migrate WithoutForeignKeys` body, and `seed.sql` runs, refusing `BEGIN`, `COMMIT`, `END`, `ROLLBACK`, and `PRAGMA foreign_keys` assignments.
   Savepoints (`SAVEPOINT`, `RELEASE`, `ROLLBACK TO`) remain allowed on SQLite.
 

@@ -15,7 +15,7 @@ using Xunit;
 
 namespace Larasharp.Tests.Unit.Database;
 
-public sealed class SqliteFinalFixesTests
+public sealed class SqliteValidationAndRedactionTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 

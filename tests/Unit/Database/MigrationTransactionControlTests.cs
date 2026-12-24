@@ -84,6 +84,10 @@ public sealed class MigrationTransactionControlTests
         Assert.NotEqual(0, exit);
         Assert.False(string.IsNullOrWhiteSpace(errText));
         Assert.DoesNotContain("Runtime command failed.", errText, StringComparison.Ordinal);
+        Assert.Contains("Seed 'seed.sql'", errText, StringComparison.Ordinal);
+        Assert.DoesNotContain("Migration 'seed.sql'", errText, StringComparison.Ordinal);
+        Assert.DoesNotContain("-- +migrate NoTransaction", errText, StringComparison.Ordinal);
+        Assert.DoesNotContain("-- +migrate WithoutForeignKeys", errText, StringComparison.Ordinal);
 
         Assert.Equal("keep", await SqliteTestFixture.ReadItemNameAsync(setup, Token));
         Assert.False(await TableExistsAsync(setup.Options.Database, "bad_tx"));

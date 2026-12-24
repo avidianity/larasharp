@@ -1,5 +1,6 @@
 using Larasharp.Framework.Bootstrap;
 using Larasharp.Framework.Database;
+using Larasharp.Framework.Database.Contracts;
 using Larasharp.Tests.Support.Core;
 using Larasharp.Tests.Support.Database;
 using Npgsql;
@@ -48,6 +49,14 @@ public sealed class PostgresTransactionControlTests
     public Task GoodPostgresBeginAtomicSpecialTextAndUnrelated0A000KeepExpectedBehavior() =>
         RunIsolatedAsync(VerifyGoodSqlAndUnrelated0A000Async);
 
+    [Fact(SkipUnless = nameof(DatabaseTests.Configured), SkipType = typeof(DatabaseTests), Skip = "Requires PostgreSQL")]
+    public Task SelectIntoAsLastStatementWorksWithWithoutSemicolonAndWithTrailingComment() =>
+        RunIsolatedAsync(VerifySelectIntoTrailingAsync);
+
+    [Fact(SkipUnless = nameof(DatabaseTests.Configured), SkipType = typeof(DatabaseTests), Skip = "Requires PostgreSQL")]
+    public Task StatementTimeoutAllowsMultiStepMigrationAndRestoresOrPreservesSetting() =>
+        RunIsolatedAsync(VerifyStatementTimeoutAsync);
+
     private static Task RunIsolatedAsync(Func<string, Task> check) =>
         TemplateDatabase.RunAsync(Environment.GetEnvironmentVariable("TEST_DATABASE_URL")!, check, Token);
 
@@ -64,7 +73,7 @@ public sealed class PostgresTransactionControlTests
 
         var (exit, _, errText) = await RunCliAsync(workspace.Root, command.Split(' ')).ConfigureAwait(true);
         Assert.NotEqual(0, exit);
-        Assert.Contains("transaction statements and savepoints are not allowed", errText, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Transaction control statements, savepoints", errText, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("-- +migrate NoTransaction", errText, StringComparison.Ordinal);
 
         Assert.Equal("keep", await ReadItemNameAsync(database).ConfigureAwait(true));
@@ -83,7 +92,9 @@ public sealed class PostgresTransactionControlTests
 
         var (exit, _, errText) = await RunCliAsync(workspace.Root, ["migrate:fresh", "--seed"]).ConfigureAwait(true);
         Assert.NotEqual(0, exit);
-        Assert.Contains("transaction statements and savepoints are not allowed", errText, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Seed 'seed.sql'", errText, StringComparison.Ordinal);
+        Assert.DoesNotContain("Migration 'seed.sql'", errText, StringComparison.Ordinal);
+        Assert.DoesNotContain("-- +migrate NoTransaction", errText, StringComparison.Ordinal);
 
         Assert.Equal("keep", await ReadItemNameAsync(database).ConfigureAwait(true));
         Assert.False(await TableExistsAsync(database, "bad_tx").ConfigureAwait(true));
@@ -139,7 +150,132 @@ public sealed class PostgresTransactionControlTests
         var (errExit, _, unrelatedErr) = await RunCliAsync(workspace.Root, ["migrate"]).ConfigureAwait(true);
         Assert.NotEqual(0, errExit);
         Assert.Contains("0A000", unrelatedErr, StringComparison.Ordinal);
-        Assert.DoesNotContain("transaction statements and savepoints are not allowed", unrelatedErr, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Transaction control statements, savepoints", unrelatedErr, StringComparison.OrdinalIgnoreCase);
+        File.Delete(Path.Combine(migrationsDir, "20260103000000_unrelated_0a000.sql"));
+
+        // RAISE EXCEPTION with SQLSTATE 2D000 (Routine = exec_stmt_raise) must keep its own message.
+        await File.WriteAllTextAsync(
+            Path.Combine(migrationsDir, "20260103000001_raise_2d000.sql"),
+            "do $$ begin raise exception 'custom raised 2d000' using errcode = '2D000'; end $$;",
+            Token).ConfigureAwait(true);
+        var (raiseExit, _, raiseErr) = await RunCliAsync(workspace.Root, ["migrate"]).ConfigureAwait(true);
+        Assert.NotEqual(0, raiseExit);
+        Assert.Contains("custom raised 2d000", raiseErr, StringComparison.Ordinal);
+        Assert.DoesNotContain("Transaction control statements, savepoints", raiseErr, StringComparison.OrdinalIgnoreCase);
+        File.Delete(Path.Combine(migrationsDir, "20260103000001_raise_2d000.sql"));
+
+        // COPY ... FROM STDIN must show PostgreSQL's own cause message.
+        await File.WriteAllTextAsync(
+            Path.Combine(migrationsDir, "20260103000002_copy_stdin.sql"),
+            "copy items from stdin;",
+            Token).ConfigureAwait(true);
+        var (copyExit, _, copyErr) = await RunCliAsync(workspace.Root, ["migrate"]).ConfigureAwait(true);
+        Assert.NotEqual(0, copyExit);
+        Assert.Contains("COPY", copyErr, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static async Task VerifySelectIntoTrailingAsync(string database)
+    {
+        using var workspace = new TempWorkspace();
+        await InitItemsWorkspaceAsync(workspace, database).ConfigureAwait(true);
+
+        var migrationsDir = Path.Combine(workspace.Root, "database", "migrations", "pgsql");
+        (string File, string Sql)[] files =
+        [
+            ("20260102000000_into_semi.sql", "select * into archive_semi from items;"),
+            ("20260103000000_into_nosemi.sql", "select * into archive_nosemi from items"),
+            ("20260104000000_into_comment.sql", "select * into archive_comment from items -- trailing comment without newline"),
+        ];
+        foreach (var (file, sql) in files)
+            await File.WriteAllTextAsync(Path.Combine(migrationsDir, file), sql, Token).ConfigureAwait(true);
+
+        var (exit, _, errText) = await RunCliAsync(workspace.Root, ["migrate"]).ConfigureAwait(true);
+        Assert.Equal(0, exit);
+        Assert.Empty(errText);
+        Assert.True(await TableExistsAsync(database, "archive_semi").ConfigureAwait(true));
+        Assert.True(await TableExistsAsync(database, "archive_nosemi").ConfigureAwait(true));
+        Assert.True(await TableExistsAsync(database, "archive_comment").ConfigureAwait(true));
+    }
+
+    private static async Task VerifyStatementTimeoutAsync(string database)
+    {
+        using var workspace = new TempWorkspace();
+        await InitItemsWorkspaceAsync(workspace, database).ConfigureAwait(true);
+
+        var builder = new NpgsqlConnectionStringBuilder(database);
+        var adminSource = NpgsqlDataSource.Create(database);
+        await using (adminSource.ConfigureAwait(true))
+        {
+            var alter = adminSource.CreateCommand($"alter database \"{builder.Database}\" set statement_timeout = '1s'");
+            await using (alter.ConfigureAwait(true))
+                await alter.ExecuteNonQueryAsync(Token).ConfigureAwait(true);
+        }
+
+        var migrationsDir = Path.Combine(workspace.Root, "database", "migrations", "pgsql");
+        // 1. Two pg_sleep(0.6) in one file (1.2s total > 1s) must pass.
+        await File.WriteAllTextAsync(
+            Path.Combine(migrationsDir, "20260102000000_two_sleeps.sql"),
+            "select pg_sleep(0.6); select pg_sleep(0.6);",
+            Token).ConfigureAwait(true);
+
+        // 2. pg_sleep(1.5) with explicit set local statement_timeout = 0 must pass.
+        await File.WriteAllTextAsync(
+            Path.Combine(migrationsDir, "20260103000000_explicit_zero.sql"),
+            "set local statement_timeout = 0; select pg_sleep(1.5);",
+            Token).ConfigureAwait(true);
+
+        // 3. Original setting (1s) must be back for the next step; verify by capturing it inside the next step via a table.
+        // Wait: before step 3's DO block runs, the runner reads current_setting('statement_timeout') which should be '1s'.
+        // Even better, verify that a non-zero value set by step 3 is kept for step 4, AND verify restoration via a C# seeder on the same transaction!
+        await File.WriteAllTextAsync(
+            Path.Combine(migrationsDir, "20260104000000_set_custom.sql"),
+            "create table timeout_log (step text primary key, val text not null); set local statement_timeout = '5s';",
+            Token).ConfigureAwait(true);
+
+        var (exit, _, errText) = await RunCliAsync(workspace.Root, ["migrate"]).ConfigureAwait(true);
+        Assert.Equal(0, exit);
+        Assert.Empty(errText);
+
+        // Now verify in a single fresh transaction:
+        // - after a normal migration (left at 0), the next step (C# seeder in same tx) sees the restored '1s'
+        // - after a migration that sets '5s', the next step (C# seeder in same tx) sees '5s' kept!
+        var driver = new Larasharp.Framework.Database.Drivers.PostgresDatabaseDriver();
+        var connOpts = DatabaseConnectionOptions.FromConnectionString("timeout_test", "pgsql", database);
+        var source = driver.CreateDataSource(connOpts, useReadReplica: false);
+        var db = new DatabaseConnection("timeout_test", driver, source, directory: Path.Combine(workspace.Root, "database"));
+        await using (db.ConfigureAwait(true))
+        {
+            string? observedAfterNormal = null;
+            string? observedAfterCustom = null;
+            var seeders = new Dictionary<string, Larasharp.Framework.Database.Contracts.ISeeder>(StringComparer.Ordinal)
+            {
+                ["ReadNormal"] = new DelegateSeeder(async (c, ct) =>
+                    observedAfterNormal = await c.ScalarAsync<string>(SqlQuery.Raw("select current_setting('statement_timeout')"), ct).ConfigureAwait(false)),
+                ["ReadCustom"] = new DelegateSeeder(async (c, ct) =>
+                    observedAfterCustom = await c.ScalarAsync<string>(SqlQuery.Raw("select current_setting('statement_timeout')"), ct).ConfigureAwait(false)),
+            };
+            var runner = new Larasharp.Framework.Database.Migrations.MigrationRunner(db, Path.Combine(workspace.Root, "database"), seeders);
+
+            // Remove custom-timeout migration -> fresh + ReadNormal must see restored '1s'.
+            File.Delete(Path.Combine(migrationsDir, "20260104000000_set_custom.sql"));
+            await runner.FreshAsync(new MigrationOptions(RequireHistoryTriggers: false, Seed: true, SeederClass: "ReadNormal"), Token).ConfigureAwait(true);
+            Assert.Equal("1s", observedAfterNormal);
+
+            // Re-add custom-timeout migration ('5s') -> fresh + ReadCustom must see '5s' kept.
+            await File.WriteAllTextAsync(
+                Path.Combine(migrationsDir, "20260104000000_set_custom.sql"),
+                "set local statement_timeout = '5s';",
+                Token).ConfigureAwait(true);
+            await runner.FreshAsync(new MigrationOptions(RequireHistoryTriggers: false, Seed: true, SeederClass: "ReadCustom"), Token).ConfigureAwait(true);
+            Assert.Equal("5s", observedAfterCustom);
+        }
+    }
+
+    private sealed class DelegateSeeder(Func<Larasharp.Framework.Database.Contracts.IDatabaseConnection, CancellationToken, Task> work)
+        : Larasharp.Framework.Database.Contracts.ISeeder
+    {
+        public Task SeedAsync(Larasharp.Framework.Database.Contracts.IDatabaseConnection connection, CancellationToken cancellationToken = default) =>
+            work(connection, cancellationToken);
     }
 
     private static async Task InitItemsWorkspaceAsync(TempWorkspace workspace, string database)

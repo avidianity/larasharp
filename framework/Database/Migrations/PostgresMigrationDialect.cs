@@ -102,23 +102,27 @@ public sealed class PostgresMigrationDialect : IDatabaseMigrationDialect
         await connection.ExecuteFileAsync("fresh", cancellationToken: cancellationToken).ConfigureAwait(false);
     }
 
+    private const string PrepareExecutionSql = """
+        with saved as materialized (select current_setting('statement_timeout') as prev)
+        select saved.prev
+        from saved,
+             lateral (select set_config('standard_conforming_strings', 'on', true), set_config('statement_timeout', '0', true)) as applied;
+        """;
+
     public async Task ExecuteTransactionalSqlAsync(
         IDatabaseConnection connection,
         string name,
         string sql,
+        bool isSeed = false,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connection);
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(sql);
-        if (connection.WriteSource is not NpgsqlDataSource)
-        {
-            await connection.ExecuteAsync(SqlQuery.Raw(sql), cancellationToken).ConfigureAwait(false);
-            return;
-        }
-        await connection.ExecuteAsync(SqlQuery.Raw("set local standard_conforming_strings = on;"), cancellationToken).ConfigureAwait(false);
-        var tag = ChooseDollarTag(sql);
-        var escaped = sql.Replace("'", "''", StringComparison.Ordinal);
+        var previousTimeout = await connection.OnWrite().ScalarAsync<string>(SqlQuery.Raw(PrepareExecutionSql), cancellationToken).ConfigureAwait(false);
+        var body = sql + "\n;select 1";
+        var tag = ChooseDollarTag(body);
+        var escaped = body.Replace("'", "''", StringComparison.Ordinal);
         var wrapped = $"do {tag} begin execute '{escaped}'; end {tag};";
         try
         {
@@ -126,9 +130,16 @@ public sealed class PostgresMigrationDialect : IDatabaseMigrationDialect
         }
         catch (PostgresException error) when (IsTransactionControlError(error))
         {
-            throw MigrationFailure.MarkSafe(new InvalidOperationException(
-                $"Migration '{name}' failed: transaction statements and savepoints are not allowed in a transactional migration; use '-- +migrate NoTransaction'.",
-                error));
+            var message = isSeed
+                ? $"Seed '{name}' failed: {error.MessageText}. Transaction control statements, savepoints, and other commands unsupported inside a transactional seed cannot run here."
+                : $"Migration '{name}' failed: {error.MessageText}. Transaction control statements, savepoints, and other commands unsupported in a transactional migration cannot run here; use '-- +migrate NoTransaction'.";
+            throw MigrationFailure.MarkSafe(new InvalidOperationException(message, error));
+        }
+        if (!string.IsNullOrEmpty(previousTimeout) && previousTimeout != "0")
+        {
+            await connection.ExecuteAsync(
+                $"select case when current_setting('statement_timeout') = '0' then set_config('statement_timeout', {previousTimeout}, true) end",
+                cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -145,7 +156,8 @@ public sealed class PostgresMigrationDialect : IDatabaseMigrationDialect
     }
 
     private static bool IsTransactionControlError(PostgresException error) =>
-        error.SqlState == PostgresErrorCodes.InvalidTransactionTermination
+        (error.SqlState == PostgresErrorCodes.InvalidTransactionTermination
+            && !string.Equals(error.Routine, "exec_stmt_raise", StringComparison.Ordinal))
         || (error.SqlState == PostgresErrorCodes.FeatureNotSupported
             && string.Equals(error.Routine, "exec_stmt_dynexecute", StringComparison.Ordinal));
 

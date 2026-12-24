@@ -11,14 +11,15 @@ internal static class SqliteMigrationAuthorizer
         IDatabaseConnection connection,
         string name,
         string sql,
+        bool isSeed,
         CancellationToken cancellationToken) =>
         connection.WithRawConnectionAsync(async (dbConnection, _, ct) =>
         {
-            await RunAsync(dbConnection, name, () => connection.ExecuteAsync(SqlQuery.Raw(sql), ct)).ConfigureAwait(false);
+            await RunAsync(dbConnection, name, () => connection.ExecuteAsync(SqlQuery.Raw(sql), ct), isSeed).ConfigureAwait(false);
             return 0;
         }, useReadReplica: false, cancellationToken);
 
-    internal static async Task RunAsync(DbConnection dbConnection, string name, Func<Task> execute)
+    internal static async Task RunAsync(DbConnection dbConnection, string name, Func<Task> execute, bool isSeed = false)
     {
         if (dbConnection is not SqliteConnection { Handle: { } handle })
         {
@@ -28,7 +29,7 @@ internal static class SqliteMigrationAuthorizer
 
         var state = new AuthorizerState();
         SQLitePCL.strdelegate_authorizer authorizer = (userData, actionCode, param0, param1, _, _) =>
-            Authorize((AuthorizerState)userData, name, actionCode, param0, param1);
+            Authorize((AuthorizerState)userData, name, isSeed, actionCode, param0, param1);
 
         var setResult = SQLitePCL.raw.sqlite3_set_authorizer(handle, authorizer, state);
         if (setResult != SQLitePCL.raw.SQLITE_OK)
@@ -39,7 +40,7 @@ internal static class SqliteMigrationAuthorizer
         }
         catch (SqliteException error) when (error.SqliteErrorCode == SQLitePCL.raw.SQLITE_AUTH && state.DeniedReason is not null)
         {
-            throw MigrationFailure.MarkSafe(new InvalidOperationException(state.DeniedReason, error));
+            throw MigrationFailure.MarkSafe(new InvalidOperationException($"{state.DeniedReason} ({error.Message})", error));
         }
         finally
         {
@@ -48,21 +49,23 @@ internal static class SqliteMigrationAuthorizer
         }
     }
 
-    private static int Authorize(AuthorizerState state, string name, int actionCode, string? param0, string? param1)
+    private static int Authorize(AuthorizerState state, string name, bool isSeed, int actionCode, string? param0, string? param1)
     {
         if (actionCode == SQLitePCL.raw.SQLITE_TRANSACTION)
         {
             var verb = string.IsNullOrWhiteSpace(param0) ? "TRANSACTION" : param0.ToUpperInvariant();
-            state.DeniedReason =
-                $"Migration '{name}' attempted a '{verb}' transaction statement inside a transactional migration. Remove explicit transaction control or add '-- +migrate NoTransaction'.";
+            state.DeniedReason = isSeed
+                ? $"Seed '{name}' attempted a '{verb}' transaction statement inside a transactional seed. Remove explicit transaction control from '{name}'."
+                : $"Migration '{name}' attempted a '{verb}' transaction statement inside a transactional migration. Remove explicit transaction control or add '-- +migrate NoTransaction'.";
             return SQLitePCL.raw.SQLITE_DENY;
         }
         if (actionCode == SQLitePCL.raw.SQLITE_PRAGMA
             && string.Equals(param0, "foreign_keys", StringComparison.OrdinalIgnoreCase)
             && param1 is not null)
         {
-            state.DeniedReason =
-                $"Migration '{name}' sets PRAGMA foreign_keys inside a transaction, where SQLite ignores it. Remove the PRAGMA statements and add '-- +migrate WithoutForeignKeys' to the migration file.";
+            state.DeniedReason = isSeed
+                ? $"Seed '{name}' sets PRAGMA foreign_keys inside a transaction, where SQLite ignores it. Remove the PRAGMA foreign_keys assignment from '{name}'."
+                : $"Migration '{name}' sets PRAGMA foreign_keys inside a transaction, where SQLite ignores it. Remove the PRAGMA statements and add '-- +migrate WithoutForeignKeys' to the migration file.";
             return SQLitePCL.raw.SQLITE_DENY;
         }
         return SQLitePCL.raw.SQLITE_OK;

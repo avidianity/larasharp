@@ -107,7 +107,15 @@ public sealed partial class MigrationRunner
             return label;
         }
         var sql = MigrationPreflight.ValidateSeed(connection, dialect, queriesFolder, seeders, resolved with { Seed = true })!;
-        await dialect.ExecuteTransactionalSqlAsync(connection, "seed.sql", sql, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await dialect.ExecuteTransactionalSqlAsync(connection, "seed.sql", sql, isSeed: true, cancellationToken).ConfigureAwait(false);
+        }
+        catch (DbException error)
+        {
+            error.Data[FailedMigrationKey] = "seed.sql";
+            throw;
+        }
         return label;
     }
 
@@ -243,7 +251,7 @@ public sealed partial class MigrationRunner
             if (noTransaction)
                 await dialect.ExecuteNoTransactionAsync(connection, name, sql, cancellationToken).ConfigureAwait(false);
             else
-                await dialect.ExecuteTransactionalSqlAsync(connection, name, sql, cancellationToken).ConfigureAwait(false);
+                await dialect.ExecuteTransactionalSqlAsync(connection, name, sql, isSeed: false, cancellationToken).ConfigureAwait(false);
         }
         catch (DbException error)
         {

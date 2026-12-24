@@ -13,6 +13,7 @@ public static class SqlFileCatalog
     private static readonly ConcurrentDictionary<string, CachedFile> Disk = new(StringComparer.Ordinal);
     private static readonly ConcurrentDictionary<(string Root, string Driver), byte> CleanRoots = new();
     private static readonly ConcurrentDictionary<string, byte> CleanDriverDirs = new(StringComparer.Ordinal);
+    private static readonly ConcurrentDictionary<(string DriverDir, string FileName), long> CleanMissingFiles = new();
 
     public static string Read(string queriesDirectory, string driver, string name)
     {
@@ -32,7 +33,7 @@ public static class SqlFileCatalog
                 SqlDialectDirectory.EnsureExactQueryFileCase(driverDir, fileName);
             return ReadDisk(file);
         }
-        SqlDialectDirectory.EnsureExactQueryFileCase(driverDir, fileName);
+        EnsureMissingFileCase(driverDir, fileName);
         var resource = $"{DefaultResourcePrefix}{normalizedDriver}.{fileName}";
         return ReadEmbedded(typeof(SqlFileCatalog).Assembly, resource, name, file);
     }
@@ -70,6 +71,19 @@ public static class SqlFileCatalog
         SqlDialectDirectory.EnsureNoNestedSql(driverDir, "SQL query");
         SqlDialectDirectory.EnsureLowercaseSqlExtensions(driverDir);
         CleanDriverDirs.TryAdd(fullDriverDir, 0);
+    }
+
+    private static void EnsureMissingFileCase(string driverDir, string fileName)
+    {
+        var fullDriverDir = Path.GetFullPath(driverDir);
+        if (!Directory.Exists(fullDriverDir))
+            return;
+        var ticks = Directory.GetLastWriteTimeUtc(fullDriverDir).Ticks;
+        var key = (fullDriverDir, fileName);
+        if (CleanMissingFiles.TryGetValue(key, out var cachedTicks) && cachedTicks == ticks)
+            return;
+        SqlDialectDirectory.EnsureExactQueryFileCase(driverDir, fileName);
+        CleanMissingFiles[key] = ticks;
     }
 
     private static bool TryReadCachedDisk(string file, out string content)

@@ -10,7 +10,7 @@ using Xunit;
 
 namespace Larasharp.Tests.Unit.Database;
 
-public sealed class SqliteHardeningTests
+public sealed class SqliteMigrationSafetyTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 

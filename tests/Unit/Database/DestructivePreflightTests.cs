@@ -259,6 +259,15 @@ public sealed class DestructivePreflightTests
             Assert.Equal("SELECT 22;", SqlFileCatalog.Read(queriesDir, "sqlite", "seed"));
             File.Delete(seedPath);
             Assert.Throws<FileNotFoundException>(() => SqlFileCatalog.Read(queriesDir, "sqlite", "seed"));
+
+            // Embedded query reads cache the missing-file check, yet pick up a file added later under the exact name.
+            var pgsqlDir = Path.Combine(queriesDir, "pgsql");
+            Directory.CreateDirectory(pgsqlDir);
+            var embeddedFirst = SqlFileCatalog.Read(queriesDir, "pgsql", "lock");
+            var embeddedSecond = SqlFileCatalog.Read(queriesDir, "pgsql", "lock");
+            Assert.Equal(embeddedFirst, embeddedSecond);
+            await File.WriteAllTextAsync(Path.Combine(pgsqlDir, "lock.sql"), "select 42;", Token);
+            Assert.Equal("select 42;", SqlFileCatalog.Read(queriesDir, "pgsql", "lock"));
         }
 
         // Nested block comments are comments on PostgreSQL but not on SQLite.
@@ -303,15 +312,6 @@ public sealed class DestructivePreflightTests
         var unmigratedRefresh = await SqliteTestFixture.RunCmdAsync(["migrate:refresh", "--seed"], options, driver, dbDir, Token);
         Assert.Contains("Nothing to rollback.", unmigratedRefresh, StringComparison.Ordinal);
         Assert.Contains("Seeded", unmigratedRefresh, StringComparison.Ordinal);
-
-        // Non-Npgsql source delegates ExecuteTransactionalSqlAsync directly.
-        using (var fakeSource = new FakeDbDataSource("pg"))
-        {
-            var fakeDriver = new FakeDbDataSource.FakeDriver((_, _) => fakeSource, new PostgresMigrationDialect());
-            var fakeDb = new DatabaseConnection("pg", fakeDriver, fakeSource, directory: dbDir, ownsSources: false);
-            await using var fakeLife = fakeDb.ConfigureAwait(true);
-            await fakeDriver.Migrations.ExecuteTransactionalSqlAsync(fakeDb, "direct.sql", "select 1;", Token);
-        }
 
         // With a NoTransaction migration, both fresh --seed and refresh --seed use the session-lock path.
         await File.WriteAllTextAsync(

@@ -1,4 +1,6 @@
 using Larasharp.Framework.Database.Contracts;
+using Microsoft.Data.Sqlite;
+using System.Data.Common;
 
 namespace Larasharp.Framework.Database.Migrations;
 
@@ -98,12 +100,18 @@ public sealed class SqliteMigrationDialect : IDatabaseMigrationDialect
             cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task WipeAsync(IDatabaseConnection connection, CancellationToken cancellationToken = default)
+    public Task WipeAsync(IDatabaseConnection connection, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connection);
-        await connection.ExecuteAsync(SqlQuery.Raw(SqliteMigrationSql.Read("defer_foreign_keys")), cancellationToken).ConfigureAwait(false);
-        await DropAllAsync(connection, "view", "VIEW", cancellationToken).ConfigureAwait(false);
-        await DropAllAsync(connection, "table", "TABLE", cancellationToken).ConfigureAwait(false);
+        return connection.WithRawConnectionAsync(async (dbConnection, _, ct) =>
+        {
+            await WithoutForeignKeysConfigAsync(dbConnection, async () =>
+            {
+                await DropAllAsync(connection, "view", "VIEW", ct).ConfigureAwait(false);
+                await DropAllAsync(connection, "table", "TABLE", ct).ConfigureAwait(false);
+            }).ConfigureAwait(false);
+            return 0;
+        }, useReadReplica: false, cancellationToken);
     }
 
     public Task<string> ExecuteWipeAsync(
@@ -113,19 +121,29 @@ public sealed class SqliteMigrationDialect : IDatabaseMigrationDialect
     {
         ArgumentNullException.ThrowIfNull(connection);
         ArgumentNullException.ThrowIfNull(runTransactional);
-        return SqliteMigrationExecutor.ExecuteWipeAsync(connection, cancellationToken);
+        if (DatabaseTransaction.Current is { } active && ReferenceEquals(active.DataSource, connection.WriteSource))
+        {
+            throw MigrationFailure.MarkSafe(new InvalidOperationException(
+                "Cannot wipe a SQLite database inside an active transaction. Complete or roll back the transaction before calling WipeAsync."));
+        }
+        return runTransactional(async ct =>
+        {
+            await WipeAsync(connection, ct).ConfigureAwait(false);
+            return "Wiped";
+        }, cancellationToken);
     }
 
     public Task ExecuteTransactionalSqlAsync(
         IDatabaseConnection connection,
         string name,
         string sql,
+        bool isSeed = false,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connection);
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(sql);
-        return SqliteMigrationAuthorizer.ExecuteTransactionalSqlAsync(connection, name, sql, cancellationToken);
+        return SqliteMigrationAuthorizer.ExecuteTransactionalSqlAsync(connection, name, sql, isSeed, cancellationToken);
     }
 
     public Task ExecuteNoTransactionAsync(
@@ -173,6 +191,27 @@ public sealed class SqliteMigrationDialect : IDatabaseMigrationDialect
         ArgumentNullException.ThrowIfNull(connection);
         cancellationToken.ThrowIfCancellationRequested();
         return Task.CompletedTask;
+    }
+
+    private static async Task WithoutForeignKeysConfigAsync(DbConnection dbConnection, Func<Task> work)
+    {
+        if (dbConnection is not SqliteConnection { Handle: { } handle })
+        {
+            await work().ConfigureAwait(false);
+            return;
+        }
+        _ = SQLitePCL.raw.sqlite3_db_config(handle, SQLitePCL.raw.SQLITE_DBCONFIG_ENABLE_FKEY, -1, out var previous);
+        if (previous != 0)
+            _ = SQLitePCL.raw.sqlite3_db_config(handle, SQLitePCL.raw.SQLITE_DBCONFIG_ENABLE_FKEY, 0, out _);
+        try
+        {
+            await work().ConfigureAwait(false);
+        }
+        finally
+        {
+            if (previous != 0)
+                _ = SQLitePCL.raw.sqlite3_db_config(handle, SQLitePCL.raw.SQLITE_DBCONFIG_ENABLE_FKEY, previous, out _);
+        }
     }
 
     private static async Task DropAllAsync(IDatabaseConnection connection, string masterType, string dropKeyword, CancellationToken cancellationToken)

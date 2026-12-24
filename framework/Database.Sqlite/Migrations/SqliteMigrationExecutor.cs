@@ -72,36 +72,6 @@ internal static class SqliteMigrationExecutor
         }
     }
 
-    internal static async Task<string> ExecuteWipeAsync(IDatabaseConnection connection, CancellationToken cancellationToken)
-    {
-        if (DatabaseTransaction.Current is { } active && ReferenceEquals(active.DataSource, connection.WriteSource))
-        {
-            throw MigrationFailure.MarkSafe(new InvalidOperationException(
-                "Cannot wipe a SQLite database inside an active transaction. Complete or roll back the transaction before calling WipeAsync."));
-        }
-        using var migrationLock = await SqliteMigrationLock.AcquireAsync(connection.WriteSource, cancellationToken).ConfigureAwait(false);
-        var dbConnection = await connection.WriteSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-        await using (dbConnection.ConfigureAwait(false))
-        {
-            await ExecutePragmaAsync(dbConnection, SqliteMigrationSql.Read("disable_foreign_keys"), cancellationToken).ConfigureAwait(false);
-            try
-            {
-                var transaction = await dbConnection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
-                await using (transaction.ConfigureAwait(false))
-                {
-                    await DropAllOnConnectionAsync(dbConnection, transaction, connection.Driver, "view", "VIEW", cancellationToken).ConfigureAwait(false);
-                    await DropAllOnConnectionAsync(dbConnection, transaction, connection.Driver, "table", "TABLE", cancellationToken).ConfigureAwait(false);
-                    await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
-                }
-            }
-            finally
-            {
-                await ResetConnectionAsync(connection.WriteSource, dbConnection).ConfigureAwait(false);
-            }
-        }
-        return "Wiped";
-    }
-
     [SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities",
         Justification = "SQL text comes from migration files executed by MigrationRunner.")]
     private static async Task ExecuteRawAsync(
@@ -251,43 +221,6 @@ internal static class SqliteMigrationExecutor
     private static string FormatViolations(Dictionary<string, int> counts) =>
         string.Join(", ", counts.OrderBy(pair => pair.Key, StringComparer.Ordinal)
             .Select(pair => $"{pair.Key} ({pair.Value.ToString(CultureInfo.InvariantCulture)})"));
-
-    [SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities",
-        Justification = "Object names come from sqlite_master and are double-quote escaped via QuoteIdentifier.")]
-    private static async Task DropAllOnConnectionAsync(
-        DbConnection connection,
-        DbTransaction transaction,
-        IDatabaseDriver driver,
-        string masterType,
-        string dropKeyword,
-        CancellationToken cancellationToken)
-    {
-        var names = new List<string>();
-        var query = connection.CreateCommand();
-        await using (query.ConfigureAwait(false))
-        {
-            query.Transaction = transaction;
-            query.CommandText = SqliteMigrationSql.Read("list_objects");
-            AddParam(driver, query, 0, masterType);
-            var reader = await query.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
-            await using (reader.ConfigureAwait(false))
-            {
-                while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
-                    names.Add(reader.GetString(0));
-            }
-        }
-
-        foreach (var name in names)
-        {
-            var drop = connection.CreateCommand();
-            await using (drop.ConfigureAwait(false))
-            {
-                drop.Transaction = transaction;
-                drop.CommandText = $"DROP {dropKeyword} IF EXISTS {driver.QuoteIdentifier(name)};";
-                await drop.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-            }
-        }
-    }
 
     private static void AddParam(IDatabaseDriver driver, DbCommand command, int index, object? value)
     {
