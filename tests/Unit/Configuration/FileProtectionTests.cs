@@ -12,7 +12,8 @@ public sealed class FileProtectionTests
         using var workspace = new TempWorkspace("protect-");
         var target = workspace.PathOf("settings");
         Directory.CreateDirectory(Path.Combine(target, "child"));
-        Assert.ThrowsAny<IOException>(() => FileProtection.WriteOwnerOnly(target, "secret", overwrite: true));
+        var error = Record.Exception(() => FileProtection.WriteOwnerOnly(target, "secret", overwrite: true));
+        Assert.True(error is IOException or UnauthorizedAccessException, "Windows reports a directory in the way as denied access.");
         Assert.Equal([target], Directory.GetFileSystemEntries(workspace.Root));
 
         var file = workspace.PathOf(".env");
