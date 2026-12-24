@@ -1,3 +1,5 @@
+using Larasharp.Framework.Foundation;
+
 namespace Larasharp.Framework.Broadcasting.Server;
 
 internal sealed class BroadcastPresenceSync(
@@ -41,7 +43,7 @@ internal sealed class BroadcastPresenceSync(
             dirtyPending = true;
             lastHeartbeatTimestamp = timeProvider.GetTimestamp();
             controlQueue.Enqueue(MakeMessage(BroadcastPresenceProtocol.EventSyncRequest, BroadcastPresenceProtocol.EncodeSyncRequest(null)));
-            maintenanceLoopTask ??= Task.Run(RunMaintenanceLoopAsync);
+            maintenanceLoopTask ??= DetachedFlow.Run(RunMaintenanceLoopAsync);
             EnsurePublishLoopLocked();
             SignalWorkLocked();
         }
@@ -97,7 +99,7 @@ internal sealed class BroadcastPresenceSync(
         shutdownCts.Dispose();
     }
 
-    private void EnsurePublishLoopLocked() => publishLoopTask ??= Task.Run(RunPublishLoopAsync);
+    private void EnsurePublishLoopLocked() => publishLoopTask ??= DetachedFlow.Run(RunPublishLoopAsync);
 
     private void SignalWorkLocked()
     {
@@ -196,7 +198,7 @@ internal sealed class BroadcastPresenceSync(
                     if (!snapshotDeferred)
                     {
                         snapshotDeferred = true;
-                        _ = Task.Run(() => RunDeferredSnapshotWakeupAsync(deferBy));
+                        _ = DetachedFlow.Run(() => RunDeferredSnapshotWakeupAsync(deferBy));
                     }
                     return false;
                 }

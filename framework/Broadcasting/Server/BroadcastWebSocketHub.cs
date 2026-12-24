@@ -2,6 +2,8 @@ using System.Collections.Concurrent;
 using System.Net.WebSockets;
 using Larasharp.Framework.Broadcasting.Contracts;
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Foundation;
+using Larasharp.Framework.Foundation.Contracts;
 
 namespace Larasharp.Framework.Broadcasting.Server;
 
@@ -17,6 +19,8 @@ public sealed class BroadcastWebSocketHub : IAsyncDisposable
     private readonly ConcurrentDictionary<string, BroadcastClientConnection> clients = new(StringComparer.Ordinal);
     private readonly BroadcastSubscriptionIndex subscriptions;
     private readonly BroadcastFrameDispatcher dispatcher;
+    private readonly BroadcastScopeMonitor scopeMonitor;
+    private readonly IIsolationScope isolation;
     private readonly CancellationTokenSource shutdownCts = new();
     private readonly Lock sessionGate = new();
     private TaskCompletionSource? sessionsDrained;
@@ -27,8 +31,9 @@ public sealed class BroadcastWebSocketHub : IAsyncDisposable
         WebSocketBroadcastOptions options,
         IBroadcastBackplane? backplane = null,
         TimeProvider? timeProvider = null,
-        ILogger<BroadcastWebSocketHub>? logger = null)
-        : this(options, backplane, timeProvider, logger, BroadcastPresenceProtocol.MaxSnapshotPartBytes)
+        ILogger<BroadcastWebSocketHub>? logger = null,
+        IIsolationScope? isolationScope = null)
+        : this(options, backplane, timeProvider, logger, BroadcastPresenceProtocol.MaxSnapshotPartBytes, isolationScope: isolationScope)
     {
     }
 
@@ -36,10 +41,13 @@ public sealed class BroadcastWebSocketHub : IAsyncDisposable
         WebSocketBroadcastOptions options, IBroadcastBackplane? backplane, TimeProvider? timeProvider,
         ILogger<BroadcastWebSocketHub>? logger, int maxSnapshotPartBytes,
         int maxPeers = BroadcastPresencePeerTracker.DefaultMaxPeers,
-        int maxSnapshotParts = BroadcastPresencePeerTracker.DefaultMaxSnapshotParts)
+        int maxSnapshotParts = BroadcastPresencePeerTracker.DefaultMaxSnapshotParts,
+        IIsolationScope? isolationScope = null, IScopeStates? scopeStates = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         (this.options, this.timeProvider, this.logger) = (options, timeProvider ?? TimeProvider.System, logger);
+        isolation = isolationScope ?? NullIsolationScope.Instance;
+        scopeMonitor = new BroadcastScopeMonitor(scopeStates, clients, this.timeProvider, logger, shutdownCts.Token);
         var nodeId = Guid.NewGuid().ToString("N");
         subscriptions = new BroadcastSubscriptionIndex(
             nodeId, maxPeers, maxSnapshotParts,
@@ -81,36 +89,27 @@ public sealed class BroadcastWebSocketHub : IAsyncDisposable
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(socket);
-        if (!string.Equals(appKey, options.Key, StringComparison.Ordinal))
-        {
-            await BroadcastClientConnection.SendAndCloseUnregisteredAsync(socket, BroadcastProtocol.Error("Application key does not exist.", 4001),
-                BroadcastProtocol.CloseUnknownAppKey, "Application does not exist", cancellationToken).ConfigureAwait(false);
+        if (await BroadcastSocketRefusal.TryRefuseAsync(socket, options, appKey, protocolVersion, cancellationToken).ConfigureAwait(false))
             return;
-        }
-        if (!BroadcastProtocol.IsSupportedProtocolVersion(protocolVersion))
-        {
-            await BroadcastClientConnection.SendAndCloseUnregisteredAsync(socket, BroadcastProtocol.Error("Unsupported protocol version.", 4007),
-                BroadcastProtocol.CloseUnsupportedProtocol, "Unsupported protocol version", cancellationToken).ConfigureAwait(false);
-            return;
-        }
 
         CancellationTokenSource? linkedCts = null;
         try
         {
             if (Volatile.Read(ref disposed) != 0 || cancellationToken.IsCancellationRequested)
             {
-                await CloseDuringShutdownAsync(socket).ConfigureAwait(false);
+                await BroadcastSocketRefusal.CloseDuringShutdownAsync(socket).ConfigureAwait(false);
                 return;
             }
             linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, shutdownCts.Token);
             if (!await TryStartBackplaneForConnectionAsync(socket, linkedCts.Token).ConfigureAwait(false))
                 return;
-            using var client = new BroadcastClientConnection(BroadcastClientConnection.GenerateSocketId(), socket);
+            using var client = new BroadcastClientConnection(
+                BroadcastClientConnection.GenerateSocketId(), socket, isolationScope: isolation.Current);
             await RunClientSessionAsync(client, linkedCts.Token).ConfigureAwait(false);
         }
         catch (ObjectDisposedException) when (Volatile.Read(ref disposed) != 0)
         {
-            await CloseDuringShutdownAsync(socket).ConfigureAwait(false);
+            await BroadcastSocketRefusal.CloseDuringShutdownAsync(socket).ConfigureAwait(false);
         }
         finally
         {
@@ -136,6 +135,7 @@ public sealed class BroadcastWebSocketHub : IAsyncDisposable
         await shutdownCts.CancelAsync().ConfigureAwait(false);
         await WaitForActiveSessionsAsync().ConfigureAwait(false);
         await backplane.DisposeAsync().ConfigureAwait(false);
+        await scopeMonitor.Completion.ConfigureAwait(false);
         shutdownCts.Dispose();
     }
 
@@ -147,12 +147,12 @@ public sealed class BroadcastWebSocketHub : IAsyncDisposable
         }
         catch (OperationCanceledException) when (connectionToken.IsCancellationRequested)
         {
-            await CloseDuringShutdownAsync(socket).ConfigureAwait(false);
+            await BroadcastSocketRefusal.CloseDuringShutdownAsync(socket).ConfigureAwait(false);
             return false;
         }
         if (connectionToken.IsCancellationRequested)
         {
-            await CloseDuringShutdownAsync(socket).ConfigureAwait(false);
+            await BroadcastSocketRefusal.CloseDuringShutdownAsync(socket).ConfigureAwait(false);
             return false;
         }
         return true;
@@ -193,8 +193,11 @@ public sealed class BroadcastWebSocketHub : IAsyncDisposable
             client.Touch(timeProvider);
             client.SetOverflowHandler(() => _ = TriggerServerCloseAsync(
                 BroadcastProtocol.CloseOutboundQueueOverflow, "Outbound queue overflow", BroadcastProtocol.Error("Outbound queue overflow.", 4100)));
+            client.SetScopeLostHandler((status, reason) => _ = TriggerServerCloseAsync(
+                status, reason, BroadcastProtocol.Error(reason + ".", (int)status)));
             BeforeRegisterClient?.Invoke();
             clients[client.SocketId] = client;
+            scopeMonitor.Watch(client);
             _ = EnsureBackplaneStartedAfterRegistrationAsync(cancellationToken);
             BroadcastingTelemetry.ConnectionOpened();
             shutdownRegistration = cancellationToken.Register(() =>
@@ -277,13 +280,6 @@ public sealed class BroadcastWebSocketHub : IAsyncDisposable
         await Task.WhenAny(drainTask, Task.Delay(Timeout.InfiniteTimeSpan, timeoutCts.Token)).ConfigureAwait(false);
     }
 
-    private static async Task CloseDuringShutdownAsync(WebSocket socket)
-    {
-        using var closeCts = new CancellationTokenSource(BroadcastClientConnection.CloseHandshakeTimeout);
-        await BroadcastClientConnection.SendAndCloseUnregisteredAsync(
-            socket, message: null, BroadcastProtocol.CloseServerShutdown, "Server shutting down", closeCts.Token).ConfigureAwait(false);
-    }
-
     private async Task BroadcastInternalAsync(
         IReadOnlyList<string> channels, string eventName, string dataJson, string? socketId, string? userId, CancellationToken cancellationToken)
     {
@@ -291,8 +287,9 @@ public sealed class BroadcastWebSocketHub : IAsyncDisposable
         BroadcastPayloadBuilder.ValidateEventName(eventName);
         ArgumentNullException.ThrowIfNull(dataJson);
 
-        DeliverLocal(channels, eventName, dataJson, socketId, userId);
-        await backplane.PublishAsync(channels, eventName, dataJson, socketId, userId, cancellationToken).ConfigureAwait(false);
+        var channelKeys = channels.Select(ScopedBy(isolation.Current)).ToArray();
+        DeliverLocal(channelKeys, eventName, dataJson, socketId, userId);
+        await backplane.PublishAsync(channelKeys, eventName, dataJson, socketId, userId, cancellationToken).ConfigureAwait(false);
     }
 
     private Task OnBackplaneMessageAsync(BroadcastBackplaneMessage message)
@@ -328,12 +325,14 @@ public sealed class BroadcastWebSocketHub : IAsyncDisposable
         BroadcastFrameDispatcher.NotifyOverflowedClients(
             subscriptions.ExpireDeadPeers(BroadcastPresenceSync.PeerTimeout, timeProvider, clients));
 
-    private void DeliverLocal(IReadOnlyList<string> channels, string eventName, string dataJson, string? excludeSocketId, string? userId = null)
+    private static Func<string, string> ScopedBy(string? isolationScope) => channel => IsolationKey.Scope(channel, isolationScope);
+
+    private void DeliverLocal(IReadOnlyList<string> channelKeys, string eventName, string dataJson, string? excludeSocketId, string? userId = null)
     {
-        foreach (var channelName in channels)
+        foreach (var channelKey in channelKeys)
         {
-            var frame = BroadcastProtocol.ChannelEvent(channelName, eventName, dataJson, userId);
-            BroadcastFrameDispatcher.NotifyOverflowedClients(subscriptions.EnqueueToChannel(channelName, frame, excludeSocketId, clients));
+            var frame = BroadcastProtocol.ChannelEvent(IsolationKey.Unscope(channelKey), eventName, dataJson, userId);
+            BroadcastFrameDispatcher.NotifyOverflowedClients(subscriptions.EnqueueToChannel(channelKey, frame, excludeSocketId, clients));
         }
     }
 }

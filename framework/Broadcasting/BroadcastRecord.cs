@@ -11,4 +11,7 @@ public sealed record BroadcastRecord(
 {
     /// <summary>Gets the optional CLR full name of the originating broadcast event type.</summary>
     public string? EventTypeName { get; init; }
+
+    /// <summary>Gets the isolation scope of the broadcast, or null without one.</summary>
+    public string? IsolationScope { get; init; }
 }

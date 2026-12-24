@@ -1,9 +1,11 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Foundation;
 
 namespace Larasharp.Framework.Broadcasting.Server;
 
+/// <summary>Holds the subscriptions and presence members by scoped channel key, and gives clients the plain channel name.</summary>
 internal sealed class BroadcastSubscriptionIndex(
     string? localNodeId = null,
     int maxPeers = BroadcastPresencePeerTracker.DefaultMaxPeers,
@@ -32,7 +34,7 @@ internal sealed class BroadcastSubscriptionIndex(
         if (!TryAuthorizeSubscription(options, client, channelName, auth, channelData, out member, out errorMessage))
             return false;
 
-        if (options.MaxChannelsPerConnection > 0 && !client.Channels.ContainsKey(channelName) && client.Channels.Count >= options.MaxChannelsPerConnection)
+        if (options.MaxChannelsPerConnection > 0 && !client.Channels.ContainsKey(client.KeyOf(channelName)) && client.Channels.Count >= options.MaxChannelsPerConnection)
         { (errorMessage, errorCode) = ("Maximum channel subscriptions per connection exceeded.", 4301); return false; }
         return true;
     }
@@ -43,7 +45,7 @@ internal sealed class BroadcastSubscriptionIndex(
     {
         (member, errorMessage) = (null, "");
         if (!Channel.RequiresAuthorization(channelName)) return true;
-        if (!BroadcastSigning.VerifyChannelAuth(options.Key, options.Secret, channelName, client.SocketId, auth, channelData))
+        if (!BroadcastSigning.VerifyChannelAuth(options.Key, BroadcastScopeSecrets.Signing(options.Secret, client.IsolationScope), channelName, client.SocketId, auth, channelData))
         { errorMessage = "Subscription authorization failed."; return false; }
         if (Channel.IsPresence(channelName) && !BroadcastProtocol.TryParsePresenceMember(channelData, out member))
         { errorMessage = "Invalid presence channel_data."; return false; }
@@ -53,7 +55,7 @@ internal sealed class BroadcastSubscriptionIndex(
     internal bool TryRegisterAndNotify(
         WebSocketBroadcastOptions options,
         BroadcastClientConnection client,
-        string channelName,
+        string channelKey,
         PresenceMember? member,
         ConcurrentDictionary<string, BroadcastClientConnection> clients,
         Action onLocalPresenceChanged,
@@ -68,7 +70,7 @@ internal sealed class BroadcastSubscriptionIndex(
 
         lock (gate)
         {
-            if (!TryCommitSubscriptionLocked(options, client, channelName, member, clients, ref overflowed, out dirtied, out errorMessage, out errorCode))
+            if (!TryCommitSubscriptionLocked(options, client, channelKey, member, clients, ref overflowed, out dirtied, out errorMessage, out errorCode))
                 return false;
         }
 
@@ -78,15 +80,15 @@ internal sealed class BroadcastSubscriptionIndex(
     }
 
     private bool TryCommitSubscriptionLocked(
-        WebSocketBroadcastOptions options, BroadcastClientConnection client, string channelName, PresenceMember? member,
+        WebSocketBroadcastOptions options, BroadcastClientConnection client, string channelKey, PresenceMember? member,
         ConcurrentDictionary<string, BroadcastClientConnection> clients, ref List<BroadcastClientConnection>? overflowed,
         out bool dirtied, out string errorMessage, out int errorCode)
     {
         (dirtied, errorMessage, errorCode) = (false, "", 0);
-        var isPresence = Channel.IsPresence(channelName);
-        client.Channels.TryGetValue(channelName, out var existingMember);
+        var isPresence = Channel.IsPresence(IsolationKey.Unscope(channelKey));
+        client.Channels.TryGetValue(channelKey, out var existingMember);
         if (isPresence && member is not null
-            && !presence.CanAcceptLocalMember(channelName, member.UserId, existingMember?.UserId, client.SocketId, options.MaxPresenceMembers))
+            && !presence.CanAcceptLocalMember(channelKey, member.UserId, existingMember?.UserId, client.SocketId, options.MaxPresenceMembers))
         {
             (errorMessage, errorCode) = ("Maximum presence members per channel exceeded.", 4301);
             return false;
@@ -94,51 +96,51 @@ internal sealed class BroadcastSubscriptionIndex(
 
         var sameSubscription = existingMember is not null
             ? AreSameMember(existingMember, member)
-            : member is null && client.Channels.ContainsKey(channelName);
-        client.Channels[channelName] = member;
-        GetOrCreateBucketLocked(channelName).Add(client.SocketId);
-        EnqueueSubscribeAckLocked(client, channelName, isPresence, sameSubscription, ref overflowed);
+            : member is null && client.Channels.ContainsKey(channelKey);
+        client.Channels[channelKey] = member;
+        GetOrCreateBucketLocked(channelKey).Add(client.SocketId);
+        EnqueueSubscribeAckLocked(client, channelKey, isPresence, sameSubscription, ref overflowed);
 
         if (isPresence && !sameSubscription)
         {
             var transitions = new List<BroadcastPresenceState.PresenceTransition>(2);
-            presence.SetLocalSocket(channelName, client.SocketId, existingMember, member, transitions, out dirtied);
+            presence.SetLocalSocket(channelKey, client.SocketId, existingMember, member, transitions, out dirtied);
             EnqueueTransitionsLocked(transitions, client.SocketId, clients, ref overflowed);
         }
         return true;
     }
 
     private static void EnqueueSubscribeAckLocked(
-        BroadcastClientConnection client, string channelName, bool isPresence, bool sameSubscription, ref List<BroadcastClientConnection>? overflowed)
+        BroadcastClientConnection client, string channelKey, bool isPresence, bool sameSubscription, ref List<BroadcastClientConnection>? overflowed)
     {
         if (isPresence)
-            EnqueuePresenceSnapshotLocked(client, channelName, sameSubscription, ref overflowed);
-        else if (!sameSubscription || !client.Outbound.HasPendingSubscriptionSucceeded(channelName))
-            EnqueueSubscriptionSucceededLocked(client, channelName, ref overflowed);
+            EnqueuePresenceSnapshotLocked(client, channelKey, sameSubscription, ref overflowed);
+        else if (!sameSubscription || !client.Outbound.HasPendingSubscriptionSucceeded(channelKey))
+            EnqueueSubscriptionSucceededLocked(client, channelKey, ref overflowed);
     }
 
     internal string? BuildPresenceSnapshot(
-        BroadcastClientConnection client, string channelName, long generation)
+        BroadcastClientConnection client, string channelKey, long generation)
     {
         Dictionary<string, PresenceMember> members;
         lock (gate)
         {
-            if (!client.Channels.ContainsKey(channelName)
-                || !client.Outbound.TryGetChannelGeneration(channelName, out var currentGeneration)
+            if (!client.Channels.ContainsKey(channelKey)
+                || !client.Outbound.TryGetChannelGeneration(channelKey, out var currentGeneration)
                 || currentGeneration != generation)
             {
-                client.Outbound.DiscardPresenceDeltas(channelName);
+                client.Outbound.DiscardPresenceDeltas(channelKey);
                 return null;
             }
-            members = presence.CollectMergedMembers(channelName);
-            client.Outbound.DiscardPresenceDeltas(channelName);
+            members = presence.CollectMergedMembers(channelKey);
+            client.Outbound.DiscardPresenceDeltas(channelKey);
         }
-        return BroadcastProtocol.SubscriptionSucceeded(channelName, members);
+        return BroadcastProtocol.SubscriptionSucceeded(IsolationKey.Unscope(channelKey), members);
     }
 
     internal List<BroadcastClientConnection>? UnsubscribeAndNotify(
         BroadcastClientConnection client,
-        string channelName,
+        string channelKey,
         ConcurrentDictionary<string, BroadcastClientConnection> clients,
         Action onLocalPresenceChanged)
     {
@@ -147,24 +149,24 @@ internal sealed class BroadcastSubscriptionIndex(
 
         lock (gate)
         {
-            if (!client.Channels.TryRemove(channelName, out var member))
+            if (!client.Channels.TryRemove(channelKey, out var member))
                 return null;
 
-            client.Outbound.ClearChannelGeneration(channelName);
-            client.Outbound.CancelPendingPresenceSnapshots(channelName);
-            client.Outbound.DiscardPresenceDeltas(channelName);
+            client.Outbound.ClearChannelGeneration(channelKey);
+            client.Outbound.CancelPendingPresenceSnapshots(channelKey);
+            client.Outbound.DiscardPresenceDeltas(channelKey);
 
-            if (subscriptions.TryGetValue(channelName, out var bucket))
+            if (subscriptions.TryGetValue(channelKey, out var bucket))
             {
                 bucket.Remove(client.SocketId);
                 if (bucket.Count == 0)
-                    subscriptions.Remove(channelName);
+                    subscriptions.Remove(channelKey);
             }
 
             if (member is not null)
             {
                 var transitions = new List<BroadcastPresenceState.PresenceTransition>(1);
-                presence.SetLocalSocket(channelName, client.SocketId, member, newMember: null, transitions, out dirtied);
+                presence.SetLocalSocket(channelKey, client.SocketId, member, newMember: null, transitions, out dirtied);
                 EnqueueTransitionsLocked(transitions, client.SocketId, clients, ref overflowed);
             }
         }
@@ -183,8 +185,8 @@ internal sealed class BroadcastSubscriptionIndex(
     internal (long Seq, List<BroadcastPresenceProtocol.SnapshotEntry> Members) CaptureLocalSnapshot()
     { lock (gate) return presence.CaptureLocalSnapshot(); }
 
-    internal Dictionary<string, PresenceMember> SnapshotMergedMembers(string channelName)
-    { lock (gate) return presence.CollectMergedMembers(channelName); }
+    internal Dictionary<string, PresenceMember> SnapshotMergedMembers(string channelKey)
+    { lock (gate) return presence.CollectMergedMembers(channelKey); }
 
     internal (List<BroadcastClientConnection>? Overflowed, bool ShouldRequestSync) ApplyRemotePresenceMessage(
         BroadcastBackplaneMessage message,
@@ -235,7 +237,7 @@ internal sealed class BroadcastSubscriptionIndex(
     }
 
     internal List<BroadcastClientConnection>? EnqueueToChannel(
-        string channelName,
+        string channelKey,
         string frame,
         string? excludeSocketId,
         ConcurrentDictionary<string, BroadcastClientConnection> clients)
@@ -243,7 +245,7 @@ internal sealed class BroadcastSubscriptionIndex(
         List<BroadcastClientConnection>? overflowed = null;
         lock (gate)
         {
-            if (subscriptions.TryGetValue(channelName, out var bucket) && bucket.Count > 0)
+            if (subscriptions.TryGetValue(channelKey, out var bucket) && bucket.Count > 0)
                 EnqueueToPeersLocked(bucket, excludeSocketId, frame, isProtected: false, clients, ref overflowed);
         }
         return overflowed;
@@ -259,42 +261,43 @@ internal sealed class BroadcastSubscriptionIndex(
         {
             if (!subscriptions.TryGetValue(transition.Channel, out var bucket) || bucket.Count == 0)
                 continue;
+            var channelName = IsolationKey.Unscope(transition.Channel);
             var frame = transition.AddedMember is not null
-                ? BroadcastProtocol.ChannelEvent(transition.Channel, "pusher_internal:member_added", BroadcastProtocol.MemberAddedData(transition.AddedMember))
-                : BroadcastProtocol.ChannelEvent(transition.Channel, "pusher_internal:member_removed", BroadcastProtocol.MemberRemovedData(transition.UserId));
+                ? BroadcastProtocol.ChannelEvent(channelName, "pusher_internal:member_added", BroadcastProtocol.MemberAddedData(transition.AddedMember))
+                : BroadcastProtocol.ChannelEvent(channelName, "pusher_internal:member_removed", BroadcastProtocol.MemberRemovedData(transition.UserId));
             EnqueueToPeersLocked(bucket, excludeSocketId, frame, isProtected: true, clients, ref overflowed, presenceDeltaChannel: transition.Channel);
         }
     }
 
-    private HashSet<string> GetOrCreateBucketLocked(string channelName)
+    private HashSet<string> GetOrCreateBucketLocked(string channelKey)
     {
-        if (!subscriptions.TryGetValue(channelName, out var bucket))
+        if (!subscriptions.TryGetValue(channelKey, out var bucket))
         {
             bucket = new HashSet<string>(StringComparer.Ordinal);
-            subscriptions[channelName] = bucket;
+            subscriptions[channelKey] = bucket;
         }
         return bucket;
     }
 
     private static void EnqueuePresenceSnapshotLocked(
-        BroadcastClientConnection client, string channelName, bool sameSubscription, ref List<BroadcastClientConnection>? overflowed)
+        BroadcastClientConnection client, string channelKey, bool sameSubscription, ref List<BroadcastClientConnection>? overflowed)
     {
         if (sameSubscription)
         {
-            if (!client.Outbound.HasPendingSubscriptionSucceeded(channelName)
-                && client.EnqueuePresenceSnapshot(channelName, client.Outbound.GetOrCreateChannelGeneration(channelName)))
+            if (!client.Outbound.HasPendingSubscriptionSucceeded(channelKey)
+                && client.EnqueuePresenceSnapshot(channelKey, client.Outbound.GetOrCreateChannelGeneration(channelKey)))
                 overflowed = [client];
             return;
         }
-        var generation = client.Outbound.NextChannelGeneration(channelName);
-        client.Outbound.CancelPendingPresenceSnapshots(channelName);
-        if (client.EnqueuePresenceSnapshot(channelName, generation))
+        var generation = client.Outbound.NextChannelGeneration(channelKey);
+        client.Outbound.CancelPendingPresenceSnapshots(channelKey);
+        if (client.EnqueuePresenceSnapshot(channelKey, generation))
             overflowed = [client];
     }
 
-    private static void EnqueueSubscriptionSucceededLocked(BroadcastClientConnection client, string channelName, ref List<BroadcastClientConnection>? overflowed)
+    private static void EnqueueSubscriptionSucceededLocked(BroadcastClientConnection client, string channelKey, ref List<BroadcastClientConnection>? overflowed)
     {
-        if (client.EnqueueText(BroadcastProtocol.SubscriptionSucceeded(channelName, members: null), isProtected: true, subscriptionSucceededChannel: channelName))
+        if (client.EnqueueText(BroadcastProtocol.SubscriptionSucceeded(IsolationKey.Unscope(channelKey), members: null), isProtected: true, subscriptionSucceededChannel: channelKey))
             overflowed = [client];
     }
 

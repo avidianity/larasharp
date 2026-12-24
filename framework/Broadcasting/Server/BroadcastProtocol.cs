@@ -11,6 +11,10 @@ internal static class BroadcastProtocol
 
     internal const WebSocketCloseStatus CloseUnknownAppKey = (WebSocketCloseStatus)4001;
     internal const WebSocketCloseStatus CloseUnsupportedProtocol = (WebSocketCloseStatus)4007;
+    /// <summary>pusher-js does not connect again after a code from 4000 to 4099.</summary>
+    internal const WebSocketCloseStatus CloseScopeEnded = (WebSocketCloseStatus)4003;
+    /// <summary>pusher-js connects again after one second after a code from 4100 to 4199.</summary>
+    internal const WebSocketCloseStatus CloseScopeSuspended = (WebSocketCloseStatus)4101;
     internal const WebSocketCloseStatus CloseOutboundQueueOverflow = (WebSocketCloseStatus)4100;
     internal const WebSocketCloseStatus CloseSnapshotFailed = (WebSocketCloseStatus)4100;
     internal const WebSocketCloseStatus CloseServerShutdown = (WebSocketCloseStatus)4200;

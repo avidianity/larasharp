@@ -1,6 +1,7 @@
 using Larasharp.Framework.Broadcasting.Contracts;
 using Larasharp.Framework.Broadcasting.Server;
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Support;
 
@@ -12,20 +13,25 @@ public sealed class WebSocketBroadcastDriver : IBroadcastDriver, ISingleServerOn
     private readonly BroadcastWebSocketHub hub;
     private readonly WebSocketBroadcastOptions options;
     private readonly Secret? encryptionMasterKey;
+    private readonly IIsolationScope isolation;
 
     public WebSocketBroadcastDriver(BroadcastWebSocketHub hub, WebSocketBroadcastOptions options)
         : this(hub, options, encryptionMasterKey: null)
     {
     }
 
-    public WebSocketBroadcastDriver(BroadcastWebSocketHub hub, WebSocketBroadcastOptions options, Secret? encryptionMasterKey)
+    public WebSocketBroadcastDriver(
+        BroadcastWebSocketHub hub, WebSocketBroadcastOptions options, Secret? encryptionMasterKey, IIsolationScope? isolationScope = null)
     {
         ArgumentNullException.ThrowIfNull(hub);
         ArgumentNullException.ThrowIfNull(options);
         this.hub = hub;
         this.options = options;
         this.encryptionMasterKey = encryptionMasterKey;
+        isolation = isolationScope ?? NullIsolationScope.Instance;
     }
+
+    private Secret? MasterKey => BroadcastScopeSecrets.MasterKey(encryptionMasterKey, isolation.Current);
 
     /// <inheritdoc />
     public string Name => "websocket";
@@ -44,7 +50,7 @@ public sealed class WebSocketBroadcastDriver : IBroadcastDriver, ISingleServerOn
     {
         BroadcastPayloadBuilder.ValidateEventName(eventName);
         var (plainChannels, encryptedDeliveries, dataJson) = BroadcastSigning.PrepareDeliveries(
-            channels, eventName, payload, encryptionMasterKey);
+            channels, eventName, payload, MasterKey);
         foreach (var (channel, encryptedJson) in encryptedDeliveries)
             await hub.BroadcastAsync([channel], eventName, encryptedJson, socketId, cancellationToken).ConfigureAwait(false);
 
@@ -61,6 +67,6 @@ public sealed class WebSocketBroadcastDriver : IBroadcastDriver, ISingleServerOn
     {
         cancellationToken.ThrowIfCancellationRequested();
         return Task.FromResult(BroadcastSigning.Authorize(
-            options.Key, options.Secret, channelName, socketId, channelData, encryptionMasterKey));
+            options.Key, BroadcastScopeSecrets.Signing(options.Secret, isolation.Current), channelName, socketId, channelData, MasterKey));
     }
 }

@@ -236,9 +236,12 @@ public static partial class BroadcastSigning
         }, BroadcastPayloadBuilder.JsonOptions);
     }
 
+    internal static byte[] DecodeMasterKey(Secret encryptionMasterKey) =>
+        DecodeExactBytes(encryptionMasterKey.Reveal(), MasterKeyBytes, nameof(encryptionMasterKey));
+
     internal static byte[] DeriveSharedSecretBytes(Secret encryptionMasterKey, string channelName)
     {
-        var masterBytes = DecodeExactBytes(encryptionMasterKey.Reveal(), MasterKeyBytes, nameof(encryptionMasterKey));
+        var masterBytes = DecodeMasterKey(encryptionMasterKey);
         var channelBytes = Encoding.UTF8.GetBytes(channelName);
         var input = new byte[channelBytes.Length + masterBytes.Length];
         try

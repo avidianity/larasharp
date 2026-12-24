@@ -87,6 +87,21 @@ public sealed class RedisBroadcastingTests
     }
 
     [Fact]
+    public async Task RedisDriverPublishesToOneChannelForEachScope()
+    {
+        var redis = new FakeRedisConnection();
+        var scope = new SettableScope();
+        var driver = new RedisBroadcastDriver(redis, "app:", scope);
+        foreach (var current in (string?[])[null, "a", "b"])
+        {
+            scope.Current = current;
+            await driver.BroadcastAsync(["orders"], "saved", new Dictionary<string, object?>(), cancellationToken: Token);
+        }
+
+        Assert.Equal(["app:orders", "app:iso:YQ:orders", "app:iso:Yg:orders"], redis.Published.Select(static item => item.Channel));
+    }
+
+    [Fact]
     public async Task RedisBroadcastingServiceProviderRegistersDriverAndConditionalBackplane()
     {
         var withoutRedis = new ServiceCollection();

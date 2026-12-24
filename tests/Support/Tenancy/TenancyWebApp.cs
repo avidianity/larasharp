@@ -1,5 +1,6 @@
 using Larasharp.Framework.Bootstrap;
 using Larasharp.Framework.Broadcasting.Contracts;
+using Larasharp.Framework.Broadcasting.Server;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Http.Middleware;
 using Larasharp.Framework.Tenancy;
@@ -58,9 +59,13 @@ internal sealed class TenancyWebApp : IAsyncDisposable
                 channels: channels)
             .WithMiddleware(pipeline =>
             {
+                if (channels is not null)
+                    pipeline.UseWebSockets();
                 if (withMiddleware)
                     pipeline.UseTenancy();
                 pipeline.UseCookies();
+                if (channels is not null)
+                    pipeline.UseBroadcastingSocketId();
             });
         var web = definition.CreateWeb(
             ["--urls", "http://127.0.0.1:0", "--Logging:Console:LogLevel:Default=None"],

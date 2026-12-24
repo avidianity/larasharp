@@ -1,4 +1,5 @@
 using Larasharp.Framework.Broadcasting.Contracts;
+using Larasharp.Framework.Foundation;
 
 namespace Larasharp.Framework.Broadcasting.Server;
 
@@ -156,7 +157,7 @@ internal sealed class BroadcastBackplaneCoordinator : IAsyncDisposable
             if (subscription is not null || Volatile.Read(ref disposed) != 0 || (!forceAttempt && retryLoopActive))
                 return null;
             if (pendingSubscribe is null || pendingSubscribe.IsCompleted)
-                pendingSubscribe = SubscribeOnceAsync();
+                pendingSubscribe = DetachedFlow.Run(SubscribeOnceAsync);
             return pendingSubscribe;
         }
     }
@@ -203,7 +204,7 @@ internal sealed class BroadcastBackplaneCoordinator : IAsyncDisposable
             {
                 retryLoopActive = true;
                 var generation = ++retryLoopGeneration;
-                retryLoopTask = Task.Run(() => RunSubscribeRetryLoopAsync(generation));
+                retryLoopTask = DetachedFlow.Run(() => RunSubscribeRetryLoopAsync(generation));
             }
         }
     }
@@ -247,7 +248,7 @@ internal sealed class BroadcastBackplaneCoordinator : IAsyncDisposable
                 return null;
             }
             if (pendingSubscribe is null || pendingSubscribe.IsCompleted)
-                pendingSubscribe = SubscribeOnceAsync();
+                pendingSubscribe = DetachedFlow.Run(SubscribeOnceAsync);
             return pendingSubscribe;
         }
     }

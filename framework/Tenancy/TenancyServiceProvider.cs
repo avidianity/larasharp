@@ -58,6 +58,7 @@ public sealed class TenancyServiceProvider(Action<TenancyOptions>? configure = n
         services.AddSingleton<ITenancy>(static provider => provider.GetRequiredService<TenancyManager>());
         services.Replace(ServiceDescriptor.Singleton<IIsolationScope>(static provider => provider.GetRequiredService<TenancyManager>()));
         services.AddSingleton<IJobIsolation, TenantJobs>();
+        services.AddSingleton<IScopeStates, TenantStates>();
         services.AddScoped<TenantScope>();
         StartScopesWithTenant(services);
     }

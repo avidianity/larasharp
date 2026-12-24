@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Diagnostics;
 using System.Globalization;
 using System.Net.WebSockets;
 using System.Security.Claims;
@@ -33,7 +32,7 @@ public sealed class EchoInteropTests
     [InlineData("pusher")]
     public async Task RealLaravelEchoClientWorksEndToEnd(string broadcaster)
     {
-        var (nodeExecutable, interopDir, scriptPath) = ResolveInteropPrerequisites();
+        EchoScript.RequirePrerequisites();
 
         using var fixture = new Fixture();
         await File.AppendAllTextAsync(fixture.PathName, $"""
@@ -59,10 +58,9 @@ public sealed class EchoInteropTests
             var address2 = new Uri(app2.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single());
             var baseUrl = $"{address.Scheme}://{address.Host}:{address.Port}";
             var baseUrl2 = $"{address2.Scheme}://{address2.Host}:{address2.Port}";
-            var (exitCode, stdout, stderr) = await RunNodeProcessAsync(
-                nodeExecutable,
-                [scriptPath, baseUrl, address.Host, address.Port.ToString(CultureInfo.InvariantCulture), AppKey, broadcaster, baseUrl2, address2.Host, address2.Port.ToString(CultureInfo.InvariantCulture)],
-                interopDir,
+            var (exitCode, stdout, stderr) = await EchoScript.RunAsync(
+                "echo-interop.mjs",
+                [baseUrl, address.Host, address.Port.ToString(CultureInfo.InvariantCulture), AppKey, broadcaster, baseUrl2, address2.Host, address2.Port.ToString(CultureInfo.InvariantCulture)],
                 TimeSpan.FromSeconds(45),
                 Token);
 
@@ -291,106 +289,6 @@ public sealed class EchoInteropTests
         var socketId = toOthers ? broadcaster.GetCurrentSocketId() : null;
         await broadcaster.BroadcastAsync([channel], eventName, payload, socketId: socketId, cancellationToken: context.RequestAborted).ConfigureAwait(false);
         return Results.Ok(new { ok = true });
-    }
-
-    private static (string NodeExecutable, string InteropDir, string ScriptPath) ResolveInteropPrerequisites()
-    {
-        var repoRoot = FindRepoRoot();
-        var interopDir = Path.Combine(repoRoot, "tests", "Interop", "Echo");
-        var scriptPath = Path.Combine(interopDir, "echo-interop.mjs");
-        var nodeModulesPath = Path.Combine(interopDir, "node_modules");
-        var nodeExecutable = FindNodeExecutable();
-        var requireInterop = string.Equals(Environment.GetEnvironmentVariable("CI"), "true", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(Environment.GetEnvironmentVariable("LARASHARP_REQUIRE_ECHO_INTEROP"), "1", StringComparison.Ordinal);
-
-        if (nodeExecutable is null || !Directory.Exists(nodeModulesPath))
-        {
-            var reason = $"Echo interop prerequisites missing (node={(nodeExecutable is not null ? "found" : "missing")}, "
-                + $"node_modules={(Directory.Exists(nodeModulesPath) ? "found" : "missing")}). "
-                + "Install Node 26 and run 'npm ci --prefix tests/Interop/Echo'.";
-            if (requireInterop)
-                Assert.Fail(reason);
-            Assert.Skip(reason);
-        }
-
-        return (nodeExecutable!, interopDir, scriptPath);
-    }
-
-    private static async Task<(int ExitCode, string Stdout, string Stderr)> RunNodeProcessAsync(
-        string nodeExecutable,
-        IReadOnlyList<string> arguments,
-        string workingDirectory,
-        TimeSpan timeout,
-        CancellationToken cancellationToken)
-    {
-        var startInfo = new ProcessStartInfo
-        {
-            FileName = nodeExecutable,
-            WorkingDirectory = workingDirectory,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
-        foreach (var arg in arguments)
-            startInfo.ArgumentList.Add(arg);
-
-        using var process = new Process { StartInfo = startInfo };
-        process.Start();
-        var stdoutTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
-        var stderrTask = process.StandardError.ReadToEndAsync(cancellationToken);
-
-        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeoutCts.CancelAfter(timeout);
-        try
-        {
-            await process.WaitForExitAsync(timeoutCts.Token).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            try
-            {
-                if (!process.HasExited)
-                    process.Kill(entireProcessTree: true);
-            }
-            catch (InvalidOperationException)
-            {
-                // Process exited concurrently.
-            }
-            throw;
-        }
-
-        var stdout = await stdoutTask.ConfigureAwait(false);
-        var stderr = await stderrTask.ConfigureAwait(false);
-        return (process.ExitCode, stdout, stderr);
-    }
-
-    private static string FindRepoRoot()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null)
-        {
-            if (File.Exists(Path.Combine(dir.FullName, "Larasharp.slnx")))
-                return dir.FullName;
-            dir = dir.Parent;
-        }
-        throw new InvalidOperationException("Unable to locate repository root containing Larasharp.slnx.");
-    }
-
-    private static string? FindNodeExecutable()
-    {
-        var candidates = OperatingSystem.IsWindows() ? new[] { "node.exe", "node" } : new[] { "node" };
-        var pathEnv = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
-        foreach (var directory in pathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
-        {
-            foreach (var name in candidates)
-            {
-                var fullPath = Path.Combine(directory, name);
-                if (File.Exists(fullPath))
-                    return fullPath;
-            }
-        }
-        return null;
     }
 
     private sealed class ObservingWebSocketFeature(IHttpWebSocketFeature inner, Action<string> onSocketId) : IHttpWebSocketFeature

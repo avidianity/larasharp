@@ -2,13 +2,15 @@ using System.Collections.Concurrent;
 using System.Net.WebSockets;
 using System.Security.Cryptography;
 using System.Text;
+using Larasharp.Framework.Foundation;
 
 namespace Larasharp.Framework.Broadcasting.Server;
 
 internal sealed class BroadcastClientConnection(
     string socketId,
     WebSocket socket,
-    int maxOutboundBytes = BroadcastOutboundQueue.DefaultMaxBytes) : IDisposable
+    int maxOutboundBytes = BroadcastOutboundQueue.DefaultMaxBytes,
+    string? isolationScope = null) : IDisposable
 {
     internal const int OutboundQueueCapacity = BroadcastOutboundQueue.DefaultOrdinaryCapacity;
     internal static readonly TimeSpan CloseHandshakeTimeout = TimeSpan.FromSeconds(1);
@@ -17,17 +19,29 @@ internal sealed class BroadcastClientConnection(
     private readonly BroadcastOutboundQueue outbound = new(OutboundQueueCapacity, BroadcastOutboundQueue.DefaultProtectedCapacity, maxOutboundBytes);
     private readonly TaskCompletionSource outboundDrained = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private Action? onOverflow;
+    private Action<WebSocketCloseStatus, string>? onScopeLost;
     private int disposed, sendLoopStarted;
     private long lastActivityTimestamp;
 
     internal string SocketId { get; } = socketId;
     internal WebSocket Socket { get; } = socket;
     internal BroadcastOutboundQueue Outbound => outbound;
+
+    /// <summary>Gets the isolation scope of the handshake, which the socket keeps.</summary>
+    internal string? IsolationScope { get; } = isolationScope;
+
+    /// <summary>Gets the subscriptions by scoped channel key.</summary>
     internal ConcurrentDictionary<string, PresenceMember?> Channels { get; } = new(StringComparer.Ordinal);
 
     internal void SetOverflowHandler(Action handler) => onOverflow = handler;
 
     internal void NotifyOverflow() => onOverflow?.Invoke();
+
+    internal void SetScopeLostHandler(Action<WebSocketCloseStatus, string> handler) => onScopeLost = handler;
+
+    internal void NotifyScopeLost(WebSocketCloseStatus status, string reason) => onScopeLost?.Invoke(status, reason);
+
+    internal string KeyOf(string channelName) => IsolationKey.Scope(channelName, IsolationScope);
 
     internal void Touch(TimeProvider timeProvider) =>
         Volatile.Write(ref lastActivityTimestamp, timeProvider.GetTimestamp());
@@ -236,27 +250,6 @@ internal sealed class BroadcastClientConnection(
 
     internal static string GenerateSocketId() =>
         $"{RandomNumberGenerator.GetInt32(100_000, 999_999)}.{RandomNumberGenerator.GetInt32(1_000_000, 9_999_999)}";
-
-    internal static async Task SendAndCloseUnregisteredAsync(
-        WebSocket socket, string? message, WebSocketCloseStatus status, string description, CancellationToken cancellationToken)
-    {
-        try
-        {
-            if (socket.State == WebSocketState.Open)
-            {
-                if (message is not null)
-                    await socket.SendAsync(Encoding.UTF8.GetBytes(message), WebSocketMessageType.Text, endOfMessage: true, cancellationToken).ConfigureAwait(false);
-                await socket.CloseOutputAsync(status, description, cancellationToken).ConfigureAwait(false);
-                return;
-            }
-            if (socket.State == WebSocketState.CloseReceived)
-                await socket.CloseAsync(status, description, cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is WebSocketException or ObjectDisposedException or InvalidOperationException or OperationCanceledException)
-        {
-            // Client disconnected or timed out before close handshake completed.
-        }
-    }
 
     public void Dispose()
     {

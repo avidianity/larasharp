@@ -31,8 +31,8 @@ internal sealed class BroadcastFrameDispatcher(
 
     internal void UnsubscribeAll(BroadcastClientConnection client)
     {
-        foreach (var channelName in client.Channels.Keys.ToArray())
-            UnsubscribeChannel(client, channelName);
+        foreach (var channelKey in client.Channels.Keys.ToArray())
+            UnsubscribeChannel(client, channelKey);
     }
 
     internal static void NotifyOverflowedClients(List<BroadcastClientConnection>? overflowed)
@@ -91,7 +91,7 @@ internal sealed class BroadcastFrameDispatcher(
             SendSubscriptionRefusal(client, channelName, errorMessage, errorCode);
             return;
         }
-        if (!subscriptions.TryRegisterAndNotify(options, client, channelName, member, clients, backplane.NotifyLocalPresenceChanged, out var overflowed, out errorMessage, out errorCode))
+        if (!subscriptions.TryRegisterAndNotify(options, client, client.KeyOf(channelName), member, clients, backplane.NotifyLocalPresenceChanged, out var overflowed, out errorMessage, out errorCode))
         {
             SendSubscriptionRefusal(client, channelName, errorMessage, errorCode);
             return;
@@ -109,24 +109,25 @@ internal sealed class BroadcastFrameDispatcher(
     private void HandleUnsubscribe(BroadcastClientConnection client, JsonElement data)
     {
         if (BroadcastProtocol.TryParseSubscribe(data, out var channelName, out _, out _))
-            UnsubscribeChannel(client, channelName);
+            UnsubscribeChannel(client, client.KeyOf(channelName));
     }
 
     private void HandleWhisper(BroadcastClientConnection client, string? channelName, string eventName, string rawData)
     {
         if (string.IsNullOrWhiteSpace(channelName) || !Channel.RequiresAuthorization(channelName)
-            || Channel.IsEncryptedPrivate(channelName) || !client.Channels.TryGetValue(channelName, out var member))
+            || Channel.IsEncryptedPrivate(channelName) || !client.Channels.TryGetValue(client.KeyOf(channelName), out var member))
         {
             EnqueueReply(client, BroadcastProtocol.Error("Client events require an authorized private or presence subscription.", 4009));
             return;
         }
         var userId = Channel.IsPresence(channelName) ? member?.UserId : null;
-        deliverLocal([channelName], eventName, rawData, client.SocketId, userId);
-        backplane.TryEnqueueWhisperPublish(channelName, eventName, rawData, client.SocketId, userId);
+        var channelKey = client.KeyOf(channelName);
+        deliverLocal([channelKey], eventName, rawData, client.SocketId, userId);
+        backplane.TryEnqueueWhisperPublish(channelKey, eventName, rawData, client.SocketId, userId);
     }
 
-    private void UnsubscribeChannel(BroadcastClientConnection client, string channelName) =>
-        NotifyOverflowedClients(subscriptions.UnsubscribeAndNotify(client, channelName, clients, backplane.NotifyLocalPresenceChanged));
+    private void UnsubscribeChannel(BroadcastClientConnection client, string channelKey) =>
+        NotifyOverflowedClients(subscriptions.UnsubscribeAndNotify(client, channelKey, clients, backplane.NotifyLocalPresenceChanged));
 
     private static void EnqueueReply(BroadcastClientConnection client, string payload)
     {

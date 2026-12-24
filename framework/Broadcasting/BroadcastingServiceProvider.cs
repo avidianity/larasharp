@@ -27,7 +27,10 @@ public sealed class BroadcastingServiceProvider(Action<IBroadcastChannelRegistry
             provider.GetRequiredService<ApplicationOptions>().Broadcast.WebSocket,
             provider.GetService<IBroadcastBackplane>(),
             provider.GetService<TimeProvider>(),
-            provider.GetService<ILogger<BroadcastWebSocketHub>>()));
+            provider.GetService<ILogger<BroadcastWebSocketHub>>(),
+            BroadcastPresenceProtocol.MaxSnapshotPartBytes,
+            isolationScope: provider.GetService<IIsolationScope>(),
+            scopeStates: provider.GetService<IScopeStates>()));
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, BroadcastBackplaneHostedService>());
 
         RegisterHttpClient(services);
@@ -46,7 +49,8 @@ public sealed class BroadcastingServiceProvider(Action<IBroadcastChannelRegistry
             return new WebSocketBroadcastDriver(
                 provider.GetRequiredService<BroadcastWebSocketHub>(),
                 broadcast.WebSocket,
-                broadcast.EncryptionMasterKey);
+                broadcast.EncryptionMasterKey,
+                provider.GetService<IIsolationScope>());
         });
 
         services.TryAddSingleton(provider => provider.GetRequiredKeyedService<IBroadcastDriver>(
@@ -76,7 +80,8 @@ public sealed class BroadcastingServiceProvider(Action<IBroadcastChannelRegistry
             pusher,
             provider.GetService<TimeProvider>(),
             name,
-            broadcast.EncryptionMasterKey);
+            broadcast.EncryptionMasterKey,
+            provider.GetService<IIsolationScope>());
     }
 
     private static void RegisterHttpClient(IServiceCollection services)

@@ -3,6 +3,7 @@ using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Tenancy.Contracts;
 using Larasharp.Framework.Tenancy.Exceptions;
+using System.Diagnostics.CodeAnalysis;
 
 namespace Larasharp.Framework.Tenancy;
 
@@ -107,7 +108,8 @@ internal sealed class TenancyManager(IServiceScopeFactory scopes, IContextReposi
         IsolationFlow.Current = ScopeOf(tenant);
     }
 
-    private static string? ScopeOf(Tenant? tenant) => tenant?.Id.ToString("D");
+    [return: NotNullIfNotNull(nameof(tenant))]
+    internal static string? ScopeOf(Tenant? tenant) => tenant?.Id.ToString("D");
 
     private void KeepNeutralContext()
     {

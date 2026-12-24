@@ -1,4 +1,5 @@
 using Larasharp.Framework.Foundation;
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Http.Exceptions;
 using Larasharp.Framework.Tenancy.Contracts;
 using Larasharp.Framework.Tenancy.Routing;
@@ -28,12 +29,20 @@ internal sealed class TenancyMiddleware(RequestDelegate next, TenancyManager ten
 
         if (endpoint is not null && IsCentralRoute(endpoint))
             throw HttpException.NotFound();
-        var tenant = Available(await ResolveAsync(context).ConfigureAwait(false));
+        var found = await ResolveAsync(context).ConfigureAwait(false);
+        if (await TryRefuseAsync(context, endpoint, found).ConfigureAwait(false))
+            return;
+        var tenant = Available(found);
         tenancy.AddToLogs(tenant);
         await RunInTenantAsync(context, tenant).ConfigureAwait(false);
     }
 
     private static bool IsCentralRoute(Endpoint endpoint) => endpoint.Metadata.GetMetadata<CentralRouteAttribute>() is not null;
+
+    private static async Task<bool> TryRefuseAsync(HttpContext context, Endpoint? endpoint, Tenant? tenant) =>
+        TenantStates.StateOf(tenant?.Status) is var state and not ScopeState.Open
+        && endpoint?.Metadata.GetMetadata<IScopeRefusal>() is { } refusal
+        && await refusal.TryRefuseAsync(context, state).ConfigureAwait(false);
 
     private static async Task<Tenant?> ResolveAsync(HttpContext context)
     {

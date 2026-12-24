@@ -3,6 +3,8 @@ using System.Text;
 using System.Text.Json;
 using Larasharp.Framework.Broadcasting.Contracts;
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Foundation;
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Support;
 
 namespace Larasharp.Framework.Broadcasting.Drivers;
@@ -16,6 +18,7 @@ public sealed class PusherBroadcastDriver : IBroadcastDriver
     private readonly PusherBroadcastOptions options;
     private readonly TimeProvider time;
     private readonly Secret? encryptionMasterKey;
+    private readonly IIsolationScope isolation;
 
     public PusherBroadcastDriver(
         HttpClient http,
@@ -31,7 +34,8 @@ public sealed class PusherBroadcastDriver : IBroadcastDriver
         PusherBroadcastOptions options,
         TimeProvider? time,
         string name,
-        Secret? encryptionMasterKey)
+        Secret? encryptionMasterKey,
+        IIsolationScope? isolationScope = null)
     {
         ArgumentNullException.ThrowIfNull(http);
         ArgumentNullException.ThrowIfNull(options);
@@ -40,6 +44,7 @@ public sealed class PusherBroadcastDriver : IBroadcastDriver
         this.options = options;
         this.time = time ?? TimeProvider.System;
         this.encryptionMasterKey = encryptionMasterKey;
+        isolation = isolationScope ?? NullIsolationScope.Instance;
         Name = name;
     }
 
@@ -54,6 +59,7 @@ public sealed class PusherBroadcastDriver : IBroadcastDriver
         string? socketId = null,
         CancellationToken cancellationToken = default)
     {
+        EnsureUnscoped();
         BroadcastPayloadBuilder.ValidateEventName(eventName);
         var (plainChannels, encryptedDeliveries, dataJson) = BroadcastSigning.PrepareDeliveries(
             channels, eventName, payload, encryptionMasterKey);
@@ -85,9 +91,20 @@ public sealed class PusherBroadcastDriver : IBroadcastDriver
         object? channelData = null,
         CancellationToken cancellationToken = default)
     {
+        EnsureUnscoped();
         cancellationToken.ThrowIfCancellationRequested();
         return Task.FromResult(BroadcastSigning.Authorize(
             options.Key, options.Secret, channelName, socketId, channelData, encryptionMasterKey));
+    }
+
+    /// <summary>The service sees one application with one set of channel names, and its clients see the names that it delivers.</summary>
+    private void EnsureUnscoped()
+    {
+        if (isolation.Current is not null)
+        {
+            throw new InvalidOperationException(
+                $"Broadcast driver '{Name}' cannot keep the channels of tenants apart. Set BROADCAST_CONNECTION=websocket for broadcasts inside a tenant.");
+        }
     }
 
     private async Task SendBatchAsync(

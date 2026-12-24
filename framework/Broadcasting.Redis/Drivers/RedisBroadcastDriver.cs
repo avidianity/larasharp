@@ -1,5 +1,7 @@
 using System.Text.Json;
 using Larasharp.Framework.Broadcasting.Contracts;
+using Larasharp.Framework.Foundation;
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Redis.Contracts;
 
 namespace Larasharp.Framework.Broadcasting.Drivers;
@@ -9,13 +11,15 @@ public sealed class RedisBroadcastDriver : IBroadcastDriver
 {
     private readonly IRedisConnection redis;
     private readonly string prefix;
+    private readonly IIsolationScope isolation;
 
-    public RedisBroadcastDriver(IRedisConnection redis, string prefix = "")
+    public RedisBroadcastDriver(IRedisConnection redis, string prefix = "", IIsolationScope? isolationScope = null)
     {
         ArgumentNullException.ThrowIfNull(redis);
         ArgumentNullException.ThrowIfNull(prefix);
         this.redis = redis;
         this.prefix = prefix;
+        isolation = isolationScope ?? NullIsolationScope.Instance;
     }
 
     /// <inheritdoc />
@@ -43,10 +47,11 @@ public sealed class RedisBroadcastDriver : IBroadcastDriver
         };
         var json = JsonSerializer.Serialize(envelope, BroadcastPayloadBuilder.JsonOptions);
 
+        var scope = isolation.Current;
         foreach (var channel in channels)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            await redis.PublishAsync(prefix + channel, json).ConfigureAwait(false);
+            await redis.PublishAsync(prefix + IsolationKey.Scope(channel, scope), json).ConfigureAwait(false);
         }
     }
 

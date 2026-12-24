@@ -51,6 +51,7 @@ public static class BroadcastEndpointExtensions
             ?? "/app/{key}";
         return endpoints.MapGet(path, HandleWebSocketAsync)
             .WithMetadata(new BroadcastEndpointMetadata())
+            .WithMetadata(new BroadcastScopeRefusal())
             .WithMetadata(new DisableThrottleAttribute());
     }
 

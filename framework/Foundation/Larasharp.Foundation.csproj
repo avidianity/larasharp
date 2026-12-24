@@ -9,6 +9,8 @@
     <ProjectReference Include="../Support/Larasharp.Support.csproj" />
     <InternalsVisibleTo Include="Larasharp.Authentication" />
     <InternalsVisibleTo Include="Larasharp.Authentication.Jwt" />
+    <InternalsVisibleTo Include="Larasharp.Broadcasting" />
+    <InternalsVisibleTo Include="Larasharp.Broadcasting.Redis" />
     <InternalsVisibleTo Include="Larasharp.Cache" />
     <InternalsVisibleTo Include="Larasharp.Cache.Postgres" />
     <InternalsVisibleTo Include="Larasharp.Database" />

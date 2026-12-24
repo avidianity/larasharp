@@ -1,4 +1,5 @@
 using Larasharp.Framework.Broadcasting.Contracts;
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 
 namespace Larasharp.Framework.Broadcasting.Drivers;
@@ -57,6 +58,7 @@ public sealed class ArrayBroadcastDriver : IBroadcastDriver, ISingleServerOnly
             eventType)
         {
             EventTypeName = eventTypeName ?? eventType?.FullName,
+            IsolationScope = IsolationFlow.Current,
         };
         lock (gate)
             sent.Add(record);

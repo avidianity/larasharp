@@ -1,3 +1,5 @@
+using Larasharp.Framework.Foundation;
+
 namespace Larasharp.Framework.Broadcasting.Server;
 
 internal sealed class BroadcastWhisperPublisher(
@@ -60,7 +62,7 @@ internal sealed class BroadcastWhisperPublisher(
         }
 
         if (startWorker)
-            _ = Task.Run(RunWorkerAsync);
+            _ = DetachedFlow.Run(RunWorkerAsync);
         if (logDropped is not null && droppedEventName is not null)
             onDropped(droppedEventName, logDropped.Value);
         return accepted;

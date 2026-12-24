@@ -249,7 +249,7 @@ public sealed class BroadcastReliabilityTests
             Assert.Equal(2, backplane.SubscribeAttempts);
 
             // Advance 2s -> 3rd attempt (succeeds and logs recovery).
-            await AdvanceUntilAsync(clock, TimeSpan.FromSeconds(2), () => backplane.IsSubscribed);
+            await AdvanceUntilAsync(clock, TimeSpan.FromSeconds(2), () => backplane.IsSubscribed && !logger.Infos.IsEmpty);
             Assert.Equal(3, backplane.SubscribeAttempts);
             Assert.Contains(logger.Infos, static msg => msg.Contains("Recovered", StringComparison.OrdinalIgnoreCase));
 

@@ -30,6 +30,10 @@ public static class IsolationKey
         return key.StartsWith(Marker, StringComparison.Ordinal) ? $"{Marker}:{key}" : key;
     }
 
+    /// <summary>Returns the key that <see cref="Scope"/> received.</summary>
+    internal static string Unscope(string key) =>
+        key.StartsWith(Marker, StringComparison.Ordinal) ? key.Split(':', 3)[2] : key;
+
     /// <summary>Returns a storage path prefix for the scope, or null when unscoped.</summary>
     /// <remarks>Application paths cannot contain a tilde, so none can reach the prefix of a scope.</remarks>
     public static string? PathPrefix(string? isolationScope) =>

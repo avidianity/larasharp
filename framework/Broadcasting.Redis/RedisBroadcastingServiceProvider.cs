@@ -18,7 +18,7 @@ public sealed class RedisBroadcastingServiceProvider : IServiceProviderModule
         {
             var redisOptions = provider.GetService<ApplicationOptions>()?.Broadcast.Redis;
             var connection = ResolveConnection(provider, redisOptions?.Connection);
-            return new RedisBroadcastDriver(connection, redisOptions?.Prefix ?? "");
+            return new RedisBroadcastDriver(connection, redisOptions?.Prefix ?? "", provider.GetService<IIsolationScope>());
         });
 
         var hasRedis = services.Any(descriptor =>
