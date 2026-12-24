@@ -97,6 +97,36 @@ public sealed class QueueDriverTests
     });
 
     [Theory, MemberData(nameof(Harness.Durable), MemberType = typeof(Harness))]
+    public Task ParallelPostponementsNeitherLoseNorDuplicateJobs(string driver) => Harness.QueueAsync(driver, async (harness, queue) =>
+    {
+        var names = Enumerable.Range(0, 20).Select(static index => $"job {index:00}").ToArray();
+        await Harness.DispatchAsync(queue, [.. names.Select(static name => new RecordJob { Name = name })]).ConfigureAwait(true);
+        var (store, retryAfter) = (queue.Connection(null).Driver, TimeSpan.FromSeconds(90));
+        await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Task.Run(async () =>
+        {
+            for (var round = 0; round < 25; round++)
+            {
+                if (await store.PopAsync(["default"], retryAfter, Token).ConfigureAwait(true) is not { } reserved)
+                    continue;
+                Assert.Equal(1, reserved.Payload.Attempts);
+                await store.PostponeAsync(reserved, harness.Time.GetUtcNow(), Token).ConfigureAwait(true);
+            }
+        }, Token))).ConfigureAwait(true);
+        Assert.Equal(names.Length, await queue.SizeAsync(null, null, Token).ConfigureAwait(true));
+
+        for (var index = 0; index < names.Length; index++)
+        {
+            var reserved = await store.PopAsync(["default"], retryAfter, Token).ConfigureAwait(true);
+            await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => store.PostponeAsync(reserved!, harness.Time.GetUtcNow() + TimeSpan.FromSeconds(30), Token))).ConfigureAwait(true);
+        }
+
+        harness.Time.Advance(TimeSpan.FromSeconds(30));
+        await Harness.StepsAsync(new Worker(queue, new WorkerOptions()), names.Length).ConfigureAwait(true);
+        Assert.Equal(names.Select(static name => name + ":1"), harness.Journal.Entries.Order(StringComparer.Ordinal));
+        Assert.Equal(0, await queue.SizeAsync(null, null, Token).ConfigureAwait(true));
+    });
+
+    [Theory, MemberData(nameof(Harness.Durable), MemberType = typeof(Harness))]
     public Task DropsDuplicateUniqueJobsUntilTheFirstFinishes(string driver) => Harness.QueueAsync(driver, async (_, queue) =>
     {
         var dispatched = new List<bool>();
