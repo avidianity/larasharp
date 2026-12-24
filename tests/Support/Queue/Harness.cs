@@ -93,9 +93,9 @@ internal sealed class Harness : IAsyncDisposable
 
     public void Register(Type type, object service) => services[type] = service;
 
-    public QueueManager Manager(IQueueDriver? driver = null, TimeSpan? retryAfter = null, bool afterCommit = false)
+    public QueueManager Manager(IQueueDriver? driver = null, TimeSpan? retryAfter = null, bool afterCommit = false, string instance = "", IAtomicStore? atomics = null)
     {
-        var connection = new QueueConnection("main", driver ?? CreateDriver())
+        var connection = new QueueConnection("main", driver ?? CreateDriver(instance))
         {
             RetryAfter = retryAfter ?? TimeSpan.FromSeconds(90),
             AfterCommit = afterCommit,
@@ -110,19 +110,20 @@ internal sealed class Harness : IAsyncDisposable
             Default = "main",
             Registry = JobDiscovery.Discover(assemblies),
             Time = Time,
-            Atomics = CreateAtomics(),
-            Failed = DataSource is null ? new NullFailedJobStore() : new DatabaseFailedJobStore(DataSource),
+            Atomics = atomics ?? CreateAtomics(),
+            Failed = DataSource is null ? new NullFailedJobStore() : new DatabaseFailedJobStore(DataSource) { Prefix = QueuePrefix(instance) },
             Batches = DataSource is null ? null : new DatabaseBatchStore(DataSource, Time),
             Services = new ServiceMap(services),
+            Instance = instance,
         });
         services[typeof(QueueManager)] = manager;
         return manager;
     }
 
-    public IQueueDriver CreateDriver() => Driver switch
+    public IQueueDriver CreateDriver(string instance = "") => Driver switch
     {
-        Database => new DatabaseQueueDriver(DataSource!, Time),
-        Redis => new RedisQueueDriver(RedisDatabase!, Time, $"{Schema}:queues:"),
+        Database => new DatabaseQueueDriver(DataSource!, Time) { Prefix = QueuePrefix(instance) },
+        Redis => new RedisQueueDriver(RedisDatabase!, Time, $"{Schema}:{QueuePrefix(instance)}queues:"),
         Sync => new SyncQueueDriver(),
         _ => new FakeQueueDriver(),
     };
@@ -173,6 +174,8 @@ internal sealed class Harness : IAsyncDisposable
         Assert.SkipWhen(string.IsNullOrEmpty(value), $"Set {name} to a disposable server to run this test.");
         return value!;
     }
+
+    private static string QueuePrefix(string instance) => instance.Length == 0 ? "" : instance + ":";
 
     private async Task OpenDatabaseAsync(string connection)
     {

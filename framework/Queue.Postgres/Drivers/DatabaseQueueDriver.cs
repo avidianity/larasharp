@@ -18,6 +18,9 @@ public sealed class DatabaseQueueDriver(NpgsqlDataSource dataSource, TimeProvide
 {
     internal NpgsqlDataSource DataSource => dataSource;
 
+    /// <summary>Gets the start of each stored queue name, so installations that share the table take only their own jobs.</summary>
+    internal string Prefix { get; init; } = "";
+
     /// <inheritdoc />
     public bool JoinsTransactions => true;
 
@@ -40,7 +43,7 @@ public sealed class DatabaseQueueDriver(NpgsqlDataSource dataSource, TimeProvide
     {
         ArgumentNullException.ThrowIfNull(payload);
         return QueueSql.ExecuteAsync(dataSource, "queue_push", cancellationToken,
-            payload.Queue, PayloadJson.Write(payload), payload.Attempts,
+            Prefix + payload.Queue, PayloadJson.Write(payload), payload.Attempts,
             availableAt, time.GetUtcNow());
     }
 
@@ -87,24 +90,24 @@ public sealed class DatabaseQueueDriver(NpgsqlDataSource dataSource, TimeProvide
 
     /// <inheritdoc />
     public async Task<long> SizeAsync(string queue, CancellationToken cancellationToken) =>
-        (long)(await QueueSql.ScalarAsync(dataSource, "queue_size", cancellationToken, queue).ConfigureAwait(false))!;
+        (long)(await QueueSql.ScalarAsync(dataSource, "queue_size", cancellationToken, Prefix + queue).ConfigureAwait(false))!;
 
     /// <inheritdoc />
     public Task ClearAsync(string queue, CancellationToken cancellationToken) =>
-        QueueSql.ExecuteAsync(dataSource, "queue_clear", cancellationToken, queue);
+        QueueSql.ExecuteAsync(dataSource, "queue_clear", cancellationToken, Prefix + queue);
 
     private async Task<ReservedJob?> ReserveAsync(string queue, TimeSpan retryAfter, CancellationToken cancellationToken)
     {
         var now = time.GetUtcNow();
         var rows = await QueueSql.ListAsync(
-            dataSource, "queue_pop", Reserve, cancellationToken, queue, now, now - retryAfter).ConfigureAwait(false);
+            dataSource, "queue_pop", Reserve, cancellationToken, Prefix + queue, now, now - retryAfter).ConfigureAwait(false);
         return rows.SingleOrDefault();
     }
 
-    private static ReservedJob Reserve(DbDataReader reader)
+    private ReservedJob Reserve(DbDataReader reader)
     {
         var id = reader.GetInt64(0);
-        var queue = reader.GetString(1);
+        var queue = reader.GetString(1)[Prefix.Length..];
         var raw = reader.GetString(2);
         var attempts = reader.GetInt32(3);
         var reservedAt = QueueSql.Time(reader, 4);
