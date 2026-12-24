@@ -191,12 +191,11 @@ public sealed class BroadcastServerReviewFindingsTests
             await joiner.Subscribed.Task.WaitAsync(Deadline, Token);
             leaver.Socket.EnqueueIncoming(JsonSerializer.Serialize(new { @event = "pusher:unsubscribe", data = new { channel = "presence-order.1" } }));
             await WaitForFrameAsync(joiner.Socket, "member_removed", "u-leave");
+            var remoteDelta = BroadcastPresenceProtocol.EncodeDelta(1, [
+                new BroadcastPresenceProtocol.DeltaEntry("presence-order.1", "u-remote", new PresenceMember("u-remote", JsonElement.Parse("{\"name\":\"Remote\"}"))),
+            ]);
             await backplane.DeliverRemoteAsync(new BroadcastBackplaneMessage(
-                "remote-node",
-                ["presence-order.1"],
-                "pusher_internal:member_added",
-                "{\"user_id\":\"u-remote\",\"user_info\":{\"name\":\"Remote\"}}",
-                "9.9"));
+                "remote-node", [], BroadcastPresenceProtocol.EventDelta, remoteDelta, null));
 
             // Release observer's send loop and wait for presence-order.1 snapshot + remote member.
             holdBlock.TrySetResult();

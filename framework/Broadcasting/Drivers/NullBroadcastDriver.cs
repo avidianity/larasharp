@@ -17,7 +17,7 @@ public sealed class NullBroadcastDriver : IBroadcastDriver
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(channels);
-        ArgumentException.ThrowIfNullOrWhiteSpace(eventName);
+        BroadcastPayloadBuilder.ValidateEventName(eventName);
         ArgumentNullException.ThrowIfNull(payload);
         cancellationToken.ThrowIfCancellationRequested();
         return Task.CompletedTask;

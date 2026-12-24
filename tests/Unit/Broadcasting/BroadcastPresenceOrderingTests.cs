@@ -395,7 +395,8 @@ public sealed class BroadcastPresenceOrderingTests
         Assert.Contains("ordinary-2", socketA.SentFrames);
         Assert.Contains($"ordinary-{BroadcastOutboundQueue.DefaultOrdinaryCapacity + 1}", socketA.SentFrames);
 
-        var hub = new BroadcastWebSocketHub(new WebSocketBroadcastOptions { Key = "app-key", Secret = new("app-secret") });
+        var overflowBackplane = new FaultyBackplane();
+        var hub = new BroadcastWebSocketHub(new WebSocketBroadcastOptions { Key = "app-key", Secret = new("app-secret"), MaxPresenceMembers = 0 }, overflowBackplane);
         var slowSendEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseSlowSend = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var (slowSocket, slowSocketIdTcs, slowSubscribed) = CreateObservingSocket(
@@ -415,11 +416,10 @@ public sealed class BroadcastPresenceOrderingTests
             EnqueuePresenceSubscribe(slowSocket, "presence-overflow.1", slowSid, "slow", "Slow");
             await slowSubscribed.Task.WaitAsync(OperationTimeout, Token);
 
-            await hub.BroadcastAsync(["presence-overflow.1"], "pusher_internal:member_added", "{\"user_id\":\"p0\",\"user_info\":{}}", null, Token);
+            await PublishRemotePresenceMembersAsync(overflowBackplane, "remote-overflow", 1, "presence-overflow.1", "p", 0, 1, Token);
             await slowSendEntered.Task.WaitAsync(OperationTimeout, Token);
 
-            for (var i = 1; i <= BroadcastOutboundQueue.DefaultProtectedCapacity + 1; i++)
-                await hub.BroadcastAsync(["presence-overflow.1"], "pusher_internal:member_added", $"{{\"user_id\":\"p{i}\",\"user_info\":{{}}}}", null, Token);
+            await PublishRemotePresenceMembersAsync(overflowBackplane, "remote-overflow", 2, "presence-overflow.1", "p", 1, BroadcastOutboundQueue.DefaultProtectedCapacity + 1, Token);
 
             releaseSlowSend.TrySetResult();
             await slowConnTask.WaitAsync(OperationTimeout, Token);

@@ -42,6 +42,7 @@ public sealed class WebSocketBroadcastDriver : IBroadcastDriver, ISingleServerOn
         string? socketId = null,
         CancellationToken cancellationToken = default)
     {
+        BroadcastPayloadBuilder.ValidateEventName(eventName);
         var (plainChannels, encryptedDeliveries, dataJson) = BroadcastSigning.PrepareDeliveries(
             channels, eventName, payload, encryptionMasterKey);
         foreach (var (channel, encryptedJson) in encryptedDeliveries)

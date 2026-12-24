@@ -118,3 +118,5 @@ During a measured 1,200-member join burst and clean stop across two hubs over lo
 Set `BROADCAST_WEBSOCKET_MAX_PRESENCE_MEMBERS` (default `1000`, `0` for unlimited) to cap distinct users in any single presence channel across the cluster.
 A further distinct user is refused with `pusher:subscription_error` (`code: 4301`), while a second tab of a member who is already present on any server is always accepted.
 Because each server checks the limit against its local merged view, the limit may be exceeded slightly when two servers accept new users at the same moment.
+
+Do not run WebSocket servers with cluster-wide presence alongside older Larasharp versions without it in the same cluster; legacy `pusher_internal:*` messages arriving from the backplane are ignored.

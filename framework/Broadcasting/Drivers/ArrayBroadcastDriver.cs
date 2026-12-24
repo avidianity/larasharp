@@ -44,7 +44,7 @@ public sealed class ArrayBroadcastDriver : IBroadcastDriver, ISingleServerOnly
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(channels);
-        ArgumentException.ThrowIfNullOrWhiteSpace(eventName);
+        BroadcastPayloadBuilder.ValidateEventName(eventName);
         ArgumentNullException.ThrowIfNull(payload);
         cancellationToken.ThrowIfCancellationRequested();
 

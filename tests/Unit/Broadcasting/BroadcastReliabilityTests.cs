@@ -178,7 +178,8 @@ public sealed class BroadcastReliabilityTests
     [Fact]
     public async Task ThousandMemberBurstCausesZeroDisconnectsAndNonReadingClientStillCloses4100()
     {
-        var hub = new BroadcastWebSocketHub(new WebSocketBroadcastOptions { Key = "app-key", Secret = new("app-secret") });
+        var backplane = new FaultyBackplane();
+        var hub = new BroadcastWebSocketHub(new WebSocketBroadcastOptions { Key = "app-key", Secret = new("app-secret"), MaxPresenceMembers = 0 }, backplane);
         var pauseSend = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var firstMemberAdded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var listener = CreateSocket(onEvent: async (ev, _) =>
@@ -197,11 +198,10 @@ public sealed class BroadcastReliabilityTests
             SubscribePresence(listener.Socket, "presence-scale.1", sid, "listener", "Listener");
             await listener.Subscribed.Task.WaitAsync(OperationTimeout, Token);
 
-            await hub.BroadcastAsync(["presence-scale.1"], "pusher_internal:member_added", "{\"user_id\":\"u0\",\"user_info\":{}}", null, Token);
+            await PublishRemotePresenceMembersAsync(backplane, "remote-burst", 1, "presence-scale.1", "u", 0, 1, Token);
             await firstMemberAdded.Task.WaitAsync(OperationTimeout, Token);
 
-            for (var i = 1; i <= 1000; i++)
-                await hub.BroadcastAsync(["presence-scale.1"], "pusher_internal:member_added", $"{{\"user_id\":\"u{i}\",\"user_info\":{{}}}}", null, Token);
+            await PublishRemotePresenceMembersAsync(backplane, "remote-burst", 2, "presence-scale.1", "u", 1, 1000, Token);
 
             pauseSend.TrySetResult();
             await WaitUntilAsync(() => ReplayPresence(listener.Socket.SentFrames).Count == 1002, OperationTimeout);

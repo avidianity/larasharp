@@ -9,6 +9,14 @@ public static class BroadcastPayloadBuilder
 {
     internal static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
+    /// <summary>Validates that a broadcast event name is non-empty and does not use the reserved <c>larasharp:</c> prefix.</summary>
+    public static void ValidateEventName(string eventName)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(eventName);
+        if (eventName.StartsWith("larasharp:", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException($"Broadcast event name [{eventName}] uses the reserved 'larasharp:' prefix.", nameof(eventName));
+    }
+
     /// <summary>Resolves the wire event name from <see cref="IShouldBroadcast.BroadcastAs"/> or the concrete type name.</summary>
     public static string ResolveEventName(IShouldBroadcast broadcastEvent)
     {
@@ -57,6 +65,7 @@ public static class BroadcastPayloadBuilder
 
         var channelNames = targets.Select(static channel => channel.Name).ToArray();
         var eventName = ResolveEventName(broadcastEvent);
+        ValidateEventName(eventName);
         var payload = BuildPayload(broadcastEvent);
         var socketId = explicitSocketId ?? (broadcastEvent.DontBroadcastToCurrentUser() ? currentSocketId() : null);
         envelope = new BroadcastEnvelope(channelNames, eventName, payload, socketId, broadcastEvent.BroadcastConnection());

@@ -287,7 +287,7 @@ public sealed class BroadcastWebSocketHub : IAsyncDisposable
         IReadOnlyList<string> channels, string eventName, string dataJson, string? socketId, string? userId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(channels);
-        ArgumentException.ThrowIfNullOrWhiteSpace(eventName);
+        BroadcastPayloadBuilder.ValidateEventName(eventName);
         ArgumentNullException.ThrowIfNull(dataJson);
 
         DeliverLocal(channels, eventName, dataJson, socketId, userId);
@@ -301,6 +301,8 @@ public sealed class BroadcastWebSocketHub : IAsyncDisposable
             HandlePresenceBackplaneMessage(message);
             return Task.CompletedTask;
         }
+        if (message.EventName.StartsWith("pusher_internal:", StringComparison.Ordinal))
+            return Task.CompletedTask;
 
         DeliverLocal(message.Channels, message.EventName, message.DataJson, message.SocketId, message.UserId);
         return Task.CompletedTask;
@@ -327,11 +329,10 @@ public sealed class BroadcastWebSocketHub : IAsyncDisposable
 
     private void DeliverLocal(IReadOnlyList<string> channels, string eventName, string dataJson, string? excludeSocketId, string? userId = null)
     {
-        var isProtected = eventName is "pusher_internal:member_added" or "pusher_internal:member_removed";
         foreach (var channelName in channels)
         {
             var frame = BroadcastProtocol.ChannelEvent(channelName, eventName, dataJson, userId);
-            BroadcastFrameDispatcher.NotifyOverflowedClients(subscriptions.EnqueueToChannel(channelName, frame, excludeSocketId, isProtected, clients));
+            BroadcastFrameDispatcher.NotifyOverflowedClients(subscriptions.EnqueueToChannel(channelName, frame, excludeSocketId, isProtected: false, clients));
         }
     }
 }

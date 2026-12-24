@@ -94,7 +94,7 @@ public sealed class BroadcastManager : IBroadcaster
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(channels);
-        ArgumentException.ThrowIfNullOrWhiteSpace(eventName);
+        BroadcastPayloadBuilder.ValidateEventName(eventName);
         ArgumentNullException.ThrowIfNull(payload);
         if (channels.Count == 0)
             return;

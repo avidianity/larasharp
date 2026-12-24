@@ -86,6 +86,18 @@ internal static class BroadcastPresenceTestSupport
         return (members, duplicateJoins, unknownRemovals);
     }
 
+    internal static Task PublishRemotePresenceMembersAsync(
+        IBroadcastBackplane backplane, string originNodeId, long seq, string channel, string userPrefix, int start, int count, CancellationToken token)
+    {
+        var emptyInfo = JsonElement.Parse("{}");
+        var entries = Enumerable.Range(start, count)
+            .Select(i => new BroadcastPresenceProtocol.DeltaEntry(channel, $"{userPrefix}{i}", new PresenceMember($"{userPrefix}{i}", emptyInfo)))
+            .ToList();
+        return backplane.PublishAsync(
+            new BroadcastBackplaneMessage(originNodeId, [], BroadcastPresenceProtocol.EventDelta, BroadcastPresenceProtocol.EncodeDelta(seq, entries), null),
+            token);
+    }
+
     internal static async Task WaitUntilAsync(Func<bool> condition, TimeSpan timeout, CancellationToken token)
     {
         var deadline = DateTimeOffset.UtcNow + timeout;

@@ -54,6 +54,7 @@ public sealed class PusherBroadcastDriver : IBroadcastDriver
         string? socketId = null,
         CancellationToken cancellationToken = default)
     {
+        BroadcastPayloadBuilder.ValidateEventName(eventName);
         var (plainChannels, encryptedDeliveries, dataJson) = BroadcastSigning.PrepareDeliveries(
             channels, eventName, payload, encryptionMasterKey);
         if (plainChannels.Count == 0 && encryptedDeliveries.Count == 0)

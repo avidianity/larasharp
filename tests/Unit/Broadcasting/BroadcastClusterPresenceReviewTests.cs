@@ -152,4 +152,59 @@ public sealed class BroadcastClusterPresenceReviewTests
         await WaitUntilAsync(() => Volatile.Read(ref warnings) >= 2, TimeSpan.FromSeconds(5), Token);
         Assert.Equal(2, Volatile.Read(ref warnings));
     }
+
+    [Fact]
+    public async Task ReservedLarasharpEventPrefixIsRefusedAcrossPublicBroadcastPaths()
+    {
+        var backplane = new FaultyBackplane();
+        var opts = new WebSocketBroadcastOptions { Key = "app-key", Secret = new("app-secret") };
+        var hub = new BroadcastWebSocketHub(opts, backplane);
+        await using var hubLife = hub.ConfigureAwait(true);
+        var wsDriver = new Larasharp.Framework.Broadcasting.Drivers.WebSocketBroadcastDriver(hub, opts);
+        var arrayDriver = new Larasharp.Framework.Broadcasting.Drivers.ArrayBroadcastDriver();
+        var nullDriver = new Larasharp.Framework.Broadcasting.Drivers.NullBroadcastDriver();
+
+        await Assert.ThrowsAsync<ArgumentException>(() => hub.BroadcastAsync(["news"], "larasharp:presence:goodbye", "{}", null, Token));
+        await Assert.ThrowsAsync<ArgumentException>(() => hub.BroadcastAsync(["news"], "LARASHARP:presence:delta", "{}", null, Token));
+        await Assert.ThrowsAsync<ArgumentException>(() => wsDriver.BroadcastAsync(["news"], "larasharp:presence:goodbye", new Dictionary<string, object?>(), null, Token));
+        await Assert.ThrowsAsync<ArgumentException>(() => arrayDriver.BroadcastAsync(["news"], "larasharp:custom", new Dictionary<string, object?>(), null, Token));
+        await Assert.ThrowsAsync<ArgumentException>(() => nullDriver.BroadcastAsync(["news"], "larasharp:custom", new Dictionary<string, object?>(), null, Token));
+
+        Assert.Empty(backplane.Published);
+        Assert.Empty(arrayDriver.Sent);
+    }
+
+    [Fact]
+    public async Task LegacyPusherInternalEventsFromBackplaneAreDropped()
+    {
+        var backplane = new FaultyBackplane();
+        var opts = new WebSocketBroadcastOptions { Key = "app-key", Secret = new("app-secret") };
+        var hub = new BroadcastWebSocketHub(opts, backplane);
+        await using var hubLife = hub.ConfigureAwait(true);
+
+        var obs = CreateObservingSocket();
+        var run = RunAndDisposeWebSocketAsync(hub, obs.Socket, Token);
+        try
+        {
+            var sid = await obs.SocketId.Task.WaitAsync(Deadline, Token);
+            EnqueuePresenceSubscribe(obs.Socket, "presence-legacy.1", sid, "obs", "Observer");
+            await obs.Subscribed.Task.WaitAsync(Deadline, Token);
+
+            await backplane.PublishAsync(new BroadcastBackplaneMessage(
+                "old-node", ["presence-legacy.1"], "pusher_internal:member_added",
+                "{\"user_id\":\"ghost\",\"user_info\":{\"name\":\"Ghost\"}}", "1.1"), Token);
+
+            // Sync with ping/pong to flush outbound queue.
+            obs.Socket.EnqueueIncoming("{\"event\":\"pusher:ping\",\"data\":{}}");
+            await WaitUntilAsync(() => obs.Socket.SentFrames.Any(f => f.Contains("pusher:pong", StringComparison.Ordinal)), Deadline, Token);
+
+            Assert.DoesNotContain(obs.Socket.SentFrames, f => f.Contains("ghost", StringComparison.Ordinal));
+            Assert.DoesNotContain("ghost", hub.GetMergedPresenceMembers("presence-legacy.1").Keys);
+        }
+        finally
+        {
+            obs.Socket.AbortWithWebSocketException();
+            await run.WaitAsync(Deadline, Token);
+        }
+    }
 }
