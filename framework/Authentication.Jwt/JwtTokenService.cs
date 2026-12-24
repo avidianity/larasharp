@@ -36,7 +36,7 @@ public sealed class JwtTokenService : IJwtTokenService
         var header = new Dictionary<string, object?>(StringComparer.Ordinal)
         {
             ["alg"] = options.Algorithm.ToHeaderName(),
-            ["typ"] = "JWT",
+            ["typ"] = options.HeaderType,
         };
         if (key.KeyId is not null)
             header["kid"] = key.KeyId;
@@ -70,7 +70,7 @@ public sealed class JwtTokenService : IJwtTokenService
         using var activity = JwtTelemetry.StartValidation(options.Algorithm.ToHeaderName());
 
         if (!TryDecodeParts(token, out var decoded, out failureReason)
-            || !TryValidateHeader(decoded.HeaderBytes, out var header, out var keyId, out failureReason)
+            || !JwtHeader.TryValidate(options, decoded.HeaderBytes, out var header, out var keyId, out failureReason)
             || !TryVerifySignature(decoded.SigningInput, decoded.SignatureBytes, keyId, out failureReason))
         {
             return Reject(out failureReason, failureReason!);
@@ -116,39 +116,6 @@ public sealed class JwtTokenService : IJwtTokenService
         }
 
         parts = new DecodedParts(headerBytes, payloadBytes, signatureBytes, Encoding.ASCII.GetBytes($"{segments[0]}.{segments[1]}"));
-        failureReason = null;
-        return true;
-    }
-
-    private bool TryValidateHeader(
-        byte[] headerBytes,
-        out Dictionary<string, object?> header,
-        out string? keyId,
-        out string? failureReason)
-    {
-        keyId = null;
-        if (!JwtJsonCodec.TryParseObject(headerBytes, out header))
-        {
-            failureReason = "malformed_header";
-            return false;
-        }
-
-        if (header.ContainsKey("crit"))
-        {
-            failureReason = "unsupported_critical_header";
-            return false;
-        }
-
-        var alg = JwtJsonCodec.GetString(header, "alg");
-        if (string.IsNullOrEmpty(alg)
-            || string.Equals(alg, "none", StringComparison.OrdinalIgnoreCase)
-            || !string.Equals(alg, options.Algorithm.ToHeaderName(), StringComparison.Ordinal))
-        {
-            failureReason = "invalid_algorithm";
-            return false;
-        }
-
-        keyId = JwtJsonCodec.GetString(header, "kid");
         failureReason = null;
         return true;
     }

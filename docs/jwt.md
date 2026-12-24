@@ -30,6 +30,10 @@ Tokens carrying `alg: none`, mismatched algorithms, unsupported `crit` header ex
 
 `ConfigMasking` automatically redacts `JWT_SECRET`, `JWT_PREVIOUS_SECRETS`, and `JWT_PRIVATE_KEY` in configuration output.
 
+Set `JwtOptions.HeaderType` in code to give one kind of token its own `typ` header.
+The default is `JWT`, and a token with another `typ` header is rejected.
+A token without a `typ` header is accepted only while the default is in use.
+
 ## Token issuance, refresh rotation, and revocation
 
 `JwtAuthGuard` issues paired access (`typ: access`) and refresh (`typ: refresh`) tokens with unique `jti` identifiers.

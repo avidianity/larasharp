@@ -1,6 +1,7 @@
 using Larasharp.Framework.Bootstrap.Console;
 using Larasharp.Framework.Broadcasting.Contracts;
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Console.Contracts;
 using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Http;
@@ -94,6 +95,10 @@ public sealed class ApplicationDefinition
         ConfigureExceptions += exceptions;
         return this;
     }
+
+    /// <summary>Lists the commands that the application providers contribute through <see cref="ICommandProvider"/>.</summary>
+    internal Type[] PackageCommands() =>
+        [.. (ProvidersFactory?.Invoke() ?? []).OfType<ICommandProvider>().SelectMany(provider => provider.Commands)];
 
     public ApplicationOptions LoadConfiguration(string root, bool allowSample = false) =>
         EnvironmentFile.Load(root, ConfigureOptions, allowSample);

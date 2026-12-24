@@ -74,7 +74,7 @@ public static class ApplicationHost
         [
             new ValidationServiceProvider(assembly),
             new HttpServiceProvider(setup.Options),
-            new ConsoleServiceProvider(assembly),
+            new ConsoleServiceProvider(assembly, definition.PackageCommands()),
         ];
         if (includeDocument)
             providers.Add(new OpenApiServiceProvider(document));

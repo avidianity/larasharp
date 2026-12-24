@@ -13,6 +13,8 @@
     <PackageReference Include="StackExchange.Redis" />
     <PackageReference Include="xunit.v3" ExcludeAssets="build;buildTransitive" />
     <ProjectReference Include="../../app/Larasharp.App.csproj" />
+    <ProjectReference Include="../../framework/OAuth/Larasharp.OAuth.csproj" />
+    <ProjectReference Include="../../framework/Testing/Larasharp.Testing.csproj" />
     <Content Include="../../contract/*.json" Link="contract/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../database/**/*.sql" Link="database/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Http/Fixtures/*.json" Link="Http/Fixtures/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

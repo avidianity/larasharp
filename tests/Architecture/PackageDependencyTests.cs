@@ -72,6 +72,14 @@ public sealed class PackageDependencyTests
             "Larasharp.Validation", "Larasharp.Http", "FluentValidation", "Microsoft.Data.Sqlite", "Larasharp.Database.Sqlite");
     }
 
+    [Fact]
+    public void OAuthStaysOptionalAndIndependentOfOptionalDrivers()
+    {
+        AssertNoClosureReference(typeof(Larasharp.Framework.Bootstrap.ApplicationServices).Assembly, "Larasharp.OAuth");
+        AssertNoClosureReference(typeof(Larasharp.Framework.OAuth.OAuthServiceProvider).Assembly,
+            "Microsoft.Data.Sqlite", "StackExchange.Redis", "Larasharp.Database.Sqlite", "Larasharp.Bootstrap");
+    }
+
     private static void AssertNoClosureReference(Assembly root, params string[] forbidden)
     {
         var visited = new HashSet<string>(StringComparer.Ordinal);

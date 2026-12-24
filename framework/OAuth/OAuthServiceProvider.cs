@@ -1,0 +1,74 @@
+using Larasharp.Framework.Authentication.Contracts;
+using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Console.Contracts;
+using Larasharp.Framework.Foundation.Contracts;
+using Larasharp.Framework.Http;
+using Larasharp.Framework.Http.Contracts;
+using Larasharp.Framework.OAuth.Clients;
+using Larasharp.Framework.OAuth.Commands;
+using Larasharp.Framework.OAuth.Consent;
+using Larasharp.Framework.OAuth.Contracts;
+using Larasharp.Framework.OAuth.Drivers;
+using Larasharp.Framework.OAuth.Tokens;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+
+namespace Larasharp.Framework.OAuth;
+
+/// <summary>Registers the authorization server, the <c>oauth</c> guard, and the <c>oauth:*</c> commands.</summary>
+public sealed class OAuthServiceProvider(Action<OAuthOptions>? configure = null) : IServiceProviderModule, ICommandProvider
+{
+    /// <inheritdoc />
+    public IReadOnlyList<Type> Commands { get; } =
+    [
+        typeof(OAuthInstallCommand),
+        typeof(OAuthKeysCommand),
+        typeof(OAuthClientCommand),
+        typeof(OAuthClientsCommand),
+        typeof(OAuthRevokeCommand),
+        typeof(OAuthPurgeCommand),
+    ];
+
+    /// <inheritdoc />
+    public void Register(IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton(provider =>
+        {
+            var options = OAuthOptionsLoader.Load(provider.GetService<ApplicationOptions>());
+            configure?.Invoke(options);
+            return options.Validated();
+        });
+        services.AddSingleton(provider => SigningKeys.Load(provider.GetRequiredService<OAuthOptions>()));
+        services.AddSingleton<AccessTokenIssuer>();
+        services.AddSingleton(provider => ClientMetadataFetcher.Create(provider.GetRequiredService<TimeProvider>()));
+        services.AddSingleton<IPreflightCheck, OAuthPreflightCheck>();
+        services.AddOptions<HttpOptions>().Configure<OAuthOptions>((http, options) =>
+            http.RateLimits[OAuthOptions.Limiter] = options.RequestsPerMinute);
+
+        services.AddScoped<OAuthSql>();
+        services.AddScoped<GrantStore>();
+        services.AddScoped<TokenGrants>();
+        services.AddScoped<TokenInspector>();
+        services.AddScoped<ClientStore>();
+        services.AddScoped<IOAuthClients>(provider => provider.GetRequiredService<ClientStore>());
+        services.AddScoped<ClientResolver>();
+        services.AddScoped<ClientAuthenticator>();
+        services.AddScoped<ClientRegistration>();
+        services.AddScoped<ConsentStore>();
+        services.AddScoped<IOAuthConsents>(provider => provider.GetRequiredService<ConsentStore>());
+        services.AddScoped<PendingRequestStore>();
+        services.AddScoped<AuthorizationRequests>();
+        services.AddScoped<Approvals>();
+        services.AddScoped<ApprovingUser>();
+        services.AddScoped<BrowserBinding>();
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<IAuthGuard, OAuthGuard>());
+
+        services.AddScoped<OAuthInstallCommand>();
+        services.AddScoped<OAuthKeysCommand>();
+        services.AddScoped<OAuthClientCommand>();
+        services.AddScoped<OAuthClientsCommand>();
+        services.AddScoped<OAuthRevokeCommand>();
+        services.AddScoped<OAuthPurgeCommand>();
+    }
+}

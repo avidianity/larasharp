@@ -52,6 +52,7 @@ Every framework subsystem ships as an independent, open-source MIT NuGet package
 - Web modules: `Larasharp.Http`, `Larasharp.Validation`, `Larasharp.Pagination`, `Larasharp.OpenApi`, `Larasharp.Console`.
 - Data and infrastructure modules: `Larasharp.Database`, `Larasharp.Cache`, `Larasharp.Filesystem`, `Larasharp.Redis`, `Larasharp.Queue`, `Larasharp.Scheduling`, `Larasharp.Mail`, `Larasharp.Notifications`.
 - Optional storage driver modules: `Larasharp.Cache.Postgres`, `Larasharp.Cache.Redis`, `Larasharp.Filesystem.Azure`, `Larasharp.Queue.Postgres`, `Larasharp.Queue.Redis`.
+- Optional [OAuth 2.1 authorization server](docs/oauth.md): `Larasharp.OAuth`, which is not part of `Larasharp.Framework`.
 
 ## Project layout
 

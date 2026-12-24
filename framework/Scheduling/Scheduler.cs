@@ -105,9 +105,7 @@ public sealed class Scheduler(Schedule schedule, QueueManager queue, IApplicatio
                 await RunMinuteWithSubMinuteAsync(now, minute, baseline, cancellationToken).ConfigureAwait(false);
                 return true;
             }
-            var dueJobs = hasSubMinute
-                ? schedule.Jobs.Where(job => job.RepeatSeconds is null && job.IsDueAt(minute))
-                : schedule.Jobs.Where(job => job.IsDueAt(minute));
+            var dueJobs = schedule.Jobs.Where(job => (!hasSubMinute || job.RepeatSeconds is null) && job.IsDueAt(minute));
             await RunJobsAsync(dueJobs, minute, ignoreFilters: false, cancellationToken).ConfigureAwait(false);
             return true;
         }

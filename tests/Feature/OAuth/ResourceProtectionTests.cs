@@ -1,0 +1,122 @@
+using Larasharp.Framework.Authentication;
+using Larasharp.Framework.OAuth.Contracts;
+using Larasharp.Framework.OAuth.Tokens;
+using Larasharp.Tests.Support.Bootstrap;
+using Larasharp.Tests.Support.OAuth;
+using System.Text.Json;
+using Xunit;
+
+namespace Larasharp.Tests.Feature.OAuth;
+
+public sealed class ResourceProtectionTests
+{
+    private const string Metadata = "resource_metadata=\"https://auth.example.com/.well-known/oauth-protected-resource/api\"";
+
+    [Fact]
+    public async Task MissingInvalidAndNarrowTokensGetTheRightChallenge()
+    {
+        var app = await OAuthTestApp.StartAsync();
+        await using var appLifetime = app.ConfigureAwait(true);
+        var client = await app.CreatePublicClientAsync();
+        var token = (await new OAuthBrowser(app).SignInAsync(client)).JsonPath("access_token")!;
+
+        (await app.OrdersAsync(null)).AssertUnauthorized()
+            .AssertHeader("WWW-Authenticate", $"Bearer scope=\"orders:read\", {Metadata}");
+        (await app.OrdersAsync("garbage")).AssertUnauthorized()
+            .AssertHeader("WWW-Authenticate", $"Bearer error=\"invalid_token\", scope=\"orders:read\", {Metadata}");
+        var narrow = (await app.Http.WithBearerToken(token).PostJsonAsync("/api/orders", new object(), OAuthTestApp.Token)).AssertForbidden();
+        Assert.Equal(
+            $"Bearer error=\"insufficient_scope\", scope=\"orders:read orders:write\", {Metadata}, "
+            + "error_description=\"The access token does not have the required scope.\"",
+            narrow.Header("WWW-Authenticate"));
+
+        var wide = (await new OAuthBrowser(app).SignInAsync(client, "orders:read orders:write")).JsonPath("access_token")!;
+        (await app.Http.WithBearerToken(wide).PostJsonAsync("/api/orders", new object(), OAuthTestApp.Token)).AssertNoContent();
+        (await app.OrdersAsync(wide)).AssertOk().AssertJsonPath("can_write", true);
+    }
+
+    [Fact]
+    public async Task TokenWorksOnlyForTheResourceItWasIssuedFor()
+    {
+        var app = await OAuthTestApp.StartAsync(options => options.ExternalResource("https://mcp.example.com/mcp"));
+        await using var appLifetime = app.ConfigureAwait(true);
+        var client = await app.CreatePublicClientAsync();
+        var browser = new OAuthBrowser(app);
+
+        foreach (var (resource, orders, files) in new[]
+        {
+            (OAuthTestApp.Api, 200, 401),
+            (OAuthTestApp.Files, 401, 204),
+            ("https://mcp.example.com/mcp", 401, 401),
+        })
+        {
+            var request = browser.Request(client);
+            request["resource"] = resource;
+            var form = browser.CodeForm(client, await browser.GetCodeAsync(request));
+            form["resource"] = resource;
+            var token = (await app.TokenAsync(form)).AssertOk().JsonPath("access_token");
+            Assert.Equal(orders, (await app.OrdersAsync(token)).Status);
+            Assert.Equal(files, (await app.OrdersAsync(token, "/files/list")).Status);
+        }
+    }
+
+    [Fact]
+    public async Task OAuthAndSessionTokensNeverReplaceEachOther()
+    {
+        var app = await OAuthTestApp.StartAsync();
+        await using var appLifetime = app.ConfigureAwait(true);
+        var client = await app.CreatePublicClientAsync();
+        var oauth = (await new OAuthBrowser(app).SignInAsync(client)).JsonPath("access_token")!;
+        var jwt = await JourneyState.IssueJwtAsync(app.Web, "alice", OAuthTestApp.Token);
+
+        (await app.OrdersAsync(jwt.AccessToken, "/internal/account")).AssertNoContent();
+        (await app.OrdersAsync(oauth, "/internal/account")).AssertUnauthorized();
+        (await app.OrdersAsync(jwt.AccessToken)).AssertUnauthorized();
+        var signedIn = await app.Http.ActingAs("alice").GetAsync("/api/orders", OAuthTestApp.Token);
+        signedIn.AssertUnauthorized();
+        (await app.Http.WithBearerToken(oauth).GetAsync("/oauth/requests/any", OAuthTestApp.Token)).AssertUnauthorized();
+    }
+
+    [Theory]
+    [InlineData("JWT", OAuthTestApp.Issuer)]
+    [InlineData("at+jwt", "https://other.example.com")]
+    public async Task ForgedHeaderTypeOrIssuerIsRefusedEvenWithTheRightKey(string type, string issuer)
+    {
+        var app = await OAuthTestApp.StartAsync();
+        await using var appLifetime = app.ConfigureAwait(true);
+        var client = await app.CreatePublicClientAsync();
+        var real = (await new OAuthBrowser(app).SignInAsync(client)).JsonPath("access_token")!;
+        var keys = app.Web.Services.GetRequiredService<SigningKeys>();
+        var tokens = new JwtTokenService(
+            new JwtOptions { Algorithm = keys.Algorithm, SigningKey = keys.Active, Issuer = issuer, HeaderType = type }, app.Time);
+        using var payload = JsonDocument.Parse(System.Buffers.Text.Base64Url.DecodeFromChars(real.Split('.')[1]));
+        var claims = new Dictionary<string, object?>(StringComparer.Ordinal);
+        foreach (var name in new[] { "sub", "aud", "client_id", "scope", "grant_id" })
+            claims[name] = payload.RootElement.GetProperty(name).GetString();
+
+        (await app.OrdersAsync(tokens.CreateToken(claims, tokenType: null))).AssertUnauthorized();
+        (await app.OrdersAsync(real)).AssertOk();
+    }
+
+    [Fact]
+    public async Task RevokedClientLosesAccessAtOnce()
+    {
+        var app = await OAuthTestApp.StartAsync();
+        await using var appLifetime = app.ConfigureAwait(true);
+        var client = await app.CreatePublicClientAsync();
+        var tokens = await new OAuthBrowser(app).SignInAsync(client);
+        await app.UseAsync<IOAuthClients, bool>(clients => clients.RevokeAsync(client, OAuthTestApp.Token));
+        (await app.OrdersAsync(tokens.JsonPath("access_token"))).AssertUnauthorized();
+        (await app.RefreshAsync(client, tokens.JsonPath("refresh_token")!)).AssertUnauthorized().AssertJsonPath("error", "invalid_client");
+    }
+
+    [Fact]
+    public async Task PublicEndpointsAreRateLimited()
+    {
+        var app = await OAuthTestApp.StartAsync(options => options.RequestsPerMinute = 3);
+        await using var appLifetime = app.ConfigureAwait(true);
+        for (var attempt = 0; attempt < 3; attempt++)
+            (await app.TokenAsync([new("client_id", "guess")])).AssertUnauthorized();
+        (await app.TokenAsync([new("client_id", "guess")])).AssertStatus(429);
+    }
+}

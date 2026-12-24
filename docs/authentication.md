@@ -35,6 +35,7 @@ Built-in driver-agnostic guards in `Larasharp.Authentication`:
 - `RequestAuthGuard`: wraps any `ViaRequest` resolver delegate.
 
 For RFC 7515 and RFC 7519 JWT support, install `Larasharp.Authentication.Jwt` (documented in [jwt.md](jwt.md)).
+To let other applications and MCP clients act for your users, install `Larasharp.OAuth` (documented in [oauth.md](oauth.md)).
 
 ## HTTP middleware and attributes
 

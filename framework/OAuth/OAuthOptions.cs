@@ -1,0 +1,137 @@
+using Larasharp.Framework.Support;
+
+namespace Larasharp.Framework.OAuth;
+
+/// <summary>Configures the authorization server: its scopes, resources, lifetimes, and client registration rules.</summary>
+public sealed class OAuthOptions
+{
+    /// <summary>The name of the rate limiter that covers the public endpoints.</summary>
+    public const string Limiter = "oauth";
+
+    private readonly Dictionary<string, OAuthScope> scopes = new(StringComparer.Ordinal);
+    private readonly List<OAuthResource> resources = [];
+
+    /// <summary>Gets or sets the issuer URL. Defaults to <c>OAUTH_ISSUER</c>, then <c>APP_URL</c>.</summary>
+    public string Issuer { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the frontend page that signs the user in and asks for consent.</summary>
+    public Uri? ConsentUrl { get; set; }
+
+    /// <summary>Gets or sets the guard that identifies the user who approves a request. Defaults to the default guard.</summary>
+    public string? UserGuard { get; set; }
+
+    /// <summary>Gets or sets the path prefix of the endpoints below the issuer.</summary>
+    public string Path { get; set; } = "/oauth";
+
+    public TimeSpan AccessTokenLifetime { get; set; } = TimeSpan.FromMinutes(15);
+
+    public TimeSpan RefreshTokenLifetime { get; set; } = TimeSpan.FromDays(30);
+
+    public TimeSpan CodeLifetime { get; set; } = TimeSpan.FromMinutes(1);
+
+    /// <summary>Gets or sets how long a user has to sign in and decide.</summary>
+    public TimeSpan RequestLifetime { get; set; } = TimeSpan.FromMinutes(10);
+
+    /// <summary>Gets or sets how many requests a caller can send to the public endpoints each minute.</summary>
+    public int RequestsPerMinute { get; set; } = 60;
+
+    /// <summary>Gets or sets whether a client can identify itself with an HTTPS URL to its metadata document.</summary>
+    public bool ClientIdMetadataDocuments { get; set; } = true;
+
+    /// <summary>Gets or sets a rule that decides which hosts can serve client metadata documents. Allows every public host by default.</summary>
+    public Func<string, bool>? AllowClientHost { get; set; }
+
+    /// <summary>Gets or sets whether anyone can register a client through the registration endpoint.</summary>
+    public bool DynamicClientRegistration { get; set; }
+
+    /// <summary>Gets or sets the scopes that clients which registered themselves can request. Allows every scope when null.</summary>
+    public IReadOnlyList<string>? SelfRegisteredScopes { get; set; }
+
+    /// <summary>Gets or sets the scopes granted when a client requests none.</summary>
+    public IReadOnlyList<string> DefaultScopes { get; set; } = [];
+
+    public IReadOnlyCollection<OAuthScope> Scopes => scopes.Values;
+
+    public IReadOnlyList<OAuthResource> Resources => resources;
+
+    internal Secret? PrivateKey { get; set; }
+
+    internal IReadOnlyList<string> PreviousKeys { get; set; } = [];
+
+    /// <summary>Registers a scope that clients can request.</summary>
+    public OAuthOptions Scope(string name, string description)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(description);
+        if (!ScopeList.IsValidName(name))
+            throw new ArgumentException($"'{name}' is not a valid OAuth scope name.", nameof(name));
+        scopes[name] = new OAuthScope(name, description);
+        return this;
+    }
+
+    /// <summary>Registers an API that this application serves. The first registered resource is the default audience.</summary>
+    /// <remarks>The <c>oauth</c> guard picks the resource with the longest path that covers the request path.</remarks>
+    public OAuthOptions Resource(string identifier, Uri? metadataUrl = null) => Add(identifier, isLocal: true, metadataUrl);
+
+    /// <summary>Registers an API that another application serves. The <c>oauth</c> guard here never accepts its tokens.</summary>
+    public OAuthOptions ExternalResource(string identifier) => Add(identifier, isLocal: false, metadataUrl: null);
+
+    internal bool HasScope(string name) => scopes.ContainsKey(name);
+
+    internal OAuthScope? FindScope(string name) => scopes.GetValueOrDefault(name);
+
+    internal OAuthResource? FindResource(string? uri) =>
+        OAuthResource.Canonicalize(uri) is { } identifier
+            ? resources.FirstOrDefault(resource => string.Equals(resource.Identifier, identifier, StringComparison.Ordinal))
+            : null;
+
+    internal OAuthResource? ResourceFor(string path) =>
+        resources.Where(resource => resource.IsLocal && resource.Covers(path)).MaxBy(resource => resource.Path.Length);
+
+    internal string Url(string endpoint) => $"{Issuer}{Path}/{endpoint}";
+
+    internal OAuthOptions Validated()
+    {
+        if (!IsIssuer(Issuer))
+        {
+            throw new InvalidOperationException(
+                "The OAuth issuer must be an HTTPS URL without a trailing slash, query, or fragment. Set OAUTH_ISSUER or APP_URL.");
+        }
+
+        if (ConsentUrl is not { IsAbsoluteUri: true, Fragment.Length: 0 } || !WebAddress.IsSecure(ConsentUrl))
+            throw new InvalidOperationException("The OAuth consent URL must be an HTTPS URL without a fragment. Set OAUTH_CONSENT_URL.");
+        if (!Path.StartsWith('/', StringComparison.Ordinal) || Path.EndsWith('/', StringComparison.Ordinal))
+            throw new InvalidOperationException("The OAuth path must start with a slash and must not end with one.");
+        RequirePositiveLimits();
+        if (DefaultScopes.Concat(SelfRegisteredScopes ?? []).FirstOrDefault(name => !HasScope(name)) is { } unknown)
+            throw new InvalidOperationException($"OAuth scope '{unknown}' is not registered.");
+        if (resources.Count == 0)
+            Resource(Issuer);
+        return this;
+    }
+
+    private static bool IsIssuer(string value) =>
+        Uri.TryCreate(value, UriKind.Absolute, out var url) && WebAddress.IsSecure(url)
+        && url is { Query.Length: 0, Fragment.Length: 0 } && !value.EndsWith('/', StringComparison.Ordinal);
+
+    private void RequirePositiveLimits()
+    {
+        TimeSpan[] lifetimes = [AccessTokenLifetime, RefreshTokenLifetime, CodeLifetime, RequestLifetime];
+        if (lifetimes.Any(lifetime => lifetime <= TimeSpan.Zero) || RequestsPerMinute < 1)
+            throw new InvalidOperationException("OAuth lifetimes and the request limit must be positive.");
+    }
+
+    private OAuthOptions Add(string uri, bool isLocal, Uri? metadataUrl)
+    {
+        var identifier = OAuthResource.Canonicalize(uri)
+            ?? throw new ArgumentException($"'{uri}' is not an HTTPS resource URI without a fragment.", nameof(uri));
+        var resource = new OAuthResource(identifier, isLocal, metadataUrl);
+        if (resources.Any(other => other.Identifier == identifier
+            || (isLocal && other.IsLocal && string.Equals(other.Path, resource.Path, StringComparison.OrdinalIgnoreCase))))
+        {
+            throw new ArgumentException($"A resource with the path of '{uri}' is already registered.", nameof(uri));
+        }
+
+        resources.Add(resource);
+        return this;
+    }
+}

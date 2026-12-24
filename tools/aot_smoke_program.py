@@ -1,0 +1,128 @@
+"""The C# program that verify_aot.py publishes and runs."""
+
+
+def render_program():
+    return """using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Larasharp.Framework.Authentication;
+using Larasharp.Framework.Cache;
+using Larasharp.Framework.Cache.Drivers;
+using Larasharp.Framework.Context;
+using Larasharp.Framework.Database;
+using Larasharp.Framework.Database.Contracts;
+using Larasharp.Framework.Database.Drivers;
+using Larasharp.Framework.Encryption;
+using Larasharp.Framework.Filesystem;
+using Larasharp.Framework.Filesystem.Contracts;
+using Larasharp.Framework.Filesystem.Drivers;
+using Larasharp.Framework.Hashing;
+using Larasharp.Framework.Http;
+using Larasharp.Framework.OAuth;
+using Larasharp.Framework.OAuth.Contracts;
+using Larasharp.Framework.Pagination;
+using Larasharp.Framework.Process;
+using Larasharp.Framework.Support;
+using Microsoft.Extensions.DependencyInjection;
+
+static void Assert(bool ok, string msg) { if (!ok) throw new InvalidOperationException(msg); }
+
+var clock = new Clock(); clock.Freeze(new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero));
+var tU = clock.NewUlidId<AotTag>(); var tE = clock.NewId<AotTag>(); var tL = new LegacyId<AotTag>(7);
+Assert(JsonSerializer.Deserialize(JsonSerializer.Serialize(tU, AotJson.Default.UlidIdAotTag), AotJson.Default.UlidIdAotTag) == tU && JsonSerializer.Serialize(new UlidId<AotTag>(Ulid.MaxValue), AotJson.Default.UlidIdAotTag) == '"' + Ulid.MaxValue.ToString() + '"', "AOT UlidId failed");
+Assert(JsonSerializer.Deserialize(JsonSerializer.Serialize(tE, AotJson.Default.EntityIdAotTag), AotJson.Default.EntityIdAotTag) == tE && JsonSerializer.Deserialize(JsonSerializer.Serialize(tL, AotJson.Default.LegacyIdAotTag), AotJson.Default.LegacyIdAotTag) == tL, "AOT TypedId failed");
+var d = JsonSerializer.Deserialize("{\\\"U1\\\":\\\"01aryz6s41tsv4rrffq69g5fav\\\",\\\"U2\\\":\\\"7zzzzzzzzzzzzzzzzzzzzzzzzz\\\",\\\"E1\\\":\\\"0195c8e0-5c4a-7f2a-8b1d-4f6a9c3e2b10\\\",\\\"E2\\\":\\\"0195c8e0-5c4a-7f2a-8b1d-4f6a9c3e2b11\\\",\\\"L1\\\":11,\\\"L2\\\":22,\\\"UMap\\\":{\\\"01aryz6s41tsv4rrffq69g5fav\\\":\\\"a\\\"},\\\"EMap\\\":{\\\"0195c8e0-5c4a-7f2a-8b1d-4f6a9c3e2b10\\\":\\\"b\\\"},\\\"LMap\\\":{\\\"33\\\":\\\"c\\\"}}", AotJson.Default.DeserDto)!;
+Assert(d.U1.ToString() == "01aryz6s41tsv4rrffq69g5fav" && d.U2.ToString() == "7zzzzzzzzzzzzzzzzzzzzzzzzz" && d.E1.Value.Version == 7 && d.E2.Value.Version == 7 && d.L1.Value == 11 && d.L2.Value == 22 && d.UMap.Count == 1 && d.EMap.Count == 1 && d.LMap.Count == 1, "AOT deserialize-only TypedId failed");
+Assert(Str.Limit("hello world", 5) == "hello..." && Str.Mask("secret@example.com", '*', 2, 4) == "se****@example.com", "Str failed");
+Assert(await new Timebox(clock).CallAsync((_, _) => Task.FromResult(42), TimeSpan.Zero) == 42, "Timebox failed");
+
+var encKey = Encrypter.GenerateKey();
+var encrypter = new Encrypter(encKey);
+Assert(encrypter.DecryptString(encrypter.EncryptString("hello-aot")) == "hello-aot", "Encrypter failed");
+
+var hasher = new HashManager();
+var bcryptHash = hasher.Driver("bcrypt").Make("secret-pw");
+Assert(hasher.Driver("bcrypt").Check("secret-pw", bcryptHash), "Bcrypt failed");
+var argonHash = hasher.Driver("argon2id").Make("secret-pw");
+Assert(hasher.Driver("argon2id").Check("secret-pw", argonHash), "Argon2id failed");
+
+var jwtKey = JwtSigningKey.FromSymmetric(new Secret("0123456789abcdef0123456789abcdef"), "k1");
+var jwt = new JwtTokenService(new JwtOptions { Algorithm = JwtAlgorithm.HS256, SigningKey = jwtKey, Issuer = "smoke", Audience = "smoke" }, clock);
+var token = jwt.CreateToken(new Dictionary<string, object?> { ["sub"] = "u-1" });
+Assert(jwt.Validate(token).Subject == "u-1", "JWT validate failed");
+
+var ctx = new ContextRepository();
+ctx.Add("trace", "t-1").AddHidden("secret", "h-1");
+var restored = new ContextRepository();
+restored.Hydrate(ctx.Dehydrate());
+Assert(restored.Get<string>("trace") == "t-1" && restored.GetHidden<string>("secret") == "h-1", "Context failed");
+
+var messages = MessageCatalog.Load(AppContext.BaseDirectory);
+static void CheckCursor<T>(T value, MessageCatalog messages)
+{
+    var decoded = PageQuery.Create(10, PageQuery.Encode(value, backward: false)).GetKey<T>(messages);
+    Assert(EqualityComparer<T>.Default.Equals(decoded, value), $"Cursor mismatch for {typeof(T).Name}");
+}
+CheckCursor("alpha", messages);
+CheckCursor(42, messages);
+CheckCursor<int?>(99, messages);
+CheckCursor(9876543210L, messages);
+CheckCursor(Guid.Parse("11111111-2222-3333-4444-555555555555"), messages);
+CheckCursor(Ulid.Parse("01arz3ndektsv4rrffq69g5fav"), messages);
+CheckCursor(new DateTimeOffset(2026, 6, 15, 12, 30, 0, TimeSpan.Zero), messages);
+
+using var arrayCache = new ArrayCache(clock);
+var cacheStore = new CacheStore(arrayCache, "smoke", () => clock.Now());
+await cacheStore.PutAsync("k", "v", TimeSpan.FromMinutes(5));
+Assert(await cacheStore.GetAsync("k") == "v", "Cache failed");
+
+var disk = new StorageDisk(new MemoryStorage(), new Uri("https://files.example.test/"), encKey, () => clock.Now());
+using (var stream = new MemoryStream(Encoding.UTF8.GetBytes("payload")))
+    await disk.PutAsync("a/b.txt", stream, Visibility.Public);
+Assert(await disk.ExistsAsync("a/b.txt"), "Storage failed");
+
+var (exe, argv) = OperatingSystem.IsWindows() ? ("cmd", new[] { "/c", "echo", "ok" }) : ("/bin/echo", new[] { "ok" });
+Assert((await new ProcessFactory(new SystemProcessRunner()).RunAsync(exe, argv)) is { Successful: true, Output: var o } && o.Contains("ok", StringComparison.Ordinal), "Process failed");
+
+var sqliteDriver = new SqliteDatabaseDriver();
+var sqliteOptions = new DatabaseConnectionOptions("aot", "sqlite", "", 0, ":memory:", "", new Secret(""));
+await using (var sqliteDb = new DatabaseConnection("aot", sqliteDriver, sqliteDriver.CreateDataSource(sqliteOptions)))
+{
+    await sqliteDb.ExecuteAsync(SqlQuery.Raw("CREATE TABLE aot_items (id TEXT PRIMARY KEY, ulid_id TEXT NOT NULL, created_at TEXT NOT NULL, kind INTEGER NOT NULL);"));
+    var id = Guid.Parse("11111111-2222-3333-4444-555555555555");
+    var ulid = Ulid.New();
+    var stamp = new DateTimeOffset(2026, 6, 15, 12, 30, 0, TimeSpan.FromHours(8));
+    await sqliteDb.ExecuteAsync($"INSERT INTO aot_items (id, ulid_id, created_at, kind) VALUES ({id}, {ulid}, {stamp}, {DayOfWeek.Monday})");
+    Assert(await sqliteDb.ScalarAsync<Guid>($"SELECT id FROM aot_items WHERE id = {id}") == id, "SQLite Guid failed");
+    Assert(await sqliteDb.ScalarAsync<Ulid>($"SELECT ulid_id FROM aot_items WHERE ulid_id = {ulid}") == ulid, "SQLite Ulid failed");
+    Assert(await sqliteDb.ScalarAsync<DateTimeOffset>($"SELECT created_at FROM aot_items WHERE id = {id}") == stamp, "SQLite DateTimeOffset failed");
+    Assert(await sqliteDb.ScalarAsync<DayOfWeek>($"SELECT kind FROM aot_items WHERE id = {id}") == DayOfWeek.Monday, "SQLite Enum failed");
+
+    var oauthProvider = new OAuthServiceProvider(oauth =>
+    {
+        oauth.Issuer = "https://auth.example.test";
+        oauth.ConsentUrl = new Uri("https://auth.example.test/consent");
+        oauth.Scope("orders:read", "Read your orders");
+    });
+    using var schema = new StreamReader(typeof(OAuthServiceProvider).Assembly
+        .GetManifestResourceStream("Larasharp.Framework.OAuth.Sql.sqlite.create_oauth_tables.sql")!);
+    await sqliteDb.ExecuteAsync(SqlQuery.Raw((await schema.ReadToEndAsync()).Split("-- +migrate Down")[0]));
+    var oauthServices = new ServiceCollection();
+    oauthServices.AddSingleton<TimeProvider>(clock).AddSingleton<IDatabaseConnection>(sqliteDb);
+    oauthProvider.Register(oauthServices);
+    await using var oauthRoot = oauthServices.BuildServiceProvider();
+    await using var oauthScope = oauthRoot.CreateAsyncScope();
+    var oauthClients = oauthScope.ServiceProvider.GetRequiredService<IOAuthClients>();
+    var created = await oauthClients.CreateAsync(new NewOAuthClient("Smoke")
+    {
+        GrantTypes = [OAuthGrantTypes.ClientCredentials],
+        Scopes = ["orders:read"],
+    });
+    Assert(created.Secret is not null && await oauthClients.FindAsync(created.Client.Id) is { IsConfidential: true }, "OAuth client failed");
+}
+Console.WriteLine("AOT_SMOKE_OK");
+readonly struct AotTag; sealed class DeserClassTag; readonly struct DeserStructTag;
+sealed record DeserDto(UlidId<DeserClassTag> U1, UlidId<DeserStructTag> U2, EntityId<DeserClassTag> E1, EntityId<DeserStructTag> E2, LegacyId<DeserClassTag> L1, LegacyId<DeserStructTag> L2, Dictionary<UlidId<DeserStructTag>, string> UMap, Dictionary<EntityId<DeserClassTag>, string> EMap, Dictionary<LegacyId<DeserStructTag>, string> LMap);
+[JsonSerializable(typeof(UlidId<AotTag>)), JsonSerializable(typeof(EntityId<AotTag>)), JsonSerializable(typeof(LegacyId<AotTag>)), JsonSerializable(typeof(DeserDto))]
+sealed partial class AotJson : JsonSerializerContext;
+"""

@@ -47,6 +47,7 @@ public sealed class ExtensionTests
         CheckDrivers("Database", typeof(IDatabaseDriver));
         CheckDrivers("Filesystem", typeof(IFilesystemDriver));
         CheckDrivers("Hashing", typeof(IHasher));
+        CheckDrivers("OAuth", typeof(IAuthGuard));
         CheckDrivers("Queue", typeof(IQueueDriver));
     }
 
@@ -113,7 +114,7 @@ public sealed class ExtensionTests
         var root = typeof(Larasharp.Framework.Bootstrap.ApplicationServices).Assembly;
         var visited = new HashSet<string>(StringComparer.Ordinal);
         var loaded = new List<Assembly>();
-        var queue = new Queue<Assembly>([root, typeof(Larasharp.Framework.Testing.CacheFake).Assembly]);
+        var queue = new Queue<Assembly>([root, typeof(Larasharp.Framework.Testing.CacheFake).Assembly, typeof(Larasharp.Framework.OAuth.OAuthServiceProvider).Assembly]);
         while (queue.Count > 0)
         {
             var current = queue.Dequeue();

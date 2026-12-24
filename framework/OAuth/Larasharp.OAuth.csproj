@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Larasharp.OAuth</PackageId>
+    <AssemblyName>Larasharp.OAuth</AssemblyName>
+    <RootNamespace>Larasharp.Framework.OAuth</RootNamespace>
+    <Description>OAuth 2.1 authorization server, oauth guard, and scope checks for Larasharp.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Authentication/Larasharp.Authentication.csproj" />
+    <ProjectReference Include="../Authentication.Jwt/Larasharp.Authentication.Jwt.csproj" />
+    <ProjectReference Include="../Configuration/Larasharp.Configuration.csproj" />
+    <ProjectReference Include="../Console/Larasharp.Console.csproj" />
+    <ProjectReference Include="../Database/Larasharp.Database.csproj" />
+    <ProjectReference Include="../Encryption/Larasharp.Encryption.csproj" />
+    <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
+    <ProjectReference Include="../Http/Larasharp.Http.csproj" />
+    <ProjectReference Include="../Support/Larasharp.Support.csproj" />
+    <EmbeddedResource Include="Sql/pgsql/*.sql" LogicalName="Larasharp.Framework.OAuth.Sql.pgsql.%(Filename).sql" />
+    <EmbeddedResource Include="Sql/sqlite/*.sql" LogicalName="Larasharp.Framework.OAuth.Sql.sqlite.%(Filename).sql" />
+  </ItemGroup>
+</Project>

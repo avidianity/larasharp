@@ -19,6 +19,7 @@
     <InternalsVisibleTo Include="Larasharp.Logging" />
     <InternalsVisibleTo Include="Larasharp.Mail" />
     <InternalsVisibleTo Include="Larasharp.Notifications" />
+    <InternalsVisibleTo Include="Larasharp.OAuth" />
     <InternalsVisibleTo Include="Larasharp.Queue" />
     <InternalsVisibleTo Include="Larasharp.Redis" />
     <InternalsVisibleTo Include="Larasharp.Telemetry" />

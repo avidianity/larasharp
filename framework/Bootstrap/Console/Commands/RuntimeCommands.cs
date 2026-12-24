@@ -39,7 +39,7 @@ public static class RuntimeCommands
             }));
         }
 
-        foreach (var type in new ConsoleServiceProvider(definition.ApplicationAssembly).CommandTypes)
+        foreach (var type in new ConsoleServiceProvider(definition.ApplicationAssembly, definition.PackageCommands()).CommandTypes)
         {
             var attribute = type.GetCustomAttribute<CommandSignatureAttribute>()!;
             var options = new CommandOptions(attribute.Aliases, attribute.Hidden, typeof(IIsolatableCommand).IsAssignableFrom(type));

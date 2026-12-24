@@ -12,5 +12,6 @@
     <ProjectReference Include="../Hashing/Larasharp.Hashing.csproj" />
     <ProjectReference Include="../Support/Larasharp.Support.csproj" />
     <InternalsVisibleTo Include="Larasharp.Framework" />
+    <InternalsVisibleTo Include="Larasharp.OAuth" />
   </ItemGroup>
 </Project>

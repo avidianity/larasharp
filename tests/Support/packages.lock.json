@@ -541,6 +541,20 @@
           "Larasharp.Support": "[0.4.0, )"
         }
       },
+      "larasharp.oauth": {
+        "type": "Project",
+        "dependencies": {
+          "Larasharp.Authentication": "[0.4.0, )",
+          "Larasharp.Authentication.Jwt": "[0.4.0, )",
+          "Larasharp.Configuration": "[0.4.0, )",
+          "Larasharp.Console": "[0.4.0, )",
+          "Larasharp.Database": "[0.4.0, )",
+          "Larasharp.Encryption": "[0.4.0, )",
+          "Larasharp.Foundation": "[0.4.0, )",
+          "Larasharp.Http": "[0.4.0, )",
+          "Larasharp.Support": "[0.4.0, )"
+        }
+      },
       "larasharp.openapi": {
         "type": "Project",
         "dependencies": {
@@ -622,6 +636,26 @@
           "Larasharp.Support": "[0.4.0, )",
           "OpenTelemetry": "[1.22.0, )",
           "OpenTelemetry.Exporter.OpenTelemetryProtocol": "[1.22.0, )"
+        }
+      },
+      "larasharp.testing": {
+        "type": "Project",
+        "dependencies": {
+          "Larasharp.Authentication": "[0.4.0, )",
+          "Larasharp.Authentication.Jwt": "[0.4.0, )",
+          "Larasharp.Broadcasting": "[0.4.0, )",
+          "Larasharp.Cache": "[0.4.0, )",
+          "Larasharp.Database": "[0.4.0, )",
+          "Larasharp.Encryption": "[0.4.0, )",
+          "Larasharp.Events": "[0.4.0, )",
+          "Larasharp.Filesystem": "[0.4.0, )",
+          "Larasharp.Hashing": "[0.4.0, )",
+          "Larasharp.Http": "[0.4.0, )",
+          "Larasharp.Mail": "[0.4.0, )",
+          "Larasharp.Notifications": "[0.4.0, )",
+          "Larasharp.Process": "[0.4.0, )",
+          "Larasharp.Queue": "[0.4.0, )",
+          "Larasharp.Support": "[0.4.0, )"
         }
       },
       "larasharp.validation": {
