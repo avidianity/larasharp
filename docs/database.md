@@ -69,6 +69,7 @@ Keep reads inside the active transaction on `:memory:`, or use a file database i
   Selecting `CACHE_STORE=database` or `QUEUE_CONNECTION=database` with `DB_CONNECTION=sqlite` fails at startup with the supported alternatives.
   Using `QUEUE_CONNECTION=redis` with `DB_CONNECTION=sqlite` logs a startup warning because no failed-job store is configured, and `queue:failed` reports that no failed-job store is configured.
 - Schema verification: `SqlSchemaVerifier` validates column names, SQLite storage affinities (`INTEGER`, `REAL`, `TEXT`, `BLOB`), and `NOT NULL` constraints on table columns, and throws `NotSupportedException` for computed expressions where SQLite `SchemaOnly` metadata reports no type or nullability.
+- SQL translation: to translate PostgreSQL migrations and query files into SQLite files automatically for tests, install the optional `Larasharp.Database.Translation` package as described in [SQL translation](sql-translation.md).
 
 ### Rebuilding SQLite tables safely
 

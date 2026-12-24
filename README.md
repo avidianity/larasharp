@@ -53,6 +53,7 @@ Every framework subsystem ships as an independent, open-source MIT NuGet package
 - Data and infrastructure modules: `Larasharp.Database`, `Larasharp.Cache`, `Larasharp.Filesystem`, `Larasharp.Redis`, `Larasharp.Queue`, `Larasharp.Scheduling`, `Larasharp.Mail`, `Larasharp.Notifications`.
 - Optional storage driver modules: `Larasharp.Cache.Postgres`, `Larasharp.Cache.Redis`, `Larasharp.Filesystem.Azure`, `Larasharp.Queue.Postgres`, `Larasharp.Queue.Redis`.
 - Optional [OAuth 2.1 authorization server](docs/oauth.md): `Larasharp.OAuth`, which is not part of `Larasharp.Framework`.
+- Optional [SQL dialect translator](docs/sql-translation.md): `Larasharp.Database.Translation`, which translates PostgreSQL migrations and query files into other dialects such as SQLite and is not part of `Larasharp.Framework`.
 
 ## Project layout
 
@@ -74,7 +75,7 @@ Start with `app/Program.cs` for commands and `bootstrap/Application.cs` for HTTP
 
 ## Guides
 
-See the [HTTP pipeline and OpenAPI guide](docs/http.md), [cookies guide](docs/cookies.md), [commands and generators](docs/cli.md), [configuration and logging](docs/core.md), [database access](docs/database.md), [queues and scheduling](docs/jobs.md), [MCP servers](docs/mcp.md) and [drivers](docs/drivers.md).
+See the [HTTP pipeline and OpenAPI guide](docs/http.md), [cookies guide](docs/cookies.md), [commands and generators](docs/cli.md), [configuration and logging](docs/core.md), [database access](docs/database.md), [SQL translation](docs/sql-translation.md), [queues and scheduling](docs/jobs.md), [MCP servers](docs/mcp.md) and [drivers](docs/drivers.md).
 For maintainers, see [delivery checks](docs/delivery.md), [test services](docs/services.md) and [releases](docs/release.md).
 
 ## Verify packages and installer locally
