@@ -16,9 +16,10 @@ public sealed class RedisBroadcastingServiceProvider : IServiceProviderModule
 
         services.TryAddKeyedSingleton<IBroadcastDriver>("redis", static (provider, _) =>
         {
-            var redisOptions = provider.GetService<ApplicationOptions>()?.Broadcast.Redis;
+            var options = provider.GetService<ApplicationOptions>();
+            var redisOptions = options?.Broadcast.Redis;
             var connection = ResolveConnection(provider, redisOptions?.Connection);
-            return new RedisBroadcastDriver(connection, redisOptions?.Prefix ?? "", provider.GetService<IIsolationScope>());
+            return new RedisBroadcastDriver(connection, Prefix(options), provider.GetService<IIsolationScope>());
         });
 
         var hasRedis = services.Any(descriptor =>
@@ -27,12 +28,19 @@ public sealed class RedisBroadcastingServiceProvider : IServiceProviderModule
         {
             services.TryAddSingleton<IBroadcastBackplane>(static provider =>
             {
-                var redisOptions = provider.GetService<ApplicationOptions>()?.Broadcast.Redis;
+                var options = provider.GetService<ApplicationOptions>();
+                var redisOptions = options?.Broadcast.Redis;
                 return new RedisBroadcastBackplane(
                     () => ResolveConnection(provider, redisOptions?.Connection),
-                    redisOptions?.Prefix ?? "");
+                    Prefix(options));
             });
         }
+    }
+
+    private static string Prefix(ApplicationOptions? options)
+    {
+        var prefix = options?.Broadcast.Redis?.Prefix ?? "";
+        return options?.App.Instance is { Length: > 0 } instance ? $"{prefix}{instance}:" : prefix;
     }
 
     private static IRedisConnection ResolveConnection(IServiceProvider provider, string? connectionName)

@@ -29,6 +29,12 @@ internal sealed class JobRuntime(QueueSetup setup)
     /// <summary>Separates a key that comes from application code by the current isolation scope.</summary>
     public string Isolate(string key) => IsolationKey.Scope(key, Isolation);
 
+    /// <summary>Gets a value indicating whether several installations share the stores.</summary>
+    public bool HasInstance => setup.Instance.Length > 0;
+
+    /// <summary>Separates a key that must not reach the other installations on the same stores.</summary>
+    public string ForInstance(string key) => HasInstance ? $"{key}:{setup.Instance}" : key;
+
     /// <summary>Gets the current isolation scope, or null.</summary>
     public string? Isolation => IsolationScope?.Current;
 

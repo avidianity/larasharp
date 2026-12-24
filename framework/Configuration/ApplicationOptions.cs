@@ -52,7 +52,7 @@ public sealed class ApplicationOptions
     private ApplicationOptions(ApplicationOptions source, ApplicationOptionsBuilder builder)
     {
         FileName = source.FileName;
-        App = builder.App;
+        App = builder.App with { Instance = source.App.Instance };
         Cookies = builder.Cookies;
         Encryption = builder.Encryption;
         Database = builder.Database;

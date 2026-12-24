@@ -24,7 +24,18 @@ internal sealed class EnvironmentValues(IDictionary<string, string> data)
             Timezone = timezone,
             Locale = OptionalString("APP_LOCALE") ?? "en",
             FallbackLocale = OptionalString("APP_FALLBACK_LOCALE") ?? "en",
+            Instance = ReadInstance(),
         };
+    }
+
+    private string ReadInstance()
+    {
+        const string key = "APP_INSTANCE";
+        var value = OptionalString(key) ?? "";
+        var valid = value.Length == 0
+            || (value.Length is >= 2 and <= 31 && char.IsAsciiLetterLower(value[0])
+                && value.All(static character => char.IsAsciiLetterLower(character) || char.IsAsciiDigit(character) || character == '-'));
+        return valid ? value : throw new InvalidDataException(key);
     }
 
     internal DatabaseOptions ReadDatabase(string? basePath = null) => DatabaseEnvironmentReader.Read(this, basePath);

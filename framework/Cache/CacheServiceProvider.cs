@@ -31,7 +31,7 @@ public sealed class CacheServiceProvider : IServiceProviderModule
             var clock = provider.GetRequiredService<Clock>();
             return new CacheMaintenanceMode(
                 DefaultDriver(provider),
-                options.App.Name + ":" + options.App.Environment,
+                options.App.KeyScope,
                 clock.Now,
                 provider.GetService<TimeProvider>() ?? clock,
                 logger: provider.GetService<ILogger<CacheMaintenanceMode>>());

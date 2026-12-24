@@ -47,6 +47,7 @@ internal sealed class AboutCommand(string root) : RuntimeCommand("about {--only=
     [
         new("name", options.App.Name),
         new("environment", options.App.Environment),
+        .. options.App.Instance.Length == 0 ? Array.Empty<KeyValuePair<string, string>>() : [new("instance", options.App.Instance)],
         new("file", options.FileName),
         new("debug", options.App.Debug ? "enabled" : "disabled"),
         new("timezone", options.App.Timezone),

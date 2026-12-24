@@ -12,7 +12,7 @@ internal static class ScheduleObservability
     {
         try
         {
-            return await queue.Runtime.Atomics.GetAsync(InterruptKey, cancellationToken).ConfigureAwait(false);
+            return await queue.Runtime.Atomics.GetAsync(queue.Runtime.ForInstance(InterruptKey), cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

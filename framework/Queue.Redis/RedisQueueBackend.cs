@@ -15,7 +15,7 @@ internal sealed class RedisQueueBackend : IQueueBackend
         if (!HasRedis(services))
             return null;
         var options = services.GetRequiredService<ApplicationOptions>();
-        var prefix = Prefix(options) + "queues:";
+        var prefix = options.App.KeyScope + ":queues:";
         var time = services.GetRequiredService<TimeProvider>();
         var driver = string.Equals(options.Queue.Connection, "redis", StringComparison.Ordinal)
             ? new RedisQueueDriver(services.GetRequiredService<ConnectionMultiplexer>().GetDatabase(), time, prefix)
@@ -28,12 +28,12 @@ internal sealed class RedisQueueBackend : IQueueBackend
             ? new RedisAtomicStore(
                 () => services.GetRequiredService<ConnectionMultiplexer>().GetDatabase(),
                 services.GetRequiredService<TimeProvider>(),
-                Prefix(services.GetRequiredService<ApplicationOptions>()) + "atomics:")
+                AtomicsPrefix(services.GetRequiredService<ApplicationOptions>().App))
             : null;
 
     private static bool HasRedis(IServiceProvider services) =>
         services.GetRequiredService<IServiceProviderIsService>().IsService(typeof(ConnectionMultiplexer));
 
-    private static string Prefix(ApplicationOptions options) =>
-        options.App.Name + ":" + options.App.Environment + ":";
+    /// <summary>All instances share the locks and counters, so a unique job or a rate limit means the same in each of them.</summary>
+    private static string AtomicsPrefix(AppOptions app) => $"{app.Name}:{app.Environment}:atomics:";
 }

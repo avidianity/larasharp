@@ -75,6 +75,7 @@ public sealed partial class QueueServiceProvider : IServiceProviderModule
             JobIsolation = provider.GetService<IJobIsolation>() ?? new UnscopedJobs(),
             RunInScope = action => RunJobAsync(provider, action),
             Router = provider.GetRequiredService<QueueRouter>(),
+            Instance = options.App.Instance,
         };
     }
 

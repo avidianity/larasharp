@@ -400,6 +400,11 @@ public sealed class ConfigFeaturesTests
             var envAboutJson = JsonNode.Parse(envAboutText)!.AsObject();
             Assert.True(envAboutJson.ContainsKey("environment"));
             Assert.False(envAboutJson.ContainsKey("drivers"));
+            Assert.DoesNotContain("instance", envAboutText, StringComparison.Ordinal);
+
+            await File.AppendAllTextAsync(envPath, "APP_INSTANCE=cell-a\n", TestContext.Current.CancellationToken);
+            var (_, instanceText) = await RunCliAsync(registry, ["about", "--only=environment", "--json"]);
+            Assert.Equal("cell-a", JsonNode.Parse(instanceText)!["environment"]!["instance"]!.GetValue<string>());
 
             Assert.Equal(0, (await RunCliAsync(registry, ["about", "--only=environment"])).Exit);
             Assert.Equal(0, (await RunCliAsync(registry, ["about", "--only=Environment"])).Exit);

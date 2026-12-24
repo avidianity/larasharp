@@ -56,4 +56,7 @@ public sealed record QueueSetup
     public IJobIsolation JobIsolation { get; init; } = new UnscopedJobs();
 
     internal QueueRouter Router { get; init; } = new();
+
+    /// <summary>Gets the name of this installation among several that share the stores, or an empty string.</summary>
+    internal string Instance { get; init; } = "";
 }

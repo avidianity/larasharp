@@ -9,6 +9,7 @@ internal static class ConfigRepositorySeeder
         SetAll(entries, [
             ("app.name", options.App.Name),
             ("app.env", options.App.Environment),
+            ("app.instance", options.App.Instance),
             ("app.debug", options.App.Debug),
             ("app.multi_server", options.App.MultiServer),
             ("app.maintenance.driver", options.App.MaintenanceDriver),

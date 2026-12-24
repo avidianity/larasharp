@@ -188,9 +188,9 @@ public sealed class QueueManager
     public async Task RestartWorkersAsync(CancellationToken cancellationToken)
     {
         var nowMs = Runtime.Time.GetUtcNow().ToUnixTimeMilliseconds();
-        var current = await Runtime.Atomics.GetAsync(RestartKey, cancellationToken).ConfigureAwait(false);
+        var current = await Runtime.Atomics.GetAsync(Runtime.ForInstance(RestartKey), cancellationToken).ConfigureAwait(false);
         var next = current is { } existing && existing >= nowMs ? existing + 1 : nowMs;
-        await Runtime.Atomics.SetAsync(RestartKey, next, TimeSpan.FromDays(3650), cancellationToken).ConfigureAwait(false);
+        await Runtime.Atomics.SetAsync(Runtime.ForInstance(RestartKey), next, TimeSpan.FromDays(3650), cancellationToken).ConfigureAwait(false);
     }
 
     internal static bool IsNullDriver(IQueueDriver driver) => driver.GetType() == typeof(NullQueueDriver);
@@ -199,7 +199,7 @@ public sealed class QueueManager
         (options.AfterCommit ?? connection.AfterCommit) || !connection.Driver.JoinsTransaction(transaction);
 
     internal Task<long?> RestartSignalAsync(CancellationToken cancellationToken) =>
-        Runtime.Atomics.GetAsync(RestartKey, cancellationToken);
+        Runtime.Atomics.GetAsync(Runtime.ForInstance(RestartKey), cancellationToken);
 
     internal JobPayload Package(Job job, QueueConnection connection, string? queue, bool deferRetryUntil = false) =>
         JobPackager.Package(job, connection, queue, Runtime, deferRetryUntil);
