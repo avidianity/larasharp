@@ -165,23 +165,22 @@ internal static class SqlGuardQueries
     /// <summary>The same rows in a plain table, and in a table whose indexes cover the guarded expressions.</summary>
     private static readonly string[] Tables = ["t", "c"];
 
-    /// <summary>Returns each query with its place, and whether PostgreSQL may evaluate its conditions in another order than SQLite.</summary>
-    internal static IEnumerable<(string Name, string Sql, bool IsReordered)> Build() =>
+    internal static IEnumerable<SqlGeneratedCase> Build() =>
         BuildConditions(ValuePlaces, isReordered: false).Concat(BuildConditions(FilterPlaces, isReordered: true)).Concat(BuildFilteredCalls());
 
-    private static IEnumerable<(string Name, string Sql, bool IsReordered)> BuildConditions((string Key, string Format)[] places, bool isReordered) =>
+    private static IEnumerable<SqlGeneratedCase> BuildConditions((string Key, string Format)[] places, bool isReordered) =>
         from place in places
         from expression in Expressions
         from condition in Conditions
         from table in Tables
         let sql = Fill(condition.Format, expression.Guard, expression.Check)
-        select ($"{place.Key}.{expression.Key}.{condition.Key}.{table}", Fill(place.Format, IsQualified(place.Key) ? sql : sql.Replace("x.", string.Empty, StringComparison.Ordinal), table), isReordered);
+        select new SqlGeneratedCase($"{place.Key}.{expression.Key}.{condition.Key}.{table}", Fill(place.Format, IsQualified(place.Key) ? sql : sql.Replace("x.", string.Empty, StringComparison.Ordinal), table), isReordered);
 
     /// <summary>The definition of a table or an index names its columns without a table.</summary>
     private static bool IsQualified(string place) =>
         place is not ("generated" or "check" or "index" or "partial_index");
 
-    private static IEnumerable<(string Name, string Sql, bool IsReordered)> BuildFilteredCalls() =>
+    private static IEnumerable<SqlGeneratedCase> BuildFilteredCalls() =>
         from call in FilteredCalls
         from value in FilteredValues
         from window in Windows
@@ -190,7 +189,7 @@ internal static class SqlGuardQueries
         from table in Tables
         let filtered = Fill(call, value.Value, $" filter (where {value.Check}){window.Suffix}")
         let sorted = window.Suffix.Length == 0 ? string.Empty : " order by x.id"
-        select ($"filtered_{call}.{value.Key}.{window.Key}.{table}", $"select {filtered} as v from {table} x{sorted};", false);
+        select new SqlGeneratedCase($"filtered_{call}.{value.Key}.{window.Key}.{table}", $"select {filtered} as v from {table} x{sorted};", false);
 
     private static string Fill(string format, string first, string second) =>
         format.Replace("{0}", first, StringComparison.Ordinal).Replace("{1}", second, StringComparison.Ordinal);
