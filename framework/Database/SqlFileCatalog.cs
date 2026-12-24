@@ -1,4 +1,5 @@
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Database.Contracts;
 using System.Collections.Concurrent;
 using System.Reflection;
 
@@ -7,26 +8,27 @@ namespace Larasharp.Framework.Database;
 /// <summary>Caches named SQL files from disk overrides and embedded assembly resources.</summary>
 public static class SqlFileCatalog
 {
+    private const string DefaultResourcePrefix = "Larasharp.Framework.Database.Queries.";
     private static readonly ConcurrentDictionary<(Assembly Assembly, string Resource), string> Embedded = new();
     private static readonly ConcurrentDictionary<string, CachedFile> Disk = new(StringComparer.Ordinal);
-    private static readonly ConcurrentDictionary<string, byte> CleanRoots = new(StringComparer.Ordinal);
+    private static readonly ConcurrentDictionary<(string Root, string Driver), byte> CleanRoots = new();
     private static readonly ConcurrentDictionary<string, byte> CleanDriverDirs = new(StringComparer.Ordinal);
 
-    public static string Read(string queriesDirectory, string driver, string name, Assembly? fallbackAssembly = null, string? resourcePrefix = null)
+    public static string Read(string queriesDirectory, string driver, string name)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(driver);
         var normalizedDriver = NormalizeDriver(driver, nameof(driver));
         ValidateSegment(name, "Expected a query name.", nameof(name));
-        EnsureNoRootQueries(queriesDirectory, normalizedDriver);
+        EnsureCleanRoot(queriesDirectory, normalizedDriver);
         var driverDir = Path.Combine(queriesDirectory, normalizedDriver);
-        EnsureLowercaseSqlExtensions(driverDir);
-        var file = Path.Combine(driverDir, name + ".sql");
+        EnsureCleanDriverDir(driverDir);
+        var fileName = name + ".sql";
+        SqlDialectDirectory.EnsureExactQueryFileCase(driverDir, fileName);
+        var file = Path.Combine(driverDir, fileName);
         if (File.Exists(file))
             return ReadDisk(file);
-        var assembly = fallbackAssembly ?? typeof(SqlFileCatalog).Assembly;
-        var prefix = resourcePrefix ?? "Larasharp.Framework.Database.Queries.";
-        var resource = $"{prefix}{normalizedDriver}.{name}.sql";
-        return ReadEmbedded(assembly, resource, name, file);
+        var resource = $"{DefaultResourcePrefix}{normalizedDriver}.{fileName}";
+        return ReadEmbedded(typeof(SqlFileCatalog).Assembly, resource, name, file);
     }
 
     internal static string NormalizeDriver(string driver, string paramName)
@@ -45,46 +47,22 @@ public static class SqlFileCatalog
         }
     }
 
-    private static void EnsureNoRootQueries(string queriesDirectory, string driver)
+    private static void EnsureCleanRoot(string queriesDirectory, string driver)
     {
         var fullRoot = Path.GetFullPath(queriesDirectory);
-        if (CleanRoots.ContainsKey(fullRoot))
+        if (!Directory.Exists(fullRoot) || CleanRoots.ContainsKey((fullRoot, driver)))
             return;
-        if (Directory.Exists(fullRoot))
-        {
-            var misplaced = Directory.EnumerateFiles(fullRoot, "*", SearchOption.TopDirectoryOnly)
-                .Where(static path => path.EndsWith(".sql", StringComparison.OrdinalIgnoreCase))
-                .Select(Path.GetFileName)
-                .OfType<string>()
-                .Order(StringComparer.Ordinal)
-                .ToArray();
-            if (misplaced.Length > 0)
-            {
-                var target = Path.Combine(queriesDirectory, driver);
-                throw new InvalidOperationException(
-                    $"SQL query files must not be placed directly in '{queriesDirectory}': {string.Join(", ", misplaced)}. Move them to '{target}'.");
-            }
-            CleanRoots.TryAdd(fullRoot, 0);
-        }
+        SqlDialectDirectory.EnsureCleanRoot(queriesDirectory, driver, "SQL query");
+        CleanRoots.TryAdd((fullRoot, driver), 0);
     }
 
-    private static void EnsureLowercaseSqlExtensions(string driverDir)
+    private static void EnsureCleanDriverDir(string driverDir)
     {
         var fullDriverDir = Path.GetFullPath(driverDir);
-        if (CleanDriverDirs.ContainsKey(fullDriverDir) || !Directory.Exists(fullDriverDir))
+        if (!Directory.Exists(fullDriverDir) || CleanDriverDirs.ContainsKey(fullDriverDir))
             return;
-        var wrongCase = Directory.EnumerateFiles(fullDriverDir, "*", SearchOption.TopDirectoryOnly)
-            .Where(static path => path.EndsWith(".sql", StringComparison.OrdinalIgnoreCase)
-                && !path.EndsWith(".sql", StringComparison.Ordinal))
-            .Select(Path.GetFileName)
-            .OfType<string>()
-            .Order(StringComparer.Ordinal)
-            .ToArray();
-        if (wrongCase.Length > 0)
-        {
-            throw new InvalidOperationException(
-                $"SQL query files in '{driverDir}' must use a lowercase '.sql' extension: {string.Join(", ", wrongCase)}.");
-        }
+        SqlDialectDirectory.EnsureNoNestedSql(driverDir, "SQL query");
+        SqlDialectDirectory.EnsureLowercaseSqlExtensions(driverDir);
         CleanDriverDirs.TryAdd(fullDriverDir, 0);
     }
 
@@ -107,7 +85,7 @@ public static class SqlFileCatalog
         using var stream = assembly.GetManifestResourceStream(resource)
             ?? throw (file is null
                 ? new InvalidOperationException($"Missing embedded resource {resource}.")
-                : new FileNotFoundException($"SQL query '{name}' was not found.", file));
+                : MigrationFailure.MarkSafe(new FileNotFoundException($"SQL query '{name}' was not found.", file)));
         using var reader = new StreamReader(stream);
         var content = reader.ReadToEnd();
         return Embedded.GetOrAdd((assembly, resource), content);

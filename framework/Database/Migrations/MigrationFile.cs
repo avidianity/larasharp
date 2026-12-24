@@ -40,70 +40,16 @@ public sealed record MigrationFile(
 
     internal static MigrationFile[] LoadDirectory(string migrationsRoot, string migrationsFolder)
     {
-        if (Directory.Exists(migrationsRoot))
-        {
-            var misplaced = FindSqlFiles(migrationsRoot, SearchOption.TopDirectoryOnly)
-                .Select(Path.GetFileName)
-                .OfType<string>()
-                .Order(StringComparer.Ordinal)
-                .ToArray();
-            if (misplaced.Length > 0)
-            {
-                var files = string.Join(", ", misplaced);
-                throw MigrationFailure.MarkSafe(new InvalidOperationException(
-                    $"Migration files must not be placed directly in '{migrationsRoot}': {files}. Move them to '{migrationsFolder}'."));
-            }
-            EnsureMatchingFolderCase(migrationsRoot, migrationsFolder);
-        }
+        var activeName = Path.GetFileName(migrationsFolder);
+        SqlDialectDirectory.EnsureCleanRoot(migrationsRoot, activeName, "Migration");
         if (!Directory.Exists(migrationsFolder))
             return [];
-        var nested = Directory.EnumerateDirectories(migrationsFolder)
-            .SelectMany(sub => FindSqlFiles(sub, SearchOption.AllDirectories))
-            .Select(file => Path.GetRelativePath(migrationsFolder, file))
-            .Order(StringComparer.Ordinal)
-            .ToArray();
-        if (nested.Length > 0)
-        {
-            var files = string.Join(", ", nested);
-            throw MigrationFailure.MarkSafe(new InvalidOperationException(
-                $"Migration files must not be placed in nested folders under '{migrationsFolder}': {files}. Move them directly into '{migrationsFolder}'."));
-        }
-        return FindSqlFiles(migrationsFolder, SearchOption.TopDirectoryOnly)
+        SqlDialectDirectory.EnsureNoNestedSql(migrationsFolder, "Migration");
+        return SqlDialectDirectory.FindSqlFiles(migrationsFolder, SearchOption.TopDirectoryOnly)
             .Order(StringComparer.Ordinal)
             .Select(Load)
             .ToArray();
     }
-
-    internal static bool HasOtherDialectSqlFiles(string migrationsRoot, string migrationsFolder)
-    {
-        if (!Directory.Exists(migrationsRoot))
-            return false;
-        var activeName = Path.GetFileName(migrationsFolder);
-        return Directory.EnumerateDirectories(migrationsRoot)
-            .Where(dir => !string.Equals(Path.GetFileName(dir), activeName, StringComparison.OrdinalIgnoreCase))
-            .Any(dir => FindSqlFiles(dir, SearchOption.AllDirectories).Any());
-    }
-
-    private static void EnsureMatchingFolderCase(string migrationsRoot, string migrationsFolder)
-    {
-        var activeName = Path.GetFileName(migrationsFolder);
-        var actual = Directory.EnumerateDirectories(migrationsRoot)
-            .Select(Path.GetFileName)
-            .OfType<string>()
-            .ToArray();
-        if (actual.Contains(activeName, StringComparer.Ordinal))
-            return;
-        var mismatched = actual.FirstOrDefault(name => string.Equals(name, activeName, StringComparison.OrdinalIgnoreCase));
-        if (mismatched is not null)
-        {
-            throw MigrationFailure.MarkSafe(new InvalidOperationException(
-                $"Migration folder '{mismatched}' differs from active driver '{activeName}' only by case. Rename it to '{activeName}'."));
-        }
-    }
-
-    private static IEnumerable<string> FindSqlFiles(string directory, SearchOption option) =>
-        Directory.EnumerateFiles(directory, "*", option)
-            .Where(static path => path.EndsWith(".sql", StringComparison.OrdinalIgnoreCase));
 
     internal static string Create(string folder, string name, bool includeDown)
     {

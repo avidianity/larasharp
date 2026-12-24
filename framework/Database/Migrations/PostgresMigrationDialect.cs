@@ -98,6 +98,19 @@ public sealed class PostgresMigrationDialect : IDatabaseMigrationDialect
         await connection.ExecuteFileAsync("fresh", cancellationToken: cancellationToken).ConfigureAwait(false);
     }
 
+    public void ValidateMigrationSql(string name, string sql, bool noTransaction)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentNullException.ThrowIfNull(sql);
+        if (noTransaction)
+            return;
+        if (PostgresTransactionGuard.FindTopLevelTransactionStatement(sql) is { } keyword)
+        {
+            throw MigrationFailure.MarkSafe(new InvalidOperationException(
+                $"Migration '{name}' contains a top-level '{keyword}' transaction statement inside a transactional migration. Remove explicit transaction control or add '-- +migrate NoTransaction'."));
+        }
+    }
+
     public async Task VerifyAfterMigrateAsync(IDatabaseConnection connection, bool requireHistoryTriggers, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connection);

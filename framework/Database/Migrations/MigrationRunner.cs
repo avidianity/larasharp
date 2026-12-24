@@ -121,19 +121,20 @@ public sealed class MigrationRunner
         return dialect.ExecuteWipeAsync(connection, RunTransactionalAsync, cancellationToken);
     }
 
-    public Task<string> SeedAsync(MigrationOptions? options = null, CancellationToken cancellationToken = default)
-    {
-        var resolved = Validate(options);
-        return RunTransactionalAsync(async ct =>
+    public Task<string> SeedAsync(MigrationOptions? options = null, CancellationToken cancellationToken = default) =>
+        RunTransactionalAsync(async ct =>
         {
+            var resolved = Validate(options);
             var (label, seeder) = MigrationFormatter.ResolveSeeder(seeders, resolved);
             if (seeder is not null)
+            {
                 await seeder.SeedAsync(connection, ct).ConfigureAwait(false);
-            else
-                await connection.ExecuteFileAsync("seed", cancellationToken: ct).ConfigureAwait(false);
+                return label;
+            }
+            MigrationFormatter.ValidateSeed(connection, queriesFolder, seeders, resolved with { Seed = true });
+            await connection.ExecuteFileAsync("seed", cancellationToken: ct).ConfigureAwait(false);
             return label;
         }, cancellationToken);
-    }
 
     private async Task<string> MigrateWithSessionLockAsync(MigrationFile[] files, MigrationOptions options, CancellationToken cancellationToken)
     {
@@ -302,7 +303,7 @@ public sealed class MigrationRunner
     {
         var files = LoadFiles();
         var applied = isRefresh ? await ReadAppliedAsync(bootstrap: false, files.Length + 1, cancellationToken).ConfigureAwait(false) : null;
-        MigrationFormatter.ValidateDestructive(connection, dialect, migrationsRoot, migrationsFolder, queriesFolder, seeders, files, applied, options);
+        MigrationFormatter.ValidateDestructive(connection, dialect, migrationsFolder, queriesFolder, seeders, files, applied, options);
     }
 
     private MigrationFile[] LoadFiles() =>

@@ -8,7 +8,6 @@ internal static class MigrationFormatter
     internal static void ValidateDestructive(
         IDatabaseConnection connection,
         IDatabaseMigrationDialect dialect,
-        string migrationsRoot,
         string migrationsFolder,
         string queriesFolder,
         IReadOnlyDictionary<string, ISeeder> seeders,
@@ -17,7 +16,7 @@ internal static class MigrationFormatter
         MigrationOptions options)
     {
         if (applied is null)
-            ValidateFreshNotEmpty(migrationsRoot, migrationsFolder, files);
+            ValidateFreshNotEmpty(migrationsFolder, files);
         ValidateFiles(connection, dialect, files, validateDown: false);
         if (applied is not null)
         {
@@ -52,16 +51,22 @@ internal static class MigrationFormatter
     {
         if (!options.Seed)
             return;
-        if (ResolveSeeder(seeders, options).Seeder is null)
-            SqlFileCatalog.Read(queriesFolder, connection.Driver.Name, "seed");
-    }
-
-    internal static void ValidateFreshNotEmpty(string migrationsRoot, string migrationsFolder, MigrationFile[] files)
-    {
-        if (files.Length == 0 && MigrationFile.HasOtherDialectSqlFiles(migrationsRoot, migrationsFolder))
+        if (ResolveSeeder(seeders, options).Seeder is not null)
+            return;
+        var sql = SqlFileCatalog.Read(queriesFolder, connection.Driver.Name, "seed");
+        if (!SqlDialectDirectory.HasExecutableSql(sql))
         {
             throw MigrationFailure.MarkSafe(new InvalidOperationException(
-                $"Refusing migrate:fresh because no migrations were found in '{migrationsFolder}', while other dialect folders under '{migrationsRoot}' contain SQL files."));
+                "SQL seed file 'seed.sql' is empty or contains only comments."));
+        }
+    }
+
+    internal static void ValidateFreshNotEmpty(string migrationsFolder, MigrationFile[] files)
+    {
+        if (files.Length == 0)
+        {
+            throw MigrationFailure.MarkSafe(new InvalidOperationException(
+                $"Refusing migrate:fresh because no migration files were found in '{migrationsFolder}'. Use db:wipe to empty a database on purpose."));
         }
     }
 

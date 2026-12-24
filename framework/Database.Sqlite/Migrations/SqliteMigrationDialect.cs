@@ -79,7 +79,7 @@ public sealed class SqliteMigrationDialect : IDatabaseMigrationDialect
     public Task<IReadOnlyList<AppliedMigration>> ReadAppliedAsync(IDatabaseConnection connection, int limit, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connection);
-        return SqlCommandExecutor.QueryObservedAsync(
+        return DatabaseConnection.QueryObservedAsync(
             connection,
             SqliteMigrationSql.Read("applied"),
             [limit],
@@ -91,7 +91,7 @@ public sealed class SqliteMigrationDialect : IDatabaseMigrationDialect
     {
         ArgumentNullException.ThrowIfNull(connection);
         ArgumentNullException.ThrowIfNull(migration);
-        await SqlCommandExecutor.ExecuteObservedAsync(
+        await DatabaseConnection.ExecuteObservedAsync(
             connection,
             SqliteMigrationSql.Read("record"),
             [migration.Name, migration.Checksum, migration.Batch],
@@ -153,7 +153,7 @@ public sealed class SqliteMigrationDialect : IDatabaseMigrationDialect
     {
         ArgumentNullException.ThrowIfNull(connection);
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        return SqlCommandExecutor.ExecuteObservedAsync(connection, SqliteMigrationSql.Read("remove"), [name], cancellationToken);
+        return DatabaseConnection.ExecuteObservedAsync(connection, SqliteMigrationSql.Read("remove"), [name], cancellationToken);
     }
 
     public void ValidateMigrationSql(string name, string sql, bool noTransaction)
@@ -183,7 +183,7 @@ public sealed class SqliteMigrationDialect : IDatabaseMigrationDialect
 
     private static async Task DropAllAsync(IDatabaseConnection connection, string masterType, string dropKeyword, CancellationToken cancellationToken)
     {
-        var names = await SqlCommandExecutor.QueryObservedAsync(
+        var names = await DatabaseConnection.QueryObservedAsync(
             connection,
             SqliteMigrationSql.Read("list_objects"),
             [masterType],

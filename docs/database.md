@@ -94,6 +94,7 @@ ALTER TABLE accounts_new RENAME TO accounts;
 
 For `-- +migrate WithoutForeignKeys` migrations on SQLite, `MigrationRunner` disables `PRAGMA foreign_keys` before starting a transaction, runs the migration SQL and its history update in one transaction, executes `PRAGMA foreign_key_check` before committing, rolls everything back if any foreign-key violation is found (reporting the table names and violation counts), and always restores the connection settings afterward.
 Nontransactional migrations (`-- +migrate NoTransaction`) also roll back any raw transaction left open on failure or completion, fail without recording the migration if a transaction was left open, and restore connection settings before returning the connection to the pool.
+An unterminated `BEGIN` inside a SQLite `-- +migrate NoTransaction` migration is detected at run time rather than during preflight.
 As a second defence, `SqliteDataSource` checks every connection opened from the pool, rolls back any open raw transaction first, and then reapplies the configured `PRAGMA foreign_keys` setting and resets `PRAGMA query_only = OFF`.
 
 ## Queries, compile-time row mapping, and composition
@@ -196,6 +197,11 @@ Call `MigrationRunner` directly or run CLI commands:
 - `migrate:fresh [--pretend] [--force] [--seed] [--class=SeederName]` wipes schemas, re-runs all migrations, and optionally seeds.
 - `db:wipe [--force]` drops application schemas.
 - `db:seed [--class=SeederName] [--force]` runs a discovered `ISeeder` or `database/queries/<driver>/seed.sql`.
+
+Before any destructive work, `migrate:fresh` and `migrate:refresh` validate the migration layout, check SQL statements against driver transaction rules, and verify the requested seeder or `seed.sql` file.
+`migrate:fresh` refuses to run when `database/migrations/<driver>` is missing or contains no migration files; use `db:wipe` to empty a database on purpose.
+Stray `.sql` files placed directly in `database/migrations` or `database/queries`, SQL files nested in subdirectories below the active driver folder, wrong-case driver folders, and wrong-case query filenames or extensions fail with an error before modifying the database.
+When seeding without a registered `ISeeder`, a missing, empty, whitespace-only, or comment-only `seed.sql` file fails in `db:seed` and during preflight of `migrate:fresh --seed` and `migrate:refresh --seed`.
 
 Add `-- +migrate NoTransaction` to any migration file that executes non-transactional PostgreSQL DDL such as `CREATE INDEX CONCURRENTLY` or `ALTER TYPE ... ADD VALUE`.
 Destructive commands require `local` or `testing` unless `--force` is passed.

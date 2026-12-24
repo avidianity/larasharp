@@ -95,23 +95,6 @@ public sealed class SqlDialectFolderTests
     }
 
     [Fact]
-    public async Task SqliteSeedAndFreshSeedSucceedWithEmbeddedNoOpSeed()
-    {
-        using var workspace = new TempWorkspace();
-        var setup = await SqliteTestFixture.InitAndMigrateAsync(
-            workspace,
-            "seed.sqlite",
-            "CREATE TABLE items (id INTEGER PRIMARY KEY);",
-            Token);
-
-        var seeded = await SqliteTestFixture.RunCmdAsync(["db:seed"], setup.Options, setup.Driver, setup.DbDir, Token);
-        Assert.Equal("Seeded", seeded);
-
-        var freshSeeded = await SqliteTestFixture.RunCmdAsync(["migrate:fresh", "--seed"], setup.Options, setup.Driver, setup.DbDir, Token);
-        Assert.Contains("Seeded", freshSeeded, StringComparison.Ordinal);
-    }
-
-    [Fact]
     public async Task MovedMigrationPreservesHistoryIdentityAndChecksumWithoutRerunning()
     {
         using var workspace = new TempWorkspace();
@@ -183,7 +166,7 @@ public sealed class SqlDialectFolderTests
     }
 
     [Fact]
-    public async Task MakeMigrationResolvesDriverFromEnvExampleInvalidEnvFolderInferenceAndRejectsUnknownDriver()
+    public async Task MakeMigrationResolvesDriverFromEnvExampleInvalidEnvAndRejectsUnknownDriver()
     {
         // 1. Only .env.example exists with DB_CONNECTION=SQLite (mixed case) and no .env.
         using (var ws = new TempWorkspace())
@@ -205,32 +188,7 @@ public sealed class SqlDialectFolderTests
             Assert.True(File.Exists(Path.Combine(ws.Root, "database", "migrations", "sqlite", output.Trim())));
         }
 
-        // 3. No .env or .env.example: infer from single existing database/migrations/<driver> folder.
-        using (var ws = new TempWorkspace())
-        {
-            Directory.CreateDirectory(Path.Combine(ws.Root, "database", "migrations", "sqlite"));
-            var (exit, output, error) = await RunMakeMigrationAsync(ws.Root, "inferred_sqlite");
-            Assert.Equal(0, exit);
-            Assert.Empty(error);
-            Assert.True(File.Exists(Path.Combine(ws.Root, "database", "migrations", "sqlite", output.Trim())));
-            Assert.False(Directory.Exists(Path.Combine(ws.Root, "database", "migrations", "pgsql")));
-        }
-
-        // 4. No .env, no .env.example, and zero or multiple dialect folders: fail clearly.
-        using (var ws = new TempWorkspace())
-        {
-            var (exit, _, error) = await RunMakeMigrationAsync(ws.Root, "ambiguous_none");
-            Assert.Equal(1, exit);
-            Assert.Contains("DB_CONNECTION", error, StringComparison.Ordinal);
-
-            Directory.CreateDirectory(Path.Combine(ws.Root, "database", "migrations", "pgsql"));
-            Directory.CreateDirectory(Path.Combine(ws.Root, "database", "migrations", "sqlite"));
-            var (multiExit, _, multiError) = await RunMakeMigrationAsync(ws.Root, "ambiguous_multi");
-            Assert.Equal(1, multiExit);
-            Assert.Contains("DB_CONNECTION", multiError, StringComparison.Ordinal);
-        }
-
-        // 5. Unregistered driver fails clearly without creating a folder.
+        // 3. Unregistered driver fails clearly without creating a folder.
         using (var ws = new TempWorkspace())
         {
             ws.WriteOwnerOnly(".env", "DB_CONNECTION=mysql\n");
@@ -240,7 +198,7 @@ public sealed class SqlDialectFolderTests
             Assert.False(Directory.Exists(Path.Combine(ws.Root, "database", "migrations", "mysql")));
         }
 
-        // 6. DatabaseEnvironmentReader normalizes DB_CONNECTION case.
+        // 4. DatabaseEnvironmentReader normalizes DB_CONNECTION case.
         using (var ws = new TempWorkspace())
         {
             ws.WriteOwnerOnly(".env", string.Join('\n',

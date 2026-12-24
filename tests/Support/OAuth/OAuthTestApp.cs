@@ -155,8 +155,8 @@ internal sealed class OAuthTestApp : IAsyncDisposable
 
     private static Task InstallWithStarterMigrationsAsync(TempWorkspace workspace)
     {
-        var target = Directory.CreateDirectory(workspace.PathOf("database/migrations")).FullName;
-        foreach (var file in Directory.EnumerateFiles(Path.Combine(AppContext.BaseDirectory, "database", "migrations"), "*.sql"))
+        var target = Directory.CreateDirectory(workspace.PathOf("database/migrations/pgsql")).FullName;
+        foreach (var file in Directory.EnumerateFiles(Path.Combine(AppContext.BaseDirectory, "database", "migrations", "pgsql"), "*.sql"))
             File.Copy(file, Path.Combine(target, Path.GetFileName(file)));
         return InstallAsync(workspace);
     }

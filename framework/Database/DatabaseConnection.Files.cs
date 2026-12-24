@@ -36,6 +36,35 @@ public sealed partial class DatabaseConnection
         return StreamCoreAsync(sql, values.Count, command => SqlCommandExecutor.BindNamed(Driver, command, values), map, cancellationToken);
     }
 
+    internal static Task<int> ExecuteObservedAsync(
+        Contracts.IDatabaseConnection connection,
+        string sql,
+        object?[] parameters,
+        CancellationToken cancellationToken) =>
+        connection is DatabaseConnection concrete
+            ? concrete.ExecuteRawObservedAsync(sql, parameters, cancellationToken)
+            : connection.WithRawConnectionAsync(async (dbConnection, transaction, ct) =>
+            {
+                var command = SqlCommandExecutor.CreateCommand(dbConnection, transaction, sql, cmd => SqlCommandExecutor.BindPositional(connection.Driver, cmd, parameters));
+                await using (command.ConfigureAwait(false))
+                    return await SqlCommandExecutor.ExecuteNonQueryAsync(command, ct).ConfigureAwait(false);
+            }, useReadReplica: false, cancellationToken);
+
+    internal static Task<IReadOnlyList<T>> QueryObservedAsync<T>(
+        Contracts.IDatabaseConnection connection,
+        string sql,
+        object?[] parameters,
+        Func<DbDataReader, T> map,
+        CancellationToken cancellationToken) =>
+        connection is DatabaseConnection concrete
+            ? concrete.QueryRawObservedAsync(sql, parameters, map, cancellationToken)
+            : connection.WithRawConnectionAsync(async (dbConnection, transaction, ct) =>
+            {
+                var command = SqlCommandExecutor.CreateCommand(dbConnection, transaction, sql, cmd => SqlCommandExecutor.BindPositional(connection.Driver, cmd, parameters));
+                await using (command.ConfigureAwait(false))
+                    return await SqlCommandExecutor.ExecuteReaderAsync(command, reader => SqlCommandExecutor.ReadRowsAsync(reader, map, ct), ct).ConfigureAwait(false);
+            }, useReadReplica: false, cancellationToken);
+
     internal Task<int> ExecuteRawObservedAsync(string sql, IReadOnlyList<object?> parameters, CancellationToken cancellationToken = default)
     {
         MarkWrite();

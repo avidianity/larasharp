@@ -8,13 +8,13 @@ internal static class SqlitePragmaGuard
         var index = 0;
         while (index < sql.Length)
         {
-            SkipTrivia(sql, ref index);
+            SqlDialectDirectory.SkipTrivia(sql, ref index);
             if (index >= sql.Length)
                 return false;
             var ch = sql[index];
             if (ch is '\'' or '"' or '`')
             {
-                SkipQuoted(sql, ref index, ch);
+                SqlDialectDirectory.SkipQuoted(sql, ref index, ch);
                 continue;
             }
             if (ch == '[')
@@ -41,7 +41,7 @@ internal static class SqlitePragmaGuard
 
         while (index < sql.Length)
         {
-            SkipTrivia(sql, ref index);
+            SqlDialectDirectory.SkipTrivia(sql, ref index);
             if (index >= sql.Length)
                 return null;
             if (TryAdvanceNonIdentifier(sql, ref index, ref state))
@@ -61,7 +61,7 @@ internal static class SqlitePragmaGuard
         var ch = sql[index];
         if (ch is '\'' or '"' or '`')
         {
-            SkipQuoted(sql, ref index, ch);
+            SqlDialectDirectory.SkipQuoted(sql, ref index, ch);
             state.MarkNonStart();
             return true;
         }
@@ -177,71 +177,22 @@ internal static class SqlitePragmaGuard
         var target = ReadQualifiedPragmaTarget(sql, ref index);
         if (target is null || !target.Equals("foreign_keys", StringComparison.OrdinalIgnoreCase))
             return false;
-        SkipTrivia(sql, ref index);
+        SqlDialectDirectory.SkipTrivia(sql, ref index);
         return index < sql.Length && sql[index] is '=' or '(';
     }
 
     private static string? ReadQualifiedPragmaTarget(string sql, ref int index)
     {
-        SkipTrivia(sql, ref index);
+        SqlDialectDirectory.SkipTrivia(sql, ref index);
         var target = ReadPragmaIdentifier(sql, ref index);
         if (target is null)
             return null;
-        SkipTrivia(sql, ref index);
+        SqlDialectDirectory.SkipTrivia(sql, ref index);
         if (index >= sql.Length || sql[index] != '.')
             return target;
         index++;
-        SkipTrivia(sql, ref index);
+        SqlDialectDirectory.SkipTrivia(sql, ref index);
         return ReadPragmaIdentifier(sql, ref index);
-    }
-
-    private static void SkipTrivia(string sql, ref int index)
-    {
-        while (index < sql.Length)
-        {
-            if (char.IsWhiteSpace(sql[index]) || sql[index] == '\uFEFF')
-            {
-                index++;
-                continue;
-            }
-            if (TrySkipComment(sql, ref index))
-                continue;
-            return;
-        }
-    }
-
-    private static bool TrySkipComment(string sql, ref int index)
-    {
-        if (index + 1 >= sql.Length)
-            return false;
-        if (sql[index] == '-' && sql[index + 1] == '-')
-        {
-            var offset = sql.AsSpan(index + 2).IndexOf('\n');
-            index = offset < 0 ? sql.Length : index + 2 + offset + 1;
-            return true;
-        }
-        if (sql[index] == '/' && sql[index + 1] == '*')
-        {
-            var end = sql.IndexOf("*/", index + 2, StringComparison.Ordinal);
-            index = end < 0 ? sql.Length : end + 2;
-            return true;
-        }
-        return false;
-    }
-
-    private static void SkipQuoted(string sql, ref int index, char quote)
-    {
-        index++;
-        while (index < sql.Length)
-        {
-            if (sql[index] == quote && index + 1 < sql.Length && sql[index + 1] == quote)
-            {
-                index += 2;
-                continue;
-            }
-            if (sql[index++] == quote)
-                return;
-        }
     }
 
     private static void SkipBracketed(string sql, ref int index)

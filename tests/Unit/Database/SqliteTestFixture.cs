@@ -54,6 +54,44 @@ internal static class SqliteTestFixture
             await File.WriteAllTextAsync(Path.Combine(directory, fileName), content, token).ConfigureAwait(false);
     }
 
+    internal static async Task<(string DbDir, string MigrationsDir, DatabaseConnectionOptions Options, SqliteDatabaseDriver Driver)>
+        InitItemsWithRowAsync(TempWorkspace workspace, string dbFileName, CancellationToken token)
+    {
+        var setup = CreateWorkspace(workspace, dbFileName);
+        await WriteMigrationAsync(
+            setup.MigrationsDir,
+            "20260101000000_items.sql",
+            """
+            -- +migrate Up
+            CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+            -- +migrate Down
+            DROP TABLE items;
+            """,
+            token).ConfigureAwait(false);
+        await RunCmdAsync(["migrate"], setup.Options, setup.Driver, setup.DbDir, token).ConfigureAwait(false);
+        using var db = OpenFileDb(setup.Options.Database, setup.DbDir);
+        await db.ExecuteAsync($"INSERT INTO items (id, name) VALUES ({1}, {"keep"})", token).ConfigureAwait(false);
+        return setup;
+    }
+
+    internal static async Task<string?> ReadItemNameAsync(
+        (string DbDir, string MigrationsDir, DatabaseConnectionOptions Options, SqliteDatabaseDriver Driver) setup,
+        CancellationToken token)
+    {
+        using var db = OpenFileDb(setup.Options.Database, setup.DbDir);
+        return await db.ScalarAsync<string>(SqlQuery.Raw("SELECT name FROM items WHERE id = 1"), token).ConfigureAwait(false);
+    }
+
+    internal static void WriteSqliteEnv(TempWorkspace workspace, string appName, string driver, string dbPath)
+    {
+        workspace.WriteOwnerOnly(".env", string.Join('\n',
+            $"APP_NAME={appName}", "APP_ENV=local", $"DB_CONNECTION={driver}", $"DB_DATABASE={dbPath}",
+            "CACHE_STORE=array", "QUEUE_CONNECTION=sync", "FILESYSTEM_DISK=local", "FILESYSTEM_URL=https://localhost/files/",
+            "FILESYSTEM_KEY=" + new string('a', 64), "LOG_CHANNEL=null", "LOG_STACK=daily", "LOG_LEVEL=info",
+            "LOG_DAILY_DAYS=14", "MAIL_MAILER=log", "RATE_LIMIT_PER_MINUTE=60", "OTEL_ENABLED=false",
+            "OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317") + "\n");
+    }
+
     internal sealed class HookedSqliteDriver(
         Func<DbConnection, DbTransaction, DatabaseSessionContext?, CancellationToken, Task>? onApply = null,
         Func<DbConnection, DbTransaction, CancellationToken, Task<DatabaseSessionContext?>>? onRead = null) : IDatabaseDriver

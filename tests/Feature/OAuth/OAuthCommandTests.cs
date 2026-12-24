@@ -16,14 +16,14 @@ public sealed partial class OAuthCommandTests
         using var workspace = Workspace();
         var (exitCode, output) = await OAuthTestApp.ConsoleAsync(workspace.Root, "oauth:install");
         Assert.Equal(0, exitCode);
-        Assert.Contains("Created database/migrations/", output, StringComparison.Ordinal);
+        Assert.Contains("Created database/migrations/sqlite/", output, StringComparison.Ordinal);
         Assert.Contains("OAuth signing key written to .env.", output, StringComparison.Ordinal);
         var key = Variable(workspace, "OAUTH_PRIVATE_KEY");
 
         (exitCode, output) = await OAuthTestApp.ConsoleAsync(workspace.Root, "oauth:install");
         Assert.Equal(0, exitCode);
         Assert.Contains("already exists", output, StringComparison.Ordinal);
-        Assert.Single(Directory.GetFiles(workspace.PathOf("database/migrations")));
+        Assert.Single(Directory.GetFiles(workspace.PathOf("database/migrations/sqlite")));
         Assert.Equal(key, Variable(workspace, "OAUTH_PRIVATE_KEY"));
 
         Assert.Equal(0, (await OAuthTestApp.ConsoleAsync(workspace.Root, "migrate")).ExitCode);

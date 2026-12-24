@@ -9,7 +9,7 @@ using Xunit;
 
 namespace Larasharp.Tests.Unit.Database;
 
-public sealed class SqlDialectReviewFixesTests
+public sealed class MigrationPreflightTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -21,7 +21,7 @@ public sealed class SqlDialectReviewFixesTests
     public async Task PreflightRejectsInvalidSqliteMigrationSqlWithoutLosingData(string command, string invalidUpSql)
     {
         using var workspace = new TempWorkspace();
-        var setup = await InitItemsWithRowAsync(workspace, "preflight_sql.sqlite");
+        var setup = await SqliteTestFixture.InitItemsWithRowAsync(workspace, "preflight_sql.sqlite", Token);
 
         await SqliteTestFixture.WriteMigrationAsync(
             setup.MigrationsDir,
@@ -32,7 +32,7 @@ public sealed class SqlDialectReviewFixesTests
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             SqliteTestFixture.RunCmdAsync([command], setup.Options, setup.Driver, setup.DbDir, Token));
         Assert.True(MigrationFailure.IsSafe(error));
-        Assert.Equal("keep", await ReadItemNameAsync(setup));
+        Assert.Equal("keep", await SqliteTestFixture.ReadItemNameAsync(setup, Token));
     }
 
     [Theory]
@@ -41,11 +41,11 @@ public sealed class SqlDialectReviewFixesTests
     public async Task PreflightRejectsMissingSeederAndStraySeedQueryWithoutLosingData(string command)
     {
         using var workspace = new TempWorkspace();
-        var setup = await InitItemsWithRowAsync(workspace, "preflight_seed.sqlite");
+        var setup = await SqliteTestFixture.InitItemsWithRowAsync(workspace, "preflight_seed.sqlite", Token);
 
         await Assert.ThrowsAsync<KeyNotFoundException>(() =>
             SqliteTestFixture.RunCmdAsync([command, "--seed", "--class=Missing"], setup.Options, setup.Driver, setup.DbDir, Token));
-        Assert.Equal("keep", await ReadItemNameAsync(setup));
+        Assert.Equal("keep", await SqliteTestFixture.ReadItemNameAsync(setup, Token));
 
         var queriesDir = Path.Combine(setup.DbDir, "queries");
         Directory.CreateDirectory(queriesDir);
@@ -54,7 +54,7 @@ public sealed class SqlDialectReviewFixesTests
         var strayError = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             SqliteTestFixture.RunCmdAsync([command, "--seed"], setup.Options, setup.Driver, setup.DbDir, Token));
         Assert.Contains("seed.sql", strayError.Message, StringComparison.Ordinal);
-        Assert.Equal("keep", await ReadItemNameAsync(setup));
+        Assert.Equal("keep", await SqliteTestFixture.ReadItemNameAsync(setup, Token));
     }
 
     [Theory]
@@ -184,7 +184,7 @@ public sealed class SqlDialectReviewFixesTests
             "CREATE TABLE items (id INTEGER PRIMARY KEY);",
             Token);
 
-        workspace.WriteOwnerOnly(".env", BuildEnvFile("CaseApp", "SQLITE"));
+        SqliteTestFixture.WriteSqliteEnv(workspace, "CaseApp", "SQLITE", "database/app.sqlite");
 
         var definition = Application.Configure();
         var options = definition.LoadConfiguration(workspace.Root);
@@ -229,7 +229,7 @@ public sealed class SqlDialectReviewFixesTests
         // migrate:fresh refuses before wiping when active folder is empty/missing and another dialect has SQL.
         using (var workspace = new TempWorkspace())
         {
-            var setup = await InitItemsWithRowAsync(workspace, "other_dialect.sqlite");
+            var setup = await SqliteTestFixture.InitItemsWithRowAsync(workspace, "other_dialect.sqlite", Token);
             File.Delete(Path.Combine(setup.MigrationsDir, "20260101000000_items.sql"));
 
             var pgsqlDir = Path.Combine(setup.DbDir, "migrations", "pgsql");
@@ -242,7 +242,7 @@ public sealed class SqlDialectReviewFixesTests
             var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 SqliteTestFixture.RunCmdAsync(["migrate:fresh"], setup.Options, setup.Driver, setup.DbDir, Token));
             Assert.True(MigrationFailure.IsSafe(error));
-            Assert.Equal("keep", await ReadItemNameAsync(setup));
+            Assert.Equal("keep", await SqliteTestFixture.ReadItemNameAsync(setup, Token));
         }
     }
 
@@ -285,43 +285,17 @@ public sealed class SqlDialectReviewFixesTests
         using (var workspace = new TempWorkspace())
         {
             var queriesDir = Path.Combine(workspace.Root, "queries");
-            Directory.CreateDirectory(queriesDir);
+            var sqliteDir = Path.Combine(queriesDir, "sqlite");
+            Directory.CreateDirectory(sqliteDir);
+            await File.WriteAllTextAsync(Path.Combine(sqliteDir, "seed.sql"), "SELECT 1;", Token);
             var stray = Path.Combine(queriesDir, "stray.sql");
             await File.WriteAllTextAsync(stray, "SELECT 1;", Token);
 
             Assert.Throws<InvalidOperationException>(() => SqlFileCatalog.Read(queriesDir, "sqlite", "seed"));
 
             File.Delete(stray);
-            var sql = SqlFileCatalog.Read(queriesDir, "sqlite", "seed");
-            Assert.NotEmpty(sql);
+            Assert.Equal("SELECT 1;", SqlFileCatalog.Read(queriesDir, "sqlite", "seed"));
         }
-    }
-
-    private static async Task<(string DbDir, string MigrationsDir, DatabaseConnectionOptions Options, SqliteDatabaseDriver Driver)>
-        InitItemsWithRowAsync(TempWorkspace workspace, string dbFileName)
-    {
-        var setup = SqliteTestFixture.CreateWorkspace(workspace, dbFileName);
-        await SqliteTestFixture.WriteMigrationAsync(
-            setup.MigrationsDir,
-            "20260101000000_items.sql",
-            """
-            -- +migrate Up
-            CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
-            -- +migrate Down
-            DROP TABLE items;
-            """,
-            Token).ConfigureAwait(false);
-        await SqliteTestFixture.RunCmdAsync(["migrate"], setup.Options, setup.Driver, setup.DbDir, Token).ConfigureAwait(false);
-        using var db = SqliteTestFixture.OpenFileDb(setup.Options.Database, setup.DbDir);
-        await db.ExecuteAsync($"INSERT INTO items (id, name) VALUES ({1}, {"keep"})", Token).ConfigureAwait(false);
-        return setup;
-    }
-
-    private static async Task<string?> ReadItemNameAsync(
-        (string DbDir, string MigrationsDir, DatabaseConnectionOptions Options, SqliteDatabaseDriver Driver) setup)
-    {
-        using var db = SqliteTestFixture.OpenFileDb(setup.Options.Database, setup.DbDir);
-        return await db.ScalarAsync<string>(SqlQuery.Raw("SELECT name FROM items WHERE id = 1"), Token).ConfigureAwait(false);
     }
 
     private static Task<string> RunRunnerCommandAsync(MigrationRunner runner, string command, MigrationOptions options) =>
@@ -345,14 +319,6 @@ public sealed class SqlDialectReviewFixesTests
             Environment.SetEnvironmentVariable(key, previous);
         }
     }
-
-    private static string BuildEnvFile(string appName, string driver) =>
-        string.Join('\n',
-            $"APP_NAME={appName}", "APP_ENV=local", $"DB_CONNECTION={driver}", "DB_DATABASE=database/app.sqlite",
-            "CACHE_STORE=array", "QUEUE_CONNECTION=sync", "FILESYSTEM_DISK=local", "FILESYSTEM_URL=https://localhost/files/",
-            "FILESYSTEM_KEY=" + new string('a', 64), "LOG_CHANNEL=null", "LOG_STACK=daily", "LOG_LEVEL=info",
-            "LOG_DAILY_DAYS=14", "MAIL_MAILER=log", "RATE_LIMIT_PER_MINUTE=60", "OTEL_ENABLED=false",
-            "OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317") + "\n";
 
     private static async Task<(int Exit, string Output, string Error)> RunMakeMigrationAsync(string root, string name)
     {

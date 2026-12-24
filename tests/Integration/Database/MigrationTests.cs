@@ -37,6 +37,8 @@ public sealed class MigrationTests
             Assert.Contains("Rolled back: 20260101000000_history.sql", reset, StringComparison.Ordinal);
             Assert.Equal(first, await Run("migrate").ConfigureAwait(true));
             Assert.Contains(first, await Run("migrate:refresh").ConfigureAwait(true), StringComparison.Ordinal);
+            var queries = directory.CreateSubdirectory(Path.Combine("queries", "pgsql"));
+            await File.WriteAllTextAsync(Path.Combine(queries.FullName, "seed.sql"), "select 1;", token).ConfigureAwait(true);
             await Run("db:seed").ConfigureAwait(true);
             var name = await Run("make:migration", "sample").ConfigureAwait(true);
             var filePath = Path.Combine(directory.FullName, "migrations", "pgsql", name);
@@ -173,6 +175,82 @@ public sealed class MigrationTests
         {
             directory.Delete(true);
         }
+    }
+
+    [Fact(SkipUnless = nameof(DatabaseTests.Configured), SkipType = typeof(DatabaseTests), Skip = "Requires PostgreSQL")]
+    public Task PreflightProtectsPostgresDataOnWrongCaseEmptyFolderEmptySeedAndTransactionControl() =>
+        RunIsolatedAsync(VerifyPostgresPreflightAsync);
+
+    private static async Task VerifyPostgresPreflightAsync(string database)
+    {
+        var directory = Directory.CreateTempSubdirectory("pg preflight ");
+        var token = TestContext.Current.CancellationToken;
+        try
+        {
+            var migrations = CreateMigrationsDir(directory);
+            var initPath = Path.Combine(migrations.FullName, "20260101000001_items.sql");
+            await File.WriteAllTextAsync(initPath, """
+                -- +migrate Up
+                create table items(id int primary key, name text not null);
+                create or replace function touch_items() returns void language plpgsql as $$
+                begin
+                    perform 1;
+                end;
+                $$;
+                -- +migrate Down
+                drop function touch_items();
+                drop table items;
+                """, token).ConfigureAwait(true);
+
+            Assert.Equal("Wiped", await RunCommand(["db:wipe"], database, directory, token).ConfigureAwait(true));
+            await RunCommand(["migrate", "--no-history-check"], database, directory, token).ConfigureAwait(true);
+            var source = NpgsqlDataSource.Create(database);
+            await using (source.ConfigureAwait(true))
+            {
+                var insert = source.CreateCommand("insert into items(id, name) values (1, 'keep')");
+                await using (insert.ConfigureAwait(true))
+                    await insert.ExecuteNonQueryAsync(token).ConfigureAwait(true);
+            }
+
+            // 1. Wrong-case sibling PGSQL/ alongside pgsql/ fails migrate:fresh without wiping.
+            var wrongCase = directory.CreateSubdirectory(Path.Combine("migrations", "PGSQL"));
+            await File.WriteAllTextAsync(Path.Combine(wrongCase.FullName, "20260101000001_a.sql"), "select 1;", token).ConfigureAwait(true);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => RunCommand(["migrate:fresh", "--no-history-check"], database, directory, token)).ConfigureAwait(true);
+            Assert.Equal("keep", await ReadPostgresItemAsync(database, token).ConfigureAwait(true));
+            wrongCase.Delete(recursive: true);
+
+            // 2. Empty comment-only seed.sql fails migrate:fresh --seed without wiping.
+            var queries = directory.CreateSubdirectory(Path.Combine("queries", "pgsql"));
+            await File.WriteAllTextAsync(Path.Combine(queries.FullName, "seed.sql"), "-- comment only\n", token).ConfigureAwait(true);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => RunCommand(["migrate:fresh", "--seed", "--no-history-check"], database, directory, token)).ConfigureAwait(true);
+            Assert.Equal("keep", await ReadPostgresItemAsync(database, token).ConfigureAwait(true));
+
+            // 3. Top-level BEGIN; in transactional migration fails migrate:fresh without wiping.
+            var txFile = Path.Combine(migrations.FullName, "20260102000000_tx.sql");
+            await File.WriteAllTextAsync(txFile, "BEGIN; create table bad(id int); COMMIT;", token).ConfigureAwait(true);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => RunCommand(["migrate:fresh", "--no-history-check"], database, directory, token)).ConfigureAwait(true);
+            Assert.Equal("keep", await ReadPostgresItemAsync(database, token).ConfigureAwait(true));
+            File.Delete(txFile);
+
+            // 4. Empty active folder refuses migrate:fresh mentioning db:wipe without wiping.
+            File.Delete(initPath);
+            var emptyErr = await Assert.ThrowsAsync<InvalidOperationException>(() => RunCommand(["migrate:fresh", "--no-history-check"], database, directory, token)).ConfigureAwait(true);
+            Assert.Contains("db:wipe", emptyErr.Message, StringComparison.Ordinal);
+            Assert.Equal("keep", await ReadPostgresItemAsync(database, token).ConfigureAwait(true));
+        }
+        finally
+        {
+            directory.Delete(true);
+        }
+    }
+
+    private static async Task<string?> ReadPostgresItemAsync(string database, CancellationToken token)
+    {
+        var source = NpgsqlDataSource.Create(database);
+        await using var sourceLifetime = source.ConfigureAwait(true);
+        var cmd = source.CreateCommand("select name from items where id = 1");
+        await using var cmdLifetime = cmd.ConfigureAwait(true);
+        return (string?)await cmd.ExecuteScalarAsync(token).ConfigureAwait(true);
     }
 
     private static Task<string> RunCommand(string[] args, string database, DirectoryInfo directory, CancellationToken token) =>

@@ -1,4 +1,5 @@
 using Larasharp.Framework.Console;
+using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
 using System.Globalization;
 
@@ -26,7 +27,8 @@ internal sealed class OAuthInstallCommand(IHostEnvironment environment, IDatabas
 
     private async Task PublishMigrationAsync(ConsoleContext context)
     {
-        var folder = Path.Combine(environment.ContentRootPath, "database", "migrations");
+        var driver = SqlFileCatalog.NormalizeDriver(connection.Driver.Name, nameof(connection));
+        var folder = Path.Combine(environment.ContentRootPath, "database", "migrations", driver);
         Directory.CreateDirectory(folder);
         if (Directory.EnumerateFiles(folder, $"*_{MigrationName}.sql").FirstOrDefault() is { } existing)
         {
@@ -36,8 +38,8 @@ internal sealed class OAuthInstallCommand(IHostEnvironment environment, IDatabas
 
         var stamp = time.GetUtcNow().ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture);
         var file = $"{stamp}_{MigrationName}.sql";
-        var text = OAuthSql.Text(connection.Driver.Name, MigrationName);
+        var text = OAuthSql.Text(driver, MigrationName);
         await File.WriteAllTextAsync(Path.Combine(folder, file), text, context.CancellationToken).ConfigureAwait(false);
-        context.Output.Info($"Created database/migrations/{file}");
+        context.Output.Info($"Created database/migrations/{driver}/{file}");
     }
 }

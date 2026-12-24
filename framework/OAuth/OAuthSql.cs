@@ -10,8 +10,12 @@ internal sealed class OAuthSql(IDatabaseConnection connection)
 {
     internal IDatabaseConnection Connection => connection;
 
-    internal static string Text(string driver, string name) =>
-        SqlFileCatalog.Read(string.Empty, name, typeof(OAuthSql).Assembly, $"Larasharp.Framework.OAuth.Sql.{driver}.");
+    internal static string Text(string driver, string name)
+    {
+        var normalized = SqlFileCatalog.NormalizeDriver(driver, nameof(driver));
+        SqlFileCatalog.ValidateSegment(name, "Expected a query name.", nameof(name));
+        return SqlFileCatalog.ReadEmbedded(typeof(OAuthSql).Assembly, $"Larasharp.Framework.OAuth.Sql.{normalized}.{name}.sql", name);
+    }
 
     internal Task<int> ExecuteAsync(string name, CancellationToken cancellationToken, params (string Name, object? Value)[] parameters) =>
         RunAsync(name, parameters, command => command.ExecuteNonQueryAsync(cancellationToken), cancellationToken);
