@@ -172,6 +172,7 @@ public sealed partial class SqliteDatabaseDriver : IDatabaseDriver, ISingleServe
         value switch
         {
             null => DBNull.Value,
+            Guid guid => guid.ToString("D"),
             Ulid ulid => ulid.ToString(),
             ulong unsignedLong => NormalizeUInt64(unsignedLong),
             DateTimeOffset dto => dto.ToUniversalTime().ToString(UtcTimestampFormat, CultureInfo.InvariantCulture),
