@@ -78,7 +78,10 @@ def _postgres_spec(missing):
     startup = b"\x00\x03\x00\x00user\x00postgres\x00\x00"
     probe = (len(startup) + 4).to_bytes(4, "big") + startup
     return (
-        "postgres:19", 5432, probe, b"R", (), {"POSTGRES_PASSWORD": password},
+        "postgres:19", 5432, probe, b"R",
+        # The databases are disposable, so waiting for disk flushes only makes tests slow and flaky.
+        ("postgres", "-c", "fsync=off", "-c", "full_page_writes=off", "-c", "synchronous_commit=off"),
+        {"POSTGRES_PASSWORD": password},
         lambda port: [(key, f"Host={HOST};Port={port};Database=postgres;"
                             f"Username=postgres;Password={password}") for key in missing],
     )
