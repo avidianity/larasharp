@@ -61,7 +61,7 @@ public sealed class TenantIsolationTests
         Assert.Equal("file of bb", await app.GetAsync(Hosts[1], links[1]));
         Assert.Equal("404", await app.GetAsync(Hosts[1], links[0]));
         Assert.Equal("404", await app.GetAsync(Hosts[0], links[1]));
-        Assert.DoesNotContain("iso", links[0], StringComparison.Ordinal);
+        Assert.StartsWith("/files/~iso/", links[0], StringComparison.Ordinal);
     }
 
     [Fact]
