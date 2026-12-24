@@ -1,12 +1,13 @@
 using Larasharp.Framework.Broadcasting.Contracts;
 using Larasharp.Framework.Broadcasting.Server;
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Support;
 
 namespace Larasharp.Framework.Broadcasting.Drivers;
 
 /// <summary>Broadcasts events directly through the built-in Pusher-protocol WebSocket server hub.</summary>
-public sealed class WebSocketBroadcastDriver : IBroadcastDriver
+public sealed class WebSocketBroadcastDriver : IBroadcastDriver, ISingleServerOnly
 {
     private readonly BroadcastWebSocketHub hub;
     private readonly WebSocketBroadcastOptions options;
@@ -28,6 +29,10 @@ public sealed class WebSocketBroadcastDriver : IBroadcastDriver
 
     /// <inheritdoc />
     public string Name => "websocket";
+
+    public bool IsSingleServerOnly => !hub.HasBackplane;
+    public string SingleServerReason => "WebSocketBroadcastDriver delivers messages only to clients connected to the same process without a backplane.";
+    public string SingleServerFix => "Configure REDIS_CONNECTION so RedisBroadcastBackplane fans out messages across servers, or register a custom IBroadcastBackplane.";
 
     /// <inheritdoc />
     public async Task BroadcastAsync(

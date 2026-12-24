@@ -1,12 +1,16 @@
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Notifications.Contracts;
 
 namespace Larasharp.Framework.Notifications;
 
 /// <summary>Thread-safe in-memory store for database channel notifications.</summary>
-public sealed class MemoryNotificationStore : INotificationStore
+public sealed class MemoryNotificationStore : INotificationStore, ISingleServerOnly
 {
     private readonly Lock gate = new();
     private readonly List<StoredNotification> items = [];
+
+    public string SingleServerReason => "MemoryNotificationStore keeps database notifications only in process memory.";
+    public string SingleServerFix => "Register a database-backed or shared INotificationStore.";
 
     /// <inheritdoc />
     public Task SaveAsync(StoredNotification notification, CancellationToken cancellationToken)

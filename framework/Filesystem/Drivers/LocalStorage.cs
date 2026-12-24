@@ -1,4 +1,5 @@
 using Larasharp.Framework.Filesystem.Contracts;
+using Larasharp.Framework.Foundation.Contracts;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
@@ -6,19 +7,25 @@ using System.Text;
 
 namespace Larasharp.Framework.Filesystem.Drivers;
 
-public sealed class LocalStorage : IFilesystemDriver, IHealthCheck
+public sealed class LocalStorage : IFilesystemDriver, ISingleServerOnly, IHealthCheck
 {
     private readonly string root;
+    private readonly bool shared;
     private readonly Lock gate = new();
 
-    public LocalStorage(string directory)
+    public LocalStorage(string directory, bool shared = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
+        this.shared = shared;
         var fullPath = Path.GetFullPath(directory);
         EnsureNoLinkAncestors(fullPath);
         root = Directory.CreateDirectory(fullPath).FullName;
         CheckRoot();
     }
+
+    public bool IsSingleServerOnly => !shared;
+    public string SingleServerReason => "LocalStorage writes files to one machine's local filesystem.";
+    public string SingleServerFix => "Set FILESYSTEM_DISK=azure, register a shared IFilesystemDriver, or set FILESYSTEM_SHARED=true if the storage directory is shared across servers.";
 
     public Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
     {

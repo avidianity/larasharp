@@ -3,6 +3,7 @@ namespace Larasharp.Framework.Configuration;
 public sealed record AppOptions(string Name, string Environment)
 {
     public bool Debug { get; init; }
+    public bool MultiServer { get; init; }
     public Uri? Url { get; init; }
     public string Timezone { get; init; } = "UTC";
     public string Locale { get; init; } = "en";

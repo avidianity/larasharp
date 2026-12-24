@@ -63,6 +63,17 @@ public sealed class HttpServiceProvider(Action<HttpOptions>? configure) : IServi
         services.AddSingleton<IExceptionReportSink, HttpErrorReportSink>();
         services.AddSingleton<ErrorRenderer>();
         services.AddSingleton<IExceptionHandler>(provider => provider.GetRequiredService<ErrorRenderer>());
+        services.TryAddSingleton<IThrottleStore>(provider =>
+            new MemoryThrottleStore(provider.GetRequiredService<TimeProvider>()));
+        services.TryAddSingleton<IIdempotencyClaimStore>(provider =>
+        {
+            var http = provider.GetRequiredService<IOptions<HttpOptions>>().Value;
+            return new MemoryIdempotencyClaimStore(
+                provider.GetRequiredService<TimeProvider>(),
+                http.IdempotencyLifetime,
+                http.MaxIdempotencyEntries,
+                http.MaxIdempotencyBodyBytes);
+        });
         services.TryAddSingleton<RequestLimiter>();
         services.AddSingleton<ThrottleMiddleware>();
         services.AddSingleton<NegotiationMiddleware>();

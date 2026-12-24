@@ -1,3 +1,4 @@
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Mail.Contracts;
 using Larasharp.Framework.Notifications.Contracts;
 using Larasharp.Framework.Queue;
@@ -8,10 +9,13 @@ namespace Larasharp.Framework.Notifications.Transports;
 public sealed class ArrayTransport(
     IMailTransport? mail = null,
     INotificationStore? store = null,
-    TimeProvider? time = null) : INotificationTransport
+    TimeProvider? time = null) : INotificationTransport, ISingleServerOnly
 {
     private readonly Lock gate = new();
     private readonly List<Delivery> sent = [];
+
+    public string SingleServerReason => "ArrayTransport stores delivered notifications only in process memory.";
+    public string SingleServerFix => "Set NOTIFICATION_TRANSPORT=log or register a shared INotificationTransport.";
 
     /// <summary>Gets the delivered messages in order.</summary>
     public IReadOnlyList<Delivery> Sent

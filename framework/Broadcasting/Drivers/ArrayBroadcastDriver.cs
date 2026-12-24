@@ -1,15 +1,19 @@
 using Larasharp.Framework.Broadcasting.Contracts;
+using Larasharp.Framework.Foundation.Contracts;
 
 namespace Larasharp.Framework.Broadcasting.Drivers;
 
 /// <summary>Records broadcasts in memory for local development and automated testing.</summary>
-public sealed class ArrayBroadcastDriver : IBroadcastDriver
+public sealed class ArrayBroadcastDriver : IBroadcastDriver, ISingleServerOnly
 {
     private readonly Lock gate = new();
     private readonly List<BroadcastRecord> sent = [];
 
     /// <inheritdoc />
     public string Name => "array";
+
+    public string SingleServerReason => "ArrayBroadcastDriver records broadcast events only in process memory.";
+    public string SingleServerFix => "Set BROADCAST_CONNECTION=redis, pusher, reverb, websocket (with REDIS_CONNECTION), log, or null.";
 
     /// <summary>Gets a snapshot of all recorded broadcasts in order.</summary>
     public IReadOnlyList<BroadcastRecord> Sent

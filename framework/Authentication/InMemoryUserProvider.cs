@@ -1,12 +1,16 @@
 using System.Collections.Concurrent;
 using Larasharp.Framework.Authentication.Contracts;
+using Larasharp.Framework.Foundation.Contracts;
 
 namespace Larasharp.Framework.Authentication;
 
 /// <summary>Thread-safe in-memory user provider for tests and prototypes.</summary>
-public sealed class InMemoryUserProvider : IAuthUserProvider
+public sealed class InMemoryUserProvider : IAuthUserProvider, ISingleServerOnly
 {
     private readonly ConcurrentDictionary<string, IAuthenticatable> users = new(StringComparer.Ordinal);
+
+    public string SingleServerReason => "InMemoryUserProvider stores users only in process memory.";
+    public string SingleServerFix => "Register a database-backed or shared IAuthUserProvider.";
 
     public InMemoryUserProvider Add(IAuthenticatable user)
     {

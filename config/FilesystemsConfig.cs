@@ -7,7 +7,10 @@ internal static class FilesystemsConfig
     internal static void Configure(ApplicationOptionsBuilder config, Env env)
     {
         config.Storage = new StorageOptions(
-            Disk: env.String("FILESYSTEM_DISK", config.Storage.Disk));
+            Disk: env.String("FILESYSTEM_DISK", config.Storage.Disk))
+        {
+            Shared = env.Bool("FILESYSTEM_SHARED", config.Storage.Shared),
+        };
 
         config.FileOrigin = env.Uri("FILESYSTEM_URL", config.FileOrigin);
         config.AzureConnection = env.OptionalSecret("AZURE_STORAGE_CONNECTION", config.AzureConnection);

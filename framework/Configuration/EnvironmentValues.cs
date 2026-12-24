@@ -18,6 +18,7 @@ internal sealed class EnvironmentValues(IDictionary<string, string> data)
         return new(Get("APP_NAME"), Choice("APP_ENV", "local", "testing", "staging", "production"))
         {
             Debug = OptionalBool("APP_DEBUG", fallback: false),
+            MultiServer = OptionalBool("APP_MULTI_SERVER", fallback: false),
             Url = Has("APP_URL") ? Endpoint("APP_URL") : null,
             Timezone = timezone,
             Locale = OptionalString("APP_LOCALE") ?? "en",

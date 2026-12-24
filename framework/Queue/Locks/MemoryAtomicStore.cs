@@ -1,15 +1,19 @@
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Queue.Contracts;
 
 namespace Larasharp.Framework.Queue.Locks;
 
 /// <summary>Keeps atomics in process memory, for the <c>sync</c> driver and tests.</summary>
 /// <param name="time">The clock used for expiry.</param>
-public sealed class MemoryAtomicStore(TimeProvider time) : IAtomicStore
+public sealed class MemoryAtomicStore(TimeProvider time) : IAtomicStore, ISingleServerOnly
 {
     private const int MinimumSweepThreshold = 64;
     private readonly Lock gate = new();
     private readonly Dictionary<string, Entry> entries = new(StringComparer.Ordinal);
     private DateTimeOffset nextExpiry = DateTimeOffset.MaxValue;
+
+    public string SingleServerReason => "MemoryAtomicStore keeps job locks, scheduler locks, rate limits, and restart signals in process memory.";
+    public string SingleServerFix => "Configure REDIS_CONNECTION, configure PostgreSQL (DB_CONNECTION=pgsql), or register a shared IAtomicStore.";
 
     internal int Count
     {

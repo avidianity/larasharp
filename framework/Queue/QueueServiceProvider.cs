@@ -100,9 +100,13 @@ public sealed partial class QueueServiceProvider : IServiceProviderModule
             : new MemoryAtomicStore(time);
     }
 
-    private sealed class LazyAtomicStore(IServiceProvider provider, IQueueBackend[] backends, TimeProvider time) : IAtomicStore
+    private sealed class LazyAtomicStore(IServiceProvider provider, IQueueBackend[] backends, TimeProvider time) : IAtomicStore, ISingleServerOnly
     {
         private readonly Lazy<IAtomicStore> inner = new(() => Resolve(provider, backends, time));
+
+        public bool IsSingleServerOnly => inner.Value is ISingleServerOnly { IsSingleServerOnly: true };
+        public string SingleServerReason => inner.Value is ISingleServerOnly single ? single.SingleServerReason : string.Empty;
+        public string SingleServerFix => inner.Value is ISingleServerOnly single ? single.SingleServerFix : string.Empty;
 
         public Task<bool> LockAsync(string key, string owner, TimeSpan ttl, CancellationToken cancellationToken) =>
             inner.Value.LockAsync(key, owner, ttl, cancellationToken);

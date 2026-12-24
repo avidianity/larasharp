@@ -1,5 +1,6 @@
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Database.Migrations;
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Support;
 using Microsoft.Data.Sqlite;
 using System.Data.Common;
@@ -10,7 +11,7 @@ using System.Text.RegularExpressions;
 namespace Larasharp.Framework.Database.Drivers;
 
 /// <summary>SQLite database driver backed by Microsoft.Data.Sqlite.</summary>
-public sealed partial class SqliteDatabaseDriver : IDatabaseDriver
+public sealed partial class SqliteDatabaseDriver : IDatabaseDriver, ISingleServerOnly
 {
     private const int SqliteError = 1;
     private const int SqliteBusy = 5;
@@ -26,6 +27,8 @@ public sealed partial class SqliteDatabaseDriver : IDatabaseDriver
 
     public string Name => "sqlite";
     public IDatabaseMigrationDialect Migrations => MigrationDialect;
+    public string SingleServerReason => "SqliteDatabaseDriver stores the database on one machine or in process memory.";
+    public string SingleServerFix => "Set DB_CONNECTION=pgsql with a shared PostgreSQL server, or register a shared IDatabaseDriver.";
 
     public DbDataSource CreateDataSource(DatabaseConnectionOptions options, bool useReadReplica = false)
     {

@@ -1,4 +1,5 @@
 using Larasharp.Framework.Configuration.Contracts;
+using Larasharp.Framework.Foundation.Contracts;
 using System.Buffers;
 using System.Globalization;
 using System.Text.Json;
@@ -6,7 +7,7 @@ using System.Text.Json;
 namespace Larasharp.Framework.Configuration;
 
 /// <summary>File-backed maintenance mode store under <c>storage/framework/down</c>.</summary>
-public sealed class FileMaintenanceMode : IMaintenanceMode
+public sealed class FileMaintenanceMode : IMaintenanceMode, ISingleServerOnly
 {
     private readonly string filePath;
 
@@ -15,6 +16,9 @@ public sealed class FileMaintenanceMode : IMaintenanceMode
         ArgumentException.ThrowIfNullOrWhiteSpace(root);
         filePath = Path.Combine(root, "storage", "framework", "down");
     }
+
+    public string SingleServerReason => "FileMaintenanceMode stores maintenance mode state on one machine's local filesystem.";
+    public string SingleServerFix => "Set MAINTENANCE_DRIVER=cache with a shared cache store, or register a shared IMaintenanceMode.";
 
     public bool IsActive => File.Exists(filePath);
 

@@ -1,0 +1,135 @@
+using Larasharp.Framework.Authentication.Contracts;
+using Larasharp.Framework.Broadcasting.Contracts;
+using Larasharp.Framework.Cache.Contracts;
+using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Configuration.Contracts;
+using Larasharp.Framework.Database.Contracts;
+using Larasharp.Framework.Filesystem.Contracts;
+using Larasharp.Framework.Foundation.Contracts;
+using Larasharp.Framework.Http.Contracts;
+using Larasharp.Framework.Mail.Contracts;
+using Larasharp.Framework.Notifications.Contracts;
+using Larasharp.Framework.Queue;
+using System.Globalization;
+using System.Text;
+
+namespace Larasharp.Framework.Bootstrap;
+
+/// <summary>
+/// Refuses single-server drivers and stores at startup when <c>APP_MULTI_SERVER=true</c>.
+/// </summary>
+internal static class MultiServerValidator
+{
+    public static void Validate(IServiceProvider services, ApplicationOptions options)
+    {
+        if (!options.App.MultiServer)
+            return;
+
+        List<Issue> issues = [];
+        CheckStorage(services, options, issues);
+        CheckCacheAndDatabase(services, options, issues);
+        CheckHttp(services, issues);
+        CheckQueue(services, issues);
+        CheckMessaging(services, options, issues);
+        CheckAuth(services, issues);
+
+        if (issues.Count == 0)
+            return;
+
+        var error = new InvalidDataException(FormatMessage(issues));
+        error.Data["larasharp.config.safe"] = true;
+        throw error;
+    }
+
+    private static void CheckStorage(IServiceProvider services, ApplicationOptions options, List<Issue> issues)
+    {
+        CheckInstance(issues, "FILESYSTEM_DISK", services.GetKeyedService<IFilesystemDriver>(options.Storage.Disk));
+        if (options.FileKeyGenerated)
+        {
+            issues.Add(new(
+                "FILESYSTEM_KEY",
+                "FILESYSTEM_KEY was generated randomly for this process, so each server signs temporary file URLs with a different key.",
+                "Set FILESYSTEM_KEY to a shared 64-character hexadecimal key across all servers."));
+        }
+        CheckInstance(issues, "MAINTENANCE_DRIVER", services.GetService<IMaintenanceMode>());
+    }
+
+    private static void CheckCacheAndDatabase(IServiceProvider services, ApplicationOptions options, List<Issue> issues)
+    {
+        CheckInstance(issues, "CACHE_STORE", services.GetKeyedService<ICacheDriver>(options.Cache.Store));
+        if (options.DatabaseConfigured)
+        {
+            var driver = DatabaseOptions.NormalizeDriver(options.Database.Driver);
+            CheckInstance(issues, "DB_CONNECTION", services.GetKeyedService<IDatabaseDriver>(driver));
+        }
+    }
+
+    private static void CheckHttp(IServiceProvider services, List<Issue> issues)
+    {
+        CheckInstance(issues, "RATE_LIMIT_PER_MINUTE", services.GetService<IThrottleStore>());
+        CheckInstance(issues, "HTTP_IDEMPOTENCY", services.GetService<IIdempotencyClaimStore>());
+    }
+
+    private static void CheckQueue(IServiceProvider services, List<Issue> issues)
+    {
+        var setup = services.GetService<QueueSetup>();
+        if (setup is null)
+            return;
+        var selected = setup.Connections.FirstOrDefault(connection =>
+            string.Equals(connection.Name, setup.Default, StringComparison.Ordinal));
+        CheckInstance(issues, "QUEUE_CONNECTION", selected?.Driver);
+        CheckInstance(issues, "IAtomicStore", setup.Atomics);
+        CheckInstance(issues, "IFailedJobStore", setup.Failed);
+        CheckInstance(issues, "IBatchStore", setup.Batches);
+    }
+
+    private static void CheckMessaging(IServiceProvider services, ApplicationOptions options, List<Issue> issues)
+    {
+        CheckInstance(issues, "BROADCAST_CONNECTION", services.GetService<IBroadcastDriver>());
+        CheckInstance(issues, "MAIL_MAILER", services.GetService<IMailTransport>());
+        CheckMailPool(services, "MAIL_FAILOVER_MAILERS", options.Mail.Mailer == "failover" ? options.Mail.FailoverMailers : [], issues);
+        CheckMailPool(services, "MAIL_ROUNDROBIN_MAILERS", options.Mail.Mailer == "roundrobin" ? options.Mail.RoundRobinMailers : [], issues);
+        CheckInstance(issues, "NOTIFICATION_TRANSPORT", services.GetService<INotificationTransport>());
+        CheckInstance(issues, "INotificationStore", services.GetService<INotificationStore>());
+    }
+
+    private static void CheckMailPool(
+        IServiceProvider services,
+        string setting,
+        IReadOnlyList<string> names,
+        List<Issue> issues)
+    {
+        foreach (var name in names)
+            CheckInstance(issues, setting, services.GetKeyedService<IMailTransport>(name));
+    }
+
+    private static void CheckAuth(IServiceProvider services, List<Issue> issues)
+    {
+        using var scope = services.CreateScope();
+        var provider = scope.ServiceProvider;
+        if (provider.GetService<IAuthManager>() is { } auth)
+            CheckInstance(issues, "AUTH_GUARD", auth.Guard());
+        CheckInstance(issues, "IAuthUserProvider", provider.GetService<IAuthUserProvider>());
+    }
+
+    private static void CheckInstance(List<Issue> issues, string setting, object? instance)
+    {
+        if (instance is ISingleServerOnly { IsSingleServerOnly: true } single)
+            issues.Add(new(setting, single.SingleServerReason, single.SingleServerFix));
+    }
+
+    private static string FormatMessage(List<Issue> issues)
+    {
+        var noun = issues.Count == 1 ? "issue" : "issues";
+        var builder = new StringBuilder();
+        builder.Append(CultureInfo.InvariantCulture, $"APP_MULTI_SERVER=true refused {issues.Count} single-server configuration {noun}:");
+        foreach (var issue in issues)
+        {
+            builder.AppendLine();
+            builder.Append(CultureInfo.InvariantCulture, $"- {issue.Setting}: {issue.Reason} Fix: {issue.Fix}");
+        }
+        return builder.ToString();
+    }
+
+    private sealed record Issue(string Setting, string Reason, string Fix);
+}

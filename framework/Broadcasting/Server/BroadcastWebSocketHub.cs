@@ -47,6 +47,9 @@ public sealed class BroadcastWebSocketHub : IAsyncDisposable
     /// <summary>Gets the number of currently connected WebSocket clients.</summary>
     public int ConnectedCount => clients.Count;
 
+    /// <summary>Gets whether this hub is connected to a multi-server broadcast backplane.</summary>
+    public bool HasBackplane => backplane.HasBackplane;
+
     internal Action? BeforeRegisterClient { get; set; }
     internal Action<string>? BeforeBuildPresenceSnapshot { get; set; }
 

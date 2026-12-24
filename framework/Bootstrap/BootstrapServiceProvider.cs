@@ -24,6 +24,8 @@ public sealed class BootstrapServiceProvider(
 {
     public Task BootAsync(IServiceProvider services, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+        MultiServerValidator.Validate(services, options);
         if (registerSchedule is not null && services.GetService<Schedule>() is { } schedule)
             registerSchedule(schedule);
         return Task.CompletedTask;

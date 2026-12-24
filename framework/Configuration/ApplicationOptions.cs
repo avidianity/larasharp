@@ -19,7 +19,10 @@ public sealed class ApplicationOptions
         DatabaseConfigured = IsDatabaseConfigured(Database);
         Queue = new(values.Get("QUEUE_CONNECTION"));
         Cache = new(values.Get("CACHE_STORE"));
-        Storage = new(values.Get("FILESYSTEM_DISK"));
+        Storage = new(values.Get("FILESYSTEM_DISK"))
+        {
+            Shared = values.OptionalBool("FILESYSTEM_SHARED", fallback: false),
+        };
         Broadcast = values.ReadBroadcast();
         Hashing = values.ReadHashing();
         Auth = values.ReadAuth();
@@ -34,7 +37,7 @@ public sealed class ApplicationOptions
         FileOrigin = values.Endpoint("FILESYSTEM_URL");
         if (FileOrigin.Scheme != Uri.UriSchemeHttps || !FileOrigin.AbsolutePath.EndsWith('/', StringComparison.Ordinal))
             throw new InvalidDataException("FILESYSTEM_URL");
-        FileKey = ReadFileKey(values, App.Environment);
+        (FileKey, FileKeyGenerated) = ReadFileKey(values, App.Environment);
         Mail = values.ReadMail();
         NotificationTransport = values.NotificationTransport(Mail.Mailer);
         RateLimits = new(values.Number("RATE_LIMIT_PER_MINUTE", int.MaxValue));
@@ -68,6 +71,7 @@ public sealed class ApplicationOptions
         if (FileOrigin.Scheme != Uri.UriSchemeHttps || !FileOrigin.AbsolutePath.EndsWith('/', StringComparison.Ordinal))
             throw new InvalidDataException("FILESYSTEM_URL");
         FileKey = builder.FileKey;
+        FileKeyGenerated = source.FileKeyGenerated && ReferenceEquals(builder.FileKey, source.FileKey);
         Mail = builder.Mail;
         NotificationTransport = builder.NotificationTransport;
         RateLimits = builder.RateLimits;
@@ -112,14 +116,18 @@ public sealed class ApplicationOptions
         return error;
     }
 
-    private static Secret ReadFileKey(EnvironmentValues values, string environment)
+    private static (Secret Key, bool Generated) ReadFileKey(EnvironmentValues values, string environment)
     {
         var key = values.Get("FILESYSTEM_KEY");
+        var generated = false;
         if (key == "change-me" && environment is "local" or "testing")
+        {
             key = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+            generated = true;
+        }
         if (key.Length != 64 || !key.All(char.IsAsciiHexDigit))
             throw new InvalidDataException("FILESYSTEM_KEY");
-        return new(key);
+        return (new(key), generated);
     }
 
     public string FileName { get; }
@@ -129,6 +137,7 @@ public sealed class ApplicationOptions
     public string? AzureContainer { get; }
     public Uri FileOrigin { get; }
     public Secret FileKey { get; }
+    public bool FileKeyGenerated { get; }
     public AppOptions App { get; }
     public CookieDefaultsOptions Cookies { get; }
     public EncryptionOptions Encryption { get; }

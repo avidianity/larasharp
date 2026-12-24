@@ -1,4 +1,5 @@
 using Larasharp.Framework.Cache.Contracts;
+using Larasharp.Framework.Foundation.Contracts;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Internal;
 using System.Diagnostics.Metrics;
@@ -6,13 +7,16 @@ using System.Globalization;
 
 namespace Larasharp.Framework.Cache.Drivers;
 
-public sealed class ArrayCache : ICacheDriver, IDisposable
+public sealed class ArrayCache : ICacheDriver, ISingleServerOnly, IDisposable
 {
     private readonly Lock gate = new();
     private readonly MemoryCache cache;
     private readonly MemoryCache locks;
     private readonly bool hasSizeLimit;
     private bool disposed;
+
+    public string SingleServerReason => "ArrayCache stores cache entries and locks in process memory.";
+    public string SingleServerFix => "Set CACHE_STORE=redis or CACHE_STORE=database (PostgreSQL), or register a shared ICacheDriver.";
 
     [ActivatorUtilitiesConstructor]
     public ArrayCache(TimeProvider? time = null, IMeterFactory? meters = null)

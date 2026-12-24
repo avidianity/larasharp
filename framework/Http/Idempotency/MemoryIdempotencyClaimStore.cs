@@ -1,3 +1,4 @@
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Http.Contracts;
 using System.Collections.Concurrent;
 
@@ -7,13 +8,16 @@ internal sealed class MemoryIdempotencyClaimStore(
     TimeProvider time,
     TimeSpan lifetime,
     int maxEntries = 10_000,
-    long maxTotalBodyBytes = 64 * 1024 * 1024) : IIdempotencyClaimStore
+    long maxTotalBodyBytes = 64 * 1024 * 1024) : IIdempotencyClaimStore, ISingleServerOnly
 {
     private readonly ConcurrentDictionary<string, Entry> entries = new(StringComparer.Ordinal);
     private readonly Lock evictionGate = new();
     private long nextSweep;
     private long totalBodyBytes;
     private long sequence;
+
+    public string SingleServerReason => "MemoryIdempotencyClaimStore keeps HTTP idempotency claims and cached responses in process memory.";
+    public string SingleServerFix => "Set CACHE_STORE=redis with REDIS_CONNECTION, set CACHE_STORE=database with PostgreSQL, or register a shared IIdempotencyClaimStore.";
 
     internal int TrackedCount => entries.Count;
     internal long TrackedBodyBytes => Interlocked.Read(ref totalBodyBytes);

@@ -17,7 +17,9 @@ public sealed class FilesystemServiceProvider : IServiceProviderModule
         services.AddScoped(provider => provider.GetRequiredService<FilesystemManager>().Disk());
         services.TryAddKeyedSingleton<IFilesystemDriver, MemoryStorage>("array");
         services.TryAddKeyedSingleton<IFilesystemDriver>("local", (provider, _) =>
-            new LocalStorage(Path.Combine(provider.GetRequiredService<IHostEnvironment>().ContentRootPath, "storage", "app")));
+            new LocalStorage(
+                Path.Combine(provider.GetRequiredService<IHostEnvironment>().ContentRootPath, "storage", "app"),
+                provider.GetService<ApplicationOptions>()?.Storage.Shared ?? false));
     }
 
     public Task BootAsync(IServiceProvider services, CancellationToken cancellationToken) =>

@@ -8,6 +8,8 @@ internal sealed class BroadcastBackplaneCoordinator : IAsyncDisposable
     private static readonly TimeSpan UnsubscribeTimeout = TimeSpan.FromSeconds(1), InitialRetryDelay = TimeSpan.FromSeconds(1), MaxRetryDelay = TimeSpan.FromSeconds(30);
 
     private readonly IBroadcastBackplane? backplane;
+
+    internal bool HasBackplane => backplane is not null;
     private readonly Func<BroadcastBackplaneMessage, Task> onMessage;
     private readonly Func<bool> hasConnectedClients;
     private readonly TimeProvider timeProvider;

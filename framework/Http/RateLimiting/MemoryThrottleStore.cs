@@ -1,12 +1,16 @@
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Http.Contracts;
 using System.Collections.Concurrent;
 
 namespace Larasharp.Framework.Http.RateLimiting;
 
-internal sealed class MemoryThrottleStore(TimeProvider time) : IThrottleStore
+internal sealed class MemoryThrottleStore(TimeProvider time) : IThrottleStore, ISingleServerOnly
 {
     private readonly ConcurrentDictionary<(string Name, string Caller), Counter> local = new();
     private long nextSweep;
+
+    public string SingleServerReason => "MemoryThrottleStore keeps HTTP rate-limit counters in process memory.";
+    public string SingleServerFix => "Set CACHE_STORE=redis with REDIS_CONNECTION, set CACHE_STORE=database with PostgreSQL, or register a shared IThrottleStore.";
 
     internal int TrackedCount => local.Count;
 
