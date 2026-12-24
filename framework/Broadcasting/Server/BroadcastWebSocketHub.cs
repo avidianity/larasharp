@@ -201,9 +201,9 @@ public sealed class BroadcastWebSocketHub : IAsyncDisposable
                 {
                     BroadcastServerLog.LogPresenceSnapshotFailed(logger, client.SocketId, channelName, error);
                     _ = TriggerServerCloseAsync(
-                        BroadcastProtocol.CloseServerShutdown,
+                        BroadcastProtocol.CloseSnapshotFailed,
                         "Failed to build presence snapshot",
-                        BroadcastProtocol.Error("Failed to build presence snapshot.", 4200));
+                        BroadcastProtocol.Error("Failed to build presence snapshot.", 4100));
                 });
             if (options.ActivityTimeout > TimeSpan.Zero)
             {

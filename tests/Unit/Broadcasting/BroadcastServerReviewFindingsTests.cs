@@ -490,8 +490,8 @@ public sealed class BroadcastServerReviewFindingsTests
             EnqueuePresenceSubscribe(client.Socket, "presence-boom.1", sid, "u1", "User1");
 
             await runTask.WaitAsync(Deadline, Token);
-            Assert.Equal((WebSocketCloseStatus)4200, client.Socket.LastCloseStatus);
-            Assert.Contains(client.Socket.SentFrames, static f => f.Contains("pusher:error", StringComparison.Ordinal) && f.Contains("4200", StringComparison.Ordinal));
+            Assert.Equal((WebSocketCloseStatus)4100, client.Socket.LastCloseStatus);
+            Assert.Contains(client.Socket.SentFrames, static f => f.Contains("pusher:error", StringComparison.Ordinal) && f.Contains("4100", StringComparison.Ordinal));
             Assert.Contains(logger.Warnings, static w => w.Contains("presence-boom.1", StringComparison.Ordinal));
             Assert.Equal(0, hub.ConnectedCount);
         }

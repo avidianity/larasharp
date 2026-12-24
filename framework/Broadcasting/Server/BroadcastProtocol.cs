@@ -12,6 +12,7 @@ internal static class BroadcastProtocol
     internal const WebSocketCloseStatus CloseUnknownAppKey = (WebSocketCloseStatus)4001;
     internal const WebSocketCloseStatus CloseUnsupportedProtocol = (WebSocketCloseStatus)4007;
     internal const WebSocketCloseStatus CloseOutboundQueueOverflow = (WebSocketCloseStatus)4100;
+    internal const WebSocketCloseStatus CloseSnapshotFailed = (WebSocketCloseStatus)4100;
     internal const WebSocketCloseStatus CloseServerShutdown = (WebSocketCloseStatus)4200;
     internal const WebSocketCloseStatus ClosePongTimeout = (WebSocketCloseStatus)4201;
     internal const WebSocketCloseStatus ClosePayloadTooLarge = (WebSocketCloseStatus)4301;
@@ -260,7 +261,7 @@ internal static class BroadcastProtocol
         var candidate = new PresenceMember(userId, userInfo);
         try
         {
-            _ = MemberAddedData(candidate);
+            _ = SubscriptionSucceeded("presence-member", new Dictionary<string, PresenceMember>(StringComparer.Ordinal) { [userId] = candidate });
         }
         catch (Exception ex) when (ex is JsonException or ArgumentException or InvalidOperationException)
         {

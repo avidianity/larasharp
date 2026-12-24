@@ -102,6 +102,7 @@ internal sealed class BroadcastSubscriptionIndex
             else if (!sameSubscription || !client.Outbound.HasPendingSubscriptionSucceeded(channelName))
                 EnqueueSubscriptionSucceededLocked(client, channelName, ref overflowed);
 
+            NotifyIfMemberRemovedLocked(bucket, client.SocketId, channelName, existingMember, clients, enqueueBackplanePresence, ref overflowed);
             if (isNewPresence && member is not null)
                 NotifyMemberAddedLocked(bucket, client.SocketId, channelName, member, clients, enqueueBackplanePresence, ref overflowed);
         }
@@ -172,6 +173,28 @@ internal sealed class BroadcastSubscriptionIndex
         enqueueBackplanePresence(channelName, member.UserId, "pusher_internal:member_added", dataJson, socketId, member.UserInfo.GetRawText());
     }
 
+    private void NotifyIfMemberRemovedLocked(
+        HashSet<string>? bucket,
+        string socketId,
+        string channelName,
+        PresenceMember? member,
+        ConcurrentDictionary<string, BroadcastClientConnection> clients,
+        Func<string, string, string, string, string, string?, bool> enqueueBackplanePresence,
+        ref List<BroadcastClientConnection>? overflowed)
+    {
+        if (member is null || HasPresenceUserLocked(channelName, member.UserId, clients))
+            return;
+
+        var dataJson = BroadcastProtocol.MemberRemovedData(member.UserId);
+        if (bucket is not null)
+        {
+            var removedFrame = BroadcastProtocol.ChannelEvent(channelName, "pusher_internal:member_removed", dataJson);
+            EnqueueToPeersLocked(bucket, socketId, removedFrame, isProtected: true, clients, ref overflowed,
+                localPresenceDeltaChannel: channelName, presenceDeltaUserId: member.UserId);
+        }
+        enqueueBackplanePresence(channelName, member.UserId, "pusher_internal:member_removed", dataJson, socketId, member.UserInfo.GetRawText());
+    }
+
     internal List<BroadcastClientConnection>? UnsubscribeAndNotify(
         BroadcastClientConnection client,
         string channelName,
@@ -202,18 +225,7 @@ internal sealed class BroadcastSubscriptionIndex
                 bucket = null;
             }
 
-            var broadcastRemoval = member is not null && !HasPresenceUserLocked(channelName, member.UserId, clients);
-            if (broadcastRemoval && member is not null)
-            {
-                var dataJson = BroadcastProtocol.MemberRemovedData(member.UserId);
-                if (bucket is not null)
-                {
-                    var removedFrame = BroadcastProtocol.ChannelEvent(channelName, "pusher_internal:member_removed", dataJson);
-                    EnqueueToPeersLocked(bucket, client.SocketId, removedFrame, isProtected: true, clients, ref overflowed,
-                        localPresenceDeltaChannel: channelName, presenceDeltaUserId: member.UserId);
-                }
-                enqueueBackplanePresence(channelName, member.UserId, "pusher_internal:member_removed", dataJson, client.SocketId, member.UserInfo.GetRawText());
-            }
+            NotifyIfMemberRemovedLocked(bucket, client.SocketId, channelName, member, clients, enqueueBackplanePresence, ref overflowed);
         }
 
         return overflowed;
