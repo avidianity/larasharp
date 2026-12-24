@@ -1,5 +1,6 @@
 using Larasharp.Framework.Events.Contracts;
 using Larasharp.Framework.Foundation;
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Queue;
 
 namespace Larasharp.Framework.Events;
@@ -13,6 +14,7 @@ public sealed class EventDispatcher : IEventDispatcher
     private readonly RuntimeListeners runtimeListeners;
     private readonly QueueManager queue;
     private readonly IEventDispatchInterceptor[] interceptors;
+    private readonly DispatchScope? scope;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="EventDispatcher"/> class from the registry's listeners and DI subscribers.
@@ -41,6 +43,7 @@ public sealed class EventDispatcher : IEventDispatcher
         this.queue = queue;
         this.interceptors = [.. interceptors];
         this.runtimeListeners = runtimeListeners;
+        scope = queue.Runtime.Services?.GetService(typeof(DispatchScope)) as DispatchScope;
         if (queue.Runtime.Services?.GetService(typeof(IEnumerable<IEventSubscriber>)) is IEnumerable<IEventSubscriber> subscribers)
             runtimeListeners.AttachSubscribers(subscribers, this);
     }
@@ -137,7 +140,7 @@ public sealed class EventDispatcher : IEventDispatcher
         Validate(entries, concrete);
         if (concrete.IsDefined(typeof(AfterCommitAttribute), true) && AmbientTransaction.Current is { } transaction)
         {
-            transaction.AfterCommit(token => DeliverAllAsync(entries, concrete, value, token));
+            AfterCommit(transaction, (dispatcher, token) => dispatcher.DeliverAllAsync(entries, concrete, value, token));
             return Task.CompletedTask;
         }
         return DeliverAllAsync(entries, concrete, value, cancellationToken);
@@ -202,14 +205,20 @@ public sealed class EventDispatcher : IEventDispatcher
             return EnqueueAsync(entry, value, cancellationToken);
         if (entry.AfterCommit && AmbientTransaction.Current is { } transaction)
         {
-            transaction.AfterCommit(token =>
+            AfterCommit(transaction, (dispatcher, token) =>
                 value is IStoppableEvent { IsPropagationStopped: true }
                     ? Task.CompletedTask
-                    : InvokeAsync(entry, value, token));
+                    : dispatcher.InvokeAsync(entry, value, token));
             return Task.CompletedTask;
         }
         return InvokeAsync(entry, value, cancellationToken);
     }
+
+    /// <summary>Delivers after the commit in the isolation scope of the dispatch. A dispatch whose services ended by then gets new ones.</summary>
+    private void AfterCommit(ITransactionContext transaction, Func<EventDispatcher, CancellationToken, Task> deliver) =>
+        transaction.AfterCommit(queue.Runtime.KeepIsolation(token => scope is { Ended: true }
+            ? queue.Runtime.RunAsync(queue, live => deliver(live.Runtime.Services!.GetRequiredService<EventDispatcher>(), token))
+            : deliver(this, token)));
 
     private Task EnqueueAsync(ListenerEntry entry, object value, CancellationToken cancellationToken)
     {

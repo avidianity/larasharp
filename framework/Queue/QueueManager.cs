@@ -214,7 +214,7 @@ public sealed class QueueManager
         var transaction = AmbientTransaction.Current;
         if (transaction is not null && Defers(transaction, connection, options))
         {
-            transaction.AfterCommit(DispatchPayloadAsync);
+            transaction.AfterCommit(Runtime.KeepIsolation(DispatchPayloadAsync));
             RegisterRollbackUnlocks(transaction, payload, includeUnique: false, onReject);
             return true;
         }

@@ -38,7 +38,9 @@ public sealed class EventTests
         using var output = new StringWriter();
         Assert.Equal(0, await JobCommands.EventListAsync(events, output, Token).ConfigureAwait(true));
         Assert.Equal(
-            $"{typeof(TenantEvent).FullName}\t{typeof(TenantListener).FullName}\tqueued{Environment.NewLine}"
+            $"{typeof(DirectTenantEvent).FullName}\t{typeof(CommittedTenantListener).FullName}\tafter-commit{Environment.NewLine}"
+            + $"{typeof(DirectTenantEvent).FullName}\t{typeof(DirectTenantListener).FullName}\tinline{Environment.NewLine}"
+            + $"{typeof(TenantEvent).FullName}\t{typeof(TenantListener).FullName}\tqueued{Environment.NewLine}"
             + $"{typeof(DeferredEvents.CommittedOrder).FullName}\t{typeof(DeferredEvents.CommittedOrderListener).FullName}\tinline{Environment.NewLine}"
             + $"{typeof(DeferredEvents.DeferredOrder).FullName}\t{typeof(DeferredEvents.AfterCommitOrderListener).FullName}\tafter-commit{Environment.NewLine}"
             + $"{typeof(DeferredEvents.DeferredOrder).FullName}\t{typeof(DeferredEvents.ImmediateOrderListener).FullName}\tinline{Environment.NewLine}"

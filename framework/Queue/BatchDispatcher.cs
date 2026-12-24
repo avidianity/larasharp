@@ -114,16 +114,16 @@ internal sealed class BatchDispatcher(QueueManager queue, QueueRouter router)
             throw new AggregateException(failures);
     }
 
-    private static Task PublishBatchAsync(IBatchStore store, QueueConnection connection, DispatchOptions options,
+    private Task PublishBatchAsync(IBatchStore store, QueueConnection connection, DispatchOptions options,
         Func<DispatchOptions, CancellationToken, Task> publish, CancellationToken cancellationToken)
     {
         var sameSource = store.SharesTransaction(connection.Driver);
         if (AmbientTransaction.Current is { } transaction
             && (QueueManager.Defers(transaction, connection, options) || !store.JoinsTransaction(transaction)))
         {
-            transaction.AfterCommit(token => sameSource
+            transaction.AfterCommit(queue.Runtime.KeepIsolation(token => sameSource
                 ? PublishTransactionAsync(token)
-                : publish(options with { AfterCommit = false }, token));
+                : publish(options with { AfterCommit = false }, token)));
             return Task.CompletedTask;
         }
         return sameSource ? PublishTransactionAsync(cancellationToken) : publish(options, cancellationToken);

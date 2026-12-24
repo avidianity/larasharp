@@ -30,7 +30,18 @@ internal sealed class JobRuntime(QueueSetup setup)
     public string Isolate(string key) => IsolationKey.Scope(key, Isolation);
 
     /// <summary>Gets the current isolation scope, or null.</summary>
-    public string? Isolation => (setup.IsolationScope ?? setup.Services?.GetService<IIsolationScope>())?.Current;
+    public string? Isolation => IsolationScope?.Current;
+
+    private IIsolationScope? IsolationScope => setup.IsolationScope ?? setup.Services?.GetService<IIsolationScope>();
+
+    /// <summary>Returns a callback that runs in the current isolation scope, also when it starts after that scope ended.</summary>
+    public Func<CancellationToken, Task> KeepIsolation(Func<CancellationToken, Task> callback)
+    {
+        if (IsolationScope is not { } isolation)
+            return callback;
+        var enter = isolation.Capture();
+        return token => enter(() => callback(token));
+    }
 
     internal QueueManager? Queue { get; set; }
 
