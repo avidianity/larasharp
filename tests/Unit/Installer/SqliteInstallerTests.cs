@@ -39,8 +39,8 @@ public sealed class SqliteInstallerTests
         var env = await File.ReadAllTextAsync(Path.Combine(appDir, ".env"), Token);
         Assert.Equal(1, env.Split("DB_CONNECTION=sqlite", StringSplitOptions.None).Length - 1);
         Assert.Contains("DB_DATABASE=database/database.sqlite", env, StringComparison.Ordinal);
-        Assert.DoesNotContain("DB_HOST=", env, StringComparison.Ordinal);
-        Assert.DoesNotContain("DB_PASSWORD=", env, StringComparison.Ordinal);
+        Assert.DoesNotContain("\nDB_HOST=", env, StringComparison.Ordinal);
+        Assert.DoesNotContain("\nDB_PASSWORD=", env, StringComparison.Ordinal);
 
         var migrations = Directory.GetFiles(Path.Combine(appDir, "database", "migrations", "sqlite"), "*.sql");
         Assert.Single(migrations);

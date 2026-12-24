@@ -21,72 +21,53 @@ internal sealed class JobRunner
     internal static InvalidOperationException Refused(JobPayload payload) =>
         new($"Chain successor {payload.Chain[0].Job} is already pending.");
 
-    public async Task RunSyncAsync(JobPayload payload, QueueConnection connection, CancellationToken cancellationToken)
+    internal async Task<JobPayload?> RunSyncStepAsync(
+        JobPayload payload, QueueConnection connection, JobAdmission admission, Action onFailureHandled, CancellationToken cancellationToken)
     {
-        var current = payload;
-        while (current is not null)
+        var attempt = payload with { Attempts = 1 };
+        using var activity = QueueTelemetry.StartProcess(connection.Name, attempt);
+        var job = Resolve(attempt);
+        var context = new JobContext(attempt, connection.Name, Runtime, cancellationToken, canRelease: false, isFinalAttempt: true);
+        await completion.ReleaseEarlyUniqueAsync(attempt, connection.Name).ConfigureAwait(false);
+        var started = Runtime.Time.GetTimestamp();
+        await completion.NotifyProcessingAsync(connection.Name, attempt, cancellationToken).ConfigureAwait(false);
+        try
         {
-            var next = await RunSyncStepAsync(current, connection, null, cancellationToken).ConfigureAwait(false);
-            if (next is null)
-                return;
-            if (next.Unique is { } unique
-                && !await Runtime.Atomics.LockAsync(unique.Key, unique.Owner, unique.Ttl, cancellationToken).ConfigureAwait(false))
-            {
-                await queue.UnlockAllAsync(CancellationToken.None, next.Overlap).ConfigureAwait(false);
-                var error = Refused(current);
-                await completion.FailSyncChainSuccessorAsync(current, next, connection, error, cancellationToken).ConfigureAwait(false);
-                throw error;
-            }
-            current = next;
+            if (admission.Reason is { } refusal)
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(refusal);
+            await Invoke(job, context).ConfigureAwait(false);
+            if (context.FailedWith is { } failure)
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
+            if (context.ReleaseDelay is not null)
+                throw new InvalidOperationException("The sync queue cannot release jobs for a later attempt.");
         }
-    }
-
-    internal Task<JobPayload?> RunSyncStepAsync(
-        JobPayload payload, QueueConnection connection, Action? onFailureHandled, CancellationToken cancellationToken) =>
-        Runtime.RunWithContextAsync(payload.Context, async () =>
+        catch (Exception exception)
         {
-            var attempt = payload with { Attempts = 1 };
-            using var activity = QueueTelemetry.StartProcess(connection.Name, attempt);
-            var job = Resolve(attempt);
-            var context = new JobContext(attempt, connection.Name, Runtime, cancellationToken, canRelease: false, isFinalAttempt: true);
-            await completion.ReleaseEarlyUniqueAsync(attempt, connection.Name).ConfigureAwait(false);
-            var started = Runtime.Time.GetTimestamp();
-            await completion.NotifyProcessingAsync(connection.Name, attempt, cancellationToken).ConfigureAwait(false);
+            QueueTelemetry.MarkError(activity, exception);
+            onFailureHandled();
+            var elapsed = Runtime.Time.GetElapsedTime(started);
+            await Worker.ReportSafelyAsync(Runtime.Services, null, Runtime.Logger, connection.Name, exception, cancellationToken).ConfigureAwait(false);
+            await completion.NotifyExceptionAsync(connection.Name, attempt, exception, cancellationToken).ConfigureAwait(false);
+            QueueMetrics.Failed(connection.Name, attempt.Queue, attempt.Job, elapsed);
+            await completion.NotifyFailedAsync(connection.Name, attempt, exception, cancellationToken).ConfigureAwait(false);
             try
             {
-                await Invoke(job, context).ConfigureAwait(false);
-                if (context.FailedWith is { } failure)
-                    System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
-                if (context.ReleaseDelay is not null)
-                    throw new InvalidOperationException("The sync queue cannot release jobs for a later attempt.");
+                await completion.FinishFailureAsync(attempt, connection, admission.IsInScope ? job : null, exception, cancellationToken).ConfigureAwait(false);
             }
-            catch (Exception exception)
+            catch (Exception secondary) when (secondary is not OutOfMemoryException)
             {
-                QueueTelemetry.MarkError(activity, exception);
-                onFailureHandled?.Invoke();
-                var elapsed = Runtime.Time.GetElapsedTime(started);
-                await Worker.ReportSafelyAsync(Runtime.Services, null, Runtime.Logger, connection.Name, exception, cancellationToken).ConfigureAwait(false);
-                await completion.NotifyExceptionAsync(connection.Name, attempt, exception, cancellationToken).ConfigureAwait(false);
-                QueueMetrics.Failed(connection.Name, attempt.Queue, attempt.Job, elapsed);
-                await completion.NotifyFailedAsync(connection.Name, attempt, exception, cancellationToken).ConfigureAwait(false);
-                try
-                {
-                    await completion.FinishFailureAsync(attempt, connection, job, exception, cancellationToken).ConfigureAwait(false);
-                }
-                catch (Exception secondary) when (secondary is not OutOfMemoryException)
-                {
-                    JobsLog.WorkerError(Runtime.Logger, connection.Name, secondary);
-                }
-                throw;
+                JobsLog.WorkerError(Runtime.Logger, connection.Name, secondary);
             }
-            await completion.UnlockAsync(attempt, cancellationToken).ConfigureAwait(false);
-            await completion.ForgetExceptionCountAsync(attempt, connection.Name).ConfigureAwait(false);
-            await completion.CompleteBatchJobAsync(attempt, cancellationToken).ConfigureAwait(false);
-            var duration = Runtime.Time.GetElapsedTime(started);
-            QueueMetrics.Processed(connection.Name, attempt.Queue, attempt.Job, duration);
-            await completion.NotifyProcessedAsync(connection.Name, attempt, duration, cancellationToken).ConfigureAwait(false);
-            return attempt.Chain.Count > 0 ? completion.PrepareChainSuccessor(attempt) : null;
-        });
+            throw;
+        }
+        await completion.UnlockAsync(attempt, cancellationToken).ConfigureAwait(false);
+        await completion.ForgetExceptionCountAsync(attempt, connection.Name).ConfigureAwait(false);
+        await completion.CompleteBatchJobAsync(attempt, cancellationToken).ConfigureAwait(false);
+        var duration = Runtime.Time.GetElapsedTime(started);
+        QueueMetrics.Processed(connection.Name, attempt.Queue, attempt.Job, duration);
+        await completion.NotifyProcessedAsync(connection.Name, attempt, duration, cancellationToken).ConfigureAwait(false);
+        return attempt.Chain.Count > 0 ? completion.PrepareChainSuccessor(attempt) : null;
+    }
 
     internal Task FailSyncChainSuccessorAsync(
         JobPayload completed, JobPayload successor, QueueConnection connection, Exception error, CancellationToken cancellationToken) =>
@@ -95,30 +76,36 @@ internal sealed class JobRunner
         completion.CompleteBatchJobAsync(payload, cancellationToken);
     internal JobPayload RefreshRetryUntil(JobPayload payload) => completion.RefreshRetryUntil(payload);
 
-    public Task<JobOutcome> RunAsync(
-        ReservedJob reserved, QueueConnection connection, WorkerOptions options, CancellationToken cancellationToken) =>
-        Runtime.RunWithContextAsync(reserved.Payload.Context, async () =>
+    public async Task<JobOutcome> RunAsync(
+        ReservedJob reserved, QueueConnection connection, WorkerOptions options, JobAdmission admission, CancellationToken cancellationToken)
+    {
+        var payload = reserved.Payload;
+        using var activity = QueueTelemetry.StartProcess(connection.Name, payload);
+        if (admission.Delay is { } delay)
+            return await PostponeAsync(reserved, connection, delay, admission.Reason, cancellationToken).ConfigureAwait(false);
+        if (admission.Reason is { } refusal)
         {
-            var payload = reserved.Payload;
-            using var activity = QueueTelemetry.StartProcess(connection.Name, payload);
-            if (Exhausted(payload, options, payload.Attempts - 1))
-            {
-                var exceeded = Exceeded(payload);
-                QueueTelemetry.MarkError(activity, exceeded);
-                return await FailAsync(reserved, connection, null, exceeded, TimeSpan.Zero, cancellationToken).ConfigureAwait(false);
-            }
-            Job job;
-            try
-            {
-                job = Resolve(payload);
-            }
-            catch (Exception exception) when (JobCompletion.IsResolutionFailure(exception))
-            {
-                QueueTelemetry.MarkError(activity, exception);
-                return await FailAsync(reserved, connection, null, exception, TimeSpan.Zero, cancellationToken).ConfigureAwait(false);
-            }
-            return await AttemptAsync(reserved, connection, job, options, activity, cancellationToken).ConfigureAwait(false);
-        });
+            QueueTelemetry.MarkError(activity, refusal);
+            return await FailAsync(reserved, connection, null, refusal, TimeSpan.Zero, cancellationToken, callsHook: admission.IsInScope).ConfigureAwait(false);
+        }
+        if (Exhausted(payload, options, payload.Attempts - 1))
+        {
+            var exceeded = Exceeded(payload);
+            QueueTelemetry.MarkError(activity, exceeded);
+            return await FailAsync(reserved, connection, null, exceeded, TimeSpan.Zero, cancellationToken).ConfigureAwait(false);
+        }
+        Job job;
+        try
+        {
+            job = Resolve(payload);
+        }
+        catch (Exception exception) when (JobCompletion.IsResolutionFailure(exception))
+        {
+            QueueTelemetry.MarkError(activity, exception);
+            return await FailAsync(reserved, connection, null, exception, TimeSpan.Zero, cancellationToken).ConfigureAwait(false);
+        }
+        return await AttemptAsync(reserved, connection, job, options, activity, cancellationToken).ConfigureAwait(false);
+    }
 
     private async Task<JobOutcome> AttemptAsync(
         ReservedJob reserved, QueueConnection connection, Job job, WorkerOptions options, Activity? activity, CancellationToken cancellationToken)
@@ -242,9 +229,18 @@ internal sealed class JobRunner
         return JobOutcome.Released;
     }
 
+    private async Task<JobOutcome> PostponeAsync(
+        ReservedJob reserved, QueueConnection connection, TimeSpan delay, Exception? reason, CancellationToken cancellationToken)
+    {
+        await connection.Driver.PostponeAsync(reserved, Runtime.Time.GetUtcNow() + delay, cancellationToken).ConfigureAwait(false);
+        JobsLog.Postponed(Runtime.Logger, reserved.Payload.Job, reserved.Payload.Id, delay, reason?.Message);
+        QueueMetrics.Released(connection.Name, reserved.Payload.Queue, reserved.Payload.Job, TimeSpan.Zero);
+        return JobOutcome.Released;
+    }
+
     private async Task<JobOutcome> FailAsync(
         ReservedJob reserved, QueueConnection connection, Job? job, Exception exception, TimeSpan elapsed,
-        CancellationToken cancellationToken, bool alreadyReported = false)
+        CancellationToken cancellationToken, bool alreadyReported = false, bool callsHook = true)
     {
         var payload = reserved.Payload;
         var failed = new FailedJob(payload.Id, connection.Name, payload.Queue, payload, exception.ToString(), Runtime.Time.GetUtcNow());
@@ -258,7 +254,8 @@ internal sealed class JobRunner
             await Worker.ReportSafelyAsync(Runtime.Services, null, Runtime.Logger, connection.Name, exception, cancellationToken).ConfigureAwait(false);
         QueueMetrics.Failed(connection.Name, payload.Queue, payload.Job, elapsed);
         await completion.NotifyFailedAsync(connection.Name, payload, exception, cancellationToken).ConfigureAwait(false);
-        await completion.FinishFailureAsync(payload, connection, job ?? TryResolve(payload), exception, cancellationToken).ConfigureAwait(false);
+        await completion.FinishFailureAsync(
+            payload, connection, callsHook ? job ?? TryResolve(payload) : null, exception, cancellationToken).ConfigureAwait(false);
         return JobOutcome.Failed;
     }
 

@@ -77,14 +77,12 @@ public sealed class RedisQueueDriver : IQueueDriver
     }
 
     /// <inheritdoc />
-    public Task ReleaseAsync(ReservedJob job, DateTimeOffset availableAt, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(job);
-        cancellationToken.ThrowIfCancellationRequested();
-        var queue = job.Payload.Queue;
-        return database().ScriptEvaluateAsync(QueueLua.Text("release.lua"),
-            [Delayed(queue), Reserved(queue)], [job.Raw, availableAt.ToUnixTimeMilliseconds()]);
-    }
+    public Task ReleaseAsync(ReservedJob job, DateTimeOffset availableAt, CancellationToken cancellationToken) =>
+        MoveToDelayedAsync("release.lua", job, availableAt, cancellationToken);
+
+    /// <inheritdoc />
+    public Task PostponeAsync(ReservedJob job, DateTimeOffset availableAt, CancellationToken cancellationToken) =>
+        MoveToDelayedAsync("postpone.lua", job, availableAt, cancellationToken);
 
     /// <inheritdoc />
     public async Task<long> SizeAsync(string queue, CancellationToken cancellationToken)
@@ -99,6 +97,15 @@ public sealed class RedisQueueDriver : IQueueDriver
     {
         cancellationToken.ThrowIfCancellationRequested();
         return database().KeyDeleteAsync([Ready(queue), Delayed(queue), Reserved(queue)]);
+    }
+
+    private Task<RedisResult> MoveToDelayedAsync(string script, ReservedJob job, DateTimeOffset availableAt, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(job);
+        cancellationToken.ThrowIfCancellationRequested();
+        var queue = job.Payload.Queue;
+        return database().ScriptEvaluateAsync(QueueLua.Text(script),
+            [Delayed(queue), Reserved(queue)], [job.Raw, availableAt.ToUnixTimeMilliseconds()]);
     }
 
     private static JobPayload ParsePayload(string raw, string queue, DateTimeOffset now)

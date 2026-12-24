@@ -1,4 +1,3 @@
-using Larasharp.Framework.Database.Migrations;
 using Npgsql;
 using System.Data.Common;
 
@@ -6,6 +5,7 @@ namespace Larasharp.Framework.Database.Contracts;
 
 internal static class MigrationFailure
 {
+    internal const string FailedMigrationKey = "larasharp.migration";
     internal const string SafeMessageKey = "larasharp.migration.safe";
 
     internal static T MarkSafe<T>(T exception) where T : Exception
@@ -24,7 +24,7 @@ internal static class MigrationFailure
     {
         PostgresException sql => DescribePostgres(sql),
         _ when driverReason is not null => driverReason,
-        DbException db when db.Data[MigrationRunner.FailedMigrationKey] is string file => $"Migration '{file}' failed.",
+        DbException db when db.Data[FailedMigrationKey] is string file => $"Migration '{file}' failed.",
         _ when IsSafe(error) => error.Message,
         _ => null,
     };
@@ -33,7 +33,7 @@ internal static class MigrationFailure
     {
         if (IsUnsafeSqlState(sql.SqlState))
             return null;
-        var prefix = sql.Data[MigrationRunner.FailedMigrationKey] is string file
+        var prefix = sql.Data[FailedMigrationKey] is string file
             ? $"Migration '{file}' failed: {sql.SqlState}"
             : $"Database command failed: {sql.SqlState}";
         return sql.SqlState == PostgresErrorCodes.InsufficientPrivilege

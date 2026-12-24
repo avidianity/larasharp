@@ -54,6 +54,13 @@ public interface IQueueDriver
     /// <returns>A task that completes when the job is released.</returns>
     Task ReleaseAsync(ReservedJob job, DateTimeOffset availableAt, CancellationToken cancellationToken);
 
+    /// <summary>Returns a reserved job that did not run, and takes back the attempt that the reservation counted.</summary>
+    /// <param name="job">The reserved job.</param>
+    /// <param name="availableAt">When it becomes available again.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>A task that completes when the job is back on its queue.</returns>
+    Task PostponeAsync(ReservedJob job, DateTimeOffset availableAt, CancellationToken cancellationToken);
+
     /// <summary>Counts ready, delayed and reserved jobs on a queue.</summary>
     /// <param name="queue">The queue.</param>
     /// <param name="cancellationToken">A cancellation token.</param>

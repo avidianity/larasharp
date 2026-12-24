@@ -78,6 +78,14 @@ public sealed class DatabaseQueueDriver(NpgsqlDataSource dataSource, TimeProvide
     }
 
     /// <inheritdoc />
+    public Task PostponeAsync(ReservedJob job, DateTimeOffset availableAt, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(job);
+        return QueueSql.ExecuteAsync(dataSource, "queue_postpone", cancellationToken,
+            job.Id, job.ReservedAt, availableAt);
+    }
+
+    /// <inheritdoc />
     public async Task<long> SizeAsync(string queue, CancellationToken cancellationToken) =>
         (long)(await QueueSql.ScalarAsync(dataSource, "queue_size", cancellationToken, queue).ConfigureAwait(false))!;
 

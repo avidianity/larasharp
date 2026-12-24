@@ -3,6 +3,7 @@ using Larasharp.Framework.Console.Contracts;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Http.Contracts;
+using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Tenancy.Commands;
 using Larasharp.Framework.Tenancy.Contracts;
 using Larasharp.Framework.Tenancy.Databases;
@@ -36,13 +37,8 @@ public sealed class TenancyServiceProvider(Action<TenancyOptions>? configure = n
     public void Register(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
+        services.AddSingleton(CreateOptions);
         services.TryAddSingleton(TimeProvider.System);
-        services.AddSingleton(provider =>
-        {
-            var options = TenancyOptionsLoader.Load(provider.GetService<ApplicationOptions>());
-            configure?.Invoke(options);
-            return options.Validated();
-        });
         RegisterTenant(services);
         RegisterDatabases(services);
         RegisterHttp(services);
@@ -50,21 +46,33 @@ public sealed class TenancyServiceProvider(Action<TenancyOptions>? configure = n
             services.AddScoped(command);
     }
 
+    private TenancyOptions CreateOptions(IServiceProvider provider)
+    {
+        var options = TenancyOptionsLoader.Load(provider.GetService<ApplicationOptions>());
+        configure?.Invoke(options);
+        return options.Validated();
+    }
+
     private static void RegisterTenant(IServiceCollection services)
     {
         services.AddSingleton<TenancyManager>();
         services.AddSingleton<ITenancy>(static provider => provider.GetRequiredService<TenancyManager>());
         services.Replace(ServiceDescriptor.Singleton<IIsolationScope>(static provider => provider.GetRequiredService<TenancyManager>()));
+        services.AddSingleton<IJobIsolation, TenantJobs>();
         services.AddScoped<TenantScope>();
-        AddTenantToLogs(services);
+        StartScopesWithTenant(services);
     }
 
-    private static void AddTenantToLogs(IServiceCollection services)
+    /// <summary>Fixes the tenant of every service scope when its work starts, and adds it to the logs.</summary>
+    private static void StartScopesWithTenant(IServiceCollection services)
     {
         var bind = (Func<IServiceProvider, Func<Task>, Task>)services
             .Last(static service => service.ServiceType == typeof(Func<IServiceProvider, Func<Task>, Task>)).ImplementationInstance!;
         services.AddSingleton<Func<IServiceProvider, Func<Task>, Task>>((provider, action) =>
-            provider.GetRequiredService<TenancyManager>().AddToLogsAsync(() => bind(provider, action)));
+        {
+            _ = provider.GetRequiredService<TenantScope>();
+            return provider.GetRequiredService<TenancyManager>().AddToLogsAsync(() => bind(provider, action));
+        });
     }
 
     private static void RegisterDatabases(IServiceCollection services)

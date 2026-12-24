@@ -27,8 +27,10 @@ internal sealed class JobRuntime(QueueSetup setup)
     public IContextRepository? Context => setup.Context ?? setup.Services?.GetService<IContextRepository>();
 
     /// <summary>Separates a key that comes from application code by the current isolation scope.</summary>
-    public string Isolate(string key) =>
-        IsolationKey.Scope(key, (setup.IsolationScope ?? setup.Services?.GetService<IIsolationScope>())?.Current);
+    public string Isolate(string key) => IsolationKey.Scope(key, Isolation);
+
+    /// <summary>Gets the current isolation scope, or null.</summary>
+    public string? Isolation => (setup.IsolationScope ?? setup.Services?.GetService<IIsolationScope>())?.Current;
 
     internal QueueManager? Queue { get; set; }
 
@@ -40,7 +42,16 @@ internal sealed class JobRuntime(QueueSetup setup)
     public Task RunAsync(QueueManager queue, Func<QueueManager, Task> action) =>
         setup.RunInScope is null ? action(queue) : setup.RunInScope(action);
 
-    public Task<T> RunWithContextAsync<T>(ContextSnapshot? snapshot, Func<Task<T>> action)
+    /// <summary>
+    /// Runs one attempt of a stored job with the log context and in the isolation scope of its dispatch.
+    /// The services of the attempt are created inside the isolation scope.
+    /// </summary>
+    public Task RunJobAsync(
+        QueueManager queue, JobPayload payload, Func<QueueManager, JobAdmission, Task> attempt, CancellationToken cancellationToken) =>
+        RunWithContextAsync(payload.Context, () => setup.JobIsolation.RunAsync(
+            payload.Isolation, admission => RunAsync(queue, scoped => attempt(scoped, admission)), cancellationToken));
+
+    private Task RunWithContextAsync(ContextSnapshot? snapshot, Func<Task> action)
     {
         var context = Context;
         if (context is null)

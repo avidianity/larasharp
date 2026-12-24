@@ -7,7 +7,7 @@ namespace Larasharp.Framework.Database.Migrations;
 public sealed partial class MigrationRunner
 {
     /// <summary>Key in <see cref="Exception.Data"/> holding the file name of the migration whose SQL failed.</summary>
-    public const string FailedMigrationKey = "larasharp.migration";
+    public const string FailedMigrationKey = MigrationFailure.FailedMigrationKey;
 
     private readonly IDatabaseConnection connection;
     private readonly IDatabaseMigrationDialect dialect;

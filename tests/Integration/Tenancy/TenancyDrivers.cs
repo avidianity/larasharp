@@ -7,8 +7,6 @@ namespace Larasharp.Tests.Integration.Tenancy;
 /// <summary>Runs a test on a new central database of the given driver.</summary>
 internal static class TenancyDrivers
 {
-    internal const string Skip = "Set TEST_DATABASE_URL to a disposable PostgreSQL server.";
-
     internal static async Task RunAsync(
         string driver, Func<TenancyWorkspace, Task> test, string? environment = null, params IServiceProviderModule[] modules)
     {

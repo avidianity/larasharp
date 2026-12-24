@@ -142,6 +142,7 @@ public sealed class PostgresQueueAdapterUnitTests
         await Assert.ThrowsAsync<ArgumentNullException>(() => driver.DeleteAsync(null!, Token));
         await Assert.ThrowsAsync<ArgumentNullException>(() => driver.DeleteOwnedAsync(null!, Token));
         await Assert.ThrowsAsync<ArgumentNullException>(() => driver.ReleaseAsync(null!, DateTimeOffset.UtcNow, Token));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => driver.PostponeAsync(null!, DateTimeOffset.UtcNow, Token));
 
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => atomics.LockAsync("k", "o", TimeSpan.Zero, Token));
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => atomics.IncrementAsync("k", TimeSpan.FromSeconds(-1), Token));

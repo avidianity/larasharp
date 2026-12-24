@@ -82,7 +82,6 @@ internal sealed class TenancyManager(IServiceScopeFactory scopes, IContextReposi
             var scope = scopes.CreateAsyncScope();
             await using var lifetime = scope.ConfigureAwait(false);
             var services = scope.ServiceProvider;
-            _ = services.GetRequiredService<TenantScope>();
             T result = default!;
             await services.GetRequiredService<Func<IServiceProvider, Func<Task>, Task>>()(services, async () =>
             {

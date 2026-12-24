@@ -39,6 +39,7 @@ internal static class JobPackager
             TraceParent = current?.Id,
             TraceState = current?.TraceStateString,
             Context = snapshot is { IsEmpty: false } ? snapshot : null,
+            Isolation = runtime.Isolation,
         };
     }
 

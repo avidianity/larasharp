@@ -76,4 +76,7 @@ public sealed record JobPayload
 
     /// <summary>Gets the execution context snapshot captured when the job was dispatched.</summary>
     public ContextSnapshot? Context { get; init; }
+
+    /// <summary>Gets the isolation scope that was active when the job was dispatched, or null. The job runs in the same scope.</summary>
+    public string? Isolation { get; init; }
 }

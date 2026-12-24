@@ -352,6 +352,9 @@ public sealed class ContextIntegrationTests
             return Task.CompletedTask;
         }
 
+        public Task PostponeAsync(ReservedJob job, DateTimeOffset availableAt, CancellationToken cancellationToken) =>
+            ReleaseAsync(job, availableAt, cancellationToken);
+
         public Task<long> SizeAsync(string queue, CancellationToken cancellationToken) => Task.FromResult<long>(wire.Count);
 
         public Task ClearAsync(string queue, CancellationToken cancellationToken)

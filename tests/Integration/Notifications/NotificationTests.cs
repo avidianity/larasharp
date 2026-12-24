@@ -51,7 +51,7 @@ public sealed class NotificationTests
 
         eligibility.MailEnabled = false;
         foreach (var payload in queued.Payloads)
-            await queue.Runner.RunSyncAsync(payload, queue.Connection("sync"), Token).ConfigureAwait(true);
+            await queue.RunSyncChainAsync(payload, queue.Connection("sync"), Token).ConfigureAwait(true);
         Assert.Equal(Notification.Text, Assert.Single(fake.SentTo<InvoiceReady>(recipient)).Channel);
     });
 

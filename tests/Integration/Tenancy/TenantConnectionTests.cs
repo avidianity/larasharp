@@ -4,7 +4,6 @@ using Larasharp.Framework.Tenancy;
 using Larasharp.Framework.Tenancy.Contracts;
 using Larasharp.Framework.Tenancy.Databases;
 using Larasharp.Framework.Tenancy.Exceptions;
-using Larasharp.Tests.Integration.Database;
 using Larasharp.Tests.Support.Tenancy;
 using Xunit;
 
@@ -17,9 +16,7 @@ public sealed class TenantConnectionTests
 
     private static CancellationToken Token => TenancyWorkspace.Token;
 
-    [Theory(SkipUnless = nameof(DatabaseTests.Configured), SkipType = typeof(DatabaseTests), Skip = TenancyDrivers.Skip)]
-    [InlineData("pgsql")]
-    [InlineData("sqlite")]
+    [DatabaseTheory, EveryDatabase]
     public Task TenantsNeverSeeTheRowsOfEachOther(string driver) => TenancyDrivers.RunAsync(driver, async app =>
     {
         await app.CreateTenantsAsync("aa", "bb").ConfigureAwait(false);
@@ -40,9 +37,7 @@ public sealed class TenantConnectionTests
         }).ConfigureAwait(false);
     });
 
-    [Theory(SkipUnless = nameof(DatabaseTests.Configured), SkipType = typeof(DatabaseTests), Skip = TenancyDrivers.Skip)]
-    [InlineData("pgsql")]
-    [InlineData("sqlite")]
+    [DatabaseTheory, EveryDatabase]
     public Task ConnectionRefusesWorkForAnotherTenant(string driver) => TenancyDrivers.RunAsync(driver, async app =>
     {
         await app.CreateTenantsAsync("aa", "bb").ConfigureAwait(false);
@@ -62,9 +57,7 @@ public sealed class TenantConnectionTests
         })).ConfigureAwait(false);
     });
 
-    [Theory(SkipUnless = nameof(DatabaseTests.Configured), SkipType = typeof(DatabaseTests), Skip = TenancyDrivers.Skip)]
-    [InlineData("pgsql")]
-    [InlineData("sqlite")]
+    [DatabaseTheory, EveryDatabase]
     public Task TransactionBelongsToTheTenantThatOpenedIt(string driver) => TenancyDrivers.RunAsync(driver, async app =>
     {
         await app.CreateTenantsAsync("aa", "bb").ConfigureAwait(false);
@@ -81,9 +74,7 @@ public sealed class TenantConnectionTests
         })).ConfigureAwait(false);
     });
 
-    [Theory(SkipUnless = nameof(DatabaseTests.Configured), SkipType = typeof(DatabaseTests), Skip = TenancyDrivers.Skip)]
-    [InlineData("pgsql")]
-    [InlineData("sqlite")]
+    [DatabaseTheory, EveryDatabase]
     public Task EveryQueryKindReachesTheTenant(string driver) => TenancyDrivers.RunAsync(driver, async app =>
     {
         await app.CreateTenantsAsync("aa").ConfigureAwait(false);

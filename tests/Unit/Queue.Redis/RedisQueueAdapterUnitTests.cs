@@ -116,6 +116,7 @@ public sealed class RedisQueueAdapterUnitTests
         await Assert.ThrowsAsync<ArgumentNullException>(() => driver.DeleteAsync(null!, Token));
         await Assert.ThrowsAsync<ArgumentNullException>(() => driver.DeleteOwnedAsync(null!, Token));
         await Assert.ThrowsAsync<ArgumentNullException>(() => driver.ReleaseAsync(null!, now, Token));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => driver.PostponeAsync(null!, now, Token));
 
         var payload = new JobPayload
         {

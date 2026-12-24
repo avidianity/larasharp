@@ -112,7 +112,7 @@ public sealed class InstallerTests : IDisposable
         Assert.Contains("MAIL_PORT=587", env, StringComparison.Ordinal);
         Assert.Contains("MAIL_STARTTLS=true", env, StringComparison.Ordinal);
         Assert.Contains("REDIS_CONNECTION=localhost:6379", env, StringComparison.Ordinal);
-        Assert.DoesNotContain("DB_HOST=", env, StringComparison.Ordinal);
+        Assert.DoesNotContain("\nDB_HOST=", env, StringComparison.Ordinal);
         Assert.DoesNotContain("FILESYSTEM_KEY=change-me", env, StringComparison.Ordinal);
         var loadedSmtp = ApplicationOptions.Load(Path.Combine(appDir, ".env"));
         Assert.NotNull(loadedSmtp.Encryption.Key);

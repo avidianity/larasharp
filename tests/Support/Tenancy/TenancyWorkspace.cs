@@ -24,6 +24,10 @@ internal sealed class TenancyWorkspace : IAsyncDisposable
     {
         this.postgres = postgres;
         workspace.WriteOwnerOnly(".env", Environment() + environment + "\n");
+        if (postgres is null)
+            return;
+        foreach (var file in Directory.GetFiles(Path.Combine(ProjectRoot.Find(AppContext.BaseDirectory), "database", "migrations", Driver)))
+            workspace.WriteFile($"database/migrations/{Driver}/{Path.GetFileName(file)}", File.ReadAllText(file));
     }
 
     internal static CancellationToken Token => TestContext.Current.CancellationToken;

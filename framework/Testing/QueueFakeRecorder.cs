@@ -208,7 +208,7 @@ internal sealed class QueueFakeRecorder(JobRegistry? registry, IQueueDriver? inn
         await using (scope.ConfigureAwait(false))
         {
             var queue = scope.ServiceProvider.GetRequiredService<QueueManager>();
-            await queue.Runner.RunSyncAsync(payload, queue.Connection(connection), cancellationToken).ConfigureAwait(false);
+            await queue.RunSyncChainAsync(payload, queue.Connection(connection), cancellationToken).ConfigureAwait(false);
         }
     }
 

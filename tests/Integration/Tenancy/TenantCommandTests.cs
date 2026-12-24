@@ -2,7 +2,6 @@ using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Tenancy;
 using Larasharp.Framework.Tenancy.Contracts;
-using Larasharp.Tests.Integration.Database;
 using Larasharp.Tests.Support.Tenancy;
 using Xunit;
 
@@ -11,9 +10,7 @@ namespace Larasharp.Tests.Integration.Tenancy;
 [Trait("Category", "Integration")]
 public sealed class TenantCommandTests
 {
-    [Theory(SkipUnless = nameof(DatabaseTests.Configured), SkipType = typeof(DatabaseTests), Skip = TenancyDrivers.Skip)]
-    [InlineData("pgsql")]
-    [InlineData("sqlite")]
+    [DatabaseTheory, EveryDatabase]
     public Task TenantMovesThroughItsStates(string driver) => TenancyDrivers.RunAsync(driver, async app =>
     {
         Assert.Contains("There are no tenants.", await app.RunAsync("tenant:list").ConfigureAwait(false), StringComparison.Ordinal);
@@ -31,13 +28,10 @@ public sealed class TenantCommandTests
         await RefusesAsync(app, "is closed, so it cannot become active", "tenant:resume", "acme").ConfigureAwait(false);
         await RefusesAsync(app, "is closed, so it cannot become paused", "tenant:pause", "acme").ConfigureAwait(false);
         await RefusesAsync(app, "There is no tenant 'other'.", "tenant:close", "other").ConfigureAwait(false);
-        await app.UseAsync(services => TenancyWorkspace.InTenantAsync(services, "acme", async scoped =>
-            Assert.Equal(0, await CountAsync(scoped).ConfigureAwait(false)))).ConfigureAwait(false);
+        await HasRowsAsync(app, "acme", 0).ConfigureAwait(false);
     });
 
-    [Theory(SkipUnless = nameof(DatabaseTests.Configured), SkipType = typeof(DatabaseTests), Skip = TenancyDrivers.Skip)]
-    [InlineData("pgsql")]
-    [InlineData("sqlite")]
+    [DatabaseTheory, EveryDatabase]
     public Task HostnameBelongsToOneTenant(string driver) => TenancyDrivers.RunAsync(driver, async app =>
     {
         await app.CreateTenantsAsync("aa", "bb").ConfigureAwait(false);
@@ -56,9 +50,7 @@ public sealed class TenantCommandTests
         Assert.DoesNotContain("cc", await app.RunAsync("tenant:list").ConfigureAwait(false), StringComparison.Ordinal);
     });
 
-    [Theory(SkipUnless = nameof(DatabaseTests.Configured), SkipType = typeof(DatabaseTests), Skip = TenancyDrivers.Skip)]
-    [InlineData("pgsql")]
-    [InlineData("sqlite")]
+    [DatabaseTheory, EveryDatabase]
     public Task CreationContinuesAfterAStopAtEveryStep(string driver) => TenancyDrivers.RunAsync(driver, async app =>
     {
         const int Steps = 5;
@@ -74,14 +66,11 @@ public sealed class TenantCommandTests
                 (await services.GetRequiredService<ITenantStore>().FindByCodeAsync(code, TenancyWorkspace.Token).ConfigureAwait(false))!.Status)).ConfigureAwait(false);
 
             Assert.Contains($"Tenant '{code}' is active.", await app.RunAsync(command).ConfigureAwait(false), StringComparison.Ordinal);
-            await app.UseAsync(services => TenancyWorkspace.InTenantAsync(services, code, async scoped =>
-                Assert.Equal(1, await CountAsync(scoped).ConfigureAwait(false)))).ConfigureAwait(false);
+            await HasRowsAsync(app, code, 1).ConfigureAwait(false);
         }
     });
 
-    [Theory(SkipUnless = nameof(DatabaseTests.Configured), SkipType = typeof(DatabaseTests), Skip = TenancyDrivers.Skip)]
-    [InlineData("pgsql")]
-    [InlineData("sqlite")]
+    [DatabaseTheory, EveryDatabase]
     public Task TwoRunsAtTheSameTimeCreateOneTenant(string driver) => TenancyDrivers.RunAsync(driver, async app =>
     {
         var runs = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Task.Run(() =>
@@ -89,13 +78,10 @@ public sealed class TenantCommandTests
 
         Assert.Single(runs, run => run.ExitCode == 0);
         Assert.All(runs.Where(run => run.ExitCode != 0), run => Assert.Contains("already exists", run.Output, StringComparison.Ordinal));
-        await app.UseAsync(services => TenancyWorkspace.InTenantAsync(services, "acme", async scoped =>
-            Assert.Equal(1, await CountAsync(scoped).ConfigureAwait(false)))).ConfigureAwait(false);
+        await HasRowsAsync(app, "acme", 1).ConfigureAwait(false);
     });
 
-    [Theory(SkipUnless = nameof(DatabaseTests.Configured), SkipType = typeof(DatabaseTests), Skip = TenancyDrivers.Skip)]
-    [InlineData("pgsql")]
-    [InlineData("sqlite")]
+    [DatabaseTheory, EveryDatabase]
     public Task MigrationsStopAtTheFirstTenantThatFails(string driver) => TenancyDrivers.RunAsync(driver, async app =>
     {
         await app.CreateTenantsAsync("aa", "bb", "cc", "dd").ConfigureAwait(false);
@@ -118,9 +104,7 @@ public sealed class TenantCommandTests
         Assert.Contains("Done: bb, cc, dd", await app.RunAsync("tenant:migrate").ConfigureAwait(false), StringComparison.Ordinal);
     });
 
-    [Theory(SkipUnless = nameof(DatabaseTests.Configured), SkipType = typeof(DatabaseTests), Skip = TenancyDrivers.Skip)]
-    [InlineData("pgsql")]
-    [InlineData("sqlite")]
+    [DatabaseTheory, EveryDatabase]
     public Task DatabaseCommandsAcceptOneTenant(string driver) => TenancyDrivers.RunAsync(driver, async app =>
     {
         await app.CreateTenantsAsync("aa", "bb").ConfigureAwait(false);
@@ -142,9 +126,7 @@ public sealed class TenantCommandTests
         await RefusesAsync(app, "Seeder 'Nope' is not registered.", "tenant:db:seed", "--tenant=bb", "--class=Nope").ConfigureAwait(false);
     });
 
-    [Theory(SkipUnless = nameof(DatabaseTests.Configured), SkipType = typeof(DatabaseTests), Skip = TenancyDrivers.Skip)]
-    [InlineData("pgsql")]
-    [InlineData("sqlite")]
+    [DatabaseTheory, EveryDatabase]
     public Task CreationRefusesADatabaseOfSomeoneElse(string driver) => TenancyDrivers.RunAsync(driver, async app =>
     {
         await app.CreateTenantsAsync("a-b").ConfigureAwait(false);
@@ -154,9 +136,7 @@ public sealed class TenantCommandTests
         await RefusesAsync(app, $"Database '{app.DatabaseName("a-b")}' already exists and does not belong to tenant", "tenant:create", "a-b").ConfigureAwait(false);
     });
 
-    [Theory(SkipUnless = nameof(DatabaseTests.Configured), SkipType = typeof(DatabaseTests), Skip = TenancyDrivers.Skip)]
-    [InlineData("pgsql")]
-    [InlineData("sqlite")]
+    [DatabaseTheory, EveryDatabase]
     public Task RunExecutesAnotherCommandInsideTheTenant(string driver) => TenancyDrivers.RunAsync(driver, async app =>
     {
         await app.CreateTenantsAsync("aa", "bb").ConfigureAwait(false);
@@ -171,6 +151,10 @@ public sealed class TenantCommandTests
         await app.RunAsync("tenant:close", "aa").ConfigureAwait(false);
         await RefusesAsync(app, "Tenant 'aa' is closed.", "tenant:run", "aa", "items:list").ConfigureAwait(false);
     }, modules: new ItemCommands());
+
+    private static Task HasRowsAsync(TenancyWorkspace app, string code, int count) =>
+        app.UseAsync(services => TenancyWorkspace.InTenantAsync(services, code, async scoped =>
+            Assert.Equal(count, await CountAsync(scoped).ConfigureAwait(false))));
 
     private static async Task RefusesAsync(TenancyWorkspace app, string reason, params string[] arguments)
     {

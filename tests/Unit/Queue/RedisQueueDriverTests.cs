@@ -29,6 +29,7 @@ public class RedisQueueDriverTests : DispatchProxy
         _ = await driver.PopAsync(["emails"], TimeSpan.FromSeconds(30), Token);
         await driver.DeleteAsync(reserved, Token);
         await driver.ReleaseAsync(reserved, FixedNow.AddSeconds(5), Token);
+        await driver.PostponeAsync(reserved, FixedNow.AddSeconds(5), Token);
         _ = await driver.SizeAsync("emails", Token);
         await driver.ClearAsync("emails", Token);
 
@@ -41,6 +42,7 @@ public class RedisQueueDriverTests : DispatchProxy
             [
                 [ready, delayed, reservedKey],
                 [ready, reservedKey],
+                [delayed, reservedKey],
                 [delayed, reservedKey],
                 [ready, delayed, reservedKey],
                 [ready, delayed, reservedKey],

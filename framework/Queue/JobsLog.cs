@@ -13,6 +13,9 @@ internal static partial class JobsLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "Released {Job} {Id} after attempt {Attempt} for {Delay}")]
     public static partial void Released(ILogger logger, string job, Guid id, int attempt, TimeSpan delay, Exception? exception);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "Postponed {Job} {Id} for {Delay} without counting an attempt: {Reason}")]
+    public static partial void Postponed(ILogger logger, string job, Guid id, TimeSpan delay, string? reason);
+
     [LoggerMessage(Level = LogLevel.Error, Message = "Failed {Job} {Id} after attempt {Attempt}")]
     public static partial void Failed(ILogger logger, string job, Guid id, int attempt, Exception exception);
 

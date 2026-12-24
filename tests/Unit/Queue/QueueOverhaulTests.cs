@@ -193,6 +193,9 @@ public sealed class QueueOverhaulTests
             return Task.FromResult<ReservedJob?>(new ReservedJob(reserved, PayloadJson.Write(reserved), 0, DateTimeOffset.UnixEpoch));
         }
 
+        public Task PostponeAsync(ReservedJob job, DateTimeOffset availableAt, CancellationToken cancellationToken) =>
+            ReleaseAsync(job, availableAt, cancellationToken);
+
         public Task DeleteAsync(ReservedJob job, CancellationToken cancellationToken) => Task.CompletedTask;
 
         public Task ReleaseAsync(ReservedJob job, DateTimeOffset availableAt, CancellationToken cancellationToken)

@@ -312,7 +312,7 @@ public sealed class QueueManager
         LockRollsBackOverride?.Invoke(connection, error)
         ?? connection.Driver.LockRollsBack(Runtime.Atomics, AmbientTransaction.Current, error);
 
-    private async Task RunSyncChainAsync(JobPayload initial, QueueConnection connection, CancellationToken cancellationToken)
+    internal async Task RunSyncChainAsync(JobPayload initial, QueueConnection connection, CancellationToken cancellationToken)
     {
         var current = initial;
         while (true)
@@ -321,11 +321,11 @@ public sealed class QueueManager
             var failureHandled = false;
             try
             {
-                await Runtime.RunAsync(this, async scoped =>
+                await Runtime.RunJobAsync(this, current, async (own, admission) =>
                 {
-                    next = await scoped.Runner.RunSyncStepAsync(
-                        current, connection, () => failureHandled = true, cancellationToken).ConfigureAwait(false);
-                }).ConfigureAwait(false);
+                    next = await own.Runner.RunSyncStepAsync(
+                        current, connection, admission, () => failureHandled = true, cancellationToken).ConfigureAwait(false);
+                }, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception error) when (!failureHandled && !LockRollsBack(connection, error))
             {

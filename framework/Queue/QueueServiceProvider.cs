@@ -5,6 +5,7 @@ using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Queue.Drivers;
 using Larasharp.Framework.Queue.Failures;
 using Larasharp.Framework.Queue.Locks;
+using Larasharp.Framework.Queue.Workers;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Larasharp.Framework.Queue;
@@ -71,6 +72,7 @@ public sealed partial class QueueServiceProvider : IServiceProviderModule
             Logger = provider.GetRequiredService<ILogger<QueueManager>>(),
             Context = provider.GetService<IContextRepository>(),
             IsolationScope = provider.GetService<IIsolationScope>(),
+            JobIsolation = provider.GetService<IJobIsolation>() ?? new UnscopedJobs(),
             RunInScope = action => RunJobAsync(provider, action),
             Router = provider.GetRequiredService<QueueRouter>(),
         };

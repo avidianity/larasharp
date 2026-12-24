@@ -69,10 +69,7 @@ public sealed class TenantRequestTests
     [Fact]
     public async Task CentralRoutesAndHealthRoutesHaveTheirOwnHosts()
     {
-        var workspace = await TenancyWorkspace.CreateAsync();
-        await using var workspaceLifetime = workspace.ConfigureAwait(true);
-        await workspace.CreateTenantsAsync("aa");
-        var app = await TenancyWebApp.StartAsync(workspace);
+        var app = await TenancyWebApp.StartWithTenantsAsync("aa");
         await using var appLifetime = app.ConfigureAwait(true);
 
         Assert.Equal("none", await app.GetAsync("ADMIN.example.com:80", "/central"));
@@ -87,10 +84,7 @@ public sealed class TenantRequestTests
     [Fact]
     public async Task HeaderIsIgnoredUntilItIsConfigured()
     {
-        var workspace = await TenancyWorkspace.CreateAsync();
-        await using var workspaceLifetime = workspace.ConfigureAwait(true);
-        await workspace.CreateTenantsAsync("aa", "bb");
-        var app = await TenancyWebApp.StartAsync(workspace);
+        var app = await TenancyWebApp.StartWithTenantsAsync("aa", "bb");
         await using var appLifetime = app.ConfigureAwait(true);
 
         Assert.Equal("aa:aa", await app.GetAsync("aa.example.com", "/tenant", ("X-Tenant", "bb")));

@@ -101,10 +101,10 @@ public sealed class Worker
     private async Task<JobOutcome> RunReservedAsync(Contracts.ReservedJob reserved)
     {
         var outcome = JobOutcome.None;
-        await queue.Runtime.RunAsync(queue, async scoped =>
+        await queue.Runtime.RunJobAsync(queue, reserved.Payload, async (own, admission) =>
         {
-            outcome = await scoped.Runner.RunAsync(reserved, connection, options, CancellationToken.None).ConfigureAwait(false);
-        }).ConfigureAwait(false);
+            outcome = await own.Runner.RunAsync(reserved, connection, options, admission, CancellationToken.None).ConfigureAwait(false);
+        }, CancellationToken.None).ConfigureAwait(false);
         return outcome;
     }
 

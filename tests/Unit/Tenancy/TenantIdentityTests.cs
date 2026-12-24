@@ -6,21 +6,17 @@ namespace Larasharp.Tests.Unit.Tenancy;
 
 public sealed class TenantIdentityTests
 {
-    [Theory]
-    [InlineData("ab", true)]
-    [InlineData("acme-2", true)]
-    [InlineData("a234567890123456789012345678901", true)]
-    [InlineData("a2345678901234567890123456789012", false)]
-    [InlineData("a", false)]
-    [InlineData("2acme", false)]
-    [InlineData("-acme", false)]
-    [InlineData("Acme", false)]
-    [InlineData("ac me", false)]
-    [InlineData("acme\n", false)]
-    [InlineData("acme\"; drop database x", false)]
-    [InlineData("açme", false)]
-    [InlineData(null, false)]
-    public void CodeFollowsThePattern(string? code, bool isValid) => Assert.Equal(isValid, Tenant.IsValidCode(code));
+    [Fact]
+    public void CodeFollowsThePattern()
+    {
+        string[] valid = ["ab", "acme-2", "a234567890123456789012345678901"];
+        string?[] invalid =
+        [
+            "a2345678901234567890123456789012", "a", "2acme", "-acme", "Acme", "ac me", "acme\n", "acme\"; drop database x", "açme", null,
+        ];
+        Assert.All(valid, static code => Assert.True(Tenant.IsValidCode(code)));
+        Assert.All(invalid, static code => Assert.False(Tenant.IsValidCode(code)));
+    }
 
     [Fact]
     public void EveryStatusHasOneStoredForm()

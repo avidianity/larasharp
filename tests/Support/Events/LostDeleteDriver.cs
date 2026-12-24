@@ -24,6 +24,9 @@ internal sealed class LostDeleteDriver(IQueueDriver inner) : IQueueDriver
     public Task ReleaseAsync(ReservedJob job, DateTimeOffset availableAt, CancellationToken cancellationToken) =>
         inner.ReleaseAsync(job, availableAt, cancellationToken);
 
+    public Task PostponeAsync(ReservedJob job, DateTimeOffset availableAt, CancellationToken cancellationToken) =>
+        inner.PostponeAsync(job, availableAt, cancellationToken);
+
     public Task<long> SizeAsync(string queue, CancellationToken cancellationToken) => inner.SizeAsync(queue, cancellationToken);
 
     public Task ClearAsync(string queue, CancellationToken cancellationToken) => inner.ClearAsync(queue, cancellationToken);

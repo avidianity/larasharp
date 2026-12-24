@@ -78,6 +78,25 @@ public sealed class QueueDriverTests
     });
 
     [Theory, MemberData(nameof(Harness.Durable), MemberType = typeof(Harness))]
+    public Task PostponedJobComesBackWithoutACountedAttempt(string driver) => Harness.QueueAsync(driver, async (harness, queue) =>
+    {
+        await Harness.DispatchAsync(queue, new RecordJob { Name = "\"attempts\":7" }).ConfigureAwait(true);
+        var (store, retryAfter) = (queue.Connection(null).Driver, TimeSpan.FromSeconds(90));
+        for (var round = 0; round < 3; round++)
+        {
+            var reserved = await store.PopAsync(["default"], retryAfter, Token).ConfigureAwait(true);
+            Assert.Equal(1, reserved!.Payload.Attempts);
+            await store.PostponeAsync(reserved, harness.Time.GetUtcNow() + TimeSpan.FromSeconds(30), Token).ConfigureAwait(true);
+            await store.PostponeAsync(reserved, harness.Time.GetUtcNow(), Token).ConfigureAwait(true);
+            Assert.Null(await store.PopAsync(["default"], retryAfter, Token).ConfigureAwait(true));
+            harness.Time.Advance(TimeSpan.FromSeconds(30));
+        }
+
+        Assert.Equal([JobOutcome.Succeeded], await Harness.StepsAsync(new Worker(queue, new WorkerOptions()), 1).ConfigureAwait(true));
+        Assert.Equal(["\"attempts\":7:1"], harness.Journal.Entries);
+    });
+
+    [Theory, MemberData(nameof(Harness.Durable), MemberType = typeof(Harness))]
     public Task DropsDuplicateUniqueJobsUntilTheFirstFinishes(string driver) => Harness.QueueAsync(driver, async (_, queue) =>
     {
         var dispatched = new List<bool>();

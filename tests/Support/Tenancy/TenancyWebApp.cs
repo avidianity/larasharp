@@ -14,6 +14,7 @@ internal sealed class TenancyWebApp : IAsyncDisposable
 {
     internal const string UserHeader = "X-Test-User";
     private readonly HttpClient http;
+    private TenancyWorkspace? owned;
 
     private TenancyWebApp(WebApplication web)
     {
@@ -22,6 +23,16 @@ internal sealed class TenancyWebApp : IAsyncDisposable
     }
 
     internal WebApplication Web { get; }
+
+    /// <summary>Starts an application with the given tenants, and removes its files with it.</summary>
+    internal static async Task<TenancyWebApp> StartWithTenantsAsync(params string[] codes)
+    {
+        var workspace = await TenancyWorkspace.CreateAsync().ConfigureAwait(false);
+        await workspace.CreateTenantsAsync(codes).ConfigureAwait(false);
+        var app = await StartAsync(workspace).ConfigureAwait(false);
+        app.owned = workspace;
+        return app;
+    }
 
     internal static async Task<TenancyWebApp> StartAsync(
         TenancyWorkspace workspace, Action<IServiceCollection>? services = null, bool withMiddleware = true, params IServiceProviderModule[] modules)
@@ -79,5 +90,7 @@ internal sealed class TenancyWebApp : IAsyncDisposable
     {
         http.Dispose();
         await Web.DisposeAsync().ConfigureAwait(false);
+        if (owned is not null)
+            await owned.DisposeAsync().ConfigureAwait(false);
     }
 }

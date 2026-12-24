@@ -55,6 +55,12 @@ internal sealed class FakeQueueDriver : IQueueDriver
         return Task.CompletedTask;
     }
 
+    public Task PostponeAsync(ReservedJob job, DateTimeOffset availableAt, CancellationToken cancellationToken)
+    {
+        pending.Enqueue(job.Payload with { Attempts = job.Payload.Attempts - 1 });
+        return Task.CompletedTask;
+    }
+
     public Task<long> SizeAsync(string queue, CancellationToken cancellationToken) => Task.FromResult<long>(pending.Count);
 
     public Task ClearAsync(string queue, CancellationToken cancellationToken)

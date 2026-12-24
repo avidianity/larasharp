@@ -249,6 +249,9 @@ public sealed class EventOverhaulTests
             return Task.CompletedTask;
         }
 
+        public Task PostponeAsync(ReservedJob job, DateTimeOffset availableAt, CancellationToken cancellationToken) =>
+            ReleaseAsync(job, availableAt, cancellationToken);
+
         public Task<long> SizeAsync(string queue, CancellationToken cancellationToken) =>
             Task.FromResult<long>(items.Count(item => item.Payload.Queue == queue));
 

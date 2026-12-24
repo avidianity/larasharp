@@ -12,10 +12,7 @@ public sealed class TenantIsolationTests
     [Fact]
     public async Task SameUserSameKeysAndSamePathsStaySeparate()
     {
-        var workspace = await TenancyWorkspace.CreateAsync();
-        await using var workspaceLifetime = workspace.ConfigureAwait(true);
-        await workspace.CreateTenantsAsync("aa", "bb");
-        var app = await TenancyWebApp.StartAsync(workspace);
+        var app = await TenancyWebApp.StartWithTenantsAsync("aa", "bb");
         await using var appLifetime = app.ConfigureAwait(true);
         (string, string)[] sameCall = [(TenancyWebApp.UserHeader, "1"), ("Idempotency-Key", "same")];
 
@@ -42,10 +39,7 @@ public sealed class TenantIsolationTests
     [Fact]
     public async Task RateLimitOfOneTenantDoesNotBlockAnother()
     {
-        var workspace = await TenancyWorkspace.CreateAsync();
-        await using var workspaceLifetime = workspace.ConfigureAwait(true);
-        await workspace.CreateTenantsAsync("aa", "bb");
-        var app = await TenancyWebApp.StartAsync(workspace);
+        var app = await TenancyWebApp.StartWithTenantsAsync("aa", "bb");
         await using var appLifetime = app.ConfigureAwait(true);
 
         for (var call = 0; call < 10; call++)
@@ -57,10 +51,7 @@ public sealed class TenantIsolationTests
     [Fact]
     public async Task SignedUrlOpensOnlyTheFileOfItsTenant()
     {
-        var workspace = await TenancyWorkspace.CreateAsync();
-        await using var workspaceLifetime = workspace.ConfigureAwait(true);
-        await workspace.CreateTenantsAsync("aa", "bb");
-        var app = await TenancyWebApp.StartAsync(workspace);
+        var app = await TenancyWebApp.StartWithTenantsAsync("aa", "bb");
         await using var appLifetime = app.ConfigureAwait(true);
         List<string> links = [];
         foreach (var host in Hosts)
@@ -76,10 +67,7 @@ public sealed class TenantIsolationTests
     [Fact]
     public async Task EncryptedCookieOpensOnlyInItsTenant()
     {
-        var workspace = await TenancyWorkspace.CreateAsync();
-        await using var workspaceLifetime = workspace.ConfigureAwait(true);
-        await workspace.CreateTenantsAsync("aa", "bb");
-        var app = await TenancyWebApp.StartAsync(workspace);
+        var app = await TenancyWebApp.StartWithTenantsAsync("aa", "bb");
         await using var appLifetime = app.ConfigureAwait(true);
 
         var answer = await app.SendAsync("GET", Hosts[0], "/cookie");
@@ -93,10 +81,7 @@ public sealed class TenantIsolationTests
     [Fact]
     public async Task ConcurrentRequestsKeepTheirTenant()
     {
-        var workspace = await TenancyWorkspace.CreateAsync();
-        await using var workspaceLifetime = workspace.ConfigureAwait(true);
-        await workspace.CreateTenantsAsync("aa", "bb");
-        var app = await TenancyWebApp.StartAsync(workspace);
+        var app = await TenancyWebApp.StartWithTenantsAsync("aa", "bb");
         await using var appLifetime = app.ConfigureAwait(true);
         foreach (var host in Hosts)
             await app.SendAsync("POST", host, "/items/1/" + host[..2]);

@@ -2,6 +2,7 @@ using Larasharp.Framework.Context.Contracts;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Queue.Failures;
+using Larasharp.Framework.Queue.Workers;
 using Larasharp.Framework.Support;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -50,6 +51,9 @@ public sealed record QueueSetup
 
     /// <summary>Gets the active isolation scope used to partition application-level queue locks.</summary>
     public IIsolationScope? IsolationScope { get; init; }
+
+    /// <summary>Gets the service that restores the isolation scope of each job.</summary>
+    public IJobIsolation JobIsolation { get; init; } = new UnscopedJobs();
 
     internal QueueRouter Router { get; init; } = new();
 }

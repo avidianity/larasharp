@@ -1,0 +1,57 @@
+using Larasharp.Framework.Queue;
+using Larasharp.Framework.Queue.Contracts;
+using Larasharp.Framework.Tenancy.Exceptions;
+using Larasharp.Framework.Tenancy.Resolvers;
+using System.Diagnostics.CodeAnalysis;
+
+namespace Larasharp.Framework.Tenancy;
+
+/// <summary>Runs each job in the tenant that dispatched it, after a new look at the state of that tenant.</summary>
+internal sealed partial class TenantJobs(TenancyManager tenancy, TenantLookup lookup, ILogger<TenantJobs> logger) : IJobIsolation
+{
+    private static readonly TimeSpan PostponeDelay = TimeSpan.FromSeconds(30);
+
+    public async Task RunAsync(string? scope, Func<JobAdmission, Task> attempt, CancellationToken cancellationToken)
+    {
+        var (tenant, admission) = scope is null
+            ? (null, JobAdmission.Granted)
+            : await AdmitAsync(scope, cancellationToken).ConfigureAwait(false);
+        await tenancy.RunAmbientAsync(tenant, async () =>
+        {
+            await attempt(admission).ConfigureAwait(false);
+            return true;
+        }).ConfigureAwait(false);
+    }
+
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "A failed lookup must not cost the job an attempt.")]
+    private async Task<(Tenant? Tenant, JobAdmission Admission)> AdmitAsync(string scope, CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParseExact(scope, "D", out var id))
+            return Unknown(scope);
+        try
+        {
+            return await lookup.ByIdAsync(id, cancellationToken).ConfigureAwait(false) is { } tenant ? (tenant, Admit(tenant)) : Unknown(scope);
+        }
+        catch (Exception error) when (!cancellationToken.IsCancellationRequested)
+        {
+            LogLookupFailed(logger, scope, error);
+            return (null, JobAdmission.Postponed(error, PostponeDelay, isInScope: false));
+        }
+    }
+
+    private static (Tenant? Tenant, JobAdmission Admission) Unknown(string scope) =>
+        (null, JobAdmission.Refused(new TenantUnavailableException($"The job belongs to tenant '{scope}', which does not exist."), isInScope: false));
+
+    private static JobAdmission Admit(Tenant tenant) => tenant.Status switch
+    {
+        TenantStatus.Active => JobAdmission.Granted,
+        TenantStatus.Closed => JobAdmission.Refused(Unavailable(tenant), isInScope: true),
+        _ => JobAdmission.Postponed(Unavailable(tenant), PostponeDelay, isInScope: true),
+    };
+
+    private static TenantUnavailableException Unavailable(Tenant tenant) =>
+        new($"The job belongs to tenant '{tenant.Code}', which is {Tenant.StatusToString(tenant.Status)}.");
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Could not look up tenant {Tenant} of a job, so the job waits.")]
+    private static partial void LogLookupFailed(ILogger logger, string tenant, Exception exception);
+}
