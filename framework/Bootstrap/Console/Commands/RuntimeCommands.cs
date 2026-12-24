@@ -43,9 +43,26 @@ public static class RuntimeCommands
         {
             var attribute = type.GetCustomAttribute<CommandSignatureAttribute>()!;
             var options = new CommandOptions(attribute.Aliases, attribute.Hidden, typeof(IIsolatableCommand).IsAssignableFrom(type));
-            line.Register(attribute.Signature, attribute.Description, context => RunWithExitCodeAsync(() =>
-                ConsoleHost.RunAsync(definition, root, (services, token) => InvokeDiscoveredAsync(type, context, services, token), context.CancellationToken)),
+            line.Register(attribute.Signature, attribute.Description, context => RunWithExitCodeAsync(() => WithStandardStreamsAsync(type, () =>
+                ConsoleHost.RunAsync(definition, root, (services, token) => InvokeDiscoveredAsync(type, context, services, token), context.CancellationToken))),
                 options);
+        }
+    }
+
+    /// <summary>Sends everything that writes to the console to standard error while a command owns standard output.</summary>
+    private static async Task<int> WithStandardStreamsAsync(Type type, Func<Task<int>> run)
+    {
+        if (!type.IsAssignableTo(typeof(IStandardStreamCommand)))
+            return await run().ConfigureAwait(false);
+        var output = System.Console.Out;
+        System.Console.SetOut(System.Console.Error);
+        try
+        {
+            return await run().ConfigureAwait(false);
+        }
+        finally
+        {
+            System.Console.SetOut(output);
         }
     }
 

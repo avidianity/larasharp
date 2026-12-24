@@ -1,0 +1,14 @@
+using Larasharp.Framework.Mcp;
+
+namespace Larasharp.App.Modules.{{module}}.Mcp;
+
+// Register it with server.Json({{name}}Json.Default).Tool<{{name}}Tool>() inside AddMcpServer.
+[McpTool("{{nameSlug}}", "Describe what this tool does and when to use it.", ReadOnly = true, OpenWorld = false)]
+internal sealed class {{name}}Tool : McpTool<{{name}}Input>
+{
+    protected override Task<McpResult> HandleAsync({{name}}Input input, McpRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        return Task.FromResult(McpResult.Text($"Received {input.Id}."));
+    }
+}

@@ -16,6 +16,7 @@
     <InternalsVisibleTo Include="Larasharp.Validation" />
     <InternalsVisibleTo Include="Larasharp.OpenApi" />
     <InternalsVisibleTo Include="Larasharp.Framework" />
+    <InternalsVisibleTo Include="Larasharp.Mcp" />
     <EmbeddedResource Include="Lang/*.json" LogicalName="Larasharp.Framework.Http.Lang.%(Filename).json" />
   </ItemGroup>
 </Project>

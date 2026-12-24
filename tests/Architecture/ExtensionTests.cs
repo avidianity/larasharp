@@ -114,7 +114,7 @@ public sealed class ExtensionTests
         var root = typeof(Larasharp.Framework.Bootstrap.ApplicationServices).Assembly;
         var visited = new HashSet<string>(StringComparer.Ordinal);
         var loaded = new List<Assembly>();
-        var queue = new Queue<Assembly>([root, typeof(Larasharp.Framework.Testing.CacheFake).Assembly, typeof(Larasharp.Framework.OAuth.OAuthServiceProvider).Assembly]);
+        var queue = new Queue<Assembly>([root, typeof(Larasharp.Framework.Testing.CacheFake).Assembly, typeof(Larasharp.Framework.OAuth.OAuthServiceProvider).Assembly, typeof(Larasharp.Framework.Mcp.McpServiceProvider).Assembly]);
         while (queue.Count > 0)
         {
             var current = queue.Dequeue();

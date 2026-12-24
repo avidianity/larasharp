@@ -40,6 +40,7 @@ Each core subsystem emits spans and metrics under its `Larasharp.*` namespace:
 - `Larasharp.Redis`: Client spans (`redis <COMMAND>`) around `RedisConnection` commands, plus `redis.commands`, `redis.errors`, and `redis.duration`.
 - `Larasharp.Console`: Internal spans (`console.command`) around `ConsoleCommandRunner` and `CommandRegistry` executions, plus `console.commands.executed`, `console.commands.failed`, and `console.command.duration`.
 - `Larasharp.Process`: Client spans (`process.execute`) around external process executions (recording executable name and exit code only and never command arguments, environment variables, or standard input), plus `process.executions`, `process.failures`, and `process.duration`.
+- `Larasharp.Mcp`: Internal spans (`mcp.<method>`) around MCP calls (recording server, method and primitive names and the outcome only and never arguments, results or resource URIs), plus `mcp.requests` and `mcp.request.duration`.
 - `Larasharp.Context`: Internal spans (`context.scope`) around isolated context scopes, plus `context.dehydrates` and `context.hydrates` counters (recording only presence flags and never keys or values).
 
 ## Queue trace propagation

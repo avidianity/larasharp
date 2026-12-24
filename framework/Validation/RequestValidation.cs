@@ -5,6 +5,7 @@ using Larasharp.Framework.Http.Exceptions;
 using Larasharp.Framework.Pagination;
 using Larasharp.Framework.Validation.Contracts;
 using Microsoft.AspNetCore.Http.Metadata;
+using System.Diagnostics.CodeAnalysis;
 using System.IO.Pipelines;
 using System.Reflection;
 using System.Security.Claims;
@@ -25,7 +26,8 @@ public static class RequestValidation
     ];
 
     /// <summary>Registers the validator for one request type.</summary>
-    public static IServiceCollection AddRequestValidator<TRequest, TValidator>(this IServiceCollection services)
+    public static IServiceCollection AddRequestValidator<
+        TRequest, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TValidator>(this IServiceCollection services)
         where TValidator : class, IValidator<TRequest> =>
         services.AddScoped<IValidator<TRequest>, TValidator>()
             .AddScoped<IValidator>(provider => provider.GetRequiredService<IValidator<TRequest>>());

@@ -68,6 +68,7 @@ public sealed class ModuleLayoutTests
         {
             var name when name.EndsWith("Controller", StringComparison.Ordinal) => "Http.Controllers",
             var name when name.EndsWith("Request", StringComparison.Ordinal) => "Http.Requests",
+            var name when name.EndsWith("InputValidator", StringComparison.Ordinal) => "Mcp",
             var name when name.EndsWith("Validator", StringComparison.Ordinal) => "Http.Validators",
             var name when name.EndsWith("Action", StringComparison.Ordinal) => "Actions",
             var name when name.EndsWith("Job", StringComparison.Ordinal) => "Jobs",

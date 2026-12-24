@@ -71,6 +71,9 @@ make:job Demo SyncTotals
 make:mail Demo InvoiceSent
 make:notification Demo PaymentFailed
 make:policy Demo Invoice
+make:mcp-tool Demo FindInvoice
+make:mcp-resource Demo Invoice
+make:mcp-prompt Demo SummarizeInvoice
 make:controller Demo ReadItem
 make:validator Demo CreateItem
 config:publish broadcasting
@@ -97,6 +100,12 @@ app/Modules/Demo/Jobs/SyncTotalsJob.cs
 app/Modules/Demo/Mail/InvoiceSentMail.cs
 app/Modules/Demo/Notifications/PaymentFailedNotification.cs
 app/Modules/Demo/Policies/InvoicePolicy.cs
+app/Modules/Demo/Mcp/FindInvoiceTool.cs
+app/Modules/Demo/Mcp/FindInvoiceInput.cs
+app/Modules/Demo/Mcp/FindInvoiceInputValidator.cs
+app/Modules/Demo/Mcp/FindInvoiceJson.cs
+app/Modules/Demo/Mcp/InvoiceResource.cs
+app/Modules/Demo/Mcp/SummarizeInvoicePrompt.cs
 app/Modules/Demo/Http/Controllers/ReadItemController.cs
 app/Modules/Demo/Http/Requests/ReadItemRequest.cs
 app/Modules/Demo/Http/Validators/ReadItemValidator.cs
@@ -110,6 +119,7 @@ Rebuild the host to discover the generated classes.
 Run `app:read-totals` to try the command and `event:list` to check the listener.
 Implement the job and listener before dispatching either.
 Both placeholders throw to prevent unimplemented work from succeeding silently.
+The `make:mcp-*` generators need the optional `Larasharp.Mcp` package, and their classes must be registered as the [MCP guide](mcp.md) shows.
 
 The generated controller accepts `GET /demo/read-item/{id:guid}`.
 The controller declares the route with `[Route]` and `[HttpGet]`.

@@ -12,6 +12,9 @@ make:validator Create a request validator
 make:mail Create a mailable class
 make:notification Create a notification class
 make:policy Create an authorization policy
+make:mcp-tool Create an MCP tool, input and validator
+make:mcp-resource Create an MCP resource
+make:mcp-prompt Create an MCP prompt
 make:middleware Create an HTTP middleware class
 make:seeder Create a database seeder class
 make:test Create a feature or unit test class

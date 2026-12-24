@@ -1,4 +1,5 @@
 using Larasharp.Framework.Console;
+using Larasharp.Framework.Validation;
 
 namespace Larasharp.Framework.Bootstrap;
 
@@ -32,7 +33,7 @@ public static class ConsoleHost
         });
         builder.Logging.AddFilter("Microsoft.Hosting.Lifetime", LogLevel.Warning);
         FrameworkProviders.Register(builder.Services, options, definition,
-            [new ConsoleServiceProvider(definition.ApplicationAssembly, definition.PackageCommands())]);
+            [new ValidationServiceProvider(definition.ApplicationAssembly), new ConsoleServiceProvider(definition.ApplicationAssembly, definition.PackageCommands())]);
         if (definition.ConfigureExceptions is not null)
             builder.Services.AddSingleton(definition.ConfigureExceptions);
         using var host = builder.Build();

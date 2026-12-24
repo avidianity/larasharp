@@ -129,6 +129,10 @@ def run_installer_e2e(feed, version, scratch):
         cwd=app_dir, env=env)
     run(["dotnet", "run", "--project", "app", "--no-build", "--", "make:test", "Invoice", "--unit"],
         cwd=app_dir, env=env)
+    run(["dotnet", "add", "app", "package", "Larasharp.Mcp", "--version", version], cwd=app_dir, env=env)
+    for primitive in ("tool", "resource", "prompt"):
+        run(["dotnet", "run", "--project", "app", "--no-build", "--", f"make:mcp-{primitive}", "Billing", "FindInvoice"],
+            cwd=app_dir, env=env)
     run(["dotnet", "run", "--project", "app", "--no-build", "--", "config:publish", "broadcasting"],
         cwd=app_dir, env=env)
     run(["dotnet", "run", "--project", "app", "--no-build", "--", "lang:publish"],

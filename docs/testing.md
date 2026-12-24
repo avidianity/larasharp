@@ -143,6 +143,10 @@ Use `AssertExistsAsync`, `AssertMissingAsync`, `AssertVisibilityAsync`, `AssertD
 `ProcessFake` replaces `IProcessRunner` and `IProcessFactory` in DI with wildcard command matching via `Fake`, `FakeSequence`, and `PreventStrayProcesses`.
 Use `AssertRan`, `AssertRanTimes`, `AssertNotRan`, and `AssertNothingRan` to verify invoked processes.
 
+## MCP servers
+
+`Larasharp.Mcp` ships its own in-process test client, which the [MCP guide](mcp.md#testing) describes.
+
 ## Context assertions
 
 `ContextAssertions` adds fluent extension methods on `IContextRepository` that throw `TestAssertionException` on mismatch.

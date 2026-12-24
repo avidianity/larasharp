@@ -103,6 +103,25 @@ public sealed class MakeAndPublishCommandsTests
         Assert.Contains("help make:controller", badErr.ToString(), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task MakeMcpGeneratorsCreatePrimitivesInTheMcpFolder()
+    {
+        using var workspace = CreateGeneratorWorkspace();
+        var kernel = Application.Configure().CreateConsole(workspace.Root);
+        Assert.Equal(0, await RunAsync(kernel, ["make:mcp-tool", "Orders", "FindOrderTool"]));
+        Assert.Equal(0, await RunAsync(kernel, ["make:mcp-resource", "Orders", "OrderResource"]));
+        Assert.Equal(0, await RunAsync(kernel, ["make:mcp-prompt", "Orders", "SummarizeOrder"]));
+
+        var folder = Path.Combine(workspace.Root, "app/Modules/Orders/Mcp");
+        Assert.Equal(
+            ["FindOrderInput.cs", "FindOrderInputValidator.cs", "FindOrderJson.cs", "FindOrderTool.cs", "OrderResource.cs", "SummarizeOrderPrompt.cs"],
+            Directory.GetFiles(folder).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+        var tool = await File.ReadAllTextAsync(Path.Combine(folder, "FindOrderTool.cs"), Token);
+        Assert.Contains("namespace DemoApp.App.Modules.Orders.Mcp;", tool, StringComparison.Ordinal);
+        Assert.Contains("[McpTool(\"find-order\"", tool, StringComparison.Ordinal);
+        Assert.Contains("\"orders://order/{id}\"", await File.ReadAllTextAsync(Path.Combine(folder, "OrderResource.cs"), Token), StringComparison.Ordinal);
+    }
+
     private static TempWorkspace CreateGeneratorWorkspace()
     {
         var workspace = new TempWorkspace();

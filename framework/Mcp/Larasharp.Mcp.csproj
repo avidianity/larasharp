@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Larasharp.Mcp</PackageId>
+    <AssemblyName>Larasharp.Mcp</AssemblyName>
+    <RootNamespace>Larasharp.Framework.Mcp</RootNamespace>
+    <Description>Model Context Protocol servers with typed tools, resources, and prompts over Streamable HTTP and stdio for Larasharp.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="FluentValidation" />
+    <PackageReference Include="ModelContextProtocol.AspNetCore" />
+    <ProjectReference Include="../Authentication/Larasharp.Authentication.csproj" />
+    <ProjectReference Include="../Authorization/Larasharp.Authorization.csproj" />
+    <ProjectReference Include="../Configuration/Larasharp.Configuration.csproj" />
+    <ProjectReference Include="../Console/Larasharp.Console.csproj" />
+    <ProjectReference Include="../Context/Larasharp.Context.csproj" />
+    <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
+    <ProjectReference Include="../Http/Larasharp.Http.csproj" />
+    <ProjectReference Include="../OpenApi/Larasharp.OpenApi.csproj" />
+    <ProjectReference Include="../Validation/Larasharp.Validation.csproj" />
+  </ItemGroup>
+</Project>

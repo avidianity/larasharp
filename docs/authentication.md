@@ -56,6 +56,8 @@ Protect controllers or actions with attributes:
 
 `AuthenticationException` is marked `[DontReport]` and implements `IHttpException`, so `ErrorRenderer` formats 401 JSON or TOON error payloads automatically without reporting expected unauthenticated probes as server errors.
 
+MCP servers name their guards with `Guard(...)`, and an OAuth guard must supply the claims in the [MCP guide](mcp.md#oauth).
+
 ## Authorization bridge
 
 `AuthenticationServiceProvider` registers a scoped `IAccessActorResolver` and transient `AccessActor` so `IGate` resolves the current actor dynamically on each evaluation, even when injected into a controller constructor before `[Auth]` runs.

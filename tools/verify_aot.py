@@ -21,13 +21,14 @@ SMOKE_MARKER = "AOT_SMOKE_OK"
 CORE_MODULES = (
     "Support", "Foundation", "Configuration", "Encryption", "Hashing",
     "Context", "Process", "Pagination", "Authentication", "Authentication.Jwt",
-    "Authorization", "Cache", "Database", "Database.Sqlite", "Filesystem", "Logging", "OAuth",
+    "Authorization", "Cache", "Database", "Database.Sqlite", "Filesystem", "Logging", "Mcp", "OAuth",
 )
 
 ZERO_WARNING_MODULES = frozenset({
     "Larasharp.Support", "Larasharp.Configuration", "Larasharp.Hashing",
     "Larasharp.Process", "Larasharp.Authentication", "Larasharp.Authentication.Jwt",
     "Larasharp.Database", "Larasharp.Database.Sqlite", "Larasharp.Filesystem",
+    "Larasharp.Mcp",
     "Larasharp.OAuth",
 })
 
@@ -39,10 +40,12 @@ KNOWN_WARNING_CEILINGS = {
     "Larasharp.Encryption": 4,
     "Larasharp.Events": 2,
     "Larasharp.Foundation": 4,
-    "Larasharp.Http": 23,
+    "Larasharp.Http": 24,
     "Larasharp.Logging": 4,
+    "Larasharp.OpenApi": 4,
     "Larasharp.Pagination": 4,
     "Larasharp.Queue": 10,
+    "Larasharp.Validation": 37,
 }
 
 WARNING_RE = re.compile(

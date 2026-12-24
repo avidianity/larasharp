@@ -18,11 +18,14 @@ using Larasharp.Framework.Filesystem.Contracts;
 using Larasharp.Framework.Filesystem.Drivers;
 using Larasharp.Framework.Hashing;
 using Larasharp.Framework.Http;
+using Larasharp.Framework.Mcp;
+using Larasharp.Framework.Mcp.Testing;
 using Larasharp.Framework.OAuth;
 using Larasharp.Framework.OAuth.Contracts;
 using Larasharp.Framework.Pagination;
 using Larasharp.Framework.Process;
 using Larasharp.Framework.Support;
+using Larasharp.Framework.Validation;
 using Microsoft.Extensions.DependencyInjection;
 
 static void Assert(bool ok, string msg) { if (!ok) throw new InvalidOperationException(msg); }
@@ -120,9 +123,45 @@ await using (var sqliteDb = new DatabaseConnection("aot", sqliteDriver, sqliteDr
     });
     Assert(created.Secret is not null && await oauthClients.FindAsync(created.Client.Id) is { IsConfidential: true }, "OAuth client failed");
 }
+
+var mcpServices = new ServiceCollection();
+new ValidationServiceProvider(assemblies: []).Register(mcpServices);
+new McpServiceProvider().Register(mcpServices);
+mcpServices.AddRequestValidator<EchoInput, EchoInputValidator>();
+mcpServices.AddMcpServer("smoke", server => server.Json(EchoJson.Default).Tool<EchoTool>());
+await using (var mcpProvider = mcpServices.BuildServiceProvider())
+{
+    var mcp = mcpProvider.Mcp("smoke");
+    var schema = (await mcp.ListToolsAsync())[0].InputSchema.GetProperty("properties").GetProperty("word");
+    Assert(schema.GetProperty("maxLength").GetInt32() == 5 && schema.GetProperty("description").GetString() == "A word.", "MCP schema failed");
+    (await mcp.CallToolAsync("echo", "{\\"word\\":\\"hello\\",\\"tone\\":\\"very_loud\\"}")).AssertOk().AssertStructured("{\\"echoed\\":\\"hello\\",\\"tone\\":\\"very_loud\\"}");
+    (await mcp.CallToolAsync("echo", "{\\"word\\":\\"too long\\",\\"tone\\":\\"calm\\"}")).AssertError().AssertSee("word: ");
+}
 Console.WriteLine("AOT_SMOKE_OK");
 readonly struct AotTag; sealed class DeserClassTag; readonly struct DeserStructTag;
 sealed record DeserDto(UlidId<DeserClassTag> U1, UlidId<DeserStructTag> U2, EntityId<DeserClassTag> E1, EntityId<DeserStructTag> E2, LegacyId<DeserClassTag> L1, LegacyId<DeserStructTag> L2, Dictionary<UlidId<DeserStructTag>, string> UMap, Dictionary<EntityId<DeserClassTag>, string> EMap, Dictionary<LegacyId<DeserStructTag>, string> LMap);
 [JsonSerializable(typeof(UlidId<AotTag>)), JsonSerializable(typeof(EntityId<AotTag>)), JsonSerializable(typeof(LegacyId<AotTag>)), JsonSerializable(typeof(DeserDto))]
 sealed partial class AotJson : JsonSerializerContext;
+
+internal sealed record EchoInput([property: System.ComponentModel.Description("A word.")] string Word, EchoTone Tone);
+
+internal sealed record EchoOutput(string Echoed, EchoTone Tone);
+
+internal enum EchoTone { Calm, VeryLoud }
+
+[JsonSerializable(typeof(EchoInput))]
+[JsonSerializable(typeof(EchoOutput))]
+internal sealed partial class EchoJson : JsonSerializerContext;
+
+internal sealed class EchoInputValidator : Validator<EchoInput>
+{
+    protected override void Rules(RuleBuilder<EchoInput> rules) => rules.Field(input => input.Word, "required|max:5");
+}
+
+[McpTool("echo", "Repeats a word.", ReadOnly = true)]
+internal sealed class EchoTool : McpStructuredTool<EchoInput, EchoOutput>
+{
+    protected override Task<McpStructuredResult<EchoOutput>> HandleAsync(EchoInput input, McpRequest request, CancellationToken cancellationToken) =>
+        Task.FromResult<McpStructuredResult<EchoOutput>>(new EchoOutput(input.Word, input.Tone));
+}
 """

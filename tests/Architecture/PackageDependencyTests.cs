@@ -64,6 +64,15 @@ public sealed class PackageDependencyTests
     }
 
     [Fact]
+    public void McpStaysOptional()
+    {
+        AssertNoClosureReference(typeof(Larasharp.Framework.Bootstrap.ApplicationServices).Assembly, "ModelContextProtocol*", "Larasharp.Mcp");
+        AssertNoClosureReference(typeof(Larasharp.Framework.Testing.CacheFake).Assembly, "ModelContextProtocol*", "Larasharp.Mcp");
+        AssertNoClosureReference(typeof(Larasharp.Framework.Mcp.McpServiceProvider).Assembly,
+            "Npgsql", "StackExchange.Redis", "Larasharp.Database", "Larasharp.Redis", "Larasharp.Authentication.Jwt", "Larasharp.Framework");
+    }
+
+    [Fact]
     public void HttpAndRedisPackagesRemainDecoupled()
     {
         AssertNoClosureReference(typeof(Controller).Assembly, "StackExchange.Redis", "Larasharp.Queue", "Larasharp.Redis", "Npgsql", "Microsoft.Data.Sqlite");

@@ -74,7 +74,7 @@ Start with `app/Program.cs` for commands and `bootstrap/Application.cs` for HTTP
 
 ## Guides
 
-See the [HTTP pipeline and OpenAPI guide](docs/http.md), [cookies guide](docs/cookies.md), [commands and generators](docs/cli.md), [configuration and logging](docs/core.md), [database access](docs/database.md), [queues and scheduling](docs/jobs.md) and [drivers](docs/drivers.md).
+See the [HTTP pipeline and OpenAPI guide](docs/http.md), [cookies guide](docs/cookies.md), [commands and generators](docs/cli.md), [configuration and logging](docs/core.md), [database access](docs/database.md), [queues and scheduling](docs/jobs.md), [MCP servers](docs/mcp.md) and [drivers](docs/drivers.md).
 For maintainers, see [delivery checks](docs/delivery.md), [test services](docs/services.md) and [releases](docs/release.md).
 
 ## Verify packages and installer locally
@@ -83,7 +83,7 @@ Run `lefthook install` once after cloning to enable commit and push checks.
 The [delivery guide](docs/delivery.md) lists the required tools.
 
 Run `python3 -B tools/verify_packages.py` from this checkout.
-It packs all 36 library packages and `Larasharp.Installer`, verifies package metadata and symbols, installs `larasharp` into a temporary directory, scaffolds `DemoApp`, generates a controller, checks the OpenAPI contract and runs `DemoApp.Tests`.
+It packs all 38 library packages and `Larasharp.Installer`, verifies package metadata and symbols, installs `larasharp` into a temporary directory, scaffolds `DemoApp`, generates a controller, checks the OpenAPI contract and runs `DemoApp.Tests`.
 
 ## License
 

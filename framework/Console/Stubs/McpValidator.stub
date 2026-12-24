@@ -1,0 +1,9 @@
+using Larasharp.Framework.Validation;
+
+namespace Larasharp.App.Modules.{{module}}.Mcp;
+
+internal sealed class {{name}}InputValidator : Validator<{{name}}Input>
+{
+    protected override void Rules(RuleBuilder<{{name}}Input> rules) =>
+        rules.Field(input => input.Id, "required|max:100");
+}

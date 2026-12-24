@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Larasharp.Tests.McpHost</RootNamespace>
+    <UseAppHost>false</UseAppHost>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Larasharp.Tests.Unit" />
+    <InternalsVisibleTo Include="Larasharp.Tests.Feature" />
+    <ProjectReference Include="../../framework/Bootstrap/Larasharp.Framework.csproj" />
+    <ProjectReference Include="../../framework/Mcp/Larasharp.Mcp.csproj" />
+  </ItemGroup>
+</Project>

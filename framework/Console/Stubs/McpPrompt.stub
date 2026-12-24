@@ -1,0 +1,11 @@
+using Larasharp.Framework.Mcp;
+
+namespace Larasharp.App.Modules.{{module}}.Mcp;
+
+// Register it with server.Prompt<{{name}}Prompt>() inside AddMcpServer.
+[McpPrompt("{{nameSlug}}", "Describe this prompt.")]
+internal sealed class {{name}}Prompt : McpPrompt<McpNoInput>
+{
+    protected override Task<McpPromptResult> HandleAsync(McpNoInput input, McpRequest request, CancellationToken cancellationToken) =>
+        Task.FromResult(McpPromptResult.User("Write the prompt here."));
+}

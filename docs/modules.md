@@ -36,7 +36,7 @@ Create a folder only when it contains code or resources.
   This type is the feature's service provider.
   Do not register the same module through a second provider.
 - Put use cases in `Actions/`, controller actions in `Http/Controllers/`, input models in `Http/Requests/` and validators in `Http/Validators/`.
-  Use `Events/`, `Listeners/`, `Jobs/`, `Mail/`, `Notifications/` and `Policies/` as needed.
+  Use `Events/`, `Listeners/`, `Jobs/`, `Mail/`, `Notifications/`, `Policies/` and `Mcp/` as needed.
   Reuse the framework's contract and implementation folder conventions for module-local extensions.
 - Put host commands in `app/Console/Commands/`, host composition in `bootstrap/` and route or schedule registration in `routes/`.
   Map only application controllers with explicit methods and attribute routes.

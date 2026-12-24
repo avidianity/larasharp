@@ -30,8 +30,11 @@ internal sealed class ValidationSchemaTransformer : IOpenApiSchemaTransformer
         var scope = context.ApplicationServices.CreateAsyncScope();
         await using var lifetime = scope.ConfigureAwait(false);
         var validator = (IValidator)scope.ServiceProvider.GetRequiredService(contract);
-        ApplyValidatorRules(schema, validator, new HashSet<IValidator>(ReferenceEqualityComparer.Instance));
+        ApplyValidatorRules(schema, validator);
     }
+
+    internal static void ApplyValidatorRules(OpenApiSchema schema, IValidator validator) =>
+        ApplyValidatorRules(schema, validator, new HashSet<IValidator>(ReferenceEqualityComparer.Instance));
 
     private static void ApplyValidatorRules(OpenApiSchema schema, IValidator validator, HashSet<IValidator> visited)
     {

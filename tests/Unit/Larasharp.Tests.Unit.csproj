@@ -10,6 +10,7 @@
     <PackageReference Include="StackExchange.Redis" />
     <PackageReference Include="xunit.v3" />
     <ProjectReference Include="../Support/Larasharp.Tests.Support.csproj" />
+    <ProjectReference Include="../McpHost/Larasharp.Tests.McpHost.csproj" />
     <ProjectReference Include="../../app/Larasharp.App.csproj" />
     <ProjectReference Include="../../framework/Database.Generators/Larasharp.Database.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="true" />
     <ProjectReference Include="../../framework/Testing/Larasharp.Testing.csproj" />

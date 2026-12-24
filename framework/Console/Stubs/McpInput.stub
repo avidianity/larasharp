@@ -1,0 +1,5 @@
+using System.ComponentModel;
+
+namespace Larasharp.App.Modules.{{module}}.Mcp;
+
+internal sealed record {{name}}Input([property: Description("Describe this argument.")] string Id);

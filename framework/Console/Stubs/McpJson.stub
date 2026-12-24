@@ -1,0 +1,6 @@
+using System.Text.Json.Serialization;
+
+namespace Larasharp.App.Modules.{{module}}.Mcp;
+
+[JsonSerializable(typeof({{name}}Input))]
+internal sealed partial class {{name}}Json : JsonSerializerContext;

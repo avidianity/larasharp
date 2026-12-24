@@ -1,0 +1,14 @@
+using Larasharp.Framework.Mcp;
+
+namespace Larasharp.App.Modules.{{module}}.Mcp;
+
+// Register it with server.Resource<{{name}}Resource>() inside AddMcpServer.
+[McpResource("{{moduleSlug}}://{{nameSlug}}/{id}", "{{nameSlug}}", "Describe this resource.", MimeType = "text/plain")]
+internal sealed class {{name}}Resource : McpResource
+{
+    protected override Task<McpContent?> ReadAsync(McpRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return Task.FromResult<McpContent?>(McpContent.Text(request.Variable("id")));
+    }
+}
