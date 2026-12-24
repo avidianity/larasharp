@@ -32,10 +32,8 @@ public sealed class OAuthRateLimitTests
     [Fact]
     public async Task EachClientHasItsOwnIntrospectionLimit()
     {
-        var app = await OAuthTestApp.StartAsync(options => options.IntrospectionsPerMinute = 2);
+        var (app, (first, firstSecret), (second, secondSecret)) = await StartWithTwoClientsAsync(introspections: 2);
         await using var appLifetime = app.ConfigureAwait(true);
-        var (first, firstSecret) = await app.CreateServiceClientAsync();
-        var (second, secondSecret) = await app.CreateServiceClientAsync();
         for (var attempt = 0; attempt < 2; attempt++)
             (await app.IntrospectAsync(first, firstSecret, "any")).AssertOk();
         (await app.IntrospectAsync(first, firstSecret, "any")).AssertStatus(429).AssertHeader("X-RateLimit-Limit", "2");
@@ -43,6 +41,21 @@ public sealed class OAuthRateLimitTests
         (await app.IntrospectAsync(second, secondSecret, "any")).AssertOk();
         app.Time.Advance(TimeSpan.FromMinutes(1));
         (await app.IntrospectAsync(first, firstSecret, "any")).AssertOk();
+    }
+
+    [Fact]
+    public async Task RefusedClientLeavesTheLimitOfItsAddressToOthers()
+    {
+        var (app, (busy, busySecret), (other, otherSecret)) = await StartWithTwoClientsAsync(introspections: 1);
+        await using var appLifetime = app.ConfigureAwait(true);
+        (await app.IntrospectAsync(busy, busySecret, "any")).AssertOk();
+        for (var attempt = 0; attempt < 15; attempt++)
+            (await app.IntrospectAsync(busy, busySecret, "any")).AssertStatus(429).AssertHeader("X-RateLimit-Limit", "1");
+
+        (await app.IntrospectAsync(other, otherSecret, "any")).AssertOk();
+        for (var attempt = 0; attempt < 8; attempt++)
+            (await app.IntrospectAsync(busy, "wrong", "any")).AssertUnauthorized();
+        (await app.IntrospectAsync(busy, "wrong", "any")).AssertStatus(429).AssertHeader("X-RateLimit-Limit", "10");
     }
 
     [Fact]
@@ -68,5 +81,12 @@ public sealed class OAuthRateLimitTests
             (await app.FormAsync("/oauth/register", [])).AssertBadRequest();
         (await app.FormAsync("/oauth/register", [])).AssertStatus(429);
         (await app.TokenAsync([new("client_id", "guess")])).AssertUnauthorized();
+    }
+
+    private static async Task<(OAuthTestApp App, (string Id, string Secret) First, (string Id, string Secret) Second)> StartWithTwoClientsAsync(
+        int introspections)
+    {
+        var app = await OAuthTestApp.StartAsync(options => options.IntrospectionsPerMinute = introspections).ConfigureAwait(false);
+        return (app, await app.CreateServiceClientAsync().ConfigureAwait(false), await app.CreateServiceClientAsync().ConfigureAwait(false));
     }
 }

@@ -22,7 +22,7 @@ public sealed class OAuthGuard(IServiceProvider services) : IChallengingGuard
             return AuthResult.Unauthenticated(GuardName);
         if (services.GetRequiredService<AccessTokenIssuer>().Read(bearer, out var failure) is not { } token)
             return AuthResult.Failed(GuardName, failure ?? "invalid_token");
-        var resource = services.GetRequiredService<OAuthOptions>().ResourceFor(request.PathBase + request.Path);
+        var resource = services.GetRequiredService<OAuthOptions>().ResourceFor(request);
         if (resource is null || !token.Audiences.Contains(resource.Identifier, StringComparer.Ordinal))
             return AuthResult.Failed(GuardName, "invalid_audience");
         var grant = await services.GetRequiredService<GrantStore>().FindActiveAsync(token.GrantId, cancellationToken).ConfigureAwait(false);
@@ -35,7 +35,7 @@ public sealed class OAuthGuard(IServiceProvider services) : IChallengingGuard
     public string Challenge(AuthRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var resource = services.GetRequiredService<OAuthOptions>().ResourceFor(request.PathBase + request.Path);
+        var resource = services.GetRequiredService<OAuthOptions>().ResourceFor(request);
         return OAuthChallengeException.TokenChallenge(request.GetBearerToken() is not null, [], resource?.MetadataUrl);
     }
 

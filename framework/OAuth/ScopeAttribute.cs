@@ -30,18 +30,17 @@ public sealed class ScopeAttribute : Attribute, IAsyncActionFilter, IOrderedFilt
         ArgumentNullException.ThrowIfNull(next);
         var http = context.HttpContext;
         var required = context.Filters.OfType<ScopeAttribute>().SelectMany(filter => filter.Scopes).Distinct(StringComparer.Ordinal).ToArray();
-        var metadata = http.RequestServices.GetRequiredService<OAuthOptions>()
-            .ResourceFor(http.Request.PathBase.Add(http.Request.Path).Value ?? string.Empty)?.MetadataUrl;
+        var request = AuthRequest.FromHttpContext(http);
+        var metadata = http.RequestServices.GetRequiredService<OAuthOptions>().ResourceFor(request)?.MetadataUrl;
         if (OAuthPrincipalExtensions.Identity(http.User) is null)
-            await SignInAsync(http, required, metadata).ConfigureAwait(false);
+            await SignInAsync(http, request, required, metadata).ConfigureAwait(false);
         if (!http.User.HasScope(required))
             throw OAuthChallengeException.InsufficientScope(required, metadata);
         await next().ConfigureAwait(false);
     }
 
-    private static async Task SignInAsync(HttpContext http, string[] required, Uri? metadata)
+    private static async Task SignInAsync(HttpContext http, AuthRequest request, string[] required, Uri? metadata)
     {
-        var request = AuthRequest.FromHttpContext(http);
         var auth = http.RequestServices.GetRequiredService<IAuthManager>();
         var result = await auth.AuthenticateAsync(request, OAuthGuard.GuardName, http.RequestAborted).ConfigureAwait(false);
         http.User = result.Principal

@@ -31,6 +31,14 @@ internal sealed class MemoryThrottleStore(TimeProvider time) : IThrottleStore
         }
     }
 
+    public ValueTask DecrementAsync(string limiter, string caller, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (local.TryGetValue((limiter, caller), out var counter))
+            counter.Decrement(time.GetUtcNow());
+        return ValueTask.CompletedTask;
+    }
+
     private void Sweep(DateTimeOffset now, TimeSpan window)
     {
         var scheduled = Interlocked.Read(ref nextSweep);
@@ -68,6 +76,15 @@ internal sealed class MemoryThrottleStore(TimeProvider time) : IThrottleStore
 
                 count++;
                 return (count, resetAt);
+            }
+        }
+
+        public void Decrement(DateTimeOffset now)
+        {
+            lock (gate)
+            {
+                if (now < resetAt && count > 0)
+                    count--;
             }
         }
 

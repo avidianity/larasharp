@@ -1,68 +1,36 @@
+using System.Diagnostics;
+
 namespace Larasharp.Framework.OAuth.Clients;
 
-/// <summary>Limits concurrent downloads for each host and in total, so one slow host cannot use every slot.</summary>
-internal sealed class DownloadSlots(int perHost, int total) : IDisposable
+/// <summary>Limits concurrent downloads, so neither one slow host nor one caller can use every slot.</summary>
+/// <param name="perCallerAndHost">How many slots of one host a caller can hold.</param>
+/// <param name="perCaller">How many slots a caller can hold.</param>
+/// <param name="perHost">How many slots a host can hold.</param>
+/// <param name="total">How many slots there are.</param>
+internal sealed class DownloadSlots(int perCallerAndHost, int perCaller, int perHost, int total)
 {
-    private readonly Dictionary<string, (SemaphoreSlim Slots, int Users)> hosts = new(StringComparer.Ordinal);
-    private readonly SemaphoreSlim all = new(total);
-    private readonly Lock gate = new();
+    private readonly KeyedSlots callerHosts = new(perCallerAndHost);
+    private readonly KeyedSlots callers = new(perCaller);
+    private readonly KeyedSlots hosts = new(perHost);
+    private readonly KeyedSlots all = new(total);
 
-    /// <summary>Runs work in a free slot, or returns null when none becomes free in time.</summary>
-    /// <remarks>A caller first waits for its host, so it never holds a shared slot while it waits.</remarks>
-    internal async Task<T?> RunAsync<T>(string host, TimeSpan patience, Func<Task<T?>> work, CancellationToken cancellationToken)
+    /// <summary>Runs work when every limit has a free slot, or returns null when that takes too long.</summary>
+    /// <remarks>Work waits for the narrowest limit first, so it never holds a shared slot while its own caller is the reason to wait.</remarks>
+    internal Task<T?> RunAsync<T>(string caller, string host, TimeSpan patience, Func<Task<T?>> work, CancellationToken cancellationToken)
         where T : class
     {
-        var slots = Join(host);
-        try
-        {
-            return await WithinAsync(slots, patience, () => WithinAsync(all, patience, work, cancellationToken), cancellationToken).ConfigureAwait(false);
-        }
-        finally
-        {
-            Leave(host);
-        }
-    }
+        var started = Stopwatch.GetTimestamp();
+        (KeyedSlots Slots, string Key)[] limits = [(callerHosts, $"{caller}\n{host}"), (callers, caller), (hosts, host), (all, string.Empty)];
+        return EnterAsync(0);
 
-    public void Dispose() => all.Dispose();
+        Task<T?> EnterAsync(int index) => index == limits.Length
+            ? work()
+            : limits[index].Slots.RunAsync(limits[index].Key, Remaining(), () => EnterAsync(index + 1), cancellationToken);
 
-    private static async Task<T?> WithinAsync<T>(SemaphoreSlim slots, TimeSpan patience, Func<Task<T?>> work, CancellationToken cancellationToken)
-        where T : class
-    {
-        if (!await slots.WaitAsync(patience, cancellationToken).ConfigureAwait(false))
-            return null;
-        try
+        TimeSpan Remaining()
         {
-            return await work().ConfigureAwait(false);
-        }
-        finally
-        {
-            slots.Release();
-        }
-    }
-
-    private SemaphoreSlim Join(string host)
-    {
-        lock (gate)
-        {
-            var entry = hosts.TryGetValue(host, out var found) ? found : (Slots: new SemaphoreSlim(perHost), Users: 0);
-            hosts[host] = (entry.Slots, entry.Users + 1);
-            return entry.Slots;
-        }
-    }
-
-    private void Leave(string host)
-    {
-        lock (gate)
-        {
-            var (slots, users) = hosts[host];
-            if (users > 1)
-            {
-                hosts[host] = (slots, users - 1);
-                return;
-            }
-
-            hosts.Remove(host);
-            slots.Dispose();
+            var remaining = patience - Stopwatch.GetElapsedTime(started);
+            return remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero;
         }
     }
 }

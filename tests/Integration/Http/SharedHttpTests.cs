@@ -95,6 +95,24 @@ public sealed class SharedHttpTests
         await right.ReleaseAsync(current).ConfigureAwait(true);
     });
 
+    [Theory]
+    [InlineData("redis")]
+    [InlineData("database")]
+    public Task ReleasedRequestsAreSharedAcrossHosts(string store) => WithHostsAsync(store, async (first, second) =>
+    {
+        var window = TimeSpan.FromMinutes(1);
+        var token = TestApi.Cancellation;
+        var (left, right) = (first.Service<IThrottleStore>(), second.Service<IThrottleStore>());
+        await left.DecrementAsync("release", "caller", token).ConfigureAwait(true);
+        var one = await left.IncrementAsync("release", "caller", window, token).ConfigureAwait(true);
+        Assert.Equal(1, one.Count);
+        Assert.Equal(2, (await right.IncrementAsync("release", "caller", window, token).ConfigureAwait(true)).Count);
+        await right.DecrementAsync("release", "caller", token).ConfigureAwait(true);
+        var again = await left.IncrementAsync("release", "caller", window, token).ConfigureAwait(true);
+        Assert.Equal(2, again.Count);
+        Assert.InRange((again.ResetAt - one.ResetAt).Duration(), TimeSpan.Zero, TimeSpan.FromSeconds(1));
+    });
+
     [Fact]
     public async Task PostgresStoresResetExpiredWindowsAndReclaimExpiredClaims()
     {
@@ -115,6 +133,7 @@ public sealed class SharedHttpTests
             Assert.Equal(2, second.Count);
             Assert.Equal(first.ResetAt, second.ResetAt);
             clock.Advance(TimeSpan.FromSeconds(10));
+            await throttle.DecrementAsync("api", "caller", token).ConfigureAwait(true);
             var reset = await throttle.IncrementAsync("api", "caller", TimeSpan.FromSeconds(10), token).ConfigureAwait(true);
             Assert.Equal(1, reset.Count);
 

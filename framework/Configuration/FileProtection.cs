@@ -53,7 +53,7 @@ public static class FileProtection
             using (var stream = CreateOwnerOnlyStream(tempPath))
             {
                 stream.Write(content);
-                stream.Flush();
+                stream.Flush(flushToDisk: true);
             }
 
             File.Move(tempPath, path, overwrite);

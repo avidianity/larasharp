@@ -1,7 +1,10 @@
+using Larasharp.Framework.Http;
+using Larasharp.Framework.Http.Exceptions;
 using Larasharp.Framework.Http.RateLimiting;
 using Larasharp.Framework.OAuth.Clients;
 using Larasharp.Framework.OAuth.Exceptions;
 using Larasharp.Framework.OAuth.Tokens;
+using Microsoft.Extensions.Options;
 using System.Text.Json;
 
 namespace Larasharp.Framework.OAuth.Endpoints;
@@ -22,8 +25,7 @@ internal static class TokenStatusEndpoints
         if (!client.IsConfidential || client.IsSelfRegistered)
             throw OAuthException.InvalidClient("Only confidential clients that the application created can introspect tokens.");
         var options = context.RequestServices.GetRequiredService<OAuthOptions>();
-        await context.RequestServices.GetRequiredService<RequestLimiter>().HitAsync(
-            OAuthLimiters.IntrospectionClient, client.Id, options.IntrospectionsPerMinute, context.RequestAborted).ConfigureAwait(false);
+        await LimitClientAsync(context, client, options.IntrospectionsPerMinute).ConfigureAwait(false);
         var inspector = context.RequestServices.GetRequiredService<TokenInspector>();
         var access = await inspector.InspectAsync(token, context.RequestAborted).ConfigureAwait(false);
         var refresh = access is null
@@ -44,6 +46,22 @@ internal static class TokenStatusEndpoints
                 WriteClaims(json, options.Issuer, grant.ClientId, grant.UserId ?? grant.ClientId, grant.Resource, grant.Scopes, expiresAt);
             }
         }).ConfigureAwait(false);
+    }
+
+    /// <summary>Counts the request for its client. A refused request no longer counts for its address, which other clients share.</summary>
+    private static async Task LimitClientAsync(HttpContext context, OAuthClient client, int maximum)
+    {
+        var limiter = context.RequestServices.GetRequiredService<RequestLimiter>();
+        try
+        {
+            await limiter.HitAsync(OAuthLimiters.IntrospectionClient, client.Id, maximum, context.RequestAborted).ConfigureAwait(false);
+        }
+        catch (HttpException)
+        {
+            var address = context.RequestServices.GetRequiredService<IOptions<HttpOptions>>().Value.Caller(context);
+            await limiter.ReleaseAsync(OAuthLimiters.Introspection, address, CancellationToken.None).ConfigureAwait(false);
+            throw;
+        }
     }
 
     private static void WriteClaims(

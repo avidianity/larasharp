@@ -5,15 +5,20 @@ namespace Larasharp.Framework.OAuth.Commands;
 /// <summary>Changes the signing keys in the environment file of the application.</summary>
 internal sealed class SigningKeyFile(string root)
 {
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
     private readonly string path = Path.Combine(root, ".env");
 
     internal bool Exists => File.Exists(path);
 
-    /// <summary>Applies one step. A step that throws leaves the file as it was.</summary>
-    internal void Change(Func<SigningKeyValues, SigningKeyValues> step)
+    /// <summary>Applies one step while no other command can change the keys. A step that throws leaves the file as it was.</summary>
+    /// <exception cref="IOException">Another command is still changing the keys when the patience ends.</exception>
+    internal async Task ChangeAsync(
+        Func<SigningKeyValues, SigningKeyValues> step, CancellationToken cancellationToken, TimeSpan? patience = null)
     {
+        var exclusive = await SigningKeyLock.AcquireAsync(root, patience ?? Patience, cancellationToken).ConfigureAwait(false);
+        await using var lifetime = exclusive.ConfigureAwait(false);
         FileProtection.Check(path);
-        var content = File.ReadAllText(path);
+        var content = await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false);
         var current = SigningKeyValues.Read(name => EnvironmentText.Read(content, name));
         var changed = step(current).ChangesFrom(current)
             .Aggregate(content, (text, change) => EnvironmentText.Upsert(text, change.Name, change.Value));
@@ -23,14 +28,14 @@ internal sealed class SigningKeyFile(string root)
 
     /// <summary>Writes a first key.</summary>
     /// <returns>False when a key exists.</returns>
-    internal bool Create()
+    internal async Task<bool> CreateAsync(CancellationToken cancellationToken)
     {
         var isMissing = false;
-        Change(keys =>
+        await ChangeAsync(keys =>
         {
             isMissing = keys.Active is null;
             return isMissing ? keys.Create() : keys;
-        });
+        }, cancellationToken).ConfigureAwait(false);
         return isMissing;
     }
 }

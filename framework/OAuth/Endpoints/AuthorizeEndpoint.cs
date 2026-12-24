@@ -1,4 +1,6 @@
+using Larasharp.Framework.Http;
 using Larasharp.Framework.OAuth.Consent;
+using Microsoft.Extensions.Options;
 
 namespace Larasharp.Framework.OAuth.Endpoints;
 
@@ -12,8 +14,9 @@ internal static class AuthorizeEndpoint
         context.Response.Headers["Referrer-Policy"] = "no-referrer";
         var services = context.RequestServices;
         var binding = services.GetRequiredService<BrowserBinding>();
+        var caller = services.GetRequiredService<IOptions<HttpOptions>>().Value.Caller(context);
         var target = await services.GetRequiredService<AuthorizationRequests>()
-            .BeginAsync(new OAuthParameters(context.Request.Query), () => binding.Ensure(context), context.RequestAborted)
+            .BeginAsync(new OAuthParameters(context.Request.Query), caller, () => binding.Ensure(context), context.RequestAborted)
             .ConfigureAwait(false);
         context.Response.Redirect(target);
     }

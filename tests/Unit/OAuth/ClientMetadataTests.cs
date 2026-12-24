@@ -11,6 +11,7 @@ namespace Larasharp.Tests.Unit.OAuth;
 public sealed class ClientMetadataTests : IDisposable
 {
     private const string Url = "https://client.example.com/client.json";
+    private const string Caller = "anonymous:192.0.2.1";
     private readonly ManualTime time = new();
     private readonly StubMetadataHandler handler = new();
     private readonly ClientMetadataFetcher fetcher;
@@ -115,11 +116,11 @@ public sealed class ClientMetadataTests : IDisposable
     [Fact]
     public async Task HangingHostDoesNotDelayOtherHosts()
     {
-        handler.HangingHost = "slow.example.com";
+        handler.Hang(url => url.Host == "slow.example.com");
         handler.Documents[Url] = Document();
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(OAuthTestApp.Token);
         var hanging = Enumerable.Range(0, 16)
-            .Select(index => fetcher.FetchAsync($"https://slow.example.com/{index}", stop.Token)).ToArray();
+            .Select(index => fetcher.FetchAsync($"https://slow.example.com/{index}", Caller, stop.Token)).ToArray();
 
         var client = await FetchAsync().WaitAsync(TimeSpan.FromSeconds(2), OAuthTestApp.Token);
 
@@ -140,19 +141,51 @@ public sealed class ClientMetadataTests : IDisposable
     }
 
     [Fact]
-    public async Task FullHostGivesUpInTime()
+    public async Task EveryLimitGivesUpInTime()
     {
-        using var slots = new DownloadSlots(perHost: 1, total: 1);
+        var slots = new DownloadSlots(perCallerAndHost: 1, perCaller: 2, perHost: 2, total: 3);
         var hold = new TaskCompletionSource<string?>();
-        var held = RunAsync("a", 5_000, hold.Task);
-        Assert.Null(await RunAsync("a", 10, Task.FromResult<string?>("late")));
-        Assert.Null(await RunAsync("b", 10, Task.FromResult<string?>("late")));
-        hold.SetResult("first");
-        Assert.Equal("first", await held.ConfigureAwait(true));
-        Assert.Equal("next", await RunAsync("a", 5_000, Task.FromResult<string?>("next")));
+        Task<string?>[] held = [Hold("one", "a"), Hold("one", "b")];
+        Assert.Null(await TryAsync("one", "a"));
+        Assert.Null(await TryAsync("one", "c"));
+        Assert.Equal("done", await TryAsync("two", "a"));
 
-        Task<string?> RunAsync(string host, int patience, Task<string?> work) =>
-            slots.RunAsync(host, TimeSpan.FromMilliseconds(patience), () => work, OAuthTestApp.Token);
+        held = [.. held, Hold("two", "a")];
+        Assert.Null(await TryAsync("three", "a"));
+        Assert.Null(await TryAsync("three", "c"));
+
+        hold.SetResult("first");
+        Assert.All(await Task.WhenAll(held), result => Assert.Equal("first", result));
+        Assert.Equal("done", await TryAsync("one", "a"));
+
+        Task<string?> Hold(string caller, string host) => RunAsync(caller, host, 5_000, hold.Task);
+
+        Task<string?> TryAsync(string caller, string host) => RunAsync(caller, host, 20, Task.FromResult<string?>("done"));
+
+        Task<string?> RunAsync(string caller, string host, int patience, Task<string?> work) =>
+            slots.RunAsync(caller, host, TimeSpan.FromMilliseconds(patience), () => work, OAuthTestApp.Token);
+    }
+
+    [Fact]
+    public async Task LateFailureKeepsTheNewerSuccess()
+    {
+        var release = new TaskCompletionSource();
+        handler.Documents[Url] = Document();
+        handler.BeforeAnswer = (_, _) => handler.Requests == 1 ? FailLaterAsync() : Task.CompletedTask;
+        var late = FetchAsync();
+        Assert.NotNull(await FetchAsync());
+
+        release.SetResult();
+
+        Assert.NotNull(await late.ConfigureAwait(true));
+        Assert.NotNull(await FetchAsync());
+        Assert.Equal(2, handler.Requests);
+
+        async Task FailLaterAsync()
+        {
+            await release.Task.ConfigureAwait(false);
+            throw new HttpRequestException("The host closed the connection.");
+        }
     }
 
     [Fact]
@@ -162,14 +195,14 @@ public sealed class ClientMetadataTests : IDisposable
         {
             var url = $"https://client.example.com/{index}";
             handler.Documents[url] = Document().Replace(Url, url, StringComparison.Ordinal);
-            Assert.NotNull(await fetcher.FetchAsync(url, OAuthTestApp.Token));
+            Assert.NotNull(await fetcher.FetchAsync(url, Caller, OAuthTestApp.Token));
             time.Advance(TimeSpan.FromMilliseconds(1));
         }
 
         var downloads = handler.Requests;
-        await fetcher.FetchAsync("https://client.example.com/0", OAuthTestApp.Token);
+        await fetcher.FetchAsync("https://client.example.com/0", Caller, OAuthTestApp.Token);
         Assert.Equal(downloads + 1, handler.Requests);
-        await fetcher.FetchAsync("https://client.example.com/500", OAuthTestApp.Token);
+        await fetcher.FetchAsync("https://client.example.com/500", Caller, OAuthTestApp.Token);
         Assert.Equal(downloads + 1, handler.Requests);
     }
 
@@ -178,10 +211,10 @@ public sealed class ClientMetadataTests : IDisposable
     {
         using var canceled = new CancellationTokenSource();
         await canceled.CancelAsync();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => fetcher.FetchAsync(Url, canceled.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => fetcher.FetchAsync(Url, Caller, canceled.Token));
     }
 
-    private Task<OAuthClient?> FetchAsync() => fetcher.FetchAsync(Url, OAuthTestApp.Token);
+    private Task<OAuthClient?> FetchAsync() => fetcher.FetchAsync(Url, Caller, OAuthTestApp.Token);
 
     private static OAuthClient? Parse(string extra) => ClientMetadataDocument.Parse(Url, Encoding.UTF8.GetBytes(Document(extra)));
 

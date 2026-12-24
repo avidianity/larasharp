@@ -9,20 +9,20 @@ internal sealed class OAuthKeysCommand(IHostEnvironment environment, Application
 {
     private static readonly string[] Steps = ["rotate", "prepare", "activate"];
 
-    public override Task<int> ExecuteAsync(ConsoleContext context)
+    public override async Task<int> ExecuteAsync(ConsoleContext context)
     {
         try
         {
-            return Task.FromResult(Run(context));
+            return await RunAsync(context).ConfigureAwait(false);
         }
         catch (InvalidOperationException error)
         {
             context.Output.Error(error.Message);
-            return Task.FromResult(CommandExitCodes.Failure);
+            return CommandExitCodes.Failure;
         }
     }
 
-    private int Run(ConsoleContext context)
+    private async Task<int> RunAsync(ConsoleContext context)
     {
         var steps = Steps.Where(context.Arguments.Has).ToArray();
         if (steps.Length > 1)
@@ -35,12 +35,12 @@ internal sealed class OAuthKeysCommand(IHostEnvironment environment, Application
             throw new InvalidOperationException("There is no .env file. Use --show and store the values in your secret manager.");
         if (step is null)
         {
-            if (!file.Create())
+            if (!await file.CreateAsync(context.CancellationToken).ConfigureAwait(false))
                 throw new InvalidOperationException("OAUTH_PRIVATE_KEY is already set. Pass --rotate to replace it and keep its tokens valid.");
         }
         else
         {
-            file.Change(keys => Apply(keys, step));
+            await file.ChangeAsync(keys => Apply(keys, step), context.CancellationToken).ConfigureAwait(false);
         }
 
         context.Output.Info(step == "prepare"

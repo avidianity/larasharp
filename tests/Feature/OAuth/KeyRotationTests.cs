@@ -1,4 +1,5 @@
 using Larasharp.Framework.OAuth;
+using Larasharp.Framework.OAuth.Commands;
 using Larasharp.Framework.OAuth.Tokens;
 using Larasharp.Framework.Support;
 using Larasharp.Tests.Support.Core;
@@ -41,6 +42,51 @@ public sealed class KeyRotationTests
         var before = await File.ReadAllTextAsync(workspace.PathOf(".env"), OAuthTestApp.Token);
         Assert.NotEqual(0, (await OAuthTestApp.ConsoleAsync(workspace.Root, "oauth:keys", "--rotate")).ExitCode);
         Assert.Equal(before, await File.ReadAllTextAsync(workspace.PathOf(".env"), OAuthTestApp.Token));
+    }
+
+    [Fact]
+    public async Task ChangeWaitsForTheLockAndGivesUpWithAClearMessage()
+    {
+        using var curve = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var workspace = Workspace(Convert.ToBase64String(curve.ExportPkcs8PrivateKey()));
+        var file = new SigningKeyFile(workspace.Root);
+        var before = await File.ReadAllTextAsync(workspace.PathOf(".env"), OAuthTestApp.Token);
+        var held = await SigningKeyLock.AcquireAsync(workspace.Root, TimeSpan.Zero, OAuthTestApp.Token);
+
+        var error = await Assert.ThrowsAsync<IOException>(() =>
+            file.ChangeAsync(keys => keys.Prepare(), OAuthTestApp.Token, TimeSpan.FromMilliseconds(100)));
+        Assert.Contains("Another command is changing the signing keys", error.Message, StringComparison.Ordinal);
+        Assert.Equal(before, await File.ReadAllTextAsync(workspace.PathOf(".env"), OAuthTestApp.Token));
+
+        var waiting = file.ChangeAsync(keys => keys.Prepare(), OAuthTestApp.Token);
+        await held.DisposeAsync();
+        await waiting.ConfigureAwait(true);
+        Assert.NotNull(Keys(workspace).Others.SingleOrDefault());
+    }
+
+    [Fact]
+    public async Task LockFileOfACrashedRunBlocksNothing()
+    {
+        using var curve = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var workspace = Workspace(Convert.ToBase64String(curve.ExportPkcs8PrivateKey()));
+        await File.WriteAllTextAsync(workspace.PathOf(SigningKeyLock.FileName), "left behind", OAuthTestApp.Token);
+        var (exitCode, output) = await OAuthTestApp.ConsoleAsync(workspace.Root, "oauth:keys", "--rotate");
+        Assert.True(exitCode == 0, output);
+    }
+
+    [Fact]
+    public async Task SimultaneousRotationsKeepEveryKey()
+    {
+        const int Runs = 6;
+        using var curve = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var workspace = Workspace(Convert.ToBase64String(curve.ExportPkcs8PrivateKey()));
+
+        var results = await Task.WhenAll(Enumerable.Range(0, Runs)
+            .Select(_ => Task.Run(() => OAuthTestApp.ConsoleAsync(workspace.Root, "oauth:keys", "--rotate"))));
+
+        Assert.All(results, result => Assert.True(result.ExitCode == 0, result.Output));
+        var lines = await File.ReadAllLinesAsync(workspace.PathOf(".env"), OAuthTestApp.Token);
+        Assert.Equal(Runs, Variable(lines, "OAUTH_PREVIOUS_KEYS").Split(',').Length);
     }
 
     [Theory]

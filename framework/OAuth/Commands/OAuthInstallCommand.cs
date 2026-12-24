@@ -16,7 +16,7 @@ internal sealed class OAuthInstallCommand(IHostEnvironment environment, IDatabas
         var keys = new SigningKeyFile(environment.ContentRootPath);
         if (!keys.Exists)
             context.Output.Warn("There is no .env file. Run 'oauth:keys --show' and store the values in your secret manager.");
-        else if (keys.Create())
+        else if (await keys.CreateAsync(context.CancellationToken).ConfigureAwait(false))
             context.Output.Info("OAuth signing key written to .env.");
         else
             context.Output.Info("The signing key already exists.");

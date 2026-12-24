@@ -11,10 +11,11 @@ internal sealed class AuthorizationRequests(ClientResolver clients, PendingReque
 
     /// <summary>Returns the URL to send the browser to: the consent page, or the client with an error.</summary>
     /// <exception cref="OAuthException">The client or its redirect URI cannot be trusted, so the browser must stay here.</exception>
-    internal async Task<string> BeginAsync(OAuthParameters parameters, Func<string> browser, CancellationToken cancellationToken)
+    internal async Task<string> BeginAsync(
+        OAuthParameters parameters, string caller, Func<string> browser, CancellationToken cancellationToken)
     {
         var clientId = parameters.Required("client_id");
-        var client = await clients.DescribeAsync(clientId, cancellationToken).ConfigureAwait(false)
+        var client = await clients.DescribeAsync(clientId, caller, cancellationToken).ConfigureAwait(false)
             ?? throw new OAuthException("invalid_client", "The client is unknown, revoked, or its metadata document is not valid.");
         var redirectUri = ResolveRedirectUri(client, parameters.Optional("redirect_uri"));
         try

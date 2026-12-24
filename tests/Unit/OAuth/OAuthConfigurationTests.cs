@@ -28,6 +28,11 @@ public sealed class OAuthConfigurationTests
         Check(options => options.Issuer = "https://auth.example.com/", "issuer");
         Check(options => options.Issuer = "https://auth.example.com?x=1", "issuer");
         Check(options => options.Issuer = string.Empty, "OAUTH_ISSUER");
+        Check(options => options.Issuer = "https://auth.example.com/a%3Fb", "issuer path");
+        Check(options => options.Issuer = "https://auth.example.com/a//b", "issuer path");
+        Check(options => options.Path = "/oauth?", "OAuth path");
+        Check(options => options.Path = "/oauth//v2", "OAuth path");
+        Check(options => options.Path = "/{tenant}/oauth", "OAuth path");
         Check(options => options.ConsentUrl = null, "OAUTH_CONSENT_URL");
         Check(options => options.ConsentUrl = new Uri("http://app.example.com/consent"), "consent");
         Check(options => options.ConsentUrl = new Uri("https://app.example.com/#/consent"), "consent");
@@ -57,6 +62,23 @@ public sealed class OAuthConfigurationTests
         Assert.NotNull(options.ResourceFor("/tenant/api/orders"));
         Assert.Null(options.ResourceFor("/api/orders"));
         Assert.Null(options.ResourceFor("/tenants"));
+    }
+
+    [Theory]
+    [InlineData("", "/tenant/api/orders", true)]
+    [InlineData("/tenant", "/api/orders", true)]
+    [InlineData("/tenant/", "/api/orders", true)]
+    [InlineData("/TENANT", "/api/orders", true)]
+    [InlineData("", "/api/orders", false)]
+    [InlineData("/tenant/api", "/orders", false)]
+    [InlineData("/tenant/x", "/api/orders", false)]
+    [InlineData("/other", "/api/orders", false)]
+    public void OnlyTheIssuerPathCountsAsAPathBase(string pathBase, string path, bool isFound)
+    {
+        var options = Options();
+        options.Issuer = "https://auth.example.com/tenant";
+        options.Validated();
+        Assert.Equal(isFound, options.ResourceFor(new AuthRequest(path: path, pathBase: pathBase)) is not null);
     }
 
     [Fact]

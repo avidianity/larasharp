@@ -6,11 +6,11 @@ namespace Larasharp.Framework.OAuth.Clients;
 internal sealed class ClientResolver(ClientStore store, ClientMetadataFetcher fetcher, OAuthOptions options)
 {
     /// <summary>Finds a client for a new authorization and downloads its metadata document when needed.</summary>
-    internal async Task<OAuthClient?> DescribeAsync(string id, CancellationToken cancellationToken)
+    internal async Task<OAuthClient?> DescribeAsync(string id, string caller, CancellationToken cancellationToken)
     {
         var client = await FindAsync(id, cancellationToken).ConfigureAwait(false);
         return client is not null && ClientMetadataUrl.IsValid(id)
-            ? await fetcher.FetchAsync(id, cancellationToken).ConfigureAwait(false)
+            ? await fetcher.FetchAsync(id, caller, cancellationToken).ConfigureAwait(false)
             : client;
     }
 

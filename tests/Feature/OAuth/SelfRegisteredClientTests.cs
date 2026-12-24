@@ -35,6 +35,30 @@ public sealed class SelfRegisteredClientTests
     }
 
     [Fact]
+    public async Task HangingDocumentsOfOneAddressDoNotLockOutAnother()
+    {
+        var app = await OAuthTestApp.StartAsync();
+        await using var appLifetime = app.ConfigureAwait(true);
+        Serve(app);
+        app.Metadata.Hang(url => url.AbsoluteUri != ClientUrl);
+        var browser = new OAuthBrowser(app);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(OAuthTestApp.Token);
+        var attack = Enumerable.Range(0, 60)
+            .Select(index => AuthorizeFromAsync("192.0.2.1", $"https://client.example.com/hang/{index}", stop.Token)).ToArray();
+        await Task.WhenAny(Task.WhenAll(attack), Task.Delay(TimeSpan.FromMilliseconds(500), OAuthTestApp.Token));
+
+        var answer = await AuthorizeFromAsync("192.0.2.2", ClientUrl, OAuthTestApp.Token).WaitAsync(TimeSpan.FromSeconds(3), OAuthTestApp.Token);
+
+        answer.AssertStatus(302);
+        await stop.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Task.WhenAll(attack));
+
+        Task<TestResponse> AuthorizeFromAsync(string address, string client, CancellationToken cancellationToken) =>
+            app.Http.WithHeader("X-Forwarded-For", address)
+                .GetAsync("/oauth/authorize" + QueryString.Create(browser.Request(client)), cancellationToken);
+    }
+
+    [Fact]
     public async Task DocumentWithoutRefreshGrantGetsNoRefreshToken()
     {
         var app = await OAuthTestApp.StartAsync();

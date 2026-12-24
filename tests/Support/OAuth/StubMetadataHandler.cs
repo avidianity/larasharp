@@ -17,17 +17,21 @@ internal sealed class StubMetadataHandler : HttpMessageHandler
 
     internal HttpStatusCode Status { get; set; } = HttpStatusCode.OK;
 
-    /// <summary>Gets or sets a host that accepts connections and never answers.</summary>
-    internal string? HangingHost { get; set; }
+    /// <summary>Gets or sets work that runs before each answer, such as a wait that never ends.</summary>
+    internal Func<Uri, CancellationToken, Task>? BeforeAnswer { get; set; }
 
     internal int Requests => Volatile.Read(ref requests);
+
+    /// <summary>Accepts requests for the matching URLs and never answers them.</summary>
+    internal void Hang(Func<Uri, bool> matches) =>
+        BeforeAnswer = (url, stop) => matches(url) ? Task.Delay(Timeout.Infinite, stop) : Task.CompletedTask;
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         Interlocked.Increment(ref requests);
-        if (request.RequestUri!.Host == HangingHost)
-            await Task.Delay(Timeout.Infinite, cancellationToken).ConfigureAwait(false);
-        if (!Documents.TryGetValue(request.RequestUri.AbsoluteUri, out var document))
+        if (BeforeAnswer is not null)
+            await BeforeAnswer(request.RequestUri!, cancellationToken).ConfigureAwait(false);
+        if (!Documents.TryGetValue(request.RequestUri!.AbsoluteUri, out var document))
             return new HttpResponseMessage(HttpStatusCode.NotFound);
         var response = new HttpResponseMessage(Status) { Content = new StringContent(document, Encoding.UTF8, MediaType) };
         if (CacheControl is not null)

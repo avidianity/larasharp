@@ -27,6 +27,14 @@ public sealed class RequestLimiter(TimeProvider time, IThrottleStore? store = nu
         return count <= maximum ? maximum - count : throw Refused(maximum, resetAt);
     }
 
+    /// <summary>Takes back one counted request of the current minute, for a request that another limit refused.</summary>
+    public async Task ReleaseAsync(string limiter, string caller, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(limiter);
+        ArgumentNullException.ThrowIfNull(caller);
+        await backend.DecrementAsync(limiter, caller, cancellationToken).ConfigureAwait(false);
+    }
+
     private HttpException Refused(int maximum, DateTimeOffset resetAt)
     {
         var now = time.GetUtcNow();

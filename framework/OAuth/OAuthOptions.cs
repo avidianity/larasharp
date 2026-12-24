@@ -1,4 +1,6 @@
+using Larasharp.Framework.Authentication;
 using Larasharp.Framework.Support;
+using Microsoft.AspNetCore.Routing.Patterns;
 
 namespace Larasharp.Framework.OAuth;
 
@@ -95,7 +97,17 @@ public sealed class OAuthOptions
             ? resources.FirstOrDefault(resource => string.Equals(resource.Identifier, identifier, StringComparison.Ordinal))
             : null;
 
-    /// <summary>Finds the local resource of a public request path, which includes the path base.</summary>
+    /// <summary>Finds the local resource of a request.</summary>
+    /// <remarks>
+    /// A client can send the path base in a header when no proxy overwrites it.
+    /// Only the issuer path is therefore accepted, and any other path base matches no resource.
+    /// </remarks>
+    internal OAuthResource? ResourceFor(AuthRequest request) =>
+        request.PathBase.Length == 0 || string.Equals(request.PathBase, OAuthResource.PathOf(Issuer), StringComparison.OrdinalIgnoreCase)
+            ? ResourceFor(request.PathBase + request.Path)
+            : null;
+
+    /// <summary>Finds the local resource with the longest path that covers a public path.</summary>
     internal OAuthResource? ResourceFor(string path) =>
         resources.Where(resource => resource.IsLocal && resource.Covers(path)).MaxBy(resource => resource.Path.Length);
 
@@ -103,16 +115,8 @@ public sealed class OAuthOptions
 
     internal OAuthOptions Validated()
     {
-        if (!IsIssuer(Issuer))
-        {
-            throw new InvalidOperationException(
-                "The OAuth issuer must be an HTTPS URL without a trailing slash, query, or fragment. Set OAUTH_ISSUER or APP_URL.");
-        }
-
-        if (ConsentUrl is not { IsAbsoluteUri: true, Fragment.Length: 0 } || !WebAddress.IsSecure(ConsentUrl))
-            throw new InvalidOperationException("The OAuth consent URL must be an HTTPS URL without a fragment. Set OAUTH_CONSENT_URL.");
-        if (!Path.StartsWith('/', StringComparison.Ordinal) || Path.EndsWith('/', StringComparison.Ordinal))
-            throw new InvalidOperationException("The OAuth path must start with a slash and must not end with one.");
+        RequireAddresses();
+        RequireRoutes();
         RequirePositiveLimits();
         if (DefaultScopes.Concat(SelfRegisteredScopes ?? []).FirstOrDefault(name => !HasScope(name)) is { } unknown)
             throw new InvalidOperationException($"OAuth scope '{unknown}' is not registered.");
@@ -124,6 +128,41 @@ public sealed class OAuthOptions
     private static bool IsIssuer(string value) =>
         Uri.TryCreate(value, UriKind.Absolute, out var url) && WebAddress.IsSecure(url)
         && url is { Query.Length: 0, Fragment.Length: 0 } && !value.EndsWith('/', StringComparison.Ordinal);
+
+    private static bool IsLiteralRoute(string path)
+    {
+        try
+        {
+            _ = RoutePatternFactory.Parse(OAuthResource.RouteOf(path));
+            return true;
+        }
+        catch (RoutePatternException)
+        {
+            return false;
+        }
+    }
+
+    private void RequireAddresses()
+    {
+        if (!IsIssuer(Issuer))
+        {
+            throw new InvalidOperationException(
+                "The OAuth issuer must be an HTTPS URL without a trailing slash, query, or fragment. Set OAUTH_ISSUER or APP_URL.");
+        }
+
+        if (ConsentUrl is not { IsAbsoluteUri: true, Fragment.Length: 0 } || !WebAddress.IsSecure(ConsentUrl))
+            throw new InvalidOperationException("The OAuth consent URL must be an HTTPS URL without a fragment. Set OAUTH_CONSENT_URL.");
+    }
+
+    private void RequireRoutes()
+    {
+        if (!IsLiteralRoute(OAuthResource.PathOf(Issuer)))
+            throw new InvalidOperationException("The OAuth issuer path cannot be used as a route. Remove question marks and empty segments from it.");
+        if (!Path.StartsWith('/', StringComparison.Ordinal) || Path.EndsWith('/', StringComparison.Ordinal))
+            throw new InvalidOperationException("The OAuth path must start with a slash and must not end with one.");
+        if (Path.AsSpan().ContainsAny('{', '}') || !IsLiteralRoute(Path))
+            throw new InvalidOperationException("The OAuth path must be plain text without braces, question marks, and empty segments.");
+    }
 
     private void RequirePositiveLimits()
     {

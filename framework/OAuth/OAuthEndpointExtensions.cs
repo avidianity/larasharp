@@ -13,8 +13,7 @@ public static class OAuthEndpointExtensions
         ArgumentNullException.ThrowIfNull(endpoints);
         var options = endpoints.ServiceProvider.GetRequiredService<OAuthOptions>();
         var group = endpoints.MapGroup(string.Empty).WithMetadata(new OAuthEndpointMetadata());
-        var issuerPath = OAuthResource.PathOf(options.Issuer)
-            .Replace("{", "{{", StringComparison.Ordinal).Replace("}", "}}", StringComparison.Ordinal);
+        var issuerPath = OAuthResource.RouteOf(OAuthResource.PathOf(options.Issuer));
         group.MapGet($"/.well-known/oauth-authorization-server{issuerPath}", (RequestDelegate)DiscoveryEndpoints.MetadataAsync)
             .LimitTo(OAuthLimiters.Discovery);
 

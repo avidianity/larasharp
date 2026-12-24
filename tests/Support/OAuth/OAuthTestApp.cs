@@ -175,7 +175,7 @@ internal sealed class OAuthTestApp : IAsyncDisposable
         new JwtAuthenticationServiceProvider().Register(services);
         TestAuth.Configure(services);
         services.Configure<HttpOptions>(options =>
-            options.ForwardedHeaders = forwarded => forwarded.ForwardedHeaders = ForwardedHeaders.XForwardedPrefix);
+            options.ForwardedHeaders = forwarded => forwarded.ForwardedHeaders = ForwardedHeaders.XForwardedPrefix | ForwardedHeaders.XForwardedFor);
         services.AddTransient(_ => new OAuthOrdersController());
         TestRoutes.Controllers(typeof(OAuthOrdersController))(services);
     }

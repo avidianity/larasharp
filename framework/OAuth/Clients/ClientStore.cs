@@ -39,7 +39,7 @@ internal sealed class ClientStore(OAuthSql sql, OAuthOptions options, TimeProvid
     {
         var now = time.GetUtcNow();
         var secret = draft.IsConfidential ? OpaqueToken.Create() : null;
-        var client = new OAuthClient(RecordId.Create(now), draft.Name.Trim())
+        var client = new OAuthClient(Ulid.New(now).ToString(), draft.Name.Trim())
         {
             SecretHash = secret is null ? null : OpaqueToken.Hash(secret),
             RedirectUris = draft.RedirectUris,

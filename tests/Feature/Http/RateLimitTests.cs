@@ -213,6 +213,9 @@ public sealed class RateLimitTests
             TimeSpan window,
             CancellationToken cancellationToken = default) =>
             ValueTask.FromResult(((long)++Calls, time.GetUtcNow() + window));
+
+        public ValueTask DecrementAsync(string limiter, string caller, CancellationToken cancellationToken = default) =>
+            ValueTask.CompletedTask;
     }
 
     private static async Task<HttpStatusCode> StatusAsync(HttpClient api, string user)

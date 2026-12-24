@@ -182,6 +182,7 @@ The scope joins the caller, method plus space plus raw route pattern, and key wi
 Memory claims disappear on restart.
 Use durable application constraints for effects that must survive lost claims.
 Register custom `IThrottleStore` or `IIdempotencyClaimStore` services to replace the default in-memory stores without depending on Redis.
+A throttle store counts a request with `IncrementAsync` and takes one back with `DecrementAsync`.
 
 ## Rate limits
 

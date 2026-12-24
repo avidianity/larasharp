@@ -58,6 +58,7 @@ Set the other choices in code:
   It applies separately to metadata and keys, to authorization and consent, and to tokens and revocation.
 - `IntrospectionsPerMinute` is 600 for each authenticated client.
   An address can send ten times as many, so several APIs can share it.
+  Requests above the limit of one client do not count for its address, and failed authentication does.
 - `RegistrationsPerMinute` is 5 for each caller.
 - `UserGuard` names the guard that identifies the user on the consent page.
   It defaults to the default guard.
@@ -72,6 +73,12 @@ An issuer such as `https://auth.example.com/tenant` works in two setups, and nei
   The endpoints are also mapped below the issuer path, such as `/tenant/oauth/token`.
 - A proxy removes `/tenant` and sends `X-Forwarded-Prefix: /tenant`.
   Include `ForwardedHeaders.XForwardedPrefix` in `HttpOptions.ForwardedHeaders`, so the application knows the public path.
+
+The proxy must overwrite or remove the `X-Forwarded-Prefix` header of every incoming request.
+Otherwise a client chooses the public path that the application sees.
+The `oauth` guard and `[Scope]` accept only the issuer path as a prefix, and refuse every token when a request arrives with another one.
+
+The issuer path and `Path` cannot contain an empty segment or a question mark, also not as `%3F`.
 
 In both setups, clients read the metadata at `/.well-known/oauth-authorization-server/tenant`.
 The proxy must send that path to the application unchanged.
@@ -172,6 +179,7 @@ They can use the HTTPS URL of a client metadata document as their client ID, and
 The server downloads the document over HTTPS from public addresses only.
 It checks the address when it connects, follows no redirects and limits the size, the time and the cache.
 A failed download counts as failed for 30 seconds, and one slow host does not delay the others.
+One caller can use only a small part of the downloads from a host, so it cannot block the clients of other callers there.
 Set `AllowClientHost` to accept only the hosts you trust, or set `ClientIdMetadataDocuments` to false to turn the feature off:
 
 ```csharp
@@ -293,6 +301,8 @@ dotnet run --project app -- oauth:keys --rotate
 ```
 
 The command creates a key of the same kind and moves the public half of the old key to `OAUTH_PREVIOUS_KEYS`.
+Only one command changes the keys at a time, and a second one waits up to 10 seconds.
+The empty `.env.lock` file belongs to that lock and can stay.
 Restart the server to use the new key.
 
 With several servers, rotate in two steps, so no server meets an unknown key.

@@ -11,6 +11,10 @@ public sealed record OAuthResource(string Identifier, bool IsLocal, Uri? Metadat
     /// <summary>Decodes the path of a URL in the way that ASP.NET Core decodes request paths, so the two can be compared.</summary>
     internal static string PathOf(string url) => PathString.FromUriComponent(new Uri(url)).Value!.TrimEnd('/');
 
+    /// <summary>Writes a decoded path as a route pattern that matches only that path.</summary>
+    internal static string RouteOf(string path) =>
+        path.Replace("{", "{{", StringComparison.Ordinal).Replace("}", "}}", StringComparison.Ordinal);
+
     internal bool Covers(string path) =>
         path.StartsWith(Path, StringComparison.OrdinalIgnoreCase)
         && (path.Length == Path.Length || path[Path.Length] == '/');

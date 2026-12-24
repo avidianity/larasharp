@@ -8,4 +8,7 @@ public interface IThrottleStore
         string caller,
         TimeSpan window,
         CancellationToken cancellationToken = default);
+
+    /// <summary>Takes back one counted request. Does nothing when the window has ended.</summary>
+    ValueTask DecrementAsync(string limiter, string caller, CancellationToken cancellationToken = default);
 }

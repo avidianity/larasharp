@@ -178,8 +178,9 @@ internal static class JwtJsonCodec
             map = result;
             return true;
         }
-        catch (JsonException)
+        catch (Exception error) when (error is JsonException or InvalidOperationException)
         {
+            // A lone surrogate is valid JSON syntax, and reading it as text throws InvalidOperationException.
             return false;
         }
     }

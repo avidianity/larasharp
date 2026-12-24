@@ -210,6 +210,21 @@ public sealed class HttpHardeningTests
     }
 
     [Fact]
+    public async Task ReleasedRequestNoLongerCounts()
+    {
+        var clock = new ManualTime();
+        var limiter = new RequestLimiter(clock);
+        await limiter.ReleaseAsync("api", "caller", TestApi.Cancellation);
+        Assert.Equal(1, await limiter.HitAsync("api", "caller", 2, TestApi.Cancellation));
+        Assert.Equal(0, await limiter.HitAsync("api", "caller", 2, TestApi.Cancellation));
+        await limiter.ReleaseAsync("api", "caller", TestApi.Cancellation);
+        Assert.Equal(0, await limiter.HitAsync("api", "caller", 2, TestApi.Cancellation));
+        clock.Advance(TimeSpan.FromMinutes(1));
+        await limiter.ReleaseAsync("api", "caller", TestApi.Cancellation);
+        Assert.Equal(1, await limiter.HitAsync("api", "caller", 2, TestApi.Cancellation));
+    }
+
+    [Fact]
     public async Task ThrottleMiddlewareThrowsClearlyWhenLimiterIsMissingAndClampsResetAt()
     {
         var clock = new ManualTime();
@@ -619,6 +634,9 @@ public sealed class HttpHardeningTests
             TimeSpan window,
             CancellationToken cancellationToken = default) =>
             ValueTask.FromResult((2L, resetAt));
+
+        public ValueTask DecrementAsync(string limiter, string caller, CancellationToken cancellationToken = default) =>
+            ValueTask.CompletedTask;
     }
 
     private sealed class ThrowOnWriteStream : Stream

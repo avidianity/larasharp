@@ -60,6 +60,32 @@ public sealed class ResourceProtectionTests
         }
     }
 
+    [Theory]
+    [InlineData("/files")]
+    [InlineData("/files/")]
+    [InlineData("/files/x")]
+    [InlineData("/FILES")]
+    public async Task ForwardedPrefixNeverChoosesTheResource(string prefix)
+    {
+        var app = await OAuthTestApp.StartAsync();
+        await using var appLifetime = app.ConfigureAwait(true);
+        var (id, secret) = await app.CreateServiceClientAsync();
+        var token = (await app.TokenAsync(
+            [
+                new("grant_type", "client_credentials"), new("client_id", id), new("client_secret", secret),
+                new("scope", "orders:read"), new("resource", OAuthTestApp.Files),
+            ]))
+            .AssertOk().JsonPath("access_token")!;
+        (await app.OrdersAsync(token, "/files/list")).AssertNoContent();
+
+        var http = app.Http.WithBearerToken(token).WithHeader("X-Forwarded-Prefix", prefix);
+        foreach (var path in new[] { "/api/orders", "/api/profile", "/files/list" })
+        {
+            var refused = (await http.GetAsync(path, OAuthTestApp.Token)).AssertUnauthorized();
+            Assert.DoesNotContain("resource_metadata", refused.Header("WWW-Authenticate"), StringComparison.Ordinal);
+        }
+    }
+
     [Fact]
     public async Task OAuthAndSessionTokensNeverReplaceEachOther()
     {

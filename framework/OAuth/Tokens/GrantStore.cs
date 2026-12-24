@@ -1,4 +1,5 @@
 using Larasharp.Framework.Database;
+using Larasharp.Framework.Support;
 using System.Data.Common;
 
 namespace Larasharp.Framework.OAuth.Tokens;
@@ -13,7 +14,7 @@ internal sealed class GrantStore(OAuthSql sql, TimeProvider time)
         CancellationToken cancellationToken)
     {
         var now = time.GetUtcNow();
-        var grant = new Grant(RecordId.Create(now), clientId, userId, scopes, resource, isRefreshable);
+        var grant = new Grant(Ulid.New(now).ToString(), clientId, userId, scopes, resource, isRefreshable);
         await sql.ExecuteAsync("insert_grant", cancellationToken,
             ("id", grant.Id), ("client_id", clientId), ("user_id", userId), ("scopes", ScopeList.Format(scopes)),
             ("resource", resource), ("refreshable", isRefreshable), ("created_at", now), ("expires_at", now + lifetime)).ConfigureAwait(false);

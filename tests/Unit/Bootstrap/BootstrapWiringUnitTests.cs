@@ -48,6 +48,7 @@ public sealed class BootstrapWiringUnitTests
         "http_claim_abandon",
         "http_claim_release",
         "http_throttle",
+        "http_throttle_release",
     ];
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
