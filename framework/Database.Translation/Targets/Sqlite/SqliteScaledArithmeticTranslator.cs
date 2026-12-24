@@ -79,7 +79,7 @@ internal static class SqliteScaledArithmeticTranslator
         }
         if (SqliteScaledOperand.TryCreate(operand, out resolved))
             return true;
-        context.Fail(construct,
+        context.FailType(operand.IsParameter ? counterpart.Type : operand.Type, construct,
             operand.IsParameter
                 ? "The number of decimals in the product depends on the bound value."
                 : $"SQLite cannot combine an exact numeric with '{operand.Type}' and give the exact PostgreSQL result.",

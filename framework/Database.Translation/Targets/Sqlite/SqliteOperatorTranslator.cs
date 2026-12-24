@@ -123,12 +123,12 @@ internal static class SqliteOperatorTranslator
         {
             if (SqliteTypeRules.IsInteger(type))
                 return true;
-            context.Fail("bitwise NOT (~)", "Bitwise NOT requires an integer operand.", "Use an integer expression.");
+            context.FailType(type, "bitwise NOT (~)", "Bitwise NOT requires an integer operand.", "Use an integer expression.");
             return false;
         }
         if (SqliteTypeRules.IsNumeric(type) || type is SqlValueType.DecimalLiteral or SqlValueType.Null || SqliteScaledNumeric.IsScaled(type))
             return true;
-        context.Fail($"unary '{op}'", $"Unary '{op}' requires a numeric operand (got '{type}').", "Use a numeric expression.");
+        context.FailType(type, $"unary '{op}'", $"Unary '{op}' requires a numeric operand (got '{type}').", "Use a numeric expression.");
         return false;
     }
 

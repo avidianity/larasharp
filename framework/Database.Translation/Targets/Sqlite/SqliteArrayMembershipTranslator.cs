@@ -21,7 +21,7 @@ internal static class SqliteArrayMembershipTranslator
 
         var value = SqliteExpressionTranslator.Translate(expr.Lexpr, context);
         if (!SupportedTypes.Contains(value.Type))
-            return context.FailExpr("= ANY(@param) / <> ALL(@param)", $"Array membership comparison is not supported for '{value.Type}' in SQLite.", "Use integer, bigint, text, or uuid columns with '= ANY(@param)' / '<> ALL(@param)'.");
+            return context.FailExprType(value.Type, "= ANY(@param) / <> ALL(@param)", $"Array membership comparison is not supported for '{value.Type}' in SQLite.", "Use integer, bigint, text, or uuid columns with '= ANY(@param)' / '<> ALL(@param)'.");
 
         if (elementType is { } type && !IsComparable(value.Type, type))
             return context.FailExpr($"= ANY(@param::{type}[])", $"PostgreSQL cannot compare '{value.Type}' with elements of type '{type}'.", "Cast the parameter to an array of the column type.");

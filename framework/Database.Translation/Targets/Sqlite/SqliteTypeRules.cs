@@ -65,7 +65,7 @@ internal static class SqliteTypeRules
         if (type == SqlValueType.DecimalLiteral)
             return EnsureApproximateNumeric(construct, context);
 
-        context.Fail(construct,
+        context.FailType(type, construct,
             $"Ordering or range comparison on '{type}' is not supported safely in SQLite.",
             "Cast or use a supported comparable type, or write a handwritten SQLite query.");
         return false;
@@ -87,7 +87,7 @@ internal static class SqliteTypeRules
     {
         if (ConcatAllowedTypes.Contains(type))
             return true;
-        context.Fail(construct,
+        context.FailType(type, construct,
             $"String concatenation on '{type}' formats differently in PostgreSQL and SQLite (for example booleans print as 'true'/'t' vs '1').",
             "Concatenate only text and integer expressions, or cast explicitly first.");
         return false;

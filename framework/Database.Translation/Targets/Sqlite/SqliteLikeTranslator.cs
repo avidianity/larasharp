@@ -60,7 +60,7 @@ internal static class SqliteLikeTranslator
     {
         if (operand.Type == SqlValueType.Null || operand.IsParameter || SqliteTypeRules.IsText(operand.Type))
             return;
-        context.Fail($"{opName} on '{operand.Type}'",
+        context.FailType(operand.Type, $"{opName} on '{operand.Type}'",
             $"PostgreSQL {opName} requires text operands (got '{operand.Type}').",
             "Cast the operand to text explicitly.");
     }

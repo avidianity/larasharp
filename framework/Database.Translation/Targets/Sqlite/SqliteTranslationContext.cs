@@ -66,8 +66,8 @@ internal sealed class SqliteTranslationContext(
     }
 
     /// <summary>
-    /// Translates one node of an expression. After a problem in an operand, a further problem of the node itself is only a consequence of it, so
-    /// <see cref="Fail(int, string, string, string)"/> drops it. A query inside the expression has its own scope and starts again.
+    /// Translates one node of an expression and remembers whether an operand has a reported problem. Such an operand has an unknown type, so
+    /// <see cref="FailType"/> does not report that type again. A query inside the expression has its own scope and starts again.
     /// </summary>
     internal TranslatedExpr TranslateNode(Func<TranslatedExpr> translate)
     {
@@ -86,11 +86,22 @@ internal sealed class SqliteTranslationContext(
     /// <summary>Reports a problem once for each line, because one statement can repeat it many times.</summary>
     internal void Fail(int line, string construct, string reason, string suggestion)
     {
-        if (Scope.HasRefusedOperand == true)
-            return;
         var diagnostic = new SqlTranslationDiagnostic(File.RelativePath, line, "sqlite", construct, reason, suggestion);
         if (!diagnostics.Contains(diagnostic))
             diagnostics.Add(diagnostic);
+    }
+
+    /// <summary>Reports an operand of the wrong type, unless the type is unknown only because the operand has a reported problem.</summary>
+    internal void FailType(SqlValueType type, string construct, string reason, string suggestion)
+    {
+        if (type != SqlValueType.Unknown || Scope.HasRefusedOperand != true)
+            Fail(construct, reason, suggestion);
+    }
+
+    internal TranslatedExpr FailExprType(SqlValueType type, string construct, string reason, string suggestion)
+    {
+        FailType(type, construct, reason, suggestion);
+        return TranslatedExpr.Refused;
     }
 
     internal void FailWithoutForeignKeys(string construct, string reason, string suggestion) =>

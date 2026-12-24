@@ -53,7 +53,7 @@ internal static class SqliteFunctionValidator
                 SqliteTypeRules.EnsureApproximateNumeric($"{name}() with decimal literal", context);
             return;
         }
-        context.Fail($"{name}({arg.Type})",
+        context.FailType(arg.Type, $"{name}({arg.Type})",
             $"PostgreSQL {name}() requires a numeric argument (got '{arg.Type}').",
             "Pass a numeric expression or cast explicitly.");
     }
@@ -82,7 +82,7 @@ internal static class SqliteFunctionValidator
     {
         if (arg.Type == SqlValueType.Null || arg.IsParameter || SqliteTypeRules.IsText(arg.Type))
             return;
-        context.Fail($"{name}({arg.Type})",
+        context.FailType(arg.Type, $"{name}({arg.Type})",
             $"PostgreSQL {name}() requires a text argument (got '{arg.Type}').",
             "Cast the argument to text explicitly.");
     }

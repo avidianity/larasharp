@@ -11,7 +11,7 @@ internal static class SqliteJsonTranslator
         var lhs = SqliteExpressionTranslator.Translate(lexpr, context);
         var rhs = SqliteExpressionTranslator.Translate(rexpr, context);
         if (lhs.Type is not (SqlValueType.Json or SqlValueType.Jsonb))
-            return context.FailExpr($"JSON operator '{op}'", $"JSON operator '{op}' requires a json or jsonb left operand (got '{lhs.Type}').", "Ensure the column is typed as json or jsonb.");
+            return context.FailExprType(lhs.Type, $"JSON operator '{op}'", $"JSON operator '{op}' requires a json or jsonb left operand (got '{lhs.Type}').", "Ensure the column is typed as json or jsonb.");
 
         string jsonPath;
         if (rhs.StringLiteral is not null)

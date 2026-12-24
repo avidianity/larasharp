@@ -18,7 +18,7 @@ internal static class SqliteScaledConversion
         if (TryReadConstant(expr, out var constant))
             return ConvertConstant(constant, targetType, conversionContext, precision, construct, context);
         if (expr.Type == SqlValueType.Unknown)
-            return context.FailExpr(construct, "Cannot verify conversion from an unknown type to numeric.", "Fix the first error of this expression, or add an explicit cast.");
+            return context.FailExprType(expr.Type, construct, "Cannot verify conversion from an unknown type to numeric.", "Fix the first error of this expression, or add an explicit cast.");
         return SqliteScaledOperand.TryCreate(expr, out var operand)
             ? ConvertOperand(expr, operand, targetType, conversionContext, precision, construct, context)
             : context.FailExpr(construct,

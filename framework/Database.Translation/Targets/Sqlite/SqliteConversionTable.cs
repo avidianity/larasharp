@@ -14,7 +14,7 @@ internal static class SqliteConversionTable
         int? sizeLimit = null)
     {
         if (targetType == SqlValueType.Unknown)
-            return context.FailExpr(construct, "Cannot verify conversion when the target type is unknown.", "Ensure the table is defined in an earlier translated migration or add an explicit cast.");
+            return context.FailExprType(targetType, construct, "Cannot verify conversion when the target type is unknown.", "Ensure the table is defined in an earlier translated migration or add an explicit cast.");
 
         if (expr.Type == SqlValueType.Null)
             return new TranslatedExpr("NULL", targetType);
@@ -65,7 +65,7 @@ internal static class SqliteConversionTable
             return SqlValueType.Text;
         if (operand.Type == SqlValueType.Unknown)
         {
-            context.Fail(construct, "Cannot verify concatenation with an unknown operand type.", "Cast operands explicitly.");
+            context.FailType(operand.Type, construct, "Cannot verify concatenation with an unknown operand type.", "Cast operands explicitly.");
             return SqlValueType.Unknown;
         }
         return SqliteTypeRules.EnsureConcatOperand(operand.Type, construct, context) ? operand.Type : SqlValueType.Unknown;

@@ -98,7 +98,7 @@ internal static class SqliteTypeUnifier
     {
         if (next == SqlValueType.Unknown)
         {
-            context.Fail(construct, "Cannot determine common type when an operand type is unknown.", "Ensure the table is defined in an earlier translated migration or add an explicit cast.");
+            context.FailType(next, construct, "Cannot determine common type when an operand type is unknown.", "Ensure the table is defined in an earlier translated migration or add an explicit cast.");
             return SqlValueType.Unknown;
         }
         return current == SqlValueType.Null ? next : CombineTypes(current, next, construct, context);

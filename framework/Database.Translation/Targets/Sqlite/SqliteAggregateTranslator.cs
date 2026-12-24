@@ -13,7 +13,7 @@ internal static class SqliteAggregateTranslator
         var arg = SqliteExpressionTranslator.Translate(call.Args[0], context);
         return arg.Type == SqlValueType.Boolean && !arg.IsParameter
             ? new TranslatedExpr($"{sqliteName}({arg.Sql})", SqlValueType.Boolean)
-            : context.FailExpr($"{name}({arg.Type})",
+            : context.FailExprType(arg.Type, $"{name}({arg.Type})",
                 $"PostgreSQL {name}() requires a boolean argument (got '{arg.Type}').",
                 "Pass a boolean expression, or cast the parameter (@p::boolean).");
     }

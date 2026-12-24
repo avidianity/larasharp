@@ -128,7 +128,7 @@ internal static class SqliteArithmeticTranslator
         if (SqliteTypeRules.IsNumeric(operand.Type))
             return (operand.Type, operand.Sql);
 
-        context.Fail($"arithmetic '{op}'",
+        context.FailType(operand.Type, $"arithmetic '{op}'",
             $"Arithmetic operator '{op}' requires numeric operands with known types (got '{operand.Type}').",
             "Ensure columns come from translated migrations or cast operands explicitly.");
         return (SqlValueType.Unknown, "NULL");

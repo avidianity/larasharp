@@ -143,7 +143,7 @@ internal static class SqliteTemporalArithmeticTranslator
         };
         return sql is not null
             ? new TranslatedExpr(SqliteRuntimeGuard.InDateRange(sql, baseExpr.Sql), SqlValueType.Timestamp)
-            : context.FailExpr("month/year interval arithmetic",
+            : context.FailExprType(baseExpr.Type, "month/year interval arithmetic",
                 $"Month/year interval arithmetic is only supported on date and timestamp in SQLite (got '{baseExpr.Type}').",
                 "Convert timestamptz with AT TIME ZONE 'UTC' first, or compute in application code.");
     }
@@ -158,7 +158,7 @@ internal static class SqliteTemporalArithmeticTranslator
         };
         if (sql is null)
         {
-            return context.FailExpr("interval arithmetic on unknown type",
+            return context.FailExprType(baseExpr.Type, "interval arithmetic on unknown type",
                 $"Interval arithmetic requires a known date, timestamp, or timestamptz base expression (got '{baseExpr.Type}').",
                 "Ensure the column is defined in an earlier migration or cast explicitly.");
         }
