@@ -43,6 +43,9 @@ public sealed class CacheFake : ICacheDriver, IDisposable
     public IReadOnlyList<CacheOperation> Operations =>
         [.. MatchingRecords().Select(entry => entry.Operation)];
 
+    internal IReadOnlyList<(CacheOperation Operation, string? Result)> History =>
+        [.. MatchingRecords().Select(entry => (entry.Operation, entry.Result))];
+
     /// <summary>Replaces all registered default and named cache drivers with a shared fake.</summary>
     public static CacheFake Register(IServiceCollection services) =>
         Register(fake => FakeRegistration.RegisterShared<ICacheDriver, CacheFake>(services, fake));

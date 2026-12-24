@@ -1,6 +1,7 @@
 using Larasharp.Framework.Filesystem;
 using Larasharp.Framework.Filesystem.Contracts;
 using Larasharp.Framework.Filesystem.Drivers;
+using System.Collections.Concurrent;
 using System.Text;
 
 namespace Larasharp.Framework.Testing;
@@ -9,9 +10,12 @@ namespace Larasharp.Framework.Testing;
 public sealed class FilesystemFake : IFilesystemDriver
 {
     private readonly MemoryStorage files = new();
+    private readonly ConcurrentQueue<(string Path, bool IsWrite, string Content)> history = new();
 
     /// <summary>Gets all currently stored file paths in ordinal order.</summary>
     public IReadOnlyList<string> Files => files.Paths;
+
+    internal IReadOnlyList<(string Path, bool IsWrite, string Content)> History => [.. history];
 
     /// <summary>Replaces all registered default and named filesystem drivers with a shared fake.</summary>
     public static FilesystemFake Register(IServiceCollection services) =>
@@ -22,20 +26,35 @@ public sealed class FilesystemFake : IFilesystemDriver
         FakeRegistration.RegisterKeyed<IFilesystemDriver, FilesystemFake>(services, disk, new());
 
     /// <inheritdoc />
-    public Task PutAsync(string path, Stream content, Visibility visibility, CancellationToken cancellationToken) =>
-        files.PutAsync(path, content, visibility, cancellationToken);
+    public async Task PutAsync(string path, Stream content, Visibility visibility, CancellationToken cancellationToken)
+    {
+        await files.PutAsync(path, content, visibility, cancellationToken).ConfigureAwait(false);
+        Record(path, isWrite: true);
+    }
 
     /// <inheritdoc />
-    public Task<Stream?> GetAsync(string path, bool publicOnly, CancellationToken cancellationToken) =>
-        files.GetAsync(path, publicOnly, cancellationToken);
+    public Task<Stream?> GetAsync(string path, bool publicOnly, CancellationToken cancellationToken)
+    {
+        Record(path, isWrite: false);
+        return files.GetAsync(path, publicOnly, cancellationToken);
+    }
 
     /// <inheritdoc />
-    public Task<bool> ExistsAsync(string path, CancellationToken cancellationToken) =>
-        files.ExistsAsync(path, cancellationToken);
+    public Task<bool> ExistsAsync(string path, CancellationToken cancellationToken)
+    {
+        Record(path, isWrite: false);
+        return files.ExistsAsync(path, cancellationToken);
+    }
 
     /// <inheritdoc />
-    public Task<bool> DeleteAsync(string path, CancellationToken cancellationToken) =>
-        files.DeleteAsync(path, cancellationToken);
+    public Task<bool> DeleteAsync(string path, CancellationToken cancellationToken)
+    {
+        Record(path, isWrite: true);
+        return files.DeleteAsync(path, cancellationToken);
+    }
+
+    private void Record(string path, bool isWrite) =>
+        history.Enqueue((path, isWrite, files.TryGet(path, out var content, out _) ? Encoding.UTF8.GetString(content) : ""));
 
     /// <summary>Throws unless the file currently exists.</summary>
     public async Task AssertExistsAsync(string path, CancellationToken cancellationToken = default) =>

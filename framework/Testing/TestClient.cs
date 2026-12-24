@@ -26,9 +26,10 @@ public sealed class TestClient
     private readonly ImmutableDictionary<string, string> headers;
     private readonly ImmutableArray<KeyValuePair<string, string?>> query;
     private readonly string? tenant;
+    private readonly Action<string, TestResponse>? observer;
 
     public TestClient(HttpClient httpClient, IServiceProvider? services = null, JsonSerializerOptions? jsonOptions = null)
-        : this(httpClient ?? throw new ArgumentNullException(nameof(httpClient)), services, jsonOptions ?? DefaultJsonOptions, EmptyHeaders, [], tenant: null)
+        : this(httpClient ?? throw new ArgumentNullException(nameof(httpClient)), services, jsonOptions ?? DefaultJsonOptions, EmptyHeaders, [], tenant: null, observer: null)
     {
     }
 
@@ -38,7 +39,8 @@ public sealed class TestClient
         JsonSerializerOptions jsonOptions,
         ImmutableDictionary<string, string> headers,
         ImmutableArray<KeyValuePair<string, string?>> query,
-        string? tenant)
+        string? tenant,
+        Action<string, TestResponse>? observer)
     {
         this.httpClient = httpClient;
         this.services = services;
@@ -46,21 +48,28 @@ public sealed class TestClient
         this.headers = headers;
         this.query = query;
         this.tenant = tenant;
+        this.observer = observer;
     }
 
     /// <summary>Sends subsequent requests to <paramref name="hostname"/>, still on the address of the test server.</summary>
     public TestClient ForHost(string hostname)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(hostname);
-        return new TestClient(httpClient, services, jsonOptions, headers.SetItem(HeaderNames.Host, hostname), query, tenant: null);
+        return new TestClient(httpClient, services, jsonOptions, headers.SetItem(HeaderNames.Host, hostname), query, tenant: null, observer);
     }
 
     /// <summary>Sends subsequent requests to the first hostname of a tenant of the <c>Larasharp.Tenancy</c> package.</summary>
     public TestClient ForTenant(string code)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(code);
-        return new TestClient(httpClient, services, jsonOptions, headers.Remove(HeaderNames.Host), query, code);
+        return new TestClient(httpClient, services, jsonOptions, headers.Remove(HeaderNames.Host), query, code, observer);
     }
+
+    internal IServiceProvider? Services => services;
+
+    /// <summary>Reports every response of the returned client, and of the clients made from it.</summary>
+    internal TestClient Observe(Action<string, TestResponse> watch) =>
+        new(httpClient, services, jsonOptions, headers, query, tenant, watch);
 
     public TestClient WithHeader(string name, string value)
     {
@@ -237,18 +246,20 @@ public sealed class TestClient
         if (tenant is not null)
             pending = pending.WithHeader(HeaderNames.Host, await FindHostAsync(tenant, cancellationToken).ConfigureAwait(false));
         var response = await pending.SendAsync(method, url, body, cancellationToken).ConfigureAwait(false);
-        return new TestResponse(response, jsonOptions);
+        var result = new TestResponse(response, jsonOptions);
+        observer?.Invoke($"{method} {url}", result);
+        return result;
     }
 
     private Task<string> FindHostAsync(string code, CancellationToken cancellationToken) =>
-        (services?.GetService<ITenantHosts>()
+        (services?.GetService<ITenantGateway>()
             ?? throw new InvalidOperationException("This application has no tenants. Register TenancyServiceProvider to use ForTenant."))
-        .FindAsync(code, cancellationToken);
+        .FindHostAsync(code, cancellationToken);
 
     private TestClient Clone(
         ImmutableDictionary<string, string>? headers = null,
         ImmutableArray<KeyValuePair<string, string?>>? query = null) =>
-        new(httpClient, services, jsonOptions, headers ?? this.headers, query ?? this.query, tenant);
+        new(httpClient, services, jsonOptions, headers ?? this.headers, query ?? this.query, tenant, observer);
 
     private static JsonSerializerOptions CreateDefaultJsonOptions()
     {
