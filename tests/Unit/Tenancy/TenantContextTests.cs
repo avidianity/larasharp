@@ -132,6 +132,34 @@ public sealed class TenantContextTests : IAsyncDisposable
         Assert.Same(request, Activity.Current);
     }
 
+    [Fact]
+    public async Task BaggageAndTagsOfAnotherTenantDoNotReturn()
+    {
+        using var request = new Activity("request");
+        request.Start();
+        await Tenancy.RunAsync(A, async _ =>
+        {
+            var work = Activity.Current;
+            await Tenancy.RunAsync(B, _ => MarkAsync()).ConfigureAwait(false);
+            await Tenancy.RunCentralAsync(_ => MarkAsync()).ConfigureAwait(false);
+            Assert.Same(work, Activity.Current);
+            AssertUnmarked(work);
+        });
+        AssertUnmarked(request);
+
+        static Task MarkAsync()
+        {
+            Activity.Current!.AddBaggage("iban", "iban-of-bb").SetTag("customer", "bb");
+            return Task.CompletedTask;
+        }
+
+        static void AssertUnmarked(Activity? activity)
+        {
+            Assert.Empty(activity!.Baggage);
+            Assert.Empty(activity.TagObjects);
+        }
+    }
+
     public ValueTask DisposeAsync() => services.DisposeAsync();
 
     private static Task AssertBaggageAsync(string? iban, Activity work)

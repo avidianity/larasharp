@@ -73,6 +73,38 @@ internal sealed class TenantItemsController(ITenancy tenancy, IServiceProvider s
         return tenancy.Required.Code;
     }
 
+    /// <summary>Names the user that callbacks see after the response, when this tenant, another tenant and central work registered them.</summary>
+    [HttpGet("/callbacks/actors/{other}")]
+    public async Task CallbackActors(string other, CancellationToken cancellationToken)
+    {
+        var context = HttpContext;
+        var completed = services.GetRequiredService<TaskCompletionSource<string>>();
+        var actors = new List<string>();
+        var tenant = await services.GetRequiredService<ITenantStore>().FindByCodeAsync(other, cancellationToken).ConfigureAwait(false);
+
+        // The server runs the callback that was registered first at the end.
+        context.Response.OnCompleted(() =>
+        {
+            AddActor();
+            completed.SetResult(string.Join(',', actors));
+            return Task.CompletedTask;
+        });
+        await tenancy.RunAsync(tenant!, _ => Register()).ConfigureAwait(false);
+        await tenancy.RunCentralAsync(_ => Register()).ConfigureAwait(false);
+
+        Task Register()
+        {
+            context.Response.OnCompleted(() =>
+            {
+                AddActor();
+                return Task.CompletedTask;
+            });
+            return Task.CompletedTask;
+        }
+
+        void AddActor() => actors.Add($"{tenancy.Current?.Code ?? "central"}:{ActorOf(context.RequestServices)}");
+    }
+
     /// <summary>Names the user that work sees in this tenant, in another tenant, and without a tenant.</summary>
     [HttpGet("/actor/{other}")]
     public async Task<string> Actor(string other, CancellationToken cancellationToken)

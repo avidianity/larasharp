@@ -46,4 +46,19 @@ public sealed class TenantCallbackTests
             Assert.Equal($"{code}:item-of-{code}", await completed.Task.WaitAsync(TimeSpan.FromSeconds(10), TenancyWorkspace.Token));
         }
     }
+
+    [Fact]
+    public async Task ResponseCallbacksKnowTheUserOnlyInTheTenantOfTheRequest()
+    {
+        var workspace = await TenancyWorkspace.CreateAsync();
+        await using var workspaceLifetime = workspace.ConfigureAwait(true);
+        await workspace.CreateTenantsAsync(Codes);
+        var completed = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var app = await TenancyWebApp.StartAsync(workspace, services => services.AddSingleton(completed));
+        await using var appLifetime = app.ConfigureAwait(true);
+
+        await app.GetAsync("aa.example.com", "/callbacks/actors/bb", (TenancyWebApp.UserHeader, "7"));
+
+        Assert.Equal("central:none,bb:none,aa:7", await completed.Task.WaitAsync(TimeSpan.FromSeconds(10), TenancyWorkspace.Token));
+    }
 }

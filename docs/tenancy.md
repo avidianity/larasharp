@@ -9,7 +9,9 @@ An application without it has no tenancy code, routes or tables.
 This is part 1 of the package.
 **JWT tokens, OAuth tokens and broadcasting are not yet bound to a tenant.**
 A JWT that one tenant issues is also valid on the hostname of another tenant.
+There it signs in the user of that tenant who has the same id, with the roles and permissions that the token carries.
 Revoking it stops it only inside the tenant that revoked it.
+A refresh token works once in each tenant.
 `Larasharp.OAuth` reads its tables through `IDatabaseConnection`, so its endpoints do not work on a central host.
 Do not use both packages in one application until part 2.
 All tenants share the names of broadcast channels.
@@ -128,7 +130,8 @@ internal sealed class CountOrders(ITenancy tenancy, ITenantStore tenants)
 - `RunAsync` and `RunCentralAsync` create a new service scope and restore the previous tenant afterwards.
   Resolve services from the provider that they pass to the action.
 - The log context, visible and hidden, belongs to one tenant or to central work.
-  A change of tenant starts with an empty context that holds only the new `tenant` code, and with a trace that has no baggage.
+  A change of tenant starts with an empty context that holds only the new `tenant` code.
+  It continues the same trace in a new span, `tenancy.switch`, without the baggage and tags of the outer span.
   Only the visible keys `request_id` and `trace_id` follow the work, so never store tenant data in them.
   `RunAsync` for the current tenant keeps the context, and the outer context returns unchanged afterwards.
 - A connection that was resolved for one tenant throws `TenantScopeMismatchException` when it is used inside another, or without a tenant.
@@ -248,6 +251,8 @@ All tenants share the queue tables in the central database or in Redis, so one w
 
 The queue tables are in the central database, so a job cannot join a transaction of a tenant database.
 The queue publishes a job of the same tenant after the tenant transaction commits, and publishes nothing after a rollback.
+When transactions of the tenant and of `ICentralDatabase` are nested, the job waits only for the innermost open one.
+A rollback of the outer transaction does not withdraw a job whose inner transaction has committed.
 A job of another tenant, or of the central application, does not wait for that transaction: the queue publishes it at once.
 A crash between the commit and the publication loses the job.
 

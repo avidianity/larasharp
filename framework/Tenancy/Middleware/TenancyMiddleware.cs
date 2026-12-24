@@ -66,6 +66,7 @@ internal sealed class TenancyMiddleware(RequestDelegate next, TenancyManager ten
         var response = context.Features.GetRequiredFeature<IHttpResponseFeature>();
         context.RequestServices = services;
         context.Features.Set<IHttpResponseFeature>(new TenantResponse(response, tenancy));
+        // The item stays after the pipeline ends, so central work and late callbacks do not take the user of the tenant for their own.
         context.Items[IsolationFlow.RequestItem] = IsolationFlow.Current;
         try
         {
@@ -73,7 +74,6 @@ internal sealed class TenancyMiddleware(RequestDelegate next, TenancyManager ten
         }
         finally
         {
-            context.Items.Remove(IsolationFlow.RequestItem);
             context.Features.Set(response);
             context.RequestServices = outer;
         }
