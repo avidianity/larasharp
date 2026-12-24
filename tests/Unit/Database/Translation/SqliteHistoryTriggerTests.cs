@@ -118,6 +118,10 @@ public sealed class SqliteHistoryTriggerTests
     [InlineData("create or replace function history.capture() returns trigger language plpgsql as $$ begin new.note := 'x'; return new; end; $$;", false)]
     [InlineData("create or replace function history.capture() returns trigger language plpgsql as $$ begin new.note := 'x'; return new; end; $$;", true)]
     [InlineData("do $$ begin create or replace function history.capture() returns trigger language sql as 'select 1'; end $$;", true)]
+    [InlineData("set search_path = history; create function capture() returns trigger language sql as 'select 1';", true)]
+    [InlineData("do $$ begin create function capture() returns trigger language sql as 'select 1'; end $$;", true)]
+    [InlineData("alter function history.stamp() rename to capture;", true)]
+    [InlineData("alter function public.capture() set schema history;", true)]
     public void AnOwnCaptureFunctionMakesItsTriggersOrdinary(string function, bool isSkippedFile)
     {
         var own = SqliteTranslationTargetTests.Parse(

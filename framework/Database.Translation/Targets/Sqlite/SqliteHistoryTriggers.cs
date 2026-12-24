@@ -70,17 +70,23 @@ internal sealed partial class SqliteHistoryTriggers
     internal static bool DefinesOwnCapture(ParsedSqlFile file) =>
         file.UpStatements.Concat(file.DownStatements).Any(static s => s.RawStmt.Stmt?.Unwrap() switch
         {
-            CreateFunctionStmt function => IsCaptureName(function.Funcname) && !SqliteFrameworkMigrations.IsCaptureFunction(s),
+            CreateFunctionStmt function => (IsCaptureName(function.Funcname) || IsUnqualifiedCapture(function)) && !SqliteFrameworkMigrations.IsCaptureFunction(s),
+            RenameStmt { RenameType: ObjectType.ObjectFunction, Newname: "capture" } => true,
+            AlterObjectSchemaStmt { ObjectType: ObjectType.ObjectFunction, Newschema: "history" } => true,
             DoStmt block => CaptureDefinition().IsMatch(string.Join(' ', block.Descendants<PgSqlParser.String>().Select(static t => t.Sval))),
             _ => false,
         });
+
+    /// <summary>The search path can put a trigger function without a schema into the schema <c>history</c>.</summary>
+    private static bool IsUnqualifiedCapture(CreateFunctionStmt function) =>
+        function.Funcname.Count == 1 && function.Parameters.Count == 0 && string.Equals(function.Funcname[0].String?.Sval, "capture", StringComparison.Ordinal);
 
     private static bool IsCaptureName(RepeatedField<Node> name) =>
         name.Count == 2
         && string.Equals(name[0].String?.Sval, "history", StringComparison.Ordinal)
         && string.Equals(name[1].String?.Sval, "capture", StringComparison.Ordinal);
 
-    [GeneratedRegex("""\b(create|replace)\s+function\s+"?history"?\s*\.\s*"?capture\b""", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex("""\b(create|replace)\s+function\s+("?history"?\s*\.\s*)?"?capture\b""", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex CaptureDefinition();
 
     private bool IsDropOfHistoryTrigger(DropStmt drop, SqliteSchemaCatalog catalog)
