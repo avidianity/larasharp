@@ -24,7 +24,7 @@ internal static class SqliteWindowFrameHelper
     /// <summary>Whether a frame can start after or end before the current row.</summary>
     internal static bool CanExcludeCurrentRow(WindowDef window) => (window.FrameOptions & (StartOffsetFollowing | EndOffsetPreceding)) != 0;
 
-    internal static string? TranslateFrameClause(WindowDef window, SqliteTranslationContext context)
+    internal static SqlFragment? TranslateFrameClause(WindowDef window, SqliteTranslationContext context)
     {
         var opts = window.FrameOptions;
         if ((opts & NonDefault) == 0)
@@ -54,7 +54,7 @@ internal static class SqliteWindowFrameHelper
         return $"{mode} BETWEEN {start} AND {end}";
     }
 
-    private static string FormatStartBound(int opts, Node? offset, SqliteTranslationContext context)
+    private static SqlFragment FormatStartBound(int opts, Node? offset, SqliteTranslationContext context)
     {
         if ((opts & StartUnboundedPreceding) != 0)
             return "UNBOUNDED PRECEDING";
@@ -68,7 +68,7 @@ internal static class SqliteWindowFrameHelper
         return "UNBOUNDED PRECEDING";
     }
 
-    private static string FormatEndBound(int opts, Node? offset, SqliteTranslationContext context)
+    private static SqlFragment FormatEndBound(int opts, Node? offset, SqliteTranslationContext context)
     {
         if ((opts & EndUnboundedFollowing) != 0)
             return "UNBOUNDED FOLLOWING";

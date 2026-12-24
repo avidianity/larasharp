@@ -11,7 +11,7 @@ internal static class SqliteGuardedViews
     internal static bool TryTranslate(
         RangeVar range,
         SqliteTranslationContext context,
-        out string sql,
+        out SqlFragment sql,
         out IReadOnlyList<SqliteFilterSource> sources)
     {
         (sql, sources) = (string.Empty, []);

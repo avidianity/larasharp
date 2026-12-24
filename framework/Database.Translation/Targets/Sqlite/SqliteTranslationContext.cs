@@ -11,7 +11,6 @@ internal sealed class SqliteTranslationContext(
 {
     private readonly List<SqlTranslationDiagnostic> diagnostics = [];
     private readonly List<SqlTranslationDiagnostic> withoutForeignKeysDiagnostics = [];
-    private readonly HashSet<string> guardedColumns = new(StringComparer.Ordinal);
 
     internal ParsedSqlFile File { get; } = file;
     internal SqliteSchemaCatalog Catalog { get; } = catalog;
@@ -37,29 +36,10 @@ internal sealed class SqliteTranslationContext(
         NamedParameters = statement.NamedParameters;
         Scope = new SqliteQueryScope();
         ReordersConstraints = false;
-        guardedColumns.Clear();
     }
-
-    /// <summary>Remembers a column of a subquery or view whose expression contains a runtime check.</summary>
-    internal void AddGuardedColumn(string alias, string column)
-    {
-        var name = SqliteIdentifierHelper.QuoteIdentifier(column);
-        guardedColumns.Add(name);
-        guardedColumns.Add($"{SqliteIdentifierHelper.QuoteIdentifier(alias)}.{name}");
-    }
-
-    /// <summary>Whether evaluating the SQL can raise an error on purpose.</summary>
-    internal bool IsGuarded(string sql) => SqliteRuntimeGuard.IsGuarded(sql) || guardedColumns.Any(c => sql.Contains(c, StringComparison.Ordinal));
-
-    /// <summary>Whether evaluating the SQL can raise an error on purpose that depends on the values of a row.</summary>
-    internal bool IsRowGuarded(string sql) => SqliteRuntimeGuard.IsRowGuarded(sql) || guardedColumns.Any(c => sql.Contains(c, StringComparison.Ordinal));
-
-    /// <summary>Whether evaluating the SQL can raise an error that PostgreSQL raises too.</summary>
-    internal bool FailsInPostgres(string sql) =>
-        SqliteRuntimeGuard.FailsInPostgres(sql) || (!SqliteRuntimeGuard.IsRowGuarded(sql) && IsRowGuarded(sql));
 
     /// <summary>Translates an expression to look at its SQL, without a report of its problems.</summary>
-    internal string TranslateSilently(Node node)
+    internal SqlFragment TranslateSilently(Node node)
     {
         var (count, withoutForeignKeys) = (diagnostics.Count, withoutForeignKeysDiagnostics.Count);
         var sql = SqliteExpressionTranslator.Translate(node, this).Sql;

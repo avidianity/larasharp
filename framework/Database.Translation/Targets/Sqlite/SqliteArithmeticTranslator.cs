@@ -12,7 +12,7 @@ internal static class SqliteArithmeticTranslator
         if (SqliteTemporalArithmeticTranslator.TryTranslateTemporalArithmetic(op, lhs, rhs, context, out var temporal))
             return temporal;
         if (op is "/" or "%")
-            SqliteDivisor.RejectConstantZero(lexpr, rexpr, rhs.Sql, context);
+            SqliteDivisor.RejectConstantZero(lexpr, rexpr, rhs, context);
         if (SqliteScaledArithmeticTranslator.Applies(op, lhs, rhs, context))
             return SqliteScaledArithmeticTranslator.Translate(op, lhs, rhs, rexpr, context);
 
@@ -23,7 +23,7 @@ internal static class SqliteArithmeticTranslator
 
         lhs = lhs with { Sql = lhsSql };
         rhs = rhs with { Sql = rhsSql };
-        var checkedRhs = op is "/" or "%" ? rhs with { Sql = SqliteDivisor.Check(lhs, rexpr, rhs) } : rhs;
+        var checkedRhs = op is "/" or "%" ? rhs with { Sql = SqliteDivisor.Check(lhs, rexpr, rhs, context) } : rhs;
         return FormatArithmeticResult(op, lhs, lhsType, checkedRhs, rhsType, context) with { NotNullSql = SqliteRuntimeGuard.BothNotNull(lhs, rhs) };
     }
 
@@ -42,7 +42,7 @@ internal static class SqliteArithmeticTranslator
             return TranslateParameterArithmetic(op, lhs, lhsType, rhs, rhsType, context);
         if (resultType == SqlValueType.IntegralNumeric && op != "/")
         {
-            var unguarded = $"({lhs.UnguardedSql ?? lhs.Sql} {op} {rhs.UnguardedSql ?? rhs.Sql})";
+            SqlFragment unguarded = $"({lhs.UnguardedSql ?? lhs.Sql} {op} {rhs.UnguardedSql ?? rhs.Sql})";
             return new TranslatedExpr(SqliteRuntimeGuard.ExactInteger(unguarded), resultType, UnguardedSql: unguarded);
         }
 
@@ -108,7 +108,7 @@ internal static class SqliteArithmeticTranslator
     private static bool IsIntegerOrParameterNumeric(SqlValueType type) =>
         SqliteTypeRules.IsInteger(type) || type == SqlValueType.ParameterNumeric;
 
-    private static (SqlValueType Type, string Sql) ResolveOperand(
+    private static (SqlValueType Type, SqlFragment Sql) ResolveOperand(
         TranslatedExpr operand,
         SqlValueType counterpartType,
         string op,

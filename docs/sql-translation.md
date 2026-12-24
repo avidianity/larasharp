@@ -233,6 +233,7 @@ options.AddTarget(new SqliteTranslationTarget(new SqliteTranslationOptions
   `numeric(p, s)` and `decimal(p, s)` with `p <= 15` give the same decimals as PostgreSQL, or an error; see [Decimal columns](#decimal-columns).
   Unscaled `numeric`/`decimal` columns, arithmetic and comparisons of `double precision` with decimal literals (`n > 1.5`), and arithmetic such as `sum(bigint) / n` are approximate 64-bit floating point.
   Enable the option only when approximate results are acceptable in tests for that second kind, because `0.1 + 0.2 = 0.3` is false there.
+  Decimal constants keep the digits that they are written with, so `sum(0.1)` over three rows is 0.3, but `avg(0.1)` is approximate.
 
 ## SQLite target semantics
 
@@ -323,7 +324,8 @@ SQLite has no function that raises an error in a query, so such an error reads `
   Text for a numeric type may hold one sign, digits, and one point, such as `-12.50`.
   Other text raises an error on SQLite, also the forms ` 1 `, `1e3`, `1_000`, and `NaN` that PostgreSQL accepts.
   A negative `LIMIT` or `OFFSET` raises an error, as on PostgreSQL.
-  A `decimal` or `double` parameter for `LIMIT` or `OFFSET` is rounded as on PostgreSQL: the `decimal` 2.5 gives 3, and the `double` 2.5 gives 2.
+  A plain parameter in `LIMIT` or `OFFSET` must be an integer on SQLite, and a `decimal` or `double` raises an error there.
+  With a cast, SQLite rounds as PostgreSQL does: `limit @take::numeric` reads `decimal` 2.5 as 3, and `limit @take::float8` reads `double` 2.5 as 2.
   A parameter can follow an operator without a space (`n<@p`), as Npgsql allows.
   `x = ANY(@ids)` and `x <> ALL(@ids)` are supported in boolean conditions (`WHERE`, `ON`, `HAVING`, `FILTER`), also with an array cast (`@ids::bigint[]`), using `json_each(@ids)` with explicit `NULL` array guards; `SqliteDatabaseDriver` encodes arrays and lists of `short`, `int`, `long`, `string`, `Guid`, `Ulid`, and typed IDs (`EntityId<T>`, `LegacyId<T>`, `UlidId<T>`) as JSON arrays using `Utf8JsonWriter` without reflection.
 - **Schemas**: unqualified names and `public.` are accepted (`public.` is stripped).
@@ -357,6 +359,7 @@ select sum(n / m) filter (where m <> 0) over () from e;
 - **Values**: PostgreSQL evaluates `and` and `or` from left to right in a select list, `CASE`, `FILTER`, `ORDER BY`, a `CHECK` constraint, an index, a generated column, and `SET`, and so does the generated SQL.
 - **Filters**: in `WHERE`, `HAVING`, and `ON`, the generated SQL evaluates the conditions with a check last.
   It also uses the conditions of inner joins, and the outer conditions on a subquery, view, or CTE that PostgreSQL merges into the query.
+  A divisor that `WHERE` or `CASE WHEN` compares with a constant, such as `visits > 0`, needs no check.
 - **Statements that fail only on PostgreSQL**: PostgreSQL chooses the order of filters and joins, so it can raise an error for a row that a later condition or join excludes, and SQLite returns the rows.
   It can also raise an error for a column of a CTE that the query reads twice, for a row that the query does not use.
   For `create index ... where n / m > 1 and false`, PostgreSQL computes the division, and SQLite does not.
@@ -366,7 +369,10 @@ select sum(n / m) filter (where m <> 0) over () from e;
   A divisor such as `length('ab')`, which only PostgreSQL can compute, is refused too.
 - **Virtual columns**: a `VIRTUAL` generated column that can raise an error is refused, because SQLite computes it when a row is written, and PostgreSQL when a query reads it.
   Use `STORED` or `nullif(m, 0)`.
-- **Window functions**: `lag`, `lead`, `first_value`, `last_value`, `nth_value`, and frames without the current row refuse an argument that can raise an error, because PostgreSQL computes it only for some rows.
+- **Window functions**: `lag`, `lead`, `first_value`, `last_value`, and `nth_value` compute an argument that can raise an error only for the row that they read, as PostgreSQL does.
+  They refuse such an argument when it contains a subquery or `random()`, when the offset is not a constant, or when it reads a column of a subquery, view, or CTE whose expression can raise an error.
+  Exclude the error where the column is computed, for example with `where visits > 0` or `nullif(visits, 0)`.
+  Other window functions refuse such an argument when their frame does not contain the current row.
 - **Views**: a view whose filter can raise an error is written into each query that reads it.
   It is refused after a rename of its table or column, and in a query whose CTE has the name of a table in the view.
 - **Size**: a check repeats its operands, so an expression that needs more than 100,000 characters is refused.

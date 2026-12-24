@@ -37,7 +37,7 @@ public sealed class SqliteGuardTranslationTests
     [InlineData("select id, n / (2 - 2) as x from e;", "division by a constant zero")]
     [InlineData("select id, n / length('ab') as x from e;", "division by a constant expression")]
     [InlineData("select id, 70000::smallint as x from e;", "cast to 'SmallInt'")]
-    [InlineData("select id, lead(n / m) over (order by id) as x from e;", "over an expression that can fail")]
+    [InlineData("select id, lead(q) over (order by id) as x from (select id, n / m as q from e) s;", "over an expression that can fail")]
     [InlineData("with e as (select 1 as id) select high.id from high, e;", "view 'high'")]
     public void AnErrorThatDependsOnThePlanIsRefused(string sql, string construct) =>
         Assert.Contains(construct, Refuse(sql).Construct, StringComparison.Ordinal);
@@ -71,6 +71,56 @@ public sealed class SqliteGuardTranslationTests
         Assert.Contains("\"m\" = 1", body, StringComparison.Ordinal);
         Assert.DoesNotContain("CASE", body, StringComparison.Ordinal);
     }
+
+    [Theory]
+    [InlineData("select n / m as x from e where m > 0;")]
+    [InlineData("select n / m as x from e where 0 < m and n > 1;")]
+    [InlineData("select n / m as x from e where m in (1, 2);")]
+    [InlineData("select n / m as x from e where m not in (0, 9);")]
+    [InlineData("select n / m as x from e where m between 1 and 5;")]
+    [InlineData("select n / m as x from e where not (m = 0);")]
+    [InlineData("select case when m <> 0 then n / m end as x from e;")]
+    [InlineData("select case when m = 0 then 0 else n / m end as x from e;")]
+    public void ADivisorThatAConditionProvesNotZeroNeedsNoCheck(string sql) =>
+        Assert.DoesNotContain("division by zero", Translate(sql), StringComparison.Ordinal);
+
+    [Theory]
+    [InlineData("select n / m as x from e where m >= 0;")]
+    [InlineData("select n / m as x from e where m in (0, 1);")]
+    [InlineData("select n / m as x from e where m not in (1, 2);")]
+    [InlineData("select n / m as x from e where m between -1 and 5;")]
+    [InlineData("select n / m as x from e where m not between 1 and 5;")]
+    [InlineData("select n / m as x from e where m > 0 or n > 0;")]
+    [InlineData("select n / m as x from e where n > 0;")]
+    [InlineData("select case when m > 0 then 1 else n / m end as x from e;")]
+    public void ADivisorThatCanBeZeroKeepsItsCheck(string sql) =>
+        Assert.Contains("division by zero", Translate(sql), StringComparison.Ordinal);
+
+    [Fact]
+    public void AConditionReachesOnlyTheBranchOfAUnionThatItFilters()
+    {
+        const string Rows = "(select id, n / m as x from e where m > 0 and n::smallint > 0)";
+        var body = Translate($"select id, x from {Rows} r union all select id, x from {Rows} r where id < 77;");
+
+        Assert.DoesNotContain("77", body[..body.IndexOf("UNION ALL", StringComparison.Ordinal)], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AConditionDoesNotReachACteThatTheStatementReadsTwice()
+    {
+        var body = Translate("""
+            with s as (select id, n, m from e limit 9), r as (select id, n / m as x from s where m > 0 and (n / m)::smallint > 1)
+            select s.id, r.x from s left join r on r.id = s.id and r.x > 77;
+            """);
+
+        Assert.DoesNotContain("77", body[..body.IndexOf("\"r\" AS", StringComparison.Ordinal)], StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("@take", 200)]
+    [InlineData("@take::int", 800)]
+    public void APageSizeHasAShortCheck(string size, int length) =>
+        Assert.InRange(Translate($"select id from e order by id limit {size};").Length, 60, 60 + length);
 
     private static SqliteTranslationOptions Options => new() { AllowApproximateNumeric = true };
 

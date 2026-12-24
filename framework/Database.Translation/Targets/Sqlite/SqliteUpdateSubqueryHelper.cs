@@ -25,7 +25,7 @@ internal static class SqliteUpdateSubqueryHelper
     internal static bool TryTranslateSnapshotUpdate(
         UpdateStmt update,
         SqliteTableModel? tableModel,
-        List<string> parts,
+        List<SqlFragment> parts,
         SqliteTranslationContext context)
     {
         var targetTable = update.Relation.Relname;
@@ -60,10 +60,10 @@ internal static class SqliteUpdateSubqueryHelper
         var (setClauses, selectItems) = BuildSnapshotAssignments(update.TargetList, tableModel, quotedSub, usedNames, context);
         var where = SqliteQueryFilters.RenderWhere(update.WhereClause, "WHERE clause", string.Empty, context);
         var whereClause = where is null ? string.Empty : " WHERE " + where;
-        var innerFrom = $"{SqliteIdentifierHelper.QuoteIdentifier(targetTable)} AS {quotedTargetRef}";
-        var subQuery = $"SELECT {quotedTargetRef}.rowid AS {quotedKey}, {string.Join(", ", selectItems)} FROM {innerFrom}{whereClause}";
+        SqlFragment innerFrom = $"{SqliteIdentifierHelper.QuoteIdentifier(targetTable)} AS {quotedTargetRef}";
+        SqlFragment subQuery = $"SELECT {quotedTargetRef}.rowid AS {quotedKey}, {SqlFragment.Join(", ", selectItems)} FROM {innerFrom}{whereClause}";
 
-        parts.Add($"SET {string.Join(", ", setClauses)}");
+        parts.Add($"SET {SqlFragment.Join(", ", setClauses)}");
         parts.Add($"FROM ({subQuery}) AS {quotedSub}");
         parts.Add($"WHERE {quotedSub}.{quotedKey} = {quotedTargetRef}.rowid");
 
@@ -72,15 +72,15 @@ internal static class SqliteUpdateSubqueryHelper
         return true;
     }
 
-    private static (List<string> SetClauses, List<string> SelectItems) BuildSnapshotAssignments(
+    private static (List<SqlFragment> SetClauses, List<SqlFragment> SelectItems) BuildSnapshotAssignments(
         RepeatedField<Node> targetList,
         SqliteTableModel? tableModel,
         string quotedSub,
         HashSet<string> usedNames,
         SqliteTranslationContext context)
     {
-        var setClauses = new List<string>(targetList.Count);
-        var selectItems = new List<string>(targetList.Count);
+        var setClauses = new List<SqlFragment>(targetList.Count);
+        var selectItems = new List<SqlFragment>(targetList.Count);
         for (var i = 0; i < targetList.Count; i++)
         {
             var target = targetList[i].ResTarget;

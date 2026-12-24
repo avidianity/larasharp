@@ -33,7 +33,7 @@ internal static class SqliteArrayMembershipTranslator
             SqlValueType.Boolean);
     }
 
-    private static bool TryReadParameter(Node? node, SqliteTranslationContext context, out string parameter, out SqlValueType? elementType)
+    private static bool TryReadParameter(Node? node, SqliteTranslationContext context, out SqlFragment parameter, out SqlValueType? elementType)
     {
         elementType = null;
         parameter = string.Empty;
@@ -66,11 +66,11 @@ internal static class SqliteArrayMembershipTranslator
     }
 
     /// <summary>PostgreSQL rejects an element that does not fit the cast, so SQLite must not skip it silently.</summary>
-    private static string RenderElementGuard(string parameter, SqlValueType type) =>
+    private static SqlFragment RenderElementGuard(SqlFragment parameter, SqlValueType type) =>
         $" WHEN EXISTS (SELECT 1 FROM json_each({parameter}) WHERE type <> 'null' AND NOT {RenderElementCheck(type)}) "
         + $"THEN {SqliteRuntimeGuard.Raise($"parameter is not an array of type {type}", parameter)}";
 
-    private static string RenderElementCheck(SqlValueType type) => type switch
+    private static SqlFragment RenderElementCheck(SqlValueType type) => type switch
     {
         SqlValueType.SmallInt => "(type = 'integer' AND value BETWEEN -32768 AND 32767)",
         SqlValueType.Integer => "(type = 'integer' AND value BETWEEN -2147483648 AND 2147483647)",

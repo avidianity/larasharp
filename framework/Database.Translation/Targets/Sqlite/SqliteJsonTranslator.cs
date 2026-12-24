@@ -33,7 +33,7 @@ internal static class SqliteJsonTranslator
         if (op == "->")
             return new TranslatedExpr($"({lhs.Sql} -> {jsonPath})", lhs.Type);
 
-        var sql = $"(CASE json_type({lhs.Sql}, {jsonPath}) WHEN 'null' THEN NULL WHEN 'true' THEN 'true' WHEN 'false' THEN 'false' WHEN 'text' THEN ({lhs.Sql} ->> {jsonPath}) ELSE ({lhs.Sql} -> {jsonPath}) END)";
+        SqlFragment sql = $"(CASE json_type({lhs.Sql}, {jsonPath}) WHEN 'null' THEN NULL WHEN 'true' THEN 'true' WHEN 'false' THEN 'false' WHEN 'text' THEN ({lhs.Sql} ->> {jsonPath}) ELSE ({lhs.Sql} -> {jsonPath}) END)";
         return new TranslatedExpr(sql, SqlValueType.Text);
     }
 }

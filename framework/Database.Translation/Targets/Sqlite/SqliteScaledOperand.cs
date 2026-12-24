@@ -4,7 +4,7 @@ namespace Larasharp.Framework.Database.Targets.Sqlite;
 /// An exact number as an integer count of units of <c>10^-Scale</c>, with the condition that finds a value of more than 15 digits.
 /// The condition stays separate, so that an outer operation evaluates it once instead of nesting it.
 /// </summary>
-internal readonly record struct SqliteScaledOperand(string Units, int Scale, string? RangeCheck = null)
+internal readonly record struct SqliteScaledOperand(SqlFragment Units, int Scale, SqlFragment? RangeCheck = null)
 {
     internal static bool TryCreate(TranslatedExpr expr, out SqliteScaledOperand operand)
     {
@@ -40,15 +40,15 @@ internal readonly record struct SqliteScaledOperand(string Units, int Scale, str
             value = integer;
             return Math.Abs(value) < SqliteScaledNumeric.PowerOfTenDecimal(SqliteScaledNumeric.MaxDigits);
         }
-        return expr.Type == SqlValueType.DecimalLiteral && SqliteScaledNumeric.TryParseConstant(expr.Sql.Trim('(', ')'), out value);
+        return expr.Type == SqlValueType.DecimalLiteral && SqliteScaledNumeric.TryParseConstant(expr.Sql.Text.Trim('(', ')'), out value);
     }
 
     /// <summary>The units at a larger scale.</summary>
-    internal string UnitsAt(int scale) =>
+    internal SqlFragment UnitsAt(int scale) =>
         scale == Scale ? Units : $"({Units} * {SqliteScaledNumeric.PowerOfTen(scale - Scale)})";
 
     /// <summary>The units as one value that raises an error when it is out of range, for use inside an aggregate function.</summary>
-    internal string GuardedUnits =>
+    internal SqlFragment GuardedUnits =>
         RangeCheck is null ? Units : SqliteRuntimeGuard.NumericInRange(RangeCheck, Units, Units);
 
     /// <summary>Adds a limit on the units: a value of <c>10^digits</c> units or more raises an error.</summary>
@@ -66,9 +66,9 @@ internal readonly record struct SqliteScaledOperand(string Units, int Scale, str
         return new TranslatedExpr(sql, SqliteScaledNumeric.OfScale(Scale), UnitsSql: Units, RangeCheckSql: RangeCheck);
     }
 
-    internal static string? Join(params ReadOnlySpan<string?> checks)
+    internal static SqlFragment? Join(params ReadOnlySpan<SqlFragment?> checks)
     {
-        string? joined = null;
+        SqlFragment? joined = null;
         foreach (var check in checks)
         {
             if (check is not null)

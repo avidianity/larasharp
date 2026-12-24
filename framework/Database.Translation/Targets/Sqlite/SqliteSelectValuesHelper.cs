@@ -6,7 +6,7 @@ namespace Larasharp.Framework.Database.Targets.Sqlite;
 /// <summary>Translates PostgreSQL set operations and <c>VALUES</c> queries for SQLite.</summary>
 internal static class SqliteSelectValuesHelper
 {
-    internal static (string Sql, List<SqliteOutputColumn> OutputColumns) TranslateSetOperation(
+    internal static (SqlFragment Sql, List<SqliteOutputColumn> OutputColumns) TranslateSetOperation(
         SelectStmt select,
         bool isMerged,
         SqliteTranslationContext context,
@@ -42,12 +42,12 @@ internal static class SqliteSelectValuesHelper
         if (NeedsSetOpWrapper(select.Rarg))
             rightSql = $"SELECT * FROM ({rightSql})";
 
-        var parts = new List<string> { leftSql, op, rightSql };
+        var parts = new List<SqlFragment> { leftSql, op, rightSql };
         SqliteOrderByHelper.AppendCompoundOrderAndLimit(select, parts, finalCols, context);
-        return (string.Join(' ', parts), ApplyExpectedTypes(finalCols, expectedTypes, expectedContext, op, context));
+        return (SqlFragment.Join(" ", parts), ApplyExpectedTypes(finalCols, expectedTypes, expectedContext, op, context));
     }
 
-    internal static (string Sql, List<SqliteOutputColumn> OutputColumns) TranslateValues(
+    internal static (SqlFragment Sql, List<SqliteOutputColumn> OutputColumns) TranslateValues(
         SelectStmt select,
         SqliteTranslationContext context,
         IReadOnlyList<SqlValueType>? expectedTypes,
@@ -69,14 +69,15 @@ internal static class SqliteSelectValuesHelper
             var (type, converted) = SqliteTypeUnifier.Unify(rows.Select(r => r[c]).ToArray(), ConversionContext.Implicit, "VALUES", context);
             for (var r = 0; r < rows.Length; r++)
                 rows[r][c] = converted[r];
-            outputCols.Add(new SqliteOutputColumn($"column{(c + 1).ToString(CultureInfo.InvariantCulture)}", type));
+            var checks = rows.Aggregate(SqlFacts.None, (facts, row) => facts | (row[c].Sql.Facts & (SqlFacts.RowCheck | SqlFacts.Failure)));
+            outputCols.Add(new SqliteOutputColumn($"column{(c + 1).ToString(CultureInfo.InvariantCulture)}", type, Checks: checks));
         }
 
-        var valuesSql = "VALUES " + string.Join(", ", rows.Select(static row => $"({string.Join(", ", row.Select(static x => x.Sql))})"));
+        var valuesSql = "VALUES " + SqlFragment.Join(", ", rows.Select(static row => SqlFragment.Row(row.Select(static x => x.Sql))));
         var isPlain = select.SortClause.Count == 0 && select.LimitCount is null && select.LimitOffset is null;
-        var parts = new List<string> { isPlain ? valuesSql : $"SELECT * FROM ({valuesSql})" };
+        var parts = new List<SqlFragment> { isPlain ? valuesSql : $"SELECT * FROM ({valuesSql})" };
         SqliteOrderByHelper.AppendCompoundOrderAndLimit(select, parts, outputCols, context);
-        return (string.Join(' ', parts), ApplyExpectedTypes(outputCols, expectedTypes, expectedContext, "VALUES", context));
+        return (SqlFragment.Join(" ", parts), ApplyExpectedTypes(outputCols, expectedTypes, expectedContext, "VALUES", context));
     }
 
     internal static bool NeedsSetOpWrapper(SelectStmt branch) =>
@@ -95,14 +96,14 @@ internal static class SqliteSelectValuesHelper
     {
         if (expectedTypes is null)
             return columns;
-        const string placeholder = "value";
+        SqlFragment placeholder = "value";
         for (var i = 0; i < columns.Count && i < expectedTypes.Count; i++)
         {
             if (expectedTypes[i] == SqlValueType.Unknown)
                 continue;
             var converted = SqliteConversionTable.Convert(
                 new TranslatedExpr(placeholder, columns[i].Type), expectedTypes[i], expectedContext, $"{construct} output conversion", context);
-            context.RejectIf(!string.Equals(converted.Sql, placeholder, StringComparison.Ordinal), $"{construct} output conversion",
+            context.RejectIf(!ReferenceEquals(converted.Sql, placeholder), $"{construct} output conversion",
                 $"PostgreSQL converts column {(i + 1).ToString(CultureInfo.InvariantCulture)} from '{columns[i].Type}' to '{expectedTypes[i]}' after it combines the rows.",
                 "Cast the column to the target type in each query.");
             columns[i] = columns[i] with { Type = converted.Type };
@@ -119,12 +120,12 @@ internal static class SqliteSelectValuesHelper
             _ => null,
         };
 
-    private static (string LeftSql, string RightSql, List<SqliteOutputColumn> FinalCols) UnifySetOperationBranches(
+    private static (SqlFragment LeftSql, SqlFragment RightSql, List<SqliteOutputColumn> FinalCols) UnifySetOperationBranches(
         SelectStmt select,
         bool isMerged,
-        string leftSql,
+        SqlFragment leftSql,
         List<SqliteOutputColumn> leftCols,
-        string rightSql,
+        SqlFragment rightSql,
         List<SqliteOutputColumn> rightCols,
         SqliteTranslationContext context)
     {
@@ -152,11 +153,11 @@ internal static class SqliteSelectValuesHelper
 
         var finalCols = new List<SqliteOutputColumn>(leftCols.Count);
         for (var i = 0; i < leftCols.Count; i++)
-            finalCols.Add(new SqliteOutputColumn(leftCols[i].Name, unifiedTypes[i], IsGuarded: IsGuarded(leftCols[i], context) || IsGuarded(rightCols[i], context)));
+            finalCols.Add(new SqliteOutputColumn(leftCols[i].Name, unifiedTypes[i], Checks: (leftCols[i].Checks | rightCols[i].Checks) & SqlFacts.RowCheck));
         return (leftSql, rightSql, finalCols);
     }
 
-    private static (string Sql, List<SqliteOutputColumn> OutputColumns) TranslateBranch(
+    private static (SqlFragment Sql, List<SqliteOutputColumn> OutputColumns) TranslateBranch(
         SelectStmt branch,
         bool isMerged,
         IReadOnlyList<SqlValueType>? types,
@@ -165,9 +166,6 @@ internal static class SqliteSelectValuesHelper
         context.OuterConditions.MergeBranch(isMerged);
         return SqliteSelectTranslator.TranslateWithOutputTypes(branch, context, types);
     }
-
-    internal static bool IsGuarded(SqliteOutputColumn column, SqliteTranslationContext context) =>
-        column.IsGuarded || (column.Source is { } source && context.IsRowGuarded(source.Sql));
 
     private static bool NeedsBranchRetranslation(SqliteOutputColumn col, SqlValueType targetType) =>
         col.Type != targetType

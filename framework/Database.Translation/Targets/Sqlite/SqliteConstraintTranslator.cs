@@ -100,8 +100,8 @@ internal static class SqliteConstraintTranslator
             ? translated
             : SqliteConversionTable.Convert(translated, targetType, ConversionContext.Assignment, "column DEFAULT", context, sizeLimit);
 
-        var isSimpleConst = expr.Unwrap() is A_Const && converted.Sql == translated.Sql;
-        return isSimpleConst ? converted.Sql : $"({converted.Sql})";
+        var isSimpleConst = expr.Unwrap() is A_Const && converted.Sql.Text == translated.Sql.Text;
+        return isSimpleConst ? converted.Sql.Text : $"({converted.Sql.Text})";
     }
 
     internal static string RenderCheckConstraint(Node rawExpr, SqliteTranslationContext context)
@@ -110,7 +110,7 @@ internal static class SqliteConstraintTranslator
         context.InCheckConstraint = true;
         try
         {
-            return $"CHECK ({SqliteExpressionTranslator.Translate(rawExpr, context).Sql})";
+            return $"CHECK ({SqliteExpressionTranslator.Translate(rawExpr, context).Sql.Text})";
         }
         finally
         {

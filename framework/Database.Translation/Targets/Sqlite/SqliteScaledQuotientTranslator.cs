@@ -29,19 +29,19 @@ internal static class SqliteScaledQuotientTranslator
         {
             return false;
         }
-        SqliteDivisor.RejectConstantZero(expr.Lexpr, expr.Rexpr, rhs.Sql, context);
-        quotient = Divide(numerator, denominator, scale);
+        SqliteDivisor.RejectConstantZero(expr.Lexpr, expr.Rexpr, rhs, context);
+        quotient = Divide(numerator, denominator, scale, SqliteDivisor.CanBeZero(expr.Rexpr, context));
         return true;
     }
 
-    internal static SqliteScaledOperand Divide(SqliteScaledOperand numerator, SqliteScaledOperand denominator, int scale)
+    internal static SqliteScaledOperand Divide(SqliteScaledOperand numerator, SqliteScaledOperand denominator, int scale, bool canDivideByZero)
     {
         var shift = scale + denominator.Scale - numerator.Scale;
         var top = shift > 0 ? $"({numerator.Units} * {SqliteScaledNumeric.PowerOfTen(shift)})" : numerator.Units;
-        var bottom = $"({denominator.Units} * {SqliteScaledNumeric.PowerOfTen(Math.Max(0, -shift))})";
+        SqlFragment bottom = $"({denominator.Units} * {SqliteScaledNumeric.PowerOfTen(Math.Max(0, -shift))})";
         var limit = SqliteScaledNumeric.PowerOfTen(SqliteScaledNumeric.MaxDigits);
         var check = SqliteScaledOperand.Join(
-            numerator.RangeCheck, denominator.RangeCheck, $"abs({top}) >= {limit}", $"abs({bottom}) >= {limit}", SqliteRuntimeGuard.IsDivisionByZero(numerator.Units, denominator.Units));
+            numerator.RangeCheck, denominator.RangeCheck, $"abs({top}) >= {limit}", $"abs({bottom}) >= {limit}", canDivideByZero ? SqliteRuntimeGuard.IsDivisionByZero(numerator.Units, denominator.Units) : null);
         return new SqliteScaledOperand($"round({top} / {bottom})", scale, check);
     }
 

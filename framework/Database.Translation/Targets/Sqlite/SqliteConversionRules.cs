@@ -8,25 +8,25 @@ internal static class SqliteConversionRules
     private readonly record struct ConversionKey(SqlValueType Source, SqlValueType Target, ConversionContext Context);
     private readonly record struct ParamKey(SqlValueType Target, ConversionContext Context);
 
-    private delegate string ConversionRenderer(string sql);
+    private delegate SqlFragment ConversionRenderer(SqlFragment sql);
 
     private static readonly FrozenDictionary<ConversionKey, ConversionRenderer> Table = BuildTable();
     private static readonly FrozenDictionary<ParamKey, ConversionRenderer> ParamTable = BuildParamTable();
 
-    internal static string? Render(TranslatedExpr expr, SqlValueType targetType, ConversionContext conversionContext) =>
+    internal static SqlFragment? Render(TranslatedExpr expr, SqlValueType targetType, ConversionContext conversionContext) =>
         Table.TryGetValue(new ConversionKey(expr.Type, targetType, conversionContext), out var renderer) ? renderer(expr.Sql) : null;
 
-    internal static string? RenderParameter(string sql, SqlValueType targetType, ConversionContext conversionContext) =>
+    internal static SqlFragment? RenderParameter(SqlFragment sql, SqlValueType targetType, ConversionContext conversionContext) =>
         ParamTable.TryGetValue(new ParamKey(targetType, conversionContext), out var renderer) ? renderer(sql) : null;
 
-    private static string FormatNormTemporal(string p) => $"(CASE WHEN length({p}) = 10 THEN {p} || 'T00:00:00.0000000' ELSE rtrim({p}, 'Z') END)";
+    private static SqlFragment FormatNormTemporal(SqlFragment p) => $"(CASE WHEN length({p}) = 10 THEN {p} || 'T00:00:00.0000000' ELSE rtrim({p}, 'Z') END)";
 
         private static FrozenDictionary<ParamKey, ConversionRenderer> BuildParamTable()
     {
         var map = new Dictionary<ParamKey, ConversionRenderer>();
-        static string NormTs(string p) => FormatNormTemporal(p);
-        static string NormTz(string p) => $"({FormatNormTemporal(p)} || 'Z')";
-        static string SafeDate(string p) => $"COALESCE(date({p}), {p})";
+        static SqlFragment NormTs(SqlFragment p) => FormatNormTemporal(p);
+        static SqlFragment NormTz(SqlFragment p) => $"({FormatNormTemporal(p)} || 'Z')";
+        static SqlFragment SafeDate(SqlFragment p) => $"COALESCE(date({p}), {p})";
 
         foreach (var ctx in new[] { ConversionContext.Comparison, ConversionContext.Implicit, ConversionContext.Assignment }) { map[new ParamKey(SqlValueType.Timestamp, ctx)] = NormTs; map[new ParamKey(SqlValueType.Timestamptz, ctx)] = NormTz; }
         map[new ParamKey(SqlValueType.Date, ConversionContext.Assignment)] = SafeDate;
@@ -61,10 +61,10 @@ internal static class SqliteConversionRules
     private static FrozenDictionary<ConversionKey, ConversionRenderer> BuildTable()
     {
         var map = new Dictionary<ConversionKey, ConversionRenderer>();
-        static string Identity(string sql) => sql;
-        static string CastReal(string sql) => $"CAST({sql} AS REAL)";
-        static string CastText(string sql) => $"CAST({sql} AS TEXT)";
-        static string BoolToText(string sql) => $"(CASE WHEN {sql} IS NULL THEN NULL WHEN {sql} <> 0 THEN 'true' ELSE 'false' END)";
+        static SqlFragment Identity(SqlFragment sql) => sql;
+        static SqlFragment CastReal(SqlFragment sql) => $"CAST({sql} AS REAL)";
+        static SqlFragment CastText(SqlFragment sql) => $"CAST({sql} AS TEXT)";
+        static SqlFragment BoolToText(SqlFragment sql) => $"(CASE WHEN {sql} IS NULL THEN NULL WHEN {sql} <> 0 THEN 'true' ELSE 'false' END)";
         void Add(SqlValueType src, SqlValueType dst, ConversionRenderer fn, params ConversionContext[] contexts)
         {
             foreach (var ctx in contexts)

@@ -75,7 +75,7 @@ internal static class SqliteTemporalArithmeticTranslator
         var modifier = SqliteIdentifierHelper.QuoteStringLiteral($"{sign}{amount.ToString(CultureInfo.InvariantCulture)} {unit.Name}");
         if (unit.IsCalendar)
             return ShiftCalendar(baseExpr, modifier, context);
-        var isNow = string.Equals(baseExpr.Sql, SqliteFunctionTranslator.SqliteNowExpression, StringComparison.Ordinal);
+        var isNow = string.Equals(baseExpr.Sql.Text, SqliteFunctionTranslator.SqliteNowExpression, StringComparison.Ordinal);
         return isNow && Math.Abs(amount) <= MaxAmountAroundNow
             ? new TranslatedExpr($"strftime('%Y-%m-%dT%H:%M:%f0000Z', 'now', {modifier})", SqlValueType.Timestamptz)
             : ShiftExact(baseExpr, modifier, context);
@@ -128,8 +128,8 @@ internal static class SqliteTemporalArithmeticTranslator
             var mod = SqliteIdentifierHelper.QuoteStringLiteral($"{sign}{days.ToString(CultureInfo.InvariantCulture)} days");
             return new TranslatedExpr(SqliteRuntimeGuard.InDateRange($"date({dateExpr.Sql}, {mod})", dateExpr.Sql), SqlValueType.Date);
         }
-        var expr = op == "-" ? $"(-({intExpr.Sql}))" : $"({intExpr.Sql})";
-        var shifted = $"date({dateExpr.Sql}, CASE WHEN {expr} >= 0 THEN '+' || {expr} || ' days' ELSE {expr} || ' days' END)";
+        var expr = op == "-" ? SqlFragment.Of($"(-({intExpr.Sql}))") : $"({intExpr.Sql})";
+        SqlFragment shifted = $"date({dateExpr.Sql}, CASE WHEN {expr} >= 0 THEN '+' || {expr} || ' days' ELSE {expr} || ' days' END)";
         return new TranslatedExpr(SqliteRuntimeGuard.InDateRange(shifted, $"{dateExpr.Sql} || {expr}"), SqlValueType.Date);
     }
 
@@ -137,7 +137,7 @@ internal static class SqliteTemporalArithmeticTranslator
     {
         var sql = baseExpr.Type switch
         {
-            SqlValueType.Date => $"(date({baseExpr.Sql}, {modifier}, 'floor') || 'T00:00:00.0000000')",
+            SqlValueType.Date => SqlFragment.Of($"(date({baseExpr.Sql}, {modifier}, 'floor') || 'T00:00:00.0000000')"),
             SqlValueType.Timestamp => $"(date(substr({baseExpr.Sql}, 1, 10), {modifier}, 'floor') || substr({baseExpr.Sql}, 11))",
             _ => null,
         };
@@ -152,7 +152,7 @@ internal static class SqliteTemporalArithmeticTranslator
     {
         var sql = baseExpr.Type switch
         {
-            SqlValueType.Timestamptz or SqlValueType.Timestamp => $"(strftime('%Y-%m-%dT%H:%M:%S', {baseExpr.Sql}, {modifier}) || substr({baseExpr.Sql}, 20))",
+            SqlValueType.Timestamptz or SqlValueType.Timestamp => SqlFragment.Of($"(strftime('%Y-%m-%dT%H:%M:%S', {baseExpr.Sql}, {modifier}) || substr({baseExpr.Sql}, 20))"),
             SqlValueType.Date => $"strftime('%Y-%m-%dT%H:%M:%S.0000000', {baseExpr.Sql}, {modifier})",
             _ => null,
         };

@@ -99,13 +99,13 @@ internal static class SqliteConversionTable
     }
 
     /// <summary>Renders the conversion, with a range check for an explicit cast to a narrower integer type.</summary>
-    private static string? RenderConversion(TranslatedExpr expr, SqlValueType targetType, ConversionContext conversionContext)
+    private static SqlFragment? RenderConversion(TranslatedExpr expr, SqlValueType targetType, ConversionContext conversionContext)
     {
         if (conversionContext != ConversionContext.ExplicitCast || !IsNarrowing(expr.Type, targetType))
             return SqliteConversionRules.Render(expr, targetType, conversionContext);
         var unguarded = expr with { Sql = expr.UnguardedSql ?? expr.Sql };
         return SqliteConversionRules.Render(unguarded, targetType, conversionContext) is { } rendered
-            ? SqliteRuntimeGuard.NarrowInteger(rendered, targetType)
+            ? SqliteRuntimeGuard.NarrowInteger(rendered, targetType, expr.IntLiteral)
             : null;
     }
 
@@ -142,7 +142,7 @@ internal static class SqliteConversionTable
                 "Bind the value in a column, literal, or CTE before casting to integer.");
         }
         var x = expr.Sql;
-        var sql = $"(CASE WHEN abs({x} - trunc({x})) = 0.5 THEN CAST(2 * round({x} / 2.0) AS INTEGER) ELSE CAST(round({x}) AS INTEGER) END)";
+        SqlFragment sql = $"(CASE WHEN abs({x} - trunc({x})) = 0.5 THEN CAST(2 * round({x} / 2.0) AS INTEGER) ELSE CAST(round({x}) AS INTEGER) END)";
         return new TranslatedExpr(SqliteRuntimeGuard.DoubleInIntegerRange(x, targetType, sql), targetType);
     }
 
@@ -170,7 +170,7 @@ internal static class SqliteConversionTable
         if (conversionContext == ConversionContext.ExplicitCast)
         {
             return context.FailExpr(construct,
-                $"Casting untyped parameter '{expr.Sql}' to '{targetType}' cannot be verified safely in SQLite.",
+                $"Casting untyped parameter '{expr.Sql.Text}' to '{targetType}' cannot be verified safely in SQLite.",
                 "Bind the parameter with the matching .NET type instead of casting in SQL.");
         }
 

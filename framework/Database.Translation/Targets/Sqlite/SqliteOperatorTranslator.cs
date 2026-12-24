@@ -111,7 +111,7 @@ internal static class SqliteOperatorTranslator
         }
         if (op == "-" && operand.Type == SqlValueType.IntegralNumeric)
         {
-            var unguarded = $"(-{operand.UnguardedSql ?? operand.Sql})";
+            SqlFragment unguarded = $"(-{operand.UnguardedSql ?? operand.Sql})";
             return new TranslatedExpr(SqliteRuntimeGuard.ExactInteger(unguarded), operand.Type, UnguardedSql: unguarded);
         }
         return new TranslatedExpr($"({op}{operand.Sql})", operand.Type, IsSimpleRepeatable: operand.IsSimpleRepeatable);
@@ -140,7 +140,7 @@ internal static class SqliteOperatorTranslator
             return TranslateRowComparison(sqlOp, isOrdering, leftRow, rightRow, context);
 
         var (lSql, rSql) = UnifyComparisonPair(lexpr, rexpr, $"comparison '{op}'", isOrdering, context);
-        return new TranslatedExpr($"({lSql} {sqlOp} {rSql})", SqlValueType.Boolean);
+        return new TranslatedExpr(SqlFragment.Compare(lSql, sqlOp, rSql), SqlValueType.Boolean);
     }
 
     private static TranslatedExpr TranslateRowComparison(
@@ -155,15 +155,15 @@ internal static class SqliteOperatorTranslator
         if (leftRow.Args.Count == 0 || leftRow.Args.Count != rightRow.Args.Count)
             return context.FailExpr($"row comparison '{sqlOp}'", "Row-value comparisons require matching non-empty tuples on both sides.", "Match the number of expressions on both sides.");
 
-        var leftSqls = new string[leftRow.Args.Count];
-        var rightSqls = new string[rightRow.Args.Count];
+        var leftSqls = new SqlFragment[leftRow.Args.Count];
+        var rightSqls = new SqlFragment[rightRow.Args.Count];
         for (var i = 0; i < leftRow.Args.Count; i++)
             (leftSqls[i], rightSqls[i]) = UnifyComparisonPair(leftRow.Args[i], rightRow.Args[i], $"row comparison '{sqlOp}'", isOrdering, context);
-        return SqliteGuardedComparison.TryCompareRows(sqlOp, isOrdering, leftSqls, rightSqls, context)
-            ?? new TranslatedExpr($"(({string.Join(", ", leftSqls)}) {sqlOp} ({string.Join(", ", rightSqls)}))", SqlValueType.Boolean);
+        return SqliteGuardedComparison.TryCompareRows(sqlOp, isOrdering, leftSqls, rightSqls)
+            ?? new TranslatedExpr($"(({SqlFragment.Join(", ", leftSqls)}) {sqlOp} ({SqlFragment.Join(", ", rightSqls)}))", SqlValueType.Boolean);
     }
 
-    private static (string LeftSql, string RightSql) UnifyComparisonPair(
+    private static (SqlFragment LeftSql, SqlFragment RightSql) UnifyComparisonPair(
         Node lexpr,
         Node rexpr,
         string construct,
@@ -196,15 +196,15 @@ internal static class SqliteOperatorTranslator
         if (commonType != SqlValueType.Unknown)
             SqliteTypeRules.EnsureEqualityAllowed(commonType, context);
 
-        var sql = infixOperator is null ? $"NULLIF({unified[0].Sql}, {unified[1].Sql})" : $"({unified[0].Sql} {infixOperator} {unified[1].Sql})";
+        var sql = infixOperator is null ? SqlFragment.Of($"NULLIF({unified[0].Sql}, {unified[1].Sql})") : $"({unified[0].Sql} {infixOperator} {unified[1].Sql})";
         return new TranslatedExpr(sql, fixedReturnType ?? commonType);
     }
 
     /// <summary>SQLite reads a list with one item as a comparison, so it gets the same form.</summary>
-    private static string FormatList(string value, bool isNot, string[] items) =>
+    private static SqlFragment FormatList(SqlFragment value, bool isNot, SqlFragment[] items) =>
         items.Length == 1
-            ? $"({value} {(isNot ? "<>" : "=")} {items[0]})"
-            : $"({value} {(isNot ? "NOT IN" : "IN")} ({string.Join(", ", items)}))";
+            ? SqlFragment.Compare(value, isNot ? "<>" : "=", items[0])
+            : $"({value} {(isNot ? "NOT IN" : "IN")} ({SqlFragment.Join(", ", items)}))";
 
     private static TranslatedExpr TranslateIn(A_Expr expr, SqliteTranslationContext context)
     {
@@ -213,7 +213,7 @@ internal static class SqliteOperatorTranslator
         if (expr.Lexpr.RowExpr is { } row && rawItems.All(static i => i.RowExpr is not null))
         {
             var comparisons = rawItems.Select(i => TranslateRowComparison("=", isOrdering: false, row, i.RowExpr, context).Sql).ToArray();
-            return new TranslatedExpr($"({(isNot ? "NOT " : string.Empty)}{SqliteConditionTranslator.Combine(comparisons, isAnd: false, context)})", SqlValueType.Boolean);
+            return new TranslatedExpr($"({(isNot ? "NOT " : string.Empty)}{SqliteConditionTranslator.Combine(comparisons, isAnd: false)})", SqlValueType.Boolean);
         }
         var all = new TranslatedExpr[rawItems.Count + 1];
         all[0] = SqliteExpressionTranslator.Translate(expr.Lexpr, context);
@@ -227,7 +227,7 @@ internal static class SqliteOperatorTranslator
         var hasDecimalList = rawItems.Count > 1 && (SqliteScaledNumeric.IsScaled(commonType) || commonType == SqlValueType.Numeric);
         var items = unified.Skip(1).Select((u, i) =>
             hasDecimalList && all[i + 1].IsParameter ? SqliteRuntimeGuard.DecimalListParameter(all[i + 1].Sql, u.Sql) : u.Sql).ToArray();
-        return SqliteGuardedComparison.TryFindInList(unified[0].Sql, isNot, rawItems, items, context)
+        return SqliteGuardedComparison.TryFindInList(unified[0].Sql, isNot, rawItems, items)
             ?? new TranslatedExpr(FormatList(unified[0].Sql, isNot, items), SqlValueType.Boolean);
     }
 
@@ -246,7 +246,7 @@ internal static class SqliteOperatorTranslator
             SqliteTypeRules.EnsureEqualityAllowed(commonType, context);
             SqliteTypeRules.EnsureOrderable(commonType, "BETWEEN", context);
         }
-        return SqliteGuardedComparison.TryCompareRange(unified[0].Sql, negated, unified[1].Sql, unified[2].Sql, context)
+        return SqliteGuardedComparison.TryCompareRange(unified[0].Sql, negated, unified[1].Sql, unified[2].Sql)
             ?? new TranslatedExpr($"({unified[0].Sql} {(negated ? "NOT BETWEEN" : "BETWEEN")} {unified[1].Sql} AND {unified[2].Sql})", SqlValueType.Boolean);
     }
 

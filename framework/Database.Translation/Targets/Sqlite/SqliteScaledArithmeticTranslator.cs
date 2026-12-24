@@ -20,7 +20,7 @@ internal static class SqliteScaledArithmeticTranslator
         if (lhs.Type == SqlValueType.Null || rhs.Type == SqlValueType.Null)
             return new TranslatedExpr("NULL", lhs.Type == SqlValueType.Null ? rhs.Type : lhs.Type);
         if (op != "%" && (lhs.Type == SqlValueType.Double || rhs.Type == SqlValueType.Double))
-            return new TranslatedExpr($"(CAST({lhs.Sql} AS REAL) {op} CAST({(op == "/" ? SqliteDivisor.Check(lhs, divisor, rhs) : rhs.Sql)} AS REAL))", SqlValueType.Double, NotNullSql: SqliteRuntimeGuard.BothNotNull(lhs, rhs));
+            return new TranslatedExpr($"(CAST({lhs.Sql} AS REAL) {op} CAST({(op == "/" ? SqliteDivisor.Check(lhs, divisor, rhs, context) : rhs.Sql)} AS REAL))", SqlValueType.Double, NotNullSql: SqliteRuntimeGuard.BothNotNull(lhs, rhs));
 
         var construct = $"arithmetic '{op}' on numeric(p, s)";
         return op is "/" or "%"
@@ -57,7 +57,7 @@ internal static class SqliteScaledArithmeticTranslator
                 "Round the operands first, for example round(a * b, 4) * c.");
     }
 
-    private static TranslatedExpr Combine(string units, int scale, SqliteScaledOperand left, SqliteScaledOperand right) =>
+    private static TranslatedExpr Combine(SqlFragment units, int scale, SqliteScaledOperand left, SqliteScaledOperand right) =>
         new SqliteScaledOperand(units, scale, SqliteScaledOperand.Join(left.RangeCheck, right.RangeCheck))
             .LimitDigits(SqliteScaledNumeric.MaxDigits)
             .ToExpr();

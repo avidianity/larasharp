@@ -147,7 +147,7 @@ internal static class SqliteAlterRebuildPlanner
         SqliteTableModel? model,
         SqliteSchemaCatalog catalog)
     {
-        if (catalog.IsColumnIndexed(tableName, columnName)
+        if (catalog.Indexes.IsColumnIndexed(tableName, columnName)
             || catalog.IsColumnReferencedByForeignKey(tableName, columnName, out _))
         {
             return true;

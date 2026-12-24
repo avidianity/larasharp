@@ -16,13 +16,19 @@ internal sealed class SqliteQueryScope(SqliteQueryScope? parent = null)
     internal bool HasMergedColumns => mergedNames.Count > 0;
 
     /// <summary>Gets the conditions of inner joins, which hold for every row that reaches <c>WHERE</c>.</summary>
-    internal List<string> JoinConditions { get; } = [];
+    internal List<SqlFragment> JoinConditions { get; } = [];
 
     /// <summary>Gets the conditions of <c>WHERE</c> and of the inner joins that raise no error.</summary>
-    internal List<string> PlainConditions { get; } = [];
+    internal List<SqlFragment> PlainConditions { get; } = [];
 
     /// <summary>Gets the join conditions with a runtime check, which move to <c>WHERE</c>.</summary>
-    internal List<string> GuardedJoinConditions { get; } = [];
+    internal List<SqlFragment> GuardedJoinConditions { get; } = [];
+
+    /// <summary>Gets all conditions of <c>WHERE</c> and of the inner joins with a runtime check, in the order in which they run.</summary>
+    internal List<SqlFragment> GuardedConditions { get; } = [];
+
+    /// <summary>Gets the columns that cannot be zero where the current expression runs.</summary>
+    internal SqliteNonzeroColumns NonzeroColumns { get; } = new();
 
     /// <summary>Gets the filters inside the subqueries of this level that still need the conditions of this level.</summary>
     internal List<SqliteFilterSource> FilterSources { get; } = [];
@@ -117,7 +123,7 @@ internal sealed class SqliteQueryScope(SqliteQueryScope? parent = null)
         parent?.ResolveColumn(qualifier, name) ?? SqliteColumnResolution.Unresolved;
 
     private SqliteColumnResolution? FindUnqualified(string name) =>
-        FindColumn(name, VisibleColumns.Select(static c => new SqliteColumnInfo(c.Name, c.Type)));
+        FindColumn(name, VisibleColumns.Select(static c => new SqliteColumnInfo(c.Name, c.Type, c.Sql.Facts)));
 
     private SqliteColumnResolution? FindQualified(string qualifier, string name)
     {
@@ -131,7 +137,7 @@ internal sealed class SqliteQueryScope(SqliteQueryScope? parent = null)
 
     private static SqliteColumnResolution? FindColumn(string name, IEnumerable<SqliteColumnInfo> columns)
     {
-        var exact = new List<SqlValueType>();
+        var exact = new List<SqliteColumnInfo>();
         string? caseVariant = null;
         var hasOpaque = false;
         foreach (var column in columns)
@@ -139,7 +145,7 @@ internal sealed class SqliteQueryScope(SqliteQueryScope? parent = null)
             if (column.Name is not { } candidate)
                 hasOpaque = true;
             else if (string.Equals(candidate, name, StringComparison.Ordinal))
-                exact.Add(column.Type);
+                exact.Add(column);
             else if (string.Equals(candidate, name, StringComparison.OrdinalIgnoreCase))
                 caseVariant = candidate;
         }
@@ -147,7 +153,8 @@ internal sealed class SqliteQueryScope(SqliteQueryScope? parent = null)
             return SqliteColumnResolution.Conflict(caseVariant);
         if (exact.Count == 0 && !hasOpaque)
             return null;
-        return new SqliteColumnResolution(exact.Count == 1 ? exact[0] : SqlValueType.Unknown, IsFound: true, IsAssumed: exact.Count == 0);
+        var type = exact.Count == 1 ? exact[0].Type : SqlValueType.Unknown;
+        return new SqliteColumnResolution(type, IsFound: true, IsAssumed: exact.Count == 0, Facts: exact.Aggregate(SqlFacts.None, static (all, c) => all | c.Facts));
     }
 
     /// <summary>Finds a name of this level that SQLite prefers over an outer column: a select alias or an implicit row identifier.</summary>
@@ -159,5 +166,5 @@ internal sealed class SqliteQueryScope(SqliteQueryScope? parent = null)
         columns.Select(c => new SqliteVisibleColumn(
             c.Name,
             c.Type,
-            c.Name is null ? string.Empty : $"{SqliteIdentifierHelper.QuoteIdentifier(alias)}.{SqliteIdentifierHelper.QuoteIdentifier(c.Name)}"));
+            c.Name is null ? SqlFragment.Empty : SqlFragment.ReadColumn(alias, c.Name, c.Facts)));
 }

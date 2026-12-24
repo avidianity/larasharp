@@ -5,17 +5,17 @@ namespace Larasharp.Framework.Database.Targets.Sqlite;
 /// <summary>Translates PostgreSQL <c>FROM</c> items, joins, subqueries, and CTE clauses into SQLite SQL.</summary>
 internal static class SqliteFromTranslator
 {
-    internal static string TranslateWithClause(WithClause with, SqliteTranslationContext context)
+    internal static SqlFragment TranslateWithClause(WithClause with, SqliteTranslationContext context)
     {
         SqliteFieldGuard.Verify(with, context);
         var keyword = with.Recursive ? "WITH RECURSIVE " : "WITH ";
         for (var i = 0; i < with.Ctes.Count; i++)
             RejectForwardReferences(with, i, context);
         var ctes = with.Ctes.Select(n => TranslateCte(n.CommonTableExpr, with.Recursive, context)).ToArray();
-        return keyword + string.Join(", ", ctes);
+        return keyword + SqlFragment.Join(", ", ctes);
     }
 
-    internal static string? TranslateFromClause(SelectStmt select, SqliteTranslationContext context)
+    internal static SqlFragment? TranslateFromClause(SelectStmt select, SqliteTranslationContext context)
     {
         if (select.FromClause.Count == 0)
             return null;
@@ -25,10 +25,10 @@ internal static class SqliteFromTranslator
                 "SQLite does not support mixing comma-separated FROM items with RIGHT or FULL OUTER JOIN.",
                 "Use explicit CROSS JOIN instead of a comma.");
         }
-        return string.Join(", ", select.FromClause.Select(f => TranslateFromItem(f, context)));
+        return SqlFragment.Join(", ", select.FromClause.Select(f => TranslateFromItem(f, context)));
     }
 
-    internal static string TranslateFromItem(Node node, SqliteTranslationContext context) =>
+    internal static SqlFragment TranslateFromItem(Node node, SqliteTranslationContext context) =>
         node.Unwrap() switch
         {
             RangeVar range => TranslateFromRangeVar(range, context),
@@ -37,9 +37,9 @@ internal static class SqliteFromTranslator
             var other => RejectFrom(context, other?.GetType().Name ?? "unknown FROM item"),
         };
 
-    private static string TranslateFromRangeVar(RangeVar range, SqliteTranslationContext context)
+    private static SqlFragment TranslateFromRangeVar(RangeVar range, SqliteTranslationContext context)
     {
-        var sql = SqliteIdentifierHelper.TranslateRangeVar(range, context);
+        SqlFragment sql = SqliteIdentifierHelper.TranslateRangeVar(range, context);
         var alias = range.Alias?.Aliasname ?? range.Relname;
         if (context.Scope.FindCte(range.Relname) is { } cte)
         {
@@ -55,9 +55,9 @@ internal static class SqliteFromTranslator
         return sql;
     }
 
-    private static string FenceView(
+    private static SqlFragment FenceView(
         RangeVar range,
-        string sql,
+        SqlFragment sql,
         IReadOnlyList<SqliteColumnInfo> columns,
         ref IReadOnlyList<SqliteFilterSource> sources,
         SqliteTranslationContext context)
@@ -65,7 +65,7 @@ internal static class SqliteFromTranslator
         var name = SqliteIdentifierHelper.QuoteIdentifier(range.Relname);
         var fenced = context.OuterConditions.AddFence(
             name, columns.Select(static c => c.Name), ref sources, isRelation: true, alias: range.Alias is null ? range.Relname : null);
-        return fenced + sql[name.Length..];
+        return fenced + SqlFragment.Of(sql.Text[name.Length..]);
     }
 
     private static IReadOnlyList<SqliteColumnInfo> DescribeCte(RangeVar range, SqliteCte cte, SqliteTranslationContext context)
@@ -87,16 +87,11 @@ internal static class SqliteFromTranslator
         SqliteNameComparison.RejectCaseVariant("table alias", alias, context.Scope.FindSourceDifferingOnlyByCase(alias), context);
         context.Scope.AddSource(alias, columns);
         context.Scope.FilterSources.AddRange(sources.Select(s => s.NameAs(alias, columns)));
-        if (!columns.Any(static c => c.IsGuarded))
+        if (!columns.Any(static c => (c.Facts & SqlFacts.RowCheck) != 0))
             context.Scope.Fences.AddRange(sources.Where(static s => s.IsFence).Select(static s => s.Slot));
-        foreach (var column in columns)
-        {
-            if (column is { IsGuarded: true, Name: { } name })
-                context.AddGuardedColumn(alias, name);
-        }
     }
 
-    private static string TranslateSubselect(RangeSubselect sub, SqliteTranslationContext context)
+    private static SqlFragment TranslateSubselect(RangeSubselect sub, SqliteTranslationContext context)
     {
         SqliteFieldGuard.Verify(sub, context);
         context.RejectIf(sub.Lateral, "LATERAL subquery",
@@ -144,12 +139,12 @@ internal static class SqliteFromTranslator
                     $"More than one column has the name '{name}'; SQLite ignores case and renames the second one.",
                     "Give each column of the subquery its own name with AS.");
             }
-            columns.Add(new SqliteColumnInfo(name, outputCols[i].Type, SqliteSelectValuesHelper.IsGuarded(outputCols[i], context)));
+            columns.Add(new SqliteColumnInfo(name, outputCols[i].ReadType, outputCols[i].Checks));
         }
         return columns;
     }
 
-    private static string TranslateCte(CommonTableExpr cte, bool isRecursive, SqliteTranslationContext context)
+    private static SqlFragment TranslateCte(CommonTableExpr cte, bool isRecursive, SqliteTranslationContext context)
     {
         SqliteFieldGuard.Verify(cte, context);
         context.RejectIf(cte.SearchClause is not null || cte.CycleClause is not null, "CTE SEARCH/CYCLE",
@@ -174,14 +169,14 @@ internal static class SqliteFromTranslator
         context.Scope.AddCte(described);
 
         var cols = cte.Aliascolnames.Count > 0
-            ? $" ({string.Join(", ", cte.Aliascolnames.Select(static c => SqliteIdentifierHelper.QuoteIdentifier(c.String.Sval)))})"
-            : string.Empty;
+            ? $" ({SqlFragment.Join(", ", cte.Aliascolnames.Select(static c => SqliteIdentifierHelper.QuoteIdentifier(c.String.Sval)))})"
+            : SqlFragment.Empty;
         var mat = FormatMaterializeHint(cte.Ctematerialized);
         return $"{SqliteIdentifierHelper.QuoteIdentifier(cte.Ctename)}{cols} AS{mat} ({innerSql})";
     }
 
     /// <summary>Translates a CTE that PostgreSQL always computes as a whole.</summary>
-    private static (string Sql, List<SqliteOutputColumn> OutputColumns) TranslateSeparateCte(
+    private static (SqlFragment Sql, List<SqliteOutputColumn> OutputColumns) TranslateSeparateCte(
         CommonTableExpr cte,
         SelectStmt select,
         bool isSelfReading,
@@ -190,7 +185,7 @@ internal static class SqliteFromTranslator
             ? SqliteRecursiveCteTranslator.Translate(cte, select, context)
             : SqliteSelectTranslator.TranslateWithOutputTypes(select, context);
 
-    private static string FormatMaterializeHint(CTEMaterialize materialize) =>
+    private static SqlFragment FormatMaterializeHint(CTEMaterialize materialize) =>
         materialize switch
         {
             CTEMaterialize.Always => " MATERIALIZED",

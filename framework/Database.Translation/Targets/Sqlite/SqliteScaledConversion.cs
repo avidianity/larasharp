@@ -67,12 +67,18 @@ internal static class SqliteScaledConversion
                 : "Cast to numeric(p, s), an integer type or double precision, or write a handwritten SQLite query.");
     }
 
+    /// <summary>Gives a decimal constant the type <c>numeric(p, s)</c> with the scale that it is written with, so that sums and products of it stay exact.</summary>
+    internal static TranslatedExpr KeepWrittenScale(TranslatedExpr expr) =>
+        expr.Type == SqlValueType.DecimalLiteral && SqliteScaledOperand.TryCreate(expr, out var operand)
+            ? expr with { Type = SqliteScaledNumeric.OfScale(operand.Scale), UnitsSql = operand.Units }
+            : expr;
+
     /// <summary>The declared type of a constant, so that it takes part in finding a common scale.</summary>
     internal static SqlValueType TypeOfConstant(TranslatedExpr expr, string construct, SqliteTranslationContext context)
     {
         if (SqliteScaledOperand.TryReadConstant(expr, out var value))
             return SqliteScaledNumeric.OfScale(value.Scale);
-        context.Fail(construct, $"The constant {expr.Sql} has more than 15 digits or an exponent, and a double cannot hold it exactly.", "Write the constant with at most 15 digits.");
+        context.Fail(construct, $"The constant {expr.Sql.Text} has more than 15 digits or an exponent, and a double cannot hold it exactly.", "Write the constant with at most 15 digits.");
         return SqlValueType.Unknown;
     }
 
@@ -136,17 +142,17 @@ internal static class SqliteScaledConversion
         var rounded = operand.RoundTo(0);
         var range = targetType switch
         {
-            SqlValueType.SmallInt => $"{rounded.Units} NOT BETWEEN -32768 AND 32767",
+            SqlValueType.SmallInt => SqlFragment.Of($"{rounded.Units} NOT BETWEEN -32768 AND 32767"),
             SqlValueType.Integer => $"{rounded.Units} NOT BETWEEN -2147483648 AND 2147483647",
             _ => null,
         };
         var check = SqliteScaledOperand.Join(rounded.RangeCheck, range);
-        var value = $"CAST({rounded.Units} AS INTEGER)";
+        SqlFragment value = $"CAST({rounded.Units} AS INTEGER)";
         return new TranslatedExpr(check is null ? value : SqliteRuntimeGuard.NumericInRange(check, value, rounded.Units), targetType);
     }
 
     /// <summary>The CHECK of the column refuses an assigned value that does not fit, so the assignment needs no second check.</summary>
-    private static string RenderParameter(string parameter, int precision, int scale, ConversionContext conversionContext) =>
+    private static SqlFragment RenderParameter(SqlFragment parameter, int precision, int scale, ConversionContext conversionContext) =>
         conversionContext switch
         {
             ConversionContext.Assignment => SqliteRuntimeGuard.NumericParameter(parameter),

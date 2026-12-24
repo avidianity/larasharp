@@ -6,8 +6,8 @@ namespace Larasharp.Framework.Database.Targets.Sqlite;
 /// <summary>Translates PostgreSQL <c>date_trunc</c>, <c>extract</c>, <c>to_char</c>, and <c>AT TIME ZONE 'UTC'</c> into exact SQLite SQL.</summary>
 internal static class SqliteTemporalFunctionHelper
 {
-    private static readonly FrozenDictionary<string, Func<string, string>> DateTruncRenderers =
-        new Dictionary<string, Func<string, string>>(StringComparer.OrdinalIgnoreCase)
+    private static readonly FrozenDictionary<string, Func<SqlFragment, SqlFragment>> DateTruncRenderers =
+        new Dictionary<string, Func<SqlFragment, SqlFragment>>(StringComparer.OrdinalIgnoreCase)
         {
             ["year"] = static x => $"(substr({x}, 1, 4) || '-01-01T00:00:00.0000000')",
             ["quarter"] = static x => $"(substr({x}, 1, 4) || '-' || printf('%02d', ((CAST(substr({x}, 6, 2) AS INTEGER) - 1) / 3) * 3 + 1) || '-01T00:00:00.0000000')",
@@ -18,8 +18,8 @@ internal static class SqliteTemporalFunctionHelper
             ["minute"] = static x => $"(substr({x}, 1, 16) || ':00.0000000')",
         }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
 
-    private static readonly FrozenDictionary<string, Func<string, string>> ExtractDateRenderers =
-        new Dictionary<string, Func<string, string>>(StringComparer.OrdinalIgnoreCase)
+    private static readonly FrozenDictionary<string, Func<SqlFragment, SqlFragment>> ExtractDateRenderers =
+        new Dictionary<string, Func<SqlFragment, SqlFragment>>(StringComparer.OrdinalIgnoreCase)
         {
             ["year"] = static x => $"CAST(substr({x}, 1, 4) AS INTEGER)",
             ["quarter"] = static x => $"((CAST(substr({x}, 6, 2) AS INTEGER) + 2) / 3)",
@@ -30,8 +30,8 @@ internal static class SqliteTemporalFunctionHelper
             ["doy"] = static x => $"CAST(strftime('%j', substr({x}, 1, 10)) AS INTEGER)",
         }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
 
-    private static readonly FrozenDictionary<string, Func<string, string>> ToCharRenderers =
-        new Dictionary<string, Func<string, string>>(StringComparer.Ordinal)
+    private static readonly FrozenDictionary<string, Func<SqlFragment, SqlFragment>> ToCharRenderers =
+        new Dictionary<string, Func<SqlFragment, SqlFragment>>(StringComparer.Ordinal)
         {
             ["YYYY"] = static x => $"substr({x}, 1, 4)",
             ["YYYY-MM"] = static x => $"substr({x}, 1, 7)",
@@ -48,7 +48,7 @@ internal static class SqliteTemporalFunctionHelper
         if (!string.Equals(tz.StringLiteral, "UTC", StringComparison.OrdinalIgnoreCase))
         {
             return context.FailExpr("AT TIME ZONE",
-                $"Only AT TIME ZONE 'UTC' is supported in SQLite (got '{tz.StringLiteral ?? tz.Sql}').",
+                $"Only AT TIME ZONE 'UTC' is supported in SQLite (got '{tz.StringLiteral ?? tz.Sql.Text}').",
                 "Use AT TIME ZONE 'UTC' or convert time zones in application code.");
         }
         if (src.Type != SqlValueType.Timestamptz)
@@ -132,7 +132,7 @@ internal static class SqliteTemporalFunctionHelper
         if (src.Type is not (SqlValueType.Date or SqlValueType.Timestamp))
             return context.FailExpr("to_char()", $"to_char() is only supported on date and timestamp in SQLite (got '{src.Type}').", "Format other types in application code.");
         if (fmt.StringLiteral is null || !ToCharRenderers.TryGetValue(fmt.StringLiteral, out var render))
-            return context.FailExpr($"to_char(..., '{fmt.StringLiteral ?? fmt.Sql}')", "Only 'YYYY', 'YYYY-MM', and 'YYYY-MM-DD' format patterns are supported for to_char() in SQLite.", "Use one of those formats or format dates in application code.");
+            return context.FailExpr($"to_char(..., '{fmt.StringLiteral ?? fmt.Sql.Text}')", "Only 'YYYY', 'YYYY-MM', and 'YYYY-MM-DD' format patterns are supported for to_char() in SQLite.", "Use one of those formats or format dates in application code.");
 
         return new TranslatedExpr(render(src.Sql), SqlValueType.Text);
     }

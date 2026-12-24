@@ -53,15 +53,15 @@ internal static class SqliteStatementTranslator
                 "Use CREATE TABLE followed by INSERT INTO ... SELECT, or write a handwritten SQLite migration."),
         }.ToFrozenDictionary();
 
-    internal static string Translate(RawStmt rawStmt, SqliteTranslationContext context)
+    internal static SqlFragment Translate(RawStmt rawStmt, SqliteTranslationContext context)
     {
         var unwrapped = rawStmt.Stmt?.Unwrap();
         if (TryTranslateDdl(unwrapped, context, out var sql) || TryTranslateDml(unwrapped, context, out sql))
-            return context.OuterConditions.Resolve(sql, context.IsRowGuarded);
+            return context.OuterConditions.Resolve(sql);
         return RejectUnsupported(unwrapped, context);
     }
 
-    private static bool TryTranslateDdl(object? stmt, SqliteTranslationContext context, out string sql)
+    private static bool TryTranslateDdl(object? stmt, SqliteTranslationContext context, out SqlFragment sql)
     {
         sql = stmt switch
         {
@@ -78,12 +78,12 @@ internal static class SqliteStatementTranslator
         return sql is not null;
     }
 
-    private static bool TryTranslateDml(object? stmt, SqliteTranslationContext context, out string sql)
+    private static bool TryTranslateDml(object? stmt, SqliteTranslationContext context, out SqlFragment sql)
     {
         sql = stmt switch
         {
             SelectStmt select => SqliteSelectTranslator.TranslateWithOutputTypes(select, context).Sql + ";",
-            InsertStmt insert => SqliteDmlTranslator.TranslateInsert(insert, context),
+            InsertStmt insert => SqliteInsertTranslator.TranslateInsert(insert, context),
             UpdateStmt update => SqliteDmlTranslator.TranslateUpdate(update, context),
             DeleteStmt delete => SqliteDmlTranslator.TranslateDelete(delete, context),
             _ => null!,

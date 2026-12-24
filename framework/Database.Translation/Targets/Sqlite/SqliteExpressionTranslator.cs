@@ -59,7 +59,7 @@ internal static class SqliteExpressionTranslator
     private static TranslatedExpr TranslateRowExpr(RowExpr row, SqliteTranslationContext context)
     {
         SqliteFieldGuard.Verify(row, context);
-        return new TranslatedExpr($"({string.Join(", ", row.Args.Select(a => Translate(a, context).Sql))})", SqlValueType.Unknown);
+        return new TranslatedExpr($"({SqlFragment.Join(", ", row.Args.Select(a => Translate(a, context).Sql))})", SqlValueType.Unknown);
     }
 
     private static TranslatedExpr TranslateConst(A_Const constant, SqliteTranslationContext context)
@@ -128,7 +128,8 @@ internal static class SqliteExpressionTranslator
                 $"No known column has the name '{name}', so PostgreSQL reads the whole row of '{name}', and SQLite has no such value.",
                 "Name one column, use count(*) to count rows, or write the column with its table alias.");
         }
-        return new TranslatedExpr(string.Join('.', parts), resolved.Type, IsSimpleRepeatable: true);
+        return new TranslatedExpr(
+            SqlFragment.ReadColumn(parts.Length == 2 ? rawNames[0] : null, name, resolved.Facts), resolved.Type, IsSimpleRepeatable: true);
     }
 
     private static string[] FormatColumnParts(ColumnRef columnRef, SqliteTranslationContext context)
@@ -140,7 +141,7 @@ internal static class SqliteExpressionTranslator
             {
                 PgSqlParser.String str => SqliteIdentifierHelper.QuoteIdentifier(str.Sval),
                 A_Star => "*",
-                _ => context.FailExpr("column reference", "Unsupported column reference segment.", "Use plain column identifiers.").Sql,
+                _ => context.FailExpr("column reference", "Unsupported column reference segment.", "Use plain column identifiers.").Sql.Text,
             };
         }
         return parts;
@@ -162,7 +163,7 @@ internal static class SqliteExpressionTranslator
         var args = boolExpr.Args.Select(a => TranslateBooleanOperand(a, context).Sql).ToArray();
         var sql = boolExpr.Boolop == BoolExprType.NotExpr
             ? $"(NOT {args[0]})"
-            : SqliteConditionTranslator.Combine(args, isAnd: boolExpr.Boolop == BoolExprType.AndExpr, context);
+            : SqliteConditionTranslator.Combine(args, isAnd: boolExpr.Boolop == BoolExprType.AndExpr);
         return new TranslatedExpr(sql, SqlValueType.Boolean);
     }
 
@@ -179,7 +180,7 @@ internal static class SqliteExpressionTranslator
         context.RejectIf(nullTest.Argisrow || nullTest.Arg.RowExpr is not null,
             "row IS NULL", "Row-value NULL tests are not supported in SQLite.", "Test individual columns for NULL.");
         var arg = Translate(nullTest.Arg, context).Sql;
-        var sql = nullTest.Nulltesttype == NullTestType.IsNull ? $"({arg} IS NULL)" : $"({arg} IS NOT NULL)";
+        var sql = nullTest.Nulltesttype == NullTestType.IsNull ? SqlFragment.Of($"({arg} IS NULL)") : $"({arg} IS NOT NULL)";
         return new TranslatedExpr(sql, SqlValueType.Boolean);
     }
 
@@ -190,7 +191,7 @@ internal static class SqliteExpressionTranslator
             Translate(boolTest.Arg, context), SqlValueType.Boolean, ConversionContext.Implicit, "boolean test", context).Sql;
         var sql = boolTest.Booltesttype switch
         {
-            BoolTestType.IsTrue => $"({arg} IS 1)",
+            BoolTestType.IsTrue => SqlFragment.Of($"({arg} IS 1)"),
             BoolTestType.IsNotTrue => $"({arg} IS NOT 1)",
             BoolTestType.IsFalse => $"({arg} IS 0)",
             BoolTestType.IsNotFalse => $"({arg} IS NOT 0)",
@@ -205,7 +206,7 @@ internal static class SqliteExpressionTranslator
         SqliteFieldGuard.Verify(coalesce, context);
         var raw = coalesce.Args.Select(a => Translate(a, context)).ToArray();
         var (commonType, unified) = SqliteTypeUnifier.Unify(raw, ConversionContext.Implicit, "COALESCE", context);
-        return new TranslatedExpr($"COALESCE({string.Join(", ", unified.Select(static a => a.Sql))})", commonType);
+        return new TranslatedExpr($"COALESCE({SqlFragment.Join(", ", unified.Select(static a => a.Sql))})", commonType);
     }
 
     private static TranslatedExpr TranslateMinMax(MinMaxExpr minMax, SqliteTranslationContext context)
@@ -222,15 +223,18 @@ internal static class SqliteExpressionTranslator
 
         // PostgreSQL ignores NULL arguments, and SQLite returns NULL for them, so each NULL takes the first value that is not NULL.
         // A subquery cannot hold the arguments, because a window function there sees only the rows of the subquery.
-        var all = string.Join(", ", unified.Select(static a => a.Sql));
-        var operands = unified.Select((a, i) => i == 0 ? $"coalesce({all})" : $"coalesce({a.Sql}, {all})");
-        return new TranslatedExpr($"{fn}({string.Join(", ", operands)})", commonType);
+        var all = SqlFragment.Join(", ", unified.Select(static a => a.Sql));
+        var operands = new List<SqlFragment> { $"coalesce({all})" };
+        foreach (var other in unified.Skip(1))
+            operands.Add($"coalesce({other.Sql}, {all})");
+        return new TranslatedExpr($"{fn}({SqlFragment.Join(", ", operands)})", commonType);
     }
 
     private static TranslatedExpr TranslateSubLink(SubLink subLink, SqliteTranslationContext context)
     {
         SqliteFieldGuard.Verify(subLink, context);
         var (inner, outputTypes) = SqliteSelectTranslator.TranslateWithOutputTypes(subLink.Subselect.SelectStmt, context);
+        inner = inner.WithoutFacts(SqlFacts.Aggregate | SqlFacts.Window).WithFacts(SqlFacts.Subquery);
         var subType = outputTypes.Count > 0 ? outputTypes[0].Type : SqlValueType.Unknown;
         return subLink.SubLinkType switch
         {
@@ -243,7 +247,7 @@ internal static class SqliteExpressionTranslator
         };
     }
 
-    private static TranslatedExpr TranslateSubLinkIn(Node testExpr, string innerSql, SqlValueType subType, SqliteTranslationContext context)
+    private static TranslatedExpr TranslateSubLinkIn(Node testExpr, SqlFragment innerSql, SqlValueType subType, SqliteTranslationContext context)
     {
         var lhs = Translate(testExpr, context);
         if (lhs.IsParameter && subType == SqlValueType.Date)
@@ -280,9 +284,9 @@ internal static class SqliteExpressionTranslator
         }
         return sqlVal.Op switch
         {
-            SQLValueFunctionOp.SvfopCurrentTimestamp => new TranslatedExpr(SqliteFunctionTranslator.SqliteNowExpression, SqlValueType.Timestamptz),
-            SQLValueFunctionOp.SvfopCurrentDate => new TranslatedExpr("date('now')", SqlValueType.Date),
-            SQLValueFunctionOp.SvfopCurrentTime => new TranslatedExpr("strftime('%H:%M:%f0000', 'now')", SqlValueType.Time),
+            SQLValueFunctionOp.SvfopCurrentTimestamp => new TranslatedExpr(SqliteFunctionTranslator.Now, SqlValueType.Timestamptz),
+            SQLValueFunctionOp.SvfopCurrentDate => new TranslatedExpr(SqlFragment.Of("date('now')").WithFacts(SqlFacts.Stable), SqlValueType.Date),
+            SQLValueFunctionOp.SvfopCurrentTime => new TranslatedExpr(SqlFragment.Of("strftime('%H:%M:%f0000', 'now')").WithFacts(SqlFacts.Stable), SqlValueType.Time),
             _ => context.FailExpr($"SQL value function ({sqlVal.Op})", $"PostgreSQL value function '{sqlVal.Op}' is not supported in SQLite.",
                 "Pass the value as a parameter or write a handwritten SQLite query."),
         };

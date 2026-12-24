@@ -117,7 +117,7 @@ internal static class SqliteTypeRules
     {
         if (expr.Type != SqlValueType.DecimalLiteral)
             return false;
-        var digits = expr.Sql.AsSpan().Trim("()-+ ");
+        var digits = expr.Sql.Text.AsSpan().Trim("()-+ ");
         var point = digits.IndexOf('.');
         return digits.Length <= 10
             && !digits.ContainsAnyExcept(DecimalDigits)

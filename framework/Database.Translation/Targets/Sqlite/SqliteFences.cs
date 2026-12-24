@@ -13,10 +13,10 @@ internal sealed partial class SqliteFences
     private readonly HashSet<int> active = [];
 
     /// <summary>Marks a query, or a view that needs the given alias once it becomes a subquery.</summary>
-    internal string Wrap(string sql, int slot, bool isRelation = false, string? alias = null)
+    internal SqlFragment Wrap(SqlFragment sql, int slot, bool isRelation = false, string? alias = null)
     {
         aliases[slot] = isRelation ? alias ?? string.Empty : null;
-        return string.Create(CultureInfo.InvariantCulture, $"\u0003{slot}\u0003{sql}\u0004{slot}\u0004");
+        return $"\u0003{slot}\u0003{sql}\u0004{slot}\u0004";
     }
 
     internal void Activate(IEnumerable<int> slots) => active.UnionWith(slots);

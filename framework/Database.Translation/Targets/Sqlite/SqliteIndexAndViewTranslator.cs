@@ -5,7 +5,7 @@ namespace Larasharp.Framework.Database.Targets.Sqlite;
 /// <summary>Translates PostgreSQL <c>CREATE INDEX</c> and <c>CREATE VIEW</c> statements into SQLite SQL.</summary>
 internal static class SqliteIndexAndViewTranslator
 {
-    internal static string TranslateCreateIndex(IndexStmt index, SqliteTranslationContext context)
+    internal static SqlFragment TranslateCreateIndex(IndexStmt index, SqliteTranslationContext context)
     {
         SqliteFieldGuard.Verify(index, context);
         ValidateIndexOptions(index, context);
@@ -24,11 +24,11 @@ internal static class SqliteIndexAndViewTranslator
 
         context.Catalog.TryGetTable(index.Relation.Relname, out var table);
         var sql = RenderIndexModel(model, table, context);
-        context.Catalog.RegisterIndex(model);
+        context.Catalog.Indexes.Register(model);
         return sql + ";";
     }
 
-    internal static string RenderIndexModel(
+    internal static SqlFragment RenderIndexModel(
         SqliteIndexModel model,
         SqliteTableModel? table,
         SqliteTranslationContext context)
@@ -42,7 +42,7 @@ internal static class SqliteIndexAndViewTranslator
                 scope.AddSource(model.TableName, SqliteColumnInfo.UnknownSchema);
 
             var elems = TranslateIndexElements(model.Ast, context);
-            var where = string.Empty;
+            var where = SqlFragment.Empty;
             if (model.Ast.WhereClause is not null)
             {
                 var whereExpr = SqliteExpressionTranslator.Translate(model.Ast.WhereClause, context);
@@ -51,7 +51,7 @@ internal static class SqliteIndexAndViewTranslator
             }
             var unique = model.IsUnique ? "UNIQUE " : string.Empty;
             var exists = model.IfNotExists ? "IF NOT EXISTS " : string.Empty;
-            return $"CREATE {unique}INDEX {exists}{SqliteIdentifierHelper.QuoteIdentifier(model.IndexName)} ON {SqliteIdentifierHelper.QuoteIdentifier(model.TableName)} ({string.Join(", ", elems)}){where}";
+            return $"CREATE {unique}INDEX {exists}{SqliteIdentifierHelper.QuoteIdentifier(model.IndexName)} ON {SqliteIdentifierHelper.QuoteIdentifier(model.TableName)} ({SqlFragment.Join(", ", elems)}){where}";
         }
         finally
         {
@@ -59,7 +59,7 @@ internal static class SqliteIndexAndViewTranslator
         }
     }
 
-    internal static string TranslateCreateView(ViewStmt view, SqliteTranslationContext context)
+    internal static SqlFragment TranslateCreateView(ViewStmt view, SqliteTranslationContext context)
     {
         SqliteFieldGuard.Verify(view, context);
         context.RejectIf(view.Options.Count > 0 || (view.WithCheckOption != ViewCheckOption.NoCheckOption && view.WithCheckOption != ViewCheckOption.Undefined),
@@ -80,8 +80,8 @@ internal static class SqliteIndexAndViewTranslator
         RejectDuplicateViewColumns(view.View.Relname, columns, context);
         context.Catalog.RegisterView(
             view.View.Relname, new RawStmt { Stmt = view.Query },
-            columns.Select(c => new SqliteColumnInfo(c.Name, c.Type, SqliteSelectValuesHelper.IsGuarded(c, context))).ToArray(),
-            hasGuardedFilter: sources.Any(s => query.Contains(SqliteOuterConditions.FormatPlaceholder(s.Slot), StringComparison.Ordinal)));
+            columns.Select(c => new SqliteColumnInfo(c.Name, c.ReadType, c.Checks)).ToArray(),
+            hasGuardedFilter: sources.Any(s => query.Text.Contains(SqliteOuterConditions.FormatPlaceholder(s.Slot).Text, StringComparison.Ordinal)));
         var prefix = view.Replace ? $"DROP VIEW IF EXISTS {name};\n" : string.Empty;
         return $"{prefix}CREATE VIEW {name} AS {query};";
     }
@@ -113,9 +113,9 @@ internal static class SqliteIndexAndViewTranslator
             "Remove PostgreSQL-specific index storage options.");
     }
 
-    private static List<string> TranslateIndexElements(IndexStmt index, SqliteTranslationContext context)
+    private static List<SqlFragment> TranslateIndexElements(IndexStmt index, SqliteTranslationContext context)
     {
-        var elems = new List<string>(index.IndexParams.Count);
+        var elems = new List<SqlFragment>(index.IndexParams.Count);
         foreach (var param in index.IndexParams)
         {
             var elem = param.IndexElem;
@@ -129,8 +129,8 @@ internal static class SqliteIndexAndViewTranslator
                 "Remove NULLS FIRST/LAST from the index or write a handwritten SQLite migration.");
 
             var part = !string.IsNullOrEmpty(elem.Name)
-                ? SqliteIdentifierHelper.QuoteIdentifier(elem.Name)
-                : $"({SqliteExpressionTranslator.Translate(elem.Expr, context).Sql})";
+                ? SqlFragment.ReadColumn(null, elem.Name)
+                : SqlFragment.Of($"({SqliteExpressionTranslator.Translate(elem.Expr, context).Sql})");
             if (elem.Ordering == SortByDir.SortbyDesc)
                 part += " DESC";
             elems.Add(part);

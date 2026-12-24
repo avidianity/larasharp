@@ -39,7 +39,7 @@ internal static class SqliteRoundTranslator
             return SqliteFunctionTranslator.FailUnsupportedFunction(name, context);
         var arg = SqliteExpressionTranslator.Translate(call.Args[0], context);
         SqliteFunctionValidator.EnsureNumericArg(name, arg, context);
-        var sql = $"{name}({arg.Sql})";
+        SqlFragment sql = $"{name}({arg.Sql})";
         if (SqliteScaledNumeric.IsScaled(arg.Type))
             return new TranslatedExpr(sql, SqlValueType.NumericScale0);
         return arg.Type switch

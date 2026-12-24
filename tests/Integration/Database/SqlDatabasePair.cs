@@ -44,6 +44,30 @@ internal sealed class SqlDatabasePair
             },
             TestContext.Current.CancellationToken);
 
+    /// <summary>Runs each statement on both databases and compares the outcome with the expected one.</summary>
+    internal static Task RunCasesAsync(string schema, IReadOnlyList<SqlResultCase> cases) =>
+        RunAsync(schema, async (databases, ct) =>
+        {
+            var failures = new List<string>();
+            foreach (var test in cases)
+            {
+                var (expected, actual) = await databases.RunAsync([test.Sql], test.Parameters, ct).ConfigureAwait(false);
+                var outcome = Classify(expected, actual);
+                if (outcome != test.Expected.ToString())
+                    failures.Add($"{outcome}, but expected {test.Expected}: {test.Sql}\n  PostgreSQL: {expected}\n  SQLite:     {actual}");
+            }
+            Assert.True(failures.Count == 0, $"{failures.Count} statements differ:\n{string.Join('\n', failures)}");
+        });
+
+    private static string Classify(SqlRunResult postgres, SqlRunResult sqlite) => (postgres.Error, sqlite.Error) switch
+    {
+        (_, { } error) when error.StartsWith("refused", StringComparison.Ordinal) => nameof(SqlResultOutcome.Refused),
+        (null, null) => FindDifference(postgres.Rows, sqlite.Rows) ?? nameof(SqlResultOutcome.Same),
+        (null, _) => nameof(SqlResultOutcome.SqliteRaises),
+        (_, null) => "only PostgreSQL fails",
+        _ => nameof(SqlResultOutcome.BothFail),
+    };
+
     /// <summary>Runs one statement on both databases and keeps its changes.</summary>
     internal async Task<(SqlRunResult Postgres, SqlRunResult Sqlite)> InsertAsync(string sql, (string Name, object? Value)[] row, CancellationToken ct)
     {

@@ -11,7 +11,7 @@ internal static class SqliteJoinTranslator
             || ContainsRightOrFullJoin(join.Larg)
             || ContainsRightOrFullJoin(join.Rarg));
 
-    internal static string Translate(JoinExpr join, SqliteTranslationContext context)
+    internal static SqlFragment Translate(JoinExpr join, SqliteTranslationContext context)
     {
         SqliteFieldGuard.Verify(join, context);
         context.RejectIf(join.Alias is not null, "JOIN alias", "Aliased JOIN expressions are not supported.", "Use a subquery with an alias.");
@@ -26,21 +26,21 @@ internal static class SqliteJoinTranslator
         var names = join.IsNatural
             ? FindNaturalColumns(scope, leftStart, rightStart, context)
             : join.UsingClause.Select(static c => c.String.Sval).ToArray();
-        var sql = $"{left} {MapJoinKind(join, context)} {right}";
+        SqlFragment sql = $"{left} {MapJoinKind(join, context)} {right}";
         if (names.Length > 0)
         {
             var equalities = MergeJoinColumns(names, join.Jointype, leftStart, rightStart, context);
             SqliteQueryFilters.PassToSubqueries(join.Jointype, equalities, leftSources, rightSources, context);
             if (join.Jointype == JoinType.JoinInner && !scope.IsOptionalSide)
                 scope.JoinConditions.AddRange(equalities);
-            return $"{sql} USING ({string.Join(", ", names.Select(SqliteIdentifierHelper.QuoteIdentifier))})";
+            return $"{sql} USING ({SqlFragment.Join(", ", names.Select(SqliteIdentifierHelper.QuoteIdentifier))})";
         }
         return join.Quals is not null
             ? $"{sql} ON {SqliteQueryFilters.RenderJoin(join, leftSources, rightSources, context)}"
             : sql;
     }
 
-    private static string TranslateSide(Node side, bool isOptional, SqliteTranslationContext context)
+    private static SqlFragment TranslateSide(Node side, bool isOptional, SqliteTranslationContext context)
     {
         var scope = context.Scope;
         var previous = scope.IsOptionalSide;
@@ -87,11 +87,11 @@ internal static class SqliteJoinTranslator
     }
 
     /// <summary>Merges the joined columns and returns the equalities that the join checks.</summary>
-    private static string[] MergeJoinColumns(string[] names, JoinType kind, int leftStart, int rightStart, SqliteTranslationContext context)
+    private static SqlFragment[] MergeJoinColumns(string[] names, JoinType kind, int leftStart, int rightStart, SqliteTranslationContext context)
     {
         var scope = context.Scope;
         var merged = new List<SqliteVisibleColumn>(names.Length);
-        var equalities = new List<string>(names.Length);
+        var equalities = new List<SqlFragment>(names.Length);
         foreach (var name in names)
         {
             var left = FindJoinColumn(scope, name, leftStart, rightStart, context);
@@ -102,7 +102,7 @@ internal static class SqliteJoinTranslator
                 JoinType.JoinFull => $"COALESCE({left.Sql}, {right.Sql})",
                 _ => left.Sql,
             };
-            equalities.Add($"({left.Sql} = {right.Sql})");
+            equalities.Add(SqlFragment.Equal(left.Sql, right.Sql));
             merged.Add(new SqliteVisibleColumn(name, UnifyJoinTypes(name, left.Type, right.Type, context), sql));
         }
         scope.MergeColumns(leftStart, merged);
@@ -116,7 +116,7 @@ internal static class SqliteJoinTranslator
         int end,
         SqliteTranslationContext context)
     {
-        var fallback = new SqliteVisibleColumn(name, SqlValueType.Unknown, SqliteIdentifierHelper.QuoteIdentifier(name));
+        var fallback = new SqliteVisibleColumn(name, SqlValueType.Unknown, SqlFragment.ReadColumn(null, name));
         for (var i = start; i < end; i++)
         {
             var column = scope.VisibleColumns[i];

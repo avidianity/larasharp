@@ -34,7 +34,7 @@ internal static class SqliteTableRebuildRenderer
         builder.Append(CultureInfo.InvariantCulture, $"DROP TABLE {quotedTable};\n");
         builder.Append(CultureInfo.InvariantCulture, $"ALTER TABLE {quotedTemp} RENAME TO {quotedTable};");
 
-        foreach (var index in context.Catalog.IndexesForTable(table.Name))
+        foreach (var index in context.Catalog.Indexes.ForTable(table.Name))
         {
             builder.Append('\n');
             builder.Append(SqliteIndexAndViewTranslator.RenderIndexModel(index, table, context));

@@ -24,7 +24,7 @@ internal sealed class SqliteColumnModel(string name, string typeName, SqlValueTy
     internal string? Collation { get; set; }
     internal Node? GeneratedExprAst { get; set; }
     internal string? GeneratedKind { get; set; }
-    internal string? TypeCheckSql { get; set; }
+    internal SqlFragment? TypeCheckSql { get; set; }
     internal List<SqliteConstraintModel> InlineConstraints { get; } = [];
 
     internal IEnumerable<(SqliteObjectName Name, SqliteObjectKind Kind)> EnumerateNames()
@@ -69,16 +69,16 @@ internal sealed class SqliteColumnModel(string name, string typeName, SqlValueTy
         var effectiveType = IsPrimaryKey && !IsAutoIncrement && string.Equals(TypeName, "INTEGER", StringComparison.Ordinal)
             ? "INT"
             : TypeName;
-        var parts = new List<string> { SqliteIdentifierHelper.QuoteIdentifier(Name), effectiveType };
+        var parts = new List<SqlFragment> { SqliteIdentifierHelper.QuoteIdentifier(Name), effectiveType };
         AppendKeyAndNullability(parts);
         AppendOptionalClauses(parts, context);
         foreach (var inline in InlineConstraints)
             parts.Add(SqliteConstraintTranslator.RenderInlineConstraint(inline, table, context));
-        return string.Join(' ', parts);
+        return SqlFragment.Join(" ", parts).Text;
     }
 
     /// <summary>PostgreSQL rounds the value of a generated column to the scale of the column.</summary>
-    private string TranslateGeneratedValue(Node expression, SqliteTranslationContext context)
+    private SqlFragment TranslateGeneratedValue(Node expression, SqliteTranslationContext context)
     {
         var value = SqliteExpressionTranslator.Translate(expression, context);
         return SqliteScaledNumeric.IsScaled(ValueType) || SqliteScaledNumeric.IsScaled(value.Type)
@@ -86,7 +86,7 @@ internal sealed class SqliteColumnModel(string name, string typeName, SqlValueTy
             : value.Sql;
     }
 
-    private void AppendKeyAndNullability(List<string> parts)
+    private void AppendKeyAndNullability(List<SqlFragment> parts)
     {
         if (IsPrimaryKey)
             parts.Add(IsAutoIncrement ? "PRIMARY KEY AUTOINCREMENT NOT NULL" : "PRIMARY KEY NOT NULL");
@@ -96,7 +96,7 @@ internal sealed class SqliteColumnModel(string name, string typeName, SqlValueTy
             parts.Add("UNIQUE");
     }
 
-    private void AppendOptionalClauses(List<string> parts, SqliteTranslationContext context)
+    private void AppendOptionalClauses(List<SqlFragment> parts, SqliteTranslationContext context)
     {
         if (DefaultExpression is not null)
             parts.Add($"DEFAULT {DefaultExpression}");
@@ -105,7 +105,7 @@ internal sealed class SqliteColumnModel(string name, string typeName, SqlValueTy
         if (GeneratedExprAst is not null && GeneratedKind is not null)
         {
             var value = TranslateGeneratedValue(GeneratedExprAst, context);
-            context.RejectIf(string.Equals(GeneratedKind, "VIRTUAL", StringComparison.Ordinal) && context.IsGuarded(value), $"virtual generated column '{Name}'",
+            context.RejectIf(string.Equals(GeneratedKind, "VIRTUAL", StringComparison.Ordinal) && value.IsGuarded, $"virtual generated column '{Name}'",
                 "The expression can raise an error, for example for a division by zero. PostgreSQL raises it when a query reads the column, and SQLite already when a row is written.",
                 "Use STORED, or prevent the error in the expression, for example with nullif(x, 0) for a divisor.");
             parts.Add($"GENERATED ALWAYS AS ({value}) {GeneratedKind}");

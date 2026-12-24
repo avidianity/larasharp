@@ -31,7 +31,7 @@ internal static class SqliteAggregateTranslator
         SqliteFunctionValidator.EnsureTextArg("string_agg", delimiter, context);
         var order = call.AggOrder.Count > 0
             ? $" ORDER BY {SqliteOrderByHelper.TranslateExpressionSort(call.AggOrder, context)}"
-            : string.Empty;
+            : SqlFragment.Empty;
         return new TranslatedExpr($"group_concat({value.Sql}, {delimiter.Sql}{order})", SqlValueType.Text);
     }
 }

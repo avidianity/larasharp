@@ -23,7 +23,7 @@ internal static class SqliteReferencedKeys
     }
 
     internal static bool RejectIndexDrop(string indexName, SqliteTranslationContext context) =>
-        context.Catalog.FindIndex(indexName) is { IsUnique: true } index
+        context.Catalog.Indexes.Find(indexName) is { IsUnique: true } index
         && Reject($"DROP INDEX '{indexName}'", index.TableName, [.. index.Ast.IndexParams.Select(static p => p.IndexElem.Name)], isPrimaryKey: false, context);
 
     internal static bool IsPrimaryKeyColumn(SqliteTableModel table, string columnName) =>

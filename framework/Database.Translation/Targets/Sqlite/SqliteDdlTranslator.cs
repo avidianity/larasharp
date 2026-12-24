@@ -165,7 +165,7 @@ internal static class SqliteDdlTranslator
         if (removeType == ObjectType.ObjectTable)
             catalog.DropTable(plainName);
         else if (removeType == ObjectType.ObjectIndex)
-            catalog.DropIndex(plainName);
+            catalog.Indexes.Drop(plainName);
         else if (removeType == ObjectType.ObjectView)
             catalog.DropView(plainName);
     }

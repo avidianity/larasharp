@@ -9,7 +9,7 @@ internal static class SqliteScaledAggregateTranslator
         call.Args.Count == 1 && call.Funcname.Count > 0 && string.Equals(call.Funcname[^1].String?.Sval, "avg", StringComparison.Ordinal);
 
     /// <summary>Translates <c>sum(x)</c> when <c>x</c> is an exact numeric. The suffix holds <c>FILTER</c> and <c>OVER</c>.</summary>
-    internal static TranslatedExpr Sum(FuncCall call, TranslatedExpr argument, string suffix)
+    internal static TranslatedExpr Sum(FuncCall call, TranslatedExpr argument, SqlFragment suffix)
     {
         SqliteScaledOperand.TryCreate(argument, out var operand);
         return new SqliteScaledOperand(RenderSum(call, operand, suffix), operand.Scale)
@@ -19,20 +19,25 @@ internal static class SqliteScaledAggregateTranslator
 
     internal static bool TryTranslateAverage(FuncCall call, int scale, SqliteTranslationContext context, out SqliteScaledOperand average)
     {
-        average = default;
+        var translated = context.Scope.NonzeroColumns.OutsideBranches(() => TranslateAverage(call, scale, context));
+        average = translated ?? default;
+        return translated is not null;
+    }
+
+    private static SqliteScaledOperand? TranslateAverage(FuncCall call, int scale, SqliteTranslationContext context)
+    {
         call = SqliteGuardedWindow.Prepare("avg", call, context);
         var argument = SqliteExpressionTranslator.Translate(call.Args[0], context);
         if (!SqliteScaledOperand.TryCreate(argument, out var operand))
-            return false;
+            return null;
         SqliteFunctionTranslator.VerifyCall(call, context);
-        var suffix = SqliteFunctionTranslator.TranslateAggregateSuffix(call, context);
+        var suffix = SqliteWindowTranslator.TranslateAggregateSuffix(call, context);
         var distinct = call.AggDistinct ? "DISTINCT " : string.Empty;
-        var count = $"COUNT({distinct}{argument.Sql}){suffix}";
-        average = SqliteScaledQuotientTranslator.Divide(
-            new SqliteScaledOperand(RenderSum(call, operand, suffix), operand.Scale), new SqliteScaledOperand($"nullif({count}, 0)", 0), scale);
-        return true;
+        var count = SqliteFunctionTranslator.DescribeAggregate($"COUNT({distinct}{argument.Sql}){suffix}", call);
+        return SqliteScaledQuotientTranslator.Divide(
+            new SqliteScaledOperand(RenderSum(call, operand, suffix), operand.Scale), new SqliteScaledOperand($"nullif({count}, 0)", 0), scale, canDivideByZero: false);
     }
 
-    private static string RenderSum(FuncCall call, SqliteScaledOperand operand, string suffix) =>
-        $"SUM({(call.AggDistinct ? "DISTINCT " : string.Empty)}CAST({operand.GuardedUnits} AS INTEGER)){suffix}";
+    private static SqlFragment RenderSum(FuncCall call, SqliteScaledOperand operand, SqlFragment suffix) =>
+        SqliteFunctionTranslator.DescribeAggregate($"SUM({(call.AggDistinct ? "DISTINCT " : string.Empty)}CAST({operand.GuardedUnits} AS INTEGER)){suffix}", call);
 }

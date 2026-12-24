@@ -6,13 +6,15 @@ namespace Larasharp.Framework.Database.Targets.Sqlite;
 internal sealed class SqliteSchemaCatalog
 {
     private readonly Dictionary<string, SqliteTableModel> tables = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, SqliteIndexModel> indexes = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, SqliteViewModel> views = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> unknownTables = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, SqliteTableModel> lastKnownTables = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> handwrittenObjects = new(StringComparer.OrdinalIgnoreCase);
 
     internal IEnumerable<SqliteTableModel> Tables => tables.Values;
+
+    /// <summary>Gets the separately created indexes.</summary>
+    internal SqliteIndexCatalog Indexes { get; init; } = new();
 
     /// <summary>Gets the PostgreSQL objects that the SQLite database lacks.</summary>
     internal SqliteOmittedObjects Omitted { get; init; } = new();
@@ -25,11 +27,9 @@ internal sealed class SqliteSchemaCatalog
 
     internal SqliteSchemaCatalog Clone()
     {
-        var copy = new SqliteSchemaCatalog { Omitted = Omitted.Clone() };
+        var copy = new SqliteSchemaCatalog { Indexes = Indexes.Clone(), Omitted = Omitted.Clone() };
         foreach (var (key, table) in tables)
             copy.tables[key] = table.Clone();
-        foreach (var (key, index) in indexes)
-            copy.indexes[key] = index.Clone();
         foreach (var (key, view) in views)
             copy.views[key] = view.Clone();
         copy.unknownTables.UnionWith(unknownTables);
@@ -47,7 +47,7 @@ internal sealed class SqliteSchemaCatalog
             return table.Name;
         if (views.TryGetValue(name, out var view))
             return view.Name;
-        if (indexes.TryGetValue(name, out var index))
+        if (Indexes.Find(name) is { } index)
             return index.IndexName;
         return unknownTables.TryGetValue(name, out var unknown) ? unknown : null;
     }
@@ -60,7 +60,7 @@ internal sealed class SqliteSchemaCatalog
         tables.Values.Where(t => !ReferenceEquals(t, except)).SelectMany(static t => t.EnumerateNames())
             .Concat(tables.Values.Select(static t => (SqliteObjectName.Certain(t.Name), SqliteObjectKind.Relation)))
             .Concat(views.Values.Select(static v => (SqliteObjectName.Certain(v.Name), SqliteObjectKind.Relation)))
-            .Concat(indexes.Values.Select(static i => (i.Name, SqliteObjectKind.Index)))
+            .Concat(Indexes.All.Select(static i => (i.Name, SqliteObjectKind.Index)))
             .Concat(Omitted.IndexNames.Select(static n => (n, SqliteObjectKind.Index)));
 
     internal bool HasReferencingTableOutside(string parentTable, IReadOnlySet<string> excludedTables, out string? childTable)
@@ -119,7 +119,7 @@ internal sealed class SqliteSchemaCatalog
     /// <summary>Marks a table as unknown, or the tables that an index or a view belongs to.</summary>
     internal void MarkRelationUnknown(string name)
     {
-        if (indexes.TryGetValue(name, out var index))
+        if (Indexes.Find(name) is { } index)
         {
             MarkTableUnknown(index.TableName);
             return;
@@ -144,9 +144,9 @@ internal sealed class SqliteSchemaCatalog
 
     internal bool IsKnownView(string name) => views.ContainsKey(name);
 
-    internal IReadOnlyList<string> KnownRelations => [.. tables.Keys, .. indexes.Keys, .. views.Keys];
+    internal IReadOnlyList<string> KnownRelations => [.. tables.Keys, .. Indexes.All.Select(static i => i.IndexName), .. views.Keys];
 
-    internal bool IsKnownRelation(string name) => tables.ContainsKey(name) || indexes.ContainsKey(name) || views.ContainsKey(name);
+    internal bool IsKnownRelation(string name) => tables.ContainsKey(name) || Indexes.Find(name) is not null || views.ContainsKey(name);
 
     /// <summary>Remembers a view, an index or a trigger of a handwritten file. The tables that it names are unknown already.</summary>
     internal void AddHandwrittenObject(string name, bool isView)
@@ -210,12 +210,7 @@ internal sealed class SqliteSchemaCatalog
         unknownTables.Remove(name);
         lastKnownTables.Remove(name);
         Omitted.DropTable(name);
-        var toRemove = indexes.Values
-            .Where(idx => string.Equals(idx.TableName, name, StringComparison.OrdinalIgnoreCase))
-            .Select(static idx => idx.IndexName)
-            .ToArray();
-        foreach (var idx in toRemove)
-            indexes.Remove(idx);
+        Indexes.DropTable(name);
     }
 
     internal void RenameTable(string oldName, string newName)
@@ -232,14 +227,7 @@ internal sealed class SqliteSchemaCatalog
         foreach (var other in TablesWithLastKnown)
             other.RewriteForeignKeyTable(oldName, newName);
 
-        foreach (var index in indexes.Values)
-        {
-            if (string.Equals(index.TableName, oldName, StringComparison.OrdinalIgnoreCase))
-            {
-                index.TableName = newName;
-                SqliteAstRewriter.RenameTableInIndex(index.Ast, oldName, newName);
-            }
-        }
+        Indexes.RenameTable(oldName, newName);
 
         foreach (var view in views.Values)
         {
@@ -258,47 +246,10 @@ internal sealed class SqliteSchemaCatalog
         foreach (var other in TablesWithLastKnown)
             other.RewriteForeignKeyParentColumn(tableName, oldColumn, newColumn);
 
-        foreach (var index in indexes.Values)
-        {
-            if (string.Equals(index.TableName, tableName, StringComparison.OrdinalIgnoreCase))
-                SqliteAstRewriter.RenameColumnInIndex(index.Ast, tableName, oldColumn, newColumn);
-        }
+        Indexes.RenameColumn(tableName, oldColumn, newColumn);
         foreach (var view in views.Values.Where(v => v.Dependencies.Contains(tableName)))
             view.IsRenamed = true;
     }
-
-    internal void RegisterIndex(SqliteIndexModel index)
-    {
-        if (index.IfNotExists && indexes.ContainsKey(index.IndexName))
-            return;
-        indexes[index.IndexName] = index;
-    }
-
-    internal SqliteIndexModel? FindIndex(string indexName) => indexes.GetValueOrDefault(indexName);
-
-    internal void DropIndex(string indexName) => indexes.Remove(indexName);
-
-    internal void RemoveIndexesReferencingColumn(string tableName, string columnName)
-    {
-        var toRemove = indexes.Values
-            .Where(idx => string.Equals(idx.TableName, tableName, StringComparison.OrdinalIgnoreCase)
-                && SqliteAstRewriter.IndexReferencesColumn(idx.Ast, columnName))
-            .Select(static idx => idx.IndexName)
-            .ToArray();
-        foreach (var name in toRemove)
-            indexes.Remove(name);
-    }
-
-    internal IReadOnlyList<SqliteIndexModel> IndexesForTable(string tableName) =>
-        indexes.Values
-            .Where(idx => string.Equals(idx.TableName, tableName, StringComparison.OrdinalIgnoreCase))
-            .OrderBy(static idx => idx.IndexName, StringComparer.Ordinal)
-            .ToArray();
-
-    internal bool IsColumnIndexed(string tableName, string columnName) =>
-        indexes.Values.Any(idx =>
-            string.Equals(idx.TableName, tableName, StringComparison.OrdinalIgnoreCase)
-            && SqliteAstRewriter.IndexReferencesColumn(idx.Ast, columnName));
 
     internal bool IsColumnReferencedByForeignKey(string parentTable, string columnName, out string? childTable)
     {

@@ -5,7 +5,7 @@ namespace Larasharp.Framework.Database.Targets.Sqlite;
 /// <summary>Translates the two terms of a PostgreSQL <c>WITH RECURSIVE</c> query into SQLite SQL.</summary>
 internal static class SqliteRecursiveCteTranslator
 {
-    internal static (string Sql, List<SqliteOutputColumn> OutputCols) Translate(
+    internal static (SqlFragment Sql, List<SqliteOutputColumn> OutputCols) Translate(
         CommonTableExpr cte,
         SelectStmt select,
         SqliteTranslationContext context)
@@ -24,9 +24,9 @@ internal static class SqliteRecursiveCteTranslator
             recScope.AddCte(new SqliteCte(cte.Ctename, SqliteFromTranslator.DescribeOutput($"CTE '{cte.Ctename}'", leftCols, cte.Aliascolnames, context), []));
             var (rightSql, rightCols) = SqliteSelectTranslator.TranslateWithOutputTypes(select.Rarg, context);
             ValidateRecursiveTermTypes(cte.Ctename, leftCols, rightCols, context);
-            var parts = new List<string> { $"{leftSql} {(select.All ? "UNION ALL" : "UNION")} {rightSql}" };
+            var parts = new List<SqlFragment> { $"{leftSql} {(select.All ? "UNION ALL" : "UNION")} {rightSql}" };
             SqliteOrderByHelper.AppendCompoundOrderAndLimit(select, parts, leftCols, context);
-            return (string.Join(' ', parts), leftCols);
+            return (SqlFragment.Join(" ", parts), leftCols);
         }
         finally
         {

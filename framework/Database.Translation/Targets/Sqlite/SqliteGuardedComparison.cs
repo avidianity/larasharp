@@ -8,57 +8,55 @@ namespace Larasharp.Framework.Database.Targets.Sqlite;
 /// </summary>
 internal static class SqliteGuardedComparison
 {
-    internal static TranslatedExpr? TryCompareRange(string value, bool isNegated, string low, string high, SqliteTranslationContext context)
+    internal static TranslatedExpr? TryCompareRange(SqlFragment value, bool isNegated, SqlFragment low, SqlFragment high)
     {
-        if (!context.IsRowGuarded(low) && !context.IsRowGuarded(high))
+        if (!low.IsRowGuarded && !high.IsRowGuarded)
             return null;
-        string[] comparisons = isNegated
+        SqlFragment[] comparisons = isNegated
             ? [$"({value} < {low})", $"({value} > {high})"]
             : [$"({value} >= {low})", $"({value} <= {high})"];
         return new TranslatedExpr(
-            SqliteConditionTranslator.Combine(comparisons, isAnd: !isNegated, context), SqlValueType.Boolean, Conjuncts: isNegated ? null : comparisons);
+            SqliteConditionTranslator.Combine(comparisons, isAnd: !isNegated), SqlValueType.Boolean, Conjuncts: isNegated ? null : comparisons);
     }
 
     /// <summary>PostgreSQL first compares the value with the items that read no column, and then with the others in the written order.</summary>
     internal static TranslatedExpr? TryFindInList(
-        string value,
+        SqlFragment value,
         bool isNegated,
         IReadOnlyList<Node> itemNodes,
-        IReadOnlyList<string> items,
-        SqliteTranslationContext context)
+        IReadOnlyList<SqlFragment> items)
     {
-        if (!items.Any(context.IsRowGuarded))
+        if (!items.Any(static o => o.IsRowGuarded))
             return null;
         var op = isNegated ? "<>" : "=";
         var comparisons = items
-            .Select((item, i) => (Sql: $"({value} {op} {item})", ReadsColumn: ReadsColumn(itemNodes[i])))
+            .Select((item, i) => (Sql: SqlFragment.Compare(value, op, item), ReadsColumn: ReadsColumn(itemNodes[i])))
             .ToArray();
         if (comparisons.Count(static c => !c.ReadsColumn) > 1)
             comparisons = [.. comparisons.OrderBy(static c => c.ReadsColumn)];
         var conditions = comparisons.Select(static c => c.Sql).ToArray();
         return new TranslatedExpr(
-            SqliteConditionTranslator.Combine(conditions, isAnd: isNegated, context), SqlValueType.Boolean, Conjuncts: isNegated ? conditions : null);
+            SqliteConditionTranslator.Combine(conditions, isAnd: isNegated), SqlValueType.Boolean, Conjuncts: isNegated ? conditions : null);
     }
 
     internal static TranslatedExpr? TryCompareRows(
         string op,
         bool isOrdering,
-        IReadOnlyList<string> left,
-        IReadOnlyList<string> right,
-        SqliteTranslationContext context)
+        IReadOnlyList<SqlFragment> left,
+        IReadOnlyList<SqlFragment> right)
     {
-        if (!left.Concat(right).Any(context.IsRowGuarded))
+        if (!left.Concat(right).Any(static o => o.IsRowGuarded))
             return null;
         if (!isOrdering)
         {
             var isAnd = op == "=";
-            var pairs = left.Select((l, i) => $"({l} {op} {right[i]})").ToArray();
+            var pairs = left.Select((l, i) => SqlFragment.Compare(l, op, right[i])).ToArray();
             return new TranslatedExpr(
-                SqliteConditionTranslator.Combine(pairs, isAnd, context), SqlValueType.Boolean, Conjuncts: isAnd ? pairs : null);
+                SqliteConditionTranslator.Combine(pairs, isAnd), SqlValueType.Boolean, Conjuncts: isAnd ? pairs : null);
         }
 
         // The first pair that differs decides, so only the last pair can be equal.
-        var sql = $"({left[^1]} {op} {right[^1]})";
+        SqlFragment sql = $"({left[^1]} {op} {right[^1]})";
         for (var i = left.Count - 2; i >= 0; i--)
             sql = $"(CASE WHEN {left[i]} = {right[i]} THEN {sql} ELSE {left[i]} {op[..1]} {right[i]} END)";
         return new TranslatedExpr(sql, SqlValueType.Boolean);

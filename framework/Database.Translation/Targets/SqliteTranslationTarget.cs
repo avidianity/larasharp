@@ -105,7 +105,7 @@ public sealed class SqliteTranslationTarget(SqliteTranslationOptions? options = 
 
             context.BeginStatement(statement);
             SqliteCascadeGuard.Check(statement.RawStmt, context);
-            var sql = SqliteStatementTranslator.Translate(statement.RawStmt, context);
+            var sql = SqliteStatementTranslator.Translate(statement.RawStmt, context).Text;
             if (!string.IsNullOrWhiteSpace(sql))
                 rendered.Add(sql);
         }

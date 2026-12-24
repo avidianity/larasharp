@@ -5,7 +5,7 @@ namespace Larasharp.Framework.Database.Targets.Sqlite;
 /// <summary>Translates PostgreSQL <c>ON CONFLICT</c> and <c>RETURNING</c> clauses for SQLite DML statements.</summary>
 internal static class SqliteReturningAndConflictHelper
 {
-    internal static string TranslateOnConflict(
+    internal static SqlFragment TranslateOnConflict(
         OnConflictClause conflict,
         SqliteTableModel? tableModel,
         string targetTable,
@@ -27,7 +27,7 @@ internal static class SqliteReturningAndConflictHelper
         string tableName,
         string? tableAlias,
         string? joinConstruct,
-        List<string> parts,
+        List<SqlFragment> parts,
         SqliteTranslationContext context)
     {
         if (returning is null || returning.Exprs.Count == 0)
@@ -36,19 +36,20 @@ internal static class SqliteReturningAndConflictHelper
         context.RejectIf(returning.Options.Count > 0, "RETURNING OLD/NEW alias",
             "PostgreSQL 18 RETURNING WITH (OLD/NEW AS ...) aliases are not supported in SQLite.",
             "Use standard RETURNING column expressions.");
-        var items = returning.Exprs.Select(node =>
+        var items = new List<SqlFragment>();
+        foreach (var node in returning.Exprs)
         {
             var target = node.ResTarget;
             SqliteFieldGuard.Verify(target, context);
             var exprSql = TranslateReturningExpr(target.Val, tableName, tableAlias, joinConstruct, context);
-            if (string.IsNullOrEmpty(target.Name) && target.Val.ColumnRef is not null)
-                return exprSql;
-            return $"{exprSql} AS {SqliteIdentifierHelper.QuoteIdentifier(SqliteSelectTranslator.ResolveTargetName(target, context))}";
-        });
-        parts.Add($"RETURNING {string.Join(", ", items)}");
+            items.Add(string.IsNullOrEmpty(target.Name) && target.Val.ColumnRef is not null
+                ? exprSql
+                : $"{exprSql} AS {SqliteIdentifierHelper.QuoteIdentifier(SqliteSelectTranslator.ResolveTargetName(target, context))}");
+        }
+        parts.Add($"RETURNING {SqlFragment.Join(", ", items)}");
     }
 
-    private static string TranslateConflictInfer(InferClause infer, SqliteTranslationContext context)
+    private static SqlFragment TranslateConflictInfer(InferClause infer, SqliteTranslationContext context)
     {
         SqliteFieldGuard.Verify(infer, context);
         context.RejectIf(!string.IsNullOrEmpty(infer.Conname), "ON CONFLICT ON CONSTRAINT",
@@ -56,8 +57,8 @@ internal static class SqliteReturningAndConflictHelper
             "Specify the conflict column list explicitly, for example ON CONFLICT (email).");
 
         var target = infer.IndexElems.Count > 0
-            ? $" ({string.Join(", ", infer.IndexElems.Select(e => TranslateIndexElem(e, context)))})"
-            : string.Empty;
+            ? $" ({SqlFragment.Join(", ", infer.IndexElems.Select(e => TranslateIndexElem(e, context)))})"
+            : SqlFragment.Empty;
         if (infer.WhereClause is not null)
         {
             var where = SqliteExpressionTranslator.Translate(infer.WhereClause, context);
@@ -67,8 +68,8 @@ internal static class SqliteReturningAndConflictHelper
         return target;
     }
 
-    private static string TranslateOnConflictUpdate(
-        string target,
+    private static SqlFragment TranslateOnConflictUpdate(
+        SqlFragment target,
         OnConflictClause conflict,
         SqliteTableModel? tableModel,
         string targetTable,
@@ -83,7 +84,7 @@ internal static class SqliteReturningAndConflictHelper
             return string.Empty;
         }
         var assignments = conflict.TargetList.Select(t => SqliteDmlTranslator.TranslateAssignment(t, tableModel, context));
-        var sql = $"ON CONFLICT{target} DO UPDATE SET {string.Join(", ", assignments)}";
+        SqlFragment sql = $"ON CONFLICT{target} DO UPDATE SET {SqlFragment.Join(", ", assignments)}";
         if (conflict.WhereClause is null)
             return sql;
         var where = SqliteExpressionTranslator.Translate(conflict.WhereClause, context);
@@ -91,7 +92,7 @@ internal static class SqliteReturningAndConflictHelper
         return $"{sql} WHERE {where.Sql}";
     }
 
-    private static string TranslateIndexElem(Node node, SqliteTranslationContext context)
+    private static SqlFragment TranslateIndexElem(Node node, SqliteTranslationContext context)
     {
         var elem = node.IndexElem;
         SqliteFieldGuard.Verify(elem, context);
@@ -100,7 +101,7 @@ internal static class SqliteReturningAndConflictHelper
             : SqliteExpressionTranslator.Translate(elem.Expr, context).Sql;
     }
 
-    private static string TranslateReturningExpr(
+    private static SqlFragment TranslateReturningExpr(
         Node val,
         string tableName,
         string? tableAlias,
@@ -126,7 +127,7 @@ internal static class SqliteReturningAndConflictHelper
         return SqliteExpressionTranslator.Translate(val, context).Sql;
     }
 
-    private static bool TryRewriteDirectAliasColumn(Node val, string? tableAlias, out string sql)
+    private static bool TryRewriteDirectAliasColumn(Node val, string? tableAlias, out SqlFragment sql)
     {
         if (!string.IsNullOrEmpty(tableAlias)
             && val.ColumnRef is { Fields.Count: 2 } directAlias

@@ -5,7 +5,7 @@ namespace Larasharp.Framework.Database.Targets.Sqlite;
 /// <summary>Translates PostgreSQL <see cref="SelectStmt"/> into typed SQLite SQL.</summary>
 internal static class SqliteSelectTranslator
 {
-    internal static (string Sql, List<SqliteOutputColumn> OutputColumns) TranslateWithOutputTypes(
+    internal static (SqlFragment Sql, List<SqliteOutputColumn> OutputColumns) TranslateWithOutputTypes(
         SelectStmt select,
         SqliteTranslationContext context,
         IReadOnlyList<SqlValueType>? expectedTypes = null,
@@ -62,29 +62,31 @@ internal static class SqliteSelectTranslator
 
     internal static void AppendFilterAndGrouping(
         SelectStmt select,
-        List<string> parts,
-        Func<Node, string> translateGroupItem,
+        List<SqlFragment> parts,
+        Func<Node, SqlFragment> translateGroupItem,
         SqliteTranslationContext context,
-        string outerConditions = "")
+        SqlFragment? outerConditions = null)
     {
-        if (SqliteQueryFilters.RenderWhere(select.WhereClause, "WHERE clause", outerConditions, context) is { } where)
+        context.Scope.NonzeroColumns.EndRows();
+        if (SqliteQueryFilters.RenderWhere(select.WhereClause, "WHERE clause", outerConditions ?? SqlFragment.Empty, context) is { } where)
             parts.Add("WHERE " + where);
+        context.Scope.NonzeroColumns.StartRows(select.WhereClause);
         if (select.GroupClause.Count > 0)
         {
             context.RejectIf(select.GroupDistinct, "GROUP BY DISTINCT", "GROUP BY DISTINCT is not supported in SQLite.", "Use standard GROUP BY.");
-            parts.Add("GROUP BY " + string.Join(", ", select.GroupClause.Select(translateGroupItem)));
+            parts.Add("GROUP BY " + SqlFragment.Join(", ", select.GroupClause.Select(translateGroupItem)));
         }
         if (select.HavingClause is not null)
-            parts.Add("HAVING " + SqliteQueryFilters.RenderHaving(select, outerConditions, context));
+            parts.Add("HAVING " + SqliteQueryFilters.RenderHaving(select, outerConditions ?? SqlFragment.Empty, context));
         if (select.WindowClause.Count > 0)
         {
             var windows = select.WindowClause.Select(w =>
-                $"{SqliteIdentifierHelper.QuoteIdentifier(w.WindowDef.Name)} AS {SqliteFunctionTranslator.TranslateWindowDefinition(w.WindowDef, context)}");
-            parts.Add("WINDOW " + string.Join(", ", windows));
+                SqlFragment.Of($"{SqliteIdentifierHelper.QuoteIdentifier(w.WindowDef.Name)} AS {SqliteWindowTranslator.TranslateWindowDefinition(w.WindowDef, context)}"));
+            parts.Add("WINDOW " + SqlFragment.Join(", ", windows));
         }
     }
 
-    private static (string Sql, List<SqliteOutputColumn> OutputColumns) TranslateBody(
+    private static (SqlFragment Sql, List<SqliteOutputColumn> OutputColumns) TranslateBody(
         SelectStmt select,
         bool isMerged,
         SqliteTranslationContext context,
@@ -97,14 +99,15 @@ internal static class SqliteSelectTranslator
             return SqliteSelectValuesHelper.TranslateSetOperation(select, isMerged, context, expectedTypes, expectedContext);
 
         var fromSql = SqliteFromTranslator.TranslateFromClause(select, context);
+        context.Scope.NonzeroColumns.StartRows(select.WhereClause);
         return SqliteDistinctOnHelper.IsDistinctOn(select)
             ? SqliteDistinctOnHelper.Translate(select, fromSql, context, expectedTypes, expectedContext)
             : TranslateSimpleSelect(select, fromSql, isMerged, context, expectedTypes, expectedContext);
     }
 
-    private static (string Sql, List<SqliteOutputColumn> OutputColumns) TranslateSimpleSelect(
+    private static (SqlFragment Sql, List<SqliteOutputColumn> OutputColumns) TranslateSimpleSelect(
         SelectStmt select,
-        string? fromSql,
+        SqlFragment? fromSql,
         bool isMerged,
         SqliteTranslationContext context,
         IReadOnlyList<SqlValueType>? expectedTypes,
@@ -114,9 +117,9 @@ internal static class SqliteSelectTranslator
         var outputCols = targets.Select(static t => t.Column).ToList();
         context.Scope.ShowSelectAliases(outputCols.Where(static c => !c.IsOpaque).Select(static c => c.Name!).ToArray());
 
-        var parts = new List<string>();
+        var parts = new List<SqlFragment>();
         if (fromSql is not null)
-            parts.Add("FROM " + fromSql);
+            parts.Add(SqlFragment.Of($"FROM {fromSql}").WithFacts(SqlFacts.ReadsRow));
         var slot = isMerged ? context.OuterConditions.Reserve() : -1;
         AppendFilterAndGrouping(select, parts, n => SqliteOrderByHelper.TranslateGroupItem(n, outputCols, context), context,
             isMerged ? SqliteOuterConditions.FormatPlaceholder(slot) : string.Empty);
@@ -126,10 +129,15 @@ internal static class SqliteSelectTranslator
             SqliteQueryFilters.ProtectTargets(select, targets, context);
         }
         var distinct = select.DistinctClause.Count > 0 ? "DISTINCT " : string.Empty;
-        parts.Insert(0, $"SELECT {distinct}{string.Join(", ", targets.Select(static t => t.Render()).OfType<string>())}");
+        parts.Insert(0, $"SELECT {distinct}{SqlFragment.Join(", ", targets.Select(static t => t.Render()).OfType<SqlFragment>())}");
         SqliteOrderByHelper.AppendOrderAndLimit(select, parts, outputCols, context);
-        return (string.Join(' ', parts), outputCols);
+        return (SqlFragment.Join(" ", parts), outputCols.ConvertAll(c => c.DescribeChecks(isComputedFirst: !isMerged || IsComputedFirst(select, outputCols))));
     }
+
+    /// <summary>Whether PostgreSQL computes the select list as a whole before another query reads it, instead of merging both queries.</summary>
+    private static bool IsComputedFirst(SelectStmt select, List<SqliteOutputColumn> outputCols) =>
+        select.GroupClause.Count + select.DistinctClause.Count > 0 || select.HavingClause is not null || select.LimitCount is not null || select.LimitOffset is not null
+        || outputCols.Exists(static c => c.Source?.Sql.Has(SqlFacts.Aggregate | SqlFacts.Window) == true);
 
     private static void TranslateStarTarget(
         ColumnRef star,
@@ -158,7 +166,7 @@ internal static class SqliteSelectTranslator
         targets.AddRange(named.Select(static c => new SqliteSelectTarget(c.Sql, NeedsAlias: true, DescribeStarColumn(c))));
     }
 
-    private static void KeepStar(string sql, IReadOnlyList<SqliteVisibleColumn> columns, List<SqliteSelectTarget> targets)
+    private static void KeepStar(SqlFragment sql, IReadOnlyList<SqliteVisibleColumn> columns, List<SqliteSelectTarget> targets)
     {
         if (columns.Count == 0)
             targets.Add(new SqliteSelectTarget(sql, NeedsAlias: false, SqliteOutputColumn.Opaque));
@@ -197,7 +205,7 @@ internal static class SqliteSelectTranslator
             if (expectedTypes[i] == SqlValueType.Unknown || targets[i].Column is not { Source: { } source } column)
                 continue;
             var converted = SqliteConversionTable.Convert(source, expectedTypes[i], expectedContext, "SELECT output conversion", context);
-            var isConverted = !string.Equals(converted.Sql, source.Sql, StringComparison.Ordinal);
+            var isConverted = !ReferenceEquals(converted.Sql, source.Sql);
             context.RejectIf(isConverted && select.DistinctClause.Count > 0 && source.StringLiteral is null, "SELECT DISTINCT with converted column",
                 $"PostgreSQL removes duplicates of type '{source.Type}' before it converts them to '{expectedTypes[i]}'.",
                 "Cast the column explicitly in the SELECT list.");

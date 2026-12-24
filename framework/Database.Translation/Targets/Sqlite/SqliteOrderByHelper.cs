@@ -7,12 +7,12 @@ namespace Larasharp.Framework.Database.Targets.Sqlite;
 internal static class SqliteOrderByHelper
 {
     /// <summary>Translates the <c>ORDER BY</c> of a window or an aggregate, where PostgreSQL accepts only expressions over input columns.</summary>
-    internal static string TranslateExpressionSort(IList<Node> sortClause, SqliteTranslationContext context) =>
+    internal static SqlFragment TranslateExpressionSort(IList<Node> sortClause, SqliteTranslationContext context) =>
         TranslateSort(sortClause, node => TranslateSortExpression(node, context).Sql, context);
 
-    internal static string TranslateSort(IList<Node> sortClause, Func<Node, string> translate, SqliteTranslationContext context)
+    internal static SqlFragment TranslateSort(IList<Node> sortClause, Func<Node, SqlFragment> translate, SqliteTranslationContext context)
     {
-        var items = new List<string>(sortClause.Count);
+        var items = new List<SqlFragment>(sortClause.Count);
         foreach (var node in sortClause)
         {
             var sortBy = node.SortBy;
@@ -22,12 +22,12 @@ internal static class SqliteOrderByHelper
                 "Use ASC or DESC.");
             items.Add($"{translate(sortBy.Node)} {FormatSortDirection(sortBy)}");
         }
-        return string.Join(", ", items);
+        return SqlFragment.Join(", ", items);
     }
 
     internal static void AppendOrderAndLimit(
         SelectStmt select,
-        List<string> parts,
+        List<SqlFragment> parts,
         IReadOnlyList<SqliteOutputColumn> outputCols,
         SqliteTranslationContext context)
     {
@@ -39,7 +39,7 @@ internal static class SqliteOrderByHelper
     /// <summary>Appends <c>ORDER BY</c> to a set operation or <c>VALUES</c>, which can sort only by output columns.</summary>
     internal static void AppendCompoundOrderAndLimit(
         SelectStmt select,
-        List<string> parts,
+        List<SqlFragment> parts,
         IReadOnlyList<SqliteOutputColumn> outputCols,
         SqliteTranslationContext context)
     {
@@ -58,7 +58,7 @@ internal static class SqliteOrderByHelper
             ? source
             : SqliteExpressionTranslator.Translate(node, context);
 
-    internal static string TranslateGroupItem(Node node, IReadOnlyList<SqliteOutputColumn> outputCols, SqliteTranslationContext context)
+    internal static SqlFragment TranslateGroupItem(Node node, IReadOnlyList<SqliteOutputColumn> outputCols, SqliteTranslationContext context)
     {
         var isLocalColumn = BareColumnName(node) is { } name && context.Scope.HasLocalColumn(name);
         if (isLocalColumn || FindOutputColumn(node, outputCols, "GROUP BY", context) is not { } index)
@@ -68,7 +68,7 @@ internal static class SqliteOrderByHelper
             : FormatOutputReference(node, index, outputCols, "GROUP BY", context);
     }
 
-    internal static string FormatSortDirection(SortBy sortBy)
+    internal static SqlFragment FormatSortDirection(SortBy sortBy)
     {
         var isDesc = sortBy.SortbyDir == SortByDir.SortbyDesc;
         var dir = isDesc ? "DESC" : "ASC";
@@ -81,7 +81,7 @@ internal static class SqliteOrderByHelper
         return $"{dir} {nulls}";
     }
 
-    internal static void AppendLimitAndOffset(SelectStmt select, List<string> parts, SqliteTranslationContext context)
+    internal static void AppendLimitAndOffset(SelectStmt select, List<SqlFragment> parts, SqliteTranslationContext context)
     {
         context.RejectIf(select.LimitOption == LimitOption.WithTies, "FETCH ... WITH TIES",
             "SQLite does not support FETCH ... WITH TIES.", "Use a window function such as rank() instead.");
@@ -94,13 +94,15 @@ internal static class SqliteOrderByHelper
         parts.Add("OFFSET " + TranslateRowCount(select.LimitOffset, "OFFSET", "0", context));
     }
 
-    private static string TranslateRowCount(Node node, string clause, string whenNull, SqliteTranslationContext context)
+    private static SqlFragment TranslateRowCount(Node node, string clause, string whenNull, SqliteTranslationContext context)
     {
         var expr = SqliteExpressionTranslator.Translate(node, context);
         if (expr.Type == SqlValueType.Null)
             return whenNull;
         if (expr.IsParameter)
-            return SqliteRuntimeGuard.RowCountParameter(expr.Sql, clause, whenNull);
+            return SqliteRuntimeGuard.RowCount(expr.Sql, clause, whenNull);
+        if (node.TypeCast?.Arg.ParamRef is not null && (expr.Type is SqlValueType.Numeric or SqlValueType.Double || SqliteScaledNumeric.IsScaled(expr.Type)))
+            return SqliteRuntimeGuard.RoundedRowCount(expr, clause, whenNull);
         if (!SqliteTypeRules.IsInteger(expr.Type))
         {
             context.Fail($"{clause} expression",
@@ -108,10 +110,10 @@ internal static class SqliteOrderByHelper
                 "Use an integer value or cast it, for example ::bigint.");
         }
         context.RejectIf(expr.IntLiteral < 0, $"{clause} expression", $"PostgreSQL raises an error for a negative {clause}.", "Use zero or a positive number.");
-        return expr.IntLiteral is null ? SqliteRuntimeGuard.RowCount(expr.Sql, clause, whenNull) : expr.Sql;
+        return expr.IntLiteral is null ? SqliteRuntimeGuard.IntegerRowCount(expr.Sql, clause, whenNull) : expr.Sql;
     }
 
-    private static string TranslateOutputSortItem(Node node, IReadOnlyList<SqliteOutputColumn> outputCols, SqliteTranslationContext context)
+    private static SqlFragment TranslateOutputSortItem(Node node, IReadOnlyList<SqliteOutputColumn> outputCols, SqliteTranslationContext context)
     {
         if (FindOutputColumn(node, outputCols, "ORDER BY", context) is not { } index)
             return AvoidAliasCapture(node, TranslateSortExpression(node, context).Sql, outputCols);
@@ -123,7 +125,7 @@ internal static class SqliteOrderByHelper
             : FormatOutputReference(node, index, outputCols, "ORDER BY", context);
     }
 
-    private static string TranslateCompoundSortItem(Node node, IReadOnlyList<SqliteOutputColumn> outputCols, SqliteTranslationContext context)
+    private static SqlFragment TranslateCompoundSortItem(Node node, IReadOnlyList<SqliteOutputColumn> outputCols, SqliteTranslationContext context)
     {
         if (FindOutputColumn(node, outputCols, "ORDER BY", context) is { } index)
         {
@@ -157,7 +159,7 @@ internal static class SqliteOrderByHelper
             .ToArray();
         if (matches.Length == 0)
             return null;
-        context.RejectIf(matches.Select(i => outputCols[i].Source?.Sql).Distinct(StringComparer.Ordinal).Count() > 1, $"{clause} '{name}'",
+        context.RejectIf(matches.Select(i => outputCols[i].Source?.Sql.Text).Distinct(StringComparer.Ordinal).Count() > 1, $"{clause} '{name}'",
             $"More than one output column has the name '{name}', and PostgreSQL rejects the ambiguous name.",
             "Use the position of the column, or give each column its own name with AS.");
         return matches[0];
@@ -175,7 +177,7 @@ internal static class SqliteOrderByHelper
         return null;
     }
 
-    private static string FormatOutputReference(
+    private static SqlFragment FormatOutputReference(
         Node node,
         int index,
         IReadOnlyList<SqliteOutputColumn> outputCols,
@@ -191,14 +193,14 @@ internal static class SqliteOrderByHelper
     }
 
     /// <summary>Prefixes an input column with a unary plus when SQLite would read an output column of the same name instead.</summary>
-    private static string AvoidAliasCapture(Node node, string sql, IReadOnlyList<SqliteOutputColumn> outputCols)
+    private static SqlFragment AvoidAliasCapture(Node node, SqlFragment sql, IReadOnlyList<SqliteOutputColumn> outputCols)
     {
         var column = node;
         while (column.CollateClause is { } collate)
             column = collate.Arg;
         return BareColumnName(column) is { } name
             && outputCols.Any(c => string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase)
-                && !string.Equals(c.Source?.Sql, SqliteIdentifierHelper.QuoteIdentifier(name), StringComparison.Ordinal))
+                && c.Source?.Sql.Column != (null, name))
             ? $"+{sql}"
             : sql;
     }
