@@ -82,19 +82,26 @@ public sealed class MaintenanceSchedulingAndWorkerTests
             await queue.DispatchAsync(new GatedMaintenanceJob { Step = 1 }, Harness.Token).ConfigureAwait(true);
             await queue.DispatchAsync(new GatedMaintenanceJob { Step = 2 }, Harness.Token).ConfigureAwait(true);
 
+            var pausedPollObserved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            harness.Register(typeof(IMaintenanceMode), new ObservingMaintenanceMode(mode, () =>
+            {
+                if (job1Done.Task.IsCompleted)
+                    pausedPollObserved.TrySetResult();
+            }));
+
             using var stop = CancellationTokenSource.CreateLinkedTokenSource(Harness.Token);
             var worker = new Worker(queue, new WorkerOptions { Sleep = TimeSpan.FromSeconds(1) });
             var loop = worker.RunAsync(stop.Token);
 
             // Wait for job 1 to start, then activate maintenance mode while it is running.
-            await job1Started.Task.WaitAsync(Harness.Token).ConfigureAwait(true);
+            await job1Started.Task.WaitAsync(TimeSpan.FromSeconds(5), Harness.Token).ConfigureAwait(true);
             await mode.ActivateAsync(new MaintenancePayload(Message: "Down"), Harness.Token).ConfigureAwait(true);
 
-            // Job 1 must finish cleanly, while job 2 must NOT be taken during maintenance.
+            // Job 1 must finish cleanly, then the worker must complete at least one paused poll without taking job 2.
             job1Release.SetResult();
             await job1Done.Task.WaitAsync(TimeSpan.FromSeconds(5), Harness.Token).ConfigureAwait(true);
-            harness.Time.Advance(TimeSpan.FromSeconds(1));
-            await Task.Yield();
+            await Task.WhenAny(pausedPollObserved.Task, job2Done.Task).WaitAsync(TimeSpan.FromSeconds(5), Harness.Token).ConfigureAwait(true);
+            Assert.True(pausedPollObserved.Task.IsCompleted);
             Assert.Contains("step:1", harness.Journal.Entries);
             Assert.DoesNotContain("step:2", harness.Journal.Entries);
             Assert.False(job2Done.Task.IsCompleted);
@@ -166,6 +173,65 @@ public sealed class MaintenanceSchedulingAndWorkerTests
         {
             workspace.Delete(true);
         }
+    }
+
+    [Fact]
+    public Task PausedWorkerSleepsAtLeastOneSecondAndOnceOrStopWhenEmptyPausesBeforeExit() =>
+        RunWithMaintenanceModeAsync("cache", async (harness, mode) =>
+        {
+            await mode.ActivateAsync(new MaintenancePayload(Message: "Down"), Harness.Token).ConfigureAwait(true);
+            var queue = harness.Manager();
+
+            // --stop-when-empty with Sleep=0 pauses 1s before exiting with WorkerStop.Empty.
+            var stopEmpty = new Worker(queue, new WorkerOptions { StopWhenEmpty = true, Sleep = TimeSpan.Zero })
+                .RunAsync(Harness.Token);
+            await Task.Yield();
+            Assert.False(stopEmpty.IsCompleted);
+            harness.Time.Advance(TimeSpan.FromMilliseconds(999));
+            await Task.Yield();
+            Assert.False(stopEmpty.IsCompleted);
+            harness.Time.Advance(TimeSpan.FromMilliseconds(1));
+            Assert.Equal(WorkerStop.Empty, await stopEmpty.WaitAsync(TimeSpan.FromSeconds(5), Harness.Token).ConfigureAwait(true));
+
+            // Shutdown interrupts the maintenance pause at once.
+            using var shutdown = CancellationTokenSource.CreateLinkedTokenSource(Harness.Token);
+            var longRunning = new Worker(queue, new WorkerOptions { Sleep = TimeSpan.Zero }).RunAsync(shutdown.Token);
+            await Task.Yield();
+            Assert.False(longRunning.IsCompleted);
+            await shutdown.CancelAsync().ConfigureAwait(true);
+            Assert.Equal(WorkerStop.Cancelled, await longRunning.WaitAsync(TimeSpan.FromSeconds(5), Harness.Token).ConfigureAwait(true));
+        });
+
+    [Fact]
+    public Task WorkerRunNextAsyncReturnsNoneDuringMaintenanceAndRunsWithForce() =>
+        RunWithMaintenanceModeAsync("cache", async (harness, mode) =>
+        {
+            var queue = harness.Manager();
+            await mode.ActivateAsync(new MaintenancePayload(Message: "Down"), Harness.Token).ConfigureAwait(true);
+            await queue.DispatchAsync(new RecordJob { Name = "run-next" }, Harness.Token).ConfigureAwait(true);
+
+            var paused = new Worker(queue, new WorkerOptions { Sleep = TimeSpan.Zero });
+            Assert.Equal(JobOutcome.None, await paused.RunNextAsync(Harness.Token).ConfigureAwait(true));
+            Assert.Empty(harness.Journal.Entries);
+
+            var forced = new Worker(queue, new WorkerOptions { Force = true, Sleep = TimeSpan.Zero });
+            Assert.Equal(JobOutcome.Succeeded, await forced.RunNextAsync(Harness.Token).ConfigureAwait(true));
+            Assert.Contains("run-next:1", harness.Journal.Entries);
+        });
+
+    private sealed class ObservingMaintenanceMode(IMaintenanceMode inner, Action onActive) : IMaintenanceMode
+    {
+        public async ValueTask<bool> IsActiveAsync(CancellationToken cancellationToken = default)
+        {
+            var active = await inner.IsActiveAsync(cancellationToken).ConfigureAwait(false);
+            if (active)
+                onActive();
+            return active;
+        }
+
+        public ValueTask<MaintenancePayload?> CurrentAsync(CancellationToken cancellationToken = default) => inner.CurrentAsync(cancellationToken);
+        public Task ActivateAsync(MaintenancePayload payload, CancellationToken cancellationToken = default) => inner.ActivateAsync(payload, cancellationToken);
+        public Task DeactivateAsync(CancellationToken cancellationToken = default) => inner.DeactivateAsync(cancellationToken);
     }
 
     private sealed class MaintenanceJobGate(

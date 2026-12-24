@@ -16,6 +16,8 @@ public sealed partial class CacheMaintenanceMode : IMaintenanceMode, ISingleServ
     private static readonly TimeSpan DefaultRefreshInterval = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan KnownRefreshWaitTimeout = TimeSpan.FromMilliseconds(250);
     private static readonly TimeSpan UnknownRefreshWaitTimeout = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan RefreshDeadline = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan StaleKnownThreshold = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan MaintenanceTtl = TimeSpan.FromDays(365);
 
     private readonly ICacheDriver driver;
@@ -30,6 +32,8 @@ public sealed partial class CacheMaintenanceMode : IMaintenanceMode, ISingleServ
     private long stateVersion;
     private MaintenancePayload? knownPayload;
     private long lastAttemptTimestamp;
+    private long lastKnownTimestamp;
+    private long inflightStartedTimestamp;
     private Task<MaintenancePayload?>? inflightRefresh;
 
     public CacheMaintenanceMode(
@@ -62,41 +66,12 @@ public sealed partial class CacheMaintenanceMode : IMaintenanceMode, ISingleServ
     public ValueTask<MaintenancePayload?> CurrentAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        Task<MaintenancePayload?> refresh;
-        TaskCompletionSource<MaintenancePayload?>? started = null;
-        long startedVersion = 0;
-        TimeSpan waitLimit;
-        MaintenancePayload? fallback;
-
-        lock (gate)
-        {
-            if (hasRefreshAttempt && time.GetElapsedTime(lastAttemptTimestamp) < refreshInterval)
-                return ValueTask.FromResult(knownPayload);
-
-            if (inflightRefresh is not null)
-            {
-                if (hasKnownState)
-                    return ValueTask.FromResult(knownPayload);
-
-                refresh = inflightRefresh;
-                waitLimit = UnknownRefreshWaitTimeout;
-                fallback = null;
-            }
-            else
-            {
-                started = new(TaskCreationOptions.RunContinuationsAsynchronously);
-                inflightRefresh = started.Task;
-                refresh = inflightRefresh;
-                startedVersion = stateVersion;
-                waitLimit = hasKnownState ? KnownRefreshWaitTimeout : UnknownRefreshWaitTimeout;
-                fallback = hasKnownState ? knownPayload : null;
-            }
-        }
-
-        if (started is not null)
-            _ = RefreshAsync(started, startedVersion);
-
-        return AwaitBoundedAsync(refresh, waitLimit, fallback, cancellationToken);
+        var plan = PlanRead();
+        if (plan.Started is not null)
+            _ = RefreshAsync(plan.Started, plan.StartedVersion);
+        if (plan.Refresh is null)
+            return ValueTask.FromResult(plan.Fallback);
+        return AwaitBoundedAsync(plan.Refresh, plan.WaitLimit, plan.Fallback, cancellationToken);
     }
 
     public async Task ActivateAsync(MaintenancePayload payload, CancellationToken cancellationToken = default)
@@ -114,6 +89,39 @@ public sealed partial class CacheMaintenanceMode : IMaintenanceMode, ISingleServ
         cancellationToken.ThrowIfCancellationRequested();
         await store.ForgetAsync(MaintenanceKey).ConfigureAwait(false);
         UpdateKnownState(null);
+    }
+
+    private ReadPlan PlanRead()
+    {
+        lock (gate)
+        {
+            if (hasRefreshAttempt && time.GetElapsedTime(lastAttemptTimestamp) < refreshInterval)
+                return new ReadPlan(null, null, 0, TimeSpan.Zero, knownPayload);
+
+            if (inflightRefresh is not null)
+                return PlanJoinInflight();
+
+            var started = new TaskCompletionSource<MaintenancePayload?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            inflightRefresh = started.Task;
+            inflightStartedTimestamp = time.GetTimestamp();
+            var limit = hasKnownState ? KnownRefreshWaitTimeout : UnknownRefreshWaitTimeout;
+            return new ReadPlan(inflightRefresh, started, stateVersion, limit, hasKnownState ? knownPayload : null);
+        }
+    }
+
+    private ReadPlan PlanJoinInflight()
+    {
+        if (!hasKnownState)
+            return new ReadPlan(inflightRefresh, null, 0, UnknownRefreshWaitTimeout, null);
+
+        if (time.GetElapsedTime(lastKnownTimestamp) > StaleKnownThreshold)
+        {
+            var remaining = KnownRefreshWaitTimeout - time.GetElapsedTime(inflightStartedTimestamp);
+            if (remaining > TimeSpan.Zero)
+                return new ReadPlan(inflightRefresh, null, 0, remaining, knownPayload);
+        }
+
+        return new ReadPlan(null, null, 0, TimeSpan.Zero, knownPayload);
     }
 
     private async ValueTask<MaintenancePayload?> AwaitBoundedAsync(
@@ -139,7 +147,13 @@ public sealed partial class CacheMaintenanceMode : IMaintenanceMode, ISingleServ
         MaintenancePayload? result;
         try
         {
-            var raw = await store.GetAsync(MaintenanceKey).ConfigureAwait(false);
+            var getTask = store.GetAsync(MaintenanceKey);
+            _ = getTask.ContinueWith(
+                static completed => _ = completed.Exception,
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+            var raw = await getTask.WaitAsync(RefreshDeadline, time).ConfigureAwait(false);
             var payload = raw is null ? null : MaintenancePayloadCodec.Deserialize(raw);
             result = RecordRefreshSuccess(completion.Task, startedVersion, payload, out var recovered);
             if (recovered)
@@ -169,10 +183,12 @@ public sealed partial class CacheMaintenanceMode : IMaintenanceMode, ISingleServ
             inOutage = false;
             if (stateVersion != startedVersion)
                 return knownPayload;
+            var now = time.GetTimestamp();
             knownPayload = payload;
             hasKnownState = true;
             hasRefreshAttempt = true;
-            lastAttemptTimestamp = time.GetTimestamp();
+            lastAttemptTimestamp = now;
+            lastKnownTimestamp = now;
             return payload;
         }
     }
@@ -195,11 +211,13 @@ public sealed partial class CacheMaintenanceMode : IMaintenanceMode, ISingleServ
     {
         lock (gate)
         {
+            var now = time.GetTimestamp();
             stateVersion++;
             knownPayload = payload;
             hasKnownState = true;
             hasRefreshAttempt = true;
-            lastAttemptTimestamp = time.GetTimestamp();
+            lastAttemptTimestamp = now;
+            lastKnownTimestamp = now;
             inflightRefresh = null;
         }
     }
@@ -209,4 +227,11 @@ public sealed partial class CacheMaintenanceMode : IMaintenanceMode, ISingleServ
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Maintenance mode cache refresh recovered.")]
     private static partial void LogRefreshRecovered(ILogger logger);
+
+    private readonly record struct ReadPlan(
+        Task<MaintenancePayload?>? Refresh,
+        TaskCompletionSource<MaintenancePayload?>? Started,
+        long StartedVersion,
+        TimeSpan WaitLimit,
+        MaintenancePayload? Fallback);
 }

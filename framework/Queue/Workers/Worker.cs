@@ -11,23 +11,19 @@ namespace Larasharp.Framework.Queue.Workers;
 /// </summary>
 public sealed class Worker
 {
+    private static readonly TimeSpan MinimumMaintenanceSleep = TimeSpan.FromSeconds(1);
+
     private readonly QueueManager queue;
     private readonly WorkerOptions options;
     private readonly QueueConnection connection;
     private readonly IReadOnlyList<string> queues;
     private readonly IApplicationExceptionHandler? exceptions;
-    private readonly IMaintenanceMode? maintenance;
 
     /// <summary>Initializes a new instance of the <see cref="Worker"/> class.</summary>
     /// <param name="queue">The queue service.</param>
     /// <param name="options">The worker options.</param>
     /// <param name="exceptions">Optional application exception handler for worker loop failures.</param>
-    /// <param name="maintenance">Optional maintenance mode store; falls back to the queue service container.</param>
-    public Worker(
-        QueueManager queue,
-        WorkerOptions options,
-        IApplicationExceptionHandler? exceptions = null,
-        IMaintenanceMode? maintenance = null)
+    public Worker(QueueManager queue, WorkerOptions options, IApplicationExceptionHandler? exceptions = null)
     {
         ArgumentNullException.ThrowIfNull(queue);
         ArgumentNullException.ThrowIfNull(options);
@@ -35,7 +31,6 @@ public sealed class Worker
         this.queue = queue;
         this.options = options;
         this.exceptions = exceptions;
-        this.maintenance = maintenance;
         connection = queue.Connection(options.Connection);
         queues = options.Queues.Count > 0 ? options.Queues : [connection.Queue];
         foreach (var name in queues)
@@ -55,7 +50,7 @@ public sealed class Worker
     /// <returns>What happened to the job.</returns>
     public async Task<JobOutcome> RunNextAsync(CancellationToken cancellationToken)
     {
-        if (!options.Force && await IsInMaintenanceAsync(cancellationToken).ConfigureAwait(false))
+        if (!options.Force && await IsInMaintenanceAsync(queue, cancellationToken).ConfigureAwait(false))
             return JobOutcome.None;
         var reserved = await connection.Driver.PopAsync(queues, connection.RetryAfter, cancellationToken).ConfigureAwait(false);
         return reserved is null ? JobOutcome.None : await RunReservedAsync(reserved).ConfigureAwait(false);
@@ -76,8 +71,11 @@ public sealed class Worker
             var step = await StepAsync(cancellationToken).ConfigureAwait(false);
             processed += step.Processed ? 1 : 0;
             var elapsed = time.GetUtcNow() - started;
-            stop = await StopReasonAsync(step, restart, processed, elapsed, cancellationToken).ConfigureAwait(false)
-                ?? await PauseAsync(step, started, elapsed, cancellationToken).ConfigureAwait(false);
+            stop = await StopReasonAsync(step, restart, processed, elapsed, cancellationToken).ConfigureAwait(false);
+            if (stop == WorkerStop.Empty && step.Maintenance)
+                stop = await PauseAsync(step, started, elapsed, cancellationToken).ConfigureAwait(false) ?? WorkerStop.Empty;
+            else
+                stop ??= await PauseAsync(step, started, elapsed, cancellationToken).ConfigureAwait(false);
         }
         JobsLog.Stopped(queue.Runtime.Logger, stop.Value);
         await queue.Runtime.NotifyAsync(
@@ -136,8 +134,8 @@ public sealed class Worker
         var ran = false;
         try
         {
-            if (!options.Force && await IsInMaintenanceAsync(cancellationToken).ConfigureAwait(false))
-                return new StepOutcome(JobOutcome.None, false, false);
+            if (!options.Force && await IsInMaintenanceAsync(queue, cancellationToken).ConfigureAwait(false))
+                return new StepOutcome(JobOutcome.None, false, false, Maintenance: true);
             var reserved = await connection.Driver.PopAsync(queues, connection.RetryAfter, cancellationToken).ConfigureAwait(false);
             if (reserved is null)
                 return new StepOutcome(JobOutcome.None, false, false);
@@ -215,13 +213,12 @@ public sealed class Worker
     private Task ReportWorkerErrorAsync(Exception exception, CancellationToken cancellationToken) =>
         ReportSafelyAsync(queue.Runtime.Services, exceptions, queue.Runtime.Logger, connection.Name, exception, cancellationToken);
 
-    private ValueTask<bool> IsInMaintenanceAsync(CancellationToken cancellationToken)
-    {
-        var mode = maintenance ?? queue.Runtime.Services?.GetService(typeof(IMaintenanceMode)) as IMaintenanceMode;
-        return mode is null ? ValueTask.FromResult(false) : mode.IsActiveAsync(cancellationToken);
-    }
+    internal static ValueTask<bool> IsInMaintenanceAsync(QueueManager queue, CancellationToken cancellationToken) =>
+        queue.Runtime.Services?.GetService(typeof(IMaintenanceMode)) is IMaintenanceMode mode
+            ? mode.IsActiveAsync(cancellationToken)
+            : ValueTask.FromResult(false);
 
-    private readonly record struct StepOutcome(JobOutcome? Job, bool Processed, bool Errored);
+    private readonly record struct StepOutcome(JobOutcome? Job, bool Processed, bool Errored, bool Maintenance = false);
 
     private sealed class RestartBaseline(bool initialized, long? value, long startedMs)
     {
@@ -246,10 +243,15 @@ public sealed class Worker
         return jobLimit || timeLimit ? WorkerStop.Limit : null;
     }
 
+    private TimeSpan PauseDuration(StepOutcome step) =>
+        step.Maintenance
+            ? (options.Sleep > MinimumMaintenanceSleep ? options.Sleep : MinimumMaintenanceSleep)
+            : (step.Errored || step.Job == JobOutcome.None ? options.Sleep : options.Rest);
+
     private async Task<WorkerStop?> PauseAsync(
         StepOutcome step, DateTimeOffset started, TimeSpan elapsed, CancellationToken cancellationToken)
     {
-        var pause = step.Errored || step.Job == JobOutcome.None ? options.Sleep : options.Rest;
+        var pause = PauseDuration(step);
         if (options.MaxTime > TimeSpan.Zero)
         {
             var remaining = options.MaxTime - elapsed;

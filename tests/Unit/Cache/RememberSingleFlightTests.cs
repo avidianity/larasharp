@@ -264,14 +264,15 @@ public sealed class RememberSingleFlightTests : IDisposable
         Assert.NotNull(userHandle);
         await using (userHandle.ConfigureAwait(true))
         {
-            var (blocked, gate) = await StartBlockedAsync("user-key", TimeSpan.FromMinutes(1), token);
+            var (blocked, gate) = await StartBlockedAsync("user-key", TimeSpan.FromMinutes(1), token)
+                .WaitAsync(TimeSpan.FromSeconds(5), token);
             await store.ClearAsync();
 
             // Neither the user lock nor the internal remember lock was removed by ClearAsync.
             Assert.Null(await store.Lock("remember:user-key", TimeSpan.FromMinutes(1)).AcquireAsync());
 
             gate.SetResult("unblocked");
-            Assert.Equal("unblocked", await blocked.WaitAsync(token));
+            Assert.Equal("unblocked", await blocked.WaitAsync(TimeSpan.FromSeconds(5), token));
         }
     }
 
@@ -438,6 +439,34 @@ public sealed class RememberSingleFlightTests : IDisposable
         var flakyRelease = new FailingReleaseCacheDriver(backend);
         var flakyStore = new CacheStore(flakyRelease, "demo:flaky", clock.Now, clock);
         Assert.Equal("still-returned", await flakyStore.RememberAsync("rel-key", TimeSpan.FromMinutes(1), () => Task.FromResult("still-returned"), token));
+    }
+
+    [Fact]
+    public async Task PostAcquireReadFailureReleasesLockImmediately()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var driver = new FailSecondGetDriver(backend);
+        var flakyStore = new CacheStore(driver, "demo:production", clock.Now, clock);
+
+        await Assert.ThrowsAsync<IOException>(() =>
+            flakyStore.RememberAsync("read-fail", TimeSpan.FromMinutes(1), () => Task.FromResult("unused"), token));
+
+        // Lock must have been released immediately so the next caller computes right away without waiting 5s.
+        var recovered = await flakyStore.RememberAsync("read-fail", TimeSpan.FromMinutes(1), () => Task.FromResult("recovered"), token)
+            .WaitAsync(TimeSpan.FromSeconds(2), token);
+        Assert.Equal("recovered", recovered);
+    }
+
+    private sealed class FailSecondGetDriver(ICacheDriver inner) : ICacheDriver
+    {
+        private int getCount;
+
+        public Task<string?> ExecuteAsync(CacheOperation operation)
+        {
+            if (operation.Verb == "get" && Interlocked.Increment(ref getCount) == 2)
+                return Task.FromException<string?>(new IOException("post-acquire get failed"));
+            return inner.ExecuteAsync(operation);
+        }
     }
 
     private sealed class FailingReleaseCacheDriver(ICacheDriver inner) : ICacheDriver

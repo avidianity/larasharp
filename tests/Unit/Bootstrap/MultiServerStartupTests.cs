@@ -323,6 +323,25 @@ public sealed class MultiServerStartupTests : IDisposable
         Assert.Contains("FILESYSTEM_DISK", scheduleErr, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task DownAndUpRefuseSingleServerCacheMaintenanceDriver()
+    {
+        WriteEnv(new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["APP_MULTI_SERVER"] = "false",
+            ["MAINTENANCE_DRIVER"] = "cache",
+            ["CACHE_STORE"] = "array",
+        });
+
+        var (downExit, downErr) = await RunConsoleAsync(["down"], static _ => { });
+        Assert.Equal(1, downExit);
+        Assert.Contains("ArrayCache", downErr, StringComparison.Ordinal);
+
+        var (upExit, upErr) = await RunConsoleAsync(["up"], static _ => { });
+        Assert.Equal(1, upExit);
+        Assert.Contains("ArrayCache", upErr, StringComparison.Ordinal);
+    }
+
     private static Dictionary<string, string> MultiServerBaseEnv() => new(StringComparer.Ordinal)
     {
         ["APP_MULTI_SERVER"] = "true",

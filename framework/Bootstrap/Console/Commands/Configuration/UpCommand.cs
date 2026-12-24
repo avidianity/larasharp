@@ -12,7 +12,11 @@ internal sealed class UpCommand(string root) : RuntimeCommand("up")
         if (string.Equals(options.App.MaintenanceDriver, "cache", StringComparison.Ordinal))
         {
             await ConsoleHost.RunAsync(Definition, root, (services, token) =>
-                services.GetRequiredService<IMaintenanceMode>().DeactivateAsync(token), validateMultiServer: false, cancellationToken).ConfigureAwait(false);
+            {
+                var mode = services.GetRequiredService<IMaintenanceMode>();
+                DownCommand.EnsureSharedCacheMaintenance(mode);
+                return mode.DeactivateAsync(token);
+            }, validateMultiServer: false, cancellationToken).ConfigureAwait(false);
         }
         else
         {

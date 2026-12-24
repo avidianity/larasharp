@@ -1,6 +1,7 @@
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Configuration.Contracts;
 using Larasharp.Framework.Console;
+using Larasharp.Framework.Foundation.Contracts;
 using System.Globalization;
 
 namespace Larasharp.Framework.Bootstrap.Console.Commands.Configuration;
@@ -23,13 +24,26 @@ internal sealed class DownCommand(string root) : RuntimeCommand("down {--secret=
         if (string.Equals(options.App.MaintenanceDriver, "cache", StringComparison.Ordinal))
         {
             await ConsoleHost.RunAsync(Definition, root, (services, token) =>
-                services.GetRequiredService<IMaintenanceMode>().ActivateAsync(payload, token), validateMultiServer: false, cancellationToken).ConfigureAwait(false);
+            {
+                var mode = services.GetRequiredService<IMaintenanceMode>();
+                EnsureSharedCacheMaintenance(mode);
+                return mode.ActivateAsync(payload, token);
+            }, validateMultiServer: false, cancellationToken).ConfigureAwait(false);
         }
         else
         {
             await new FileMaintenanceMode(root).ActivateAsync(payload, cancellationToken).ConfigureAwait(false);
         }
         await output.WriteLineAsync("Application is now in maintenance mode.".AsMemory(), cancellationToken).ConfigureAwait(false);
+    }
+
+    internal static void EnsureSharedCacheMaintenance(IMaintenanceMode mode)
+    {
+        if (mode is not ISingleServerOnly { IsSingleServerOnly: true } single)
+            return;
+        var error = new InvalidDataException($"MAINTENANCE_DRIVER=cache cannot apply maintenance mode across processes: {single.SingleServerReason} Fix: {single.SingleServerFix}");
+        error.Data["larasharp.config.safe"] = true;
+        throw error;
     }
 
     private static int ParsePositiveInt(string raw, string name) =>

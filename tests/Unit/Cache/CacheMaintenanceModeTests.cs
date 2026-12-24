@@ -117,7 +117,7 @@ public sealed class CacheMaintenanceModeTests
         await Task.Yield();
         Assert.False(initialCall.IsCompleted);
         clock.Advance(TimeSpan.FromMilliseconds(1));
-        Assert.Null(await initialCall.WaitAsync(token));
+        Assert.Null(await initialCall.WaitAsync(TimeSpan.FromSeconds(5), token));
         initialGate.SetResult();
         await Task.Yield();
 
@@ -144,7 +144,7 @@ public sealed class CacheMaintenanceModeTests
         await Task.Yield();
         Assert.False(starter.IsCompleted);
         clock.Advance(TimeSpan.FromMilliseconds(1));
-        Assert.Equal("KnownDown", (await starter.WaitAsync(token))?.Message);
+        Assert.Equal("KnownDown", (await starter.WaitAsync(TimeSpan.FromSeconds(5), token))?.Message);
 
         // Subsequent request while refresh is still in flight serves known state immediately with no second refresh.
         var afterTimeout = mode.CurrentAsync(token);
@@ -238,6 +238,93 @@ public sealed class CacheMaintenanceModeTests
         var allWarnings = logger.Entries.Where(entry => entry.Level == LogLevel.Warning).ToArray();
         Assert.Equal(2, allWarnings.Length);
         Assert.Contains("last known state", allWarnings[1].Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task HungRefreshTimesOutAfterFiveSecondsLogsWarningAndNextRefreshSeesNewState()
+    {
+        var clock = CreateFrozenClock();
+        using var inner = new ArrayCache(clock);
+        var driver = new ControlledCacheDriver(inner);
+        var logger = new RecordingLogger();
+        var mode = new CacheMaintenanceMode(driver, "demo:production", clock.Now, clock, logger: logger);
+        var writer = new CacheMaintenanceMode(inner, "demo:production", clock.Now, clock);
+        var token = TestContext.Current.CancellationToken;
+
+        // Observe initial live state, then activate maintenance on another server.
+        Assert.Null(await mode.CurrentAsync(token));
+        await writer.ActivateAsync(new MaintenancePayload(Message: "RecoveredDown"), token);
+
+        // Next refresh hangs forever (driver never completes).
+        clock.Advance(TimeSpan.FromSeconds(1));
+        var neverCompletes = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        driver.BlockNextGet(neverCompletes.Task);
+
+        var hungStarter = mode.CurrentAsync(token).AsTask();
+        await driver.WaitForGetStartedAsync(token);
+
+        // Starter returns known state at 250 ms while refresh continues.
+        clock.Advance(TimeSpan.FromMilliseconds(250));
+        Assert.Null(await hungStarter.WaitAsync(TimeSpan.FromSeconds(5), token));
+
+        // Advance to 5 seconds total: the hung driver call times out and logs a warning.
+        clock.Advance(TimeSpan.FromMilliseconds(4750));
+        await Task.Yield();
+        Assert.Contains(logger.Entries, entry => entry.Level == LogLevel.Warning);
+
+        // Next refresh after the 1-second interval runs fresh and observes the new state.
+        clock.Advance(TimeSpan.FromSeconds(1));
+        var observed = await mode.CurrentAsync(token).AsTask().WaitAsync(TimeSpan.FromSeconds(5), token);
+        Assert.Equal("RecoveredDown", observed?.Message);
+        Assert.Contains(logger.Entries, entry => entry.Level == LogLevel.Information);
+
+        // A late exception on the abandoned call must not become an unobserved task exception.
+        neverCompletes.SetException(new IOException("late failure"));
+    }
+
+    [Fact]
+    public async Task StaleKnownStateAfterIdleJoinsRefreshWithin250msAndSkipsWaitAfterwards()
+    {
+        var clock = CreateFrozenClock();
+        using var inner = new ArrayCache(clock);
+        var driver = new ControlledCacheDriver(inner);
+        var mode = new CacheMaintenanceMode(driver, "demo:production", clock.Now, clock);
+        var writer = new CacheMaintenanceMode(inner, "demo:production", clock.Now, clock);
+        var token = TestContext.Current.CancellationToken;
+
+        // Observe live state, then go idle for 8 seconds while another server activates maintenance.
+        Assert.Null(await mode.CurrentAsync(token));
+        await writer.ActivateAsync(new MaintenancePayload(Message: "IdleDown"), token);
+        clock.Advance(TimeSpan.FromSeconds(8));
+
+        var refreshGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        driver.BlockNextGet(refreshGate.Task);
+
+        // 50 simultaneous requests arrive after idle time: all 50 join the refresh and see "IdleDown".
+        var requests = Enumerable.Range(0, 50).Select(_ => mode.CurrentAsync(token).AsTask()).ToArray();
+        await driver.WaitForGetStartedAsync(token);
+        refreshGate.SetResult();
+
+        var results = await Task.WhenAll(requests).WaitAsync(TimeSpan.FromSeconds(5), token);
+        Assert.All(results, payload => Assert.Equal("IdleDown", payload?.Message));
+
+        // Now idle 8 seconds again and stall the refresh past 250 ms.
+        clock.Advance(TimeSpan.FromSeconds(8));
+        var stallGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        driver.BlockNextGet(stallGate.Task);
+
+        var starter = mode.CurrentAsync(token).AsTask();
+        await driver.WaitForGetStartedAsync(token);
+
+        // Advance 250 ms: starter returns known state; a request arriving after 250 ms does not wait.
+        clock.Advance(TimeSpan.FromMilliseconds(250));
+        Assert.Equal("IdleDown", (await starter.WaitAsync(TimeSpan.FromSeconds(5), token))?.Message);
+
+        var lateRequest = mode.CurrentAsync(token);
+        Assert.True(lateRequest.IsCompletedSuccessfully);
+        Assert.Equal("IdleDown", (await lateRequest.ConfigureAwait(true))?.Message);
+
+        stallGate.SetResult();
     }
 
     [Fact]

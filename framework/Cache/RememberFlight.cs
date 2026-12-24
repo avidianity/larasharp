@@ -65,13 +65,20 @@ internal static class RememberFlight
 
             if (await cacheLock.AcquireAsync().ConfigureAwait(false) is { } handle)
             {
-                if (await store.GetAsync(key).ConfigureAwait(false) is { } lateHit)
+                var transferred = false;
+                try
                 {
-                    await ReleaseQuietlyAsync(handle).ConfigureAwait(false);
-                    return lateHit;
+                    if (await store.GetAsync(key).ConfigureAwait(false) is { } lateHit)
+                        return lateHit;
+                    transferred = true;
+                    return await ComputeUnderLockAsync(store, backend, scope, key, ttl, handle, computeRaw, cancellationToken)
+                        .ConfigureAwait(false);
                 }
-                return await ComputeUnderLockAsync(store, backend, scope, key, ttl, handle, computeRaw, cancellationToken)
-                    .ConfigureAwait(false);
+                finally
+                {
+                    if (!transferred)
+                        await ReleaseQuietlyAsync(handle).ConfigureAwait(false);
+                }
             }
 
             var elapsed = time.GetElapsedTime(started);
@@ -125,7 +132,7 @@ internal static class RememberFlight
             entry.MarkFinished();
             Active.Value = previous;
             await ReleaseQuietlyAsync(handle).ConfigureAwait(false);
-            RemoveSignal(backend, scope, key, signal);
+            map.TryRemove(new KeyValuePair<(string Scope, string Key), TaskCompletionSource>((scope, key), signal));
             signal.TrySetResult();
         }
     }
@@ -163,12 +170,6 @@ internal static class RememberFlight
         var jitter = RandomNumberGenerator.GetInt32(500, 1001) / 1000.0;
         var delay = TimeSpan.FromMilliseconds(Math.Max(1.0, ceilingMs * jitter));
         return remaining < delay ? remaining : delay;
-    }
-
-    private static void RemoveSignal(ICacheDriver backend, string scope, string key, TaskCompletionSource signal)
-    {
-        if (Flights.TryGetValue(backend, out var map))
-            map.TryRemove(new KeyValuePair<(string Scope, string Key), TaskCompletionSource>((scope, key), signal));
     }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",

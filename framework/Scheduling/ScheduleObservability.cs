@@ -1,4 +1,3 @@
-using Larasharp.Framework.Configuration.Contracts;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Scheduling.Contracts;
 using Larasharp.Framework.Scheduling.Events;
@@ -64,11 +63,6 @@ internal static class ScheduleObservability
         var earliest = currentMinute.AddMinutes(-MaxCatchUpMinutes);
         return nextMinute.Value < earliest ? earliest : nextMinute.Value;
     }
-
-    public static ValueTask<bool> IsInMaintenanceAsync(QueueManager queue, IMaintenanceMode? explicitMode, CancellationToken cancellationToken) =>
-        (explicitMode ?? queue.Runtime.Services?.GetService(typeof(IMaintenanceMode)) as IMaintenanceMode) is { } mode
-            ? mode.IsActiveAsync(cancellationToken)
-            : ValueTask.FromResult(false);
 
     public static DateTimeOffset FloorSecond(DateTimeOffset time) =>
         new(time.Year, time.Month, time.Day, time.Hour, time.Minute, time.Second, TimeSpan.Zero);

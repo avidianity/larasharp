@@ -1,4 +1,3 @@
-using Larasharp.Framework.Configuration.Contracts;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Drivers;
@@ -12,8 +11,7 @@ namespace Larasharp.Framework.Scheduling;
 /// <param name="schedule">The schedule.</param>
 /// <param name="queue">The queue.</param>
 /// <param name="exceptions">Optional application exception handler for task failures.</param>
-/// <param name="maintenance">Optional maintenance mode store; falls back to the queue service container.</param>
-public sealed class Scheduler(Schedule schedule, QueueManager queue, IApplicationExceptionHandler? exceptions = null, IMaintenanceMode? maintenance = null)
+public sealed class Scheduler(Schedule schedule, QueueManager queue, IApplicationExceptionHandler? exceptions = null)
 {
     /// <summary>Lists scheduled entries with their next due time in UTC.</summary>
     public IReadOnlyList<ScheduleEntry> List() => List(sortByNext: false, displayTimeZone: null);
@@ -209,7 +207,7 @@ public sealed class Scheduler(Schedule schedule, QueueManager queue, IApplicatio
     private async Task<ScheduleRun> RunOneAsync(
         ScheduledJob job, DateTimeOffset tick, bool ignoreFilters, long started, CancellationToken cancellationToken)
     {
-        if (!ignoreFilters && !job.RunsInMaintenanceMode && await ScheduleObservability.IsInMaintenanceAsync(queue, maintenance, cancellationToken).ConfigureAwait(false))
+        if (!ignoreFilters && !job.RunsInMaintenanceMode && await Worker.IsInMaintenanceAsync(queue, cancellationToken).ConfigureAwait(false))
             return new ScheduleRun(job.Name, tick, false, "application is in maintenance mode");
         if (!ignoreFilters && !await job.ShouldRunAsync(queue.Runtime.Services, tick, cancellationToken).ConfigureAwait(false))
             return new ScheduleRun(job.Name, tick, false, "skipped by filter");
