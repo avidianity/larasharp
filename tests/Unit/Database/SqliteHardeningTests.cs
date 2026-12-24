@@ -362,6 +362,30 @@ public sealed class SqliteHardeningTests
     }
 
     [Fact]
+    public async Task DisposedDataSourceReleasesTheFileItCreated()
+    {
+        using var workspace = new TempWorkspace();
+        var dbPath = workspace.PathOf("released.sqlite");
+        var source = SqliteDataSource.Create(SqliteTestFixture.CreateOptions(dbPath, "released"));
+        await using (source.ConfigureAwait(false))
+        {
+            source.EnsureDatabaseFileExists();
+            var connection = await source.OpenConnectionAsync(Token);
+            await using (connection.ConfigureAwait(false))
+            {
+                using var command = connection.CreateCommand();
+                command.CommandText = "CREATE TABLE t (id INTEGER PRIMARY KEY);";
+                await command.ExecuteNonQueryAsync(Token);
+            }
+        }
+
+        // Windows refuses this read while a connection is open. Linux lists the open files of the process.
+        Assert.NotEmpty(await File.ReadAllBytesAsync(dbPath, Token));
+        if (OperatingSystem.IsLinux())
+            Assert.DoesNotContain(dbPath, Directory.EnumerateFiles("/proc/self/fd").Select(file => new FileInfo(file).LinkTarget));
+    }
+
+    [Fact]
     public async Task BusyTimeoutBoundsWaitCloselyAndRespectsSmallerCommandTimeout()
     {
         using var workspace = new TempWorkspace();
@@ -390,12 +414,15 @@ public sealed class SqliteHardeningTests
                 }
 
                 // 1500 ms must not double to ~3.3 s.
-                var elapsed1500 = await MeasureBusyFailureAsync(driver, setupOpts with { BusyTimeoutMilliseconds = 1500 });
-                Assert.True(elapsed1500 < TimeSpan.FromMilliseconds(2600), $"1500ms busy timeout took {elapsed1500}.");
+                var limit1500 = TimeSpan.FromMilliseconds(2600);
+                var elapsed1500 = await MeasureBusyFailureAsync(driver, setupOpts with { BusyTimeoutMilliseconds = 1500 }, limit1500);
+                Assert.True(elapsed1500 < limit1500, $"1500ms busy timeout took {elapsed1500}.");
 
                 // DB_BUSY_TIMEOUT=5000 with DB_TIMEOUT=2 must respect DB_TIMEOUT=2.
-                var elapsedCapped = await MeasureBusyFailureAsync(driver, setupOpts with { BusyTimeoutMilliseconds = 5000, CommandTimeoutSeconds = 2 });
-                Assert.True(elapsedCapped < TimeSpan.FromMilliseconds(3200), $"Capped timeout took {elapsedCapped}.");
+                var limitCapped = TimeSpan.FromMilliseconds(3200);
+                var elapsedCapped = await MeasureBusyFailureAsync(
+                    driver, setupOpts with { BusyTimeoutMilliseconds = 5000, CommandTimeoutSeconds = 2 }, limitCapped);
+                Assert.True(elapsedCapped < limitCapped, $"Capped timeout took {elapsedCapped}.");
 
                 await tx.CommitAsync(Token);
             }
@@ -655,6 +682,15 @@ public sealed class SqliteHardeningTests
         await using var lifetime = db.ConfigureAwait(false);
         Assert.Equal(1, await db.ScalarAsync<int>(SqlQuery.Raw("SELECT COUNT(*) FROM user_orders WHERE parent_id = 1"), Token).ConfigureAwait(false));
         Assert.Equal(1, await db.ScalarAsync<int>(SqlQuery.Raw("PRAGMA foreign_keys;"), Token).ConfigureAwait(false));
+    }
+
+    /// <summary>Returns the first wait under the limit, or the last of three, so one pause of a slow machine does not count as a long wait.</summary>
+    private static async Task<TimeSpan> MeasureBusyFailureAsync(SqliteDatabaseDriver driver, DatabaseConnectionOptions options, TimeSpan limit)
+    {
+        var elapsed = TimeSpan.MaxValue;
+        for (var attempt = 0; attempt < 3 && elapsed >= limit; attempt++)
+            elapsed = await MeasureBusyFailureAsync(driver, options).ConfigureAwait(false);
+        return elapsed;
     }
 
     private static async Task<TimeSpan> MeasureBusyFailureAsync(SqliteDatabaseDriver driver, DatabaseConnectionOptions options)

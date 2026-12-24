@@ -88,7 +88,7 @@ internal sealed record SqliteConnectionSettings(
         var isReadOnly = builder.Mode == SqliteOpenMode.ReadOnly;
         var createConnectionString = isReadOnly
             ? null
-            : new SqliteConnectionStringBuilder(builder.ConnectionString) { Mode = SqliteOpenMode.ReadWriteCreate }.ConnectionString;
+            : new SqliteConnectionStringBuilder(builder.ConnectionString) { Mode = SqliteOpenMode.ReadWriteCreate, Pooling = false }.ConnectionString;
 
         return new(
             builder.ConnectionString,
