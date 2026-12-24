@@ -180,7 +180,8 @@ public sealed class TenantConnectionTests
                     await Task.Yield();
                 }
             }, Token);
-            await Parallel.ForEachAsync(Enumerable.Range(0, 300), Token, async (index, _) =>
+            // SQLite blocks its thread, so a few workers leave the thread pool to the tests that run at the same time.
+            await Parallel.ForEachAsync(Enumerable.Range(0, 300), new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = Token }, async (index, _) =>
             {
                 var tenant = tenants[index % tenants.Count];
                 await services.GetRequiredService<ITenancy>().RunAsync(tenant, async scoped =>
