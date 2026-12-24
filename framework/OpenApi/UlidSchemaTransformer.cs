@@ -5,7 +5,7 @@ using System.Globalization;
 
 namespace Larasharp.Framework.OpenApi;
 
-/// <summary>Projects <see cref="Ulid"/> and strongly typed IDs (<see cref="UlidId{T}"/>, <see cref="EntityId{T}"/>, <see cref="LegacyId{T}"/>) as their plain OpenAPI scalar schemas.</summary>
+/// <summary>Projects <see cref="Ulid"/>, strongly typed IDs, and collections/dictionaries of them as their OpenAPI schemas.</summary>
 internal sealed class UlidSchemaTransformer : IOpenApiSchemaTransformer
 {
     internal const int FixedLength = 26;
@@ -15,26 +15,88 @@ internal sealed class UlidSchemaTransformer : IOpenApiSchemaTransformer
     {
         ArgumentNullException.ThrowIfNull(schema);
         ArgumentNullException.ThrowIfNull(context);
-        var type = ResolveKind(context.JsonTypeInfo.Type) is not null
-            ? context.JsonTypeInfo.Type
-            : context.ParameterDescription?.Type;
-        if (type is null || ResolveKind(type) is not { } kind)
+        var jsonType = context.JsonTypeInfo.Type;
+        if (ResolveKind(jsonType) is { } scalarKind)
+        {
+            ApplyScalar(schema, scalarKind, IsNullable(jsonType, schema));
             return Task.CompletedTask;
+        }
 
-        var isNullable = Nullable.GetUnderlyingType(type) is not null
-            || (schema.Type?.HasFlag(JsonSchemaType.Null) ?? false);
-        Apply(schema, kind, isNullable);
+        if (TryGetDictionaryValueType(jsonType) is { } dictValue && ResolveKind(dictValue) is { } dictKind)
+        {
+            schema.AdditionalProperties = CreateScalarSchema(dictKind, Nullable.GetUnderlyingType(dictValue) is not null);
+            return Task.CompletedTask;
+        }
+
+        if (TryGetSequenceElementType(jsonType) is { } elemType && ResolveKind(elemType) is { } elemKind)
+        {
+            schema.Items = CreateScalarSchema(elemKind, Nullable.GetUnderlyingType(elemType) is not null);
+            return Task.CompletedTask;
+        }
+
+        if (context.ParameterDescription?.Type is { } paramType && ResolveKind(paramType) is { } paramKind)
+            ApplyScalar(schema, paramKind, IsNullable(paramType, schema));
+
         return Task.CompletedTask;
     }
 
     internal static OpenApiSchema? TryCreateSchema(Type type, bool nullable)
     {
-        if (ResolveKind(type) is not { } kind)
-            return null;
+        if (ResolveKind(type) is { } scalarKind)
+            return CreateScalarSchema(scalarKind, nullable);
+        if (TryGetSequenceElementType(type) is { } elemType && ResolveKind(elemType) is { } elemKind)
+        {
+            return new OpenApiSchema
+            {
+                Type = nullable ? JsonSchemaType.Array | JsonSchemaType.Null : JsonSchemaType.Array,
+                Items = CreateScalarSchema(elemKind, Nullable.GetUnderlyingType(elemType) is not null),
+            };
+        }
+        return null;
+    }
+
+    private static bool IsNullable(Type type, OpenApiSchema schema) =>
+        Nullable.GetUnderlyingType(type) is not null || (schema.Type?.HasFlag(JsonSchemaType.Null) ?? false);
+
+    private static OpenApiSchema CreateScalarSchema(IdKind kind, bool nullable)
+    {
         var schema = new OpenApiSchema();
-        Apply(schema, kind, nullable);
+        ApplyScalar(schema, kind, nullable);
         return schema;
     }
+
+    private static Type? TryGetDictionaryValueType(Type type)
+    {
+        if (type == typeof(string))
+            return null;
+        if (type.IsInterface && type.IsGenericType && IsDictionaryDefinition(type.GetGenericTypeDefinition()))
+            return type.GetGenericArguments()[1];
+        foreach (var iface in type.GetInterfaces())
+        {
+            if (iface.IsGenericType && IsDictionaryDefinition(iface.GetGenericTypeDefinition()))
+                return iface.GetGenericArguments()[1];
+        }
+        return null;
+    }
+
+    private static Type? TryGetSequenceElementType(Type type)
+    {
+        if (type == typeof(string) || TryGetDictionaryValueType(type) is not null)
+            return null;
+        if (type.IsArray)
+            return type.GetElementType();
+        if (type.IsInterface && type.IsGenericType && type.GetGenericTypeDefinition() == typeof(IEnumerable<>))
+            return type.GetGenericArguments()[0];
+        foreach (var iface in type.GetInterfaces())
+        {
+            if (iface.IsGenericType && iface.GetGenericTypeDefinition() == typeof(IEnumerable<>))
+                return iface.GetGenericArguments()[0];
+        }
+        return null;
+    }
+
+    private static bool IsDictionaryDefinition(Type def) =>
+        def == typeof(IDictionary<,>) || def == typeof(IReadOnlyDictionary<,>);
 
     private static IdKind? ResolveKind(Type type)
     {
@@ -51,7 +113,7 @@ internal sealed class UlidSchemaTransformer : IOpenApiSchemaTransformer
         return def == typeof(LegacyId<>) ? IdKind.Int32 : null;
     }
 
-    private static void Apply(OpenApiSchema schema, IdKind kind, bool nullable)
+    private static void ApplyScalar(OpenApiSchema schema, IdKind kind, bool nullable)
     {
         schema.Properties = null;
         schema.Required = null;

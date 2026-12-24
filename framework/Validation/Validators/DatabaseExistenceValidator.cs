@@ -15,7 +15,7 @@ internal sealed class DatabaseExistenceValidator<T, TProperty>(
     IReadOnlyList<DatabaseRuleClause> clauses,
     string? connectionName,
     bool skipEmpty,
-    bool normalizeUlid = false) : AsyncPropertyValidator<T, TProperty>
+    Func<T, bool>? ulidActive = null) : AsyncPropertyValidator<T, TProperty>
 {
     public override string Name => expectExists ? "ExistsValidator" : "UniqueValidator";
 
@@ -41,7 +41,8 @@ internal sealed class DatabaseExistenceValidator<T, TProperty>(
             ?? throw new InvalidOperationException(
                 $"Validation rule '{(expectExists ? "exists" : "unique")}' requires an '{nameof(IDatabaseRuleChecker)}' service to be registered.");
 
-        var query = new DatabaseRuleQuery(table, column, NormalizeUlidText(value, normalizeUlid), ResolveIgnoreValue(), ignoreColumn, clauses, connectionName)
+        var normalizeUlid = ulidActive?.Invoke(context.InstanceToValidate) == true;
+        var query = new DatabaseRuleQuery(table, column, NormalizeUlidText(value, normalizeUlid), ResolveIgnoreValue(normalizeUlid), ignoreColumn, clauses, connectionName)
         {
             IsUnique = !expectExists,
         };
@@ -49,7 +50,7 @@ internal sealed class DatabaseExistenceValidator<T, TProperty>(
         return expectExists ? exists : !exists;
     }
 
-    private object? ResolveIgnoreValue() =>
+    private object? ResolveIgnoreValue(bool normalizeUlid) =>
         normalizeUlid && string.Equals(ignoreColumn ?? "id", column, StringComparison.OrdinalIgnoreCase)
             ? NormalizeUlidText(ignoreValue, normalize: true)
             : ignoreValue;

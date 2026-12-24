@@ -1,5 +1,6 @@
 using Larasharp.Framework.Pagination;
 using Microsoft.AspNetCore.Mvc.ApiExplorer;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.OpenApi;
 using System.Globalization;
 using System.Text.Json.Nodes;
@@ -47,16 +48,36 @@ internal static class ContractConventions
             return;
         foreach (var descriptor in description.ParameterDescriptions)
         {
-            var clrType = descriptor.ModelMetadata?.ModelType ?? descriptor.Type;
-            if (clrType is null || UlidSchemaTransformer.TryCreateSchema(clrType, nullable: false) is not { } schema)
-                continue;
-            foreach (var parameter in parameters)
+            if (MapLocation(descriptor.Source) is { } location
+                && (descriptor.ModelMetadata?.ModelType ?? descriptor.Type) is { } clrType
+                && UlidSchemaTransformer.TryCreateSchema(clrType, nullable: false) is { } schema)
             {
-                if (parameter is OpenApiParameter concrete && string.Equals(concrete.Name, descriptor.Name, StringComparison.Ordinal))
-                    concrete.Schema = schema;
+                SetParameterSchema(parameters, location, descriptor.Name, schema);
             }
         }
     }
+
+    private static void SetParameterSchema(
+        IList<IOpenApiParameter> parameters, ParameterLocation location, string name, OpenApiSchema schema)
+    {
+        foreach (var parameter in parameters)
+        {
+            if (parameter is OpenApiParameter concrete
+                && concrete.In == location
+                && string.Equals(concrete.Name, name, StringComparison.Ordinal))
+            {
+                concrete.Schema = schema;
+            }
+        }
+    }
+
+    private static ParameterLocation? MapLocation(BindingSource? source) => source?.Id switch
+    {
+        "Path" => ParameterLocation.Path,
+        "Query" => ParameterLocation.Query,
+        "Header" => ParameterLocation.Header,
+        _ => null,
+    };
 
     private static void AddCursorParameters(OpenApiOperation operation)
     {

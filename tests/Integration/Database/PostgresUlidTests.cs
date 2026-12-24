@@ -60,6 +60,14 @@ public sealed partial class PostgresUlidTests
                     var optTags = await db.ScalarAsync<Ulid?[]>($"select opt_tags from ulid_tagged where id = {id}", ct).ConfigureAwait(false);
                     Assert.Equal(nullableArray, optTags);
 
+                    var getOrNull = await db.QuerySingleAsync(
+                        $"select tags, null::text[] as empty_tags from ulid_tagged where id = {id}",
+                        static r => (Tags: r.GetOrNull<Ulid[]>(0), NamedTags: r.GetOrNull<Ulid[]>("tags"), Empty: r.GetOrNull<Ulid[]>(1)),
+                        ct).ConfigureAwait(false);
+                    Assert.Equal(tagArray, getOrNull.Tags);
+                    Assert.Equal(tagArray, getOrNull.NamedTags);
+                    Assert.Null(getOrNull.Empty);
+
                     // Verify EXPLAIN uses index condition for equality and cursor page on text collate "C"
                     var bulkIds = new Ulid[50];
                     for (var i = 0; i < bulkIds.Length; i++)

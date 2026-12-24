@@ -99,19 +99,20 @@ public static class UlidDatabaseTestHelper
         {
             using var scope = ValidationSetup.UseServices(provider);
 
-            var validInput = new UlidRuleInput(upper1, upper1, upper1, [upper1, upper2], [upper1, upper2], plainUpper);
+            var validInput = new UlidRuleInput(upper1, upper1, upper1, [upper1, upper2], [upper1, upper2], plainUpper, upper1);
             var validator = UlidRuleValidator.Create(upper1);
             var valid = await ((IValidator<UlidRuleInput>)validator).ValidateAsync(validInput, token).ConfigureAwait(false);
             Assert.True(valid.IsValid, string.Join("; ", valid.Errors.Select(static e => e.ErrorMessage)));
 
-            // Unique must reject uppercase duplicate in both rule orders, and plain text without ulid rule must stay case-sensitive
+            // Unique must reject uppercase duplicate in both rule orders, and plain text without active ulid rule must stay case-sensitive
             var dupValidator = new UlidDuplicateValidator();
             var dupResult = await ((IValidator<UlidDuplicateInput>)dupValidator).ValidateAsync(
-                new UlidDuplicateInput(upper1, upper1, plainLower), token).ConfigureAwait(false);
+                new UlidDuplicateInput(upper1, upper1, plainLower, plainLower), token).ConfigureAwait(false);
             var failedFields = dupResult.Errors.Select(static e => Str.Snake(e.PropertyName)).ToHashSet(StringComparer.Ordinal);
             Assert.Contains("ulid_then_unique", failedFields);
             Assert.Contains("unique_then_ulid", failedFields);
             Assert.Contains("plain_code", failedFields);
+            Assert.Contains("inactive_when_plain_code", failedFields);
         }
     }
 
@@ -121,7 +122,8 @@ public static class UlidDatabaseTestHelper
         string UniqueIgnored,
         string[] Ids,
         string[] IdsReversed,
-        string PlainCode);
+        string PlainCode,
+        string WhenUlidThenExists);
 
     private sealed class UlidRuleValidator : Validator<UlidRuleInput>
     {
@@ -151,16 +153,20 @@ public static class UlidDatabaseTestHelper
                 .Field(x => x.UniqueIgnored, [Rule.Ulid(), Rule.Unique("ulid_items", "id").Ignore(ignoreUpperId)])
                 .Each(x => x.Ids, "ulid|exists:ulid_items,id")
                 .Each(x => x.IdsReversed, "exists:ulid_items,id|ulid")
-                .Field(x => x.PlainCode, "exists:plain_codes,code");
+                .Field(x => x.PlainCode, "exists:plain_codes,code")
+                .Field(x => x.WhenUlidThenExists, [Rule.When(static () => true, [Rule.Ulid()]), Rule.Exists("ulid_items", "id")]);
     }
 
-    private sealed record UlidDuplicateInput(string UlidThenUnique, string UniqueThenUlid, string PlainCode);
+    private sealed record UlidDuplicateInput(string UlidThenUnique, string UniqueThenUlid, string PlainCode, string InactiveWhenPlainCode);
 
     private sealed class UlidDuplicateValidator : Validator<UlidDuplicateInput>
     {
-        protected override void Rules(RuleBuilder<UlidDuplicateInput> rules) =>
-            rules.Field(x => x.UlidThenUnique, "ulid|unique:ulid_items,id")
-                .Field(x => x.UniqueThenUlid, "unique:ulid_items,id|ulid")
-                .Field(x => x.PlainCode, "exists:plain_codes,code");
+        protected override void Rules(RuleBuilder<UlidDuplicateInput> rules)
+        {
+            rules.Field(x => x.UlidThenUnique, [Rule.Ulid(), Rule.Unique("ulid_items", "id")]);
+            rules.Field(x => x.UniqueThenUlid, [Rule.Unique("ulid_items", "id"), Rule.Ulid()]);
+            rules.Field(x => x.PlainCode, [Rule.Exists("plain_codes", "code")]);
+            rules.Field(x => x.InactiveWhenPlainCode, [Rule.When(static () => false, [Rule.Ulid()]), Rule.Exists("plain_codes", "code")]);
+        }
     }
 }

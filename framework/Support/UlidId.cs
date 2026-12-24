@@ -1,17 +1,15 @@
+using Larasharp.Framework.Support.Contracts;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace Larasharp.Framework.Support;
 
 [SuppressMessage("Design", "CA1000:Do not declare static members on generic types", Justification = "Implements IParsable<T> for route and query binding and provides strongly-typed ULID construction.")]
 [JsonConverter(typeof(TypedIdJsonConverterFactory))]
-public sealed record UlidId<T>(Ulid Value) : TypedId<UlidId<T>, Ulid>(Value), IParsable<UlidId<T>>
+public sealed record UlidId<T>(Ulid Value) : TypedId<UlidId<T>, Ulid>(Value), IParsable<UlidId<T>>, ITypedIdJson<UlidId<T>>
 {
-    static UlidId() => TypedIdJsonRegistry.Register(
-        TypedIdJsonRegistry.ValueKind.Ulid,
-        static raw => new UlidId<T>((Ulid)raw),
-        static id => id.Value);
-
     /// <summary>
     /// The UTC millisecond timestamp encoded in <see cref="TypedId{TSelf, TValue}.Value"/>.
     /// Throws <see cref="ArgumentOutOfRangeException"/> when the encoded 48-bit millisecond timestamp exceeds <see cref="DateTimeOffset.MaxValue"/> (year 9999).
@@ -34,4 +32,28 @@ public sealed record UlidId<T>(Ulid Value) : TypedId<UlidId<T>, Ulid>(Value), IP
     }
 
     public override string ToString() => Value.ToString();
+
+    static UlidId<T> ITypedIdJson<UlidId<T>>.ReadJson(ref Utf8JsonReader reader) =>
+        reader.TokenType == JsonTokenType.String && Ulid.TryParse(reader.GetString(), out var ulid)
+            ? new UlidId<T>(ulid)
+            : throw new JsonException("Expected a valid ULID string.");
+
+    static UlidId<T> ITypedIdJson<UlidId<T>>.ReadJsonPropertyName(ref Utf8JsonReader reader) =>
+        Ulid.TryParse(reader.GetString(), out var ulid)
+            ? new UlidId<T>(ulid)
+            : throw new JsonException("Expected a valid ULID property name.");
+
+    void ITypedIdJson<UlidId<T>>.WriteJson(Utf8JsonWriter writer)
+    {
+        Span<byte> utf8 = stackalloc byte[UlidCodec.Length];
+        Value.TryFormat(utf8, out _, default, CultureInfo.InvariantCulture);
+        writer.WriteStringValue(utf8);
+    }
+
+    void ITypedIdJson<UlidId<T>>.WriteJsonPropertyName(Utf8JsonWriter writer)
+    {
+        Span<byte> utf8 = stackalloc byte[UlidCodec.Length];
+        Value.TryFormat(utf8, out _, default, CultureInfo.InvariantCulture);
+        writer.WritePropertyName(utf8);
+    }
 }

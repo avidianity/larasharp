@@ -35,6 +35,25 @@ internal sealed class UlidGenerator
             ? NewExplicit(explicitTimestamp)
             : NewWallClock();
 
+    internal ExplicitState CaptureExplicitState()
+    {
+        lock (gate)
+            return new ExplicitState(hasLastExplicit, lastExplicitMs, lastExplicitHigh, lastExplicitLow);
+    }
+
+    internal void RestoreExplicitState(ExplicitState state)
+    {
+        lock (gate)
+        {
+            hasLastExplicit = state.HasLast;
+            lastExplicitMs = state.LastMs;
+            lastExplicitHigh = state.LastHigh;
+            lastExplicitLow = state.LastLow;
+        }
+    }
+
+    internal readonly record struct ExplicitState(bool HasLast, long LastMs, ushort LastHigh, ulong LastLow);
+
     private Ulid NewWallClock()
     {
         var nowMs = ValidateUnixMilliseconds(getUnixTimeMilliseconds(), null);

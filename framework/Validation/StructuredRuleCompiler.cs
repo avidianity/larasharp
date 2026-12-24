@@ -17,8 +17,8 @@ internal static class StructuredRuleCompiler
         bool skipEmpty,
         Type? modelType = null,
         bool stopOnFirstFailure = false,
-        bool normalizeUlid = false) =>
-        TryApplySimple(rule, descriptor, fieldKey, skipEmpty, normalizeUlid)
+        Func<T, bool>? ulidActive = null) =>
+        TryApplySimple(rule, descriptor, fieldKey, skipEmpty, ulidActive)
         ?? TryApplyComposite(rule, descriptor, fieldKey, messages, attributes, skipEmpty, modelType, stopOnFirstFailure);
 
     private static List<(IRuleBuilderOptions<T, TProperty> Builder, string RuleName)>? TryApplySimple<T, TProperty>(
@@ -26,7 +26,7 @@ internal static class StructuredRuleCompiler
         RuleDescriptor descriptor,
         string fieldKey,
         bool skipEmpty,
-        bool normalizeUlid) =>
+        Func<T, bool>? ulidActive) =>
         descriptor switch
         {
             EmailRule email => FormatRuleCompiler.ApplyEmail(rule, email.StrictMode, email.FilterMode, email.FilterUnicodeMode, email.ValidateMx, email.SpoofCheck, fieldKey, skipEmpty),
@@ -34,8 +34,8 @@ internal static class StructuredRuleCompiler
             UuidRule uuid => [(FormatRuleCompiler.ApplyUuid(rule, uuid.RequiredVersion, fieldKey, skipEmpty), "uuid")],
             DistinctRule distinct => [(FormatRuleCompiler.ApplyDistinct(rule, distinct.StrictMode, distinct.CaseInsensitive, fieldKey), "distinct")],
             EnumRuleBase enumRule => [(rule.SetValidator(new EnumAllowedValuesValidator<T, TProperty>(enumRule, skipEmpty)), "enum")],
-            ExistsRule exists => [(ApplyDatabaseRule(rule, exists.Table, exists.Column, exists.Clauses, exists.ConnectionName, expectExists: true, ignoreValue: null, ignoreColumn: null, fieldKey, skipEmpty, normalizeUlid), "exists")],
-            UniqueRule unique => [(ApplyDatabaseRule(rule, unique.Table, unique.Column, unique.Clauses, unique.ConnectionName, expectExists: false, unique.IgnoredId, unique.IgnoredId is null ? null : unique.IgnoredIdColumn, fieldKey, skipEmpty, normalizeUlid), "unique")],
+            ExistsRule exists => [(ApplyDatabaseRule(rule, exists.Table, exists.Column, exists.Clauses, exists.ConnectionName, expectExists: true, ignoreValue: null, ignoreColumn: null, fieldKey, skipEmpty, ulidActive), "exists")],
+            UniqueRule unique => [(ApplyDatabaseRule(rule, unique.Table, unique.Column, unique.Clauses, unique.ConnectionName, expectExists: false, unique.IgnoredId, unique.IgnoredId is null ? null : unique.IgnoredIdColumn, fieldKey, skipEmpty, ulidActive), "unique")],
             _ => null,
         };
 
@@ -124,11 +124,11 @@ internal static class StructuredRuleCompiler
         string fieldKey,
         bool expectExists,
         bool skipEmpty,
-        bool normalizeUlid = false)
+        Func<T, bool>? ulidActive = null)
     {
         var (table, column, ignoreValue, ignoreColumn, clauses) = RuleOptionParser.ParseDatabaseRule(descriptor, fieldKey, isUnique: !expectExists);
         return rule.SetAsyncValidator(new DatabaseExistenceValidator<T, TProperty>(
-            table, column, expectExists, ignoreValue, ignoreColumn, clauses, connectionName: null, skipEmpty, normalizeUlid));
+            table, column, expectExists, ignoreValue, ignoreColumn, clauses, connectionName: null, skipEmpty, ulidActive));
     }
 
     private static IRuleBuilderOptions<T, TProperty> ApplyDatabaseRule<T, TProperty>(
@@ -142,12 +142,12 @@ internal static class StructuredRuleCompiler
         string? ignoreColumn,
         string fieldKey,
         bool skipEmpty,
-        bool normalizeUlid)
+        Func<T, bool>? ulidActive)
     {
         var resolvedColumn = column ?? RuleOptionParser.DefaultColumnName(fieldKey);
         var clauses = rawClauses.Select(ConvertClause).ToArray();
         return rule.SetAsyncValidator(new DatabaseExistenceValidator<T, TProperty>(
-            table, resolvedColumn, expectExists, ignoreValue, ignoreColumn, clauses, connectionName, skipEmpty, normalizeUlid));
+            table, resolvedColumn, expectExists, ignoreValue, ignoreColumn, clauses, connectionName, skipEmpty, ulidActive));
     }
 
     private static DatabaseRuleClause ConvertClause(QueryClause clause) =>

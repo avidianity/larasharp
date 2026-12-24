@@ -61,8 +61,9 @@ public sealed class Clock : TimeProvider
         DateTimeOffset? previous;
         lock (gate)
             previous = frozen;
+        var previousUlid = ulidGenerator.CaptureExplicitState();
         Freeze(instant ?? Now());
-        return new FrozenScope(this, previous);
+        return new FrozenScope(this, previous, previousUlid);
     }
 
     public void Travel(TimeSpan offset)
@@ -206,7 +207,7 @@ public sealed class Clock : TimeProvider
     internal ITimer CreateSystemTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) =>
         base.CreateTimer(callback, state, dueTime, period);
 
-    private sealed class FrozenScope(Clock clock, DateTimeOffset? previous) : IDisposable
+    private sealed class FrozenScope(Clock clock, DateTimeOffset? previous, UlidGenerator.ExplicitState previousUlid) : IDisposable
     {
         private int disposed;
 
@@ -218,6 +219,7 @@ public sealed class Clock : TimeProvider
                 clock.Freeze(previous.Value);
             else
                 clock.Resume();
+            clock.ulidGenerator.RestoreExplicitState(previousUlid);
         }
     }
 }

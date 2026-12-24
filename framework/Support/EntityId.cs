@@ -1,19 +1,16 @@
+using Larasharp.Framework.Support.Contracts;
 using System.Buffers.Binary;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace Larasharp.Framework.Support;
 
 [SuppressMessage("Design", "CA1000:Do not declare static members on generic types", Justification = "Implements IParsable<T> for route and query binding and provides strongly-typed UUID v7 construction.")]
 [JsonConverter(typeof(TypedIdJsonConverterFactory))]
-public sealed record EntityId<T> : TypedId<EntityId<T>, Guid>, IParsable<EntityId<T>>
+public sealed record EntityId<T> : TypedId<EntityId<T>, Guid>, IParsable<EntityId<T>>, ITypedIdJson<EntityId<T>>
 {
-    static EntityId() => TypedIdJsonRegistry.Register(
-        TypedIdJsonRegistry.ValueKind.UuidV7,
-        static raw => new EntityId<T>((Guid)raw),
-        static id => id.Value);
-
     public EntityId(Guid value)
         : base(Validate(value))
     {
@@ -58,6 +55,20 @@ public sealed record EntityId<T> : TypedId<EntityId<T>, Guid>, IParsable<EntityI
     }
 
     public override string ToString() => Value.ToString("D");
+
+    static EntityId<T> ITypedIdJson<EntityId<T>>.ReadJson(ref Utf8JsonReader reader) =>
+        reader.TokenType == JsonTokenType.String && TryParse(reader.GetString(), CultureInfo.InvariantCulture, out var id)
+            ? id
+            : throw new JsonException("Expected a valid UUID v7 string.");
+
+    static EntityId<T> ITypedIdJson<EntityId<T>>.ReadJsonPropertyName(ref Utf8JsonReader reader) =>
+        TryParse(reader.GetString(), CultureInfo.InvariantCulture, out var id)
+            ? id
+            : throw new JsonException("Expected a valid UUID v7 property name.");
+
+    void ITypedIdJson<EntityId<T>>.WriteJson(Utf8JsonWriter writer) => writer.WriteStringValue(Value.ToString("D"));
+
+    void ITypedIdJson<EntityId<T>>.WriteJsonPropertyName(Utf8JsonWriter writer) => writer.WritePropertyName(Value.ToString("D"));
 
     private static Guid Validate(Guid value) =>
         IsUuidV7(value) ? value : throw new ArgumentException("Expected a UUID v7.", nameof(value));

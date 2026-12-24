@@ -121,6 +121,7 @@ var users = await db.QueryAsync<UserRow>(
 ### Storing and querying `Ulid` values
 
 `Ulid` binds as a 26-character lowercase text parameter and maps back from `text` columns in `[SqlRow]`, `ScalarAsync<Ulid>`, and `DbDataReaderExtensions` on PostgreSQL and SQLite.
+Pass `Ulid[]`, `List<Ulid>`, or other `IEnumerable<Ulid>` values for PostgreSQL `text[]` parameters, and read array columns back as `Ulid[]` (or `Ulid?[]`).
 Use `text collate "C"` rather than `char(26)` in PostgreSQL because comparing `char(26)` against a `text` parameter casts the column and defeats index lookups.
 Specifying `collate "C"` preserves bytewise ASCII order so ULID time ordering holds under every database locale.
 SQL text comparison is case-sensitive, so uppercase ULIDs already stored in a column must be converted with `lower()` before they are compared with `Ulid` parameters.

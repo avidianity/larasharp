@@ -312,6 +312,20 @@ public sealed partial class UlidTests
             Assert.True(seen.Add(same1.NewUlid()));
             Assert.True(seen.Add(same2.NewUlid()));
         }
+
+        // Nested FreezeScope restores outer monotonic state when disposed
+        var nested = new Clock();
+        nested.Freeze(t1);
+        var outer = nested.NewUlid();
+        for (var i = 0; i < 32; i++)
+        {
+            using (nested.FreezeScope(t2))
+                _ = nested.NewUlid();
+            var next = nested.NewUlid();
+            Assert.Equal(t1, next.Timestamp);
+            Assert.True(outer < next);
+            outer = next;
+        }
     }
 
     [Fact]

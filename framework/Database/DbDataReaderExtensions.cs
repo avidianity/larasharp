@@ -36,7 +36,7 @@ public static class DbDataReaderExtensions
     public static T? GetOrNull<T>(this DbDataReader reader, int ordinal) where T : class
     {
         ArgumentNullException.ThrowIfNull(reader);
-        return reader.IsDBNull(ordinal) ? null : reader.GetFieldValue<T>(ordinal);
+        return reader.IsDBNull(ordinal) ? null : ReadValue<T>(reader, ordinal);
     }
 
     public static T? GetOrNull<T>(this DbDataReader reader, string name) where T : class

@@ -18,7 +18,11 @@ internal sealed class UlidContractController : Larasharp.Framework.Http.Controll
         PatchField<Ulid> PatchId,
         string TextUlid,
         UlidId<OrderTag> TypedUlid,
-        EntityId<OrderTag> TypedEntity);
+        EntityId<OrderTag> TypedEntity,
+        Ulid[] UlidArray,
+        List<UlidId<OrderTag>> TypedUlidList,
+        Dictionary<string, Ulid> UlidMap,
+        Dictionary<string, UlidId<OrderTag>> TypedUlidMap);
 
     [HttpPost("/ulid-contract/{id}")]
     public OkObjectResult Save(
@@ -36,4 +40,23 @@ internal sealed class UlidContractController : Larasharp.Framework.Http.Controll
         [FromQuery(Name = "cursor_ulid")] UlidId<OrderTag>? cursorUlid,
         [FromQuery(Name = "cursor_entity")] EntityId<OrderTag>? cursorEntity) =>
         Ok(new { ulidId, entityId, cursorUlid, cursorEntity });
+
+    [HttpPost("/ulid-contract/same-name/{id}")]
+    public OkObjectResult SaveSameName(
+        Ulid id,
+        [FromQuery(Name = "id")] string? queryId,
+        [FromHeader(Name = "id")] int headerId) =>
+        Ok(new { id, queryId, headerId });
+
+    [HttpGet("/ulid-contract/rev-name/{id}")]
+    public OkObjectResult RevSameName(
+        string id,
+        [FromQuery(Name = "id")] Ulid? queryId) =>
+        Ok(new { id, queryId });
+
+    [HttpGet("/ulid-contract/array-query")]
+    public OkObjectResult ArrayQuery(
+        [FromQuery(Name = "ids")] Ulid[] ids,
+        [FromQuery(Name = "typed_ids")] List<UlidId<OrderTag>> typedIds) =>
+        Ok(new { ids, typedIds });
 }
