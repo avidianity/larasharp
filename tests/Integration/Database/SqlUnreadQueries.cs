@@ -1,6 +1,9 @@
 namespace Larasharp.Tests.Integration.Database;
 
-/// <summary>Builds queries over a relation with a column <c>x</c> that fails for some rows. Most of them never read that column. PostgreSQL computes it for a CTE that the reader <c>twice</c> reads.</summary>
+/// <summary>
+/// Builds statements over a relation with a column <c>x</c> that fails for some rows. Most of them never read that column. PostgreSQL computes it
+/// for a CTE that the reader <c>twice</c> reads, also for the rows that the join leaves out, and it filters on a random value after it computes the other columns.
+/// </summary>
 internal static class SqlUnreadQueries
 {
     private const string Quotient = "(sum(n) * 100)::int / sum(m)::int";
@@ -29,6 +32,21 @@ internal static class SqlUnreadQueries
         ("outer_union", "select t.g, t.id as k, t.n / t.m as x from t join o on o.g = t.g union all select o.g, o.id, 10 / o.w from t full join o on o.id = t.id"),
         ("nested", $"select g, k, x + 1 as x from (select g, count(*)::int as k, {Quotient} as x from t group by g) q"),
         ("nested_star", $"select * from (select g, count(*)::int as k, {Quotient} as x from t group by g) q"),
+        ("ranked", "select g, count(*)::int as k, rank() over (order by sum(n)::int / sum(m)::int desc) as x from t group by g"),
+        ("partitioned", "select id as g, n as k, count(*) over (partition by n / m) as x from t"),
+        ("distinct_on", "select distinct on (g) g, id as k, n / m as x from t order by g, id"),
+        ("random", $"select g, {Quotient} as x, count(gen_random_uuid())::int as k from t group by g"),
+        ("random_column", $"select g, count(*)::int as k, {Quotient} as x, gen_random_uuid() is null as z from t group by g"),
+        ("with_grouped", $"with q as (select * from t) select g, count(*)::int as k, {Quotient} as x from q group by g"),
+        ("with_union", $"with q as (select * from t) select g, count(*)::int as k, {Quotient} as x from q group by g union all select id, n, 1 from q"),
+        ("with_read_twice", $"with q as (select g, count(*)::int as k, {Quotient} as x from t group by g) select a.g, a.k, b.x from q a join q b on b.g = a.g"),
+        ("union_null", $"select g, count(*)::int as k, {Quotient} as x from t group by g union all select id, w, null from o"),
+        ("union_null_first", $"select id as g, w as k, null as x from o union all select g, count(*)::int, {Quotient} from t group by g"),
+        ("union_literal", $"select g, count(*)::int as k, {Quotient} as x from t group by g union all select id, w, '7' from o"),
+        ("union_varchar", $"select g, count(*)::int as k, {Quotient} as x, 'a'::varchar as z from t group by g union all select id, w, 7, 'b'::text from o"),
+        ("union_text", $"select g, count(*)::int as k, {Quotient} as x, 'a'::text as z from t group by g union all select id, w, 7, 'b' from o"),
+        ("union_varchars", $"select g, count(*)::int as k, {Quotient} as x, 'a'::varchar as z from t group by g union all select id, w, 7, 'b'::varchar from o"),
+        ("exists_star", $"select id as g, w as k, w as x from o where exists (select * from (select g, {Quotient} as x from t group by g) q where q.g = o.g)"),
         ("joined", $"select t.g, q.k, q.x from t join (select g, count(*)::int as k, {Quotient} as x from t group by g) q on q.g = t.g"),
     ];
 
@@ -65,6 +83,21 @@ internal static class SqlUnreadQueries
         unnamed_level: select g from (select g, row_number() over (order by g, k) as v, x from {0}) z where v < 4 order by g;
         case: select g, case when k > 100 then x end as v from {0} order by g, k;
         union: select g from {0} union all select id from o order by g;
+        exists_star: select id from o where exists (select * from {0} where r.g = o.g) order by id;
+        exists_value: select id from o where exists (select r.x from {0} where r.g = o.g) order by id;
+        exists_expression: select id from o where not exists (select r.x + 1 from {0} where r.g = o.g and r.k > 1) order by id;
+        exists_grouped: select id from o where exists (select max(r.x) from {0} where r.g = o.g) order by id;
+        exists_limit: select id from o where exists (select r.x from {0} where r.g = o.g limit 1) order by id;
+        rank_value: select g from (select g, rank() over (order by x) as v from {0}) z order by g;
+        update_from: update o set w = 1 from {0} where r.g = o.g; select id, w from o order by id;
+        update_in: update o set w = 1 where g in (select g from {0}); select id, w from o order by id;
+        update_scalar: update o set w = (select max(k) from {0} where r.g = o.g); select id, w from o order by id;
+        delete_in: delete from o where g in (select g from {0}); select id from o order by id;
+        delete_not_in: delete from o where g not in (select g from {0} where g is not null); select id from o order by id;
+        delete_using: delete from o using {0} where r.g = o.g; select id from o order by id;
+        delete_exists: delete from o where exists (select 1 from {0} where r.g = o.g); select id from o order by id;
+        delete_not_exists: delete from o where not exists (select * from {0} where r.g = o.g); select id from o order by id;
+        insert: insert into o (id, g, w) select 100 + row_number() over (order by g, k), g, k from {0}; select g, w from o order by g, w;
         twice: select a.g, b.k from {0:a} join {0:b} on a.g = b.g order by a.g, b.k;
         twice_value: select a.g, b.x from {0:a} join {0:b} on a.g = b.g order by a.g, b.x;
         """.Split('\n').Select(static line => (line[..line.IndexOf(':', StringComparison.Ordinal)], line[(line.IndexOf(' ', StringComparison.Ordinal) + 1)..])).ToArray();
@@ -74,6 +107,7 @@ internal static class SqlUnreadQueries
     [
         ("subquery", "{1}"),
         ("cte", "with r as ({0}) {1}"),
+        ("not_materialized", "with r as not materialized ({0}) {1}"),
         ("materialized", "with r as materialized ({0}) {1}"),
         ("view", "create view r as {0}; {1}"),
         ("view_of_view", "create view q0 as {0}; create view r as select g, k, x from q0; {1}"),
@@ -90,7 +124,26 @@ internal static class SqlUnreadQueries
         select new SqlGeneratedCase(
             $"{relation.Key}.{reader.Key}.{layer.Key}",
             layer.Format.Replace("{0}", relation.Sql, StringComparison.Ordinal).Replace("{1}", NameSources(reader.Sql, source), StringComparison.Ordinal),
-            IsReordered: reader.Key == "twice");
+            IsReordered: reader.Key == "twice" || (relation.Key == "random" && reader.Key == "filter_harmless"),
+            PostgresError: FindPostgresError(relation.Key, reader.Key),
+            SqliteError: FindSqliteError(relation.Key, reader.Key));
+
+    private static bool IsQuery(string reader) => Readers.First(r => r.Key == reader).Sql.StartsWith("select", StringComparison.Ordinal);
+
+    /// <summary>SQLite does not compute an unread column of a query without groups, and PostgreSQL reads whole rows here.</summary>
+    private static string? FindPostgresError(string relation, string reader) =>
+        relation is "limited" or "outer_union" && !IsQuery(reader) ? "whole rows in UPDATE and DELETE" : null;
+
+    /// <summary>The translator keeps the check in each shape where it does not know that PostgreSQL drops the column.</summary>
+    private static string? FindSqliteError(string relation, string reader) => (relation, reader) switch
+    {
+        _ when !IsQuery(reader) => "column of a data change",
+        (_, "exists_limit") => "limited EXISTS",
+        ("window_value" or "partitioned" or "ranked", _) => "window column",
+        ("distinct_on", _) => "column of DISTINCT ON",
+        ("union_varchars", _) => "varchar in UNION ALL",
+        _ => null,
+    };
 
     /// <summary>Leaves out the statements that the translator refuses for another reason: a view of <c>select *</c>, and a join of an integer and a decimal.</summary>
     private static bool IsPortable(string relation, string reader, string layer) =>

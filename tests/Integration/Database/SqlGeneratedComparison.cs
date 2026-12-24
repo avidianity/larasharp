@@ -8,8 +8,6 @@ internal static class SqlGeneratedComparison
 {
     private const int Partitions = 8;
     private const int ReportedFailures = 4000;
-    private const string OrderOfConditions = "only PostgreSQL fails, order of conditions";
-    private const string RefusedWindow = "refused, window over a value that can fail";
 
     internal static async Task CompareAsync(string title, string schema, Func<IEnumerable<SqlGeneratedCase>> build, int expectedResults)
     {
@@ -34,7 +32,7 @@ internal static class SqlGeneratedComparison
             {
                 var (expected, actual) = await databases.RunAsync([test.Sql], null, ct).ConfigureAwait(false);
                 var outcome = Compare(expected, actual, test);
-                var isAccepted = outcome is "same" or "both fail" or OrderOfConditions or RefusedWindow;
+                var isAccepted = outcome is "same" or "both fail" || outcome.Contains(", ", StringComparison.Ordinal);
                 outcomes.Add((outcome, isAccepted ? null : DescribeFailure(outcome, test, schema, expected, actual)));
             }
         }).ConfigureAwait(false);
@@ -47,13 +45,18 @@ internal static class SqlGeneratedComparison
         return $"{outcome} {test.Name}: {test.Sql}\n  PostgreSQL: {expected}\n  SQLite:     {actual}{translated}";
     }
 
+    /// <summary>Names the outcome. A documented difference has its reason after a comma.</summary>
     private static string Compare(SqlRunResult postgres, SqlRunResult sqlite, SqlGeneratedCase test) => (postgres.Error, sqlite.Error) switch
     {
         (_, { } error) when error.StartsWith("refused", StringComparison.Ordinal) =>
-            test.CanBeRefused && error.Contains("over an expression that can fail", StringComparison.Ordinal) ? RefusedWindow : "refused",
+            test.CanBeRefused && error.Contains("over an expression that can fail", StringComparison.Ordinal)
+                ? "refused, window over a value that can fail"
+                : "refused",
         (null, null) => SqlDatabasePair.FindDifference(postgres.Rows, sqlite.Rows) is null ? "same" : "different",
-        (null, _) => "only SQLite fails",
-        (_, null) => test.IsReordered ? OrderOfConditions : "only PostgreSQL fails",
+        (null, _) => AddReason("only SQLite fails", test.SqliteError),
+        (_, null) => AddReason("only PostgreSQL fails", test.IsReordered ? "order of conditions" : test.PostgresError),
         _ => "both fail",
     };
+
+    private static string AddReason(string outcome, string? reason) => reason is null ? outcome : $"{outcome}, {reason}";
 }
