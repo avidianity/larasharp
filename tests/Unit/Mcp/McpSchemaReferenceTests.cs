@@ -1,5 +1,7 @@
 using FluentValidation;
+using Larasharp.Framework.Http;
 using Larasharp.Framework.Mcp.Schema;
+using Larasharp.Framework.Validation;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Xunit;
@@ -12,6 +14,8 @@ public sealed class McpSchemaReferenceTests
     private const string Address = """{"type":"object","properties":{"city":{"type":"string"},"floor":{"type":"integer"}},"additionalProperties":false}""";
     private const string TwoLists =
         $$$"""{"type":"object","properties":{"added":{"type":"array","items":{{{Address}}}},"removed":{"type":"array","items":{{{Address}}}}},"additionalProperties":false}""";
+
+    public McpSchemaReferenceTests() => ValidationSetup.Apply(MessageCatalog.Load(AppContext.BaseDirectory));
 
     [Fact]
     public void TwoListsOfOneTypeEachDescribeTheirItems() => AssertJson(TwoLists, Input<McpRepeats.TwoLists>());
