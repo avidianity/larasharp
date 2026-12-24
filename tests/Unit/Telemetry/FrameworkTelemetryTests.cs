@@ -123,7 +123,7 @@ public sealed class FrameworkTelemetryTests
         Assert.Equal(JobOutcome.Failed, await worker.RunNextAsync(Token));
 
         var slowQueue = CreateQueue("fake", [new("fake", driver) { Queue = "telemetry-q", RetryAfter = TimeSpan.FromSeconds(30) }], registry);
-        await slowQueue.DispatchAsync(new TelemetryProbeJob { Label = "timeout", DelayMs = 200 }, Token);
+        await slowQueue.DispatchAsync(new TelemetryProbeJob { Label = "timeout", WaitForCancellation = true }, Token);
         var fastWorker = new Worker(slowQueue, new WorkerOptions { Connection = "fake", Timeout = TimeSpan.FromMilliseconds(20), Tries = 1 });
         Assert.Equal(JobOutcome.TimedOut, await fastWorker.RunNextAsync(Token));
 
@@ -449,12 +449,12 @@ public sealed class FrameworkTelemetryTests
         public string Label { get; init; } = "";
         public bool Throw { get; init; }
         public bool FailExplicitly { get; init; }
-        public int DelayMs { get; init; }
+        public bool WaitForCancellation { get; init; }
 
         public override async Task HandleAsync(JobContext context, CancellationToken cancellationToken)
         {
-            if (DelayMs > 0)
-                await Task.Delay(DelayMs, cancellationToken).ConfigureAwait(false);
+            if (WaitForCancellation)
+                await Task.Delay(System.Threading.Timeout.InfiniteTimeSpan, cancellationToken).ConfigureAwait(false);
             if (Throw)
                 throw new InvalidOperationException($"boom:{Label}");
             if (FailExplicitly)
