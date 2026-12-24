@@ -87,20 +87,72 @@ public sealed class ClientMetadataTests : IDisposable
     }
 
     [Fact]
-    public async Task FailuresAreNotCached()
+    public async Task EveryFailureIsRememberedBriefly()
     {
-        Assert.Null(await FetchAsync());
-        handler.Documents[Url] = Document(""", "padding": """ + "\"" + new string('x', ClientMetadataFetcher.MaxBytes) + "\"");
-        Assert.Null(await FetchAsync());
+        await CheckAsync(() => handler.Documents.Clear());
+        await CheckAsync(() => handler.Documents[Url] = Document($", \"padding\": \"{new string('x', ClientMetadataFetcher.MaxBytes)}\""));
+        await CheckAsync(() => handler.MediaType = "text/html");
+        await CheckAsync(() => handler.Status = HttpStatusCode.Redirect);
+
+        async Task CheckAsync(Action breakHost)
+        {
+            var before = handler.Requests;
+            (handler.MediaType, handler.Status) = ("application/oauth-client+json", HttpStatusCode.OK);
+            handler.Documents[Url] = Document();
+            breakHost();
+            Assert.Null(await FetchAsync().ConfigureAwait(false));
+            Assert.Null(await FetchAsync().ConfigureAwait(false));
+            Assert.Equal(before + 1, handler.Requests);
+
+            (handler.MediaType, handler.Status) = ("application/oauth-client+json", HttpStatusCode.OK);
+            handler.Documents[Url] = Document();
+            time.Advance(TimeSpan.FromSeconds(31));
+            Assert.NotNull(await FetchAsync().ConfigureAwait(false));
+            time.Advance(TimeSpan.FromMinutes(6));
+        }
+    }
+
+    [Fact]
+    public async Task HangingHostDoesNotDelayOtherHosts()
+    {
+        handler.HangingHost = "slow.example.com";
         handler.Documents[Url] = Document();
-        handler.MediaType = "text/html";
-        Assert.Null(await FetchAsync());
-        handler.MediaType = "application/oauth-client+json";
-        handler.Status = HttpStatusCode.Redirect;
-        Assert.Null(await FetchAsync());
-        handler.Status = HttpStatusCode.OK;
-        Assert.NotNull(await FetchAsync());
-        Assert.Equal(5, handler.Requests);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(OAuthTestApp.Token);
+        var hanging = Enumerable.Range(0, 16)
+            .Select(index => fetcher.FetchAsync($"https://slow.example.com/{index}", stop.Token)).ToArray();
+
+        var client = await FetchAsync().WaitAsync(TimeSpan.FromSeconds(2), OAuthTestApp.Token);
+
+        Assert.NotNull(client);
+        Assert.InRange(handler.Requests, 2, 5);
+        await stop.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Task.WhenAll(hanging));
+        Assert.All(hanging, task => Assert.True(task.IsCanceled));
+    }
+
+    [Fact]
+    public async Task WaitingRequestsShareOneDownload()
+    {
+        handler.Documents[Url] = Document();
+        var clients = await Task.WhenAll(Enumerable.Range(0, 12).Select(_ => FetchAsync()));
+        Assert.All(clients, Assert.NotNull);
+        Assert.InRange(handler.Requests, 1, 2);
+    }
+
+    [Fact]
+    public async Task FullHostGivesUpInTime()
+    {
+        using var slots = new DownloadSlots(perHost: 1, total: 1);
+        var hold = new TaskCompletionSource<string?>();
+        var held = RunAsync("a", 5_000, hold.Task);
+        Assert.Null(await RunAsync("a", 10, Task.FromResult<string?>("late")));
+        Assert.Null(await RunAsync("b", 10, Task.FromResult<string?>("late")));
+        hold.SetResult("first");
+        Assert.Equal("first", await held.ConfigureAwait(true));
+        Assert.Equal("next", await RunAsync("a", 5_000, Task.FromResult<string?>("next")));
+
+        Task<string?> RunAsync(string host, int patience, Task<string?> work) =>
+            slots.RunAsync(host, TimeSpan.FromMilliseconds(patience), () => work, OAuthTestApp.Token);
     }
 
     [Fact]

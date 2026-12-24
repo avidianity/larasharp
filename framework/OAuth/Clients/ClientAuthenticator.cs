@@ -39,7 +39,9 @@ internal sealed class ClientAuthenticator(ClientResolver clients)
         if (Convert.TryFromBase64String(value, buffer, out var written)
             && Encoding.UTF8.GetString(buffer, 0, written).Split(':', 2) is [{ Length: > 0 } id, { Length: > 0 } secret])
         {
-            return (System.Net.WebUtility.UrlDecode(id), System.Net.WebUtility.UrlDecode(secret));
+            (id, secret) = (System.Net.WebUtility.UrlDecode(id), System.Net.WebUtility.UrlDecode(secret));
+            if (PlainText.IsStorable(id) && PlainText.IsStorable(secret))
+                return (id, secret);
         }
 
         throw OAuthException.InvalidClient();

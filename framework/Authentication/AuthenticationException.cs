@@ -26,12 +26,12 @@ public sealed class AuthenticationException : Exception, IHttpException
         Headers = CreateHeaders(Scheme);
     }
 
-    public AuthenticationException(string message, string? scheme, string? guard = null)
+    public AuthenticationException(string message, string? scheme, string? guard = null, string? challenge = null)
         : base(string.IsNullOrWhiteSpace(message) ? "Unauthenticated." : message)
     {
         Scheme = string.IsNullOrWhiteSpace(scheme) ? DefaultScheme : scheme;
         Guard = string.IsNullOrWhiteSpace(guard) ? null : guard;
-        Headers = CreateHeaders(Scheme);
+        Headers = CreateHeaders(challenge ?? Scheme);
     }
 
     public string Scheme { get; }
@@ -44,6 +44,6 @@ public sealed class AuthenticationException : Exception, IHttpException
     /// <inheritdoc />
     public IReadOnlyDictionary<string, string>? Headers { get; }
 
-    private static Dictionary<string, string> CreateHeaders(string scheme) =>
-        new(StringComparer.Ordinal) { ["WWW-Authenticate"] = scheme };
+    private static Dictionary<string, string> CreateHeaders(string challenge) =>
+        new(StringComparer.Ordinal) { ["WWW-Authenticate"] = challenge };
 }

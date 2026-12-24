@@ -9,6 +9,7 @@ create table oauth_clients (
     first_party integer not null,
     is_dynamic integer not null,
     created_at text not null,
+    last_used_at text not null,
     revoked_at text
 );
 
@@ -26,6 +27,7 @@ create table oauth_requests (
     refreshable integer not null,
     expires_at text not null
 );
+create index oauth_requests_client_id on oauth_requests (client_id);
 create index oauth_requests_expires_at on oauth_requests (expires_at);
 
 create table oauth_grants (

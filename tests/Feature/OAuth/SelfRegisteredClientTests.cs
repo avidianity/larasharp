@@ -123,6 +123,12 @@ public sealed class SelfRegisteredClientTests
     [InlineData("""{"client_name":"A","redirect_uris":["https://a.example.com/"],"grant_types":["refresh_token"]}""", "invalid_client_metadata")]
     [InlineData("""{"client_name":" ","redirect_uris":["https://a.example.com/"]}""", "invalid_client_metadata")]
     [InlineData("""{"client_name":"A","redirect_uris":[]}""", "invalid_redirect_uri")]
+    [InlineData("""{"client_name":"\ud800","redirect_uris":["https://a.example.com/"]}""", "invalid_client_metadata")]
+    [InlineData("""{"client_name":"A","redirect_uris":["https://a.example.com/\ud800"]}""", "invalid_redirect_uri")]
+    [InlineData("""{"client_name":"A","redirect_uris":["https://a.example.com/"],"scope":"\ud800"}""", "invalid_client_metadata")]
+    [InlineData("""{"client_name":"A","redirect_uris":["https://a.example.com/"],"token_endpoint_auth_method":"\ud800"}""", "invalid_client_metadata")]
+    [InlineData("""{"client_nam\ud800":"B","client_name":"A","redirect_uris":["https://a.example.com/"],"grant_types":["\ud800"]}""", "invalid_client_metadata")]
+    [InlineData("""{"client_name":"A","redirect_uris":["http://127.0.0.1:99999/cb"]}""", "invalid_redirect_uri")]
     public async Task InvalidRegistrationsAreRefused(string body, string error)
     {
         var app = await OAuthTestApp.StartAsync(options => options.DynamicClientRegistration = true);

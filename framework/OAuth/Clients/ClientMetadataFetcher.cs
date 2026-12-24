@@ -3,7 +3,7 @@ using System.Net;
 
 namespace Larasharp.Framework.OAuth.Clients;
 
-/// <summary>Downloads client metadata documents with strict limits and keeps valid ones in a bounded cache.</summary>
+/// <summary>Downloads client metadata documents with strict limits and keeps the results in a bounded cache.</summary>
 internal sealed class ClientMetadataFetcher : IDisposable
 {
     internal const int MaxBytes = 5 * 1024;
@@ -11,11 +11,12 @@ internal sealed class ClientMetadataFetcher : IDisposable
 
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan DefaultFreshness = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan FailureFreshness = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan MaxFreshness = TimeSpan.FromHours(24);
 
-    private readonly Dictionary<string, (OAuthClient Client, DateTimeOffset ExpiresAt)> cache = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (OAuthClient? Client, DateTimeOffset ExpiresAt)> cache = new(StringComparer.Ordinal);
     private readonly Lock gate = new();
-    private readonly SemaphoreSlim downloads = new(8);
+    private readonly DownloadSlots downloads = new(perHost: 2, total: 32);
     private readonly HttpClient http;
     private readonly TimeProvider time;
 
@@ -32,29 +33,37 @@ internal sealed class ClientMetadataFetcher : IDisposable
     /// <summary>Returns the client that the URL describes, or null when the document is unreachable or invalid.</summary>
     internal async Task<OAuthClient?> FetchAsync(string url, CancellationToken cancellationToken)
     {
-        if (Cached(url) is { } cached)
+        if (TryCached(url, out var cached))
             return cached;
-        if (!await downloads.WaitAsync(Timeout, cancellationToken).ConfigureAwait(false))
-            return null;
+        var address = new Uri(url);
+        return await downloads.RunAsync(
+            address.Host, Timeout, () => DownloadOnceAsync(url, address, cancellationToken), cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Uses the result of a request that finished while this one waited for its slot.</summary>
+    private async Task<OAuthClient?> DownloadOnceAsync(string url, Uri address, CancellationToken cancellationToken)
+    {
+        if (TryCached(url, out var cached))
+            return cached;
+        var (client, freshness) = await DownloadAsync(url, address, cancellationToken).ConfigureAwait(false);
+        Store(url, client, client is null ? FailureFreshness : freshness);
+        return client;
+    }
+
+    private async Task<(OAuthClient? Client, TimeSpan Freshness)> DownloadAsync(string url, Uri address, CancellationToken cancellationToken)
+    {
         try
         {
-            using var response = await http.GetAsync(new Uri(url), cancellationToken).ConfigureAwait(false);
+            using var response = await http.GetAsync(address, cancellationToken).ConfigureAwait(false);
             if (response.StatusCode != HttpStatusCode.OK || !IsJson(response.Content.Headers.ContentType?.MediaType))
-                return null;
+                return default;
             var body = await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
-            if (ClientMetadataDocument.Parse(url, body) is not { } client)
-                return null;
-            Store(url, client, Freshness(response));
-            return client;
+            return (ClientMetadataDocument.Parse(url, body), Freshness(response));
         }
         catch (Exception error) when (error is HttpRequestException or IOException
             || (error is OperationCanceledException && !cancellationToken.IsCancellationRequested))
         {
-            return null;
-        }
-        finally
-        {
-            downloads.Release();
+            return default;
         }
     }
 
@@ -64,13 +73,18 @@ internal sealed class ClientMetadataFetcher : IDisposable
         downloads.Dispose();
     }
 
-    private OAuthClient? Cached(string url)
+    /// <summary>Finds a fresh result. A null client means that a recent download failed.</summary>
+    private bool TryCached(string url, out OAuthClient? client)
     {
         lock (gate)
-            return cache.TryGetValue(url, out var entry) && entry.ExpiresAt > time.GetUtcNow() ? entry.Client : null;
+        {
+            var isFresh = cache.TryGetValue(url, out var entry) && entry.ExpiresAt > time.GetUtcNow();
+            client = isFresh ? entry.Client : null;
+            return isFresh;
+        }
     }
 
-    private void Store(string url, OAuthClient client, TimeSpan freshness)
+    private void Store(string url, OAuthClient? client, TimeSpan freshness)
     {
         lock (gate)
         {

@@ -71,6 +71,14 @@ internal sealed class OAuthBrowser(OAuthTestApp app)
             OAuthTestApp.Token);
     }
 
+    /// <summary>Approves a request with a body that the test wrote itself.</summary>
+    internal async Task<TestResponse> SendRawDecisionAsync(string id, string body)
+    {
+        using var content = new StringContent(body, Encoding.UTF8, "application/json");
+        return await WithCookie(app.Http).ActingAs("alice")
+            .SendAsync(HttpMethod.Post, $"/oauth/requests/{id}/approve", content, OAuthTestApp.Token).ConfigureAwait(false);
+    }
+
     /// <summary>Runs the whole authorization and returns the code that the client receives.</summary>
     internal async Task<string> GetCodeAsync(IEnumerable<KeyValuePair<string, string?>> parameters, string user = "alice")
     {

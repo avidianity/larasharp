@@ -1,46 +1,67 @@
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Console;
 using Larasharp.Framework.Console.IO;
-using Larasharp.Framework.OAuth.Tokens;
 
 namespace Larasharp.Framework.OAuth.Commands;
 
-[CommandSignature("oauth:keys {--rotate} {--show}", "Create or rotate the OAuth signing key.")]
+[CommandSignature("oauth:keys {--rotate} {--prepare} {--activate} {--show}", "Create or rotate the OAuth signing key.")]
 internal sealed class OAuthKeysCommand(IHostEnvironment environment, ApplicationOptions application) : ConsoleCommand
 {
-    public override Task<int> ExecuteAsync(ConsoleContext context) => Task.FromResult(Run(context));
+    private static readonly string[] Steps = ["rotate", "prepare", "activate"];
+
+    public override Task<int> ExecuteAsync(ConsoleContext context)
+    {
+        try
+        {
+            return Task.FromResult(Run(context));
+        }
+        catch (InvalidOperationException error)
+        {
+            context.Output.Error(error.Message);
+            return Task.FromResult(CommandExitCodes.Failure);
+        }
+    }
 
     private int Run(ConsoleContext context)
     {
+        var steps = Steps.Where(context.Arguments.Has).ToArray();
+        if (steps.Length > 1)
+            throw new InvalidOperationException("Pass only one of --rotate, --prepare, and --activate.");
+        var step = steps.FirstOrDefault();
         if (context.Arguments.Has("show"))
-            return Show(context.Output);
+            return Show(context.Output, step ?? "rotate");
         var file = new SigningKeyFile(environment.ContentRootPath);
         if (!file.Exists)
+            throw new InvalidOperationException("There is no .env file. Use --show and store the values in your secret manager.");
+        if (step is null)
         {
-            context.Output.Error("There is no .env file. Use --show and store the values in your secret manager.");
-            return CommandExitCodes.Failure;
+            if (!file.Create())
+                throw new InvalidOperationException("OAUTH_PRIVATE_KEY is already set. Pass --rotate to replace it and keep its tokens valid.");
+        }
+        else
+        {
+            file.Change(keys => Apply(keys, step));
         }
 
-        if (!file.Write(context.Arguments.Has("rotate")))
-        {
-            context.Output.Error("OAUTH_PRIVATE_KEY is already set. Pass --rotate to replace it and keep its tokens valid.");
-            return CommandExitCodes.Failure;
-        }
-
-        context.Output.Info("OAuth signing key written to .env. Restart the application to use it.");
+        context.Output.Info(step == "prepare"
+            ? "Next OAuth signing key written to .env. Give every server the same values, restart them all, and then pass --activate."
+            : "OAuth signing key written to .env. Restart the application to use it.");
         return CommandExitCodes.Success;
     }
 
-    /// <summary>Prints the values for a secret manager. This is the only place that prints a private key.</summary>
-    private int Show(ConsoleOutput output)
+    /// <summary>Prints the changed values for a secret manager. This is the only place that prints a private key.</summary>
+    private int Show(ConsoleOutput output, string step)
     {
-        output.Line($"{OAuthOptionsLoader.PrivateKeyName}={SigningKeys.Generate()}");
-        if (application.Raw.GetValueOrDefault(OAuthOptionsLoader.PrivateKeyName) is { Length: > 0 } current)
-        {
-            var previous = SigningKeyFile.Retire(current, application.Raw.GetValueOrDefault(OAuthOptionsLoader.PreviousKeysName));
-            output.Line($"{OAuthOptionsLoader.PreviousKeysName}={previous}");
-        }
-
+        var current = SigningKeyValues.Read(name => application.Raw.GetValueOrDefault(name));
+        foreach (var (name, value) in Apply(current, step).ChangesFrom(current))
+            output.Line($"{name}={value}");
         return CommandExitCodes.Success;
     }
+
+    private static SigningKeyValues Apply(SigningKeyValues keys, string step) => step switch
+    {
+        "prepare" => keys.Prepare(),
+        "activate" => keys.Activate(),
+        _ => keys.Active is null ? keys.Create() : keys.Prepare().Activate(),
+    };
 }

@@ -10,7 +10,7 @@ internal static class ClientMetadataDocument
         try
         {
             using var document = JsonDocument.Parse(json);
-            return document.RootElement.ValueKind == JsonValueKind.Object ? Read(url, document.RootElement) : null;
+            return ClientMetadata.IsObject(document.RootElement) ? Read(url, document.RootElement) : null;
         }
         catch (JsonException)
         {

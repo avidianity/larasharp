@@ -11,8 +11,8 @@ internal sealed class ClientRegistration(ClientStore store, OAuthOptions options
     /// <summary>Creates the client and returns it with its authentication method.</summary>
     internal async Task<(CreatedOAuthClient Created, string Method)> RegisterAsync(JsonElement metadata, CancellationToken cancellationToken)
     {
-        if (metadata.ValueKind != JsonValueKind.Object)
-            throw Invalid("Send the client metadata as a JSON object.");
+        if (!ClientMetadata.IsObject(metadata))
+            throw Invalid("Send the client metadata as a JSON object of valid Unicode text.");
         var redirectUris = ClientMetadata.RedirectUris(metadata)
             ?? throw new OAuthException("invalid_redirect_uri", "Register between 1 and 20 redirect URIs that use HTTPS, or HTTP on a loopback address.");
         var method = metadata.TryGetProperty("token_endpoint_auth_method", out _)
@@ -45,9 +45,10 @@ internal sealed class ClientRegistration(ClientStore store, OAuthOptions options
     private string[] ReadScopes(JsonElement metadata)
     {
         var allowed = options.SelfRegisteredScopes ?? [.. options.Scopes.Select(scope => scope.Name)];
-        return ClientMetadata.Text(metadata, "scope") is { } requested
-            ? [.. ScopeList.Parse(requested).Intersect(allowed, StringComparer.Ordinal)]
-            : [.. allowed];
+        if (!metadata.TryGetProperty("scope", out _))
+            return [.. allowed];
+        var requested = ClientMetadata.Text(metadata, "scope") ?? throw Invalid("Send the scope field as a string.");
+        return [.. ScopeList.Parse(requested).Intersect(allowed, StringComparer.Ordinal)];
     }
 
     private static OAuthException Invalid(string description) => new("invalid_client_metadata", description);

@@ -30,7 +30,8 @@ public sealed class ScopeAttribute : Attribute, IAsyncActionFilter, IOrderedFilt
         ArgumentNullException.ThrowIfNull(next);
         var http = context.HttpContext;
         var required = context.Filters.OfType<ScopeAttribute>().SelectMany(filter => filter.Scopes).Distinct(StringComparer.Ordinal).ToArray();
-        var metadata = http.RequestServices.GetRequiredService<OAuthOptions>().ResourceFor(http.Request.Path)?.MetadataUrl;
+        var metadata = http.RequestServices.GetRequiredService<OAuthOptions>()
+            .ResourceFor(http.Request.PathBase.Add(http.Request.Path).Value ?? string.Empty)?.MetadataUrl;
         if (OAuthPrincipalExtensions.Identity(http.User) is null)
             await SignInAsync(http, required, metadata).ConfigureAwait(false);
         if (!http.User.HasScope(required))

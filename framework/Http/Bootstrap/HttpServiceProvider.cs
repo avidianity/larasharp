@@ -10,6 +10,7 @@ using Larasharp.Framework.Http.Cookies;
 using Larasharp.Framework.Http.Exceptions;
 using Larasharp.Framework.Http.Idempotency;
 using Larasharp.Framework.Http.Middleware;
+using Larasharp.Framework.Http.RateLimiting;
 using Larasharp.Framework.Http.Routing;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
@@ -62,6 +63,7 @@ public sealed class HttpServiceProvider(Action<HttpOptions>? configure) : IServi
         services.AddSingleton<IExceptionReportSink, HttpErrorReportSink>();
         services.AddSingleton<ErrorRenderer>();
         services.AddSingleton<IExceptionHandler>(provider => provider.GetRequiredService<ErrorRenderer>());
+        services.TryAddSingleton<RequestLimiter>();
         services.AddSingleton<ThrottleMiddleware>();
         services.AddSingleton<NegotiationMiddleware>();
         services.AddSingleton<MaintenanceModeMiddleware>();

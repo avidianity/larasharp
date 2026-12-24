@@ -54,6 +54,45 @@ public sealed class DiscoveryTests
     }
 
     [Fact]
+    public async Task ClientThatRequestsEveryAdvertisedScopeIsAccepted()
+    {
+        const string ClientUrl = "https://client.example.com/oauth/client.json";
+        var app = await OAuthTestApp.StartAsync(options => options.SelfRegisteredScopes = ["orders:read"]);
+        await using var appLifetime = app.ConfigureAwait(true);
+        app.Metadata.Documents[ClientUrl] =
+            $$"""{"client_id":"{{ClientUrl}}","client_name":"Agent","redirect_uris":["{{OAuthBrowser.Callback}}"]}""";
+        var response = (await app.Http.GetAsync("/.well-known/oauth-authorization-server", OAuthTestApp.Token)).AssertOk();
+        using var document = JsonDocument.Parse(response.Body);
+        var scopes = document.RootElement.GetProperty("scopes_supported").EnumerateArray().Select(scope => scope.GetString());
+        var browser = new OAuthBrowser(app);
+        await browser.BeginAsync(browser.Request(ClientUrl, string.Join(' ', scopes)));
+    }
+
+    [Fact]
+    public async Task ScopesOfOtherClientsAreAdvertisedWithoutSelfRegistration()
+    {
+        var app = await OAuthTestApp.StartAsync(options =>
+        {
+            options.ClientIdMetadataDocuments = false;
+            options.SelfRegisteredScopes = ["orders:read"];
+        });
+        await using var appLifetime = app.ConfigureAwait(true);
+        (await app.Http.GetAsync("/.well-known/oauth-authorization-server", OAuthTestApp.Token)).AssertOk()
+            .AssertJsonPath("scopes_supported.1", "orders:write");
+    }
+
+    [Fact]
+    public async Task RepeatedKeyIsPublishedOnce()
+    {
+        var retired = SigningKeys.PublicKeyOf(SigningKeys.Generate());
+        var app = await OAuthTestApp.StartAsync(environment: $"OAUTH_PREVIOUS_KEYS={OAuthTestApp.PublicKey},{retired},{retired}\n");
+        await using var appLifetime = app.ConfigureAwait(true);
+        var response = (await app.Http.GetAsync("/oauth/jwks", OAuthTestApp.Token)).AssertOk();
+        using var document = JsonDocument.Parse(response.Body);
+        Assert.Equal(2, document.RootElement.GetProperty("keys").GetArrayLength());
+    }
+
+    [Fact]
     public async Task RotatedKeyStaysPublishedAndItsTokensStayValid()
     {
         var retired = SigningKeys.Generate();

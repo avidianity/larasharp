@@ -35,6 +35,8 @@ public sealed class OAuthConfigurationTests
         Check(options => options.Path = "/oauth/", "path");
         Check(options => options.CodeLifetime = TimeSpan.Zero, "positive");
         Check(options => options.RequestsPerMinute = 0, "positive");
+        Check(options => options.IntrospectionsPerMinute = 0, "positive");
+        Check(options => options.RegistrationsPerMinute = 0, "positive");
         Check(options => options.DefaultScopes = ["missing"], "missing");
         Check(options => options.SelfRegisteredScopes = ["missing"], "missing");
 
@@ -44,6 +46,33 @@ public sealed class OAuthConfigurationTests
             change(options);
             Assert.Contains(part, Assert.Throws<InvalidOperationException>(() => options.Validated()).Message, StringComparison.Ordinal);
         }
+    }
+
+    [Fact]
+    public void DefaultResourceOfAnIssuerWithAPathCoversOnlyThatPath()
+    {
+        var options = Options();
+        options.Issuer = "https://auth.example.com/tenant";
+        options.Validated();
+        Assert.NotNull(options.ResourceFor("/tenant/api/orders"));
+        Assert.Null(options.ResourceFor("/api/orders"));
+        Assert.Null(options.ResourceFor("/tenants"));
+    }
+
+    [Fact]
+    public void RequestKeepsThePathBaseApart()
+    {
+        var context = new DefaultHttpContext { Request = { PathBase = "/tenant/", Path = "/api" } };
+        var request = AuthRequest.FromHttpContext(context);
+        Assert.Equal(("/tenant", "/api"), (request.PathBase, request.Path));
+        Assert.Equal(string.Empty, new AuthRequest().PathBase);
+    }
+
+    [Fact]
+    public void OnlyStorableTextIsAccepted()
+    {
+        Assert.True(PlainText.IsStorable("plain é 😀"));
+        Assert.All(["a\0b", "\ud800", "\ud800x", "\udc00\ud800"], text => Assert.False(PlainText.IsStorable(text)));
     }
 
     [Fact]
@@ -77,10 +106,15 @@ public sealed class OAuthConfigurationTests
     [InlineData("/api/mcp-other", "https://auth.example.com/api")]
     [InlineData("/apis", null)]
     [InlineData("/external", null)]
+    [InlineData("/apix/mcp", null)]
+    [InlineData("/café/x", "https://auth.example.com/caf%C3%A9")]
+    [InlineData("/cafés", null)]
+    [InlineData("/two words", "https://auth.example.com/two%20words")]
     public void LongestLocalResourcePathWins(string path, string? expected)
     {
         var options = Options()
             .Resource("https://auth.example.com/api").Resource("https://auth.example.com/api/mcp")
+            .Resource("https://auth.example.com/café").Resource("https://auth.example.com/two%20words")
             .ExternalResource("https://other.example.com/external").Validated();
         Assert.Equal(expected, options.ResourceFor(path)?.Identifier);
     }

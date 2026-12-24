@@ -99,6 +99,38 @@ public sealed class ResourceProtectionTests
     }
 
     [Fact]
+    public async Task AuthAttributeSendsTheSameDiscoveryChallenge()
+    {
+        var app = await OAuthTestApp.StartAsync();
+        await using var appLifetime = app.ConfigureAwait(true);
+        (await app.OrdersAsync(null, "/api/profile")).AssertUnauthorized().AssertHeader("WWW-Authenticate", $"Bearer {Metadata}");
+        (await app.OrdersAsync("garbage", "/api/profile")).AssertUnauthorized()
+            .AssertHeader("WWW-Authenticate", $"Bearer error=\"invalid_token\", {Metadata}");
+        (await app.OrdersAsync(null, "/api/shared")).AssertUnauthorized().AssertHeader("WWW-Authenticate", $"Bearer {Metadata}");
+        (await app.OrdersAsync(null, "/files/profile")).AssertUnauthorized().AssertHeader("WWW-Authenticate", "Bearer");
+        (await app.OrdersAsync(null, "/internal/account")).AssertUnauthorized().AssertHeader("WWW-Authenticate", "Bearer");
+        var token = (await new OAuthBrowser(app).SignInAsync(await app.CreatePublicClientAsync())).JsonPath("access_token");
+        (await app.OrdersAsync(token, "/api/profile")).AssertNoContent();
+    }
+
+    [Fact]
+    public async Task ResourceWithEncodedCharactersAcceptsItsTokens()
+    {
+        const string Resource = "https://auth.example.com/café";
+        var app = await OAuthTestApp.StartAsync(options => options.Resource(Resource));
+        await using var appLifetime = app.ConfigureAwait(true);
+        var (id, secret) = await app.CreateServiceClientAsync();
+        var token = (await app.TokenAsync(
+            [
+                new("grant_type", "client_credentials"), new("client_id", id), new("client_secret", secret),
+                new("scope", "orders:read"), new("resource", Resource),
+            ]))
+            .AssertOk().JsonPath("access_token");
+        (await app.OrdersAsync(token, "/caf%C3%A9/orders")).AssertOk().AssertJsonPath("client", id);
+        (await app.OrdersAsync(token)).AssertUnauthorized();
+    }
+
+    [Fact]
     public async Task RevokedClientLosesAccessAtOnce()
     {
         var app = await OAuthTestApp.StartAsync();
@@ -108,15 +140,5 @@ public sealed class ResourceProtectionTests
         await app.UseAsync<IOAuthClients, bool>(clients => clients.RevokeAsync(client, OAuthTestApp.Token));
         (await app.OrdersAsync(tokens.JsonPath("access_token"))).AssertUnauthorized();
         (await app.RefreshAsync(client, tokens.JsonPath("refresh_token")!)).AssertUnauthorized().AssertJsonPath("error", "invalid_client");
-    }
-
-    [Fact]
-    public async Task PublicEndpointsAreRateLimited()
-    {
-        var app = await OAuthTestApp.StartAsync(options => options.RequestsPerMinute = 3);
-        await using var appLifetime = app.ConfigureAwait(true);
-        for (var attempt = 0; attempt < 3; attempt++)
-            (await app.TokenAsync([new("client_id", "guess")])).AssertUnauthorized();
-        (await app.TokenAsync([new("client_id", "guess")])).AssertStatus(429);
     }
 }

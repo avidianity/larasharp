@@ -5,6 +5,7 @@ using Larasharp.Framework.Database;
 using Larasharp.Framework.Http.Contracts;
 using Larasharp.Framework.Redis;
 using Larasharp.Framework.Http.Middleware;
+using Larasharp.Framework.Http.RateLimiting;
 using Larasharp.Framework.Http.Idempotency;
 using Larasharp.Framework.Support;
 using Larasharp.Tests.Support.Core;
@@ -67,7 +68,7 @@ public sealed class SharedHttpTests
         using var refused = await right.SendJsonAsync(HttpMethod.Post, "/v1/test-sign-ins").ConfigureAwait(true);
         Assert.Equal(HttpStatusCode.NoContent, allowed.StatusCode);
         Assert.Equal(HttpStatusCode.TooManyRequests, refused.StatusCode);
-        Assert.Equal("0", refused.Headers.GetValues(ThrottleMiddleware.RemainingHeader).Single());
+        Assert.Equal("0", refused.Headers.GetValues(RequestLimiter.RemainingHeader).Single());
         Assert.InRange(refused.Headers.RetryAfter!.Delta!.Value.TotalSeconds, 1, 60);
         using var other = await right.GetPathAsync("/health").ConfigureAwait(true);
         Assert.Equal(HttpStatusCode.OK, other.StatusCode);

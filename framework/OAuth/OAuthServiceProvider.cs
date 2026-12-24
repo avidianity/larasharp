@@ -43,8 +43,7 @@ public sealed class OAuthServiceProvider(Action<OAuthOptions>? configure = null)
         services.AddSingleton<AccessTokenIssuer>();
         services.AddSingleton(provider => ClientMetadataFetcher.Create(provider.GetRequiredService<TimeProvider>()));
         services.AddSingleton<IPreflightCheck, OAuthPreflightCheck>();
-        services.AddOptions<HttpOptions>().Configure<OAuthOptions>((http, options) =>
-            http.RateLimits[OAuthOptions.Limiter] = options.RequestsPerMinute);
+        services.AddOptions<HttpOptions>().Configure<OAuthOptions>(OAuthLimiters.Configure);
 
         services.AddScoped<OAuthSql>();
         services.AddScoped<GrantStore>();

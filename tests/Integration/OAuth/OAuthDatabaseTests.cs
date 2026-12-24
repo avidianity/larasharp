@@ -119,6 +119,73 @@ public sealed class OAuthDatabaseTests
         Assert.Equal("0 0 0 0", await CountAsync(app).ConfigureAwait(false));
     });
 
+    [Theory(SkipUnless = nameof(DatabaseTests.Configured), SkipType = typeof(DatabaseTests), Skip = Skip)]
+    [InlineData("pgsql")]
+    [InlineData("sqlite")]
+    public Task PurgeFollowsTheLastUseOfAClient(string driver) => RunAsync(driver, async servers =>
+    {
+        var (app, browser) = (servers[0], new OAuthBrowser(servers[0]));
+        var idle = await RegisterAsync(app).ConfigureAwait(false);
+        var active = await RegisterAsync(app).ConfigureAwait(false);
+        var pending = await RegisterAsync(app).ConfigureAwait(false);
+        var own = await app.CreatePublicClientAsync().ConfigureAwait(false);
+        await browser.SignInAsync(idle).ConfigureAwait(false);
+        var tokens = await browser.SignInAsync(active).ConfigureAwait(false);
+
+        app.Time.Advance(TimeSpan.FromDays(20));
+        tokens = (await app.RefreshAsync(active, tokens.JsonPath("refresh_token")!).ConfigureAwait(false)).AssertOk();
+        app.Time.Advance(TimeSpan.FromDays(12));
+        var request = await browser.BeginAsync(browser.Request(pending)).ConfigureAwait(false);
+        await PurgeAsync(app).ConfigureAwait(false);
+
+        Assert.Equal([active, pending, own], await RemainingAsync(app, idle, active, pending, own).ConfigureAwait(false));
+        var consents = await app.UseAsync<IOAuthConsents, IReadOnlyList<OAuthConsent>>(store =>
+            store.ListAsync("alice", OAuthTestApp.Token)).ConfigureAwait(false);
+        Assert.Equal(active, Assert.Single(consents).ClientId);
+        (await browser.DecideAsync(request).ConfigureAwait(false)).AssertOk();
+        (await app.RefreshAsync(active, tokens.JsonPath("refresh_token")!).ConfigureAwait(false)).AssertOk();
+    });
+
+    [Theory(SkipUnless = nameof(DatabaseTests.Configured), SkipType = typeof(DatabaseTests), Skip = Skip)]
+    [InlineData("pgsql")]
+    [InlineData("sqlite")]
+    public Task TextThatPostgreSqlCannotStoreIsRefused(string driver) => RunAsync(driver, async servers =>
+    {
+        var browser = new OAuthBrowser(servers[0]);
+        var request = browser.Request(await servers[0].CreatePublicClientAsync().ConfigureAwait(false));
+        request["state"] = "a\0b";
+        var target = (await browser.AuthorizeAsync(request).ConfigureAwait(false)).AssertStatus(302).Header("Location")!;
+        Assert.Equal("invalid_request", OAuthBrowser.Query(target)["error"]);
+        request["client_id"] = "x\0y";
+        (await browser.AuthorizeAsync(request).ConfigureAwait(false)).AssertBadRequest().AssertJsonPath("error", "invalid_request");
+        (await servers[0].IntrospectAsync("x%00y", "secret", "any").ConfigureAwait(false)).AssertUnauthorized();
+    });
+
+    private static async Task<string> RegisterAsync(OAuthTestApp app)
+    {
+        using var content = new StringContent(
+            $$"""
+            {
+              "client_name": "Agent", "redirect_uris": ["{{OAuthBrowser.Callback}}"], "token_endpoint_auth_method": "none",
+              "grant_types": ["authorization_code", "refresh_token"]
+            }
+            """, System.Text.Encoding.UTF8, "application/json");
+        var response = await app.Http.SendAsync(HttpMethod.Post, "/oauth/register", content, OAuthTestApp.Token).ConfigureAwait(false);
+        return response.AssertCreated().JsonPath("client_id")!;
+    }
+
+    private static async Task<List<string>> RemainingAsync(OAuthTestApp app, params string[] ids)
+    {
+        List<string> remaining = [];
+        foreach (var id in ids)
+        {
+            if (await app.UseAsync<IOAuthClients, OAuthClient?>(clients => clients.FindAsync(id, OAuthTestApp.Token)).ConfigureAwait(false) is not null)
+                remaining.Add(id);
+        }
+
+        return remaining;
+    }
+
     /// <summary>Expects one winner. The losers reuse a consumed credential, so the winner loses its tokens too.</summary>
     private static async Task ContendAsync(OAuthTestApp[] servers, Func<OAuthTestApp, Task<TestResponse>> redeem)
     {
@@ -149,11 +216,13 @@ public sealed class OAuthDatabaseTests
         return string.Join(' ', counts);
     });
 
+    private static void AllowRegistration(OAuthOptions options) => options.DynamicClientRegistration = true;
+
     private static async Task RunAsync(string driver, Func<OAuthTestApp[], Task> test)
     {
         if (driver == "sqlite")
         {
-            var app = await OAuthTestApp.StartAsync().ConfigureAwait(false);
+            var app = await OAuthTestApp.StartAsync(AllowRegistration).ConfigureAwait(false);
             await using var lifetime = app.ConfigureAwait(false);
             await test([app]).ConfigureAwait(false);
             return;
@@ -161,9 +230,9 @@ public sealed class OAuthDatabaseTests
 
         await TemplateDatabase.RunFreshAsync(Environment.GetEnvironmentVariable("TEST_DATABASE_URL")!, async database =>
         {
-            var first = await OAuthTestApp.StartAsync(postgres: database).ConfigureAwait(false);
+            var first = await OAuthTestApp.StartAsync(AllowRegistration, database).ConfigureAwait(false);
             await using var firstLifetime = first.ConfigureAwait(false);
-            var second = await OAuthTestApp.StartAsync(postgres: database, isInstalled: true).ConfigureAwait(false);
+            var second = await OAuthTestApp.StartAsync(AllowRegistration, database, isInstalled: true).ConfigureAwait(false);
             await using var secondLifetime = second.ConfigureAwait(false);
             await test([first, second]).ConfigureAwait(false);
         }, OAuthTestApp.Token).ConfigureAwait(false);

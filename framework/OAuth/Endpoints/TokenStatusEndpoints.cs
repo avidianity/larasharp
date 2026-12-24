@@ -1,3 +1,4 @@
+using Larasharp.Framework.Http.RateLimiting;
 using Larasharp.Framework.OAuth.Clients;
 using Larasharp.Framework.OAuth.Exceptions;
 using Larasharp.Framework.OAuth.Tokens;
@@ -20,8 +21,10 @@ internal static class TokenStatusEndpoints
         var (client, token) = await ReadAsync(context).ConfigureAwait(false);
         if (!client.IsConfidential || client.IsSelfRegistered)
             throw OAuthException.InvalidClient("Only confidential clients that the application created can introspect tokens.");
+        var options = context.RequestServices.GetRequiredService<OAuthOptions>();
+        await context.RequestServices.GetRequiredService<RequestLimiter>().HitAsync(
+            OAuthLimiters.IntrospectionClient, client.Id, options.IntrospectionsPerMinute, context.RequestAborted).ConfigureAwait(false);
         var inspector = context.RequestServices.GetRequiredService<TokenInspector>();
-        var issuer = context.RequestServices.GetRequiredService<OAuthOptions>().Issuer;
         var access = await inspector.InspectAsync(token, context.RequestAborted).ConfigureAwait(false);
         var refresh = access is null
             ? await inspector.InspectRefreshTokenAsync(token, client.Id, context.RequestAborted).ConfigureAwait(false)
@@ -31,14 +34,14 @@ internal static class TokenStatusEndpoints
             json.WriteBoolean("active", access is not null || refresh is not null);
             if (access is not null)
             {
-                WriteClaims(json, issuer, access.ClientId, access.Subject, access.Audiences[0], access.Scopes, access.ExpiresAt);
+                WriteClaims(json, options.Issuer, access.ClientId, access.Subject, access.Audiences[0], access.Scopes, access.ExpiresAt);
                 json.WriteString("token_type", "Bearer");
                 json.WriteNumber("iat", access.IssuedAt.ToUnixTimeSeconds());
                 json.WriteString("jti", access.Id);
             }
             else if (refresh is var (grant, expiresAt))
             {
-                WriteClaims(json, issuer, grant.ClientId, grant.UserId ?? grant.ClientId, grant.Resource, grant.Scopes, expiresAt);
+                WriteClaims(json, options.Issuer, grant.ClientId, grant.UserId ?? grant.ClientId, grant.Resource, grant.Scopes, expiresAt);
             }
         }).ConfigureAwait(false);
     }

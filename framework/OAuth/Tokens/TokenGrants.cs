@@ -74,12 +74,12 @@ internal sealed class TokenGrants(
             var scopes = NarrowScopes(client, grant, form.Optional("scope"));
             if (!grant.IsRefreshable || !client.Allows(OAuthGrantTypes.RefreshToken))
             {
-                await grants.ExtendAsync(grant.Id, options.AccessTokenLifetime, cancellationToken).ConfigureAwait(false);
+                await grants.ExtendAsync(grant, options.AccessTokenLifetime, cancellationToken).ConfigureAwait(false);
                 return new IssuedTokens(issuer.Issue(grant, scopes), null, scopes);
             }
 
             var lifetime = TimeSpan.FromTicks(Math.Max(options.AccessTokenLifetime.Ticks, options.RefreshTokenLifetime.Ticks));
-            await grants.ExtendAsync(grant.Id, lifetime, cancellationToken).ConfigureAwait(false);
+            await grants.ExtendAsync(grant, lifetime, cancellationToken).ConfigureAwait(false);
             var refreshToken = await grants.AddRefreshTokenAsync(grant.Id, options.RefreshTokenLifetime, cancellationToken).ConfigureAwait(false);
             return new IssuedTokens(issuer.Issue(grant, scopes), refreshToken, scopes);
         }, cancellationToken).ConfigureAwait(false) ?? throw OAuthException.InvalidGrant();

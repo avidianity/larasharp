@@ -11,6 +11,7 @@ create table framework.oauth_clients (
     first_party boolean not null,
     is_dynamic boolean not null,
     created_at timestamptz not null,
+    last_used_at timestamptz not null,
     revoked_at timestamptz
 );
 
@@ -28,6 +29,7 @@ create table framework.oauth_requests (
     refreshable boolean not null,
     expires_at timestamptz not null
 );
+create index oauth_requests_client_id on framework.oauth_requests (client_id);
 create index oauth_requests_expires_at on framework.oauth_requests (expires_at);
 
 create table framework.oauth_grants (

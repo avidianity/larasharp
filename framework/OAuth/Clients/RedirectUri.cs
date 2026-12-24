@@ -34,7 +34,7 @@ internal static partial class RedirectUri
             return true;
         var expected = Loopback().Match(registered);
         var actual = Loopback().Match(requested);
-        return expected.Success && actual.Success
+        return expected.Success && actual.Success && Uri.TryCreate(requested, UriKind.Absolute, out _)
             && expected.Groups["host"].ValueSpan.SequenceEqual(actual.Groups["host"].ValueSpan)
             && expected.Groups["rest"].ValueSpan.SequenceEqual(actual.Groups["rest"].ValueSpan);
     }

@@ -1,36 +1,36 @@
 using Larasharp.Framework.Configuration;
-using Larasharp.Framework.OAuth.Tokens;
 
 namespace Larasharp.Framework.OAuth.Commands;
 
-/// <summary>Creates and rotates the signing key in the environment file of the application.</summary>
+/// <summary>Changes the signing keys in the environment file of the application.</summary>
 internal sealed class SigningKeyFile(string root)
 {
     private readonly string path = Path.Combine(root, ".env");
 
     internal bool Exists => File.Exists(path);
 
-    /// <summary>Writes a new key. A replaced key stays trusted through its public half, so its tokens stay valid.</summary>
-    /// <returns>False when a key exists and <paramref name="rotate"/> is off.</returns>
-    internal bool Write(bool rotate)
+    /// <summary>Applies one step. A step that throws leaves the file as it was.</summary>
+    internal void Change(Func<SigningKeyValues, SigningKeyValues> step)
     {
         FileProtection.Check(path);
         var content = File.ReadAllText(path);
-        var current = EnvironmentText.Read(content, OAuthOptionsLoader.PrivateKeyName);
-        if (!string.IsNullOrEmpty(current))
-        {
-            if (!rotate)
-                return false;
-            var previous = Retire(current, EnvironmentText.Read(content, OAuthOptionsLoader.PreviousKeysName));
-            content = EnvironmentText.Upsert(content, OAuthOptionsLoader.PreviousKeysName, previous);
-        }
-
-        content = EnvironmentText.Upsert(content, OAuthOptionsLoader.PrivateKeyName, SigningKeys.Generate());
-        FileProtection.WriteOwnerOnly(path, content, overwrite: true);
-        return true;
+        var current = SigningKeyValues.Read(name => EnvironmentText.Read(content, name));
+        var changed = step(current).ChangesFrom(current)
+            .Aggregate(content, (text, change) => EnvironmentText.Upsert(text, change.Name, change.Value));
+        if (changed != content)
+            FileProtection.WriteOwnerOnly(path, changed, overwrite: true);
     }
 
-    /// <summary>Puts the public half of the current key in front of the earlier public keys.</summary>
-    internal static string Retire(string currentPrivateKey, string? previousKeys) =>
-        string.Join(',', OAuthOptionsLoader.SplitKeys(previousKeys).Prepend(SigningKeys.PublicKeyOf(currentPrivateKey)));
+    /// <summary>Writes a first key.</summary>
+    /// <returns>False when a key exists.</returns>
+    internal bool Create()
+    {
+        var isMissing = false;
+        Change(keys =>
+        {
+            isMissing = keys.Active is null;
+            return isMissing ? keys.Create() : keys;
+        });
+        return isMissing;
+    }
 }

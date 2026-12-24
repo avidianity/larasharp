@@ -51,6 +51,7 @@ Protect controllers or actions with attributes:
 
 - `[Auth]`: requires authentication using the default guard or an already-authenticated principal, returning HTTP 401 with `WWW-Authenticate: Bearer` on failure.
 - `[Auth("jwt")]` or `[Auth("jwt", "api-key")]`: evaluates the listed guards in order until one authenticates the request.
+  The first listed guard that implements `IChallengingGuard` writes the `WWW-Authenticate` header of the 401 response.
 - `[Guest]` or `[Guest("jwt")]`: allows only unauthenticated callers without mutating `IAuthManager` state or dispatching `Failed` events, rejecting authenticated callers with HTTP 403.
 
 `AuthenticationException` is marked `[DontReport]` and implements `IHttpException`, so `ErrorRenderer` formats 401 JSON or TOON error payloads automatically without reporting expected unauthenticated probes as server errors.

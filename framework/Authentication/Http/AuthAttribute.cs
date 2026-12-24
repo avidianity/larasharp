@@ -68,8 +68,9 @@ public sealed class AuthAttribute : Attribute, IAsyncActionFilter, IOrderedFilte
             return;
         }
 
+        var request = AuthRequest.FromHttpContext(httpContext);
         var result = await auth
-            .AuthenticateAsync(AuthRequest.FromHttpContext(httpContext), null, httpContext.RequestAborted)
+            .AuthenticateAsync(request, null, httpContext.RequestAborted)
             .ConfigureAwait(false);
         if (result.IsAuthenticated && result.Principal is not null)
         {
@@ -77,7 +78,7 @@ public sealed class AuthAttribute : Attribute, IAsyncActionFilter, IOrderedFilte
             return;
         }
 
-        throw new AuthenticationException("Unauthenticated.", AuthenticationException.DefaultScheme, result.Guard);
+        throw Refused(auth, request, [auth.DefaultGuard], result.Guard);
     }
 
     private async Task AuthenticateGuardsAsync(HttpContext httpContext, IAuthManager auth)
@@ -104,6 +105,13 @@ public sealed class AuthAttribute : Attribute, IAsyncActionFilter, IOrderedFilte
             lastGuard = result.Guard;
         }
 
-        throw new AuthenticationException("Unauthenticated.", AuthenticationException.DefaultScheme, lastGuard);
+        throw Refused(auth, request, Guards, lastGuard);
+    }
+
+    /// <summary>Sends the challenge of the first guard that has one, so a client learns how to get a token.</summary>
+    private static AuthenticationException Refused(IAuthManager auth, AuthRequest request, IEnumerable<string> guards, string? lastGuard)
+    {
+        var challenge = guards.Select(auth.Guard).OfType<IChallengingGuard>().FirstOrDefault()?.Challenge(request);
+        return new AuthenticationException("Unauthenticated.", AuthenticationException.DefaultScheme, lastGuard, challenge);
     }
 }

@@ -12,7 +12,7 @@ internal sealed class AccessTokenIssuer(OAuthOptions options, SigningKeys keys, 
         {
             Algorithm = keys.Algorithm,
             SigningKey = keys.Active,
-            PreviousKeys = keys.Previous,
+            PreviousKeys = keys.Others,
             Issuer = options.Issuer,
             AccessTokenTtl = options.AccessTokenLifetime,
             HeaderType = "at+jwt",

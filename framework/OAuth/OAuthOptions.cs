@@ -5,9 +5,6 @@ namespace Larasharp.Framework.OAuth;
 /// <summary>Configures the authorization server: its scopes, resources, lifetimes, and client registration rules.</summary>
 public sealed class OAuthOptions
 {
-    /// <summary>The name of the rate limiter that covers the public endpoints.</summary>
-    public const string Limiter = "oauth";
-
     private readonly Dictionary<string, OAuthScope> scopes = new(StringComparer.Ordinal);
     private readonly List<OAuthResource> resources = [];
 
@@ -32,8 +29,15 @@ public sealed class OAuthOptions
     /// <summary>Gets or sets how long a user has to sign in and decide.</summary>
     public TimeSpan RequestLifetime { get; set; } = TimeSpan.FromMinutes(10);
 
-    /// <summary>Gets or sets how many requests a caller can send to the public endpoints each minute.</summary>
+    /// <summary>Gets or sets how many requests a caller can send each minute to one group of endpoints.</summary>
+    /// <remarks>Metadata and keys, authorization and consent, and token and revocation requests are counted apart.</remarks>
     public int RequestsPerMinute { get; set; } = 60;
+
+    /// <summary>Gets or sets how many tokens one authenticated client can introspect each minute.</summary>
+    public int IntrospectionsPerMinute { get; set; } = 600;
+
+    /// <summary>Gets or sets how many clients a caller can register each minute.</summary>
+    public int RegistrationsPerMinute { get; set; } = 5;
 
     /// <summary>Gets or sets whether a client can identify itself with an HTTPS URL to its metadata document.</summary>
     public bool ClientIdMetadataDocuments { get; set; } = true;
@@ -56,6 +60,9 @@ public sealed class OAuthOptions
 
     internal Secret? PrivateKey { get; set; }
 
+    /// <summary>Gets or sets the prepared key that other servers may already sign with.</summary>
+    internal Secret? NextKey { get; set; }
+
     internal IReadOnlyList<string> PreviousKeys { get; set; } = [];
 
     /// <summary>Registers a scope that clients can request.</summary>
@@ -75,6 +82,10 @@ public sealed class OAuthOptions
     /// <summary>Registers an API that another application serves. The <c>oauth</c> guard here never accepts its tokens.</summary>
     public OAuthOptions ExternalResource(string identifier) => Add(identifier, isLocal: false, metadataUrl: null);
 
+    /// <summary>Gets the scopes that the metadata advertises. A client that registers itself can request all of them.</summary>
+    internal IEnumerable<string> AdvertisedScopes =>
+        (ClientIdMetadataDocuments || DynamicClientRegistration) && SelfRegisteredScopes is { } selfRegistered ? selfRegistered : scopes.Keys;
+
     internal bool HasScope(string name) => scopes.ContainsKey(name);
 
     internal OAuthScope? FindScope(string name) => scopes.GetValueOrDefault(name);
@@ -84,6 +95,7 @@ public sealed class OAuthOptions
             ? resources.FirstOrDefault(resource => string.Equals(resource.Identifier, identifier, StringComparison.Ordinal))
             : null;
 
+    /// <summary>Finds the local resource of a public request path, which includes the path base.</summary>
     internal OAuthResource? ResourceFor(string path) =>
         resources.Where(resource => resource.IsLocal && resource.Covers(path)).MaxBy(resource => resource.Path.Length);
 
@@ -116,8 +128,8 @@ public sealed class OAuthOptions
     private void RequirePositiveLimits()
     {
         TimeSpan[] lifetimes = [AccessTokenLifetime, RefreshTokenLifetime, CodeLifetime, RequestLifetime];
-        if (lifetimes.Any(lifetime => lifetime <= TimeSpan.Zero) || RequestsPerMinute < 1)
-            throw new InvalidOperationException("OAuth lifetimes and the request limit must be positive.");
+        if (lifetimes.Any(lifetime => lifetime <= TimeSpan.Zero) || Math.Min(RequestsPerMinute, Math.Min(IntrospectionsPerMinute, RegistrationsPerMinute)) < 1)
+            throw new InvalidOperationException("OAuth lifetimes and request limits must be positive.");
     }
 
     private OAuthOptions Add(string uri, bool isLocal, Uri? metadataUrl)

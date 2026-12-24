@@ -1,6 +1,6 @@
 using Larasharp.Framework.Http;
 using Larasharp.Framework.Http.Contracts;
-using Larasharp.Framework.Http.Middleware;
+using Larasharp.Framework.Http.RateLimiting;
 using Larasharp.Tests.Support.Http;
 using System.Net;
 using System.Security.Claims;
@@ -28,8 +28,8 @@ public sealed class RateLimitTests
         for (var attempt = 0; attempt < 3; attempt++)
         {
             using var response = await api.GetPathAsync("/health");
-            remaining.Add(response.Headers.GetValues(ThrottleMiddleware.RemainingHeader).Single());
-            Assert.Equal("3", response.Headers.GetValues(ThrottleMiddleware.LimitHeader).Single());
+            remaining.Add(response.Headers.GetValues(RequestLimiter.RemainingHeader).Single());
+            Assert.Equal("3", response.Headers.GetValues(RequestLimiter.LimitHeader).Single());
         }
 
         var clock = app.Service<TimeProvider>();
@@ -44,7 +44,7 @@ public sealed class RateLimitTests
         Assert.InRange(delay, 1, 60);
         var reset = long.Parse(refused.Headers.GetValues("X-RateLimit-Reset").Single(), culture);
         Assert.InRange(reset, before + delay - 1, clock.GetUtcNow().ToUnixTimeSeconds() + delay);
-        Assert.Equal("0", refused.Headers.GetValues(ThrottleMiddleware.RemainingHeader).Single());
+        Assert.Equal("0", refused.Headers.GetValues(RequestLimiter.RemainingHeader).Single());
     }
 
     [Fact]
@@ -56,7 +56,7 @@ public sealed class RateLimitTests
         using var second = await api.SendJsonAsync(HttpMethod.Post, "/v1/test-sign-ins");
         using var other = await api.GetPathAsync("/health");
         Assert.Equal((HttpStatusCode.NoContent, HttpStatusCode.TooManyRequests), (first.StatusCode, second.StatusCode));
-        Assert.Equal("1", second.Headers.GetValues(ThrottleMiddleware.LimitHeader).Single());
+        Assert.Equal("1", second.Headers.GetValues(RequestLimiter.LimitHeader).Single());
         Assert.Equal(HttpStatusCode.OK, other.StatusCode);
     }
 
@@ -125,10 +125,10 @@ public sealed class RateLimitTests
         {
             using var response = await api.GetPathAsync("/v1/test-failures/" + status);
             Assert.Equal(status, (int)response.StatusCode);
-            Assert.Equal("5", response.Headers.GetValues(ThrottleMiddleware.LimitHeader).Single());
+            Assert.Equal("5", response.Headers.GetValues(RequestLimiter.LimitHeader).Single());
             Assert.Equal(
                 expectedRemaining.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                response.Headers.GetValues(ThrottleMiddleware.RemainingHeader).Single());
+                response.Headers.GetValues(RequestLimiter.RemainingHeader).Single());
             expectedRemaining--;
         }
     }
@@ -171,7 +171,7 @@ public sealed class RateLimitTests
             },
             services => services.AddSingleton<TimeProvider>(clock)));
         using var api = await app.StartClientAsync();
-        var throttle = app.Service<ThrottleMiddleware>();
+        var throttle = app.Service<RequestLimiter>();
 
         Assert.Equal(HttpStatusCode.OK, await StatusAsync(api, "alice"));
         Assert.Equal(HttpStatusCode.TooManyRequests, await StatusAsync(api, "alice"));
@@ -197,7 +197,7 @@ public sealed class RateLimitTests
                 services.AddSingleton<IThrottleStore>(custom);
             }));
         using var api = await app.StartClientAsync();
-        Assert.Equal(0, app.Service<ThrottleMiddleware>().TrackedCount);
+        Assert.Equal(0, app.Service<RequestLimiter>().TrackedCount);
         Assert.Equal(HttpStatusCode.OK, await StatusAsync(api, "alice"));
         Assert.Equal(HttpStatusCode.TooManyRequests, await StatusAsync(api, "alice"));
         Assert.Equal(2, custom.Calls);

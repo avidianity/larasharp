@@ -2,6 +2,7 @@ using Larasharp.App.Bootstrap;
 using Larasharp.Framework.Authentication;
 using Larasharp.Framework.Bootstrap;
 using Larasharp.Framework.Console;
+using Larasharp.Framework.Http;
 using Larasharp.Framework.OAuth;
 using Larasharp.Framework.OAuth.Clients;
 using Larasharp.Framework.OAuth.Contracts;
@@ -10,6 +11,7 @@ using Larasharp.Framework.Testing;
 using Larasharp.Tests.Support.Bootstrap;
 using Larasharp.Tests.Support.Core;
 using Larasharp.Tests.Support.Http;
+using Microsoft.AspNetCore.HttpOverrides;
 using Npgsql;
 using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
@@ -26,7 +28,7 @@ internal sealed class OAuthTestApp : IAsyncDisposable
     internal const string Files = "https://auth.example.com/files";
     internal const string Consent = "https://app.example.com/consent";
 
-    private static readonly Lazy<string> SharedKey = new(SigningKeys.Generate);
+    private static readonly Lazy<string> SharedKey = new(() => SigningKeys.Generate());
     private static readonly Lazy<Task<byte[]>> SharedDatabase = new(BuildDatabaseAsync);
     private readonly TempWorkspace workspace;
 
@@ -38,6 +40,8 @@ internal sealed class OAuthTestApp : IAsyncDisposable
         Time = time;
         Metadata = metadata;
     }
+
+    internal static string PublicKey => SigningKeys.PublicKeyOf(SharedKey.Value);
 
     internal static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -94,6 +98,17 @@ internal sealed class OAuthTestApp : IAsyncDisposable
     internal Task<CreatedOAuthClient> CreateClientAsync(NewOAuthClient client) =>
         UseAsync<IOAuthClients, CreatedOAuthClient>(clients => clients.CreateAsync(client, Token));
 
+    /// <summary>Creates a client that acts for itself and returns its ID and secret.</summary>
+    internal async Task<(string Id, string Secret)> CreateServiceClientAsync()
+    {
+        var created = await CreateClientAsync(new NewOAuthClient("Worker")
+        {
+            GrantTypes = [OAuthGrantTypes.ClientCredentials],
+            Scopes = ["orders:read"],
+        }).ConfigureAwait(false);
+        return (created.Client.Id, created.Secret!.Reveal());
+    }
+
     /// <summary>Creates a public client with one HTTPS redirect URI.</summary>
     internal async Task<string> CreatePublicClientAsync() =>
         (await CreateClientAsync(new NewOAuthClient("Reports")
@@ -113,6 +128,7 @@ internal sealed class OAuthTestApp : IAsyncDisposable
             .WithProviders(() => [new OAuthServiceProvider(options =>
             {
                 options.RequestsPerMinute = 10_000;
+                options.RegistrationsPerMinute = 10_000;
                 options.Scope("orders:read", "Read your orders");
                 options.Scope("orders:write", "Change your orders");
                 options.Resource(Api, new Uri("https://auth.example.com/.well-known/oauth-protected-resource/api"));
@@ -158,6 +174,8 @@ internal sealed class OAuthTestApp : IAsyncDisposable
         services.AddSingleton(new JwtOptions { SigningKey = JwtSigningKey.FromSymmetric(JourneyState.JwtSecret) });
         new JwtAuthenticationServiceProvider().Register(services);
         TestAuth.Configure(services);
+        services.Configure<HttpOptions>(options =>
+            options.ForwardedHeaders = forwarded => forwarded.ForwardedHeaders = ForwardedHeaders.XForwardedPrefix);
         services.AddTransient(_ => new OAuthOrdersController());
         TestRoutes.Controllers(typeof(OAuthOrdersController))(services);
     }

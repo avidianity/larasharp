@@ -38,6 +38,8 @@ internal sealed class OAuthParameters(IEnumerable<KeyValuePair<string, StringVal
         var value = found.ToString();
         if (value.Length > MaxValueLength)
             throw OAuthException.InvalidRequest($"The {name} parameter is too long.");
+        if (!PlainText.IsStorable(value))
+            throw OAuthException.InvalidRequest($"The {name} parameter contains invalid characters.");
         return value.Length == 0 ? null : value;
     }
 

@@ -17,11 +17,13 @@ public sealed class AuthRequest
         IReadOnlyDictionary<string, string>? query = null,
         string path = "/",
         string method = "GET",
-        string scheme = "https")
+        string scheme = "https",
+        string pathBase = "")
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         ArgumentException.ThrowIfNullOrWhiteSpace(method);
         ArgumentException.ThrowIfNullOrWhiteSpace(scheme);
+        ArgumentNullException.ThrowIfNull(pathBase);
 
         Headers = headers is null
             ? EmptyIgnoreCase
@@ -33,6 +35,7 @@ public sealed class AuthRequest
             ? EmptyIgnoreCase
             : query.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
         Path = path;
+        PathBase = pathBase.TrimEnd('/');
         Method = method;
         Scheme = scheme;
     }
@@ -44,6 +47,9 @@ public sealed class AuthRequest
     public IReadOnlyDictionary<string, string> Query { get; }
 
     public string Path { get; }
+
+    /// <summary>Gets the public path in front of <see cref="Path"/> that a proxy or the host removed, without a trailing slash.</summary>
+    public string PathBase { get; }
 
     public string Method { get; }
 
@@ -103,6 +109,6 @@ public sealed class AuthRequest
         var method = string.IsNullOrWhiteSpace(request.Method) ? "GET" : request.Method;
         var scheme = string.IsNullOrWhiteSpace(request.Scheme) ? "http" : request.Scheme;
 
-        return new AuthRequest(headers, cookies, query, path, method, scheme);
+        return new AuthRequest(headers, cookies, query, path, method, scheme, request.PathBase.Value ?? string.Empty);
     }
 }

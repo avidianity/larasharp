@@ -6,7 +6,10 @@ namespace Larasharp.Framework.OAuth;
 /// <param name="MetadataUrl">The protected resource metadata URL advertised in challenges, when the resource publishes one.</param>
 public sealed record OAuthResource(string Identifier, bool IsLocal, Uri? MetadataUrl = null)
 {
-    internal string Path { get; } = new Uri(Identifier).AbsolutePath.TrimEnd('/');
+    internal string Path { get; } = PathOf(Identifier);
+
+    /// <summary>Decodes the path of a URL in the way that ASP.NET Core decodes request paths, so the two can be compared.</summary>
+    internal static string PathOf(string url) => PathString.FromUriComponent(new Uri(url)).Value!.TrimEnd('/');
 
     internal bool Covers(string path) =>
         path.StartsWith(Path, StringComparison.OrdinalIgnoreCase)

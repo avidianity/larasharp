@@ -7,6 +7,7 @@ namespace Larasharp.Framework.OAuth;
 internal static class OAuthOptionsLoader
 {
     internal const string PrivateKeyName = "OAUTH_PRIVATE_KEY";
+    internal const string NextKeyName = "OAUTH_NEXT_KEY";
     internal const string PreviousKeysName = "OAUTH_PREVIOUS_KEYS";
 
     internal static OAuthOptions Load(ApplicationOptions? application)
@@ -19,6 +20,8 @@ internal static class OAuthOptionsLoader
             options.ConsentUrl = Uri.TryCreate(consent, UriKind.Absolute, out var url) ? url : throw new InvalidDataException("OAUTH_CONSENT_URL");
         if (Read(application, PrivateKeyName) is { } key)
             options.PrivateKey = new Secret(key);
+        if (Read(application, NextKeyName) is { } next)
+            options.NextKey = new Secret(next);
         options.PreviousKeys = SplitKeys(Read(application, PreviousKeysName));
         return options;
     }

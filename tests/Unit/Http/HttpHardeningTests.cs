@@ -189,8 +189,8 @@ public sealed class HttpHardeningTests
         {
             using var response = await client.GetPathAsync("/v1/hardening/unthrottled");
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-            Assert.False(response.Headers.Contains(ThrottleMiddleware.LimitHeader));
-            Assert.False(response.Headers.Contains(ThrottleMiddleware.RemainingHeader));
+            Assert.False(response.Headers.Contains(RequestLimiter.LimitHeader));
+            Assert.False(response.Headers.Contains(RequestLimiter.RemainingHeader));
         }
 
         using var firstThrottled = await client.GetPathAsync("/v1/hardening/client-ip");
@@ -215,7 +215,7 @@ public sealed class HttpHardeningTests
         var clock = new ManualTime();
         var missingOptions = new HttpOptions();
         missingOptions.RateLimits.Remove(HttpOptions.DefaultLimiter);
-        var missingMiddleware = new ThrottleMiddleware(Options.Create(missingOptions), clock);
+        var missingMiddleware = new ThrottleMiddleware(Options.Create(missingOptions), new RequestLimiter(clock));
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             missingMiddleware.InvokeAsync(new DefaultHttpContext(), _ => Task.CompletedTask));
@@ -224,8 +224,7 @@ public sealed class HttpHardeningTests
         var pastResetStore = new FixedResetStore(clock.GetUtcNow() - TimeSpan.FromSeconds(10));
         var clampedMiddleware = new ThrottleMiddleware(
             Options.Create(new HttpOptions { RateLimits = { [HttpOptions.DefaultLimiter] = 1 } }),
-            clock,
-            pastResetStore);
+            new RequestLimiter(clock, pastResetStore));
         var refused = await Assert.ThrowsAsync<HttpException>(() =>
             clampedMiddleware.InvokeAsync(new DefaultHttpContext(), _ => Task.CompletedTask));
         var expectedMinReset = (clock.GetUtcNow().ToUnixTimeSeconds() + 1).ToString(CultureInfo.InvariantCulture);
@@ -234,8 +233,7 @@ public sealed class HttpHardeningTests
         var futureReset = clock.GetUtcNow() + TimeSpan.FromSeconds(45);
         var exactMiddleware = new ThrottleMiddleware(
             Options.Create(new HttpOptions { RateLimits = { [HttpOptions.DefaultLimiter] = 1 } }),
-            clock,
-            new FixedResetStore(futureReset));
+            new RequestLimiter(clock, new FixedResetStore(futureReset)));
         var refusedFuture = await Assert.ThrowsAsync<HttpException>(() =>
             exactMiddleware.InvokeAsync(new DefaultHttpContext(), _ => Task.CompletedTask));
         Assert.Equal(futureReset.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture), refusedFuture.Headers["X-RateLimit-Reset"]);

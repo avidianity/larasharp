@@ -14,6 +14,8 @@ public sealed class ClientAddressTests
     [InlineData("http://[::1]:8080", true)]
     [InlineData("http://localhost:8080/callback", true)]
     [InlineData("com.example.app:/callback", true)]
+    [InlineData("http://127.0.0.1:65535/callback", true)]
+    [InlineData("http://127.0.0.1:65536/callback", false)]
     [InlineData("", false)]
     [InlineData("/callback", false)]
     [InlineData("http://client.example.com/callback", false)]
@@ -44,6 +46,7 @@ public sealed class ClientAddressTests
     [InlineData("http://127.0.0.1/cb", "http://127.0.0.1:5000/cb?x=1", false)]
     [InlineData("http://127.0.0.1/cb", "http://127.0.0.1:5000@evil.com/cb", false)]
     [InlineData("http://127.0.0.1/cb", "https://127.0.0.1:5000/cb", false)]
+    [InlineData("http://127.0.0.1/cb", "http://127.0.0.1:99999/cb", false)]
     public void OnlyTheLoopbackPortCanDiffer(string registered, string requested, bool matches) =>
         Assert.Equal(matches, RedirectUri.Matches(registered, requested));
 

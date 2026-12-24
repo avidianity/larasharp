@@ -12,22 +12,37 @@ public static class OAuthEndpointExtensions
     {
         ArgumentNullException.ThrowIfNull(endpoints);
         var options = endpoints.ServiceProvider.GetRequiredService<OAuthOptions>();
-        var group = endpoints.MapGroup(string.Empty)
-            .WithMetadata(new OAuthEndpointMetadata(), new ThrottleAttribute(OAuthOptions.Limiter));
-        var issuerPath = new Uri(options.Issuer).AbsolutePath.TrimEnd('/');
-        group.MapGet($"/.well-known/oauth-authorization-server{issuerPath}", (RequestDelegate)DiscoveryEndpoints.MetadataAsync);
+        var group = endpoints.MapGroup(string.Empty).WithMetadata(new OAuthEndpointMetadata());
+        var issuerPath = OAuthResource.PathOf(options.Issuer)
+            .Replace("{", "{{", StringComparison.Ordinal).Replace("}", "}}", StringComparison.Ordinal);
+        group.MapGet($"/.well-known/oauth-authorization-server{issuerPath}", (RequestDelegate)DiscoveryEndpoints.MetadataAsync)
+            .LimitTo(OAuthLimiters.Discovery);
 
-        var routes = group.MapGroup(options.Path);
-        routes.MapGet("/jwks", (RequestDelegate)DiscoveryEndpoints.KeysAsync);
-        routes.MapGet("/authorize", OAuthResponse.Private(AuthorizeEndpoint.HandleAsync));
-        routes.MapGet("/requests/{id}", OAuthResponse.Private(ConsentEndpoints.ShowAsync));
-        routes.MapPost("/requests/{id}/approve", OAuthResponse.Private(ConsentEndpoints.ApproveAsync));
-        routes.MapPost("/requests/{id}/deny", OAuthResponse.Private(ConsentEndpoints.DenyAsync));
-        routes.MapPost("/token", OAuthResponse.Private(TokenEndpoint.HandleAsync));
-        routes.MapPost("/revoke", OAuthResponse.Private(TokenStatusEndpoints.RevokeAsync));
-        routes.MapPost("/introspect", OAuthResponse.Private(TokenStatusEndpoints.IntrospectAsync));
-        if (options.DynamicClientRegistration)
-            routes.MapPost("/register", OAuthResponse.Private(RegistrationEndpoint.HandleAsync));
+        MapProtocol(group.MapGroup(options.Path), options);
+        if (issuerPath.Length > 0)
+            MapProtocol(group.MapGroup(issuerPath + options.Path), options);
         return group;
     }
+
+    /// <summary>Maps the endpoints below one prefix.</summary>
+    /// <remarks>
+    /// A proxy or the host can remove the issuer path before routing, or leave it in the request path.
+    /// An issuer with a path therefore gets the endpoints with and without it.
+    /// </remarks>
+    private static void MapProtocol(RouteGroupBuilder routes, OAuthOptions options)
+    {
+        routes.MapGet("/jwks", (RequestDelegate)DiscoveryEndpoints.KeysAsync).LimitTo(OAuthLimiters.Discovery);
+        routes.MapGet("/authorize", OAuthResponse.Private(AuthorizeEndpoint.HandleAsync)).LimitTo(OAuthLimiters.Authorization);
+        routes.MapGet("/requests/{id}", OAuthResponse.Private(ConsentEndpoints.ShowAsync)).LimitTo(OAuthLimiters.Authorization);
+        routes.MapPost("/requests/{id}/approve", OAuthResponse.Private(ConsentEndpoints.ApproveAsync)).LimitTo(OAuthLimiters.Authorization);
+        routes.MapPost("/requests/{id}/deny", OAuthResponse.Private(ConsentEndpoints.DenyAsync)).LimitTo(OAuthLimiters.Authorization);
+        routes.MapPost("/token", OAuthResponse.Private(TokenEndpoint.HandleAsync)).LimitTo(OAuthLimiters.Token);
+        routes.MapPost("/revoke", OAuthResponse.Private(TokenStatusEndpoints.RevokeAsync)).LimitTo(OAuthLimiters.Token);
+        routes.MapPost("/introspect", OAuthResponse.Private(TokenStatusEndpoints.IntrospectAsync)).LimitTo(OAuthLimiters.Introspection);
+        if (options.DynamicClientRegistration)
+            routes.MapPost("/register", OAuthResponse.Private(RegistrationEndpoint.HandleAsync)).LimitTo(OAuthLimiters.Registration);
+    }
+
+    private static void LimitTo(this IEndpointConventionBuilder endpoint, string limiter) =>
+        endpoint.WithMetadata(new ThrottleAttribute(limiter));
 }

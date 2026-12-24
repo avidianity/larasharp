@@ -193,6 +193,7 @@ Responses carry `X-RateLimit-Limit` and `X-RateLimit-Remaining`.
 A 429 response includes `Retry-After` in seconds and `X-RateLimit-Reset` as a Unix timestamp.
 With `CACHE_STORE=redis` or `CACHE_STORE=database`, replicas sharing Redis or PostgreSQL, `APP_NAME` and `APP_ENV` count requests in the same one-minute window.
 Other cache settings keep counts in process memory and reset them on restart.
+Inject `RequestLimiter` and call `HitAsync` for a limit by another key, such as an API client that the endpoint authenticated.
 
 ## Contract
 

@@ -21,7 +21,7 @@ internal static class DiscoveryEndpoints
             json.WriteString("jwks_uri", options.Url("jwks"));
             if (options.DynamicClientRegistration)
                 json.WriteString("registration_endpoint", options.Url("register"));
-            json.WriteStrings("scopes_supported", options.Scopes.Select(scope => scope.Name));
+            json.WriteStrings("scopes_supported", options.AdvertisedScopes);
             json.WriteStrings("response_types_supported", ["code"]);
             json.WriteStrings("response_modes_supported", ["query"]);
             json.WriteStrings("grant_types_supported", OAuthGrantTypes.All);

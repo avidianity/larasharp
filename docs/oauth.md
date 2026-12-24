@@ -44,19 +44,37 @@ The HTTP server does not start without a signing key.
 - `OAUTH_CONSENT_URL`: the frontend page that asks for consent.
   `ConsentUrl` in code replaces it.
 - `OAUTH_PRIVATE_KEY`: the key that signs access tokens.
+- `OAUTH_NEXT_KEY`: the key that signs after the next rotation step.
+  Servers trust and publish it already.
 - `OAUTH_PREVIOUS_KEYS`: comma-separated public keys that stay trusted after a rotation.
 
-Configuration output masks both keys.
+Configuration output masks these keys.
 The issuer and the consent URL must use HTTPS, except on a loopback host during development.
 
 Set the other choices in code:
 
 - `AccessTokenLifetime` is 15 minutes, `RefreshTokenLifetime` 30 days, `CodeLifetime` 1 minute and `RequestLifetime` 10 minutes.
-- `RequestsPerMinute` is 60 for each caller and applies to all OAuth endpoints.
+- `RequestsPerMinute` is 60 for each caller.
+  It applies separately to metadata and keys, to authorization and consent, and to tokens and revocation.
+- `IntrospectionsPerMinute` is 600 for each authenticated client.
+  An address can send ten times as many, so several APIs can share it.
+- `RegistrationsPerMinute` is 5 for each caller.
 - `UserGuard` names the guard that identifies the user on the consent page.
   It defaults to the default guard.
 - `DefaultScopes` lists the scopes granted when a client requests none.
 - `Path` is `/oauth`.
+
+### Issuer with a path
+
+An issuer such as `https://auth.example.com/tenant` works in two setups, and neither needs another option in this package:
+
+- The request path keeps `/tenant`.
+  The endpoints are also mapped below the issuer path, such as `/tenant/oauth/token`.
+- A proxy removes `/tenant` and sends `X-Forwarded-Prefix: /tenant`.
+  Include `ForwardedHeaders.XForwardedPrefix` in `HttpOptions.ForwardedHeaders`, so the application knows the public path.
+
+In both setups, clients read the metadata at `/.well-known/oauth-authorization-server/tenant`.
+The proxy must send that path to the application unchanged.
 
 ## Protect an API
 
@@ -102,7 +120,8 @@ Each access token belongs to one resource, and its `aud` claim holds the identif
 Clients choose the resource with the `resource` parameter.
 The first registered resource is the default, and the issuer is the only resource when you register none.
 
-The `oauth` guard compares the request path with the registered resources and picks the longest match.
+The `oauth` guard compares the public request path with the registered resources and picks the longest match.
+The public path includes a prefix that a proxy removed and forwarded.
 It rejects a token for any other resource, so a token for `/mcp` does not open `/api`.
 A path outside every resource accepts no token.
 
@@ -114,7 +133,7 @@ oauth.Resource(
 oauth.ExternalResource("https://reports.example.com");
 ```
 
-`metadataUrl` adds `resource_metadata` to the challenges of `[Scope]`, which MCP clients need for discovery.
+`metadataUrl` adds `resource_metadata` to the challenges of `[Scope]` and `[Auth("oauth")]`, which MCP clients need for discovery.
 This package does not serve that protected resource document.
 The MCP server or the API owns it.
 
@@ -138,7 +157,8 @@ dotnet run --project app -- oauth:client "Nightly sync" --credentials --scope=or
 - Use `--first-party` for your own applications, so users are not asked for consent.
 
 Redirect URIs must match exactly.
-Only the port of a loopback IP redirect, such as `http://127.0.0.1/callback`, can differ.
+Only the port of a loopback redirect can differ, such as in `http://127.0.0.1/callback` or `http://localhost/callback`.
+Prefer `127.0.0.1`, because another program can listen on a different address of `localhost`.
 Every client must use PKCE with `S256`.
 
 `oauth:clients` lists the clients.
@@ -151,6 +171,7 @@ MCP clients often have no earlier relationship with the server.
 They can use the HTTPS URL of a client metadata document as their client ID, and this is on by default.
 The server downloads the document over HTTPS from public addresses only.
 It checks the address when it connects, follows no redirects and limits the size, the time and the cache.
+A failed download counts as failed for 30 seconds, and one slow host does not delay the others.
 Set `AllowClientHost` to accept only the hosts you trust, or set `ClientIdMetadataDocuments` to false to turn the feature off:
 
 ```csharp
@@ -161,6 +182,7 @@ oauth.SelfRegisteredScopes = ["orders:read"];
 Set `DynamicClientRegistration` to true only for clients that cannot use metadata documents.
 It opens a registration endpoint to everyone.
 `SelfRegisteredScopes` limits the scopes of both kinds of clients.
+While either kind is on, the metadata advertises only these scopes in `scopes_supported`.
 
 ## Login and consent page
 
@@ -264,18 +286,46 @@ Clients must therefore not send the same refresh token in parallel.
 
 ## Operations
 
-Rotate the signing key without signing anyone out:
+Rotate the signing key of one server without signing anyone out:
 
 ```sh
 dotnet run --project app -- oauth:keys --rotate
 ```
 
-The command moves the public half of the old key to `OAUTH_PREVIOUS_KEYS`.
-Restart every server, and remove the old key after the longest access token lifetime.
-With several servers, first add the new public key to `OAUTH_PREVIOUS_KEYS` everywhere, so no server meets an unknown key.
-Use `oauth:keys --show` to print the values for a secret manager instead of writing `.env`.
+The command creates a key of the same kind and moves the public half of the old key to `OAUTH_PREVIOUS_KEYS`.
+Restart the server to use the new key.
+
+With several servers, rotate in two steps, so no server meets an unknown key.
+First create the next key:
+
+```sh
+dotnet run --project app -- oauth:keys --prepare
+```
+
+Give every server the same `OAUTH_NEXT_KEY`, and restart them all.
+They publish the new public key and still sign with the old key.
+Then wait 5 minutes, because other APIs can cache the published keys for that long.
+After that, sign with the new key:
+
+```sh
+dotnet run --project app -- oauth:keys --activate
+```
+
+Give every server the new `OAUTH_PRIVATE_KEY` and `OAUTH_PREVIOUS_KEYS`, clear `OAUTH_NEXT_KEY`, and restart them again.
+
+Add `--show` to any step to print the changed values for a secret manager instead of writing `.env`:
+
+```sh
+dotnet run --project app -- oauth:keys --prepare --show
+dotnet run --project app -- oauth:keys --activate --show
+```
+
+The output contains private keys.
+An empty value means that you clear the variable.
+Remove the old public key from `OAUTH_PREVIOUS_KEYS` after the longest access token lifetime.
 
 Schedule `oauth:purge` every day.
-It deletes expired requests, codes and tokens, and self-registered clients that nobody used for 30 days.
+It deletes expired requests, codes and tokens, and self-registered clients that nobody used for 30 days, with their consents.
+A sign-in or a token refresh counts as use, and a client with a pending request stays.
 
 Rate limits and request logs need the real client address, so set `HttpOptions.ForwardedHeaders` when the server runs behind a proxy.

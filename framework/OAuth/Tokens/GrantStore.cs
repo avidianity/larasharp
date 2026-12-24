@@ -6,6 +6,8 @@ namespace Larasharp.Framework.OAuth.Tokens;
 /// <summary>Stores grants with their codes and refresh tokens. Each credential is consumed by one atomic update.</summary>
 internal sealed class GrantStore(OAuthSql sql, TimeProvider time)
 {
+    private static readonly TimeSpan UsePrecision = TimeSpan.FromHours(1);
+
     internal async Task<Grant> CreateAsync(
         string clientId, string? userId, IReadOnlyList<string> scopes, string resource, bool isRefreshable, TimeSpan lifetime,
         CancellationToken cancellationToken)
@@ -15,6 +17,7 @@ internal sealed class GrantStore(OAuthSql sql, TimeProvider time)
         await sql.ExecuteAsync("insert_grant", cancellationToken,
             ("id", grant.Id), ("client_id", clientId), ("user_id", userId), ("scopes", ScopeList.Format(scopes)),
             ("resource", resource), ("refreshable", isRefreshable), ("created_at", now), ("expires_at", now + lifetime)).ConfigureAwait(false);
+        await TouchClientAsync(clientId, cancellationToken).ConfigureAwait(false);
         return grant;
     }
 
@@ -22,8 +25,11 @@ internal sealed class GrantStore(OAuthSql sql, TimeProvider time)
     internal Task<Grant?> FindActiveAsync(string id, CancellationToken cancellationToken) =>
         sql.FirstAsync("find_active_grant", ReadGrant, cancellationToken, ("id", id));
 
-    internal Task ExtendAsync(string id, TimeSpan lifetime, CancellationToken cancellationToken) =>
-        sql.ExecuteAsync("extend_grant", cancellationToken, ("id", id), ("expires_at", time.GetUtcNow() + lifetime));
+    internal async Task ExtendAsync(Grant grant, TimeSpan lifetime, CancellationToken cancellationToken)
+    {
+        await sql.ExecuteAsync("extend_grant", cancellationToken, ("id", grant.Id), ("expires_at", time.GetUtcNow() + lifetime)).ConfigureAwait(false);
+        await TouchClientAsync(grant.ClientId, cancellationToken).ConfigureAwait(false);
+    }
 
     internal Task RevokeAsync(string id, CancellationToken cancellationToken) =>
         sql.ExecuteAsync("revoke_grant", cancellationToken, ("id", id), ("now", time.GetUtcNow()));
@@ -60,7 +66,12 @@ internal sealed class GrantStore(OAuthSql sql, TimeProvider time)
     /// <summary>Deletes expired rows and dynamic clients that nobody uses.</summary>
     internal Task<int> PurgeAsync(TimeSpan retention, TimeSpan unusedClientAge, CancellationToken cancellationToken) =>
         sql.TransactionAsync(() => sql.ExecuteAsync("purge", cancellationToken,
-            ("expired_before", time.GetUtcNow() - retention), ("created_before", time.GetUtcNow() - unusedClientAge)), cancellationToken);
+            ("expired_before", time.GetUtcNow() - retention), ("used_before", time.GetUtcNow() - unusedClientAge)), cancellationToken);
+
+    /// <summary>Records the last use of a self-registered client. Frequent use writes once an hour, so requests do not wait for one row.</summary>
+    private Task<int> TouchClientAsync(string clientId, CancellationToken cancellationToken) =>
+        sql.ExecuteAsync("touch_client", cancellationToken,
+            ("id", clientId), ("now", time.GetUtcNow()), ("stale_before", time.GetUtcNow() - UsePrecision));
 
     private async Task<T?> TakeAsync<T>(
         string take, string revoke, string credential, string clientId, Func<DbDataReader, T> map, CancellationToken cancellationToken)

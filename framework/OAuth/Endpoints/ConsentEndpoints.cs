@@ -29,7 +29,7 @@ internal static class ConsentEndpoints
         RequireTrustedOrigin(context);
         var (id, browser, userId) = await IdentifyAsync(context).ConfigureAwait(false);
         using var body = await OAuthRequestBody.ReadJsonAsync(context).ConfigureAwait(false);
-        var token = body.RootElement.ValueKind == JsonValueKind.Object ? ClientMetadata.Text(body.RootElement, "approval_token") : null;
+        var token = ClientMetadata.IsObject(body.RootElement) ? ClientMetadata.Text(body.RootElement, "approval_token") : null;
         if (!BrowserBinding.IsApprovalToken(token, browser, id, userId))
         {
             throw new OAuthException(

@@ -10,6 +10,8 @@ namespace Larasharp.Tests.Support.OAuth;
 internal sealed class OAuthOrdersController : Larasharp.Framework.Http.Controllers.Controller
 {
     [HttpGet("/api/orders")]
+    [HttpGet("/tenant/api/orders")]
+    [HttpGet("/café/orders")]
     [Scope("orders:read")]
     public IActionResult Read() => Ok(new Dictionary<string, object?>(StringComparer.Ordinal)
     {
@@ -26,6 +28,15 @@ internal sealed class OAuthOrdersController : Larasharp.Framework.Http.Controlle
     [HttpGet("/files/list")]
     [Scope("orders:read")]
     public IActionResult Files() => NoContent();
+
+    [HttpGet("/api/profile")]
+    [HttpGet("/files/profile")]
+    [Auth("oauth")]
+    public IActionResult Profile() => NoContent();
+
+    [HttpGet("/api/shared")]
+    [Auth("jwt", "oauth")]
+    public IActionResult Shared() => NoContent();
 
     [HttpGet("/internal/account")]
     [Auth("jwt")]
