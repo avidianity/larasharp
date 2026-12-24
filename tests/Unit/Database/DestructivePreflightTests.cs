@@ -36,11 +36,11 @@ public sealed class DestructivePreflightTests
     }
 
     [Fact]
-    public async Task RejectsWrongCaseMigrationFolderEvenWhenExactFolderAlsoExists()
+    public async Task RejectsWrongCaseMigrationFolderWithOrWithoutTheExactFolder()
     {
         using var workspace = new TempWorkspace();
         var setup = await SqliteTestFixture.InitItemsWithRowAsync(workspace, "wrong_case_sibling.sqlite", Token);
-        File.Delete(Path.Combine(setup.MigrationsDir, "20260101000000_items.sql"));
+        Directory.Delete(setup.MigrationsDir, recursive: true);
 
         var wrongCase = Path.Combine(setup.DbDir, "migrations", "SQLITE");
         Directory.CreateDirectory(wrongCase);
@@ -51,6 +51,10 @@ public sealed class DestructivePreflightTests
 
         await AssertFreshFailsAndKeepsRowAsync(setup, "SQLITE");
 
+        // macOS and Windows treat both names as the same folder, so only Linux can hold both.
+        if (!OperatingSystem.IsLinux())
+            return;
+        Directory.CreateDirectory(setup.MigrationsDir);
         await SqliteTestFixture.WriteMigrationAsync(
             setup.MigrationsDir,
             "20260101000000_items.sql",

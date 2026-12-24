@@ -212,12 +212,15 @@ public sealed class MigrationTests
                     await insert.ExecuteNonQueryAsync(token).ConfigureAwait(true);
             }
 
-            // 1. Wrong-case sibling PGSQL/ alongside pgsql/ fails migrate:fresh without wiping.
-            var wrongCase = directory.CreateSubdirectory(Path.Combine("migrations", "PGSQL"));
-            await File.WriteAllTextAsync(Path.Combine(wrongCase.FullName, "20260101000001_a.sql"), "select 1;", token).ConfigureAwait(true);
+            // 1. A wrong-case PGSQL/ folder fails migrate:fresh without wiping. The second move is needed because macOS and Windows ignore case.
+            var parked = Path.Combine(directory.FullName, "parked");
+            var wrongCase = Path.Combine(directory.FullName, "migrations", "PGSQL");
+            Directory.Move(migrations.FullName, parked);
+            Directory.Move(parked, wrongCase);
             await Assert.ThrowsAsync<InvalidOperationException>(() => RunCommand(["migrate:fresh", "--no-history-check"], database, directory, token)).ConfigureAwait(true);
             Assert.Equal("keep", await ReadPostgresItemAsync(database, token).ConfigureAwait(true));
-            wrongCase.Delete(recursive: true);
+            Directory.Move(wrongCase, parked);
+            Directory.Move(parked, migrations.FullName);
 
             // 2. Empty comment-only seed.sql fails migrate:fresh --seed without wiping.
             var queries = directory.CreateSubdirectory(Path.Combine("queries", "pgsql"));
