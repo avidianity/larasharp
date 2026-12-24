@@ -50,10 +50,47 @@ internal static class SqliteConstraintTranslator
         SqliteFieldGuard.Verify(constraint, context);
         ValidateConstraintCommon(constraint, isForeignKey: constraint.Contype == ConstrType.ConstrForeign, context);
         ValidateTableConstraintKind(constraint, tableModel, context);
-        return new SqliteSchemaCatalog.SqliteConstraintModel(
-            string.IsNullOrEmpty(constraint.Conname) ? null : constraint.Conname,
-            constraint.Clone());
+        var name = ResolveTableConstraintName(constraint, tableModel);
+        return new SqliteSchemaCatalog.SqliteConstraintModel(name, constraint.Clone());
     }
+
+    private static string? ResolveTableConstraintName(Constraint constraint, SqliteTableModel tableModel)
+    {
+        if (!string.IsNullOrEmpty(constraint.Conname))
+            return constraint.Conname;
+        var (colPart, label) = constraint.Contype switch
+        {
+            ConstrType.ConstrPrimary => ((string?)null, "pkey"),
+            ConstrType.ConstrUnique => (JoinKeyNames(constraint.Keys), "key"),
+            ConstrType.ConstrCheck => (ExtractSingleCheckColumn(constraint.RawExpr), "check"),
+            ConstrType.ConstrForeign => (JoinKeyNames(constraint.FkAttrs), "fkey"),
+            _ => (null, string.Empty),
+        };
+        return string.IsNullOrEmpty(label)
+            ? null
+            : SqlitePostgresNaming.MakeUniqueName(tableModel.Name, colPart, label, tableModel.HasConstraintName);
+    }
+
+    private static string? ExtractSingleCheckColumn(Node? expr)
+    {
+        if (expr is null)
+            return null;
+        string? single = null;
+        foreach (var colRef in expr.Descendants<ColumnRef>())
+        {
+            var name = colRef.Fields.LastOrDefault()?.String?.Sval;
+            if (string.IsNullOrEmpty(name))
+                continue;
+            if (single is null)
+                single = name;
+            else if (!string.Equals(single, name, StringComparison.OrdinalIgnoreCase))
+                return null;
+        }
+        return single;
+    }
+
+    private static string? JoinKeyNames(Google.Protobuf.Collections.RepeatedField<Node> keys) =>
+        keys.Count == 0 ? null : string.Join('_', keys.Select(static k => k.String?.Sval ?? string.Empty));
 
     internal static string RenderTableConstraint(
         SqliteSchemaCatalog.SqliteConstraintModel model,
@@ -69,9 +106,9 @@ internal static class SqliteConstraintTranslator
             ConstrType.ConstrForeign => $"FOREIGN KEY ({FormatKeyList(constraint.FkAttrs)}) {FormatReferencesClause(constraint, tableModel, context)}",
             _ => string.Empty,
         };
-        return string.IsNullOrEmpty(model.Name)
+        return string.IsNullOrEmpty(model.Ast.Conname)
             ? sql
-            : $"CONSTRAINT {SqliteIdentifierHelper.QuoteIdentifier(model.Name)} {sql}";
+            : $"CONSTRAINT {SqliteIdentifierHelper.QuoteIdentifier(model.Ast.Conname)} {sql}";
     }
 
     internal static string RenderInlineConstraint(
@@ -86,9 +123,9 @@ internal static class SqliteConstraintTranslator
             ConstrType.ConstrForeign => FormatReferencesClause(constraint, tableModel, context),
             _ => string.Empty,
         };
-        return string.IsNullOrEmpty(model.Name)
+        return string.IsNullOrEmpty(model.Ast.Conname)
             ? sql
-            : $"CONSTRAINT {SqliteIdentifierHelper.QuoteIdentifier(model.Name)} {sql}";
+            : $"CONSTRAINT {SqliteIdentifierHelper.QuoteIdentifier(model.Ast.Conname)} {sql}";
     }
 
     internal static string FormatDefaultExpression(Node expr, SqlValueType targetType, int? maxLength, SqliteTranslationContext context)

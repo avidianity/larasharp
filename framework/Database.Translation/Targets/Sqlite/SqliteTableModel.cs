@@ -12,6 +12,15 @@ internal sealed class SqliteTableModel(string name)
 
     internal bool ReferencesTable(string targetTable) => ReferencedTables.Contains(targetTable);
 
+    internal bool HasConstraintName(string name) =>
+        TableConstraints.Any(c => string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase))
+        || Columns.Any(col => HasInlineConstraintName(col, name));
+
+    internal static bool HasInlineConstraintName(SqliteColumnModel col, string name) =>
+        string.Equals(col.PrimaryKeyConstraintName, name, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(col.UniqueConstraintName, name, StringComparison.OrdinalIgnoreCase)
+        || col.InlineConstraints.Any(c => string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase));
+
     internal void RebuildReferencedTables()
     {
         ReferencedTables.Clear();

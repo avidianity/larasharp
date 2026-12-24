@@ -44,6 +44,9 @@ internal static class SqliteAlterTableTranslator
         foreach (var node in alter.Cmds)
             SqliteFieldGuard.Verify(node.AlterTableCmd, context);
 
+        if (!SqliteAlterRebuildPlanner.ValidateMissingOk(alter, tableName, context))
+            return string.Empty;
+
         if (SqliteAlterRebuildPlanner.CanRunInPlace(alter, tableName, context))
             return TranslateInPlace(alter, tableName, quotedTable, context);
 
@@ -58,6 +61,8 @@ internal static class SqliteAlterTableTranslator
         foreach (var node in alter.Cmds)
         {
             var cmd = node.AlterTableCmd;
+            if (SqliteAlterRebuildPlanner.IsMissingOkNoOp(cmd, model))
+                continue;
             if (cmd.Subtype == AlterTableType.AtAddColumn)
             {
                 var col = TranslateAddedColumnInScope(cmd.Def.ColumnDef, tableName, model, context);
@@ -70,7 +75,9 @@ internal static class SqliteAlterTableTranslator
                 statements.Add($"ALTER TABLE {quotedTable} DROP COLUMN {SqliteIdentifierHelper.QuoteIdentifier(cmd.Name)};");
             }
         }
-        return string.Join('\n', statements);
+        return statements.Count == 0
+            ? "-- ALTER TABLE no-op (IF [NOT] EXISTS resolved from catalog)."
+            : string.Join('\n', statements);
     }
 
     private static SqliteColumnModel TranslateAddedColumnInScope(
@@ -164,6 +171,8 @@ internal static class SqliteAlterTableTranslator
         List<string> preservedColumns,
         SqliteTranslationContext context)
     {
+        if (SqliteAlterRebuildPlanner.IsMissingOkNoOp(cmd, model))
+            return;
         if (RebuildHandlers.TryGetValue(cmd.Subtype, out var handler))
         {
             handler(model, cmd, preservedColumns, context);

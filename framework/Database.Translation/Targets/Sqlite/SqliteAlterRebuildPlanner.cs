@@ -5,33 +5,76 @@ namespace Larasharp.Framework.Database.Targets.Sqlite;
 /// <summary>Decides whether an <c>ALTER TABLE</c> statement can run in place or requires a SQLite table rebuild.</summary>
 internal static class SqliteAlterRebuildPlanner
 {
+    internal static bool ValidateMissingOk(AlterTableStmt alter, string tableName, SqliteTranslationContext context)
+    {
+        foreach (var node in alter.Cmds)
+        {
+            var cmd = node.AlterTableCmd;
+            if (!cmd.MissingOk)
+                continue;
+            if (cmd.Subtype is not (AlterTableType.AtAddColumn or AlterTableType.AtDropColumn or AlterTableType.AtDropConstraint))
+            {
+                context.Fail($"ALTER TABLE {cmd.Subtype} IF [NOT] EXISTS",
+                    $"IF EXISTS / IF NOT EXISTS is not supported for '{cmd.Subtype}' in SQLite.",
+                    "Write a handwritten SQLite migration.");
+                return false;
+            }
+            if (!context.Catalog.TryGetTable(tableName, out _))
+            {
+                context.Fail($"ALTER TABLE {tableName} IF [NOT] EXISTS",
+                    $"Table '{tableName}' is not completely known in the schema catalog, so IF EXISTS / IF NOT EXISTS cannot be resolved statically.",
+                    "Ensure the table is defined in an earlier translated migration or write a handwritten SQLite migration.");
+                return false;
+            }
+        }
+        return true;
+    }
+
+    internal static bool IsMissingOkNoOp(AlterTableCmd cmd, SqliteTableModel? model)
+    {
+        if (!cmd.MissingOk || model is null)
+            return false;
+        return cmd.Subtype switch
+        {
+            AlterTableType.AtAddColumn => cmd.Def?.ColumnDef is { } colDef
+                && model.Columns.Any(c => string.Equals(c.Name, colDef.Colname, StringComparison.OrdinalIgnoreCase)),
+            AlterTableType.AtDropColumn => !model.Columns.Any(c => string.Equals(c.Name, cmd.Name, StringComparison.OrdinalIgnoreCase)),
+            AlterTableType.AtDropConstraint => !model.HasConstraintName(cmd.Name),
+            _ => false,
+        };
+    }
+
     internal static bool CanRunInPlace(AlterTableStmt alter, string tableName, SqliteTranslationContext context)
     {
         context.Catalog.TryGetTable(tableName, out var model);
         foreach (var node in alter.Cmds)
         {
-            var cmd = node.AlterTableCmd;
-            if (cmd.Subtype == AlterTableType.AtAddColumn)
-            {
-                if (HasNonInPlaceAddColumnConstraint(cmd.Def.ColumnDef))
-                    return false;
-                continue;
-            }
-            if (cmd.Subtype == AlterTableType.AtDropColumn)
-            {
-                if (cmd.Behavior == DropBehavior.DropCascade)
-                {
-                    context.Fail("ALTER TABLE ... DROP COLUMN ... CASCADE",
-                        "SQLite does not support CASCADE on DROP COLUMN.",
-                        "Drop dependent objects first or write a handwritten SQLite migration.");
-                }
-                if (MustRebuildToDropColumn(tableName, cmd.Name, model, context.Catalog))
-                    return false;
-                continue;
-            }
-            return false;
+            if (!CanCmdRunInPlace(node.AlterTableCmd, tableName, model, context))
+                return false;
         }
         return true;
+    }
+
+    private static bool CanCmdRunInPlace(
+        AlterTableCmd cmd,
+        string tableName,
+        SqliteTableModel? model,
+        SqliteTranslationContext context)
+    {
+        if (IsMissingOkNoOp(cmd, model))
+            return true;
+        if (cmd.Subtype == AlterTableType.AtAddColumn)
+            return !HasNonInPlaceAddColumnConstraint(cmd.Def.ColumnDef);
+        if (cmd.Subtype != AlterTableType.AtDropColumn)
+            return false;
+
+        if (cmd.Behavior == DropBehavior.DropCascade)
+        {
+            context.Fail("ALTER TABLE ... DROP COLUMN ... CASCADE",
+                "SQLite does not support CASCADE on DROP COLUMN.",
+                "Drop dependent objects first or write a handwritten SQLite migration.");
+        }
+        return !MustRebuildToDropColumn(tableName, cmd.Name, model, context.Catalog);
     }
 
     internal static bool TryValidateRebuildableTable(

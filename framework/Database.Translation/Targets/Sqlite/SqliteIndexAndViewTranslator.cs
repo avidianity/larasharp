@@ -1,5 +1,4 @@
 using PgSqlParser;
-using System.Globalization;
 
 namespace Larasharp.Framework.Database.Targets.Sqlite;
 
@@ -94,16 +93,11 @@ internal static class SqliteIndexAndViewTranslator
     {
         if (!string.IsNullOrEmpty(index.Idxname))
             return index.Idxname;
-        var firstCol = index.IndexParams.Count > 0 && !string.IsNullOrEmpty(index.IndexParams[0].IndexElem?.Name)
-            ? index.IndexParams[0].IndexElem.Name
-            : "expr";
-        var baseName = $"{index.Relation.Relname}_{firstCol}_idx";
-        if (!catalog.IndexExists(baseName))
-            return baseName;
-        var suffix = 1;
-        while (catalog.IndexExists($"{baseName}_{suffix.ToString(CultureInfo.InvariantCulture)}"))
-            suffix++;
-        return $"{baseName}_{suffix.ToString(CultureInfo.InvariantCulture)}";
+        var colPart = index.IndexParams.Count == 0
+            ? "expr"
+            : string.Join('_', index.IndexParams.Select(static p =>
+                !string.IsNullOrEmpty(p.IndexElem?.Name) ? p.IndexElem.Name : "expr"));
+        return SqlitePostgresNaming.MakeUniqueName(index.Relation.Relname, colPart, "idx", catalog.IndexExists);
     }
 
     private static List<string> TranslateIndexElements(IndexStmt index, SqliteTranslationContext context)

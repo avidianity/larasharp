@@ -559,11 +559,13 @@ public sealed class SqlTranslationDifferentialTests
             new("NS_RebuildUnderViewRefused", Outcome.Refused,
                 ["create table p (id int primary key, name text);", "create view v as select id, name from p;", "alter table p alter column name set not null;"]),
             new("NS_DropUnknownConstraintRefused", Outcome.Refused,
-                ["create table a (id int primary key, name text);", "alter table a drop constraint a_pkey;"]),
-            new("NS_AddColumnIfNotExistsRefused", Outcome.Refused,
-                ["create table a (id int primary key);", "alter table a add column if not exists name text;"]),
-            new("NS_DropColumnIfExistsRefused", Outcome.Refused,
-                ["create table a (id int primary key);", "alter table a drop column if exists name;"]),
+                ["create table a (id int primary key, name text);", "alter table a drop constraint nonexistent_constraint;"]),
+            new("NS_AddColumnIfNotExistsKnownTable", Outcome.Same,
+                ["create table a (id int primary key);", "alter table a add column if not exists name text;", "alter table a add column if not exists name text;"],
+                "insert into a (id, name) values (1, 'ok'); select id, name from a;"),
+            new("NS_DropColumnIfExistsKnownTable", Outcome.Same,
+                ["create table a (id int primary key, name text);", "alter table a drop column if exists name;", "alter table a drop column if exists name;"],
+                "insert into a (id) values (1); select id from a;"),
             new("NS_TwoUnnamedIndexesOnSameTable", Outcome.Same,
                 ["create table c (id int primary key, a int, b int);", "create index on c (a);", "create index on c (b);"],
                 "select count(*) from c;"),
@@ -886,6 +888,50 @@ public sealed class SqlTranslationDifferentialTests
             new("R5_2_SumBigintEmptyTableCoalesceZero", Outcome.Same,
                 ["create table t (id int primary key, amt bigint not null);"],
                 "select coalesce(sum(amt), 0)::bigint as total from t;"),
+
+            // Round 5 Group B: PostgreSQL default constraint/index names & ALTER IF [NOT] EXISTS
+            new("R5_3_DropDefaultNamedConstraintsAndIndexes", Outcome.Same,
+                [
+                    "create table p (id int primary key);",
+                    "create table t (id int primary key, email text unique, a int, b int, status text check (status <> ''), uid int references p (id), unique (a, b), check (a > 0), check (a > b), check (a + b > 0));",
+                    "create index on t (a);",
+                    "create index on t (a);",
+                    "alter table t drop constraint t_email_key;",
+                    "alter table t drop constraint t_a_b_key;",
+                    "alter table t drop constraint t_status_check;",
+                    "alter table t drop constraint t_a_check;",
+                    "alter table t drop constraint t_check;",
+                    "alter table t drop constraint t_check1;",
+                    "alter table t drop constraint t_uid_fkey;",
+                    "alter table t drop constraint t_pkey;",
+                    "drop index t_a_idx;",
+                    "drop index t_a_idx1;",
+                ],
+                "insert into t values (1, 'a', 0, 0, '', 999), (1, 'a', 0, 0, '', 999); select count(*) from t;"),
+
+            new("R5_3_Drop63ByteTruncatedDefaultConstraintName", Outcome.Same,
+                [
+                    "create table very_long_table_name_for_truncation_check_1234567890 (id int primary key, very_long_column_name_for_truncation_check_1234567890 text unique);",
+                    "alter table very_long_table_name_for_truncation_check_1234567890 drop constraint very_long_table_name_for_trun_very_long_column_name_for_tru_key;",
+                ],
+                "insert into very_long_table_name_for_truncation_check_1234567890 values (1, 'dup'), (2, 'dup'); select count(*) from very_long_table_name_for_truncation_check_1234567890;"),
+
+            new("R5_4_DropConstraintIfExistsKnownTable", Outcome.Same,
+                [
+                    "create table t (id int primary key, email text unique);",
+                    "alter table t drop constraint if exists t_email_key;",
+                    "alter table t drop constraint if exists t_email_key;",
+                ],
+                "insert into t values (1, 'dup'), (2, 'dup'); select count(*) from t;"),
+
+            new("R5_4_AddColumnIfNotExistsUnknownTableRefused", Outcome.Refused,
+                ["alter table unknown_t add column if not exists name text;"]),
+
+            new("R5_4_DropColumnIfExistsUnknownTableRefused", Outcome.Refused,
+                ["alter table unknown_t drop column if exists name;"]),
+
+            new("R5_4_DropConstraintIfExistsUnknownTableRefused", Outcome.Refused,
+                ["alter table unknown_t drop constraint if exists unknown_c;"]),
         ];
     }
 }

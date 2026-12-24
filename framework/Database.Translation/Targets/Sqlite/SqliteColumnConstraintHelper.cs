@@ -46,7 +46,7 @@ internal static class SqliteColumnConstraintHelper
     {
         SqliteFieldGuard.Verify(constraint, context);
         SqliteConstraintTranslator.ValidateConstraintCommon(constraint, isForeignKey: constraint.Contype == ConstrType.ConstrForeign, context);
-        if (TryApplySimpleColumnFlag(col, constraint, ref hasIdentity, context))
+        if (TryApplySimpleColumnFlag(col, constraint, tableModel, ref hasIdentity, context))
             return;
         ApplyRichColumnConstraint(col, constraint, tableModel, context);
     }
@@ -54,6 +54,7 @@ internal static class SqliteColumnConstraintHelper
     private static bool TryApplySimpleColumnFlag(
         SqliteColumnModel col,
         Constraint constraint,
+        SqliteTableModel? tableModel,
         ref bool hasIdentity,
         SqliteTranslationContext context)
     {
@@ -68,15 +69,13 @@ internal static class SqliteColumnConstraintHelper
             case ConstrType.ConstrPrimary:
                 col.IsPrimaryKey = true;
                 col.IsNotNull = true;
-                if (!string.IsNullOrEmpty(constraint.Conname))
-                    col.PrimaryKeyConstraintName = constraint.Conname;
+                col.PrimaryKeyConstraintName = ResolveInlineConstraintName(constraint.Conname, tableModel, col, null, "pkey");
                 return true;
             case ConstrType.ConstrUnique:
                 context.RejectIf(constraint.NullsNotDistinct, "UNIQUE NULLS NOT DISTINCT",
                     "SQLite does not support UNIQUE NULLS NOT DISTINCT.", "Write a handwritten SQLite migration.");
                 col.IsUnique = true;
-                if (!string.IsNullOrEmpty(constraint.Conname))
-                    col.UniqueConstraintName = constraint.Conname;
+                col.UniqueConstraintName = ResolveInlineConstraintName(constraint.Conname, tableModel, col, col.Name, "key");
                 return true;
             case ConstrType.ConstrIdentity:
                 context.RejectIf(constraint.Options.Count > 0, "IDENTITY sequence options",
@@ -107,7 +106,7 @@ internal static class SqliteColumnConstraintHelper
                 col.GeneratedExprAst = constraint.RawExpr.Clone();
                 break;
             case ConstrType.ConstrCheck:
-                AddInlineCheck(col, constraint, context);
+                AddInlineCheck(col, constraint, tableModel, context);
                 break;
             case ConstrType.ConstrForeign:
                 AddInlineForeignKey(col, constraint, tableModel, context);
@@ -123,12 +122,11 @@ internal static class SqliteColumnConstraintHelper
         }
     }
 
-    private static void AddInlineCheck(SqliteColumnModel col, Constraint constraint, SqliteTranslationContext context)
+    private static void AddInlineCheck(SqliteColumnModel col, Constraint constraint, SqliteTableModel? tableModel, SqliteTranslationContext context)
     {
         SqliteConstraintTranslator.RenderCheckConstraint(constraint.RawExpr, context);
-        col.InlineConstraints.Add(new SqliteSchemaCatalog.SqliteConstraintModel(
-            string.IsNullOrEmpty(constraint.Conname) ? null : constraint.Conname,
-            constraint.Clone()));
+        var name = ResolveInlineConstraintName(constraint.Conname, tableModel, col, col.Name, "check");
+        col.InlineConstraints.Add(new SqliteSchemaCatalog.SqliteConstraintModel(name, constraint.Clone()));
     }
 
     private static void AddInlineForeignKey(
@@ -138,9 +136,26 @@ internal static class SqliteColumnConstraintHelper
         SqliteTranslationContext context)
     {
         SqliteConstraintTranslator.FormatReferencesClause(constraint, tableModel, context);
-        col.InlineConstraints.Add(new SqliteSchemaCatalog.SqliteConstraintModel(
-            string.IsNullOrEmpty(constraint.Conname) ? null : constraint.Conname,
-            constraint.Clone()));
+        var name = ResolveInlineConstraintName(constraint.Conname, tableModel, col, col.Name, "fkey");
+        col.InlineConstraints.Add(new SqliteSchemaCatalog.SqliteConstraintModel(name, constraint.Clone()));
+    }
+
+    private static string? ResolveInlineConstraintName(
+        string? explicitName,
+        SqliteTableModel? tableModel,
+        SqliteColumnModel col,
+        string? columnPart,
+        string label)
+    {
+        if (!string.IsNullOrEmpty(explicitName))
+            return explicitName;
+        if (tableModel is null)
+            return null;
+        return SqlitePostgresNaming.MakeUniqueName(
+            tableModel.Name,
+            columnPart,
+            label,
+            n => tableModel.HasConstraintName(n) || SqliteTableModel.HasInlineConstraintName(col, n));
     }
 
     private static void ApplyDeferrableAttribute(SqliteColumnModel col, ConstrType type, SqliteTranslationContext context)
