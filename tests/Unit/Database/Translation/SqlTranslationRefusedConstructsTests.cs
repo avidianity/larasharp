@@ -246,4 +246,15 @@ public sealed class SqlTranslationRefusedConstructsTests
         Assert.NotEmpty(diagnostics);
         Assert.Contains(diagnostics, d => d.Reason.Contains(expectedMessage, StringComparison.OrdinalIgnoreCase));
     }
+
+    [Theory]
+    [InlineData("alter function f() rename to g;", "ObjectFunction")]
+    [InlineData("alter schema app rename to other;", "ObjectSchema")]
+    [InlineData("alter type mood rename to feeling;", "ObjectType")]
+    public void RenamingAnythingButATableOrColumnIsRefused(string sql, string type)
+    {
+        var output = new SqliteTranslationTarget().Translate(SqliteTranslationTargetTests.Parse("20260101000001_a.sql", SqlFileKind.Migration, sql));
+
+        Assert.Contains($"RENAME {type}", output.Diagnostics.Select(static d => d.Construct));
+    }
 }

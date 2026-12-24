@@ -111,6 +111,11 @@ internal static class SqliteDdlTranslator
         context.RejectIf(rename.Behavior == DropBehavior.DropCascade, "RENAME ... CASCADE",
             "SQLite does not support CASCADE on RENAME statements.",
             "Remove CASCADE.");
+        if (rename.RenameType is not (ObjectType.ObjectTable or ObjectType.ObjectColumn) || rename.Relation is null)
+        {
+            context.Fail($"RENAME {rename.RenameType}", $"Renaming '{rename.RenameType}' is not supported in SQLite.", "Write a handwritten SQLite migration.");
+            return string.Empty;
+        }
         if (SqliteAlterRebuildPlanner.RejectUnknownIfExists(rename.MissingOk, rename.Relation.Relname, context))
             return string.Empty;
         if (rename.RenameType == ObjectType.ObjectTable)
@@ -122,11 +127,7 @@ internal static class SqliteDdlTranslator
             context.Catalog.RenameTable(rename.Relation.Relname, rename.Newname);
             return $"ALTER TABLE {oldName} RENAME TO {newName};";
         }
-        if (rename.RenameType == ObjectType.ObjectColumn)
-            return TranslateRenameColumn(rename, context);
-
-        context.Fail($"RENAME {rename.RenameType}", $"Renaming '{rename.RenameType}' is not supported in SQLite.", "Write a handwritten SQLite migration.");
-        return string.Empty;
+        return TranslateRenameColumn(rename, context);
     }
 
     internal static string TranslateComment(CommentStmt comment, SqliteTranslationContext context)
