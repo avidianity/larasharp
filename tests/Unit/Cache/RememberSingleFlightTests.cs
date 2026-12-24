@@ -305,9 +305,11 @@ public sealed class RememberSingleFlightTests : IDisposable
         Assert.True(await store.ForgetAsync("bg-key"));
         afterFactory.SetResult();
         await innerStarted.Task.WaitAsync(token);
+        // Frozen time never ends a retry delay, so every other caller must be waiting for the computation before it finishes.
+        await WaitForPendingTimersAsync(19, token);
         innerGate.SetResult("recomputed");
 
-        var results = await backgroundBatch!.WaitAsync(token);
+        var results = await backgroundBatch!.WaitAsync(TimeSpan.FromSeconds(10), token);
         Assert.Equal(1, Volatile.Read(ref laterCalls));
         Assert.All(results, value => Assert.Equal("recomputed", value));
     }
@@ -516,6 +518,17 @@ public sealed class RememberSingleFlightTests : IDisposable
         }, cancellationToken);
         await started.Task.WaitAsync(cancellationToken).ConfigureAwait(true);
         return (call, gate);
+    }
+
+    private async Task WaitForPendingTimersAsync(int expected, CancellationToken cancellationToken)
+    {
+        var deadline = Stopwatch.StartNew();
+        while (clock.PendingTimerCount < expected)
+        {
+            if (deadline.Elapsed > TimeSpan.FromSeconds(10))
+                Assert.Fail($"Only {clock.PendingTimerCount} of {expected} callers are waiting.");
+            await Task.Delay(TimeSpan.FromMilliseconds(1), cancellationToken).ConfigureAwait(true);
+        }
     }
 
     private static Clock CreateFrozenClock()
