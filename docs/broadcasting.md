@@ -58,6 +58,8 @@ BROADCAST_REDIS_CONNECTION=default
 BROADCAST_REDIS_PREFIX=larasharp:
 ```
 
+Installations with an [`APP_INSTANCE`](scaling.md#several-installations-of-one-application) append it to this prefix, so each one delivers only its own events.
+
 ## Defining Broadcastable Events
 
 Implement `IShouldBroadcast` on any domain event to broadcast it automatically when dispatched through `IEventDispatcher`.

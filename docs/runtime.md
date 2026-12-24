@@ -10,12 +10,12 @@ Run `env:init` before starting the server.
 Without process `APP_ENV`, the host reads `.env`.
 Set `APP_ENV` to `local`, `testing`, `staging` or `production` to select `.env.<environment>` when present.
 The host falls back to `.env` and rejects any mismatch between the selected environment and file.
-No other process settings override the file.
+Every other process environment variable overrides the value of the file; see [configuration](configuration.md#environment-loading).
 Only `about` can read sample defaults without a private file, and only for local use.
 Replace the sample database password and configure PostgreSQL before starting production.
 The server checks connectivity at startup in production.
 Local applications may omit all database settings unless they select a database driver.
-The loader reads configuration from the file without expanding process variables.
+The loader takes each value of the file as it is written, and does not expand variables in it.
 
 ## Commands
 

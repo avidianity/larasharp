@@ -76,9 +76,53 @@ The databases of [`Larasharp.Tenancy`](tenancy.md) use the driver of the central
 
 Custom drivers and stores can opt into the same startup check by implementing `ISingleServerOnly` from `Larasharp.Framework.Foundation.Contracts`.
 
+## Several installations of one application
+
+Two installations with the same `APP_NAME` and `APP_ENV` are one application: they take each other's jobs, and share a cache and maintenance mode.
+Give each installation its own `APP_INSTANCE` when they share a database or a Redis server and must stay apart:
+
+```env
+APP_NAME=Shop
+APP_ENV=production
+APP_INSTANCE=cell-a
+```
+
+The name has 2 to 31 lowercase letters, digits and hyphens, and starts with a letter.
+Every web server, worker and scheduler of one installation uses the same name.
+Without `APP_INSTANCE`, every key, queue name and channel name stays as it was.
+
+| Each installation has its own | All installations share |
+| --- | --- |
+| Jobs and failed jobs, stored as `cell-a:default` | Job batches |
+| Cache entries and maintenance mode, under `Shop:production@cell-a` | Unique jobs, job rate limits and other atomic keys of the application |
+| Broadcast channels in Redis, such as `cell-a:orders` | `OnOneServer` claims |
+| `queue:restart` and `schedule:interrupt` | HTTP rate limits and idempotency keys |
+| Overlap locks of its scheduled tasks | Overlap locks of `OnOneServer` and `PerTenant()` tasks |
+| Claims of its scheduled tasks | Keys that your code writes through `IRedisConnection` |
+
+Queue names in your code, in `queue:work --queue=` and in `queue:failed` stay without the name of the installation.
+Set `APP_INSTANCE` before the first deploy, or let the queue run empty before you change it.
+Jobs that are already stored keep the old name, and no worker of the new name takes them.
+
+### Replacing a release
+
+With `APP_INSTANCE`, each scheduler claims each due task before it runs it.
+So the schedulers of the old and the new release can run at the same time, and each task still runs once for each minute.
+Start the new scheduler first, and then stop the old one.
+
+On `SIGTERM`, a worker finishes its job and takes no other job, and a scheduler finishes its task and leaves the rest of the minute to the other scheduler.
+Both then exit with code 0.
+Give the container a stop period longer than the longest job, because the container runtime kills the process when the period ends.
+A `Schedule.Call` task that passes its cancellation token on stops early, and does not run again for that minute.
+
+`serve`, `queue:work`, `schedule:work` and the readiness checks do not compare migrations.
+An old release therefore starts on a database that already has the migrations of a newer release.
+Only the `migrate` commands refuse such a database, so do not run them each time a container starts.
+The migrations of a release must work with the code of the release before it.
+
 ## Shared maintenance mode
 
-Set `MAINTENANCE_DRIVER=cache` to store maintenance state in the configured cache store under a dedicated `maintenance:<APP_NAME>:<APP_ENV>` scope.
+Set `MAINTENANCE_DRIVER=cache` to store maintenance state in the configured cache store under a dedicated `maintenance:<APP_NAME>:<APP_ENV>` scope, which ends in `@<APP_INSTANCE>` when that is set.
 Running `cache:clear` or `CacheStore.ClearAsync()` never deletes maintenance mode state.
 Each process caches the observed maintenance state for 1 second, and only one refresh runs at a time.
 

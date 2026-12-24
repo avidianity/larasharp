@@ -143,6 +143,7 @@ Use `SqlSession.RunAsync` to share the transaction with application writes and t
 - The worker finishes the current job before it honors cancellation, maintenance mode or a restart signal.
 - During maintenance mode, the worker pauses taking new jobs (sleeping at least 1 second between checks, and pausing once before exiting for `--once` or `--stop-when-empty`) and resumes after `up`, unless started with `queue:work --force` (`WorkerOptions.Force = true`).
 - `QueueManager.RestartWorkersAsync` is `queue:restart`; it stores a timestamp in the atomic store.
+  It reaches only the workers with the same [`APP_INSTANCE`](scaling.md#several-installations-of-one-application).
 - The worker and every job timeout must stay below the connection's `RetryAfter`, or construction throws.
   Job timeouts round up to whole seconds before this check.
 
@@ -198,6 +199,7 @@ For example, `*/61 * * * *` runs at minute 1 of every hour.
 `WithoutOverlapping` skips a due run until the previous run's job finishes or fails.
 With [`Larasharp.Tenancy`](tenancy.md#schedules), `PerTenant()` runs a task once for each active tenant, in the time zone of that tenant.
 `OnOneServer` lets one of several racing schedulers dispatch each due minute (or due second for sub-minute schedules).
+With [`APP_INSTANCE`](scaling.md#replacing-a-release), the schedulers of one installation run every task once, also without `OnOneServer`.
 During maintenance mode, `schedule:run` and `schedule:work` skip scheduled tasks unless the entry calls `EvenInMaintenanceMode()`.
 
 ## Events

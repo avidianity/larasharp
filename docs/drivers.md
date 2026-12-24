@@ -49,6 +49,7 @@ Redis lock acquisition and owner-checked release rely only on server expiration,
 
 When `REDIS_CONNECTION` is set, inject `StackExchange.Redis.IDatabase` for application keys.
 It prefixes keys with `application:<APP_NAME>:<APP_ENV>:`.
+Installations with different [`APP_INSTANCE`](scaling.md#several-installations-of-one-application) names share this prefix.
 Choose distinct application names when sharing a Redis database.
 The raw `ConnectionMultiplexer` bypasses this prefix.
 Cache and queue drivers manage their own namespaces.
