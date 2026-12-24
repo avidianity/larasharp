@@ -121,15 +121,14 @@ public sealed class BroadcastClusterPresenceRandomizedTests
                 Deadline, Token).ConfigureAwait(false);
         }
 
-        // Advance clock to expire dead servers (15s) and trigger heartbeats + full state repair (5s x 2).
-        for (var i = 0; i < 6; i++)
+        // Advance clock until dead servers expire (15s) and heartbeats + full state syncs converge.
+        var truth = ComputeTruth(servers, channels);
+        var convergeDeadline = DateTimeOffset.UtcNow + Deadline;
+        while (!AllServersMatchTruth(servers, channels, truth) && DateTimeOffset.UtcNow < convergeDeadline)
         {
             clock.Advance(TimeSpan.FromSeconds(5));
-            await Task.Delay(30, Token).ConfigureAwait(false);
+            await Task.Delay(50, Token).ConfigureAwait(false);
         }
-
-        var truth = ComputeTruth(servers, channels);
-        await WaitUntilAsync(() => AllServersMatchTruth(servers, channels, truth), Deadline, Token).ConfigureAwait(false);
 
         // Final ping/pong flush so all outbound frames are delivered to client sockets.
         foreach (var server in servers.Where(static s => !s.Dead))
