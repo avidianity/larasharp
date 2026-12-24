@@ -2,10 +2,7 @@ using Larasharp.Framework.Console;
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Database.Drivers;
-using Larasharp.Framework.Database.Migrations;
 using Larasharp.Framework.Foundation;
-using Npgsql;
-using System.Data.Common;
 using System.Reflection;
 
 namespace Larasharp.Framework.Bootstrap.Console.Commands.Database;
@@ -54,15 +51,8 @@ internal abstract class DatabaseCommand(string root, string signature) : Runtime
     }
 
     /// <summary>Explains migration and SQL failures; returns null for connection, infrastructure, and unmarked failures.</summary>
-    internal static string? Describe(Exception error, string? knownDatabasePath = null) => error switch
-    {
-        PostgresException sql => DescribePostgres(sql),
-        _ when SqliteDatabaseDriver.DescribeError(error, knownDatabasePath) is { } sqliteReason => sqliteReason,
-        DbException db when db.Data[MigrationRunner.FailedMigrationKey] is string file =>
-            $"Migration '{file}' failed.",
-        _ when MigrationFailure.IsSafe(error) => error.Message,
-        _ => null,
-    };
+    internal static string? Describe(Exception error, string? knownDatabasePath = null) =>
+        MigrationFailure.Describe(error, SqliteDatabaseDriver.DescribeError(error, knownDatabasePath));
 
     internal static bool IsRegisteredDriver(string driver) =>
         driver is "pgsql" or "sqlite";
@@ -73,23 +63,6 @@ internal abstract class DatabaseCommand(string root, string signature) : Runtime
         "sqlite" => new SqliteDatabaseDriver(),
         _ => throw new InvalidOperationException($"Database driver '{driver}' is not supported by database commands."),
     };
-
-    private static string? DescribePostgres(PostgresException sql)
-    {
-        if (IsUnsafeSqlState(sql.SqlState))
-            return null;
-        var prefix = sql.Data[MigrationRunner.FailedMigrationKey] is string file
-            ? $"Migration '{file}' failed: {sql.SqlState}"
-            : $"Database command failed: {sql.SqlState}";
-        return sql.SqlState == PostgresErrorCodes.InsufficientPrivilege
-            ? prefix
-            : $"{prefix}: {sql.MessageText}";
-    }
-
-    private static bool IsUnsafeSqlState(string? sqlState) =>
-        string.IsNullOrEmpty(sqlState)
-        || sqlState == PostgresErrorCodes.ObjectNotInPrerequisiteState
-        || (sqlState.Length >= 2 && sqlState[..2] is "08" or "28" or "3D" or "53" or "57");
 
     internal string[] BuildArgs(Arguments arguments)
     {

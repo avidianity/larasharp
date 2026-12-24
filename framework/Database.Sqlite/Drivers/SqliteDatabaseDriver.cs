@@ -116,6 +116,9 @@ public sealed partial class SqliteDatabaseDriver : IDatabaseDriver, ISingleServe
         return SessionContexts.TryGetValue(transaction, out var box) ? box.Context : null;
     }
 
+    /// <inheritdoc />
+    public string? DescribeFailure(Exception exception) => DescribeError(exception);
+
     internal static string? ResolveKnownFilePath(DatabaseConnectionOptions options)
     {
         try

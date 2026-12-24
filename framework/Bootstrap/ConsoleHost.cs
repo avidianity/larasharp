@@ -72,7 +72,7 @@ public static class ConsoleHost
             await using (scope.ConfigureAwait(false))
             {
                 var exitCode = CommandExitCodes.Success;
-                await FrameworkProviders.BindAsync(scope.ServiceProvider, async () =>
+                await scope.ServiceProvider.GetRequiredService<Func<IServiceProvider, Func<Task>, Task>>()(scope.ServiceProvider, async () =>
                     exitCode = await action(scope.ServiceProvider, token).ConfigureAwait(false)).ConfigureAwait(false);
                 return exitCode;
             }

@@ -76,7 +76,7 @@ public sealed class DatabaseManager : IDatabaseManager
             ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
             if (entry.Connection is { } cached)
                 return cached;
-            var created = BuildConnection(entry.Options);
+            var created = BuildConnection(entry.Options, directory);
             if (Volatile.Read(ref disposed) != 0)
             {
                 created.Dispose();
@@ -85,6 +85,13 @@ public sealed class DatabaseManager : IDatabaseManager
             Volatile.Write(ref entry.Connection, created);
             return created;
         }
+    }
+
+    public DatabaseConnection CreateConnection(DatabaseConnectionOptions options, string? directory = null)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
+        return BuildConnection(options, directory ?? this.directory);
     }
 
     public IDisposable Listen(Action<QueryExecuted> listener)
@@ -126,7 +133,7 @@ public sealed class DatabaseManager : IDatabaseManager
         return DriverLifecycle.DisposeAllAsync(created);
     }
 
-    private DatabaseConnection BuildConnection(DatabaseConnectionOptions options)
+    private DatabaseConnection BuildConnection(DatabaseConnectionOptions options, string? queryDirectory)
     {
         var driver = ResolveDriver(options.Driver);
         var writeSource = driver.CreateDataSource(options, useReadReplica: false);
@@ -135,7 +142,7 @@ public sealed class DatabaseManager : IDatabaseManager
             var readSource = options.HasReadReplica
                 ? driver.CreateDataSource(options, useReadReplica: true)
                 : writeSource;
-            return new DatabaseConnection(options.Name, driver, writeSource, readSource, options.Sticky, directory, Emit)
+            return new DatabaseConnection(options.Name, driver, writeSource, readSource, options.Sticky, queryDirectory, Emit)
                 .WithDestructiveGuard(() => DestructiveCommandsProhibited);
         }
         catch

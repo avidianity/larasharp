@@ -17,6 +17,7 @@
     <InternalsVisibleTo Include="Larasharp.Testing" />
     <InternalsVisibleTo Include="Larasharp.Database.Sqlite" />
     <InternalsVisibleTo Include="Larasharp.OAuth" />
+    <InternalsVisibleTo Include="Larasharp.Tenancy" />
     <InternalsVisibleTo Include="Larasharp.Framework" />
     <EmbeddedResource Include="Queries/pgsql/*.sql" LogicalName="Larasharp.Framework.Database.Queries.pgsql.%(Filename).sql" />
   </ItemGroup>

@@ -1,8 +1,10 @@
 using Larasharp.Framework.Authentication;
 using Larasharp.Framework.Authorization;
+using Larasharp.Framework.Bootstrap.Console;
 using Larasharp.Framework.Broadcasting;
 using Larasharp.Framework.Cache;
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Console.Contracts;
 using Larasharp.Framework.Context;
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Encryption;
@@ -36,12 +38,14 @@ public static class FrameworkProviders
         ArgumentNullException.ThrowIfNull(definition);
         ArgumentNullException.ThrowIfNull(additional);
         var registry = new ProviderRegistry();
+        services.AddSingleton(new ApplicationAssembly(definition.ApplicationAssembly));
         registry.Register(services, new FoundationServiceProvider());
         if (options is not null)
         {
             services.AddSingleton(JobDiscovery.Discover(definition.ApplicationAssembly));
             services.AddScoped<ApplicationServices>();
             services.AddSingleton<Func<IServiceProvider, Func<Task>, Task>>(BindAsync);
+            services.AddSingleton<ICommandLine>(provider => new ApplicationCommandLine(definition, provider.GetRequiredService<IHostEnvironment>()));
             registry.Register(services, new ConfigurationServiceProvider(options),
                 new ContextServiceProvider(),
                 new EncryptionServiceProvider(),

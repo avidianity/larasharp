@@ -80,6 +80,27 @@ public static class MigrationCommand
             (handler, parsed, resolvedDir) => handler(new MigrationRunner(manager.Connection(connectionName), resolvedDir, seeders), parsed, cancellationToken)).ConfigureAwait(false);
     }
 
+    /// <summary>Runs a command on an open connection, which stays open.</summary>
+    public static Task<string> RunAsync(
+        string[] args,
+        IDatabaseConnection connection,
+        string? environment,
+        string? directory = null,
+        MigrationOptions? options = null,
+        IReadOnlyDictionary<string, ISeeder>? seeders = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        ArgumentNullException.ThrowIfNull(connection);
+        return ExecuteAsync(
+            args,
+            environment,
+            directory,
+            options,
+            () => connection.Driver.Name,
+            (handler, parsed, resolvedDir) => handler(new MigrationRunner(connection, resolvedDir, seeders), parsed, cancellationToken));
+    }
+
     public static Task<string> RunAsync(
         string[] args,
         string connectionString,

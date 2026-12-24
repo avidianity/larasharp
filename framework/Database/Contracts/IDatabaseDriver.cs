@@ -18,6 +18,9 @@ public interface IDatabaseDriver
 
     bool IsTransientFailure(Exception exception);
 
+    /// <summary>Explains an error of this driver without file paths or connection details, or returns null.</summary>
+    string? DescribeFailure(Exception exception) => null;
+
     Task ApplySessionContextAsync(
         DbConnection connection,
         DbTransaction transaction,
