@@ -1,0 +1,44 @@
+"""Check how the samples of the tenancy guide enter a new application."""
+
+from pathlib import Path
+import tempfile
+import unittest
+
+import verify_guide
+
+PROVIDERS = "using A;\n\nclass Providers\n{\n    X[] All() =>\n    [\n        new First(),\n    ];\n}\n"
+APPLICATION = "class Application\n{\n    static void Configure(IApp app)\n    {\n        // Nothing yet.\n    }\n\n    static void Other()\n    {\n    }\n}\n"
+
+
+class GuideTests(unittest.TestCase):
+    def test_every_sample_names_its_file(self):
+        self.assertEqual(
+            [("app/One.cs", "class One;\n")],
+            verify_guide.code_files("Write `app/One.cs`:\n\n```csharp\nclass One;\n```\n\n```sh\nls\n```\n"))
+        with self.assertRaisesRegex(SystemExit, "must name its file: 'Write this:'"):
+            verify_guide.code_files("Write this:\n\n```csharp\nclass One;\n```\n")
+
+    def test_commands_keep_their_order(self):
+        self.assertEqual(["one", "two", "three"], verify_guide.commands("```sh\none\ntwo\n```\ntext\n```sh\nthree\n```\n"))
+
+    def test_list_entry_joins_the_existing_list(self):
+        merged = verify_guide.merge(PROVIDERS, "using B;\n\nnew Second(),\n")
+        self.assertTrue(merged.startswith("using B;\nusing A;\n"))
+        self.assertIn("        new First(),\n        new Second(),\n    ];\n", merged)
+
+    def test_method_replaces_only_the_same_method(self):
+        merged = verify_guide.merge(APPLICATION, "static void Configure(IApp app)\n{\n    app.Use();\n}\n")
+        self.assertIn("    static void Configure(IApp app)\n    {\n        app.Use();\n    }\n\n    static void Other()\n", merged)
+        self.assertNotIn("Nothing yet", merged)
+        with self.assertRaisesRegex(SystemExit, "no place for this sample"):
+            verify_guide.merge(APPLICATION, "static void Missing()\n{\n}\n")
+
+    def test_whole_files_get_the_name_of_the_application(self):
+        with tempfile.TemporaryDirectory() as directory:
+            app = Path(directory) / "Shop"
+            verify_guide.write_samples(app, "In `app/New/One.cs`:\n\n```csharp\nusing A;\n\nnamespace MyApp.App.New;\n```\n")
+            self.assertEqual("using A;\n\nnamespace Shop.App.New;\n", (app / "app/New/One.cs").read_text(encoding="utf-8"))
+
+
+if __name__ == "__main__":
+    unittest.main()

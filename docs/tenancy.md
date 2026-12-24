@@ -17,15 +17,26 @@ Read [what part 2 will add](#what-part-2-will-add) before you use them.
 
 ## Install
 
-Add the `Larasharp.Tenancy` package to the application project, and register its provider in `bootstrap/Providers.cs`:
+Add the package to the application project:
+
+```sh
+dotnet add app package Larasharp.Tenancy
+```
+
+The samples use `MyApp` as the name of the application.
+Register the provider in `bootstrap/Providers.cs`:
 
 ```csharp
+using Larasharp.Framework.Tenancy;
+
 new TenancyServiceProvider(),
 ```
 
 Call `UseTenancy` first in `ConfigureMiddleware` in `bootstrap/Application.cs`:
 
 ```csharp
+using Larasharp.Framework.Tenancy;
+
 internal static void ConfigureMiddleware(IApplicationBuilder pipeline)
 {
     pipeline.UseTenancy();
@@ -92,9 +103,16 @@ Code that keeps such an object, for example in a singleton or a static field, mu
 `IDatabaseConnection` is always the database of the current tenant.
 Without a tenant it throws `NoCurrentTenantException`, so tenant data never reaches the central database by mistake.
 
-Inject `ITenancy` to read the tenant or to change it:
+Inject `ITenancy` to read the tenant or to change it.
+This action in `app/Modules/Orders/Actions/CountOrders.cs` counts the orders of any tenant:
 
 ```csharp
+using Larasharp.Framework.Database;
+using Larasharp.Framework.Database.Contracts;
+using Larasharp.Framework.Tenancy.Contracts;
+
+namespace MyApp.App.Modules.Orders.Actions;
+
 internal sealed class CountOrders(ITenancy tenancy, ITenantStore tenants)
 {
     public async Task<long> InAsync(string code)
@@ -172,11 +190,19 @@ The hostname of a request selects the tenant.
 Mark the routes that belong to no tenant with `[CentralRoute]` on a controller or an action, or with `.CentralRoute()` on a mapped endpoint.
 Mark your own health check with `[HealthRoute]` or `.HealthRoute()`.
 It then runs without a tenant on every host.
-The framework maps no health check itself:
+The framework maps no health check itself.
+Write one in `app/Http/Controllers/ReadinessController.cs`:
 
 ```csharp
-[ApiController]
-public sealed class ReadinessController(ICentralDatabase central) : ControllerBase
+using Larasharp.Framework.Database;
+using Larasharp.Framework.Tenancy.Contracts;
+using Larasharp.Framework.Tenancy.Routing;
+using Microsoft.AspNetCore.Mvc;
+using Controller = Larasharp.Framework.Http.Controllers.Controller;
+
+namespace MyApp.App.Http.Controllers;
+
+internal sealed class ReadinessController(ICentralDatabase central) : Controller
 {
     [HttpGet("/health/ready")]
     [HealthRoute]
@@ -188,6 +214,7 @@ public sealed class ReadinessController(ICentralDatabase central) : ControllerBa
 }
 ```
 
+The application finds only controllers that derive from the `Controller` class of the framework.
 A health route that asks for `IDatabaseConnection` gets `NoCurrentTenantException`, because it has no tenant.
 
 During development, add `localhost` to `TENANCY_CENTRAL_HOSTS`, or give it to a tenant with `tenant:hostname`.
@@ -260,6 +287,37 @@ Other servers notice a paused, resumed or closed tenant, or a changed hostname, 
 
 One hostname belongs to one tenant.
 Do not add the hostname of a tenant to `TENANCY_CENTRAL_HOSTS`.
+
+## Tests
+
+A test request to `127.0.0.1` answers 404, because that host belongs to no tenant.
+This includes the tests that `make:controller` writes.
+Call `ForTenant` on the test client to send its requests to the first hostname of a tenant, as in `tests/Feature/Modules/Orders/ShowOrderTests.cs`:
+
+```csharp
+using Larasharp.Framework.Testing;
+using MyApp.Tests.Support.Http;
+using Xunit;
+
+namespace MyApp.Tests.Feature.Modules.Orders;
+
+public sealed class ShowOrderTests
+{
+    [Fact]
+    public async Task EmptyIdReturnsValidationError()
+    {
+        await using var app = TestApi.Create();
+        var client = (await app.StartTestClientAsync(TestApi.Cancellation)).ForTenant("acme");
+        (await client.GetJsonAsync("/orders/show-order/" + Guid.Empty, TestApi.Cancellation))
+            .AssertUnprocessable()
+            .AssertJsonValidationErrors("id");
+    }
+}
+```
+
+- The tenant must exist in the central database that the tests use.
+  Create it once with `tenant:create`, with the environment of the tests.
+- `ForHost("admin.example.com")` sends the requests to a central host.
 
 ## File URLs
 

@@ -1,6 +1,6 @@
 # Publishing releases
 
-Larasharp publishes 40 modular `Larasharp.*` library packages (with `.snupkg` symbols and SourceLink) and the `Larasharp.Installer` global .NET CLI tool to NuGet.org.
+Larasharp publishes 41 modular `Larasharp.*` library packages (with `.snupkg` symbols and SourceLink) and the `Larasharp.Installer` global .NET CLI tool to NuGet.org.
 
 ## One-time NuGet.org Trusted Publishing setup
 

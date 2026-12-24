@@ -31,6 +31,8 @@ Partial commits run in a temporary checkout without stashing unstaged edits.
 
 The pre-push hook checks outgoing commits with `python3 -B tools/services.py python3 -B tools/check.py verify`.
 It runs all pre-commit checks, NuGet vulnerability scanning, Python tool self-tests, the full test suite against PostgreSQL, Redis and Azurite, and end-to-end NuGet packaging plus `Larasharp.Installer` smoke testing (`tools/verify_packages.py`).
+The smoke test also follows [the tenancy guide](tenancy.md) in a second new application, so its samples must build and run.
+The line before each C# sample of that guide names the file of the sample.
 
 ## GitHub Actions CI
 

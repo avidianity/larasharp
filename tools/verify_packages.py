@@ -3,12 +3,15 @@
 import argparse
 import os
 from pathlib import Path
+import shutil
 import sqlite3
 import subprocess
 import sys
 import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
+
+from verify_guide import verify_tenancy_guide
 
 ROOT = Path(__file__).resolve().parents[1]
 INSTALLER_ID = "Larasharp.Installer"
@@ -112,6 +115,10 @@ def run_installer_e2e(feed, version, scratch):
     ], cwd=workspace, env=env)
 
     app_dir = workspace / "DemoApp"
+    guide_app = scratch / "guide" / app_dir.name
+    shutil.copytree(app_dir, guide_app)
+    verify_tenancy_guide(guide_app, version, env)
+
     run(["dotnet", "build", "--no-restore"], cwd=app_dir, env=env)
     about = subprocess.check_output(
         ["dotnet", "run", "--project", "app", "--no-build", "--", "about"],
