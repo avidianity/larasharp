@@ -58,23 +58,27 @@ internal sealed class ScopedTasks(QueueManager queue, IApplicationExceptionHandl
         ScheduleScope scope, ScheduledJob[] jobs, DateTimeOffset tick, bool force, CancellationToken cancellationToken)
     {
         var due = jobs;
+        var runs = new List<ScheduleRun>();
         try
         {
             due = [.. jobs.Select(job => Localize(job, scope.TimeZone)).Where(job => force || job.IsDueAt(tick))];
-            if (due.Length == 0)
-                return [];
-            IReadOnlyList<ScheduleRun> runs = [];
-            var ran = await Scopes.RunAsync(
-                scope,
-                async services => runs = await services.GetRequiredService<Scheduler>().RunJobsAsync(due, tick, force, cancellationToken).ConfigureAwait(false),
-                cancellationToken).ConfigureAwait(false);
-            return ran
-                ? [.. runs.Select(run => run with { Scope = scope.Name })]
-                : [.. due.Select(job => new ScheduleRun(job.Name, tick, false, $"{Label} is no longer active") { Scope = scope.Name })];
+            // Each task enters the scope again, because a scope can pause or close while an earlier task runs.
+            foreach (var job in due)
+            {
+                var ran = await Scopes.RunAsync(
+                    scope,
+                    async services => runs.AddRange(await services.GetRequiredService<Scheduler>().RunJobsAsync([job], tick, force, cancellationToken).ConfigureAwait(false)),
+                    cancellationToken).ConfigureAwait(false);
+                if (!ran)
+                    runs.Add(new ScheduleRun(job.Name, tick, false, $"{Label} is no longer active"));
+            }
+
+            return [.. runs.Select(run => run with { Scope = scope.Name })];
         }
         catch (Exception error) when (IsFailure(error, cancellationToken))
         {
-            return await FailAsync(due, scope, tick, error, cancellationToken).ConfigureAwait(false);
+            var failed = await FailAsync(due[runs.Count..], scope, tick, error, cancellationToken).ConfigureAwait(false);
+            return [.. runs.Select(run => run with { Scope = scope.Name }), .. failed];
         }
     }
 

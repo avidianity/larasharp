@@ -87,6 +87,31 @@ public sealed class TenantScheduleTests
     });
 
     [DatabaseTheory, EveryQueue]
+    public Task TenantThatStopsDuringAPassRunsNoMoreTasks(string driver, string connection) => TenantQueue.RunAsync(driver, connection, async queue =>
+    {
+        await queue.Workspace.CreateTenantsAsync("cc").ConfigureAwait(false);
+        queue.Schedule().Write("first", code => code switch
+        {
+            "aa" => queue.Workspace.RunAsync("tenant:pause", code),
+            "bb" => queue.Workspace.RunAsync("tenant:close", code),
+            _ => Task.CompletedTask,
+        }).PerTenant();
+        queue.Schedule().Write("second").PerTenant();
+        queue.Schedule().Job(static () => new TenantJob { Name = "queued" }).PerTenant();
+
+        const string stopped = "tenant is no longer active";
+        Assert.Equal(
+            [
+                $"aa:{JobName}:{stopped}", "aa:first:ran", $"aa:second:{stopped}",
+                $"bb:{JobName}:{stopped}", "bb:first:ran", $"bb:second:{stopped}",
+                $"cc:{JobName}:ran", "cc:first:ran", "cc:second:ran",
+            ],
+            (await queue.RunScheduleAsync().ConfigureAwait(false)).Results());
+        Assert.Equal(["first"], queue.EntriesOf("aa"));
+        Assert.Equal(["first"], queue.EntriesOf("bb"));
+    });
+
+    [DatabaseTheory, EveryQueue]
     public Task WorkingSchedulerFollowsTheTenants(string driver, string connection) => TenantQueue.RunAsync(driver, connection, async queue =>
     {
         queue.Schedule().Write("report").PerTenant();
