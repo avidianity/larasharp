@@ -4,6 +4,7 @@ using Larasharp.Framework.Broadcasting;
 using Larasharp.Framework.Broadcasting.Server;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Support;
+using Larasharp.Tests.Support;
 using Larasharp.Tests.Support.Broadcasting;
 using Xunit;
 using static Larasharp.Tests.Support.Broadcasting.BroadcastPresenceTestSupport;
@@ -103,8 +104,7 @@ public sealed class BroadcastClusterPresenceReviewTests
             Assert.Equal(1, backplane.Published.Count(m => m.OriginNodeId == hubA.NodeId && m.EventName == BroadcastPresenceProtocol.EventSnapshot));
 
             // Advance 0.65s (past 1.0s window, well before 5s heartbeat) -> remembered request MUST be answered now!
-            clock.Advance(TimeSpan.FromMilliseconds(650));
-            await WaitUntilAsync(() => backplane.Published.Count(m => m.OriginNodeId == hubA.NodeId && m.EventName == BroadcastPresenceProtocol.EventSnapshot) == 2, TimeSpan.FromSeconds(2), Token);
+            await clock.AdvanceUntilAsync(TimeSpan.FromMilliseconds(650), () => backplane.Published.Count(m => m.OriginNodeId == hubA.NodeId && m.EventName == BroadcastPresenceProtocol.EventSnapshot) == 2, Deadline, Token);
             Assert.Equal(2, backplane.Published.Count(m => m.OriginNodeId == hubA.NodeId && m.EventName == BroadcastPresenceProtocol.EventSnapshot));
         }
         finally
@@ -332,8 +332,7 @@ public sealed class BroadcastClusterPresenceReviewTests
         // A peer that was only silent (no goodbye) and expired after 15s MUST still be able to return.
         await backplane.PublishAsync(new BroadcastBackplaneMessage("peer-silent", [], BroadcastPresenceProtocol.EventDelta, delta1, null), Token);
         Assert.Contains("u1", hub.GetMergedPresenceMembers(channel).Keys);
-        clock.Advance(TimeSpan.FromSeconds(16));
-        await WaitUntilAsync(() => !hub.GetMergedPresenceMembers(channel).ContainsKey("u1"), Deadline, Token);
+        await clock.AdvanceUntilAsync(TimeSpan.FromSeconds(16), () => !hub.GetMergedPresenceMembers(channel).ContainsKey("u1"), Deadline, Token);
 
         await backplane.PublishAsync(new BroadcastBackplaneMessage("peer-silent", [], BroadcastPresenceProtocol.EventDelta, delta1, null), Token);
         Assert.Contains("u1", hub.GetMergedPresenceMembers(channel).Keys);

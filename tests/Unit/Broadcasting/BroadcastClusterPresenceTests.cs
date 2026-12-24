@@ -3,6 +3,7 @@ using Larasharp.Framework.Broadcasting;
 using Larasharp.Framework.Broadcasting.Server;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Support;
+using Larasharp.Tests.Support;
 using Larasharp.Tests.Support.Broadcasting;
 using Larasharp.Tests.Support.Core;
 using Xunit;
@@ -139,7 +140,7 @@ public sealed class BroadcastClusterPresenceTests
             await WaitUntilAsync(() => Volatile.Read(ref droppedDelta) == 1, Deadline, Token);
 
             // Heartbeats dropped -> B still missing u1.
-            await AdvanceClockUntilAsync(clock, TimeSpan.FromSeconds(5), () => Volatile.Read(ref droppedHb) >= 1);
+            await clock.AdvanceUntilAsync(TimeSpan.FromSeconds(5), () => Volatile.Read(ref droppedHb) >= 1, Deadline, Token);
             Assert.DoesNotContain("u1", hubB.GetMergedPresenceMembers(channel).Keys);
 
             // 2. Drop all snapshot parts from A until asserted so B cannot assemble a full snapshot yet.
@@ -149,7 +150,7 @@ public sealed class BroadcastClusterPresenceTests
                 && m.EventName == BroadcastPresenceProtocol.EventSnapshot
                 && Interlocked.Increment(ref droppedSnapPart) > 0;
 
-            await AdvanceClockUntilAsync(clock, TimeSpan.FromSeconds(5), () => Volatile.Read(ref droppedSnapPart) >= 1);
+            await clock.AdvanceUntilAsync(TimeSpan.FromSeconds(5), () => Volatile.Read(ref droppedSnapPart) >= 1, Deadline, Token);
             Assert.DoesNotContain("u1", hubB.GetMergedPresenceMembers(channel).Keys);
 
             // 3. Heal drops, duplicate + delay/reorder next messages, advance 5s -> B repairs completely.
@@ -240,12 +241,12 @@ public sealed class BroadcastClusterPresenceTests
 
             // 1. Isolate hubA -> after 15s silence, hubB removes hubA and uA.
             backplane.IsolateNode(hubA.NodeId);
-            await AdvanceClockUntilAsync(clock, TimeSpan.FromSeconds(15), () => !hubB.GetMergedPresenceMembers(channel).ContainsKey("uA"));
+            await clock.AdvanceUntilAsync(TimeSpan.FromSeconds(15), () => !hubB.GetMergedPresenceMembers(channel).ContainsKey("uA"), Deadline, Token);
             await WaitUntilAsync(() => ReplayChannel(obsB.Socket, channel).Members.SetEquals(["obs"]), Deadline, Token);
 
             // 2. hubA returns after death -> hubB sees unknown server, requests full state, restores uA.
             backplane.HealNode(hubA.NodeId);
-            await AdvanceClockUntilAsync(clock, TimeSpan.FromSeconds(5), () => hubB.GetMergedPresenceMembers(channel).ContainsKey("uA"));
+            await clock.AdvanceUntilAsync(TimeSpan.FromSeconds(5), () => hubB.GetMergedPresenceMembers(channel).ContainsKey("uA"), Deadline, Token);
             await WaitUntilAsync(() => ReplayChannel(obsB.Socket, channel).Members.SetEquals(["obs", "uA"]), Deadline, Token);
 
             // 3. Coalescing: advance past step 2's coalesce window, then 5 sync_requests for same state within 1s get 1 snapshot answer.
@@ -441,17 +442,6 @@ public sealed class BroadcastClusterPresenceTests
         var before = socket.SentFrames.Count(f => f.Contains("pusher:pong", StringComparison.Ordinal));
         socket.EnqueueIncoming("{\"event\":\"pusher:ping\",\"data\":{}}");
         await WaitUntilAsync(() => socket.SentFrames.Count(f => f.Contains("pusher:pong", StringComparison.Ordinal)) > before, Deadline, Token).ConfigureAwait(false);
-    }
-
-    private static async Task AdvanceClockUntilAsync(Clock clock, TimeSpan step, Func<bool> condition)
-    {
-        clock.Advance(step);
-        var limit = DateTimeOffset.UtcNow + Deadline;
-        while (!condition() && DateTimeOffset.UtcNow < limit)
-        {
-            await Task.Delay(15, Token).ConfigureAwait(false);
-            clock.Advance(TimeSpan.FromSeconds(1));
-        }
     }
 
     private static (HashSet<string> Members, int DuplicateJoins, int UnknownRemovals) ReplayChannel(BroadcastTestWebSocket socket, string channel) =>

@@ -9,6 +9,7 @@ using Larasharp.Framework.Console;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Workers;
 using Larasharp.Framework.Scheduling;
+using Larasharp.Tests.Support;
 using Larasharp.Tests.Support.Bootstrap;
 using Larasharp.Tests.Support.Queue;
 using System.Globalization;
@@ -108,8 +109,8 @@ public sealed class MaintenanceSchedulingAndWorkerTests
 
             // Deactivate maintenance mode and advance sleep -> worker resumes and processes job 2.
             await mode.DeactivateAsync(Harness.Token).ConfigureAwait(true);
-            harness.Time.Advance(TimeSpan.FromSeconds(2));
-            await job2Done.Task.WaitAsync(TimeSpan.FromSeconds(5), Harness.Token).ConfigureAwait(true);
+            await harness.Time.AdvanceUntilAsync(
+                TimeSpan.FromSeconds(2), () => job2Done.Task.IsCompleted, TimeSpan.FromSeconds(5), Harness.Token).ConfigureAwait(true);
             Assert.Contains("step:2", harness.Journal.Entries);
 
             await stop.CancelAsync().ConfigureAwait(true);
