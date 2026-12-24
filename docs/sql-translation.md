@@ -7,9 +7,11 @@ SQL inside C# interpolated strings (`SqlQuery`) is not translated by this packag
 ## Standalone tool project setup
 
 `Larasharp.Framework`, `Larasharp.Installer`, and `app/Larasharp.App.csproj` never reference `Larasharp.Database.Translation`.
-Instead, create a small console project at `tools/SqlTranslate/` that references `Larasharp.Database.Translation` and runs without your application, configuration file, database, or `APP_KEY`.
+Instead, a small console project at `tools/SqlTranslate/` references `Larasharp.Database.Translation` and runs without your application, configuration file, database, or `APP_KEY`.
+The installer does not create this project, and the Larasharp repository does not contain a copy of it.
+Create it in your own application once, with the two files below, and commit it.
 
-Add the central package version in `Directory.Packages.props`:
+Add the central package version in `Directory.Packages.props`, and use the same version as your other Larasharp packages:
 
 ```xml
 <PackageVersion Include="Larasharp.Database.Translation" Version="0.4.0" />
@@ -131,7 +133,7 @@ options.AddTarget(new SqliteTranslationTarget(new SqliteTranslationOptions
 
 - `AllowBinaryTextOrder`: allows `ORDER BY`, `<`, `<=`, `>`, `>=`, `BETWEEN`, `MIN`, `MAX`, `GREATEST`, and `LEAST` on `text` columns without `COLLATE "C"`.
   Enable this only if your PostgreSQL database uses `C` or `POSIX` collation; otherwise SQLite binary UTF-8 order will differ from PostgreSQL locale order.
-- `AllowApproximateNumeric`: allows unscaled `numeric`/`decimal` columns and uncast decimal literals (`1.5`) to translate to SQLite `NUMERIC` (64-bit IEEE 754 floating point).
+- `AllowApproximateNumeric`: allows unscaled `numeric`/`decimal` columns, arithmetic and comparisons with decimal literals (`n > 1.5`), and arithmetic such as `sum(bigint) / n` to translate to SQLite `NUMERIC` (64-bit IEEE 754 floating point).
   Enable this only when approximate binary floating point is acceptable in tests; exact decimal arithmetic (`0.1 + 0.2 = 0.3`) and precision beyond 15 digits will differ from PostgreSQL.
   Even with `AllowApproximateNumeric`, precision and scale modifiers (`numeric(p, s)`) are refused because SQLite does not round to scale `s`.
 
@@ -139,7 +141,9 @@ options.AddTarget(new SqliteTranslationTarget(new SqliteTranslationOptions
 
 The built-in `sqlite` target produces SQL compatible with `Larasharp.Database.Sqlite`.
 Every handled PostgreSQL AST node passes through a central fail-closed field guard, and type conversions, parameter normalizations, arithmetic, concatenation, timestamp defaults, and `ALTER COLUMN TYPE` rules live in a single conversion table (`Comparison`, `Implicit`, `Assignment`, and `ExplicitCast` contexts).
-When an operand type is unknown or a conversion is not in the table, translation fails instead of guessing:
+When an operand type is unknown or a conversion is not in the table, translation fails instead of guessing.
+Where only the value decides, the generated SQL checks it at run time and raises an error on SQLite, as PostgreSQL does.
+SQLite has no function that raises an error in a query, so such an error reads `bad JSON path: 'integer out of range: 3000000000'`:
 
 - **Timestamps, dates, and times**: `now()` and `current_timestamp` translate to `strftime('%Y-%m-%dT%H:%M:%f0000Z', 'now')`, matching `SqliteDatabaseDriver`'s fixed-width UTC ISO-8601 format (`yyyy-MM-ddTHH:mm:ss.fffffffZ`).
   `now()` has millisecond precision on SQLite whereas bound `DateTime` values have microsecond precision; if a test captures `DateTime.UtcNow` before an insert and checks `created_at >= start`, truncate `start` to milliseconds first.
@@ -149,8 +153,9 @@ When an operand type is unknown or a conversion is not in the table, translation
   Untyped string literals in comparisons, `IN`, `BETWEEN`, `COALESCE`, `NULLIF`, `CASE`, `GREATEST`, `LEAST`, `LAG`/`LEAD` defaults, `VALUES`, set operations, `INSERT`, `UPDATE`, `DEFAULT`, and casts are rewritten through the conversion table into the driver's fixed-width formats (`yyyy-MM-dd`, `HH:mm:ss.fffffff`, `yyyy-MM-ddTHH:mm:ss.fffffff`, `yyyy-MM-ddTHH:mm:ss.fffffffZ`).
   `now()::date` and `timestamp`/`timestamptz` casts to `date` translate to `date(...)`, and `date default now()` translates to `(date('now'))`.
   Date subtraction (`date - date`) uses `CAST(julianday(a) - julianday(b) AS INTEGER)`, and `date +/- integer` uses `date(d, '+/-n days')`.
-  Day, hour, minute, and second intervals are supported and preserve the exact sub-second fraction using `substr(..., 20)`; month and year intervals on `date` and `timestamp` use SQLite's `'floor'` modifier (SQLite 3.46+) and return `timestamp` to match PostgreSQL end-of-month clamping; month/year intervals on `timestamptz` and timestamp subtraction are refused.
-  `date_trunc` (`year`, `quarter`, `month`, `week`, `day`, `hour`, `minute`) is supported on `timestamp` (and `timestamptz AT TIME ZONE 'UTC'`), `extract` (`year`, `month`, `day`, `hour`, `minute`, `dow`, `isodow`, `doy`) is supported when cast to integer (`EXTRACT(...)::int`), `to_char` is supported for `'YYYY'`, `'YYYY-MM'`, and `'YYYY-MM-DD'`, and `date::text` preserves the `yyyy-MM-dd` text value.
+  Week, day, hour, minute, and second intervals (also written `mon`, `hr`, `min`, and `sec`) with one whole number and one unit are supported and preserve the exact sub-second fraction using `substr(..., 20)`; month and year intervals on `date` and `timestamp` use SQLite's `'floor'` modifier (SQLite 3.46+) and return `timestamp` to match PostgreSQL end-of-month clamping; month/year intervals on `timestamptz` and timestamp subtraction are refused.
+  Date arithmetic with a result outside the years 1 to 9999 raises an error on SQLite, although PostgreSQL accepts later years.
+  `date_trunc` (`year`, `quarter`, `month`, `week`, `day`, `hour`, `minute`) is supported on `timestamp` (and on `timestamptz` with `AT TIME ZONE 'UTC'` or as `date_trunc('day', col, 'UTC')`), `extract` (`year`, `quarter`, `month`, `day`, `hour`, `minute`, `dow`, `isodow`, `doy`) is supported when cast to integer (`EXTRACT(...)::int`), `to_char` is supported for `'YYYY'`, `'YYYY-MM'`, and `'YYYY-MM-DD'`, and `date::text` preserves the `yyyy-MM-dd` text value.
   Type modifiers on `time(p)`, `timestamp(p)`, and `timestamptz(p)`, literals with more than 6 fractional digits, timestamp literals without a date (such as `'10:00'::timestamptz`), `time '24:00'`, and casting time/timestamp/timestamptz values to `text` are refused.
 - **UUIDs**: `gen_random_uuid()` translates to a pure SQLite RFC 4122 v4 UUID expression using `randomblob`.
   `SqliteDatabaseDriver` binds `Guid` values as lowercase hyphenated text (`D`), and UUID literals and casts are normalized to lowercase across all unified expressions and assignments.
@@ -168,15 +173,27 @@ When an operand type is unknown or a conversion is not in the table, translation
   `ILIKE` translates to `(lower(lhs) LIKE lower(rhs) ESCAPE '\')`.
   Non-ASCII literals in `ILIKE`, `lower()`, and `upper()` are refused; for non-ASCII column data, SQLite's built-in `lower()` and `upper()` only fold ASCII letters.
 - **`ORDER BY`, `NULL` ordering, and text collation**: PostgreSQL defaults to `ASC NULLS LAST` and `DESC NULLS FIRST`, so the translator always emits explicit `NULLS FIRST`/`NULLS LAST`.
-  `ORDER BY` resolves output column aliases before table columns, matching PostgreSQL, and refuses integer ordinals when the `SELECT` list contains `*`.
+  Names and positions resolve as in PostgreSQL:
+  - A bare name in `ORDER BY` or `DISTINCT ON` is an output column first and a table column second.
+  - A bare name in `GROUP BY` is a table column first and an output column second.
+  - A name inside a larger expression, and every name in a window or aggregate `ORDER BY`, is a table column.
+  - An integer is an output position in `ORDER BY`, `GROUP BY`, and `DISTINCT ON`, also when the `SELECT` list contains `*`.
+
   Ordering or range comparisons on `text` require `COLLATE "C"`/`"POSIX"` (translated to `COLLATE BINARY`) or `AllowBinaryTextOrder = true`.
   Locale-specific collations such as `COLLATE "en_US.utf8"` are refused.
-- **`GREATEST` and `LEAST`**: unify operands through the conversion table, require orderable types, and translate to `(SELECT MAX(_v) FROM (SELECT ... AS _v UNION ALL ...))` (and `MIN`) so `NULL` arguments are ignored unless all arguments are `NULL`.
+- **`GREATEST` and `LEAST`**: unify operands through the conversion table, require orderable types, and translate to `MAX(coalesce(a, b), coalesce(b, a))` (and `MIN`) so `NULL` arguments are ignored unless all arguments are `NULL`.
 - **Casts, numbers, and functions**: `int4`-to-`boolean` explicit casts translate to `(x <> 0)`, `boolean`-to-`text` uses `CASE`, and every `varchar(n)` cast applies `substr(x, 1, n)` (including casts from integers and booleans).
   `varchar(n)` literal assignments with extra trailing spaces are trimmed to `n` characters (matching PostgreSQL); literal assignments with non-space characters beyond `n` are refused.
   Plain column or literal `double precision` casts and assignments to integer columns use banker's rounding (`CASE WHEN abs(x - trunc(x)) = 0.5 THEN CAST(2 * round(x / 2.0) AS INTEGER) ELSE CAST(round(x) AS INTEGER) END`); non-trivial expressions that would be evaluated more than once are refused.
+  Explicit casts to a narrower integer type (`bigint::integer`) and from `double precision` to an integer type raise an error when the value is out of range.
   `floor`, `ceil`, and `sign` return `double precision`.
-  `sum(bigint)` translates as plain 64-bit integer SQL for `COALESCE(sum(bigint), 0)`, comparisons, and `+`/`-`/`*` with integers (SQLite raises an error if a sum overflows signed 64-bit integers; division `sum(bigint) / n` remains refused by default because PostgreSQL performs exact decimal division).
+  `sum(bigint)` is `numeric` in PostgreSQL and a 64-bit integer in SQLite.
+  It is accepted in `COALESCE(sum(bigint), 0)`, comparisons, casts, and `+`/`-`/`*` with integers, and raises an error on SQLite when a result does not fit in 64 bits.
+  Division such as `sum(bigint) / 2` is refused, because PostgreSQL returns an exact decimal; write `sum(bigint)::bigint / 2` for integer division.
+  `avg` of integers is `numeric` in PostgreSQL and `double precision` in SQLite, so further arithmetic with it is refused unless you cast it to `double precision` or enable `AllowApproximateNumeric`.
+  A cast of such an average to an integer type rounds halves away from zero, as `numeric` does, and raises an error on SQLite when the average is too large to round exactly (above 2147483648).
+  The .NET type of these results differs: a reader returns `decimal` on PostgreSQL, but `long` for `sum(bigint)` and `double` for `avg` on SQLite.
+  Read them into a declared numeric type, or cast them in SQL (`sum(b)::bigint`, `avg(n)::double precision`), so both databases give the same .NET type.
   `position(a IN b)` and `strpos(b, a)` translate to `instr(b, a)`, and `concat_ws(sep, ...)` translates to SQLite's built-in `concat_ws(...)`.
   Bit shifts (`<<`, `>>`), `'nan'::float8`, `'infinity'::float8`, `round()`, non-integer modulo (`%`), `min(boolean)`/`max(boolean)`, `min(uuid)`/`max(uuid)`, negative or dynamic `left()`/`substr()` positions, and regex `substring(s FROM pattern)` are refused.
   Hex `bytea` literals (`'\x...'`) translate to `X'...'`; escape-format `bytea` literals are refused.
@@ -199,8 +216,10 @@ When an operand type is unknown or a conversion is not in the table, translation
   Assignments to `date` columns use `COALESCE(date(@p), @p)` so invalid non-date text is rejected by the column `CHECK` constraint instead of silently becoming `NULL`.
   `COALESCE`, `GREATEST`, `LEAST`, `CASE`, and `NULLIF` combining a `date` with an untyped parameter are refused because PostgreSQL's result type depends on the bound .NET type; cast the parameter explicitly (`CAST(@p AS date)`).
   Bind `string` for `text` columns, `Guid` for `uuid`, `bool` for `boolean`, `DateOnly` or `DateTime` for `date`, `TimeOnly` or `TimeSpan` for `time`, `DateTime`/`DateTimeOffset` for `timestamp`/`timestamptz`, and `int`/`long`/`double`/`decimal` for numeric columns.
-  Explicit casts on untyped parameters other than `CAST(@p AS date)` and `CAST(@p AS text)` (for `string` or `null` parameters, such as `@p::text IS NULL OR col = @p`) are refused.
-  `x = ANY(@ids)` and `x <> ALL(@ids)` are supported in boolean conditions (`WHERE`, `ON`, `HAVING`, `FILTER`) using `json_each(@ids)` with explicit `NULL` array guards; `SqliteDatabaseDriver` encodes arrays and lists of `int`, `long`, `string`, `Guid`, `Ulid`, and typed IDs (`EntityId<T>`, `LegacyId<T>`, `UlidId<T>`) as JSON arrays using `Utf8JsonWriter` without reflection.
+  Parameters can be cast to `smallint`, `integer`, `bigint`, `double precision`, `boolean`, `uuid`, `text`, `date`, `timestamp`, and `timestamptz`, such as `@p::int IS NULL OR col = @p`.
+  The generated SQL checks the bound value and raises an error on SQLite when it does not have the declared type.
+  A parameter can follow an operator without a space (`n<@p`), as Npgsql allows.
+  `x = ANY(@ids)` and `x <> ALL(@ids)` are supported in boolean conditions (`WHERE`, `ON`, `HAVING`, `FILTER`), also with an array cast (`@ids::bigint[]`), using `json_each(@ids)` with explicit `NULL` array guards; `SqliteDatabaseDriver` encodes arrays and lists of `short`, `int`, `long`, `string`, `Guid`, `Ulid`, and typed IDs (`EntityId<T>`, `LegacyId<T>`, `UlidId<T>`) as JSON arrays using `Utf8JsonWriter` without reflection.
 - **Schemas**: unqualified names and `public.` are accepted (`public.` is stripped).
   All other schemas (such as `history` or `framework`) are refused.
 - **Comments on objects**: `COMMENT ON ...` statements are dropped with a note comment because SQLite has no `COMMENT ON` statement and object comments carry no runtime behavior.
@@ -217,7 +236,9 @@ When an operand type is unknown or a conversion is not in the table, translation
 
 Some invalid or edge-case queries fail on PostgreSQL but succeed on SQLite because SQLite does not enforce the same runtime checks:
 
-- **Integer overflow**: SQLite promotes or wraps 64-bit integers (`2147483647 + 1`, `bigint::integer`) without raising an overflow error, although `smallint` and `integer` column `CHECK` constraints catch out-of-range inserts and updates.
+- **Integer overflow**: SQLite calculates every integer with 64 bits, so `2147483647 + 1` returns `2147483648` instead of raising an error.
+  `smallint` and `integer` column `CHECK` constraints and explicit casts still catch out-of-range values.
+- **Division by zero**: SQLite returns `NULL` instead of raising an error.
 - **Ungrouped columns**: SQLite allows selecting non-aggregated columns that are not listed in `GROUP BY` and picks an arbitrary row from each group.
 - **Scalar subqueries returning several rows**: SQLite takes the first row instead of raising a cardinality error.
 - **Upsert hitting one row twice**: `ON CONFLICT DO UPDATE` updating the same target row twice in one statement succeeds in SQLite and fails in PostgreSQL.
@@ -225,18 +246,21 @@ Some invalid or edge-case queries fail on PostgreSQL but succeed on SQLite becau
 - **Identity values after explicit inserts**: after inserting an explicit `id = 1`, the next default insert succeeds with `2` on SQLite but fails with unique violation `23505` on PostgreSQL unless the sequence is advanced.
 - **Gaps in identity values**: SQLite `AUTOINCREMENT` and PostgreSQL sequences can leave different gaps after rolled-back transactions or failed inserts.
 - **Wrongly typed bound values**: binding a .NET value whose type does not match the target column (for example, binding a `bool` to a `text` column) can store a coerced SQLite value (`'1'`) instead of failing or formatting like PostgreSQL.
+- **`UPDATE ... FROM` with several matches**: when several joined rows match one target row, PostgreSQL does not specify which row it uses, and SQLite can choose another one.
+  Make the join match at most one row for each target row.
 - **`DateTimeOffset` with a non-zero offset**: `SqliteDatabaseDriver` converts `DateTimeOffset` values to UTC before binding, so the original offset is not preserved.
 
 ## Supported and refused constructs
 
 Supported for SQLite:
 
-- `CREATE TABLE [IF NOT EXISTS]`, `DROP TABLE [IF EXISTS]` (multi-table drops reorder children before parents), `ALTER TABLE` (`ADD COLUMN [IF NOT EXISTS]`, `DROP COLUMN [IF EXISTS]`, `DROP CONSTRAINT [IF EXISTS]`, `RENAME TO`, `RENAME COLUMN`, and catalog-backed table rebuilds).
+- `CREATE TABLE [IF NOT EXISTS]`, `DROP TABLE [IF EXISTS]` (multi-table drops reorder children before parents), `ALTER TABLE [IF EXISTS]` (`ADD COLUMN [IF NOT EXISTS]`, `DROP COLUMN [IF EXISTS]`, `DROP CONSTRAINT [IF EXISTS]`, `RENAME TO`, `RENAME COLUMN`, and catalog-backed table rebuilds).
 - PostgreSQL default names for unnamed constraints and indexes (`t_pkey`, `t_col_key`, `t_a_b_key`, `t_col_check`, `t_check`, `t_col_fkey`, `t_col_idx`, with collision counters and 63-byte truncation).
+  `DROP CONSTRAINT` and `DROP INDEX` by a default name work only when the translator is certain of that name; otherwise they are refused, and you name the constraint or index when you create it.
 - Column types: `smallint`/`integer`/`bigint`, `smallserial`/`serial`/`bigserial`, `generated always/by default as identity` (on `PRIMARY KEY` without custom sequence options), `boolean`, `double precision`, `text`/`varchar(n)`, `uuid`, `timestamptz`/`timestamp`/`date`/`time`, `json`/`jsonb`, `bytea`, and unscaled `numeric`/`decimal` when `AllowApproximateNumeric` is enabled.
 - Constraints: `PRIMARY KEY`, `UNIQUE`, `NOT NULL`, `CHECK` (deterministic expressions), `FOREIGN KEY ... ON DELETE/UPDATE`, `GENERATED ALWAYS AS (...) STORED/VIRTUAL`, `DEFERRABLE` on foreign keys.
 - `CREATE [UNIQUE] INDEX [IF NOT EXISTS]` (btree, partial `WHERE`, expression indexes), `DROP INDEX [IF EXISTS]`, `CREATE [OR REPLACE] VIEW` (with explicit column lists, without `SELECT *`), `DROP VIEW [IF EXISTS]`, `COMMENT ON`.
-- `SELECT` (emitting PostgreSQL's default column names including `?column?` and `exists`, and propagating column types through `SELECT *` of derived tables and CTEs), `DISTINCT`, `DISTINCT ON (...)` (with matching leading `ORDER BY`), `INSERT` (including partial-column `VALUES`, `INSERT ... SELECT`, `ON CONFLICT ... DO NOTHING / DO UPDATE`), `UPDATE` (including `FROM`, `SET (a, b) = (1, 2)`, and snapshot-safe `rowid` rewrites when `SET` contains a subquery reading the target table), `DELETE` (including `DELETE ... USING` when `RETURNING` uses only target columns), `RETURNING` (target-table columns), `WITH`, `WITH RECURSIVE` (when column types are known from the non-recursive term and match the recursive term), joins (`INNER`, `LEFT`, `RIGHT`, `FULL`, `CROSS`, `NATURAL`, `USING`, parenthesized joins), window functions (`OVER`, named `WINDOW`, `ROWS BETWEEN` frames), scalar/`IN`/`EXISTS` subqueries, row-value comparisons `(a, b) < (@p, @id)`, `= ANY(@ids)` and `<> ALL(@ids)` in boolean conditions, `UNION [ALL]`/`INTERSECT`/`EXCEPT` (with unified column types), `VALUES ... ORDER BY / LIMIT`, `LIMIT`/`OFFSET`, typed casts (including `date::text`, `@p::text`, and banker's rounding for plain `double precision` to integer), `COALESCE`, `NULLIF`, `GREATEST`/`LEAST`, `STRING_AGG`, `COUNT(*) FILTER (WHERE ...)`, `date_trunc` (on `timestamp` / `AT TIME ZONE 'UTC'`), `EXTRACT(...)::int`, `to_char` (`YYYY`, `YYYY-MM`, `YYYY-MM-DD`), calendar month/year and day/hour/minute/second `INTERVAL` arithmetic, `date - date`, `date +/- int`, `position`/`strpos`/`concat_ws`, and JSON `->`/`->>` with constant keys or non-negative integer indexes.
+- `SELECT` (emitting PostgreSQL's default column names including `?column?` and `exists`, and propagating column types through `SELECT *` of derived tables and CTEs), `DISTINCT`, `DISTINCT ON (...)` (with matching leading `ORDER BY`), `INSERT` (including partial-column `VALUES`, `DEFAULT` values, `INSERT ... SELECT`, `ON CONFLICT ... DO NOTHING / DO UPDATE`), `UPDATE` (including `FROM`, `SET (a, b) = (1, 2)`, and snapshot-safe `rowid` rewrites when `SET` contains a subquery reading the target table), `DELETE` (including `DELETE ... USING` when `RETURNING` uses only target columns), `RETURNING` (target-table columns), `WITH`, `WITH RECURSIVE` (when column types are known from the non-recursive term and match the recursive term, and the recursive term joins the CTE directly and once), joins (`INNER`, `LEFT`, `RIGHT`, `FULL`, `CROSS`, `NATURAL`, `USING`, parenthesized joins), window functions (`OVER`, named `WINDOW`, `ROWS BETWEEN` frames), scalar/`IN`/`EXISTS` subqueries, row-value comparisons `(a, b) < (@p, @id)`, row-value lists `(a, b) IN ((1, 10), (2, 20))`, `= ANY(@ids)` and `<> ALL(@ids)` in boolean conditions, `UNION [ALL]`/`INTERSECT`/`EXCEPT` (with unified column types), `VALUES ... ORDER BY / LIMIT`, `LIMIT`/`OFFSET`, typed casts (including `date::text`, `@p::text`, and banker's rounding for plain `double precision` to integer), `COALESCE`, `NULLIF`, `GREATEST`/`LEAST`, `STRING_AGG`, `BOOL_AND`/`BOOL_OR`/`EVERY`, `COUNT(*) FILTER (WHERE ...)`, `date_trunc` (on `timestamp`, or on `timestamptz` in UTC), `EXTRACT(...)::int`, `to_char` (`YYYY`, `YYYY-MM`, `YYYY-MM-DD`), calendar month/year and week/day/hour/minute/second `INTERVAL` arithmetic, `date - date`, `date +/- int`, `position`/`strpos`/`starts_with`/`concat_ws`, and JSON `->`/`->>` with constant keys or non-negative integer indexes.
 
 Common refusals and recommended workarounds:
 
@@ -250,7 +274,7 @@ Common refusals and recommended workarounds:
 
 Other explicitly refused constructs for SQLite:
 
-- `numeric`/`decimal` and decimal literals (unless `AllowApproximateNumeric` is enabled), `real`/`float4`, time/timestamp precision modifiers (`timestamptz(0)`, `timestamp(3)`, `time(0)`), `time '24:00'`, `'nan'::float8`/`'infinity'::float8`, casting time/timestamp/timestamptz to `text`, `char(n)`/`bpchar`, array column/cast types, data-modifying CTEs, CTE `SEARCH`/`CYCLE`, non-recursive CTEs shadowing a table of the same name, `LATERAL` subqueries, comma `FROM` mixed with `RIGHT`/`FULL` joins, `AS alias(col1, col2)` subquery column lists, `CREATE VIEW` with `SELECT *`, `ORDER BY <ordinal>` with `SELECT *`, `UPDATE ... FROM ... RETURNING *`, `DELETE ... USING ... RETURNING *`, `RETURNING table.*`, dynamic `LIKE` patterns, trailing unescaped `\` in `LIKE`/`ILIKE`, non-ASCII `ILIKE`/`lower`/`upper` literals, bit shifts (`<<`, `>>`), `round()`, non-integer `%`, `min(boolean)`/`max(boolean)`, negative/dynamic `left()`/`substr()`, regex `substring()`, `||` without a text operand, `||`/`concat()` on non-text/non-integer types, `jsonb` equality and operators (`@>`, `<@`, `?`, `?|`, `?&`, `#-`), JSON literals with duplicate keys or exponents, timestamp subtraction, non-deterministic functions in `CHECK`, `sqlite_` reserved names, case-only duplicate table or column names, non-btree indexes (`GIN`, `GIST`, `HASH`, `BRIN`), `INCLUDE` covering columns, `NULLS NOT DISTINCT`, `DROP ... CASCADE`, `NOT VALID`, `NOT ENFORCED`, `MATCH FULL`, `ON DELETE SET NULL (cols)`, `ALTER COLUMN TYPE` other than integer or text/varchar widening, `ALTER COLUMN TYPE ... USING`, locale collations, untyped comparisons/casts/arithmetic, and any unhandled AST field.
+- `numeric`/`decimal` columns and casts, arithmetic and integer comparisons with decimal literals (unless `AllowApproximateNumeric` is enabled), `real`/`float4`, time/timestamp precision modifiers (`timestamptz(0)`, `timestamp(3)`, `time(0)`), `time '24:00'`, `'nan'::float8`/`'infinity'::float8`, casting time/timestamp/timestamptz to `text`, `char(n)`/`bpchar`, array columns, array constructors, data-modifying CTEs, CTE `SEARCH`/`CYCLE`, CTEs that read a table of their own name, `LATERAL` subqueries, comma `FROM` mixed with `RIGHT`/`FULL` joins, `AS alias(col1, col2)` subquery column lists, `CREATE VIEW` with `SELECT *`, `UPDATE ... FROM ... RETURNING *`, `DELETE ... USING ... RETURNING *`, `RETURNING table.*`, `RETURNING` columns that PostgreSQL finds ambiguous between the target and the joined tables, `ORDER BY`/`LIMIT`/`OFFSET` in a recursive query, `DISTINCT`/`GROUP BY`/`HAVING`/window functions in a recursive term, dynamic `LIKE` patterns, trailing unescaped `\` in `LIKE`/`ILIKE`, non-ASCII `ILIKE`/`lower`/`upper` literals, bit shifts (`<<`, `>>`), `round()`, non-integer `%`, `min(boolean)`/`max(boolean)`, negative/dynamic `left()`/`substr()`, regex `substring()`, `||` without a text operand, `||`/`concat()` on non-text/non-integer types, `jsonb` equality and operators (`@>`, `<@`, `?`, `?|`, `?&`, `#-`), JSON literals with duplicate keys or exponents, timestamp subtraction, non-deterministic functions in `CHECK`, `sqlite_` reserved names, names that differ from an existing name only by case (also with `IF EXISTS` and `IF NOT EXISTS`), non-btree indexes (`GIN`, `GIST`, `HASH`, `BRIN`), `INCLUDE` covering columns, `NULLS NOT DISTINCT`, `DROP ... CASCADE`, `NOT VALID`, `NOT ENFORCED`, `MATCH FULL`, `ON DELETE SET NULL (cols)`, `ALTER COLUMN TYPE` other than integer or text/varchar widening, `ALTER COLUMN TYPE ... USING`, locale collations, untyped comparisons/casts/arithmetic, and any unhandled AST field.
 
 ## Adding a custom target
 
