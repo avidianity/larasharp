@@ -77,6 +77,15 @@ public static class BroadcastEndpointExtensions
             return;
         }
 
+        var maxMessageBytes = context.RequestServices.GetService<ApplicationOptions>()?.Broadcast.WebSocket.MaxMessageBytes ?? 65_536;
+        if (!string.IsNullOrEmpty(result.ChannelData)
+            && maxMessageBytes > 0
+            && BroadcastProtocol.MeasureSubscribeFrameBytes(channelName!, result.Auth, result.ChannelData) > maxMessageBytes)
+        {
+            context.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
+            return;
+        }
+
         context.Response.StatusCode = StatusCodes.Status200OK;
         await context.Response.WriteAsJsonAsync(result, BroadcastPayloadBuilder.JsonOptions, context.RequestAborted).ConfigureAwait(false);
     }
@@ -92,9 +101,15 @@ public static class BroadcastEndpointExtensions
         var key = context.Request.RouteValues.TryGetValue("key", out var routeKey)
             ? routeKey?.ToString() ?? ""
             : "";
+        var protocol = context.Request.Query["protocol"].FirstOrDefault();
         var hub = context.RequestServices.GetRequiredService<BroadcastWebSocketHub>();
+        var lifetime = context.RequestServices.GetService<IHostApplicationLifetime>();
+        using var linkedCts = lifetime is not null
+            ? CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, lifetime.ApplicationStopping)
+            : null;
+        var connectionToken = linkedCts?.Token ?? context.RequestAborted;
         using var socket = await context.WebSockets.AcceptWebSocketAsync().ConfigureAwait(false);
-        await hub.HandleConnectionAsync(socket, key, context.RequestAborted).ConfigureAwait(false);
+        await hub.HandleConnectionAsync(socket, key, protocol, connectionToken).ConfigureAwait(false);
     }
 
     private static Task<(string? ChannelName, string? SocketId)> ReadAuthParametersAsync(HttpContext context)

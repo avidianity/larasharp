@@ -1,0 +1,10 @@
+{
+  "name": "larasharp-echo-interop",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "laravel-echo": "2.6.5",
+    "pusher-js": "8.6.0"
+  }
+}

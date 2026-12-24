@@ -31,8 +31,12 @@ In `production`, `BROADCAST_WEBSOCKET_SECRET` is required when `BROADCAST_CONNEC
 Local and testing environments fall back to a development default when unset.
 
 Set `BROADCAST_ENCRYPTION_MASTER_KEY` to a base64-encoded 32-byte key whenever you authorize or broadcast on `private-encrypted-*` channels.
-Larasharp derives a 32-byte per-channel `shared_secret` from `BROADCAST_ENCRYPTION_MASTER_KEY` using HKDF-SHA256 (never from the app secret) and encrypts each event payload with AES-256-GCM bound to the channel name as associated data in a `{"nonce":"<base64>","ciphertext":"<base64>"}` JSON envelope.
+Larasharp derives a 32-byte per-channel `shared_secret` as `SHA-256(UTF8(channel_name) || raw_master_key)` (never from the app secret), matching the official Pusher server libraries.
+Each encrypted event payload is sealed with NaCl secretbox (XSalsa20-Poly1305, 24-byte random nonce, 16-byte authentication tag prepended to the ciphertext) in a `{"nonce":"<base64>","ciphertext":"<base64>"}` JSON envelope.
 Authorizing or broadcasting to an `EncryptedPrivateChannel` fails with an `InvalidOperationException` when `BROADCAST_ENCRYPTION_MASTER_KEY` is not configured.
+
+> Breaking change: `private-encrypted-*` channels now use Pusher-compatible SHA-256 shared-secret derivation and NaCl secretbox (XSalsa20-Poly1305 with a 24-byte nonce) instead of HKDF-SHA256 and AES-256-GCM.
+> Any custom non-Echo consumer that previously decrypted Larasharp's AES-256-GCM format must migrate to NaCl secretbox (`tweetnacl` / `libsodium`).
 
 For Pusher or Reverb:
 
@@ -79,7 +83,7 @@ Override `BroadcastWhen()` to suppress broadcasting conditionally, `BroadcastWit
 Four channel types are provided:
 - `Channel("news")` - public channel requiring no authorization.
 - `PrivateChannel("orders.42")` - emits `private-orders.42` and requires authorization.
-- `EncryptedPrivateChannel("orders.42")` - emits `private-encrypted-orders.42`, derives a per-channel `shared_secret` from `BROADCAST_ENCRYPTION_MASTER_KEY`, and encrypts event payloads with AES-256-GCM.
+- `EncryptedPrivateChannel("orders.42")` - emits `private-encrypted-orders.42`, derives a per-channel `shared_secret` from `BROADCAST_ENCRYPTION_MASTER_KEY`, and encrypts event payloads with NaCl secretbox (XSalsa20-Poly1305).
 - `PresenceChannel("chat.lobby")` - emits `presence-chat.lobby` and tracks active members.
 
 Register channel authorization patterns in `routes/Channels.cs` using `{param}` wildcards.
@@ -146,12 +150,157 @@ internal static void Map(WebApplication app)
 ```
 
 `UseBroadcastingSocketId()` captures the incoming `X-Socket-ID` request header into the ambient `IBroadcaster` scope so events returning `DontBroadcastToCurrentUser() => true` exclude the sender.
-`MapBroadcastingAuth()` exposes `POST /broadcasting/auth` accepting both `application/x-www-form-urlencoded` and `application/json` under standard rate limiting, validating socket IDs (`^\d+\.\d+$`) and channel names.
+`MapBroadcastingAuth()` exposes `POST /broadcasting/auth` accepting both `application/x-www-form-urlencoded` and `application/json` under standard rate limiting, validating socket IDs (`^\d+\.\d+$`) and channel names, and rejecting presence `channel_data` that cannot fit inside `MaxMessageBytes` with HTTP `413`.
 `MapBroadcastingWebSockets()` exposes the built-in Pusher-protocol WebSocket server at `BROADCAST_WEBSOCKET_PATH` (default `/app/{key}`).
 
-The built-in WebSocket hub supports `pusher:connection_established`, `pusher:ping`/`pusher:pong`, `pusher:subscribe`/`pusher:unsubscribe`, HMAC signature verification for private and presence channels, `pusher_internal:member_added`/`pusher_internal:member_removed`, client whisper events (`client-*`) on authorized private and presence channels, `socket_id` exclusion, `MaxMessageBytes` enforcement, `MaxChannelsPerConnection` (`BROADCAST_WEBSOCKET_MAX_CHANNELS`, default `100`) enforcement, and idle connection timeout checks with server-initiated `pusher:ping` frames.
+The built-in WebSocket hub supports `pusher:connection_established`, `pusher:ping`/`pusher:pong`, `pusher:subscribe`/`pusher:unsubscribe`, HMAC signature verification for private and presence channels, `pusher:subscription_error` for server-side subscription rejections, `pusher_internal:member_added`/`pusher_internal:member_removed`, client whisper events (`client-*`) on authorized private and presence channels (with server-supplied `user_id` on presence whispers), `socket_id` exclusion, `MaxMessageBytes` enforcement, `MaxChannelsPerConnection` (`BROADCAST_WEBSOCKET_MAX_CHANNELS`, default `100`) enforcement, Pusher 4xxx close codes (`4001` unknown app key, `4007` unsupported protocol version, `4100` outbound queue overflow, `4200` server shutdown, `4201` pong timeout, `4301` payload too large), and idle connection timeout checks with server-initiated `pusher:ping` frames.
+Connections supplying an unsupported `protocol` query parameter now receive close code `4007`, whereas Larasharp `0.4.0` accepted any value.
+Each client outbound queue enforces a limit of `256` ordinary events, a separate limit of `8192` protected frames (`pusher_internal:subscription_succeeded`, `pusher_internal:member_added`, `pusher_internal:member_removed`, and replies to client messages such as `pusher:pong`, `pusher:error`, and `pusher:subscription_error`), and a `4 MB` total UTF-8 byte budget across all queued and currently sending frames, preserving enqueue order across all frames.
+A single frame larger than `4 MB` is still allowed when nothing else is queued or being sent so large presence snapshots remain deliverable.
+Duplicate `pusher_internal:subscription_succeeded` frames for an unchanged subscription on the same channel are skipped while one is already queued for that connection.
+When the ordinary event count or byte budget is exceeded, the server drops the oldest ordinary events first.
+If protected frames alone exceed the frame count or byte budget, the server closes the client with close code `4100` so `pusher-js` reconnects after a backoff delay and resynchronizes channel state.
+If a client stops reading and blocks outbound sends, the idle monitor aborts the socket after the activity timeout plus the ping wait interval.
+Cross-node client whispers are published concurrently by up to `32` workers with at most one publish in flight per sending connection to preserve per-sender order, bounded to `64` pending whispers per sender and `4096` total pending whispers with rate-limited drop warnings on overflow.
+During host shutdown, the server allows about 1 second to send the `4200` close frame and about 1 second to wait for the client's close reply before aborting unresponsive sockets, then flushes pending presence backplane notifications while progress is made and gives up if no publish completes for 2 seconds or after 10 seconds in total.
 When Redis is configured, `RedisBroadcastingServiceProvider` registers `RedisBroadcastBackplane` automatically and subscribes lazily on the first WebSocket hub connection so channel events, client whispers, and presence `pusher_internal:member_added`/`pusher_internal:member_removed` notifications fan out across multiple server nodes without opening idle Redis pub/sub subscriptions.
-Because `IBroadcastBackplane` is a stateless pub/sub transport without shared presence storage, the initial presence `here` member snapshot in `pusher_internal:subscription_succeeded` reflects members connected to the local node.
+If subscribing to the backplane fails, the hub retries in the background with exponential backoff (1 second doubling to 30 seconds) while clients remain connected.
+Because `IBroadcastBackplane` is a stateless pub/sub transport without shared presence storage, the initial presence `here` member snapshot in `pusher_internal:subscription_succeeded` lists only the local node.
+Remote `pusher_internal:member_added` and `pusher_internal:member_removed` notifications for a user who is still connected to the channel locally are suppressed, while a user whose last local tab closes is reported as leaving even if they remain connected to another node.
+
+## Connecting with Laravel Echo
+
+Install the unmodified `laravel-echo` and `pusher-js` packages in your frontend project.
+
+```sh
+npm install laravel-echo pusher-js
+```
+
+Use `pusher-js/with-encryption` in browser bundles whenever your client subscribes to `private-encrypted-*` channels.
+In Node.js, the default `pusher-js` entry point already includes `tweetnacl` encryption support.
+Set `VITE_REVERB_APP_KEY` or `VITE_PUSHER_APP_KEY` (`VITE_*_APP_KEY`) to the same value as `BROADCAST_WEBSOCKET_KEY`.
+
+### Reverb Broadcaster Setup
+
+```js
+import Echo from 'laravel-echo';
+import Pusher from 'pusher-js/with-encryption';
+
+window.Pusher = Pusher;
+
+export const echo = new Echo({
+    broadcaster: 'reverb',
+    key: import.meta.env.VITE_REVERB_APP_KEY,
+    wsHost: import.meta.env.VITE_REVERB_HOST,
+    wsPort: Number(import.meta.env.VITE_REVERB_PORT ?? 80),
+    wssPort: Number(import.meta.env.VITE_REVERB_PORT ?? 443),
+    forceTLS: (import.meta.env.VITE_REVERB_SCHEME ?? 'https') === 'https',
+    enabledTransports: ['ws', 'wss'],
+    authEndpoint: '/broadcasting/auth',
+    bearerToken: authToken,
+    auth: {
+        headers: {
+            Accept: 'application/json',
+        },
+    },
+    namespace: false,
+});
+```
+
+### Pusher Broadcaster Setup
+
+```js
+import Echo from 'laravel-echo';
+import Pusher from 'pusher-js/with-encryption';
+
+window.Pusher = Pusher;
+
+export const echo = new Echo({
+    broadcaster: 'pusher',
+    key: import.meta.env.VITE_PUSHER_APP_KEY,
+    cluster: 'mt1',
+    wsHost: import.meta.env.VITE_PUSHER_HOST,
+    wsPort: Number(import.meta.env.VITE_PUSHER_PORT ?? 80),
+    wssPort: Number(import.meta.env.VITE_PUSHER_PORT ?? 443),
+    forceTLS: (import.meta.env.VITE_PUSHER_SCHEME ?? 'https') === 'https',
+    enabledTransports: ['ws', 'wss'],
+    authEndpoint: '/broadcasting/auth',
+    bearerToken: authToken,
+    auth: {
+        headers: {
+            Accept: 'application/json',
+        },
+    },
+    namespace: false,
+});
+```
+
+### Event Names and Namespaces
+
+Laravel Echo defaults to `namespace: 'App.Events'`, which prefixes non-dotted event names with `App\Events\`.
+Larasharp broadcasts `BroadcastAs()` when overridden, or the C# event type name (for example `OrderShipped`) when `BroadcastAs()` returns `null`.
+Set `namespace: false` in your Echo configuration to listen with `.listen('OrderShipped', handler)`, or prefix custom `BroadcastAs()` names with a leading dot such as `.listen('.order.shipped', handler)`.
+
+### Cross-Origin (CORS) Configuration
+
+When your frontend runs on a different origin from Larasharp, configure ASP.NET Core CORS to allow your frontend origin, the `POST` method on `/broadcasting/auth`, and the `Authorization`, `Content-Type`, and `X-Socket-ID` request headers.
+Enable `AllowCredentials()` when authenticating `/broadcasting/auth` with cookies instead of `bearerToken`.
+Point `authEndpoint` to the full backend URL (for example `https://api.example.com/broadcasting/auth`).
+
+### Supported and Unsupported Features
+
+Supported with unmodified `laravel-echo` and `pusher-js`:
+- Public channels (`echo.channel(...)`), private channels (`echo.private(...)`), encrypted private channels (`echo.encryptedPrivate(...)`), and presence channels (`echo.join(...)`).
+- Presence `here`, `joining`, and `leaving` callbacks with multi-tab deduplication per user ID.
+- Client whispers (`whisper` / `listenForWhisper`) on private and presence channels.
+- Sender exclusion (`DontBroadcastToCurrentUser() => true` / `toOthers`) via the `X-Socket-ID` header.
+- Form-encoded and JSON `/broadcasting/auth` requests with `bearerToken` and custom `auth.headers`.
+- Subscription error reporting via `.error(...)` for both HTTP auth failures and server-side `pusher:subscription_error` rejections.
+- Pusher protocol v5-v7 handshake, bidirectional `pusher:ping`/`pusher:pong` heartbeats, automatic reconnect with resubscribe on `4100`/`4200`/`4201`, and non-reconnecting refusal on `4001`/`4007`/`4301`.
+- Full UTF-8 Unicode payloads on both plain and encrypted channels.
+
+### Oversized Frames and 4301 Recovery
+
+Sending a single oversized whisper or client frame that exceeds `MaxMessageBytes` causes the server to send `pusher:error` (`4301`) and close the WebSocket connection with close code `4301`.
+Because `pusher-js` treats close codes `4300` and above as a permanent refusal, it does not reconnect automatically.
+All real-time updates on that Echo instance stop until the application calls `echo.connector.pusher.connect()` or reloads the page.
+Validate whisper payload size before calling `.whisper(...)` so oversized frames are never sent, and record `4301` in the `error` handler before reconnecting from `disconnected` if you want to recover automatically.
+
+```js
+const MAX_WHISPER_BYTES = 8 * 1024;
+
+function sendSafeWhisper(channel, eventName, payload) {
+    const encodedBytes = new TextEncoder().encode(JSON.stringify(payload)).length;
+    if (encodedBytes > MAX_WHISPER_BYTES) {
+        return false;
+    }
+    channel.whisper(eventName, payload);
+    return true;
+}
+
+let reconnectAfter4301 = false;
+
+echo.connector.pusher.connection.bind('error', (err) => {
+    const code = err?.data?.code ?? err?.error?.data?.code;
+    if (code === 4301) {
+        reconnectAfter4301 = true;
+    }
+});
+
+echo.connector.pusher.connection.bind('disconnected', () => {
+    if (reconnectAfter4301) {
+        reconnectAfter4301 = false;
+        setTimeout(() => echo.connector.pusher.connect(), 0);
+    }
+});
+```
+
+Deliberately unsupported on the built-in WebSocket server:
+- Pusher user authentication (`pusher:signin` and `/broadcasting/user-auth`).
+- Pusher `cache-*` channels.
+- Legacy SockJS and HTTP streaming/polling fallback transports (always set `enabledTransports: ['ws', 'wss']`).
+- Client whispers on `private-encrypted-*` channels (also disallowed by `pusher-js`).
+- Pusher Cloud webhooks and HTTP REST query endpoints on the built-in server.
 
 ## Testing with BroadcastFake
 

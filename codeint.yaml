@@ -96,8 +96,9 @@ dialects:
 
 # LS-003__exporter checks the compiled reference because OTLP shares OpenTelemetry namespaces.
 # BCrypt.Net-Next exposes the BCrypt.Net namespace whose hyphenated NuGet ID does not match its C# namespace.
+# BouncyCastle.Cryptography exposes the Org.BouncyCastle.* namespace instead of a BouncyCastle.* root namespace.
 dependencies:
-  ignore: [OpenTelemetry.Exporter.OpenTelemetryProtocol, BCrypt.Net-Next]
+  ignore: [OpenTelemetry.Exporter.OpenTelemetryProtocol, BCrypt.Net-Next, BouncyCastle.Cryptography, Org]
 
 policies:
   structural: [multiple-top-level-types, type-filename-mismatch, namespace-folder-mismatch]

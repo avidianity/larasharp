@@ -327,6 +327,7 @@
       "larasharp.broadcasting": {
         "type": "Project",
         "dependencies": {
+          "BouncyCastle.Cryptography": "[2.7.0, )",
           "Larasharp.Configuration": "[0.4.0, )",
           "Larasharp.Events": "[0.4.0, )",
           "Larasharp.Foundation": "[0.4.0, )",
@@ -645,6 +646,12 @@
         "requested": "[4.2.0, )",
         "resolved": "4.2.0",
         "contentHash": "gwLD2KfCuwQesP17aVh4h6lpiMPEVt5Lbpndo0ej903hNUUTtyxt3ARdDjmuydBRTAUICc7OVKVbaOvc6SQYXA=="
+      },
+      "BouncyCastle.Cryptography": {
+        "type": "CentralTransitive",
+        "requested": "[2.7.0, )",
+        "resolved": "2.7.0",
+        "contentHash": "U+12df8UEWHgBi04YVf/Lgi2dy3SItlIYvHjjEVa/BngCQIzDCDRBk50DDByCfDvSbe5pRNFr3b7UrVK2kMcLw=="
       },
       "dotenv.net": {
         "type": "CentralTransitive",

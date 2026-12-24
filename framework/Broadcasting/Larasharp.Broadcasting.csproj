@@ -6,6 +6,7 @@
     <Description>Real-time event broadcasting with Pusher/Reverb, built-in Pusher-protocol WebSocket server, channel authorization, and queued delivery for Larasharp.</Description>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="BouncyCastle.Cryptography" />
     <ProjectReference Include="../Configuration/Larasharp.Configuration.csproj" />
     <ProjectReference Include="../Events/Larasharp.Events.csproj" />
     <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />

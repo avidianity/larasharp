@@ -60,20 +60,29 @@ public sealed class RedisBroadcastingTests
         }, Token))
         {
             await backplane.PublishAsync(new BroadcastBackplaneMessage("node-a", ["chat"], "MessageSent", "{\"text\":\"hi\"}", "1.2"), Token);
+            await backplane.PublishAsync(new BroadcastBackplaneMessage("node-a", ["presence-chat"], "client-typing", "{\"typing\":true}", "1.2") { UserId = "101" }, Token);
+            // Legacy node payload without userId field must still deserialize cleanly.
+            await redis.PublishAsync("prod:" + RedisBroadcastBackplane.DefaultChannel, "{\"originNodeId\":\"legacy-node\",\"channels\":[\"chat\"],\"eventName\":\"Legacy\",\"dataJson\":\"{}\",\"socketId\":null}");
             await redis.PublishAsync("prod:" + RedisBroadcastBackplane.DefaultChannel, "{not-valid-json");
             await redis.PublishAsync("prod:" + RedisBroadcastBackplane.DefaultChannel, "null");
         }
 
-        var message = Assert.Single(received);
+        Assert.Equal(3, received.Count);
+        var message = received[0];
         Assert.Equal("node-a", message.OriginNodeId);
         Assert.Equal(["chat"], message.Channels);
         Assert.Equal("MessageSent", message.EventName);
         Assert.Equal("{\"text\":\"hi\"}", message.DataJson);
         Assert.Equal("1.2", message.SocketId);
+        Assert.Null(message.UserId);
+
+        Assert.Equal("101", received[1].UserId);
+        Assert.Equal("legacy-node", received[2].OriginNodeId);
+        Assert.Null(received[2].UserId);
 
         // After disposal, subsequent publishes are not delivered.
         await backplane.PublishAsync(new BroadcastBackplaneMessage("node-b", ["chat"], "Ignored", "{}", null), Token);
-        Assert.Single(received);
+        Assert.Equal(3, received.Count);
     }
 
     [Fact]

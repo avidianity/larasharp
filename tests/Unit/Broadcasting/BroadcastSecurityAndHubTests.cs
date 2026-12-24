@@ -85,18 +85,50 @@ public sealed class BroadcastSecurityAndHubTests
         Assert.NotEqual(authA.SharedSecret, authB.SharedSecret);
         await driver.BroadcastAsync([vaultChannelA], "SecretEvent", new Dictionary<string, object?> { ["k"] = "v" }, null, Token);
 
-        var encrypted = BroadcastSigning.EncryptPayload(masterKey, vaultChannelA, "{\"secret\":\"top-secret-payload-value\"}");
+        var encrypted = BroadcastSigning.EncryptPayload(masterKey, vaultChannelA, "{\"secret\":\"top-secret-payload-value\",\"unicode\":\"héllo 世界 🚀\"}");
         Assert.DoesNotContain("top-secret-payload-value", encrypted, StringComparison.Ordinal);
-        Assert.Equal("{\"secret\":\"top-secret-payload-value\"}", BroadcastSigning.DecryptPayload(authA.SharedSecret, vaultChannelA, encrypted));
+        Assert.Equal("{\"secret\":\"top-secret-payload-value\",\"unicode\":\"héllo 世界 🚀\"}", BroadcastSigning.DecryptPayload(authA.SharedSecret, vaultChannelA, encrypted));
 
-        // Wrong channel AAD or wrong key fails authenticated decryption.
+        // Verify exact tweetnacl secretbox + Pusher SHA-256 shared secret derivation vector.
+        var expectedSharedSecret = Convert.ToBase64String(
+        [
+            0xAD, 0xB7, 0x0F, 0x76, 0x0B, 0xB3, 0x96, 0x55, 0x42, 0x76, 0x68, 0xA4, 0x22, 0x08, 0x53, 0x81,
+            0xFE, 0x7C, 0x54, 0x4B, 0x4D, 0x17, 0x66, 0x11, 0x90, 0xA4, 0x59, 0xD6, 0x21, 0x40, 0xC7, 0x71,
+        ]);
+        const string vectorNonce = "ZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXp7";
+        const string vectorPlaintext = "{\"message\":\"héllo 世界 🚀\"}";
+        const string vectorCiphertext = "jd1ESGejkE2KYGxkvSvjktuSGi1fXwPnLf/Z4HnmQa4s/bUERB3eGojaHe10XRXd";
+        Assert.Equal(expectedSharedSecret, authA.SharedSecret);
+
+        var derivedBytes = BroadcastSigning.DeriveSharedSecretBytes(masterKey, vaultChannelA);
+        var deterministicEnvelope = BroadcastSigning.EncryptPayloadWithNonce(derivedBytes, Convert.FromBase64String(vectorNonce), vectorPlaintext);
+        using (var vecDoc = JsonDocument.Parse(deterministicEnvelope))
+        {
+            Assert.Equal(vectorNonce, vecDoc.RootElement.GetProperty("nonce").GetString());
+            Assert.Equal(vectorCiphertext, vecDoc.RootElement.GetProperty("ciphertext").GetString());
+        }
+        Assert.Equal(vectorPlaintext, BroadcastSigning.DecryptPayload(expectedSharedSecret, vaultChannelA, deterministicEnvelope));
+
+        // Empty plaintext secretbox round-trip succeeds.
+        var emptyEncrypted = BroadcastSigning.EncryptPayload(masterKey, vaultChannelA, string.Empty);
+        Assert.Equal(string.Empty, BroadcastSigning.DecryptPayload(authA.SharedSecret, vaultChannelA, emptyEncrypted));
+
+        // Wrong channel key or tampered tag fails authenticated decryption.
         Assert.ThrowsAny<CryptographicException>(() =>
             BroadcastSigning.DecryptPayload(authB.SharedSecret, vaultChannelB, encrypted));
+        var tamperedBytes = Convert.FromBase64String(vectorCiphertext);
+        tamperedBytes[0] ^= 0xFF;
+        var tamperedEnvelope = JsonSerializer.Serialize(new { nonce = vectorNonce, ciphertext = Convert.ToBase64String(tamperedBytes) });
+        Assert.Throws<CryptographicException>(() =>
+            BroadcastSigning.DecryptPayload(expectedSharedSecret, vaultChannelA, tamperedEnvelope));
         Assert.Throws<CryptographicException>(() =>
             BroadcastSigning.DecryptPayload(authA.SharedSecret, vaultChannelA, "{\"nonce\":\"x\"}"));
         Assert.Throws<CryptographicException>(() =>
             BroadcastSigning.DecryptPayload(authA.SharedSecret, vaultChannelA,
-                JsonSerializer.Serialize(new { nonce = Convert.ToBase64String(new byte[12]), ciphertext = Convert.ToBase64String(new byte[4]) })));
+                JsonSerializer.Serialize(new { nonce = Convert.ToBase64String(new byte[24]), ciphertext = Convert.ToBase64String(new byte[4]) })));
+        Assert.Throws<ArgumentException>(() =>
+            BroadcastSigning.DecryptPayload(authA.SharedSecret, vaultChannelA,
+                JsonSerializer.Serialize(new { nonce = Convert.ToBase64String(new byte[12]), ciphertext = Convert.ToBase64String(new byte[32]) })));
         Assert.Throws<ArgumentException>(() =>
             BroadcastSigning.DecryptPayload("not-base64!", vaultChannelA, encrypted));
         Assert.Throws<ArgumentException>(() =>
@@ -195,13 +227,19 @@ public sealed class BroadcastSecurityAndHubTests
         Assert.Contains("4009", await errorReceived.Task.WaitAsync(TimeSpan.FromSeconds(5), Token), StringComparison.Ordinal);
         Assert.False(checkSocket.HadConcurrentSend);
 
-        // Connection cancellation and unregistered close/error paths exit cleanly without throwing.
+        // Connection cancellation sends 4200 (Server shutting down), and unregistered close/error paths exit cleanly.
         using var cancelCts = new CancellationTokenSource();
         using var cancelSocket = new ScriptedWebSocket(incoming: [], onSend: _ => cancelCts.CancelAsync());
         await hub.HandleConnectionAsync(cancelSocket, "app-key", cancelCts.Token);
+        Assert.Equal((WebSocketCloseStatus)4200, cancelSocket.LastCloseStatus);
+
+        using var badProtocolSocket = new ScriptedWebSocket(incoming: [], onSend: _ => Task.CompletedTask);
+        await hub.HandleConnectionAsync(badProtocolSocket, "app-key", "4", Token);
+        Assert.Equal((WebSocketCloseStatus)4007, badProtocolSocket.LastCloseStatus);
 
         using var closeReceivedSocket = new ScriptedWebSocket(incoming: [], onSend: _ => Task.CompletedTask, initialState: WebSocketState.CloseReceived);
         await hub.HandleConnectionAsync(closeReceivedSocket, "wrong-key", Token);
+        Assert.Equal((WebSocketCloseStatus)4001, closeReceivedSocket.LastCloseStatus);
 
         using var throwingSocket = new ScriptedWebSocket(incoming: [], onSend: _ => throw new WebSocketException("broken pipe"));
         await hub.HandleConnectionAsync(throwingSocket, "wrong-key", Token);
@@ -285,24 +323,21 @@ public sealed class BroadcastSecurityAndHubTests
         {
             using var doc = JsonDocument.Parse(text);
             var ev = doc.RootElement.GetProperty("event").GetString();
-            if (ev == "pusher:connection_established")
+            if (ev == "pusher:pong")
             {
-                using var inner = JsonDocument.Parse(doc.RootElement.GetProperty("data").GetString()!);
-                connectedSocketId.TrySetResult(inner.RootElement.GetProperty("socket_id").GetString()!);
+                pongReceived.TrySetResult();
+                return Task.CompletedTask;
             }
-            else if (ev == "pusher_internal:subscription_succeeded")
+            if (ev == "pusher_internal:subscription_succeeded")
             {
                 var ch = doc.RootElement.GetProperty("channel").GetString();
                 if (ch == "private-room.1")
                     subscribedPrivate.TrySetResult();
                 else if (ch == "presence-room.1")
                     subscribedPresence.TrySetResult();
+                return Task.CompletedTask;
             }
-            else if (ev == "pusher:pong")
-            {
-                pongReceived.TrySetResult();
-            }
-            return Task.CompletedTask;
+            return CreateFrameObserver(connectedSocketId, subscribedPrivate)(text);
         });
 
         try
@@ -318,6 +353,7 @@ public sealed class BroadcastSecurityAndHubTests
             socket.EnqueueIncoming(JsonSerializer.Serialize(new { @event = "client-typing", channel = "private-room.1", data = new { typing = true } }));
             socket.EnqueueIncoming(JsonSerializer.Serialize(new { @event = "pusher:ping", data = new { } }));
             await pongReceived.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            await failingBackplane.PublishAttempted.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
             Assert.Equal(1, hub.ConnectedCount);
             Assert.True(failingBackplane.PublishAttempts >= 1);
 
@@ -403,11 +439,12 @@ public sealed class BroadcastSecurityAndHubTests
             // Advance clock past ActivityTimeout -> server sends pusher:ping.
             await AdvanceUntilAsync(clock, TimeSpan.FromSeconds(10), serverPing.Task, Token);
 
-            // Client remains silent past PingInterval -> server sends 4201 and disconnects.
+            // Client remains silent past PingInterval -> server sends 4201 and disconnects with close code 4201.
             await AdvanceUntilAsync(clock, TimeSpan.FromSeconds(5), idleError.Task, Token);
             var timeoutMsg = await idleError.Task.ConfigureAwait(true);
             Assert.Contains("4201", timeoutMsg, StringComparison.Ordinal);
             await connTask.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            Assert.Equal((WebSocketCloseStatus)4201, silentSocket.LastCloseStatus);
             Assert.Equal(0, hub.ConnectedCount);
         }
         finally
@@ -472,6 +509,85 @@ public sealed class BroadcastSecurityAndHubTests
         Assert.Equal(2, backplane.DisposeAttempts);
     }
 
+    [Fact]
+    public async Task SlowPeerDuringShutdownCleansUpConnectionAndPresenceUnconditionally()
+    {
+        var options = new WebSocketBroadcastOptions { Key = "app-key", Secret = new("app-secret") };
+        var hub = new BroadcastWebSocketHub(options);
+        await using var hubLifetime = hub.ConfigureAwait(false);
+
+        var slowSocketIdTcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var slowSubscribed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var peerSocketIdTcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var peerSubscribed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var memberRemoved = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var slowSocket = new InteractiveWebSocket(
+            CreateFrameObserver(slowSocketIdTcs, slowSubscribed),
+            hangOnClose: true);
+        var peerSocket = new InteractiveWebSocket(
+            CreateFrameObserver(peerSocketIdTcs, peerSubscribed, memberRemoved));
+
+        try
+        {
+            using var slowCts = new CancellationTokenSource();
+            var slowTask = hub.HandleConnectionAsync(slowSocket, "app-key", slowCts.Token);
+            var peerTask = hub.HandleConnectionAsync(peerSocket, "app-key", Token);
+
+            var slowSocketId = await slowSocketIdTcs.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            var peerSocketId = await peerSocketIdTcs.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+
+            var slowAuth = BroadcastSigning.Authorize("app-key", new("app-secret"), "presence-chat.1", slowSocketId, new { user_id = "slow-user", user_info = new { name = "Slow" } });
+            var peerAuth = BroadcastSigning.Authorize("app-key", new("app-secret"), "presence-chat.1", peerSocketId, new { user_id = "peer-user", user_info = new { name = "Peer" } });
+
+            slowSocket.EnqueueIncoming(JsonSerializer.Serialize(new { @event = "pusher:subscribe", data = new { channel = "presence-chat.1", auth = slowAuth.Auth, channel_data = slowAuth.ChannelData } }));
+            peerSocket.EnqueueIncoming(JsonSerializer.Serialize(new { @event = "pusher:subscribe", data = new { channel = "presence-chat.1", auth = peerAuth.Auth, channel_data = peerAuth.ChannelData } }));
+            await Task.WhenAll(slowSubscribed.Task, peerSubscribed.Task).WaitAsync(TimeSpan.FromSeconds(5), Token);
+            Assert.Equal(2, hub.ConnectedCount);
+
+            // Trigger shutdown on slow peer; CloseAsync/CloseOutputAsync hangs until cancelled.
+            await slowCts.CancelAsync();
+            await slowTask.WaitAsync(TimeSpan.FromSeconds(5), Token);
+
+            Assert.True(slowSocket.WasAborted);
+            Assert.Equal(1, hub.ConnectedCount);
+            var removedPayload = await memberRemoved.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            Assert.Contains("slow-user", removedPayload, StringComparison.Ordinal);
+
+            peerSocket.AbortWithWebSocketException();
+            await peerTask.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            Assert.Equal(0, hub.ConnectedCount);
+        }
+        finally
+        {
+            slowSocket.Dispose();
+            peerSocket.Dispose();
+        }
+    }
+
+    private static Func<string, Task> CreateFrameObserver(
+        TaskCompletionSource<string> socketIdTcs,
+        TaskCompletionSource subscribedTcs,
+        TaskCompletionSource<string>? memberRemovedTcs = null) => text =>
+    {
+        using var doc = JsonDocument.Parse(text);
+        var ev = doc.RootElement.GetProperty("event").GetString();
+        if (ev == "pusher:connection_established")
+        {
+            using var inner = JsonDocument.Parse(doc.RootElement.GetProperty("data").GetString()!);
+            socketIdTcs.TrySetResult(inner.RootElement.GetProperty("socket_id").GetString()!);
+        }
+        else if (ev == "pusher_internal:subscription_succeeded")
+        {
+            subscribedTcs.TrySetResult();
+        }
+        else if (ev == "pusher_internal:member_removed")
+        {
+            memberRemovedTcs?.TrySetResult(doc.RootElement.GetProperty("data").GetString()!);
+        }
+        return Task.CompletedTask;
+    };
+
     private static async Task AdvanceUntilAsync(Clock clock, TimeSpan step, Task target, CancellationToken cancellationToken)
     {
         var deadline = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(5);
@@ -508,12 +624,14 @@ public sealed class BroadcastSecurityAndHubTests
     {
         public bool ShouldFailPublish { get; set; } = true;
         public int PublishAttempts { get; private set; }
+        public TaskCompletionSource PublishAttempted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource<BroadcastBackplaneMessage> MemberAddedPublished { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource<BroadcastBackplaneMessage> MemberRemovedPublished { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public Task PublishAsync(BroadcastBackplaneMessage message, CancellationToken cancellationToken = default)
         {
             PublishAttempts++;
+            PublishAttempted.TrySetResult();
             if (ShouldFailPublish)
                 throw new InvalidOperationException("Backplane publish failed.");
             if (message.EventName == "pusher_internal:member_added")
@@ -532,12 +650,14 @@ public sealed class BroadcastSecurityAndHubTests
         }
     }
 
-    private sealed class InteractiveWebSocket(Func<string, Task> onSend) : WebSocket
+    private sealed class InteractiveWebSocket(Func<string, Task> onSend, bool hangOnClose = false) : WebSocket
     {
         private readonly System.Threading.Channels.Channel<string?> incoming = System.Threading.Channels.Channel.CreateUnbounded<string?>();
         private WebSocketState state = WebSocketState.Open;
 
-        public override WebSocketCloseStatus? CloseStatus => null;
+        public bool WasAborted { get; private set; }
+        public WebSocketCloseStatus? LastCloseStatus { get; private set; }
+        public override WebSocketCloseStatus? CloseStatus => LastCloseStatus;
         public override string? CloseStatusDescription => null;
         public override WebSocketState State => state;
         public override string? SubProtocol => null;
@@ -546,6 +666,7 @@ public sealed class BroadcastSecurityAndHubTests
 
         public void AbortWithWebSocketException()
         {
+            WasAborted = true;
             state = WebSocketState.Aborted;
             incoming.Writer.TryWrite(null);
         }
@@ -554,6 +675,9 @@ public sealed class BroadcastSecurityAndHubTests
 
         public override Task CloseAsync(WebSocketCloseStatus closeStatus, string? statusDescription, CancellationToken cancellationToken)
         {
+            if (hangOnClose)
+                return Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            LastCloseStatus = closeStatus;
             state = WebSocketState.Closed;
             incoming.Writer.TryComplete();
             return Task.CompletedTask;
@@ -561,6 +685,9 @@ public sealed class BroadcastSecurityAndHubTests
 
         public override Task CloseOutputAsync(WebSocketCloseStatus closeStatus, string? statusDescription, CancellationToken cancellationToken)
         {
+            if (hangOnClose)
+                return Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            LastCloseStatus = closeStatus;
             state = WebSocketState.CloseSent;
             return Task.CompletedTask;
         }
@@ -625,7 +752,8 @@ public sealed class BroadcastSecurityAndHubTests
 
         public Action<string>? OnSendObserved { get; set; }
         public bool HadConcurrentSend { get; private set; }
-        public override WebSocketCloseStatus? CloseStatus => null;
+        public WebSocketCloseStatus? LastCloseStatus { get; private set; }
+        public override WebSocketCloseStatus? CloseStatus => LastCloseStatus;
         public override string? CloseStatusDescription => null;
         public override WebSocketState State => state;
         public override string? SubProtocol => null;
@@ -640,6 +768,7 @@ public sealed class BroadcastSecurityAndHubTests
 
         public override Task CloseAsync(WebSocketCloseStatus closeStatus, string? statusDescription, CancellationToken cancellationToken)
         {
+            LastCloseStatus = closeStatus;
             state = WebSocketState.Closed;
             return Task.CompletedTask;
         }
@@ -648,6 +777,7 @@ public sealed class BroadcastSecurityAndHubTests
         {
             if (Interlocked.Increment(ref activeSends) > 1)
                 HadConcurrentSend = true;
+            LastCloseStatus = closeStatus;
             state = WebSocketState.CloseSent;
             Interlocked.Decrement(ref activeSends);
             return Task.CompletedTask;

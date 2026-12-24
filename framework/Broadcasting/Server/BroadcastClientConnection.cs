@@ -2,28 +2,31 @@ using System.Collections.Concurrent;
 using System.Net.WebSockets;
 using System.Security.Cryptography;
 using System.Text;
-using System.Threading.Channels;
 
 namespace Larasharp.Framework.Broadcasting.Server;
 
-internal sealed class BroadcastClientConnection(string socketId, WebSocket socket) : IDisposable
+internal sealed class BroadcastClientConnection(
+    string socketId,
+    WebSocket socket,
+    int maxOutboundBytes = BroadcastOutboundQueue.DefaultMaxBytes) : IDisposable
 {
-    private const int OutboundQueueCapacity = 256;
+    internal const int OutboundQueueCapacity = BroadcastOutboundQueue.DefaultOrdinaryCapacity;
+    internal static readonly TimeSpan CloseHandshakeTimeout = TimeSpan.FromSeconds(1);
 
     private readonly SemaphoreSlim sendLock = new(1, 1);
-    private readonly Channel<string> outbound = System.Threading.Channels.Channel.CreateBounded<string>(
-        new BoundedChannelOptions(OutboundQueueCapacity)
-        {
-            SingleReader = true,
-            SingleWriter = false,
-            FullMode = BoundedChannelFullMode.DropOldest,
-        });
-    private int disposed;
+    private readonly BroadcastOutboundQueue outbound = new(OutboundQueueCapacity, BroadcastOutboundQueue.DefaultProtectedCapacity, maxOutboundBytes);
+    private readonly TaskCompletionSource outboundDrained = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private Action? onOverflow;
+    private int disposed, sendLoopStarted;
     private long lastActivityTimestamp;
 
     internal string SocketId { get; } = socketId;
     internal WebSocket Socket { get; } = socket;
     internal ConcurrentDictionary<string, PresenceMember?> Channels { get; } = new(StringComparer.Ordinal);
+
+    internal void SetOverflowHandler(Action handler) => onOverflow = handler;
+
+    internal void NotifyOverflow() => onOverflow?.Invoke();
 
     internal void Touch(TimeProvider timeProvider) =>
         Volatile.Write(ref lastActivityTimestamp, timeProvider.GetTimestamp());
@@ -50,16 +53,20 @@ internal sealed class BroadcastClientConnection(string socketId, WebSocket socke
                     continue;
                 }
 
-                await SendTextAsync(BroadcastProtocol.Ping(), monitorToken).ConfigureAwait(false);
+                var pingSent = await TrySendPingWithinGraceAsync(timeProvider, pingGrace, monitorToken).ConfigureAwait(false);
+                if (!pingSent)
+                {
+                    if (GetIdleTime(timeProvider) < activityTimeout)
+                        continue;
+                    AbortQuietly();
+                    await onIdleTimeout().ConfigureAwait(false);
+                    return;
+                }
+
                 await Task.Delay(pingGrace, timeProvider, monitorToken).ConfigureAwait(false);
                 if (GetIdleTime(timeProvider) < activityTimeout)
                     continue;
 
-                await SendAndCloseAsync(
-                    BroadcastProtocol.Error("Connection timed out due to inactivity.", 4201),
-                    WebSocketCloseStatus.NormalClosure,
-                    "Activity timeout",
-                    monitorToken).ConfigureAwait(false);
                 await onIdleTimeout().ConfigureAwait(false);
                 return;
             }
@@ -70,30 +77,52 @@ internal sealed class BroadcastClientConnection(string socketId, WebSocket socke
         }
     }
 
-    internal void EnqueueText(string payload)
+    private async Task<bool> TrySendPingWithinGraceAsync(TimeProvider timeProvider, TimeSpan pingGrace, CancellationToken monitorToken)
     {
-        if (Volatile.Read(ref disposed) != 0 || Socket.State != WebSocketState.Open)
-            return;
-        outbound.Writer.TryWrite(payload);
+        using var pingTimeoutCts = new CancellationTokenSource(pingGrace, timeProvider);
+        using var pingCts = CancellationTokenSource.CreateLinkedTokenSource(monitorToken, pingTimeoutCts.Token);
+        try
+        {
+            await SendTextAsync(BroadcastProtocol.Ping(), pingCts.Token).ConfigureAwait(false);
+            return true;
+        }
+        catch (OperationCanceledException) when (!monitorToken.IsCancellationRequested && pingTimeoutCts.IsCancellationRequested)
+        {
+            return false;
+        }
     }
 
-    internal void CompleteOutbound() => outbound.Writer.TryComplete();
+    internal bool EnqueueText(string payload, bool isProtected = false, string? subscriptionSucceededChannel = null) =>
+        Volatile.Read(ref disposed) == 0 && Socket.State == WebSocketState.Open && outbound.TryEnqueue(payload, isProtected, subscriptionSucceededChannel);
+
+    internal bool HasPendingSubscriptionSucceeded(string channelName) => outbound.HasPendingSubscriptionSucceeded(channelName);
+
+    internal void CompleteOutbound() => outbound.Complete();
 
     internal async Task RunSendLoopAsync(CancellationToken cancellationToken)
     {
+        Volatile.Write(ref sendLoopStarted, 1);
         try
         {
-            await foreach (var payload in outbound.Reader.ReadAllAsync(cancellationToken).ConfigureAwait(false))
+            while (true)
             {
-                if (Volatile.Read(ref disposed) != 0 || Socket.State != WebSocketState.Open)
+                var payload = await outbound.DequeueAsync(cancellationToken).ConfigureAwait(false);
+                if (payload is null)
                     break;
-                await SendTextAsync(payload, cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    if (Volatile.Read(ref disposed) != 0 || Socket.State != WebSocketState.Open)
+                        break;
+                    await SendTextAsync(payload, cancellationToken).ConfigureAwait(false);
+                }
+                finally
+                {
+                    outbound.CompleteInFlight();
+                }
             }
         }
-        catch (OperationCanceledException)
-        {
-            // Connection shutdown or request cancellation.
-        }
+        catch (OperationCanceledException) { }
+        finally { outboundDrained.TrySetResult(); }
     }
 
     internal Task SendTextAsync(string payload, CancellationToken cancellationToken)
@@ -110,39 +139,56 @@ internal sealed class BroadcastClientConnection(string socketId, WebSocket socke
         }, cancellationToken);
     }
 
-    internal Task SendAndCloseAsync(
-        string payload,
-        WebSocketCloseStatus status,
-        string description,
-        CancellationToken cancellationToken)
+    internal Task SendAndCloseAsync(string? payload, WebSocketCloseStatus status, string description, CancellationToken cancellationToken)
     {
         if (Volatile.Read(ref disposed) != 0)
             return Task.CompletedTask;
-
-        var bytes = Encoding.UTF8.GetBytes(payload);
+        var bytes = payload is not null ? Encoding.UTF8.GetBytes(payload) : null;
         return RunLockedAsync(async token =>
         {
             if (Socket.State == WebSocketState.Open)
             {
-                await Socket.SendAsync(bytes, WebSocketMessageType.Text, endOfMessage: true, token).ConfigureAwait(false);
+                if (bytes is not null)
+                    await Socket.SendAsync(bytes, WebSocketMessageType.Text, endOfMessage: true, token).ConfigureAwait(false);
                 await Socket.CloseOutputAsync(status, description, token).ConfigureAwait(false);
-                return;
             }
-            if (Socket.State == WebSocketState.CloseReceived)
+            else if (Socket.State == WebSocketState.CloseReceived)
                 await Socket.CloseAsync(status, description, token).ConfigureAwait(false);
-        }, cancellationToken);
+        }, cancellationToken, abortOnCancel: true);
     }
 
-    internal Task CloseQuietlyAsync(WebSocketCloseStatus status, string description, CancellationToken cancellationToken)
-    {
-        if (Volatile.Read(ref disposed) != 0)
-            return Task.CompletedTask;
+    internal Task CloseQuietlyAsync(WebSocketCloseStatus status, string description, CancellationToken cancellationToken) =>
+        Volatile.Read(ref disposed) != 0
+            ? Task.CompletedTask
+            : RunLockedAsync(async token =>
+            {
+                if (Socket.State is WebSocketState.Open or WebSocketState.CloseReceived)
+                    await Socket.CloseAsync(status, description, token).ConfigureAwait(false);
+            }, cancellationToken, abortOnCancel: true);
 
-        return RunLockedAsync(async token =>
+    internal async Task InitiateServerCloseAsync(
+        WebSocketCloseStatus status, string description, string? errorPayload,
+        Task receiveCompleted, Func<Task> cancelReceive, CancellationToken receiveToken)
+    {
+        CompleteOutbound();
+        using (var sendCloseCts = new CancellationTokenSource(CloseHandshakeTimeout))
+            await SendAndCloseAsync(errorPayload, status, description, sendCloseCts.Token).ConfigureAwait(false);
+        if (receiveCompleted.IsCompleted)
+            return;
+        using var drainCts = CancellationTokenSource.CreateLinkedTokenSource(receiveToken);
+        var completed = await Task.WhenAny(receiveCompleted, Task.Delay(CloseHandshakeTimeout, drainCts.Token)).ConfigureAwait(false);
+        await drainCts.CancelAsync().ConfigureAwait(false);
+        if (completed != receiveCompleted)
         {
-            if (Socket.State is WebSocketState.Open or WebSocketState.CloseReceived)
-                await Socket.CloseAsync(status, description, token).ConfigureAwait(false);
-        }, cancellationToken);
+            AbortQuietly();
+            await cancelReceive().ConfigureAwait(false);
+        }
+    }
+
+    internal void AbortQuietly()
+    {
+        try { Socket.Abort(); }
+        catch (Exception ex) when (ex is WebSocketException or ObjectDisposedException or InvalidOperationException) { }
     }
 
     internal async Task<(bool Closed, string? Text)> ReceiveTextFrameAsync(
@@ -163,8 +209,17 @@ internal sealed class BroadcastClientConnection(string socketId, WebSocket socke
             }
             if (stream.Length + result.Count > maxMessageBytes)
             {
-                await SendAndCloseAsync(BroadcastProtocol.Error("Payload exceeds maximum allowed size.", 4301),
-                    WebSocketCloseStatus.MessageTooBig, "Message too big", cancellationToken).ConfigureAwait(false);
+                stream.SetLength(0);
+                CompleteOutbound();
+                using (var sendCloseCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+                {
+                    sendCloseCts.CancelAfter(CloseHandshakeTimeout);
+                    if (Volatile.Read(ref sendLoopStarted) != 0)
+                        await Task.WhenAny(outboundDrained.Task, Task.Delay(Timeout.InfiniteTimeSpan, sendCloseCts.Token)).ConfigureAwait(false);
+                    await SendAndCloseAsync(BroadcastProtocol.Error("Payload exceeds maximum allowed size.", 4301),
+                        BroadcastProtocol.ClosePayloadTooLarge, "Message too big", sendCloseCts.Token).ConfigureAwait(false);
+                }
+                await DrainAfterServerCloseAsync(buffer, cancellationToken).ConfigureAwait(false);
                 return (true, null);
             }
             await stream.WriteAsync(buffer.AsMemory(0, result.Count), cancellationToken).ConfigureAwait(false);
@@ -176,16 +231,12 @@ internal sealed class BroadcastClientConnection(string socketId, WebSocket socke
             : (false, null);
     }
 
-    internal static string GenerateSocketId()
-    {
-        var first = RandomNumberGenerator.GetInt32(100_000, 999_999);
-        var second = RandomNumberGenerator.GetInt32(1_000_000, 9_999_999);
-        return $"{first}.{second}";
-    }
+    internal static string GenerateSocketId() =>
+        $"{RandomNumberGenerator.GetInt32(100_000, 999_999)}.{RandomNumberGenerator.GetInt32(1_000_000, 9_999_999)}";
 
     internal static async Task SendAndCloseUnregisteredAsync(
         WebSocket socket,
-        string message,
+        string? message,
         WebSocketCloseStatus status,
         string description,
         CancellationToken cancellationToken)
@@ -194,17 +245,17 @@ internal sealed class BroadcastClientConnection(string socketId, WebSocket socke
         {
             if (socket.State == WebSocketState.Open)
             {
-                var bytes = Encoding.UTF8.GetBytes(message);
-                await socket.SendAsync(bytes, WebSocketMessageType.Text, endOfMessage: true, cancellationToken).ConfigureAwait(false);
+                if (message is not null)
+                    await socket.SendAsync(Encoding.UTF8.GetBytes(message), WebSocketMessageType.Text, endOfMessage: true, cancellationToken).ConfigureAwait(false);
                 await socket.CloseOutputAsync(status, description, cancellationToken).ConfigureAwait(false);
                 return;
             }
             if (socket.State == WebSocketState.CloseReceived)
                 await socket.CloseAsync(status, description, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is WebSocketException or ObjectDisposedException or InvalidOperationException)
+        catch (Exception ex) when (ex is WebSocketException or ObjectDisposedException or InvalidOperationException or OperationCanceledException)
         {
-            // Client disconnected before close handshake completed.
+            // Client disconnected or timed out before close handshake completed.
         }
     }
 
@@ -212,11 +263,40 @@ internal sealed class BroadcastClientConnection(string socketId, WebSocket socke
     {
         if (Interlocked.Exchange(ref disposed, 1) != 0)
             return;
-        outbound.Writer.TryComplete();
+        CompleteOutbound();
         sendLock.Dispose();
     }
 
-    private async Task RunLockedAsync(Func<CancellationToken, Task> action, CancellationToken cancellationToken)
+    private async Task DrainAfterServerCloseAsync(byte[] buffer, CancellationToken cancellationToken)
+    {
+        if (Socket.State is not (WebSocketState.Open or WebSocketState.CloseSent))
+            return;
+
+        using var drainCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        drainCts.CancelAfter(CloseHandshakeTimeout);
+        try
+        {
+            while (Socket.State is WebSocketState.Open or WebSocketState.CloseSent)
+            {
+                var result = await Socket.ReceiveAsync(buffer, drainCts.Token).ConfigureAwait(false);
+                if (result.MessageType == WebSocketMessageType.Close)
+                    return;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            AbortQuietly();
+        }
+        catch (Exception ex) when (ex is WebSocketException or ObjectDisposedException or InvalidOperationException)
+        {
+            // Client disconnected while draining.
+        }
+    }
+
+    private async Task RunLockedAsync(
+        Func<CancellationToken, Task> action,
+        CancellationToken cancellationToken,
+        bool abortOnCancel = false)
     {
         var acquired = false;
         try
@@ -226,6 +306,10 @@ internal sealed class BroadcastClientConnection(string socketId, WebSocket socke
             if (Volatile.Read(ref disposed) != 0)
                 return;
             await action(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (abortOnCancel)
+        {
+            AbortQuietly();
         }
         catch (Exception ex) when (ex is WebSocketException or ObjectDisposedException or InvalidOperationException)
         {

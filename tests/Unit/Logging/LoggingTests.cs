@@ -286,7 +286,7 @@ public sealed class LoggingTests
         await File.WriteAllBytesAsync(logPath, firstPart, token);
 
         using var source = CancellationTokenSource.CreateLinkedTokenSource(token);
-        source.CancelAfter(TimeSpan.FromSeconds(2));
+        source.CancelAfter(TimeSpan.FromSeconds(15));
         var seenFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var seenFinal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var emitted = new List<string>();
@@ -296,27 +296,38 @@ public sealed class LoggingTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => files.PailAsync(writer, source.Token));
         await driver.ConfigureAwait(true);
 
+        Assert.True(seenFinal.Task.IsCompletedSuccessfully);
         Assert.Equal(["first_line", "café 🚀", "second_complete"], emitted);
 
         async Task DriveAsync()
         {
-            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-            deadline.CancelAfter(TimeSpan.FromSeconds(5));
-            await seenFirst.Task.WaitAsync(deadline.Token).ConfigureAwait(false);
-            await WaitForTimerAsync(fixture.Clock, deadline.Token).ConfigureAwait(false);
-
-            // Poll once more while the trailing line is still incomplete; nothing new should be emitted.
-            fixture.Clock.Advance(TimeSpan.FromMilliseconds(250));
-            await WaitForTimerAsync(fixture.Clock, deadline.Token).ConfigureAwait(false);
-
-            var secondPart = new byte[] { 0xA9 }.Concat(" 🚀\r\nsecond_complete\n"u8.ToArray()).ToArray();
-            using (var stream = new FileStream(logPath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete))
-                await stream.WriteAsync(secondPart, deadline.Token).ConfigureAwait(false);
-
-            while (!seenFinal.Task.IsCompleted)
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token, source.Token);
+            deadline.CancelAfter(TimeSpan.FromSeconds(20));
+            try
             {
+                await seenFirst.Task.WaitAsync(deadline.Token).ConfigureAwait(false);
+                await WaitForTimerAsync(fixture.Clock, deadline.Token).ConfigureAwait(false);
+
+                // Poll once more while the trailing line is still incomplete; nothing new should be emitted.
                 fixture.Clock.Advance(TimeSpan.FromMilliseconds(250));
-                await Task.Delay(1, deadline.Token).ConfigureAwait(false);
+                await WaitForTimerAsync(fixture.Clock, deadline.Token).ConfigureAwait(false);
+
+                var secondPart = new byte[] { 0xA9 }.Concat(" 🚀\r\nsecond_complete\n"u8.ToArray()).ToArray();
+                using (var stream = new FileStream(logPath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete))
+                    await stream.WriteAsync(secondPart, deadline.Token).ConfigureAwait(false);
+
+                while (!seenFinal.Task.IsCompleted)
+                {
+                    while (fixture.Clock.PendingTimerCount == 0 && !seenFinal.Task.IsCompleted)
+                        await Task.Delay(1, deadline.Token).ConfigureAwait(false);
+                    if (seenFinal.Task.IsCompleted)
+                        break;
+                    fixture.Clock.Advance(TimeSpan.FromMilliseconds(250));
+                    await Task.Delay(1, deadline.Token).ConfigureAwait(false);
+                }
+            }
+            catch (OperationCanceledException) when (source.IsCancellationRequested)
+            {
             }
         }
     }

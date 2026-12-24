@@ -12,8 +12,6 @@ namespace Larasharp.Framework.Broadcasting;
 public static partial class BroadcastSigning
 {
     private const int MasterKeyBytes = 32;
-    private const int NonceBytes = 12;
-    private const int TagBytes = 16;
     public const int MaxChannelNameLength = 164;
 
     /// <summary>Returns true when <paramref name="socketId"/> matches the Pusher <c>^\d+\.\d+$</c> socket identifier format.</summary>
@@ -90,7 +88,7 @@ public static partial class BroadcastSigning
             && CryptographicOperations.FixedTimeEquals(expectedBytes, actualBytes);
     }
 
-    /// <summary>Encrypts a JSON event payload for a <c>private-encrypted-*</c> channel using AES-256-GCM and a per-channel HKDF key.</summary>
+    /// <summary>Encrypts a JSON event payload for a <c>private-encrypted-*</c> channel using NaCl secretbox (XSalsa20-Poly1305) and a per-channel SHA-256 shared secret.</summary>
     public static string EncryptPayload(Secret encryptionMasterKey, string channelName, string plaintextJson)
     {
         ArgumentNullException.ThrowIfNull(encryptionMasterKey);
@@ -98,24 +96,18 @@ public static partial class BroadcastSigning
         ArgumentNullException.ThrowIfNull(plaintextJson);
 
         var derivedKey = DeriveSharedSecretBytes(encryptionMasterKey, channelName);
-        var nonce = RandomNumberGenerator.GetBytes(NonceBytes);
-        var plaintext = Encoding.UTF8.GetBytes(plaintextJson);
-        var combined = new byte[plaintext.Length + TagBytes];
-        var ciphertext = combined.AsSpan(0, plaintext.Length);
-        var tag = combined.AsSpan(plaintext.Length, TagBytes);
-        var aad = Encoding.UTF8.GetBytes(channelName);
-
-        using var aes = new AesGcm(derivedKey, TagBytes);
-        aes.Encrypt(nonce, plaintext, ciphertext, tag, aad);
-
-        return JsonSerializer.Serialize(new Dictionary<string, string>(2, StringComparer.Ordinal)
+        var nonce = RandomNumberGenerator.GetBytes(BroadcastSecretBox.NonceBytes);
+        try
         {
-            ["nonce"] = Convert.ToBase64String(nonce),
-            ["ciphertext"] = Convert.ToBase64String(combined),
-        }, BroadcastPayloadBuilder.JsonOptions);
+            return EncryptPayloadWithNonce(derivedKey, nonce, plaintextJson);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(derivedKey);
+        }
     }
 
-    /// <summary>Decrypts an AES-256-GCM event payload envelope using the channel's base64-encoded <c>shared_secret</c>.</summary>
+    /// <summary>Decrypts a NaCl secretbox (XSalsa20-Poly1305) event payload envelope using the channel's base64-encoded <c>shared_secret</c>.</summary>
     public static string DecryptPayload(string sharedSecretBase64, string channelName, string encryptedEnvelopeJson)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sharedSecretBase64);
@@ -123,27 +115,30 @@ public static partial class BroadcastSigning
         ArgumentException.ThrowIfNullOrWhiteSpace(encryptedEnvelopeJson);
 
         var key = DecodeExactBytes(sharedSecretBase64, MasterKeyBytes, nameof(sharedSecretBase64));
-        using var doc = JsonDocument.Parse(encryptedEnvelopeJson);
-        if (doc.RootElement.ValueKind != JsonValueKind.Object
-            || !doc.RootElement.TryGetProperty("nonce", out var nonceProp)
-            || !doc.RootElement.TryGetProperty("ciphertext", out var cipherProp)
-            || nonceProp.ValueKind != JsonValueKind.String
-            || cipherProp.ValueKind != JsonValueKind.String)
+        try
         {
-            throw new CryptographicException("Encrypted broadcast payload must contain string 'nonce' and 'ciphertext' fields.");
+            using var doc = JsonDocument.Parse(encryptedEnvelopeJson);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object
+                || !doc.RootElement.TryGetProperty("nonce", out var nonceProp)
+                || !doc.RootElement.TryGetProperty("ciphertext", out var cipherProp)
+                || nonceProp.ValueKind != JsonValueKind.String
+                || cipherProp.ValueKind != JsonValueKind.String)
+            {
+                throw new CryptographicException("Encrypted broadcast payload must contain string 'nonce' and 'ciphertext' fields.");
+            }
+
+            var nonce = DecodeExactBytes(nonceProp.GetString()!, BroadcastSecretBox.NonceBytes, nameof(encryptedEnvelopeJson));
+            var box = Convert.FromBase64String(cipherProp.GetString()!);
+            if (box.Length < BroadcastSecretBox.TagBytes)
+                throw new CryptographicException("Encrypted broadcast ciphertext is truncated.");
+
+            var plaintext = BroadcastSecretBox.Open(key, nonce, box);
+            return Encoding.UTF8.GetString(plaintext);
         }
-
-        var nonce = DecodeExactBytes(nonceProp.GetString()!, NonceBytes, nameof(encryptedEnvelopeJson));
-        var combined = Convert.FromBase64String(cipherProp.GetString()!);
-        if (combined.Length < TagBytes)
-            throw new CryptographicException("Encrypted broadcast ciphertext is truncated.");
-
-        var cipherLen = combined.Length - TagBytes;
-        var plaintext = new byte[cipherLen];
-        var aad = Encoding.UTF8.GetBytes(channelName);
-        using var aes = new AesGcm(key, TagBytes);
-        aes.Decrypt(nonce, combined.AsSpan(0, cipherLen), combined.AsSpan(cipherLen, TagBytes), plaintext, aad);
-        return Encoding.UTF8.GetString(plaintext);
+        finally
+        {
+            CryptographicOperations.ZeroMemory(key);
+        }
     }
 
     /// <summary>Builds the signed Pusher HTTP REST query string for <c>POST /apps/{appId}/events</c>.</summary>
@@ -230,11 +225,33 @@ public static partial class BroadcastSigning
         return HmacSha256Hex(secret.Reveal(), payload);
     }
 
-    private static byte[] DeriveSharedSecretBytes(Secret encryptionMasterKey, string channelName)
+    internal static string EncryptPayloadWithNonce(byte[] sharedSecret, byte[] nonce, string plaintextJson)
+    {
+        var plaintext = Encoding.UTF8.GetBytes(plaintextJson);
+        var box = BroadcastSecretBox.Seal(sharedSecret, nonce, plaintext);
+        return JsonSerializer.Serialize(new Dictionary<string, string>(2, StringComparer.Ordinal)
+        {
+            ["nonce"] = Convert.ToBase64String(nonce),
+            ["ciphertext"] = Convert.ToBase64String(box),
+        }, BroadcastPayloadBuilder.JsonOptions);
+    }
+
+    internal static byte[] DeriveSharedSecretBytes(Secret encryptionMasterKey, string channelName)
     {
         var masterBytes = DecodeExactBytes(encryptionMasterKey.Reveal(), MasterKeyBytes, nameof(encryptionMasterKey));
-        var info = Encoding.UTF8.GetBytes($"broadcast-shared-secret:{channelName}");
-        return HKDF.DeriveKey(HashAlgorithmName.SHA256, masterBytes, MasterKeyBytes, info: info);
+        var channelBytes = Encoding.UTF8.GetBytes(channelName);
+        var input = new byte[channelBytes.Length + masterBytes.Length];
+        try
+        {
+            channelBytes.CopyTo(input, 0);
+            masterBytes.CopyTo(input, channelBytes.Length);
+            return SHA256.HashData(input);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(masterBytes);
+            CryptographicOperations.ZeroMemory(input);
+        }
     }
 
     private static byte[] DecodeExactBytes(string base64, int expectedLength, string paramName)
