@@ -125,7 +125,9 @@ public static class SqlFileCatalog
         using var stream = assembly.GetManifestResourceStream(resource)
             ?? throw (file is null
                 ? new InvalidOperationException($"Missing embedded resource {resource}.")
-                : MigrationFailure.MarkSafe(new FileNotFoundException($"SQL query '{name}' was not found.", file)));
+                : MigrationFailure.MarkSafe(new FileNotFoundException(
+                    $"SQL query '{name}' was not found at '{file}'. "
+                    + "If the file exists in your source tree, the project file must copy 'database/queries/**/*.sql' to the output directory.", file)));
         using var reader = new StreamReader(stream);
         var content = reader.ReadToEnd();
         return Embedded.GetOrAdd((assembly, resource), content);

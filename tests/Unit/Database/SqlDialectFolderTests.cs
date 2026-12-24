@@ -143,6 +143,11 @@ public sealed class SqlDialectFolderTests
         await File.WriteAllTextAsync(Path.Combine(queriesDir, "pgsql", "lock.sql"), "select 'override';", Token);
         Assert.Equal("select 'override';", SqlFileCatalog.Read(queriesDir, "PGSQL", "lock"));
 
+        // A missing query names the full path and the usual cause.
+        var missing = Assert.Throws<FileNotFoundException>(() => SqlFileCatalog.Read(queriesDir, "sqlite", "coupons.save"));
+        Assert.Contains($"SQL query 'coupons.save' was not found at '{Path.Combine(queriesDir, "sqlite", "coupons.save.sql")}'.", missing.Message, StringComparison.Ordinal);
+        Assert.Contains("the project file must copy 'database/queries/**/*.sql'", missing.Message, StringComparison.Ordinal);
+
         // Traversal checks apply to both driver and name.
         Assert.Throws<ArgumentException>(() => SqlFileCatalog.Read(queriesDir, "../pgsql", "lock"));
         Assert.Throws<ArgumentException>(() => SqlFileCatalog.Read(queriesDir, "pgsql/sub", "lock"));
