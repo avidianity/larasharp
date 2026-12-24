@@ -1,6 +1,4 @@
-using Larasharp.Framework.Context;
 using Larasharp.Framework.Context.Contracts;
-using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Tenancy;
 using Larasharp.Framework.Tenancy.Contracts;
@@ -12,8 +10,8 @@ namespace Larasharp.Tests.Unit.Tenancy;
 
 public sealed class TenancyManagerTests : IAsyncDisposable
 {
-    private static readonly Tenant A = NewTenant("aa");
-    private static readonly Tenant B = NewTenant("bb");
+    private static readonly Tenant A = TenancyServices.NewTenant("aa");
+    private static readonly Tenant B = TenancyServices.NewTenant("bb");
     private readonly ServiceProvider services = Build();
 
     private ITenancy Tenancy => services.GetRequiredService<ITenancy>();
@@ -132,23 +130,13 @@ public sealed class TenancyManagerTests : IAsyncDisposable
 
     private static readonly AsyncLocal<IServiceProvider?> Bound = new();
 
-    private static ServiceProvider Build()
-    {
-        var collection = new ServiceCollection();
-        new FoundationServiceProvider().Register(collection);
-        new ContextServiceProvider().Register(collection);
-        collection.AddSingleton<Func<IServiceProvider, Func<Task>, Task>>(static async (provider, action) =>
+    private static ServiceProvider Build() => TenancyServices.Build(
+        static async (provider, action) =>
         {
             Bound.Value = provider;
             await action().ConfigureAwait(false);
-        });
-        collection.AddScoped<Probe>();
-        new TenancyServiceProvider().Register(collection);
-        return collection.BuildServiceProvider(validateScopes: true);
-    }
-
-    private static Tenant NewTenant(string code) =>
-        new(Guid.CreateVersion7(), code, code, "UTC", TenantStatus.Active, "tenant_" + code);
+        },
+        static services => services.AddScoped<Probe>());
 
     [SuppressMessage("Performance", "CA1812:Avoid uninstantiated internal classes", Justification = "The container creates it.")]
     private sealed class Probe : IDisposable

@@ -108,6 +108,10 @@ internal sealed class CountOrders(ITenancy tenancy, ITenantStore tenants)
 - `Current` is the tenant or null, and `Required` throws `NoCurrentTenantException` without one.
 - `RunAsync` and `RunCentralAsync` create a new service scope and restore the previous tenant afterwards.
   Resolve services from the provider that they pass to the action.
+- The log context, visible and hidden, belongs to one tenant or to central work.
+  A change of tenant starts with an empty context that holds only the new `tenant` code, and with a trace that has no baggage.
+  Only the visible keys `request_id` and `trace_id` follow the work, so never store tenant data in them.
+  `RunAsync` for the current tenant keeps the context, and the outer context returns unchanged afterwards.
 - A connection that was resolved for one tenant throws `TenantScopeMismatchException` when it is used inside another, or without a tenant.
 - A cache store or disk that was resolved for one tenant throws `IsolationScopeMismatchException` there.
   Only a cache lock can be released from anywhere, because it needs the owner token.

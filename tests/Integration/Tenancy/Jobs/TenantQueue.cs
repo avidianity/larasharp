@@ -51,7 +51,7 @@ internal sealed class TenantQueue : IServiceProviderModule
     {
         ArgumentNullException.ThrowIfNull(services);
         var registry = (JobRegistry)services.Last(static service => service.ServiceType == typeof(JobRegistry)).ImplementationInstance!;
-        registry.Add(typeof(TenantJob), typeof(TenantListener), typeof(TenantEvent), typeof(TenantNotice));
+        registry.Add(typeof(TenantJob), typeof(ContextJob), typeof(TenantListener), typeof(TenantEvent), typeof(TenantNotice));
         services.AddSingleton<TimeProvider>(Clock);
         services.AddSingleton(Journal);
         services.AddSingleton<IQueueObserver>(static provider => new TenantJobEvents(provider));

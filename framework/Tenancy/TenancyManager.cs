@@ -9,6 +9,9 @@ namespace Larasharp.Framework.Tenancy;
 internal sealed class TenancyManager(IServiceScopeFactory scopes, IContextRepository context) : ITenancy, IIsolationScope
 {
     internal const string LogContextKey = "tenant";
+
+    /// <summary>The visible log context keys that name a request or a trace and never tenant data, so they follow work into another tenant.</summary>
+    private static readonly string[] NeutralContextKeys = ["request_id", "trace_id"];
     private static readonly AsyncLocal<Tenant?> Ambient = new();
 
     public Tenant? Current => Ambient.Value;
@@ -43,27 +46,12 @@ internal sealed class TenancyManager(IServiceScopeFactory scopes, IContextReposi
         });
     }
 
-    /// <summary>Sets the tenant for work that opens its own service scope.</summary>
-    internal async Task<T> RunAmbientAsync<T>(Tenant? tenant, Func<Task<T>> action)
-    {
-        var previous = Ambient.Value;
-        Ambient.Value = tenant;
-        try
-        {
-            return await context.ScopeAsync(() =>
-            {
-                if (tenant is null)
-                    context.Forget(LogContextKey);
-                else
-                    context.Add(LogContextKey, tenant.Code);
-                return action();
-            }).ConfigureAwait(false);
-        }
-        finally
-        {
-            Ambient.Value = previous;
-        }
-    }
+    /// <summary>Sets the tenant for work that opens its own service scope. Another tenant starts with an empty log context.</summary>
+    internal Task<T> RunAmbientAsync<T>(Tenant? tenant, Func<Task<T>> action) =>
+        RunAmbientAsync(tenant, keepsContext: tenant?.Id == Current?.Id, action);
+
+    /// <summary>Sets the tenant for a job, whose log context the worker has already replaced by the one of its dispatch.</summary>
+    internal Task<T> RunJobAsync<T>(Tenant? tenant, Func<Task<T>> action) => RunAmbientAsync(tenant, keepsContext: true, action);
 
     /// <summary>Adds the tenant to the logs of a host that started inside a tenant, because each host has its own log context.</summary>
     internal Task AddToLogsAsync(Func<Task> action) =>
@@ -82,6 +70,36 @@ internal sealed class TenancyManager(IServiceScopeFactory scopes, IContextReposi
             await action(services).ConfigureAwait(false);
             return true;
         };
+    }
+
+    private async Task<T> RunAmbientAsync<T>(Tenant? tenant, bool keepsContext, Func<Task<T>> action)
+    {
+        var previous = Ambient.Value;
+        Ambient.Value = tenant;
+        try
+        {
+            using var span = tenant?.Id == previous?.Id ? null : TenancyTelemetry.StartWithoutBaggage();
+            return await context.ScopeAsync(() =>
+            {
+                if (!keepsContext)
+                    KeepNeutralContext();
+                if (tenant is null)
+                    context.Forget(LogContextKey);
+                else
+                    context.Add(LogContextKey, tenant.Code);
+                return action();
+            }).ConfigureAwait(false);
+        }
+        finally
+        {
+            Ambient.Value = previous;
+        }
+    }
+
+    private void KeepNeutralContext()
+    {
+        var neutral = context.Only(NeutralContextKeys);
+        context.Flush().Add(neutral);
     }
 
     private Task<T> RunInNewScopeAsync<T>(Tenant? tenant, Func<IServiceProvider, Task<T>> action)

@@ -16,7 +16,7 @@ internal sealed partial class TenantJobs(TenancyManager tenancy, TenantLookup lo
         var (tenant, admission) = scope is null
             ? (null, JobAdmission.Granted)
             : await AdmitAsync(scope, cancellationToken).ConfigureAwait(false);
-        await tenancy.RunAmbientAsync(tenant, async () =>
+        await tenancy.RunJobAsync(tenant, async () =>
         {
             await attempt(admission).ConfigureAwait(false);
             return true;
