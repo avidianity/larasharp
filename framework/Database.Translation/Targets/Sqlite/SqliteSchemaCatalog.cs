@@ -26,6 +26,34 @@ internal sealed class SqliteSchemaCatalog
         return copy;
     }
 
+    internal bool HasTableDifferingOnlyByCase(string name, out string? existingName)
+    {
+        if (tables.TryGetValue(name, out var existing)
+            && !string.Equals(existing.Name, name, StringComparison.Ordinal))
+        {
+            existingName = existing.Name;
+            return true;
+        }
+        existingName = null;
+        return false;
+    }
+
+    internal bool HasReferencingTableOutside(string parentTable, IReadOnlySet<string> excludedTables, out string? childTable)
+    {
+        foreach (var other in tables.Values)
+        {
+            if (excludedTables.Contains(other.Name))
+                continue;
+            if (other.ReferencesTable(parentTable))
+            {
+                childTable = other.Name;
+                return true;
+            }
+        }
+        childTable = null;
+        return false;
+    }
+
     internal void RegisterTable(SqliteTableModel table, bool ifNotExists)
     {
         if (ifNotExists && (tables.ContainsKey(table.Name) || unknownTables.Contains(table.Name)))

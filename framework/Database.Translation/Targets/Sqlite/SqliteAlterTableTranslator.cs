@@ -276,7 +276,7 @@ internal static class SqliteAlterTableTranslator
             return;
         col.DefaultExpression = cmd.Def is null
             ? null
-            : SqliteConstraintTranslator.FormatDefaultExpression(cmd.Def, col.ValueType, context);
+            : SqliteConstraintTranslator.FormatDefaultExpression(cmd.Def, col.ValueType, col.MaxLength, context);
     }
 
     private static SqliteColumnModel? FindColumn(

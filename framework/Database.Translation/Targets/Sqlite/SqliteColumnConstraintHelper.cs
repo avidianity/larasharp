@@ -100,7 +100,7 @@ internal static class SqliteColumnConstraintHelper
         switch (constraint.Contype)
         {
             case ConstrType.ConstrDefault:
-                col.DefaultExpression = SqliteConstraintTranslator.FormatDefaultExpression(constraint.RawExpr, col.ValueType, context);
+                col.DefaultExpression = SqliteConstraintTranslator.FormatDefaultExpression(constraint.RawExpr, col.ValueType, col.MaxLength, context);
                 break;
             case ConstrType.ConstrGenerated:
                 col.GeneratedKind = string.Equals(constraint.GeneratedKind, "v", StringComparison.OrdinalIgnoreCase) ? "VIRTUAL" : "STORED";

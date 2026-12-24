@@ -91,20 +91,15 @@ internal static class SqliteConstraintTranslator
             : $"CONSTRAINT {SqliteIdentifierHelper.QuoteIdentifier(model.Name)} {sql}";
     }
 
-    internal static string FormatDefaultExpression(Node expr, SqlValueType targetType, SqliteTranslationContext context)
+    internal static string FormatDefaultExpression(Node expr, SqlValueType targetType, int? maxLength, SqliteTranslationContext context)
     {
-        if (IsCurrentTimestampDefault(expr))
-        {
-            if (targetType == SqlValueType.Date)
-                return "(date('now'))";
-            if (targetType == SqlValueType.Timestamp)
-                return "(strftime('%Y-%m-%dT%H:%M:%f0000', 'now'))";
-        }
+        if (IsCurrentTimestampDefault(expr) && SqliteConversionTable.TryTranslateTimestampDefault(targetType) is { } tsDefault)
+            return tsDefault;
 
         var translated = SqliteExpressionTranslator.Translate(expr, context);
         var converted = targetType == SqlValueType.Unknown
             ? translated
-            : SqliteConversionTable.Convert(translated, targetType, ConversionContext.Assignment, "column DEFAULT", context);
+            : SqliteConversionTable.Convert(translated, targetType, ConversionContext.Assignment, "column DEFAULT", context, maxLength);
 
         var isSimpleConst = expr.Unwrap() is A_Const && converted.Sql == translated.Sql;
         return isSimpleConst ? converted.Sql : $"({converted.Sql})";

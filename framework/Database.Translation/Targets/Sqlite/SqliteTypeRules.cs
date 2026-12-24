@@ -95,6 +95,15 @@ internal static class SqliteTypeRules
         return false;
     }
 
+    internal static void EnsureBooleanCondition(TranslatedExpr expr, string construct, SqliteTranslationContext context)
+    {
+        if (expr.Type is SqlValueType.Boolean or SqlValueType.Null or SqlValueType.Unknown || expr.IsParameter)
+            return;
+        context.Fail(construct,
+            $"PostgreSQL requires a boolean expression in {construct} (got '{expr.Type}').",
+            "Write an explicit boolean comparison such as 'col <> 0'.");
+    }
+
     internal static bool IsAsciiOnly(string value)
     {
         foreach (var ch in value)

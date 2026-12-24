@@ -25,6 +25,12 @@ internal static class SqliteDdlTranslator
             context.PopScope();
         }
 
+        if (!create.IfNotExists && context.Catalog.HasTableDifferingOnlyByCase(model.Name, out var existingName))
+        {
+            context.Fail($"CREATE TABLE '{model.Name}'",
+                $"SQLite treats table names case-insensitively and cannot have two tables differing only by case ('{existingName}' and '{model.Name}').",
+                "Use distinct table names.");
+        }
         context.Catalog.RegisterTable(model, create.IfNotExists);
         return model.RenderCreate(context, ifNotExists: create.IfNotExists) + ";";
     }
@@ -47,8 +53,21 @@ internal static class SqliteDdlTranslator
             .Select(obj => SqliteIdentifierHelper.ExtractPlainName(obj.List.Items, context, $"DROP {keyword}"))
             .ToList();
 
-        if (drop.RemoveType == ObjectType.ObjectTable && names.Count > 1)
-            OrderTablesForDrop(names, context.Catalog);
+        if (drop.RemoveType == ObjectType.ObjectTable)
+        {
+            var droppedSet = new HashSet<string>(names, StringComparer.OrdinalIgnoreCase);
+            foreach (var plainName in names)
+            {
+                if (context.Catalog.HasReferencingTableOutside(plainName, droppedSet, out var childTable))
+                {
+                    context.Fail($"DROP TABLE '{plainName}'",
+                        $"Table '{plainName}' is referenced by a foreign key on '{childTable}'; PostgreSQL rejects DROP TABLE without CASCADE.",
+                        "Drop the referencing child table first or include both tables in the same DROP TABLE statement.");
+                }
+            }
+            if (names.Count > 1)
+                OrderTablesForDrop(names, context.Catalog);
+        }
 
         var lines = new List<string>(names.Count);
         foreach (var plainName in names)

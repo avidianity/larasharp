@@ -1,4 +1,5 @@
 using PgSqlParser;
+using System.Collections.Frozen;
 using System.Globalization;
 
 namespace Larasharp.Framework.Database.Targets.Sqlite;
@@ -72,6 +73,7 @@ internal static class SqliteSelectValuesHelper
         val.Unwrap() switch
         {
             ColumnRef colRef => colRef.Fields.LastOrDefault()?.String?.Sval,
+            CollateClause collate => InferPostgresColumnName(collate.Arg),
             FuncCall call => ExtractLastAsciiLower(call.Funcname),
             TypeCast cast => InferCastColumnName(cast),
             SQLValueFunction svf => InferSqlValueFunctionName(svf.Op),
@@ -82,15 +84,26 @@ internal static class SqliteSelectValuesHelper
         cast.Arg.ColumnRef?.Fields.LastOrDefault()?.String?.Sval
         ?? ExtractLastAsciiLower(cast.TypeName.Names);
 
-    private static string? InferFixedExpressionName(object? expr) =>
-        expr switch
+    private static readonly FrozenSet<Type> UnnamedExpressionTypes = new[]
+    {
+        typeof(A_Const), typeof(A_Expr), typeof(BoolExpr), typeof(NullTest), typeof(BooleanTest), typeof(RowExpr),
+    }.ToFrozenSet();
+
+    private static string? InferFixedExpressionName(object? expr)
+    {
+        if (expr is null)
+            return null;
+        return expr switch
         {
             CoalesceExpr => "coalesce",
             MinMaxExpr mm => mm.Op == MinMaxOp.IsGreatest ? "greatest" : "least",
-            CaseExpr => "case",
+            CaseExpr ce => ce.Defresult?.ColumnRef?.Fields.LastOrDefault()?.String?.Sval ?? "case",
             A_Expr { Kind: A_Expr_Kind.AexprNullif } => "nullif",
+            SubLink { SubLinkType: SubLinkType.ExistsSublink } => "exists",
+            _ when UnnamedExpressionTypes.Contains(expr.GetType()) => "?column?",
             _ => null,
         };
+    }
 
     private static string? ExtractLastAsciiLower(IList<Node> names) =>
         names.LastOrDefault()?.String?.Sval is { } raw
@@ -131,7 +144,7 @@ internal static class SqliteSelectValuesHelper
         {
             var lExpr = new TranslatedExpr("x", leftCols[i].Type, StringLiteral: leftCols[i].StringLiteral, IsParameter: leftCols[i].IsParameter);
             var rExpr = new TranslatedExpr("y", rightCols[i].Type, StringLiteral: rightCols[i].StringLiteral, IsParameter: rightCols[i].IsParameter);
-            var (common, _) = SqliteConversionTable.Unify([lExpr, rExpr], ConversionContext.Implicit, "set operation", context);
+            var (common, _) = SqliteTypeUnifier.Unify([lExpr, rExpr], ConversionContext.Implicit, "set operation", context);
             unifiedTypes[i] = common;
             if (common is not (SqlValueType.Unknown or SqlValueType.Null))
             {
@@ -198,6 +211,6 @@ internal static class SqliteSelectValuesHelper
                 converted[r] = SqliteConversionTable.Convert(colExprs[r], target, expectedContext, "VALUES", context);
             return (target, converted);
         }
-        return SqliteConversionTable.Unify(colExprs, ConversionContext.Implicit, "VALUES", context);
+        return SqliteTypeUnifier.Unify(colExprs, ConversionContext.Implicit, "VALUES", context);
     }
 }

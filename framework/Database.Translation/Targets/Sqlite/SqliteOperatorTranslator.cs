@@ -108,9 +108,9 @@ internal static class SqliteOperatorTranslator
         if (op == "-" && operand.IntLiteral.HasValue)
         {
             var neg = -operand.IntLiteral.Value;
-            return new TranslatedExpr($"(-{operand.Sql})", operand.Type, IntLiteral: neg, IsNegativeLiteral: neg < 0);
+            return new TranslatedExpr($"(-{operand.Sql})", operand.Type, IntLiteral: neg, IsNegativeLiteral: neg < 0, IsSimpleRepeatable: operand.IsSimpleRepeatable);
         }
-        return new TranslatedExpr($"({op}{operand.Sql})", operand.Type);
+        return new TranslatedExpr($"({op}{operand.Sql})", operand.Type, IsSimpleRepeatable: operand.IsSimpleRepeatable);
     }
 
     private static bool ValidateUnaryOperand(string op, SqlValueType type, SqliteTranslationContext context)
@@ -132,7 +132,7 @@ internal static class SqliteOperatorTranslator
     {
         var rawLeft = SqliteExpressionTranslator.Translate(lexpr, context);
         var rawRight = SqliteExpressionTranslator.Translate(rexpr, context);
-        var (commonType, unified) = SqliteConversionTable.Unify([rawLeft, rawRight], ConversionContext.Implicit, $"comparison '{op}'", context);
+        var (commonType, unified) = SqliteTypeUnifier.Unify([rawLeft, rawRight], ConversionContext.Comparison, $"comparison '{op}'", context);
 
         if (commonType != SqlValueType.Unknown)
         {
@@ -154,7 +154,8 @@ internal static class SqliteOperatorTranslator
         var construct = infixOperator is null ? "NULLIF" : infixOperator;
         var rawLeft = SqliteExpressionTranslator.Translate(expr.Lexpr, context);
         var rawRight = SqliteExpressionTranslator.Translate(expr.Rexpr, context);
-        var (commonType, unified) = SqliteConversionTable.Unify([rawLeft, rawRight], ConversionContext.Implicit, construct, context);
+        var ctx = infixOperator is null ? ConversionContext.Implicit : ConversionContext.Comparison;
+        var (commonType, unified) = SqliteTypeUnifier.Unify([rawLeft, rawRight], ctx, construct, context);
         if (commonType != SqlValueType.Unknown)
             SqliteTypeRules.EnsureEqualityAllowed(commonType, context);
 
@@ -171,7 +172,7 @@ internal static class SqliteOperatorTranslator
         for (var i = 0; i < rawItems.Count; i++)
             all[i + 1] = SqliteExpressionTranslator.Translate(rawItems[i], context);
 
-        var (commonType, unified) = SqliteConversionTable.Unify(all, ConversionContext.Implicit, isNot ? "NOT IN" : "IN", context);
+        var (commonType, unified) = SqliteTypeUnifier.Unify(all, ConversionContext.Comparison, isNot ? "NOT IN" : "IN", context);
         if (commonType != SqlValueType.Unknown)
             SqliteTypeRules.EnsureEqualityAllowed(commonType, context);
 
@@ -188,7 +189,7 @@ internal static class SqliteOperatorTranslator
             SqliteExpressionTranslator.Translate(items[0], context),
             SqliteExpressionTranslator.Translate(items[1], context),
         };
-        var (commonType, unified) = SqliteConversionTable.Unify(all, ConversionContext.Implicit, "BETWEEN", context);
+        var (commonType, unified) = SqliteTypeUnifier.Unify(all, ConversionContext.Comparison, "BETWEEN", context);
         if (commonType != SqlValueType.Unknown)
         {
             SqliteTypeRules.EnsureEqualityAllowed(commonType, context);
@@ -204,12 +205,12 @@ internal static class SqliteOperatorTranslator
         if (SqliteLikeAndIntervalHelper.TryTranslateTemporalArithmetic(op, lhs, rhs, context, out var temporal))
             return temporal;
 
-        var lhsType = ResolveArithmeticType(lhs, rhs.Type, op, context);
-        var rhsType = ResolveArithmeticType(rhs, lhs.Type, op, context);
+        var (lhsType, lhsSql) = SqliteConversionTable.ResolveArithmeticOperand(lhs, rhs.Type, op, context);
+        var (rhsType, rhsSql) = SqliteConversionTable.ResolveArithmeticOperand(rhs, lhs.Type, op, context);
         if (lhsType == SqlValueType.Unknown || rhsType == SqlValueType.Unknown)
             return new TranslatedExpr("NULL", SqlValueType.Unknown);
 
-        return FormatArithmeticResult(op, lhs, lhsType, rhs, rhsType, context);
+        return FormatArithmeticResult(op, lhs with { Sql = lhsSql }, lhsType, rhs with { Sql = rhsSql }, rhsType, context);
     }
 
     private static TranslatedExpr FormatArithmeticResult(
@@ -237,26 +238,6 @@ internal static class SqliteOperatorTranslator
         return new TranslatedExpr($"({lhs.Sql} {op} {rhs.Sql})", resultType);
     }
 
-    private static SqlValueType ResolveArithmeticType(
-        TranslatedExpr operand,
-        SqlValueType counterpartType,
-        string op,
-        SqliteTranslationContext context)
-    {
-        if (operand.IsParameter && SqliteTypeRules.IsNumeric(counterpartType))
-            return counterpartType;
-        if (operand.Type == SqlValueType.DecimalLiteral)
-            return SqliteTypeRules.EnsureApproximateNumeric($"arithmetic '{op}' with decimal literal", context) ? SqlValueType.Numeric : SqlValueType.Unknown;
-        if (operand.Type == SqlValueType.Null)
-            return SqlValueType.Integer;
-        if (SqliteTypeRules.IsNumeric(operand.Type))
-            return operand.Type;
-        context.Fail($"arithmetic '{op}'",
-            $"Arithmetic operator '{op}' requires numeric operands with known types (got '{operand.Type}').",
-            "Ensure columns come from translated migrations or cast operands explicitly.");
-        return SqlValueType.Unknown;
-    }
-
     private static TranslatedExpr TranslateBitwise(string op, Node lexpr, Node rexpr, SqliteTranslationContext context)
     {
         var lhs = SqliteExpressionTranslator.Translate(lexpr, context);
@@ -270,8 +251,8 @@ internal static class SqliteOperatorTranslator
     {
         var lhs = SqliteExpressionTranslator.Translate(lexpr, context);
         var rhs = SqliteExpressionTranslator.Translate(rexpr, context);
-        var effLhs = ResolveConcatType(lhs, context);
-        var effRhs = ResolveConcatType(rhs, context);
+        var effLhs = SqliteConversionTable.ResolveConcatOperand(lhs, "concatenation (||)", context);
+        var effRhs = SqliteConversionTable.ResolveConcatOperand(rhs, "concatenation (||)", context);
         if (effLhs == SqlValueType.Unknown || effRhs == SqlValueType.Unknown)
             return new TranslatedExpr("NULL", SqlValueType.Unknown);
 
@@ -282,18 +263,6 @@ internal static class SqliteOperatorTranslator
                 "Cast at least one operand to text explicitly.");
         }
         return new TranslatedExpr($"({lhs.Sql} || {rhs.Sql})", SqlValueType.Text);
-    }
-
-    private static SqlValueType ResolveConcatType(TranslatedExpr operand, SqliteTranslationContext context)
-    {
-        if (operand.IsParameter)
-            return SqlValueType.Text;
-        if (operand.Type == SqlValueType.Unknown)
-        {
-            context.Fail("concatenation (||)", "Cannot verify concatenation with an unknown operand type.", "Cast operands explicitly.");
-            return SqlValueType.Unknown;
-        }
-        return SqliteTypeRules.EnsureConcatOperand(operand.Type, "concatenation (||)", context) ? operand.Type : SqlValueType.Unknown;
     }
 
     private static TranslatedExpr TranslateJsonExtract(string op, Node lexpr, Node rexpr, SqliteTranslationContext context)

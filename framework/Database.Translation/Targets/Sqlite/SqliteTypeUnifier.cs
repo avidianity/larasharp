@@ -2,7 +2,7 @@ using System.Collections.Frozen;
 
 namespace Larasharp.Framework.Database.Targets.Sqlite;
 
-/// <summary>Resolves common PostgreSQL types across expression lists and validates <c>ALTER COLUMN TYPE</c> changes.</summary>
+/// <summary>Resolves common PostgreSQL types across expression lists and converts operands via <see cref="SqliteConversionTable"/>.</summary>
 internal static class SqliteTypeUnifier
 {
     private static readonly FrozenDictionary<(SqlValueType, SqlValueType), SqlValueType> TemporalPromotions =
@@ -25,7 +25,7 @@ internal static class SqliteTypeUnifier
         if (exprs.Count == 0)
             return (SqlValueType.Unknown, []);
 
-        var common = ResolveCommonType(exprs, construct, context);
+        var common = ResolveCommonType(exprs, conversionContext, construct, context);
         if (common is SqlValueType.Unknown or SqlValueType.Null)
             return (common, [.. exprs]);
 
@@ -36,25 +36,9 @@ internal static class SqliteTypeUnifier
         return (common, converted);
     }
 
-    internal static bool CanAlterColumnType(
-        SqlValueType sourceType,
-        int? sourceMaxLength,
-        SqlValueType targetType,
-        int? targetMaxLength)
-    {
-        if (sourceType == targetType)
-            return !SqliteTypeRules.IsText(sourceType)
-                || !targetMaxLength.HasValue
-                || (sourceMaxLength.HasValue && targetMaxLength.Value >= sourceMaxLength.Value);
-
-        return (sourceType, targetType) is
-            (SqlValueType.SmallInt, SqlValueType.Integer)
-            or (SqlValueType.SmallInt, SqlValueType.BigInt)
-            or (SqlValueType.Integer, SqlValueType.BigInt);
-    }
-
     private static SqlValueType ResolveCommonType(
         IReadOnlyList<TranslatedExpr> exprs,
+        ConversionContext conversionContext,
         string construct,
         SqliteTranslationContext context)
     {
@@ -71,7 +55,7 @@ internal static class SqliteTypeUnifier
                 return SqlValueType.Unknown;
         }
 
-        return FinalizeCommonType(current, hasUntypedString, hasParameter, construct, context);
+        return FinalizeCommonType(current, hasUntypedString, hasParameter, conversionContext, construct, context);
     }
 
     private static bool TryClassifyDeferred(TranslatedExpr expr, ref bool hasUntypedString, ref bool hasParameter)
@@ -109,9 +93,12 @@ internal static class SqliteTypeUnifier
         SqlValueType current,
         bool hasUntypedString,
         bool hasParameter,
+        ConversionContext conversionContext,
         string construct,
         SqliteTranslationContext context)
     {
+        if (current == SqlValueType.Date && hasParameter)
+            return ResolveDateWithParameter(conversionContext, construct, context);
         if (current == SqlValueType.DecimalLiteral)
             return SqliteTypeRules.EnsureApproximateNumeric(construct, context) ? SqlValueType.Numeric : SqlValueType.Unknown;
         if (current != SqlValueType.Null)
@@ -124,6 +111,20 @@ internal static class SqliteTypeUnifier
             return SqlValueType.Unknown;
         }
         return SqlValueType.Null;
+    }
+
+    private static SqlValueType ResolveDateWithParameter(
+        ConversionContext conversionContext,
+        string construct,
+        SqliteTranslationContext context)
+    {
+        if (conversionContext == ConversionContext.Comparison)
+            return SqlValueType.Timestamp;
+
+        context.Fail(construct,
+            "Combining a date with an untyped parameter produces date, timestamp, or timestamptz depending on the bound .NET type.",
+            "Cast the parameter explicitly, for example CAST(@p AS date).");
+        return SqlValueType.Unknown;
     }
 
     private static SqlValueType CombineTypes(

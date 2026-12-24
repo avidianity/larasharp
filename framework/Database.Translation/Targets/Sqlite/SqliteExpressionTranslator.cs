@@ -60,24 +60,27 @@ internal static class SqliteExpressionTranslator
                 constant.Ival.Ival.ToString(CultureInfo.InvariantCulture),
                 SqlValueType.Integer,
                 IntLiteral: constant.Ival.Ival,
-                IsNegativeLiteral: constant.Ival.Ival < 0),
+                IsNegativeLiteral: constant.Ival.Ival < 0,
+                IsSimpleRepeatable: true),
             A_Const.ValOneofCase.Fval => TranslateFloatOrBigIntConst(constant.Fval.Fval),
             A_Const.ValOneofCase.Sval => new TranslatedExpr(
                 SqliteIdentifierHelper.QuoteStringLiteral(constant.Sval.Sval),
                 SqlValueType.Text,
-                StringLiteral: constant.Sval.Sval),
+                StringLiteral: constant.Sval.Sval,
+                IsSimpleRepeatable: true),
             A_Const.ValOneofCase.Boolval => new TranslatedExpr(
                 constant.Boolval.Boolval ? "1" : "0",
                 SqlValueType.Boolean,
-                IntLiteral: constant.Boolval.Boolval ? 1 : 0),
+                IntLiteral: constant.Boolval.Boolval ? 1 : 0,
+                IsSimpleRepeatable: true),
             _ => context.FailExpr($"constant ({constant.ValCase})", "Unsupported PostgreSQL constant literal.", "Use a standard integer, real, string, boolean, or NULL literal."),
         };
     }
 
     private static TranslatedExpr TranslateFloatOrBigIntConst(string raw) =>
         long.TryParse(raw, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var bigVal)
-            ? new TranslatedExpr(raw, SqlValueType.BigInt, IntLiteral: bigVal, IsNegativeLiteral: bigVal < 0)
-            : new TranslatedExpr(raw, SqlValueType.DecimalLiteral);
+            ? new TranslatedExpr(raw, SqlValueType.BigInt, IntLiteral: bigVal, IsNegativeLiteral: bigVal < 0, IsSimpleRepeatable: true)
+            : new TranslatedExpr(raw, SqlValueType.DecimalLiteral, IsSimpleRepeatable: true);
 
     private static TranslatedExpr TranslateColumnRef(ColumnRef columnRef, SqliteTranslationContext context)
     {
@@ -90,7 +93,7 @@ internal static class SqliteExpressionTranslator
             var t = rawNames[1] is not null && rawNames[2] is not null
                 ? context.Scope.ResolveColumn(rawNames[1], rawNames[2]!)
                 : SqlValueType.Unknown;
-            return new TranslatedExpr($"{parts[1]}.{parts[2]}", t);
+            return new TranslatedExpr($"{parts[1]}.{parts[2]}", t, IsSimpleRepeatable: true);
         }
 
         var resolved = parts.Length switch
@@ -99,7 +102,7 @@ internal static class SqliteExpressionTranslator
             2 when rawNames[0] is not null && rawNames[1] is not null => context.Scope.ResolveColumn(rawNames[0], rawNames[1]!),
             _ => SqlValueType.Unknown,
         };
-        return new TranslatedExpr(string.Join('.', parts), resolved);
+        return new TranslatedExpr(string.Join('.', parts), resolved, IsSimpleRepeatable: true);
     }
 
     private static string[] FormatColumnParts(ColumnRef columnRef, SqliteTranslationContext context)
@@ -172,7 +175,7 @@ internal static class SqliteExpressionTranslator
     {
         SqliteFieldGuard.Verify(coalesce, context);
         var raw = coalesce.Args.Select(a => Translate(a, context)).ToArray();
-        var (commonType, unified) = SqliteConversionTable.Unify(raw, ConversionContext.Implicit, "COALESCE", context);
+        var (commonType, unified) = SqliteTypeUnifier.Unify(raw, ConversionContext.Implicit, "COALESCE", context);
         return new TranslatedExpr($"COALESCE({string.Join(", ", unified.Select(static a => a.Sql))})", commonType);
     }
 
@@ -182,7 +185,7 @@ internal static class SqliteExpressionTranslator
         var opName = minMax.Op == MinMaxOp.IsGreatest ? "GREATEST" : "LEAST";
         var fn = minMax.Op == MinMaxOp.IsGreatest ? "MAX" : "MIN";
         var raw = minMax.Args.Select(a => Translate(a, context)).ToArray();
-        var (commonType, unified) = SqliteConversionTable.Unify(raw, ConversionContext.Implicit, opName, context);
+        var (commonType, unified) = SqliteTypeUnifier.Unify(raw, ConversionContext.Implicit, opName, context);
         if (commonType != SqlValueType.Unknown)
             SqliteTypeRules.EnsureOrderable(commonType, opName, context);
         var branches = string.Join(" UNION ALL ", unified.Select(static a => $"SELECT {a.Sql} AS _v"));
@@ -203,7 +206,7 @@ internal static class SqliteExpressionTranslator
         if (caseExpr.Defresult is not null)
             rawResults.Add(Translate(caseExpr.Defresult, context));
 
-        var (commonType, unifiedResults) = SqliteConversionTable.Unify(rawResults, ConversionContext.Implicit, "CASE", context);
+        var (commonType, unifiedResults) = SqliteTypeUnifier.Unify(rawResults, ConversionContext.Implicit, "CASE", context);
         var parts = new List<string> { "CASE" };
         if (switchSql is not null)
             parts.Add(switchSql);
@@ -236,7 +239,7 @@ internal static class SqliteExpressionTranslator
         for (var i = 0; i < whenNodes.Length; i++)
             all[i + 1] = Translate(whenNodes[i].Expr, context);
 
-        var (common, unified) = SqliteConversionTable.Unify(all, ConversionContext.Implicit, "CASE", context);
+        var (common, unified) = SqliteTypeUnifier.Unify(all, ConversionContext.Comparison, "CASE", context);
         if (common != SqlValueType.Unknown)
             SqliteTypeRules.EnsureEqualityAllowed(common, context);
 
@@ -265,7 +268,7 @@ internal static class SqliteExpressionTranslator
     private static TranslatedExpr TranslateSubLinkIn(Node testExpr, string innerSql, SqlValueType subType, SqliteTranslationContext context)
     {
         var lhs = Translate(testExpr, context);
-        var convertedLhs = SqliteConversionTable.Convert(lhs, subType, ConversionContext.Implicit, "IN (subquery)", context);
+        var convertedLhs = SqliteConversionTable.Convert(lhs, subType, ConversionContext.Comparison, "IN (subquery)", context);
         if (subType != SqlValueType.Unknown)
             SqliteTypeRules.EnsureEqualityAllowed(subType, context);
         return new TranslatedExpr($"({convertedLhs.Sql} IN ({innerSql}))", SqlValueType.Boolean);

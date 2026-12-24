@@ -70,7 +70,11 @@ internal static class SqliteFunctionTranslator
         var result = TranslateCoreCall(name, call, context);
         var sql = result.Sql;
         if (call.AggFilter is not null)
-            sql = $"{sql} FILTER (WHERE {SqliteExpressionTranslator.Translate(call.AggFilter, context).Sql})";
+        {
+            var filter = SqliteExpressionTranslator.Translate(call.AggFilter, context);
+            SqliteTypeRules.EnsureBooleanCondition(filter, "FILTER (WHERE ...)", context);
+            sql = $"{sql} FILTER (WHERE {filter.Sql})";
+        }
         if (call.Over is not null)
             sql = $"{sql} OVER {TranslateWindowDef(call.Over, context)}";
         return result with { Sql = sql };
@@ -146,7 +150,7 @@ internal static class SqliteFunctionTranslator
 
         if (name is "lag" or "lead" && args.Length == 3)
         {
-            var (_, unified) = SqliteConversionTable.Unify([args[0], args[2]], ConversionContext.Implicit, $"{name}()", context);
+            var (_, unified) = SqliteTypeUnifier.Unify([args[0], args[2]], ConversionContext.Implicit, $"{name}()", context);
             args[0] = unified[0];
             args[2] = unified[1];
         }

@@ -38,9 +38,13 @@ internal static class SqliteIndexAndViewTranslator
                 scope.AddTable(table.Name, table);
 
             var elems = TranslateIndexElements(model.Ast, context);
-            var where = model.Ast.WhereClause is not null
-                ? $" WHERE {SqliteExpressionTranslator.Translate(model.Ast.WhereClause, context).Sql}"
-                : string.Empty;
+            var where = string.Empty;
+            if (model.Ast.WhereClause is not null)
+            {
+                var whereExpr = SqliteExpressionTranslator.Translate(model.Ast.WhereClause, context);
+                SqliteTypeRules.EnsureBooleanCondition(whereExpr, "CREATE INDEX WHERE clause", context);
+                where = $" WHERE {whereExpr.Sql}";
+            }
             var unique = model.IsUnique ? "UNIQUE " : string.Empty;
             var exists = model.IfNotExists ? "IF NOT EXISTS " : string.Empty;
             return $"CREATE {unique}INDEX {exists}{SqliteIdentifierHelper.QuoteIdentifier(model.IndexName)} ON {SqliteIdentifierHelper.QuoteIdentifier(model.TableName)} ({string.Join(", ", elems)}){where}";

@@ -193,14 +193,22 @@ internal static class SqliteSelectTranslator
     private static void AppendFilterAndGrouping(SelectStmt select, List<string> parts, SqliteTranslationContext context)
     {
         if (select.WhereClause is not null)
-            parts.Add("WHERE " + SqliteExpressionTranslator.Translate(select.WhereClause, context).Sql);
+        {
+            var where = SqliteExpressionTranslator.Translate(select.WhereClause, context);
+            SqliteTypeRules.EnsureBooleanCondition(where, "WHERE clause", context);
+            parts.Add("WHERE " + where.Sql);
+        }
         if (select.GroupClause.Count > 0)
         {
             context.RejectIf(select.GroupDistinct, "GROUP BY DISTINCT", "GROUP BY DISTINCT is not supported in SQLite.", "Use standard GROUP BY.");
             parts.Add("GROUP BY " + string.Join(", ", select.GroupClause.Select(g => SqliteExpressionTranslator.Translate(g, context).Sql)));
         }
         if (select.HavingClause is not null)
-            parts.Add("HAVING " + SqliteExpressionTranslator.Translate(select.HavingClause, context).Sql);
+        {
+            var having = SqliteExpressionTranslator.Translate(select.HavingClause, context);
+            SqliteTypeRules.EnsureBooleanCondition(having, "HAVING clause", context);
+            parts.Add("HAVING " + having.Sql);
+        }
         if (select.WindowClause.Count > 0)
         {
             var windows = select.WindowClause
@@ -231,6 +239,7 @@ internal static class SqliteSelectTranslator
         var target = node.ResTarget;
         SqliteFieldGuard.Verify(target, context);
         var expr = SqliteExpressionTranslator.Translate(target.Val, context);
+        var originalSql = expr.Sql;
         if (expectedType.HasValue && expectedType.Value != SqlValueType.Unknown)
         {
             expr = SqliteConversionTable.Convert(
@@ -241,15 +250,15 @@ internal static class SqliteSelectTranslator
             ? target.Name
             : SqliteSelectValuesHelper.InferPostgresColumnName(target.Val);
 
-        var sql = FormatResTargetSql(target, expr.Sql, inferredName);
+        var sql = FormatResTargetSql(target, expr.Sql, inferredName, rewritten: expr.Sql != originalSql);
         return (sql, new OutputColumn(inferredName, expr.Type, expr.StringLiteral, expr.IsParameter));
     }
 
-    private static string FormatResTargetSql(ResTarget target, string exprSql, string? inferredName)
+    private static string FormatResTargetSql(ResTarget target, string exprSql, string? inferredName, bool rewritten)
     {
         if (!string.IsNullOrEmpty(target.Name))
             return $"{exprSql} AS {SqliteIdentifierHelper.QuoteIdentifier(target.Name)}";
-        if (!string.IsNullOrEmpty(inferredName) && target.Val.Unwrap() is not ColumnRef)
+        if (!string.IsNullOrEmpty(inferredName) && (rewritten || target.Val.Unwrap() is not ColumnRef))
             return $"{exprSql} AS {SqliteIdentifierHelper.QuoteIdentifier(inferredName)}";
         return exprSql;
     }

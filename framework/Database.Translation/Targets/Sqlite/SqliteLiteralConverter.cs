@@ -79,9 +79,10 @@ internal static class SqliteLiteralConverter
     {
         var trimmed = literal.Trim();
         if (trimmed.StartsWith("24:", StringComparison.Ordinal)
+            || HasMoreThanSixFractionDigits(trimmed)
             || !TimeOnly.TryParse(trimmed, CultureInfo.InvariantCulture, DateTimeStyles.None, out var time))
         {
-            return InvalidLiteral("time", literal, "Use HH:mm:ss format (00:00:00 through 23:59:59.999999).", SqlValueType.Time, context);
+            return InvalidLiteral("time", literal, "Use HH:mm:ss[.ffffff] format (00:00:00 through 23:59:59.999999).", SqlValueType.Time, context);
         }
         var truncated = new TimeOnly(time.Ticks - (time.Ticks % 10));
         return FormatQuoted(truncated.ToString(TimeFormat, CultureInfo.InvariantCulture), SqlValueType.Time);
@@ -90,16 +91,26 @@ internal static class SqliteLiteralConverter
     private static TranslatedExpr ConvertTimestamp(string literal, SqliteTranslationContext context)
     {
         var trimmed = literal.Trim();
-        if (HasExplicitOffset(trimmed) || !DateTime.TryParse(trimmed, CultureInfo.InvariantCulture, DateTimeStyles.None, out var dt))
-            return InvalidLiteral("timestamp", literal, "Use yyyy-MM-ddTHH:mm:ss format without a timezone suffix.", SqlValueType.Timestamp, context);
+        if (!HasDatePrefix(trimmed)
+            || HasMoreThanSixFractionDigits(trimmed)
+            || HasExplicitOffset(trimmed)
+            || !DateTime.TryParse(trimmed, CultureInfo.InvariantCulture, DateTimeStyles.None, out var dt))
+        {
+            return InvalidLiteral("timestamp", literal, "Use yyyy-MM-ddTHH:mm:ss[.ffffff] format without a timezone suffix.", SqlValueType.Timestamp, context);
+        }
         var truncated = new DateTime(dt.Ticks - (dt.Ticks % 10), DateTimeKind.Unspecified);
         return FormatQuoted(truncated.ToString(UnspecifiedTimestampFormat, CultureInfo.InvariantCulture), SqlValueType.Timestamp);
     }
 
     private static TranslatedExpr ConvertTimestamptz(string literal, SqliteTranslationContext context)
     {
-        if (!DateTimeOffset.TryParse(literal.Trim(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var dto))
-            return InvalidLiteral("timestamptz", literal, "Use ISO-8601 format such as yyyy-MM-ddTHH:mm:ssZ.", SqlValueType.Timestamptz, context);
+        var trimmed = literal.Trim();
+        if (!HasDatePrefix(trimmed)
+            || HasMoreThanSixFractionDigits(trimmed)
+            || !DateTimeOffset.TryParse(trimmed, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var dto))
+        {
+            return InvalidLiteral("timestamptz", literal, "Use ISO-8601 format such as yyyy-MM-ddTHH:mm:ss[.ffffff]Z.", SqlValueType.Timestamptz, context);
+        }
         var utc = dto.ToUniversalTime();
         var truncated = new DateTimeOffset(utc.Ticks - (utc.Ticks % 10), TimeSpan.Zero);
         return FormatQuoted(truncated.ToString(UtcTimestampFormat, CultureInfo.InvariantCulture), SqlValueType.Timestamptz);
@@ -199,6 +210,26 @@ internal static class SqliteLiteralConverter
     {
         context.Fail($"{kind} literal", $"Literal '{literal}' is not a valid {kind}.", suggestion);
         return new TranslatedExpr("NULL", type);
+    }
+
+    private static bool HasDatePrefix(string trimmed) =>
+        trimmed.Length >= 10
+        && char.IsAsciiDigit(trimmed[0])
+        && char.IsAsciiDigit(trimmed[1])
+        && char.IsAsciiDigit(trimmed[2])
+        && char.IsAsciiDigit(trimmed[3])
+        && trimmed[4] == '-'
+        && trimmed[7] == '-';
+
+    private static bool HasMoreThanSixFractionDigits(string trimmed)
+    {
+        var dot = trimmed.IndexOf('.', StringComparison.Ordinal);
+        if (dot < 0)
+            return false;
+        var count = 0;
+        for (var i = dot + 1; i < trimmed.Length && char.IsAsciiDigit(trimmed[i]); i++)
+            count++;
+        return count > 6;
     }
 
     private static bool HasExplicitOffset(string trimmed)
