@@ -163,7 +163,7 @@ internal static class SqliteAlterTableTranslator
             return string.Empty;
 
         context.RequiresWithoutForeignKeys = true;
-        return context.Catalog.RenderRebuild(model, preservedColumns, context);
+        return SqliteTableRebuildRenderer.Render(model, preservedColumns, context);
     }
 
     private static void ApplyRebuildCmd(
@@ -271,6 +271,12 @@ internal static class SqliteAlterTableTranslator
         ColumnDef typeDef,
         SqliteTranslationContext context)
     {
+        if (context.RejectIf(typeDef.RawDefault is not null, $"ALTER COLUMN '{columnName}' TYPE ... USING",
+                "A SQLite table rebuild copies the column values and cannot compute the USING clause.",
+                "Remove the USING clause when the type only widens, or write a handwritten SQLite migration."))
+        {
+            return;
+        }
         SqliteFieldGuard.Verify(typeDef, context);
         var col = FindColumn(model, columnName, context);
         if (col is null)

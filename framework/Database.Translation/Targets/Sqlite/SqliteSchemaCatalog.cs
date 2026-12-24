@@ -1,7 +1,4 @@
-using Larasharp.Framework.Database.Contracts;
 using PgSqlParser;
-using System.Globalization;
-using System.Text;
 
 namespace Larasharp.Framework.Database.Targets.Sqlite;
 
@@ -12,8 +9,16 @@ internal sealed class SqliteSchemaCatalog
     private readonly Dictionary<string, SqliteIndexModel> indexes = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, SqliteViewModel> views = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> unknownTables = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, SqliteTableModel> lastKnownTables = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> handwrittenObjects = new(StringComparer.OrdinalIgnoreCase);
 
     internal IEnumerable<SqliteTableModel> Tables => tables.Values;
+
+    /// <summary>Gets the reason why no table can be rebuilt, or <see langword="null"/> when each handwritten file was understood.</summary>
+    internal string? RebuildRefusal { get; private set; }
+
+    /// <summary>Gets the known tables, and the last known definition of each table that is unknown now.</summary>
+    private IEnumerable<SqliteTableModel> TablesWithLastKnown => tables.Values.Concat(lastKnownTables.Values);
 
     internal SqliteSchemaCatalog Clone()
     {
@@ -25,6 +30,10 @@ internal sealed class SqliteSchemaCatalog
         foreach (var (key, view) in views)
             copy.views[key] = view.Clone();
         copy.unknownTables.UnionWith(unknownTables);
+        foreach (var (key, table) in lastKnownTables)
+            copy.lastKnownTables[key] = table.Clone();
+        copy.handwrittenObjects.UnionWith(handwrittenObjects);
+        copy.RebuildRefusal = RebuildRefusal;
         return copy;
     }
 
@@ -71,6 +80,7 @@ internal sealed class SqliteSchemaCatalog
         if (ifNotExists && FindRelationName(table.Name) is not null)
             return;
         unknownTables.Remove(table.Name);
+        lastKnownTables.Remove(table.Name);
         tables[table.Name] = table;
     }
 
@@ -94,42 +104,59 @@ internal sealed class SqliteSchemaCatalog
 
     internal void MarkTableUnknown(string name)
     {
-        tables.Remove(name);
+        if (tables.Remove(name, out var table))
+            lastKnownTables[name] = table;
         if (!unknownTables.Add(name))
             return;
         foreach (var view in views.Values.Where(v => v.Dependencies.Contains(name)).ToArray())
             MarkTableUnknown(view.Name);
     }
 
-    internal void MarkTouchedTablesUnknown(ParsedSqlFile file)
+    /// <summary>Marks a table as unknown, or the tables that an index or a view belongs to.</summary>
+    internal void MarkRelationUnknown(string name)
     {
-        foreach (var stmt in file.UpStatements)
-            MarkTouchedTablesUnknown(stmt.RawStmt);
+        if (indexes.TryGetValue(name, out var index))
+        {
+            MarkTableUnknown(index.TableName);
+            return;
+        }
+        if (views.TryGetValue(name, out var view))
+        {
+            foreach (var dependency in view.Dependencies)
+                MarkRelationUnknown(dependency);
+        }
+        MarkTableUnknown(name);
     }
 
-    internal void MarkTouchedTablesUnknown(RawStmt rawStmt)
+    internal void MarkReferencingTablesUnknown(string parentTable)
     {
-        foreach (var range in rawStmt.Descendants<RangeVar>())
-        {
-            if (!string.IsNullOrEmpty(range.Relname))
-                MarkTableUnknown(range.Relname);
-        }
-
-        var unwrapped = rawStmt.Stmt?.Unwrap();
-        if (unwrapped is DropStmt { RemoveType: ObjectType.ObjectTable } drop)
-        {
-            foreach (var obj in drop.Objects)
-            {
-                var name = obj.List?.Items.LastOrDefault()?.String?.Sval;
-                if (!string.IsNullOrEmpty(name))
-                    MarkTableUnknown(name);
-            }
-        }
-        else if (unwrapped is RenameStmt { RenameType: ObjectType.ObjectTable } rename && !string.IsNullOrEmpty(rename.Newname))
-        {
-            MarkTableUnknown(rename.Newname);
-        }
+        foreach (var child in tables.Values.Where(t => t.ReferencesTable(parentTable)).ToArray())
+            MarkTableUnknown(child.Name);
     }
+
+    internal bool IsKnownView(string name) => views.ContainsKey(name);
+
+    internal bool IsKnownRelation(string name) => tables.ContainsKey(name) || indexes.ContainsKey(name) || views.ContainsKey(name);
+
+    /// <summary>Remembers a view, an index or a trigger of a handwritten file. The tables that it names are unknown already.</summary>
+    internal void AddHandwrittenObject(string name, bool isView)
+    {
+        handwrittenObjects.Add(name);
+        if (isView)
+            MarkRelationUnknown(name);
+    }
+
+    /// <summary>Whether a handwritten file names the view, or may have changed it.</summary>
+    internal bool IsHandwrittenView(string name) => RebuildRefusal is not null || handwrittenObjects.Contains(name);
+
+    internal bool KnowsObject(string name) => handwrittenObjects.Contains(name) || IsKnownRelation(name);
+
+    internal void RefuseRebuilds(string path, string reason) =>
+        RebuildRefusal ??= $"The handwritten file '{path}' may have changed any table, because {reason}.";
+
+    /// <summary>Returns the foreign keys that reference a table, also those of tables that are unknown now.</summary>
+    internal IEnumerable<(string ChildTable, Constraint ForeignKey)> ForeignKeysTo(string parentTable) =>
+        TablesWithLastKnown.SelectMany(t => t.ForeignKeysTo(parentTable).Select(f => (t.Name, f)));
 
     internal void RegisterView(string viewName, RawStmt viewStmt, IReadOnlyList<SqliteColumnInfo> columns)
     {
@@ -149,6 +176,7 @@ internal sealed class SqliteSchemaCatalog
     internal void DropView(string viewName)
     {
         views.Remove(viewName);
+        handwrittenObjects.Remove(viewName);
         unknownTables.Remove(viewName);
     }
 
@@ -170,6 +198,7 @@ internal sealed class SqliteSchemaCatalog
     {
         tables.Remove(name);
         unknownTables.Remove(name);
+        lastKnownTables.Remove(name);
         var toRemove = indexes.Values
             .Where(idx => string.Equals(idx.TableName, name, StringComparison.OrdinalIgnoreCase))
             .Select(static idx => idx.IndexName)
@@ -188,7 +217,7 @@ internal sealed class SqliteSchemaCatalog
         table.Name = newName;
         tables[newName] = table;
 
-        foreach (var other in tables.Values)
+        foreach (var other in TablesWithLastKnown)
             other.RewriteForeignKeyTable(oldName, newName);
 
         foreach (var index in indexes.Values)
@@ -212,7 +241,7 @@ internal sealed class SqliteSchemaCatalog
         if (tables.TryGetValue(tableName, out var table))
             table.RewriteColumnName(oldColumn, newColumn);
 
-        foreach (var other in tables.Values)
+        foreach (var other in TablesWithLastKnown)
             other.RewriteForeignKeyParentColumn(tableName, oldColumn, newColumn);
 
         foreach (var index in indexes.Values)
@@ -266,42 +295,4 @@ internal sealed class SqliteSchemaCatalog
     internal bool HasForeignKeyFromTo(string childTable, string parentTable) =>
         tables.TryGetValue(childTable, out var model)
         && model.ReferencesTable(parentTable);
-
-    internal string RenderRebuild(SqliteTableModel table, IReadOnlyList<string> preservedColumns, SqliteTranslationContext context)
-    {
-        var tempName = $"__larasharp_rebuild_{table.Name}";
-        var quotedTemp = SqliteIdentifierHelper.QuoteIdentifier(tempName);
-        var quotedTable = SqliteIdentifierHelper.QuoteIdentifier(table.Name);
-
-        var builder = new StringBuilder();
-        builder.Append(table.RenderCreate(context, tempName, ifNotExists: false));
-        builder.Append(";\n");
-
-        if (preservedColumns.Count > 0)
-        {
-            var cols = string.Join(", ", preservedColumns.Select(SqliteIdentifierHelper.QuoteIdentifier));
-            builder.Append(CultureInfo.InvariantCulture, $"INSERT INTO {quotedTemp} ({cols}) SELECT {cols} FROM {quotedTable};\n");
-        }
-
-        if (table.Columns.Any(static c => c.IsAutoIncrement))
-        {
-            var litTemp = SqliteIdentifierHelper.QuoteStringLiteral(tempName);
-            var litTable = SqliteIdentifierHelper.QuoteStringLiteral(table.Name);
-            builder.Append(CultureInfo.InvariantCulture, $"DELETE FROM sqlite_sequence WHERE name = {litTemp};\n");
-            builder.Append(CultureInfo.InvariantCulture,
-                $"INSERT INTO sqlite_sequence (name, seq) SELECT {litTemp}, seq FROM sqlite_sequence WHERE name = {litTable};\n");
-        }
-
-        builder.Append(CultureInfo.InvariantCulture, $"DROP TABLE {quotedTable};\n");
-        builder.Append(CultureInfo.InvariantCulture, $"ALTER TABLE {quotedTemp} RENAME TO {quotedTable};");
-
-        foreach (var index in IndexesForTable(table.Name))
-        {
-            builder.Append('\n');
-            builder.Append(SqliteIndexAndViewTranslator.RenderIndexModel(index, table, context));
-            builder.Append(';');
-        }
-
-        return builder.ToString();
-    }
 }

@@ -69,6 +69,9 @@ internal static class SqliteIndexAndViewTranslator
 
         var name = SqliteIdentifierHelper.TranslateRangeVar(view.View, context, allowAlias: false);
         SqliteIdentifierHelper.ValidateIdentifierName(view.View.Relname, "view", context);
+        context.RejectIf(view.Replace && context.Catalog.IsHandwrittenView(view.View.Relname), $"CREATE OR REPLACE VIEW {view.View.Relname}",
+            "SQLite must drop the view first, which would also drop the triggers that a handwritten migration may have added to it.",
+            "Write a handwritten SQLite migration, or use DROP VIEW and CREATE VIEW when the triggers can go.");
         ValidateViewQuery(view.Query.SelectStmt, context);
         context.InViewDefinition = true;
         var (query, columns) = SqliteSelectTranslator.TranslateWithOutputTypes(view.Query.SelectStmt, context);

@@ -30,7 +30,7 @@ public sealed class SqliteTranslationTarget(SqliteTranslationOptions? options = 
         {
             if (file.IsHandwritten)
             {
-                catalog.MarkTouchedTablesUnknown(file);
+                SqliteTouchedTables.MarkUnknown(file, Name, catalog);
                 continue;
             }
             results.Add(TranslateFile(file, catalog));
@@ -57,10 +57,8 @@ public sealed class SqliteTranslationTarget(SqliteTranslationOptions? options = 
                 "Split the non-transactional statement into its own migration or write a handwritten SQLite migration.");
         }
 
-        var diagnostics = upContext.Diagnostics.Count == 0 && downContext.Diagnostics.Count == 0
-            ? []
-            : upContext.Diagnostics.Concat(downContext.Diagnostics).ToArray();
-        if (diagnostics.Length > 0)
+        List<SqlTranslationDiagnostic> diagnostics = [.. upContext.Diagnostics, .. downContext.Diagnostics];
+        if (diagnostics.Count > 0)
             return new SqlTargetOutput(file, "sqlite", null, diagnostics);
 
         var body = RenderFileBody(file, upRendered, downRendered, requiresWithoutForeignKeys);
@@ -76,7 +74,7 @@ public sealed class SqliteTranslationTarget(SqliteTranslationOptions? options = 
         {
             if (statement.SkipDirectives.TryGetValue("sqlite", out var skipReason))
             {
-                context.Catalog.MarkTouchedTablesUnknown(statement.RawStmt);
+                SqliteTouchedTables.MarkUnknown(statement.RawStmt, context.Catalog);
                 rendered.Add($"-- +translate skipped (sqlite): {skipReason}");
                 continue;
             }

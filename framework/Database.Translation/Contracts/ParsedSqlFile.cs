@@ -15,4 +15,10 @@ public sealed record ParsedSqlFile(
 {
     /// <summary>Gets a value indicating whether the active target already has a handwritten version of this file.</summary>
     public bool IsHandwritten { get; init; }
+
+    /// <summary>
+    /// Gets the text of the handwritten migration for the active target, or <see langword="null"/> for other files. A handwritten migration
+    /// without a source file has no statements, and <see cref="RelativePath"/> is the path of the handwritten file.
+    /// </summary>
+    public string? HandwrittenSql { get; init; }
 }

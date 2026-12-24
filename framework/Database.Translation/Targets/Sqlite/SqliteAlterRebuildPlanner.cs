@@ -89,6 +89,14 @@ internal static class SqliteAlterRebuildPlanner
         SqliteTranslationContext context,
         out SqliteTableModel? model)
     {
+        if (context.Catalog.RebuildRefusal is { } refusal)
+        {
+            model = null;
+            context.Fail($"ALTER TABLE {tableName}",
+                $"SQLite cannot execute this ALTER TABLE in place. {refusal}",
+                "Write a handwritten SQLite migration with '-- +migrate WithoutForeignKeys'.");
+            return false;
+        }
         if (!context.Catalog.TryGetTable(tableName, out model) || model is null)
         {
             context.Fail($"ALTER TABLE {tableName}",

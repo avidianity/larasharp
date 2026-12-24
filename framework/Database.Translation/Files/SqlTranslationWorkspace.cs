@@ -51,6 +51,13 @@ internal static class SqlTranslationWorkspace
         return null;
     }
 
+    /// <summary>Reads the handwritten migrations of a target by file name, also those without a source file.</summary>
+    internal static Dictionary<string, string> ReadHandwrittenMigrations(string rootPath, string target) =>
+        ListTargetSqlFiles(Path.Combine(rootPath, "database", "migrations", target))
+            .Select(static path => (Name: Path.GetFileName(path), Sql: File.ReadAllText(path)))
+            .Where(static file => GeneratedFileHeader.TryParse(file.Sql) is not { BodyIntact: true })
+            .ToDictionary(static file => file.Name, static file => file.Sql, StringComparer.Ordinal);
+
     internal static (IReadOnlyList<SqlFileAction> Actions, IReadOnlyList<PlannedWrite> Writes, IReadOnlyList<string> Deletes) Plan(
         string rootPath,
         IReadOnlyList<string> targets,

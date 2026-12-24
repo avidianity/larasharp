@@ -165,7 +165,7 @@ public sealed class SqlTranslator
             skippedByTarget[target.Name] = activeSkips;
 
             var filesForTarget = FilterFilesForTarget(rootPath, target.Name, parsedFiles, configuredSkips, presetActions, activeSkips);
-            var outputs = target.TranslateAll(filesForTarget);
+            var outputs = target.TranslateAll(AddHandwrittenMigrations(rootPath, target.Name, filesForTarget));
             outputsByTarget[target.Name] = outputs;
             foreach (var output in outputs)
                 diagnostics.AddRange(output.Diagnostics);
@@ -205,6 +205,26 @@ public sealed class SqlTranslator
             filesForTarget.Add(source);
         }
         return filesForTarget;
+    }
+
+    /// <summary>Attaches the text of each handwritten migration, and adds those without a source file at the place where the runner applies them.</summary>
+    private static List<ParsedSqlFile> AddHandwrittenMigrations(string rootPath, string targetName, List<ParsedSqlFile> files)
+    {
+        var handwritten = SqlTranslationWorkspace.ReadHandwrittenMigrations(rootPath, targetName);
+        if (handwritten.Count == 0)
+            return files;
+
+        var migrations = files.Where(static f => f.Kind == SqlFileKind.Migration)
+            .Select(f => handwritten.Remove(f.FileName, out var sql) ? f with { HandwrittenSql = sql } : f)
+            .ToList();
+        migrations.AddRange(handwritten.Select(h => new ParsedSqlFile(
+            $"database/migrations/{targetName}/{h.Key}", h.Key, SqlFileKind.Migration, targetName, SourceHash: string.Empty,
+            HasMigrationMarkers: false, NoTransaction: false, WithoutForeignKeys: false, UpStatements: [], DownStatements: [])
+        {
+            IsHandwritten = true,
+            HandwrittenSql = h.Value,
+        }));
+        return [.. migrations.OrderBy(static f => f.FileName, StringComparer.Ordinal), .. files.Where(static f => f.Kind == SqlFileKind.Query)];
     }
 
     private List<ISqlTranslationTarget> ResolveTargets(IReadOnlyList<string> targetNames, string sourceDriver)
