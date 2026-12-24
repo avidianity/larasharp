@@ -211,7 +211,7 @@ public sealed partial class SqliteBootstrapAndVerifierTests
     public async Task StatusPretendAndAboutPrintSafeActionableMessagesWithoutAbsolutePaths()
     {
         using var workspace = new TempWorkspace();
-        var migrationsDir = Path.Combine(workspace.Root, "database", "migrations");
+        var migrationsDir = Path.Combine(workspace.Root, "database", "migrations", "sqlite");
         Directory.CreateDirectory(migrationsDir);
         await File.WriteAllTextAsync(Path.Combine(migrationsDir, "20260101000000_items.sql"), """
             -- +migrate Up
@@ -356,7 +356,7 @@ public sealed partial class SqliteBootstrapAndVerifierTests
     public async Task HealthCheckAndCliDatabaseCommandsWorkWithSqlite()
     {
         using var workspace = new TempWorkspace();
-        var migrationsDir = Path.Combine(workspace.Root, "database", "migrations");
+        var migrationsDir = Path.Combine(workspace.Root, "database", "migrations", "sqlite");
         Directory.CreateDirectory(migrationsDir);
         await File.WriteAllTextAsync(Path.Combine(migrationsDir, "20260101000000_items.sql"), """
             -- +migrate Up

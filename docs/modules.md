@@ -22,7 +22,8 @@ Create a folder only when it contains code or resources.
   Put concrete delivery backends in `Transports/`, notification renderers in `Channels/` and notification payloads in `Messages/`.
 - Keep middleware in `Middleware/`, controllers in `Controllers/` and exception types and renderers in `Exceptions/`.
   Group other related implementations by responsibility, such as `Workers/`, `Locks/`, `Batches/` and `Failures/`.
-  Keep SQL, Lua and generator resources in the owning subsystem's `Sql/`, `Lua/` and `Stubs/` folders.
+  Keep SQL, Lua and generator resources in the owning subsystem's `Sql/<driver>/`, `Queries/<driver>/`, `Lua/` and `Stubs/` folders.
+  Place application SQL files under `database/migrations/<driver>/` and `database/queries/<driver>/`.
 - Register bindings in `Register` and perform startup checks in `BootAsync`.
   Resolve the selected implementation through its contract.
   Keep typed environment settings in `framework/Configuration/` and application choices in `config/`.

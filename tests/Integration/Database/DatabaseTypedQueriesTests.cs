@@ -40,7 +40,7 @@ public sealed partial class DatabaseTypedQueriesTests
 
     private static async Task VerifyTypedQueriesAsync(string database, DirectoryInfo temp)
     {
-        var queries = temp.CreateSubdirectory("queries");
+        var queries = temp.CreateSubdirectory(Path.Combine("queries", "pgsql"));
         await File.WriteAllTextAsync(Path.Combine(queries.FullName, "widgets_by_min.sql"),
             "select id, display_name, meta::text as meta, priority from widgets where id >= @min order by id;", Token).ConfigureAwait(true);
 
@@ -139,7 +139,7 @@ public sealed partial class DatabaseTypedQueriesTests
         Assert.Single(fromFile);
         Assert.Equal("beta", fromFile[0].DisplayName);
 
-        var migrations = temp.CreateSubdirectory("migrations");
+        var migrations = temp.CreateSubdirectory(Path.Combine("migrations", "pgsql"));
         await File.WriteAllTextAsync(Path.Combine(migrations.FullName, "20260101000001_seed_items.sql"), """
             -- +migrate Up
             create table seed_items(id int primary key, label text not null);

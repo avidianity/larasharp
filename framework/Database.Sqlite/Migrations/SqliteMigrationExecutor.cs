@@ -45,7 +45,7 @@ internal static class SqliteMigrationExecutor
         var dbConnection = await connection.WriteSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using (dbConnection.ConfigureAwait(false))
         {
-            await ExecutePragmaAsync(dbConnection, "PRAGMA foreign_keys = OFF;", cancellationToken).ConfigureAwait(false);
+            await ExecutePragmaAsync(dbConnection, SqliteMigrationSql.Read("disable_foreign_keys"), cancellationToken).ConfigureAwait(false);
             try
             {
                 var transaction = await dbConnection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
@@ -81,7 +81,7 @@ internal static class SqliteMigrationExecutor
         var dbConnection = await connection.WriteSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using (dbConnection.ConfigureAwait(false))
         {
-            await ExecutePragmaAsync(dbConnection, "PRAGMA foreign_keys = OFF;", cancellationToken).ConfigureAwait(false);
+            await ExecutePragmaAsync(dbConnection, SqliteMigrationSql.Read("disable_foreign_keys"), cancellationToken).ConfigureAwait(false);
             try
             {
                 var transaction = await dbConnection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
@@ -128,6 +128,8 @@ internal static class SqliteMigrationExecutor
         }
     }
 
+    [SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities",
+        Justification = "SQL text is loaded from an embedded manifest resource.")]
     private static async Task UpdateHistoryAsync(
         DbConnection connection,
         DbTransaction transaction,
@@ -142,14 +144,14 @@ internal static class SqliteMigrationExecutor
             command.Transaction = transaction;
             if (batch is { } batchNumber)
             {
-                command.CommandText = "INSERT INTO migrations (name, checksum, batch) VALUES (@p0, @p1, @p2)";
+                command.CommandText = SqliteMigrationSql.Read("record");
                 AddParam(driver, command, 0, file.Name);
                 AddParam(driver, command, 1, file.Checksum);
                 AddParam(driver, command, 2, batchNumber);
             }
             else
             {
-                command.CommandText = "DELETE FROM migrations WHERE name = @p0";
+                command.CommandText = SqliteMigrationSql.Read("remove");
                 AddParam(driver, command, 0, file.Name);
             }
             await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
@@ -158,6 +160,8 @@ internal static class SqliteMigrationExecutor
 
     private readonly record struct ForeignKeyViolation(string Table, long? RowId, string Parent, int ConstraintId);
 
+    [SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities",
+        Justification = "SQL text is loaded from an embedded manifest resource.")]
     private static async Task<Dictionary<ForeignKeyViolation, int>> ReadForeignKeyViolationsAsync(
         DbConnection connection,
         DbTransaction transaction,
@@ -168,7 +172,7 @@ internal static class SqliteMigrationExecutor
         await using (command.ConfigureAwait(false))
         {
             command.Transaction = transaction;
-            command.CommandText = "PRAGMA foreign_key_check;";
+            command.CommandText = SqliteMigrationSql.Read("foreign_key_check");
             var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
             await using (reader.ConfigureAwait(false))
             {
@@ -261,7 +265,7 @@ internal static class SqliteMigrationExecutor
         await using (query.ConfigureAwait(false))
         {
             query.Transaction = transaction;
-            query.CommandText = "SELECT name FROM sqlite_master WHERE type = @p0 AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY name";
+            query.CommandText = SqliteMigrationSql.Read("list_objects");
             AddParam(driver, query, 0, masterType);
             var reader = await query.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
             await using (reader.ConfigureAwait(false))

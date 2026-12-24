@@ -159,7 +159,7 @@ Available operations on `IDatabaseConnection`:
 - `QueryMultipleAsync<T>` with `SqlGridReader` (`ReadAsync`, `ReadFirstOrDefaultAsync`, `ReadSingleAsync`, `ReadScalarAsync`) for multi-result-set queries in a single round-trip
 - `StreamAsync<T>` (`IAsyncEnumerable<T>` for large result sets)
 - `ExecuteBatchAsync` (uses `DbBatch` pipelining when supported by the driver)
-- `ExecuteFileAsync`, `ScalarFileAsync<T>`, `QueryFileAsync<T>`, `QueryFileFirstOrDefaultAsync<T>`, `QueryFileSingleAsync<T>`, and `StreamFileAsync<T>` for cached named `.sql` files from `database/queries`
+- `ExecuteFileAsync`, `ScalarFileAsync<T>`, `QueryFileAsync<T>`, `QueryFileFirstOrDefaultAsync<T>`, `QueryFileSingleAsync<T>`, and `StreamFileAsync<T>` for cached named `.sql` files from `database/queries/<driver>`
 - `OnWrite()` to route read-returning statements such as `INSERT ... RETURNING` or `SELECT ... FOR UPDATE` to `WriteSource` and pin sticky reads
 - `TransactionAsync` with `TransactionOptions(IsolationLevel, Attempts, RetryDelay, Time)` for automatic retries on transient failures (PostgreSQL `40P01` deadlock and `40001` serialization failure)
 - `WithContextAsync(new DatabaseSessionContext(actor, requestId), ...)` for audit and history triggers, with or without a returned result
@@ -187,7 +187,7 @@ var invoice = await db.WithRawConnectionAsync(async (conn, tx, ct) =>
 
 Call `MigrationRunner` directly or run CLI commands:
 
-- `make:migration <name> [--down]` creates a UTC timestamped SQL file (with optional `-- +migrate Up` / `-- +migrate Down` skeleton).
+- `make:migration <name> [--down]` creates a UTC timestamped SQL file under `database/migrations/<driver>` (with optional `-- +migrate Up` / `-- +migrate Down` skeleton).
 - `migrate:status` lists applied batch numbers and pending files.
 - `migrate [--pretend] [--no-history-check] [--force]` runs pending migrations under an advisory lock and checks SHA-256 drift.
 - `migrate:rollback [--step=N] [--pretend] [--force]` rolls back the latest batch (or `N` migrations) using `-- +migrate Down`.
@@ -195,7 +195,7 @@ Call `MigrationRunner` directly or run CLI commands:
 - `migrate:refresh [--pretend] [--force] [--seed] [--class=SeederName]` resets, re-runs all migrations, and optionally seeds.
 - `migrate:fresh [--pretend] [--force] [--seed] [--class=SeederName]` wipes schemas, re-runs all migrations, and optionally seeds.
 - `db:wipe [--force]` drops application schemas.
-- `db:seed [--class=SeederName] [--force]` runs a discovered `ISeeder` or `database/queries/seed.sql`.
+- `db:seed [--class=SeederName] [--force]` runs a discovered `ISeeder` or `database/queries/<driver>/seed.sql`.
 
 Add `-- +migrate NoTransaction` to any migration file that executes non-transactional PostgreSQL DDL such as `CREATE INDEX CONCURRENTLY` or `ALTER TYPE ... ADD VALUE`.
 Destructive commands require `local` or `testing` unless `--force` is passed.

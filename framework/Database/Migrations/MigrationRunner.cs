@@ -11,6 +11,7 @@ public sealed class MigrationRunner
 
     private readonly IDatabaseConnection connection;
     private readonly IDatabaseMigrationDialect dialect;
+    private readonly string migrationsRoot;
     private readonly string migrationsFolder;
     private readonly IReadOnlyDictionary<string, ISeeder> seeders;
 
@@ -20,9 +21,11 @@ public sealed class MigrationRunner
         IReadOnlyDictionary<string, ISeeder>? seeders = null)
     {
         ArgumentNullException.ThrowIfNull(connection);
+        SqlFileCatalog.ValidateSegment(connection.Driver.Name, "Expected a database driver name.", nameof(connection));
         this.connection = connection;
         dialect = connection.Driver.Migrations;
-        migrationsFolder = Path.Combine(directory ?? Path.Combine(AppContext.BaseDirectory, "database"), "migrations");
+        migrationsRoot = Path.Combine(directory ?? Path.Combine(AppContext.BaseDirectory, "database"), "migrations");
+        migrationsFolder = Path.Combine(migrationsRoot, connection.Driver.Name);
         this.seeders = seeders ?? new Dictionary<string, ISeeder>(StringComparer.Ordinal);
     }
 
@@ -299,9 +302,7 @@ public sealed class MigrationRunner
     }
 
     private MigrationFile[] LoadFiles() =>
-        Directory.Exists(migrationsFolder)
-            ? Directory.GetFiles(migrationsFolder, "*.sql").Order(StringComparer.Ordinal).Select(MigrationFile.Load).ToArray()
-            : [];
+        MigrationFile.LoadDirectory(migrationsRoot, migrationsFolder);
 
     private async Task<string> AppendSeedAsync(string output, MigrationOptions options, CancellationToken cancellationToken)
     {

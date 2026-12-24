@@ -89,7 +89,7 @@ public sealed class RuntimeDatabaseTests : IDisposable
             Assert.Equal(1, await line.RunAsync(args, TextWriter.Null, error).ConfigureAwait(true));
             return error.ToString();
         }
-        var broken = Path.Combine(Root, "database", "migrations", "20270101000000_broken.sql");
+        var broken = Path.Combine(Root, "database", "migrations", "pgsql", "20270101000000_broken.sql");
         await File.WriteAllTextAsync(broken, "insert into missing_table values (1);", token).ConfigureAwait(true);
         Assert.Contains("Migration '20270101000000_broken.sql' failed: 42P01: relation \"missing_table\" does not exist", await Fail("migrate").ConfigureAwait(true), StringComparison.Ordinal);
         File.Delete(broken);
@@ -161,7 +161,7 @@ public sealed class RuntimeDatabaseTests : IDisposable
         var command = new NpgsqlCommand("create table environment_sentinel(id integer)", connection);
         await using var commandLifetime = command.ConfigureAwait(true);
         await command.ExecuteNonQueryAsync(token).ConfigureAwait(true);
-        var seed = Path.Combine(Root, "database", "queries", "seed.sql");
+        var seed = Path.Combine(Root, "database", "queries", "pgsql", "seed.sql");
         Directory.CreateDirectory(Path.GetDirectoryName(seed)!);
         await File.WriteAllTextAsync(seed, "insert into environment_sentinel values (1)", token).ConfigureAwait(true);
         foreach (var name in new[] { "migrate:fresh", "db:wipe", "migrate:reset", "migrate:refresh", "db:seed" })

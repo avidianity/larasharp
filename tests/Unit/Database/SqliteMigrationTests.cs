@@ -17,9 +17,7 @@ public sealed class SqliteMigrationTests
     public async Task RunsFullMigrationLifecycleWipeSeedPretendDriftAndNoTransaction()
     {
         using var workspace = new TempWorkspace();
-        var dbDir = Path.Combine(workspace.Root, "database");
-        var migrationsDir = Path.Combine(dbDir, "migrations");
-        Directory.CreateDirectory(migrationsDir);
+        var (dbDir, migrationsDir, _, _) = SqliteTestFixture.CreateWorkspace(workspace, "app.sqlite");
 
         await File.WriteAllTextAsync(Path.Combine(migrationsDir, "20260101000000_create_accounts.sql"), """
             -- +migrate Up
@@ -334,7 +332,7 @@ public sealed class SqliteMigrationTests
         CreateSqliteWorkspace(TempWorkspace workspace, string dbFileName)
     {
         var dbDir = Path.Combine(workspace.Root, "database");
-        var migrationsDir = Path.Combine(dbDir, "migrations");
+        var migrationsDir = Path.Combine(dbDir, "migrations", "sqlite");
         Directory.CreateDirectory(migrationsDir);
         var dbPath = Path.Combine(workspace.Root, dbFileName);
         var options = new DatabaseConnectionOptions("default", "sqlite", "", 0, dbPath, "", new Larasharp.Framework.Support.Secret(""));
@@ -402,9 +400,7 @@ public sealed class SqliteMigrationTests
     public async Task MigrationsAndLockWorkOnInMemorySqliteDatabase()
     {
         using var workspace = new TempWorkspace();
-        var dbDir = Path.Combine(workspace.Root, "database");
-        var migrationsDir = Path.Combine(dbDir, "migrations");
-        Directory.CreateDirectory(migrationsDir);
+        var (dbDir, migrationsDir, _, _) = SqliteTestFixture.CreateWorkspace(workspace, "app.sqlite");
         await File.WriteAllTextAsync(Path.Combine(migrationsDir, "20260101000000_mem.sql"), """
             -- +migrate Up
             CREATE TABLE mem_items (id INTEGER PRIMARY KEY);

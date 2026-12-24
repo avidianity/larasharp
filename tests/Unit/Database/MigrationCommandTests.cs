@@ -28,15 +28,16 @@ public sealed class MigrationCommandTests
         var temp = Directory.CreateTempSubdirectory("larasharp-sql-");
         try
         {
-            Assert.NotEmpty(SqlSession.ReadQuery(temp.FullName, "lock"));
-            Assert.Throws<FileNotFoundException>(() => SqlSession.ReadQuery(temp.FullName, "does_not_exist"));
-            Assert.Throws<ArgumentException>("name", () => SqlSession.ReadQuery(temp.FullName, "../lock"));
+            Assert.NotEmpty(SqlSession.ReadQuery(temp.FullName, "pgsql", "lock"));
+            Assert.Throws<FileNotFoundException>(() => SqlSession.ReadQuery(temp.FullName, "pgsql", "does_not_exist"));
+            Assert.Throws<ArgumentException>("name", () => SqlSession.ReadQuery(temp.FullName, "pgsql", "../lock"));
 
+            var driverDir = temp.CreateSubdirectory("pgsql");
             await File.WriteAllTextAsync(
-                Path.Combine(temp.FullName, "lock.sql"),
+                Path.Combine(driverDir.FullName, "lock.sql"),
                 "select 42;",
                 TestContext.Current.CancellationToken);
-            Assert.Equal("select 42;", SqlSession.ReadQuery(temp.FullName, "lock"));
+            Assert.Equal("select 42;", SqlSession.ReadQuery(temp.FullName, "pgsql", "lock"));
         }
         finally
         {

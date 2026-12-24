@@ -93,7 +93,7 @@ public sealed class PostgresCache(NpgsqlDataSource source) : ICacheDriver, IInit
 
     private static string Sql(string name) => Statements.GetOrAdd(name, static resource =>
     {
-        using var stream = typeof(PostgresCache).Assembly.GetManifestResourceStream($"Larasharp.Framework.Cache.{resource}.sql");
+        using var stream = typeof(PostgresCache).Assembly.GetManifestResourceStream($"Larasharp.Framework.Cache.pgsql.{resource}.sql");
         using var reader = new StreamReader(stream!);
         return reader.ReadToEnd();
     });

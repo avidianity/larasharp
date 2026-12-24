@@ -78,9 +78,15 @@ internal static class ProjectScaffolder
         await WriteFileAsync(targetDirectory, "storage/app/.gitignore", ProjectTemplates.StorageGitIgnore() + "\n").ConfigureAwait(false);
         await WriteFileAsync(targetDirectory, "storage/framework/.gitignore", ProjectTemplates.StorageGitIgnore() + "\n").ConfigureAwait(false);
         await WriteFileAsync(targetDirectory, "storage/logs/.gitignore", ProjectTemplates.StorageGitIgnore() + "\n").ConfigureAwait(false);
-        Directory.CreateDirectory(Path.Combine(targetDirectory, "database", "migrations"));
         if (options.Database == "sqlite")
-            await WriteFileAsync(targetDirectory, "database/migrations/20260101000000_sqlite_starter.sql", ProjectTemplates.SqliteStarterMigration() + "\n").ConfigureAwait(false);
+        {
+            Directory.CreateDirectory(Path.Combine(targetDirectory, "database", "migrations", "sqlite"));
+            await WriteFileAsync(targetDirectory, "database/migrations/sqlite/20260101000000_sqlite_starter.sql", ProjectTemplates.SqliteStarterMigration() + "\n").ConfigureAwait(false);
+        }
+        else
+        {
+            Directory.CreateDirectory(Path.Combine(targetDirectory, "database", "migrations", "pgsql"));
+        }
         Directory.CreateDirectory(Path.Combine(targetDirectory, "app", "Console", "Commands"));
         if (!string.IsNullOrWhiteSpace(options.Source))
             await WriteFileAsync(targetDirectory, "NuGet.Config", ProjectTemplates.NuGetConfig(options.Source) + "\n").ConfigureAwait(false);

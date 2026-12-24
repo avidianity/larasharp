@@ -83,7 +83,7 @@ public sealed partial class DatabaseExtensionsTests
         var temp = Directory.CreateTempSubdirectory("db ext ");
         try
         {
-            var queries = temp.CreateSubdirectory("queries");
+            var queries = temp.CreateSubdirectory(Path.Combine("queries", "pgsql"));
             await File.WriteAllTextAsync(Path.Combine(queries.FullName, "items.sql"), "select id, label, extra_note, rank from items;", Token);
 
             var writeSource = new FakeDbDataSource("write")
@@ -209,7 +209,7 @@ public sealed partial class DatabaseExtensionsTests
             using var output = new StringWriter();
             using var error = new StringWriter();
             Assert.Equal(0, await line.RunAsync(["make:migration", "create_widgets", "--down"], output, error));
-            var createdFile = Path.Combine(temp.FullName, "database", "migrations", output.ToString().Trim());
+            var createdFile = Path.Combine(temp.FullName, "database", "migrations", "pgsql", output.ToString().Trim());
             Assert.Contains("-- +migrate Down", await File.ReadAllTextAsync(createdFile, Token), StringComparison.Ordinal);
 
             var migrateCmd = new MigrateRefreshCommand(temp.FullName);

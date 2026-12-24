@@ -43,7 +43,7 @@ public sealed class DatabaseTests
         var directory = Directory.CreateTempSubdirectory("test queries ");
         try
         {
-            var queries = Directory.CreateDirectory(Path.Combine(directory.FullName, "queries"));
+            var queries = Directory.CreateDirectory(Path.Combine(directory.FullName, "queries", "pgsql"));
             await File.WriteAllTextAsync(Path.Combine(queries.FullName, "write.sql"), """
                 insert into sample values (@id, 1, 'hidden', 'excluded');
                 update sample set value = 2 where id = @id;

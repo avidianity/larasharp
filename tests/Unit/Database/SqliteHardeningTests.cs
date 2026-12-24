@@ -221,7 +221,7 @@ public sealed class SqliteHardeningTests
     {
         using var workspace = new TempWorkspace();
         var dbDir = Path.Combine(workspace.Root, "database");
-        await SqliteTestFixture.WriteFilesAsync(Path.Combine(dbDir, "queries"),
+        await SqliteTestFixture.WriteFilesAsync(Path.Combine(dbDir, "queries", "sqlite"),
         [
             ("insert_stamp.sql", "INSERT INTO stamps (id, path, occurred_at) VALUES (@id, @path, @occurred_at);"),
             ("count_stamp.sql", "SELECT COUNT(*) FROM stamps WHERE occurred_at = @occurred_at;"),
@@ -434,7 +434,7 @@ public sealed class SqliteHardeningTests
     {
         using var workspace = new TempWorkspace();
         var dbDir = Path.Combine(workspace.Root, "database");
-        Directory.CreateDirectory(Path.Combine(dbDir, "migrations"));
+        Directory.CreateDirectory(Path.Combine(dbDir, "migrations", "sqlite"));
         var missingDir = Path.Combine(workspace.Root, "nonexistent_parent");
         var missingDb = Path.Combine(missingDir, "app.sqlite");
         var options = SqliteTestFixture.CreateOptions(missingDb);

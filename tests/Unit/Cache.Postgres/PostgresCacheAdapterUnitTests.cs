@@ -52,7 +52,7 @@ public sealed class PostgresCacheAdapterUnitTests
         var loaded = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var name in ExpectedSqlResources)
         {
-            using var stream = assembly.GetManifestResourceStream($"Larasharp.Framework.Cache.{name}.sql");
+            using var stream = assembly.GetManifestResourceStream($"Larasharp.Framework.Cache.pgsql.{name}.sql");
             Assert.NotNull(stream);
             using var reader = new StreamReader(stream);
             var sql = reader.ReadToEnd();

@@ -10,6 +10,6 @@
     <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
     <PackageReference Include="Npgsql" />
     <InternalsVisibleTo Include="Larasharp.Framework" />
-    <EmbeddedResource Include="Sql/*.sql" LogicalName="Larasharp.Framework.Cache.%(Filename).sql" />
+    <EmbeddedResource Include="Sql/pgsql/*.sql" LogicalName="Larasharp.Framework.Cache.pgsql.%(Filename).sql" />
   </ItemGroup>
 </Project>

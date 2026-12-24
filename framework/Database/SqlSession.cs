@@ -63,6 +63,6 @@ public sealed class SqlSession
     internal Task<int> ExecuteTextAsync(string sql) =>
         connection.ExecuteAsync(SqlQuery.Raw(sql), cancellation);
 
-    internal static string ReadQuery(string queriesDirectory, string name) =>
-        SqlFileCatalog.Read(queriesDirectory, name);
+    internal static string ReadQuery(string queriesDirectory, string driver, string name) =>
+        SqlFileCatalog.Read(queriesDirectory, driver, name);
 }

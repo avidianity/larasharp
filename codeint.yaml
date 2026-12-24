@@ -91,14 +91,10 @@ file_size:
   max_source_lines: 299
 dialects:
   sql:
-    - dialect: sqlite
-      include: ["framework/*/Sql/sqlite/*.sql"]
     - dialect: postgresql
-      include:
-        - database
-        - framework/*/Queries/*.sql
-        - framework/*/Sql/*.sql
-        - framework/*/Sql/pgsql/*.sql
+      include: ["database/**/pgsql/*.sql", "framework/**/pgsql/*.sql"]
+    - dialect: sqlite
+      include: ["database/**/sqlite/*.sql", "framework/**/sqlite/*.sql"]
 
 # LS-003__exporter checks the compiled reference because OTLP shares OpenTelemetry namespaces.
 # BCrypt.Net-Next exposes the BCrypt.Net namespace whose hyphenated NuGet ID does not match its C# namespace.

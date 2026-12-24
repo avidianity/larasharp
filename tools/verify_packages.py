@@ -138,9 +138,9 @@ def run_installer_e2e(feed, version, scratch):
     run(["dotnet", "run", "--project", "app", "--no-build", "--", "lang:publish"],
         cwd=app_dir, env=env)
 
-    migrations = list((app_dir / "database/migrations").glob("*_create_invoices.sql"))
+    migrations = list((app_dir / "database/migrations/pgsql").glob("*_create_invoices.sql"))
     require(len(migrations) == 1, "make:migration did not create create_invoices migration.")
-    require((app_dir / "database/migrations/20260101000000_history.sql").is_file(), "Missing starter history migration.")
+    require((app_dir / "database/migrations/pgsql/20260101000000_history.sql").is_file(), "Missing starter history migration.")
     require((app_dir / "database/seeders/DatabaseSeeder.cs").is_file(), "Missing starter DatabaseSeeder.")
     require((app_dir / "database/seeders/InvoiceSeeder.cs").is_file(), "make:seeder did not create InvoiceSeeder.")
     require(not (app_dir / "database/queries").exists(), "Starter should not contain internal database/queries.")

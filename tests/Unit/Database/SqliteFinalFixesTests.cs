@@ -334,7 +334,7 @@ public sealed class SqliteFinalFixesTests
 
         using var workspace = new TempWorkspace();
         var dbDir = Path.Combine(workspace.Root, "database");
-        var queryDir = Path.Combine(dbDir, "queries");
+        var queryDir = Path.Combine(dbDir, "queries", "sqlite");
         Directory.CreateDirectory(queryDir);
         await File.WriteAllTextAsync(Path.Combine(queryDir, "insert_u64.sql"), "INSERT INTO u64_vals (v) VALUES (@v);", Token);
         await File.WriteAllTextAsync(Path.Combine(queryDir, "scalar_u64.sql"), "SELECT @v;", Token);

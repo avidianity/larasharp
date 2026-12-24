@@ -1,18 +1,11 @@
 using Larasharp.Framework.Database.Contracts;
+using System.Data.Common;
 
 namespace Larasharp.Framework.Database.Migrations;
 
 /// <summary>SQLite migration dialect using file locks, a schema-free migrations table, and SQLite catalog wipes.</summary>
 public sealed class SqliteMigrationDialect : IDatabaseMigrationDialect
 {
-    private const string BootstrapSql = """
-        CREATE TABLE IF NOT EXISTS migrations (
-            name TEXT PRIMARY KEY,
-            checksum TEXT NOT NULL,
-            batch INTEGER NOT NULL,
-            applied_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f0000Z', 'now'))
-        );
-        """;
 
     public Task EnsureDatabaseAsync(IDatabaseConnection connection, CancellationToken cancellationToken = default)
     {
@@ -73,21 +66,23 @@ public sealed class SqliteMigrationDialect : IDatabaseMigrationDialect
         if (connection.WriteSource is SqliteDataSource sqlite && !sqlite.DatabaseFileExists)
             return Task.FromResult(false);
         return connection.OnWrite().ScalarAsync<bool>(
-            SqlQuery.Raw("SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'migrations')"),
+            SqlQuery.Raw(SqliteMigrationSql.Read("initialized")),
             cancellationToken);
     }
 
     public async Task BootstrapAsync(IDatabaseConnection connection, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connection);
-        await connection.ExecuteAsync(SqlQuery.Raw(BootstrapSql), cancellationToken).ConfigureAwait(false);
+        await connection.ExecuteAsync(SqlQuery.Raw(SqliteMigrationSql.Read("bootstrap")), cancellationToken).ConfigureAwait(false);
     }
 
     public Task<IReadOnlyList<AppliedMigration>> ReadAppliedAsync(IDatabaseConnection connection, int limit, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connection);
-        return connection.OnWrite().QueryAsync(
-            $"SELECT name, checksum, batch FROM migrations ORDER BY name LIMIT {limit}",
+        return QueryEmbeddedAsync(
+            connection,
+            "applied",
+            [limit],
             static reader => new AppliedMigration(reader.GetString(0), reader.GetString(1), reader.GetInt32(2)),
             cancellationToken);
     }
@@ -96,15 +91,17 @@ public sealed class SqliteMigrationDialect : IDatabaseMigrationDialect
     {
         ArgumentNullException.ThrowIfNull(connection);
         ArgumentNullException.ThrowIfNull(migration);
-        await connection.ExecuteAsync(
-            $"INSERT INTO migrations (name, checksum, batch) VALUES ({migration.Name}, {migration.Checksum}, {migration.Batch})",
+        await ExecuteEmbeddedAsync(
+            connection,
+            "record",
+            [migration.Name, migration.Checksum, migration.Batch],
             cancellationToken).ConfigureAwait(false);
     }
 
     public async Task WipeAsync(IDatabaseConnection connection, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connection);
-        await connection.ExecuteAsync(SqlQuery.Raw("PRAGMA defer_foreign_keys = ON;"), cancellationToken).ConfigureAwait(false);
+        await connection.ExecuteAsync(SqlQuery.Raw(SqliteMigrationSql.Read("defer_foreign_keys")), cancellationToken).ConfigureAwait(false);
         await DropAllAsync(connection, "view", "VIEW", cancellationToken).ConfigureAwait(false);
         await DropAllAsync(connection, "table", "TABLE", cancellationToken).ConfigureAwait(false);
     }
@@ -156,7 +153,7 @@ public sealed class SqliteMigrationDialect : IDatabaseMigrationDialect
     {
         ArgumentNullException.ThrowIfNull(connection);
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        return connection.ExecuteAsync($"DELETE FROM migrations WHERE name = {name}", cancellationToken);
+        return ExecuteEmbeddedAsync(connection, "remove", [name], cancellationToken);
     }
 
     public void ValidateMigrationSql(string name, string sql, bool noTransaction)
@@ -186,8 +183,10 @@ public sealed class SqliteMigrationDialect : IDatabaseMigrationDialect
 
     private static async Task DropAllAsync(IDatabaseConnection connection, string masterType, string dropKeyword, CancellationToken cancellationToken)
     {
-        var names = await connection.OnWrite().QueryAsync(
-            $"SELECT name FROM sqlite_master WHERE type = {masterType} AND name NOT LIKE {"sqlite\\_%"} ESCAPE {"\\"} ORDER BY name",
+        var names = await QueryEmbeddedAsync(
+            connection,
+            "list_objects",
+            [masterType],
             static reader => reader.GetString(0),
             cancellationToken).ConfigureAwait(false);
         foreach (var name in names)
@@ -196,4 +195,42 @@ public sealed class SqliteMigrationDialect : IDatabaseMigrationDialect
             await connection.ExecuteAsync(SqlQuery.Raw($"DROP {dropKeyword} IF EXISTS {quoted};"), cancellationToken).ConfigureAwait(false);
         }
     }
+
+    private static Task<int> ExecuteEmbeddedAsync(
+        IDatabaseConnection connection,
+        string name,
+        object?[] parameters,
+        CancellationToken cancellationToken) =>
+        connection.WithRawConnectionAsync(async (dbConnection, transaction, ct) =>
+        {
+            var command = SqlCommandExecutor.CreateCommand(
+                dbConnection,
+                transaction,
+                SqliteMigrationSql.Read(name),
+                cmd => SqlCommandExecutor.BindPositional(connection.Driver, cmd, parameters));
+            await using (command.ConfigureAwait(false))
+                return await SqlCommandExecutor.ExecuteNonQueryAsync(command, ct).ConfigureAwait(false);
+        }, useReadReplica: false, cancellationToken);
+
+    private static Task<IReadOnlyList<T>> QueryEmbeddedAsync<T>(
+        IDatabaseConnection connection,
+        string name,
+        object?[] parameters,
+        Func<DbDataReader, T> map,
+        CancellationToken cancellationToken) =>
+        connection.WithRawConnectionAsync(async (dbConnection, transaction, ct) =>
+        {
+            var command = SqlCommandExecutor.CreateCommand(
+                dbConnection,
+                transaction,
+                SqliteMigrationSql.Read(name),
+                cmd => SqlCommandExecutor.BindPositional(connection.Driver, cmd, parameters));
+            await using (command.ConfigureAwait(false))
+            {
+                return await SqlCommandExecutor.ExecuteReaderAsync(
+                    command,
+                    reader => SqlCommandExecutor.ReadRowsAsync(reader, map, ct),
+                    ct).ConfigureAwait(false);
+            }
+        }, useReadReplica: false, cancellationToken);
 }

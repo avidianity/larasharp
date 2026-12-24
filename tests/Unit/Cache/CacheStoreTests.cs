@@ -192,7 +192,7 @@ public sealed class CacheStoreTests
         _ = explicitProvider.GetRequiredKeyedService<ICacheDriver>("redis");
         Assert.Equal(3, host.RequestedDatabases[^1]);
 
-        using var schemaStream = typeof(PostgresCache).Assembly.GetManifestResourceStream("Larasharp.Framework.Cache.schema.sql");
+        using var schemaStream = typeof(PostgresCache).Assembly.GetManifestResourceStream("Larasharp.Framework.Cache.pgsql.schema.sql");
         using var schemaReader = new StreamReader(schemaStream!);
         Assert.Contains("pg_advisory_xact_lock", await schemaReader.ReadToEndAsync(TestContext.Current.CancellationToken), StringComparison.Ordinal);
     }

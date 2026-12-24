@@ -51,7 +51,7 @@ internal sealed class HttpPostgres(NpgsqlDataSource dataSource, string prefix) :
 
     internal static string Sql(string name) => Statements.GetOrAdd(name, static resource =>
     {
-        var full = $"Larasharp.Framework.Bootstrap.{resource}.sql";
+        var full = $"Larasharp.Framework.Bootstrap.pgsql.{resource}.sql";
         using var stream = typeof(HttpPostgres).Assembly.GetManifestResourceStream(full)
             ?? throw new InvalidOperationException($"Missing embedded resource {full}.");
         using var reader = new StreamReader(stream);

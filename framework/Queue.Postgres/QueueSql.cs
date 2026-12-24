@@ -85,7 +85,7 @@ internal static class QueueSql
 
     private static string Load(string file)
     {
-        var resource = $"Larasharp.Framework.Queue.{file}";
+        var resource = $"Larasharp.Framework.Queue.pgsql.{file}";
         using var stream = typeof(QueueSql).Assembly.GetManifestResourceStream(resource)
             ?? throw new InvalidOperationException($"Missing embedded resource {resource}.");
         using var reader = new StreamReader(stream);

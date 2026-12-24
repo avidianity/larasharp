@@ -13,7 +13,7 @@ internal static class SqliteTestFixture
         CreateWorkspace(TempWorkspace workspace, string dbFileName)
     {
         var dbDir = Path.Combine(workspace.Root, "database");
-        var migrationsDir = Path.Combine(dbDir, "migrations");
+        var migrationsDir = Path.Combine(dbDir, "migrations", "sqlite");
         Directory.CreateDirectory(migrationsDir);
         var dbPath = Path.Combine(workspace.Root, dbFileName);
         var options = CreateOptions(dbPath);

@@ -1,4 +1,5 @@
 using Larasharp.App.Bootstrap;
+using Larasharp.Framework.Console;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Logging.Contracts;
 using Larasharp.Framework.Mail.Contracts;
@@ -86,4 +87,37 @@ public sealed class ModuleLayoutTests
         Assert.NotEmpty(types);
         Assert.All(types, type => Assert.Equal(Framework + folder, type.Namespace));
     }
+
+    [Fact]
+    public void SqlFilesLiveInKnownDriverFolders()
+    {
+        HashSet<string> knownDrivers = new(["pgsql", "sqlite"], StringComparer.Ordinal);
+        var root = ProjectRoot.Find(AppContext.BaseDirectory);
+        var found = 0;
+
+        foreach (var area in new[] { "framework", "database" })
+        {
+            var areaPath = Path.Combine(root, area);
+            Assert.True(Directory.Exists(areaPath), $"Expected directory '{area}' to exist.");
+            var files = Directory.EnumerateFiles(areaPath, "*.sql", SearchOption.AllDirectories)
+                .Where(path => !IsBuildOutput(Path.GetRelativePath(root, path)))
+                .OrderBy(path => path, StringComparer.Ordinal)
+                .ToArray();
+            Assert.NotEmpty(files);
+            found += files.Length;
+            foreach (var file in files)
+            {
+                var parent = Path.GetFileName(Path.GetDirectoryName(file));
+                Assert.True(
+                    parent is not null && knownDrivers.Contains(parent),
+                    $"SQL file '{Path.GetRelativePath(root, file)}' must sit in a known driver folder ({string.Join(", ", knownDrivers)}).");
+            }
+        }
+
+        Assert.True(found > 0);
+    }
+
+    private static bool IsBuildOutput(string relativePath) =>
+        relativePath.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+            .Any(segment => segment is "bin" or "obj");
 }

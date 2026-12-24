@@ -11,5 +11,6 @@
     <ProjectReference Include="../Support/Larasharp.Support.csproj" />
     <PackageReference Include="Microsoft.Data.Sqlite" />
     <InternalsVisibleTo Include="Larasharp.Framework" />
+    <EmbeddedResource Include="Sql/sqlite/*.sql" LogicalName="Larasharp.Framework.Database.Sql.sqlite.%(Filename).sql" />
   </ItemGroup>
 </Project>

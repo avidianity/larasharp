@@ -18,8 +18,8 @@ public sealed class MigrationRunnerTests
         var temp = Directory.CreateTempSubdirectory("larasharp-mig-");
         try
         {
-            var migrations = temp.CreateSubdirectory("migrations");
-            var queries = temp.CreateSubdirectory("queries");
+            var migrations = temp.CreateSubdirectory(Path.Combine("migrations", "fake"));
+            var queries = temp.CreateSubdirectory(Path.Combine("queries", "fake"));
             await File.WriteAllTextAsync(Path.Combine(queries.FullName, "seed.sql"), "select 1;", Token).ConfigureAwait(true);
 
             var dialect = new InMemoryDialect();
@@ -114,7 +114,7 @@ public sealed class MigrationRunnerTests
         var temp = Directory.CreateTempSubdirectory("larasharp-mig-bugs-");
         try
         {
-            var migrations = temp.CreateSubdirectory("migrations");
+            var migrations = temp.CreateSubdirectory(Path.Combine("migrations", "fake"));
             var dialect = new InMemoryDialect();
             using var source = new FakeDbDataSource("mig");
             var (db, runner) = CreateRunner(source, dialect, temp.FullName);
@@ -192,7 +192,7 @@ public sealed class MigrationRunnerTests
         var temp = Directory.CreateTempSubdirectory("larasharp-mig-err-");
         try
         {
-            var migrations = temp.CreateSubdirectory("migrations");
+            var migrations = temp.CreateSubdirectory(Path.Combine("migrations", "fake"));
             var noUpPath = Path.Combine(migrations.FullName, "20260101000001_no_up.sql");
             await File.WriteAllTextAsync(noUpPath, "-- +migrate Down\ndrop table x;", Token).ConfigureAwait(true);
             Assert.Throws<InvalidDataException>(() => MigrationFile.Load(noUpPath));
@@ -247,7 +247,7 @@ public sealed class MigrationRunnerTests
         var temp = Directory.CreateTempSubdirectory("larasharp-mig-prohibit-");
         try
         {
-            var migrations = temp.CreateSubdirectory("migrations");
+            var migrations = temp.CreateSubdirectory(Path.Combine("migrations", "fake"));
             await File.WriteAllTextAsync(Path.Combine(migrations.FullName, "20260101000001_init.sql"), """
                 -- +migrate Up
                 create table t(id int primary key);

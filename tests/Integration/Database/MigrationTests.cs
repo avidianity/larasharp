@@ -24,13 +24,12 @@ public sealed class MigrationTests
     {
         var directory = Directory.CreateTempSubdirectory("migration tests ");
         var token = TestContext.Current.CancellationToken;
-        Task<string> Run(params string[] args) =>
-            MigrationCommand.RunAsync(args, database, "testing", directory.FullName, token);
+        Task<string> Run(params string[] args) => RunCommand(args, database, directory, token);
 
         try
         {
-            var migrations = directory.CreateSubdirectory("migrations");
-            foreach (var file in Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "database", "migrations")))
+            var migrations = CreateMigrationsDir(directory);
+            foreach (var file in Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "database", "migrations", "pgsql")))
                 File.Copy(file, Path.Combine(migrations.FullName, Path.GetFileName(file)));
             var first = await Run("migrate").ConfigureAwait(true);
             Assert.Equal(first, await Run("migrate:fresh").ConfigureAwait(true));
@@ -40,7 +39,7 @@ public sealed class MigrationTests
             Assert.Contains(first, await Run("migrate:refresh").ConfigureAwait(true), StringComparison.Ordinal);
             await Run("db:seed").ConfigureAwait(true);
             var name = await Run("make:migration", "sample").ConfigureAwait(true);
-            var filePath = Path.Combine(directory.FullName, "migrations", name);
+            var filePath = Path.Combine(directory.FullName, "migrations", "pgsql", name);
             const string create = "create table sample(id int primary key);";
             await File.WriteAllTextAsync(filePath, create, token).ConfigureAwait(true);
             Assert.Contains(name + " pending", await Run("migrate:status").ConfigureAwait(true), StringComparison.Ordinal);
@@ -98,12 +97,11 @@ public sealed class MigrationTests
     {
         var directory = Directory.CreateTempSubdirectory("migration ext ");
         var token = TestContext.Current.CancellationToken;
-        Task<string> Run(params string[] args) =>
-            MigrationCommand.RunAsync(args, database, "testing", directory.FullName, token);
+        Task<string> Run(params string[] args) => RunCommand(args, database, directory, token);
 
         try
         {
-            var migrations = directory.CreateSubdirectory("migrations");
+            var migrations = CreateMigrationsDir(directory);
             var first = Path.Combine(migrations.FullName, "20260101000001_notes.sql");
             await File.WriteAllTextAsync(first, """
                 -- +migrate Up
@@ -176,6 +174,12 @@ public sealed class MigrationTests
             directory.Delete(true);
         }
     }
+
+    private static Task<string> RunCommand(string[] args, string database, DirectoryInfo directory, CancellationToken token) =>
+        MigrationCommand.RunAsync(args, database, "testing", directory.FullName, token);
+
+    private static DirectoryInfo CreateMigrationsDir(DirectoryInfo directory) =>
+        directory.CreateSubdirectory(Path.Combine("migrations", "pgsql"));
 
     private sealed class NotesSeeder : ISeeder
     {

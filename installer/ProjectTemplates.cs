@@ -60,6 +60,7 @@ internal static class ProjectTemplates
             <Content Include="../contract/*.json" Link="contract/%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
             <Content Include="../lang/en/*.*" Link="lang/en/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
             <Content Include="../database/migrations/**/*.sql" Link="database/migrations/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+            <Content Include="../database/queries/**/*.sql" Link="database/queries/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
           </ItemGroup>
         </Project>
         """;
@@ -83,6 +84,7 @@ internal static class ProjectTemplates
             <Using Include="Microsoft.Extensions.Logging" />
             <Content Include="../contract/*.json" Link="contract/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
             <Content Include="../database/migrations/**/*.sql" Link="database/migrations/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+            <Content Include="../database/queries/**/*.sql" Link="database/queries/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
           </ItemGroup>
         </Project>
         """;

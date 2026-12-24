@@ -11,6 +11,6 @@
     <ProjectReference Include="../Queue/Larasharp.Queue.csproj" />
     <PackageReference Include="Npgsql" />
     <InternalsVisibleTo Include="Larasharp.Framework" />
-    <EmbeddedResource Include="Sql/*.sql" LogicalName="Larasharp.Framework.Queue.%(Filename).sql" />
+    <EmbeddedResource Include="Sql/pgsql/*.sql" LogicalName="Larasharp.Framework.Queue.pgsql.%(Filename).sql" />
   </ItemGroup>
 </Project>

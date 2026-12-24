@@ -153,64 +153,81 @@ public sealed class DatabaseManagerTests
     [Fact]
     public async Task ExecutesBatchesFilesAndSessionsWithCachingAndMapFailureObservation()
     {
-        using var source = new FakeDbDataSource("primary", canCreateBatch: true) { RowsProvider = _ => [42] };
-        var driver = new FakeDbDataSource.FakeDriver((_, _) => source);
-        var observed = new List<QueryExecuted>();
-        var db = new DatabaseConnection("main", driver, source, observer: observed.Add, ownsSources: false);
-        await using var dbLifetime = db.ConfigureAwait(true);
-
-        var batchResults = await db.ExecuteBatchAsync([SqlQuery.From($"insert {1}"), SqlQuery.From($"insert {2}")], Token).ConfigureAwait(true);
-        Assert.Equal([1, 1], batchResults);
-        Assert.Equal(1, await db.ExecuteFileAsync("lock", [("x", null)], Token).ConfigureAwait(true));
-        var fileRows = await db.QueryFileAsync("applied", static r => r.GetInt32(0), cancellationToken: Token).ConfigureAwait(true);
-        Assert.Equal([42], fileRows);
-
-        // Stream and transaction non-generic overload inside an active transaction
-        await db.TransactionAsync(async _ =>
+        var queryRoot = Directory.CreateTempSubdirectory("larasharp-dbmgr-");
+        try
         {
-            var items = new List<int>();
-            await foreach (var value in db.StreamAsync(SqlQuery.From($"select {42}"), static r => r.GetInt32(0), Token).ConfigureAwait(true))
-                items.Add(value);
-            Assert.Equal([42], items);
-        }, cancellationToken: Token).ConfigureAwait(true);
+            var fakeQueries = queryRoot.CreateSubdirectory(Path.Combine("queries", "fake"));
+            await File.WriteAllTextAsync(Path.Combine(fakeQueries.FullName, "lock.sql"), "select 1;", Token).ConfigureAwait(true);
+            await File.WriteAllTextAsync(Path.Combine(fakeQueries.FullName, "applied.sql"), "select 42;", Token).ConfigureAwait(true);
+            using var source = new FakeDbDataSource("primary", canCreateBatch: true) { RowsProvider = _ => [42] };
+            var driver = new FakeDbDataSource.FakeDriver((_, _) => source);
+            var observed = new List<QueryExecuted>();
+            var db = new DatabaseConnection("main", driver, source, directory: queryRoot.FullName, observer: observed.Add, ownsSources: false);
+            await using var dbLifetime = db.ConfigureAwait(true);
 
-        var sessionResult = await SqlSession.RunAsync(source, driver, "bot", "req-1", async session =>
-        {
-            await session.ExecuteAsync(SqlQuery.From($"update t set x = {1}")).ConfigureAwait(true);
-            var rows = await session.QueryAsync(SqlQuery.From($"select {42}"), static r => r.GetInt32(0)).ConfigureAwait(true);
-            return rows[0];
-        }, cancellationToken: Token).ConfigureAwait(true);
-        Assert.Equal(42, sessionResult);
+            var batchResults = await db.ExecuteBatchAsync([SqlQuery.From($"insert {1}"), SqlQuery.From($"insert {2}")], Token).ConfigureAwait(true);
+            Assert.Equal([1, 1], batchResults);
+            Assert.Equal(1, await db.ExecuteFileAsync("lock", [("x", null)], Token).ConfigureAwait(true));
+            var fileRows = await db.QueryFileAsync("applied", static r => r.GetInt32(0), cancellationToken: Token).ConfigureAwait(true);
+            Assert.Equal([42], fileRows);
 
-        source.FailureProvider = sql => sql.Contains("boom", StringComparison.Ordinal) ? new IOException("batch boom") : null;
-        await Assert.ThrowsAsync<IOException>(() =>
-            db.ExecuteBatchAsync([SqlQuery.Raw("boom")], Token)).ConfigureAwait(true);
-        source.FailureProvider = null;
-
-        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
-        {
-            await foreach (var _ in db.StreamAsync<int>(SqlQuery.From($"select {1}"), _ => throw new InvalidOperationException("map boom"), Token).ConfigureAwait(true))
+            // Stream and transaction non-generic overload inside an active transaction
+            await db.TransactionAsync(async _ =>
             {
-            }
-        }).ConfigureAwait(true);
-        Assert.Contains(observed, entry => !entry.Succeeded && entry.Exception is InvalidOperationException);
+                var items = new List<int>();
+                await foreach (var value in db.StreamAsync(SqlQuery.From($"select {42}"), static r => r.GetInt32(0), Token).ConfigureAwait(true))
+                    items.Add(value);
+                Assert.Equal([42], items);
+            }, cancellationToken: Token).ConfigureAwait(true);
 
-        // Unobserved connection with ownsSources=true disposes cleanly (single source)
-        using var ownedSingle = new FakeDbDataSource("single");
-        var ownedDb = new DatabaseConnection("single", driver, ownedSingle, ownsSources: true);
-        await ownedDb.DisposeAsync().ConfigureAwait(true);
-        await ownedDb.DisposeAsync().ConfigureAwait(true);
-        Assert.True(ownedSingle.Disposed);
+            var sessionResult = await SqlSession.RunAsync(source, driver, "bot", "req-1", async session =>
+            {
+                await session.ExecuteAsync(SqlQuery.From($"update t set x = {1}")).ConfigureAwait(true);
+                var rows = await session.QueryAsync(SqlQuery.From($"select {42}"), static r => r.GetInt32(0)).ConfigureAwait(true);
+                return rows[0];
+            }, cancellationToken: Token).ConfigureAwait(true);
+            Assert.Equal(42, sessionResult);
+
+            source.FailureProvider = sql => sql.Contains("boom", StringComparison.Ordinal) ? new IOException("batch boom") : null;
+            await Assert.ThrowsAsync<IOException>(() =>
+                db.ExecuteBatchAsync([SqlQuery.Raw("boom")], Token)).ConfigureAwait(true);
+            source.FailureProvider = null;
+
+            await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            {
+                await foreach (var _ in db.StreamAsync<int>(SqlQuery.From($"select {1}"), _ => throw new InvalidOperationException("map boom"), Token).ConfigureAwait(true))
+                {
+                }
+            }).ConfigureAwait(true);
+            Assert.Contains(observed, entry => !entry.Succeeded && entry.Exception is InvalidOperationException);
+
+            // Unobserved connection with ownsSources=true disposes cleanly (single source)
+            using var ownedSingle = new FakeDbDataSource("single");
+            var ownedDb = new DatabaseConnection("single", driver, ownedSingle, ownsSources: true);
+            await ownedDb.DisposeAsync().ConfigureAwait(true);
+            await ownedDb.DisposeAsync().ConfigureAwait(true);
+            Assert.True(ownedSingle.Disposed);
+        }
+        finally
+        {
+            queryRoot.Delete(recursive: true);
+        }
 
         var temp = Directory.CreateTempSubdirectory("larasharp-cache-");
         try
         {
-            var path = Path.Combine(temp.FullName, "sample.sql");
+            var driverDir = temp.CreateSubdirectory("pgsql");
+            var path = Path.Combine(driverDir.FullName, "sample.sql");
             await File.WriteAllTextAsync(path, "select 1;", Token).ConfigureAwait(true);
-            Assert.Equal("select 1;", SqlFileCatalog.Read(temp.FullName, "sample"));
-            Assert.Equal("select 1;", SqlFileCatalog.Read(temp.FullName, "sample"));
+            Assert.Equal("select 1;", SqlFileCatalog.Read(temp.FullName, "pgsql", "sample"));
+            Assert.Equal("select 1;", SqlFileCatalog.Read(temp.FullName, "pgsql", "sample"));
             await File.WriteAllTextAsync(path, "select 22;", Token).ConfigureAwait(true);
-            Assert.Equal("select 22;", SqlFileCatalog.Read(temp.FullName, "sample"));
+            Assert.Equal("select 22;", SqlFileCatalog.Read(temp.FullName, "pgsql", "sample"));
+            Assert.Throws<FileNotFoundException>(() => SqlFileCatalog.Read(temp.FullName, "sqlite", "sample"));
+            Assert.Throws<ArgumentException>(() => SqlFileCatalog.Read(temp.FullName, "../pgsql", "sample"));
+            Assert.Throws<ArgumentException>(() => SqlFileCatalog.Read(temp.FullName, "..", "sample"));
+            Assert.Throws<ArgumentException>(() => SqlFileCatalog.Read(temp.FullName, "pgsql", "../sample"));
+            Assert.Throws<ArgumentException>(() => SqlFileCatalog.Read(temp.FullName, "pgsql", "sub/sample"));
         }
         finally
         {

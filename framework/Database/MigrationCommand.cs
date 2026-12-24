@@ -76,6 +76,7 @@ public static class MigrationCommand
             environment,
             directory,
             effectiveOptions,
+            () => manager.Connection(connectionName).Driver.Name,
             (handler, parsed, resolvedDir) => handler(new MigrationRunner(manager.Connection(connectionName), resolvedDir, seeders), parsed, cancellationToken)).ConfigureAwait(false);
     }
 
@@ -95,6 +96,7 @@ public static class MigrationCommand
             environment,
             directory,
             options,
+            () => driver?.Name ?? "pgsql",
             async (handler, parsed, resolvedDir) =>
             {
                 var resolvedDriver = driver ?? new PostgresDatabaseDriver();
@@ -124,6 +126,7 @@ public static class MigrationCommand
             environment,
             directory,
             options,
+            () => driver.Name,
             async (handler, parsed, resolvedDir) =>
             {
                 var source = driver.CreateDataSource(connectionOptions, useReadReplica: false);
@@ -138,12 +141,13 @@ public static class MigrationCommand
         string? environment,
         string? directory,
         MigrationOptions? options,
+        Func<string> resolveDriver,
         Func<Func<MigrationRunner, MigrationOptions, CancellationToken, Task<string>>, MigrationOptions, string, Task<string>> invoke)
     {
         if (args.Length == 0)
             throw MigrationFailure.MarkSafe(new ArgumentException("Unknown migration command.", nameof(args)));
         if (args[0] == "make:migration")
-            return Task.FromResult(RunMakeMigration(args, directory));
+            return Task.FromResult(RunMakeMigration(args, directory, resolveDriver()));
         var handler = ResolveHandler(args);
         var parsed = ParseOptions(args, options);
         EnsureEnvironmentAllowed(args[0], environment, parsed);
@@ -164,11 +168,12 @@ public static class MigrationCommand
             throw MigrationFailure.MarkSafe(new InvalidOperationException("Requires local or testing environment."));
     }
 
-    private static string RunMakeMigration(string[] args, string? directory)
+    private static string RunMakeMigration(string[] args, string? directory, string driver)
     {
         if (args.Length is < 2 or > 3 || (args.Length == 3 && args[2] != "--down"))
             throw MigrationFailure.MarkSafe(new ArgumentException("Unknown migration command.", nameof(args)));
-        return MigrationFile.Create(Path.Combine(directory ?? "database", "migrations"), args[1], includeDown: args.Length == 3);
+        SqlFileCatalog.ValidateSegment(driver, "Expected a database driver name.", nameof(driver));
+        return MigrationFile.Create(Path.Combine(directory ?? "database", "migrations", driver), args[1], includeDown: args.Length == 3);
     }
 
     private static MigrationOptions ParseOptions(string[] args, MigrationOptions? baseOptions)

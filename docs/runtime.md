@@ -28,7 +28,7 @@ The loader reads configuration from the file without expanding process variables
   An array cache lives only in its own process.
 - `cache:prune` removes expired entries from the selected cache store.
   Schedule it hourly when using the database store to reclaim rows that are never read again.
-- `make:migration create_items` creates a timestamped SQL file under `database/migrations`.
+- `make:migration create_items` creates a timestamped SQL file under `database/migrations/<driver>`.
 - `migrate:status` lists batches and pending migrations.
 - `migrate` applies pending migrations.
 - `migrate:fresh` rebuilds the database and destroys existing data.

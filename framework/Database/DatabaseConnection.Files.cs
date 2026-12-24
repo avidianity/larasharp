@@ -31,7 +31,7 @@ public sealed partial class DatabaseConnection
     public IAsyncEnumerable<T> StreamFileAsync<T>(string name, Func<DbDataReader, T> map, IReadOnlyList<(string Name, object? Value)>? parameters = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(map);
-        var sql = SqlFileCatalog.Read(queriesDirectory, name);
+        var sql = SqlFileCatalog.Read(queriesDirectory, Driver.Name, name);
         var values = parameters ?? [];
         return StreamCoreAsync(sql, values.Count, command => SqlCommandExecutor.BindNamed(Driver, command, values), map, cancellationToken);
     }
@@ -41,7 +41,7 @@ public sealed partial class DatabaseConnection
 
     private Task<T> RunFileAsync<T>(string name, IReadOnlyList<(string Name, object? Value)>? parameters, bool useReadReplica, Func<DbCommand, Task<T>> execute, CancellationToken cancellationToken)
     {
-        var sql = SqlFileCatalog.Read(queriesDirectory, name);
+        var sql = SqlFileCatalog.Read(queriesDirectory, Driver.Name, name);
         var values = parameters ?? [];
         if (!useReadReplica)
             MarkWrite();

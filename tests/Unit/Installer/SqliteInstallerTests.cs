@@ -42,9 +42,10 @@ public sealed class SqliteInstallerTests
         Assert.DoesNotContain("DB_HOST=", env, StringComparison.Ordinal);
         Assert.DoesNotContain("DB_PASSWORD=", env, StringComparison.Ordinal);
 
-        var migrations = Directory.GetFiles(Path.Combine(appDir, "database", "migrations"), "*.sql");
+        var migrations = Directory.GetFiles(Path.Combine(appDir, "database", "migrations", "sqlite"), "*.sql");
         Assert.Single(migrations);
         Assert.EndsWith("20260101000000_sqlite_starter.sql", migrations[0], StringComparison.Ordinal);
+        Assert.False(Directory.Exists(Path.Combine(appDir, "database", "migrations", "pgsql")));
 
         // Migrate the scaffolded SQLite workspace via the framework console kernel.
         var definition = Application.Configure();

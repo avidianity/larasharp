@@ -38,6 +38,26 @@ public sealed record MigrationFile(
         return Parse(name, checksum, raw);
     }
 
+    internal static MigrationFile[] LoadDirectory(string migrationsRoot, string migrationsFolder)
+    {
+        if (Directory.Exists(migrationsRoot))
+        {
+            var misplaced = Directory.GetFiles(migrationsRoot, "*.sql")
+                .Select(Path.GetFileName)
+                .Order(StringComparer.Ordinal)
+                .ToArray();
+            if (misplaced.Length > 0)
+            {
+                var files = string.Join(", ", misplaced);
+                throw MigrationFailure.MarkSafe(new InvalidOperationException(
+                    $"Migration files must not be placed directly in '{migrationsRoot}': {files}. Move them to '{migrationsFolder}'."));
+            }
+        }
+        return Directory.Exists(migrationsFolder)
+            ? Directory.GetFiles(migrationsFolder, "*.sql").Order(StringComparer.Ordinal).Select(Load).ToArray()
+            : [];
+    }
+
     internal static string Create(string folder, string name, bool includeDown)
     {
         ValidateName(name);

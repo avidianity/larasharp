@@ -42,7 +42,7 @@
     <ProjectReference Include="../OpenApi/Larasharp.OpenApi.csproj" />
     <PackageReference Include="Npgsql" />
     <PackageReference Include="StackExchange.Redis" />
-    <EmbeddedResource Include="Sql/*.sql" LogicalName="Larasharp.Framework.Bootstrap.%(Filename).sql" />
+    <EmbeddedResource Include="Sql/pgsql/*.sql" LogicalName="Larasharp.Framework.Bootstrap.pgsql.%(Filename).sql" />
     <EmbeddedResource Include="Lang/runtime.txt" LogicalName="Larasharp.Framework.Bootstrap.runtime.txt" />
   </ItemGroup>
 </Project>

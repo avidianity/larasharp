@@ -103,7 +103,7 @@ public static class SqlSchemaVerifier
     {
         ArgumentNullException.ThrowIfNull(connection);
         var queriesDirectory = Path.Combine(directory ?? Path.Combine(AppContext.BaseDirectory, "database"), "queries");
-        var sql = SqlFileCatalog.Read(queriesDirectory, name);
+        var sql = SqlFileCatalog.Read(queriesDirectory, connection.Driver.Name, name);
         var values = parameters ?? [];
         return InspectAsync(connection, sql, command => BindNamed(command, values), cancellationToken);
     }

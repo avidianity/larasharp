@@ -34,7 +34,7 @@
     <EmbeddedResource Include="../bootstrap/**/*.cs" LogicalName="starter/bootstrap/%(RecursiveDir)%(Filename)%(Extension)" />
     <EmbeddedResource Include="../config/**/*.cs" LogicalName="starter/config/%(RecursiveDir)%(Filename)%(Extension)" />
     <EmbeddedResource Include="../routes/**/*.cs" LogicalName="starter/routes/%(RecursiveDir)%(Filename)%(Extension)" />
-    <EmbeddedResource Include="../database/migrations/*.sql" LogicalName="starter/database/migrations/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../database/migrations/**/*.sql" LogicalName="starter/database/migrations/%(RecursiveDir)%(Filename)%(Extension)" />
     <EmbeddedResource Include="../database/seeders/**/*.cs" LogicalName="starter/database/seeders/%(RecursiveDir)%(Filename)%(Extension)" />
     <EmbeddedResource Include="../contract/openapi.json" LogicalName="starter/contract/openapi.json" />
     <EmbeddedResource Include="../.env.example" LogicalName="starter/.env.example" />
