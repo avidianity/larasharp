@@ -1,0 +1,149 @@
+using PgSqlParser;
+using System.Globalization;
+
+namespace Larasharp.Framework.Database.Targets.Sqlite;
+
+/// <summary>Translates PostgreSQL <c>CREATE INDEX</c> and <c>CREATE VIEW</c> statements into SQLite SQL.</summary>
+internal static class SqliteIndexAndViewTranslator
+{
+    internal static string TranslateCreateIndex(IndexStmt index, SqliteTranslationContext context)
+    {
+        SqliteFieldGuard.Verify(index, context);
+        ValidateIndexOptions(index, context);
+        SqliteIdentifierHelper.TranslateRangeVar(index.Relation, context, allowAlias: false);
+
+        var indexName = ResolveIndexName(index, context.Catalog);
+        SqliteIdentifierHelper.ValidateIdentifierName(indexName, "index", context);
+
+        var cloned = index.Clone();
+        cloned.Idxname = indexName;
+        var model = new SqliteSchemaCatalog.SqliteIndexModel(
+            indexName, index.Relation.Relname, index.Unique, index.IfNotExists, cloned);
+
+        context.Catalog.TryGetTable(index.Relation.Relname, out var table);
+        var sql = RenderIndexModel(model, table, context);
+        context.Catalog.RegisterIndex(model);
+        return sql + ";";
+    }
+
+    internal static string RenderIndexModel(
+        SqliteSchemaCatalog.SqliteIndexModel model,
+        SqliteTableModel? table,
+        SqliteTranslationContext context)
+    {
+        var scope = context.PushScope();
+        try
+        {
+            if (table is not null)
+                scope.AddTable(table.Name, table);
+
+            var elems = TranslateIndexElements(model.Ast, context);
+            var where = model.Ast.WhereClause is not null
+                ? $" WHERE {SqliteExpressionTranslator.Translate(model.Ast.WhereClause, context).Sql}"
+                : string.Empty;
+            var unique = model.IsUnique ? "UNIQUE " : string.Empty;
+            var exists = model.IfNotExists ? "IF NOT EXISTS " : string.Empty;
+            return $"CREATE {unique}INDEX {exists}{SqliteIdentifierHelper.QuoteIdentifier(model.IndexName)} ON {SqliteIdentifierHelper.QuoteIdentifier(model.TableName)} ({string.Join(", ", elems)}){where}";
+        }
+        finally
+        {
+            context.PopScope();
+        }
+    }
+
+    internal static string TranslateCreateView(ViewStmt view, SqliteTranslationContext context)
+    {
+        SqliteFieldGuard.Verify(view, context);
+        context.RejectIf(view.Options.Count > 0 || (view.WithCheckOption != ViewCheckOption.NoCheckOption && view.WithCheckOption != ViewCheckOption.Undefined),
+            "VIEW options",
+            "PostgreSQL view WITH options and CHECK OPTION are not supported in SQLite.",
+            "Use a plain CREATE VIEW or write a handwritten SQLite migration.");
+
+        var name = SqliteIdentifierHelper.TranslateRangeVar(view.View, context, allowAlias: false);
+        SqliteIdentifierHelper.ValidateIdentifierName(view.View.Relname, "view", context);
+        ValidateViewQuery(view.Query.SelectStmt, context);
+        var query = SqliteSelectTranslator.Translate(view.Query.SelectStmt, context);
+        context.Catalog.RegisterView(view.View.Relname, new RawStmt { Stmt = view.Query });
+        var prefix = view.Replace ? $"DROP VIEW IF EXISTS {name};\n" : string.Empty;
+        return $"{prefix}CREATE VIEW {name} AS {query};";
+    }
+
+    private static void ValidateIndexOptions(IndexStmt index, SqliteTranslationContext context)
+    {
+        context.RejectIf(!string.IsNullOrEmpty(index.AccessMethod)
+            && !string.Equals(index.AccessMethod, "btree", StringComparison.OrdinalIgnoreCase),
+            $"USING {index.AccessMethod}",
+            $"PostgreSQL index access method '{index.AccessMethod}' is not supported in SQLite (only btree indexes translate).",
+            "Use a standard btree index, skip with '-- +translate skip sqlite: <reason>', or write a handwritten SQLite migration.");
+        context.RejectIf(index.IndexIncludingParams.Count > 0, "INDEX INCLUDE",
+            "SQLite does not support covering index INCLUDE (...) columns.",
+            "Include the columns in the index key or write a handwritten SQLite migration.");
+        context.RejectIf(index.NullsNotDistinct, "NULLS NOT DISTINCT",
+            "SQLite does not support NULLS NOT DISTINCT on unique indexes.",
+            "Write a handwritten SQLite migration or enforce uniqueness in application logic.");
+        context.RejectIf(!string.IsNullOrEmpty(index.TableSpace) || index.Options.Count > 0, "index storage options",
+            "PostgreSQL index tablespaces and WITH options are not supported in SQLite.",
+            "Remove PostgreSQL-specific index storage options.");
+    }
+
+    private static string ResolveIndexName(IndexStmt index, SqliteSchemaCatalog catalog)
+    {
+        if (!string.IsNullOrEmpty(index.Idxname))
+            return index.Idxname;
+        var firstCol = index.IndexParams.Count > 0 && !string.IsNullOrEmpty(index.IndexParams[0].IndexElem?.Name)
+            ? index.IndexParams[0].IndexElem.Name
+            : "expr";
+        var baseName = $"{index.Relation.Relname}_{firstCol}_idx";
+        if (!catalog.IndexExists(baseName))
+            return baseName;
+        var suffix = 1;
+        while (catalog.IndexExists($"{baseName}_{suffix.ToString(CultureInfo.InvariantCulture)}"))
+            suffix++;
+        return $"{baseName}_{suffix.ToString(CultureInfo.InvariantCulture)}";
+    }
+
+    private static List<string> TranslateIndexElements(IndexStmt index, SqliteTranslationContext context)
+    {
+        var elems = new List<string>(index.IndexParams.Count);
+        foreach (var param in index.IndexParams)
+        {
+            var elem = param.IndexElem;
+            SqliteFieldGuard.Verify(elem, context);
+            context.RejectIf(elem.Opclass.Count > 0, "index operator class",
+                "PostgreSQL index operator classes are not supported in SQLite.",
+                "Remove the operator class or write a handwritten SQLite migration.");
+            context.RejectIf(elem.NullsOrdering is not (SortByNulls.Undefined or SortByNulls.Default),
+                "index NULLS FIRST/LAST",
+                "SQLite does not support NULLS FIRST or NULLS LAST in CREATE INDEX.",
+                "Remove NULLS FIRST/LAST from the index or write a handwritten SQLite migration.");
+
+            var part = !string.IsNullOrEmpty(elem.Name)
+                ? SqliteIdentifierHelper.QuoteIdentifier(elem.Name)
+                : $"({SqliteExpressionTranslator.Translate(elem.Expr, context).Sql})";
+            if (elem.Ordering == SortByDir.SortbyDesc)
+                part += " DESC";
+            elems.Add(part);
+        }
+        return elems;
+    }
+
+    private static void ValidateViewQuery(SelectStmt select, SqliteTranslationContext context)
+    {
+        if (select.Op != SetOperation.SetopNone)
+        {
+            ValidateViewQuery(select.Larg, context);
+            ValidateViewQuery(select.Rarg, context);
+            return;
+        }
+        foreach (var node in select.TargetList)
+        {
+            var target = node.ResTarget;
+            if (target?.Val.ColumnRef?.Fields.Any(static f => f.AStar is not null) == true)
+            {
+                context.Fail("CREATE VIEW with SELECT *",
+                    "PostgreSQL freezes SELECT * columns when a view is created, whereas SQLite re-expands '*' when columns are added later.",
+                    "List the view columns explicitly.");
+            }
+        }
+    }
+}

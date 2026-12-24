@@ -5,14 +5,13 @@ using System.Text;
 
 namespace Larasharp.Framework.Database.Targets.Sqlite;
 
-/// <summary>Tracks translated SQLite tables, indexes, views, and unknown-schema markers across migrations.</summary>
+/// <summary>Tracks translated SQLite tables, AST-backed constraints/indexes, views, and unknown-schema markers across migrations.</summary>
 internal sealed class SqliteSchemaCatalog
 {
     private readonly Dictionary<string, SqliteTableModel> tables = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, SqliteIndexModel> indexes = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, HashSet<string>> viewDependencies = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> unknownTables = new(StringComparer.OrdinalIgnoreCase);
-    private readonly HashSet<string> nonRebuildableTables = new(StringComparer.OrdinalIgnoreCase);
 
     internal SqliteSchemaCatalog Clone()
     {
@@ -24,7 +23,6 @@ internal sealed class SqliteSchemaCatalog
         foreach (var (view, deps) in viewDependencies)
             copy.viewDependencies[view] = new HashSet<string>(deps, StringComparer.OrdinalIgnoreCase);
         copy.unknownTables.UnionWith(unknownTables);
-        copy.nonRebuildableTables.UnionWith(nonRebuildableTables);
         return copy;
     }
 
@@ -33,7 +31,6 @@ internal sealed class SqliteSchemaCatalog
         if (ifNotExists && (tables.ContainsKey(table.Name) || unknownTables.Contains(table.Name)))
             return;
         unknownTables.Remove(table.Name);
-        nonRebuildableTables.Remove(table.Name);
         tables[table.Name] = table;
     }
 
@@ -53,10 +50,6 @@ internal sealed class SqliteSchemaCatalog
         unknownTables.Add(name);
     }
 
-    internal void MarkNonRebuildable(string name) => nonRebuildableTables.Add(name);
-
-    internal bool IsNonRebuildable(string name) => nonRebuildableTables.Contains(name);
-
     internal void MarkTouchedTablesUnknown(ParsedSqlFile file)
     {
         foreach (var stmt in file.UpStatements)
@@ -69,6 +62,21 @@ internal sealed class SqliteSchemaCatalog
         {
             if (!string.IsNullOrEmpty(range.Relname))
                 MarkTableUnknown(range.Relname);
+        }
+
+        var unwrapped = rawStmt.Stmt?.Unwrap();
+        if (unwrapped is DropStmt { RemoveType: ObjectType.ObjectTable } drop)
+        {
+            foreach (var obj in drop.Objects)
+            {
+                var name = obj.List?.Items.LastOrDefault()?.String?.Sval;
+                if (!string.IsNullOrEmpty(name))
+                    MarkTableUnknown(name);
+            }
+        }
+        else if (unwrapped is RenameStmt { RenameType: ObjectType.ObjectTable } rename && !string.IsNullOrEmpty(rename.Newname))
+        {
+            MarkTableUnknown(rename.Newname);
         }
     }
 
@@ -106,7 +114,6 @@ internal sealed class SqliteSchemaCatalog
     {
         tables.Remove(name);
         unknownTables.Remove(name);
-        nonRebuildableTables.Remove(name);
         var toRemove = indexes.Values
             .Where(idx => string.Equals(idx.TableName, name, StringComparison.OrdinalIgnoreCase))
             .Select(static idx => idx.IndexName)
@@ -124,24 +131,62 @@ internal sealed class SqliteSchemaCatalog
         }
         table.Name = newName;
         tables[newName] = table;
-        MarkNonRebuildable(newName);
+
         foreach (var other in tables.Values)
-        {
-            if (other.ReferencesTable(oldName))
-                MarkNonRebuildable(other.Name);
-        }
+            other.RewriteForeignKeyTable(oldName, newName);
+
         foreach (var index in indexes.Values)
         {
             if (string.Equals(index.TableName, oldName, StringComparison.OrdinalIgnoreCase))
+            {
                 index.TableName = newName;
+                SqliteAstRewriter.RenameTableInIndex(index.Ast, oldName, newName);
+            }
+        }
+
+        foreach (var deps in viewDependencies.Values)
+        {
+            if (deps.Remove(oldName))
+                deps.Add(newName);
         }
     }
 
-    internal void RegisterIndex(SqliteIndexModel index) => indexes[index.IndexName] = index;
+    internal void RenameColumn(string tableName, string oldColumn, string newColumn)
+    {
+        if (tables.TryGetValue(tableName, out var table))
+            table.RewriteColumnName(oldColumn, newColumn);
+
+        foreach (var other in tables.Values)
+            other.RewriteForeignKeyParentColumn(tableName, oldColumn, newColumn);
+
+        foreach (var index in indexes.Values)
+        {
+            if (string.Equals(index.TableName, tableName, StringComparison.OrdinalIgnoreCase))
+                SqliteAstRewriter.RenameColumnInIndex(index.Ast, tableName, oldColumn, newColumn);
+        }
+    }
+
+    internal void RegisterIndex(SqliteIndexModel index)
+    {
+        if (index.IfNotExists && indexes.ContainsKey(index.IndexName))
+            return;
+        indexes[index.IndexName] = index;
+    }
 
     internal bool IndexExists(string indexName) => indexes.ContainsKey(indexName);
 
     internal void DropIndex(string indexName) => indexes.Remove(indexName);
+
+    internal void RemoveIndexesReferencingColumn(string tableName, string columnName)
+    {
+        var toRemove = indexes.Values
+            .Where(idx => string.Equals(idx.TableName, tableName, StringComparison.OrdinalIgnoreCase)
+                && SqliteAstRewriter.IndexReferencesColumn(idx.Ast, columnName))
+            .Select(static idx => idx.IndexName)
+            .ToArray();
+        foreach (var name in toRemove)
+            indexes.Remove(name);
+    }
 
     internal IReadOnlyList<SqliteIndexModel> IndexesForTable(string tableName) =>
         indexes.Values
@@ -152,20 +197,34 @@ internal sealed class SqliteSchemaCatalog
     internal bool IsColumnIndexed(string tableName, string columnName) =>
         indexes.Values.Any(idx =>
             string.Equals(idx.TableName, tableName, StringComparison.OrdinalIgnoreCase)
-            && idx.ColumnsSql.Contains(SqliteIdentifierHelper.QuoteIdentifier(columnName), StringComparison.OrdinalIgnoreCase));
+            && SqliteAstRewriter.IndexReferencesColumn(idx.Ast, columnName));
+
+    internal bool IsColumnReferencedByForeignKey(string parentTable, string columnName, out string? childTable)
+    {
+        foreach (var other in tables.Values)
+        {
+            if (other.HasForeignKeyToColumn(parentTable, columnName))
+            {
+                childTable = other.Name;
+                return true;
+            }
+        }
+        childTable = null;
+        return false;
+    }
 
     internal bool HasForeignKeyFromTo(string childTable, string parentTable) =>
         tables.TryGetValue(childTable, out var model)
         && model.ReferencesTable(parentTable);
 
-    internal string RenderRebuild(SqliteTableModel table, IReadOnlyList<string> preservedColumns)
+    internal string RenderRebuild(SqliteTableModel table, IReadOnlyList<string> preservedColumns, SqliteTranslationContext context)
     {
         var tempName = $"__larasharp_rebuild_{table.Name}";
         var quotedTemp = SqliteIdentifierHelper.QuoteIdentifier(tempName);
         var quotedTable = SqliteIdentifierHelper.QuoteIdentifier(table.Name);
 
         var builder = new StringBuilder();
-        builder.Append(table.RenderCreate(tempName, ifNotExists: false));
+        builder.Append(table.RenderCreate(context, tempName, ifNotExists: false));
         builder.Append(";\n");
 
         if (preservedColumns.Count > 0)
@@ -189,77 +248,29 @@ internal sealed class SqliteSchemaCatalog
         foreach (var index in IndexesForTable(table.Name))
         {
             builder.Append('\n');
-            builder.Append(index.RenderCreate());
+            builder.Append(SqliteIndexAndViewTranslator.RenderIndexModel(index, table, context));
             builder.Append(';');
         }
 
         return builder.ToString();
     }
 
-    internal sealed class SqliteTableModel(string name)
+    internal sealed class SqliteConstraintModel(string? name, Constraint ast)
     {
-        internal string Name { get; set; } = name;
-        internal List<SqliteColumnModel> Columns { get; } = [];
-        internal List<SqliteConstraintModel> TableConstraints { get; } = [];
-        internal HashSet<string> ReferencedTables { get; } = new(StringComparer.OrdinalIgnoreCase);
+        internal string? Name { get; } = name;
+        internal Constraint Ast { get; } = ast;
 
-        internal bool ReferencesTable(string targetTable) => ReferencedTables.Contains(targetTable);
-
-        internal SqliteTableModel Clone()
-        {
-            var copy = new SqliteTableModel(Name);
-            foreach (var col in Columns)
-                copy.Columns.Add(col.Clone());
-            copy.TableConstraints.AddRange(TableConstraints);
-            copy.ReferencedTables.UnionWith(ReferencedTables);
-            return copy;
-        }
-
-        internal string RenderCreate(string? overrideName = null, bool ifNotExists = false)
-        {
-            var name = SqliteIdentifierHelper.QuoteIdentifier(overrideName ?? Name);
-            var exists = ifNotExists ? "IF NOT EXISTS " : string.Empty;
-            var entries = new List<string>(Columns.Count + TableConstraints.Count);
-            foreach (var col in Columns)
-                entries.Add("    " + col.Render());
-            foreach (var constraint in TableConstraints)
-                entries.Add("    " + constraint.Render());
-            return $"CREATE TABLE {exists}{name} (\n{string.Join(",\n", entries)}\n)";
-        }
+        internal SqliteConstraintModel Clone() => new(Name, Ast.Clone());
     }
 
-    internal sealed record SqliteConstraintModel(string? Name, string Sql)
-    {
-        internal string Render() =>
-            string.IsNullOrEmpty(Name)
-                ? Sql
-                : $"CONSTRAINT {SqliteIdentifierHelper.QuoteIdentifier(Name)} {Sql}";
-    }
-
-    internal sealed class SqliteIndexModel(
-        string indexName,
-        string tableName,
-        bool isUnique,
-        bool ifNotExists,
-        string columnsSql,
-        string? whereSql)
+    internal sealed class SqliteIndexModel(string indexName, string tableName, bool isUnique, bool ifNotExists, IndexStmt ast)
     {
         internal string IndexName { get; } = indexName;
         internal string TableName { get; set; } = tableName;
         internal bool IsUnique { get; } = isUnique;
         internal bool IfNotExists { get; } = ifNotExists;
-        internal string ColumnsSql { get; } = columnsSql;
-        internal string? WhereSql { get; } = whereSql;
+        internal IndexStmt Ast { get; } = ast;
 
-        internal SqliteIndexModel Clone() =>
-            new(IndexName, TableName, IsUnique, IfNotExists, ColumnsSql, WhereSql);
-
-        internal string RenderCreate()
-        {
-            var unique = IsUnique ? "UNIQUE " : string.Empty;
-            var exists = IfNotExists ? "IF NOT EXISTS " : string.Empty;
-            var where = string.IsNullOrEmpty(WhereSql) ? string.Empty : $" WHERE {WhereSql}";
-            return $"CREATE {unique}INDEX {exists}{SqliteIdentifierHelper.QuoteIdentifier(IndexName)} ON {SqliteIdentifierHelper.QuoteIdentifier(TableName)} ({ColumnsSql}){where}";
-        }
+        internal SqliteIndexModel Clone() => new(IndexName, TableName, IsUnique, IfNotExists, Ast.Clone());
     }
 }

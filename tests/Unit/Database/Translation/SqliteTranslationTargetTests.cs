@@ -152,11 +152,11 @@ public sealed class SqliteTranslationTargetTests
         var body = output.RenderedBody!;
         Assert.Contains("GLOB 'Admin_*'", body, StringComparison.Ordinal);
         Assert.Contains("lower(\"email\") LIKE lower(@search) ESCAPE '\\'", body, StringComparison.Ordinal);
-        Assert.Contains("strftime('%Y-%m-%dT%H:%M:%f0000Z', strftime('%Y-%m-%dT%H:%M:%f0000Z', 'now'), '-7 days')", body, StringComparison.Ordinal);
+        Assert.Contains("strftime('%Y-%m-%dT%H:%M:%f0000Z', 'now', '-7 days')", body, StringComparison.Ordinal);
         Assert.Contains("SELECT MAX(_v) FROM (SELECT", body, StringComparison.Ordinal);
         Assert.Contains("SELECT MIN(_v) FROM (SELECT", body, StringComparison.Ordinal);
         Assert.Contains("\"score\" DESC NULLS FIRST, \"email\" ASC NULLS LAST", body, StringComparison.Ordinal);
-        Assert.Contains("LIMIT @limit OFFSET @p0", body, StringComparison.Ordinal);
+        Assert.Contains("LIMIT COALESCE(@limit, -1) OFFSET COALESCE(@p0, 0)", body, StringComparison.Ordinal);
     }
 
     [Fact]

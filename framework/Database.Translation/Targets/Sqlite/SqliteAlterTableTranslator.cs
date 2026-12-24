@@ -6,6 +6,31 @@ namespace Larasharp.Framework.Database.Targets.Sqlite;
 /// <summary>Translates PostgreSQL <c>ALTER TABLE</c> statements, using SQLite table rebuilds with <c>WithoutForeignKeys</c> where needed.</summary>
 internal static class SqliteAlterTableTranslator
 {
+    private static readonly FrozenDictionary<AlterTableType, Action<SqliteTableModel, AlterTableCmd, List<string>, SqliteTranslationContext>> RebuildHandlers =
+        new Dictionary<AlterTableType, Action<SqliteTableModel, AlterTableCmd, List<string>, SqliteTranslationContext>>
+        {
+            [AlterTableType.AtAddColumn] = static (m, cmd, _, ctx) =>
+            {
+                if (cmd.Def?.ColumnDef is { } colDef)
+                    m.Columns.Add(TranslateAddedColumnInScope(colDef, m.Name, m, ctx));
+            },
+            [AlterTableType.AtDropColumn] = ApplyDropColumn,
+            [AlterTableType.AtColumnDefault] = static (m, cmd, _, ctx) => ApplyColumnDefault(m, cmd, ctx),
+            [AlterTableType.AtSetNotNull] = static (m, cmd, _, ctx) => SetNullability(m, cmd.Name, isNotNull: true, ctx),
+            [AlterTableType.AtDropNotNull] = static (m, cmd, _, ctx) => SetNullability(m, cmd.Name, isNotNull: false, ctx),
+            [AlterTableType.AtAlterColumnType] = static (m, cmd, _, ctx) =>
+            {
+                if (cmd.Def?.ColumnDef is { } typeDef)
+                    ApplyAlterColumnType(m, cmd.Name, typeDef, ctx);
+            },
+            [AlterTableType.AtAddConstraint] = static (m, cmd, _, ctx) =>
+            {
+                if (cmd.Def?.Constraint is { } constraint)
+                    m.TableConstraints.Add(SqliteConstraintTranslator.TranslateTableConstraint(constraint, m, ctx));
+            },
+            [AlterTableType.AtDropConstraint] = static (m, cmd, _, ctx) => ApplyDropConstraint(m, cmd.Name, ctx),
+        }.ToFrozenDictionary();
+
     internal static string Translate(AlterTableStmt alter, SqliteTranslationContext context)
     {
         SqliteFieldGuard.Verify(alter, context);
@@ -19,66 +44,10 @@ internal static class SqliteAlterTableTranslator
         foreach (var node in alter.Cmds)
             SqliteFieldGuard.Verify(node.AlterTableCmd, context);
 
-        if (CanRunInPlace(alter, tableName, context))
+        if (SqliteAlterRebuildPlanner.CanRunInPlace(alter, tableName, context))
             return TranslateInPlace(alter, tableName, quotedTable, context);
 
         return TranslateWithRebuild(alter, tableName, context);
-    }
-
-    private static bool CanRunInPlace(AlterTableStmt alter, string tableName, SqliteTranslationContext context)
-    {
-        context.Catalog.TryGetTable(tableName, out var model);
-        foreach (var node in alter.Cmds)
-        {
-            var cmd = node.AlterTableCmd;
-            if (cmd.Subtype == AlterTableType.AtAddColumn)
-            {
-                if (HasNonInPlaceAddColumnConstraint(cmd.Def.ColumnDef))
-                    return false;
-                continue;
-            }
-            if (cmd.Subtype == AlterTableType.AtDropColumn)
-            {
-                if (cmd.Behavior == DropBehavior.DropCascade)
-                {
-                    context.Fail("ALTER TABLE ... DROP COLUMN ... CASCADE",
-                        "SQLite does not support CASCADE on DROP COLUMN.",
-                        "Drop dependent objects first or write a handwritten SQLite migration.");
-                }
-                if (MustRebuildToDropColumn(tableName, cmd.Name, model, context.Catalog))
-                    return false;
-                continue;
-            }
-            return false;
-        }
-        return true;
-    }
-
-    private static bool MustRebuildToDropColumn(
-        string tableName,
-        string columnName,
-        SqliteSchemaCatalog.SqliteTableModel? model,
-        SqliteSchemaCatalog catalog)
-    {
-        if (catalog.IsColumnIndexed(tableName, columnName))
-            return true;
-        if (model is null)
-            return false;
-        var col = model.Columns.FirstOrDefault(c => string.Equals(c.Name, columnName, StringComparison.OrdinalIgnoreCase));
-        return col is not null && (col.IsPrimaryKey || col.IsUnique);
-    }
-
-    private static bool HasNonInPlaceAddColumnConstraint(ColumnDef colDef)
-    {
-        foreach (var node in colDef.Constraints)
-        {
-            var c = node.Constraint;
-            if (c.Contype is ConstrType.ConstrPrimary or ConstrType.ConstrUnique or ConstrType.ConstrIdentity)
-                return true;
-            if (c.Contype == ConstrType.ConstrDefault && c.RawExpr.Unwrap() is not A_Const)
-                return true;
-        }
-        return false;
     }
 
     private static string TranslateInPlace(AlterTableStmt alter, string tableName, string quotedTable, SqliteTranslationContext context)
@@ -91,9 +60,9 @@ internal static class SqliteAlterTableTranslator
             var cmd = node.AlterTableCmd;
             if (cmd.Subtype == AlterTableType.AtAddColumn)
             {
-                var col = SqliteConstraintTranslator.TranslateColumnDef(cmd.Def.ColumnDef, model, context);
+                var col = TranslateAddedColumnInScope(cmd.Def.ColumnDef, tableName, model, context);
                 model?.Columns.Add(col);
-                statements.Add($"ALTER TABLE {quotedTable} ADD COLUMN {col.Render()};");
+                statements.Add($"ALTER TABLE {quotedTable} ADD COLUMN {RenderColumnInScope(col, tableName, model, context)};");
             }
             else
             {
@@ -104,15 +73,69 @@ internal static class SqliteAlterTableTranslator
         return string.Join('\n', statements);
     }
 
+    private static SqliteColumnModel TranslateAddedColumnInScope(
+        ColumnDef colDef,
+        string tableName,
+        SqliteTableModel? model,
+        SqliteTranslationContext context)
+    {
+        if (model is not null && model.Columns.Any(c => string.Equals(c.Name, colDef.Colname, StringComparison.OrdinalIgnoreCase)))
+        {
+            context.Fail($"ADD COLUMN '{colDef.Colname}'",
+                $"SQLite treats column names case-insensitively and cannot have two columns differing only by case ('{colDef.Colname}').",
+                "Choose a distinct column name.");
+        }
+
+        var scope = context.PushScope();
+        try
+        {
+            var cols = new Dictionary<string, SqlValueType>(StringComparer.OrdinalIgnoreCase);
+            if (model is not null)
+            {
+                foreach (var existing in model.Columns)
+                    cols[existing.Name] = existing.ValueType;
+            }
+            if (colDef.TypeName.Names.Count > 0 && colDef.TypeName.Names[^1].String?.Sval is { } rawType)
+                cols[colDef.Colname] = SqliteTypeTranslator.TryGetKnownType(rawType);
+            scope.AddColumns(tableName, cols);
+            return SqliteConstraintTranslator.TranslateColumnDef(colDef, model, context);
+        }
+        finally
+        {
+            context.PopScope();
+        }
+    }
+
+    private static string RenderColumnInScope(
+        SqliteColumnModel col,
+        string tableName,
+        SqliteTableModel? model,
+        SqliteTranslationContext context)
+    {
+        var scope = context.PushScope();
+        try
+        {
+            if (model is not null)
+                scope.AddTable(tableName, model);
+            else
+                scope.AddColumns(tableName, new Dictionary<string, SqlValueType>(StringComparer.OrdinalIgnoreCase) { [col.Name] = col.ValueType });
+            return col.Render(model, context);
+        }
+        finally
+        {
+            context.PopScope();
+        }
+    }
+
     private static string TranslateWithRebuild(AlterTableStmt alter, string tableName, SqliteTranslationContext context)
     {
         foreach (var node in alter.Cmds)
         {
-            if (IsAlwaysRefused(node.AlterTableCmd, context))
+            if (SqliteAlterRebuildPlanner.IsAlwaysRefused(node.AlterTableCmd, context))
                 return string.Empty;
         }
 
-        if (!TryValidateRebuildableTable(tableName, context, out var model))
+        if (!SqliteAlterRebuildPlanner.TryValidateRebuildableTable(tableName, context, out var model))
             return string.Empty;
 
         var preservedColumns = model!.Columns.Select(static c => c.Name).ToList();
@@ -132,96 +155,11 @@ internal static class SqliteAlterTableTranslator
             return string.Empty;
 
         context.RequiresWithoutForeignKeys = true;
-        return context.Catalog.RenderRebuild(model, preservedColumns);
+        return context.Catalog.RenderRebuild(model, preservedColumns, context);
     }
-
-    private static bool TryValidateRebuildableTable(
-        string tableName,
-        SqliteTranslationContext context,
-        out SqliteSchemaCatalog.SqliteTableModel? model)
-    {
-        if (!context.Catalog.TryGetTable(tableName, out model) || model is null)
-        {
-            context.Fail($"ALTER TABLE {tableName}",
-                $"SQLite cannot execute this ALTER TABLE in place and table '{tableName}' has unknown schema (not defined in an earlier translated migration or touched by a handwritten/skipped migration).",
-                "Write a handwritten SQLite migration with '-- +migrate WithoutForeignKeys'.");
-            return false;
-        }
-        if (context.Catalog.IsNonRebuildable(tableName))
-        {
-            context.Fail($"ALTER TABLE {tableName}",
-                $"Table '{tableName}' was previously renamed and cannot be rebuilt safely in SQLite.",
-                "Write a handwritten SQLite migration with '-- +migrate WithoutForeignKeys'.");
-            return false;
-        }
-        if (context.Catalog.HasDependentView(tableName, out var viewName))
-        {
-            context.Fail($"ALTER TABLE {tableName}",
-                $"Table '{tableName}' is referenced by view '{viewName}'; rebuilding it in SQLite would break the view.",
-                "Drop and recreate the view around the change or write a handwritten SQLite migration.");
-            return false;
-        }
-        if (model.Columns.Any(static c => c.GeneratedClause is not null))
-        {
-            context.Fail($"ALTER TABLE {tableName}",
-                $"Table '{tableName}' has generated columns and cannot be rebuilt with an automatic INSERT INTO ... SELECT.",
-                "Write a handwritten SQLite migration with '-- +migrate WithoutForeignKeys'.");
-            return false;
-        }
-        return true;
-    }
-
-    private static bool IsAlwaysRefused(AlterTableCmd cmd, SqliteTranslationContext context)
-    {
-        if (cmd.Subtype is AlterTableType.AtEnableRowSecurity or AlterTableType.AtDisableRowSecurity
-            or AlterTableType.AtForceRowSecurity or AlterTableType.AtNoForceRowSecurity)
-        {
-            context.Fail("ROW LEVEL SECURITY",
-                "SQLite does not support PostgreSQL Row Level Security (RLS).",
-                "Enforce tenant or row filtering in application queries, skip with '-- +translate skip sqlite: <reason>', or write a handwritten SQLite migration.");
-            return true;
-        }
-        if (cmd.Subtype is AlterTableType.AtAttachPartition or AlterTableType.AtDetachPartition)
-        {
-            context.Fail("ATTACH/DETACH PARTITION",
-                "SQLite does not support table partitioning.",
-                "Skip with '-- +translate skip sqlite: <reason>' or write a handwritten SQLite migration.");
-            return true;
-        }
-        return false;
-    }
-
-    private static readonly FrozenDictionary<AlterTableType, Action<SqliteSchemaCatalog.SqliteTableModel, AlterTableCmd, List<string>, SqliteTranslationContext>> RebuildHandlers =
-        new Dictionary<AlterTableType, Action<SqliteSchemaCatalog.SqliteTableModel, AlterTableCmd, List<string>, SqliteTranslationContext>>
-        {
-            [AlterTableType.AtAddColumn] = static (m, cmd, _, ctx) =>
-            {
-                if (cmd.Def?.ColumnDef is { } colDef)
-                    m.Columns.Add(SqliteConstraintTranslator.TranslateColumnDef(colDef, m, ctx));
-            },
-            [AlterTableType.AtDropColumn] = static (m, cmd, preserved, _) =>
-            {
-                m.Columns.RemoveAll(c => string.Equals(c.Name, cmd.Name, StringComparison.OrdinalIgnoreCase));
-                preserved.RemoveAll(c => string.Equals(c, cmd.Name, StringComparison.OrdinalIgnoreCase));
-            },
-            [AlterTableType.AtColumnDefault] = static (m, cmd, _, ctx) => ApplyColumnDefault(m, cmd, ctx),
-            [AlterTableType.AtSetNotNull] = static (m, cmd, _, ctx) => SetNullability(m, cmd.Name, isNotNull: true, ctx),
-            [AlterTableType.AtDropNotNull] = static (m, cmd, _, ctx) => SetNullability(m, cmd.Name, isNotNull: false, ctx),
-            [AlterTableType.AtAlterColumnType] = static (m, cmd, _, ctx) =>
-            {
-                if (cmd.Def?.ColumnDef is { } typeDef)
-                    ApplyAlterColumnType(m, cmd.Name, typeDef, ctx);
-            },
-            [AlterTableType.AtAddConstraint] = static (m, cmd, _, ctx) =>
-            {
-                if (cmd.Def?.Constraint is { } constraint)
-                    m.TableConstraints.Add(SqliteConstraintTranslator.TranslateTableConstraint(constraint, m, ctx));
-            },
-            [AlterTableType.AtDropConstraint] = static (m, cmd, _, ctx) => ApplyDropConstraint(m, cmd.Name, ctx),
-        }.ToFrozenDictionary();
 
     private static void ApplyRebuildCmd(
-        SqliteSchemaCatalog.SqliteTableModel model,
+        SqliteTableModel model,
         AlterTableCmd cmd,
         List<string> preservedColumns,
         SqliteTranslationContext context)
@@ -236,8 +174,28 @@ internal static class SqliteAlterTableTranslator
             "Skip with '-- +translate skip sqlite: <reason>' or write a handwritten SQLite migration.");
     }
 
+    private static void ApplyDropColumn(
+        SqliteTableModel model,
+        AlterTableCmd cmd,
+        List<string> preservedColumns,
+        SqliteTranslationContext context)
+    {
+        if (context.Catalog.IsColumnReferencedByForeignKey(model.Name, cmd.Name, out var childTable))
+        {
+            context.Fail($"DROP COLUMN '{cmd.Name}' referenced by foreign key",
+                $"Column '{model.Name}.{cmd.Name}' is referenced by a foreign key on '{childTable}'; PostgreSQL rejects dropping it without CASCADE.",
+                "Drop the referencing foreign key constraint on the child table first.");
+            return;
+        }
+        model.Columns.RemoveAll(c => string.Equals(c.Name, cmd.Name, StringComparison.OrdinalIgnoreCase));
+        preservedColumns.RemoveAll(c => string.Equals(c, cmd.Name, StringComparison.OrdinalIgnoreCase));
+        model.TableConstraints.RemoveAll(c => SqliteAstRewriter.ConstraintReferencesColumn(c.Ast, cmd.Name));
+        context.Catalog.RemoveIndexesReferencingColumn(model.Name, cmd.Name);
+        model.RebuildReferencedTables();
+    }
+
     private static void SetNullability(
-        SqliteSchemaCatalog.SqliteTableModel model,
+        SqliteTableModel model,
         string columnName,
         bool isNotNull,
         SqliteTranslationContext context)
@@ -247,20 +205,43 @@ internal static class SqliteAlterTableTranslator
     }
 
     private static void ApplyDropConstraint(
-        SqliteSchemaCatalog.SqliteTableModel model,
+        SqliteTableModel model,
         string constraintName,
         SqliteTranslationContext context)
     {
-        if (model.TableConstraints.RemoveAll(c => string.Equals(c.Name, constraintName, StringComparison.OrdinalIgnoreCase)) == 0)
+        var removed = model.TableConstraints.RemoveAll(c => string.Equals(c.Name, constraintName, StringComparison.OrdinalIgnoreCase));
+        foreach (var col in model.Columns)
+            removed += RemoveInlineConstraintByName(col, constraintName);
+        if (removed == 0)
         {
             context.Fail($"DROP CONSTRAINT '{constraintName}'",
                 $"Named constraint '{constraintName}' was not found on table '{model.Name}'.",
                 "Verify the constraint name or write a handwritten SQLite migration.");
         }
+        model.RebuildReferencedTables();
+    }
+
+    private static int RemoveInlineConstraintByName(SqliteColumnModel col, string constraintName)
+    {
+        var removed = col.InlineConstraints.RemoveAll(c => string.Equals(c.Name, constraintName, StringComparison.OrdinalIgnoreCase));
+        if (string.Equals(col.UniqueConstraintName, constraintName, StringComparison.OrdinalIgnoreCase))
+        {
+            col.IsUnique = false;
+            col.UniqueConstraintName = null;
+            removed++;
+        }
+        if (string.Equals(col.PrimaryKeyConstraintName, constraintName, StringComparison.OrdinalIgnoreCase))
+        {
+            col.IsPrimaryKey = false;
+            col.IsAutoIncrement = false;
+            col.PrimaryKeyConstraintName = null;
+            removed++;
+        }
+        return removed;
     }
 
     private static void ApplyAlterColumnType(
-        SqliteSchemaCatalog.SqliteTableModel model,
+        SqliteTableModel model,
         string columnName,
         ColumnDef typeDef,
         SqliteTranslationContext context)
@@ -270,6 +251,15 @@ internal static class SqliteAlterTableTranslator
         if (col is null)
             return;
         var mapped = SqliteTypeTranslator.TranslateColumnType(typeDef.TypeName, context);
+        if (mapped.ValueType == SqlValueType.Unknown)
+            return;
+        if (!SqliteConversionTable.CanAlterColumnType(col.ValueType, col.MaxLength, mapped.ValueType, mapped.MaxLength))
+        {
+            context.Fail($"ALTER COLUMN '{columnName}' TYPE",
+                $"Changing column '{columnName}' from '{col.ValueType}' to '{mapped.ValueType}' requires data conversion that SQLite table rebuilds cannot perform safely.",
+                "Allow only integer widening or widening text/varchar, or write a handwritten SQLite migration.");
+            return;
+        }
         col.TypeName = mapped.SqliteType;
         col.ValueType = mapped.ValueType;
         col.MaxLength = mapped.MaxLength;
@@ -277,7 +267,7 @@ internal static class SqliteAlterTableTranslator
     }
 
     private static void ApplyColumnDefault(
-        SqliteSchemaCatalog.SqliteTableModel model,
+        SqliteTableModel model,
         AlterTableCmd cmd,
         SqliteTranslationContext context)
     {
@@ -290,7 +280,7 @@ internal static class SqliteAlterTableTranslator
     }
 
     private static SqliteColumnModel? FindColumn(
-        SqliteSchemaCatalog.SqliteTableModel model,
+        SqliteTableModel model,
         string columnName,
         SqliteTranslationContext context)
     {

@@ -17,6 +17,7 @@ internal sealed class SqliteTranslationContext(
     internal int CurrentLine { get; private set; } = 1;
     internal IReadOnlyDictionary<int, string> NamedParameters { get; private set; } = new Dictionary<int, string>();
     internal bool RequiresWithoutForeignKeys { get; set; }
+    internal bool InCheckConstraint { get; set; }
     internal IReadOnlyList<SqlTranslationDiagnostic> Diagnostics => diagnostics;
 
     internal void BeginStatement(ParsedSqlStatement statement)
@@ -39,6 +40,12 @@ internal sealed class SqliteTranslationContext(
 
     internal void Fail(int line, string construct, string reason, string suggestion) =>
         diagnostics.Add(new SqlTranslationDiagnostic(File.RelativePath, line, "sqlite", construct, reason, suggestion));
+
+    internal TranslatedExpr FailExpr(string construct, string reason, string suggestion)
+    {
+        Fail(construct, reason, suggestion);
+        return new TranslatedExpr("NULL", SqlValueType.Unknown);
+    }
 
     internal bool RejectIf(bool condition, string construct, string reason, string suggestion)
     {

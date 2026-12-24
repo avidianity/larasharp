@@ -1,9 +1,8 @@
 using PgSqlParser;
-using System.Globalization;
 
 namespace Larasharp.Framework.Database.Targets.Sqlite;
 
-/// <summary>Translates PostgreSQL DDL statements (<c>CREATE/DROP TABLE</c>, <c>INDEX</c>, <c>VIEW</c>, <c>SCHEMA</c>, <c>COMMENT</c>, <c>RENAME</c>) into SQLite SQL.</summary>
+/// <summary>Translates PostgreSQL DDL statements (<c>CREATE/DROP TABLE</c>, <c>SCHEMA</c>, <c>COMMENT</c>, <c>RENAME</c>) into SQLite SQL.</summary>
 internal static class SqliteDdlTranslator
 {
     internal static string TranslateCreateTable(CreateStmt create, SqliteTranslationContext context)
@@ -11,12 +10,13 @@ internal static class SqliteDdlTranslator
         SqliteFieldGuard.Verify(create, context);
         ValidateCreateTableOptions(create, context);
         SqliteIdentifierHelper.TranslateRangeVar(create.Relation, context, allowAlias: false);
+        SqliteIdentifierHelper.ValidateIdentifierName(create.Relation.Relname, "table", context);
 
-        var model = new SqliteSchemaCatalog.SqliteTableModel(create.Relation.Relname);
+        var model = new SqliteTableModel(create.Relation.Relname);
         var scope = context.PushScope();
         try
         {
-            SeedColumnTypesIntoScope(create, scope);
+            SeedColumnTypesIntoScope(create, scope, context);
             foreach (var elt in create.TableElts)
                 AddTableElement(elt, model, context);
         }
@@ -26,61 +26,7 @@ internal static class SqliteDdlTranslator
         }
 
         context.Catalog.RegisterTable(model, create.IfNotExists);
-        return model.RenderCreate(ifNotExists: create.IfNotExists) + ";";
-    }
-
-    private static void AddTableElement(Node elt, SqliteSchemaCatalog.SqliteTableModel model, SqliteTranslationContext context)
-    {
-        if (elt.ColumnDef is { } colDef)
-            model.Columns.Add(SqliteConstraintTranslator.TranslateColumnDef(colDef, model, context));
-        else if (elt.Constraint is { } constraint)
-            model.TableConstraints.Add(SqliteConstraintTranslator.TranslateTableConstraint(constraint, model, context));
-        else
-            context.Fail($"CREATE TABLE element ({elt.Unwrap()?.GetType().Name ?? "unknown"})", "Unsupported element inside CREATE TABLE.", "Use standard column definitions and constraints.");
-    }
-
-    internal static string TranslateCreateIndex(IndexStmt index, SqliteTranslationContext context)
-    {
-        SqliteFieldGuard.Verify(index, context);
-        ValidateIndexOptions(index, context);
-        SqliteIdentifierHelper.TranslateRangeVar(index.Relation, context, allowAlias: false);
-
-        var scope = context.PushScope();
-        try
-        {
-            if (context.Catalog.TryGetTable(index.Relation.Relname, out var table) && table is not null)
-                scope.AddTable(table.Name, table);
-
-            var indexName = ResolveIndexName(index, context.Catalog);
-            var elems = TranslateIndexElements(index, context);
-            var where = index.WhereClause is not null
-                ? SqliteExpressionTranslator.Translate(index.WhereClause, context).Sql
-                : null;
-            var model = new SqliteSchemaCatalog.SqliteIndexModel(
-                indexName, index.Relation.Relname, index.Unique, index.IfNotExists, string.Join(", ", elems), where);
-            context.Catalog.RegisterIndex(model);
-            return model.RenderCreate() + ";";
-        }
-        finally
-        {
-            context.PopScope();
-        }
-    }
-
-    internal static string TranslateCreateView(ViewStmt view, SqliteTranslationContext context)
-    {
-        SqliteFieldGuard.Verify(view, context);
-        context.RejectIf(view.Options.Count > 0 || (view.WithCheckOption != ViewCheckOption.NoCheckOption && view.WithCheckOption != ViewCheckOption.Undefined),
-            "VIEW options",
-            "PostgreSQL view WITH options and CHECK OPTION are not supported in SQLite.",
-            "Use a plain CREATE VIEW or write a handwritten SQLite migration.");
-
-        var name = SqliteIdentifierHelper.TranslateRangeVar(view.View, context, allowAlias: false);
-        ValidateViewColumnAliases(view.Query.SelectStmt, context);
-        var query = SqliteSelectTranslator.Translate(view.Query.SelectStmt, context);
-        context.Catalog.RegisterView(view.View.Relname, new RawStmt { Stmt = view.Query });
-        var prefix = view.Replace ? $"DROP VIEW IF EXISTS {name};\n" : string.Empty;
-        return $"{prefix}CREATE VIEW {name} AS {query};";
+        return model.RenderCreate(context, ifNotExists: create.IfNotExists) + ";";
     }
 
     internal static string TranslateDrop(DropStmt drop, SqliteTranslationContext context)
@@ -113,16 +59,6 @@ internal static class SqliteDdlTranslator
         return string.Join('\n', lines);
     }
 
-    private static void UpdateCatalogOnDrop(ObjectType removeType, string plainName, SqliteSchemaCatalog catalog)
-    {
-        if (removeType == ObjectType.ObjectTable)
-            catalog.DropTable(plainName);
-        else if (removeType == ObjectType.ObjectIndex)
-            catalog.DropIndex(plainName);
-        else if (removeType == ObjectType.ObjectView)
-            catalog.DropView(plainName);
-    }
-
     internal static string TranslateCreateSchema(CreateSchemaStmt schema, SqliteTranslationContext context)
     {
         SqliteFieldGuard.Verify(schema, context);
@@ -138,25 +74,19 @@ internal static class SqliteDdlTranslator
     internal static string TranslateRename(RenameStmt rename, SqliteTranslationContext context)
     {
         SqliteFieldGuard.Verify(rename, context);
+        context.RejectIf(rename.Behavior == DropBehavior.DropCascade, "RENAME ... CASCADE",
+            "SQLite does not support CASCADE on RENAME statements.",
+            "Remove CASCADE.");
         if (rename.RenameType == ObjectType.ObjectTable)
         {
             var oldName = SqliteIdentifierHelper.TranslateRangeVar(rename.Relation, context, allowAlias: false);
+            SqliteIdentifierHelper.ValidateIdentifierName(rename.Newname, "table", context);
             var newName = SqliteIdentifierHelper.QuoteIdentifier(rename.Newname);
             context.Catalog.RenameTable(rename.Relation.Relname, rename.Newname);
             return $"ALTER TABLE {oldName} RENAME TO {newName};";
         }
         if (rename.RenameType == ObjectType.ObjectColumn)
-        {
-            var table = SqliteIdentifierHelper.TranslateRangeVar(rename.Relation, context, allowAlias: false);
-            if (context.Catalog.TryGetTable(rename.Relation.Relname, out var model) && model is not null)
-            {
-                var col = model.Columns.FirstOrDefault(c => string.Equals(c.Name, rename.Subname, StringComparison.OrdinalIgnoreCase));
-                if (col is not null)
-                    col.Name = rename.Newname;
-            }
-            context.Catalog.MarkNonRebuildable(rename.Relation.Relname);
-            return $"ALTER TABLE {table} RENAME COLUMN {SqliteIdentifierHelper.QuoteIdentifier(rename.Subname)} TO {SqliteIdentifierHelper.QuoteIdentifier(rename.Newname)};";
-        }
+            return TranslateRenameColumn(rename, context);
 
         context.Fail($"RENAME {rename.RenameType}", $"Renaming '{rename.RenameType}' is not supported in SQLite.", "Write a handwritten SQLite migration.");
         return string.Empty;
@@ -168,13 +98,57 @@ internal static class SqliteDdlTranslator
         return $"-- Comment on {comment.Objtype} omitted (SQLite has no COMMENT ON statement; carries no runtime behavior).";
     }
 
-    private static void SeedColumnTypesIntoScope(CreateStmt create, SqliteQueryScope scope)
+    private static string TranslateRenameColumn(RenameStmt rename, SqliteTranslationContext context)
+    {
+        var table = SqliteIdentifierHelper.TranslateRangeVar(rename.Relation, context, allowAlias: false);
+        SqliteIdentifierHelper.ValidateIdentifierName(rename.Newname, "column", context);
+        if (context.Catalog.TryGetTable(rename.Relation.Relname, out var model) && model is not null
+            && !string.Equals(rename.Subname, rename.Newname, StringComparison.OrdinalIgnoreCase)
+            && model.Columns.Any(c => string.Equals(c.Name, rename.Newname, StringComparison.OrdinalIgnoreCase)))
+        {
+            context.Fail($"RENAME COLUMN '{rename.Newname}'",
+                $"SQLite treats column names case-insensitively and cannot have two columns differing only by case ('{rename.Newname}').",
+                "Choose a distinct column name.");
+        }
+        context.Catalog.RenameColumn(rename.Relation.Relname, rename.Subname, rename.Newname);
+        return $"ALTER TABLE {table} RENAME COLUMN {SqliteIdentifierHelper.QuoteIdentifier(rename.Subname)} TO {SqliteIdentifierHelper.QuoteIdentifier(rename.Newname)};";
+    }
+
+    private static void AddTableElement(Node elt, SqliteTableModel model, SqliteTranslationContext context)
+    {
+        if (elt.ColumnDef is { } colDef)
+            model.Columns.Add(SqliteConstraintTranslator.TranslateColumnDef(colDef, model, context));
+        else if (elt.Constraint is { } constraint)
+            model.TableConstraints.Add(SqliteConstraintTranslator.TranslateTableConstraint(constraint, model, context));
+        else
+            context.Fail($"CREATE TABLE element ({elt.Unwrap()?.GetType().Name ?? "unknown"})", "Unsupported element inside CREATE TABLE.", "Use standard column definitions and constraints.");
+    }
+
+    private static void UpdateCatalogOnDrop(ObjectType removeType, string plainName, SqliteSchemaCatalog catalog)
+    {
+        if (removeType == ObjectType.ObjectTable)
+            catalog.DropTable(plainName);
+        else if (removeType == ObjectType.ObjectIndex)
+            catalog.DropIndex(plainName);
+        else if (removeType == ObjectType.ObjectView)
+            catalog.DropView(plainName);
+    }
+
+    private static void SeedColumnTypesIntoScope(CreateStmt create, SqliteQueryScope scope, SqliteTranslationContext context)
     {
         var cols = new Dictionary<string, SqlValueType>(StringComparer.OrdinalIgnoreCase);
         foreach (var elt in create.TableElts)
         {
             if (elt.ColumnDef is { TypeName.Names.Count: > 0 } colDef && colDef.TypeName.Names[^1].String?.Sval is { } name)
+            {
+                if (cols.ContainsKey(colDef.Colname))
+                {
+                    context.Fail($"duplicate column '{colDef.Colname}'",
+                        $"SQLite treats column names case-insensitively and cannot have two columns differing only by case ('{colDef.Colname}').",
+                        "Use distinct column names.");
+                }
                 cols[colDef.Colname] = InferSeedType(name, colDef.CollClause);
+            }
         }
         scope.AddColumns(create.Relation.Relname, cols);
     }
@@ -214,79 +188,6 @@ internal static class SqliteDdlTranslator
             "table storage options",
             "PostgreSQL table access methods, tablespaces, and WITH storage options are not supported in SQLite.",
             "Remove PostgreSQL-specific storage clauses or write a handwritten SQLite migration.");
-    }
-
-    private static void ValidateIndexOptions(IndexStmt index, SqliteTranslationContext context)
-    {
-        context.RejectIf(!string.IsNullOrEmpty(index.AccessMethod)
-            && !string.Equals(index.AccessMethod, "btree", StringComparison.OrdinalIgnoreCase),
-            $"USING {index.AccessMethod}",
-            $"PostgreSQL index access method '{index.AccessMethod}' is not supported in SQLite (only btree indexes translate).",
-            "Use a standard btree index, skip with '-- +translate skip sqlite: <reason>', or write a handwritten SQLite migration.");
-        context.RejectIf(index.IndexIncludingParams.Count > 0, "INDEX INCLUDE",
-            "SQLite does not support covering index INCLUDE (...) columns.",
-            "Include the columns in the index key or write a handwritten SQLite migration.");
-        context.RejectIf(index.NullsNotDistinct, "NULLS NOT DISTINCT",
-            "SQLite does not support NULLS NOT DISTINCT on unique indexes.",
-            "Write a handwritten SQLite migration or enforce uniqueness in application logic.");
-        context.RejectIf(!string.IsNullOrEmpty(index.TableSpace) || index.Options.Count > 0, "index storage options",
-            "PostgreSQL index tablespaces and WITH options are not supported in SQLite.",
-            "Remove PostgreSQL-specific index storage options.");
-    }
-
-    private static string ResolveIndexName(IndexStmt index, SqliteSchemaCatalog catalog)
-    {
-        if (!string.IsNullOrEmpty(index.Idxname))
-            return index.Idxname;
-        var firstCol = index.IndexParams.Count > 0 && !string.IsNullOrEmpty(index.IndexParams[0].IndexElem?.Name)
-            ? index.IndexParams[0].IndexElem.Name
-            : "expr";
-        var baseName = $"{index.Relation.Relname}_{firstCol}_idx";
-        if (!catalog.IndexExists(baseName))
-            return baseName;
-        var suffix = 1;
-        while (catalog.IndexExists($"{baseName}_{suffix.ToString(CultureInfo.InvariantCulture)}"))
-            suffix++;
-        return $"{baseName}_{suffix.ToString(CultureInfo.InvariantCulture)}";
-    }
-
-    private static List<string> TranslateIndexElements(IndexStmt index, SqliteTranslationContext context)
-    {
-        var elems = new List<string>(index.IndexParams.Count);
-        foreach (var param in index.IndexParams)
-        {
-            var elem = param.IndexElem;
-            SqliteFieldGuard.Verify(elem, context);
-            context.RejectIf(elem.Opclass.Count > 0, "index operator class",
-                "PostgreSQL index operator classes are not supported in SQLite.",
-                "Remove the operator class or write a handwritten SQLite migration.");
-            context.RejectIf(elem.NullsOrdering is not (SortByNulls.Undefined or SortByNulls.Default),
-                "index NULLS FIRST/LAST",
-                "SQLite does not support NULLS FIRST or NULLS LAST in CREATE INDEX.",
-                "Remove NULLS FIRST/LAST from the index or write a handwritten SQLite migration.");
-
-            var part = !string.IsNullOrEmpty(elem.Name)
-                ? SqliteIdentifierHelper.QuoteIdentifier(elem.Name)
-                : $"({SqliteExpressionTranslator.Translate(elem.Expr, context).Sql})";
-            if (elem.Ordering == SortByDir.SortbyDesc)
-                part += " DESC";
-            elems.Add(part);
-        }
-        return elems;
-    }
-
-    private static void ValidateViewColumnAliases(SelectStmt select, SqliteTranslationContext context)
-    {
-        foreach (var node in select.TargetList)
-        {
-            var target = node.ResTarget;
-            if (target is not null && string.IsNullOrEmpty(target.Name) && target.Val.Unwrap() is not ColumnRef)
-            {
-                context.Fail("unnamed expression column in CREATE VIEW",
-                    "PostgreSQL and SQLite assign different default column names to unnamed expressions in views (for example 'count' vs 'count(*)').",
-                    "Add an explicit AS alias to every expression column in the view.");
-            }
-        }
     }
 
     private static void OrderTablesForDrop(List<string> names, SqliteSchemaCatalog catalog)

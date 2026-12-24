@@ -9,6 +9,16 @@ internal static class SqliteIdentifierHelper
     internal static string QuoteIdentifier(string identifier) =>
         $"\"{identifier.Replace("\"", "\"\"", StringComparison.Ordinal)}\"";
 
+    internal static void ValidateIdentifierName(string name, string kind, SqliteTranslationContext context)
+    {
+        if (name.StartsWith("sqlite_", StringComparison.OrdinalIgnoreCase))
+        {
+            context.Fail($"{kind} '{name}'",
+                $"SQLite reserves names starting with 'sqlite_' ({kind} '{name}').",
+                "Choose a name that does not start with 'sqlite_'.");
+        }
+    }
+
     internal static string QuoteStringLiteral(string value) =>
         $"'{value.Replace("'", "''", StringComparison.Ordinal)}'";
 

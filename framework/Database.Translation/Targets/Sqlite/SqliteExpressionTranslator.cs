@@ -25,7 +25,7 @@ internal static class SqliteExpressionTranslator
             [typeof(MinMaxExpr)] = static (n, c) => TranslateMinMax((MinMaxExpr)n, c),
             [typeof(CaseExpr)] = static (n, c) => TranslateCaseExpr((CaseExpr)n, c),
             [typeof(SubLink)] = static (n, c) => TranslateSubLink((SubLink)n, c),
-            [typeof(SetToDefault)] = static (_, c) => Reject(c, "DEFAULT expression", "DEFAULT keyword in this expression is not supported in SQLite.", "Omit the column or supply an explicit value."),
+            [typeof(SetToDefault)] = static (_, c) => c.FailExpr("DEFAULT expression", "DEFAULT keyword in this expression is not supported in SQLite.", "Omit the column or supply an explicit value."),
             [typeof(RowExpr)] = static (n, c) => TranslateRowExpr((RowExpr)n, c),
         }.ToFrozenDictionary();
 
@@ -38,7 +38,7 @@ internal static class SqliteExpressionTranslator
         if (unwrapped is not null && NodeHandlers.TryGetValue(unwrapped.GetType(), out var handler))
             return handler(unwrapped, context);
 
-        return Reject(context, unwrapped?.GetType().Name ?? "unknown expression",
+        return context.FailExpr(unwrapped?.GetType().Name ?? "unknown expression",
             $"Unsupported PostgreSQL expression node '{unwrapped?.GetType().Name ?? "null"}'.",
             "Rewrite using standard SQL expressions or write a handwritten SQLite query.");
     }
@@ -61,7 +61,7 @@ internal static class SqliteExpressionTranslator
                 SqlValueType.Integer,
                 IntLiteral: constant.Ival.Ival,
                 IsNegativeLiteral: constant.Ival.Ival < 0),
-            A_Const.ValOneofCase.Fval => new TranslatedExpr(constant.Fval.Fval, SqlValueType.DecimalLiteral),
+            A_Const.ValOneofCase.Fval => TranslateFloatOrBigIntConst(constant.Fval.Fval),
             A_Const.ValOneofCase.Sval => new TranslatedExpr(
                 SqliteIdentifierHelper.QuoteStringLiteral(constant.Sval.Sval),
                 SqlValueType.Text,
@@ -70,9 +70,14 @@ internal static class SqliteExpressionTranslator
                 constant.Boolval.Boolval ? "1" : "0",
                 SqlValueType.Boolean,
                 IntLiteral: constant.Boolval.Boolval ? 1 : 0),
-            _ => Reject(context, $"constant ({constant.ValCase})", "Unsupported PostgreSQL constant literal.", "Use a standard integer, real, string, boolean, or NULL literal."),
+            _ => context.FailExpr($"constant ({constant.ValCase})", "Unsupported PostgreSQL constant literal.", "Use a standard integer, real, string, boolean, or NULL literal."),
         };
     }
+
+    private static TranslatedExpr TranslateFloatOrBigIntConst(string raw) =>
+        long.TryParse(raw, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var bigVal)
+            ? new TranslatedExpr(raw, SqlValueType.BigInt, IntLiteral: bigVal, IsNegativeLiteral: bigVal < 0)
+            : new TranslatedExpr(raw, SqlValueType.DecimalLiteral);
 
     private static TranslatedExpr TranslateColumnRef(ColumnRef columnRef, SqliteTranslationContext context)
     {
@@ -106,7 +111,7 @@ internal static class SqliteExpressionTranslator
             {
                 PgSqlParser.String str => SqliteIdentifierHelper.QuoteIdentifier(str.Sval),
                 A_Star => "*",
-                _ => Reject(context, "column reference", "Unsupported column reference segment.", "Use plain column identifiers.").Sql,
+                _ => context.FailExpr("column reference", "Unsupported column reference segment.", "Use plain column identifiers.").Sql,
             };
         }
         return parts;
@@ -118,18 +123,20 @@ internal static class SqliteExpressionTranslator
         if (context.NamedParameters.TryGetValue(paramRef.Number, out var named))
             return new TranslatedExpr(named, SqlValueType.Unknown, IsParameter: true);
         if (paramRef.Number <= 0)
-            return Reject(context, "parameter", "Invalid parameter reference.", "Use @name or $1 parameters.");
+            return context.FailExpr("parameter", "Invalid parameter reference.", "Use @name or $1 parameters.");
         return new TranslatedExpr($"@p{(paramRef.Number - 1).ToString(CultureInfo.InvariantCulture)}", SqlValueType.Unknown, IsParameter: true);
     }
 
     private static TranslatedExpr TranslateBoolExpr(BoolExpr boolExpr, SqliteTranslationContext context)
     {
         SqliteFieldGuard.Verify(boolExpr, context);
+        var args = boolExpr.Args.Select(a =>
+            SqliteConversionTable.Convert(Translate(a, context), SqlValueType.Boolean, ConversionContext.Implicit, "boolean expression", context).Sql);
         var sql = boolExpr.Boolop switch
         {
-            BoolExprType.AndExpr => $"({string.Join(" AND ", boolExpr.Args.Select(a => Translate(a, context).Sql))})",
-            BoolExprType.OrExpr => $"({string.Join(" OR ", boolExpr.Args.Select(a => Translate(a, context).Sql))})",
-            _ => $"(NOT {Translate(boolExpr.Args[0], context).Sql})",
+            BoolExprType.AndExpr => $"({string.Join(" AND ", args)})",
+            BoolExprType.OrExpr => $"({string.Join(" OR ", args)})",
+            _ => $"(NOT {args.First()})",
         };
         return new TranslatedExpr(sql, SqlValueType.Boolean);
     }
@@ -147,7 +154,8 @@ internal static class SqliteExpressionTranslator
     private static TranslatedExpr TranslateBooleanTest(BooleanTest boolTest, SqliteTranslationContext context)
     {
         SqliteFieldGuard.Verify(boolTest, context);
-        var arg = Translate(boolTest.Arg, context).Sql;
+        var arg = SqliteConversionTable.Convert(
+            Translate(boolTest.Arg, context), SqlValueType.Boolean, ConversionContext.Implicit, "boolean test", context).Sql;
         var sql = boolTest.Booltesttype switch
         {
             BoolTestType.IsTrue => $"({arg} IS 1)",
@@ -163,63 +171,79 @@ internal static class SqliteExpressionTranslator
     private static TranslatedExpr TranslateCoalesce(CoalesceExpr coalesce, SqliteTranslationContext context)
     {
         SqliteFieldGuard.Verify(coalesce, context);
-        var args = coalesce.Args.Select(a => Translate(a, context)).ToArray();
-        return new TranslatedExpr($"COALESCE({string.Join(", ", args.Select(static a => a.Sql))})", InferCommonType(args));
+        var raw = coalesce.Args.Select(a => Translate(a, context)).ToArray();
+        var (commonType, unified) = SqliteConversionTable.Unify(raw, ConversionContext.Implicit, "COALESCE", context);
+        return new TranslatedExpr($"COALESCE({string.Join(", ", unified.Select(static a => a.Sql))})", commonType);
     }
 
     private static TranslatedExpr TranslateMinMax(MinMaxExpr minMax, SqliteTranslationContext context)
     {
         SqliteFieldGuard.Verify(minMax, context);
+        var opName = minMax.Op == MinMaxOp.IsGreatest ? "GREATEST" : "LEAST";
         var fn = minMax.Op == MinMaxOp.IsGreatest ? "MAX" : "MIN";
-        var args = minMax.Args.Select(a => Translate(a, context)).ToArray();
-        foreach (var arg in args)
-            SqliteTypeRules.EnsureOrderable(arg.Type, minMax.Op == MinMaxOp.IsGreatest ? "GREATEST" : "LEAST", context);
-        var branches = string.Join(" UNION ALL ", args.Select(static a => $"SELECT {a.Sql} AS _v"));
-        return new TranslatedExpr($"(SELECT {fn}(_v) FROM ({branches}))", InferCommonType(args));
+        var raw = minMax.Args.Select(a => Translate(a, context)).ToArray();
+        var (commonType, unified) = SqliteConversionTable.Unify(raw, ConversionContext.Implicit, opName, context);
+        if (commonType != SqlValueType.Unknown)
+            SqliteTypeRules.EnsureOrderable(commonType, opName, context);
+        var branches = string.Join(" UNION ALL ", unified.Select(static a => $"SELECT {a.Sql} AS _v"));
+        return new TranslatedExpr($"(SELECT {fn}(_v) FROM ({branches}))", commonType);
     }
 
     private static TranslatedExpr TranslateCaseExpr(CaseExpr caseExpr, SqliteTranslationContext context)
     {
         SqliteFieldGuard.Verify(caseExpr, context);
-        var parts = new List<string> { "CASE" };
-        TranslatedExpr? switchArg = caseExpr.Arg is not null ? Translate(caseExpr.Arg, context) : null;
-        if (switchArg.HasValue)
-            parts.Add(switchArg.Value.Sql);
+        var whenNodes = caseExpr.Args.Select(static w => w.CaseWhen).ToArray();
+        foreach (var when in whenNodes)
+            SqliteFieldGuard.Verify(when, context);
 
-        var resultTypes = new List<TranslatedExpr>();
-        foreach (var whenNode in caseExpr.Args)
-            AppendCaseWhen(whenNode.CaseWhen, switchArg, parts, resultTypes, context);
+        var (switchSql, whenSqls) = TranslateCaseConditions(caseExpr.Arg, whenNodes, context);
+        var rawResults = new List<TranslatedExpr>(whenNodes.Length + 1);
+        foreach (var when in whenNodes)
+            rawResults.Add(Translate(when.Result, context));
         if (caseExpr.Defresult is not null)
-        {
-            var def = Translate(caseExpr.Defresult, context);
-            resultTypes.Add(def);
-            parts.Add($"ELSE {def.Sql}");
-        }
+            rawResults.Add(Translate(caseExpr.Defresult, context));
+
+        var (commonType, unifiedResults) = SqliteConversionTable.Unify(rawResults, ConversionContext.Implicit, "CASE", context);
+        var parts = new List<string> { "CASE" };
+        if (switchSql is not null)
+            parts.Add(switchSql);
+        for (var i = 0; i < whenSqls.Length; i++)
+            parts.Add($"WHEN {whenSqls[i]} THEN {unifiedResults[i].Sql}");
+        if (caseExpr.Defresult is not null)
+            parts.Add($"ELSE {unifiedResults[^1].Sql}");
         parts.Add("END");
-        return new TranslatedExpr($"({string.Join(' ', parts)})", InferCommonType(resultTypes));
+        return new TranslatedExpr($"({string.Join(' ', parts)})", commonType);
     }
 
-    private static void AppendCaseWhen(
-        CaseWhen when,
-        TranslatedExpr? switchArg,
-        List<string> parts,
-        List<TranslatedExpr> resultTypes,
+    private static (string? SwitchSql, string[] WhenSqls) TranslateCaseConditions(
+        Node? switchNode,
+        CaseWhen[] whenNodes,
         SqliteTranslationContext context)
     {
-        SqliteFieldGuard.Verify(when, context);
-        var whenExpr = Translate(when.Expr, context);
-        if (switchArg.HasValue)
+        if (switchNode is null)
         {
-            var (_, right) = SqliteOperatorTranslator.CoerceComparisonPair(switchArg.Value, whenExpr, context);
-            whenExpr = right;
-            SqliteTypeRules.EnsureEqualityComparable(
-                switchArg.Value.IsParameter ? whenExpr.Type : switchArg.Value.Type,
-                whenExpr.IsParameter ? switchArg.Value.Type : whenExpr.Type,
-                context);
+            var boolWhens = new string[whenNodes.Length];
+            for (var i = 0; i < whenNodes.Length; i++)
+            {
+                var cond = Translate(whenNodes[i].Expr, context);
+                boolWhens[i] = SqliteConversionTable.Convert(cond, SqlValueType.Boolean, ConversionContext.Implicit, "CASE WHEN", context).Sql;
+            }
+            return (null, boolWhens);
         }
-        var res = Translate(when.Result, context);
-        resultTypes.Add(res);
-        parts.Add($"WHEN {whenExpr.Sql} THEN {res.Sql}");
+
+        var all = new TranslatedExpr[whenNodes.Length + 1];
+        all[0] = Translate(switchNode, context);
+        for (var i = 0; i < whenNodes.Length; i++)
+            all[i + 1] = Translate(whenNodes[i].Expr, context);
+
+        var (common, unified) = SqliteConversionTable.Unify(all, ConversionContext.Implicit, "CASE", context);
+        if (common != SqlValueType.Unknown)
+            SqliteTypeRules.EnsureEqualityAllowed(common, context);
+
+        var whenSqls = new string[whenNodes.Length];
+        for (var i = 0; i < whenNodes.Length; i++)
+            whenSqls[i] = unified[i + 1].Sql;
+        return (unified[0].Sql, whenSqls);
     }
 
     private static TranslatedExpr TranslateSubLink(SubLink subLink, SqliteTranslationContext context)
@@ -232,7 +256,7 @@ internal static class SqliteExpressionTranslator
             SubLinkType.ExprSublink => new TranslatedExpr($"({inner})", subType),
             SubLinkType.ExistsSublink => new TranslatedExpr($"EXISTS ({inner})", SqlValueType.Boolean),
             SubLinkType.AnySublink when subLink.OperName.Count == 0 => TranslateSubLinkIn(subLink.Testexpr, inner, subType, context),
-            _ => Reject(context, $"subquery ({subLink.SubLinkType})",
+            _ => context.FailExpr($"subquery ({subLink.SubLinkType})",
                 $"Subquery kind '{subLink.SubLinkType}' is not supported in SQLite.",
                 "Use scalar subqueries, IN (SELECT ...), or EXISTS (SELECT ...)."),
         };
@@ -241,14 +265,10 @@ internal static class SqliteExpressionTranslator
     private static TranslatedExpr TranslateSubLinkIn(Node testExpr, string innerSql, SqlValueType subType, SqliteTranslationContext context)
     {
         var lhs = Translate(testExpr, context);
-        var lhsType = lhs.IsParameter ? subType : lhs.Type;
-        if (lhs.StringLiteral is not null && SqliteLiteralConverter.TryConvertStringLiteral(lhs.StringLiteral, subType, context, out var conv))
-        {
-            lhs = conv;
-            lhsType = conv.Type;
-        }
-        SqliteTypeRules.EnsureEqualityComparable(lhsType, subType, context);
-        return new TranslatedExpr($"({lhs.Sql} IN ({innerSql}))", SqlValueType.Boolean);
+        var convertedLhs = SqliteConversionTable.Convert(lhs, subType, ConversionContext.Implicit, "IN (subquery)", context);
+        if (subType != SqlValueType.Unknown)
+            SqliteTypeRules.EnsureEqualityAllowed(subType, context);
+        return new TranslatedExpr($"({convertedLhs.Sql} IN ({innerSql}))", SqlValueType.Boolean);
     }
 
     private static TranslatedExpr TranslateCollate(CollateClause collate, SqliteTranslationContext context)
@@ -258,43 +278,26 @@ internal static class SqliteExpressionTranslator
         var arg = Translate(collate.Arg, context);
         if (string.Equals(name, "C", StringComparison.OrdinalIgnoreCase) || string.Equals(name, "POSIX", StringComparison.OrdinalIgnoreCase))
             return new TranslatedExpr($"({arg.Sql} COLLATE BINARY)", SqlValueType.BinaryText, StringLiteral: arg.StringLiteral);
-        return Reject(context, $"COLLATE \"{name}\"", $"PostgreSQL collation '{name}' is not built into SQLite.",
+        return context.FailExpr($"COLLATE \"{name}\"", $"PostgreSQL collation '{name}' is not built into SQLite.",
             "Use COLLATE \"C\" (translated to BINARY) or write a handwritten SQLite query.");
     }
 
     private static TranslatedExpr TranslateSqlValueFunction(SQLValueFunction sqlVal, SqliteTranslationContext context)
     {
         SqliteFieldGuard.Verify(sqlVal, context);
+        if (context.InCheckConstraint)
+        {
+            return context.FailExpr($"non-deterministic '{sqlVal.Op}' in CHECK",
+                "SQLite forbids non-deterministic date/time functions inside CHECK constraints.",
+                "Validate current time in application code or remove the CHECK constraint.");
+        }
         return sqlVal.Op switch
         {
             SQLValueFunctionOp.SvfopCurrentTimestamp => new TranslatedExpr(SqliteFunctionTranslator.SqliteNowExpression, SqlValueType.Timestamptz),
             SQLValueFunctionOp.SvfopCurrentDate => new TranslatedExpr("date('now')", SqlValueType.Date),
             SQLValueFunctionOp.SvfopCurrentTime => new TranslatedExpr("strftime('%H:%M:%f0000', 'now')", SqlValueType.Time),
-            _ => Reject(context, $"SQL value function ({sqlVal.Op})", $"PostgreSQL value function '{sqlVal.Op}' is not supported in SQLite.",
+            _ => context.FailExpr($"SQL value function ({sqlVal.Op})", $"PostgreSQL value function '{sqlVal.Op}' is not supported in SQLite.",
                 "Pass the value as a parameter or write a handwritten SQLite query."),
         };
-    }
-
-    private static SqlValueType InferCommonType(IReadOnlyList<TranslatedExpr> exprs)
-    {
-        var current = SqlValueType.Null;
-        foreach (var e in exprs)
-        {
-            if (e.Type == SqlValueType.Null)
-                continue;
-            if (current == SqlValueType.Null)
-                current = e.Type;
-            else if (SqliteTypeRules.IsNumeric(current) && SqliteTypeRules.IsNumeric(e.Type))
-                current = SqliteTypeRules.PromoteNumeric(current, e.Type);
-            else if (current != e.Type)
-                return SqlValueType.Unknown;
-        }
-        return current;
-    }
-
-    private static TranslatedExpr Reject(SqliteTranslationContext context, string construct, string reason, string suggestion)
-    {
-        context.Fail(construct, reason, suggestion);
-        return new TranslatedExpr("NULL", SqlValueType.Unknown);
     }
 }

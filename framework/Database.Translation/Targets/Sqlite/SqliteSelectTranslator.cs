@@ -6,12 +6,20 @@ namespace Larasharp.Framework.Database.Targets.Sqlite;
 /// <summary>Translates PostgreSQL <see cref="SelectStmt"/> into typed SQLite SQL.</summary>
 internal static class SqliteSelectTranslator
 {
+    internal readonly record struct OutputColumn(
+        string? Name,
+        SqlValueType Type,
+        string? StringLiteral = null,
+        bool IsParameter = false);
+
     internal static string Translate(SelectStmt select, SqliteTranslationContext context) =>
         TranslateWithOutputTypes(select, context).Sql;
 
-    internal static (string Sql, List<(string? Name, SqlValueType Type)> OutputColumns) TranslateWithOutputTypes(
+    internal static (string Sql, List<OutputColumn> OutputColumns) TranslateWithOutputTypes(
         SelectStmt select,
-        SqliteTranslationContext context)
+        SqliteTranslationContext context,
+        IReadOnlyList<SqlValueType>? expectedTypes = null,
+        ConversionContext expectedContext = ConversionContext.Implicit)
     {
         SqliteFieldGuard.Verify(select, context);
         ValidateUnsupportedClauses(select, context);
@@ -25,17 +33,17 @@ internal static class SqliteSelectTranslator
 
             if (select.ValuesLists.Count > 0)
             {
-                var (valSql, valCols) = TranslateValues(select, context);
+                var (valSql, valCols) = SqliteSelectValuesHelper.TranslateValues(select, context, expectedTypes, expectedContext);
                 return (prefix + valSql, valCols);
             }
 
             if (select.Op != SetOperation.SetopNone)
             {
-                var (setSql, setCols) = TranslateSetOperation(select, context);
+                var (setSql, setCols) = SqliteSelectValuesHelper.TranslateSetOperation(select, context, expectedTypes, expectedContext);
                 return (prefix + setSql, setCols);
             }
 
-            var (sql, cols) = TranslateSimpleSelect(select, scope, context);
+            var (sql, cols) = TranslateSimpleSelect(select, scope, context, expectedTypes, expectedContext);
             return (prefix + sql, cols);
         }
         finally
@@ -47,7 +55,8 @@ internal static class SqliteSelectTranslator
     internal static string TranslateSortClause(
         IList<Node> sortClause,
         SqliteTranslationContext context,
-        IReadOnlyList<(string? Name, SqlValueType Type)>? outputColumns = null)
+        IReadOnlyList<OutputColumn>? outputColumns = null,
+        bool hasStar = false)
     {
         var items = new List<string>(sortClause.Count);
         foreach (var node in sortClause)
@@ -58,7 +67,7 @@ internal static class SqliteSelectTranslator
                 "PostgreSQL ORDER BY ... USING operator is not supported in SQLite.",
                 "Use ASC or DESC.");
 
-            var expr = TranslateSortExpression(sortBy.Node, outputColumns, context);
+            var expr = TranslateSortExpression(sortBy.Node, outputColumns, hasStar, context);
             var isDesc = sortBy.SortbyDir == SortByDir.SortbyDesc;
             var dir = isDesc ? "DESC" : "ASC";
             var nulls = sortBy.SortbyNulls switch
@@ -72,46 +81,114 @@ internal static class SqliteSelectTranslator
         return string.Join(", ", items);
     }
 
-    private static string TranslateSortExpression(
-        Node node,
-        IReadOnlyList<(string? Name, SqlValueType Type)>? outputColumns,
+    internal static void AppendOrderAndLimit(
+        SelectStmt select,
+        List<string> parts,
+        IReadOnlyList<OutputColumn> outputCols,
+        bool hasStar,
         SqliteTranslationContext context)
     {
-        if (outputColumns is not null && node.AConst?.Ival is { Ival: > 0 } ordinal && ordinal.Ival <= outputColumns.Count)
+        if (select.SortClause.Count > 0)
+            parts.Add("ORDER BY " + TranslateSortClause(select.SortClause, context, outputCols, hasStar));
+        if (select.LimitOption == LimitOption.WithTies)
+            context.Fail("FETCH ... WITH TIES", "SQLite does not support FETCH ... WITH TIES.", "Use a window function such as rank() instead.");
+        if (select.LimitCount is not null)
         {
-            SqliteTypeRules.EnsureOrderable(outputColumns[ordinal.Ival - 1].Type, "ORDER BY", context);
-            return ordinal.Ival.ToString(CultureInfo.InvariantCulture);
+            var limitExpr = select.LimitCount.AConst?.Isnull == true
+                ? new TranslatedExpr("-1", SqlValueType.Integer)
+                : SqliteExpressionTranslator.Translate(select.LimitCount, context);
+            var limitSql = limitExpr.IsParameter ? $"COALESCE({limitExpr.Sql}, -1)" : limitExpr.Sql;
+            parts.Add("LIMIT " + limitSql);
         }
+        if (select.LimitOffset is not null)
+        {
+            if (select.LimitCount is null)
+                parts.Add("LIMIT -1");
+            var offsetExpr = SqliteExpressionTranslator.Translate(select.LimitOffset, context);
+            var offsetSql = offsetExpr.IsParameter ? $"COALESCE({offsetExpr.Sql}, 0)" : offsetExpr.Sql;
+            parts.Add("OFFSET " + offsetSql);
+        }
+    }
+
+    private static string TranslateSortExpression(
+        Node node,
+        IReadOnlyList<OutputColumn>? outputColumns,
+        bool hasStar,
+        SqliteTranslationContext context)
+    {
+        if (node.AConst?.Ival is { Ival: > 0 } ordinal)
+            return TranslateSortOrdinal(ordinal.Ival, outputColumns, hasStar, context);
+
+        if (node.ColumnRef is { Fields.Count: 1 } colRef
+            && colRef.Fields[0].String?.Sval is { } colName
+            && context.Scope.TryResolveSelectAlias(colName, out var aliasType))
+        {
+            SqliteTypeRules.EnsureOrderable(aliasType, "ORDER BY", context);
+            return SqliteIdentifierHelper.QuoteIdentifier(colName);
+        }
+
         var expr = SqliteExpressionTranslator.Translate(node, context);
         SqliteTypeRules.EnsureOrderable(expr.Type, "ORDER BY", context);
         return expr.Sql;
     }
 
-    private static (string Sql, List<(string? Name, SqlValueType Type)> OutputColumns) TranslateSimpleSelect(
+    private static string TranslateSortOrdinal(
+        int ordinal,
+        IReadOnlyList<OutputColumn>? outputColumns,
+        bool hasStar,
+        SqliteTranslationContext context)
+    {
+        if (hasStar)
+        {
+            context.Fail("ORDER BY ordinal with SELECT *",
+                "Cannot verify the column type of an ORDER BY ordinal when the SELECT list contains '*'.",
+                "List the columns explicitly or ORDER BY column name.");
+            return ordinal.ToString(CultureInfo.InvariantCulture);
+        }
+        if (outputColumns is not null && ordinal <= outputColumns.Count)
+            SqliteTypeRules.EnsureOrderable(outputColumns[ordinal - 1].Type, "ORDER BY", context);
+        return ordinal.ToString(CultureInfo.InvariantCulture);
+    }
+
+    private static (string Sql, List<OutputColumn> OutputColumns) TranslateSimpleSelect(
         SelectStmt select,
         SqliteQueryScope scope,
-        SqliteTranslationContext context)
+        SqliteTranslationContext context,
+        IReadOnlyList<SqlValueType>? expectedTypes,
+        ConversionContext expectedContext)
     {
         var fromSql = SqliteFromTranslator.TranslateFromClause(select, context);
         var distinct = TranslateDistinct(select, context);
-        var outputCols = new List<(string? Name, SqlValueType Type)>(select.TargetList.Count);
-        var targetSqls = new List<string>(select.TargetList.Count);
-        foreach (var targetNode in select.TargetList)
+        var hasStar = select.TargetList.Any(HasStarTarget);
+        if (expectedTypes is not null && hasStar)
         {
-            var (tSql, tName, tType) = TranslateResTarget(targetNode, context);
+            context.Fail("SELECT * with typed target",
+                "Cannot verify column type conversions for SELECT * in a set operation or INSERT ... SELECT.",
+                "List the selected columns explicitly.");
+        }
+
+        var outputCols = new List<OutputColumn>(select.TargetList.Count);
+        var targetSqls = new List<string>(select.TargetList.Count);
+        for (var i = 0; i < select.TargetList.Count; i++)
+        {
+            var expectedType = expectedTypes is not null && i < expectedTypes.Count ? expectedTypes[i] : (SqlValueType?)null;
+            var (tSql, col) = TranslateResTarget(select.TargetList[i], expectedType, expectedContext, context);
             targetSqls.Add(tSql);
-            outputCols.Add((tName, tType));
-            if (!string.IsNullOrEmpty(tName) && tType != SqlValueType.Unknown)
-                scope.AddSelectAlias(tName, tType);
+            outputCols.Add(col);
+            if (!string.IsNullOrEmpty(col.Name) && col.Type != SqlValueType.Unknown)
+                scope.AddSelectAlias(col.Name, col.Type);
         }
 
         var parts = new List<string> { $"SELECT {distinct}{string.Join(", ", targetSqls)}" };
         if (fromSql is not null)
             parts.Add("FROM " + fromSql);
         AppendFilterAndGrouping(select, parts, context);
-        AppendOrderAndLimit(select, parts, outputCols, context);
+        AppendOrderAndLimit(select, parts, outputCols, hasStar, context);
         return (string.Join(' ', parts), outputCols);
     }
+
+    private static bool HasStarTarget(Node targetNode) =>
+        targetNode.ResTarget?.Val.ColumnRef?.Fields.Any(static f => f.AStar is not null) == true;
 
     private static void AppendFilterAndGrouping(SelectStmt select, List<string> parts, SqliteTranslationContext context)
     {
@@ -134,68 +211,6 @@ internal static class SqliteSelectTranslator
         }
     }
 
-    private static (string Sql, List<(string? Name, SqlValueType Type)> OutputColumns) TranslateSetOperation(
-        SelectStmt select,
-        SqliteTranslationContext context)
-    {
-        var op = select.Op switch
-        {
-            SetOperation.SetopUnion => select.All ? "UNION ALL" : "UNION",
-            SetOperation.SetopIntersect when !select.All => "INTERSECT",
-            SetOperation.SetopExcept when !select.All => "EXCEPT",
-            _ => null,
-        };
-        if (op is null)
-        {
-            context.Fail($"{select.Op} ALL",
-                "SQLite does not support INTERSECT ALL or EXCEPT ALL.",
-                "Use INTERSECT/EXCEPT without ALL or write a handwritten SQLite query.");
-            return ("SELECT 0", []);
-        }
-
-        var (leftSql, leftCols) = TranslateWithOutputTypes(select.Larg, context);
-        var (rightSql, _) = TranslateWithOutputTypes(select.Rarg, context);
-        if (NeedsSetOpWrapper(select.Larg))
-            leftSql = $"SELECT * FROM ({leftSql})";
-        if (NeedsSetOpWrapper(select.Rarg))
-            rightSql = $"SELECT * FROM ({rightSql})";
-
-        var parts = new List<string> { leftSql, op, rightSql };
-        AppendOrderAndLimit(select, parts, leftCols, context);
-        return (string.Join(' ', parts), leftCols);
-    }
-
-    private static bool NeedsSetOpWrapper(SelectStmt branch) =>
-        branch.Op != SetOperation.SetopNone
-        || branch.SortClause.Count > 0
-        || branch.LimitCount is not null
-        || branch.LimitOffset is not null;
-
-    private static void AppendOrderAndLimit(
-        SelectStmt select,
-        List<string> parts,
-        IReadOnlyList<(string? Name, SqlValueType Type)> outputCols,
-        SqliteTranslationContext context)
-    {
-        if (select.SortClause.Count > 0)
-            parts.Add("ORDER BY " + TranslateSortClause(select.SortClause, context, outputCols));
-        if (select.LimitOption == LimitOption.WithTies)
-            context.Fail("FETCH ... WITH TIES", "SQLite does not support FETCH ... WITH TIES.", "Use a window function such as rank() instead.");
-        if (select.LimitCount is not null)
-        {
-            var limitSql = select.LimitCount.AConst?.Isnull == true
-                ? "-1"
-                : SqliteExpressionTranslator.Translate(select.LimitCount, context).Sql;
-            parts.Add("LIMIT " + limitSql);
-        }
-        if (select.LimitOffset is not null)
-        {
-            if (select.LimitCount is null)
-                parts.Add("LIMIT -1");
-            parts.Add("OFFSET " + SqliteExpressionTranslator.Translate(select.LimitOffset, context).Sql);
-        }
-    }
-
     private static string TranslateDistinct(SelectStmt select, SqliteTranslationContext context)
     {
         if (select.DistinctClause.Count == 0)
@@ -207,44 +222,36 @@ internal static class SqliteSelectTranslator
         return string.Empty;
     }
 
-    private static (string Sql, string? Name, SqlValueType Type) TranslateResTarget(Node node, SqliteTranslationContext context)
+    private static (string Sql, OutputColumn Column) TranslateResTarget(
+        Node node,
+        SqlValueType? expectedType,
+        ConversionContext expectedContext,
+        SqliteTranslationContext context)
     {
         var target = node.ResTarget;
         SqliteFieldGuard.Verify(target, context);
         var expr = SqliteExpressionTranslator.Translate(target.Val, context);
-        var inferredName = !string.IsNullOrEmpty(target.Name)
-            ? target.Name
-            : target.Val.ColumnRef?.Fields.LastOrDefault()?.String?.Sval;
-        var sql = string.IsNullOrEmpty(target.Name)
-            ? expr.Sql
-            : $"{expr.Sql} AS {SqliteIdentifierHelper.QuoteIdentifier(target.Name)}";
-        return (sql, inferredName, expr.Type);
-    }
-
-    private static (string Sql, List<(string? Name, SqlValueType Type)> OutputColumns) TranslateValues(
-        SelectStmt select,
-        SqliteTranslationContext context)
-    {
-        var outputCols = new List<(string? Name, SqlValueType Type)>();
-        var rows = new List<string>(select.ValuesLists.Count);
-        foreach (var rowNode in select.ValuesLists)
+        if (expectedType.HasValue && expectedType.Value != SqlValueType.Unknown)
         {
-            var items = rowNode.List.Items.Select(item => SqliteExpressionTranslator.Translate(item, context)).ToArray();
-            if (outputCols.Count == 0)
-            {
-                for (var i = 0; i < items.Length; i++)
-                    outputCols.Add(($"column{(i + 1).ToString(CultureInfo.InvariantCulture)}", items[i].Type));
-            }
-            rows.Add($"({string.Join(", ", items.Select(static x => x.Sql))})");
+            expr = SqliteConversionTable.Convert(
+                expr, expectedType.Value, expectedContext, "SELECT output conversion", context);
         }
 
-        var valuesSql = "VALUES " + string.Join(", ", rows);
-        if (select.SortClause.Count == 0 && select.LimitCount is null && select.LimitOffset is null)
-            return (valuesSql, outputCols);
+        var inferredName = !string.IsNullOrEmpty(target.Name)
+            ? target.Name
+            : SqliteSelectValuesHelper.InferPostgresColumnName(target.Val);
 
-        var parts = new List<string> { $"SELECT * FROM ({valuesSql})" };
-        AppendOrderAndLimit(select, parts, outputCols, context);
-        return (string.Join(' ', parts), outputCols);
+        var sql = FormatResTargetSql(target, expr.Sql, inferredName);
+        return (sql, new OutputColumn(inferredName, expr.Type, expr.StringLiteral, expr.IsParameter));
+    }
+
+    private static string FormatResTargetSql(ResTarget target, string exprSql, string? inferredName)
+    {
+        if (!string.IsNullOrEmpty(target.Name))
+            return $"{exprSql} AS {SqliteIdentifierHelper.QuoteIdentifier(target.Name)}";
+        if (!string.IsNullOrEmpty(inferredName) && target.Val.Unwrap() is not ColumnRef)
+            return $"{exprSql} AS {SqliteIdentifierHelper.QuoteIdentifier(inferredName)}";
+        return exprSql;
     }
 
     private static void ValidateUnsupportedClauses(SelectStmt select, SqliteTranslationContext context)

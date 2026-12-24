@@ -31,8 +31,6 @@ internal static class SqliteTypeTranslator
             ["bigint"] = new("INTEGER", SqlValueType.BigInt, IsSerial: false, MaxLength: null),
             ["bool"] = new("INTEGER", SqlValueType.Boolean, IsSerial: false, MaxLength: null),
             ["boolean"] = new("INTEGER", SqlValueType.Boolean, IsSerial: false, MaxLength: null),
-            ["float4"] = new("REAL", SqlValueType.Double, IsSerial: false, MaxLength: null),
-            ["real"] = new("REAL", SqlValueType.Double, IsSerial: false, MaxLength: null),
             ["float8"] = new("REAL", SqlValueType.Double, IsSerial: false, MaxLength: null),
             ["double precision"] = new("REAL", SqlValueType.Double, IsSerial: false, MaxLength: null),
             ["text"] = new("TEXT", SqlValueType.Text, IsSerial: false, MaxLength: null),
@@ -61,9 +59,16 @@ internal static class SqliteTypeTranslator
 
         if (name is "numeric" or "decimal")
         {
-            if (SqliteTypeRules.EnsureApproximateNumeric("numeric/decimal type", context))
-                return new SqliteColumnType("NUMERIC", SqlValueType.Numeric, IsSerial: false, MaxLength: null);
-            return new SqliteColumnType("TEXT", SqlValueType.Unknown, IsSerial: false, MaxLength: null);
+            if (!SqliteTypeRules.EnsureApproximateNumeric("numeric/decimal type", context))
+                return new SqliteColumnType("TEXT", SqlValueType.Unknown, IsSerial: false, MaxLength: null);
+            if (typeName.Typmods.Count > 0)
+            {
+                context.Fail($"type modifier on '{name}'",
+                    "SQLite does not enforce precision or round to scale on numeric(p, s).",
+                    "Use unscaled numeric (with AllowApproximateNumeric), double precision, or bigint minor units.");
+                return new SqliteColumnType("TEXT", SqlValueType.Unknown, IsSerial: false, MaxLength: null);
+            }
+            return new SqliteColumnType("NUMERIC", SqlValueType.Numeric, IsSerial: false, MaxLength: null);
         }
 
         if (ColumnTypes.TryGetValue(name, out var mapped))
@@ -123,8 +128,6 @@ internal static class SqliteTypeTranslator
 
         if (name is not ("varchar" or "character varying"))
         {
-            if (name is "timestamp" or "timestamptz" or "time")
-                return null;
             context.Fail($"type modifier on '{name}'",
                 $"Type modifiers on '{name}' are not supported in SQLite.",
                 "Remove the type modifier or write a handwritten SQLite migration.");

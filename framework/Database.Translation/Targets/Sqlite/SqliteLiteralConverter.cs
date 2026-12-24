@@ -30,8 +30,9 @@ internal static class SqliteLiteralConverter
             [SqlValueType.BigInt] = ConvertInteger,
             [SqlValueType.Json] = ConvertJson,
             [SqlValueType.Jsonb] = ConvertJson,
-            [SqlValueType.Text] = static (lit, t, _) => new(SqliteIdentifierHelper.QuoteStringLiteral(lit), t, StringLiteral: lit),
-            [SqlValueType.BinaryText] = static (lit, t, _) => new(SqliteIdentifierHelper.QuoteStringLiteral(lit), t, StringLiteral: lit),
+            [SqlValueType.Bytea] = static (lit, _, ctx) => ConvertBytea(lit, ctx),
+            [SqlValueType.Text] = static (lit, t, _) => new(SqliteIdentifierHelper.QuoteStringLiteral(lit), t),
+            [SqlValueType.BinaryText] = static (lit, t, _) => new(SqliteIdentifierHelper.QuoteStringLiteral(lit), t),
         }.ToFrozenDictionary();
 
     internal static bool TryConvertStringLiteral(
@@ -54,7 +55,7 @@ internal static class SqliteLiteralConverter
         if (!Guid.TryParse(literal, out var guid))
             return InvalidLiteral("uuid", literal, "Provide a valid UUID literal.", SqlValueType.Uuid, context);
         var lower = guid.ToString("D");
-        return new TranslatedExpr(SqliteIdentifierHelper.QuoteStringLiteral(lower), SqlValueType.Uuid, StringLiteral: lower);
+        return new TranslatedExpr(SqliteIdentifierHelper.QuoteStringLiteral(lower), SqlValueType.Uuid);
     }
 
     private static TranslatedExpr ConvertBoolean(string literal, SqliteTranslationContext context)
@@ -76,9 +77,14 @@ internal static class SqliteLiteralConverter
 
     private static TranslatedExpr ConvertTime(string literal, SqliteTranslationContext context)
     {
-        if (!TimeOnly.TryParse(literal.Trim(), CultureInfo.InvariantCulture, DateTimeStyles.None, out var time))
-            return InvalidLiteral("time", literal, "Use HH:mm:ss format.", SqlValueType.Time, context);
-        return FormatQuoted(time.ToString(TimeFormat, CultureInfo.InvariantCulture), SqlValueType.Time);
+        var trimmed = literal.Trim();
+        if (trimmed.StartsWith("24:", StringComparison.Ordinal)
+            || !TimeOnly.TryParse(trimmed, CultureInfo.InvariantCulture, DateTimeStyles.None, out var time))
+        {
+            return InvalidLiteral("time", literal, "Use HH:mm:ss format (00:00:00 through 23:59:59.999999).", SqlValueType.Time, context);
+        }
+        var truncated = new TimeOnly(time.Ticks - (time.Ticks % 10));
+        return FormatQuoted(truncated.ToString(TimeFormat, CultureInfo.InvariantCulture), SqlValueType.Time);
     }
 
     private static TranslatedExpr ConvertTimestamp(string literal, SqliteTranslationContext context)
@@ -86,14 +92,17 @@ internal static class SqliteLiteralConverter
         var trimmed = literal.Trim();
         if (HasExplicitOffset(trimmed) || !DateTime.TryParse(trimmed, CultureInfo.InvariantCulture, DateTimeStyles.None, out var dt))
             return InvalidLiteral("timestamp", literal, "Use yyyy-MM-ddTHH:mm:ss format without a timezone suffix.", SqlValueType.Timestamp, context);
-        return FormatQuoted(dt.ToString(UnspecifiedTimestampFormat, CultureInfo.InvariantCulture), SqlValueType.Timestamp);
+        var truncated = new DateTime(dt.Ticks - (dt.Ticks % 10), DateTimeKind.Unspecified);
+        return FormatQuoted(truncated.ToString(UnspecifiedTimestampFormat, CultureInfo.InvariantCulture), SqlValueType.Timestamp);
     }
 
     private static TranslatedExpr ConvertTimestamptz(string literal, SqliteTranslationContext context)
     {
         if (!DateTimeOffset.TryParse(literal.Trim(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var dto))
             return InvalidLiteral("timestamptz", literal, "Use ISO-8601 format such as yyyy-MM-ddTHH:mm:ssZ.", SqlValueType.Timestamptz, context);
-        return FormatQuoted(dto.ToUniversalTime().ToString(UtcTimestampFormat, CultureInfo.InvariantCulture), SqlValueType.Timestamptz);
+        var utc = dto.ToUniversalTime();
+        var truncated = new DateTimeOffset(utc.Ticks - (utc.Ticks % 10), TimeSpan.Zero);
+        return FormatQuoted(truncated.ToString(UtcTimestampFormat, CultureInfo.InvariantCulture), SqlValueType.Timestamptz);
     }
 
     private static TranslatedExpr ConvertInteger(string literal, SqlValueType targetType, SqliteTranslationContext context)
@@ -111,7 +120,9 @@ internal static class SqliteLiteralConverter
     {
         try
         {
-            using var _ = JsonDocument.Parse(literal);
+            using var doc = JsonDocument.Parse(literal);
+            if (!ValidateJsonElement(doc.RootElement, context))
+                return new TranslatedExpr("NULL", targetType);
         }
         catch (JsonException)
         {
@@ -120,8 +131,64 @@ internal static class SqliteLiteralConverter
         return FormatQuoted(literal, targetType);
     }
 
+    private static bool ValidateJsonElement(JsonElement element, SqliteTranslationContext context)
+    {
+        if (element.ValueKind == JsonValueKind.Object)
+            return ValidateJsonObject(element, context);
+        if (element.ValueKind == JsonValueKind.Array)
+            return element.EnumerateArray().All(item => ValidateJsonElement(item, context));
+        if (element.ValueKind == JsonValueKind.Number)
+        {
+            var raw = element.GetRawText();
+            if (raw.Contains('e', StringComparison.OrdinalIgnoreCase))
+            {
+                context.Fail("json/jsonb literal with exponent",
+                    "PostgreSQL jsonb normalizes scientific-notation numbers (for example 1e2 to 100), whereas SQLite keeps the original text.",
+                    "Write JSON numbers in plain decimal form without scientific notation.");
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static bool ValidateJsonObject(JsonElement element, SqliteTranslationContext context)
+    {
+        var keys = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var prop in element.EnumerateObject())
+        {
+            if (!keys.Add(prop.Name))
+            {
+                context.Fail("json/jsonb literal with duplicate key",
+                    $"Duplicate JSON key '{prop.Name}' is resolved differently in PostgreSQL (last wins) and SQLite (first wins).",
+                    "Remove duplicate keys from JSON literals.");
+                return false;
+            }
+            if (!ValidateJsonElement(prop.Value, context))
+                return false;
+        }
+        return true;
+    }
+
+    private static TranslatedExpr ConvertBytea(string literal, SqliteTranslationContext context)
+    {
+        if (!literal.StartsWith("\\x", StringComparison.OrdinalIgnoreCase))
+        {
+            return InvalidLiteral("bytea", literal,
+                "Use PostgreSQL hex bytea format '\\x...' (escape format is not supported).",
+                SqlValueType.Bytea, context);
+        }
+        var hex = literal[2..];
+        if ((hex.Length & 1) != 0 || !hex.All(char.IsAsciiHexDigit))
+        {
+            return InvalidLiteral("bytea", literal,
+                "Provide an even number of hexadecimal digits after '\\x'.",
+                SqlValueType.Bytea, context);
+        }
+        return new TranslatedExpr($"X'{hex.ToUpperInvariant()}'", SqlValueType.Bytea);
+    }
+
     private static TranslatedExpr FormatQuoted(string formatted, SqlValueType type) =>
-        new(SqliteIdentifierHelper.QuoteStringLiteral(formatted), type, StringLiteral: formatted);
+        new(SqliteIdentifierHelper.QuoteStringLiteral(formatted), type);
 
     private static TranslatedExpr InvalidLiteral(
         string kind,

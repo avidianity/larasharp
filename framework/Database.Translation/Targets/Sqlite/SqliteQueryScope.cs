@@ -9,7 +9,7 @@ internal sealed class SqliteQueryScope(SqliteQueryScope? parent = null)
 
     internal SqliteQueryScope? Parent => parent;
 
-    internal void AddTable(string aliasOrName, SqliteSchemaCatalog.SqliteTableModel table)
+    internal void AddTable(string aliasOrName, SqliteTableModel table)
     {
         var map = new Dictionary<string, SqlValueType>(StringComparer.OrdinalIgnoreCase);
         foreach (var col in table.Columns)
@@ -34,6 +34,9 @@ internal sealed class SqliteQueryScope(SqliteQueryScope? parent = null)
     }
 
     internal void AddSelectAlias(string alias, SqlValueType type) => selectAliases[alias] = type;
+
+    internal bool TryResolveSelectAlias(string alias, out SqlValueType type) =>
+        selectAliases.TryGetValue(alias, out type);
 
     internal bool TryGetSource(string name, out IReadOnlyDictionary<string, SqlValueType>? columns)
     {

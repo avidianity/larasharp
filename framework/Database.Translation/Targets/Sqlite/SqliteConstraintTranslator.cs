@@ -2,15 +2,16 @@ using PgSqlParser;
 
 namespace Larasharp.Framework.Database.Targets.Sqlite;
 
-/// <summary>Translates PostgreSQL column definitions and table/column constraints into SQLite schema models.</summary>
+/// <summary>Translates PostgreSQL column definitions and AST-backed table/column constraints into SQLite schema models.</summary>
 internal static class SqliteConstraintTranslator
 {
     internal static SqliteColumnModel TranslateColumnDef(
         ColumnDef colDef,
-        SqliteSchemaCatalog.SqliteTableModel? tableModel,
+        SqliteTableModel? tableModel,
         SqliteTranslationContext context)
     {
         SqliteFieldGuard.Verify(colDef, context);
+        SqliteIdentifierHelper.ValidateIdentifierName(colDef.Colname, "column", context);
         context.RejectIf(colDef.IsNotNull && colDef.Constraints.Count == 0, "column flag",
             "Unexpected standalone NOT NULL flag.", "Use standard NOT NULL column constraints.");
         context.RejectIf(colDef.Fdwoptions.Count > 0 || !string.IsNullOrEmpty(colDef.Compression),
@@ -26,40 +27,68 @@ internal static class SqliteConstraintTranslator
         };
 
         if (colDef.CollClause is not null)
-            ApplyColumnCollation(col, colDef.CollClause, context);
+            SqliteColumnConstraintHelper.ApplyColumnCollation(col, colDef.CollClause, context);
 
         var hasIdentity = false;
         foreach (var node in colDef.Constraints)
         {
             if (node.Constraint is { } constraint)
-                ApplyColumnConstraint(col, constraint, tableModel, ref hasIdentity, context);
+                SqliteColumnConstraintHelper.ApplyColumnConstraint(col, constraint, tableModel, ref hasIdentity, context);
         }
 
         if (colType.IsSerial || hasIdentity)
-            ApplySerialOrIdentity(col, context);
+            SqliteColumnConstraintHelper.ApplySerialOrIdentity(col, context);
 
         return col;
     }
 
     internal static SqliteSchemaCatalog.SqliteConstraintModel TranslateTableConstraint(
         Constraint constraint,
-        SqliteSchemaCatalog.SqliteTableModel tableModel,
+        SqliteTableModel tableModel,
         SqliteTranslationContext context)
     {
         SqliteFieldGuard.Verify(constraint, context);
         ValidateConstraintCommon(constraint, isForeignKey: constraint.Contype == ConstrType.ConstrForeign, context);
+        ValidateTableConstraintKind(constraint, tableModel, context);
+        return new SqliteSchemaCatalog.SqliteConstraintModel(
+            string.IsNullOrEmpty(constraint.Conname) ? null : constraint.Conname,
+            constraint.Clone());
+    }
+
+    internal static string RenderTableConstraint(
+        SqliteSchemaCatalog.SqliteConstraintModel model,
+        SqliteTableModel tableModel,
+        SqliteTranslationContext context)
+    {
+        var constraint = model.Ast;
         var sql = constraint.Contype switch
         {
             ConstrType.ConstrPrimary => FormatPrimaryKeyTableConstraint(constraint, tableModel),
             ConstrType.ConstrUnique => FormatUniqueTableConstraint(constraint, context),
-            ConstrType.ConstrCheck => $"CHECK ({SqliteExpressionTranslator.Translate(constraint.RawExpr, context).Sql})",
-            ConstrType.ConstrForeign => FormatForeignKeyTableConstraint(constraint, tableModel, context),
-            ConstrType.ConstrExclusion => RejectConstraint(context, "EXCLUDE constraint", "SQLite does not support PostgreSQL exclusion constraints."),
-            _ => RejectConstraint(context, $"table constraint ({constraint.Contype})", $"Table constraint '{constraint.Contype}' is not supported in SQLite."),
+            ConstrType.ConstrCheck => RenderCheckConstraint(constraint.RawExpr, context),
+            ConstrType.ConstrForeign => $"FOREIGN KEY ({FormatKeyList(constraint.FkAttrs)}) {FormatReferencesClause(constraint, tableModel, context)}",
+            _ => string.Empty,
         };
-        return new SqliteSchemaCatalog.SqliteConstraintModel(
-            string.IsNullOrEmpty(constraint.Conname) ? null : constraint.Conname,
-            sql);
+        return string.IsNullOrEmpty(model.Name)
+            ? sql
+            : $"CONSTRAINT {SqliteIdentifierHelper.QuoteIdentifier(model.Name)} {sql}";
+    }
+
+    internal static string RenderInlineConstraint(
+        SqliteSchemaCatalog.SqliteConstraintModel model,
+        SqliteTableModel? tableModel,
+        SqliteTranslationContext context)
+    {
+        var constraint = model.Ast;
+        var sql = constraint.Contype switch
+        {
+            ConstrType.ConstrCheck => RenderCheckConstraint(constraint.RawExpr, context),
+            ConstrType.ConstrForeign => FormatReferencesClause(constraint, tableModel, context),
+            _ => string.Empty,
+        };
+        return string.IsNullOrEmpty(model.Name)
+            ? sql
+            : $"CONSTRAINT {SqliteIdentifierHelper.QuoteIdentifier(model.Name)} {sql}";
     }
 
     internal static string FormatDefaultExpression(Node expr, SqlValueType targetType, SqliteTranslationContext context)
@@ -73,191 +102,31 @@ internal static class SqliteConstraintTranslator
         }
 
         var translated = SqliteExpressionTranslator.Translate(expr, context);
-        if (translated.StringLiteral is not null
-            && SqliteLiteralConverter.TryConvertStringLiteral(translated.StringLiteral, targetType, context, out var converted))
-        {
-            return converted.Sql;
-        }
+        var converted = targetType == SqlValueType.Unknown
+            ? translated
+            : SqliteConversionTable.Convert(translated, targetType, ConversionContext.Assignment, "column DEFAULT", context);
 
-        if (translated.Type == SqlValueType.DecimalLiteral
-            && targetType != SqlValueType.Double
-            && !SqliteTypeRules.EnsureApproximateNumeric("decimal literal default", context))
-        {
-            return "NULL";
-        }
-
-        return expr.Unwrap() is A_Const ? translated.Sql : $"({translated.Sql})";
+        var isSimpleConst = expr.Unwrap() is A_Const && converted.Sql == translated.Sql;
+        return isSimpleConst ? converted.Sql : $"({converted.Sql})";
     }
 
-    private static bool IsCurrentTimestampDefault(Node expr) =>
-        expr.Unwrap() switch
-        {
-            SQLValueFunction { Op: SQLValueFunctionOp.SvfopCurrentTimestamp } => true,
-            FuncCall { Funcname.Count: > 0 } call =>
-                string.Equals(call.Funcname[^1].String?.Sval, "now", StringComparison.OrdinalIgnoreCase),
-            _ => false,
-        };
-
-    private static void ApplySerialOrIdentity(SqliteColumnModel col, SqliteTranslationContext context)
+    internal static string RenderCheckConstraint(Node rawExpr, SqliteTranslationContext context)
     {
-        if (!col.IsPrimaryKey)
+        var prev = context.InCheckConstraint;
+        context.InCheckConstraint = true;
+        try
         {
-            context.Fail("serial / identity column",
-                $"Column '{col.Name}' uses serial or identity without being the PRIMARY KEY; SQLite only supports auto-increment on an INTEGER PRIMARY KEY column.",
-                "Make the column PRIMARY KEY or write a handwritten SQLite migration.");
-            return;
+            return $"CHECK ({SqliteExpressionTranslator.Translate(rawExpr, context).Sql})";
         }
-        col.IsAutoIncrement = true;
-        col.IsNotNull = true;
-    }
-
-    private static void ApplyColumnCollation(SqliteColumnModel col, CollateClause collate, SqliteTranslationContext context)
-    {
-        SqliteFieldGuard.Verify(collate, context);
-        var collName = SqliteIdentifierHelper.ExtractPlainName(collate.Collname, context, "COLLATE");
-        if (string.Equals(collName, "C", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(collName, "POSIX", StringComparison.OrdinalIgnoreCase))
+        finally
         {
-            col.Collation = "BINARY";
-            if (col.ValueType == SqlValueType.Text)
-                col.ValueType = SqlValueType.BinaryText;
-        }
-        else
-        {
-            context.Fail($"COLLATE \"{collName}\"",
-                $"PostgreSQL column collation '{collName}' is not built into SQLite.",
-                "Use COLLATE \"C\" or write a handwritten SQLite migration.");
+            context.InCheckConstraint = prev;
         }
     }
 
-    private static void ApplyColumnConstraint(
-        SqliteColumnModel col,
+    internal static string FormatReferencesClause(
         Constraint constraint,
-        SqliteSchemaCatalog.SqliteTableModel? tableModel,
-        ref bool hasIdentity,
-        SqliteTranslationContext context)
-    {
-        SqliteFieldGuard.Verify(constraint, context);
-        ValidateConstraintCommon(constraint, isForeignKey: constraint.Contype == ConstrType.ConstrForeign, context);
-        if (TryApplySimpleColumnFlag(col, constraint, ref hasIdentity, context))
-            return;
-        ApplyRichColumnConstraint(col, constraint, tableModel, context);
-    }
-
-    private static bool TryApplySimpleColumnFlag(
-        SqliteColumnModel col,
-        Constraint constraint,
-        ref bool hasIdentity,
-        SqliteTranslationContext context)
-    {
-        switch (constraint.Contype)
-        {
-            case ConstrType.ConstrNotnull:
-                col.IsNotNull = true;
-                return true;
-            case ConstrType.ConstrNull:
-                col.IsNotNull = false;
-                return true;
-            case ConstrType.ConstrPrimary:
-                col.IsPrimaryKey = true;
-                col.IsNotNull = true;
-                return true;
-            case ConstrType.ConstrUnique:
-                context.RejectIf(constraint.NullsNotDistinct, "UNIQUE NULLS NOT DISTINCT",
-                    "SQLite does not support UNIQUE NULLS NOT DISTINCT.", "Write a handwritten SQLite migration.");
-                col.IsUnique = true;
-                return true;
-            case ConstrType.ConstrIdentity:
-                context.RejectIf(constraint.Options.Count > 0, "IDENTITY sequence options",
-                    "SQLite AUTOINCREMENT does not support custom START WITH, INCREMENT BY, or other identity sequence options.",
-                    "Use plain GENERATED BY DEFAULT AS IDENTITY or write a handwritten SQLite migration.");
-                hasIdentity = true;
-                if (string.Equals(constraint.GeneratedWhen, "a", StringComparison.OrdinalIgnoreCase))
-                    col.IsGeneratedAlwaysIdentity = true;
-                return true;
-            default:
-                return false;
-        }
-    }
-
-    private static void ApplyRichColumnConstraint(
-        SqliteColumnModel col,
-        Constraint constraint,
-        SqliteSchemaCatalog.SqliteTableModel? tableModel,
-        SqliteTranslationContext context)
-    {
-        switch (constraint.Contype)
-        {
-            case ConstrType.ConstrDefault:
-                col.DefaultExpression = FormatDefaultExpression(constraint.RawExpr, col.ValueType, context);
-                break;
-            case ConstrType.ConstrGenerated:
-                var kind = string.Equals(constraint.GeneratedKind, "v", StringComparison.OrdinalIgnoreCase) ? "VIRTUAL" : "STORED";
-                col.GeneratedClause = $"GENERATED ALWAYS AS ({SqliteExpressionTranslator.Translate(constraint.RawExpr, context).Sql}) {kind}";
-                break;
-            case ConstrType.ConstrCheck:
-                col.ExtraConstraints.Add($"CHECK ({SqliteExpressionTranslator.Translate(constraint.RawExpr, context).Sql})");
-                break;
-            case ConstrType.ConstrForeign:
-                col.ExtraConstraints.Add(FormatReferencesClause(constraint, tableModel, context));
-                break;
-            case ConstrType.ConstrAttrDeferrable or ConstrType.ConstrAttrDeferred or ConstrType.ConstrAttrImmediate:
-                ApplyDeferrableAttribute(col, constraint.Contype, context);
-                break;
-            default:
-                context.Fail($"column constraint ({constraint.Contype})",
-                    $"Column constraint '{constraint.Contype}' is not supported in SQLite.",
-                    "Rewrite using portable SQL constraints or write a handwritten SQLite migration.");
-                break;
-        }
-    }
-
-    private static void ApplyDeferrableAttribute(SqliteColumnModel col, ConstrType type, SqliteTranslationContext context)
-    {
-        var lastFkIndex = col.ExtraConstraints.FindLastIndex(static c => c.StartsWith("REFERENCES ", StringComparison.Ordinal));
-        if (lastFkIndex < 0)
-        {
-            context.Fail("DEFERRABLE constraint", "SQLite only supports DEFERRABLE on FOREIGN KEY constraints.",
-                "Remove DEFERRABLE or write a handwritten SQLite migration.");
-            return;
-        }
-        var suffix = type switch
-        {
-            ConstrType.ConstrAttrDeferrable => " DEFERRABLE",
-            ConstrType.ConstrAttrDeferred => " INITIALLY DEFERRED",
-            _ => " INITIALLY IMMEDIATE",
-        };
-        col.ExtraConstraints[lastFkIndex] += suffix;
-    }
-
-    private static string FormatPrimaryKeyTableConstraint(Constraint constraint, SqliteSchemaCatalog.SqliteTableModel tableModel)
-    {
-        foreach (var key in constraint.Keys)
-        {
-            var col = tableModel.Columns.FirstOrDefault(c => string.Equals(c.Name, key.String.Sval, StringComparison.OrdinalIgnoreCase));
-            if (col is not null)
-                col.IsNotNull = true;
-        }
-        return $"PRIMARY KEY ({FormatKeyList(constraint.Keys)})";
-    }
-
-    private static string FormatUniqueTableConstraint(Constraint constraint, SqliteTranslationContext context)
-    {
-        context.RejectIf(constraint.NullsNotDistinct, "UNIQUE NULLS NOT DISTINCT",
-            "SQLite does not support UNIQUE NULLS NOT DISTINCT.",
-            "Write a handwritten SQLite migration.");
-        return $"UNIQUE ({FormatKeyList(constraint.Keys)})";
-    }
-
-    private static string FormatForeignKeyTableConstraint(
-        Constraint constraint,
-        SqliteSchemaCatalog.SqliteTableModel tableModel,
-        SqliteTranslationContext context) =>
-        $"FOREIGN KEY ({FormatKeyList(constraint.FkAttrs)}) {FormatReferencesClause(constraint, tableModel, context)}";
-
-    private static string FormatReferencesClause(
-        Constraint constraint,
-        SqliteSchemaCatalog.SqliteTableModel? tableModel,
+        SqliteTableModel? tableModel,
         SqliteTranslationContext context)
     {
         context.RejectIf(!string.IsNullOrEmpty(constraint.FkMatchtype)
@@ -278,6 +147,79 @@ internal static class SqliteConstraintTranslator
         return sql;
     }
 
+    internal static void ValidateConstraintCommon(Constraint constraint, bool isForeignKey, SqliteTranslationContext context)
+    {
+        context.RejectIf(constraint.SkipValidation, "NOT VALID constraint",
+            "SQLite does not support NOT VALID constraints.",
+            "Validate existing rows and remove NOT VALID, or write a handwritten SQLite migration.");
+        context.RejectIf(constraint.Contype is ConstrType.ConstrCheck or ConstrType.ConstrForeign && !constraint.IsEnforced,
+            "NOT ENFORCED constraint",
+            "SQLite does not support NOT ENFORCED constraints.",
+            "Remove NOT ENFORCED or write a handwritten SQLite migration.");
+        context.RejectIf(constraint.Deferrable && !isForeignKey, "DEFERRABLE constraint",
+            "SQLite only supports DEFERRABLE on FOREIGN KEY constraints.",
+            "Remove DEFERRABLE or write a handwritten SQLite migration.");
+        context.RejectIf(constraint.IsNoInherit, "NO INHERIT",
+            "SQLite does not support NO INHERIT constraints.",
+            "Remove NO INHERIT.");
+    }
+
+    private static void ValidateTableConstraintKind(
+        Constraint constraint,
+        SqliteTableModel tableModel,
+        SqliteTranslationContext context)
+    {
+        switch (constraint.Contype)
+        {
+            case ConstrType.ConstrPrimary:
+                FormatPrimaryKeyTableConstraint(constraint, tableModel);
+                break;
+            case ConstrType.ConstrUnique:
+                FormatUniqueTableConstraint(constraint, context);
+                break;
+            case ConstrType.ConstrCheck:
+                RenderCheckConstraint(constraint.RawExpr, context);
+                break;
+            case ConstrType.ConstrForeign:
+                FormatReferencesClause(constraint, tableModel, context);
+                break;
+            case ConstrType.ConstrExclusion:
+                RejectConstraint(context, "EXCLUDE constraint", "SQLite does not support PostgreSQL exclusion constraints.");
+                break;
+            default:
+                RejectConstraint(context, $"table constraint ({constraint.Contype})", $"Table constraint '{constraint.Contype}' is not supported in SQLite.");
+                break;
+        }
+    }
+
+    private static bool IsCurrentTimestampDefault(Node expr) =>
+        expr.Unwrap() switch
+        {
+            SQLValueFunction { Op: SQLValueFunctionOp.SvfopCurrentTimestamp } => true,
+            FuncCall { Funcname.Count: > 0 } call =>
+                string.Equals(call.Funcname[^1].String?.Sval, "now", StringComparison.OrdinalIgnoreCase),
+            _ => false,
+        };
+
+    private static string FormatPrimaryKeyTableConstraint(Constraint constraint, SqliteTableModel tableModel)
+    {
+        foreach (var key in constraint.Keys)
+        {
+            var col = tableModel.Columns.FirstOrDefault(c => string.Equals(c.Name, key.String.Sval, StringComparison.OrdinalIgnoreCase));
+            if (col is not null)
+                col.IsNotNull = true;
+        }
+        return $"PRIMARY KEY ({FormatKeyList(constraint.Keys)})";
+    }
+
+    private static string FormatUniqueTableConstraint(Constraint constraint, SqliteTranslationContext context)
+    {
+        context.RejectIf(constraint.NullsNotDistinct, "UNIQUE NULLS NOT DISTINCT",
+            "SQLite does not support UNIQUE NULLS NOT DISTINCT.",
+            "Write a handwritten SQLite migration.");
+        return $"UNIQUE ({FormatKeyList(constraint.Keys)})";
+    }
+
     private static bool TryFormatFkAction(string prefix, string action, out string clause)
     {
         clause = action switch
@@ -294,22 +236,6 @@ internal static class SqliteConstraintTranslator
     private static string FormatKeyList(IList<Node> keys) =>
         string.Join(", ", keys.Select(k => SqliteIdentifierHelper.QuoteIdentifier(k.String.Sval)));
 
-    private static void ValidateConstraintCommon(Constraint constraint, bool isForeignKey, SqliteTranslationContext context)
-    {
-        context.RejectIf(constraint.SkipValidation, "NOT VALID constraint",
-            "SQLite does not support NOT VALID constraints.",
-            "Validate existing rows and remove NOT VALID, or write a handwritten SQLite migration.");
-        context.RejectIf(constraint.Deferrable && !isForeignKey, "DEFERRABLE constraint",
-            "SQLite only supports DEFERRABLE on FOREIGN KEY constraints.",
-            "Remove DEFERRABLE or write a handwritten SQLite migration.");
-        context.RejectIf(constraint.IsNoInherit, "NO INHERIT",
-            "SQLite does not support NO INHERIT constraints.",
-            "Remove NO INHERIT.");
-    }
-
-    private static string RejectConstraint(SqliteTranslationContext context, string construct, string reason)
-    {
+    private static void RejectConstraint(SqliteTranslationContext context, string construct, string reason) =>
         context.Fail(construct, reason, "Remove the constraint, skip with '-- +translate skip sqlite: <reason>', or write a handwritten SQLite migration.");
-        return string.Empty;
-    }
 }

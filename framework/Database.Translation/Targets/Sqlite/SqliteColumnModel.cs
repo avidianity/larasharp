@@ -1,6 +1,8 @@
+using PgSqlParser;
+
 namespace Larasharp.Framework.Database.Targets.Sqlite;
 
-/// <summary>Represents a translated SQLite column definition in the schema catalog.</summary>
+/// <summary>Represents a translated SQLite column definition in the schema catalog, keeping inline constraints as AST nodes.</summary>
 internal sealed class SqliteColumnModel(string name, string typeName, SqlValueType valueType)
 {
     internal string Name { get; set; } = name;
@@ -9,14 +11,17 @@ internal sealed class SqliteColumnModel(string name, string typeName, SqlValueTy
     internal int? MaxLength { get; set; }
     internal bool IsNotNull { get; set; }
     internal bool IsPrimaryKey { get; set; }
+    internal string? PrimaryKeyConstraintName { get; set; }
     internal bool IsAutoIncrement { get; set; }
     internal bool IsGeneratedAlwaysIdentity { get; set; }
     internal bool IsUnique { get; set; }
+    internal string? UniqueConstraintName { get; set; }
     internal string? DefaultExpression { get; set; }
     internal string? Collation { get; set; }
-    internal string? GeneratedClause { get; set; }
+    internal Node? GeneratedExprAst { get; set; }
+    internal string? GeneratedKind { get; set; }
     internal string? TypeCheckSql { get; set; }
-    internal List<string> ExtraConstraints { get; } = [];
+    internal List<SqliteSchemaCatalog.SqliteConstraintModel> InlineConstraints { get; } = [];
 
     internal SqliteColumnModel Clone()
     {
@@ -25,27 +30,32 @@ internal sealed class SqliteColumnModel(string name, string typeName, SqlValueTy
             MaxLength = MaxLength,
             IsNotNull = IsNotNull,
             IsPrimaryKey = IsPrimaryKey,
+            PrimaryKeyConstraintName = PrimaryKeyConstraintName,
             IsAutoIncrement = IsAutoIncrement,
             IsGeneratedAlwaysIdentity = IsGeneratedAlwaysIdentity,
             IsUnique = IsUnique,
+            UniqueConstraintName = UniqueConstraintName,
             DefaultExpression = DefaultExpression,
             Collation = Collation,
-            GeneratedClause = GeneratedClause,
+            GeneratedExprAst = GeneratedExprAst?.Clone(),
+            GeneratedKind = GeneratedKind,
             TypeCheckSql = TypeCheckSql,
         };
-        copy.ExtraConstraints.AddRange(ExtraConstraints);
+        foreach (var c in InlineConstraints)
+            copy.InlineConstraints.Add(c.Clone());
         return copy;
     }
 
-    internal string Render()
+    internal string Render(SqliteTableModel? table, SqliteTranslationContext context)
     {
         var effectiveType = IsPrimaryKey && !IsAutoIncrement && string.Equals(TypeName, "INTEGER", StringComparison.Ordinal)
             ? "INT"
             : TypeName;
         var parts = new List<string> { SqliteIdentifierHelper.QuoteIdentifier(Name), effectiveType };
         AppendKeyAndNullability(parts);
-        AppendOptionalClauses(parts);
-        parts.AddRange(ExtraConstraints);
+        AppendOptionalClauses(parts, context);
+        foreach (var inline in InlineConstraints)
+            parts.Add(SqliteConstraintTranslator.RenderInlineConstraint(inline, table, context));
         return string.Join(' ', parts);
     }
 
@@ -59,14 +69,14 @@ internal sealed class SqliteColumnModel(string name, string typeName, SqlValueTy
             parts.Add("UNIQUE");
     }
 
-    private void AppendOptionalClauses(List<string> parts)
+    private void AppendOptionalClauses(List<string> parts, SqliteTranslationContext context)
     {
         if (DefaultExpression is not null)
             parts.Add($"DEFAULT {DefaultExpression}");
         if (Collation is not null)
             parts.Add($"COLLATE {Collation}");
-        if (GeneratedClause is not null)
-            parts.Add(GeneratedClause);
+        if (GeneratedExprAst is not null && GeneratedKind is not null)
+            parts.Add($"GENERATED ALWAYS AS ({SqliteExpressionTranslator.Translate(GeneratedExprAst, context).Sql}) {GeneratedKind}");
         if (TypeCheckSql is not null)
             parts.Add($"CHECK ({TypeCheckSql})");
     }

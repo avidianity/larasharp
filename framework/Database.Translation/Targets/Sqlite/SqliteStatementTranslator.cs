@@ -69,8 +69,8 @@ internal static class SqliteStatementTranslator
         {
             CreateStmt create => SqliteDdlTranslator.TranslateCreateTable(create, context),
             AlterTableStmt alter => SqliteAlterTableTranslator.Translate(alter, context),
-            IndexStmt index => SqliteDdlTranslator.TranslateCreateIndex(index, context),
-            ViewStmt view => SqliteDdlTranslator.TranslateCreateView(view, context),
+            IndexStmt index => SqliteIndexAndViewTranslator.TranslateCreateIndex(index, context),
+            ViewStmt view => SqliteIndexAndViewTranslator.TranslateCreateView(view, context),
             DropStmt drop => SqliteDdlTranslator.TranslateDrop(drop, context),
             CreateSchemaStmt schema => SqliteDdlTranslator.TranslateCreateSchema(schema, context),
             RenameStmt rename => SqliteDdlTranslator.TranslateRename(rename, context),

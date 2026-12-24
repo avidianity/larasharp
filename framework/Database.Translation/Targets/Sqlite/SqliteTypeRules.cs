@@ -2,7 +2,7 @@ using System.Collections.Frozen;
 
 namespace Larasharp.Framework.Database.Targets.Sqlite;
 
-/// <summary>Central table of allowed type combinations for SQLite casts, operators, comparisons, and ordering.</summary>
+/// <summary>Type classification and ordering/concatenation checks for the SQLite target.</summary>
 internal static class SqliteTypeRules
 {
     private static readonly FrozenSet<SqlValueType> IntegerTypes =
@@ -25,13 +25,6 @@ internal static class SqliteTypeRules
 
     internal static bool IsNumeric(SqlValueType type) =>
         IntegerTypes.Contains(type) || type is SqlValueType.Double or SqlValueType.Numeric;
-
-    internal static bool IsCompatible(SqlValueType a, SqlValueType b) =>
-        a == b
-        || a == SqlValueType.Null
-        || b == SqlValueType.Null
-        || (IsText(a) && IsText(b))
-        || (IsNumeric(a) && IsNumeric(b));
 
     internal static SqlValueType PromoteNumeric(SqlValueType a, SqlValueType b)
     {
@@ -70,35 +63,15 @@ internal static class SqliteTypeRules
         return false;
     }
 
-    internal static bool EnsureEqualityComparable(SqlValueType left, SqlValueType right, SqliteTranslationContext context)
+    internal static bool EnsureEqualityAllowed(SqlValueType type, SqliteTranslationContext context)
     {
-        if (left is SqlValueType.Json or SqlValueType.Jsonb || right is SqlValueType.Json or SqlValueType.Jsonb)
+        if (type is SqlValueType.Json or SqlValueType.Jsonb)
         {
             context.Fail("json/jsonb comparison",
                 "PostgreSQL jsonb equality ignores whitespace and key order, whereas SQLite compares raw JSON text.",
                 "Compare extracted scalar fields (->>) instead or write a handwritten SQLite query.");
             return false;
         }
-
-        if (left == SqlValueType.DecimalLiteral || right == SqlValueType.DecimalLiteral)
-            return EnsureApproximateNumeric("decimal literal comparison", context);
-
-        if (left == SqlValueType.Unknown || right == SqlValueType.Unknown)
-        {
-            context.Fail("untyped comparison",
-                "Cannot verify equality semantics when an operand type is unknown.",
-                "Ensure the table is defined in an earlier translated migration or add an explicit cast.");
-            return false;
-        }
-
-        if (!IsCompatible(left, right))
-        {
-            context.Fail("mixed-type comparison",
-                $"Comparing '{left}' with '{right}' has different coercion rules in PostgreSQL and SQLite.",
-                "Cast both sides to the same supported type.");
-            return false;
-        }
-
         return true;
     }
 

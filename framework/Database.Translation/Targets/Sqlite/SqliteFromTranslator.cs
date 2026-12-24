@@ -9,7 +9,7 @@ internal static class SqliteFromTranslator
     {
         SqliteFieldGuard.Verify(with, context);
         var keyword = with.Recursive ? "WITH RECURSIVE " : "WITH ";
-        var ctes = with.Ctes.Select(n => TranslateCte(n.CommonTableExpr, context));
+        var ctes = with.Ctes.Select(n => TranslateCte(n.CommonTableExpr, with.Recursive, context));
         return keyword + string.Join(", ", ctes);
     }
 
@@ -104,10 +104,10 @@ internal static class SqliteFromTranslator
         if (sub.Alias is not null)
         {
             var cols = new Dictionary<string, SqlValueType>(StringComparer.OrdinalIgnoreCase);
-            foreach (var (name, type) in outputCols)
+            foreach (var col in outputCols)
             {
-                if (!string.IsNullOrEmpty(name))
-                    cols[name] = type;
+                if (!string.IsNullOrEmpty(col.Name))
+                    cols[col.Name] = col.Type;
             }
             context.Scope.AddColumns(sub.Alias.Aliasname, cols);
         }
@@ -115,7 +115,7 @@ internal static class SqliteFromTranslator
         return sub.Alias is null ? sql : $"{sql} {SqliteIdentifierHelper.TranslateAlias(sub.Alias, context)}";
     }
 
-    private static string TranslateCte(CommonTableExpr cte, SqliteTranslationContext context)
+    private static string TranslateCte(CommonTableExpr cte, bool isRecursive, SqliteTranslationContext context)
     {
         SqliteFieldGuard.Verify(cte, context);
         context.RejectIf(cte.SearchClause is not null || cte.CycleClause is not null, "CTE SEARCH/CYCLE",
@@ -129,7 +129,28 @@ internal static class SqliteFromTranslator
             return $"{SqliteIdentifierHelper.QuoteIdentifier(cte.Ctename)} AS (SELECT 0)";
         }
 
+        if (!isRecursive && ReferencesSameName(cte.Ctequery, cte.Ctename))
+        {
+            context.Fail($"non-recursive CTE '{cte.Ctename}' shadowing table",
+                $"SQLite treats a non-recursive CTE '{cte.Ctename}' that queries a table of the same name as a circular reference.",
+                "Rename the CTE so it does not match the underlying table name.");
+        }
+
         var (innerSql, outputCols) = SqliteSelectTranslator.TranslateWithOutputTypes(select, context);
+        RegisterCteInScope(cte, outputCols, context);
+
+        var cols = cte.Aliascolnames.Count > 0
+            ? $" ({string.Join(", ", cte.Aliascolnames.Select(static c => SqliteIdentifierHelper.QuoteIdentifier(c.String.Sval)))})"
+            : string.Empty;
+        var mat = FormatMaterializeHint(cte.Ctematerialized);
+        return $"{SqliteIdentifierHelper.QuoteIdentifier(cte.Ctename)}{cols} AS{mat} ({innerSql})";
+    }
+
+    private static void RegisterCteInScope(
+        CommonTableExpr cte,
+        List<SqliteSelectTranslator.OutputColumn> outputCols,
+        SqliteTranslationContext context)
+    {
         var cteCols = new Dictionary<string, SqlValueType>(StringComparer.OrdinalIgnoreCase);
         for (var i = 0; i < outputCols.Count; i++)
         {
@@ -138,18 +159,18 @@ internal static class SqliteFromTranslator
                 cteCols[colName] = outputCols[i].Type;
         }
         context.Scope.AddCte(cte.Ctename, cteCols);
+    }
 
-        var cols = cte.Aliascolnames.Count > 0
-            ? $" ({string.Join(", ", cte.Aliascolnames.Select(static c => SqliteIdentifierHelper.QuoteIdentifier(c.String.Sval)))})"
-            : string.Empty;
-        var mat = cte.Ctematerialized switch
+    private static string FormatMaterializeHint(CTEMaterialize materialize) =>
+        materialize switch
         {
             CTEMaterialize.Always => " MATERIALIZED",
             CTEMaterialize.Never => " NOT MATERIALIZED",
             _ => string.Empty,
         };
-        return $"{SqliteIdentifierHelper.QuoteIdentifier(cte.Ctename)}{cols} AS{mat} ({innerSql})";
-    }
+
+    private static bool ReferencesSameName(Node query, string cteName) =>
+        query.Descendants<RangeVar>().Any(r => string.Equals(r.Relname, cteName, StringComparison.OrdinalIgnoreCase));
 
     private static string RejectFrom(SqliteTranslationContext context, string kind)
     {

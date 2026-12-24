@@ -8,9 +8,6 @@ namespace Larasharp.Framework.Database.Targets.Sqlite;
 /// <summary>Translates PostgreSQL <c>LIKE</c>/<c>ILIKE</c> and <c>INTERVAL</c> date arithmetic into exact SQLite SQL.</summary>
 internal static class SqliteLikeAndIntervalHelper
 {
-    private const string UtcTimestampFormat = "%Y-%m-%dT%H:%M:%f0000Z";
-    private const string UnspecifiedTimestampFormat = "%Y-%m-%dT%H:%M:%f0000";
-
     private static readonly FrozenDictionary<string, string> ExactIntervalUnits =
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
@@ -28,19 +25,25 @@ internal static class SqliteLikeAndIntervalHelper
     {
         var isNegated = string.Equals(expr.Name[0].String.Sval, "!~~", StringComparison.Ordinal);
         var lhs = SqliteExpressionTranslator.Translate(expr.Lexpr, context);
+        EnsureLikeTextOperand(lhs, "LIKE", context);
 
         if (expr.Rexpr.AConst?.Sval is { } literal)
         {
+            if (HasDanglingEscape(literal.Sval))
+            {
+                return context.FailExpr("LIKE pattern with trailing escape",
+                    "A LIKE pattern ending with an unescaped '\\' fails in PostgreSQL.",
+                    "Escape the trailing backslash as '\\\\'.");
+            }
             var globPattern = ConvertLikeLiteralToGlob(literal.Sval);
             var op = isNegated ? "NOT GLOB" : "GLOB";
             return new TranslatedExpr($"({lhs.Sql} {op} {SqliteIdentifierHelper.QuoteStringLiteral(globPattern)})", SqlValueType.Boolean);
         }
 
-        context.Fail(
+        return context.FailExpr(
             isNegated ? "NOT LIKE (dynamic pattern)" : "LIKE (dynamic pattern)",
             "PostgreSQL LIKE is case-sensitive, whereas SQLite LIKE is case-insensitive for ASCII by default and cannot match a dynamic LIKE pattern case-sensitively without global PRAGMA changes.",
             "Use ILIKE if case-insensitive matching is intended, use a string literal pattern, or write a handwritten SQLite query.");
-        return new TranslatedExpr("0", SqlValueType.Boolean);
     }
 
     internal static TranslatedExpr TranslateILike(A_Expr expr, SqliteTranslationContext context)
@@ -48,6 +51,15 @@ internal static class SqliteLikeAndIntervalHelper
         var isNegated = string.Equals(expr.Name[0].String.Sval, "!~~*", StringComparison.Ordinal);
         var lhs = SqliteExpressionTranslator.Translate(expr.Lexpr, context);
         var rhs = SqliteExpressionTranslator.Translate(expr.Rexpr, context);
+        EnsureLikeTextOperand(lhs, "ILIKE", context);
+        EnsureLikeTextOperand(rhs, "ILIKE", context);
+
+        if (rhs.StringLiteral is not null && HasDanglingEscape(rhs.StringLiteral))
+        {
+            return context.FailExpr("ILIKE pattern with trailing escape",
+                "An ILIKE pattern ending with an unescaped '\\' fails in PostgreSQL.",
+                "Escape the trailing backslash as '\\\\'.");
+        }
         if ((lhs.StringLiteral is not null && !SqliteTypeRules.IsAsciiOnly(lhs.StringLiteral))
             || (rhs.StringLiteral is not null && !SqliteTypeRules.IsAsciiOnly(rhs.StringLiteral)))
         {
@@ -75,11 +87,10 @@ internal static class SqliteLikeAndIntervalHelper
 
         if (!TryParseIntervalModifier(rawInterval, op == "-", out var modifier))
         {
-            context.Fail(
+            translated = context.FailExpr(
                 $"INTERVAL '{rawInterval}'",
                 $"Interval literal '{rawInterval}' cannot be translated safely to SQLite (month/year end-of-month clamping and compound intervals differ from PostgreSQL).",
                 "Use day, hour, minute, or second intervals, or compute calendar month/year arithmetic in application code.");
-            translated = new TranslatedExpr("NULL", SqlValueType.Unknown);
             return true;
         }
 
@@ -101,10 +112,9 @@ internal static class SqliteLikeAndIntervalHelper
         if (op == "-" && (lhs.Type is SqlValueType.Timestamp or SqlValueType.Timestamptz
             || rhs.Type is SqlValueType.Timestamp or SqlValueType.Timestamptz))
         {
-            context.Fail("timestamp subtraction",
+            result = context.FailExpr("timestamp subtraction",
                 "Subtracting timestamps produces a PostgreSQL interval, which SQLite does not support.",
                 "Compute elapsed time in application code or write a handwritten SQLite query.");
-            result = new TranslatedExpr("NULL", SqlValueType.Unknown);
             return true;
         }
         result = default;
@@ -140,46 +150,41 @@ internal static class SqliteLikeAndIntervalHelper
         return new TranslatedExpr($"date({dateExpr.Sql}, CASE WHEN {expr} >= 0 THEN '+' || {expr} || ' days' ELSE {expr} || ' days' END)", SqlValueType.Date);
     }
 
+    private static void EnsureLikeTextOperand(TranslatedExpr operand, string opName, SqliteTranslationContext context)
+    {
+        if (operand.Type == SqlValueType.Null || operand.IsParameter || SqliteTypeRules.IsText(operand.Type))
+            return;
+        context.Fail($"{opName} on '{operand.Type}'",
+            $"PostgreSQL {opName} requires text operands (got '{operand.Type}').",
+            "Cast the operand to text explicitly.");
+    }
+
     private static TranslatedExpr FormatIntervalResult(TranslatedExpr baseExpr, string modifier, SqliteTranslationContext context)
     {
-        if (baseExpr.StringLiteral is not null && HasSubMillisecondPrecision(baseExpr.StringLiteral))
-        {
-            context.Fail("sub-millisecond interval arithmetic",
-                "SQLite strftime('%f') only preserves millisecond precision and truncates microseconds.",
-                "Compute microsecond timestamp arithmetic in application code.");
-            return new TranslatedExpr("NULL", baseExpr.Type);
-        }
-
         var quotedMod = SqliteIdentifierHelper.QuoteStringLiteral(modifier);
-        return baseExpr.Type switch
+        if (baseExpr.Type == SqlValueType.Timestamptz)
         {
-            SqlValueType.Timestamptz => new TranslatedExpr($"strftime('{UtcTimestampFormat}', {baseExpr.Sql}, {quotedMod})", SqlValueType.Timestamptz),
-            SqlValueType.Timestamp or SqlValueType.Date => new TranslatedExpr($"strftime('{UnspecifiedTimestampFormat}', {baseExpr.Sql}, {quotedMod})", SqlValueType.Timestamp),
-            _ => FailIntervalBase(baseExpr.Type, context),
-        };
-    }
-
-    private static TranslatedExpr FailIntervalBase(SqlValueType baseType, SqliteTranslationContext context)
-    {
-        context.Fail("interval arithmetic on unknown type",
-            $"Interval arithmetic requires a known date, timestamp, or timestamptz base expression (got '{baseType}').",
-            "Ensure the column is defined in an earlier migration or cast explicitly.");
-        return new TranslatedExpr("NULL", SqlValueType.Unknown);
-    }
-
-    private static bool HasSubMillisecondPrecision(string timestamp)
-    {
-        var dot = timestamp.IndexOf('.', StringComparison.Ordinal);
-        if (dot < 0)
-            return false;
-        var digits = 0;
-        for (var i = dot + 1; i < timestamp.Length && char.IsAsciiDigit(timestamp[i]); i++)
-        {
-            digits++;
-            if (digits > 3 && timestamp[i] != '0')
-                return true;
+            var sql = string.Equals(baseExpr.Sql, SqliteFunctionTranslator.SqliteNowExpression, StringComparison.Ordinal)
+                ? $"strftime('%Y-%m-%dT%H:%M:%f0000Z', 'now', {quotedMod})"
+                : $"(strftime('%Y-%m-%dT%H:%M:%S', {baseExpr.Sql}, {quotedMod}) || substr({baseExpr.Sql}, 20))";
+            return new TranslatedExpr(sql, SqlValueType.Timestamptz);
         }
-        return false;
+        if (baseExpr.Type == SqlValueType.Timestamp)
+        {
+            return new TranslatedExpr(
+                $"(strftime('%Y-%m-%dT%H:%M:%S', {baseExpr.Sql}, {quotedMod}) || substr({baseExpr.Sql}, 20))",
+                SqlValueType.Timestamp);
+        }
+        if (baseExpr.Type == SqlValueType.Date)
+        {
+            return new TranslatedExpr(
+                $"strftime('%Y-%m-%dT%H:%M:%S.0000000', {baseExpr.Sql}, {quotedMod})",
+                SqlValueType.Timestamp);
+        }
+
+        return context.FailExpr("interval arithmetic on unknown type",
+            $"Interval arithmetic requires a known date, timestamp, or timestamptz base expression (got '{baseExpr.Type}').",
+            "Ensure the column is defined in an earlier migration or cast explicitly.");
     }
 
     private static bool TryExtractIntervalLiteral(Node node, out string literal)
@@ -214,6 +219,14 @@ internal static class SqliteLikeAndIntervalHelper
         var sign = amount >= 0 ? "+" : string.Empty;
         modifier = $"{sign}{amount.ToString(CultureInfo.InvariantCulture)} {mappedUnit}";
         return true;
+    }
+
+    private static bool HasDanglingEscape(string likePattern)
+    {
+        var trailingBackslashes = 0;
+        for (var i = likePattern.Length - 1; i >= 0 && likePattern[i] == '\\'; i--)
+            trailingBackslashes++;
+        return (trailingBackslashes & 1) == 1;
     }
 
     private static string ConvertLikeLiteralToGlob(string likePattern)

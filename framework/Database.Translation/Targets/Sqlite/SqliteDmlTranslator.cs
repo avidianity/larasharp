@@ -19,15 +19,17 @@ internal static class SqliteDmlTranslator
             var targetColumns = ResolveInsertColumns(insert, tableModel, context);
             if (insert.Cols.Count > 0)
                 parts.Add($"({string.Join(", ", insert.Cols.Select(c => TranslateColumnTarget(c, context)))})");
+            else if (ResolveExplicitInsertColumnList(insert, tableModel) is { } explicitColList)
+                parts.Add($"({string.Join(", ", explicitColList)})");
 
             parts.Add(insert.SelectStmt?.SelectStmt is { } select
                 ? TranslateInsertSource(select, targetColumns, hasOnConflict: insert.OnConflictClause is not null, context)
                 : "DEFAULT VALUES");
 
             if (insert.OnConflictClause is not null)
-                parts.Add(TranslateOnConflict(insert.OnConflictClause, tableModel, context));
+                parts.Add(SqliteReturningAndConflictHelper.TranslateOnConflict(insert.OnConflictClause, tableModel, context));
 
-            AppendReturning(insert.ReturningClause, insert.Relation.Alias?.Aliasname, parts, context);
+            SqliteReturningAndConflictHelper.AppendReturning(insert.ReturningClause, insert.Relation.Relname, insert.Relation.Alias?.Aliasname, hasFromClause: false, parts, context);
         });
     }
 
@@ -45,7 +47,7 @@ internal static class SqliteDmlTranslator
                 parts.Add($"FROM {fromSql}");
             if (update.WhereClause is not null)
                 parts.Add($"WHERE {SqliteExpressionTranslator.Translate(update.WhereClause, context).Sql}");
-            AppendReturning(update.ReturningClause, update.Relation.Alias?.Aliasname, parts, context);
+            SqliteReturningAndConflictHelper.AppendReturning(update.ReturningClause, update.Relation.Relname, update.Relation.Alias?.Aliasname, hasFromClause: update.FromClause.Count > 0, parts, context);
         });
     }
 
@@ -61,8 +63,23 @@ internal static class SqliteDmlTranslator
             parts.Add($"DELETE FROM {SqliteIdentifierHelper.TranslateRangeVar(delete.Relation, context)}");
             if (delete.WhereClause is not null)
                 parts.Add($"WHERE {SqliteExpressionTranslator.Translate(delete.WhereClause, context).Sql}");
-            AppendReturning(delete.ReturningClause, delete.Relation.Alias?.Aliasname, parts, context);
+            SqliteReturningAndConflictHelper.AppendReturning(delete.ReturningClause, delete.Relation.Relname, delete.Relation.Alias?.Aliasname, hasFromClause: false, parts, context);
         });
+    }
+
+    internal static string TranslateAssignment(
+        Node node,
+        SqliteTableModel? tableModel,
+        SqliteTranslationContext context)
+    {
+        var target = node.ResTarget;
+        SqliteFieldGuard.Verify(target, context);
+        context.RejectIf(target.Indirection.Count > 0, "column indirection",
+            "Array or composite field assignment in UPDATE is not supported in SQLite.",
+            "Assign whole column values.");
+        var col = tableModel?.Columns.FirstOrDefault(c => string.Equals(c.Name, target.Name, StringComparison.OrdinalIgnoreCase));
+        var value = SqliteExpressionTranslator.Translate(target.Val, context);
+        return $"{SqliteIdentifierHelper.QuoteIdentifier(target.Name)} = {CoerceAssignedValue(value, col?.ValueType ?? SqlValueType.Unknown, $"assignment to '{target.Name}'", context)}";
     }
 
     private static string RunInDmlScope(
@@ -70,7 +87,7 @@ internal static class SqliteDmlTranslator
         WithClause? withClause,
         bool addExcluded,
         SqliteTranslationContext context,
-        Action<SqliteSchemaCatalog.SqliteTableModel?, List<string>> build)
+        Action<SqliteTableModel?, List<string>> build)
     {
         var scope = context.PushScope();
         try
@@ -96,9 +113,35 @@ internal static class SqliteDmlTranslator
         }
     }
 
+    private static List<string>? ResolveExplicitInsertColumnList(InsertStmt insert, SqliteTableModel? tableModel)
+    {
+        if (insert.Cols.Count > 0 || tableModel is null || insert.SelectStmt?.SelectStmt is not { } select)
+            return null;
+
+        var suppliedCount = GetSuppliedColumnCount(select);
+        if (suppliedCount is null || suppliedCount.Value <= 0 || suppliedCount.Value >= tableModel.Columns.Count)
+            return null;
+
+        return tableModel.Columns
+            .Take(suppliedCount.Value)
+            .Select(static c => SqliteIdentifierHelper.QuoteIdentifier(c.Name))
+            .ToList();
+    }
+
+    private static int? GetSuppliedColumnCount(SelectStmt select)
+    {
+        if (select.ValuesLists.Count > 0)
+            return select.ValuesLists[0].List.Items.Count;
+        if (select.Op != SetOperation.SetopNone)
+            return GetSuppliedColumnCount(select.Larg);
+        if (select.TargetList.Any(static t => t.ResTarget?.Val.ColumnRef?.Fields.Any(static f => f.AStar is not null) == true))
+            return null;
+        return select.TargetList.Count;
+    }
+
     private static List<SqliteColumnModel?> ResolveInsertColumns(
         InsertStmt insert,
-        SqliteSchemaCatalog.SqliteTableModel? tableModel,
+        SqliteTableModel? tableModel,
         SqliteTranslationContext context)
     {
         if (tableModel is null)
@@ -127,10 +170,16 @@ internal static class SqliteDmlTranslator
         bool hasOnConflict,
         SqliteTranslationContext context)
     {
-        if (IsPlainValues(select))
-            return TranslateInsertValues(select, targetColumns, context);
+        var expectedTypes = targetColumns.Count > 0
+            ? targetColumns.Select(static c => c?.ValueType ?? SqlValueType.Unknown).ToArray()
+            : null;
 
-        var sql = SqliteSelectTranslator.Translate(select, context);
+        if (IsPlainValues(select))
+            return TranslateInsertValues(select, expectedTypes, context);
+
+        var (sql, _) = SqliteSelectTranslator.TranslateWithOutputTypes(select, context, expectedTypes, ConversionContext.Assignment);
+        if (hasOnConflict && select.Op != SetOperation.SetopNone)
+            return $"SELECT * FROM ({sql}) WHERE 1";
         return NeedsOnConflictWhereDisambiguator(select, hasOnConflict) ? sql + " WHERE 1" : sql;
     }
 
@@ -144,7 +193,7 @@ internal static class SqliteDmlTranslator
 
     private static string TranslateInsertValues(
         SelectStmt select,
-        List<SqliteColumnModel?> targetColumns,
+        SqlValueType[]? targetTypes,
         SqliteTranslationContext context)
     {
         SqliteFieldGuard.Verify(select, context);
@@ -156,112 +205,27 @@ internal static class SqliteDmlTranslator
             for (var i = 0; i < items.Count; i++)
             {
                 var expr = SqliteExpressionTranslator.Translate(items[i], context);
-                var targetType = i < targetColumns.Count ? targetColumns[i]?.ValueType ?? SqlValueType.Unknown : SqlValueType.Unknown;
-                rendered.Add(CoerceAssignedValue(expr, targetType, context));
+                var targetType = targetTypes is not null && i < targetTypes.Length ? targetTypes[i] : SqlValueType.Unknown;
+                rendered.Add(CoerceAssignedValue(expr, targetType, "INSERT VALUES", context));
             }
             rows.Add($"({string.Join(", ", rendered)})");
         }
         return "VALUES " + string.Join(", ", rows);
     }
 
-    private static string CoerceAssignedValue(TranslatedExpr expr, SqlValueType targetType, SqliteTranslationContext context)
+    private static string CoerceAssignedValue(
+        TranslatedExpr expr,
+        SqlValueType targetType,
+        string construct,
+        SqliteTranslationContext context)
     {
-        if (expr.Type == SqlValueType.Null || targetType == SqlValueType.Unknown)
+        if (targetType == SqlValueType.Unknown)
         {
             if (expr.Type == SqlValueType.DecimalLiteral)
                 SqliteTypeRules.EnsureApproximateNumeric("decimal literal value", context);
             return expr.Sql;
         }
-
-        if (TryConvertAssignedLiteral(expr, targetType, context, out var converted))
-            return converted;
-
-        ValidateNumericAssignment(expr.Type, targetType, context);
-        return expr.Sql;
-    }
-
-    private static bool TryConvertAssignedLiteral(
-        TranslatedExpr expr,
-        SqlValueType targetType,
-        SqliteTranslationContext context,
-        out string sql)
-    {
-        if (expr.StringLiteral is not null
-            && !SqliteTypeRules.IsText(targetType)
-            && SqliteLiteralConverter.TryConvertStringLiteral(expr.StringLiteral, targetType, context, out var converted))
-        {
-            sql = converted.Sql;
-            return true;
-        }
-        sql = string.Empty;
-        return false;
-    }
-
-    private static void ValidateNumericAssignment(SqlValueType sourceType, SqlValueType targetType, SqliteTranslationContext context)
-    {
-        if (sourceType == SqlValueType.DecimalLiteral)
-        {
-            if (SqliteTypeRules.IsInteger(targetType))
-                context.Fail("assigning decimal literal to integer column", "PostgreSQL rounds decimal literals to integer, whereas SQLite stores or rejects them differently.", "Use an integer value.");
-            else if (targetType != SqlValueType.Double)
-                SqliteTypeRules.EnsureApproximateNumeric("decimal literal value", context);
-            return;
-        }
-
-        if (SqliteTypeRules.IsInteger(targetType) && sourceType is SqlValueType.Double or SqlValueType.Numeric)
-            context.Fail("assigning floating-point expression to integer column", "PostgreSQL rounds floating-point expressions when assigning to integer columns, whereas SQLite stores a REAL.", "Use integer arithmetic or round in application code.");
-    }
-
-    private static string TranslateOnConflict(
-        OnConflictClause conflict,
-        SqliteSchemaCatalog.SqliteTableModel? tableModel,
-        SqliteTranslationContext context)
-    {
-        SqliteFieldGuard.Verify(conflict, context);
-        var target = conflict.Infer is { } infer ? TranslateConflictInfer(infer, context) : string.Empty;
-        return conflict.Action switch
-        {
-            OnConflictAction.OnconflictNothing => $"ON CONFLICT{target} DO NOTHING",
-            OnConflictAction.OnconflictUpdate => TranslateOnConflictUpdate(target, conflict, tableModel, context),
-            _ => RejectConflict(context),
-        };
-    }
-
-    private static string TranslateConflictInfer(InferClause infer, SqliteTranslationContext context)
-    {
-        SqliteFieldGuard.Verify(infer, context);
-        context.RejectIf(!string.IsNullOrEmpty(infer.Conname), "ON CONFLICT ON CONSTRAINT",
-            "SQLite does not support ON CONFLICT ON CONSTRAINT <name>.",
-            "Specify the conflict column list explicitly, for example ON CONFLICT (email).");
-
-        var target = infer.IndexElems.Count > 0
-            ? $" ({string.Join(", ", infer.IndexElems.Select(e => TranslateIndexElem(e, context)))})"
-            : string.Empty;
-        if (infer.WhereClause is not null)
-            target += $" WHERE {SqliteExpressionTranslator.Translate(infer.WhereClause, context).Sql}";
-        return target;
-    }
-
-    private static string TranslateOnConflictUpdate(
-        string target,
-        OnConflictClause conflict,
-        SqliteSchemaCatalog.SqliteTableModel? tableModel,
-        SqliteTranslationContext context)
-    {
-        var assignments = conflict.TargetList.Select(t => TranslateAssignment(t, tableModel, context));
-        var sql = $"ON CONFLICT{target} DO UPDATE SET {string.Join(", ", assignments)}";
-        return conflict.WhereClause is not null
-            ? $"{sql} WHERE {SqliteExpressionTranslator.Translate(conflict.WhereClause, context).Sql}"
-            : sql;
-    }
-
-    private static string TranslateIndexElem(Node node, SqliteTranslationContext context)
-    {
-        var elem = node.IndexElem;
-        SqliteFieldGuard.Verify(elem, context);
-        return !string.IsNullOrEmpty(elem.Name)
-            ? SqliteIdentifierHelper.QuoteIdentifier(elem.Name)
-            : SqliteExpressionTranslator.Translate(elem.Expr, context).Sql;
+        return SqliteConversionTable.Convert(expr, targetType, ConversionContext.Assignment, construct, context).Sql;
     }
 
     private static string TranslateColumnTarget(Node node, SqliteTranslationContext context)
@@ -272,60 +236,5 @@ internal static class SqliteDmlTranslator
             "Array or composite field assignment in INSERT is not supported in SQLite.",
             "Assign whole column values.");
         return SqliteIdentifierHelper.QuoteIdentifier(target.Name);
-    }
-
-    private static string TranslateAssignment(
-        Node node,
-        SqliteSchemaCatalog.SqliteTableModel? tableModel,
-        SqliteTranslationContext context)
-    {
-        var target = node.ResTarget;
-        SqliteFieldGuard.Verify(target, context);
-        context.RejectIf(target.Indirection.Count > 0, "column indirection",
-            "Array or composite field assignment in UPDATE is not supported in SQLite.",
-            "Assign whole column values.");
-        var col = tableModel?.Columns.FirstOrDefault(c => string.Equals(c.Name, target.Name, StringComparison.OrdinalIgnoreCase));
-        var value = SqliteExpressionTranslator.Translate(target.Val, context);
-        return $"{SqliteIdentifierHelper.QuoteIdentifier(target.Name)} = {CoerceAssignedValue(value, col?.ValueType ?? SqlValueType.Unknown, context)}";
-    }
-
-    private static void AppendReturning(
-        ReturningClause? returning,
-        string? tableAlias,
-        List<string> parts,
-        SqliteTranslationContext context)
-    {
-        if (returning is null || returning.Exprs.Count == 0)
-            return;
-        SqliteFieldGuard.Verify(returning, context);
-        context.RejectIf(returning.Options.Count > 0, "RETURNING OLD/NEW alias",
-            "PostgreSQL 18 RETURNING WITH (OLD/NEW AS ...) aliases are not supported in SQLite.",
-            "Use standard RETURNING column expressions.");
-        var items = returning.Exprs.Select(node =>
-        {
-            var target = node.ResTarget;
-            SqliteFieldGuard.Verify(target, context);
-            var exprSql = TranslateReturningExpr(target.Val, tableAlias, context);
-            return string.IsNullOrEmpty(target.Name) ? exprSql : $"{exprSql} AS {SqliteIdentifierHelper.QuoteIdentifier(target.Name)}";
-        });
-        parts.Add($"RETURNING {string.Join(", ", items)}");
-    }
-
-    private static string TranslateReturningExpr(Node val, string? tableAlias, SqliteTranslationContext context)
-    {
-        if (!string.IsNullOrEmpty(tableAlias)
-            && val.ColumnRef is { Fields.Count: 2 } colRef
-            && string.Equals(colRef.Fields[0].String?.Sval, tableAlias, StringComparison.OrdinalIgnoreCase)
-            && colRef.Fields[1].String is { } colName)
-        {
-            return SqliteIdentifierHelper.QuoteIdentifier(colName.Sval);
-        }
-        return SqliteExpressionTranslator.Translate(val, context).Sql;
-    }
-
-    private static string RejectConflict(SqliteTranslationContext context)
-    {
-        context.Fail("ON CONFLICT", "Unsupported ON CONFLICT action.", "Use DO NOTHING or DO UPDATE SET.");
-        return string.Empty;
     }
 }
