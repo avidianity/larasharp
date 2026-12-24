@@ -1,0 +1,66 @@
+namespace Larasharp.Framework.Database.Targets.Sqlite;
+
+/// <summary>Builds SQLite expressions that raise a runtime error where PostgreSQL would give a value or an error that SQLite cannot match.</summary>
+internal static class SqliteRuntimeGuard
+{
+    private const string DatePattern = "[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]";
+
+    private static readonly int[] UuidGroupLengths = [8, 4, 4, 4, 12];
+
+    /// <summary>Raises an SQLite error when the branch that contains it is evaluated: <c>bad JSON path: 'message: value'</c>.</summary>
+    internal static string Raise(string message, string valueSql) =>
+        $"json_extract('{{}}', {SqliteIdentifierHelper.QuoteStringLiteral(message + ": ")} || {valueSql})";
+
+    /// <summary>SQLite turns 64-bit integer overflow into an approximate real, while PostgreSQL numeric stays exact.</summary>
+    internal static string ExactInteger(string sql) =>
+        $"(CASE WHEN typeof({sql}) = 'real' THEN {Raise("numeric value exceeds 64-bit integer range", sql)} ELSE {sql} END)";
+
+    /// <summary>Rounds an average of integers half away from zero, as PostgreSQL casts numeric to integer.</summary>
+    internal static string RoundAverage(string sql) => IntegerInDoubleRange(sql, $"round({sql})");
+
+    /// <summary>Converts an integral real computed from an average of integers to a 64-bit integer.</summary>
+    internal static string IntegerInDoubleRange(string sql, string integralSql) =>
+        $"(CASE WHEN abs({sql}) > 2147483648 THEN {Raise("average is too large to round exactly", sql)} ELSE CAST({integralSql} AS INTEGER) END)";
+
+    internal static string IntegerParameter(string parameter, SqlValueType type)
+    {
+        var (name, range) = type switch
+        {
+            SqlValueType.SmallInt => ("smallint", $" AND {parameter} BETWEEN -32768 AND 32767"),
+            SqlValueType.Integer => ("integer", $" AND {parameter} BETWEEN -2147483648 AND 2147483647"),
+            _ => ("bigint", string.Empty),
+        };
+        return Require($"typeof({parameter}) = 'integer'{range}", parameter, parameter, name);
+    }
+
+    internal static string BooleanParameter(string parameter) =>
+        Require($"{parameter} IN (0, 1)", parameter, parameter, "boolean");
+
+    internal static string DoubleParameter(string parameter) =>
+        Require($"typeof({parameter}) IN ('integer', 'real') OR {LooksNumeric(parameter)}", $"CAST({parameter} AS REAL)", parameter, "double precision");
+
+    internal static string UuidParameter(string parameter)
+    {
+        var hex = string.Join('-', UuidGroupLengths.Select(static count => string.Concat(Enumerable.Repeat("[0-9a-f]", count))));
+        return Require($"lower({parameter}) GLOB '{hex}'", $"lower({parameter})", parameter, "uuid");
+    }
+
+    internal static string DateParameter(string parameter) =>
+        Require($"{parameter} GLOB '{DatePattern}*' AND date({parameter}) IS NOT NULL", $"date({parameter})", parameter, "date");
+
+    internal static string TemporalParameter(string parameter, SqlValueType type)
+    {
+        const string fullTime = "[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9][0-9][0-9][0-9][0-9]";
+        var suffix = type == SqlValueType.Timestamptz ? "Z" : string.Empty;
+        return $"(CASE WHEN {parameter} IS NULL THEN NULL "
+            + $"WHEN {parameter} GLOB '{DatePattern}' THEN {parameter} || 'T00:00:00.0000000{suffix}' "
+            + $"WHEN rtrim({parameter}, 'Z') GLOB '{DatePattern}T{fullTime}' THEN rtrim({parameter}, 'Z') || '{suffix}' "
+            + $"ELSE {Raise($"parameter is not of type {(type == SqlValueType.Timestamptz ? "timestamptz" : "timestamp")}", parameter)} END)";
+    }
+
+    private static string LooksNumeric(string parameter) =>
+        $"({parameter} GLOB '*[0-9]*' AND {parameter} NOT GLOB '*[^0-9.-]*')";
+
+    private static string Require(string condition, string valueSql, string parameter, string typeName) =>
+        $"(CASE WHEN {parameter} IS NULL THEN NULL WHEN {condition} THEN {valueSql} ELSE {Raise($"parameter is not of type {typeName}", parameter)} END)";
+}

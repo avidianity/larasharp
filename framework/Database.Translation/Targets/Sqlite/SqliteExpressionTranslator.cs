@@ -103,19 +103,21 @@ internal static class SqliteExpressionTranslator
         if (parts.Length == 3 && rawNames[0] is { } schema)
         {
             SqliteIdentifierHelper.TranslateSchema(schema, context);
-            var t = rawNames[1] is not null && rawNames[2] is not null
-                ? context.Scope.ResolveColumn(rawNames[1], rawNames[2]!)
-                : SqlValueType.Unknown;
-            return new TranslatedExpr($"{parts[1]}.{parts[2]}", t, IsSimpleRepeatable: true);
+            parts = parts[1..];
+            rawNames = rawNames[1..];
         }
+        if (parts.Length > 2 || Array.Exists(rawNames, static n => n is null))
+            return new TranslatedExpr(string.Join('.', parts), SqlValueType.Unknown, IsSimpleRepeatable: true);
 
-        var resolved = parts.Length switch
+        var name = rawNames[^1]!;
+        var resolved = context.Scope.ResolveColumn(parts.Length == 2 ? rawNames[0] : null, name);
+        if (resolved.ConflictingName is { } conflict)
         {
-            1 when rawNames[0] is not null => context.Scope.ResolveColumn(null, rawNames[0]!),
-            2 when rawNames[0] is not null && rawNames[1] is not null => context.Scope.ResolveColumn(rawNames[0], rawNames[1]!),
-            _ => SqlValueType.Unknown,
-        };
-        return new TranslatedExpr(string.Join('.', parts), resolved, IsSimpleRepeatable: true);
+            return context.FailExpr($"column reference '{string.Join('.', rawNames)}'",
+                $"SQLite ignores case and prefers names of the inner query, so it can read '{conflict}' where PostgreSQL reads another column or fails.",
+                "Qualify the column with its table alias, and use names that differ by more than case.");
+        }
+        return new TranslatedExpr(string.Join('.', parts), resolved.Type, IsSimpleRepeatable: true);
     }
 
     private static string[] FormatColumnParts(ColumnRef columnRef, SqliteTranslationContext context)
@@ -281,6 +283,12 @@ internal static class SqliteExpressionTranslator
     private static TranslatedExpr TranslateSubLinkIn(Node testExpr, string innerSql, SqlValueType subType, SqliteTranslationContext context)
     {
         var lhs = Translate(testExpr, context);
+        if (lhs.IsParameter && subType == SqlValueType.Date)
+        {
+            return context.FailExpr("IN (subquery)",
+                "Comparing an untyped parameter with a date subquery depends on the bound .NET type.",
+                "Cast the parameter, for example @p::date.");
+        }
         var convertedLhs = SqliteConversionTable.Convert(lhs, subType, ConversionContext.Comparison, "IN (subquery)", context);
         if (subType != SqlValueType.Unknown)
             SqliteTypeRules.EnsureEqualityAllowed(subType, context);

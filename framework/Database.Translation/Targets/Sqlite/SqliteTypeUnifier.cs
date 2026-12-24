@@ -45,12 +45,15 @@ internal static class SqliteTypeUnifier
         var hasUntypedString = false;
         var hasParameter = false;
         var current = SqlValueType.Null;
+        var comparesAverage = conversionContext == ConversionContext.Comparison
+            && exprs.Any(static e => e.Type == SqlValueType.IntegerAverage);
 
         foreach (var expr in exprs)
         {
             if (TryClassifyDeferred(expr, ref hasUntypedString, ref hasParameter))
                 continue;
-            current = MergeOperandType(current, expr.Type, construct, context);
+            var type = comparesAverage && SqliteTypeRules.IsShortDecimalLiteral(expr) ? SqlValueType.IntegerAverage : expr.Type;
+            current = MergeOperandType(current, type, construct, context);
             if (current == SqlValueType.Unknown)
                 return SqlValueType.Unknown;
         }
@@ -101,8 +104,17 @@ internal static class SqliteTypeUnifier
             return ResolveDateWithParameter(conversionContext, construct, context);
         if (current == SqlValueType.DecimalLiteral)
             return SqliteTypeRules.EnsureApproximateNumeric(construct, context) ? SqlValueType.Numeric : SqlValueType.Unknown;
-        if (current != SqlValueType.Null)
-            return current;
+        if (hasParameter && conversionContext == ConversionContext.Implicit && DependsOnParameterType(current))
+            return SqlValueType.ParameterNumeric;
+        return current == SqlValueType.Null ? ResolveUntypedOperands(hasUntypedString, hasParameter, construct, context) : current;
+    }
+
+    private static SqlValueType ResolveUntypedOperands(
+        bool hasUntypedString,
+        bool hasParameter,
+        string construct,
+        SqliteTranslationContext context)
+    {
         if (hasUntypedString)
             return SqlValueType.Text;
         if (hasParameter)
@@ -112,6 +124,10 @@ internal static class SqliteTypeUnifier
         }
         return SqlValueType.Null;
     }
+
+    /// <summary>PostgreSQL resolves <c>coalesce(int, @p)</c> to the type of the bound value, so the result type is not known.</summary>
+    private static bool DependsOnParameterType(SqlValueType type) =>
+        SqliteTypeRules.IsInteger(type) || type is SqlValueType.IntegralNumeric or SqlValueType.IntegerAverage;
 
     private static SqlValueType ResolveDateWithParameter(
         ConversionContext conversionContext,
@@ -165,7 +181,7 @@ internal static class SqliteTypeUnifier
     {
         if (other == SqlValueType.Double)
             return SqlValueType.Double;
-        if (SqliteTypeRules.IsInteger(other) || other == SqlValueType.Numeric)
+        if (SqliteTypeRules.IsNumeric(other))
             return SqliteTypeRules.EnsureApproximateNumeric(construct, context) ? SqlValueType.Numeric : SqlValueType.Unknown;
         context.Fail(construct,
             $"Cannot unify decimal literal with '{other}' safely in SQLite.",

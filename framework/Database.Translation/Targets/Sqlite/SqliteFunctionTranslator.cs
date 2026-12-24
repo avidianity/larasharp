@@ -13,8 +13,8 @@ internal static class SqliteFunctionTranslator
 
     private static readonly FrozenSet<string> DirectFunctions = new[]
     {
-        "abs", "avg", "count", "floor", "length", "lower", "ltrim",
-        "max", "min", "replace", "rtrim", "sign", "sum", "trim", "upper",
+        "abs", "avg", "count", "length", "lower", "ltrim",
+        "max", "min", "replace", "rtrim", "sum", "trim", "upper",
         "row_number", "rank", "dense_rank", "ntile", "lag", "lead", "first_value",
         "last_value", "nth_value", "cume_dist", "percent_rank",
     }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
@@ -26,8 +26,6 @@ internal static class SqliteFunctionTranslator
             ["character_length"] = "length",
             ["position"] = "instr",
             ["strpos"] = "instr",
-            ["ceil"] = "ceil",
-            ["ceiling"] = "ceil",
             ["btrim"] = "trim",
         }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
 
@@ -39,6 +37,10 @@ internal static class SqliteFunctionTranslator
             ["statement_timestamp"] = TranslateNow,
             ["gen_random_uuid"] = TranslateUuid,
             ["mod"] = TranslateMod,
+            ["floor"] = static (call, context) => TranslateRounding("floor", call, context),
+            ["ceil"] = static (call, context) => TranslateRounding("ceil", call, context),
+            ["ceiling"] = static (call, context) => TranslateRounding("ceil", call, context),
+            ["sign"] = static (call, context) => TranslateRounding("sign", call, context),
             ["left"] = TranslateLeft,
             ["substr"] = TranslateSubstr,
             ["substring"] = TranslateSubstr,
@@ -81,28 +83,26 @@ internal static class SqliteFunctionTranslator
             sql = $"{sql} FILTER (WHERE {filter.Sql})";
         }
         if (call.Over is not null)
-            sql = $"{sql} OVER {TranslateWindowDef(call.Over, context)}";
+            sql = $"{sql} OVER {TranslateOver(call.Over, context)}";
         return result with { Sql = sql };
     }
 
-    internal static string TranslateWindowDef(WindowDef window, SqliteTranslationContext context)
+    /// <summary>Translates the target of <c>OVER</c>: the bare name of a window, or a definition in parentheses.</summary>
+    private static string TranslateOver(WindowDef window, SqliteTranslationContext context) =>
+        string.IsNullOrEmpty(window.Name)
+            ? TranslateWindowDefinition(window, context)
+            : SqliteIdentifierHelper.QuoteIdentifier(window.Name);
+
+    internal static string TranslateWindowDefinition(WindowDef window, SqliteTranslationContext context)
     {
         SqliteFieldGuard.Verify(window, context);
-        if (!string.IsNullOrEmpty(window.Name)
-            && string.IsNullOrEmpty(window.Refname)
-            && window.PartitionClause.Count == 0
-            && window.OrderClause.Count == 0)
-        {
-            return SqliteIdentifierHelper.QuoteIdentifier(window.Name);
-        }
-
         var parts = new List<string>();
         if (!string.IsNullOrEmpty(window.Refname))
             parts.Add(SqliteIdentifierHelper.QuoteIdentifier(window.Refname));
         if (window.PartitionClause.Count > 0)
             parts.Add($"PARTITION BY {string.Join(", ", window.PartitionClause.Select(n => SqliteExpressionTranslator.Translate(n, context).Sql))}");
         if (window.OrderClause.Count > 0)
-            parts.Add($"ORDER BY {SqliteSelectTranslator.TranslateSortClause(window.OrderClause, context)}");
+            parts.Add($"ORDER BY {SqliteOrderByHelper.TranslateExpressionSort(window.OrderClause, context)}");
         if (SqliteWindowFrameHelper.TranslateFrameClause(window, context) is { } frame)
             parts.Add(frame);
         return $"({string.Join(' ', parts)})";
@@ -159,12 +159,9 @@ internal static class SqliteFunctionTranslator
         var distinct = call.AggDistinct ? "DISTINCT " : string.Empty;
         var argsSql = string.Join(", ", args.Select(static a => a.Sql));
         var order = call.AggOrder.Count > 0
-            ? $" ORDER BY {SqliteSelectTranslator.TranslateSortClause(call.AggOrder, context)}"
+            ? $" ORDER BY {SqliteOrderByHelper.TranslateExpressionSort(call.AggOrder, context)}"
             : string.Empty;
-        var isSumBigInt = string.Equals(name, "sum", StringComparison.OrdinalIgnoreCase)
-            && args.Length == 1
-            && args[0].Type == SqlValueType.BigInt;
-        return new TranslatedExpr($"{name.ToUpperInvariant()}({distinct}{argsSql}{order})", SqliteFunctionValidator.InferReturnType(name, args), IsSumBigInt: isSumBigInt);
+        return new TranslatedExpr($"{name.ToUpperInvariant()}({distinct}{argsSql}{order})", SqliteFunctionValidator.InferReturnType(name, args));
     }
 
     private static TranslatedExpr TranslateRenamed(string renamed, FuncCall call, SqliteTranslationContext context)
@@ -175,10 +172,31 @@ internal static class SqliteFunctionTranslator
         {
             "length" or "instr" => SqlValueType.Integer,
             "trim" => SqlValueType.Text,
-            "ceil" => SqlValueType.Double,
             _ => SqlValueType.Unknown,
         };
         return new TranslatedExpr($"{renamed}({string.Join(", ", args.Select(static a => a.Sql))})", retType);
+    }
+
+    /// <summary>PostgreSQL floor(), ceil() and sign() return double precision for integers and numeric for numeric.</summary>
+    private static TranslatedExpr TranslateRounding(string name, FuncCall call, SqliteTranslationContext context)
+    {
+        if (call.Args.Count != 1)
+            return FailUnsupportedFunction(name, context);
+        var arg = SqliteExpressionTranslator.Translate(call.Args[0], context);
+        SqliteFunctionValidator.EnsureNumericArg(name, arg, context);
+        var sql = $"{name}({arg.Sql})";
+        return arg.Type switch
+        {
+            SqlValueType.IntegralNumeric when name != "sign" => arg,
+            SqlValueType.IntegralNumeric => new TranslatedExpr(sql, SqlValueType.IntegralNumeric),
+            SqlValueType.IntegerAverage => new TranslatedExpr(SqliteRuntimeGuard.IntegerInDoubleRange(arg.Sql, sql), SqlValueType.IntegralNumeric),
+            SqlValueType.Numeric or SqlValueType.DecimalLiteral => new TranslatedExpr($"CAST({sql} AS REAL)", SqlValueType.Numeric),
+            SqlValueType.ParameterNumeric => new TranslatedExpr(sql, SqlValueType.ParameterNumeric),
+            _ when arg.IsParameter => context.FailExpr($"{name}(@p)",
+                $"The result type of {name}() depends on the bound .NET type.",
+                "Cast the parameter, for example @p::double precision."),
+            _ => new TranslatedExpr($"CAST({sql} AS REAL)", SqlValueType.Double),
+        };
     }
 
     private static TranslatedExpr TranslateMod(FuncCall call, SqliteTranslationContext context)
@@ -186,7 +204,7 @@ internal static class SqliteFunctionTranslator
         var a = SqliteExpressionTranslator.Translate(call.Args[0], context);
         var b = SqliteExpressionTranslator.Translate(call.Args[1], context);
         if (!SqliteTypeRules.IsInteger(a.Type) || !SqliteTypeRules.IsInteger(b.Type))
-            return context.FailExpr("mod()", "SQLite % only matches PostgreSQL mod() on integer operands.", "Use integer operands.");
+            return context.FailExpr("mod()", "SQLite % only matches PostgreSQL mod() on integer operands.", "Use integer operands, or cast an untyped parameter (@p::int).");
         return new TranslatedExpr($"({a.Sql} % {b.Sql})", SqliteTypeRules.PromoteNumeric(a.Type, b.Type));
     }
 
@@ -278,7 +296,7 @@ internal static class SqliteFunctionTranslator
         SqliteFunctionValidator.EnsureTextArg("string_agg", value, context);
         SqliteFunctionValidator.EnsureTextArg("string_agg", delimiter, context);
         var order = call.AggOrder.Count > 0
-            ? $" ORDER BY {SqliteSelectTranslator.TranslateSortClause(call.AggOrder, context)}"
+            ? $" ORDER BY {SqliteOrderByHelper.TranslateExpressionSort(call.AggOrder, context)}"
             : string.Empty;
         return new TranslatedExpr($"group_concat({value.Sql}, {delimiter.Sql}{order})", SqlValueType.Text);
     }

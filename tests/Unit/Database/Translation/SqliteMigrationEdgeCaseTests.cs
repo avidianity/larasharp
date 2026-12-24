@@ -253,7 +253,7 @@ public sealed class SqliteMigrationEdgeCaseTests
             "select min(b) from s;",
             "select max(b) from s;",
             "select 1.5::text;",
-            "insert into s select * from s;",
+            "insert into s select * from unknown_table;",
             "update s as x set n = 1 returning x.*;",
             "update s as x set n = 1 returning x.n + 1;",
             "select 1, 'a' union all select 'b', 2;",

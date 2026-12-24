@@ -10,6 +10,9 @@ internal sealed class SqliteTableModel(string name)
     internal List<SqliteSchemaCatalog.SqliteConstraintModel> TableConstraints { get; } = [];
     internal HashSet<string> ReferencedTables { get; } = new(StringComparer.OrdinalIgnoreCase);
 
+    internal IReadOnlyList<SqliteColumnInfo> DescribeColumns() =>
+        Columns.Select(static c => new SqliteColumnInfo(c.Name, c.ValueType)).ToArray();
+
     internal bool ReferencesTable(string targetTable) => ReferencedTables.Contains(targetTable);
 
     internal bool HasConstraintName(string name) =>

@@ -46,7 +46,7 @@ public sealed class SqliteRound5EdgeCaseTests
             "select sum(qty) over (order by id groups between 1 preceding and current row) from items;",
             "select sum(qty) over (order by id range between 1 preceding and current row) from items;",
             "select sum(qty) over (order by id rows between 1 preceding and current row exclude current row) from items;",
-            "select distinct on (parent_id) * from items order by parent_id, id;",
+            "select distinct on (parent_id) * from unknown_items order by parent_id, id;",
             "select distinct on (parent_id) parent_id, id from items;",
             "select distinct on (parent_id) parent_id, id from items order by id;",
             "select id = any(@ids) from items;",

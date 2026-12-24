@@ -1,13 +1,12 @@
 using PgSqlParser;
-using System.Collections.Frozen;
 using System.Globalization;
 
 namespace Larasharp.Framework.Database.Targets.Sqlite;
 
-/// <summary>Translates PostgreSQL set operations, <c>VALUES</c> queries, and unnamed result column names for SQLite.</summary>
+/// <summary>Translates PostgreSQL set operations and <c>VALUES</c> queries for SQLite.</summary>
 internal static class SqliteSelectValuesHelper
 {
-    internal static (string Sql, List<SqliteSelectTranslator.OutputColumn> OutputColumns) TranslateSetOperation(
+    internal static (string Sql, List<SqliteOutputColumn> OutputColumns) TranslateSetOperation(
         SelectStmt select,
         SqliteTranslationContext context,
         IReadOnlyList<SqlValueType>? expectedTypes,
@@ -22,103 +21,92 @@ internal static class SqliteSelectValuesHelper
             return ("SELECT 0", []);
         }
 
-        var (leftSql, leftCols) = SqliteSelectTranslator.TranslateWithOutputTypes(select.Larg, context, expectedTypes, expectedContext);
-        var (rightSql, rightCols) = SqliteSelectTranslator.TranslateWithOutputTypes(select.Rarg, context, expectedTypes, expectedContext);
+        var (leftSql, leftCols) = SqliteSelectTranslator.TranslateWithOutputTypes(select.Larg, context);
+        var (rightSql, rightCols) = SqliteSelectTranslator.TranslateWithOutputTypes(select.Rarg, context);
+        var isKnown = !leftCols.Exists(static c => c.IsOpaque) && !rightCols.Exists(static c => c.IsOpaque);
+        if (!isKnown || leftCols.Count != rightCols.Count)
+        {
+            context.Fail(op,
+                isKnown
+                    ? "The two queries return different numbers of columns."
+                    : "The two queries must return the same columns, and SELECT * reads a table whose schema is not known.",
+                "List the same number of columns in both queries.");
+            return ("SELECT 0", []);
+        }
 
-        var finalCols = leftCols;
-        if (expectedTypes is null && leftCols.Count > 0 && leftCols.Count == rightCols.Count)
-            (leftSql, rightSql, finalCols) = UnifySetOperationBranches(select, leftSql, leftCols, rightSql, rightCols, context);
-
+        (leftSql, rightSql, var finalCols) = UnifySetOperationBranches(select, leftSql, leftCols, rightSql, rightCols, context);
         if (NeedsSetOpWrapper(select.Larg))
             leftSql = $"SELECT * FROM ({leftSql})";
         if (NeedsSetOpWrapper(select.Rarg))
             rightSql = $"SELECT * FROM ({rightSql})";
 
         var parts = new List<string> { leftSql, op, rightSql };
-        SqliteSelectTranslator.AppendOrderAndLimit(select, parts, finalCols, hasStar: false, context);
-        return (string.Join(' ', parts), finalCols);
+        SqliteOrderByHelper.AppendCompoundOrderAndLimit(select, parts, finalCols, context);
+        return (string.Join(' ', parts), ApplyExpectedTypes(finalCols, expectedTypes, expectedContext, op, context));
     }
 
-    internal static (string Sql, List<SqliteSelectTranslator.OutputColumn> OutputColumns) TranslateValues(
+    internal static (string Sql, List<SqliteOutputColumn> OutputColumns) TranslateValues(
         SelectStmt select,
         SqliteTranslationContext context,
         IReadOnlyList<SqlValueType>? expectedTypes,
         ConversionContext expectedContext)
     {
-        var rawRows = select.ValuesLists
+        var rows = select.ValuesLists
             .Select(row => row.List.Items.Select(item => SqliteExpressionTranslator.Translate(item, context)).ToArray())
             .ToArray();
-
-        var colCount = rawRows.Length > 0 ? rawRows[0].Length : 0;
-        var unifiedRows = rawRows.Select(static r => new TranslatedExpr[r.Length]).ToArray();
-        var outputCols = new List<SqliteSelectTranslator.OutputColumn>(colCount);
-
-        for (var c = 0; c < colCount; c++)
+        var columnCount = rows[0].Length;
+        if (Array.Exists(rows, r => r.Length != columnCount))
         {
-            var colType = UnifyValuesColumn(rawRows, unifiedRows, c, expectedTypes, expectedContext, context);
-            outputCols.Add(new SqliteSelectTranslator.OutputColumn($"column{(c + 1).ToString(CultureInfo.InvariantCulture)}", colType));
+            context.Fail("VALUES", "The rows have different numbers of values.", "Give each row the same number of values.");
+            return ("SELECT 0", []);
         }
 
-        var rows = unifiedRows.Select(static row => $"({string.Join(", ", row.Select(static x => x.Sql))})");
-        var valuesSql = "VALUES " + string.Join(", ", rows);
-        if (select.SortClause.Count == 0 && select.LimitCount is null && select.LimitOffset is null)
-            return (valuesSql, outputCols);
+        var outputCols = new List<SqliteOutputColumn>(columnCount);
+        for (var c = 0; c < columnCount; c++)
+        {
+            var (type, converted) = SqliteTypeUnifier.Unify(rows.Select(r => r[c]).ToArray(), ConversionContext.Implicit, "VALUES", context);
+            for (var r = 0; r < rows.Length; r++)
+                rows[r][c] = converted[r];
+            outputCols.Add(new SqliteOutputColumn($"column{(c + 1).ToString(CultureInfo.InvariantCulture)}", type));
+        }
 
-        var parts = new List<string> { $"SELECT * FROM ({valuesSql})" };
-        SqliteSelectTranslator.AppendOrderAndLimit(select, parts, outputCols, hasStar: false, context);
-        return (string.Join(' ', parts), outputCols);
+        var valuesSql = "VALUES " + string.Join(", ", rows.Select(static row => $"({string.Join(", ", row.Select(static x => x.Sql))})"));
+        var isPlain = select.SortClause.Count == 0 && select.LimitCount is null && select.LimitOffset is null;
+        var parts = new List<string> { isPlain ? valuesSql : $"SELECT * FROM ({valuesSql})" };
+        SqliteOrderByHelper.AppendCompoundOrderAndLimit(select, parts, outputCols, context);
+        return (string.Join(' ', parts), ApplyExpectedTypes(outputCols, expectedTypes, expectedContext, "VALUES", context));
     }
 
-    internal static string? InferPostgresColumnName(Node val) =>
-        val.Unwrap() switch
-        {
-            ColumnRef colRef => colRef.Fields.LastOrDefault()?.String?.Sval,
-            CollateClause collate => InferPostgresColumnName(collate.Arg),
-            FuncCall call => ExtractLastAsciiLower(call.Funcname),
-            TypeCast cast => InferCastColumnName(cast),
-            SQLValueFunction svf => InferSqlValueFunctionName(svf.Op),
-            var expr => InferFixedExpressionName(expr),
-        };
+    internal static bool NeedsSetOpWrapper(SelectStmt branch) =>
+        branch.Op != SetOperation.SetopNone
+        || branch.SortClause.Count > 0
+        || branch.LimitCount is not null
+        || branch.LimitOffset is not null;
 
-    private static string? InferCastColumnName(TypeCast cast) =>
-        cast.Arg.ColumnRef?.Fields.LastOrDefault()?.String?.Sval
-        ?? (cast.Arg.FuncCall is { } call ? ExtractLastAsciiLower(call.Funcname) : null)
-        ?? ExtractLastAsciiLower(cast.TypeName.Names);
-
-    private static readonly FrozenSet<Type> UnnamedExpressionTypes = new[]
+    /// <summary>Accepts an expected type only when the stored value stays the same, because PostgreSQL converts after it removes duplicates and sorts.</summary>
+    private static List<SqliteOutputColumn> ApplyExpectedTypes(
+        List<SqliteOutputColumn> columns,
+        IReadOnlyList<SqlValueType>? expectedTypes,
+        ConversionContext expectedContext,
+        string construct,
+        SqliteTranslationContext context)
     {
-        typeof(A_Const), typeof(A_Expr), typeof(BoolExpr), typeof(NullTest), typeof(BooleanTest), typeof(RowExpr),
-    }.ToFrozenSet();
-
-    private static string? InferFixedExpressionName(object? expr)
-    {
-        if (expr is null)
-            return null;
-        return expr switch
+        if (expectedTypes is null)
+            return columns;
+        const string placeholder = "value";
+        for (var i = 0; i < columns.Count && i < expectedTypes.Count; i++)
         {
-            CoalesceExpr => "coalesce",
-            MinMaxExpr mm => mm.Op == MinMaxOp.IsGreatest ? "greatest" : "least",
-            CaseExpr ce => ce.Defresult?.ColumnRef?.Fields.LastOrDefault()?.String?.Sval ?? "case",
-            A_Expr { Kind: A_Expr_Kind.AexprNullif } => "nullif",
-            SubLink { SubLinkType: SubLinkType.ExistsSublink } => "exists",
-            _ when UnnamedExpressionTypes.Contains(expr.GetType()) => "?column?",
-            _ => null,
-        };
+            if (expectedTypes[i] == SqlValueType.Unknown)
+                continue;
+            var converted = SqliteConversionTable.Convert(
+                new TranslatedExpr(placeholder, columns[i].Type), expectedTypes[i], expectedContext, $"{construct} output conversion", context);
+            context.RejectIf(!string.Equals(converted.Sql, placeholder, StringComparison.Ordinal), $"{construct} output conversion",
+                $"PostgreSQL converts column {(i + 1).ToString(CultureInfo.InvariantCulture)} from '{columns[i].Type}' to '{expectedTypes[i]}' after it combines the rows.",
+                "Cast the column to the target type in each query.");
+            columns[i] = columns[i] with { Type = converted.Type };
+        }
+        return columns;
     }
-
-    private static string? ExtractLastAsciiLower(IList<Node> names) =>
-        names.LastOrDefault()?.String?.Sval is { } raw
-            ? Parsing.DirectiveParser.NormalizeAsciiLower(raw)
-            : null;
-
-    private static string? InferSqlValueFunctionName(SQLValueFunctionOp op) =>
-        op switch
-        {
-            SQLValueFunctionOp.SvfopCurrentTimestamp => "current_timestamp",
-            SQLValueFunctionOp.SvfopCurrentDate => "current_date",
-            SQLValueFunctionOp.SvfopCurrentTime => "current_time",
-            _ => null,
-        };
 
     private static string? MapSetOperator(SelectStmt select) =>
         select.Op switch
@@ -129,12 +117,12 @@ internal static class SqliteSelectValuesHelper
             _ => null,
         };
 
-    private static (string LeftSql, string RightSql, List<SqliteSelectTranslator.OutputColumn> FinalCols) UnifySetOperationBranches(
+    private static (string LeftSql, string RightSql, List<SqliteOutputColumn> FinalCols) UnifySetOperationBranches(
         SelectStmt select,
         string leftSql,
-        List<SqliteSelectTranslator.OutputColumn> leftCols,
+        List<SqliteOutputColumn> leftCols,
         string rightSql,
-        List<SqliteSelectTranslator.OutputColumn> rightCols,
+        List<SqliteOutputColumn> rightCols,
         SqliteTranslationContext context)
     {
         var unifiedTypes = new SqlValueType[leftCols.Count];
@@ -143,8 +131,8 @@ internal static class SqliteSelectValuesHelper
 
         for (var i = 0; i < leftCols.Count; i++)
         {
-            var lExpr = new TranslatedExpr("x", leftCols[i].Type, StringLiteral: leftCols[i].StringLiteral, IsParameter: leftCols[i].IsParameter);
-            var rExpr = new TranslatedExpr("y", rightCols[i].Type, StringLiteral: rightCols[i].StringLiteral, IsParameter: rightCols[i].IsParameter);
+            var lExpr = leftCols[i].Source ?? new TranslatedExpr("x", leftCols[i].Type);
+            var rExpr = rightCols[i].Source ?? new TranslatedExpr("y", rightCols[i].Type);
             var (common, _) = SqliteTypeUnifier.Unify([lExpr, rExpr], ConversionContext.Implicit, "set operation", context);
             unifiedTypes[i] = common;
             if (common is not (SqlValueType.Unknown or SqlValueType.Null))
@@ -159,59 +147,14 @@ internal static class SqliteSelectValuesHelper
         if (retranslateRight)
             (rightSql, _) = SqliteSelectTranslator.TranslateWithOutputTypes(select.Rarg, context, unifiedTypes, ConversionContext.Implicit);
 
-        var finalCols = new List<SqliteSelectTranslator.OutputColumn>(leftCols.Count);
+        var finalCols = new List<SqliteOutputColumn>(leftCols.Count);
         for (var i = 0; i < leftCols.Count; i++)
-            finalCols.Add(new SqliteSelectTranslator.OutputColumn(leftCols[i].Name, unifiedTypes[i]));
+            finalCols.Add(new SqliteOutputColumn(leftCols[i].Name, unifiedTypes[i]));
         return (leftSql, rightSql, finalCols);
     }
 
-    private static bool NeedsBranchRetranslation(SqliteSelectTranslator.OutputColumn col, SqlValueType targetType) =>
+    private static bool NeedsBranchRetranslation(SqliteOutputColumn col, SqlValueType targetType) =>
         col.Type != targetType
-        || (col.StringLiteral is not null && !SqliteTypeRules.IsText(targetType))
-        || (col.IsParameter && targetType is SqlValueType.Date or SqlValueType.Timestamp or SqlValueType.Timestamptz);
-
-    private static bool NeedsSetOpWrapper(SelectStmt branch) =>
-        branch.Op != SetOperation.SetopNone
-        || branch.SortClause.Count > 0
-        || branch.LimitCount is not null
-        || branch.LimitOffset is not null;
-
-    private static SqlValueType UnifyValuesColumn(
-        TranslatedExpr[][] rawRows,
-        TranslatedExpr[][] unifiedRows,
-        int colIndex,
-        IReadOnlyList<SqlValueType>? expectedTypes,
-        ConversionContext expectedContext,
-        SqliteTranslationContext context)
-    {
-        var colExprs = new TranslatedExpr[rawRows.Length];
-        for (var r = 0; r < rawRows.Length; r++)
-            colExprs[r] = colIndex < rawRows[r].Length ? rawRows[r][colIndex] : new TranslatedExpr("NULL", SqlValueType.Null);
-
-        var (colType, converted) = ConvertOrUnifyColumn(colExprs, colIndex, expectedTypes, expectedContext, context);
-        for (var r = 0; r < rawRows.Length; r++)
-        {
-            if (colIndex < unifiedRows[r].Length)
-                unifiedRows[r][colIndex] = converted[r];
-        }
-        return colType;
-    }
-
-    private static (SqlValueType Type, TranslatedExpr[] Converted) ConvertOrUnifyColumn(
-        TranslatedExpr[] colExprs,
-        int colIndex,
-        IReadOnlyList<SqlValueType>? expectedTypes,
-        ConversionContext expectedContext,
-        SqliteTranslationContext context)
-    {
-        if (expectedTypes is not null && colIndex < expectedTypes.Count && expectedTypes[colIndex] != SqlValueType.Unknown)
-        {
-            var target = expectedTypes[colIndex];
-            var converted = new TranslatedExpr[colExprs.Length];
-            for (var r = 0; r < colExprs.Length; r++)
-                converted[r] = SqliteConversionTable.Convert(colExprs[r], target, expectedContext, "VALUES", context);
-            return (target, converted);
-        }
-        return SqliteTypeUnifier.Unify(colExprs, ConversionContext.Implicit, "VALUES", context);
-    }
+        || (col.Source?.StringLiteral is not null && !SqliteTypeRules.IsText(targetType))
+        || (col.Source?.IsParameter == true && targetType is SqlValueType.Date or SqlValueType.Timestamp or SqlValueType.Timestamptz);
 }

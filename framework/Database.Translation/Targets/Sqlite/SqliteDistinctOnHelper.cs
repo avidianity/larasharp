@@ -1,4 +1,3 @@
-using Google.Protobuf.Collections;
 using PgSqlParser;
 using System.Globalization;
 
@@ -10,148 +9,88 @@ internal static class SqliteDistinctOnHelper
     internal static bool IsDistinctOn(SelectStmt select) =>
         select.DistinctClause.Count > 0 && select.DistinctClause[0].Unwrap() is not null;
 
-    internal static (string Sql, List<SqliteSelectTranslator.OutputColumn> OutputColumns) Translate(
+    internal static (string Sql, List<SqliteOutputColumn> OutputColumns) Translate(
         SelectStmt select,
-        SqliteQueryScope scope,
+        string? fromSql,
         SqliteTranslationContext context,
         IReadOnlyList<SqlValueType>? expectedTypes,
         ConversionContext expectedContext)
     {
-        if (select.TargetList.Any(SqliteSelectTranslator.HasStarTarget))
-        {
-            context.Fail("DISTINCT ON with SELECT *",
-                "DISTINCT ON cannot preserve column names without exposing a helper column when SELECT * is used.",
-                "List the selected columns explicitly.");
-            return ("SELECT 0", []);
-        }
+        // DISTINCT ON picks rows by the unconverted values, so the DISTINCT check of the select list does not apply.
+        var plainSelect = select.Clone();
+        plainSelect.DistinctClause.Clear();
+        var targets = SqliteSelectTranslator.TranslateTargetList(plainSelect, expandStar: true, expectedTypes, expectedContext, context);
+        var outputCols = targets.Select(static t => t.Column).ToList();
+        RejectWindowedKeys(select, context);
 
-        var fromSql = SqliteFromTranslator.TranslateFromClause(select, context);
-        var outputCols = new List<SqliteSelectTranslator.OutputColumn>(select.TargetList.Count);
-        var innerTargets = new List<string>(select.TargetList.Count + select.SortClause.Count + 1);
-        var outerTargets = new List<string>(select.TargetList.Count);
-
-        for (var i = 0; i < select.TargetList.Count; i++)
-        {
-            var expectedType = expectedTypes is not null && i < expectedTypes.Count ? expectedTypes[i] : (SqlValueType?)null;
-            var (exprSql, col) = TranslateDistinctTarget(select.TargetList[i], expectedType, expectedContext, context);
-            var internalAlias = $"__ls_c{i.ToString(CultureInfo.InvariantCulture)}";
-            innerTargets.Add($"{exprSql} AS {SqliteIdentifierHelper.QuoteIdentifier(internalAlias)}");
-            var outerName = col.Name ?? "?column?";
-            outerTargets.Add($"__ls_d.{SqliteIdentifierHelper.QuoteIdentifier(internalAlias)} AS {SqliteIdentifierHelper.QuoteIdentifier(outerName)}");
-            outputCols.Add(col);
-            if (!string.IsNullOrEmpty(col.Name) && col.Type != SqlValueType.Unknown)
-                scope.AddSelectAlias(col.Name, col.Type);
-        }
-
-        var partitionExprs = select.DistinctClause
-            .Select(n => TranslatePartitionExpr(n, outputCols, context))
+        var partitionKeys = select.DistinctClause
+            .Select(n => SqliteOrderByHelper.ResolveToExpression(n, outputCols, "DISTINCT ON", context).Sql)
+            .Distinct(StringComparer.Ordinal)
             .ToArray();
+        var sortKeys = select.SortClause.Select(n => ResolveSortKey(n.SortBy.Node, outputCols, context)).ToArray();
+        ValidateMatchingOrderBy(partitionKeys, sortKeys, context);
 
-        ValidateMatchingOrderBy(select, partitionExprs, outputCols, context);
-
-        var windowOrder = SqliteSelectTranslator.TranslateSortClause(select.SortClause, context, outputCols, hasStar: false);
-        var outerOrderItems = BuildOuterOrderItems(select.SortClause, outputCols, innerTargets, context);
-        innerTargets.Add($"row_number() OVER (PARTITION BY {string.Join(", ", partitionExprs)} ORDER BY {windowOrder}) AS \"__ls_rn\"");
+        var innerTargets = new List<string>(targets.Count + sortKeys.Length + 1);
+        for (var i = 0; i < targets.Count; i++)
+            innerTargets.Add($"{targets[i].ValueSql} AS {FormatName("__ls_c", i)}");
+        for (var i = 0; i < sortKeys.Length; i++)
+            innerTargets.Add($"{sortKeys[i]} AS {FormatName("__ls_o", i)}");
+        innerTargets.Add($"row_number() OVER (PARTITION BY {string.Join(", ", partitionKeys)} ORDER BY {FormatSort(select, i => sortKeys[i], context)}) AS \"__ls_rn\"");
 
         var innerParts = new List<string> { $"SELECT {string.Join(", ", innerTargets)}" };
         if (fromSql is not null)
             innerParts.Add("FROM " + fromSql);
-        SqliteSelectTranslator.AppendFilterAndGrouping(select, innerParts, context);
+        SqliteSelectTranslator.AppendFilterAndGrouping(
+            select, innerParts, n => TranslateGroupKey(n, outputCols, context), context);
 
+        var outerTargets = outputCols.Select(static (c, i) =>
+            $"\"__ls_d\".{FormatName("__ls_c", i)} AS {SqliteIdentifierHelper.QuoteIdentifier(c.Name ?? "?column?")}");
         var outerParts = new List<string>
         {
             $"SELECT {string.Join(", ", outerTargets)}",
             $"FROM ({string.Join(' ', innerParts)}) AS \"__ls_d\"",
             "WHERE \"__ls_d\".\"__ls_rn\" = 1",
+            $"ORDER BY {FormatSort(select, static i => $"\"__ls_d\".{FormatName("__ls_o", i)}", context)}",
         };
-        if (outerOrderItems.Count > 0)
-            outerParts.Add("ORDER BY " + string.Join(", ", outerOrderItems));
-        SqliteSelectTranslator.AppendLimitAndOffset(select, outerParts, context);
+        SqliteOrderByHelper.AppendLimitAndOffset(select, outerParts, context);
         return (string.Join(' ', outerParts), outputCols);
     }
 
-    private static (string ExprSql, SqliteSelectTranslator.OutputColumn Col) TranslateDistinctTarget(
-        Node targetNode,
-        SqlValueType? expectedType,
-        ConversionContext expectedContext,
-        SqliteTranslationContext context)
+    private static string FormatName(string prefix, int index) =>
+        SqliteIdentifierHelper.QuoteIdentifier(prefix + index.ToString(CultureInfo.InvariantCulture));
+
+    private static string FormatSort(SelectStmt select, Func<int, string> formatKey, SqliteTranslationContext context)
     {
-        var target = targetNode.ResTarget;
-        SqliteFieldGuard.Verify(target, context);
-        var expr = SqliteExpressionTranslator.Translate(target.Val, context);
-        if (expectedType.HasValue)
-            expr = SqliteConversionTable.Convert(expr, expectedType.Value, expectedContext, "SELECT target", context);
-        var name = !string.IsNullOrEmpty(target.Name)
-            ? target.Name
-            : SqliteSelectValuesHelper.InferPostgresColumnName(target.Val);
-        return (expr.Sql, new SqliteSelectTranslator.OutputColumn(name, expr.Type, expr.StringLiteral, expr.IsParameter));
+        var index = 0;
+        return SqliteOrderByHelper.TranslateSort(select.SortClause, _ => formatKey(index++), context);
     }
 
-    private static string TranslatePartitionExpr(
-        Node node,
-        List<SqliteSelectTranslator.OutputColumn> outputCols,
-        SqliteTranslationContext context)
+    private static string ResolveSortKey(Node node, List<SqliteOutputColumn> outputCols, SqliteTranslationContext context)
     {
-        if (node.AConst?.Ival is { Ival: > 0 } ordinal && ordinal.Ival <= outputCols.Count)
-            return SqliteIdentifierHelper.QuoteIdentifier(outputCols[ordinal.Ival - 1].Name ?? "?column?");
-        return SqliteExpressionTranslator.Translate(node, context).Sql;
+        var key = SqliteOrderByHelper.ResolveToExpression(node, outputCols, "ORDER BY", context);
+        SqliteTypeRules.EnsureOrderable(key.Type, "ORDER BY", context);
+        return key.Sql;
     }
 
-    private static void ValidateMatchingOrderBy(
-        SelectStmt select,
-        string[] partitionExprs,
-        List<SqliteSelectTranslator.OutputColumn> outputCols,
-        SqliteTranslationContext context)
-    {
-        if (select.SortClause.Count < partitionExprs.Length)
-        {
-            context.Fail("DISTINCT ON without matching ORDER BY",
-                "PostgreSQL DISTINCT ON requires an ORDER BY clause whose leading expressions match the DISTINCT ON expressions.",
-                "Add an ORDER BY clause starting with the DISTINCT ON columns.");
-            return;
-        }
+    private static string TranslateGroupKey(Node node, List<SqliteOutputColumn> outputCols, SqliteTranslationContext context) =>
+        node.ColumnRef is { Fields.Count: 1 } column && column.Fields[0].String is { } name && context.Scope.HasLocalColumn(name.Sval)
+            ? SqliteExpressionTranslator.Translate(node, context).Sql
+            : SqliteOrderByHelper.ResolveToExpression(node, outputCols, "GROUP BY", context).Sql;
 
-        var distinctSet = new HashSet<string>(partitionExprs, StringComparer.OrdinalIgnoreCase);
-        for (var i = 0; i < partitionExprs.Length; i++)
-        {
-            var sortNode = select.SortClause[i].SortBy?.Node;
-            if (sortNode is null)
-                continue;
-            var sortExprSql = TranslatePartitionExpr(sortNode, outputCols, context);
-            if (!distinctSet.Contains(sortExprSql))
-            {
-                context.Fail("DISTINCT ON without matching ORDER BY",
-                    "The leading ORDER BY expressions must match the DISTINCT ON expressions.",
-                    "Start ORDER BY with the DISTINCT ON columns.");
-                return;
-            }
-        }
+    private static void RejectWindowedKeys(SelectStmt select, SqliteTranslationContext context)
+    {
+        var hasWindow = select.TargetList.Concat(select.SortClause).Concat(select.DistinctClause)
+            .Any(static n => n.Descendants<FuncCall>().Any(static f => f.Over is not null));
+        context.RejectIf(hasWindow, "DISTINCT ON with a window function",
+            "The translation sorts rows inside a window, and SQLite does not allow a window function there.",
+            "Compute the window function in a subquery and apply DISTINCT ON outside it.");
     }
 
-    private static List<string> BuildOuterOrderItems(
-        RepeatedField<Node> sortClause,
-        List<SqliteSelectTranslator.OutputColumn> outputCols,
-        List<string> innerTargets,
-        SqliteTranslationContext context)
+    private static void ValidateMatchingOrderBy(string[] partitionKeys, string[] sortKeys, SqliteTranslationContext context)
     {
-        var items = new List<string>(sortClause.Count);
-        for (var i = 0; i < sortClause.Count; i++)
-        {
-            var sortBy = sortClause[i].SortBy;
-            var orderAlias = $"__ls_o{i.ToString(CultureInfo.InvariantCulture)}";
-            var exprSql = sortBy.Node.AConst?.Ival is { Ival: > 0 } ord && ord.Ival <= outputCols.Count
-                ? $"\"__ls_d\".\"__ls_c{(ord.Ival - 1).ToString(CultureInfo.InvariantCulture)}\""
-                : ProjectOrderExpr(sortBy.Node, orderAlias, innerTargets, context);
-
-            items.Add($"{exprSql} {SqliteSelectTranslator.FormatSortDirection(sortBy)}");
-        }
-        return items;
-    }
-
-    private static string ProjectOrderExpr(Node node, string orderAlias, List<string> innerTargets, SqliteTranslationContext context)
-    {
-        var expr = SqliteExpressionTranslator.Translate(node, context);
-        innerTargets.Add($"{expr.Sql} AS {SqliteIdentifierHelper.QuoteIdentifier(orderAlias)}");
-        return $"\"__ls_d\".{SqliteIdentifierHelper.QuoteIdentifier(orderAlias)}";
+        var leading = sortKeys.Distinct(StringComparer.Ordinal).Take(partitionKeys.Length).ToHashSet(StringComparer.Ordinal);
+        context.RejectIf(!leading.SetEquals(partitionKeys), "DISTINCT ON without matching ORDER BY",
+            "PostgreSQL DISTINCT ON requires an ORDER BY clause whose leading expressions match the DISTINCT ON expressions.",
+            "Add an ORDER BY clause starting with the DISTINCT ON columns.");
     }
 }

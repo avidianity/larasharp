@@ -84,7 +84,7 @@ internal static class SqliteStatementTranslator
     {
         sql = stmt switch
         {
-            SelectStmt select => SqliteSelectTranslator.Translate(select, context) + ";",
+            SelectStmt select => SqliteSelectTranslator.TranslateWithOutputTypes(select, context).Sql + ";",
             InsertStmt insert => SqliteDmlTranslator.TranslateInsert(insert, context),
             UpdateStmt update => SqliteDmlTranslator.TranslateUpdate(update, context),
             DeleteStmt delete => SqliteDmlTranslator.TranslateDelete(delete, context),

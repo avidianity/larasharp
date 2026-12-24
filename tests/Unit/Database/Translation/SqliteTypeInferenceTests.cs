@@ -290,7 +290,7 @@ public sealed class SqliteTypeInferenceTests
     [InlineData("select qty ->> 'a' from items;")]
     [InlineData("select id from items where qty = label;")]
     [InlineData("select @p + @q;")]
-    [InlineData("select @p::integer;")]
+    [InlineData("select @p::time;")]
     [InlineData("select (weight + 1.0)::integer from items;")]
     [InlineData("select (1, 2) is null;")]
     [InlineData("select id from items order by label using <;")]
@@ -371,7 +371,7 @@ public sealed class SqliteTypeInferenceTests
     [InlineData("select '10:00:00.1234567'::time;")]
     [InlineData("select '10:00'::timestamp;")]
     [InlineData("select id from items group by id having id;")]
-    [InlineData("select cast(@p as integer);")]
+    [InlineData("select cast(@p as jsonb);")]
     public void RefusesUnsafeOrUnsupportedTypedExpressionsAndClauses(string querySql)
     {
         var output = TranslateWithSchema(querySql);

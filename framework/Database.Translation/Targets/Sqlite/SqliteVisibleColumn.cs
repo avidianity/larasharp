@@ -1,0 +1,7 @@
+namespace Larasharp.Framework.Database.Targets.Sqlite;
+
+/// <summary>Describes one column that an unqualified name or <c>*</c> can reach in a query level, with the SQL that reads it.</summary>
+internal readonly record struct SqliteVisibleColumn(string? Name, SqlValueType Type, string Sql)
+{
+    internal bool IsOpaque => Name is null;
+}

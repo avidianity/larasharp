@@ -169,7 +169,7 @@ internal static class SqliteDdlTranslator
                 cols[colDef.Colname] = InferSeedType(name, colDef.CollClause);
             }
         }
-        scope.AddColumns(create.Relation.Relname, cols);
+        scope.AddSource(create.Relation.Relname, cols.Select(static c => new SqliteColumnInfo(c.Key, c.Value)).ToArray());
     }
 
     private static SqlValueType InferSeedType(string rawType, CollateClause? collate)

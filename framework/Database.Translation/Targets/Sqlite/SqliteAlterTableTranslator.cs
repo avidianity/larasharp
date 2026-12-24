@@ -96,15 +96,12 @@ internal static class SqliteAlterTableTranslator
         var scope = context.PushScope();
         try
         {
-            var cols = new Dictionary<string, SqlValueType>(StringComparer.OrdinalIgnoreCase);
-            if (model is not null)
-            {
-                foreach (var existing in model.Columns)
-                    cols[existing.Name] = existing.ValueType;
-            }
-            if (colDef.TypeName.Names.Count > 0 && colDef.TypeName.Names[^1].String?.Sval is { } rawType)
-                cols[colDef.Colname] = SqliteTypeTranslator.TryGetKnownType(rawType);
-            scope.AddColumns(tableName, cols);
+            var columns = (model?.DescribeColumns() ?? SqliteColumnInfo.UnknownSchema).ToList();
+            var addedType = colDef.TypeName.Names.LastOrDefault()?.String?.Sval is { } rawType
+                ? SqliteTypeTranslator.TryGetKnownType(rawType)
+                : SqlValueType.Unknown;
+            columns.Add(new SqliteColumnInfo(colDef.Colname, addedType));
+            scope.AddSource(tableName, columns);
             return SqliteConstraintTranslator.TranslateColumnDef(colDef, model, context);
         }
         finally
@@ -125,7 +122,7 @@ internal static class SqliteAlterTableTranslator
             if (model is not null)
                 scope.AddTable(tableName, model);
             else
-                scope.AddColumns(tableName, new Dictionary<string, SqlValueType>(StringComparer.OrdinalIgnoreCase) { [col.Name] = col.ValueType });
+                scope.AddSource(tableName, [new SqliteColumnInfo(col.Name, col.ValueType), .. SqliteColumnInfo.UnknownSchema]);
             return col.Render(model, context);
         }
         finally

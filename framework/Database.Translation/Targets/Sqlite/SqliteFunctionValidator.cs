@@ -19,10 +19,7 @@ internal static class SqliteFunctionValidator
             ["rank"] = SqlValueType.BigInt,
             ["dense_rank"] = SqlValueType.BigInt,
             ["length"] = SqlValueType.Integer,
-            ["floor"] = SqlValueType.Double,
-            ["sign"] = SqlValueType.Double,
             ["ntile"] = SqlValueType.Integer,
-            ["avg"] = SqlValueType.Double,
             ["cume_dist"] = SqlValueType.Double,
             ["percent_rank"] = SqlValueType.Double,
             ["lower"] = SqlValueType.Text,
@@ -40,6 +37,8 @@ internal static class SqliteFunctionValidator
 
         if (NumericOnlyFunctions.Contains(name))
             EnsureNumericArg(name, args[0], context);
+        if (name is "sum" or "avg")
+            EnsureAggregateArg(name, args[0], context);
         if (TextOnlyFunctions.Contains(name))
             ValidateTextArgs(name, args, context);
         if (name is "min" or "max")
@@ -59,6 +58,20 @@ internal static class SqliteFunctionValidator
             "Pass a numeric expression or cast explicitly.");
     }
 
+    private static void EnsureAggregateArg(string name, TranslatedExpr arg, SqliteTranslationContext context)
+    {
+        if (arg.IsParameter || arg.Type == SqlValueType.ParameterNumeric)
+        {
+            context.Fail($"{name}() with an untyped parameter",
+                $"The result type of {name}() depends on the bound .NET type.",
+                "Cast the parameter, for example @p::int or @p::bigint.");
+        }
+        else if (arg.Type == SqlValueType.IntegerAverage)
+        {
+            SqliteTypeRules.EnsureApproximateNumeric($"{name}() of avg()", context);
+        }
+    }
+
     internal static void EnsureTextArg(string name, TranslatedExpr arg, SqliteTranslationContext context)
     {
         if (arg.Type == SqlValueType.Null || arg.IsParameter || SqliteTypeRules.IsText(arg.Type))
@@ -74,6 +87,8 @@ internal static class SqliteFunctionValidator
             return fixedType;
         if (string.Equals(name, "sum", StringComparison.OrdinalIgnoreCase))
             return InferSumReturnType(args);
+        if (string.Equals(name, "avg", StringComparison.OrdinalIgnoreCase))
+            return InferAverageReturnType(args);
         return args.Length > 0 ? args[0].Type : SqlValueType.Unknown;
     }
 
@@ -104,9 +119,24 @@ internal static class SqliteFunctionValidator
             return SqlValueType.Unknown;
         return args[0].Type switch
         {
-            SqlValueType.SmallInt or SqlValueType.Integer or SqlValueType.BigInt => SqlValueType.BigInt,
-            SqlValueType.Numeric or SqlValueType.DecimalLiteral => SqlValueType.Numeric,
-            _ => args[0].Type,
+            SqlValueType.SmallInt or SqlValueType.Integer => SqlValueType.BigInt,
+            SqlValueType.BigInt or SqlValueType.IntegralNumeric => SqlValueType.IntegralNumeric,
+            SqlValueType.Numeric or SqlValueType.DecimalLiteral or SqlValueType.IntegerAverage => SqlValueType.Numeric,
+            SqlValueType.Double => SqlValueType.Double,
+            _ => SqlValueType.Unknown,
+        };
+    }
+
+    private static SqlValueType InferAverageReturnType(TranslatedExpr[] args)
+    {
+        if (args.Length == 0)
+            return SqlValueType.Unknown;
+        return args[0].Type switch
+        {
+            SqlValueType.SmallInt or SqlValueType.Integer or SqlValueType.BigInt or SqlValueType.IntegralNumeric => SqlValueType.IntegerAverage,
+            SqlValueType.Numeric or SqlValueType.DecimalLiteral or SqlValueType.IntegerAverage => SqlValueType.Numeric,
+            SqlValueType.Double => SqlValueType.Double,
+            _ => SqlValueType.Unknown,
         };
     }
 }

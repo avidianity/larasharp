@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Collections.Frozen;
 
 namespace Larasharp.Framework.Database.Targets.Sqlite;
@@ -8,14 +9,21 @@ internal static class SqliteTypeRules
     private static readonly FrozenSet<SqlValueType> IntegerTypes =
         new[] { SqlValueType.SmallInt, SqlValueType.Integer, SqlValueType.BigInt }.ToFrozenSet();
 
+    private static readonly SearchValues<char> DecimalDigits = SearchValues.Create("0123456789.");
+
+    private static readonly SqlValueType[] NumericPrecedence =
+    [
+        SqlValueType.Double, SqlValueType.Numeric, SqlValueType.ParameterNumeric, SqlValueType.IntegerAverage, SqlValueType.IntegralNumeric,
+    ];
+
     private static readonly FrozenSet<SqlValueType> ConcatAllowedTypes =
-        new[] { SqlValueType.Text, SqlValueType.BinaryText, SqlValueType.SmallInt, SqlValueType.Integer, SqlValueType.BigInt, SqlValueType.Null }.ToFrozenSet();
+        new[] { SqlValueType.Text, SqlValueType.BinaryText, SqlValueType.SmallInt, SqlValueType.Integer, SqlValueType.BigInt, SqlValueType.IntegralNumeric, SqlValueType.Null }.ToFrozenSet();
 
     private static readonly FrozenSet<SqlValueType> AlwaysOrderableTypes =
         new[]
         {
             SqlValueType.SmallInt, SqlValueType.Integer, SqlValueType.BigInt, SqlValueType.Double,
-            SqlValueType.Numeric, SqlValueType.Boolean, SqlValueType.BinaryText, SqlValueType.Uuid,
+            SqlValueType.Numeric, SqlValueType.IntegralNumeric, SqlValueType.IntegerAverage, SqlValueType.ParameterNumeric, SqlValueType.Boolean, SqlValueType.BinaryText, SqlValueType.Uuid,
             SqlValueType.Date, SqlValueType.Time, SqlValueType.Timestamp, SqlValueType.Timestamptz, SqlValueType.Bytea, SqlValueType.Null,
         }.ToFrozenSet();
 
@@ -24,19 +32,19 @@ internal static class SqliteTypeRules
     internal static bool IsText(SqlValueType type) => type is SqlValueType.Text or SqlValueType.BinaryText;
 
     internal static bool IsNumeric(SqlValueType type) =>
-        IntegerTypes.Contains(type) || type is SqlValueType.Double or SqlValueType.Numeric;
+        IntegerTypes.Contains(type) || NumericPrecedence.Contains(type);
 
+    /// <summary>Returns the common type of two numeric types: the one with the higher precedence.</summary>
     internal static SqlValueType PromoteNumeric(SqlValueType a, SqlValueType b)
     {
-        if (a == SqlValueType.Double || b == SqlValueType.Double)
-            return SqlValueType.Double;
-        if (a == SqlValueType.Numeric || b == SqlValueType.Numeric)
-            return SqlValueType.Numeric;
+        foreach (var type in NumericPrecedence)
+        {
+            if (a == type || b == type)
+                return type;
+        }
         if (a == SqlValueType.BigInt || b == SqlValueType.BigInt)
             return SqlValueType.BigInt;
-        if (a == SqlValueType.Integer || b == SqlValueType.Integer)
-            return SqlValueType.Integer;
-        return SqlValueType.SmallInt;
+        return a == SqlValueType.Integer || b == SqlValueType.Integer ? SqlValueType.Integer : SqlValueType.SmallInt;
     }
 
     internal static bool EnsureOrderable(SqlValueType type, string construct, SqliteTranslationContext context)
@@ -102,6 +110,19 @@ internal static class SqliteTypeRules
         context.Fail(construct,
             $"PostgreSQL requires a boolean expression in {construct} (got '{expr.Type}').",
             "Write an explicit boolean comparison such as 'col <> 0'.");
+    }
+
+    /// <summary>A short decimal literal compares with an average of integers in REAL exactly as in PostgreSQL numeric.</summary>
+    internal static bool IsShortDecimalLiteral(TranslatedExpr expr)
+    {
+        if (expr.Type != SqlValueType.DecimalLiteral)
+            return false;
+        var digits = expr.Sql.AsSpan().Trim("()-+ ");
+        var point = digits.IndexOf('.');
+        return digits.Length <= 10
+            && !digits.ContainsAnyExcept(DecimalDigits)
+            && point >= 0
+            && digits.Length - point - 1 <= 6;
     }
 
     internal static bool IsAsciiOnly(string value)

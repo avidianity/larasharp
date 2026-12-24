@@ -1,4 +1,3 @@
-using System.Collections.Frozen;
 using System.Globalization;
 
 namespace Larasharp.Framework.Database.Targets.Sqlite;
@@ -6,14 +5,6 @@ namespace Larasharp.Framework.Database.Targets.Sqlite;
 /// <summary>Single central conversion table for the SQLite translation target (including parameters, arithmetic, concatenation, defaults, and ALTER COLUMN TYPE).</summary>
 internal static class SqliteConversionTable
 {
-    private readonly record struct ConversionKey(SqlValueType Source, SqlValueType Target, ConversionContext Context);
-    private readonly record struct ParamKey(SqlValueType Target, ConversionContext Context);
-
-    private delegate string ConversionRenderer(string sql);
-
-    private static readonly FrozenDictionary<ConversionKey, ConversionRenderer> Table = BuildTable();
-    private static readonly FrozenDictionary<ParamKey, ConversionRenderer> ParamTable = BuildParamTable();
-
     internal static TranslatedExpr Convert(
         TranslatedExpr expr,
         SqlValueType targetType,
@@ -62,29 +53,6 @@ internal static class SqliteConversionTable
             _ => null,
         };
 
-    internal static (SqlValueType Type, string Sql) ResolveArithmeticOperand(
-        TranslatedExpr operand,
-        SqlValueType counterpartType,
-        string op,
-        SqliteTranslationContext context)
-    {
-        if (operand.IsParameter && SqliteTypeRules.IsNumeric(counterpartType))
-            return (counterpartType, FormatNumericParameter(operand.Sql));
-        if (operand.Type == SqlValueType.DecimalLiteral)
-            return SqliteTypeRules.EnsureApproximateNumeric($"arithmetic '{op}' with decimal literal", context)
-                ? (SqlValueType.Numeric, operand.Sql)
-                : (SqlValueType.Unknown, "NULL");
-        if (operand.Type == SqlValueType.Null)
-            return (SqlValueType.Integer, operand.Sql);
-        if (SqliteTypeRules.IsNumeric(operand.Type))
-            return (operand.Type, operand.Sql);
-
-        context.Fail($"arithmetic '{op}'",
-            $"Arithmetic operator '{op}' requires numeric operands with known types (got '{operand.Type}').",
-            "Ensure columns come from translated migrations or cast operands explicitly.");
-        return (SqlValueType.Unknown, "NULL");
-    }
-
     internal static SqlValueType ResolveConcatOperand(TranslatedExpr operand, string construct, SqliteTranslationContext context)
     {
         if (operand.IsParameter)
@@ -108,7 +76,7 @@ internal static class SqliteConversionTable
         if (expr.Type == SqlValueType.Unknown)
             return context.FailExpr(construct, $"Cannot verify conversion from unknown type to '{targetType}'.", "Ensure the table is defined in an earlier translated migration or add an explicit cast.");
         if (expr.Type == targetType)
-            return ApplyTextLimit(new TranslatedExpr(expr.Sql, targetType, IsSimpleRepeatable: expr.IsSimpleRepeatable), targetType, conversionContext, maxLength);
+            return ApplyTextLimit(new TranslatedExpr(expr.Sql, targetType, IsSimpleRepeatable: expr.IsSimpleRepeatable, UnguardedSql: expr.UnguardedSql), targetType, conversionContext, maxLength);
 
         if (expr.Type == SqlValueType.Double
             && SqliteTypeRules.IsInteger(targetType)
@@ -117,11 +85,25 @@ internal static class SqliteConversionTable
             return ConvertDoubleToInteger(expr, targetType, construct, context);
         }
 
-        if (Table.TryGetValue(new ConversionKey(expr.Type, targetType, conversionContext), out var renderer))
+        if (SqliteConversionRules.Render(expr, targetType, conversionContext) is not { } rendered)
+            return FailUnsupportedConversion(expr, targetType, conversionContext, construct, context);
+        if (targetType == SqlValueType.Numeric && !SqliteTypeRules.EnsureApproximateNumeric(construct, context))
+            return new TranslatedExpr("NULL", SqlValueType.Unknown);
+        return ApplyTextLimit(new TranslatedExpr(rendered, targetType), targetType, conversionContext, maxLength);
+    }
+
+    private static TranslatedExpr FailUnsupportedConversion(
+        TranslatedExpr expr,
+        SqlValueType targetType,
+        ConversionContext conversionContext,
+        string construct,
+        SqliteTranslationContext context)
+    {
+        if (expr.Type == SqlValueType.ParameterNumeric)
         {
-            if (targetType == SqlValueType.Numeric && !SqliteTypeRules.EnsureApproximateNumeric(construct, context))
-                return new TranslatedExpr("NULL", SqlValueType.Unknown);
-            return ApplyTextLimit(new TranslatedExpr(renderer(expr.Sql), targetType), targetType, conversionContext, maxLength);
+            return context.FailExpr(construct,
+                "The PostgreSQL type of an integer combined with an untyped parameter depends on the bound .NET type.",
+                "Cast the parameter, for example @p::int or @p::bigint.");
         }
 
         return context.FailExpr(
@@ -157,8 +139,8 @@ internal static class SqliteConversionTable
         if (targetType == SqlValueType.Numeric && !SqliteTypeRules.EnsureApproximateNumeric(construct, context))
             return new TranslatedExpr("NULL", SqlValueType.Unknown);
 
-        if (ParamTable.TryGetValue(new ParamKey(targetType, conversionContext), out var renderer))
-            return new TranslatedExpr(renderer(expr.Sql), targetType, IsParameter: conversionContext != ConversionContext.ExplicitCast);
+        if (SqliteConversionRules.RenderParameter(expr.Sql, targetType, conversionContext) is { } rendered)
+            return new TranslatedExpr(rendered, targetType, IsParameter: conversionContext != ConversionContext.ExplicitCast);
 
         if (conversionContext == ConversionContext.ExplicitCast)
         {
@@ -237,6 +219,8 @@ internal static class SqliteConversionTable
     {
         if (targetType == SqlValueType.Double)
             return new TranslatedExpr($"CAST({expr.Sql} AS REAL)", SqlValueType.Double, IsSimpleRepeatable: expr.IsSimpleRepeatable);
+        if (targetType == SqlValueType.IntegerAverage)
+            return new TranslatedExpr($"CAST({expr.Sql} AS REAL)", SqlValueType.IntegerAverage);
         if (targetType == SqlValueType.Numeric)
             return SqliteTypeRules.EnsureApproximateNumeric(construct, context)
                 ? new TranslatedExpr($"CAST({expr.Sql} AS REAL)", SqlValueType.Numeric)
@@ -254,80 +238,4 @@ internal static class SqliteConversionTable
         conversionContext == ConversionContext.ExplicitCast && maxLength.HasValue && SqliteTypeRules.IsText(targetType)
             ? new TranslatedExpr($"substr({expr.Sql}, 1, {maxLength.Value.ToString(CultureInfo.InvariantCulture)})", targetType)
             : expr;
-
-    private static string FormatNormTemporal(string p) => $"(CASE WHEN length({p}) = 10 THEN {p} || 'T00:00:00.0000000' ELSE rtrim({p}, 'Z') END)";
-
-    private static string FormatNumericParameter(string p) => $"(CASE WHEN typeof({p}) = 'text' THEN CAST({p} AS REAL) ELSE {p} END)";
-
-    private static FrozenDictionary<ParamKey, ConversionRenderer> BuildParamTable()
-    {
-        var map = new Dictionary<ParamKey, ConversionRenderer>();
-        static string NormTs(string p) => FormatNormTemporal(p);
-        static string NormTz(string p) => $"({FormatNormTemporal(p)} || 'Z')";
-        static string SafeDate(string p) => $"COALESCE(date({p}), {p})";
-
-        foreach (var ctx in new[] { ConversionContext.Comparison, ConversionContext.Implicit, ConversionContext.Assignment }) { map[new ParamKey(SqlValueType.Timestamp, ctx)] = NormTs; map[new ParamKey(SqlValueType.Timestamptz, ctx)] = NormTz; }
-        map[new ParamKey(SqlValueType.Date, ConversionContext.Assignment)] = SafeDate;
-        map[new ParamKey(SqlValueType.Date, ConversionContext.ExplicitCast)] = SafeDate;
-        map[new ParamKey(SqlValueType.Text, ConversionContext.ExplicitCast)] = static p => $"CAST({p} AS TEXT)";
-        map[new ParamKey(SqlValueType.BinaryText, ConversionContext.ExplicitCast)] = static p => $"CAST({p} AS TEXT)";
-        foreach (var numType in new[] { SqlValueType.SmallInt, SqlValueType.Integer, SqlValueType.BigInt, SqlValueType.Double, SqlValueType.Numeric })
-        {
-            map[new ParamKey(numType, ConversionContext.Comparison)] = FormatNumericParameter;
-            map[new ParamKey(numType, ConversionContext.Implicit)] = FormatNumericParameter;
-            if (numType is SqlValueType.Double or SqlValueType.Numeric)
-                map[new ParamKey(numType, ConversionContext.Assignment)] = FormatNumericParameter;
-        }
-        return map.ToFrozenDictionary();
-    }
-
-    private static FrozenDictionary<ConversionKey, ConversionRenderer> BuildTable()
-    {
-        var map = new Dictionary<ConversionKey, ConversionRenderer>();
-        static string Identity(string sql) => sql;
-        static string CastReal(string sql) => $"CAST({sql} AS REAL)";
-        static string CastText(string sql) => $"CAST({sql} AS TEXT)";
-        static string BoolToText(string sql) => $"(CASE WHEN {sql} IS NULL THEN NULL WHEN {sql} <> 0 THEN 'true' ELSE 'false' END)";
-        void Add(SqlValueType src, SqlValueType dst, ConversionRenderer fn, params ConversionContext[] contexts)
-        {
-            foreach (var ctx in contexts)
-                map[new ConversionKey(src, dst, ctx)] = fn;
-        }
-        ConversionContext[] all = [ConversionContext.Comparison, ConversionContext.Implicit, ConversionContext.Assignment, ConversionContext.ExplicitCast];
-        ConversionContext[] assignAndExplicit = [ConversionContext.Assignment, ConversionContext.ExplicitCast];
-        ConversionContext[] explicitOnly = [ConversionContext.ExplicitCast];
-        Add(SqlValueType.Text, SqlValueType.BinaryText, Identity, all);
-        Add(SqlValueType.BinaryText, SqlValueType.Text, Identity, all);
-        Add(SqlValueType.SmallInt, SqlValueType.Integer, Identity, all);
-        Add(SqlValueType.SmallInt, SqlValueType.BigInt, Identity, all);
-        Add(SqlValueType.Integer, SqlValueType.BigInt, Identity, all);
-        Add(SqlValueType.BigInt, SqlValueType.Integer, Identity, assignAndExplicit);
-        Add(SqlValueType.BigInt, SqlValueType.SmallInt, Identity, assignAndExplicit);
-        Add(SqlValueType.Integer, SqlValueType.SmallInt, Identity, assignAndExplicit);
-        foreach (var intType in new[] { SqlValueType.SmallInt, SqlValueType.Integer, SqlValueType.BigInt })
-        {
-            Add(intType, SqlValueType.Double, CastReal, all);
-            Add(intType, SqlValueType.Numeric, CastReal, all);
-            Add(intType, SqlValueType.Text, CastText, assignAndExplicit);
-            Add(intType, SqlValueType.BinaryText, CastText, assignAndExplicit);
-        }
-        Add(SqlValueType.Numeric, SqlValueType.Double, CastReal, all);
-        Add(SqlValueType.Double, SqlValueType.Numeric, CastReal, assignAndExplicit);
-        Add(SqlValueType.Integer, SqlValueType.Boolean, static sql => $"(({sql}) <> 0)", explicitOnly);
-        Add(SqlValueType.Boolean, SqlValueType.Integer, Identity, explicitOnly);
-        Add(SqlValueType.Boolean, SqlValueType.Text, BoolToText, assignAndExplicit);
-        Add(SqlValueType.Boolean, SqlValueType.BinaryText, BoolToText, assignAndExplicit);
-        Add(SqlValueType.Uuid, SqlValueType.Text, Identity, assignAndExplicit);
-        Add(SqlValueType.Uuid, SqlValueType.BinaryText, Identity, assignAndExplicit);
-        Add(SqlValueType.Date, SqlValueType.Text, Identity, assignAndExplicit);
-        Add(SqlValueType.Date, SqlValueType.BinaryText, Identity, assignAndExplicit);
-        Add(SqlValueType.Date, SqlValueType.Timestamp, static sql => $"(CASE WHEN {sql} IS NULL THEN NULL ELSE {sql} || 'T00:00:00.0000000' END)", all);
-        Add(SqlValueType.Date, SqlValueType.Timestamptz, static sql => $"(CASE WHEN {sql} IS NULL THEN NULL ELSE {sql} || 'T00:00:00.0000000Z' END)", all);
-        Add(SqlValueType.Timestamp, SqlValueType.Timestamptz, static sql => $"(CASE WHEN {sql} IS NULL THEN NULL ELSE {sql} || 'Z' END)", all);
-        Add(SqlValueType.Timestamptz, SqlValueType.Timestamp, static sql => $"rtrim({sql}, 'Z')", assignAndExplicit);
-        Add(SqlValueType.Timestamp, SqlValueType.Date, static sql => $"date({sql})", assignAndExplicit);
-        Add(SqlValueType.Timestamptz, SqlValueType.Date, static sql => $"date({sql})", assignAndExplicit);
-
-        return map.ToFrozenDictionary();
-    }
 }

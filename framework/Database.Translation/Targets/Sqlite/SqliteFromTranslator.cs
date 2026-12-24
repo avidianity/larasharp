@@ -9,7 +9,9 @@ internal static class SqliteFromTranslator
     {
         SqliteFieldGuard.Verify(with, context);
         var keyword = with.Recursive ? "WITH RECURSIVE " : "WITH ";
-        var ctes = with.Ctes.Select(n => TranslateCte(n.CommonTableExpr, with.Recursive, context));
+        for (var i = 0; i < with.Ctes.Count; i++)
+            RejectForwardReferences(with, i, context);
+        var ctes = with.Ctes.Select(n => TranslateCte(n.CommonTableExpr, with.Recursive, context)).ToArray();
         return keyword + string.Join(", ", ctes);
     }
 
@@ -17,7 +19,7 @@ internal static class SqliteFromTranslator
     {
         if (select.FromClause.Count == 0)
             return null;
-        if (select.FromClause.Count > 1 && select.FromClause.Any(ContainsRightOrFullJoin))
+        if (select.FromClause.Count > 1 && select.FromClause.Any(SqliteJoinTranslator.ContainsRightOrFullJoin))
         {
             context.Fail("comma FROM with RIGHT/FULL JOIN",
                 "SQLite does not support mixing comma-separated FROM items with RIGHT or FULL OUTER JOIN.",
@@ -30,70 +32,33 @@ internal static class SqliteFromTranslator
         node.Unwrap() switch
         {
             RangeVar range => TranslateFromRangeVar(range, context),
-            JoinExpr join => TranslateJoin(join, context),
+            JoinExpr join => SqliteJoinTranslator.Translate(join, context),
             RangeSubselect sub => TranslateSubselect(sub, context),
             var other => RejectFrom(context, other?.GetType().Name ?? "unknown FROM item"),
         };
 
-    private static bool ContainsRightOrFullJoin(Node node) =>
-        node.JoinExpr is { } join
-        && (join.Jointype is JoinType.JoinRight or JoinType.JoinFull
-            || ContainsRightOrFullJoin(join.Larg)
-            || ContainsRightOrFullJoin(join.Rarg));
-
     private static string TranslateFromRangeVar(RangeVar range, SqliteTranslationContext context)
     {
         var sql = SqliteIdentifierHelper.TranslateRangeVar(range, context);
-        var alias = range.Alias?.Aliasname ?? range.Relname;
-        if (context.Catalog.TryGetTable(range.Relname, out var table) && table is not null)
-            context.Scope.AddTable(alias, table);
-        else if (context.Scope.TryGetOrderedCte(range.Relname, out var orderedCte) && orderedCte is not null)
-            context.Scope.AddOrderedColumns(alias, orderedCte);
-        else if (context.Scope.TryGetSource(range.Relname, out var cteCols) && cteCols is not null)
-            context.Scope.AddColumns(alias, cteCols);
+        RegisterSource(range.Alias?.Aliasname ?? range.Relname, DescribeRelation(range, context), context);
         return sql;
     }
 
-    private static string TranslateJoin(JoinExpr join, SqliteTranslationContext context)
+    private static IReadOnlyList<SqliteColumnInfo> DescribeRelation(RangeVar range, SqliteTranslationContext context)
     {
-        SqliteFieldGuard.Verify(join, context);
-        context.RejectIf(join.Alias is not null, "JOIN alias", "Aliased JOIN expressions are not supported.", "Use a subquery with an alias.");
-        var left = TranslateFromItem(join.Larg, context);
-        var right = join.Rarg.JoinExpr is not null
-            ? $"({TranslateFromItem(join.Rarg, context)})"
-            : TranslateFromItem(join.Rarg, context);
-        var kind = MapJoinKind(join, context);
-        var natural = join.IsNatural ? "NATURAL " : string.Empty;
-        var sql = $"{left} {natural}{kind} {right}";
-        return AppendJoinCondition(sql, join, context);
+        if (context.Scope.FindCte(range.Relname) is not { } cte)
+            return context.Catalog.DescribeRelation(range.Relname, context);
+        SqliteNameComparison.RejectCaseVariant("table", range.Relname, cte.Name, context);
+        context.RejectIf(!string.IsNullOrEmpty(range.Schemaname), $"table '{range.Schemaname}.{range.Relname}'",
+            $"SQLite reads the CTE '{cte.Name}' here, while PostgreSQL reads the table because of the schema prefix.",
+            "Rename the CTE so it does not match a table name.");
+        return cte.Columns;
     }
 
-    private static string MapJoinKind(JoinExpr join, SqliteTranslationContext context) =>
-        join.Jointype switch
-        {
-            JoinType.JoinInner => join.Quals is null && join.UsingClause.Count == 0 && !join.IsNatural ? "CROSS JOIN" : "INNER JOIN",
-            JoinType.JoinLeft => "LEFT JOIN",
-            JoinType.JoinRight => "RIGHT JOIN",
-            JoinType.JoinFull => "FULL OUTER JOIN",
-            _ => RejectJoinKind(join.Jointype, context),
-        };
-
-    private static string RejectJoinKind(JoinType joinType, SqliteTranslationContext context)
+    private static void RegisterSource(string alias, IReadOnlyList<SqliteColumnInfo> columns, SqliteTranslationContext context)
     {
-        context.Fail($"JOIN ({joinType})", "Unsupported join type.", "Use INNER, LEFT, RIGHT, FULL, or CROSS JOIN.");
-        return "JOIN";
-    }
-
-    private static string AppendJoinCondition(string sql, JoinExpr join, SqliteTranslationContext context)
-    {
-        if (join.UsingClause.Count > 0)
-        {
-            var cols = join.UsingClause.Select(static c => SqliteIdentifierHelper.QuoteIdentifier(c.String.Sval));
-            return $"{sql} USING ({string.Join(", ", cols)})";
-        }
-        return join.Quals is not null
-            ? $"{sql} ON {SqliteExpressionTranslator.TranslateCondition(join.Quals, "JOIN ON clause", context).Sql}"
-            : sql;
+        SqliteNameComparison.RejectCaseVariant("table alias", alias, context.Scope.FindSourceDifferingOnlyByCase(alias), context);
+        context.Scope.AddSource(alias, columns);
     }
 
     private static string TranslateSubselect(RangeSubselect sub, SqliteTranslationContext context)
@@ -102,19 +67,49 @@ internal static class SqliteFromTranslator
         context.RejectIf(sub.Lateral, "LATERAL subquery",
             "SQLite does not support LATERAL subqueries.",
             "Rewrite as a regular join or correlated scalar subquery, or write a handwritten SQLite query.");
-        var (innerSql, outputCols) = SqliteSelectTranslator.TranslateWithOutputTypes(sub.Subquery.SelectStmt, context);
-        if (sub.Alias is not null)
+        var (innerSql, outputCols) = HideSources(context, () => SqliteSelectTranslator.TranslateWithOutputTypes(sub.Subquery.SelectStmt, context));
+        if (sub.Alias is null)
+            return $"({innerSql})";
+        RegisterSource(sub.Alias.Aliasname, DescribeOutput($"subquery '{sub.Alias.Aliasname}'", outputCols, null, context), context);
+        return $"({innerSql}) {SqliteIdentifierHelper.TranslateAlias(sub.Alias, context)}";
+    }
+
+    /// <summary>Translates a subquery that cannot see the other <c>FROM</c> items of its own query level.</summary>
+    private static T HideSources<T>(SqliteTranslationContext context, Func<T> translate)
+    {
+        var scope = context.Scope;
+        scope.HidesSources = true;
+        try
         {
-            var ordered = new List<(string Name, SqlValueType Type)>(outputCols.Count);
-            foreach (var col in outputCols)
-            {
-                if (!string.IsNullOrEmpty(col.Name))
-                    ordered.Add((col.Name, col.Type));
-            }
-            context.Scope.AddOrderedColumns(sub.Alias.Aliasname, ordered);
+            return translate();
         }
-        var sql = $"({innerSql})";
-        return sub.Alias is null ? sql : $"{sql} {SqliteIdentifierHelper.TranslateAlias(sub.Alias, context)}";
+        finally
+        {
+            scope.HidesSources = false;
+        }
+    }
+
+    /// <summary>Names the columns of a derived table or CTE, and refuses names that SQLite would rename or confuse.</summary>
+    private static List<SqliteColumnInfo> DescribeOutput(
+        string relation,
+        List<SqliteOutputColumn> outputCols,
+        Google.Protobuf.Collections.RepeatedField<Node>? columnAliases,
+        SqliteTranslationContext context)
+    {
+        var columns = new List<SqliteColumnInfo>(outputCols.Count);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < outputCols.Count; i++)
+        {
+            var name = columnAliases is not null && i < columnAliases.Count ? columnAliases[i].String.Sval : outputCols[i].Name;
+            if (name is not null && !seen.Add(name))
+            {
+                context.Fail($"{relation} column '{name}'",
+                    $"More than one column has the name '{name}'; SQLite ignores case and renames the second one.",
+                    "Give each column of the subquery its own name with AS.");
+            }
+            columns.Add(new SqliteColumnInfo(name, outputCols[i].Type));
+        }
+        return columns;
     }
 
     private static string TranslateCte(CommonTableExpr cte, bool isRecursive, SqliteTranslationContext context)
@@ -131,17 +126,11 @@ internal static class SqliteFromTranslator
             return $"{SqliteIdentifierHelper.QuoteIdentifier(cte.Ctename)} AS (SELECT 0)";
         }
 
-        if (!isRecursive && ReferencesSameName(cte.Ctequery, cte.Ctename))
-        {
-            context.Fail($"non-recursive CTE '{cte.Ctename}' shadowing table",
-                $"SQLite treats a non-recursive CTE '{cte.Ctename}' that queries a table of the same name as a circular reference.",
-                "Rename the CTE so it does not match the underlying table name.");
-        }
-
-        var (innerSql, outputCols) = isRecursive && select.Op == SetOperation.SetopUnion && select.Larg is not null && select.Rarg is not null
+        var isSelfReading = isRecursive && select.Op == SetOperation.SetopUnion && select.Larg is not null && select.Rarg is not null;
+        var (innerSql, outputCols) = HideSources(context, () => isSelfReading
             ? TranslateRecursiveCteSelect(cte, select, context)
-            : SqliteSelectTranslator.TranslateWithOutputTypes(select, context);
-        RegisterCteInScope(cte, outputCols, context);
+            : SqliteSelectTranslator.TranslateWithOutputTypes(select, context));
+        context.Scope.AddCte(cte.Ctename, DescribeOutput($"CTE '{cte.Ctename}'", outputCols, cte.Aliascolnames, context));
 
         var cols = cte.Aliascolnames.Count > 0
             ? $" ({string.Join(", ", cte.Aliascolnames.Select(static c => SqliteIdentifierHelper.QuoteIdentifier(c.String.Sval)))})"
@@ -150,23 +139,26 @@ internal static class SqliteFromTranslator
         return $"{SqliteIdentifierHelper.QuoteIdentifier(cte.Ctename)}{cols} AS{mat} ({innerSql})";
     }
 
-    private static (string Sql, List<SqliteSelectTranslator.OutputColumn> OutputCols) TranslateRecursiveCteSelect(
+    private static (string Sql, List<SqliteOutputColumn> OutputCols) TranslateRecursiveCteSelect(
         CommonTableExpr cte,
         SelectStmt select,
         SqliteTranslationContext context)
     {
         SqliteFieldGuard.Verify(select, context);
         var (leftSql, leftCols) = SqliteSelectTranslator.TranslateWithOutputTypes(select.Larg, context);
+        if (SqliteSelectValuesHelper.NeedsSetOpWrapper(select.Larg))
+            leftSql = $"SELECT * FROM ({leftSql})";
+        context.RejectIf(SqliteSelectValuesHelper.NeedsSetOpWrapper(select.Rarg), $"WITH RECURSIVE '{cte.Ctename}'",
+            "SQLite cannot read a recursive CTE from a nested set operation, ORDER BY or LIMIT.",
+            "Write one plain SELECT as the recursive term.");
         var recScope = context.PushScope();
         try
         {
-            var seedCols = BuildCteColumnList(cte, leftCols);
-            recScope.AddCte(cte.Ctename, seedCols);
+            recScope.AddCte(cte.Ctename, DescribeOutput($"CTE '{cte.Ctename}'", leftCols, cte.Aliascolnames, context));
             var (rightSql, rightCols) = SqliteSelectTranslator.TranslateWithOutputTypes(select.Rarg, context);
             ValidateRecursiveTermTypes(cte.Ctename, leftCols, rightCols, context);
-            var op = select.All ? "UNION ALL" : "UNION";
-            var parts = new List<string> { $"{leftSql} {op} {rightSql}" };
-            SqliteSelectTranslator.AppendOrderAndLimit(select, parts, leftCols, hasStar: false, context);
+            var parts = new List<string> { $"{leftSql} {(select.All ? "UNION ALL" : "UNION")} {rightSql}" };
+            SqliteOrderByHelper.AppendCompoundOrderAndLimit(select, parts, leftCols, context);
             return (string.Join(' ', parts), leftCols);
         }
         finally
@@ -177,8 +169,8 @@ internal static class SqliteFromTranslator
 
     private static void ValidateRecursiveTermTypes(
         string cteName,
-        List<SqliteSelectTranslator.OutputColumn> leftCols,
-        List<SqliteSelectTranslator.OutputColumn> rightCols,
+        List<SqliteOutputColumn> leftCols,
+        List<SqliteOutputColumn> rightCols,
         SqliteTranslationContext context)
     {
         if (leftCols.Count != rightCols.Count)
@@ -195,26 +187,6 @@ internal static class SqliteFromTranslator
         }
     }
 
-    private static List<(string Name, SqlValueType Type)> BuildCteColumnList(
-        CommonTableExpr cte,
-        List<SqliteSelectTranslator.OutputColumn> outputCols)
-    {
-        var cteCols = new List<(string Name, SqlValueType Type)>(outputCols.Count);
-        for (var i = 0; i < outputCols.Count; i++)
-        {
-            var colName = i < cte.Aliascolnames.Count ? cte.Aliascolnames[i].String.Sval : outputCols[i].Name;
-            if (!string.IsNullOrEmpty(colName))
-                cteCols.Add((colName, outputCols[i].Type));
-        }
-        return cteCols;
-    }
-
-    private static void RegisterCteInScope(
-        CommonTableExpr cte,
-        List<SqliteSelectTranslator.OutputColumn> outputCols,
-        SqliteTranslationContext context) =>
-        context.Scope.AddCte(cte.Ctename, BuildCteColumnList(cte, outputCols));
-
     private static string FormatMaterializeHint(CTEMaterialize materialize) =>
         materialize switch
         {
@@ -223,8 +195,21 @@ internal static class SqliteFromTranslator
             _ => string.Empty,
         };
 
-    private static bool ReferencesSameName(Node query, string cteName) =>
-        query.Descendants<RangeVar>().Any(r => string.Equals(r.Relname, cteName, StringComparison.OrdinalIgnoreCase));
+    /// <summary>Refuses a CTE that reads its own name or the name of a later CTE, because SQLite resolves both to the CTE.</summary>
+    private static void RejectForwardReferences(WithClause with, int index, SqliteTranslationContext context)
+    {
+        var cte = with.Ctes[index].CommonTableExpr;
+        var hidden = with.Ctes
+            .Skip(with.Recursive ? index + 1 : index)
+            .Select(static n => n.CommonTableExpr.Ctename)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var reference = cte.Ctequery.Descendants<RangeVar>().FirstOrDefault(r => hidden.Contains(r.Relname));
+        if (reference is null)
+            return;
+        context.Fail($"CTE '{cte.Ctename}' reading '{reference.Relname}'",
+            $"PostgreSQL reads the table '{reference.Relname}' here, but SQLite reads the CTE of the same name.",
+            "Rename the CTE so it does not match a table name, and define each CTE before the ones that read it.");
+    }
 
     private static string RejectFrom(SqliteTranslationContext context, string kind)
     {

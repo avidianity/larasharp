@@ -35,6 +35,8 @@ internal static class SqliteIndexAndViewTranslator
         {
             if (table is not null)
                 scope.AddTable(table.Name, table);
+            else
+                scope.AddSource(model.TableName, SqliteColumnInfo.UnknownSchema);
 
             var elems = TranslateIndexElements(model.Ast, context);
             var where = string.Empty;
@@ -65,10 +67,23 @@ internal static class SqliteIndexAndViewTranslator
         var name = SqliteIdentifierHelper.TranslateRangeVar(view.View, context, allowAlias: false);
         SqliteIdentifierHelper.ValidateIdentifierName(view.View.Relname, "view", context);
         ValidateViewQuery(view.Query.SelectStmt, context);
-        var query = SqliteSelectTranslator.Translate(view.Query.SelectStmt, context);
-        context.Catalog.RegisterView(view.View.Relname, new RawStmt { Stmt = view.Query });
+        context.InViewDefinition = true;
+        var (query, columns) = SqliteSelectTranslator.TranslateWithOutputTypes(view.Query.SelectStmt, context);
+        context.InViewDefinition = false;
+        RejectDuplicateViewColumns(view.View.Relname, columns, context);
+        context.Catalog.RegisterView(
+            view.View.Relname, new RawStmt { Stmt = view.Query }, columns.Select(static c => new SqliteColumnInfo(c.Name, c.Type)).ToArray());
         var prefix = view.Replace ? $"DROP VIEW IF EXISTS {name};\n" : string.Empty;
         return $"{prefix}CREATE VIEW {name} AS {query};";
+    }
+
+    private static void RejectDuplicateViewColumns(string view, List<SqliteOutputColumn> columns, SqliteTranslationContext context)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var duplicate = columns.Find(c => c.Name is not null && !seen.Add(c.Name));
+        context.RejectIf(duplicate is not null, $"CREATE VIEW '{view}' column '{duplicate?.Name}'",
+            "SQLite ignores case in column names and renames the second column of the same name.",
+            "Give each view column its own name with AS.");
     }
 
     private static void ValidateIndexOptions(IndexStmt index, SqliteTranslationContext context)

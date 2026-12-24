@@ -71,10 +71,9 @@ internal static class SqliteDmlTranslator
 
     private static void AppendDeleteUsingWhere(DeleteStmt delete, List<string> parts, SqliteTranslationContext context)
     {
-        var usingScope = context.PushScope();
+        context.PushScope();
         try
         {
-            _ = usingScope;
             var usingSql = string.Join(", ", delete.UsingClause.Select(u => SqliteFromTranslator.TranslateFromItem(u, context)));
             var whereSql = delete.WhereClause is not null
                 ? $" WHERE {SqliteExpressionTranslator.TranslateCondition(delete.WhereClause, "DELETE USING WHERE clause", context).Sql}"
@@ -135,12 +134,10 @@ internal static class SqliteDmlTranslator
         try
         {
             context.Catalog.TryGetTable(relation.Relname, out var tableModel);
-            if (tableModel is not null)
-            {
-                scope.AddTable(relation.Alias?.Aliasname ?? tableModel.Name, tableModel);
-                if (addExcluded)
-                    scope.AddTable("excluded", tableModel);
-            }
+            var columns = context.Catalog.DescribeRelation(relation.Relname, context);
+            scope.AddSource(relation.Alias?.Aliasname ?? relation.Relname, columns);
+            if (addExcluded)
+                scope.AddQualifiedOnlySource("excluded", columns);
 
             var parts = new List<string>();
             if (withClause is not null)

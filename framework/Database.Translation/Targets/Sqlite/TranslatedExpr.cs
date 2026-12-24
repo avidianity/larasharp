@@ -9,4 +9,4 @@ internal readonly record struct TranslatedExpr(
     bool IsParameter = false,
     bool IsNegativeLiteral = false,
     bool IsSimpleRepeatable = false,
-    bool IsSumBigInt = false);
+    string? UnguardedSql = null);

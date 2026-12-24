@@ -1,142 +1,134 @@
 namespace Larasharp.Framework.Database.Targets.Sqlite;
 
-/// <summary>Tracks visible table aliases, CTEs, and their column types for expression type inference.</summary>
+/// <summary>Resolves column and CTE names of one query level as PostgreSQL does, and reports the names that SQLite would resolve differently.</summary>
 internal sealed class SqliteQueryScope(SqliteQueryScope? parent = null)
 {
-    private readonly Dictionary<string, Dictionary<string, SqlValueType>> sources = new(StringComparer.OrdinalIgnoreCase);
-    private readonly List<(string Alias, List<(string Name, SqlValueType Type)> Columns)> orderedSources = [];
-    private readonly Dictionary<string, Dictionary<string, SqlValueType>> ctes = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, List<(string Name, SqlValueType Type)>> orderedCtes = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, SqlValueType> selectAliases = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<(string Alias, IReadOnlyList<SqliteColumnInfo> Columns)> sources = [];
+    private readonly List<(string Name, IReadOnlyList<SqliteColumnInfo> Columns)> ctes = [];
+    private IReadOnlyList<string> selectAliases = [];
 
     internal SqliteQueryScope? Parent => parent;
 
-    internal void AddTable(string aliasOrName, SqliteTableModel table)
+    /// <summary>Gets the columns in the order that PostgreSQL expands <c>*</c>.</summary>
+    internal List<SqliteVisibleColumn> VisibleColumns { get; } = [];
+
+    internal bool HasMergedColumns { get; private set; }
+
+    /// <summary>Gets or sets whether nested queries skip this level, as subqueries in <c>FROM</c> do.</summary>
+    internal bool HidesSources { get; set; }
+
+    internal void AddTable(string alias, SqliteTableModel table) => AddSource(alias, table.DescribeColumns());
+
+    internal void AddSource(string alias, IReadOnlyList<SqliteColumnInfo> columns)
     {
-        var map = new Dictionary<string, SqlValueType>(StringComparer.OrdinalIgnoreCase);
-        var list = new List<(string, SqlValueType)>(table.Columns.Count);
-        foreach (var col in table.Columns)
+        sources.Add((alias, columns));
+        VisibleColumns.AddRange(DescribeSource(alias, columns));
+    }
+
+    internal void AddQualifiedOnlySource(string alias, IReadOnlyList<SqliteColumnInfo> columns) => sources.Add((alias, columns));
+
+    internal void AddCte(string name, IReadOnlyList<SqliteColumnInfo> columns) => ctes.Add((name, columns));
+
+    internal void ShowSelectAliases(IReadOnlyList<string> aliases) => selectAliases = aliases;
+
+    internal void MergeColumns(int start, IReadOnlyList<SqliteVisibleColumn> merged)
+    {
+        var names = merged.Select(static m => m.Name).ToHashSet(StringComparer.Ordinal);
+        for (var i = VisibleColumns.Count - 1; i >= start; i--)
         {
-            map[col.Name] = col.ValueType;
-            list.Add((col.Name, col.ValueType));
+            if (VisibleColumns[i].Name is { } name && names.Contains(name))
+                VisibleColumns.RemoveAt(i);
         }
-        sources[aliasOrName] = map;
-        orderedSources.Add((aliasOrName, list));
+        VisibleColumns.InsertRange(start, merged);
+        HasMergedColumns = true;
     }
 
-    internal void AddColumns(string aliasOrName, IReadOnlyDictionary<string, SqlValueType> columns)
-    {
-        var list = columns.Select(static kv => (kv.Key, kv.Value)).ToList();
-        AddOrderedColumns(aliasOrName, list);
-    }
+    internal string? FindSourceDifferingOnlyByCase(string alias) =>
+        sources.Select(static s => s.Alias).FirstOrDefault(a => SqliteNameComparison.DiffersOnlyByCase(a, alias));
 
-    internal void AddOrderedColumns(string aliasOrName, IReadOnlyList<(string Name, SqlValueType Type)> columns)
+    internal IReadOnlyList<SqliteVisibleColumn>? ExpandSource(string alias)
     {
-        var (map, list) = BuildColumnMapAndList(columns);
-        sources[aliasOrName] = map;
-        orderedSources.Add((aliasOrName, list));
-    }
-
-    internal void AddCte(string name, IReadOnlyList<(string Name, SqlValueType Type)> columns)
-    {
-        var (map, list) = BuildColumnMapAndList(columns);
-        ctes[name] = map;
-        orderedCtes[name] = list;
-    }
-
-    private static (Dictionary<string, SqlValueType> Map, List<(string Name, SqlValueType Type)> List) BuildColumnMapAndList(
-        IReadOnlyList<(string Name, SqlValueType Type)> columns)
-    {
-        var map = new Dictionary<string, SqlValueType>(StringComparer.OrdinalIgnoreCase);
-        var list = new List<(string, SqlValueType)>(columns.Count);
-        foreach (var (name, type) in columns)
+        foreach (var source in sources)
         {
-            map[name] = type;
-            list.Add((name, type));
+            if (string.Equals(source.Alias, alias, StringComparison.Ordinal))
+                return DescribeSource(alias, source.Columns).ToArray();
         }
-        return (map, list);
+        return null;
     }
 
-    internal bool TryGetOrderedCte(string name, out IReadOnlyList<(string Name, SqlValueType Type)>? columns)
+    /// <summary>Finds the nearest CTE whose name matches without regard to case, as SQLite does.</summary>
+    internal (string Name, IReadOnlyList<SqliteColumnInfo> Columns)? FindCte(string name)
     {
-        if (orderedCtes.TryGetValue(name, out var found))
+        for (var i = ctes.Count - 1; i >= 0; i--)
         {
-            columns = found;
-            return true;
+            if (string.Equals(ctes[i].Name, name, StringComparison.OrdinalIgnoreCase))
+                return ctes[i];
         }
-        if (parent is not null)
-            return parent.TryGetOrderedCte(name, out columns);
-        columns = null;
-        return false;
+        return parent?.FindCte(name);
     }
 
-    internal List<(string Name, SqlValueType Type)> ExpandStar(string? qualifier)
+    internal bool HasLocalColumn(string name) => FindUnqualified(name) is not null;
+
+    internal SqliteColumnResolution ResolveColumn(string? qualifier, string name)
     {
-        var result = new List<(string Name, SqlValueType Type)>();
-        foreach (var (alias, cols) in orderedSources)
-        {
-            if (qualifier is null || string.Equals(alias, qualifier, StringComparison.OrdinalIgnoreCase))
-                result.AddRange(cols);
-        }
-        return result;
-    }
+        if (HidesSources)
+            return ResolveOuter(qualifier, name);
 
-    internal void AddSelectAlias(string alias, SqlValueType type) => selectAliases[alias] = type;
-
-    internal bool TryResolveSelectAlias(string alias, out SqlValueType type) =>
-        selectAliases.TryGetValue(alias, out type);
-
-    internal bool TryGetSource(string name, out IReadOnlyDictionary<string, SqlValueType>? columns)
-    {
-        if (ctes.TryGetValue(name, out var cteFound))
-        {
-            columns = cteFound;
-            return true;
-        }
-        if (sources.TryGetValue(name, out var found))
-        {
-            columns = found;
-            return true;
-        }
-        if (parent is not null)
-            return parent.TryGetSource(name, out columns);
-        columns = null;
-        return false;
-    }
-
-    internal SqlValueType ResolveColumn(string? qualifier, string columnName) =>
-        !string.IsNullOrEmpty(qualifier)
-            ? ResolveQualified(qualifier, columnName)
-            : ResolveUnqualified(columnName);
-
-    private SqlValueType ResolveQualified(string qualifier, string columnName)
-    {
-        if (sources.TryGetValue(qualifier, out var qualified) && qualified.TryGetValue(columnName, out var found))
+        var local = qualifier is null ? FindUnqualified(name) : FindQualified(qualifier, name);
+        if (local is { } found)
             return found;
-        return parent?.ResolveColumn(qualifier, columnName) ?? SqlValueType.Unknown;
+
+        var outer = ResolveOuter(qualifier, name);
+        return outer.IsFound && qualifier is null && FindCapturingName(name) is { } captured
+            ? SqliteColumnResolution.Conflict(captured)
+            : outer;
     }
 
-    private SqlValueType ResolveUnqualified(string columnName)
+    private SqliteColumnResolution ResolveOuter(string? qualifier, string name) =>
+        parent?.ResolveColumn(qualifier, name) ?? SqliteColumnResolution.Unresolved;
+
+    private SqliteColumnResolution? FindUnqualified(string name) =>
+        FindColumn(name, VisibleColumns.Select(static c => new SqliteColumnInfo(c.Name, c.Type)));
+
+    private SqliteColumnResolution? FindQualified(string qualifier, string name)
     {
-        var matched = SqlValueType.Unknown;
-        var count = 0;
-        foreach (var (sourceName, cols) in sources)
+        foreach (var source in sources)
         {
-            if (string.Equals(sourceName, "excluded", StringComparison.OrdinalIgnoreCase))
-                continue;
-            if (cols.TryGetValue(columnName, out var found))
-            {
-                matched = found;
-                count++;
-            }
+            if (string.Equals(source.Alias, qualifier, StringComparison.Ordinal))
+                return FindColumn(name, source.Columns) ?? new SqliteColumnResolution(SqlValueType.Unknown, IsFound: true);
         }
-        if (count == 1)
-            return matched;
-        if (count > 1)
-            return SqlValueType.Unknown;
-
-        return selectAliases.TryGetValue(columnName, out var aliasType)
-            ? aliasType
-            : parent?.ResolveColumn(null, columnName) ?? SqlValueType.Unknown;
+        return FindSourceDifferingOnlyByCase(qualifier) is { } other ? SqliteColumnResolution.Conflict(other) : null;
     }
+
+    private static SqliteColumnResolution? FindColumn(string name, IEnumerable<SqliteColumnInfo> columns)
+    {
+        var exact = new List<SqlValueType>();
+        string? caseVariant = null;
+        var hasOpaque = false;
+        foreach (var column in columns)
+        {
+            if (column.Name is not { } candidate)
+                hasOpaque = true;
+            else if (string.Equals(candidate, name, StringComparison.Ordinal))
+                exact.Add(column.Type);
+            else if (string.Equals(candidate, name, StringComparison.OrdinalIgnoreCase))
+                caseVariant = candidate;
+        }
+        if (caseVariant is not null)
+            return SqliteColumnResolution.Conflict(caseVariant);
+        if (exact.Count == 0 && !hasOpaque)
+            return null;
+        return new SqliteColumnResolution(exact.Count == 1 ? exact[0] : SqlValueType.Unknown, IsFound: true);
+    }
+
+    /// <summary>Finds a name of this level that SQLite prefers over an outer column: a select alias or an implicit row identifier.</summary>
+    private string? FindCapturingName(string name) =>
+        selectAliases.FirstOrDefault(a => string.Equals(a, name, StringComparison.OrdinalIgnoreCase))
+        ?? (sources.Count > 0 && SqliteNameComparison.IsImplicitRowId(name) ? name : null);
+
+    private static IEnumerable<SqliteVisibleColumn> DescribeSource(string alias, IReadOnlyList<SqliteColumnInfo> columns) =>
+        columns.Select(c => new SqliteVisibleColumn(
+            c.Name,
+            c.Type,
+            c.Name is null ? string.Empty : $"{SqliteIdentifierHelper.QuoteIdentifier(alias)}.{SqliteIdentifierHelper.QuoteIdentifier(c.Name)}"));
 }

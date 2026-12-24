@@ -10,7 +10,7 @@ internal sealed class SqliteSchemaCatalog
 {
     private readonly Dictionary<string, SqliteTableModel> tables = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, SqliteIndexModel> indexes = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, HashSet<string>> viewDependencies = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, SqliteViewModel> views = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> unknownTables = new(StringComparer.OrdinalIgnoreCase);
 
     internal SqliteSchemaCatalog Clone()
@@ -20,8 +20,8 @@ internal sealed class SqliteSchemaCatalog
             copy.tables[key] = table.Clone();
         foreach (var (key, index) in indexes)
             copy.indexes[key] = index.Clone();
-        foreach (var (view, deps) in viewDependencies)
-            copy.viewDependencies[view] = new HashSet<string>(deps, StringComparer.OrdinalIgnoreCase);
+        foreach (var (key, view) in views)
+            copy.views[key] = view.Clone();
         copy.unknownTables.UnionWith(unknownTables);
         return copy;
     }
@@ -72,10 +72,27 @@ internal sealed class SqliteSchemaCatalog
         return tables.TryGetValue(name, out table);
     }
 
+    /// <summary>Returns the columns of a table or view, or the unknown schema marker when no translated migration defines it.</summary>
+    internal IReadOnlyList<SqliteColumnInfo> DescribeRelation(string name, SqliteTranslationContext context)
+    {
+        if (TryGetTable(name, out var table) && table is not null)
+        {
+            SqliteNameComparison.RejectCaseVariant("table", name, table.Name, context);
+            return table.DescribeColumns();
+        }
+        if (unknownTables.Contains(name) || !views.TryGetValue(name, out var view))
+            return SqliteColumnInfo.UnknownSchema;
+        SqliteNameComparison.RejectCaseVariant("view", name, view.Name, context);
+        return view.Columns;
+    }
+
     internal void MarkTableUnknown(string name)
     {
         tables.Remove(name);
-        unknownTables.Add(name);
+        if (!unknownTables.Add(name))
+            return;
+        foreach (var view in views.Values.Where(v => v.Dependencies.Contains(name)).ToArray())
+            MarkTableUnknown(view.Name);
     }
 
     internal void MarkTouchedTablesUnknown(ParsedSqlFile file)
@@ -108,29 +125,34 @@ internal sealed class SqliteSchemaCatalog
         }
     }
 
-    internal void RegisterView(string viewName, RawStmt viewStmt)
+    internal void RegisterView(string viewName, RawStmt viewStmt, IReadOnlyList<SqliteColumnInfo> columns)
     {
-        var deps = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var dependencies = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var range in viewStmt.Descendants<RangeVar>())
         {
             if (!string.IsNullOrEmpty(range.Relname)
                 && !string.Equals(range.Relname, viewName, StringComparison.OrdinalIgnoreCase))
             {
-                deps.Add(range.Relname);
+                dependencies.Add(range.Relname);
             }
         }
-        viewDependencies[viewName] = deps;
+        unknownTables.Remove(viewName);
+        views[viewName] = new SqliteViewModel(viewName, columns, dependencies);
     }
 
-    internal void DropView(string viewName) => viewDependencies.Remove(viewName);
+    internal void DropView(string viewName)
+    {
+        views.Remove(viewName);
+        unknownTables.Remove(viewName);
+    }
 
     internal bool HasDependentView(string tableName, out string? viewName)
     {
-        foreach (var (view, deps) in viewDependencies)
+        foreach (var view in views.Values)
         {
-            if (deps.Contains(tableName))
+            if (view.Dependencies.Contains(tableName))
             {
-                viewName = view;
+                viewName = view.Name;
                 return true;
             }
         }
@@ -172,10 +194,10 @@ internal sealed class SqliteSchemaCatalog
             }
         }
 
-        foreach (var deps in viewDependencies.Values)
+        foreach (var view in views.Values)
         {
-            if (deps.Remove(oldName))
-                deps.Add(newName);
+            if (view.Dependencies.Remove(oldName))
+                view.Dependencies.Add(newName);
         }
     }
 

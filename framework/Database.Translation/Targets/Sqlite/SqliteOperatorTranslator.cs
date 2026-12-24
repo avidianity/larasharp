@@ -85,7 +85,7 @@ internal static class SqliteOperatorTranslator
         if (ComparisonOps.Contains(op))
             return TranslateComparison(op, lexpr, rexpr, context);
         if (ArithmeticOps.Contains(op))
-            return TranslateArithmetic(op, lexpr, rexpr, context);
+            return SqliteArithmeticTranslator.Translate(op, lexpr, rexpr, context);
         if (BitwiseOps.Contains(op))
             return TranslateBitwise(op, lexpr, rexpr, context);
         if (op == "||")
@@ -108,6 +108,11 @@ internal static class SqliteOperatorTranslator
         {
             var neg = -operand.IntLiteral.Value;
             return new TranslatedExpr($"(-{operand.Sql})", operand.Type, IntLiteral: neg, IsNegativeLiteral: neg < 0, IsSimpleRepeatable: operand.IsSimpleRepeatable);
+        }
+        if (op == "-" && operand.Type == SqlValueType.IntegralNumeric)
+        {
+            var unguarded = $"(-{operand.UnguardedSql ?? operand.Sql})";
+            return new TranslatedExpr(SqliteRuntimeGuard.ExactInteger(unguarded), operand.Type, UnguardedSql: unguarded);
         }
         return new TranslatedExpr($"({op}{operand.Sql})", operand.Type, IsSimpleRepeatable: operand.IsSimpleRepeatable);
     }
@@ -227,61 +232,6 @@ internal static class SqliteOperatorTranslator
             SqliteTypeRules.EnsureOrderable(commonType, "BETWEEN", context);
         }
         return new TranslatedExpr($"({unified[0].Sql} {(negated ? "NOT BETWEEN" : "BETWEEN")} {unified[1].Sql} AND {unified[2].Sql})", SqlValueType.Boolean);
-    }
-
-    private static TranslatedExpr TranslateArithmetic(string op, Node lexpr, Node rexpr, SqliteTranslationContext context)
-    {
-        var lhs = SqliteExpressionTranslator.Translate(lexpr, context);
-        var rhs = SqliteExpressionTranslator.Translate(rexpr, context);
-        if (SqliteLikeAndIntervalHelper.TryTranslateTemporalArithmetic(op, lhs, rhs, context, out var temporal))
-            return temporal;
-
-        var (lhsType, lhsSql) = SqliteConversionTable.ResolveArithmeticOperand(lhs, rhs.Type, op, context);
-        var (rhsType, rhsSql) = SqliteConversionTable.ResolveArithmeticOperand(rhs, lhs.Type, op, context);
-        if (lhsType == SqlValueType.Unknown || rhsType == SqlValueType.Unknown)
-            return new TranslatedExpr("NULL", SqlValueType.Unknown);
-
-        return FormatArithmeticResult(op, lhs with { Sql = lhsSql }, lhsType, rhs with { Sql = rhsSql }, rhsType, context);
-    }
-
-    private static TranslatedExpr FormatArithmeticResult(
-        string op,
-        TranslatedExpr lhs,
-        SqlValueType lhsType,
-        TranslatedExpr rhs,
-        SqlValueType rhsType,
-        SqliteTranslationContext context)
-    {
-        if (!ValidateArithmeticDivision(op, lhs, rhs, lhsType, rhsType, context))
-            return new TranslatedExpr("NULL", SqlValueType.Unknown);
-
-        var resultType = SqliteTypeRules.PromoteNumeric(lhsType, rhsType);
-        if (resultType == SqlValueType.Numeric && !SqliteTypeRules.EnsureApproximateNumeric($"arithmetic '{op}' on numeric", context))
-            return new TranslatedExpr("NULL", SqlValueType.Unknown);
-
-        if (op == "/" && resultType is SqlValueType.Double or SqlValueType.Numeric)
-            return new TranslatedExpr($"(CAST({lhs.Sql} AS REAL) / CAST({rhs.Sql} AS REAL))", resultType);
-
-        return new TranslatedExpr($"({lhs.Sql} {op} {rhs.Sql})", resultType, IsSumBigInt: lhs.IsSumBigInt || rhs.IsSumBigInt);
-    }
-
-    private static bool ValidateArithmeticDivision(
-        string op,
-        TranslatedExpr lhs,
-        TranslatedExpr rhs,
-        SqlValueType lhsType,
-        SqlValueType rhsType,
-        SqliteTranslationContext context)
-    {
-        if (op == "%" && (!SqliteTypeRules.IsInteger(lhsType) || !SqliteTypeRules.IsInteger(rhsType)))
-        {
-            context.Fail("modulo (%)",
-                "SQLite's % operator truncates operands to integers and cannot match PostgreSQL modulo on floating-point or decimal values.",
-                "Use integer operands for % or compute modulo in application code.");
-            return false;
-        }
-        return op != "/" || (!lhs.IsSumBigInt && !rhs.IsSumBigInt)
-            || SqliteTypeRules.EnsureApproximateNumeric("division with sum(bigint)", context);
     }
 
     private static TranslatedExpr TranslateBitwise(string op, Node lexpr, Node rexpr, SqliteTranslationContext context)
