@@ -1,7 +1,10 @@
 using Larasharp.Framework.Console;
 using Larasharp.Framework.Database;
+using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Database.Targets;
+using Larasharp.Framework.Database.Targets.Sqlite;
 using Larasharp.Tests.Support.Core;
+using PgSqlParser;
 using Xunit;
 
 namespace Larasharp.Tests.Unit.Database.Translation;
@@ -33,6 +36,73 @@ public sealed class SqliteFrameworkMigrationTests
     }
 
     [Theory]
+    [InlineData(History, "event text not null check", "extra text, event text not null check")]
+    [InlineData(History, "Security audit is append-only", "Audit is append-only")]
+    [InlineData(History, "return new;", "new.actor := 'x'; return new;")]
+    [InlineData(History, "drop schema history;", "")]
+    [InlineData(Jobs, "create table if not exists framework.failed_jobs", "create table framework.failed_jobs")]
+    [InlineData(ReadyIndex, "framework.jobs", "framework.jobs_archive")]
+    public async Task AnEditedFrameworkFileMustBeSkippedOrWrittenByHand(string name, string text, string replacement)
+    {
+        using var project = new Project();
+        await project.EditAsync(name, sql => sql.Replace(text, replacement, StringComparison.Ordinal));
+
+        var (code, stdout, stderr) = await project.TranslateAsync();
+
+        Assert.Equal(1, code);
+        Assert.Contains($"database/migrations/pgsql/{name}:1", stderr, StringComparison.Ordinal);
+        Assert.Contains("differs from the Larasharp migration of the same name", stderr, StringComparison.Ordinal);
+        Assert.Contains($"options.SkipFile(\"sqlite\", \"{name}\"", stderr, StringComparison.Ordinal);
+        Assert.DoesNotContain($"{name} [sqlite]", stdout, StringComparison.Ordinal);
+        Assert.Equal(0, (await project.TranslateAsync(configure: o => o.SkipFile("sqlite", name, "PostgreSQL only"))).Code);
+    }
+
+    /// <summary>After an intended change of a framework migration, copy the new fingerprint into <see cref="SqliteFrameworkMigrations"/>.</summary>
+    [Theory]
+    [InlineData(History)]
+    [InlineData(Jobs)]
+    [InlineData(ReadyIndex)]
+    public async Task TheKnownFingerprintBelongsToTheFrameworkFile(string name)
+    {
+        var path = Path.Combine(ProjectRoot.Find(AppContext.BaseDirectory), "database", "migrations", "pgsql", name);
+        var file = SqliteTranslationTargetTests.Parse(name, SqlFileKind.Migration, await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken));
+        var functions = file.UpStatements.Where(static s => s.RawStmt.Stmt?.Unwrap() is CreateFunctionStmt { Funcname: [_, { String.Sval: "capture" }] }).ToArray();
+
+        Assert.True(SqliteFrameworkMigrations.ExplainSkip(file) is not null, $"The fingerprint is {SqliteFrameworkMigrations.FingerprintOf(file)}.");
+        Assert.All(functions, static f => Assert.True(SqliteFrameworkMigrations.IsCaptureFunction(f), $"The fingerprint is {f.Fingerprint}."));
+        Assert.Equal(name == History ? 1 : 0, functions.Length);
+    }
+
+    [Fact]
+    public async Task WhitespaceAndCommentsAreNotAnEdit()
+    {
+        using var project = new Project();
+        foreach (var name in new[] { History, Jobs, ReadyIndex })
+            await project.EditAsync(name, static sql => "-- Ours.\n" + string.Join("\r\n\r\n", sql.Split('\n')
+                .Select(static line => line.StartsWith("-- +migrate", StringComparison.Ordinal) ? line : $"  {line} -- note")));
+
+        var (code, stdout, stderr) = await project.TranslateAsync();
+
+        Assert.Equal((0, ""), (code, stderr));
+        Assert.Contains($"Skipped: database/migrations/sqlite/{History}", stdout, StringComparison.Ordinal);
+    }
+
+    /// <summary>The application's own columns do not change what the unedited <c>history.capture()</c> does.</summary>
+    [Theory]
+    [InlineData("event text not null check", "extra text, event text not null check", 0)]
+    [InlineData("return null;", "return new;", 1)]
+    public async Task HistoryTriggersAreLeftOutOnlyForTheFunctionOfTheFramework(string text, string replacement, int expected)
+    {
+        using var project = new Project();
+        await project.EditAsync(History, sql => sql.Replace(text, replacement, StringComparison.Ordinal));
+        await project.EditAsync(Own, static sql => sql + "create trigger h after insert on invoices for each row execute function history.capture();");
+
+        var (code, _, stderr) = await project.TranslateAsync(configure: static o => o.SkipFile("sqlite", History, "PostgreSQL only"));
+
+        Assert.True(expected == code, stderr);
+    }
+
+    [Theory]
     [InlineData(History, "\ncreate table public.notes (id int primary key);")]
     [InlineData(History, "\ninsert into public.security_audit (actor) values ('x');")]
     [InlineData(Jobs, "\ncreate table framework.widgets (id int primary key);")]
@@ -40,7 +110,7 @@ public sealed class SqliteFrameworkMigrationTests
     public async Task AnAddedStatementMakesItAFileOfTheApplication(string name, string added)
     {
         using var project = new Project();
-        await File.AppendAllTextAsync(project.PathOf("pgsql", name), added, TestContext.Current.CancellationToken);
+        await project.EditAsync(name, sql => sql + added);
 
         var (code, _, stderr) = await project.TranslateAsync();
 
@@ -92,6 +162,15 @@ public sealed class SqliteFrameworkMigrationTests
         }
 
         internal string PathOf(string driver, string name) => Path.Combine(workspace.Root, "database", "migrations", driver, name);
+
+        internal async Task EditAsync(string name, Func<string, string> edit)
+        {
+            var path = PathOf("pgsql", name);
+            var original = await File.ReadAllTextAsync(path).ConfigureAwait(false);
+            var edited = edit(original);
+            Assert.NotEqual(original, edited);
+            await File.WriteAllTextAsync(path, edited).ConfigureAwait(false);
+        }
 
         internal async Task<(int Code, string Stdout, string Stderr)> TranslateAsync(string? argument = null, Action<SqlTranslationOptions>? configure = null)
         {

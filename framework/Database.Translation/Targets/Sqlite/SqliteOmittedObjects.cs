@@ -6,11 +6,14 @@ internal sealed class SqliteOmittedObjects
     private readonly HashSet<(string Table, string Trigger)> historyTriggers = [];
     private readonly Dictionary<string, (string Table, SqliteObjectName Name)> indexes = new(StringComparer.Ordinal);
 
+    /// <summary>Gets a value indicating whether the application replaces the framework function <c>history.capture()</c>, so its triggers can do anything.</summary>
+    internal bool HasOwnCaptureFunction { get; init; }
+
     internal IEnumerable<SqliteObjectName> IndexNames => indexes.Values.Select(static i => i.Name);
 
     internal SqliteOmittedObjects Clone()
     {
-        var copy = new SqliteOmittedObjects();
+        var copy = new SqliteOmittedObjects { HasOwnCaptureFunction = HasOwnCaptureFunction };
         copy.historyTriggers.UnionWith(historyTriggers);
         foreach (var (key, index) in indexes)
             copy.indexes[key] = index;

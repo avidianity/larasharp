@@ -24,7 +24,7 @@ public sealed class SqliteTranslationTarget(SqliteTranslationOptions? options = 
     public SqlTargetOutput Translate(ParsedSqlFile file)
     {
         ArgumentNullException.ThrowIfNull(file);
-        var catalog = new SqliteSchemaCatalog();
+        var catalog = CreateCatalog([file]);
         return TranslateFile(file, catalog);
     }
 
@@ -32,7 +32,7 @@ public sealed class SqliteTranslationTarget(SqliteTranslationOptions? options = 
     public IReadOnlyList<SqlTargetOutput> TranslateAll(IReadOnlyList<ParsedSqlFile> files)
     {
         ArgumentNullException.ThrowIfNull(files);
-        var catalog = new SqliteSchemaCatalog();
+        var catalog = CreateCatalog(files);
         var results = new List<SqlTargetOutput>(files.Count);
         foreach (var file in files)
         {
@@ -46,8 +46,17 @@ public sealed class SqliteTranslationTarget(SqliteTranslationOptions? options = 
         return results;
     }
 
+    private static SqliteSchemaCatalog CreateCatalog(IReadOnlyList<ParsedSqlFile> files) =>
+        new() { Omitted = new SqliteOmittedObjects { HasOwnCaptureFunction = files.Any(SqliteHistoryTriggers.DefinesOwnCapture) } };
+
     private SqlTargetOutput TranslateFile(ParsedSqlFile file, SqliteSchemaCatalog catalog)
     {
+        if (SqliteFrameworkMigrations.RefuseEdited(file) is { } edited)
+        {
+            SqliteTouchedTables.MarkUnknown(file, Name, catalog);
+            return new SqlTargetOutput(file, Name, null, [edited]);
+        }
+
         var history = new SqliteHistoryTriggers(file, catalog);
         var upContext = new SqliteTranslationContext(file, catalog, options);
         var upRendered = TranslateSection(file.UpStatements, upContext, history);

@@ -15,7 +15,7 @@ internal sealed class SqliteSchemaCatalog
     internal IEnumerable<SqliteTableModel> Tables => tables.Values;
 
     /// <summary>Gets the PostgreSQL objects that the SQLite database lacks.</summary>
-    internal SqliteOmittedObjects Omitted { get; private init; } = new();
+    internal SqliteOmittedObjects Omitted { get; init; } = new();
 
     /// <summary>Gets the reason why no table can be rebuilt, or <see langword="null"/> when each handwritten file was understood.</summary>
     internal string? RebuildRefusal { get; private set; }
@@ -139,6 +139,8 @@ internal sealed class SqliteSchemaCatalog
     }
 
     internal bool IsKnownView(string name) => views.ContainsKey(name);
+
+    internal IReadOnlyList<string> KnownRelations => [.. tables.Keys, .. indexes.Keys, .. views.Keys];
 
     internal bool IsKnownRelation(string name) => tables.ContainsKey(name) || indexes.ContainsKey(name) || views.ContainsKey(name);
 

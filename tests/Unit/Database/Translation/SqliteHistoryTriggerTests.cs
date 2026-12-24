@@ -71,7 +71,11 @@ public sealed class SqliteHistoryTriggerTests
     [InlineData("alter table invoices enable row level security, force row level security;")]
     [InlineData("alter table invoices alter column note set statistics 500, alter column note set storage external;")]
     [InlineData("alter table invoices set (fillfactor = 70);")]
-    public void AHarmlessSkippedStatementKeepsTheTableKnown(string statement)
+    [InlineData("do $$ begin alter table old_invoices drop column note; perform invoices2(); end $$;")]
+    [InlineData("select refresh_all();")]
+    [InlineData("insert into labels (name) values ('invoices');")]
+    [InlineData("create function f() returns int language sql as 'select 1 from invoices';")]
+    public void ASkippedStatementThatCannotChangeTheTableKeepsItKnown(string statement)
     {
         var outputs = Translate(
             Table + "-- +translate skip sqlite: only in PostgreSQL\n" + statement,
@@ -81,22 +85,54 @@ public sealed class SqliteHistoryTriggerTests
         Assert.Contains("\"note\" TEXT NOT NULL", outputs[1].RenderedBody!, StringComparison.Ordinal);
     }
 
+    public static readonly TheoryData<string> StatementsThatCanChangeTheTable =
+    [
+        "alter table invoices add column extra int;",
+        "alter table invoices owner to app, add column extra int;",
+        "alter table invoices alter column note set default 'x';",
+        "create unique index invoices_note on invoices (note);",
+        "create rule r as on insert to invoices do instead nothing;",
+        "update invoices set note = 'x';",
+        "truncate invoices;",
+        "do $$ begin alter table invoices drop column note; end $$;",
+        "do $$ begin execute 'alter table public.\"Invoices\" drop column note'; end $$;",
+        "call drop_column('invoices', 'note');",
+        "select drop_column('public.invoices', 'note');",
+        "select f(array['invoices']);",
+        "create table log as select drop_column('invoices');",
+        "do $$ begin drop index invoices_id; end $$;",
+    ];
+
     [Theory]
-    [InlineData("alter table invoices add column extra int;")]
-    [InlineData("alter table invoices owner to app, add column extra int;")]
-    [InlineData("alter table invoices alter column note set default 'x';")]
-    [InlineData("create unique index invoices_note on invoices (note);")]
-    [InlineData("create rule r as on insert to invoices do instead nothing;")]
-    [InlineData("update invoices set note = 'x';")]
-    [InlineData("truncate invoices;")]
+    [MemberData(nameof(StatementsThatCanChangeTheTable))]
     public void AnySkippedStatementThatCanChangeTheTableMakesItUnknown(string statement)
     {
         var outputs = TranslateUnchecked(
-            Table + "-- +translate skip sqlite: only in PostgreSQL\n" + statement,
+            Table + "create index invoices_id on invoices (id, note);\n-- +translate skip sqlite: only in PostgreSQL\n" + statement,
             "alter table invoices alter column note set not null;");
 
         Assert.Contains("unknown schema", Assert.Single(outputs[1].Diagnostics).Reason, StringComparison.Ordinal);
     }
+
+    [Theory]
+    [InlineData("create or replace function history.capture() returns trigger language plpgsql as $$ begin new.note := 'x'; return new; end; $$;", false)]
+    [InlineData("create or replace function history.capture() returns trigger language plpgsql as $$ begin new.note := 'x'; return new; end; $$;", true)]
+    [InlineData("do $$ begin create or replace function history.capture() returns trigger language sql as 'select 1'; end $$;", true)]
+    public void AnOwnCaptureFunctionMakesItsTriggersOrdinary(string function, bool isSkippedFile)
+    {
+        var own = SqliteTranslationTargetTests.Parse(
+            "20260101000009_own.sql", SqlFileKind.Migration, "-- +translate skip sqlite: only in PostgreSQL\n" + function) with
+        { IsHandwritten = isSkippedFile };
+        var outputs = new SqliteTranslationTarget().TranslateAll([SqliteTranslationTargetTests.Parse("20260101000001_a.sql", SqlFileKind.Migration, Table + Trigger), own]);
+
+        Assert.Equal("CREATE TRIGGER", Assert.Single(outputs[0].Diagnostics).Construct);
+        Assert.Empty(outputs[0].Notes);
+    }
+
+    [Fact]
+    public void ACaptureFunctionInTheSameFileMakesItsTriggersOrdinary() =>
+        Assert.False(new SqliteTranslationTarget().Translate(SqliteTranslationTargetTests.Parse("20260101000001_a.sql", SqlFileKind.Migration,
+            Table + "-- +translate skip sqlite: own\ncreate function history.capture() returns trigger language sql as 'select 1';\n" + Trigger)).Succeeded);
 
     [Fact]
     public void ASkippedIndexKeepsItsNameAndMustBeDroppedWithASkipToo()

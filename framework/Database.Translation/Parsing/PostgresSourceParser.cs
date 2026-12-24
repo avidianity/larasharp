@@ -105,11 +105,14 @@ internal static class PostgresSourceParser
             var startLine = CountLineNumber(rewritten.Sql, startChar);
             var endChar = rawStmt.StmtLen > 0
                 ? mapper.ToCharOffset(rawStmt.StmtLocation + rawStmt.StmtLen)
-                : startChar;
+                : rewritten.Sql.Length;
             var endLine = CountLineNumber(rewritten.Sql, endChar);
 
             var skips = CollectAttachedSkips(lines, previousStatementEndLine, startLine, sectionSkips, consumedSkipLines);
-            statements.Add(new ParsedSqlStatement(rawStmt, startLine, rewritten.NamedParameters, skips));
+            statements.Add(new ParsedSqlStatement(rawStmt, startLine, rewritten.NamedParameters, skips)
+            {
+                Fingerprint = SqlFingerprint.Of(rewritten.Sql[startChar..endChar]),
+            });
             previousStatementEndLine = endLine;
         }
 
