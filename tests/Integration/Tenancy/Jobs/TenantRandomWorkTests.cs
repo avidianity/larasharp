@@ -1,8 +1,15 @@
+using Larasharp.Framework.Authentication;
+using Larasharp.Framework.Authentication.Contracts;
+using Larasharp.Framework.Authentication.Drivers;
+using Larasharp.Framework.Broadcasting;
+using Larasharp.Framework.Broadcasting.Contracts;
 using Larasharp.Framework.Context.Contracts;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Filesystem;
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Tenancy.Contracts;
+using Larasharp.Framework.Testing;
 using Larasharp.Tests.Support.Tenancy;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
@@ -21,7 +28,9 @@ public sealed class TenantRandomWorkTests
     private static CancellationToken Token => TenancyWorkspace.Token;
 
     [DatabaseTheory, EveryQueue]
-    public Task NestedWorkKeepsItsScopeItsContextAndItsTransaction(string database, string connection) => TenantQueue.RunAsync(database, connection, async app =>
+    public Task NestedWorkKeepsItsScopeItsContextAndItsTransaction(string database, string connection) => TenantQueue.RunAsync(database, connection, CheckTreesAsync, new Credentials());
+
+    private static async Task CheckTreesAsync(TenantQueue app)
     {
         for (var seed = 0; seed < Trees; seed++)
         {
@@ -38,7 +47,7 @@ public sealed class TenantRandomWorkTests
             Assert.All(Scopes.Where(other => other != scope), other =>
                 Assert.DoesNotContain(records, record => record.Contains("of-" + other, StringComparison.Ordinal)));
         }
-    });
+    }
 
     /// <summary>A transaction of one scope. Its work counts only when every transaction around it in the same scope commits.</summary>
     private sealed record Unit(string Scope, Unit? Outer, bool Commits)
@@ -46,11 +55,22 @@ public sealed class TenantRandomWorkTests
         internal bool Counts(string scope) => (Scope != scope || Commits) && (Outer?.Counts(scope) ?? true);
     }
 
+    private sealed class Credentials : IServiceProviderModule
+    {
+        public void Register(IServiceCollection services)
+        {
+            new JwtAuthenticationServiceProvider().Register(services);
+            BroadcastFake.Register(services);
+        }
+    }
+
     [SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "A seed repeats the same test.")]
     private sealed class Tree(TenantQueue app, int seed)
     {
         private readonly Random random = new(seed);
         private readonly List<(string Scope, string Name, bool Runs)> expected = [];
+        private readonly List<(string? Scope, string Channel, bool IsSent)> broadcasts = [];
+        private readonly List<(string Scope, string Value)> tokens = [];
 
         internal async Task RunAsync(Unit? unit, string scope, int depth)
         {
@@ -76,6 +96,9 @@ public sealed class TenantRandomWorkTests
                 .Where(job => app.EntriesOf(job.Scope).Count(entry => entry.StartsWith(job.Name + " ", StringComparison.Ordinal)) != (job.Runs ? 1 : 0))
                 .Select(static job => $"{job.Scope} {job.Name} runs: {job.Runs}");
             Assert.Empty(failures);
+
+            var sent = ((BroadcastFake)app.Services.GetRequiredService<IBroadcaster>()).Recorded.ToLookup(static record => record.Channels[0], static record => record.IsolationScope);
+            Assert.All(broadcasts, broadcast => Assert.Equal(broadcast.IsSent ? [broadcast.Scope] : [], sent[broadcast.Channel]));
         }
 
         private Task NestAsync(IServiceProvider services, Unit? unit, string scope, int depth)
@@ -96,8 +119,30 @@ public sealed class TenantRandomWorkTests
             var name = string.Create(CultureInfo.InvariantCulture, $"job-{seed}-{expected.Count}");
             expected.Add((scope, name, unit?.Counts(scope) ?? true));
             await services.GetRequiredService<QueueManager>().DispatchAsync(new ContextJob { Name = name }, Token).ConfigureAwait(true);
+            await BroadcastAsync(services, name, expected[^1].Runs).ConfigureAwait(true);
+            await CheckTokensAsync(services, scope).ConfigureAwait(true);
             if (scope != Central)
                 Assert.Equal(scope + ".example.com", services.GetRequiredService<StorageDisk>().TemporaryUrl("a.txt", TimeSpan.FromMinutes(1)).Host);
+        }
+
+        /// <summary>Broadcasts at once, and from a job that waits for the transaction.</summary>
+        private async Task BroadcastAsync(IServiceProvider services, string name, bool runs)
+        {
+            var scope = services.GetRequiredService<IIsolationScope>().Current;
+            broadcasts.AddRange([(scope, name, true), (scope, name + "-queued", runs)]);
+            await services.GetRequiredService<IBroadcaster>().BroadcastAsync([name], "saved", new Dictionary<string, object?>(), cancellationToken: Token).ConfigureAwait(true);
+            await services.GetRequiredService<QueueManager>().DispatchAsync(
+                BroadcastEventJob.Create([name + "-queued"], "saved", new Dictionary<string, object?>(), socketId: null, connection: null), Token).ConfigureAwait(true);
+        }
+
+        /// <summary>Issues a token, and tries one that any scope issued before.</summary>
+        private async Task CheckTokensAsync(IServiceProvider services, string scope)
+        {
+            var guard = (JwtAuthGuard)services.GetRequiredService<IAuthManager>().Guard(JwtAuthGuard.GuardName);
+            tokens.Add((scope, (await guard.IssueAsync(new AuthUser("7"), null, Token).ConfigureAwait(true)).AccessToken));
+            var (issuer, token) = tokens[random.Next(tokens.Count)];
+            var result = await guard.AuthenticateAsync(new AuthRequest(new Dictionary<string, string> { ["Authorization"] = "Bearer " + token }), Token).ConfigureAwait(true);
+            Assert.Equal(issuer == scope, result.IsAuthenticated);
         }
 
         private static void AddContext(IServiceProvider services, string scope) =>

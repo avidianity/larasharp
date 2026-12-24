@@ -44,7 +44,7 @@ internal sealed class TenantQueue : IServiceProviderModule
             modules);
 
     internal static string EnvironmentOf(string connection) =>
-        $"QUEUE_CONNECTION={connection}\nAPP_NAME=t{Guid.NewGuid():N}\nMAIL_MAILER=log"
+        $"QUEUE_CONNECTION={connection}\nAPP_NAME=t{Guid.NewGuid():N}\nMAIL_MAILER=log\nJWT_SECRET={new string('k', 48)}"
         + (connection == "redis" ? "\nREDIS_CONNECTION=" + Environment.GetEnvironmentVariable("DRIVER_REDIS") : null);
 
     public void Register(IServiceCollection services)
