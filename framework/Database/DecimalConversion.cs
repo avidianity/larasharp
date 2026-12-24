@@ -1,3 +1,4 @@
+using Larasharp.Framework.Support;
 using System.Globalization;
 
 namespace Larasharp.Framework.Database;
@@ -7,10 +8,8 @@ internal static class DecimalConversion
 {
     internal static decimal ToDecimal(object value) => value switch
     {
-        double number when double.IsFinite(number) => Parse(number.ToString("R", CultureInfo.InvariantCulture)),
-        float number when float.IsFinite(number) => Parse(number.ToString("R", CultureInfo.InvariantCulture)),
+        double number => Number.ToDecimal(number),
+        float number => Number.ToDecimal(number),
         _ => Convert.ToDecimal(value, CultureInfo.InvariantCulture),
     };
-
-    private static decimal Parse(string text) => decimal.Parse(text, NumberStyles.Float, CultureInfo.InvariantCulture);
 }

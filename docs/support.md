@@ -29,7 +29,8 @@ Use `clock.NewUlid()` and `clock.NewUlidId<T>()` to generate ULIDs using the `Cl
 
 `Str` provides case conversions (`Slug`, `Snake`, `Kebab`, `Camel`, `Studly`, `Headline`), text helpers (`Squish`, `Limit`, `Words`, `Mask`, `Before`, `BeforeLast`, `After`, `AfterLast`, `Between`, `BetweenFirst`), predicates (`Is`, `IsUuid`, `IsUlid`, `IsJson`, `IsUrl`), and cryptographic generators (`Random`, `Password`, `Uuid`, `Uuid7`, `Ulid`).
 `Str.Ulid()` returns lowercase 26-character ULIDs, while `Str.IsUlid` accepts both cases.
-`Number` provides `Format`, `Percentage`, `Currency`, `FileSize`, `Abbreviate`, `ForHumans`, `Ordinal`, and `Pairs`.
+`Number` provides `Format`, `Percentage`, `Currency`, `FileSize`, `Abbreviate`, `ForHumans`, `Ordinal`, `Pairs`, and `ToDecimal`.
+`Number.ToDecimal(19.99d)` returns `19.99`, while the cast `(decimal)19.99d` returns `19.989999999999998436805981328`.
 
 ## URLs, Timebox, and Lottery
 

@@ -68,6 +68,18 @@ public static class Number
         return Currency(money.Amount, money.Currency, culture);
     }
 
+    /// <summary>
+    /// Converts to the shortest decimal that identifies the value, so that <c>19.99</c> stays <c>19.99</c>.
+    /// A cast gives <c>19.989999999999998436805981328</c> instead. Whole numbers convert exactly.
+    /// </summary>
+    /// <exception cref="OverflowException">The value is not finite or does not fit in a decimal.</exception>
+    public static decimal ToDecimal(double number) =>
+        double.IsInteger(number) || !double.IsFinite(number) ? (decimal)number : ParseShortest(number.ToString("R", CultureInfo.InvariantCulture));
+
+    /// <inheritdoc cref="ToDecimal(double)"/>
+    public static decimal ToDecimal(float number) =>
+        float.IsInteger(number) || !float.IsFinite(number) ? (decimal)number : ParseShortest(number.ToString("R", CultureInfo.InvariantCulture));
+
     public static string FileSize(long bytes, int precision = 0, int? maxPrecision = null)
     {
         ValidatePrecision(precision, maxPrecision);
@@ -149,6 +161,8 @@ public static class Number
 
         return pairs;
     }
+
+    private static decimal ParseShortest(string text) => decimal.Parse(text, NumberStyles.Float, CultureInfo.InvariantCulture);
 
     private static void ValidatePrecision(int? precision, int? maxPrecision)
     {

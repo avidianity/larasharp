@@ -1,3 +1,4 @@
+using Larasharp.Framework.Support;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -155,7 +156,7 @@ internal static class JsonAssertions
         }
         if (value.TryGetValue<double>(out var f64) && double.IsFinite(f64))
         {
-            number = (decimal)f64;
+            number = Number.ToDecimal(f64);
             return true;
         }
 

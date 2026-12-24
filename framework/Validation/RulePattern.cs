@@ -1,3 +1,4 @@
+using Larasharp.Framework.Support;
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -119,7 +120,7 @@ internal static class RulePattern
     public static bool TryCompareToDecimal(object value, decimal expected, out int order)
     {
         if (value is double d) return CompareDoubleToDecimal(d, expected, out order);
-        if (value is float f) return CompareDoubleToDecimal(f, expected, out order);
+        if (value is float f) return CompareDoubleToDecimal(WidenShortest(f), expected, out order);
         if (TryToDecimalSafe(value, out var actual))
         {
             order = actual.CompareTo(expected);
@@ -174,7 +175,8 @@ internal static class RulePattern
     public static bool TryToDecimalSafe(object value, out decimal result)
     {
         if (value is decimal d) { result = d; return true; }
-        if (value is double or float) return TryFloatToDecimal(Convert.ToDouble(value, CultureInfo.InvariantCulture), out result);
+        if (value is double dbl) return TryFloatToDecimal(dbl, out result);
+        if (value is float flt) return TryFloatToDecimal(WidenShortest(flt), out result);
         if (IsIntegerType(value.GetType())) { result = Convert.ToDecimal(value, CultureInfo.InvariantCulture); return true; }
         if (value is string s) return decimal.TryParse(s, NumberStyles.Number, CultureInfo.InvariantCulture, out result);
         result = 0m;
@@ -225,6 +227,10 @@ internal static class RulePattern
     public static bool IsDateLiteralOrKeyword(string target) =>
         TryResolveRelativeDate(target, out _) || TryParseDateText(target, out _);
 
+    /// <summary>Widens <c>0.1f</c> to <c>0.1</c>; a cast gives <c>0.10000000149011612</c>.</summary>
+    private static double WidenShortest(float number) =>
+        float.IsInteger(number) ? number : double.Parse(number.ToString("R", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
+
     private static bool TryFloatToDecimal(double dbl, out decimal result)
     {
         if (!double.IsFinite(dbl) || dbl <= (double)decimal.MinValue || dbl >= (double)decimal.MaxValue)
@@ -233,7 +239,7 @@ internal static class RulePattern
             return false;
         }
 
-        result = (decimal)dbl;
+        result = Number.ToDecimal(dbl);
         return true;
     }
 
@@ -257,7 +263,7 @@ internal static class RulePattern
         if (!double.IsFinite(actual)) { order = 0; return false; }
         if (actual >= (double)decimal.MaxValue) { order = 1; return true; }
         if (actual <= (double)decimal.MinValue) { order = -1; return true; }
-        order = ((decimal)actual).CompareTo(expected);
+        order = Number.ToDecimal(actual).CompareTo(expected);
         return true;
     }
 

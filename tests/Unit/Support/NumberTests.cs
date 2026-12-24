@@ -73,4 +73,18 @@ public sealed class NumberTests
         Assert.Throws<ArgumentOutOfRangeException>(() => Number.Pairs(10, 0));
         Assert.Throws<ArgumentOutOfRangeException>(() => Number.Pairs(5, 1, start: 10));
     }
+
+    [Fact]
+    public void ToDecimalKeepsTheDigitsThatTheNumberShows()
+    {
+        Assert.Equal(19.99m, Number.ToDecimal(19.99d));
+        Assert.Equal(1234567890.99m, Number.ToDecimal(1234567890.99d));
+        Assert.Equal(-0.1m, Number.ToDecimal(-0.1f));
+        Assert.Equal(1152921504606846976m, Number.ToDecimal(1152921504606846976d));
+        Assert.Equal(16777216m, Number.ToDecimal(16777216f));
+        Assert.Equal(0m, Number.ToDecimal(1e-300d));
+        Assert.Throws<OverflowException>(() => Number.ToDecimal(double.NaN));
+        Assert.Throws<OverflowException>(() => Number.ToDecimal(double.MaxValue));
+        Assert.Throws<OverflowException>(() => Number.ToDecimal(float.PositiveInfinity));
+    }
 }
