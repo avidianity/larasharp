@@ -29,7 +29,7 @@ internal static class SqlCommandExecutor
     {
         if (value is SqlParameter typed)
         {
-            parameter.Value = NormalizeParameterValue(typed.Value);
+            parameter.Value = KeepsOffset(typed.DataTypeName) ? typed.Value ?? DBNull.Value : NormalizeParameterValue(typed.Value);
             if (typed.DbType is { } dbType)
                 parameter.DbType = dbType;
             if (!string.IsNullOrWhiteSpace(typed.DataTypeName) && parameter is NpgsqlParameter npgsql)
@@ -44,6 +44,14 @@ internal static class SqlCommandExecutor
         parameter.Value = NormalizeParameterValue(value);
     }
 
+    /// <summary>PostgreSQL stores the offset of a <c>timetz</c> value, while <c>timestamptz</c> accepts only UTC.</summary>
+    private static bool KeepsOffset(string? dataTypeName) =>
+        dataTypeName is not null
+        && (dataTypeName.StartsWith("timetz", StringComparison.OrdinalIgnoreCase)
+            || (dataTypeName.StartsWith("time", StringComparison.OrdinalIgnoreCase)
+                && !dataTypeName.StartsWith("timestamp", StringComparison.OrdinalIgnoreCase)
+                && dataTypeName.Contains("with time zone", StringComparison.OrdinalIgnoreCase)));
+
     private static object NormalizeParameterValue(object? value) => value switch
     {
         null => DBNull.Value,
@@ -52,6 +60,9 @@ internal static class SqlCommandExecutor
         Ulid?[] nullableArray => Array.ConvertAll(nullableArray, static u => u?.ToString()),
         IEnumerable<Ulid> sequence => sequence.Select(static u => u.ToString()).ToArray(),
         IEnumerable<Ulid?> nullableSequence => nullableSequence.Select(static u => u?.ToString()).ToArray(),
+        DateTimeOffset time => time.ToUniversalTime(),
+        IEnumerable<DateTimeOffset> times => times.Select(static t => t.ToUniversalTime()).ToArray(),
+        IEnumerable<DateTimeOffset?> nullableTimes => nullableTimes.Select(static t => t?.ToUniversalTime()).ToArray(),
         _ => value,
     };
 
@@ -107,7 +118,12 @@ internal static class SqlCommandExecutor
             [typeof(Ulid)] = static v => v is string text ? Ulid.Parse(text, CultureInfo.InvariantCulture) : v,
             [typeof(Ulid[])] = static v => v is string[] texts ? Array.ConvertAll(texts, static t => Ulid.Parse(t, CultureInfo.InvariantCulture)) : v,
             [typeof(Ulid?[])] = static v => v is string?[] texts ? Array.ConvertAll(texts, static t => t is null ? (Ulid?)null : Ulid.Parse(t, CultureInfo.InvariantCulture)) : v,
-            [typeof(DateTimeOffset)] = static v => v is string text ? DateTimeOffset.Parse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind) : v,
+            [typeof(DateTimeOffset)] = static v => v switch
+            {
+                string text => DateTimeOffset.Parse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
+                DateTime { Kind: DateTimeKind.Utc } time => new DateTimeOffset(time),
+                _ => v,
+            },
             [typeof(DateTime)] = static v => v is string text ? DateTime.Parse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind) : v,
             [typeof(DateOnly)] = static v => v is string text ? DateOnly.Parse(text, CultureInfo.InvariantCulture) : v,
             [typeof(TimeOnly)] = static v => v is string text ? TimeOnly.Parse(text, CultureInfo.InvariantCulture) : v,

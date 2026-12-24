@@ -174,6 +174,8 @@ Nested `TransactionAsync` and `WithContextAsync` calls on the same data source s
 In tests (`Larasharp.Testing`), call `SqlSchemaVerifier.VerifyAsync<TRow>(db, query)` or `SqlSchemaVerifier.VerifyFileAsync<TRow>(db, "query_name")` to run PostgreSQL `Parse` + `Describe` (`CommandBehavior.SchemaOnly`) against a migrated database without executing rows.
 It checks column names and CLR types, and catches nullable database columns mapped to non-nullable C# properties.
 `DateTimeOffset` matches `timestamptz` columns but not `timestamp` columns.
+A bound `DateTimeOffset` converts to UTC, because `timestamptz` stores an instant and not an offset.
+A `SqlParameter` with the type `timetz` keeps its offset.
 
 For strict build-time SQL-to-C# code generation against your migrations, pair `Larasharp.Database` with `sqlc` and `sqlc-gen-csharp` (`Npgsql` driver) through `WithRawConnectionAsync`:
 
