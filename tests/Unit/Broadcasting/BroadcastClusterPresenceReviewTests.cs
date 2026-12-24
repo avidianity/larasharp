@@ -207,4 +207,108 @@ public sealed class BroadcastClusterPresenceReviewTests
             await run.WaitAsync(Deadline, Token);
         }
     }
+
+    [Fact]
+    public async Task RepeatingSubscriptionOrUpdatingUserInfoEmitsNoPresenceEvents()
+    {
+        var opts = new WebSocketBroadcastOptions { Key = "app-key", Secret = new("app-secret") };
+        var hub = new BroadcastWebSocketHub(opts);
+        await using var hubLife = hub.ConfigureAwait(true);
+
+        var obs = CreateObservingSocket();
+        var client = CreateObservingSocket();
+        var runObs = RunAndDisposeWebSocketAsync(hub, obs.Socket, Token);
+        var runClient = RunAndDisposeWebSocketAsync(hub, client.Socket, Token);
+        try
+        {
+            var sidObs = await obs.SocketId.Task.WaitAsync(Deadline, Token);
+            var sidClient = await client.SocketId.Task.WaitAsync(Deadline, Token);
+            const string channel = "presence-repeat.1";
+
+            EnqueuePresenceSubscribe(obs.Socket, channel, sidObs, "obs", "Observer");
+            await obs.Subscribed.Task.WaitAsync(Deadline, Token);
+            EnqueuePresenceSubscribe(client.Socket, channel, sidClient, "u1", "Alice-V1");
+            await client.Subscribed.Task.WaitAsync(Deadline, Token);
+            await WaitUntilAsync(() => ReplayPusherPresence(obs.Socket.SentFrames).Members.SetEquals(["obs", "u1"]), Deadline, Token);
+
+            var eventsBefore = obs.Socket.SentFrames.Count(f => f.Contains("member_added", StringComparison.Ordinal) || f.Contains("member_removed", StringComparison.Ordinal));
+
+            // Repeat identical subscription 3 times + update user_info for same user.
+            for (var i = 0; i < 3; i++)
+                EnqueuePresenceSubscribe(client.Socket, channel, sidClient, "u1", "Alice-V1");
+            EnqueuePresenceSubscribe(client.Socket, channel, sidClient, "u1", "Alice-V2");
+
+            client.Socket.EnqueueIncoming("{\"event\":\"pusher:ping\",\"data\":{}}");
+            await WaitUntilAsync(() => client.Socket.SentFrames.Any(f => f.Contains("pusher:pong", StringComparison.Ordinal)), Deadline, Token);
+            obs.Socket.EnqueueIncoming("{\"event\":\"pusher:ping\",\"data\":{}}");
+            await WaitUntilAsync(() => obs.Socket.SentFrames.Any(f => f.Contains("pusher:pong", StringComparison.Ordinal)), Deadline, Token);
+
+            var eventsAfter = obs.Socket.SentFrames.Count(f => f.Contains("member_added", StringComparison.Ordinal) || f.Contains("member_removed", StringComparison.Ordinal));
+            Assert.Equal(eventsBefore, eventsAfter);
+            Assert.Equal("Alice-V2", hub.GetMergedPresenceMembers(channel)["u1"].UserInfo.GetProperty("name").GetString());
+        }
+        finally
+        {
+            obs.Socket.AbortWithWebSocketException();
+            client.Socket.AbortWithWebSocketException();
+            await Task.WhenAll(runObs, runClient).WaitAsync(Deadline, Token);
+        }
+    }
+
+    [Fact]
+    public async Task MergedUserInfoFollowsLowestNodeIdAndMostRecentLocalConnectionEverywhere()
+    {
+        var backplane = new FaultyBackplane();
+        var opts = new WebSocketBroadcastOptions { Key = "app-key", Secret = new("app-secret") };
+        var hubA = new BroadcastWebSocketHub(opts, backplane);
+        var hubB = new BroadcastWebSocketHub(opts, backplane);
+        await using var lifeA = hubA.ConfigureAwait(true);
+        await using var lifeB = hubB.ConfigureAwait(true);
+
+        var (lowHub, highHub) = string.CompareOrdinal(hubA.NodeId, hubB.NodeId) < 0 ? (hubA, hubB) : (hubB, hubA);
+        var cHigh = CreateObservingSocket();
+        var cLow1 = CreateObservingSocket();
+        var cLow2 = CreateObservingSocket();
+        var runHigh = RunAndDisposeWebSocketAsync(highHub, cHigh.Socket, Token);
+        var runLow1 = RunAndDisposeWebSocketAsync(lowHub, cLow1.Socket, Token);
+        var runLow2 = RunAndDisposeWebSocketAsync(lowHub, cLow2.Socket, Token);
+        try
+        {
+            var sidHigh = await cHigh.SocketId.Task.WaitAsync(Deadline, Token);
+            var sidLow1 = await cLow1.SocketId.Task.WaitAsync(Deadline, Token);
+            var sidLow2 = await cLow2.SocketId.Task.WaitAsync(Deadline, Token);
+            const string channel = "presence-uinfo.1";
+
+            // Join highHub with OLD, then lowHub with LOW-1, then highHub changes to HIGH-NEW.
+            EnqueuePresenceSubscribe(cHigh.Socket, channel, sidHigh, "u1", "OLD");
+            await cHigh.Subscribed.Task.WaitAsync(Deadline, Token);
+            await WaitUntilAsync(() => lowHub.GetMergedPresenceMembers(channel).ContainsKey("u1"), Deadline, Token);
+
+            EnqueuePresenceSubscribe(cLow1.Socket, channel, sidLow1, "u1", "LOW-1");
+            await cLow1.Subscribed.Task.WaitAsync(Deadline, Token);
+            EnqueuePresenceSubscribe(cHigh.Socket, channel, sidHigh, "u1", "HIGH-NEW");
+            await WaitUntilAsync(() =>
+                lowHub.GetMergedPresenceMembers(channel)["u1"].UserInfo.GetProperty("name").GetString() == "LOW-1"
+                && highHub.GetMergedPresenceMembers(channel)["u1"].UserInfo.GetProperty("name").GetString() == "LOW-1",
+                TimeSpan.FromSeconds(2), Token);
+
+            // Second connection on lowHub -> most recent connection on lowHub wins ("LOW-2") on BOTH servers.
+            EnqueuePresenceSubscribe(cLow2.Socket, channel, sidLow2, "u1", "LOW-2");
+            await cLow2.Subscribed.Task.WaitAsync(Deadline, Token);
+            await WaitUntilAsync(() =>
+                lowHub.GetMergedPresenceMembers(channel)["u1"].UserInfo.GetProperty("name").GetString() == "LOW-2"
+                && highHub.GetMergedPresenceMembers(channel)["u1"].UserInfo.GetProperty("name").GetString() == "LOW-2",
+                TimeSpan.FromSeconds(2), Token);
+
+            Assert.Equal("LOW-2", lowHub.GetMergedPresenceMembers(channel)["u1"].UserInfo.GetProperty("name").GetString());
+            Assert.Equal("LOW-2", highHub.GetMergedPresenceMembers(channel)["u1"].UserInfo.GetProperty("name").GetString());
+        }
+        finally
+        {
+            cHigh.Socket.AbortWithWebSocketException();
+            cLow1.Socket.AbortWithWebSocketException();
+            cLow2.Socket.AbortWithWebSocketException();
+            await Task.WhenAll(runHigh, runLow1, runLow2).WaitAsync(Deadline, Token);
+        }
+    }
 }

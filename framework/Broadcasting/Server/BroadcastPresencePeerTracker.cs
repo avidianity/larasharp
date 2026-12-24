@@ -130,14 +130,21 @@ internal sealed class BroadcastPresencePeerTracker
             RemovePeer(nodeId, state, transitions);
     }
 
-    internal PresenceMember? FindAnyPeerMember(string channel, string userId)
+    internal (string NodeId, PresenceMember Member)? FindLowestPeerMember(string channel, string userId)
     {
-        foreach (var peer in peers.Values)
+        string? bestNodeId = null;
+        PresenceMember? bestMember = null;
+        foreach (var (nodeId, peer) in peers)
         {
-            if (peer.Channels.TryGetValue(channel, out var users) && users.TryGetValue(userId, out var remote))
-                return remote;
+            if (peer.Channels.TryGetValue(channel, out var users)
+                && users.TryGetValue(userId, out var remote)
+                && (bestNodeId is null || string.CompareOrdinal(nodeId, bestNodeId) < 0))
+            {
+                bestNodeId = nodeId;
+                bestMember = remote;
+            }
         }
-        return null;
+        return bestNodeId is not null ? (bestNodeId, bestMember!) : null;
     }
 
     private static void ReplacePeerChannels(
@@ -147,9 +154,10 @@ internal sealed class BroadcastPresencePeerTracker
         List<BroadcastPresenceState.PresenceTransition> transitions)
     {
         var nextChannels = BuildChannelMap(snapshot);
-        DiffRemovedPeerUsers(peer.Channels, nextChannels, state, transitions);
-        DiffAddedPeerUsers(peer.Channels, nextChannels, state, transitions);
+        var oldChannels = peer.Channels;
         peer.Channels = nextChannels;
+        DiffRemovedPeerUsers(oldChannels, nextChannels, state, transitions);
+        DiffAddedPeerUsers(oldChannels, nextChannels, state, transitions);
     }
 
     private static Dictionary<string, Dictionary<string, PresenceMember>> BuildChannelMap(IncomingSnapshot snapshot)
@@ -198,7 +206,7 @@ internal sealed class BroadcastPresencePeerTracker
                 if (oldUsers is null || !oldUsers.ContainsKey(userId))
                     state.IncrementMerged(channel, member, transitions);
                 else
-                    state.UpdateMergedIfNotLocal(channel, userId, member);
+                    state.RefreshMergedMember(channel, userId);
             }
         }
     }
@@ -220,7 +228,7 @@ internal sealed class BroadcastPresencePeerTracker
                 if (!wasPresent)
                     state.IncrementMerged(change.Channel, change.Member, transitions);
                 else
-                    state.UpdateMergedIfNotLocal(change.Channel, change.UserId, change.Member);
+                    state.RefreshMergedMember(change.Channel, change.UserId);
             }
             else if (peer.Channels.TryGetValue(change.Channel, out var users) && users.Remove(change.UserId))
             {

@@ -12,7 +12,7 @@ internal sealed class BroadcastBackplaneCoordinator : IAsyncDisposable
     private readonly Func<bool> hasConnectedClients;
     private readonly TimeProvider timeProvider;
     private readonly ILogger? logger;
-    private readonly string nodeId = Guid.NewGuid().ToString("N");
+    private readonly string nodeId;
     private readonly Lock subscribeGate = new();
     private readonly CancellationTokenSource subscribeShutdownCts = new();
     private readonly BroadcastPresenceSync? presenceSync;
@@ -36,11 +36,13 @@ internal sealed class BroadcastBackplaneCoordinator : IAsyncDisposable
         Func<(long Seq, List<BroadcastPresenceProtocol.SnapshotEntry> Members)>? captureLocalSnapshot = null,
         Func<long>? getLocalSequence = null,
         Action? expireDeadPeers = null,
-        int maxSnapshotPartBytes = BroadcastPresenceProtocol.MaxSnapshotPartBytes)
+        int maxSnapshotPartBytes = BroadcastPresenceProtocol.MaxSnapshotPartBytes,
+        string? nodeId = null)
     {
         this.backplane = backplane;
         this.onMessage = onMessage;
         this.logger = logger;
+        this.nodeId = nodeId ?? Guid.NewGuid().ToString("N");
         this.hasConnectedClients = hasConnectedClients ?? (static () => true);
         this.timeProvider = timeProvider ?? TimeProvider.System;
         if (backplane is not null)
@@ -48,7 +50,7 @@ internal sealed class BroadcastBackplaneCoordinator : IAsyncDisposable
             if (takeDeltaBatch is not null && captureLocalSnapshot is not null && getLocalSequence is not null && expireDeadPeers is not null)
             {
                 presenceSync = new BroadcastPresenceSync(
-                    nodeId, PublishDirectAsync, takeDeltaBatch, captureLocalSnapshot, getLocalSequence, expireDeadPeers,
+                    this.nodeId, PublishDirectAsync, takeDeltaBatch, captureLocalSnapshot, getLocalSequence, expireDeadPeers,
                     (eventName, error) => BroadcastServerLog.LogPublishFailed(logger, eventName, error), this.timeProvider,
                     maxSnapshotPartBytes, eventName => BroadcastServerLog.LogPublishTimedOut(logger, eventName));
             }

@@ -4,10 +4,10 @@ using Larasharp.Framework.Configuration;
 
 namespace Larasharp.Framework.Broadcasting.Server;
 
-internal sealed class BroadcastSubscriptionIndex
+internal sealed class BroadcastSubscriptionIndex(string? localNodeId = null)
 {
     private readonly Dictionary<string, HashSet<string>> subscriptions = new(StringComparer.Ordinal);
-    private readonly BroadcastPresenceState presence = new();
+    private readonly BroadcastPresenceState presence = new(localNodeId ?? Guid.NewGuid().ToString("N"));
     private readonly Lock gate = new();
 
     internal long LocalPresenceSequence { get { lock (gate) return presence.LocalSequence; } }
@@ -95,7 +95,7 @@ internal sealed class BroadcastSubscriptionIndex
         GetOrCreateBucketLocked(channelName).Add(client.SocketId);
         EnqueueSubscribeAckLocked(client, channelName, isPresence, sameSubscription, ref overflowed);
 
-        if (isPresence)
+        if (isPresence && !sameSubscription)
         {
             var transitions = new List<BroadcastPresenceState.PresenceTransition>(2);
             presence.SetLocalSocket(channelName, client.SocketId, existingMember, member, transitions, out dirtied);

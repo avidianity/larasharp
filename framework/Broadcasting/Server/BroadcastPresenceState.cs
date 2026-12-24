@@ -1,13 +1,13 @@
 namespace Larasharp.Framework.Broadcasting.Server;
 
-internal sealed class BroadcastPresenceState
+internal sealed class BroadcastPresenceState(string localNodeId)
 {
-    private readonly Dictionary<string, Dictionary<string, Dictionary<string, PresenceMember>>> localSockets = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Dictionary<string, Dictionary<string, LocalSocketEntry>>> localSockets = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Dictionary<string, PresenceMember>> localMembers = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Dictionary<string, MergedEntry>> merged = new(StringComparer.Ordinal);
     private readonly HashSet<ChannelUserKey> dirtyKeys = [];
     private readonly BroadcastPresencePeerTracker peerTracker = new();
-    private long localSequence;
+    private long localSequence, localSocketOrder;
 
     internal long LocalSequence => localSequence;
     internal int PeerCount => peerTracker.PeerCount;
@@ -39,6 +39,12 @@ internal sealed class BroadcastPresenceState
         out bool dirtied)
     {
         dirtied = false;
+        if (previousMember is not null && newMember is not null
+            && string.Equals(previousMember.UserId, newMember.UserId, StringComparison.Ordinal))
+        {
+            ReplaceLocalSocketSameUser(channel, socketId, newMember, ref dirtied);
+            return;
+        }
         if (previousMember is not null)
             RemoveLocalSocket(channel, socketId, previousMember, transitions, ref dirtied);
         if (newMember is not null)
@@ -83,13 +89,8 @@ internal sealed class BroadcastPresenceState
     }
 
     internal bool ApplyRemoteDelta(
-        string originNodeId,
-        long seq,
-        List<BroadcastPresenceProtocol.DeltaEntry> changes,
-        long nowTimestamp,
-        TimeSpan requestCooldown,
-        TimeProvider timeProvider,
-        List<PresenceTransition> transitions) =>
+        string originNodeId, long seq, List<BroadcastPresenceProtocol.DeltaEntry> changes,
+        long nowTimestamp, TimeSpan requestCooldown, TimeProvider timeProvider, List<PresenceTransition> transitions) =>
         peerTracker.ApplyRemoteDelta(originNodeId, seq, changes, nowTimestamp, requestCooldown, timeProvider, this, transitions);
 
     internal bool ApplyHeartbeat(
@@ -120,13 +121,15 @@ internal sealed class BroadcastPresenceState
     {
         if (!merged.TryGetValue(channel, out var users))
             merged[channel] = users = new Dictionary<string, MergedEntry>(StringComparer.Ordinal);
+        var resolved = ResolveMergedMember(channel, member.UserId) ?? member;
         if (!users.TryGetValue(member.UserId, out var entry))
         {
-            users[member.UserId] = new MergedEntry { NodeCount = 1, Member = member };
-            transitions.Add(new PresenceTransition(channel, member.UserId, member));
+            users[member.UserId] = new MergedEntry { NodeCount = 1, Member = resolved };
+            transitions.Add(new PresenceTransition(channel, member.UserId, resolved));
             return;
         }
         entry.NodeCount++;
+        entry.Member = resolved;
     }
 
     internal void DecrementMerged(string channel, string userId, List<PresenceTransition> transitions)
@@ -142,19 +145,26 @@ internal sealed class BroadcastPresenceState
             transitions.Add(new PresenceTransition(channel, userId, AddedMember: null));
             return;
         }
-        var remaining = TryGetLocalMember(channel, userId) ?? peerTracker.FindAnyPeerMember(channel, userId);
-        if (remaining is not null)
+        if (ResolveMergedMember(channel, userId) is { } remaining)
             entry.Member = remaining;
     }
 
-    internal void UpdateMergedIfNotLocal(string channel, string userId, PresenceMember member)
+    internal void RefreshMergedMember(string channel, string userId)
     {
-        if (TryGetLocalMember(channel, userId) is null
-            && merged.TryGetValue(channel, out var users)
-            && users.TryGetValue(userId, out var entry))
+        if (merged.TryGetValue(channel, out var users)
+            && users.TryGetValue(userId, out var entry)
+            && ResolveMergedMember(channel, userId) is { } resolved)
         {
-            entry.Member = member;
+            entry.Member = resolved;
         }
+    }
+
+    private void ReplaceLocalSocketSameUser(string channel, string socketId, PresenceMember member, ref bool dirtied)
+    {
+        if (!localSockets.TryGetValue(channel, out var byUser) || !byUser.TryGetValue(member.UserId, out var sockets))
+            return;
+        sockets[socketId] = new LocalSocketEntry(++localSocketOrder, member);
+        UpdateLocalRepresentative(channel, member.UserId, SelectMostRecent(sockets), ref dirtied);
     }
 
     private void RemoveLocalSocket(
@@ -165,7 +175,7 @@ internal sealed class BroadcastPresenceState
         sockets.Remove(socketId);
         if (sockets.Count > 0)
         {
-            UpdateLocalRepresentative(channel, previous.UserId, sockets.Values.First(), ref dirtied);
+            UpdateLocalRepresentative(channel, previous.UserId, SelectMostRecent(sockets), ref dirtied);
             return;
         }
         byUser.Remove(previous.UserId);
@@ -188,7 +198,7 @@ internal sealed class BroadcastPresenceState
             return;
         }
         chMembers[userId] = replacement;
-        UpdateMerged(channel, userId, replacement);
+        RefreshMergedMember(channel, userId);
         dirtyKeys.Add(new ChannelUserKey(channel, userId));
         dirtied = true;
     }
@@ -197,10 +207,10 @@ internal sealed class BroadcastPresenceState
         string channel, string socketId, PresenceMember member, List<PresenceTransition> transitions, ref bool dirtied)
     {
         if (!localSockets.TryGetValue(channel, out var byUser))
-            localSockets[channel] = byUser = new Dictionary<string, Dictionary<string, PresenceMember>>(StringComparer.Ordinal);
+            localSockets[channel] = byUser = new Dictionary<string, Dictionary<string, LocalSocketEntry>>(StringComparer.Ordinal);
         if (!byUser.TryGetValue(member.UserId, out var sockets))
-            byUser[member.UserId] = sockets = new Dictionary<string, PresenceMember>(StringComparer.Ordinal);
-        sockets[socketId] = member;
+            byUser[member.UserId] = sockets = new Dictionary<string, LocalSocketEntry>(StringComparer.Ordinal);
+        sockets[socketId] = new LocalSocketEntry(++localSocketOrder, member);
 
         if (!localMembers.TryGetValue(channel, out var chMembers))
             localMembers[channel] = chMembers = new Dictionary<string, PresenceMember>(StringComparer.Ordinal);
@@ -210,20 +220,41 @@ internal sealed class BroadcastPresenceState
             IncrementMerged(channel, member, transitions);
             dirtyKeys.Add(new ChannelUserKey(channel, member.UserId));
             dirtied = true;
+            return;
         }
-        else if (!string.Equals(existing.UserInfo.GetRawText(), member.UserInfo.GetRawText(), StringComparison.Ordinal))
-        {
-            chMembers[member.UserId] = member;
-            UpdateMerged(channel, member.UserId, member);
-            dirtyKeys.Add(new ChannelUserKey(channel, member.UserId));
-            dirtied = true;
-        }
+        UpdateLocalRepresentative(channel, member.UserId, SelectMostRecent(sockets), ref dirtied);
     }
 
-    private void UpdateMerged(string channel, string userId, PresenceMember member)
+    private PresenceMember? ResolveMergedMember(string channel, string userId)
     {
-        if (merged.TryGetValue(channel, out var users) && users.TryGetValue(userId, out var entry))
-            entry.Member = member;
+        string? bestNodeId = null;
+        PresenceMember? bestMember = null;
+        if (TryGetLocalMember(channel, userId) is { } local)
+        {
+            bestNodeId = localNodeId;
+            bestMember = local;
+        }
+        if (peerTracker.FindLowestPeerMember(channel, userId) is { } peer
+            && (bestNodeId is null || string.CompareOrdinal(peer.NodeId, bestNodeId) < 0))
+        {
+            bestMember = peer.Member;
+        }
+        return bestMember;
+    }
+
+    private static PresenceMember SelectMostRecent(Dictionary<string, LocalSocketEntry> sockets)
+    {
+        var bestOrder = long.MinValue;
+        PresenceMember? best = null;
+        foreach (var entry in sockets.Values)
+        {
+            if (entry.Order >= bestOrder)
+            {
+                bestOrder = entry.Order;
+                best = entry.Member;
+            }
+        }
+        return best!;
     }
 
     private PresenceMember? TryGetLocalMember(string channel, string userId) =>
@@ -240,6 +271,7 @@ internal sealed class BroadcastPresenceState
 
     internal readonly record struct PresenceTransition(string Channel, string UserId, PresenceMember? AddedMember);
     private readonly record struct ChannelUserKey(string Channel, string UserId);
+    private readonly record struct LocalSocketEntry(long Order, PresenceMember Member);
 
     private sealed class MergedEntry
     {

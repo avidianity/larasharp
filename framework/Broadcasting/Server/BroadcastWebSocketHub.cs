@@ -15,7 +15,7 @@ public sealed class BroadcastWebSocketHub : IAsyncDisposable
     private readonly TimeProvider timeProvider;
     private readonly ILogger<BroadcastWebSocketHub>? logger;
     private readonly ConcurrentDictionary<string, BroadcastClientConnection> clients = new(StringComparer.Ordinal);
-    private readonly BroadcastSubscriptionIndex subscriptions = new();
+    private readonly BroadcastSubscriptionIndex subscriptions;
     private readonly BroadcastFrameDispatcher dispatcher;
     private readonly CancellationTokenSource shutdownCts = new();
     private readonly Lock sessionGate = new();
@@ -43,10 +43,12 @@ public sealed class BroadcastWebSocketHub : IAsyncDisposable
         this.options = options;
         this.timeProvider = timeProvider ?? TimeProvider.System;
         this.logger = logger;
+        var nodeId = Guid.NewGuid().ToString("N");
+        subscriptions = new BroadcastSubscriptionIndex(nodeId);
         this.backplane = new BroadcastBackplaneCoordinator(
             backplane, OnBackplaneMessageAsync, logger, () => !clients.IsEmpty, this.timeProvider,
             subscriptions.TryTakeDeltaBatch, subscriptions.CaptureLocalSnapshot, () => subscriptions.LocalPresenceSequence,
-            ExpireDeadPeers, maxSnapshotPartBytes);
+            ExpireDeadPeers, maxSnapshotPartBytes, nodeId);
         dispatcher = new BroadcastFrameDispatcher(options, subscriptions, this.backplane, clients, DeliverLocal, this.timeProvider, logger);
     }
 
