@@ -44,6 +44,10 @@ internal static class SqliteFunctionTranslator
             ["round"] = TranslateRound,
             ["concat"] = TranslateConcat,
             ["string_agg"] = TranslateStringAgg,
+            ["date_trunc"] = SqliteTemporalFunctionHelper.TranslateDateTrunc,
+            ["extract"] = SqliteTemporalFunctionHelper.RejectUncastExtract,
+            ["to_char"] = SqliteTemporalFunctionHelper.TranslateToChar,
+            ["timezone"] = SqliteTemporalFunctionHelper.TranslateTimezone,
         }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
 
     internal static TranslatedExpr Translate(FuncCall call, SqliteTranslationContext context)

@@ -376,9 +376,9 @@ public sealed class SqlTranslationDifferentialTests
                 [],
                 "select '2026-01-31'::date + interval '2 days';"),
 
-            new("F2_MonthIntervalRefused", Outcome.Refused,
+            new("F2_DatePlusMonthIntervalClampsEndOfMonth", Outcome.Same,
                 [],
-                "select '2026-01-31'::date + interval '1 month';"),
+                "select '2026-01-31'::date + interval '1 month', '2024-02-29'::date + interval '1 year', '2026-03-31'::date - interval '1 month', '2026-01-31T14:30:45.123456'::timestamp + interval '1 month';"),
 
             new("F2_TimestampSubtractionRefused", Outcome.Refused,
                 ["create table t (id int primary key, ts timestamptz not null);"],
@@ -932,6 +932,40 @@ public sealed class SqlTranslationDifferentialTests
 
             new("R5_4_DropConstraintIfExistsUnknownTableRefused", Outcome.Refused,
                 ["alter table unknown_t drop constraint if exists unknown_c;"]),
+
+            // Round 5 Group C: date_trunc, extract, to_char, date::text, month/year intervals
+            new("R5_5_DateTruncAllUnitsOnTimestampAndUtcTimestamptz", Outcome.Same,
+                [
+                    "create table t (id int primary key, ts timestamp, tz timestamptz);",
+                    "insert into t values (1, '2026-05-17T14:35:49.123456', '2026-05-17T14:35:49.123456Z'), (2, '2026-01-01T00:05:00', '2026-01-01T00:05:00Z'), (3, null, null);",
+                ],
+                "select id, date_trunc('year', ts), date_trunc('quarter', ts), date_trunc('month', ts), date_trunc('week', ts), date_trunc('day', ts), date_trunc('hour', ts), date_trunc('minute', ts), date_trunc('day', tz at time zone 'UTC') from t order by id asc;"),
+
+            new("R5_5_DateTruncOnDateRefused", Outcome.Refused,
+                ["create table t (id int primary key, d date);"],
+                "select date_trunc('month', d) from t;"),
+
+            new("R5_5_DateTruncOnTimestamptzWithoutUtcRefused", Outcome.Refused,
+                ["create table t (id int primary key, tz timestamptz);"],
+                "select date_trunc('day', tz) from t;"),
+
+            new("R5_5_ExtractAllFieldsWithIntCast", Outcome.Same,
+                [
+                    "create table t (id int primary key, d date, ts timestamp, tz timestamptz);",
+                    "insert into t values (1, '2026-05-17', '2026-05-17T14:35:49', '2026-05-17T14:35:49Z'), (2, '2026-01-01', '2026-01-01T00:05:00', '2026-01-01T00:05:00Z'), (3, null, null, null);",
+                ],
+                "select id, extract(year from d)::int, extract(month from d)::int, extract(day from d)::int, extract(dow from d)::int, extract(isodow from d)::int, extract(doy from d)::int, extract(hour from ts)::int, extract(minute from ts)::int, extract(day from tz at time zone 'UTC')::int from t order by id asc;"),
+
+            new("R5_5_ExtractWithoutIntCastRefused", Outcome.Refused,
+                ["create table t (id int primary key, d date);"],
+                "select extract(year from d) from t;"),
+
+            new("R5_6_ToCharAndDateToText", Outcome.Same,
+                [
+                    "create table t (id int primary key, d date, ts timestamp);",
+                    "insert into t values (1, '2026-05-17', '2026-05-17T14:35:49'), (2, null, null);",
+                ],
+                "select id, to_char(d, 'YYYY'), to_char(d, 'YYYY-MM'), to_char(ts, 'YYYY-MM-DD'), d::text from t order by id asc;"),
         ];
     }
 }

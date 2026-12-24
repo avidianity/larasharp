@@ -9,9 +9,16 @@ internal static class SqliteCastTranslator
     {
         SqliteFieldGuard.Verify(typeCast, context);
         var target = SqliteTypeTranslator.TranslateColumnType(typeCast.TypeName, context);
-        var arg = SqliteExpressionTranslator.Translate(typeCast.Arg, context);
         if (target.ValueType == SqlValueType.Unknown)
             return new TranslatedExpr("NULL", SqlValueType.Unknown);
+
+        if (typeCast.Arg.FuncCall is { } funcCall
+            && SqliteTemporalFunctionHelper.TryTranslateExtractCast(funcCall, target.ValueType, context, out var extracted))
+        {
+            return extracted;
+        }
+
+        var arg = SqliteExpressionTranslator.Translate(typeCast.Arg, context);
 
         return SqliteConversionTable.Convert(
             arg,

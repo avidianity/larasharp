@@ -266,11 +266,7 @@ internal static class SqliteConversionTable
         static string NormTz(string p) => $"({FormatNormTemporal(p)} || 'Z')";
         static string SafeDate(string p) => $"COALESCE(date({p}), {p})";
 
-        foreach (var ctx in new[] { ConversionContext.Comparison, ConversionContext.Implicit, ConversionContext.Assignment })
-        {
-            map[new ParamKey(SqlValueType.Timestamp, ctx)] = NormTs;
-            map[new ParamKey(SqlValueType.Timestamptz, ctx)] = NormTz;
-        }
+        foreach (var ctx in new[] { ConversionContext.Comparison, ConversionContext.Implicit, ConversionContext.Assignment }) { map[new ParamKey(SqlValueType.Timestamp, ctx)] = NormTs; map[new ParamKey(SqlValueType.Timestamptz, ctx)] = NormTz; }
         map[new ParamKey(SqlValueType.Date, ConversionContext.Assignment)] = SafeDate;
         map[new ParamKey(SqlValueType.Date, ConversionContext.ExplicitCast)] = SafeDate;
         foreach (var numType in new[] { SqlValueType.SmallInt, SqlValueType.Integer, SqlValueType.BigInt, SqlValueType.Double, SqlValueType.Numeric })
@@ -321,6 +317,8 @@ internal static class SqliteConversionTable
         Add(SqlValueType.Boolean, SqlValueType.BinaryText, BoolToText, assignAndExplicit);
         Add(SqlValueType.Uuid, SqlValueType.Text, Identity, assignAndExplicit);
         Add(SqlValueType.Uuid, SqlValueType.BinaryText, Identity, assignAndExplicit);
+        Add(SqlValueType.Date, SqlValueType.Text, Identity, assignAndExplicit);
+        Add(SqlValueType.Date, SqlValueType.BinaryText, Identity, assignAndExplicit);
         Add(SqlValueType.Date, SqlValueType.Timestamp, static sql => $"(CASE WHEN {sql} IS NULL THEN NULL ELSE {sql} || 'T00:00:00.0000000' END)", all);
         Add(SqlValueType.Date, SqlValueType.Timestamptz, static sql => $"(CASE WHEN {sql} IS NULL THEN NULL ELSE {sql} || 'T00:00:00.0000000Z' END)", all);
         Add(SqlValueType.Timestamp, SqlValueType.Timestamptz, static sql => $"(CASE WHEN {sql} IS NULL THEN NULL ELSE {sql} || 'Z' END)", all);

@@ -21,6 +21,15 @@ internal static class SqliteLikeAndIntervalHelper
             ["seconds"] = "seconds",
         }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
 
+    private static readonly FrozenDictionary<string, string> CalendarIntervalUnits =
+        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["month"] = "months",
+            ["months"] = "months",
+            ["year"] = "years",
+            ["years"] = "years",
+        }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
+
     internal static TranslatedExpr TranslateLike(A_Expr expr, SqliteTranslationContext context)
     {
         var isNegated = string.Equals(expr.Name[0].String.Sval, "!~~", StringComparison.Ordinal);
@@ -85,17 +94,19 @@ internal static class SqliteLikeAndIntervalHelper
         if (!TryExtractIntervalLiteral(rexpr, out var rawInterval))
             return false;
 
-        if (!TryParseIntervalModifier(rawInterval, op == "-", out var modifier))
+        if (!TryParseIntervalModifier(rawInterval, op == "-", out var modifier, out var isCalendar))
         {
             translated = context.FailExpr(
                 $"INTERVAL '{rawInterval}'",
-                $"Interval literal '{rawInterval}' cannot be translated safely to SQLite (month/year end-of-month clamping and compound intervals differ from PostgreSQL).",
-                "Use day, hour, minute, or second intervals, or compute calendar month/year arithmetic in application code.");
+                $"Interval literal '{rawInterval}' cannot be translated safely to SQLite (compound or unsupported interval units differ from PostgreSQL).",
+                "Use single-unit year, month, day, hour, minute, or second intervals, or compute in application code.");
             return true;
         }
 
         var baseExpr = SqliteExpressionTranslator.Translate(lexpr, context);
-        translated = FormatIntervalResult(baseExpr, modifier, context);
+        translated = isCalendar
+            ? FormatCalendarIntervalResult(baseExpr, modifier, context)
+            : FormatIntervalResult(baseExpr, modifier, context);
         return true;
     }
 
@@ -159,6 +170,18 @@ internal static class SqliteLikeAndIntervalHelper
             "Cast the operand to text explicitly.");
     }
 
+    private static TranslatedExpr FormatCalendarIntervalResult(TranslatedExpr baseExpr, string modifier, SqliteTranslationContext context)
+    {
+        var quotedMod = SqliteIdentifierHelper.QuoteStringLiteral(modifier);
+        if (baseExpr.Type == SqlValueType.Date)
+            return new TranslatedExpr($"(date({baseExpr.Sql}, {quotedMod}, 'floor') || 'T00:00:00.0000000')", SqlValueType.Timestamp);
+        if (baseExpr.Type == SqlValueType.Timestamp)
+            return new TranslatedExpr($"(date(substr({baseExpr.Sql}, 1, 10), {quotedMod}, 'floor') || substr({baseExpr.Sql}, 11))", SqlValueType.Timestamp);
+        return context.FailExpr("month/year interval arithmetic",
+            $"Month/year interval arithmetic is only supported on date and timestamp in SQLite (got '{baseExpr.Type}').",
+            "Convert timestamptz with AT TIME ZONE 'UTC' first, or compute in application code.");
+    }
+
     private static TranslatedExpr FormatIntervalResult(TranslatedExpr baseExpr, string modifier, SqliteTranslationContext context)
     {
         var quotedMod = SqliteIdentifierHelper.QuoteStringLiteral(modifier);
@@ -200,20 +223,22 @@ internal static class SqliteLikeAndIntervalHelper
         return false;
     }
 
-    private static bool TryParseIntervalModifier(string raw, bool negate, out string modifier)
+    private static bool TryParseIntervalModifier(string raw, bool negate, out string modifier, out bool isCalendar)
     {
         modifier = string.Empty;
+        isCalendar = false;
         var parts = raw.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length != 2)
+        if (parts.Length != 2 || !long.TryParse(parts[0], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var amount))
             return false;
-
-        if (!long.TryParse(parts[0], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var amount))
-            return false;
-
         if (negate)
             amount = -amount;
 
-        if (!ExactIntervalUnits.TryGetValue(parts[1], out var mappedUnit))
+        string? mappedUnit;
+        if (ExactIntervalUnits.TryGetValue(parts[1], out mappedUnit))
+            isCalendar = false;
+        else if (CalendarIntervalUnits.TryGetValue(parts[1], out mappedUnit))
+            isCalendar = true;
+        else
             return false;
 
         var sign = amount >= 0 ? "+" : string.Empty;

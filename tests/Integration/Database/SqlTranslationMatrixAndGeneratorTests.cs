@@ -319,7 +319,7 @@ public sealed class SqlTranslationMatrixAndGeneratorTests
     }
 
     private static readonly FrozenSet<string> AcceptedTextFormatCastRefusals =
-        new[] { "cast_dbl_vs_txt", "cast_date_vs_txt", "cast_time_vs_txt", "cast_ts_vs_txt", "cast_tz_vs_txt" }.ToFrozenSet(StringComparer.Ordinal);
+        new[] { "cast_dbl_vs_txt", "cast_time_vs_txt", "cast_ts_vs_txt", "cast_tz_vs_txt" }.ToFrozenSet(StringComparer.Ordinal);
 
     private static readonly FrozenSet<string> AcceptedTimeExtractCastRefusals =
         new[] { "cast_ts_vs_time", "cast_tz_vs_time" }.ToFrozenSet(StringComparer.Ordinal);
@@ -339,9 +339,9 @@ public sealed class SqlTranslationMatrixAndGeneratorTests
     {
         if (caseName.EndsWith("_vs_dbl", StringComparison.Ordinal) && caseName.Contains("_txt_", StringComparison.Ordinal))
             return "Formatting double precision to text differs between PostgreSQL and SQLite.";
-        if (caseName.Contains("_txt_vs_date", StringComparison.Ordinal) || caseName.Contains("_txt_vs_time", StringComparison.Ordinal)
+        if (caseName.Contains("_txt_vs_time", StringComparison.Ordinal)
             || caseName.Contains("_txt_vs_ts", StringComparison.Ordinal) || caseName.Contains("_txt_vs_tz", StringComparison.Ordinal))
-            return "Formatting date/time/timestamp/timestamptz to text differs between PostgreSQL and SQLite.";
+            return "Formatting time/timestamp/timestamptz to text differs between PostgreSQL and SQLite.";
         if (caseName.Contains("_time_vs_ts", StringComparison.Ordinal) || caseName.Contains("_time_vs_tz", StringComparison.Ordinal))
             return "Extracting time from timestamp/timestamptz on assignment is not supported.";
         return null;

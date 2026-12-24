@@ -82,6 +82,7 @@ internal static class SqliteSelectValuesHelper
 
     private static string? InferCastColumnName(TypeCast cast) =>
         cast.Arg.ColumnRef?.Fields.LastOrDefault()?.String?.Sval
+        ?? (cast.Arg.FuncCall is { } call ? ExtractLastAsciiLower(call.Funcname) : null)
         ?? ExtractLastAsciiLower(cast.TypeName.Names);
 
     private static readonly FrozenSet<Type> UnnamedExpressionTypes = new[]

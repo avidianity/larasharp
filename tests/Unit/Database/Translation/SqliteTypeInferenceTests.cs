@@ -347,7 +347,7 @@ public sealed class SqliteTypeInferenceTests
     [InlineData("select substr(label, 0) from items;")]
     [InlineData("select substr(label) from items;")]
     [InlineData("select other_schema.fn(id) from items;")]
-    [InlineData("select '2026-01-31'::date + interval '1 year';")]
+    [InlineData("select '2026-01-31T00:00:00Z'::timestamptz + interval '1 year';")]
     [InlineData("select '2026-01-31'::date + interval 'abc days';")]
     [InlineData("select id from items where id = 'not-an-int';")]
     [InlineData("select array[1, 2];")]
