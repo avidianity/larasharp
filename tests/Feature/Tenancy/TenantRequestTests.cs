@@ -10,31 +10,6 @@ public sealed class TenantRequestTests
 {
     private const string Admin = "admin.example.com";
 
-    [Theory]
-    [InlineData("aa.example.com", "aa:aa")]
-    [InlineData("AA.Example.COM", "aa:aa")]
-    [InlineData("aa.example.com:8443", "aa:aa")]
-    [InlineData("aa.example.com.", "aa:aa")]
-    [InlineData("xn--mnchen-3ya.example.com", "aa:aa")]
-    [InlineData("bb.example.com", "bb:bb")]
-    [InlineData("cc.example.com", "404")]
-    [InlineData("example.com", "404")]
-    [InlineData("a.aa.example.com", "404")]
-    [InlineData("127.0.0.1", "404")]
-    [InlineData("[::1]:80", "404")]
-    [InlineData(Admin, "404")]
-    public async Task HostnameSelectsTheTenant(string host, string expected)
-    {
-        var workspace = await TenancyWorkspace.CreateAsync();
-        await using var workspaceLifetime = workspace.ConfigureAwait(true);
-        await workspace.CreateTenantsAsync("aa", "bb");
-        await workspace.RunAsync("tenant:hostname", "aa", "--add=München.example.com");
-        var app = await TenancyWebApp.StartAsync(workspace);
-        await using var appLifetime = app.ConfigureAwait(true);
-
-        Assert.Equal(expected, await app.GetAsync(host, "/tenant"));
-    }
-
     [Fact]
     public async Task StatusDecidesTheAnswerAndUnknownHostsGetNoHint()
     {
@@ -64,6 +39,31 @@ public sealed class TenantRequestTests
 
         await workspace.RunAsync("tenant:resume", "paused");
         Assert.Equal("paused:paused", await app.GetAsync("paused.example.com", "/tenant"));
+    }
+
+    [Theory]
+    [InlineData("aa.example.com", "aa:aa")]
+    [InlineData("AA.Example.COM", "aa:aa")]
+    [InlineData("aa.example.com:8443", "aa:aa")]
+    [InlineData("aa.example.com.", "aa:aa")]
+    [InlineData("xn--mnchen-3ya.example.com", "aa:aa")]
+    [InlineData("bb.example.com", "bb:bb")]
+    [InlineData("cc.example.com", "404")]
+    [InlineData("example.com", "404")]
+    [InlineData("a.aa.example.com", "404")]
+    [InlineData("127.0.0.1", "404")]
+    [InlineData("[::1]:80", "404")]
+    [InlineData(Admin, "404")]
+    public async Task HostnameSelectsTheTenant(string host, string expected)
+    {
+        var workspace = await TenancyWorkspace.CreateAsync();
+        await using var workspaceLifetime = workspace.ConfigureAwait(true);
+        await workspace.CreateTenantsAsync("aa", "bb");
+        await workspace.RunAsync("tenant:hostname", "aa", "--add=München.example.com");
+        var app = await TenancyWebApp.StartAsync(workspace);
+        await using var appLifetime = app.ConfigureAwait(true);
+
+        Assert.Equal(expected, await app.GetAsync(host, "/tenant"));
     }
 
     [Fact]
