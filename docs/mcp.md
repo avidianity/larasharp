@@ -202,7 +202,7 @@ Authorize access to a single record inside the handler, with `IGate`.
 ## OAuth
 
 `OAuth` makes a server an OAuth protected resource.
-It works with any authorization server.
+It works with any authorization server, also with [the one in this application](#use-the-oauth-server-of-this-application).
 
 ```csharp
 services.AddMcpServer("orders", server => server
@@ -235,6 +235,38 @@ It returns a `ClaimsPrincipal` with these claims:
 The package then refuses a token that was issued for another resource.
 Without this check, a token for a different service would open the server.
 Use `ValidateAudience` and `ReadScopesWith` when the claims have another form.
+
+### Use the OAuth server of this application
+
+The [`Larasharp.OAuth`](oauth.md) package can issue the tokens for an MCP server in the same application.
+Register the address of the MCP server as a resource, together with the address of its metadata:
+
+```csharp
+// bootstrap/Providers.cs
+new OAuthServiceProvider(oauth =>
+{
+    oauth.Scope("orders:read", "Read your orders");
+    oauth.Resource(
+        "https://shop.example.com/mcp/orders",
+        metadataUrl: new Uri("https://shop.example.com/.well-known/oauth-protected-resource/mcp/orders"));
+}),
+new McpServiceProvider(),
+```
+
+Then use the `oauth` guard, and name the issuer as the authorization server:
+
+```csharp
+services.AddMcpServer("orders", server => server
+    .Guard("oauth")
+    .OAuth(oauth => oauth
+        .AuthorizationServer("https://shop.example.com")
+        .Scopes("orders:read"))
+    .Tool<FindOrderTool>());
+```
+
+The resource must equal the `resource` value in the metadata of the MCP server, and the authorization server must equal `OAUTH_ISSUER`.
+Define every scope that the server or its primitives use with `oauth.Scope(...)`.
+The guard already checks everything listed above, and its claims need no conversion.
 
 ## HTTP
 

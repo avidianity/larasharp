@@ -143,6 +143,7 @@ oauth.ExternalResource("https://reports.example.com");
 `metadataUrl` adds `resource_metadata` to the challenges of `[Scope]` and `[Auth("oauth")]`, which MCP clients need for discovery.
 This package does not serve that protected resource document.
 The MCP server or the API owns it.
+An MCP server from `Larasharp.Mcp` publishes it, and the [MCP guide](mcp.md#use-the-oauth-server-of-this-application) shows the complete setup.
 
 `ExternalResource` issues tokens for an API that runs in another application.
 That API validates the signature with the published keys, and checks `iss`, `aud`, `exp` and the `at+jwt` header type.
