@@ -14,12 +14,12 @@ public sealed class ProcessStreamDrainTests
     {
         var (result, elapsed) = await RunTimedAsync(
             TimeSpan.FromSeconds(30),
-            "start /b \"\" ping -n 9 127.0.0.1 >nul & echo started",
-            "sleep 8 & echo started");
+            "start /b \"\" ping -n 21 127.0.0.1 >nul & echo started",
+            "sleep 20 & echo started");
 
         Assert.True(result.Successful);
         Assert.Contains("started", result.Output, StringComparison.Ordinal);
-        Assert.True(elapsed < TimeSpan.FromSeconds(4), $"RunAsync took {elapsed}.");
+        Assert.True(elapsed < TimeSpan.FromSeconds(15), $"RunAsync took {elapsed}.");
     }
 
     [Fact]
@@ -27,11 +27,11 @@ public sealed class ProcessStreamDrainTests
     {
         var (_, elapsed) = await RunTimedAsync(
             TimeSpan.FromMilliseconds(750),
-            "start /b \"\" ping -n 9 127.0.0.1 >nul & echo started & ping -n 31 127.0.0.1 >nul",
-            "(sleep 8 &); echo started; sleep 30",
+            "start /b \"\" ping -n 21 127.0.0.1 >nul & echo started & ping -n 31 127.0.0.1 >nul",
+            "(sleep 20 &); echo started; sleep 30",
             expectTimeout: true);
 
-        Assert.True(elapsed < TimeSpan.FromSeconds(4), $"RunAsync took {elapsed}.");
+        Assert.True(elapsed < TimeSpan.FromSeconds(15), $"RunAsync took {elapsed}.");
     }
 
     [Fact]

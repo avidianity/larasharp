@@ -47,6 +47,7 @@ Passing `null` for an environment variable removes that variable from the child 
 Call `Quietly()` to suppress streaming output callbacks while still capturing `Output` and `ErrorOutput` on the result.
 When an execution or idle timeout expires, Larasharp kills the process tree and throws `ProcessTimedOutException`.
 After the process exits or is killed, Larasharp stops reading output once a background grandchild holding the pipes stays silent for 250 milliseconds, so a detached child cannot stall the result.
+A busy thread pool extends that wait, up to 5 seconds, so output that the process already wrote is not lost.
 If an output callback throws, Larasharp keeps draining output so the child never blocks on a full pipe, stops calling the callback and rethrows the first callback exception from `RunAsync` or `WaitAsync`.
 
 ## Asynchronous Execution

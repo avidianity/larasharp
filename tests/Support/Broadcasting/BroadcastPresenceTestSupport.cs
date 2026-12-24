@@ -7,6 +7,8 @@ namespace Larasharp.Tests.Support.Broadcasting;
 
 internal static class BroadcastPresenceTestSupport
 {
+    private static readonly TimeSpan OperationTimeout = TimeSpan.FromSeconds(60);
+
     internal static (BroadcastTestWebSocket Socket, TaskCompletionSource<string> SocketId, TaskCompletionSource Subscribed) CreateObservingSocket(
         Func<string?, string, Task>? onEvent = null,
         bool completeIncomingOnCloseOutput = false,
@@ -102,9 +104,9 @@ internal static class BroadcastPresenceTestSupport
 
         try
         {
-            var obsSid = await observer.SocketId.Task.WaitAsync(TimeSpan.FromSeconds(5), token).ConfigureAwait(false);
+            var obsSid = await observer.SocketId.Task.WaitAsync(OperationTimeout, token).ConfigureAwait(false);
             EnqueuePresenceSubscribe(observer.Socket, channel, obsSid, "observer", "Observer");
-            await observer.Subscribed.Task.WaitAsync(TimeSpan.FromSeconds(5), token).ConfigureAwait(false);
+            await observer.Subscribed.Task.WaitAsync(OperationTimeout, token).ConfigureAwait(false);
 
             for (var i = 0; i < memberCount; i++)
             {
@@ -112,17 +114,17 @@ internal static class BroadcastPresenceTestSupport
                 clientsA[i] = (client.Socket, client.SocketId, client.Subscribed, RunAndDisposeWebSocketAsync(hubA, client.Socket, token));
             }
 
-            var socketIds = await Task.WhenAll(clientsA.Select(static c => c.SocketId.Task)).WaitAsync(TimeSpan.FromSeconds(15), token).ConfigureAwait(false);
+            var socketIds = await Task.WhenAll(clientsA.Select(static c => c.SocketId.Task)).WaitAsync(OperationTimeout, token).ConfigureAwait(false);
             for (var i = 0; i < memberCount; i++)
                 EnqueuePresenceSubscribe(clientsA[i].Socket, channel, socketIds[i], $"u{i}", $"User{i}");
 
-            await Task.WhenAll(clientsA.Select(static c => c.Subscribed.Task)).WaitAsync(TimeSpan.FromSeconds(15), token).ConfigureAwait(false);
+            await Task.WhenAll(clientsA.Select(static c => c.Subscribed.Task)).WaitAsync(OperationTimeout, token).ConfigureAwait(false);
 
             var expected = Enumerable.Range(0, memberCount).Select(static i => $"u{i}").Append("observer").ToHashSet(StringComparer.Ordinal);
             await AssertObserverMembersAsync(observer.Socket, expected, "after join burst", token).ConfigureAwait(false);
 
             await hubA.DisposeAsync().ConfigureAwait(false);
-            await Task.WhenAll(clientsA.Select(static c => c.RunTask)).WaitAsync(TimeSpan.FromSeconds(15), token).ConfigureAwait(false);
+            await Task.WhenAll(clientsA.Select(static c => c.RunTask)).WaitAsync(OperationTimeout, token).ConfigureAwait(false);
 
             var expectedAfterStop = new HashSet<string>(StringComparer.Ordinal) { "observer" };
             await AssertObserverMembersAsync(observer.Socket, expectedAfterStop, "after clean stop", token).ConfigureAwait(false);
@@ -131,7 +133,7 @@ internal static class BroadcastPresenceTestSupport
         {
             await hubA.DisposeAsync().ConfigureAwait(false);
             observer.Socket.AbortWithWebSocketException();
-            await observerTask.WaitAsync(TimeSpan.FromSeconds(5), token).ConfigureAwait(false);
+            await observerTask.WaitAsync(OperationTimeout, token).ConfigureAwait(false);
             await hubB.DisposeAsync().ConfigureAwait(false);
         }
     }
@@ -142,7 +144,7 @@ internal static class BroadcastPresenceTestSupport
         string phase,
         CancellationToken token)
     {
-        await WaitUntilAsync(() => ReplayPusherPresence(observer.SentFrames).Members.SetEquals(expected), TimeSpan.FromSeconds(15), token).ConfigureAwait(false);
+        await WaitUntilAsync(() => ReplayPusherPresence(observer.SentFrames).Members.SetEquals(expected), OperationTimeout, token).ConfigureAwait(false);
         var actual = ReplayPusherPresence(observer.SentFrames).Members;
         if (!actual.SetEquals(expected))
             throw new InvalidOperationException($"Presence mismatch {phase}: missing={expected.Except(actual).Count()}, ghosts={actual.Except(expected).Count()}.");

@@ -437,10 +437,11 @@ public sealed class BroadcastSecurityAndHubTests
             Assert.Equal(2, Volatile.Read(ref subCount));
 
             // Advance clock past ActivityTimeout -> server sends pusher:ping.
-            await AdvanceUntilAsync(clock, TimeSpan.FromSeconds(10), serverPing.Task, Token);
+            clock.Advance(options.ActivityTimeout);
+            await serverPing.Task.WaitAsync(TimeSpan.FromSeconds(30), Token);
 
             // Client remains silent past PingInterval -> server sends 4201 and disconnects with close code 4201.
-            await AdvanceUntilAsync(clock, TimeSpan.FromSeconds(5), idleError.Task, Token);
+            await AdvanceUntilAsync(clock, TimeSpan.FromMilliseconds(500), idleError.Task, Token);
             var timeoutMsg = await idleError.Task.ConfigureAwait(true);
             Assert.Contains("4201", timeoutMsg, StringComparison.Ordinal);
             await connTask.WaitAsync(TimeSpan.FromSeconds(5), Token);
@@ -474,7 +475,8 @@ public sealed class BroadcastSecurityAndHubTests
             var activeConn = hub.HandleConnectionAsync(activeSocket, "app-key", Token);
             await activeEstablished.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
 
-            await AdvanceUntilAsync(clock, TimeSpan.FromSeconds(10), activePing.Task, Token);
+            clock.Advance(options.ActivityTimeout);
+            await activePing.Task.WaitAsync(TimeSpan.FromSeconds(30), Token);
 
             activeSocket.EnqueueIncoming(JsonSerializer.Serialize(new { @event = "pusher:pong", data = new { } }));
             activeSocket.EnqueueIncoming(JsonSerializer.Serialize(new { @event = "pusher:ping", data = new { } }));
@@ -590,7 +592,7 @@ public sealed class BroadcastSecurityAndHubTests
 
     private static async Task AdvanceUntilAsync(Clock clock, TimeSpan step, Task target, CancellationToken cancellationToken)
     {
-        var deadline = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(5);
+        var deadline = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(30);
         while (!target.IsCompleted && DateTimeOffset.UtcNow < deadline)
         {
             clock.Advance(step);

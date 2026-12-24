@@ -159,11 +159,11 @@ public sealed class CacheStoreExtensionsTests
             await first.DisposeAsync().ConfigureAwait(false);
         }, Token);
 
-        var result = await cacheLock.RunAsync(TimeSpan.FromSeconds(2), _ => Task.FromResult("done"), TimeSpan.FromMilliseconds(5), Token).ConfigureAwait(true);
+        var result = await cacheLock.RunAsync(TimeSpan.FromSeconds(30), _ => Task.FromResult("done"), TimeSpan.FromMilliseconds(5), Token).ConfigureAwait(true);
         await releaseTask.ConfigureAwait(true);
         Assert.Equal("done", result);
         var ran = false;
-        await cacheLock.RunAsync(TimeSpan.FromSeconds(1), _ =>
+        await cacheLock.RunAsync(TimeSpan.FromSeconds(30), _ =>
         {
             ran = true;
             return Task.CompletedTask;

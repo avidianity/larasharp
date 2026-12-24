@@ -10,6 +10,7 @@ public sealed class InvokedProcess : IInvokedProcess, IDisposable
 {
     private static readonly TimeSpan DrainIdleGrace = TimeSpan.FromMilliseconds(250);
     private static readonly TimeSpan DrainLimit = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan ThreadPoolBusyThreshold = TimeSpan.FromMilliseconds(25);
     private readonly Lock processGate = new();
     private readonly System.Diagnostics.Process osProcess;
     private readonly ProcessOutputBuffer outputBuffer;
@@ -206,6 +207,7 @@ public sealed class InvokedProcess : IInvokedProcess, IDisposable
     private async Task DrainOutputAsync(Task stdinTask, Task stdoutTask, Task stderrTask)
     {
         var readers = Task.WhenAll(stdinTask, stdoutTask, stderrTask);
+        await WaitForThreadPoolAsync().ConfigureAwait(false);
         var drainStarted = Stopwatch.GetTimestamp();
         while (true)
         {
@@ -218,13 +220,23 @@ public sealed class InvokedProcess : IInvokedProcess, IDisposable
             {
             }
 
-            if (outputBuffer.TimeSinceLastActivity() >= DrainIdleGrace
+            var graceEnded = Stopwatch.GetTimestamp();
+            await WaitForThreadPoolAsync().ConfigureAwait(false);
+            var poolWasBusy = Stopwatch.GetElapsedTime(graceEnded) >= ThreadPoolBusyThreshold;
+            if ((!poolWasBusy && outputBuffer.TimeSinceLastActivity() >= DrainIdleGrace)
                 || Stopwatch.GetElapsedTime(drainStarted) >= DrainLimit)
                 break;
         }
 
         outputBuffer.Close();
     }
+
+    /// <summary>
+    /// Completes once the thread pool reaches work queued now. Output that is already in the pipe is delivered by the
+    /// thread pool, so on a busy pool silence alone does not mean that the output has ended.
+    /// </summary>
+    private static Task WaitForThreadPoolAsync() =>
+        Task.Factory.StartNew(static () => { }, CancellationToken.None, TaskCreationOptions.PreferFairness, TaskScheduler.Default);
 
     private async Task<TimeoutKind> WaitForExitWithTimeoutsAsync()
     {
