@@ -11,12 +11,15 @@ internal static class SqliteIndexAndViewTranslator
         ValidateIndexOptions(index, context);
         SqliteIdentifierHelper.TranslateRangeVar(index.Relation, context, allowAlias: false);
 
-        var indexName = ResolveIndexName(index, context.Catalog);
-        SqliteIdentifierHelper.ValidateIdentifierName(indexName, "index", context);
+        var indexName = SqliteDefaultNaming.ForIndex(index, context);
+        SqliteIdentifierHelper.ValidateIdentifierName(indexName.Value, "index", context);
+        SqliteIdentifierHelper.RejectRelationCaseVariant(indexName.Value, context);
+        if (index.IfNotExists)
+            SqliteDefaultNaming.RejectUncertainRelation("CREATE INDEX IF NOT EXISTS", indexName.Value, context);
 
         var cloned = index.Clone();
-        cloned.Idxname = indexName;
-        var model = new SqliteSchemaCatalog.SqliteIndexModel(
+        cloned.Idxname = indexName.Value;
+        var model = new SqliteIndexModel(
             indexName, index.Relation.Relname, index.Unique, index.IfNotExists, cloned);
 
         context.Catalog.TryGetTable(index.Relation.Relname, out var table);
@@ -26,7 +29,7 @@ internal static class SqliteIndexAndViewTranslator
     }
 
     internal static string RenderIndexModel(
-        SqliteSchemaCatalog.SqliteIndexModel model,
+        SqliteIndexModel model,
         SqliteTableModel? table,
         SqliteTranslationContext context)
     {
@@ -102,17 +105,6 @@ internal static class SqliteIndexAndViewTranslator
         context.RejectIf(!string.IsNullOrEmpty(index.TableSpace) || index.Options.Count > 0, "index storage options",
             "PostgreSQL index tablespaces and WITH options are not supported in SQLite.",
             "Remove PostgreSQL-specific index storage options.");
-    }
-
-    private static string ResolveIndexName(IndexStmt index, SqliteSchemaCatalog catalog)
-    {
-        if (!string.IsNullOrEmpty(index.Idxname))
-            return index.Idxname;
-        var colPart = index.IndexParams.Count == 0
-            ? "expr"
-            : string.Join('_', index.IndexParams.Select(static p =>
-                !string.IsNullOrEmpty(p.IndexElem?.Name) ? p.IndexElem.Name : "expr"));
-        return SqlitePostgresNaming.MakeUniqueName(index.Relation.Relname, colPart, "idx", catalog.IndexExists);
     }
 
     private static List<string> TranslateIndexElements(IndexStmt index, SqliteTranslationContext context)

@@ -54,9 +54,15 @@ internal static class SqliteIdentifierHelper
             "Table alias is not supported in this clause on SQLite.",
             "Remove the alias or write a handwritten SQLite query.");
 
+        if (context.Scope.FindCte(range.Relname) is null)
+            RejectRelationCaseVariant(range.Relname, context);
+
         var name = QuoteIdentifier(range.Relname);
         return range.Alias is null ? name : $"{name} {TranslateAlias(range.Alias, context)}";
     }
+
+    internal static bool RejectRelationCaseVariant(string name, SqliteTranslationContext context) =>
+        SqliteNameComparison.RejectCaseVariant("table, view or index", name, context.Catalog.FindRelationName(name), context);
 
     internal static string TranslateAlias(Alias alias, SqliteTranslationContext context)
     {

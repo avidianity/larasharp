@@ -26,17 +26,27 @@ internal sealed class SqliteSchemaCatalog
         return copy;
     }
 
-    internal bool HasTableDifferingOnlyByCase(string name, out string? existingName)
+    /// <summary>Finds a table, view or index whose name is equal when case is ignored, as SQLite compares it.</summary>
+    internal string? FindRelationName(string name)
     {
-        if (tables.TryGetValue(name, out var existing)
-            && !string.Equals(existing.Name, name, StringComparison.Ordinal))
-        {
-            existingName = existing.Name;
-            return true;
-        }
-        existingName = null;
-        return false;
+        if (tables.TryGetValue(name, out var table))
+            return table.Name;
+        if (views.TryGetValue(name, out var view))
+            return view.Name;
+        if (indexes.TryGetValue(name, out var index))
+            return index.IndexName;
+        return unknownTables.TryGetValue(name, out var unknown) ? unknown : null;
     }
+
+    /// <summary>Whether a table that the translator does not know could own a name that starts with the given text.</summary>
+    internal bool MayHaveUnknownName(string stem, string exceptTable) =>
+        unknownTables.Any(t => !string.Equals(t, exceptTable, StringComparison.Ordinal) && stem.StartsWith(t + "_", StringComparison.Ordinal));
+
+    internal IEnumerable<(SqliteObjectName Name, SqliteObjectKind Kind)> EnumerateNames(SqliteTableModel? except) =>
+        tables.Values.Where(t => !ReferenceEquals(t, except)).SelectMany(static t => t.EnumerateNames())
+            .Concat(tables.Values.Select(static t => (SqliteObjectName.Certain(t.Name), SqliteObjectKind.Relation)))
+            .Concat(views.Values.Select(static v => (SqliteObjectName.Certain(v.Name), SqliteObjectKind.Relation)))
+            .Concat(indexes.Values.Select(static i => (i.Name, SqliteObjectKind.Index)));
 
     internal bool HasReferencingTableOutside(string parentTable, IReadOnlySet<string> excludedTables, out string? childTable)
     {
@@ -56,7 +66,7 @@ internal sealed class SqliteSchemaCatalog
 
     internal void RegisterTable(SqliteTableModel table, bool ifNotExists)
     {
-        if (ifNotExists && (tables.ContainsKey(table.Name) || unknownTables.Contains(table.Name)))
+        if (ifNotExists && FindRelationName(table.Name) is not null)
             return;
         unknownTables.Remove(table.Name);
         tables[table.Name] = table;
@@ -73,17 +83,11 @@ internal sealed class SqliteSchemaCatalog
     }
 
     /// <summary>Returns the columns of a table or view, or the unknown schema marker when no translated migration defines it.</summary>
-    internal IReadOnlyList<SqliteColumnInfo> DescribeRelation(string name, SqliteTranslationContext context)
+    internal IReadOnlyList<SqliteColumnInfo> DescribeRelation(string name)
     {
         if (TryGetTable(name, out var table) && table is not null)
-        {
-            SqliteNameComparison.RejectCaseVariant("table", name, table.Name, context);
             return table.DescribeColumns();
-        }
-        if (unknownTables.Contains(name) || !views.TryGetValue(name, out var view))
-            return SqliteColumnInfo.UnknownSchema;
-        SqliteNameComparison.RejectCaseVariant("view", name, view.Name, context);
-        return view.Columns;
+        return unknownTables.Contains(name) || !views.TryGetValue(name, out var view) ? SqliteColumnInfo.UnknownSchema : view.Columns;
     }
 
     internal void MarkTableUnknown(string name)
@@ -223,8 +227,6 @@ internal sealed class SqliteSchemaCatalog
         indexes[index.IndexName] = index;
     }
 
-    internal bool IndexExists(string indexName) => indexes.ContainsKey(indexName);
-
     internal void DropIndex(string indexName) => indexes.Remove(indexName);
 
     internal void RemoveIndexesReferencingColumn(string tableName, string columnName)
@@ -303,24 +305,5 @@ internal sealed class SqliteSchemaCatalog
         }
 
         return builder.ToString();
-    }
-
-    internal sealed class SqliteConstraintModel(string? name, Constraint ast)
-    {
-        internal string? Name { get; } = name;
-        internal Constraint Ast { get; } = ast;
-
-        internal SqliteConstraintModel Clone() => new(Name, Ast.Clone());
-    }
-
-    internal sealed class SqliteIndexModel(string indexName, string tableName, bool isUnique, bool ifNotExists, IndexStmt ast)
-    {
-        internal string IndexName { get; } = indexName;
-        internal string TableName { get; set; } = tableName;
-        internal bool IsUnique { get; } = isUnique;
-        internal bool IfNotExists { get; } = ifNotExists;
-        internal IndexStmt Ast { get; } = ast;
-
-        internal SqliteIndexModel Clone() => new(IndexName, TableName, IsUnique, IfNotExists, Ast.Clone());
     }
 }

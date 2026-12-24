@@ -25,12 +25,9 @@ internal static class SqliteDdlTranslator
             context.PopScope();
         }
 
-        if (!create.IfNotExists && context.Catalog.HasTableDifferingOnlyByCase(model.Name, out var existingName))
-        {
-            context.Fail($"CREATE TABLE '{model.Name}'",
-                $"SQLite treats table names case-insensitively and cannot have two tables differing only by case ('{existingName}' and '{model.Name}').",
-                "Use distinct table names.");
-        }
+        if (create.IfNotExists)
+            SqliteDefaultNaming.RejectUncertainRelation("CREATE TABLE IF NOT EXISTS", model.Name, context);
+        SqliteDefaultNaming.MarkDuplicateKeys(model);
         context.Catalog.RegisterTable(model, create.IfNotExists);
         return model.RenderCreate(context, ifNotExists: create.IfNotExists) + ";";
     }
@@ -72,6 +69,9 @@ internal static class SqliteDdlTranslator
         var lines = new List<string>(names.Count);
         foreach (var plainName in names)
         {
+            SqliteIdentifierHelper.RejectRelationCaseVariant(plainName, context);
+            if (drop.RemoveType == ObjectType.ObjectIndex)
+                SqliteDefaultNaming.RejectUncertainRelation("DROP INDEX", plainName, context);
             UpdateCatalogOnDrop(drop.RemoveType, plainName, context.Catalog);
             lines.Add($"DROP {keyword} {ifExists}{SqliteIdentifierHelper.QuoteIdentifier(plainName)};");
         }
@@ -100,6 +100,7 @@ internal static class SqliteDdlTranslator
         {
             var oldName = SqliteIdentifierHelper.TranslateRangeVar(rename.Relation, context, allowAlias: false);
             SqliteIdentifierHelper.ValidateIdentifierName(rename.Newname, "table", context);
+            SqliteIdentifierHelper.RejectRelationCaseVariant(rename.Newname, context);
             var newName = SqliteIdentifierHelper.QuoteIdentifier(rename.Newname);
             context.Catalog.RenameTable(rename.Relation.Relname, rename.Newname);
             return $"ALTER TABLE {oldName} RENAME TO {newName};";
@@ -121,13 +122,11 @@ internal static class SqliteDdlTranslator
     {
         var table = SqliteIdentifierHelper.TranslateRangeVar(rename.Relation, context, allowAlias: false);
         SqliteIdentifierHelper.ValidateIdentifierName(rename.Newname, "column", context);
-        if (context.Catalog.TryGetTable(rename.Relation.Relname, out var model) && model is not null
-            && !string.Equals(rename.Subname, rename.Newname, StringComparison.OrdinalIgnoreCase)
-            && model.Columns.Any(c => string.Equals(c.Name, rename.Newname, StringComparison.OrdinalIgnoreCase)))
+        if (context.Catalog.TryGetTable(rename.Relation.Relname, out var model) && model is not null)
         {
-            context.Fail($"RENAME COLUMN '{rename.Newname}'",
-                $"SQLite treats column names case-insensitively and cannot have two columns differing only by case ('{rename.Newname}').",
-                "Choose a distinct column name.");
+            model.FindColumn(rename.Subname, context);
+            if (!string.Equals(rename.Subname, rename.Newname, StringComparison.OrdinalIgnoreCase))
+                model.FindColumn(rename.Newname, context);
         }
         context.Catalog.RenameColumn(rename.Relation.Relname, rename.Subname, rename.Newname);
         return $"ALTER TABLE {table} RENAME COLUMN {SqliteIdentifierHelper.QuoteIdentifier(rename.Subname)} TO {SqliteIdentifierHelper.QuoteIdentifier(rename.Newname)};";

@@ -28,7 +28,7 @@ internal static class SqliteAlterTableTranslator
                 if (cmd.Def?.Constraint is { } constraint)
                     m.TableConstraints.Add(SqliteConstraintTranslator.TranslateTableConstraint(constraint, m, ctx));
             },
-            [AlterTableType.AtDropConstraint] = static (m, cmd, _, ctx) => ApplyDropConstraint(m, cmd.Name, ctx),
+            [AlterTableType.AtDropConstraint] = static (m, cmd, _, ctx) => ApplyDropConstraint(m, cmd, ctx),
         }.ToFrozenDictionary();
 
     internal static string Translate(AlterTableStmt alter, SqliteTranslationContext context)
@@ -40,6 +40,7 @@ internal static class SqliteAlterTableTranslator
 
         var tableName = alter.Relation.Relname;
         var quotedTable = SqliteIdentifierHelper.TranslateRangeVar(alter.Relation, context, allowAlias: false);
+        context.ReordersConstraints = alter.Cmds.Count > 1;
 
         foreach (var node in alter.Cmds)
             SqliteFieldGuard.Verify(node.AlterTableCmd, context);
@@ -61,7 +62,7 @@ internal static class SqliteAlterTableTranslator
         foreach (var node in alter.Cmds)
         {
             var cmd = node.AlterTableCmd;
-            if (SqliteAlterRebuildPlanner.IsMissingOkNoOp(cmd, model))
+            if (SqliteAlterRebuildPlanner.IsMissingOkNoOp(cmd, model, context))
                 continue;
             if (cmd.Subtype == AlterTableType.AtAddColumn)
             {
@@ -71,7 +72,8 @@ internal static class SqliteAlterTableTranslator
             }
             else
             {
-                model?.Columns.RemoveAll(c => string.Equals(c.Name, cmd.Name, StringComparison.OrdinalIgnoreCase));
+                if (model is not null && FindColumn(model, cmd.Name, context) is { } dropped)
+                    model.Columns.Remove(dropped);
                 statements.Add($"ALTER TABLE {quotedTable} DROP COLUMN {SqliteIdentifierHelper.QuoteIdentifier(cmd.Name)};");
             }
         }
@@ -149,6 +151,8 @@ internal static class SqliteAlterTableTranslator
             scope.AddTable(model.Name, model);
             foreach (var node in alter.Cmds)
                 ApplyRebuildCmd(model, node.AlterTableCmd, preservedColumns, context);
+            if (alter.Cmds.Count > 1 || alter.Cmds[0].AlterTableCmd.Subtype == AlterTableType.AtAddColumn)
+                SqliteDefaultNaming.MarkDuplicateKeys(model);
         }
         finally
         {
@@ -168,7 +172,7 @@ internal static class SqliteAlterTableTranslator
         List<string> preservedColumns,
         SqliteTranslationContext context)
     {
-        if (SqliteAlterRebuildPlanner.IsMissingOkNoOp(cmd, model))
+        if (SqliteAlterRebuildPlanner.IsMissingOkNoOp(cmd, model, context))
             return;
         if (RebuildHandlers.TryGetValue(cmd.Subtype, out var handler))
         {
@@ -193,7 +197,9 @@ internal static class SqliteAlterTableTranslator
                 "Drop the referencing foreign key constraint on the child table first.");
             return;
         }
-        model.Columns.RemoveAll(c => string.Equals(c.Name, cmd.Name, StringComparison.OrdinalIgnoreCase));
+        if (FindColumn(model, cmd.Name, context) is not { } dropped)
+            return;
+        model.Columns.Remove(dropped);
         preservedColumns.RemoveAll(c => string.Equals(c, cmd.Name, StringComparison.OrdinalIgnoreCase));
         model.TableConstraints.RemoveAll(c => SqliteAstRewriter.ConstraintReferencesColumn(c.Ast, cmd.Name));
         context.Catalog.RemoveIndexesReferencingColumn(model.Name, cmd.Name);
@@ -212,10 +218,21 @@ internal static class SqliteAlterTableTranslator
 
     private static void ApplyDropConstraint(
         SqliteTableModel model,
-        string constraintName,
+        AlterTableCmd cmd,
         SqliteTranslationContext context)
     {
-        var removed = model.TableConstraints.RemoveAll(c => string.Equals(c.Name, constraintName, StringComparison.OrdinalIgnoreCase));
+        var constraintName = cmd.Name;
+        context.RejectIf(cmd.Behavior == DropBehavior.DropCascade, "ALTER TABLE ... DROP CONSTRAINT ... CASCADE",
+            "SQLite does not support CASCADE on DROP CONSTRAINT.",
+            "Drop the foreign keys that use this constraint first, then drop the constraint without CASCADE.");
+        if (model.HasUncertainConstraint(constraintName))
+        {
+            context.Fail($"DROP CONSTRAINT '{constraintName}'",
+                $"PostgreSQL chose the name of an unnamed constraint on table '{model.Name}', and it may be '{constraintName}'. The translator cannot be certain.",
+                "Name the constraint when you create it (CONSTRAINT my_name CHECK ...). For NOT NULL, use ALTER COLUMN ... DROP NOT NULL.");
+            return;
+        }
+        var removed = model.TableConstraints.RemoveAll(c => c.Name?.IsExactly(constraintName) == true);
         foreach (var col in model.Columns)
             removed += RemoveInlineConstraintByName(col, constraintName);
         if (removed == 0)
@@ -229,14 +246,14 @@ internal static class SqliteAlterTableTranslator
 
     private static int RemoveInlineConstraintByName(SqliteColumnModel col, string constraintName)
     {
-        var removed = col.InlineConstraints.RemoveAll(c => string.Equals(c.Name, constraintName, StringComparison.OrdinalIgnoreCase));
-        if (string.Equals(col.UniqueConstraintName, constraintName, StringComparison.OrdinalIgnoreCase))
+        var removed = col.InlineConstraints.RemoveAll(c => c.Name?.IsExactly(constraintName) == true);
+        if (col.UniqueConstraintName?.IsExactly(constraintName) == true)
         {
             col.IsUnique = false;
             col.UniqueConstraintName = null;
             removed++;
         }
-        if (string.Equals(col.PrimaryKeyConstraintName, constraintName, StringComparison.OrdinalIgnoreCase))
+        if (col.PrimaryKeyConstraintName?.IsExactly(constraintName) == true)
         {
             col.IsPrimaryKey = false;
             col.IsAutoIncrement = false;
@@ -290,8 +307,9 @@ internal static class SqliteAlterTableTranslator
         string columnName,
         SqliteTranslationContext context)
     {
-        var col = model.Columns.FirstOrDefault(c => string.Equals(c.Name, columnName, StringComparison.OrdinalIgnoreCase));
-        if (col is null)
+        var failures = context.Diagnostics.Count;
+        var col = model.FindColumn(columnName, context);
+        if (col is null && context.Diagnostics.Count == failures)
             context.Fail($"column '{columnName}'", $"Column '{columnName}' was not found on table '{model.Name}'.", "Verify the column name.");
         return col;
     }

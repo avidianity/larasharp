@@ -100,14 +100,19 @@ internal static class SqliteDmlTranslator
         SqliteTranslationContext context)
     {
         var target = node.ResTarget;
+        return $"{SqliteIdentifierHelper.QuoteIdentifier(target.Name)} = {TranslateAssignedValue(target, tableModel, context)}";
+    }
+
+    internal static string TranslateAssignedValue(ResTarget target, SqliteTableModel? tableModel, SqliteTranslationContext context)
+    {
         SqliteFieldGuard.Verify(target, context);
         context.RejectIf(target.Indirection.Count > 0, "column indirection",
             "Array or composite field assignment in UPDATE is not supported in SQLite.",
             "Assign whole column values.");
-        var col = tableModel?.Columns.FirstOrDefault(c => string.Equals(c.Name, target.Name, StringComparison.OrdinalIgnoreCase));
+        var col = tableModel?.FindColumn(target.Name, context);
         var valNode = UnwrapMultiAssignValue(target.Val, context);
         var value = SqliteExpressionTranslator.Translate(valNode, context);
-        return $"{SqliteIdentifierHelper.QuoteIdentifier(target.Name)} = {CoerceAssignedValue(value, col, $"assignment to '{target.Name}'", context)}";
+        return CoerceAssignedValue(value, col, $"assignment to '{target.Name}'", context);
     }
 
     private static Node? UnwrapMultiAssignValue(Node val, SqliteTranslationContext context)
@@ -134,7 +139,7 @@ internal static class SqliteDmlTranslator
         try
         {
             context.Catalog.TryGetTable(relation.Relname, out var tableModel);
-            var columns = context.Catalog.DescribeRelation(relation.Relname, context);
+            var columns = context.Catalog.DescribeRelation(relation.Relname);
             scope.AddSource(relation.Alias?.Aliasname ?? relation.Relname, columns);
             if (addExcluded)
                 scope.AddQualifiedOnlySource("excluded", columns);
@@ -188,8 +193,7 @@ internal static class SqliteDmlTranslator
 
         var resolved = insert.Cols.Count == 0
             ? tableModel.Columns.Cast<SqliteColumnModel?>().ToList()
-            : insert.Cols.Select(c => tableModel.Columns.FirstOrDefault(
-                col => string.Equals(col.Name, c.ResTarget.Name, StringComparison.OrdinalIgnoreCase))).ToList();
+            : insert.Cols.Select(c => tableModel.FindColumn(c.ResTarget.Name, context)).ToList();
 
         foreach (var col in resolved)
         {

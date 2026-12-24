@@ -1,32 +1,11 @@
 using Google.Protobuf;
 using PgSqlParser;
-using System.Collections;
 
 namespace Larasharp.Framework.Database.Targets.Sqlite;
 
 /// <summary>Walks and rewrites identifier references in catalog-stored PostgreSQL AST nodes for renames and column drops.</summary>
 internal static class SqliteAstRewriter
 {
-    internal static IEnumerable<Node> DirectChildNodes(this Node node)
-    {
-        var unwrapped = node.Unwrap();
-        if (unwrapped is not IMessage msg)
-            yield break;
-        foreach (var field in msg.Descriptor.Fields.InDeclarationOrder())
-        {
-            var value = field.Accessor.GetValue(msg);
-            if (value is Node child)
-                yield return child;
-            else if (field.IsRepeated && value is IEnumerable items)
-            {
-                foreach (var item in items)
-                {
-                    if (item is Node listChild)
-                        yield return listChild;
-                }
-            }
-        }
-    }
     internal static bool ConstraintReferencesColumn(Constraint constraint, string columnName)
     {
         if (ContainsName(constraint.Keys, columnName) || ContainsName(constraint.FkAttrs, columnName))

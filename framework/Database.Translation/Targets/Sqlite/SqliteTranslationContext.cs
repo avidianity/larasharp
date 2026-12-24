@@ -17,6 +17,8 @@ internal sealed class SqliteTranslationContext(
     internal int CurrentLine { get; private set; } = 1;
     internal IReadOnlyDictionary<int, string> NamedParameters { get; private set; } = new Dictionary<int, string>();
     internal bool RequiresWithoutForeignKeys { get; set; }
+    /// <summary>Whether PostgreSQL may create the constraints of this statement in another order than the statement lists them.</summary>
+    internal bool ReordersConstraints { get; set; }
     internal bool InCheckConstraint { get; set; }
     internal bool InViewDefinition { get; set; }
     internal bool InConditionContext { get; set; }
@@ -27,6 +29,7 @@ internal sealed class SqliteTranslationContext(
         CurrentLine = statement.StartLine;
         NamedParameters = statement.NamedParameters;
         Scope = new SqliteQueryScope();
+        ReordersConstraints = false;
     }
 
     internal SqliteQueryScope PushScope()

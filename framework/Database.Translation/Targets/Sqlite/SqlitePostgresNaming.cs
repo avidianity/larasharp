@@ -1,32 +1,11 @@
-using System.Globalization;
 using System.Text;
 
 namespace Larasharp.Framework.Database.Targets.Sqlite;
 
-/// <summary>Replicates PostgreSQL's 63-byte default naming (<c>makeObjectName</c>) and collision suffixes for unnamed constraints and indexes.</summary>
+/// <summary>Replicates PostgreSQL's 63-byte default naming (<c>makeObjectName</c>) for unnamed constraints and indexes.</summary>
 internal static class SqlitePostgresNaming
 {
     private const int MaxIdentifierBytes = 63;
-
-    internal static string MakeUniqueName(
-        string tableName,
-        string? columnPart,
-        string label,
-        Func<string, bool> exists)
-    {
-        var candidate = MakeObjectName(tableName, columnPart, label);
-        if (!exists(candidate))
-            return candidate;
-
-        var counter = 1;
-        while (true)
-        {
-            var numbered = MakeObjectName(tableName, columnPart, label + counter.ToString(CultureInfo.InvariantCulture));
-            if (!exists(numbered))
-                return numbered;
-            counter++;
-        }
-    }
 
     internal static string MakeObjectName(string name1, string? name2, string label)
     {

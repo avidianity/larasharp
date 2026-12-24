@@ -22,6 +22,8 @@ internal static class SqliteArrayParameterEncoder
     private static bool TryEncodePrimitives(object value, out string json) =>
         value switch
         {
+            IEnumerable<short> shorts => Write(shorts, static (w, v) => w.WriteNumberValue(v), out json),
+            IEnumerable<short?> nullableShorts => WriteNullable(nullableShorts, static (w, v) => w.WriteNumberValue(v), out json),
             IEnumerable<int> ints => Write(ints, static (w, v) => w.WriteNumberValue(v), out json),
             IEnumerable<int?> nullableInts => WriteNullable(nullableInts, static (w, v) => w.WriteNumberValue(v), out json),
             IEnumerable<long> longs => Write(longs, static (w, v) => w.WriteNumberValue(v), out json),

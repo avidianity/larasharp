@@ -30,16 +30,16 @@ internal static class SqliteAlterRebuildPlanner
         return true;
     }
 
-    internal static bool IsMissingOkNoOp(AlterTableCmd cmd, SqliteTableModel? model)
+    internal static bool IsMissingOkNoOp(AlterTableCmd cmd, SqliteTableModel? model, SqliteTranslationContext context)
     {
         if (!cmd.MissingOk || model is null)
             return false;
         return cmd.Subtype switch
         {
             AlterTableType.AtAddColumn => cmd.Def?.ColumnDef is { } colDef
-                && model.Columns.Any(c => string.Equals(c.Name, colDef.Colname, StringComparison.OrdinalIgnoreCase)),
-            AlterTableType.AtDropColumn => !model.Columns.Any(c => string.Equals(c.Name, cmd.Name, StringComparison.OrdinalIgnoreCase)),
-            AlterTableType.AtDropConstraint => !model.HasConstraintName(cmd.Name),
+                && model.FindColumn(colDef.Colname, context) is not null,
+            AlterTableType.AtDropColumn => model.FindColumn(cmd.Name, context) is null,
+            AlterTableType.AtDropConstraint => !model.HasConstraint(cmd.Name),
             _ => false,
         };
     }
@@ -61,7 +61,7 @@ internal static class SqliteAlterRebuildPlanner
         SqliteTableModel? model,
         SqliteTranslationContext context)
     {
-        if (IsMissingOkNoOp(cmd, model))
+        if (IsMissingOkNoOp(cmd, model, context))
             return true;
         if (cmd.Subtype == AlterTableType.AtAddColumn)
             return !HasNonInPlaceAddColumnConstraint(cmd.Def.ColumnDef);

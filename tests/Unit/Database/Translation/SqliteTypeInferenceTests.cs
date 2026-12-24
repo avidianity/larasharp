@@ -383,7 +383,7 @@ public sealed class SqliteTypeInferenceTests
     {
         AssertTranslatesWithFragments(
             "update items as __ls_y set qty = (select max(z.qty) from items z where z.id = __ls_y.id group by z.id having count(*) > 0) where __ls_y.id > 0;",
-            "__ls_y_1",
+            "\"__ls_s\".",
             "FROM (SELECT",
             "rowid AS");
 

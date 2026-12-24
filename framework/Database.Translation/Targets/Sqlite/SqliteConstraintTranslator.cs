@@ -42,7 +42,7 @@ internal static class SqliteConstraintTranslator
         return col;
     }
 
-    internal static SqliteSchemaCatalog.SqliteConstraintModel TranslateTableConstraint(
+    internal static SqliteConstraintModel TranslateTableConstraint(
         Constraint constraint,
         SqliteTableModel tableModel,
         SqliteTranslationContext context)
@@ -50,50 +50,12 @@ internal static class SqliteConstraintTranslator
         SqliteFieldGuard.Verify(constraint, context);
         ValidateConstraintCommon(constraint, isForeignKey: constraint.Contype == ConstrType.ConstrForeign, context);
         ValidateTableConstraintKind(constraint, tableModel, context);
-        var name = ResolveTableConstraintName(constraint, tableModel);
-        return new SqliteSchemaCatalog.SqliteConstraintModel(name, constraint.Clone());
+        var name = SqliteDefaultNaming.ForConstraint(constraint, SqliteConstraintModel.KindOf(constraint.Contype), tableModel, column: null, context);
+        return new SqliteConstraintModel(name, constraint.Clone());
     }
-
-    private static string? ResolveTableConstraintName(Constraint constraint, SqliteTableModel tableModel)
-    {
-        if (!string.IsNullOrEmpty(constraint.Conname))
-            return constraint.Conname;
-        var (colPart, label) = constraint.Contype switch
-        {
-            ConstrType.ConstrPrimary => ((string?)null, "pkey"),
-            ConstrType.ConstrUnique => (JoinKeyNames(constraint.Keys), "key"),
-            ConstrType.ConstrCheck => (ExtractSingleCheckColumn(constraint.RawExpr), "check"),
-            ConstrType.ConstrForeign => (JoinKeyNames(constraint.FkAttrs), "fkey"),
-            _ => (null, string.Empty),
-        };
-        return string.IsNullOrEmpty(label)
-            ? null
-            : SqlitePostgresNaming.MakeUniqueName(tableModel.Name, colPart, label, tableModel.HasConstraintName);
-    }
-
-    private static string? ExtractSingleCheckColumn(Node? expr)
-    {
-        if (expr is null)
-            return null;
-        string? single = null;
-        foreach (var colRef in expr.Descendants<ColumnRef>())
-        {
-            var name = colRef.Fields.LastOrDefault()?.String?.Sval;
-            if (string.IsNullOrEmpty(name))
-                continue;
-            if (single is null)
-                single = name;
-            else if (!string.Equals(single, name, StringComparison.OrdinalIgnoreCase))
-                return null;
-        }
-        return single;
-    }
-
-    private static string? JoinKeyNames(Google.Protobuf.Collections.RepeatedField<Node> keys) =>
-        keys.Count == 0 ? null : string.Join('_', keys.Select(static k => k.String?.Sval ?? string.Empty));
 
     internal static string RenderTableConstraint(
-        SqliteSchemaCatalog.SqliteConstraintModel model,
+        SqliteConstraintModel model,
         SqliteTableModel tableModel,
         SqliteTranslationContext context)
     {
@@ -112,7 +74,7 @@ internal static class SqliteConstraintTranslator
     }
 
     internal static string RenderInlineConstraint(
-        SqliteSchemaCatalog.SqliteConstraintModel model,
+        SqliteConstraintModel model,
         SqliteTableModel? tableModel,
         SqliteTranslationContext context)
     {

@@ -47,7 +47,7 @@ internal static class SqliteFromTranslator
     private static IReadOnlyList<SqliteColumnInfo> DescribeRelation(RangeVar range, SqliteTranslationContext context)
     {
         if (context.Scope.FindCte(range.Relname) is not { } cte)
-            return context.Catalog.DescribeRelation(range.Relname, context);
+            return context.Catalog.DescribeRelation(range.Relname);
         SqliteNameComparison.RejectCaseVariant("table", range.Relname, cte.Name, context);
         context.RejectIf(!string.IsNullOrEmpty(range.Schemaname), $"table '{range.Schemaname}.{range.Relname}'",
             $"SQLite reads the CTE '{cte.Name}' here, while PostgreSQL reads the table because of the schema prefix.",

@@ -11,17 +11,31 @@ internal sealed class SqliteColumnModel(string name, string typeName, SqlValueTy
     internal int? MaxLength { get; set; }
     internal bool IsNotNull { get; set; }
     internal bool IsPrimaryKey { get; set; }
-    internal string? PrimaryKeyConstraintName { get; set; }
+    internal SqliteObjectName? PrimaryKeyConstraintName { get; set; }
     internal bool IsAutoIncrement { get; set; }
     internal bool IsGeneratedAlwaysIdentity { get; set; }
     internal bool IsUnique { get; set; }
-    internal string? UniqueConstraintName { get; set; }
+    internal SqliteObjectName? UniqueConstraintName { get; set; }
+    internal string? NotNullConstraintName { get; set; }
     internal string? DefaultExpression { get; set; }
     internal string? Collation { get; set; }
     internal Node? GeneratedExprAst { get; set; }
     internal string? GeneratedKind { get; set; }
     internal string? TypeCheckSql { get; set; }
-    internal List<SqliteSchemaCatalog.SqliteConstraintModel> InlineConstraints { get; } = [];
+    internal List<SqliteConstraintModel> InlineConstraints { get; } = [];
+
+    internal IEnumerable<(SqliteObjectName Name, SqliteObjectKind Kind)> EnumerateNames()
+    {
+        if (PrimaryKeyConstraintName is not null)
+            yield return (PrimaryKeyConstraintName, SqliteObjectKind.Key);
+        if (UniqueConstraintName is not null)
+            yield return (UniqueConstraintName, SqliteObjectKind.Key);
+        foreach (var constraint in InlineConstraints)
+        {
+            if (constraint.Name is not null)
+                yield return (constraint.Name, constraint.Kind);
+        }
+    }
 
     internal SqliteColumnModel Clone()
     {
@@ -35,6 +49,7 @@ internal sealed class SqliteColumnModel(string name, string typeName, SqlValueTy
             IsGeneratedAlwaysIdentity = IsGeneratedAlwaysIdentity,
             IsUnique = IsUnique,
             UniqueConstraintName = UniqueConstraintName,
+            NotNullConstraintName = NotNullConstraintName,
             DefaultExpression = DefaultExpression,
             Collation = Collation,
             GeneratedExprAst = GeneratedExprAst?.Clone(),
