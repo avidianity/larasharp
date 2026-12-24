@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using Larasharp.Tests.Integration.Broadcasting;
 using Xunit;
 
 namespace Larasharp.Tests.Integration.Tenancy.Jobs;
@@ -13,8 +14,13 @@ internal sealed class EveryQueueAttribute() : ClassDataAttribute(typeof(Connecti
         public Connections()
         {
             Add("pgsql", "database");
-            Add("pgsql", "redis");
-            Add("sqlite", "redis");
+            AddRedis("pgsql");
+            AddRedis("sqlite");
         }
+
+        private void AddRedis(string driver) => Add(new TheoryDataRow<string, string>(driver, "redis")
+        {
+            Skip = RedisBroadcastBackplaneTests.HasRedis ? null : "Requires disposable Redis service",
+        });
     }
 }

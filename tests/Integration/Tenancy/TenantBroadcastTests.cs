@@ -2,6 +2,7 @@ using Larasharp.Framework.Broadcasting;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Workers;
 using Larasharp.Framework.Tenancy.Contracts;
+using Larasharp.Tests.Integration.Broadcasting;
 using Larasharp.Tests.Integration.Tenancy.Jobs;
 using Larasharp.Tests.Support.Broadcasting;
 using Larasharp.Tests.Support.Tenancy;
@@ -18,7 +19,7 @@ public sealed class TenantBroadcastTests
 
     private static CancellationToken Token => TenancyWorkspace.Token;
 
-    [Fact]
+    [Fact(Skip = "Requires disposable Redis service", SkipUnless = nameof(RedisBroadcastBackplaneTests.HasRedis), SkipType = typeof(RedisBroadcastBackplaneTests))]
     public Task QueuedEventReachesOnlyItsTenantOnTwoServersWithRedis() => TenancyDrivers.RunAsync(
         "sqlite",
         async workspace =>
