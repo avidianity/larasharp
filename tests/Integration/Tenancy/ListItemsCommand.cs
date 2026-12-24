@@ -5,7 +5,7 @@ using Larasharp.Framework.Tenancy.Contracts;
 
 namespace Larasharp.Tests.Integration.Tenancy;
 
-[CommandSignature("items:list", "List the items.")]
+[CommandSignature("items:list", "List the items.", Aliases = ["migrate-orders", "db-report", "queue-report", "schedule-report", "tenant-report", "down-payments", "upgrade", "serve:report"])]
 internal sealed class ListItemsCommand(IDatabaseConnection database, ITenancy tenancy) : ConsoleCommand
 {
     public override async Task<int> ExecuteAsync(ConsoleContext context)

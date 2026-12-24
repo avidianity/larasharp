@@ -10,8 +10,8 @@ namespace Larasharp.Framework.Tenancy.Commands;
 internal sealed class TenantRunCommand(IDatabaseManager manager, TenantStore store, TenancyManager tenancy, ICommandLine commandLine)
     : TenantCommand(manager)
 {
-    private static readonly string[] CentralPrefixes = ["migrate", "db:", "tenant:", "queue:", "schedule:"];
-    private static readonly string[] CentralCommands = ["down", "up", "serve"];
+    private static readonly string[] CentralNamespaces = ["migrate:", "db:", "tenant:", "queue:", "schedule:"];
+    private static readonly string[] CentralCommands = ["migrate", "down", "up", "serve"];
 
     protected override async Task<int> RunAsync(ConsoleContext context)
     {
@@ -19,7 +19,7 @@ internal sealed class TenantRunCommand(IDatabaseManager manager, TenantStore sto
         if (tenant.Status is TenantStatus.Closed or TenantStatus.Provisioning)
             throw new TenancyException($"Tenant '{tenant.Code}' is {Tenant.StatusToString(tenant.Status)}.");
         var arguments = context.ArgumentsOf("command");
-        if (CentralCommands.Contains(arguments[0]) || CentralPrefixes.Any(prefix => arguments[0].StartsWith(prefix, StringComparison.Ordinal)))
+        if (CentralCommands.Contains(arguments[0]) || CentralNamespaces.Any(prefix => arguments[0].StartsWith(prefix, StringComparison.Ordinal)))
             throw new TenancyException($"'{arguments[0]}' works on the central application, not on a tenant. Tenant databases have the 'tenant:migrate' and 'tenant:db:seed' commands.");
         return await tenancy.RunAmbientAsync(tenant, () => commandLine.RunAsync(
             arguments, context.Output.Writer, context.Output.ErrorWriter, context.CancellationToken)).ConfigureAwait(false);
