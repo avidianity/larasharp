@@ -37,7 +37,7 @@ It runs all pre-commit checks, NuGet vulnerability scanning, Python tool self-te
 Every pull request and push to `main` runs `.github/workflows/ci.yml`:
 
 - `checks` (`ubuntu-latest`): secret scan (`gitleaks`), `lefthook validate`, `dotnet restore --locked-mode`, strict `dotnet build`, `dotnet format` (`IDE0005`), `codeint check --ignore-baseline`, NuGet vulnerability audit and Python tool self-tests.
-- `test` (`ubuntu-latest`, `macos-latest`, `windows-latest`): cross-platform non-Docker test suite, Release NuGet pack for all 38 library packages and `Larasharp.Installer`, and installer end-to-end verification (`larasharp new DemoApp`, build, `about`, `contract:check`, `make:controller`, `contract:generate`, `DemoApp.Tests`).
+- `test` (`ubuntu-latest`, `macos-latest`, `windows-latest`): cross-platform non-Docker test suite, Release NuGet pack for all 39 library packages and `Larasharp.Installer`, and installer end-to-end verification (`larasharp new DemoApp`, build, `about`, `contract:check`, `make:controller`, `contract:generate`, `DemoApp.Tests`).
 - `integration-and-coverage` (`ubuntu-latest`): full test suite against PostgreSQL 19, Redis 8 and Azurite via `tools/coverage.py`, enforcing greater than 90% line, branch and method coverage per module across all 38 framework packages, `Application` and `Installer`.
 - `apicompat` (`ubuntu-latest`, pull requests): `Microsoft.DotNet.ApiCompat.Tool` check against the latest published NuGet.org releases via `tools/apicompat.py`.
 

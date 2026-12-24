@@ -42,8 +42,7 @@ public sealed class TenancyServiceProvider(Action<TenancyOptions>? configure = n
         RegisterTenant(services);
         RegisterDatabases(services);
         RegisterHttp(services);
-        foreach (var command in Commands)
-            services.AddScoped(command);
+        RegisterCommands(services);
     }
 
     private TenancyOptions CreateOptions(IServiceProvider provider)
@@ -96,5 +95,21 @@ public sealed class TenancyServiceProvider(Action<TenancyOptions>? configure = n
         services.AddSingleton<TenantLookup>();
         services.AddSingleton<ITenantResolver, HostnameTenantResolver>();
         services.AddSingleton<ITenantResolver, HeaderTenantResolver>();
+    }
+
+    private static void RegisterCommands(IServiceCollection services)
+    {
+        services.AddScoped<TenantInstallCommand>();
+        services.AddScoped<TenantListCommand>();
+        services.AddScoped<TenantCreateCommand>();
+        services.AddScoped<TenantPauseCommand>();
+        services.AddScoped<TenantResumeCommand>();
+        services.AddScoped<TenantCloseCommand>();
+        services.AddScoped<TenantHostnameCommand>();
+        services.AddScoped<TenantMigrateCommand>();
+        services.AddScoped<TenantMigrateStatusCommand>();
+        services.AddScoped<TenantMigrateRollbackCommand>();
+        services.AddScoped<TenantSeedCommand>();
+        services.AddScoped<TenantRunCommand>();
     }
 }

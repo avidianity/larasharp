@@ -20,6 +20,8 @@ A later operation retries a failed or canceled initialization.
 The service container disposes drivers it creates when the application shuts down.
 If you register an existing instance, you own its disposal.
 Each application gets independent in-memory drivers.
+When an `IIsolationScope` is active, `CacheStore` and `StorageDisk` add its value to every key and path before they call the driver.
+A driver that you call directly gets no such prefix.
 Register `ArrayCache` or `MemoryStorage` under the configured name to replace a default during testing.
 
 ## Cache

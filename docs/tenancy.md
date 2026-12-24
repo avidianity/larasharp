@@ -1,0 +1,219 @@
+# Tenants with their own databases
+
+`Larasharp.Tenancy` lets one application serve many customers and keeps their data apart.
+Each customer is a tenant with its own database.
+The package finds the tenant of each request, job and command, and then connects, caches, locks and stores files for that tenant only.
+The package is optional.
+An application without it has no tenancy code, routes or tables.
+
+This is part 1 of the package.
+**JWT tokens, OAuth tokens and broadcasting are not yet bound to a tenant.**
+A JWT that one tenant issues is also valid on the hostname of another tenant.
+Revoking it stops it only inside the tenant that revoked it.
+The OAuth tables are in the central database, so the OAuth endpoints do not work on the hostname of a tenant.
+All tenants share the names of broadcast channels.
+Read [what part 2 will add](#what-part-2-will-add) before you use them.
+
+## Install
+
+Add the `Larasharp.Tenancy` package to the application project, and register its provider in `bootstrap/Providers.cs`:
+
+```csharp
+new TenancyServiceProvider(),
+```
+
+Call `UseTenancy` first in `ConfigureMiddleware` in `bootstrap/Application.cs`:
+
+```csharp
+internal static void ConfigureMiddleware(IApplicationBuilder pipeline)
+{
+    pipeline.UseTenancy();
+}
+```
+
+The HTTP server does not start without this call.
+Register `UseCookies` and every other middleware that uses tenant data after `UseTenancy`.
+
+Then create the central tables and the first tenant:
+
+```sh
+dotnet run --project app -- tenant:install
+dotnet run --project app -- migrate
+dotnet run --project app -- tenant:create acme --name="Acme Inc." --hostname=acme.example.com --time-zone=Europe/Paris
+```
+
+`tenant:install` writes a migration for the driver of the default connection to `database/migrations/<driver>` and creates the tenant folders.
+It also copies the history migration of a new application to the tenant migrations.
+Run it again after you change the driver.
+
+## Configuration
+
+Set these variables in `.env`:
+
+- `TENANCY_CENTRAL_HOSTS`: comma-separated hostnames that serve central routes, such as `admin.example.com`.
+- `TENANCY_HEADER`: a request header that holds a tenant code.
+  It is off by default.
+- `TENANCY_CACHE_SECONDS`: how long one server remembers a tenant lookup, 5 by default.
+- `TENANCY_CACHE_MAX_ENTRIES`: the most lookups that one server remembers, 10000 by default.
+- `TENANCY_PAUSE_RETRY_AFTER_SECONDS`: the `Retry-After` value for a paused tenant, 30 by default.
+- `TENANCY_DB_PREFIX`: the text before the tenant code in the name of a new database, `tenant_` by default.
+- `TENANCY_DB_MAX_POOL_SIZE`: the most connections that one server opens to one PostgreSQL tenant database, 10 by default.
+- `TENANCY_DB_IDLE_SECONDS`: how long the connection pool of an unused tenant stays open, 300 by default.
+- `TENANCY_DB_HOST`, `TENANCY_DB_PORT`, `TENANCY_DB_USERNAME` and `TENANCY_DB_PASSWORD`: the PostgreSQL server of the tenant databases.
+  Each one defaults to the value of the central connection.
+- `TENANCY_SQLITE_DIR`: the folder of the SQLite tenant files, `database/tenants` by default.
+
+Code replaces these values with `new TenancyServiceProvider(tenancy => { ... })`.
+
+On PostgreSQL, the database user needs the `CREATEDB` privilege to run `tenant:create`.
+Plan the connection limit of the PostgreSQL server for the number of servers and workers, times the active tenants, times the pool size.
+
+## Folders
+
+- `database/migrations/<driver>` holds the central migrations, including the tables of the package, the jobs and the failed jobs.
+- `database/tenant/migrations/<driver>` holds the migrations that run in every tenant database.
+- `database/tenant/queries/<driver>` holds the SQL files that `ExecuteFileAsync` and `QueryFileAsync` find inside a tenant.
+- `database/tenant/seeders` holds the classes that implement `ITenantSeeder`.
+- `database/tenants` holds the SQLite tenant files.
+  Keep it out of version control.
+
+A new application copies `database/tenant/**/*.sql` to its output.
+Add the same `Content` items to the project file of an older application.
+
+## The current tenant
+
+Code that uses `IDatabaseConnection`, `CacheStore`, `StorageDisk` or `Queue` needs no change.
+Inside a tenant, `IDatabaseConnection` is the database of that tenant.
+Without a tenant, it is the central database.
+
+Inject `ITenancy` to read the tenant or to change it:
+
+```csharp
+internal sealed class CountOrders(ITenancy tenancy, ITenantStore tenants)
+{
+    public async Task<long> InAsync(string code)
+    {
+        var tenant = await tenants.FindByCodeAsync(code) ?? throw new InvalidOperationException($"Tenant '{code}' does not exist.");
+        return await tenancy.RunAsync(tenant, static services =>
+            services.GetRequiredService<IDatabaseConnection>().ScalarAsync<long>($"select count(*) from orders"));
+    }
+}
+```
+
+- `Current` is the tenant or null, and `Required` throws `NoCurrentTenantException` without one.
+- `RunAsync` and `RunCentralAsync` create a new service scope and restore the previous tenant afterwards.
+  Resolve services from the provider that they pass to the action.
+- A connection that was resolved for one tenant throws `TenantScopeMismatchException` when it is used inside another.
+- Inject `ICentralDatabase` to reach the central database from inside a tenant.
+- `ITenantStore` reads tenants from the central database on every call.
+
+`NpgsqlDataSource` is always the central database, so do not inject it for tenant data.
+
+## Requests
+
+The hostname of a request selects the tenant.
+
+- A hostname in `TENANCY_CENTRAL_HOSTS` serves only central routes.
+  Every other route answers 404 there.
+- A hostname of a tenant serves every route except the central ones.
+- An unknown hostname, and one of a closed tenant, answers 404.
+- A paused tenant answers 503 with `Retry-After`, and a tenant that is not ready yet answers 503.
+
+Mark the routes that belong to no tenant with `[CentralRoute]` on a controller or an action, or with `.CentralRoute()` on a mapped endpoint.
+Mark your own health check with `[HealthRoute]` or `.HealthRoute()`.
+It then runs without a tenant on every host.
+The built-in `/health/live` and `/health/ready` need no mark.
+
+During development, add `localhost` to `TENANCY_CENTRAL_HOSTS`, or give it to a tenant with `tenant:hostname`.
+
+Only turn on `TENANCY_HEADER` behind a proxy that you control and that removes the header from outside requests.
+Otherwise a caller can choose the tenant.
+A header that names another tenant than the hostname answers 400, and one with an unknown code answers 404.
+Central hosts ignore the header.
+
+A caller can send many random hostnames, and each new one costs a query on the central database.
+Let the proxy accept only your hostnames, or set `AllowedHosts`.
+
+Implement `ITenantResolver` and register it as a singleton to find the tenant in another way.
+Every resolver runs, and two that find different tenants answer 400.
+
+## Jobs
+
+A job runs in the tenant that dispatched it.
+This includes chains, batches, queued listeners, queued mail, notifications and retries of failed jobs.
+All tenants share the queue tables in the central database or in Redis, so one worker serves every tenant.
+
+- The worker postpones the job of a paused tenant without using one of its attempts.
+  A deadline from `RetryUntil` still passes, and a long pause can outlast the lock of a unique job.
+- The job of a closed or deleted tenant fails and goes to the failed jobs.
+- When the central database does not answer, the worker postpones the job for 30 seconds.
+- The `sync` connection runs the job at once and throws when the tenant is not active.
+  A seeder that `tenant:create --seed` runs therefore cannot dispatch `sync` jobs.
+- Dispatch from `RunCentralAsync` to run a job without a tenant.
+
+The queue tables are in the central database, so a job cannot join a transaction of a tenant database.
+The queue publishes such a job after the tenant transaction commits, and publishes nothing after a rollback.
+A crash between the commit and the publication loses the job.
+
+A scheduled task runs without a tenant.
+Loop over `ITenantStore.ListAsync` and call `RunAsync`, or dispatch one job inside each tenant.
+
+## Commands
+
+- `tenant:install` adds the central migration and the tenant folders.
+- `tenant:list` shows the tenants.
+- `tenant:create {code} --name= --hostname= --time-zone= [--seed]` creates the tenant, its database and its tables.
+  Run it again with the same values to continue after a failure.
+- `tenant:pause {code}` and `tenant:resume {code}` stop and start the requests and jobs of a tenant.
+- `tenant:close {code}` closes a tenant permanently and keeps its database.
+- `tenant:hostname {code} [--add=] [--remove=]` shows, adds or removes hostnames.
+- `tenant:migrate [--tenant=] [--pretend] [--no-history-check] [--force]` migrates one tenant, or every active and paused tenant.
+- `tenant:migrate:status [--tenant=]` shows the state of the migrations.
+- `tenant:migrate:rollback [--tenant=] [--step=] [--pretend] [--force]` reverts migrations.
+- `tenant:db:seed [--tenant=] [--class=] [--force]` runs the tenant seeders.
+- `tenant:run {code} {command*}` runs another command inside a tenant.
+  Put `--` before a command that has options: `tenant:run acme -- make:report --month=5`.
+
+`tenant:run` refuses commands that work on the whole application, such as `migrate`, `db:seed`, `queue:work`, `schedule:run`, `serve` and `down`.
+Run `migrate` and `tenant:migrate` in each deployment.
+Other servers notice a paused, resumed or closed tenant, or a changed hostname, after at most `TENANCY_CACHE_SECONDS`.
+
+## Adding a hostname
+
+1. Point the DNS record of the hostname at your proxy or load balancer, and add a certificate for it.
+2. Run `tenant:hostname acme --add=orders.acme.example`.
+3. Open the hostname.
+   A server that already answered 404 for it needs up to `TENANCY_CACHE_SECONDS` to notice the change.
+4. Run `tenant:hostname acme --remove=acme.example.com` when nobody uses the old hostname.
+
+One hostname belongs to one tenant.
+Do not add the hostname of a tenant to `TENANCY_CENTRAL_HOSTS`.
+
+## What is separate for each tenant
+
+- The database, its migrations and its seeders.
+- Cache values and cache locks.
+  `cache:clear` clears only the current tenant, or only the central values without a tenant.
+- Files, temporary file URLs and signed URLs.
+- Encrypted cookies.
+- Rate limits and idempotency keys.
+- The locks of unique jobs, `WithoutOverlapping`, job rate limits, schedules and `--isolated` commands.
+- The tenant code in log entries.
+
+## What all tenants share
+
+- The central database, the queues, the failed jobs and the batches.
+- Maintenance mode, `queue:restart` and `schedule:interrupt`.
+- `APP_KEY` and the rest of the configuration, including the mail account.
+- JWT and OAuth tokens, and broadcasting channels, until part 2.
+- Everything that you store through Redis, `IAtomicStore` or an `ICacheDriver` directly, and in static or singleton state.
+  Add the tenant to such keys yourself, or use `CacheStore`.
+
+## What part 2 will add
+
+- JWT and OAuth tokens that are valid only for the tenant that issued them.
+- Broadcasting channels that are separate for each tenant.
+- Schedules that run once for each tenant.
+- A test helper that finds leaks between tenants in your own code.
+
+Until then, do not issue JWT or OAuth tokens to users of more than one tenant, and put the tenant code in the name of every broadcast channel.

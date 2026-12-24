@@ -42,7 +42,7 @@ Create a folder only when it contains code or resources.
 - Put host commands in `app/Console/Commands/`, host composition in `bootstrap/` and route or schedule registration in `routes/`.
   Map only application controllers with explicit methods and attribute routes.
   The framework maps no endpoints or URL version prefix on its own.
-  An optional package can offer endpoints that the application maps with one call, such as `app.MapOAuth()`.
+  An optional package can offer endpoints that the application maps with one call, such as `app.MapOAuth()`, or middleware that the application adds, such as `pipeline.UseTenancy()`.
 - Mirror feature paths under `tests/Feature/Modules/<Name>/`.
   Group unit and integration tests by subsystem under `tests/Unit/` and `tests/Integration/`.
   Keep test fixtures in `tests/Support/` and structural rules in `tests/Architecture/`.

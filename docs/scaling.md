@@ -72,6 +72,8 @@ If you store files on a shared network filesystem (such as NFS or Azure Files) m
 - **WebSocket server without a backplane**: Prevents broadcasts triggered on one server from missing WebSocket clients connected to another server.
 - **In-memory mail, notification, broadcast, and user stores**: Prevents test-only memory doubles from silently swallowing state in multi-server deployments.
 
+The databases of [`Larasharp.Tenancy`](tenancy.md) use the driver of the central connection, so the `DB_CONNECTION` check covers them.
+
 Custom drivers and stores can opt into the same startup check by implementing `ISingleServerOnly` from `Larasharp.Framework.Foundation.Contracts`.
 
 ## Shared maintenance mode

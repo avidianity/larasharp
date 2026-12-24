@@ -68,6 +68,7 @@ Follow the [module layout rules](modules.md) for folder names, namespace boundar
 - Register application middleware in `bootstrap/Middleware.cs` before caller-specific limits.
 - Use `ICommand` and `[CommandSignature]` for commands and the embedded stubs in `framework/Console/Stubs` for generators.
 - Use `ICacheDriver`, `IFilesystemDriver` or `IQueueDriver` to add a backend.
+- Register an `IIsolationScope` to keep cache, lock, limit, file and cookie keys of separate customers apart, as [`Larasharp.Tenancy`](tenancy.md) does.
 - Register a keyed `IMailTransport` or `INotificationTransport` to customize delivery.
 - Put shared framework logic and its provider together under `framework/<Subsystem>`.
 

@@ -2,6 +2,7 @@
 
 Larasharp provides real-time event broadcasting across Pusher, Reverb, Redis pub/sub, and a built-in ASP.NET Core Pusher-protocol WebSocket server.
 Events remain decoupled from broadcasting through `IEventDispatchInterceptor`, keeping `Larasharp.Events` free of broadcasting dependencies.
+Channels are not yet separate for each tenant of [`Larasharp.Tenancy`](tenancy.md).
 
 ## Configuration
 

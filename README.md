@@ -54,6 +54,7 @@ Every framework subsystem ships as an independent, open-source MIT NuGet package
 - Optional storage driver modules: `Larasharp.Cache.Postgres`, `Larasharp.Cache.Redis`, `Larasharp.Filesystem.Azure`, `Larasharp.Queue.Postgres`, `Larasharp.Queue.Redis`.
 - Optional [OAuth 2.1 authorization server](docs/oauth.md): `Larasharp.OAuth`, which is not part of `Larasharp.Framework`.
 - Optional [SQL dialect translator](docs/sql-translation.md): `Larasharp.Database.Translation`, which translates PostgreSQL migrations and query files into other dialects such as SQLite and is not part of `Larasharp.Framework`.
+- Optional [tenants with their own databases](docs/tenancy.md): `Larasharp.Tenancy`, which is not part of `Larasharp.Framework`.
 
 ## Project layout
 
@@ -84,7 +85,7 @@ Run `lefthook install` once after cloning to enable commit and push checks.
 The [delivery guide](docs/delivery.md) lists the required tools.
 
 Run `python3 -B tools/verify_packages.py` from this checkout.
-It packs all 38 library packages and `Larasharp.Installer`, verifies package metadata and symbols, installs `larasharp` into a temporary directory, scaffolds `DemoApp`, generates a controller, checks the OpenAPI contract and runs `DemoApp.Tests`.
+It packs all 39 library packages and `Larasharp.Installer`, verifies package metadata and symbols, installs `larasharp` into a temporary directory, scaffolds `DemoApp`, generates a controller, checks the OpenAPI contract and runs `DemoApp.Tests`.
 
 ## License
 

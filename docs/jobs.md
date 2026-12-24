@@ -38,6 +38,14 @@ services.AddSingleton(provider => new QueueConnection("audit", provider.GetRequi
 Select the connection with `new DispatchOptions { Connection = "audit" }` or set `QUEUE_CONNECTION=audit` as the default.
 When Redis is the default queue, startup checks the configured connection.
 When Redis is a secondary queue, the queue driver connects on first use.
+Implement every member of `IQueueDriver` in a custom driver.
+`PostponeAsync` returns a reserved job to its queue after a delay without counting the attempt.
+
+When an `IIsolationScope` is active at the dispatch, the job stores its value.
+The worker passes this value to the registered `IJobIsolation`, which restores the scope or refuses the job with a `JobAdmission`.
+A job with a stored scope fails when the application has no `IJobIsolation`.
+The [`Larasharp.Tenancy`](tenancy.md) package registers both to run each job in its own tenant.
+
 For a standalone queue, build a `QueueManager` from a `QueueSetup` that names connections, a default connection, a `JobRegistry`, a `TimeProvider` and an `IAtomicStore`.
 
 | Driver | Class | Notes |

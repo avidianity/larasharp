@@ -8,6 +8,7 @@ using System.Text.Json.Serialization;
 using Larasharp.Framework.Authentication;
 using Larasharp.Framework.Cache;
 using Larasharp.Framework.Cache.Drivers;
+using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Context;
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
@@ -26,8 +27,12 @@ using Larasharp.Framework.OAuth.Contracts;
 using Larasharp.Framework.Pagination;
 using Larasharp.Framework.Process;
 using Larasharp.Framework.Support;
+using Larasharp.Framework.Tenancy;
+using Larasharp.Framework.Tenancy.Contracts;
 using Larasharp.Framework.Validation;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Hosting;
 
 static void Assert(bool ok, string msg) { if (!ok) throw new InvalidOperationException(msg); }
 
@@ -125,6 +130,50 @@ await using (var sqliteDb = new DatabaseConnection("aot", sqliteDriver, sqliteDr
     Assert(created.Secret is not null && await oauthClients.FindAsync(created.Client.Id) is { IsConfidential: true }, "OAuth client failed");
 }
 
+var tenancyRoot = Directory.CreateTempSubdirectory("tenancy-aot-").FullName;
+try
+{
+    Directory.CreateDirectory(Path.Combine(tenancyRoot, "database", "tenants"));
+    File.Create(Path.Combine(tenancyRoot, "database", "tenants", "tenant_acme.sqlite")).Dispose();
+    File.Create(Path.Combine(tenancyRoot, "central.sqlite")).Dispose();
+    var application = ApplicationOptions.FromEnvironment(new Dictionary<string, string>
+    {
+        ["APP_NAME"] = "smoke", ["APP_ENV"] = "testing", ["DB_CONNECTION"] = "sqlite", ["DB_DATABASE"] = Path.Combine(tenancyRoot, "central.sqlite"),
+        ["QUEUE_CONNECTION"] = "sync", ["CACHE_STORE"] = "array", ["FILESYSTEM_DISK"] = "array", ["FILESYSTEM_KEY"] = new string('a', 64),
+        ["FILESYSTEM_URL"] = "https://files.example.test/", ["LOG_CHANNEL"] = "null", ["LOG_STACK"] = "null", ["LOG_LEVEL"] = "info",
+        ["LOG_DAILY_DAYS"] = "7", ["MAIL_MAILER"] = "log", ["RATE_LIMIT_PER_MINUTE"] = "60", ["OTEL_ENABLED"] = "false",
+        ["OTEL_EXPORTER_OTLP_ENDPOINT"] = "http://localhost:4317",
+    });
+    var tenancyServices = new ServiceCollection();
+    tenancyServices.AddLogging().AddSingleton<TimeProvider>(clock).AddSingleton(application)
+        .AddSingleton<IHostEnvironment>(new SmokeEnvironment { ContentRootPath = tenancyRoot })
+        .AddSingleton<Func<IServiceProvider, Func<Task>, Task>>(static (_, action) => action());
+    new ContextServiceProvider().Register(tenancyServices);
+    new SqliteDatabaseServiceProvider().Register(tenancyServices);
+    new DatabaseServiceProvider(application).Register(tenancyServices);
+    new TenancyServiceProvider().Register(tenancyServices);
+    await using var tenancyProvider = tenancyServices.BuildServiceProvider();
+    var central = tenancyProvider.GetRequiredService<IDatabaseManager>().Connection();
+    using var tables = new StreamReader(typeof(TenancyServiceProvider).Assembly
+        .GetManifestResourceStream("Larasharp.Framework.Tenancy.Sql.sqlite.create_tenancy_tables.sql")!);
+    await central.ExecuteAsync(SqlQuery.Raw((await tables.ReadToEndAsync()).Split("-- +migrate Down")[0]));
+    var now = clock.Now();
+    await central.ExecuteAsync($"INSERT INTO tenants VALUES ({Guid.CreateVersion7()}, {"acme"}, {"Acme"}, {"UTC"}, {"active"}, {"tenant_acme"}, {now}, {now})");
+    var tenant = await tenancyProvider.GetRequiredService<ITenantStore>().FindByCodeAsync("acme");
+    var tenancy = tenancyProvider.GetRequiredService<ITenancy>();
+    var used = await tenancy.RunAsync(tenant!, static async scoped =>
+    {
+        var connection = scoped.GetRequiredService<IDatabaseConnection>();
+        await connection.ExecuteAsync(SqlQuery.Raw("CREATE TABLE notes (id INTEGER PRIMARY KEY)"));
+        return connection.Name;
+    });
+    Assert(used == "tenant:acme" && tenancy.Current is null, "Tenancy failed");
+}
+finally
+{
+    Directory.Delete(tenancyRoot, recursive: true);
+}
+
 var mcpServices = new ServiceCollection();
 new ValidationServiceProvider(assemblies: []).Register(mcpServices);
 new McpServiceProvider().Register(mcpServices);
@@ -158,6 +207,14 @@ sealed partial class AotJson : JsonSerializerContext;
 internal sealed record EchoInput([property: System.ComponentModel.Description("A word.")] string Word, EchoTone Tone, UlidId<AotTag> Id, IReadOnlyList<Ulid>? Others);
 
 internal sealed record EchoOutput(string Echoed, EchoTone Tone, UlidId<AotTag> Id);
+
+internal sealed class SmokeEnvironment : IHostEnvironment
+{
+    public string EnvironmentName { get; set; } = "Testing";
+    public string ApplicationName { get; set; } = "smoke";
+    public required string ContentRootPath { get; set; }
+    public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
+}
 
 internal enum EchoTone { Calm, VeryLoud }
 
