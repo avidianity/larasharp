@@ -25,22 +25,23 @@ public sealed class SqlTranslator
     /// <summary>Gets the registered target names.</summary>
     public IReadOnlyCollection<string> RegisteredTargets => targets.Keys;
 
-    /// <summary>Translates or checks all migrations and queries under <paramref name="rootPath"/>.</summary>
+    /// <summary>Translates or checks all migrations and queries in the folder <paramref name="databasePath"/> under <paramref name="rootPath"/>.</summary>
     public SqlTranslationReport TranslateDirectory(
         string rootPath,
         string sourceDriver,
         IReadOnlyList<string> targetNames,
         bool checkOnly = false,
-        IReadOnlyList<SkippedSqlFile>? skippedFiles = null)
+        IReadOnlyList<SkippedSqlFile>? skippedFiles = null,
+        string databasePath = SqlTranslationOptions.DefaultDatabasePath)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(rootPath);
+        var folders = new SqlFolders(rootPath, databasePath);
         ArgumentNullException.ThrowIfNull(targetNames);
         var normalizedSource = NormalizeDriver(sourceDriver);
         if (!string.Equals(normalizedSource, "pgsql", StringComparison.Ordinal))
             throw new ArgumentException($"Unsupported source dialect '{sourceDriver}'. Only 'pgsql' is supported as a source.", nameof(sourceDriver));
 
         var resolvedTargets = ResolveTargets(targetNames, normalizedSource);
-        var entries = SqlTranslationWorkspace.DiscoverSources(rootPath, normalizedSource);
+        var entries = SqlTranslationWorkspace.DiscoverSources(folders, normalizedSource);
         var (parsedFiles, parseDiagnostics) = ParseAllSources(entries, normalizedSource);
         var targetNameList = resolvedTargets.Select(static t => t.Name).ToArray();
 
@@ -53,12 +54,12 @@ public sealed class SqlTranslator
             return new SqlTranslationReport(normalizedSource, targetNameList, checkOnly, [], skipDiagnostics, warnings);
 
         var (outputsByTarget, presetActions, skippedByTarget, targetDiagnostics) =
-            TranslateAllTargets(rootPath, resolvedTargets, parsedFiles, skippedLookup);
+            TranslateAllTargets(folders, resolvedTargets, parsedFiles, skippedLookup);
         if (targetDiagnostics.Count > 0)
             return new SqlTranslationReport(normalizedSource, targetNameList, checkOnly, presetActions, targetDiagnostics, warnings);
 
         var (actions, writes, deletes) = SqlTranslationWorkspace.Plan(
-            rootPath, targetNameList, parsedFiles, outputsByTarget, presetActions, skippedByTarget);
+            folders, targetNameList, parsedFiles, outputsByTarget, presetActions, skippedByTarget);
         if (!checkOnly)
             SqlTranslationWorkspace.Apply(writes, deletes);
 
@@ -147,7 +148,7 @@ public sealed class SqlTranslator
         List<SqlFileAction> PresetActions,
         Dictionary<string, HashSet<string>> SkippedByTarget,
         List<SqlTranslationDiagnostic> Diagnostics) TranslateAllTargets(
-        string rootPath,
+        SqlFolders folders,
         List<ISqlTranslationTarget> resolvedTargets,
         List<ParsedSqlFile> parsedFiles,
         Dictionary<string, HashSet<string>> skippedLookup)
@@ -159,13 +160,13 @@ public sealed class SqlTranslator
 
         foreach (var target in resolvedTargets)
         {
-            SqlTranslationWorkspace.EnsureNoTargetCaseCollisions(rootPath, target.Name, parsedFiles);
+            SqlTranslationWorkspace.EnsureNoTargetCaseCollisions(folders, target.Name, parsedFiles);
             skippedLookup.TryGetValue(target.Name, out var configuredSkips);
             var activeSkips = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             skippedByTarget[target.Name] = activeSkips;
 
-            var filesForTarget = FilterFilesForTarget(rootPath, target.Name, parsedFiles, configuredSkips, presetActions, activeSkips);
-            var outputs = target.TranslateAll(AddHandwrittenMigrations(rootPath, target.Name, filesForTarget));
+            var filesForTarget = FilterFilesForTarget(folders, target.Name, parsedFiles, configuredSkips, presetActions, activeSkips);
+            var outputs = target.TranslateAll(AddHandwrittenMigrations(folders, target.Name, filesForTarget));
             outputsByTarget[target.Name] = outputs;
             foreach (var output in outputs)
                 diagnostics.AddRange(output.Diagnostics);
@@ -175,7 +176,7 @@ public sealed class SqlTranslator
     }
 
     private static List<ParsedSqlFile> FilterFilesForTarget(
-        string rootPath,
+        SqlFolders folders,
         string targetName,
         List<ParsedSqlFile> parsedFiles,
         HashSet<string>? configuredSkips,
@@ -185,7 +186,7 @@ public sealed class SqlTranslator
         var filesForTarget = new List<ParsedSqlFile>(parsedFiles.Count);
         foreach (var source in parsedFiles)
         {
-            if (SqlTranslationWorkspace.TryDetectHandwritten(rootPath, targetName, source) is { } handwritten)
+            if (SqlTranslationWorkspace.TryDetectHandwritten(folders, targetName, source) is { } handwritten)
             {
                 presetActions.Add(handwritten);
                 filesForTarget.Add(source with { IsHandwritten = true });
@@ -194,9 +195,8 @@ public sealed class SqlTranslator
 
             if (configuredSkips is not null && configuredSkips.Contains(source.RelativePath))
             {
-                var folderSegment = source.Kind == SqlFileKind.Migration ? "migrations" : "queries";
                 presetActions.Add(new SqlFileAction(
-                    targetName, $"database/{folderSegment}/{targetName}/{source.FileName}", SqlFileActionKind.Skipped, source.RelativePath));
+                    targetName, $"{folders.RelativePath(source.Kind, targetName)}/{source.FileName}", SqlFileActionKind.Skipped, source.RelativePath));
                 activeSkips.Add(source.RelativePath);
                 filesForTarget.Add(source with { IsHandwritten = true });
                 continue;
@@ -208,9 +208,9 @@ public sealed class SqlTranslator
     }
 
     /// <summary>Attaches the text of each handwritten migration, and adds those without a source file at the place where the runner applies them.</summary>
-    private static List<ParsedSqlFile> AddHandwrittenMigrations(string rootPath, string targetName, List<ParsedSqlFile> files)
+    private static List<ParsedSqlFile> AddHandwrittenMigrations(SqlFolders folders, string targetName, List<ParsedSqlFile> files)
     {
-        var handwritten = SqlTranslationWorkspace.ReadHandwrittenMigrations(rootPath, targetName);
+        var handwritten = SqlTranslationWorkspace.ReadHandwrittenMigrations(folders, targetName);
         if (handwritten.Count == 0)
             return files;
 
@@ -218,7 +218,7 @@ public sealed class SqlTranslator
             .Select(f => handwritten.Remove(f.FileName, out var sql) ? f with { HandwrittenSql = sql } : f)
             .ToList();
         migrations.AddRange(handwritten.Select(h => new ParsedSqlFile(
-            $"database/migrations/{targetName}/{h.Key}", h.Key, SqlFileKind.Migration, targetName, SourceHash: string.Empty,
+            $"{folders.RelativePath(SqlFileKind.Migration, targetName)}/{h.Key}", h.Key, SqlFileKind.Migration, targetName, SourceHash: string.Empty,
             HasMigrationMarkers: false, NoTransaction: false, WithoutForeignKeys: false, UpStatements: [], DownStatements: [])
         {
             IsHandwritten = true,

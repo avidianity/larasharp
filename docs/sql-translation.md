@@ -69,9 +69,38 @@ dotnet run --project tools/SqlTranslate -- --base-path=/srv/shop
 - `--base-path=<dir>` overrides the repository root directory (defaults to the current directory).
 
 The tool translates all `.sql` files in `database/migrations/<from>/` and `database/queries/<from>/`, including `seed.sql`.
+Set `options.DatabasePath` to translate another folder than `database`, as shown in [Tenant databases](#tenant-databases).
 A missing or empty source folder is an error, including under `--check`.
 Nothing is written unless every chosen target succeeds for every file.
 Writes happen in two phases: all temporary sibling files are written first, and then renamed into place, with cleanup and clear reporting if an I/O error occurs.
+
+## Tenant databases
+
+An application with [tenants](tenancy.md) keeps the SQL files of the tenant databases in `database/tenant/migrations/<driver>/` and `database/tenant/queries/<driver>/`.
+They describe another database than the central files, so translate them in a run of their own in `tools/SqlTranslate/Program.cs`:
+
+```csharp
+var central = await SqlTranslation.RunAsync(args, options =>
+{
+    options.AddTarget(new SqliteTranslationTarget());
+    options.SkipFile("sqlite", "20270101000000_create_tenancy_tables.sql", "tenant:install writes the SQLite version");
+}).ConfigureAwait(false);
+
+var tenant = await SqlTranslation.RunAsync(args, options =>
+{
+    options.DatabasePath = "database/tenant";
+    options.AddTarget(new SqliteTranslationTarget());
+}).ConfigureAwait(false);
+
+return Math.Max(central, tenant);
+```
+
+- `DatabasePath` is a folder below the base path that contains `migrations` and `queries`, and it defaults to `database`.
+- Each run knows only its own tables, checks only its own folders and has its own `SkipFile` entries.
+  Skip the history migration that `tenant:install` copied to the tenant folder in the second run as well.
+- Both runs read the same arguments, so `--check` covers both.
+- The PostgreSQL migration that `tenant:install` creates uses the schema `framework`, so skip it with its own file name.
+  Run `tenant:install` once with SQLite as the default connection to get the SQLite version.
 
 ## Generated files and handwritten overrides
 

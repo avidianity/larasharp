@@ -79,6 +79,8 @@ Plan the connection limit of the PostgreSQL server for the number of servers and
 - `database/tenants` holds the SQLite tenant files.
   Keep it out of version control.
 
+To translate the PostgreSQL files of both databases into SQLite files, read [SQL translation](sql-translation.md#tenant-databases).
+
 A new application copies `database/tenant/**/*.sql` to its output.
 Add the same `Content` items to the project file of an older application.
 

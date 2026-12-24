@@ -11,8 +11,11 @@ internal static class SqliteTouchedTables
         foreach (var statement in file.UpStatements)
             MarkUnknown(statement.RawStmt, catalog);
         if (file.HandwrittenSql is { } sql)
-            SqliteHandwrittenFileReader.MarkTables($"database/migrations/{targetName}/{file.FileName}", sql, catalog);
+            SqliteHandwrittenFileReader.MarkTables(HandwrittenPath(file, targetName), sql, catalog);
     }
+
+    private static string HandwrittenPath(ParsedSqlFile file, string targetName) =>
+        file.RelativePath[..^$"{file.SourceDriver}/{file.FileName}".Length] + $"{targetName}/{file.FileName}";
 
     internal static void MarkUnknown(RawStmt rawStmt, SqliteSchemaCatalog catalog)
     {

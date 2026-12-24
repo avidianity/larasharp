@@ -2,9 +2,10 @@ using Larasharp.Framework.Database.Contracts;
 
 namespace Larasharp.Framework.Database;
 
-/// <summary>Configures targets, source driver, base path, and whole-file skips for <see cref="SqlTranslation.RunAsync"/>.</summary>
+/// <summary>Configures targets, source driver, base path, database folder, and whole-file skips for <see cref="SqlTranslation.RunAsync"/>.</summary>
 public sealed class SqlTranslationOptions
 {
+    internal const string DefaultDatabasePath = "database";
     private readonly List<ISqlTranslationTarget> targets = [];
     private readonly List<SkippedSqlFile> skippedFiles = [];
 
@@ -13,6 +14,12 @@ public sealed class SqlTranslationOptions
 
     /// <summary>Gets or sets an optional repository root path override (defaults to the current directory).</summary>
     public string? BasePath { get; set; }
+
+    /// <summary>
+    /// Gets or sets the folder below the base path that holds <c>migrations</c> and <c>queries</c> (defaults to <c>database</c>).
+    /// Files of another folder, such as <c>database/tenant</c>, describe another database and need their own run.
+    /// </summary>
+    public string DatabasePath { get; set; } = DefaultDatabasePath;
 
     /// <summary>Gets the registered translation targets.</summary>
     public IReadOnlyList<ISqlTranslationTarget> Targets => targets;

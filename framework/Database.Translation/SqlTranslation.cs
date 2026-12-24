@@ -43,7 +43,8 @@ public static class SqlTranslation
                 parsed.SourceDriver,
                 parsed.TargetNames,
                 parsed.CheckOnly,
-                options.SkippedFiles);
+                options.SkippedFiles,
+                options.DatabasePath);
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException)
         {
