@@ -75,6 +75,34 @@ public sealed class TenantIsolationTests
     }
 
     [Fact]
+    public async Task FileUrlsUseTheHostOfTheRequestAndOpen()
+    {
+        var app = await TenancyWebApp.StartWithTenantsAsync("aa", "bb");
+        await using var appLifetime = app.ConfigureAwait(true);
+        await app.Workspace.RunAsync("tenant:hostname", "aa", "--add=second.example.com");
+
+        foreach (var host in (string[])[.. Hosts, "second.example.com"])
+        {
+            foreach (var kind in (string[])["disk", "public"])
+            {
+                var link = new Uri(JsonSerializer.Deserialize<string>((await app.SendAsync("PUT", host, $"/{kind}/{kind}.txt")).Body)!);
+                Assert.Equal((host, 443, "https"), (link.Host, link.Port, link.Scheme));
+                Assert.Equal("file of " + (host == Hosts[1] ? "bb" : "aa"), await app.GetAsync(link.Host, link.PathAndQuery));
+                Assert.Equal(host == Hosts[1] ? "404" : "file of aa", await app.GetAsync(Hosts[0], link.PathAndQuery));
+            }
+        }
+    }
+
+    [Fact]
+    public async Task FileUrlOfAnotherTenantUsesTheHostnameOfThatTenant()
+    {
+        var app = await TenancyWebApp.StartWithTenantsAsync("aa", "bb");
+        await using var appLifetime = app.ConfigureAwait(true);
+
+        Assert.Equal("aa.example.com,bb.example.com,localhost", await app.GetAsync(Hosts[0], "/file-hosts/bb"));
+    }
+
+    [Fact]
     public async Task EncryptedCookieOpensOnlyInItsTenant()
     {
         var app = await TenancyWebApp.StartWithTenantsAsync("aa", "bb");

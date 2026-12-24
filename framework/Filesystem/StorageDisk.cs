@@ -1,5 +1,6 @@
 using Larasharp.Framework.Filesystem.Contracts;
 using Larasharp.Framework.Foundation;
+using Larasharp.Framework.Foundation.Contracts;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -15,6 +16,7 @@ public sealed class StorageDisk
     private readonly Func<DateTimeOffset> clock;
     private readonly string? pathPrefix;
     private readonly IsolationGuard? guard;
+    private readonly IFileUrlHost? host;
 
     public StorageDisk(IFilesystemDriver backend, Uri origin, ReadOnlySpan<byte> signingKey, Func<DateTimeOffset> clock)
         : this(backend, origin, signingKey, clock, pathPrefix: null)
@@ -37,7 +39,8 @@ public sealed class StorageDisk
         ReadOnlySpan<byte> signingKey,
         Func<DateTimeOffset> clock,
         string? pathPrefix,
-        IsolationGuard? guard)
+        IsolationGuard? guard,
+        IFileUrlHost? host = null)
     {
         ArgumentNullException.ThrowIfNull(backend);
         ArgumentNullException.ThrowIfNull(origin);
@@ -60,6 +63,7 @@ public sealed class StorageDisk
         this.clock = clock;
         this.pathPrefix = pathPrefix;
         this.guard = guard;
+        this.host = host;
     }
 
     public static string GeneratePath(string directory) => Validate(Validate(directory) + "/" + Guid.NewGuid().ToString("N"));
@@ -143,14 +147,16 @@ public sealed class StorageDisk
     }
 
     /// <summary>Returns the address of a file. It contains the whole path of the backend, so a CDN or a public bucket can serve it.</summary>
-    public Uri Url(string path) => new(origin, ResolvePath(path));
+    public Uri Url(string path) => PublicUrl(ResolvePath(path), signed: false);
 
     public Uri TemporaryUrl(string path, TimeSpan ttl)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(ttl, TimeSpan.FromMilliseconds(1));
         var deadline = (clock() + ttl).ToUnixTimeMilliseconds();
-        var resource = Url(path).AbsoluteUri + "?expires=" + deadline.ToString(CultureInfo.InvariantCulture);
-        return new Uri(resource + "&signature=" + Convert.ToHexString(Sign(resource)));
+        var resolved = ResolvePath(path);
+        var query = "?expires=" + deadline.ToString(CultureInfo.InvariantCulture);
+        var signature = Convert.ToHexString(Sign(new Uri(origin, resolved).AbsoluteUri + query));
+        return new Uri(PublicUrl(resolved, signed: true).AbsoluteUri + query + "&signature=" + signature);
     }
 
     public Uri DirectTemporaryUrl(string path, TimeSpan ttl)
@@ -164,6 +170,7 @@ public sealed class StorageDisk
     {
         ArgumentNullException.ThrowIfNull(url);
         guard?.EnsureCurrent();
+        url = WithConfiguredHost(url);
         if (!url.IsAbsoluteUri || !url.AbsoluteUri.StartsWith(origin.AbsoluteUri, StringComparison.Ordinal) ||
             url.Fragment.Length != 0 || (url.Query.Length != 0 && !ValidSignature(url)))
         {
@@ -175,6 +182,12 @@ public sealed class StorageDisk
             ? ReadAsync(path, url.Query.Length == 0, cancellationToken)
             : Task.FromResult<Stream?>(null);
     }
+
+    private Uri PublicUrl(string resolved, bool signed) => new(host?.Apply(origin, signed) ?? origin, resolved);
+
+    /// <summary>A signature covers the configured host, so a URL opens on every host of its isolation scope.</summary>
+    private Uri WithConfiguredHost(Uri url) =>
+        host is not null && pathPrefix is not null && url.IsAbsoluteUri ? new UriBuilder(url) { Host = origin.Host }.Uri : url;
 
     private Task<Stream?> ReadAsync(string path, bool publicOnly, CancellationToken token)
     {

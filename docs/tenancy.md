@@ -255,6 +255,22 @@ Other servers notice a paused, resumed or closed tenant, or a changed hostname, 
 One hostname belongs to one tenant.
 Do not add the hostname of a tenant to `TENANCY_CENTRAL_HOSTS`.
 
+## File URLs
+
+`TemporaryUrl` and `Url` link to a hostname of the current tenant, and keep the scheme, the port and the path of `FILESYSTEM_URL`.
+Inside a request they use the host of that request when it belongs to the current tenant.
+In jobs, mail and commands, and for another tenant than the one of the request, they use the first hostname that the tenant received.
+`tenant:hostname {code}` shows that hostname first.
+A tenant without a hostname gets a `TenancyException` that names the command to add one.
+
+- A link opens on every hostname of its tenant, and on no other tenant.
+- `TemporaryUrl` always uses the tenant's hostname, because only your own download route can check its signature.
+- `Url` changes only when your application serves the host of `FILESYSTEM_URL`: `localhost`, the host of `APP_URL`, a host in `TENANCY_CENTRAL_HOSTS`, or a hostname of the current tenant.
+  Every other host is a CDN or a public bucket, and stays.
+- `DirectTemporaryUrl` returns the URL of an external store unchanged.
+- A file that you save without a tenant keeps the host of `FILESYSTEM_URL`.
+  Mark its download route with `[CentralRoute]`.
+
 ## What is separate for each tenant
 
 - The database, its migrations and its seeders.

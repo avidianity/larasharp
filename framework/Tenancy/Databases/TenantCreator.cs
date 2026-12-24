@@ -13,8 +13,10 @@ internal sealed class TenantCreator(
             throw new TenancyException("A tenant code has 2 to 31 lowercase letters, digits, or dashes, and starts with a letter.");
         if (draft.TimeZone is { } zone && !TimeZoneInfo.TryFindSystemTimeZoneById(zone, out _))
             throw new TenancyException($"'{zone}' is not a known time zone.");
+        List<string> checkedHostnames = [];
         foreach (var hostname in draft.Hostnames)
-            await hostnames.CheckAsync(draft.Code, hostname, cancellationToken).ConfigureAwait(false);
+            checkedHostnames.Add(await hostnames.CheckAsync(draft.Code, hostname, cancellationToken).ConfigureAwait(false));
+        draft = draft with { Hostnames = checkedHostnames };
 
         Tenant? tenant = null;
         var central = manager.CentralConnection();
@@ -26,6 +28,7 @@ internal sealed class TenantCreator(
     private async Task<Tenant> RunStepsAsync(NewTenant draft, Action<string> report, CancellationToken cancellationToken)
     {
         var tenant = await StartAsync(draft, report, cancellationToken).ConfigureAwait(false);
+        tenant = tenant with { Hostname = tenant.Hostname ?? (draft.Hostnames is [var first, ..] ? first : null) };
         await databases.CreateAsync(tenant, cancellationToken).ConfigureAwait(false);
         report($"Database '{tenant.DatabaseName}' is ready.");
         await databases.RunAsync(tenant, ["migrate"], cancellationToken).ConfigureAwait(false);

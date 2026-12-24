@@ -104,6 +104,26 @@ internal sealed class TenantItemsController(ITenancy tenancy, IServiceProvider s
         return disk.TemporaryUrl(path, TimeSpan.FromMinutes(5));
     }
 
+    [HttpPut("/public/{path}")]
+    public async Task<Uri> PutPublicFile(string path, CancellationToken cancellationToken)
+    {
+        var disk = services.GetRequiredService<FilesystemManager>().Disk();
+        using var content = new MemoryStream(Encoding.UTF8.GetBytes("file of " + tenancy.Required.Code));
+        await disk.PutAsync(path, content, Visibility.Public, cancellationToken).ConfigureAwait(false);
+        return disk.Url(path);
+    }
+
+    /// <summary>Names the host of a file URL in this tenant, in another tenant, and without a tenant.</summary>
+    [HttpGet("/file-hosts/{other}")]
+    public async Task<string> FileHosts(string other, CancellationToken cancellationToken)
+    {
+        var tenant = await services.GetRequiredService<ITenantStore>().FindByCodeAsync(other, cancellationToken).ConfigureAwait(false);
+        return string.Join(',',
+            await tenancy.RunAsync(tenancy.Required, static same => Task.FromResult(FileHost(same))).ConfigureAwait(false),
+            await tenancy.RunAsync(tenant!, static nested => Task.FromResult(FileHost(nested))).ConfigureAwait(false),
+            await tenancy.RunCentralAsync(static central => Task.FromResult(FileHost(central))).ConfigureAwait(false));
+    }
+
     [HttpGet("/files/{**path}")]
     public Task Download() => SignedDownload.DownloadAsync(
         HttpContext, services.GetRequiredService<FilesystemManager>().Disk(), services.GetRequiredService<ApplicationOptions>());
@@ -123,6 +143,9 @@ internal sealed class TenantItemsController(ITenancy tenancy, IServiceProvider s
         var names = await ReadNamesAsync(services, cancellationToken).ConfigureAwait(false);
         return string.Join(',', parallel.Append(code).Append(tenancy.Required.Code).Concat(names).Distinct());
     }
+
+    private static string FileHost(IServiceProvider services) =>
+        services.GetRequiredService<FilesystemManager>().Disk().TemporaryUrl("same.txt", TimeSpan.FromMinutes(5)).Host;
 
     private static string ActorOf(IServiceProvider services) => services.GetRequiredService<AccessActor>() is Actor user ? user.Name : "none";
 

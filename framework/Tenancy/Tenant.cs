@@ -17,6 +17,9 @@ public sealed partial record Tenant(
     TenantStatus Status,
     string DatabaseName)
 {
+    /// <summary>Gets the first hostname that the tenant received, or null when it has none. File URLs outside of a request use it.</summary>
+    public string? Hostname { get; init; }
+
     /// <summary>Returns whether a value is a valid tenant code: <c>^[a-z][a-z0-9-]{1,30}$</c>.</summary>
     public static bool IsValidCode(string? code) =>
         code is not null && CodePattern().IsMatch(code);

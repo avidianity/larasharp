@@ -75,6 +75,7 @@ internal sealed class FilesController(FilesystemManager files, ApplicationOption
 
 For this route, set `FILESYSTEM_URL` to a URL ending in `/files/`, for example `https://example.org/files/`.
 Unsigned requests can read only public files.
+The [tenancy](tenancy.md#file-urls) package replaces the host by a hostname of the current tenant.
 
 Resolve `Clock`, `Log`, `CacheStore` and `StorageDisk` within a request or dependency injection scope.
 The host shares backends, log files and telemetry across requests.

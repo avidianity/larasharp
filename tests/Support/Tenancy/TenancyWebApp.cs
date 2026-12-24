@@ -24,6 +24,8 @@ internal sealed class TenancyWebApp : IAsyncDisposable
 
     internal WebApplication Web { get; }
 
+    internal TenancyWorkspace Workspace => owned!;
+
     /// <summary>Starts an application with the given tenants, and removes its files with it.</summary>
     internal static async Task<TenancyWebApp> StartWithTenantsAsync(params string[] codes)
     {

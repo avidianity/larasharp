@@ -21,7 +21,7 @@ public sealed class TenantCommandTests
         await app.RunAsync("tenant:create", "acme", "--name=Acme GmbH", "--hostname=MÜNCHEN.example.com:443", "--hostname=acme.example.com", "--time-zone=Europe/Berlin").ConfigureAwait(false);
 
         var list = await app.RunAsync("tenant:list").ConfigureAwait(false);
-        Assert.Contains("acme.example.com, xn--mnchen-3ya.example.com", list, StringComparison.Ordinal);
+        Assert.Contains("xn--mnchen-3ya.example.com, acme.example.com", list, StringComparison.Ordinal);
         Assert.Contains("Europe/Berlin", list, StringComparison.Ordinal);
         await RefusesAsync(app, "Tenant 'acme' already exists.", "tenant:create", "acme").ConfigureAwait(false);
         Assert.Contains("already active", await app.RunAsync("tenant:resume", "acme").ConfigureAwait(false), StringComparison.Ordinal);

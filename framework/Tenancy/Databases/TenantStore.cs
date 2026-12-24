@@ -21,8 +21,12 @@ internal sealed class TenantStore(IDatabaseManager manager, TimeProvider time) :
             ? Sql.FirstAsync("find_tenant_by_hostname", ReadTenant, cancellationToken, ("hostname", normalized))
             : Task.FromResult<Tenant?>(null);
 
-    public async Task<IReadOnlyList<Tenant>> ListAsync(CancellationToken cancellationToken = default) =>
-        await Sql.ListAsync("list_tenants", ReadTenant, cancellationToken).ConfigureAwait(false);
+    public async Task<IReadOnlyList<Tenant>> ListAsync(CancellationToken cancellationToken = default)
+    {
+        // The query returns a row for every hostname, with the first hostname of each tenant first.
+        var rows = await Sql.ListAsync("list_tenants", ReadTenant, cancellationToken).ConfigureAwait(false);
+        return [.. rows.DistinctBy(static tenant => tenant.Id)];
+    }
 
     public async Task<IReadOnlyList<string>> HostnamesAsync(Tenant tenant, CancellationToken cancellationToken = default)
     {
@@ -78,5 +82,8 @@ internal sealed class TenantStore(IDatabaseManager manager, TimeProvider time) :
         reader.GetString(2),
         reader.GetString(3),
         Tenant.ParseStatus(reader.GetString(4)),
-        reader.GetString(5));
+        reader.GetString(5))
+    {
+        Hostname = reader.IsDBNull(6) ? null : reader.GetString(6),
+    };
 }
