@@ -120,6 +120,7 @@ public sealed class ExtensionTests
             typeof(Larasharp.Framework.OAuth.OAuthServiceProvider).Assembly,
             typeof(Larasharp.Framework.Mcp.McpServiceProvider).Assembly,
             typeof(Larasharp.Framework.Database.SqlTranslation).Assembly,
+            typeof(Larasharp.Framework.Tenancy.TenancyServiceProvider).Assembly,
         ]);
         while (queue.Count > 0)
         {

@@ -90,6 +90,15 @@ public sealed class PackageDependencyTests
     }
 
     [Fact]
+    public void TenancyStaysOptionalAndIndependentOfOptionalDrivers()
+    {
+        AssertNoClosureReference(typeof(Larasharp.Framework.Bootstrap.ApplicationServices).Assembly, "Larasharp.Tenancy");
+        AssertNoClosureReference(typeof(Larasharp.Framework.Testing.CacheFake).Assembly, "Larasharp.Tenancy");
+        AssertNoClosureReference(typeof(Larasharp.Framework.Tenancy.TenancyServiceProvider).Assembly,
+            "Microsoft.Data.Sqlite", "StackExchange.Redis", "Larasharp.Database.Sqlite", "Larasharp.Bootstrap", "Larasharp.Framework");
+    }
+
+    [Fact]
     public void SqlTranslationStaysOptionalAndIndependentOfRuntimeDrivers()
     {
         var translation = typeof(Larasharp.Framework.Database.SqlTranslation).Assembly;
