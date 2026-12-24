@@ -1,5 +1,6 @@
 using FluentValidation;
 using FluentValidation.Validators;
+using Larasharp.Framework.Support;
 using Larasharp.Framework.Validation.Contracts;
 using Microsoft.OpenApi;
 using System.Globalization;
@@ -73,6 +74,9 @@ internal static class ValidationSchemaBounds
 
     private static void ApplyText(OpenApiSchema schema, IPropertyValidator validator)
     {
+        if (ApplyFormatAndPattern(schema, validator))
+            return;
+
         switch (validator)
         {
             case ILengthValidator length:
@@ -84,18 +88,32 @@ internal static class ValidationSchemaBounds
             case INotEmptyValidator:
                 BoundNotEmpty(schema);
                 break;
-            case IRegularExpressionValidator pattern:
-                BoundPattern(schema, pattern.Expression);
-                break;
-            case IEmailValidator:
-                schema.Format = "email";
-                break;
-            case IFormatValidator { Format.Length: > 0 } format:
-                schema.Format = format.Format;
-                break;
             case IAllowedValuesValidator allowed:
                 BoundAllowedValues(schema, allowed.AllowedValues);
                 break;
+        }
+    }
+
+    private static bool ApplyFormatAndPattern(OpenApiSchema schema, IPropertyValidator validator)
+    {
+        switch (validator)
+        {
+            case IRegularExpressionValidator pattern:
+                BoundPattern(schema, pattern.Expression);
+                return true;
+            case IEmailValidator:
+                schema.Format = "email";
+                return true;
+            case IFormatValidator { Format.Length: > 0 } format:
+                schema.Format = format.Format;
+                return true;
+            case { Name: "UlidValidator" }:
+                schema.MinLength = Math.Max(schema.MinLength ?? 0, UlidSchemaTransformer.FixedLength);
+                schema.MaxLength = Math.Min(schema.MaxLength ?? int.MaxValue, UlidSchemaTransformer.FixedLength);
+                BoundPattern(schema, UlidSchemaTransformer.Pattern);
+                return true;
+            default:
+                return false;
         }
     }
 
@@ -159,6 +177,7 @@ internal static class ValidationSchemaBounds
         decimal amount => JsonValue.Create(amount),
         double number => JsonValue.Create(number),
         Guid id => JsonValue.Create(id.ToString("D")),
+        Ulid id => JsonValue.Create(id.ToString()),
         _ => CreateIntegerNode(value),
     };
 

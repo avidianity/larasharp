@@ -1,5 +1,6 @@
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
+using Larasharp.Framework.Support;
 using Larasharp.Framework.Validation.Contracts;
 using Npgsql;
 using System.Globalization;
@@ -185,6 +186,7 @@ public sealed class DatabaseRuleChecker(IDatabaseConnection connection, IDatabas
             string text => text,
             bool flag => flag ? "true" : "false",
             Guid guid => guid.ToString("D"),
+            Ulid ulid => ulid.ToString(),
             Enum enumValue => FormatEnum(enumValue),
             IFormattable formattable => FormatFormattable(formattable),
             _ => value.ToString(),

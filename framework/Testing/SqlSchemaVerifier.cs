@@ -1,5 +1,6 @@
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
+using Larasharp.Framework.Support;
 using System.Collections.Frozen;
 using System.Data;
 using System.Data.Common;
@@ -159,7 +160,7 @@ public static class SqlSchemaVerifier
         {
             var parameter = command.CreateParameter();
             parameter.ParameterName = paramName;
-            parameter.Value = value ?? DBNull.Value;
+            parameter.Value = value is Ulid ulid ? ulid.ToString() : value ?? DBNull.Value;
             command.Parameters.Add(parameter);
         }
     }
@@ -189,8 +190,13 @@ public static class SqlSchemaVerifier
         var actual = column.Schema.DataType;
         if (actual == expected)
             return true;
-        if (isSqlite)
-            return CanReadSqlite(actual, expected);
+        return isSqlite ? CanReadSqlite(actual, expected) : CanReadPostgres(column, actual, expected);
+    }
+
+    private static bool CanReadPostgres(InspectedColumn column, Type actual, Type expected)
+    {
+        if (actual == typeof(string) && expected == typeof(Ulid))
+            return true;
         var name = column.DataTypeName ?? "";
         if (IsPair(actual, expected, typeof(DateTime), typeof(DateTimeOffset)))
             return name.StartsWith("timestamp", StringComparison.OrdinalIgnoreCase)
@@ -205,7 +211,7 @@ public static class SqlSchemaVerifier
         new[] { typeof(int), typeof(short), typeof(byte), typeof(sbyte), typeof(uint), typeof(ushort), typeof(bool) }.ToFrozenSet();
 
     private static readonly FrozenSet<Type> SqliteTextTypes =
-        new[] { typeof(Guid), typeof(DateTime), typeof(DateTimeOffset), typeof(DateOnly), typeof(TimeOnly), typeof(decimal), typeof(TimeSpan) }.ToFrozenSet();
+        new[] { typeof(Guid), typeof(Ulid), typeof(DateTime), typeof(DateTimeOffset), typeof(DateOnly), typeof(TimeOnly), typeof(decimal), typeof(TimeSpan) }.ToFrozenSet();
 
     private static readonly FrozenSet<Type> SqliteRealTypes =
         new[] { typeof(float), typeof(decimal) }.ToFrozenSet();

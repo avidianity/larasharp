@@ -20,5 +20,6 @@
     <ProjectReference Include="../Notifications/Larasharp.Notifications.csproj" />
     <ProjectReference Include="../Process/Larasharp.Process.csproj" />
     <ProjectReference Include="../Queue/Larasharp.Queue.csproj" />
+    <ProjectReference Include="../Support/Larasharp.Support.csproj" />
   </ItemGroup>
 </Project>

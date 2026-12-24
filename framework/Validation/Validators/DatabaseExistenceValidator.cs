@@ -1,5 +1,6 @@
 using FluentValidation;
 using FluentValidation.Validators;
+using Larasharp.Framework.Support;
 using Larasharp.Framework.Validation.Contracts;
 
 namespace Larasharp.Framework.Validation.Validators;
@@ -49,23 +50,14 @@ internal sealed class DatabaseExistenceValidator<T, TProperty>(
 
     protected override string GetDefaultMessageTemplate(string errorCode) => Localized(errorCode, Name);
 
-    private static bool IsSupportedScalar(object value)
+    private static bool IsSupportedScalar(object value) => value switch
     {
-        if (value is string text)
-        {
-            return !text.Contains('\0', StringComparison.Ordinal);
-        }
+        string text => !text.Contains('\0', StringComparison.Ordinal),
+        char ch => ch != '\0',
+        _ => IsSupportedNonTextScalar(value),
+    };
 
-        if (value is char ch)
-        {
-            return ch != '\0';
-        }
-
-        if (value is decimal or Guid or DateTime or DateTimeOffset or DateOnly or TimeOnly or Enum)
-        {
-            return true;
-        }
-
-        return value.GetType().IsPrimitive;
-    }
+    private static bool IsSupportedNonTextScalar(object value) =>
+        value is decimal or Guid or Ulid or DateTime or DateTimeOffset or DateOnly or TimeOnly or Enum
+        || value.GetType().IsPrimitive;
 }

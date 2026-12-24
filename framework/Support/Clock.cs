@@ -179,6 +179,16 @@ public sealed class Clock : TimeProvider
 
     public EntityId<T> NewId<T>() => new(Guid.CreateVersion7(Now()));
 
+    public Ulid NewUlid()
+    {
+        DateTimeOffset? instant;
+        lock (gate)
+            instant = frozen;
+        return instant is { } value ? Ulid.New(value) : Ulid.New();
+    }
+
+    public UlidId<T> NewUlidId<T>() => new(NewUlid());
+
     public void Resume()
     {
         lock (gate)

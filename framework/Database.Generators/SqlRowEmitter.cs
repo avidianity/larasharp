@@ -7,6 +7,7 @@ namespace Larasharp.Framework.Database.Generators;
 internal static class SqlRowEmitter
 {
     private const string ContractsNamespace = "global::Larasharp.Framework.Database.Contracts";
+    private const string UlidTypeName = "global::Larasharp.Framework.Support.Ulid";
 
     internal static string Emit(SqlRowSpec spec)
     {
@@ -106,12 +107,15 @@ internal static class SqlRowEmitter
     private static string ReadExpression(SqlRowMember member, int index)
     {
         var ord = "__ord" + index.ToString(CultureInfo.InvariantCulture);
+        var readValue = member.TypeName == UlidTypeName
+            ? $"{UlidTypeName}.Parse(reader.GetString({ord}), global::System.Globalization.CultureInfo.InvariantCulture)"
+            : $"reader.GetFieldValue<{member.TypeName}>({ord})";
         if (!member.IsNullable)
-            return $"reader.GetFieldValue<{member.TypeName}>({ord})";
+            return readValue;
         var nullValue = member.IsUnconstrainedTypeParameter
             ? $"default({member.TypeName})"
             : member.IsValueType ? $"({member.TypeName}?)null" : "null";
-        return $"reader.IsDBNull({ord}) ? {nullValue} : reader.GetFieldValue<{member.TypeName}>({ord})";
+        return $"reader.IsDBNull({ord}) ? {nullValue} : {readValue}";
     }
 
     private static StringBuilder AppendIndent(StringBuilder sb, int level)

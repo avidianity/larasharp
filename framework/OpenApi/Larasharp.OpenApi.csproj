@@ -9,6 +9,7 @@
     <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
     <ProjectReference Include="../Http/Larasharp.Http.csproj" />
     <ProjectReference Include="../Pagination/Larasharp.Pagination.csproj" />
+    <ProjectReference Include="../Support/Larasharp.Support.csproj" />
     <ProjectReference Include="../Validation/Larasharp.Validation.csproj" />
     <PackageReference Include="FluentValidation" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />

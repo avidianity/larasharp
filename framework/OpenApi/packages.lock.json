@@ -72,7 +72,8 @@
       "larasharp.pagination": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Http": "[0.4.0, )"
+          "Larasharp.Http": "[0.4.0, )",
+          "Larasharp.Support": "[0.4.0, )"
         }
       },
       "larasharp.support": {
@@ -84,7 +85,8 @@
           "FluentValidation": "[12.2.0, )",
           "Larasharp.Foundation": "[0.4.0, )",
           "Larasharp.Http": "[0.4.0, )",
-          "Larasharp.Pagination": "[0.4.0, )"
+          "Larasharp.Pagination": "[0.4.0, )",
+          "Larasharp.Support": "[0.4.0, )"
         }
       },
       "dotenv.net": {

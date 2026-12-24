@@ -1,4 +1,6 @@
 using Larasharp.Framework.Pagination;
+using Larasharp.Framework.Support;
+using Microsoft.AspNetCore.Mvc.Abstractions;
 using Microsoft.OpenApi;
 using System.Globalization;
 using System.Text.Json.Nodes;
@@ -19,6 +21,7 @@ internal static class ContractConventions
                 document.Servers = [];
                 return Task.CompletedTask;
             });
+            options.AddSchemaTransformer<UlidSchemaTransformer>();
             options.AddSchemaTransformer<ValidationSchemaTransformer>();
             options.AddOperationTransformer(static (operation, context, _) =>
             {
@@ -32,11 +35,29 @@ internal static class ContractConventions
                     AddCursorParameters(operation);
                 else if (offset is not null)
                     AddOffsetParameters(operation);
+                ApplyUlidParameters(operation, action);
 
                 return Task.CompletedTask;
             });
             settings.Configure?.Invoke(options);
         });
+
+    private static void ApplyUlidParameters(OpenApiOperation operation, ActionDescriptor action)
+    {
+        if (operation.Parameters is not { Count: > 0 } parameters)
+            return;
+        foreach (var descriptor in action.Parameters)
+        {
+            var underlying = Nullable.GetUnderlyingType(descriptor.ParameterType);
+            if ((underlying ?? descriptor.ParameterType) != typeof(Ulid))
+                continue;
+            foreach (var parameter in parameters)
+            {
+                if (parameter is OpenApiParameter concrete && string.Equals(concrete.Name, descriptor.Name, StringComparison.Ordinal))
+                    concrete.Schema = UlidSchemaTransformer.CreateSchema(nullable: false);
+            }
+        }
+    }
 
     private static void AddCursorParameters(OpenApiOperation operation)
     {

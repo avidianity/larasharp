@@ -1,5 +1,6 @@
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Database.Migrations;
+using Larasharp.Framework.Support;
 using Microsoft.Data.Sqlite;
 using System.Data.Common;
 using System.Globalization;
@@ -168,6 +169,7 @@ public sealed partial class SqliteDatabaseDriver : IDatabaseDriver
         value switch
         {
             null => DBNull.Value,
+            Ulid ulid => ulid.ToString(),
             ulong unsignedLong => NormalizeUInt64(unsignedLong),
             DateTimeOffset dto => dto.ToUniversalTime().ToString(UtcTimestampFormat, CultureInfo.InvariantCulture),
             DateTime dt => FormatDateTime(dt),

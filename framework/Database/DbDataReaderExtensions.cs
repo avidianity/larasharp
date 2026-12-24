@@ -1,4 +1,6 @@
+using Larasharp.Framework.Support;
 using System.Data.Common;
+using System.Globalization;
 
 namespace Larasharp.Framework.Database;
 
@@ -8,20 +10,20 @@ public static class DbDataReaderExtensions
     public static T Get<T>(this DbDataReader reader, int ordinal)
     {
         ArgumentNullException.ThrowIfNull(reader);
-        return reader.GetFieldValue<T>(ordinal);
+        return ReadValue<T>(reader, ordinal);
     }
 
     public static T Get<T>(this DbDataReader reader, string name)
     {
         ArgumentNullException.ThrowIfNull(reader);
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        return reader.GetFieldValue<T>(reader.GetOrdinal(name));
+        return ReadValue<T>(reader, reader.GetOrdinal(name));
     }
 
     public static T? GetNullable<T>(this DbDataReader reader, int ordinal) where T : struct
     {
         ArgumentNullException.ThrowIfNull(reader);
-        return reader.IsDBNull(ordinal) ? null : reader.GetFieldValue<T>(ordinal);
+        return reader.IsDBNull(ordinal) ? null : ReadValue<T>(reader, ordinal);
     }
 
     public static T? GetNullable<T>(this DbDataReader reader, string name) where T : struct
@@ -43,4 +45,9 @@ public static class DbDataReaderExtensions
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         return reader.GetOrNull<T>(reader.GetOrdinal(name));
     }
+
+    private static T ReadValue<T>(DbDataReader reader, int ordinal) =>
+        typeof(T) == typeof(Ulid)
+            ? (T)(object)Ulid.Parse(reader.GetString(ordinal), CultureInfo.InvariantCulture)
+            : reader.GetFieldValue<T>(ordinal);
 }

@@ -1,4 +1,5 @@
 using Larasharp.Framework.Database.Contracts;
+using Larasharp.Framework.Support;
 using Npgsql;
 using System.Collections.Frozen;
 using System.Data.Common;
@@ -28,7 +29,7 @@ internal static class SqlCommandExecutor
     {
         if (value is SqlParameter typed)
         {
-            parameter.Value = typed.Value ?? DBNull.Value;
+            parameter.Value = NormalizeParameterValue(typed.Value);
             if (typed.DbType is { } dbType)
                 parameter.DbType = dbType;
             if (!string.IsNullOrWhiteSpace(typed.DataTypeName) && parameter is NpgsqlParameter npgsql)
@@ -40,8 +41,15 @@ internal static class SqlCommandExecutor
             }
             return;
         }
-        parameter.Value = value ?? DBNull.Value;
+        parameter.Value = NormalizeParameterValue(value);
     }
+
+    private static object NormalizeParameterValue(object? value) => value switch
+    {
+        null => DBNull.Value,
+        Ulid ulid => ulid.ToString(),
+        _ => value,
+    };
 
     internal static void BindPositional(IDatabaseDriver driver, DbCommand command, IReadOnlyList<object?> parameters)
     {
@@ -92,6 +100,7 @@ internal static class SqlCommandExecutor
                 byte[] bytes when bytes.Length == 16 => new Guid(bytes),
                 _ => v,
             },
+            [typeof(Ulid)] = static v => v is string text ? Ulid.Parse(text, CultureInfo.InvariantCulture) : v,
             [typeof(DateTimeOffset)] = static v => v is string text ? DateTimeOffset.Parse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind) : v,
             [typeof(DateTime)] = static v => v is string text ? DateTime.Parse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind) : v,
             [typeof(DateOnly)] = static v => v is string text ? DateOnly.Parse(text, CultureInfo.InvariantCulture) : v,

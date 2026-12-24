@@ -1,6 +1,7 @@
 using FluentValidation.Results;
 using Larasharp.Framework.Http;
 using Larasharp.Framework.Http.Exceptions;
+using Larasharp.Framework.Support;
 using System.Collections;
 using System.Collections.Concurrent;
 using System.Globalization;
@@ -17,7 +18,7 @@ internal static class PatchNullScanner
     private static readonly HashSet<Type> LeafTypes =
     [
         typeof(string), typeof(decimal), typeof(DateTime), typeof(DateTimeOffset),
-        typeof(DateOnly), typeof(TimeOnly), typeof(TimeSpan), typeof(Guid),
+        typeof(DateOnly), typeof(TimeOnly), typeof(TimeSpan), typeof(Guid), typeof(Ulid),
         typeof(Uri), typeof(byte[]),
     ];
 

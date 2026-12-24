@@ -12,7 +12,7 @@ Build cursor pages with `PageFactory.From` from `per_page + 1` rows fetched in k
 { "data": [], "meta": { "per_page": 50, "next_cursor": null, "prev_cursor": null } }
 ```
 
-Built-in scalar cursor keys (`string`, `short`, `int`, `uint`, `long`, `ulong`, `decimal`, `Guid`, `DateTimeOffset`, `DateTime`, `DateOnly`, `TimeOnly`) encode and decode without reflection.
+Built-in scalar cursor keys (`string`, `short`, `int`, `uint`, `long`, `ulong`, `decimal`, `Guid`, `Ulid`, `DateTimeOffset`, `DateTime`, `DateOnly`, `TimeOnly`) encode and decode without reflection.
 Pass a source-generated `JsonTypeInfo<TKey>` to `PageQuery.Encode`, `PageQuery.GetKey`, `PageFactory.From`, `PageFactory.Of`, or `PageFactory.OfDescending` for AOT-safe composite cursor keys.
 Use `PageQuery.Create` to construct a cursor query outside HTTP requests.
 

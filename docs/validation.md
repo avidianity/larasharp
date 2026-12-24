@@ -234,6 +234,7 @@ Empty files and unrecognized bytes always fail.
 - `multiple_of` maps to numeric `multipleOf` (`gt`, `gte`, `lt`, and `lte` compare against another field and do not project static schema bounds).
 - `distinct` maps to `uniqueItems: true`.
 - `email`, `url`, `uuid`, `ipv4`, and `ipv6` map to `format` (`email`, `uri`, `uuid`, `ipv4`, `ipv6`).
+- `ulid` accepts both uppercase and lowercase Crockford Base32 input and maps to `minLength: 26`, `maxLength: 26`, and a case-insensitive pattern (`^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$`).
 - `in` and `Rule.Enum<TEnum>()` map to `enum` (with snake_case wire names for string fields, intersected when chained).
 - `regex` maps to `pattern` when no regex flags alter ECMA-262 matching semantics (additional patterns are preserved under `allOf`; flagged patterns such as `/pattern/i` omit `pattern`).
 - Every validated request schema sets `additionalProperties: false`.

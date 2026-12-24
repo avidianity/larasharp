@@ -407,6 +407,7 @@
         "dependencies": {
           "Larasharp.Database": "[0.4.0, )",
           "Larasharp.Foundation": "[0.4.0, )",
+          "Larasharp.Support": "[0.4.0, )",
           "Microsoft.Data.Sqlite": "[11.0.1, )"
         }
       },
@@ -547,6 +548,7 @@
           "Larasharp.Foundation": "[0.4.0, )",
           "Larasharp.Http": "[0.4.0, )",
           "Larasharp.Pagination": "[0.4.0, )",
+          "Larasharp.Support": "[0.4.0, )",
           "Larasharp.Validation": "[0.4.0, )",
           "Microsoft.AspNetCore.OpenApi": "[11.0.1, )",
           "Microsoft.OpenApi": "[3.11.1, )"
@@ -555,7 +557,8 @@
       "larasharp.pagination": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Http": "[0.4.0, )"
+          "Larasharp.Http": "[0.4.0, )",
+          "Larasharp.Support": "[0.4.0, )"
         }
       },
       "larasharp.process": {
@@ -627,7 +630,8 @@
           "FluentValidation": "[12.2.0, )",
           "Larasharp.Foundation": "[0.4.0, )",
           "Larasharp.Http": "[0.4.0, )",
-          "Larasharp.Pagination": "[0.4.0, )"
+          "Larasharp.Pagination": "[0.4.0, )",
+          "Larasharp.Support": "[0.4.0, )"
         }
       },
       "Azure.Storage.Blobs": {

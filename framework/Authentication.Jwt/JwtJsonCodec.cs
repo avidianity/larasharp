@@ -1,3 +1,4 @@
+using Larasharp.Framework.Support;
 using System.Buffers;
 using System.Collections;
 using System.Text;
@@ -111,6 +112,9 @@ internal static class JwtJsonCodec
                 return true;
             case Guid id:
                 writer.WriteStringValue(id);
+                return true;
+            case Ulid id:
+                writer.WriteStringValue(id.ToString());
                 return true;
             case DateTimeOffset instant:
                 writer.WriteStringValue(instant);

@@ -8,6 +8,7 @@
   <ItemGroup>
     <ProjectReference Include="../Database/Larasharp.Database.csproj" />
     <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
+    <ProjectReference Include="../Support/Larasharp.Support.csproj" />
     <PackageReference Include="Microsoft.Data.Sqlite" />
     <InternalsVisibleTo Include="Larasharp.Framework" />
   </ItemGroup>

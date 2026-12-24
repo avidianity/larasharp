@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Http/Larasharp.Http.csproj" />
+    <ProjectReference Include="../Support/Larasharp.Support.csproj" />
     <InternalsVisibleTo Include="Larasharp.Validation" />
     <InternalsVisibleTo Include="Larasharp.OpenApi" />
     <InternalsVisibleTo Include="Larasharp.Framework" />

@@ -104,6 +104,8 @@ public sealed class StrTests
 
         Assert.True(Str.IsUlid(ulid));
         Assert.True(Str.IsUlid(ulidNow));
+        Assert.All(ulid, static ch => Assert.False(char.IsUpper(ch)));
+        Assert.All(ulidNow, static ch => Assert.False(char.IsUpper(ch)));
         Assert.False(Str.IsUlid(null));
         Assert.False(Str.IsUlid("short"));
         Assert.False(Str.IsUlid("80000000000000000000000000"));

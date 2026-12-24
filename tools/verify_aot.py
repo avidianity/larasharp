@@ -148,6 +148,7 @@ CheckCursor(42, messages);
 CheckCursor<int?>(99, messages);
 CheckCursor(9876543210L, messages);
 CheckCursor(Guid.Parse("11111111-2222-3333-4444-555555555555"), messages);
+CheckCursor(Ulid.Parse("01arz3ndektsv4rrffq69g5fav"), messages);
 CheckCursor(new DateTimeOffset(2026, 6, 15, 12, 30, 0, TimeSpan.Zero), messages);
 
 using var arrayCache = new ArrayCache(clock);
@@ -168,11 +169,13 @@ var sqliteDriver = new SqliteDatabaseDriver();
 var sqliteOptions = new DatabaseConnectionOptions("aot", "sqlite", "", 0, ":memory:", "", new Secret(""));
 await using (var sqliteDb = new DatabaseConnection("aot", sqliteDriver, sqliteDriver.CreateDataSource(sqliteOptions)))
 {
-    await sqliteDb.ExecuteAsync(SqlQuery.Raw("CREATE TABLE aot_items (id TEXT PRIMARY KEY, created_at TEXT NOT NULL, kind INTEGER NOT NULL);"));
+    await sqliteDb.ExecuteAsync(SqlQuery.Raw("CREATE TABLE aot_items (id TEXT PRIMARY KEY, ulid_id TEXT NOT NULL, created_at TEXT NOT NULL, kind INTEGER NOT NULL);"));
     var id = Guid.Parse("11111111-2222-3333-4444-555555555555");
+    var ulid = Ulid.New();
     var stamp = new DateTimeOffset(2026, 6, 15, 12, 30, 0, TimeSpan.FromHours(8));
-    await sqliteDb.ExecuteAsync($"INSERT INTO aot_items (id, created_at, kind) VALUES ({id}, {stamp}, {DayOfWeek.Monday})");
+    await sqliteDb.ExecuteAsync($"INSERT INTO aot_items (id, ulid_id, created_at, kind) VALUES ({id}, {ulid}, {stamp}, {DayOfWeek.Monday})");
     Assert(await sqliteDb.ScalarAsync<Guid>($"SELECT id FROM aot_items WHERE id = {id}") == id, "SQLite Guid failed");
+    Assert(await sqliteDb.ScalarAsync<Ulid>($"SELECT ulid_id FROM aot_items WHERE ulid_id = {ulid}") == ulid, "SQLite Ulid failed");
     Assert(await sqliteDb.ScalarAsync<DateTimeOffset>($"SELECT created_at FROM aot_items WHERE id = {id}") == stamp, "SQLite DateTimeOffset failed");
     Assert(await sqliteDb.ScalarAsync<DayOfWeek>($"SELECT kind FROM aot_items WHERE id = {id}") == DayOfWeek.Monday, "SQLite Enum failed");
 }

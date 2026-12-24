@@ -1,3 +1,4 @@
+using Larasharp.Framework.Support;
 using System.Buffers;
 using System.Buffers.Text;
 using System.Globalization;
@@ -25,6 +26,7 @@ internal static class CursorCodec
         [typeof(ulong)] = element => ReadNumber(element, static (JsonElement e, out ulong v) => e.TryGetUInt64(out v)),
         [typeof(decimal)] = element => ReadNumber(element, static (JsonElement e, out decimal v) => e.TryGetDecimal(out v)),
         [typeof(Guid)] = element => ReadStringToken(element, static (JsonElement e, out Guid v) => e.TryGetGuid(out v)),
+        [typeof(Ulid)] = element => ReadFormatted(element, static (string raw, out Ulid v) => Ulid.TryParse(raw, out v)),
         [typeof(DateTimeOffset)] = element => ReadStringToken(element, static (JsonElement e, out DateTimeOffset v) => e.TryGetDateTimeOffset(out v)),
         [typeof(DateTime)] = element => ReadStringToken(element, static (JsonElement e, out DateTime v) => e.TryGetDateTime(out v)),
         [typeof(DateOnly)] = element => ReadFormatted(element, static (string raw, out DateOnly v) => DateOnly.TryParseExact(raw, "O", CultureInfo.InvariantCulture, DateTimeStyles.None, out v)),
@@ -158,6 +160,9 @@ internal static class CursorCodec
         {
             case Guid id:
                 writer.WriteStringValue(id);
+                return true;
+            case Ulid id:
+                writer.WriteStringValue(id.ToString());
                 return true;
             case DateTimeOffset timestamp:
                 writer.WriteStringValue(timestamp);

@@ -118,6 +118,32 @@ var users = await db.QueryAsync<UserRow>(
     cancellationToken);
 ```
 
+### Storing and querying `Ulid` values
+
+`Ulid` binds as a 26-character lowercase text parameter and maps back from `char(26)` or `text` columns in `[SqlRow]`, `ScalarAsync<Ulid>`, and `DbDataReaderExtensions` on PostgreSQL and SQLite.
+SQL text comparison is case-sensitive, so uppercase ULIDs already stored in a column must be converted with `lower()` before they are compared with `Ulid` parameters.
+
+```sql
+create table orders (
+    id char(26) primary key,
+    customer_id char(26) not null
+);
+```
+
+```csharp
+[SqlRow]
+public sealed partial record OrderRow(Ulid Id, Ulid CustomerId);
+
+[HttpGet("/orders/{id}")]
+public async Task<IActionResult> Show(Ulid id, CancellationToken cancellationToken)
+{
+    var order = await db.QuerySingleOrDefaultAsync<OrderRow>(
+        $"select id, customer_id from orders where id = {id}",
+        cancellationToken);
+    return order is null ? NotFound() : Ok(order);
+}
+```
+
 For manual mapping without `[SqlRow]`, use `DbDataReaderExtensions`: `reader.Get<T>(ordinalOrName)`, `reader.GetNullable<T>(ordinalOrName)` for value types, and `reader.GetOrNull<T>(ordinalOrName)` for reference types.
 For PostgreSQL `jsonb` parameters without explicit casts, pass `SqlQuery.Jsonb(json)`.
 

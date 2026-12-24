@@ -1,3 +1,4 @@
+using Larasharp.Framework.Support;
 using System.Buffers;
 using System.Collections;
 using System.Globalization;
@@ -164,11 +165,17 @@ internal static class ContextValues
             case double dbl: writer.WriteNumberValue(dbl); return true;
             case float flt: writer.WriteNumberValue(flt); return true;
             case decimal dec: writer.WriteNumberValue(dec); return true;
-            case Guid guid: writer.WriteStringValue(guid); return true;
-            case DateTimeOffset dto: writer.WriteStringValue(dto); return true;
-            case DateTime dt: writer.WriteStringValue(dt); return true;
-            default: return false;
+            default: return WriteIdentifierOrTemporal(writer, value);
         }
+    }
+
+    private static bool WriteIdentifierOrTemporal(Utf8JsonWriter writer, object value)
+    {
+        if (value is Guid guid) { writer.WriteStringValue(guid); return true; }
+        if (value is Ulid ulid) { writer.WriteStringValue(ulid.ToString()); return true; }
+        if (value is DateTimeOffset dto) { writer.WriteStringValue(dto); return true; }
+        if (value is DateTime dt) { writer.WriteStringValue(dt); return true; }
+        return false;
     }
 
     internal static object? Deserialize(JsonElement element) => element.ValueKind switch
@@ -274,33 +281,15 @@ internal static class ContextValues
     {
         switch (value)
         {
-            case long l:
-                number = l;
-                return true;
-            case int i:
-                number = i;
-                return true;
-            case short s:
-                number = s;
-                return true;
-            case sbyte sb:
-                number = sb;
-                return true;
-            case byte b:
-                number = b;
-                return true;
-            case ushort us:
-                number = us;
-                return true;
-            case uint ui:
-                number = ui;
-                return true;
-            case ulong ul when ul <= long.MaxValue:
-                number = (long)ul;
-                return true;
-            default:
-                number = 0;
-                return false;
+            case long l: number = l; return true;
+            case int i: number = i; return true;
+            case short s: number = s; return true;
+            case sbyte sb: number = sb; return true;
+            case byte b: number = b; return true;
+            case ushort us: number = us; return true;
+            case uint ui: number = ui; return true;
+            case ulong ul when ul <= long.MaxValue: number = (long)ul; return true;
+            default: number = 0; return false;
         }
     }
 

@@ -46,6 +46,7 @@ Both `--snapshot=file` and `--released=file` syntax are supported.
 
 `ContractBounds.Check` checks `query`, `header`, and `cookie` parameters plus every request body media type (`application/json`, `multipart/form-data`, `text/plain`, `text/toon`, etc.) and fails any string without `maxLength`, array without `maxItems`, or number without both lower and upper bounds.
 Enums and fixed formats (`binary`, `date`, `date-time`, `time`, `uuid`, `ipv4`, `ipv6`) count as bounded.
+`Ulid` properties, `Ulid` parameters, and the `ulid` validation rule project as `type: "string"` with `minLength: 26`, `maxLength: 26`, and a case-insensitive Crockford Base32 pattern, so they count as bounded automatically.
 
 `ContractComparison.Compare` resolves path-item parameters and component `$ref` entries and fails removals, incompatible type/format/enum changes, tightened bounds (including `allOf` patterns and `multipleOf`), newly required inputs, and outputs no longer always returned.
 Backward-compatible additions pass.

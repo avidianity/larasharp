@@ -1,3 +1,4 @@
+using Larasharp.Framework.Support;
 using System.Collections;
 using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
@@ -200,7 +201,7 @@ internal static class FieldAccessor
     private static readonly HashSet<Type> NonTraversableTypes =
     [
         typeof(DateTime), typeof(DateTimeOffset), typeof(DateOnly), typeof(TimeOnly),
-        typeof(TimeSpan), typeof(Guid), typeof(decimal), typeof(Uri),
+        typeof(TimeSpan), typeof(Guid), typeof(Ulid), typeof(decimal), typeof(Uri),
     ];
 
     private static bool IsNonTraversableObject(object value)

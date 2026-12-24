@@ -1,4 +1,5 @@
 using FluentValidation;
+using Larasharp.Framework.Support;
 using Larasharp.Framework.Validation.Rules;
 using Larasharp.Framework.Validation.Validators;
 using System.Collections;
@@ -216,11 +217,7 @@ internal static class FormatRuleCompiler
 
         try
         {
-            object? raw = target == typeof(string) ? text
-                : target == typeof(Guid) ? Guid.Parse(text)
-                : target.IsEnum ? Enum.Parse(target, text, ignoreCase: true)
-                : Convert.ChangeType(text, target, CultureInfo.InvariantCulture);
-            converted = (TProperty)raw;
+            converted = (TProperty)ConvertText(text, target);
             return true;
         }
         catch (Exception ex) when (ex is FormatException or InvalidCastException or OverflowException or ArgumentException)
@@ -229,6 +226,13 @@ internal static class FormatRuleCompiler
             return false;
         }
     }
+
+    private static object ConvertText(string text, Type target) =>
+        target == typeof(string) ? text
+        : target == typeof(Guid) ? Guid.Parse(text)
+        : target == typeof(Ulid) ? Ulid.Parse(text, CultureInfo.InvariantCulture)
+        : target.IsEnum ? Enum.Parse(target, text, ignoreCase: true)
+        : Convert.ChangeType(text, target, CultureInfo.InvariantCulture);
 
     private static List<(IRuleBuilderOptions<T, TProperty>, string)> ApplyIp<T, TProperty>(
         IRuleBuilder<T, TProperty> rule,

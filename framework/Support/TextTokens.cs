@@ -10,25 +10,12 @@ internal static class TextTokens
     private const string UpperLetters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
     private const string Digits = "0123456789";
     private const string Symbols = "~!#$%^&*()-_.,<>?/\\{}[]|:;";
-    private const string CrockfordAlphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
     private static readonly string[] DefaultUrlProtocols = ["http", "https"];
 
     internal static bool IsUuid(string? value) =>
         value is { Length: 36 } && Guid.TryParseExact(value, "D", out _);
 
-    internal static bool IsUlid(string? value)
-    {
-        if (value is null || value.Length != 26)
-            return false;
-        if (value[0] is < '0' or > '7')
-            return false;
-        foreach (var ch in value)
-        {
-            if (CrockfordAlphabet.IndexOf(char.ToUpperInvariant(ch), StringComparison.Ordinal) < 0)
-                return false;
-        }
-        return true;
-    }
+    internal static bool IsUlid(string? value) => Support.Ulid.TryParse(value, out _);
 
     internal static bool IsJson(string? value)
     {
@@ -87,25 +74,7 @@ internal static class TextTokens
         return new string(chars);
     }
 
-    internal static string Ulid(DateTimeOffset? timestamp)
-    {
-        var unixMs = (timestamp ?? DateTimeOffset.UtcNow).ToUnixTimeMilliseconds();
-        if (unixMs is < 0 or > 0xFFFF_FFFF_FFFF)
-            throw new ArgumentOutOfRangeException(nameof(timestamp), timestamp, "Timestamp is out of ULID range.");
-
-        Span<byte> random = stackalloc byte[10];
-        RandomNumberGenerator.Fill(random);
-
-        Span<char> chars = stackalloc char[26];
-        for (var i = 9; i >= 0; i--)
-        {
-            chars[i] = CrockfordAlphabet[(int)(unixMs & 31)];
-            unixMs >>= 5;
-        }
-
-        EncodeRandomBits(random, chars[10..]);
-        return new string(chars);
-    }
+    internal static string Ulid(DateTimeOffset? timestamp) => Support.Ulid.New(timestamp).ToString();
 
     private static List<string> BuildPasswordGroups(bool letters, bool numbers, bool symbols, bool spaces)
     {
@@ -122,22 +91,5 @@ internal static class TextTokens
         if (spaces)
             groups.Add(" ");
         return groups;
-    }
-
-    private static void EncodeRandomBits(ReadOnlySpan<byte> random, Span<char> target)
-    {
-        var buffer = 0;
-        var bits = 0;
-        var index = 0;
-        foreach (var value in random)
-        {
-            buffer = (buffer << 8) | value;
-            bits += 8;
-            while (bits >= 5)
-            {
-                bits -= 5;
-                target[index++] = CrockfordAlphabet[(buffer >> bits) & 31];
-            }
-        }
     }
 }

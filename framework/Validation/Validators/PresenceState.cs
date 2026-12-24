@@ -1,3 +1,4 @@
+using Larasharp.Framework.Support;
 using System.Collections;
 
 namespace Larasharp.Framework.Validation.Validators;
@@ -22,6 +23,8 @@ internal static class PresenceState
             return !string.IsNullOrWhiteSpace(text);
         if (value is Guid id)
             return id != Guid.Empty;
+        if (value is Ulid ulid)
+            return ulid != Ulid.Empty;
         if (value is IEnumerable items)
             return HasAnyElement(items);
         return true;
