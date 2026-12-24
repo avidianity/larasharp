@@ -122,14 +122,30 @@ internal sealed class CountOrders(ITenancy tenancy, ITenantStore tenants)
 - Inject `ICentralDatabase` to reach the central database, in central routes and from inside a tenant.
 - `ITenantStore` reads tenants from the central database on every call.
 
+The signed-in user belongs to the tenant of the request.
+Work that you start in another tenant or without a tenant acts as a guest, and its database transactions record no actor of the first tenant.
+`IHttpContextAccessor.HttpContext` still returns the same request there, so do not read the user from it in such work.
+Scopes that you open with `ILogger.BeginScope`, `CultureInfo.CurrentCulture` and OpenTelemetry's `Baggage.Current` follow the .NET flow into another tenant.
+Close or replace them yourself when they hold data of one tenant.
+
 `NpgsqlDataSource` is always the central database, so do not inject it for tenant data.
 
 The background refresh of `CacheStore.FlexibleAsync` runs inside the tenant that asked for the value.
 Use the overload whose factory receives the services, because the services of the request have ended by then.
 
-An `[AfterCommit]` listener, and a job that waits for a commit, also runs inside the tenant that dispatched it.
-A callback that you give to `AfterCommit` yourself runs where the transaction commits.
-When a central transaction contains work of a tenant, call `ITenancy.RunAsync` inside that callback.
+A transaction belongs to the tenant, or to the central application, that opened it.
+
+- Work of the same tenant joins the open transaction.
+  Its jobs, mail, notifications, broadcasts and `[AfterCommit]` listeners wait for the commit, run inside that tenant, and never run after a rollback.
+- Work of another tenant, or central work, uses its own connection and does not wait.
+  A rollback of the first transaction does not undo it.
+  This includes data that you write through `ICentralDatabase` inside `RunCentralAsync`.
+- Work that returns to the first tenant joins its transaction again.
+- `transaction.AfterCommit` and `transaction.AfterRollback` throw `IsolationScopeMismatchException` when another tenant calls them.
+
+Nested central work inside a central transaction still joins it.
+Do not change a row in a nested tenant or central call that the open transaction has already changed in the same database.
+The nested call waits for the lock of the outer one, and the outer one waits for the nested call.
 
 Work that you start yourself with `Task.Run` keeps the tenant, but not the services of the request.
 Work that starts from a timer or a hosted service has no tenant.
@@ -200,7 +216,8 @@ All tenants share the queue tables in the central database or in Redis, so one w
 - Dispatch from `RunCentralAsync` to run a job without a tenant.
 
 The queue tables are in the central database, so a job cannot join a transaction of a tenant database.
-The queue publishes such a job after the tenant transaction commits, and publishes nothing after a rollback.
+The queue publishes a job of the same tenant after the tenant transaction commits, and publishes nothing after a rollback.
+A job of another tenant, or of the central application, does not wait for that transaction: the queue publishes it at once.
 A crash between the commit and the publication loses the job.
 
 A scheduled task runs without a tenant.

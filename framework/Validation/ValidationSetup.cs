@@ -1,3 +1,4 @@
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Http;
 using System.Globalization;
 using System.Linq.Expressions;
@@ -17,12 +18,12 @@ internal static class ValidationSetup
 {
     private static readonly Lock Gate = new();
     private static readonly AsyncLocal<MessageCatalog?> Scoped = new();
-    private static readonly AsyncLocal<IServiceProvider?> ScopedServices = new();
+    private static readonly IsolatedFlow<IServiceProvider> ScopedServices = new();
     private const string FailedFieldsKey = "__larasharp_failed_fields";
     private const string AnyFailedKey = "__larasharp_any_failed";
     private static MessageLanguage? language;
 
-    public static IServiceProvider? CurrentServices => ScopedServices.Value;
+    public static IServiceProvider? CurrentServices => ScopedServices.Current;
 
     public static void Apply(MessageCatalog messages)
     {
@@ -51,17 +52,12 @@ internal static class ValidationSetup
         return new CatalogScope(previous);
     }
 
-    public static IDisposable UseServices(IServiceProvider? services)
-    {
-        var previous = ScopedServices.Value;
-        ScopedServices.Value = services;
-        return new ServiceScope(previous);
-    }
+    public static IDisposable UseServices(IServiceProvider? services) => ScopedServices.Enter(services);
 
     public static TService? ResolveService<TService>(object? instance)
         where TService : class
     {
-        var provider = ScopedServices.Value
+        var provider = ScopedServices.Current
             ?? (instance is DynamicRuleEvaluator.IDynamicFieldBox box ? box.Services : null);
         return provider?.GetService(typeof(TService)) as TService;
     }
@@ -143,10 +139,5 @@ internal static class ValidationSetup
     private sealed class CatalogScope(MessageCatalog? previous) : IDisposable
     {
         public void Dispose() => Scoped.Value = previous;
-    }
-
-    private sealed class ServiceScope(IServiceProvider? previous) : IDisposable
-    {
-        public void Dispose() => ScopedServices.Value = previous;
     }
 }

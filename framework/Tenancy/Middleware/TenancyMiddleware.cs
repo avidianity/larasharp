@@ -1,3 +1,4 @@
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Http.Exceptions;
 using Larasharp.Framework.Tenancy.Contracts;
 using Larasharp.Framework.Tenancy.Routing;
@@ -62,12 +63,14 @@ internal sealed class TenancyMiddleware(RequestDelegate next, TenancyManager ten
     {
         var outer = context.RequestServices;
         context.RequestServices = services;
+        context.Items[IsolationFlow.RequestItem] = IsolationFlow.Current;
         try
         {
             await next(context).ConfigureAwait(false);
         }
         finally
         {
+            context.Items.Remove(IsolationFlow.RequestItem);
             context.RequestServices = outer;
         }
     });

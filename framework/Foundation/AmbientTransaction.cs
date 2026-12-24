@@ -3,39 +3,21 @@ using Larasharp.Framework.Foundation.Contracts;
 namespace Larasharp.Framework.Foundation;
 
 /// <summary>Tracks the ambient transaction active in the current asynchronous flow.</summary>
+/// <remarks>A transaction belongs to the isolation scope that opened it, for example to one tenant. Work of another scope does not see it.</remarks>
 public static class AmbientTransaction
 {
-    private static readonly AsyncLocal<ITransactionContext?> Active = new();
+    private static readonly IsolatedFlow<ITransactionContext> Active = new();
 
     /// <summary>Gets the active ambient transaction, if any.</summary>
-    public static ITransactionContext? Current => Active.Value;
+    public static ITransactionContext? Current => Active.Current;
 
     /// <summary>Binds a transaction context for the current asynchronous flow until disposed.</summary>
     public static IDisposable Enter(ITransactionContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-        var previous = Active.Value;
-        Active.Value = context;
-        return new Scope(previous);
+        return Active.Enter(context);
     }
 
     /// <summary>Temporarily hides any active ambient transaction until disposed.</summary>
-    public static IDisposable Suppress()
-    {
-        var previous = Active.Value;
-        Active.Value = null;
-        return new Scope(previous);
-    }
-
-    private sealed class Scope(ITransactionContext? previous) : IDisposable
-    {
-        private int disposed;
-
-        public void Dispose()
-        {
-            if (Interlocked.Exchange(ref disposed, 1) != 0)
-                return;
-            Active.Value = previous;
-        }
-    }
+    public static IDisposable Suppress() => Active.Suppress();
 }

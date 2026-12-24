@@ -1,9 +1,9 @@
+using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Events.Contracts;
 using Larasharp.Framework.Mail;
 using Larasharp.Framework.Mail.Contracts;
 using Larasharp.Framework.Notifications;
 using Larasharp.Framework.Notifications.Contracts;
-using Larasharp.Framework.Tenancy.Contracts;
 using Larasharp.Tests.Support.Tenancy;
 using Xunit;
 
@@ -55,21 +55,16 @@ public sealed class TenantDeliveryTests
     }, new DeliveryModule());
 
     [DatabaseTheory, EveryQueue]
-    public Task ListenerWaitsForACentralTransactionAndThenRunsInItsTenant(string database, string connection) => TenantQueue.RunAsync(database, connection, async app =>
+    public Task ListenerWaitsForTheTransactionOfItsTenant(string database, string connection) => TenantQueue.RunAsync(database, connection, async app =>
     {
-        var tenancy = app.Services.GetRequiredService<ITenancy>();
-        await tenancy.RunCentralAsync(central => central.GetRequiredService<ICentralDatabase>().Connection.TransactionAsync(async _ =>
-        {
-            foreach (var code in Codes)
-            {
-                await TenancyWorkspace.InTenantAsync(app.Services, code, services =>
-                    services.GetRequiredService<IEventDispatcher>().DispatchAsync(new DirectTenantEvent(code), Token)).ConfigureAwait(true);
-                Assert.Equal(["direct " + code], app.EntriesOf(code));
-            }
-        }, cancellationToken: Token)).ConfigureAwait(true);
-
         foreach (var code in Codes)
         {
+            await InTransactionAsync(app, code, async events =>
+            {
+                await events.DispatchAsync(new DirectTenantEvent(code), Token).ConfigureAwait(true);
+                Assert.Equal(["direct " + code], app.EntriesOf(code));
+            }).ConfigureAwait(true);
+
             Assert.Equal([$"committed {code}", $"direct {code}"], app.EntriesOf(code));
             Assert.Equal([$"committed {code}", $"direct {code}"], await app.ItemsOfAsync(code).ConfigureAwait(true));
         }
@@ -78,15 +73,17 @@ public sealed class TenantDeliveryTests
     [DatabaseTheory, EveryQueue]
     public Task ListenerOfARolledBackTransactionNeverRuns(string database, string connection) => TenantQueue.RunAsync(database, connection, async app =>
     {
-        await Assert.ThrowsAsync<TimeoutException>(() => app.Services.GetRequiredService<ITenancy>().RunCentralAsync(central =>
-            central.GetRequiredService<ICentralDatabase>().Connection.TransactionAsync(async _ =>
-            {
-                await TenancyWorkspace.InTenantAsync(app.Services, "aa", services =>
-                    services.GetRequiredService<IEventDispatcher>().DispatchAsync(new DirectTenantEvent("aa"), Token)).ConfigureAwait(true);
-                throw new TimeoutException();
-            }, cancellationToken: Token))).ConfigureAwait(true);
+        await Assert.ThrowsAsync<TimeoutException>(() => InTransactionAsync(app, "aa", async events =>
+        {
+            await events.DispatchAsync(new DirectTenantEvent("aa"), Token).ConfigureAwait(true);
+            throw new TimeoutException();
+        })).ConfigureAwait(true);
 
         Assert.Equal(["direct aa"], app.EntriesOf("aa"));
-        Assert.Equal(["direct aa"], await app.ItemsOfAsync("aa").ConfigureAwait(true));
+        Assert.Empty(await app.ItemsOfAsync("aa").ConfigureAwait(true));
     }, new DeliveryModule());
+
+    private static Task InTransactionAsync(TenantQueue app, string code, Func<IEventDispatcher, Task> work) =>
+        TenancyWorkspace.InTenantAsync(app.Services, code, services => services.GetRequiredService<IDatabaseConnection>().TransactionAsync(
+            _ => work(services.GetRequiredService<IEventDispatcher>()), cancellationToken: Token));
 }

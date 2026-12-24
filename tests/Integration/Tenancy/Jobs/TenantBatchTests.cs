@@ -1,3 +1,4 @@
+using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Batches;
 using Larasharp.Framework.Tenancy.Contracts;
@@ -41,7 +42,7 @@ public sealed class TenantBatchTests
     [DatabaseTheory]
     [InlineData("database")]
     [InlineData("redis")]
-    public Task BatchOfTwoTenantsInOneCentralTransactionStartsInBothAfterTheCommit(string connection) => TenantQueue.RunAsync("pgsql", connection, async app =>
+    public Task BatchesOfTwoTenantsInOneCentralTransactionStayInTheirTenants(string connection) => TenantQueue.RunAsync("pgsql", connection, async app =>
     {
         await app.Services.GetRequiredService<ITenancy>().RunCentralAsync(central => central.GetRequiredService<ICentralDatabase>().Connection.TransactionAsync(async _ =>
         {
@@ -74,14 +75,18 @@ public sealed class TenantBatchTests
 
     [DatabaseTheory]
     [InlineData("pgsql")]
-    public Task RefusedSuccessorAfterACentralCommitIsReportedInItsTenant(string database) => TenantQueue.RunAsync(database, "sync", async app =>
+    public Task RefusedSuccessorAfterACommitIsReportedInItsTenant(string database) => TenantQueue.RunAsync(database, "sync", async app =>
     {
         await app.InTenantAsync("aa", queue => queue.DispatchAsync(new TenantJob { Name = "holder", Unique = "1" }, new DispatchOptions { Connection = "database" }, Token)).ConfigureAwait(true);
-        await Assert.ThrowsAnyAsync<Exception>(() => app.Services.GetRequiredService<ITenancy>().RunCentralAsync(central =>
-            central.GetRequiredService<ICentralDatabase>().Connection.TransactionAsync(
-                _ => app.InTenantAsync("aa", queue => queue.ChainAsync(
-                    [new TenantJob { Name = "first" }, new TenantJob { Name = "refused", Unique = "1" }],
-                    new DispatchOptions { AfterCommit = true }, new TenantJob { Name = "caught" }, Token)),
+        await Assert.ThrowsAnyAsync<Exception>(() => TenancyWorkspace.InTenantAsync(app.Services, "aa", services =>
+            services.GetRequiredService<IDatabaseConnection>().TransactionAsync(
+                async _ =>
+                {
+                    await services.GetRequiredService<QueueManager>().ChainAsync(
+                        [new TenantJob { Name = "first" }, new TenantJob { Name = "refused", Unique = "1" }],
+                        new DispatchOptions { AfterCommit = true }, new TenantJob { Name = "caught" }, Token).ConfigureAwait(true);
+                    Assert.DoesNotContain("first:1", app.EntriesOf("aa"));
+                },
                 cancellationToken: Token))).ConfigureAwait(true);
 
         Assert.Empty(app.EntriesOf("central"));

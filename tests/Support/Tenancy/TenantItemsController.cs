@@ -1,3 +1,4 @@
+using Larasharp.Framework.Authorization;
 using Larasharp.Framework.Cache;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Context.Contracts;
@@ -42,6 +43,19 @@ internal sealed class TenantItemsController(ITenancy tenancy, IServiceProvider s
 
     [HttpGet("/failure")]
     public string Failure() => throw new TimeoutException("failure of " + tenancy.Required.Code);
+
+    /// <summary>Names the user that work sees in this tenant, in another tenant, and without a tenant.</summary>
+    [HttpGet("/actor/{other}")]
+    public async Task<string> Actor(string other, CancellationToken cancellationToken)
+    {
+        var tenant = await services.GetRequiredService<ITenantStore>().FindByCodeAsync(other, cancellationToken).ConfigureAwait(false);
+        return string.Join(',',
+            ActorOf(services),
+            await tenancy.RunAsync(tenancy.Required, static same => Task.FromResult(ActorOf(same))).ConfigureAwait(false),
+            await tenancy.RunAsync(tenant!, static nested => Task.FromResult(ActorOf(nested))).ConfigureAwait(false),
+            await tenancy.RunCentralAsync(static central => Task.FromResult(ActorOf(central))).ConfigureAwait(false),
+            ActorOf(services));
+    }
 
     [HttpGet("/items")]
     public Task<IReadOnlyList<string>> Items(CancellationToken cancellationToken) => ReadNamesAsync(services, cancellationToken);
@@ -109,6 +123,8 @@ internal sealed class TenantItemsController(ITenancy tenancy, IServiceProvider s
         var names = await ReadNamesAsync(services, cancellationToken).ConfigureAwait(false);
         return string.Join(',', parallel.Append(code).Append(tenancy.Required.Code).Concat(names).Distinct());
     }
+
+    private static string ActorOf(IServiceProvider services) => services.GetRequiredService<AccessActor>() is Actor user ? user.Name : "none";
 
     private static Task<IReadOnlyList<string>> ReadNamesAsync(IServiceProvider services, CancellationToken cancellationToken) =>
         services.GetRequiredService<IDatabaseConnection>().QueryAsync(

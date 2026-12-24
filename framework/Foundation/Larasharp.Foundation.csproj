@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Support/Larasharp.Support.csproj" />
+    <InternalsVisibleTo Include="Larasharp.Authentication" />
     <InternalsVisibleTo Include="Larasharp.Cache" />
     <InternalsVisibleTo Include="Larasharp.Cache.Postgres" />
     <InternalsVisibleTo Include="Larasharp.Database" />
@@ -14,5 +15,6 @@
     <InternalsVisibleTo Include="Larasharp.Redis" />
     <InternalsVisibleTo Include="Larasharp.Framework" />
     <InternalsVisibleTo Include="Larasharp.Tenancy" />
+    <InternalsVisibleTo Include="Larasharp.Validation" />
   </ItemGroup>
 </Project>

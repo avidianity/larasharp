@@ -138,7 +138,7 @@ public sealed class TenantJobTests
     });
 
     [DatabaseTheory, EveryQueue]
-    public Task ClearedLogContextAndForeignTransactionKeepTheTenant(string database, string connection) => TenantQueue.RunAsync(database, connection, async app =>
+    public Task ClearedLogContextAndTheTransactionOfAnotherTenantKeepTheTenant(string database, string connection) => TenantQueue.RunAsync(database, connection, async app =>
     {
         await TenancyWorkspace.InTenantAsync(app.Services, "aa", async services =>
         {
@@ -150,12 +150,11 @@ public sealed class TenantJobTests
                     await app.DispatchAsync("bb", new TenantJob { Name = "from aa" }).ConfigureAwait(true);
                     await services.GetRequiredService<ITenancy>().RunCentralAsync(central =>
                         central.GetRequiredService<QueueManager>().DispatchAsync(new TenantJob { Name = "from aa" }, Token)).ConfigureAwait(true);
-                    Assert.Equal(1, await app.Queue.SizeAsync(null, null, Token).ConfigureAwait(true));
+                    Assert.Equal(3, await app.Queue.SizeAsync(null, null, Token).ConfigureAwait(true));
                 },
                 cancellationToken: Token).ConfigureAwait(true);
         }).ConfigureAwait(true);
 
-        Assert.Equal(3, await app.Queue.SizeAsync(null, null, Token).ConfigureAwait(true));
         await app.DrainAsync().ConfigureAwait(true);
 
         Assert.Equal(["cleared:1", "processed TenantJob"], app.EntriesOf("aa"));

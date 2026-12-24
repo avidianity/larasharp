@@ -1,6 +1,7 @@
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
+using Larasharp.Framework.Foundation.Exceptions;
 using System.Data.Common;
 using System.Runtime.ExceptionServices;
 
@@ -9,14 +10,16 @@ namespace Larasharp.Framework.Database;
 /// <summary>
 /// An ambient database transaction that queue writes join and that defers after-commit dispatches.
 /// Nested calls on the same data source share the transaction using savepoints.
+/// The transaction belongs to the isolation scope that opened it, so a nested call of another scope uses its own connection.
 /// </summary>
 public sealed class DatabaseTransaction : ITransactionContext
 {
-    private static readonly AsyncLocal<DatabaseTransaction?> Active = new();
+    private static readonly IsolatedFlow<DatabaseTransaction> Active = new();
     private readonly List<Func<CancellationToken, Task>> committed = [];
     private readonly List<(int Level, Func<CancellationToken, Task> Callback)> rolledBack = [];
     private readonly List<Func<CancellationToken, Task>> savepointRollbacks = [];
     private readonly Hooks hooks;
+    private readonly string? owner = IsolationFlow.Current;
     private int depth;
     private bool completed;
 
@@ -29,7 +32,7 @@ public sealed class DatabaseTransaction : ITransactionContext
     }
 
     /// <summary>Gets the transaction active in the current asynchronous flow, if any.</summary>
-    public static DatabaseTransaction? Current => Active.Value;
+    public static DatabaseTransaction? Current => Active.Current;
 
     /// <summary>Gets the data source the transaction belongs to.</summary>
     public DbDataSource DataSource { get; }
@@ -218,12 +221,13 @@ public sealed class DatabaseTransaction : ITransactionContext
     {
         if (completed)
             throw new InvalidOperationException("Cannot register a callback after the transaction has completed.");
+        if (!string.Equals(IsolationFlow.Current, owner, StringComparison.Ordinal))
+            throw new IsolationScopeMismatchException("transaction");
     }
 
     private async Task<List<Func<CancellationToken, Task>>> CompleteAsync(Func<DatabaseTransaction, Task> work, CancellationToken cancellationToken)
     {
-        var previous = Active.Value;
-        Active.Value = this;
+        var active = Active.Enter(this);
         using var ambient = AmbientTransaction.Enter(this);
         Exception? failure = null;
         try
@@ -237,7 +241,7 @@ public sealed class DatabaseTransaction : ITransactionContext
         }
         finally
         {
-            Active.Value = previous;
+            active.Dispose();
             completed = true;
         }
 

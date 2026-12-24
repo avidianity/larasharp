@@ -1,4 +1,5 @@
 using Larasharp.Framework.Context.Contracts;
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Tenancy.Contracts;
 using Larasharp.Framework.Tenancy.Exceptions;
@@ -18,7 +19,7 @@ internal sealed class TenancyManager(IServiceScopeFactory scopes, IContextReposi
 
     public Tenant Required => Current ?? throw new NoCurrentTenantException();
 
-    string? IIsolationScope.Current => Current?.Id.ToString("D");
+    string? IIsolationScope.Current => ScopeOf(Current);
 
     public Task RunAsync(Tenant tenant, Func<IServiceProvider, Task> action)
     {
@@ -75,7 +76,7 @@ internal sealed class TenancyManager(IServiceScopeFactory scopes, IContextReposi
     private async Task<T> RunAmbientAsync<T>(Tenant? tenant, bool keepsContext, Func<Task<T>> action)
     {
         var previous = Ambient.Value;
-        Ambient.Value = tenant;
+        SetAmbient(tenant);
         try
         {
             using var span = tenant?.Id == previous?.Id ? null : TenancyTelemetry.StartWithoutBaggage();
@@ -92,9 +93,17 @@ internal sealed class TenancyManager(IServiceScopeFactory scopes, IContextReposi
         }
         finally
         {
-            Ambient.Value = previous;
+            SetAmbient(previous);
         }
     }
+
+    private static void SetAmbient(Tenant? tenant)
+    {
+        Ambient.Value = tenant;
+        IsolationFlow.Current = ScopeOf(tenant);
+    }
+
+    private static string? ScopeOf(Tenant? tenant) => tenant?.Id.ToString("D");
 
     private void KeepNeutralContext()
     {

@@ -1,4 +1,3 @@
-using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Mail;
 using Larasharp.Framework.Mail.Contracts;
@@ -16,9 +15,9 @@ internal sealed class DeliveryModule : IServiceProviderModule
     {
         ArgumentNullException.ThrowIfNull(services);
         var registry = (JobRegistry)services.Last(static service => service.ServiceType == typeof(JobRegistry)).ImplementationInstance!;
-        registry.Add(typeof(DirectTenantListener), typeof(CommittedTenantListener), typeof(DirectTenantEvent), typeof(StoredTenantNotice));
-        services.AddScoped(static provider => new DirectTenantListener(provider, provider.GetRequiredService<IDatabaseConnection>()));
-        services.AddScoped(static provider => new CommittedTenantListener(provider, provider.GetRequiredService<IDatabaseConnection>()));
+        registry.Add(typeof(DirectTenantListener), typeof(CommittedTenantListener), typeof(DirectTenantEvent), typeof(StoredTenantNotice), typeof(CommittedBroadcast));
+        services.AddScoped(static provider => new DirectTenantListener(provider));
+        services.AddScoped(static provider => new CommittedTenantListener(provider));
         services.AddSingleton<INotificationStore, MemoryNotificationStore>();
         services.AddSingleton<IMailTransport>(static provider => new RecordingMail(provider));
     }

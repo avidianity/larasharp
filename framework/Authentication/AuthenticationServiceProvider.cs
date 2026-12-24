@@ -5,8 +5,10 @@ using Larasharp.Framework.Authorization.Contracts;
 using Larasharp.Framework.Cache;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Events.Contracts;
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using System.Security.Claims;
 
 namespace Larasharp.Framework.Authentication;
 
@@ -68,6 +70,10 @@ public sealed class AuthenticationServiceProvider : IServiceProviderModule
         IHttpContextAccessor? httpContextAccessor) : IAccessActorResolver
     {
         public AccessActor Resolve() => PrincipalFactory.ToAccessActor(
-            auth?.User ?? httpContextAccessor?.HttpContext?.User);
+            auth?.User ?? RequestUser(httpContextAccessor?.HttpContext));
+
+        /// <summary>The user signed in to the isolation scope of the request, so work of another scope does not act as that user.</summary>
+        private static ClaimsPrincipal? RequestUser(HttpContext? context) =>
+            context is not null && Equals(context.Items[IsolationFlow.RequestItem], IsolationFlow.Current) ? context.User : null;
     }
 }

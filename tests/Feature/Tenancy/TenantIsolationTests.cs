@@ -37,6 +37,16 @@ public sealed class TenantIsolationTests
     }
 
     [Fact]
+    public async Task UserOfARequestIsUnknownToAnotherTenant()
+    {
+        var app = await TenancyWebApp.StartWithTenantsAsync("aa", "bb");
+        await using var appLifetime = app.ConfigureAwait(true);
+
+        Assert.Equal("7,7,none,none,7", await app.GetAsync(Hosts[0], "/actor/bb", (TenancyWebApp.UserHeader, "7")));
+        Assert.Equal("none,none,none,none,none", await app.GetAsync(Hosts[0], "/actor/bb"));
+    }
+
+    [Fact]
     public async Task RateLimitOfOneTenantDoesNotBlockAnother()
     {
         var app = await TenancyWebApp.StartWithTenantsAsync("aa", "bb");
