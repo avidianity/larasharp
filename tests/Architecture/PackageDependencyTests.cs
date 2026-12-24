@@ -89,6 +89,22 @@ public sealed class PackageDependencyTests
             "Microsoft.Data.Sqlite", "StackExchange.Redis", "Larasharp.Database.Sqlite", "Larasharp.Bootstrap");
     }
 
+    [Fact]
+    public void SqlTranslationStaysOptionalAndIndependentOfRuntimeDrivers()
+    {
+        var translation = typeof(Larasharp.Framework.Database.TranslationDatabaseServiceProvider).Assembly;
+        foreach (var core in new[]
+        {
+            typeof(Larasharp.Framework.Bootstrap.ApplicationServices).Assembly,
+            typeof(Larasharp.Framework.Testing.CacheFake).Assembly,
+            typeof(Larasharp.Framework.Database.DatabaseConnection).Assembly,
+        })
+        {
+            AssertNoClosureReference(core, "Larasharp.Database.Translation", "pgsqlparser");
+        }
+        AssertNoClosureReference(translation, "Npgsql", "Microsoft.Data.Sqlite", "Larasharp.Database", "Larasharp.Database.Sqlite", "Larasharp.Framework");
+    }
+
     private static void AssertNoClosureReference(Assembly root, params string[] forbidden)
     {
         var visited = new HashSet<string>(StringComparer.Ordinal);

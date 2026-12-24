@@ -12,6 +12,7 @@ using Larasharp.Framework.Context;
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Database.Drivers;
+using Larasharp.Framework.Database.Targets;
 using Larasharp.Framework.Encryption;
 using Larasharp.Framework.Filesystem;
 using Larasharp.Framework.Filesystem.Contracts;
@@ -140,6 +141,12 @@ await using (var mcpProvider = mcpServices.BuildServiceProvider())
     (await mcp.CallToolAsync("echo", "{\\"word\\":\\"too long\\",\\"tone\\":\\"calm\\",\\"id\\":\\"01arz3ndektsv4rrffq69g5fav\\"}")).AssertError().AssertSee("word: ");
     (await mcp.CallToolAsync("echo", "{\\"word\\":\\"hello\\",\\"id\\":\\"bad\\"}")).AssertError().AssertSee("id: ");
 }
+var translatorDir = Path.Combine(Path.GetTempPath(), "larasharp-aot-sql-" + Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(Path.Combine(translatorDir, "database", "queries", "pgsql"));
+File.WriteAllText(Path.Combine(translatorDir, "database", "queries", "pgsql", "smoke.sql"), "select id, email from public.users where active is true order by id asc;");
+var sqlReport = new SqlTranslator([new SqliteTranslationTarget()]).TranslateDirectory(translatorDir, "pgsql", ["sqlite"]);
+Assert(sqlReport.Succeeded && File.ReadAllText(Path.Combine(translatorDir, "database", "queries", "sqlite", "smoke.sql")).Contains("ASC NULLS LAST", StringComparison.Ordinal), "SQL translation AOT failed");
+Directory.Delete(translatorDir, recursive: true);
 Console.WriteLine("AOT_SMOKE_OK");
 readonly struct AotTag; sealed class DeserClassTag; readonly struct DeserStructTag;
 sealed record DeserDto(UlidId<DeserClassTag> U1, UlidId<DeserStructTag> U2, EntityId<DeserClassTag> E1, EntityId<DeserStructTag> E2, LegacyId<DeserClassTag> L1, LegacyId<DeserStructTag> L2, Dictionary<UlidId<DeserStructTag>, string> UMap, Dictionary<EntityId<DeserClassTag>, string> EMap, Dictionary<LegacyId<DeserStructTag>, string> LMap);

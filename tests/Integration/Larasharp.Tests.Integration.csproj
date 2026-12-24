@@ -11,6 +11,7 @@
     <ProjectReference Include="../Support/Larasharp.Tests.Support.csproj" />
     <ProjectReference Include="../../app/Larasharp.App.csproj" />
     <ProjectReference Include="../../framework/Database.Generators/Larasharp.Database.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../../framework/Database.Translation/Larasharp.Database.Translation.csproj" />
     <ProjectReference Include="../../framework/Testing/Larasharp.Testing.csproj" />
   </ItemGroup>
 </Project>
