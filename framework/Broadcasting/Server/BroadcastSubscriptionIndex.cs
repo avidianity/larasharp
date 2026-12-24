@@ -123,6 +123,7 @@ internal sealed class BroadcastSubscriptionIndex
                 || !client.Outbound.TryGetChannelGeneration(channelName, out var currentGeneration)
                 || currentGeneration != generation)
             {
+                client.Outbound.DiscardPresenceDeltas(channelName);
                 return null;
             }
             members = presence.CollectMergedMembers(channelName);
@@ -147,6 +148,7 @@ internal sealed class BroadcastSubscriptionIndex
 
             client.Outbound.ClearChannelGeneration(channelName);
             client.Outbound.CancelPendingPresenceSnapshots(channelName);
+            client.Outbound.DiscardPresenceDeltas(channelName);
 
             if (subscriptions.TryGetValue(channelName, out var bucket))
             {
