@@ -3,7 +3,6 @@
 import argparse
 import os
 from pathlib import Path
-import shutil
 import sqlite3
 import subprocess
 import sys
@@ -107,17 +106,20 @@ def run_installer_e2e(feed, version, scratch):
 
     binary = tools_dir / ("larasharp.exe" if os.name == "nt" else "larasharp")
     run([str(binary), "--version"], cwd=workspace, env=env)
-    run([
-        str(binary), "new", "DemoApp",
-        "--source", str(feed),
-        "--framework-version", version,
-        "--no-interaction",
-    ], cwd=workspace, env=env)
 
-    app_dir = workspace / "DemoApp"
-    guide_app = scratch / "guide" / app_dir.name
-    shutil.copytree(app_dir, guide_app)
-    verify_tenancy_guide(guide_app, version, env)
+    def install(folder):
+        run([
+            str(binary), "new", "DemoApp",
+            "--source", str(feed),
+            "--framework-version", version,
+            "--no-interaction",
+        ], cwd=folder, env=env)
+        return folder / "DemoApp"
+
+    app_dir = install(workspace)
+    guide = scratch / "guide"
+    guide.mkdir()
+    verify_tenancy_guide(install(guide), version, env)
 
     run(["dotnet", "build", "--no-restore"], cwd=app_dir, env=env)
     about = subprocess.check_output(

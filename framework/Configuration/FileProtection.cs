@@ -11,9 +11,21 @@ public static class FileProtection
     public static void Check(string path)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        if (File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint)
-            || !(OperatingSystem.IsWindows() ? OwnerOnly(new FileInfo(path)) : OwnerOnly(path)))
-            throw new UnauthorizedAccessException("Configuration must be owner-only.");
+        var name = Path.GetFileName(path);
+        if (File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint))
+            throw Refusal($"The configuration file '{name}' is a symbolic link. Replace it with a regular file.");
+        if (!(OperatingSystem.IsWindows() ? OwnerOnly(new FileInfo(path)) : OwnerOnly(path)))
+        {
+            var command = OperatingSystem.IsWindows() ? $"icacls {name} /inheritance:r /grant:r %USERNAME%:F" : $"chmod 600 {name}";
+            throw Refusal($"Only its owner may access the configuration file '{name}'. Run '{command}' in its folder.");
+        }
+    }
+
+    private static UnauthorizedAccessException Refusal(string message)
+    {
+        var error = new UnauthorizedAccessException(message);
+        error.Data["larasharp.config.safe"] = true;
+        return error;
     }
 
     public static void WriteOwnerOnly(string path, string content, bool overwrite = false)
