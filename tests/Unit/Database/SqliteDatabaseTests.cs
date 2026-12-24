@@ -587,6 +587,41 @@ public sealed partial class SqliteDatabaseTests
         await cmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 
+    [Fact]
+    public void BindsArraysAndListsOfScalarsAndTypedIdsAsJsonWithoutReflection()
+    {
+        var driver = new SqliteDatabaseDriver();
+        var guid = Guid.Parse("aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee");
+        var entityId = Larasharp.Framework.Support.EntityId<string>.New();
+        var legacyId = new Larasharp.Framework.Support.LegacyId<string>(42);
+        var ulidId = Larasharp.Framework.Support.UlidId<string>.New();
+
+        int[] ints = [1, 2, 3];
+        long[] longs = [10L, 20L];
+        AssertBoundJson(driver, ints, "[1,2,3]");
+        AssertBoundJson(driver, new List<int?> { 1, null, 3 }, "[1,null,3]");
+        AssertBoundJson(driver, longs, "[10,20]");
+        AssertBoundJson(driver, new long?[] { 10L, null }, "[10,null]");
+        AssertBoundJson(driver, new List<string?> { "a", null, "b" }, """["a",null,"b"]""");
+        AssertBoundJson(driver, new[] { guid }, $"[\"{guid:D}\"]");
+        AssertBoundJson(driver, new Guid?[] { guid, null }, $"[\"{guid:D}\",null]");
+        AssertBoundJson(driver, new[] { ulidId.Value }, $"[\"{ulidId.Value}\"]");
+        AssertBoundJson(driver, new Larasharp.Framework.Support.Ulid?[] { ulidId.Value, null }, $"[\"{ulidId.Value}\",null]");
+        AssertBoundJson(driver, new[] { entityId }, $"[\"{entityId.Value:D}\"]");
+        AssertBoundJson(driver, new[] { legacyId, null }, "[42,null]");
+        AssertBoundJson(driver, new List<Larasharp.Framework.Support.UlidId<string>> { ulidId }, $"[\"{ulidId.Value}\"]");
+        AssertBoundJson(driver, Array.Empty<int>(), "[]");
+    }
+
+    private static void AssertBoundJson(SqliteDatabaseDriver driver, object value, string expectedJson)
+    {
+        using var conn = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=:memory:");
+        using var cmd = conn.CreateCommand();
+        var param = cmd.CreateParameter();
+        driver.BindParameter(param, 0, value);
+        Assert.Equal(expectedJson, param.Value);
+    }
+
     private static async Task<DatabaseSessionContext?> ReadSqlContextAsync(
         DbConnection connection,
         DbTransaction transaction,

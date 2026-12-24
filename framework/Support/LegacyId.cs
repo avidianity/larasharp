@@ -8,7 +8,7 @@ namespace Larasharp.Framework.Support;
 
 [SuppressMessage("Design", "CA1000:Do not declare static members on generic types", Justification = "Implements IParsable<T> for route and query binding.")]
 [JsonConverter(typeof(TypedIdJsonConverterFactory))]
-public sealed record LegacyId<T>(int Value) : TypedId<LegacyId<T>, int>(Value), IParsable<LegacyId<T>>, ITypedIdJson<LegacyId<T>>
+public sealed record LegacyId<T>(int Value) : TypedId<LegacyId<T>, int>(Value), IParsable<LegacyId<T>>, ITypedIdJson<LegacyId<T>>, ITypedIdJsonValue
 {
     public static LegacyId<T> Parse(string s, IFormatProvider? provider = null)
     {
@@ -41,6 +41,8 @@ public sealed record LegacyId<T>(int Value) : TypedId<LegacyId<T>, int>(Value), 
             : throw new JsonException();
 
     void ITypedIdJson<LegacyId<T>>.WriteJson(Utf8JsonWriter writer) => writer.WriteNumberValue(Value);
+
+    void ITypedIdJsonValue.WriteJsonValue(Utf8JsonWriter writer) => writer.WriteNumberValue(Value);
 
     void ITypedIdJson<LegacyId<T>>.WriteJsonPropertyName(Utf8JsonWriter writer) => writer.WritePropertyName(Value.ToString(CultureInfo.InvariantCulture));
 }

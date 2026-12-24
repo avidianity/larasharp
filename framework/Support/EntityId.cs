@@ -9,7 +9,7 @@ namespace Larasharp.Framework.Support;
 
 [SuppressMessage("Design", "CA1000:Do not declare static members on generic types", Justification = "Implements IParsable<T> for route and query binding and provides strongly-typed UUID v7 construction.")]
 [JsonConverter(typeof(TypedIdJsonConverterFactory))]
-public sealed record EntityId<T> : TypedId<EntityId<T>, Guid>, IParsable<EntityId<T>>, ITypedIdJson<EntityId<T>>
+public sealed record EntityId<T> : TypedId<EntityId<T>, Guid>, IParsable<EntityId<T>>, ITypedIdJson<EntityId<T>>, ITypedIdJsonValue
 {
     public EntityId(Guid value)
         : base(Validate(value))
@@ -67,6 +67,8 @@ public sealed record EntityId<T> : TypedId<EntityId<T>, Guid>, IParsable<EntityI
             : throw new JsonException();
 
     void ITypedIdJson<EntityId<T>>.WriteJson(Utf8JsonWriter writer) => writer.WriteStringValue(Value.ToString("D"));
+
+    void ITypedIdJsonValue.WriteJsonValue(Utf8JsonWriter writer) => writer.WriteStringValue(Value.ToString("D"));
 
     void ITypedIdJson<EntityId<T>>.WriteJsonPropertyName(Utf8JsonWriter writer) => writer.WritePropertyName(Value.ToString("D"));
 

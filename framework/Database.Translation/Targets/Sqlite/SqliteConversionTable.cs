@@ -255,11 +255,9 @@ internal static class SqliteConversionTable
             ? new TranslatedExpr($"substr({expr.Sql}, 1, {maxLength.Value.ToString(CultureInfo.InvariantCulture)})", targetType)
             : expr;
 
-    private static string FormatNormTemporal(string p) =>
-        $"(CASE WHEN length({p}) = 10 THEN {p} || 'T00:00:00.0000000' ELSE rtrim({p}, 'Z') END)";
+    private static string FormatNormTemporal(string p) => $"(CASE WHEN length({p}) = 10 THEN {p} || 'T00:00:00.0000000' ELSE rtrim({p}, 'Z') END)";
 
-    private static string FormatNumericParameter(string p) =>
-        $"(CASE WHEN typeof({p}) = 'text' THEN CAST({p} AS REAL) ELSE {p} END)";
+    private static string FormatNumericParameter(string p) => $"(CASE WHEN typeof({p}) = 'text' THEN CAST({p} AS REAL) ELSE {p} END)";
 
     private static FrozenDictionary<ParamKey, ConversionRenderer> BuildParamTable()
     {

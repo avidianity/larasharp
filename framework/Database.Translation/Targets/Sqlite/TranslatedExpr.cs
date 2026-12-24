@@ -8,4 +8,5 @@ internal readonly record struct TranslatedExpr(
     long? IntLiteral = null,
     bool IsParameter = false,
     bool IsNegativeLiteral = false,
-    bool IsSimpleRepeatable = false);
+    bool IsSimpleRepeatable = false,
+    bool IsSumBigInt = false);

@@ -18,6 +18,7 @@ internal sealed class SqliteTranslationContext(
     internal IReadOnlyDictionary<int, string> NamedParameters { get; private set; } = new Dictionary<int, string>();
     internal bool RequiresWithoutForeignKeys { get; set; }
     internal bool InCheckConstraint { get; set; }
+    internal bool InConditionContext { get; set; }
     internal IReadOnlyList<SqlTranslationDiagnostic> Diagnostics => diagnostics;
 
     internal void BeginStatement(ParsedSqlStatement statement)

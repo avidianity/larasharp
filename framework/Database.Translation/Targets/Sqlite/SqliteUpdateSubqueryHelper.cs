@@ -136,8 +136,7 @@ internal static class SqliteUpdateSubqueryHelper
 
             var clonedWhere = whereNode.Clone();
             RewriteTargetRefs(clonedWhere, tableModel, targetTable, targetAlias, innerAlias, insideSubquery: false);
-            var expr = SqliteExpressionTranslator.Translate(clonedWhere, context);
-            SqliteTypeRules.EnsureBooleanCondition(expr, "WHERE clause", context);
+            var expr = SqliteExpressionTranslator.TranslateCondition(clonedWhere, "WHERE clause", context);
             return $" WHERE {expr.Sql}";
         }
         finally

@@ -180,8 +180,12 @@ public sealed partial class SqliteDatabaseDriver : IDatabaseDriver, ISingleServe
         return NormalizeExtendedValue(value);
     }
 
-    private static object NormalizeExtendedValue(object value) =>
-        value switch
+    private static object NormalizeExtendedValue(object value)
+    {
+        if (SqliteArrayParameterEncoder.TryEncode(value, out var json))
+            return json;
+
+        return value switch
         {
             ulong unsignedLong => NormalizeUInt64(unsignedLong),
             Enum enumValue => NormalizeValue(Convert.ChangeType(enumValue, Enum.GetUnderlyingType(enumValue.GetType()), CultureInfo.InvariantCulture)),
@@ -192,6 +196,7 @@ public sealed partial class SqliteDatabaseDriver : IDatabaseDriver, ISingleServe
                 new TimeOnly(TruncateTicks(span.Ticks)).ToString(TimeFormat, CultureInfo.InvariantCulture),
             _ => value,
         };
+    }
 
     private static long TruncateTicks(long ticks) => ticks - (ticks % 10);
 

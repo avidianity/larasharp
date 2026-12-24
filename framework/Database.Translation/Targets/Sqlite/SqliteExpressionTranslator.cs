@@ -29,18 +29,31 @@ internal static class SqliteExpressionTranslator
             [typeof(RowExpr)] = static (n, c) => TranslateRowExpr((RowExpr)n, c),
         }.ToFrozenDictionary();
 
+    internal static TranslatedExpr TranslateCondition(Node node, string construct, SqliteTranslationContext context)
+    {
+        var previous = context.InConditionContext;
+        context.InConditionContext = true;
+        try { var expr = Translate(node, context); SqliteTypeRules.EnsureBooleanCondition(expr, construct, context); return expr; }
+        finally { context.InConditionContext = previous; }
+    }
+
     internal static TranslatedExpr Translate(Node? node, SqliteTranslationContext context)
     {
         if (node is null)
             return new TranslatedExpr("NULL", SqlValueType.Null);
-
         var unwrapped = node.Unwrap();
-        if (unwrapped is not null && NodeHandlers.TryGetValue(unwrapped.GetType(), out var handler))
+        if (unwrapped is null || !NodeHandlers.TryGetValue(unwrapped.GetType(), out var handler))
+        {
+            return context.FailExpr(unwrapped?.GetType().Name ?? "unknown expression",
+                $"Unsupported PostgreSQL expression node '{unwrapped?.GetType().Name ?? "null"}'.",
+                "Rewrite using standard SQL expressions or write a handwritten SQLite query.");
+        }
+        if (unwrapped is BoolExpr or A_Expr)
             return handler(unwrapped, context);
-
-        return context.FailExpr(unwrapped?.GetType().Name ?? "unknown expression",
-            $"Unsupported PostgreSQL expression node '{unwrapped?.GetType().Name ?? "null"}'.",
-            "Rewrite using standard SQL expressions or write a handwritten SQLite query.");
+        var prev = context.InConditionContext;
+        context.InConditionContext = false;
+        try { return handler(unwrapped, context); }
+        finally { context.InConditionContext = prev; }
     }
 
     private static TranslatedExpr TranslateRowExpr(RowExpr row, SqliteTranslationContext context)

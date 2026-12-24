@@ -90,7 +90,7 @@ internal static class SqliteFromTranslator
             return $"{sql} USING ({string.Join(", ", cols)})";
         }
         return join.Quals is not null
-            ? $"{sql} ON {SqliteExpressionTranslator.Translate(join.Quals, context).Sql}"
+            ? $"{sql} ON {SqliteExpressionTranslator.TranslateCondition(join.Quals, "JOIN ON clause", context).Sql}"
             : sql;
     }
 

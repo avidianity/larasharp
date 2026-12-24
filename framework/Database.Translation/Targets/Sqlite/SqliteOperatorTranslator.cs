@@ -14,6 +14,11 @@ internal static class SqliteOperatorTranslator
     private static readonly FrozenSet<string> ShiftOps = new[] { "<<", ">>" }.ToFrozenSet(StringComparer.Ordinal);
     private static readonly FrozenSet<string> RegexOps = new[] { "~", "~*", "!~", "!~*" }.ToFrozenSet(StringComparer.Ordinal);
     private static readonly FrozenSet<string> JsonbOps = new[] { "@>", "<@", "?", "?|", "?&", "#>", "#>>", "#-" }.ToFrozenSet(StringComparer.Ordinal);
+    private static readonly FrozenSet<SqlValueType> AnyAllSupportedTypes = new[]
+    {
+        SqlValueType.SmallInt, SqlValueType.Integer, SqlValueType.BigInt,
+        SqlValueType.Text, SqlValueType.BinaryText, SqlValueType.Uuid,
+    }.ToFrozenSet();
 
     private static readonly FrozenDictionary<A_Expr_Kind, Func<A_Expr, SqliteTranslationContext, TranslatedExpr>> KindHandlers =
         new Dictionary<A_Expr_Kind, Func<A_Expr, SqliteTranslationContext, TranslatedExpr>>
@@ -27,8 +32,8 @@ internal static class SqliteOperatorTranslator
             [A_Expr_Kind.AexprDistinct] = static (e, c) => TranslatePairEquality(e, "IS NOT", SqlValueType.Boolean, c),
             [A_Expr_Kind.AexprNotDistinct] = static (e, c) => TranslatePairEquality(e, "IS", SqlValueType.Boolean, c),
             [A_Expr_Kind.AexprNullif] = static (e, c) => TranslatePairEquality(e, null, null, c),
-            [A_Expr_Kind.AexprOpAny] = static (_, c) => RejectAnyAll(c),
-            [A_Expr_Kind.AexprOpAll] = static (_, c) => RejectAnyAll(c),
+            [A_Expr_Kind.AexprOpAny] = static (e, c) => TranslateAnyAll(e, isAll: false, c),
+            [A_Expr_Kind.AexprOpAll] = static (e, c) => TranslateAnyAll(e, isAll: true, c),
         }.ToFrozenDictionary();
 
     internal static TranslatedExpr Translate(A_Expr expr, SqliteTranslationContext context)
@@ -221,12 +226,8 @@ internal static class SqliteOperatorTranslator
         SqlValueType rhsType,
         SqliteTranslationContext context)
     {
-        if (op == "%" && (!SqliteTypeRules.IsInteger(lhsType) || !SqliteTypeRules.IsInteger(rhsType)))
-        {
-            return context.FailExpr("modulo (%)",
-                "SQLite's % operator truncates operands to integers and cannot match PostgreSQL modulo on floating-point or decimal values.",
-                "Use integer operands for % or compute modulo in application code.");
-        }
+        if (!ValidateArithmeticDivision(op, lhs, rhs, lhsType, rhsType, context))
+            return new TranslatedExpr("NULL", SqlValueType.Unknown);
 
         var resultType = SqliteTypeRules.PromoteNumeric(lhsType, rhsType);
         if (resultType == SqlValueType.Numeric && !SqliteTypeRules.EnsureApproximateNumeric($"arithmetic '{op}' on numeric", context))
@@ -235,7 +236,26 @@ internal static class SqliteOperatorTranslator
         if (op == "/" && resultType is SqlValueType.Double or SqlValueType.Numeric)
             return new TranslatedExpr($"(CAST({lhs.Sql} AS REAL) / CAST({rhs.Sql} AS REAL))", resultType);
 
-        return new TranslatedExpr($"({lhs.Sql} {op} {rhs.Sql})", resultType);
+        return new TranslatedExpr($"({lhs.Sql} {op} {rhs.Sql})", resultType, IsSumBigInt: lhs.IsSumBigInt || rhs.IsSumBigInt);
+    }
+
+    private static bool ValidateArithmeticDivision(
+        string op,
+        TranslatedExpr lhs,
+        TranslatedExpr rhs,
+        SqlValueType lhsType,
+        SqlValueType rhsType,
+        SqliteTranslationContext context)
+    {
+        if (op == "%" && (!SqliteTypeRules.IsInteger(lhsType) || !SqliteTypeRules.IsInteger(rhsType)))
+        {
+            context.Fail("modulo (%)",
+                "SQLite's % operator truncates operands to integers and cannot match PostgreSQL modulo on floating-point or decimal values.",
+                "Use integer operands for % or compute modulo in application code.");
+            return false;
+        }
+        return op != "/" || (!lhs.IsSumBigInt && !rhs.IsSumBigInt)
+            || SqliteTypeRules.EnsureApproximateNumeric("division with sum(bigint)", context);
     }
 
     private static TranslatedExpr TranslateBitwise(string op, Node lexpr, Node rexpr, SqliteTranslationContext context)
@@ -296,8 +316,18 @@ internal static class SqliteOperatorTranslator
         return new TranslatedExpr(sql, SqlValueType.Text);
     }
 
-    private static TranslatedExpr RejectAnyAll(SqliteTranslationContext context) =>
-        context.FailExpr("= ANY(...) / ALL(...)",
-            "SQLite does not support PostgreSQL array ANY/ALL comparisons or array parameter binding.",
-            "Use SqlQuery.WhereIn(...) in C# or write a handwritten SQLite query using json_each().");
+    private static TranslatedExpr TranslateAnyAll(A_Expr expr, bool isAll, SqliteTranslationContext context)
+    {
+        if (!context.InConditionContext)
+            return context.FailExpr("= ANY(...) / <> ALL(...)", "SQLite translation of = ANY(@param) and <> ALL(@param) is only allowed in boolean conditions (WHERE, ON, HAVING, FILTER), not in select lists.", "Move the condition to WHERE/ON/HAVING/FILTER or write a handwritten SQLite query.");
+        var op = expr.Name.Count == 1 ? expr.Name[0].String?.Sval : null;
+        if (!(isAll ? op is "<>" or "!=" : op == "=") || expr.Lexpr is null || expr.Rexpr?.ParamRef is null)
+            return context.FailExpr("= ANY(...) / ALL(...)", "Only 'expr = ANY(@param)' and 'expr <> ALL(@param)' with a bound array parameter are supported in SQLite.", "Use '= ANY(@param)' or '<> ALL(@param)' with a bound parameter, or write a handwritten SQLite query.");
+        var lhs = SqliteExpressionTranslator.Translate(expr.Lexpr, context);
+        var rhs = SqliteExpressionTranslator.Translate(expr.Rexpr, context);
+        if (!AnyAllSupportedTypes.Contains(lhs.Type))
+            return context.FailExpr("= ANY(@param) / <> ALL(@param)", $"Array membership comparison is not supported for '{lhs.Type}' in SQLite.", "Use integer, bigint, text, or uuid columns with '= ANY(@param)' / '<> ALL(@param)'.");
+        var inOp = isAll ? "NOT IN" : "IN";
+        return new TranslatedExpr($"(CASE WHEN {rhs.Sql} IS NULL THEN NULL ELSE ({lhs.Sql} {inOp} (SELECT value FROM json_each({rhs.Sql}))) END)", SqlValueType.Boolean);
+    }
 }

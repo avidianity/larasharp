@@ -72,8 +72,8 @@ public sealed class SqlTranslationRefusedConstructsTests
             "EXCLUDE constraint"
         },
         {
-            "= ANY(@param)",
-            "select id from users where id = any(@ids);",
+            "= ANY(@param) in select list",
+            "select id = any(@ids) from users;",
             1,
             "ANY"
         },

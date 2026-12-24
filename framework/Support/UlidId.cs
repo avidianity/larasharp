@@ -8,7 +8,7 @@ namespace Larasharp.Framework.Support;
 
 [SuppressMessage("Design", "CA1000:Do not declare static members on generic types", Justification = "Implements IParsable<T> for route and query binding and provides strongly-typed ULID construction.")]
 [JsonConverter(typeof(TypedIdJsonConverterFactory))]
-public sealed record UlidId<T>(Ulid Value) : TypedId<UlidId<T>, Ulid>(Value), IParsable<UlidId<T>>, ITypedIdJson<UlidId<T>>
+public sealed record UlidId<T>(Ulid Value) : TypedId<UlidId<T>, Ulid>(Value), IParsable<UlidId<T>>, ITypedIdJson<UlidId<T>>, ITypedIdJsonValue
 {
     /// <summary>
     /// The UTC millisecond timestamp encoded in <see cref="TypedId{TSelf, TValue}.Value"/>.
@@ -43,7 +43,11 @@ public sealed record UlidId<T>(Ulid Value) : TypedId<UlidId<T>, Ulid>(Value), IP
             ? new UlidId<T>(ulid)
             : throw new JsonException();
 
-    void ITypedIdJson<UlidId<T>>.WriteJson(Utf8JsonWriter writer)
+    void ITypedIdJson<UlidId<T>>.WriteJson(Utf8JsonWriter writer) => WriteUlidJson(writer);
+
+    void ITypedIdJsonValue.WriteJsonValue(Utf8JsonWriter writer) => WriteUlidJson(writer);
+
+    private void WriteUlidJson(Utf8JsonWriter writer)
     {
         Span<byte> utf8 = stackalloc byte[UlidCodec.Length];
         Value.TryFormat(utf8, out _, default, CultureInfo.InvariantCulture);

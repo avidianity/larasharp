@@ -72,8 +72,7 @@ internal static class SqliteDmlTranslator
     {
         if (whereClause is null)
             return;
-        var where = SqliteExpressionTranslator.Translate(whereClause, context);
-        SqliteTypeRules.EnsureBooleanCondition(where, construct, context);
+        var where = SqliteExpressionTranslator.TranslateCondition(whereClause, construct, context);
         parts.Add($"WHERE {where.Sql}");
     }
 

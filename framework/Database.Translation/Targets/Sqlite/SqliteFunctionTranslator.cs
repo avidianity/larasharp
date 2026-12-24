@@ -71,8 +71,7 @@ internal static class SqliteFunctionTranslator
         var sql = result.Sql;
         if (call.AggFilter is not null)
         {
-            var filter = SqliteExpressionTranslator.Translate(call.AggFilter, context);
-            SqliteTypeRules.EnsureBooleanCondition(filter, "FILTER (WHERE ...)", context);
+            var filter = SqliteExpressionTranslator.TranslateCondition(call.AggFilter, "FILTER (WHERE ...)", context);
             sql = $"{sql} FILTER (WHERE {filter.Sql})";
         }
         if (call.Over is not null)
@@ -160,7 +159,10 @@ internal static class SqliteFunctionTranslator
         var order = call.AggOrder.Count > 0
             ? $" ORDER BY {SqliteSelectTranslator.TranslateSortClause(call.AggOrder, context)}"
             : string.Empty;
-        return new TranslatedExpr($"{name.ToUpperInvariant()}({distinct}{argsSql}{order})", SqliteFunctionValidator.InferReturnType(name, args));
+        var isSumBigInt = string.Equals(name, "sum", StringComparison.OrdinalIgnoreCase)
+            && args.Length == 1
+            && args[0].Type == SqlValueType.BigInt;
+        return new TranslatedExpr($"{name.ToUpperInvariant()}({distinct}{argsSql}{order})", SqliteFunctionValidator.InferReturnType(name, args), IsSumBigInt: isSumBigInt);
     }
 
     private static TranslatedExpr TranslateRenamed(string renamed, FuncCall call, SqliteTranslationContext context)

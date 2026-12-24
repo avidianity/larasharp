@@ -830,6 +830,62 @@ public sealed class SqlTranslationDifferentialTests
                     ("e", Larasharp.Framework.Support.EntityId<string>.New().Value),
                     ("u", Larasharp.Framework.Support.UlidId<string>.New().Value),
                 ]),
+
+            // Round 5 Group A: = ANY(@ids), <> ALL(@ids), sum(bigint)
+            new("R5_1_AnyIntArrayMatchesAndDuplicates", Outcome.Same,
+                ["create table t (id int primary key, n int);", "insert into t values (1, 10), (2, 20), (3, null), (4, 10);"],
+                "select id from t where n = any(@ids) order by id asc;",
+                Parameters: [("ids", (int[])[10, 10, 30])]),
+
+            new("R5_1_AnyEmptyArrayAndNullArray", Outcome.Same,
+                ["create table t (id int primary key, n int);", "insert into t values (1, 10), (2, null);"],
+                "select id from t where n = any(@empty) or n = any(@missing) order by id asc;",
+                Parameters: [("empty", Array.Empty<int>()), ("missing", (int[]?)null)]),
+
+            new("R5_1_AnyWithNullElement", Outcome.Same,
+                ["create table t (id int primary key, n int);", "insert into t values (1, 10), (2, 20), (3, null);"],
+                "select id from t where n = any(@ids) order by id asc;",
+                Parameters: [("ids", new int?[] { 10, null })]),
+
+            new("R5_1_AllNotEqualWithValuesEmptyNullAndNullElement", Outcome.Same,
+                ["create table t (id int primary key, n int);", "insert into t values (1, 10), (2, 20), (3, null);"],
+                "select id from t where n <> all(@ids) order by id asc;",
+                Parameters: [("ids", (int[])[10, 10])]),
+
+            new("R5_1_AllNotEqualEmptyArrayReturnsAllRows", Outcome.Same,
+                ["create table t (id int primary key, n int);", "insert into t values (1, 10), (2, null);"],
+                "select id from t where n <> all(@ids) order by id asc;",
+                Parameters: [("ids", Array.Empty<int>())]),
+
+            new("R5_1_AllNotEqualNullArrayReturnsNoRows", Outcome.Same,
+                ["create table t (id int primary key, n int);", "insert into t values (1, 10), (2, null);"],
+                "select id from t where n <> all(@ids) order by id asc;",
+                Parameters: [("ids", (int[]?)null)]),
+
+            new("R5_1_AllNotEqualWithNullElementReturnsNoRows", Outcome.Same,
+                ["create table t (id int primary key, n int);", "insert into t values (1, 10), (2, 20), (3, null);"],
+                "select id from t where n <> all(@ids) order by id asc;",
+                Parameters: [("ids", new int?[] { 10, null })]),
+
+            new("R5_1_AnyUuidAndStringListsInFilterAndJoinOn", Outcome.Same,
+                [
+                    "create table t (id int primary key, u uuid not null, tag text not null);",
+                    "insert into t values (1, 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', 'alpha'), (2, '11111111-2222-4333-8444-555555555555', 'beta');",
+                ],
+                "select count(*) filter (where tag = any(@tags)) as tagged from t where u = any(@uuids);",
+                Parameters: [("tags", new List<string> { "alpha", "gamma" }), ("uuids", new[] { sampleGuid })]),
+
+            new("R5_1_AnyInSelectListRefused", Outcome.Refused,
+                ["create table t (id int primary key);"],
+                "select id = any(@ids) from t;"),
+
+            new("R5_2_SumBigintCoalesceCompareAndArithmetic", Outcome.Same,
+                ["create table t (id int primary key, grp int not null, amt bigint not null);", "insert into t values (1, 1, 100), (2, 1, 250), (3, 2, 50);"],
+                "select grp, coalesce(sum(amt), 0)::bigint as total, (sum(amt) + 10)::bigint as plus_ten from t group by grp having sum(amt) > 100 order by grp asc;"),
+
+            new("R5_2_SumBigintEmptyTableCoalesceZero", Outcome.Same,
+                ["create table t (id int primary key, amt bigint not null);"],
+                "select coalesce(sum(amt), 0)::bigint as total from t;"),
         ];
     }
 }

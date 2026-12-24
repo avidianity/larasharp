@@ -104,8 +104,8 @@ internal static class SqliteFunctionValidator
             return SqlValueType.Unknown;
         return args[0].Type switch
         {
-            SqlValueType.SmallInt or SqlValueType.Integer => SqlValueType.BigInt,
-            SqlValueType.BigInt or SqlValueType.Numeric or SqlValueType.DecimalLiteral => SqlValueType.Numeric,
+            SqlValueType.SmallInt or SqlValueType.Integer or SqlValueType.BigInt => SqlValueType.BigInt,
+            SqlValueType.Numeric or SqlValueType.DecimalLiteral => SqlValueType.Numeric,
             _ => args[0].Type,
         };
     }

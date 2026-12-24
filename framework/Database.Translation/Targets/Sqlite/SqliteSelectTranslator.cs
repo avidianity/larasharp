@@ -194,8 +194,7 @@ internal static class SqliteSelectTranslator
     {
         if (select.WhereClause is not null)
         {
-            var where = SqliteExpressionTranslator.Translate(select.WhereClause, context);
-            SqliteTypeRules.EnsureBooleanCondition(where, "WHERE clause", context);
+            var where = SqliteExpressionTranslator.TranslateCondition(select.WhereClause, "WHERE clause", context);
             parts.Add("WHERE " + where.Sql);
         }
         if (select.GroupClause.Count > 0)
@@ -205,8 +204,7 @@ internal static class SqliteSelectTranslator
         }
         if (select.HavingClause is not null)
         {
-            var having = SqliteExpressionTranslator.Translate(select.HavingClause, context);
-            SqliteTypeRules.EnsureBooleanCondition(having, "HAVING clause", context);
+            var having = SqliteExpressionTranslator.TranslateCondition(select.HavingClause, "HAVING clause", context);
             parts.Add("HAVING " + having.Sql);
         }
         if (select.WindowClause.Count > 0)
