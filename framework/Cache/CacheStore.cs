@@ -12,8 +12,9 @@ public sealed class CacheStore
     private readonly ICacheDriver backend;
     private readonly string scope;
     private readonly Func<DateTimeOffset> clock;
+    private readonly TimeProvider time;
 
-    public CacheStore(ICacheDriver backend, string scope, Func<DateTimeOffset> clock)
+    public CacheStore(ICacheDriver backend, string scope, Func<DateTimeOffset> clock, TimeProvider? time = null)
     {
         ArgumentNullException.ThrowIfNull(backend);
         ArgumentException.ThrowIfNullOrWhiteSpace(scope);
@@ -21,12 +22,13 @@ public sealed class CacheStore
         this.backend = backend;
         this.scope = scope;
         this.clock = clock;
+        this.time = time ?? TimeProvider.System;
     }
 
     public CacheStore Scoped(string segment)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(segment);
-        return new(backend, $"{scope}:{segment}", clock);
+        return new(backend, $"{scope}:{segment}", clock, time);
     }
 
     public Task<string?> GetAsync(string key) => RunAsync("get", key);
@@ -98,30 +100,41 @@ public sealed class CacheStore
             await ForgetAsync(key).ConfigureAwait(false);
     }
 
-    public async Task<string> RememberAsync(string key, TimeSpan ttl, Func<Task<string>> factory)
+    public Task<string> RememberAsync(string key, TimeSpan ttl, Func<Task<string>> factory) =>
+        RememberAsync(key, ttl, factory, CancellationToken.None);
+
+    public Task<string> RememberAsync(
+        string key,
+        TimeSpan ttl,
+        Func<Task<string>> factory,
+        CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
         ArgumentNullException.ThrowIfNull(factory);
         ArgumentOutOfRangeException.ThrowIfLessThan(ttl, TimeSpan.FromMilliseconds(1));
-        var hit = await GetAsync(key).ConfigureAwait(false);
-        if (hit != null)
-            return hit;
-        var value = await factory().ConfigureAwait(false);
-        await PutAsync(key, value, ttl).ConfigureAwait(false);
-        return value;
+        return RememberFlight.ExecuteAsync(this, backend, scope, time, key, ttl, factory, cancellationToken);
     }
 
-    public async Task<T> RememberAsync<T>(string key, TimeSpan ttl, Func<Task<T>> factory, JsonSerializerOptions? options = null)
+    public async Task<T> RememberAsync<T>(
+        string key,
+        TimeSpan ttl,
+        Func<Task<T>> factory,
+        JsonSerializerOptions? options = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
         ArgumentNullException.ThrowIfNull(factory);
         ArgumentOutOfRangeException.ThrowIfLessThan(ttl, TimeSpan.FromMilliseconds(1));
-        var raw = await GetAsync(key).ConfigureAwait(false);
-        if (raw is not null)
-            return JsonSerializer.Deserialize<T>(raw, options)!;
-        var value = await factory().ConfigureAwait(false);
-        await PutAsync(key, value, ttl, options).ConfigureAwait(false);
-        return value;
+        var raw = await RememberFlight.ExecuteAsync(
+            this,
+            backend,
+            scope,
+            time,
+            key,
+            ttl,
+            async () => JsonSerializer.Serialize(await factory().ConfigureAwait(false), options),
+            cancellationToken).ConfigureAwait(false);
+        return JsonSerializer.Deserialize<T>(raw, options)!;
     }
 
     /// <summary>
@@ -158,7 +171,7 @@ public sealed class CacheStore
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
         ArgumentOutOfRangeException.ThrowIfLessThan(ttl, TimeSpan.FromMilliseconds(1));
-        return new(this, key, ttl);
+        return new(this, key, ttl, time);
     }
 
     public async Task<string?> AcquireAsync(string key, TimeSpan ttl)

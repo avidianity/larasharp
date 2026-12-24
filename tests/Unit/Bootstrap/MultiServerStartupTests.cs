@@ -288,24 +288,8 @@ public sealed class MultiServerStartupTests : IDisposable
         ["NOTIFICATION_TRANSPORT"] = "log",
     };
 
-    private void WriteEnv(IReadOnlyDictionary<string, string> overrides)
-    {
-        var envPath = Path.Combine(Root, ".env");
-        if (!File.Exists(envPath))
-            EnvironmentFile.Initialize(Root);
-
-        var lines = File.ReadAllLines(envPath).ToList();
-        foreach (var (key, value) in overrides)
-        {
-            var prefix = key + "=";
-            var index = lines.FindIndex(line => line.StartsWith(prefix, StringComparison.Ordinal));
-            if (index >= 0)
-                lines[index] = prefix + value;
-            else
-                lines.Add(prefix + value);
-        }
-        File.WriteAllLines(envPath, lines);
-    }
+    private void WriteEnv(IReadOnlyDictionary<string, string> overrides) =>
+        TestEnvFile.Write(Root, overrides);
 
     private WebApplication CreateWeb(Action<IServiceCollection>? configureServices = null) =>
         Application.Configure().CreateWeb(

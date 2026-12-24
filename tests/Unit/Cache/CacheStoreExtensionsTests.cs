@@ -39,12 +39,12 @@ public sealed class CacheStoreExtensionsTests
         {
             computed++;
             return Task.FromResult(new Profile(9, "Linus"));
-        }).ConfigureAwait(true);
+        }, cancellationToken: Token).ConfigureAwait(true);
         var second = await store.RememberAsync("memo", ttl, () =>
         {
             computed++;
             return Task.FromResult(new Profile(10, "Never"));
-        }).ConfigureAwait(true);
+        }, cancellationToken: Token).ConfigureAwait(true);
         Assert.Equal(1, computed);
         Assert.Equal(first, second);
 

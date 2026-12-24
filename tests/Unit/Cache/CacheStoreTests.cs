@@ -26,7 +26,7 @@ public sealed class CacheStoreTests
             {
                 factoryCalled = true;
                 return Task.FromResult("fresh");
-            }));
+            }, TestContext.Current.CancellationToken));
         Assert.Equal(0, driver.Calls);
         Assert.False(factoryCalled);
     }
@@ -42,7 +42,7 @@ public sealed class CacheStoreTests
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>("ttl", () => cache.AddAsync("key", "value", subMillisecond));
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>("ttl", () => cache.IncrementAsync("key", subMillisecond));
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>("ttl", () => cache.DecrementAsync("key", subMillisecond));
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>("ttl", () => cache.RememberAsync("key", subMillisecond, () => Task.FromResult("fresh")));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>("ttl", () => cache.RememberAsync("key", subMillisecond, () => Task.FromResult("fresh"), TestContext.Current.CancellationToken));
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>("ttl", () => cache.AcquireAsync("key", subMillisecond));
         Assert.Equal(0, driver.Calls);
 

@@ -8,5 +8,5 @@ public sealed class CacheManager(IServiceProvider services, ApplicationOptions o
 {
     public CacheStore Store(string? name = null) =>
         new(services.GetRequiredKeyedService<ICacheDriver>(name ?? options.Cache.Store),
-            options.App.Name + ":" + options.App.Environment, clock.Now);
+            options.App.Name + ":" + options.App.Environment, clock.Now, clock);
 }
