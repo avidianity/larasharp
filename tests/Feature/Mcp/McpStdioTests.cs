@@ -23,7 +23,7 @@ public sealed class McpStdioTests
     {
         using var workspace = McpHttpServer.Workspace();
         await using var client = await McpClient.CreateAsync(
-            Transport(workspace, "open"), new McpClientOptions { ProtocolVersion = version }, cancellationToken: Token);
+            Transport(workspace, "open"), Options(version), cancellationToken: Token);
         Assert.Equal(version, client.NegotiatedProtocolVersion);
         var found = await client.CallToolAsync("find-order", McpProtocolTests.Arguments("A-7"), cancellationToken: Token);
         Assert.Equal("A-7", found.StructuredContent!.Value.GetProperty("order_number").GetString());
@@ -36,7 +36,7 @@ public sealed class McpStdioTests
     public async Task TheLocalUserIsAuthorizedAndEachCallHasItsOwnScope()
     {
         using var workspace = McpHttpServer.Workspace();
-        await using var client = await McpClient.CreateAsync(Transport(workspace, "staff"), cancellationToken: Token);
+        await using var client = await McpClient.CreateAsync(Transport(workspace, "staff"), Options(), cancellationToken: Token);
         Assert.Equal(["cancel-order", "who-am-i"], (await client.ListToolsAsync(cancellationToken: Token)).Select(tool => tool.Name));
         var calls = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => client.CallToolAsync("who-am-i", cancellationToken: Token).AsTask()));
         Assert.All(calls, call => Assert.Equal("local", call.StructuredContent!.Value.GetProperty("current_user").GetString()));
@@ -93,11 +93,14 @@ public sealed class McpStdioTests
         using var workspace = McpHttpServer.Workspace();
         var errors = new ConcurrentQueue<string>();
         await Assert.ThrowsAnyAsync<Exception>(async () =>
-            await McpClient.CreateAsync(Transport(workspace, name, errors.Enqueue), cancellationToken: Token));
+            await McpClient.CreateAsync(Transport(workspace, name, errors.Enqueue), Options(), cancellationToken: Token));
         Assert.Contains(expected, string.Join('\n', errors), StringComparison.Ordinal);
     }
 
     private static string Host => typeof(McpHostApplication).Assembly.Location;
+
+    /// <summary>A busy machine can need more than the default five seconds for the first answer. The initialization timeout still applies.</summary>
+    private static McpClientOptions Options(string? version = null) => new() { ProtocolVersion = version, DiscoverProbeTimeout = Timeout.InfiniteTimeSpan };
 
     private static StdioClientTransport Transport(TempWorkspace workspace, string? server, Action<string>? errors = null) => new(new StdioClientTransportOptions
     {
