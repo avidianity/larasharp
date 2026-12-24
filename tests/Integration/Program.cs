@@ -1,0 +1,17 @@
+using Larasharp.Tests.Integration.MultiServer;
+
+namespace Larasharp.Tests.Integration;
+
+internal static class Program
+{
+    public static async Task<int> Main(string[] args)
+    {
+        if (args.Length > 0 && string.Equals(args[0], "--cluster-node", StringComparison.Ordinal))
+            return await ClusterNodeRunner.RunAsync(args[1..]).ConfigureAwait(false);
+
+        if (args.Any(static arg => arg is "--server" or "--internal-msbuild-node"))
+            return await global::Xunit.MicrosoftTestingPlatform.TestPlatformTestFramework.RunAsync(args, SelfRegisteredExtensions.AddSelfRegisteredExtensions).ConfigureAwait(false);
+
+        return await global::Xunit.Runner.InProc.SystemConsole.ConsoleRunner.Run(args).ConfigureAwait(false);
+    }
+}
