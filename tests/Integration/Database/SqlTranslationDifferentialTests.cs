@@ -1,0 +1,547 @@
+using Larasharp.Framework.Database;
+using Larasharp.Framework.Database.Contracts;
+using Larasharp.Framework.Database.Drivers;
+using Larasharp.Framework.Database.Parsing;
+using Larasharp.Framework.Database.Targets;
+using Larasharp.Tests.Support.Database;
+using System.Data.Common;
+using System.Globalization;
+using Xunit;
+
+namespace Larasharp.Tests.Integration.Database;
+
+[Trait("Category", "Integration")]
+public sealed class SqlTranslationDifferentialTests
+{
+    private enum Outcome
+    {
+        Same,
+        Refused,
+    }
+
+    private sealed record DiffCase(
+        string Name,
+        Outcome Expected,
+        string[] Migrations,
+        string? Query = null,
+        string? VerifySql = null,
+        (string Name, object? Value)[]? Parameters = null,
+        SqliteTranslationOptions? Options = null,
+        bool HandwrittenSecondMigration = false);
+
+    [Fact(SkipUnless = nameof(DatabaseTests.Configured), SkipType = typeof(DatabaseTests), Skip = "Set TEST_DATABASE_URL to a disposable PostgreSQL server.")]
+    public Task DifferentialProbeMatchesPostgresOrRefusesEveryKnownTrap() =>
+        TemplateDatabase.RunAsync(
+            Environment.GetEnvironmentVariable("TEST_DATABASE_URL")!,
+            async pgConnString =>
+            {
+                var ct = TestContext.Current.CancellationToken;
+                var cases = BuildCases();
+                var pgDriver = new PostgresDatabaseDriver();
+                var sqliteDriver = new SqliteDatabaseDriver();
+                var pgOpts = DatabaseConnectionOptions.FromConnectionString("default", "pgsql", pgConnString);
+
+                for (var i = 0; i < cases.Length; i++)
+                    await RunCaseAsync(cases[i], i, pgDriver, pgOpts, sqliteDriver, ct).ConfigureAwait(false);
+            },
+            TestContext.Current.CancellationToken);
+
+    private static async Task RunCaseAsync(
+        DiffCase diffCase,
+        int index,
+        PostgresDatabaseDriver pgDriver,
+        DatabaseConnectionOptions pgOpts,
+        SqliteDatabaseDriver sqliteDriver,
+        CancellationToken ct)
+    {
+        var files = ParseCaseFiles(diffCase);
+        var target = new SqliteTranslationTarget(diffCase.Options);
+        var outputs = target.TranslateAll(files);
+        var allSucceeded = outputs.All(static o => o.Succeeded);
+
+        if (!allSucceeded)
+        {
+            Assert.True(
+                diffCase.Expected == Outcome.Refused,
+                $"[{diffCase.Name}] Expected Same, but translation was refused:\n"
+                + string.Join('\n', outputs.SelectMany(static o => o.Diagnostics).Select(static d => d.Format())));
+            return;
+        }
+
+        Assert.True(
+            diffCase.Expected == Outcome.Same,
+            $"[{diffCase.Name}] Expected Refused, but translation succeeded:\n"
+            + string.Join("\n---\n", outputs.Select(static o => o.RenderedBody)));
+
+        var sqlitePath = Path.Combine(Path.GetTempPath(), $"larasharp-diff-{index}-{Guid.NewGuid():N}.sqlite");
+        await File.WriteAllBytesAsync(sqlitePath, [], ct).ConfigureAwait(false);
+        try
+        {
+            var pgScripts = diffCase.Query is not null
+                ? [.. diffCase.Migrations, diffCase.Query]
+                : diffCase.Migrations;
+            var pgResult = await ExecuteOnDriverAsync(
+                pgDriver, pgOpts, pgScripts,
+                diffCase.Query is not null, diffCase.VerifySql, diffCase.Parameters, isPostgres: true, ct).ConfigureAwait(false);
+
+            var sqliteOpts = DatabaseConnectionOptions.FromConnectionString("default", "sqlite", $"Data Source={sqlitePath}");
+            var sqliteBodies = outputs.Select(static o => o.RenderedBody!).ToArray();
+            var sqliteResult = await ExecuteOnDriverAsync(
+                sqliteDriver, sqliteOpts, sqliteBodies,
+                diffCase.Query is not null, diffCase.VerifySql, diffCase.Parameters, isPostgres: false, ct).ConfigureAwait(false);
+
+            if (pgResult.Error is not null || sqliteResult.Error is not null)
+            {
+                Assert.True(
+                    pgResult.Error is not null && sqliteResult.Error is not null,
+                    $"[{diffCase.Name}] Error mismatch!\nPG error: {pgResult.Error ?? "<none>"}\nSQLite error: {sqliteResult.Error ?? "<none>"}\nSQLite SQL:\n{string.Join("\n---\n", sqliteBodies)}");
+                return;
+            }
+
+            Assert.True(
+                pgResult.Rows.SequenceEqual(sqliteResult.Rows, StringComparer.Ordinal),
+                $"[{diffCase.Name}] Row mismatch!\nPG:     [{string.Join("; ", pgResult.Rows)}]\nSQLite: [{string.Join("; ", sqliteResult.Rows)}]\nSQLite SQL:\n{string.Join("\n---\n", sqliteBodies)}");
+        }
+        finally
+        {
+            if (File.Exists(sqlitePath))
+                File.Delete(sqlitePath);
+        }
+    }
+
+    private static List<ParsedSqlFile> ParseCaseFiles(DiffCase diffCase)
+    {
+        var files = new List<ParsedSqlFile>();
+        for (var i = 0; i < diffCase.Migrations.Length; i++)
+        {
+            var name = $"2026010100000{i + 1}_m{i + 1}.sql";
+            var (parsed, errors) = PostgresSourceParser.ParseFile($"database/migrations/pgsql/{name}", name, SqlFileKind.Migration, "pgsql", diffCase.Migrations[i]);
+            Assert.Empty(errors);
+            files.Add(i == 1 && diffCase.HandwrittenSecondMigration ? parsed! with { IsHandwritten = true } : parsed!);
+        }
+        if (diffCase.Query is not null)
+        {
+            var (parsed, errors) = PostgresSourceParser.ParseFile("database/queries/pgsql/q.sql", "q.sql", SqlFileKind.Query, "pgsql", diffCase.Query);
+            Assert.Empty(errors);
+            files.Add(parsed!);
+        }
+        return files;
+    }
+
+    private static async Task<(string[] Rows, string? Error)> ExecuteOnDriverAsync(
+        IDatabaseDriver driver,
+        DatabaseConnectionOptions opts,
+        string[] scripts,
+        bool lastIsQuery,
+        string? verifySql,
+        (string Name, object? Value)[]? parameters,
+        bool isPostgres,
+        CancellationToken ct)
+    {
+        var source = driver.CreateDataSource(opts);
+        await using (source.ConfigureAwait(false))
+        {
+            var conn = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+            await using (conn.ConfigureAwait(false))
+            {
+                await PrepareSessionAsync(conn, isPostgres, ct).ConfigureAwait(false);
+                try
+                {
+                    var migrationCount = lastIsQuery ? scripts.Length - 1 : scripts.Length;
+                    await RunMigrationsAsync(conn, scripts, migrationCount, isPostgres, ct).ConfigureAwait(false);
+                    return await RunQueryAndVerifyAsync(conn, driver, scripts, lastIsQuery, verifySql, parameters, ct).ConfigureAwait(false);
+                }
+                catch (DbException ex)
+                {
+                    return ([], ex.Message);
+                }
+            }
+        }
+    }
+
+    private static Task PrepareSessionAsync(DbConnection conn, bool isPostgres, CancellationToken ct) =>
+        ExecuteRawAsync(conn, isPostgres ? "DROP SCHEMA public CASCADE; CREATE SCHEMA public;" : "PRAGMA foreign_keys = ON;", ct);
+
+    private static async Task RunMigrationsAsync(DbConnection conn, string[] scripts, int count, bool isPostgres, CancellationToken ct)
+    {
+        for (var i = 0; i < count; i++)
+        {
+            var script = StripMigrationDirectives(scripts[i], out var withoutFk);
+            if (!isPostgres && withoutFk)
+                await ExecuteRawAsync(conn, "PRAGMA foreign_keys = OFF;", ct).ConfigureAwait(false);
+            await ExecuteRawAsync(conn, script, ct).ConfigureAwait(false);
+            if (!isPostgres && withoutFk)
+                await ExecuteRawAsync(conn, "PRAGMA foreign_keys = ON;", ct).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task<(string[] Rows, string? Error)> RunQueryAndVerifyAsync(
+        DbConnection conn,
+        IDatabaseDriver driver,
+        string[] scripts,
+        bool lastIsQuery,
+        string? verifySql,
+        (string Name, object? Value)[]? parameters,
+        CancellationToken ct)
+    {
+        if (lastIsQuery)
+        {
+            var rows = await QueryRowsAsync(conn, driver, scripts[^1], parameters, ct).ConfigureAwait(false);
+            if (verifySql is null)
+                return (rows, null);
+        }
+        return verifySql is not null
+            ? (await QueryRowsAsync(conn, driver, verifySql, null, ct).ConfigureAwait(false), null)
+            : ([], null);
+    }
+
+#pragma warning disable CA2100
+    private static async Task ExecuteRawAsync(DbConnection conn, string sql, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(sql))
+            return;
+        var cmd = conn.CreateCommand();
+        await using (cmd.ConfigureAwait(false))
+        {
+            cmd.CommandText = sql;
+            await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task<string[]> QueryRowsAsync(
+        DbConnection conn,
+        IDatabaseDriver driver,
+        string sql,
+        (string Name, object? Value)[]? parameters,
+        CancellationToken ct)
+    {
+        var cmd = conn.CreateCommand();
+        await using (cmd.ConfigureAwait(false))
+        {
+            cmd.CommandText = sql;
+            if (parameters is not null)
+            {
+                for (var i = 0; i < parameters.Length; i++)
+                {
+                    var (name, value) = parameters[i];
+                    var p = cmd.CreateParameter();
+                    driver.BindParameter(p, i, value);
+                    p.ParameterName = name.Length > 0 && name[0] == '@' ? name : "@" + name;
+                    cmd.Parameters.Add(p);
+                }
+            }
+
+            var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            await using (reader.ConfigureAwait(false))
+            {
+                var rows = new List<string>();
+                while (await reader.ReadAsync(ct).ConfigureAwait(false))
+                {
+                    var cols = new string[reader.FieldCount];
+                    for (var i = 0; i < reader.FieldCount; i++)
+                        cols[i] = FormatCell(reader.GetValue(i));
+                    rows.Add(string.Join('|', cols));
+                }
+                return [.. rows];
+            }
+        }
+    }
+#pragma warning restore CA2100
+
+    private static string FormatCell(object value) =>
+        value switch
+        {
+            DBNull => "<NULL>",
+            bool b => b ? "1" : "0",
+            Guid g => g.ToString("D"),
+            decimal m => ((double)m).ToString("G15", CultureInfo.InvariantCulture),
+            double d => d.ToString("G15", CultureInfo.InvariantCulture),
+            float f => f.ToString("G7", CultureInfo.InvariantCulture),
+            _ => FormatTemporalOrFallback(value),
+        };
+
+    private static string FormatTemporalOrFallback(object value) =>
+        value switch
+        {
+            DateOnly d => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            DateTimeOffset dto => dto.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffffffZ", CultureInfo.InvariantCulture),
+            DateTime dt => dt.ToString("yyyy-MM-ddTHH:mm:ss.fffffff", CultureInfo.InvariantCulture),
+            IFormattable f => f.ToString(null, CultureInfo.InvariantCulture),
+            _ => value.ToString() ?? string.Empty,
+        };
+
+    private static string StripMigrationDirectives(string sql, out bool withoutForeignKeys)
+    {
+        withoutForeignKeys = false;
+        var lines = sql.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
+        var kept = new List<string>(lines.Length);
+        foreach (var line in lines)
+        {
+            var trimmed = line.Trim();
+            if (trimmed.Equals("-- +migrate WithoutForeignKeys", StringComparison.OrdinalIgnoreCase))
+            {
+                withoutForeignKeys = true;
+                continue;
+            }
+            if (trimmed.Equals("-- +migrate Down", StringComparison.OrdinalIgnoreCase))
+                break;
+            if (trimmed.StartsWith("-- +migrate", StringComparison.OrdinalIgnoreCase))
+                continue;
+            kept.Add(line);
+        }
+        return string.Join('\n', kept);
+    }
+
+    private static DiffCase[] BuildCases()
+    {
+        var sampleGuid = Guid.Parse("aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee");
+        var cutoffTs = new DateTimeOffset(2026, 1, 10, 0, 0, 0, TimeSpan.Zero);
+
+        return
+        [
+            // Finding 1: Timestamps, dates, times literal conversion & now()::date
+            new("F1_TimestamptzLiteralAndParamCompare", Outcome.Same,
+                [
+                    "create table t (id int primary key, ts timestamptz not null default '2026-01-01');",
+                    "insert into t (id, ts) values (1, '2026-01-05'), (2, '2026-01-15T12:00:00Z');",
+                    "insert into t (id) values (3);",
+                ],
+                "select id from t where ts < @p order by id asc;",
+                Parameters: [("p", cutoffTs)]),
+
+            new("F1_TimestamptzBetweenDateLiterals", Outcome.Same,
+                [
+                    "create table t (id int primary key, ts timestamptz not null);",
+                    "insert into t (id, ts) values (1, '2026-01-31T00:00:00Z'), (2, '2026-01-31T12:00:00Z'), (3, '2026-02-02T00:00:00Z');",
+                ],
+                "select id from t where ts between '2026-01-31' and '2026-02-01' order by id asc;"),
+
+            new("F1_NowCastToDateEqualsCurrentDate", Outcome.Same,
+                ["create table t (id int primary key, d date not null default now());", "insert into t (id) values (1);"],
+                "select d = current_date, now()::date = current_date from t;"),
+
+            // Finding 2: Date arithmetic
+            new("F2_DateMinusDate", Outcome.Same,
+                [],
+                "select '2026-01-05'::date - '2026-01-01'::date;"),
+
+            new("F2_DatePlusInt", Outcome.Same,
+                [],
+                "select '2026-01-01'::date + 4, '2026-01-05'::date - 4;"),
+
+            new("F2_DatePlusDayIntervalPreservesDate", Outcome.Same,
+                [],
+                "select '2026-01-31'::date + interval '2 days';"),
+
+            new("F2_MonthIntervalRefused", Outcome.Refused,
+                [],
+                "select '2026-01-31'::date + interval '1 month';"),
+
+            new("F2_TimestampSubtractionRefused", Outcome.Refused,
+                ["create table t (id int primary key, ts timestamptz not null);"],
+                "select ts - now() from t;"),
+
+            new("F2_SubMillisecondIntervalRefused", Outcome.Refused,
+                [],
+                "select '2026-01-01T00:00:00.123456Z'::timestamptz + interval '1 second';"),
+
+            // Finding 3: UUID lowercase binding and literal normalization
+            new("F3_UuidBoundParamMatchesLowercaseLiteral", Outcome.Same,
+                ["create table t (id int primary key, u uuid not null);"],
+                "insert into t (id, u) values (1, @u); select id from t where u = 'AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE';",
+                Parameters: [("u", sampleGuid)]),
+
+            new("F3_UuidLiteralMatchesBoundParam", Outcome.Same,
+                ["create table t (id int primary key, u uuid not null);", "insert into t (id, u) values (1, 'AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE');"],
+                "select id from t where u = @u;",
+                Parameters: [("u", sampleGuid)]),
+
+            // Finding 4: JSON extraction and equality
+            new("F4_JsonExtractStringIntBoolNullAndDollarKey", Outcome.Same,
+                [
+                    "create table t (id int primary key, j jsonb not null);",
+                    """insert into t (id, j) values (1, '{"a":1,"b":true,"c":false,"d":null,"$.a":"lit"}'), (2, '{"a":"1"}');""",
+                ],
+                """select id, j->>'a', j->>'b', j->>'c', j->>'d', j->>'$.a' from t where j->>'a' = '1' order by id asc;"""),
+
+            new("F4_JsonbEqualityRefused", Outcome.Refused,
+                ["create table t (id int primary key, j jsonb not null);"],
+                """select id from t where j = '{"a":10}';"""),
+
+            // Finding 5: ILIKE escape and non-ASCII refusal
+            new("F5_IlikeWithBackslashEscape", Outcome.Same,
+                ["create table t (id int primary key, s text not null);", "insert into t (id, s) values (1, 'Beta%'), (2, 'BetaX');"],
+                @"select id from t where s ilike 'beta\%' order by id asc;"),
+
+            new("F5_IlikeNonAsciiLiteralRefused", Outcome.Refused,
+                ["create table t (id int primary key, s text not null);"],
+                "select id from t where s ilike 'ÁLPHA%';"),
+
+            new("F5_UpperNonAsciiLiteralRefused", Outcome.Refused,
+                [],
+                "select upper('é');"),
+
+            // Finding 6: Casts
+            new("F6_IntToBoolBoolToTextAndVarcharCast", Outcome.Same,
+                ["create table t (id int primary key, n int not null, b boolean not null, s text not null);", "insert into t values (1, 2, true, 'Alpha'), (2, 0, false, 'Be');"],
+                "select id, n::boolean, b::text, s::varchar(3) from t order by id asc;"),
+
+            new("F6_DecimalToIntCastRefused", Outcome.Refused, [], "select 2.5::int;"),
+            new("F6_TextToByteaCastRefused", Outcome.Refused, [], @"select '\xDEAD'::bytea;"),
+            new("F6_InvalidTextToIntCastRefused", Outcome.Refused, [], "select 'abc'::int;"),
+            new("F6_InvalidTextToBoolCastRefused", Outcome.Refused, [], "select 'maybe'::boolean;"),
+
+            // Finding 7: Numbers, functions, concat
+            new("F7_DecimalModuloRefused", Outcome.Refused, [], "select 7.5 % 2;"),
+            new("F7_DecimalArithmeticRefusedByDefault", Outcome.Refused, [], "select 0.1 + 0.2 = 0.3;"),
+            new("F7_DecimalArithmeticAllowedWithOption", Outcome.Same, [], "select 1.5 + 2.5;",
+                Options: new SqliteTranslationOptions { AllowApproximateNumeric = true }),
+            new("F7_RoundRefused", Outcome.Refused, [], "select round(2.5::float8);"),
+            new("F7_UpdateIntWithDecimalDivRefused", Outcome.Refused,
+                ["create table a (id int primary key, n int not null);"],
+                "update a set n = n / 2.0;"),
+            new("F7_LeftNegativeRefused", Outcome.Refused, [], "select left('hello', -2);"),
+            new("F7_SubstrNegativeRefused", Outcome.Refused, [], "select substr('hello', -2);"),
+            new("F7_SubstringRegexRefused", Outcome.Refused, [], "select substring('foobar' from 'o.b');"),
+            new("F7_ConcatWithBooleanRefused", Outcome.Refused,
+                ["create table t (id int primary key, b boolean not null);"],
+                "select 'a' || b from t;"),
+            new("F7_ConcatFuncWithBooleanRefused", Outcome.Refused,
+                ["create table t (id int primary key, b boolean not null);"],
+                "select concat(b) from t;"),
+            new("F7_LeftAndSubstrPositiveLiteral", Outcome.Same, [], "select left('hello', 3), substr('hello', 2, 3);"),
+
+            // Finding 8: Text collation
+            new("F8_OrderByTextWithoutCollateCRefused", Outcome.Refused,
+                ["create table t (id int primary key, g text not null);"],
+                "select id from t order by g asc;"),
+            new("F8_TextRangeWithoutCollateCRefused", Outcome.Refused,
+                ["create table t (id int primary key, g text not null);"],
+                "select id from t where g < 'b';"),
+            new("F8_GreatestTextWithoutCollateCRefused", Outcome.Refused,
+                [],
+                "select greatest('a', 'B');"),
+            new("F8_OrderByTextWithCollateCMatches", Outcome.Same,
+                ["create table t (id int primary key, g text collate \"C\" not null);", "insert into t values (1, 'B'), (2, 'a');"],
+                "select g from t order by g asc;"),
+            new("F8_OrderByTextWithOptionAllowed", Outcome.Same,
+                ["create table t (id int primary key, g text not null);", "insert into t values (1, 'alpha'), (2, 'beta');"],
+                "select g from t order by g asc;",
+                Options: new SqliteTranslationOptions { AllowBinaryTextOrder = true }),
+
+            // Finding 9: Query structure
+            new("F9_NamedWindow", Outcome.Same,
+                ["create table t (id int primary key, g int not null, n int not null);", "insert into t values (1, 1, 1), (2, 1, 2), (3, 2, 5);"],
+                "select id, sum(n) over w from t window w as (partition by g) order by id asc;"),
+            new("F9_ValuesWithOrderAndLimit", Outcome.Same,
+                [],
+                "values (1), (2), (3) order by 1 desc limit 1;"),
+            new("F9_NestedSetOperations", Outcome.Same,
+                [],
+                "select 1 union all (select 1 except select 1);"),
+            new("F9_CommaThenRightJoinRefused", Outcome.Refused,
+                ["create table t (id int primary key);", "create table u (id int primary key);"],
+                "select t.id from t, u right join t t2 on u.id = t2.id;"),
+
+            // Finding 10: Table rebuilds
+            new("F10_RebuildAfterHandwrittenMigrationRefused", Outcome.Refused,
+                [
+                    "create table a (id int primary key, name text);",
+                    "alter table a add column secret text;",
+                    "alter table a alter column name set not null;",
+                ],
+                HandwrittenSecondMigration: true),
+            new("F10_CreateTableIfNotExistsDoesNotClobberCatalog", Outcome.Same,
+                [
+                    "create table a (id int primary key, name text);",
+                    "create table if not exists a (id int primary key);",
+                    "alter table a alter column name set not null;",
+                ],
+                "insert into a (id, name) values (1, 'ok'); select id, name from a;"),
+            new("F10_AlterColumnTypeUsingRefused", Outcome.Refused,
+                ["create table a (id int primary key, n text);", "alter table a alter column n type integer using length(n);"]),
+
+            // Finding 11: Constraints, type checks, boolean literals, sqlite_sequence
+            new("F11_TextPrimaryKeyRejectsNull", Outcome.Same,
+                ["create table a (id text primary key);", "insert into a (id) values (null);"]),
+            new("F11_BigintPrimaryKeyRejectsNull", Outcome.Same,
+                ["create table a (id bigint primary key);", "insert into a (id) values (null);"]),
+            new("F11_IdentitySequenceOptionsRefused", Outcome.Refused,
+                ["create table a (id bigint generated by default as identity (start with 1000 increment by 5) primary key);"]),
+            new("F11_GeneratedAlwaysExplicitIdRefused", Outcome.Refused,
+                ["create table a (id bigint generated always as identity primary key);"],
+                "insert into a (id) values (1);"),
+            new("F11_FkMatchFullRefused", Outcome.Refused,
+                ["create table p (a int, b int, primary key (a, b));", "create table c (a int, b int, foreign key (a, b) references p (a, b) match full);"]),
+            new("F11_FkOnDeleteSetNullColsRefused", Outcome.Refused,
+                ["create table p (a int, b int, primary key (a, b));", "create table c (a int, b int, foreign key (a, b) references p (a, b) on delete set null (b));"]),
+            new("F11_IntegerColumnRejectsNonIntegerLiteral", Outcome.Refused,
+                ["create table a (id int primary key, n int);", "insert into a (id, n) values (1, 'abc');"]),
+            new("F11_IntegerColumnRejectsNonIntegerParam", Outcome.Same,
+                ["create table a (id int primary key, n int);"],
+                "insert into a (id, n) values (1, @v);",
+                Parameters: [("v", "abc")]),
+            new("F11_VarcharEnforcesMaxLength", Outcome.Same,
+                ["create table a (id int primary key, s varchar(3));", "insert into a (id, s) values (1, 'abcdef');"]),
+            new("F11_SmallintEnforcesRange", Outcome.Same,
+                ["create table a (id int primary key, n smallint);", "insert into a (id, n) values (1, 40000);"]),
+            new("F11_BooleanStringLiteralDefaultAndInsert", Outcome.Same,
+                [
+                    "create table a (id int primary key, b boolean not null default 'false');",
+                    "insert into a (id) values (1);",
+                    "insert into a (id, b) values (2, 'true');",
+                ],
+                "select id, b from a where b = false or b = true order by id asc;"),
+            new("F11_RebuildPreservesIdentitySequence", Outcome.Same,
+                [
+                    "create table a (id bigint generated by default as identity primary key, name text);",
+                    "insert into a (name) values ('one'), ('two'), ('three');",
+                    "delete from a where id = 3;",
+                    "alter table a alter column name set not null;",
+                    "insert into a (name) values ('four');",
+                ],
+                "select id, name from a order by id asc;"),
+
+            // "Not silent" list
+            new("NS_RenameColumnThenRebuildRefused", Outcome.Refused,
+                ["create table a (id int primary key, old_c text);", "alter table a rename column old_c to new_c;", "alter table a alter column new_c set not null;"]),
+            new("NS_RebuildWithGeneratedColumnRefused", Outcome.Refused,
+                ["create table a (id int primary key, x int, m int generated always as (x * 2) stored);", "alter table a alter column x set not null;"]),
+            new("NS_RebuildUnderViewRefused", Outcome.Refused,
+                ["create table p (id int primary key, name text);", "create view v as select id, name from p;", "alter table p alter column name set not null;"]),
+            new("NS_DropUnknownConstraintRefused", Outcome.Refused,
+                ["create table a (id int primary key, name text);", "alter table a drop constraint a_pkey;"]),
+            new("NS_AddColumnIfNotExistsRefused", Outcome.Refused,
+                ["create table a (id int primary key);", "alter table a add column if not exists name text;"]),
+            new("NS_DropColumnIfExistsRefused", Outcome.Refused,
+                ["create table a (id int primary key);", "alter table a drop column if exists name;"]),
+            new("NS_TwoUnnamedIndexesOnSameTable", Outcome.Same,
+                ["create table c (id int primary key, a int, b int);", "create index on c (a);", "create index on c (b);"],
+                "select count(*) from c;"),
+            new("NS_SetNotNullUnknownColumnRefused", Outcome.Refused,
+                ["create table a (id int primary key);", "alter table a alter column missing set not null;"]),
+            new("NS_SubqueryAliasColumnListRefused", Outcome.Refused,
+                [],
+                "select x from (select 1, 2) as q(x, y);"),
+            new("NS_ParenthesizedJoin", Outcome.Same,
+                ["create table a (id int primary key);", "create table b (id int primary key);", "create table c (id int primary key);", "insert into a values (1); insert into b values (1); insert into c values (1);"],
+                "select a.id from a join (b join c on b.id = c.id) on a.id = b.id;"),
+            new("NS_LimitNull", Outcome.Same,
+                ["create table a (id int primary key);", "insert into a values (1), (2);"],
+                "select id from a order by id asc limit null;"),
+            new("NS_InsertSelectOnConflictWithoutWhere", Outcome.Same,
+                ["create table a (id int primary key, v int);", "create table s (id int primary key, v int);", "insert into s values (1, 10);"],
+                "insert into a (id, v) select id, v from s on conflict (id) do nothing;",
+                VerifySql: "select id, v from a order by id asc;"),
+            new("NS_ReturningWithTableAlias", Outcome.Same,
+                ["create table a (id int primary key, v int);", "insert into a values (1, 10);"],
+                "update a as x set v = 20 where x.id = 1 returning x.id, x.v;"),
+            new("NS_DropMultipleTablesParentBeforeChild", Outcome.Same,
+                ["create table p (id int primary key);", "create table c (id int primary key, p_id int references p(id));", "drop table p, c;"]),
+            new("NS_NotValidForeignKeyRefused", Outcome.Refused,
+                ["create table p (id int primary key);", "create table c (id int primary key, p_id int);", "alter table c add constraint fk_p foreign key (p_id) references p(id) not valid;"]),
+            new("NS_UnnamedExpressionInViewRefused", Outcome.Refused,
+                ["create table t (id int primary key);", "create view v as select count(*) from t;"]),
+        ];
+    }
+}

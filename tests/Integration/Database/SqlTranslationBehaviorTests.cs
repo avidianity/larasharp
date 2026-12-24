@@ -175,7 +175,7 @@ public sealed class SqlTranslationBehaviorTests
             from public.accounts
             where email like 'a%'
               and email ilike @search
-              and created_at >= @since - interval '7 days'
+              and created_at + interval '7 days' >= @since
             order by email asc;
             """);
 
@@ -192,7 +192,7 @@ public sealed class SqlTranslationBehaviorTests
                 string_agg(email, ',' order by email asc) as emails
             from active_accounts
             group by tier
-            order by tier asc;
+            order by tier collate "C" asc;
             """);
 
         Write(dir, "queries", "null_order.sql", """
