@@ -21,6 +21,7 @@ public sealed partial class SqliteDatabaseDriver : IDatabaseDriver, ISingleServe
     private const int SqliteRange = 25;
     private const string UtcTimestampFormat = "yyyy-MM-ddTHH:mm:ss.fffffffZ";
     private const string UnspecifiedTimestampFormat = "yyyy-MM-ddTHH:mm:ss.fffffff";
+    private const string TimeFormat = "HH:mm:ss.fffffff";
 
     private static readonly SqliteMigrationDialect MigrationDialect = new();
     private static readonly ConditionalWeakTable<DbTransaction, SessionContextBox> SessionContexts = new();
@@ -168,18 +169,39 @@ public sealed partial class SqliteDatabaseDriver : IDatabaseDriver, ISingleServe
         RegexOptions.CultureInvariant)]
     private static partial Regex PathLikePattern();
 
-    private static object NormalizeValue(object? value) =>
+    private static object NormalizeValue(object? value)
+    {
+        if (value is null)
+            return DBNull.Value;
+        if (value is Guid guid)
+            return guid.ToString("D");
+        if (value is Ulid ulid)
+            return ulid.ToString();
+        if (value is decimal dec)
+            return (double)dec;
+        return NormalizeExtendedValue(value);
+    }
+
+    private static object NormalizeExtendedValue(object value) =>
         value switch
         {
-            null => DBNull.Value,
-            Guid guid => guid.ToString("D"),
-            Ulid ulid => ulid.ToString(),
             ulong unsignedLong => NormalizeUInt64(unsignedLong),
-            DateTimeOffset dto => dto.ToUniversalTime().ToString(UtcTimestampFormat, CultureInfo.InvariantCulture),
-            DateTime dt => FormatDateTime(dt),
             Enum enumValue => NormalizeValue(Convert.ChangeType(enumValue, Enum.GetUnderlyingType(enumValue.GetType()), CultureInfo.InvariantCulture)),
+            DateTimeOffset dto => TruncateToMicroseconds(dto.ToUniversalTime()).ToString(UtcTimestampFormat, CultureInfo.InvariantCulture),
+            DateTime dt => FormatDateTime(dt),
+            TimeOnly time => new TimeOnly(TruncateTicks(time.Ticks)).ToString(TimeFormat, CultureInfo.InvariantCulture),
+            TimeSpan span when span >= TimeSpan.Zero && span < TimeSpan.FromDays(1) =>
+                new TimeOnly(TruncateTicks(span.Ticks)).ToString(TimeFormat, CultureInfo.InvariantCulture),
             _ => value,
         };
+
+    private static long TruncateTicks(long ticks) => ticks - (ticks % 10);
+
+    private static DateTimeOffset TruncateToMicroseconds(DateTimeOffset value) =>
+        new(TruncateTicks(value.Ticks), value.Offset);
+
+    private static DateTime TruncateToMicroseconds(DateTime value) =>
+        new(TruncateTicks(value.Ticks), value.Kind);
 
     private static long NormalizeUInt64(ulong value)
     {
@@ -194,9 +216,9 @@ public sealed partial class SqliteDatabaseDriver : IDatabaseDriver, ISingleServe
     private static string FormatDateTime(DateTime value) =>
         value.Kind switch
         {
-            DateTimeKind.Utc => value.ToString(UtcTimestampFormat, CultureInfo.InvariantCulture),
-            DateTimeKind.Local => value.ToUniversalTime().ToString(UtcTimestampFormat, CultureInfo.InvariantCulture),
-            _ => value.ToString(UnspecifiedTimestampFormat, CultureInfo.InvariantCulture),
+            DateTimeKind.Utc => TruncateToMicroseconds(value).ToString(UtcTimestampFormat, CultureInfo.InvariantCulture),
+            DateTimeKind.Local => TruncateToMicroseconds(value.ToUniversalTime()).ToString(UtcTimestampFormat, CultureInfo.InvariantCulture),
+            _ => TruncateToMicroseconds(value).ToString(UnspecifiedTimestampFormat, CultureInfo.InvariantCulture),
         };
 
     private sealed class SessionContextBox(DatabaseSessionContext context)

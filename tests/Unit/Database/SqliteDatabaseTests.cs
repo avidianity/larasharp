@@ -426,7 +426,7 @@ public sealed partial class SqliteDatabaseTests
 
         var t1 = new DateTimeOffset(2026, 5, 10, 14, 30, 45, 0, TimeSpan.FromHours(8));       // 06:30:45.0000000Z
         var t2 = new DateTimeOffset(2026, 5, 10, 1, 30, 45, 250, TimeSpan.FromHours(-5));    // 06:30:45.2500000Z
-        var t3 = new DateTimeOffset(2026, 5, 10, 6, 30, 45, TimeSpan.Zero).AddTicks(2500001); // 06:30:45.2500001Z
+        var t3 = new DateTimeOffset(2026, 5, 10, 6, 30, 45, TimeSpan.Zero).AddTicks(2500010); // 06:30:45.2500010Z
         var t4 = new DateTimeOffset(2026, 5, 10, 6, 30, 45, 500, TimeSpan.Zero);             // 06:30:45.5000000Z
 
         await db.ExecuteAsync($"INSERT INTO events (id, occurred_at) VALUES ({3}, {t3})", Token);

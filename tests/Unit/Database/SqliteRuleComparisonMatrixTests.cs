@@ -310,13 +310,13 @@ public sealed class SqliteRuleComparisonMatrixTests
         Assert.False(await checker.ExistsAsync(new DatabaseRuleQuery("prices", "amount", 5m, IgnoreValue: 5m, IgnoreColumn: "amount"), Token));
 
         // Sub-millisecond timestamps, DateTime min/max bounds, and fractional TimeOnly.
-        var subMsUtc = new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero).AddTicks(1234);
-        var subMsLocal = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Unspecified).AddTicks(1234);
+        var subMsUtc = new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero).AddTicks(1230);
+        var subMsLocal = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Unspecified).AddTicks(1230);
         var fracTime = new TimeOnly(10, 20, 30).Add(TimeSpan.FromTicks(1234000));
         await db.ExecuteAsync(SqlQuery.Raw("CREATE TABLE extras (id INTEGER PRIMARY KEY, ts TEXT NOT NULL, tm TEXT NOT NULL);"), Token);
         await db.ExecuteAsync($"INSERT INTO extras (id, ts, tm) VALUES ({1}, {subMsUtc}, {fracTime}), ({2}, {subMsLocal}, {fracTime})", Token);
         Assert.True(await checker.ExistsAsync(new DatabaseRuleQuery("extras", "ts", subMsUtc), Token));
-        Assert.True(await checker.ExistsAsync(new DatabaseRuleQuery("extras", "ts", "2026-01-02T03:04:05.0001234") { IsUnique = true }, Token));
+        Assert.True(await checker.ExistsAsync(new DatabaseRuleQuery("extras", "ts", "2026-01-02T03:04:05.0001230") { IsUnique = true }, Token));
         Assert.True(await checker.ExistsAsync(new DatabaseRuleQuery("extras", "tm", fracTime), Token));
         Assert.False(await checker.ExistsAsync(new DatabaseRuleQuery("extras", "ts", DateTime.MinValue), Token));
         Assert.False(await checker.ExistsAsync(new DatabaseRuleQuery("extras", "ts", DateTime.MaxValue), Token));
