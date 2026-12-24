@@ -9,13 +9,14 @@ internal static class SqliteSelectTranslator
         SelectStmt select,
         SqliteTranslationContext context,
         IReadOnlyList<SqlValueType>? expectedTypes = null,
-        ConversionContext expectedContext = ConversionContext.Implicit)
+        ConversionContext expectedContext = ConversionContext.Implicit,
+        bool isExists = false)
     {
         SqliteFieldGuard.Verify(select, context);
         ValidateUnsupportedClauses(select, context);
 
         var isMerged = context.OuterConditions.TakeMerged();
-        context.PushScope();
+        context.PushScope().IsExists = isExists;
         try
         {
             var prefix = select.WithClause is not null
@@ -131,11 +132,17 @@ internal static class SqliteSelectTranslator
             SqliteQueryFilters.ProtectTargets(select, targets, context);
             context.OuterConditions.Outputs.Define(targets);
         }
+        if (context.Scope.IsExists && CanSkipTargets(select, targets))
+            targets = [new SqliteSelectTarget("1", NeedsAlias: false, SqliteOutputColumn.Opaque)];
         var distinct = select.DistinctClause.Count > 0 ? "DISTINCT " : string.Empty;
         parts.Insert(0, $"SELECT {distinct}{SqlFragment.Join(", ", targets.Select(static t => t.Render()).OfType<SqlFragment>())}");
         SqliteOrderByHelper.AppendOrderAndLimit(select, parts, outputCols, context);
         return (SqlFragment.Join(" ", parts), outputCols.ConvertAll(c => c.DescribeChecks(isComputedFirst: !isMerged || IsComputedFirst(select, outputCols))));
     }
+
+    /// <summary>Whether PostgreSQL leaves out a select list with a runtime check in <c>EXISTS</c>. It computes the list of a grouped or limited query.</summary>
+    private static bool CanSkipTargets(SelectStmt select, List<SqliteSelectTarget> targets) =>
+        targets.Exists(static t => t.ValueSql?.IsRowGuarded == true) && select.SortClause.Count == 0 && !IsComputedFirst(select, targets.ConvertAll(static t => t.Column));
 
     /// <summary>Whether PostgreSQL computes the select list as a whole before another query reads it, instead of merging both queries.</summary>
     private static bool IsComputedFirst(SelectStmt select, List<SqliteOutputColumn> outputCols) =>
