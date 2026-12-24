@@ -1008,6 +1008,45 @@ public sealed class SqlTranslationDifferentialTests
             new("R5_11_DistinctOnWithoutMatchingOrderByRefused", Outcome.Refused,
                 ["create table t (id int primary key, grp int);"],
                 "select distinct on (grp) grp, id from t order by id asc;"),
+
+            // Round 5 Group E: window frames, DELETE USING, position/strpos/concat_ws/multi-assign, @p::text is null or col = @p
+            new("R5_12_WindowRowsBetweenFrame", Outcome.Same,
+                ["create table t (id int primary key, v int not null);", "insert into t values (1, 10), (2, 20), (3, 30), (4, 40);"],
+                "select id, sum(v) over (order by id rows between 1 preceding and current row) as rolling from t order by id asc;"),
+
+            new("R5_12_WindowGroupsAndRangeOffsetRefused", Outcome.Refused,
+                ["create table t (id int primary key, v int not null);"],
+                "select id, sum(v) over (order by id groups between 1 preceding and current row) from t;"),
+
+            new("R5_12_WindowRangeOffsetRefused", Outcome.Refused,
+                ["create table t (id int primary key, v int not null);"],
+                "select id, sum(v) over (order by v range between 10 preceding and current row) from t;"),
+
+            new("R5_13_DeleteUsingWithTargetReturning", Outcome.Same,
+                [
+                    "create table items (id int primary key, name text not null);",
+                    "create table doomed (item_id int primary key);",
+                    "insert into items values (1, 'keep'), (2, 'drop'), (3, 'drop2');",
+                    "insert into doomed values (2), (3);",
+                ],
+                "delete from items using doomed where items.id = doomed.item_id returning items.id;",
+                VerifySql: "select id, name from items order by id asc;"),
+
+            new("R5_14_PositionStrposConcatWsAndMultiAssignSet", Outcome.Same,
+                [
+                    "create table t (id int primary key, a int not null, b text not null);",
+                    "insert into t values (1, 1, 'hello world');",
+                    "update t set (a, b) = (42, 'foobar') where id = 1;",
+                ],
+                "select id, a, position('bar' in b), strpos(b, 'oo'), concat_ws('-', 'x', null, b, a), concat_ws(null, 'x', 'y') from t;"),
+
+            new("R5_15_OptionalTextParamNullAndNonNull", Outcome.Same,
+                [
+                    "create table t (id int primary key, name text not null);",
+                    "insert into t values (1, 'alice'), (2, 'bob');",
+                ],
+                "select id from t where (@q::text is null or name = @q) and (@m::text is null or name = @m) order by id asc;",
+                Parameters: [("q", (string?)null), ("m", "bob")]),
         ];
     }
 }

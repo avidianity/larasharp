@@ -269,6 +269,8 @@ internal static class SqliteConversionTable
         foreach (var ctx in new[] { ConversionContext.Comparison, ConversionContext.Implicit, ConversionContext.Assignment }) { map[new ParamKey(SqlValueType.Timestamp, ctx)] = NormTs; map[new ParamKey(SqlValueType.Timestamptz, ctx)] = NormTz; }
         map[new ParamKey(SqlValueType.Date, ConversionContext.Assignment)] = SafeDate;
         map[new ParamKey(SqlValueType.Date, ConversionContext.ExplicitCast)] = SafeDate;
+        map[new ParamKey(SqlValueType.Text, ConversionContext.ExplicitCast)] = static p => $"CAST({p} AS TEXT)";
+        map[new ParamKey(SqlValueType.BinaryText, ConversionContext.ExplicitCast)] = static p => $"CAST({p} AS TEXT)";
         foreach (var numType in new[] { SqlValueType.SmallInt, SqlValueType.Integer, SqlValueType.BigInt, SqlValueType.Double, SqlValueType.Numeric })
         {
             map[new ParamKey(numType, ConversionContext.Comparison)] = FormatNumericParameter;

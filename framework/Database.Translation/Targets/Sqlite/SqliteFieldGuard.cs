@@ -40,7 +40,7 @@ internal static class SqliteFieldGuard
             [typeof(Alias)] = [Alias.AliasnameFieldNumber, Alias.ColnamesFieldNumber],
             [typeof(ResTarget)] = [ResTarget.NameFieldNumber, ResTarget.IndirectionFieldNumber, ResTarget.ValFieldNumber],
             [typeof(SortBy)] = [SortBy.NodeFieldNumber, SortBy.SortbyDirFieldNumber, SortBy.SortbyNullsFieldNumber, SortBy.UseOpFieldNumber],
-            [typeof(WindowDef)] = [WindowDef.NameFieldNumber, WindowDef.RefnameFieldNumber, WindowDef.PartitionClauseFieldNumber, WindowDef.OrderClauseFieldNumber, WindowDef.FrameOptionsFieldNumber],
+            [typeof(WindowDef)] = [WindowDef.NameFieldNumber, WindowDef.RefnameFieldNumber, WindowDef.PartitionClauseFieldNumber, WindowDef.OrderClauseFieldNumber, WindowDef.FrameOptionsFieldNumber, WindowDef.StartOffsetFieldNumber, WindowDef.EndOffsetFieldNumber],
             [typeof(FuncCall)] = [FuncCall.FuncnameFieldNumber, FuncCall.ArgsFieldNumber, FuncCall.AggOrderFieldNumber, FuncCall.AggFilterFieldNumber, FuncCall.OverFieldNumber, FuncCall.AggWithinGroupFieldNumber, FuncCall.AggStarFieldNumber, FuncCall.AggDistinctFieldNumber, FuncCall.FuncVariadicFieldNumber, FuncCall.FuncformatFieldNumber],
             [typeof(A_Expr)] = [A_Expr.KindFieldNumber, A_Expr.NameFieldNumber, A_Expr.LexprFieldNumber, A_Expr.RexprFieldNumber],
             [typeof(BoolExpr)] = [BoolExpr.BoolopFieldNumber, BoolExpr.ArgsFieldNumber],
@@ -58,6 +58,7 @@ internal static class SqliteFieldGuard
             [typeof(ParamRef)] = [ParamRef.NumberFieldNumber],
             [typeof(SQLValueFunction)] = [SQLValueFunction.OpFieldNumber, SQLValueFunction.TypmodFieldNumber],
             [typeof(RowExpr)] = [RowExpr.ArgsFieldNumber, RowExpr.RowFormatFieldNumber],
+            [typeof(MultiAssignRef)] = [MultiAssignRef.SourceFieldNumber, MultiAssignRef.ColnoFieldNumber, MultiAssignRef.NcolumnsFieldNumber],
             [typeof(A_Const)] = [A_Const.IvalFieldNumber, A_Const.FvalFieldNumber, A_Const.BoolvalFieldNumber, A_Const.SvalFieldNumber, A_Const.BsvalFieldNumber, A_Const.IsnullFieldNumber],
         }.ToFrozenDictionary();
 

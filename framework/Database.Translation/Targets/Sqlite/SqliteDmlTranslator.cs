@@ -56,16 +56,35 @@ internal static class SqliteDmlTranslator
     internal static string TranslateDelete(DeleteStmt delete, SqliteTranslationContext context)
     {
         SqliteFieldGuard.Verify(delete, context);
-        context.RejectIf(delete.UsingClause.Count > 0, "DELETE ... USING",
-            "SQLite does not support DELETE ... USING.",
-            "Rewrite with a WHERE ... IN (SELECT ...) or EXISTS (...) subquery, or write a handwritten SQLite query.");
-
         return RunInDmlScope(delete.Relation, delete.WithClause, addExcluded: false, context, (_, parts) =>
         {
             parts.Add($"DELETE FROM {SqliteIdentifierHelper.TranslateRangeVar(delete.Relation, context)}");
-            AppendWhereClause(delete.WhereClause, "DELETE WHERE clause", parts, context);
-            SqliteReturningAndConflictHelper.AppendReturning(delete.ReturningClause, delete.Relation.Relname, delete.Relation.Alias?.Aliasname, hasFromClause: false, parts, context);
+            if (delete.UsingClause.Count > 0)
+                AppendDeleteUsingWhere(delete, parts, context);
+            else
+                AppendWhereClause(delete.WhereClause, "DELETE WHERE clause", parts, context);
+            SqliteReturningAndConflictHelper.AppendReturning(
+                delete.ReturningClause, delete.Relation.Relname, delete.Relation.Alias?.Aliasname,
+                hasFromClause: delete.UsingClause.Count > 0, parts, context);
         });
+    }
+
+    private static void AppendDeleteUsingWhere(DeleteStmt delete, List<string> parts, SqliteTranslationContext context)
+    {
+        var usingScope = context.PushScope();
+        try
+        {
+            _ = usingScope;
+            var usingSql = string.Join(", ", delete.UsingClause.Select(u => SqliteFromTranslator.TranslateFromItem(u, context)));
+            var whereSql = delete.WhereClause is not null
+                ? $" WHERE {SqliteExpressionTranslator.TranslateCondition(delete.WhereClause, "DELETE USING WHERE clause", context).Sql}"
+                : string.Empty;
+            parts.Add($"WHERE EXISTS (SELECT 1 FROM {usingSql}{whereSql})");
+        }
+        finally
+        {
+            context.PopScope();
+        }
     }
 
     private static void AppendWhereClause(Node? whereClause, string construct, List<string> parts, SqliteTranslationContext context)
@@ -87,8 +106,22 @@ internal static class SqliteDmlTranslator
             "Array or composite field assignment in UPDATE is not supported in SQLite.",
             "Assign whole column values.");
         var col = tableModel?.Columns.FirstOrDefault(c => string.Equals(c.Name, target.Name, StringComparison.OrdinalIgnoreCase));
-        var value = SqliteExpressionTranslator.Translate(target.Val, context);
+        var valNode = UnwrapMultiAssignValue(target.Val, context);
+        var value = SqliteExpressionTranslator.Translate(valNode, context);
         return $"{SqliteIdentifierHelper.QuoteIdentifier(target.Name)} = {CoerceAssignedValue(value, col, $"assignment to '{target.Name}'", context)}";
+    }
+
+    private static Node? UnwrapMultiAssignValue(Node val, SqliteTranslationContext context)
+    {
+        if (val.MultiAssignRef is not { } multi)
+            return val;
+        SqliteFieldGuard.Verify(multi, context);
+        if (multi.Source?.RowExpr is { } row && multi.Colno >= 1 && multi.Colno <= row.Args.Count)
+            return row.Args[multi.Colno - 1];
+        context.Fail("UPDATE SET (a, b) = ...",
+            "Multi-column SET assignment only supports a row-value tuple (v1, v2) in SQLite.",
+            "Use a row-value tuple or assign each column separately.");
+        return null;
     }
 
     private static string RunInDmlScope(

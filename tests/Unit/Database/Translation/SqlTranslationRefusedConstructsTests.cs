@@ -120,10 +120,10 @@ public sealed class SqlTranslationRefusedConstructsTests
             "JSONB operator"
         },
         {
-            "DELETE ... USING",
-            "delete from orders using users where orders.user_id = users.id;",
+            "DELETE ... USING ... RETURNING *",
+            "delete from orders using users where orders.user_id = users.id returning *;",
             1,
-            "DELETE ... USING"
+            "RETURNING *"
         },
         {
             "Data-modifying CTE",

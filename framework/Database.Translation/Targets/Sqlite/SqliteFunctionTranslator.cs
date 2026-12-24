@@ -24,6 +24,7 @@ internal static class SqliteFunctionTranslator
         {
             ["char_length"] = "length",
             ["character_length"] = "length",
+            ["position"] = "instr",
             ["strpos"] = "instr",
             ["ceil"] = "ceil",
             ["ceiling"] = "ceil",
@@ -43,6 +44,7 @@ internal static class SqliteFunctionTranslator
             ["substring"] = TranslateSubstr,
             ["round"] = TranslateRound,
             ["concat"] = TranslateConcat,
+            ["concat_ws"] = TranslateConcatWs,
             ["string_agg"] = TranslateStringAgg,
             ["date_trunc"] = SqliteTemporalFunctionHelper.TranslateDateTrunc,
             ["extract"] = SqliteTemporalFunctionHelper.RejectUncastExtract,
@@ -101,12 +103,8 @@ internal static class SqliteFunctionTranslator
             parts.Add($"PARTITION BY {string.Join(", ", window.PartitionClause.Select(n => SqliteExpressionTranslator.Translate(n, context).Sql))}");
         if (window.OrderClause.Count > 0)
             parts.Add($"ORDER BY {SqliteSelectTranslator.TranslateSortClause(window.OrderClause, context)}");
-        if ((window.FrameOptions & 1) != 0)
-        {
-            context.Fail("window frame clause",
-                "Custom window frame clauses require explicit SQLite frame translation.",
-                "Use default window frames or write a handwritten SQLite query.");
-        }
+        if (SqliteWindowFrameHelper.TranslateFrameClause(window, context) is { } frame)
+            parts.Add(frame);
         return $"({string.Join(' ', parts)})";
     }
 
@@ -250,6 +248,22 @@ internal static class SqliteFunctionTranslator
             parts.Add($"COALESCE(CAST({arg.Sql} AS TEXT), '')");
         }
         return new TranslatedExpr($"({string.Join(" || ", parts)})", SqlValueType.Text);
+    }
+
+    private static TranslatedExpr TranslateConcatWs(FuncCall call, SqliteTranslationContext context)
+    {
+        if (call.Args.Count == 0)
+            return context.FailExpr("concat_ws()", "concat_ws() requires at least a separator argument.", "Pass a separator and values to concat_ws().");
+        var sep = SqliteExpressionTranslator.Translate(call.Args[0], context);
+        SqliteFunctionValidator.EnsureTextArg("concat_ws", sep, context);
+        var rendered = new List<string>(call.Args.Count) { sep.Sql };
+        for (var i = 1; i < call.Args.Count; i++)
+        {
+            var arg = SqliteExpressionTranslator.Translate(call.Args[i], context);
+            SqliteTypeRules.EnsureConcatOperand(arg.Type, "concat_ws()", context);
+            rendered.Add(arg.Sql);
+        }
+        return new TranslatedExpr($"concat_ws({string.Join(", ", rendered)})", SqlValueType.Text);
     }
 
     private static TranslatedExpr TranslateStringAgg(FuncCall call, SqliteTranslationContext context)
