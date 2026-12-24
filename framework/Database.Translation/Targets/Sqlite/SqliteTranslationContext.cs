@@ -9,6 +9,7 @@ internal sealed class SqliteTranslationContext(
     SqliteTranslationOptions options)
 {
     private readonly List<SqlTranslationDiagnostic> diagnostics = [];
+    private readonly List<SqlTranslationDiagnostic> withoutForeignKeysDiagnostics = [];
 
     internal ParsedSqlFile File { get; } = file;
     internal SqliteSchemaCatalog Catalog { get; } = catalog;
@@ -23,6 +24,9 @@ internal sealed class SqliteTranslationContext(
     internal bool InViewDefinition { get; set; }
     internal bool InConditionContext { get; set; }
     internal IReadOnlyList<SqlTranslationDiagnostic> Diagnostics => diagnostics;
+
+    /// <summary>Gets the problems that exist only when SQLite runs the file without foreign keys.</summary>
+    internal IReadOnlyList<SqlTranslationDiagnostic> WithoutForeignKeysDiagnostics => withoutForeignKeysDiagnostics;
 
     internal void BeginStatement(ParsedSqlStatement statement)
     {
@@ -45,6 +49,9 @@ internal sealed class SqliteTranslationContext(
 
     internal void Fail(int line, string construct, string reason, string suggestion) =>
         diagnostics.Add(new SqlTranslationDiagnostic(File.RelativePath, line, "sqlite", construct, reason, suggestion));
+
+    internal void FailWithoutForeignKeys(string construct, string reason, string suggestion) =>
+        withoutForeignKeysDiagnostics.Add(new SqlTranslationDiagnostic(File.RelativePath, CurrentLine, "sqlite", construct, reason, suggestion));
 
     internal TranslatedExpr FailExpr(string construct, string reason, string suggestion)
     {

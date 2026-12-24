@@ -58,6 +58,8 @@ public sealed class SqliteTranslationTarget(SqliteTranslationOptions? options = 
         }
 
         List<SqlTranslationDiagnostic> diagnostics = [.. upContext.Diagnostics, .. downContext.Diagnostics];
+        if (requiresWithoutForeignKeys || file.WithoutForeignKeys)
+            diagnostics.AddRange([.. upContext.WithoutForeignKeysDiagnostics, .. downContext.WithoutForeignKeysDiagnostics]);
         if (diagnostics.Count > 0)
             return new SqlTargetOutput(file, "sqlite", null, diagnostics);
 
@@ -80,6 +82,7 @@ public sealed class SqliteTranslationTarget(SqliteTranslationOptions? options = 
             }
 
             context.BeginStatement(statement);
+            SqliteCascadeGuard.Check(statement.RawStmt, context);
             var sql = SqliteStatementTranslator.Translate(statement.RawStmt, context);
             if (!string.IsNullOrWhiteSpace(sql))
                 rendered.Add(sql);

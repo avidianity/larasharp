@@ -55,6 +55,7 @@ internal static class SqlResultCorpus
         ("SchemaChanges", string.Empty, SqlMigrationResultCases.SchemaChanges()),
         ("GeneratedColumns", string.Empty, SqlMigrationResultCases.GeneratedColumns()),
         ("ReferencedKeys", string.Empty, SqlMigrationResultCases.ReferencedKeys()),
+        ("CascadesNextToRebuilds", string.Empty, SqlCascadeResultCases.All()),
     ];
 
     /// <summary>Date, time, window, CTE and array constructs on a schema with several rows.</summary>
