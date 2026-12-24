@@ -248,13 +248,19 @@ public sealed class SqlTranslationRefusedConstructsTests
     }
 
     [Theory]
-    [InlineData("alter function f() rename to g;", "ObjectFunction")]
-    [InlineData("alter schema app rename to other;", "ObjectSchema")]
-    [InlineData("alter type mood rename to feeling;", "ObjectType")]
+    [InlineData("alter function f() rename to g;", "function")]
+    [InlineData("alter schema app rename to other;", "schema")]
+    [InlineData("alter type mood rename to feeling;", "type")]
+    [InlineData("alter domain price rename constraint positive to valid;", "domain constraint")]
+    [InlineData("alter table t rename constraint positive to valid;", "constraint")]
+    [InlineData("alter materialized view totals rename to sums;", "materialized view")]
+    [InlineData("alter foreign table f rename to g;", "foreign table")]
     public void RenamingAnythingButATableOrColumnIsRefused(string sql, string type)
     {
         var output = new SqliteTranslationTarget().Translate(SqliteTranslationTargetTests.Parse("20260101000001_a.sql", SqlFileKind.Migration, sql));
 
-        Assert.Equal($"RENAME {type}", Assert.Single(output.Diagnostics).Construct);
+        var diagnostic = Assert.Single(output.Diagnostics);
+        Assert.Equal($"RENAME {type}", diagnostic.Construct);
+        Assert.Contains($"'{type}'", diagnostic.Reason, StringComparison.Ordinal);
     }
 }

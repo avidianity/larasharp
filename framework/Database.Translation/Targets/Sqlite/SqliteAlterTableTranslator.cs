@@ -8,8 +8,8 @@ internal static class SqliteAlterTableTranslator
     internal static string Translate(AlterTableStmt alter, SqliteTranslationContext context)
     {
         SqliteFieldGuard.Verify(alter, context);
-        context.RejectIf(alter.Objtype != ObjectType.ObjectTable, $"ALTER {alter.Objtype}",
-            $"Only ALTER TABLE is supported in SQLite (got {alter.Objtype}).",
+        context.RejectIf(alter.Objtype != ObjectType.ObjectTable, $"ALTER {SqliteObjectNames.Describe(alter.Objtype)}",
+            $"Only ALTER TABLE is supported in SQLite (got {SqliteObjectNames.Describe(alter.Objtype)}).",
             "Skip with '-- +translate skip sqlite: <reason>' or write a handwritten SQLite migration.");
 
         var tableName = alter.Relation.Relname;

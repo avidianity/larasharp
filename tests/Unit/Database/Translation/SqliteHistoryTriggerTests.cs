@@ -49,7 +49,7 @@ public sealed class SqliteHistoryTriggerTests
     {
         var output = TranslateUnchecked(Table + sql)[0];
 
-        Assert.Contains("TRIGGER", Assert.Single(output.Diagnostics).Construct.Replace("ObjectTrigger", "TRIGGER", StringComparison.Ordinal), StringComparison.Ordinal);
+        Assert.Contains("trigger", Assert.Single(output.Diagnostics).Construct, StringComparison.OrdinalIgnoreCase);
     }
 
     [Theory]

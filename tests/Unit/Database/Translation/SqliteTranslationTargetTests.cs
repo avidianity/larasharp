@@ -49,7 +49,7 @@ public sealed class SqliteTranslationTargetTests
             "GENERATED ALWAYS AS",
             "CREATE UNIQUE INDEX IF NOT EXISTS \"idx_accounts_lower_email\" ON \"accounts\" ((LOWER(\"email\"))) WHERE (\"active\" IS 1);",
             "DROP VIEW IF EXISTS \"active_accounts\";",
-            "Comment on ObjectTable omitted");
+            "Comment on table omitted");
     }
 
     [Fact]

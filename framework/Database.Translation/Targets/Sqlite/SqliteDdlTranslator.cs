@@ -109,7 +109,8 @@ internal static class SqliteDdlTranslator
     {
         if (rename.RenameType is not (ObjectType.ObjectTable or ObjectType.ObjectColumn) || rename.Relation is null)
         {
-            context.Fail($"RENAME {rename.RenameType}", $"Renaming '{rename.RenameType}' is not supported in SQLite.", "Write a handwritten SQLite migration.");
+            var kind = SqliteObjectNames.Describe(rename.RenameType);
+            context.Fail($"RENAME {kind}", $"Renaming '{kind}' is not supported in SQLite.", "Write a handwritten SQLite migration.");
             return string.Empty;
         }
         SqliteFieldGuard.Verify(rename, context);
@@ -133,7 +134,7 @@ internal static class SqliteDdlTranslator
     internal static string TranslateComment(CommentStmt comment, SqliteTranslationContext context)
     {
         SqliteFieldGuard.Verify(comment, context);
-        return $"-- Comment on {comment.Objtype} omitted (SQLite has no COMMENT ON statement; carries no runtime behavior).";
+        return $"-- Comment on {SqliteObjectNames.Describe(comment.Objtype)} omitted (SQLite has no COMMENT ON statement; carries no runtime behavior).";
     }
 
     private static string TranslateRenameColumn(RenameStmt rename, SqliteTranslationContext context)
@@ -264,7 +265,8 @@ internal static class SqliteDdlTranslator
 
     private static string? RejectDropType(ObjectType type, SqliteTranslationContext context)
     {
-        context.Fail($"DROP {type}", $"Dropping '{type}' is not supported in SQLite.",
+        var kind = SqliteObjectNames.Describe(type);
+        context.Fail($"DROP {kind}", $"Dropping '{kind}' is not supported in SQLite.",
             "Skip with '-- +translate skip sqlite: <reason>' or write a handwritten SQLite migration.");
         return null;
     }
