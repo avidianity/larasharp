@@ -1,5 +1,7 @@
+using Larasharp.Framework.Database;
 using Larasharp.Framework.Scheduling;
 using Larasharp.Framework.Tenancy;
+using Larasharp.Framework.Tenancy.Contracts;
 using Larasharp.Tests.Integration.Tenancy.Jobs;
 using Larasharp.Tests.Support.Tenancy;
 using Xunit;
@@ -35,6 +37,18 @@ public sealed class TenantScheduleTimeTests
         Assert.Equal(["ny:repeat"], await DueAsync(queue, "2026-11-01T05:30Z").ConfigureAwait(false));
         Assert.Equal(["ny:repeat"], await DueAsync(queue, "2026-11-01T06:30Z").ConfigureAwait(false));
         Assert.Equal(["ny:early"], await DueAsync(queue, "2026-11-01T07:30Z").ConfigureAwait(false));
+    });
+
+    [Fact]
+    public Task UnknownTimeZoneStopsOnlyItsTenant() => RunAsync(async queue =>
+    {
+        await queue.Services.GetRequiredService<ICentralDatabase>().Connection
+            .ExecuteAsync($"update tenants set time_zone = 'Mars/Base' where code = 'bb'", Token).ConfigureAwait(false);
+        queue.Schedule().Write("night").DailyAt("03:00").PerTenant();
+        queue.MoveTo(DateTimeOffset.Parse("2026-02-01T03:00Z", System.Globalization.CultureInfo.InvariantCulture));
+
+        Assert.Equal(["aa:night:ran", "bb:night:dispatch failed"], (await queue.RunScheduleAsync().ConfigureAwait(false)).Results());
+        Assert.NotNull(Assert.Single(await queue.Scheduler().ListAsync(sortByNext: true, displayTimeZone: null, Token).ConfigureAwait(false)).Next);
     });
 
     [Fact]

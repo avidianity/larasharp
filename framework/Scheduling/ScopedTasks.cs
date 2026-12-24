@@ -34,11 +34,11 @@ internal sealed class ScopedTasks(QueueManager queue, IApplicationExceptionHandl
         }
     }
 
-    /// <summary>Finds the first due time of a task in any active scope.</summary>
+    /// <summary>Finds the first due time of a task in any active scope with a known time zone.</summary>
     internal async Task<Func<ScheduledJob, DateTimeOffset?>> NextDueAsync(DateTimeOffset now, CancellationToken cancellationToken)
     {
         var zones = (await ActiveAsync(cancellationToken).ConfigureAwait(false)).Select(static scope => scope.TimeZone).Distinct(StringComparer.Ordinal).ToArray();
-        return job => zones.Min(zone => Localize(job, zone).NextDue(now));
+        return job => zones.Where(zone => job.HasOwnZone || TimeZoneInfo.TryFindSystemTimeZoneById(zone, out _)).Min(zone => Localize(job, zone).NextDue(now));
     }
 
     /// <summary>Gets a key as each scope sees it, also for scopes that do not run work at the moment.</summary>
