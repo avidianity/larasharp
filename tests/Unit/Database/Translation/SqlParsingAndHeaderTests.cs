@@ -131,7 +131,7 @@ public sealed class SqlParsingAndHeaderTests
         var queryBody = outputs[2].RenderedBody!;
         Assert.Contains("-- +migrate WithoutForeignKeys", alterBody, StringComparison.Ordinal);
         Assert.Contains("SELECT * FROM (VALUES (1), (2), (3)) ORDER BY 1 DESC NULLS FIRST LIMIT 1 OFFSET 1;", queryBody, StringComparison.Ordinal);
-        Assert.Contains("SELECT * FROM (SELECT 1 UNION ALL SELECT 2) EXCEPT SELECT 1;", queryBody, StringComparison.Ordinal);
+        Assert.Contains("SELECT * FROM (SELECT 1 AS \"?column?\" UNION ALL SELECT 2 AS \"?column?\") EXCEPT SELECT 1 AS \"?column?\";", queryBody, StringComparison.Ordinal);
     }
 
     [Fact]

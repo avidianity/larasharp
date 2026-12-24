@@ -291,7 +291,7 @@ public sealed class SqliteTypeInferenceTests
     [InlineData("select id from items where qty = label;")]
     [InlineData("select @p + @q;")]
     [InlineData("select @p::integer;")]
-    [InlineData("select weight::integer from items;")]
+    [InlineData("select (weight + 1.0)::integer from items;")]
     [InlineData("select (1, 2) is null;")]
     [InlineData("select id from items order by label using <;")]
     [InlineData("select id from items group by distinct id;")]
@@ -337,7 +337,7 @@ public sealed class SqliteTypeInferenceTests
     [InlineData("select id from items where label < 'b';")]
     [InlineData("select greatest(label, 'b') from items;")]
     [InlineData("insert into items (code, label, qty, weight, external_id, due_time, meta) values ('a', 'b', 1.5, 1.0, 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', '00:00:00', '{}');")]
-    [InlineData("update items set qty = weight;")]
+    [InlineData("update items set qty = (weight + 1.0);")]
     [InlineData("update items set qty = 1.5;")]
     [InlineData("select * from (select 1, 2) as q(a, b);")]
     [InlineData("select i.id from items i, items i2 right join items i3 on i2.id = i3.id;")]
@@ -361,10 +361,51 @@ public sealed class SqliteTypeInferenceTests
     [InlineData("select id from items where label not like @dyn;")]
     [InlineData("select id from items where qty = 1.5;")]
     [InlineData("select id from items where qty < 1.5;")]
+    [InlineData("select (weight + 0.5)::integer from items;")]
+    [InlineData("update items set qty = weight + 0.5;")]
+    [InlineData("insert into items (code) values ('123456789');")]
+    [InlineData("select greatest(due_date, @p) from items;")]
+    [InlineData("select least(due_date, @p) from items;")]
+    [InlineData("select nullif(due_date, @p) from items;")]
+    [InlineData("select case when active then due_date else @p end from items;")]
+    [InlineData("select '10:00:00.1234567'::time;")]
+    [InlineData("select '10:00'::timestamp;")]
+    [InlineData("select id from items group by id having id;")]
+    [InlineData("select cast(@p as integer);")]
     public void RefusesUnsafeOrUnsupportedTypedExpressionsAndClauses(string querySql)
     {
         var output = TranslateWithSchema(querySql);
         Assert.False(output.Succeeded, $"Expected refusal for: {querySql}\nGot: {output.RenderedBody}");
+    }
+
+    [Fact]
+    public void RewritesSelfReferencingUpdateVariantsIncludingUnionHavingAndAliasCollision()
+    {
+        AssertTranslatesWithFragments(
+            "update items as __ls_y set qty = (select max(z.qty) from items z where z.id = __ls_y.id group by z.id having count(*) > 0) where __ls_y.id > 0;",
+            "__ls_y_1",
+            "FROM (SELECT",
+            "rowid AS");
+
+        AssertTranslatesWithFragments(
+            "update items set qty = (select qty from items where id = 1 union select qty from items where id = 2);",
+            "FROM (SELECT",
+            "UNION");
+
+        AssertTranslatesWithFragments(
+            "update items set qty = (select max(items.qty) from items) where id = 1;",
+            "FROM (SELECT",
+            "WHERE");
+
+        AssertTranslatesWithFragments(
+            "select id from items where due_date in (@a, @b) and due_date between @a and @b and due_date is distinct from @a;",
+            "T00:00:00.0000000",
+            "rtrim(@a, 'Z')");
+
+        AssertTranslatesWithFragments(
+            "insert into items (code, weight) values ('12345678   ', @w);",
+            "'12345678'",
+            "CAST(@w AS REAL)");
     }
 
     private static void AssertTranslatesWithFragments(string querySql, params string[] fragments)

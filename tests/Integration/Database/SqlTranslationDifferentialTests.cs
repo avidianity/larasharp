@@ -99,7 +99,15 @@ public sealed class SqlTranslationDifferentialTests
             }
 
             Assert.True(
-                pgResult.Rows.SequenceEqual(sqliteResult.Rows, StringComparer.Ordinal),
+                pgResult.Columns.SequenceEqual(sqliteResult.Columns, StringComparer.Ordinal),
+                $"[{diffCase.Name}] Column name mismatch!\nPG:     [{string.Join(", ", pgResult.Columns)}]\nSQLite: [{string.Join(", ", sqliteResult.Columns)}]\nSQLite SQL:\n{string.Join("\n---\n", sqliteBodies)}");
+
+            var pgRows = diffCase.Options?.AllowApproximateNumeric == true
+                ? pgResult.Rows.Select(static r => r.Replace("dec:", "dbl:", StringComparison.Ordinal)).ToArray()
+                : pgResult.Rows;
+
+            Assert.True(
+                pgRows.SequenceEqual(sqliteResult.Rows, StringComparer.Ordinal),
                 $"[{diffCase.Name}] Row mismatch!\nPG:     [{string.Join("; ", pgResult.Rows)}]\nSQLite: [{string.Join("; ", sqliteResult.Rows)}]\nSQLite SQL:\n{string.Join("\n---\n", sqliteBodies)}");
         }
         finally
@@ -128,7 +136,7 @@ public sealed class SqlTranslationDifferentialTests
         return files;
     }
 
-    private static async Task<(string[] Rows, string? Error)> ExecuteOnDriverAsync(
+    private static async Task<(string[] Columns, string[] Rows, string? Error)> ExecuteOnDriverAsync(
         IDatabaseDriver driver,
         DatabaseConnectionOptions opts,
         string[] scripts,
@@ -153,7 +161,7 @@ public sealed class SqlTranslationDifferentialTests
                 }
                 catch (DbException ex)
                 {
-                    return ([], ex.Message);
+                    return ([], [], ex.Message);
                 }
             }
         }
@@ -175,7 +183,7 @@ public sealed class SqlTranslationDifferentialTests
         }
     }
 
-    private static async Task<(string[] Rows, string? Error)> RunQueryAndVerifyAsync(
+    private static async Task<(string[] Columns, string[] Rows, string? Error)> RunQueryAndVerifyAsync(
         DbConnection conn,
         IDatabaseDriver driver,
         string[] scripts,
@@ -186,13 +194,16 @@ public sealed class SqlTranslationDifferentialTests
     {
         if (lastIsQuery)
         {
-            var rows = await QueryRowsAsync(conn, driver, scripts[^1], parameters, ct).ConfigureAwait(false);
+            var (cols, rows) = await QueryRowsAsync(conn, driver, scripts[^1], parameters, ct).ConfigureAwait(false);
             if (verifySql is null)
-                return (rows, null);
+                return (cols, rows, null);
         }
-        return verifySql is not null
-            ? (await QueryRowsAsync(conn, driver, verifySql, null, ct).ConfigureAwait(false), null)
-            : ([], null);
+        if (verifySql is not null)
+        {
+            var (vCols, vRows) = await QueryRowsAsync(conn, driver, verifySql, null, ct).ConfigureAwait(false);
+            return (vCols, vRows, null);
+        }
+        return ([], [], null);
     }
 
 #pragma warning disable CA2100
@@ -208,7 +219,7 @@ public sealed class SqlTranslationDifferentialTests
         }
     }
 
-    private static async Task<string[]> QueryRowsAsync(
+    private static async Task<(string[] Columns, string[] Rows)> QueryRowsAsync(
         DbConnection conn,
         IDatabaseDriver driver,
         string sql,
@@ -243,8 +254,12 @@ public sealed class SqlTranslationDifferentialTests
         }
     }
 
-    internal static async Task<string[]> ReadFormattedRowsAsync(DbDataReader reader, CancellationToken ct)
+    internal static async Task<(string[] Columns, string[] Rows)> ReadFormattedRowsAsync(DbDataReader reader, CancellationToken ct)
     {
+        var columns = new string[reader.FieldCount];
+        for (var i = 0; i < reader.FieldCount; i++)
+            columns[i] = reader.GetName(i);
+
         var rows = new List<string>();
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
@@ -253,20 +268,36 @@ public sealed class SqlTranslationDifferentialTests
                 cols[i] = FormatCell(reader.GetValue(i));
             rows.Add(string.Join('|', cols));
         }
-        return [.. rows];
+        return (columns, [.. rows]);
     }
 
-    internal static string FormatCell(object value) =>
-        value switch
+    internal static string FormatCell(object value)
+    {
+        if (value is DBNull)
+            return "<NULL>";
+        if (value is bool b)
+            return b ? "int:1" : "int:0";
+        if (TryFormatNumericCell(value, out var numeric))
+            return numeric;
+        if (value is Guid g)
+            return "str:" + g.ToString("D");
+        if (value is byte[] bytes)
+            return "blob:" + Convert.ToHexString(bytes);
+        return "str:" + FormatTemporalOrFallback(value);
+    }
+
+    private static bool TryFormatNumericCell(object value, out string formatted)
+    {
+        formatted = value switch
         {
-            DBNull => "<NULL>",
-            bool b => b ? "1" : "0",
-            Guid g => g.ToString("D"),
-            decimal m => ((double)m).ToString("G15", CultureInfo.InvariantCulture),
-            double d => d.ToString("G15", CultureInfo.InvariantCulture),
-            float f => f.ToString("G7", CultureInfo.InvariantCulture),
-            _ => FormatTemporalOrFallback(value),
+            decimal m => "dec:" + m.ToString("G29", CultureInfo.InvariantCulture),
+            double d => "dbl:" + d.ToString("G15", CultureInfo.InvariantCulture),
+            float f => "dbl:" + f.ToString("G7", CultureInfo.InvariantCulture),
+            short or int or long => "int:" + Convert.ToInt64(value, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture),
+            _ => string.Empty,
         };
+        return formatted.Length > 0;
+    }
 
     private static string FormatTemporalOrFallback(object value) =>
         value switch
@@ -494,8 +525,12 @@ public sealed class SqlTranslationDifferentialTests
                 ["create table a (id int primary key, n int);"],
                 "insert into a (id, n) values (1, @v);",
                 Parameters: [("v", "abc")]),
-            new("F11_VarcharEnforcesMaxLength", Outcome.Same,
+            new("F11_VarcharEnforcesMaxLength", Outcome.Refused,
                 ["create table a (id int primary key, s varchar(3));", "insert into a (id, s) values (1, 'abcdef');"]),
+            new("F11_VarcharParamEnforcesMaxLength", Outcome.Same,
+                ["create table a (id int primary key, s varchar(3));"],
+                "insert into a (id, s) values (1, @v);",
+                Parameters: [("v", "abcdef")]),
             new("F11_SmallintEnforcesRange", Outcome.Same,
                 ["create table a (id int primary key, n smallint);", "insert into a (id, n) values (1, 40000);"]),
             new("F11_BooleanStringLiteralDefaultAndInsert", Outcome.Same,
@@ -682,6 +717,119 @@ public sealed class SqlTranslationDifferentialTests
             new("R2_SecC_TypeErrorsRefused", Outcome.Refused,
                 ["create table t (id int primary key, n int, b boolean);"],
                 "select max(b), length(n), n like '5', n || n from t;"),
+
+            // Round 4 reproductions: A1, A2, A3, B, C, mutations, typed IDs, exact decimal
+            new("R4_A1_UpdateWithCorrelatedParentSelfSubquery", Outcome.Same,
+                [
+                    "create table o (id int primary key, parent int, total int not null);",
+                    "insert into o values (1, null, 10), (2, 1, 20), (3, 2, 30), (4, 3, 40), (5, null, 5);",
+                ],
+                "update o set total = (select z.total from o z where z.id = o.parent) where parent is not null;",
+                VerifySql: "select id, total from o order by id asc;"),
+
+            new("R4_A1_UpdateWithCorrelatedMaxSelfSubquery", Outcome.Same,
+                [
+                    "create table o (id int primary key, uid int not null, total int not null);",
+                    "insert into o values (1, 1, 10), (2, 1, 30), (3, 1, 20), (4, 2, 50), (5, 2, 5);",
+                ],
+                "update o set total = (select max(z.total) from o z where z.uid = o.uid and z.id <> o.id);",
+                VerifySql: "select id, total from o order by id asc;"),
+
+            new("R4_A1_UpdateWithSelfSubquerySnapshot", Outcome.Same,
+                ["create table t (id int primary key, a int not null);", "insert into t values (1, 10), (2, 20), (3, 30);"],
+                "update t set a = (select sum(a) from t) where id >= 2 returning id, a;",
+                VerifySql: "select id, a from t order by id asc;"),
+
+            new("R4_A1_UpdateWithSelfSubqueryThroughCte", Outcome.Same,
+                ["create table t (id int primary key, a int not null);", "insert into t values (1, 10), (2, 20);"],
+                "with totals as (select sum(a) as s from t) update t set a = (select s from totals) returning id, a;"),
+
+            new("R4_A1_UpdateFromWithSelfSubqueryRefused", Outcome.Refused,
+                ["create table t (id int primary key, a int);", "create table u (id int primary key, b int);"],
+                "update t set a = (select sum(a) from t) from u where t.id = u.id;"),
+
+            new("R4_A1_OnConflictSelfSubqueryRefused", Outcome.Refused,
+                ["create table t (id int primary key, a int);"],
+                "insert into t values (1, 10) on conflict (id) do update set a = (select sum(a) from t);"),
+
+            new("R4_A2_PaymentsDueDateBeforeNonMidnightNow", Outcome.Same,
+                [
+                    "create table payments (id int primary key, due_date date not null);",
+                    "insert into payments values (1, '2026-02-28'), (2, '2026-03-01'), (3, '2026-01-15'), (4, '2026-03-02');",
+                ],
+                "select id from payments where due_date < @now order by id asc;",
+                Parameters: [("now", new DateTime(2026, 3, 1, 10, 0, 0, DateTimeKind.Utc))]),
+
+            new("R4_A3_PaymentsPaidAtOnOrAfterDateOnly", Outcome.Same,
+                [
+                    "create table payments (id int primary key, paid_at timestamptz not null);",
+                    "insert into payments values (1, '2026-02-01T00:00:00Z'), (2, '2026-01-31T23:59:59Z'), (3, '2026-01-15T12:00:00Z'), (4, '2026-02-02T08:00:00Z');",
+                ],
+                "select id from payments where paid_at >= @d order by id asc;",
+                Parameters: [("d", new DateOnly(2026, 2, 1))]),
+
+            new("R4_A2_DateComparedWithNonMidnightDateTime", Outcome.Same,
+                ["create table t (id int primary key, d date not null);", "insert into t values (1, '2026-01-31'), (2, '2026-02-01');"],
+                "select id from t where d < @p and @p > d order by id asc;",
+                Parameters: [("p", new DateTime(2026, 1, 31, 10, 0, 0, DateTimeKind.Utc).AddTicks(1234560))]),
+
+            new("R4_A2_DateOnlyInsertedIntoTimestamptzAndTimestamp", Outcome.Same,
+                ["create table t (id int primary key, ts timestamp, tz timestamptz);"],
+                "insert into t (id, ts, tz) values (1, @d, @d);",
+                VerifySql: "select id, ts, tz from t;",
+                Parameters: [("d", new DateOnly(2026, 1, 31))]),
+
+            new("R4_A2_InvalidTextIntoNullableDateFailsOnBoth", Outcome.Same,
+                ["create table t (id int primary key, d date);"],
+                "insert into t (id, d) values (1, @p);",
+                Parameters: [("p", "hello")]),
+
+            new("R4_A3_CoalesceDateAndUntypedParamRefused", Outcome.Refused,
+                ["create table t (id int primary key, d date);"],
+                "select coalesce(d, @p) from t;"),
+
+            new("R4_A3_CoalesceDateAndCastParamMatches", Outcome.Same,
+                ["create table t (id int primary key, d date);", "insert into t values (1, null), (2, '2026-01-15');"],
+                "select id, coalesce(d, cast(@p as date)) from t order by id asc;",
+                Parameters: [("p", new DateOnly(2026, 1, 31))]),
+
+            new("R4_B_MoreThanSixFractionDigitsRefused", Outcome.Refused, [], "select '2026-01-31T10:00:00.1234567Z'::timestamptz;"),
+            new("R4_B_TimeWithoutDateToTimestamptzRefused", Outcome.Refused, [], "select '10:00'::timestamptz;"),
+            new("R4_B_WhereOnNonBooleanRefused", Outcome.Refused, ["create table t (id int primary key, n int);"], "select id from t where n;"),
+            new("R4_B_FilterWhereOnNonBooleanRefused", Outcome.Refused, ["create table t (id int primary key, n int);"], "select count(*) filter (where n) from t;"),
+            new("R4_B_CaseOnlyDuplicateTableNamesRefused", Outcome.Refused, ["create table items (id int primary key);", "create table \"Items\" (id int primary key);"]),
+            new("R4_B_DropReferencedTableRefused", Outcome.Refused, ["create table p (id int primary key);", "create table c (id int primary key, pid int references p(id));", "drop table p;"]),
+
+            new("R4_C_VarcharTrailingSpacesTrimmedOnAssignment", Outcome.Same,
+                ["create table t (id int primary key, s varchar(3));", "insert into t values (1, 'ab   ');"],
+                "select id, s from t;"),
+
+            new("R4_C_DoubleToIntBankersRounding", Outcome.Same,
+                ["create table t (id int primary key, d double precision not null, n int);", "insert into t values (1, 0.5, null), (2, 1.5, null), (3, 2.5, null), (4, 3.5, null), (5, -1.5, null), (6, -2.5, null), (7, 2.4, null), (8, 2.6, null);"],
+                "update t set n = d; select id, n, d::integer as rounded from t order by id asc;"),
+
+            new("R4_C_UnnamedQuestionColumnAndExists", Outcome.Same,
+                ["create table t (id int primary key);", "insert into t values (1);"],
+                "select 1, 1 + 2, exists (select 1 from t);"),
+
+            new("R4_Mutation_TimestamptzToDateLateUtcEvening", Outcome.Same,
+                [],
+                "select '2026-01-31T22:00:00Z'::timestamptz::date, '2026-01-31T02:00:00Z'::timestamptz::date;"),
+
+            new("R4_Mutation_IntToDoubleExactType", Outcome.Same,
+                ["create table t (id int primary key, n int not null);", "insert into t values (1, 5);"],
+                "select n::double precision from t;"),
+
+            new("R4_Driver_TypedIdUnwrappedRoundTrip", Outcome.Same,
+                ["create table t (id int primary key, e uuid not null, u text not null);"],
+                "insert into t (id, e, u) values (@id, @e, @u);",
+                VerifySql: "select id, e, u from t;",
+                Parameters:
+                [
+                    ("id", new Larasharp.Framework.Support.LegacyId<string>(7).Value),
+                    ("e", Larasharp.Framework.Support.EntityId<string>.New().Value),
+                    ("u", Larasharp.Framework.Support.UlidId<string>.New().Value),
+                ]),
         ];
     }
 }

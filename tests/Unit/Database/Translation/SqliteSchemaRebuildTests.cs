@@ -165,14 +165,17 @@ public sealed class SqliteSchemaRebuildTests
             drop view if exists v;
             drop index if exists p_a_idx;
             drop schema if exists public;
-            drop table p, c;
+            drop table p, c, comp_pk;
             """);
 
         Assert.True(outputs[0].Succeeded, string.Join('\n', outputs[0].Diagnostics.Select(static d => d.Format())));
         var body = outputs[0].RenderedBody!;
         Assert.Contains("\"p_a_idx\"", body, StringComparison.Ordinal);
         Assert.Contains("\"p_a_idx_1\"", body, StringComparison.Ordinal);
-        Assert.Contains("DROP TABLE \"c\";\nDROP TABLE \"p\";", body, StringComparison.Ordinal);
+        Assert.Contains("DROP TABLE \"c\";", body, StringComparison.Ordinal);
+        Assert.Contains("DROP TABLE \"comp_pk\";", body, StringComparison.Ordinal);
+        Assert.True(body.IndexOf("DROP TABLE \"p\";", StringComparison.Ordinal) > body.IndexOf("DROP TABLE \"c\";", StringComparison.Ordinal));
+        Assert.True(body.IndexOf("DROP TABLE \"p\";", StringComparison.Ordinal) > body.IndexOf("DROP TABLE \"comp_pk\";", StringComparison.Ordinal));
     }
 
     private static IReadOnlyList<SqlTargetOutput> TranslateMigrations(params string[] migrationSqls)

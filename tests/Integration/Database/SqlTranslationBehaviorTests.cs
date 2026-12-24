@@ -153,15 +153,15 @@ public sealed class SqlTranslationBehaviorTests
 
         Write(dir, "queries", "seed.sql", """
             insert into public.accounts (email, display_name, active, score, meta, created_at) values
-                ('alice@example.com', 'Alice', true, 10, '{"tier":"free"}', '2026-01-05T00:00:00.0000000Z'),
-                ('bob@example.com', 'Bob', true, null, '{"tier":"pro"}', '2026-01-08T00:00:00.0000000Z'),
-                ('charlie@example.com', 'Charlie', false, 30, '{"tier":"pro"}', '2026-01-01T00:00:00.0000000Z');
+                ('alice@example.com', 'Alice', true, 10, '{"tier":"free"}', '2026-01-05T00:00:00.000000Z'),
+                ('bob@example.com', 'Bob', true, null, '{"tier":"pro"}', '2026-01-08T00:00:00.000000Z'),
+                ('charlie@example.com', 'Charlie', false, 30, '{"tier":"pro"}', '2026-01-01T00:00:00.000000Z');
             insert into public.bonuses (account_email, extra) values ('alice@example.com', 7);
             """);
 
         Write(dir, "queries", "upsert_account.sql", """
             insert into public.accounts (email, display_name, active, score, meta, created_at)
-            values (@email, 'Alice Updated', true, 20, '{"tier":"pro"}', '2026-01-09T00:00:00.0000000Z')
+            values (@email, 'Alice Updated', true, 20, '{"tier":"pro"}', '2026-01-09T00:00:00.000000Z')
             on conflict (email) do update set score = excluded.score, meta = excluded.meta
             returning email;
             """);

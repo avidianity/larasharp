@@ -156,6 +156,8 @@ public sealed class SqlTranslationMatrixAndGeneratorTests
                     ("TimeSpan", new TimeSpan(9, 30, 0)),
                     ("DateTimeUtc", new DateTime(2026, 1, 31, 0, 0, 0, DateTimeKind.Utc)),
                     ("DateTimeUnspec", new DateTime(2026, 1, 31, 0, 0, 0, DateTimeKind.Unspecified)),
+                    ("DateTimeUtcMidday", new DateTime(2026, 1, 31, 10, 0, 0, DateTimeKind.Utc).AddTicks(1234560)),
+                    ("DateTimeUnspecMidday", new DateTime(2026, 1, 31, 10, 0, 0, DateTimeKind.Unspecified).AddTicks(1234560)),
                     ("DateTimeOffset", new DateTimeOffset(2026, 1, 31, 0, 0, 0, TimeSpan.Zero)),
                 ];
 
@@ -171,6 +173,7 @@ public sealed class SqlTranslationMatrixAndGeneratorTests
                         [
                             $"select id from t where {col.ColumnName} = @p order by id asc;",
                             $"select id from t where {col.ColumnName} < @p order by id asc;",
+                            $"select id from t where @p < {col.ColumnName} order by id asc;",
                             $"select id from t where {col.ColumnName} in (@p) order by id asc;",
                         ];
 
@@ -216,10 +219,10 @@ public sealed class SqlTranslationMatrixAndGeneratorTests
             ["dbl"] = new[] { "int", "long", "double", "decimal" }.ToFrozenSet(StringComparer.Ordinal),
             ["bool"] = new[] { "bool" }.ToFrozenSet(StringComparer.Ordinal),
             ["uuid"] = new[] { "Guid" }.ToFrozenSet(StringComparer.Ordinal),
-            ["date"] = new[] { "DateOnly", "DateTimeUtc", "DateTimeUnspec", "DateTimeOffset" }.ToFrozenSet(StringComparer.Ordinal),
+            ["date"] = new[] { "DateOnly", "DateTimeUtc", "DateTimeUnspec", "DateTimeUtcMidday", "DateTimeUnspecMidday", "DateTimeOffset" }.ToFrozenSet(StringComparer.Ordinal),
             ["time"] = new[] { "TimeOnly", "TimeSpan" }.ToFrozenSet(StringComparer.Ordinal),
-            ["ts"] = new[] { "DateTimeUtc", "DateTimeUnspec", "DateTimeOffset" }.ToFrozenSet(StringComparer.Ordinal),
-            ["tz"] = new[] { "DateTimeUtc", "DateTimeUnspec", "DateTimeOffset" }.ToFrozenSet(StringComparer.Ordinal),
+            ["ts"] = new[] { "DateOnly", "DateTimeUtc", "DateTimeUnspec", "DateTimeUtcMidday", "DateTimeUnspecMidday", "DateTimeOffset" }.ToFrozenSet(StringComparer.Ordinal),
+            ["tz"] = new[] { "DateOnly", "DateTimeUtc", "DateTimeUnspec", "DateTimeUtcMidday", "DateTimeUnspecMidday", "DateTimeOffset" }.ToFrozenSet(StringComparer.Ordinal),
         }.ToFrozenDictionary(StringComparer.Ordinal);
 
     private static bool IsDocumentedBoundInsertMismatch(string clrLabel, string colKey) =>
@@ -257,7 +260,9 @@ public sealed class SqlTranslationMatrixAndGeneratorTests
 
                 var generated = BuildGeneratedStatements();
                 var sameCount = 0;
-                var refusedCount = 0;
+                var refusedPgRejected = 0;
+                var refusedPgAccepted = new List<string>();
+                var unlistedAcceptedRefusals = new List<string>();
 
                 foreach (var (name, sql, isMigration, mutates) in generated)
                 {
@@ -267,7 +272,17 @@ public sealed class SqlTranslationMatrixAndGeneratorTests
                     var outputs = target.TranslateAll([schemaFile, secondFile]);
                     if (!outputs[1].Succeeded)
                     {
-                        refusedCount++;
+                        var pgProbe = await ExecuteInRollbackAsync(pgConn, pgDriver, sql, null, ct).ConfigureAwait(false);
+                        if (pgProbe.Error is not null)
+                        {
+                            refusedPgRejected++;
+                        }
+                        else
+                        {
+                            refusedPgAccepted.Add(name);
+                            if (ClassifyAcceptedByPostgresRefusal(name) is null)
+                                unlistedAcceptedRefusals.Add($"{name}: {sql}");
+                        }
                         continue;
                     }
 
@@ -282,11 +297,54 @@ public sealed class SqlTranslationMatrixAndGeneratorTests
                     sameCount++;
                 }
 
-                Console.WriteLine($"[SQL-TRANSLATION-GENERATOR] Total={generated.Count} Same={sameCount} Refused={refusedCount}");
+                Console.WriteLine($"[SQL-TRANSLATION-GENERATOR] Total={generated.Count} Same={sameCount} Refused={refusedPgRejected + refusedPgAccepted.Count} (PgRejected={refusedPgRejected}, PgAcceptedListed={refusedPgAccepted.Count})");
+                Assert.True(unlistedAcceptedRefusals.Count == 0,
+                    $"Unlisted refusals of PostgreSQL-accepted statements ({unlistedAcceptedRefusals.Count}):\n" + string.Join('\n', unlistedAcceptedRefusals));
                 Assert.True(sameCount > 50, $"Expected >50 Same generated cases, got {sameCount}.");
-                Assert.True(refusedCount > 50, $"Expected >50 Refused generated cases, got {refusedCount}.");
+                Assert.True(refusedPgRejected + refusedPgAccepted.Count > 50, "Expected >50 Refused generated cases.");
             }
         }
+    }
+
+    private static string? ClassifyAcceptedByPostgresRefusal(string caseName)
+    {
+        if (caseName.StartsWith("alter_type_", StringComparison.Ordinal))
+            return "ALTER COLUMN TYPE only allows integer widening and text/varchar widening because SQLite rebuilds copy column values without type conversion.";
+        if (caseName.StartsWith("cast_", StringComparison.Ordinal))
+            return ClassifyAcceptedCastRefusal(caseName);
+        if (caseName.StartsWith("insert_", StringComparison.Ordinal) || caseName.StartsWith("update_", StringComparison.Ordinal)
+            || caseName.StartsWith("upsert_", StringComparison.Ordinal) || caseName.StartsWith("default_", StringComparison.Ordinal))
+            return ClassifyAcceptedAssignmentRefusal(caseName);
+        return null;
+    }
+
+    private static readonly FrozenSet<string> AcceptedTextFormatCastRefusals =
+        new[] { "cast_dbl_vs_txt", "cast_date_vs_txt", "cast_time_vs_txt", "cast_ts_vs_txt", "cast_tz_vs_txt" }.ToFrozenSet(StringComparer.Ordinal);
+
+    private static readonly FrozenSet<string> AcceptedTimeExtractCastRefusals =
+        new[] { "cast_ts_vs_time", "cast_tz_vs_time" }.ToFrozenSet(StringComparer.Ordinal);
+
+    private static string? ClassifyAcceptedCastRefusal(string caseName)
+    {
+        if (AcceptedTextFormatCastRefusals.Contains(caseName))
+            return "Text formatting of double/date/time/timestamp/timestamptz differs between PostgreSQL and SQLite.";
+        if (AcceptedTimeExtractCastRefusals.Contains(caseName))
+            return "Extracting time from timestamp/timestamptz is not in the supported cast table.";
+        if (caseName.StartsWith("cast_txt_vs_", StringComparison.Ordinal))
+            return "Runtime text-to-typed parsing differs between PostgreSQL and SQLite.";
+        return null;
+    }
+
+    private static string? ClassifyAcceptedAssignmentRefusal(string caseName)
+    {
+        if (caseName.EndsWith("_vs_dbl", StringComparison.Ordinal) && caseName.Contains("_txt_", StringComparison.Ordinal))
+            return "Formatting double precision to text differs between PostgreSQL and SQLite.";
+        if (caseName.Contains("_txt_vs_date", StringComparison.Ordinal) || caseName.Contains("_txt_vs_time", StringComparison.Ordinal)
+            || caseName.Contains("_txt_vs_ts", StringComparison.Ordinal) || caseName.Contains("_txt_vs_tz", StringComparison.Ordinal))
+            return "Formatting date/time/timestamp/timestamptz to text differs between PostgreSQL and SQLite.";
+        if (caseName.Contains("_time_vs_ts", StringComparison.Ordinal) || caseName.Contains("_time_vs_tz", StringComparison.Ordinal))
+            return "Extracting time from timestamp/timestamptz on assignment is not supported.";
+        return null;
     }
 
     private static List<(string Name, string Sql, bool IsMigration, bool Mutates)> BuildGeneratedStatements()
@@ -380,11 +438,14 @@ public sealed class SqlTranslationMatrixAndGeneratorTests
             return;
         }
 
+        Assert.True(pgRes.Columns.SequenceEqual(sqRes.Columns, StringComparer.Ordinal),
+            $"[{label}] Column name mismatch!\nPG:     [{string.Join(", ", pgRes.Columns)}]\nSQLite: [{string.Join(", ", sqRes.Columns)}]\nPG SQL: {pgSql}\nSQLite SQL: {sqSql}");
+
         Assert.True(pgRes.Rows.SequenceEqual(sqRes.Rows, StringComparer.Ordinal),
             $"[{label}] Row mismatch!\nPG:     [{string.Join("; ", pgRes.Rows)}]\nSQLite: [{string.Join("; ", sqRes.Rows)}]\nPG SQL: {pgSql}\nSQLite SQL: {sqSql}");
     }
 
-    private static async Task<(string[] Rows, string? Error)> ExecuteInRollbackAsync(
+    private static async Task<(string[] Columns, string[] Rows, string? Error)> ExecuteInRollbackAsync(
         DbConnection conn,
         IDatabaseDriver driver,
         string sql,
@@ -403,7 +464,7 @@ public sealed class SqlTranslationMatrixAndGeneratorTests
             catch (DbException ex)
             {
                 await tx.RollbackAsync(ct).ConfigureAwait(false);
-                return ([], ex.Message);
+                return ([], [], ex.Message);
             }
         }
     }
@@ -443,7 +504,7 @@ public sealed class SqlTranslationMatrixAndGeneratorTests
         }
     }
 
-    private static async Task<(string[] Rows, string? Error)> QueryRowsAsync(
+    private static async Task<(string[] Columns, string[] Rows, string? Error)> QueryRowsAsync(
         DbConnection conn,
         IDatabaseDriver driver,
         string sql,
@@ -464,12 +525,13 @@ public sealed class SqlTranslationMatrixAndGeneratorTests
                 var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
                 await using (reader.ConfigureAwait(false))
                 {
-                    return (await SqlTranslationDifferentialTests.ReadFormattedRowsAsync(reader, ct).ConfigureAwait(false), null);
+                    var (cols, rows) = await SqlTranslationDifferentialTests.ReadFormattedRowsAsync(reader, ct).ConfigureAwait(false);
+                    return (cols, rows, null);
                 }
             }
             catch (DbException ex)
             {
-                return ([], ex.Message);
+                return ([], [], ex.Message);
             }
         }
     }
