@@ -80,7 +80,8 @@ Set `MAINTENANCE_DRIVER=cache` to store maintenance state in the configured cach
 Running `cache:clear` or `CacheStore.ClearAsync()` never deletes maintenance mode state.
 Each process caches the observed maintenance state for 1 second, and only one refresh runs at a time.
 
-When a process already has a known state, the request that starts a refresh waits at most 250 ms before serving the known state while the refresh finishes in the background, and every other request arriving during that refresh serves the known state immediately.
+When a process already has a known state, the request that starts a refresh waits at most 250 ms before serving the known state while the refresh finishes in the background.
+Every other request arriving during that refresh serves the known state immediately when the known state is at most 5 seconds old; when the known state is older than 5 seconds, requests join the refresh until 250 ms after it started.
 When a process has not yet observed any state at startup, requests wait at most 1 second before serving live so a stalled cache cannot hang startup.
 If refreshes start failing, `CacheMaintenanceMode` logs one warning stating whether the last known state or live is served, keeps retrying every second without repeating the warning, and logs one information entry when the cache recovers.
 
@@ -99,7 +100,21 @@ If a factory throws, the lock is released immediately, failures are not cached, 
 The caller that runs the factory always awaits its own factory to completion so scoped services and database transactions are never abandoned mid-flight.
 Cancellation applies directly to waiting callers; factories that accept a `CancellationToken` can stop themselves promptly when their caller cancels, releasing the lock so a waiting caller computes instead.
 
-## Not covered yet
+## Cluster-wide WebSocket presence
 
-Multi-server presence channel membership synchronization for the built-in WebSocket server is not covered in this release and will be addressed in part 2.
-Until then, use a dedicated Pusher or Reverb service if you require cluster-wide presence member lists across multiple WebSocket nodes.
+The built-in WebSocket server synchronizes presence channels across all WebSocket nodes over `IBroadcastBackplane` without creating Redis keys or requiring external presence storage.
+Every WebSocket server keeps the full presence state in memory: its own local members plus one table per peer server, so memory usage on each WebSocket server scales with the total number of active presence members across all channels and nodes.
+
+Each server generates a new node ID on process start, numbers its own batched presence changes (`1, 2, 3, ...`) and publishes them in order.
+Every 5 seconds each WebSocket server publishes a heartbeat containing its node ID and latest sequence number.
+A receiver that detects a sequence gap or an unknown server requests that server's full state; the response carries its sequence number, is split into bounded parts (up to 32 KB per part), and coalesces repeated requests for the same state within 1 second into one answer.
+A server that is silent for 15 seconds is removed along with all of its members; if it later returns, peers treat it as unknown and request its full state.
+A server that shuts down cleanly publishes a single goodbye message so peers remove its members immediately, and a newly started server requests everybody's state once its backplane subscription is ready.
+Servers without WebSocket clients (such as broadcast-only web nodes or queue workers) do not subscribe to the backplane, do not send heartbeats, and do not appear as presence servers.
+
+In steady state with no joins or leaves, each WebSocket server publishes 0.2 backplane messages per second (one 5-second heartbeat, or 0.6 messages per second across 3 servers).
+During a measured 1,200-member join burst and clean stop across two hubs over local Redis, delta batching completes the full join burst and goodbye teardown in about 3 seconds (roughly 400 joins per second end-to-end, emitting ~10-20 batched delta messages and 1 goodbye message instead of 2,400 individual presence frames).
+
+Set `BROADCAST_WEBSOCKET_MAX_PRESENCE_MEMBERS` (default `1000`, `0` for unlimited) to cap distinct users in any single presence channel across the cluster.
+A further distinct user is refused with `pusher:subscription_error` (`code: 4301`), while a second tab of a member who is already present on any server is always accepted.
+Because each server checks the limit against its local merged view, the limit may be exceeded slightly when two servers accept new users at the same moment.
