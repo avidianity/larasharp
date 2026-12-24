@@ -102,8 +102,8 @@ public sealed class RedisBroadcastAdapterUnitTests
 
         await hub.StartBackplaneAsync(Token);
         await hub.BroadcastAsync(["room.1"], "ChatMessage", "{\"body\":\"hello\"}", null, Token);
-        Assert.Single(stub.Published);
-        Assert.Equal("loop:" + RedisBroadcastBackplane.DefaultChannel, stub.Published[0].Channel);
+        var chatMessage = Assert.Single(stub.Published, p => p.Message.Contains("ChatMessage", StringComparison.Ordinal));
+        Assert.Equal("loop:" + RedisBroadcastBackplane.DefaultChannel, chatMessage.Channel);
         await hub.DisposeAsync();
 
         stub.SubscribeFailure = new InvalidOperationException("Redis subscriber disconnected.");

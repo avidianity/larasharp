@@ -243,7 +243,8 @@ public sealed class BroadcastClusterPresenceTests
             await AdvanceClockUntilAsync(clock, TimeSpan.FromSeconds(5), () => hubB.GetMergedPresenceMembers(channel).ContainsKey("uA"));
             await WaitUntilAsync(() => ReplayChannel(obsB.Socket, channel).Members.SetEquals(["obs", "uA"]), Deadline, Token);
 
-            // 3. Coalescing: 5 sync_requests for same state within 1s get 1 snapshot answer.
+            // 3. Coalescing: advance past step 2's coalesce window, then 5 sync_requests for same state within 1s get 1 snapshot answer.
+            clock.Advance(TimeSpan.FromSeconds(2));
             var snapshotsBefore = backplane.Published.Count(m => m.OriginNodeId == hubA.NodeId && m.EventName == BroadcastPresenceProtocol.EventSnapshot);
             for (var i = 0; i < 5; i++)
                 await backplane.PublishAsync(new BroadcastBackplaneMessage($"requester-{i}", [], BroadcastPresenceProtocol.EventSyncRequest, BroadcastPresenceProtocol.EncodeSyncRequest(hubA.NodeId), null), Token);
