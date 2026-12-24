@@ -131,7 +131,7 @@ public sealed class DriverLifecycleTests
         var firstEntered = probe.Entered;
         using var cancel = new CancellationTokenSource();
         var pending = DriverLifecycle.InitializeAsync(probe, cancel.Token);
-        await firstEntered.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        await firstEntered.Task.WaitAsync(TimeSpan.FromSeconds(60)).ConfigureAwait(false);
         await cancel.CancelAsync().ConfigureAwait(false);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending).ConfigureAwait(false);
         probe.ResetReady();

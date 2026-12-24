@@ -22,6 +22,7 @@ namespace Larasharp.Tests.Unit.Broadcasting;
 
 public sealed class BroadcastSecurityAndHubTests
 {
+    private static readonly TimeSpan OperationTimeout = TimeSpan.FromSeconds(60);
     private static CancellationToken Token => TestContext.Current.CancellationToken;
     private static Secret TestMasterKey => new(Convert.ToBase64String(Enumerable.Range(10, 32).Select(i => (byte)i).ToArray()));
 
@@ -184,21 +185,21 @@ public sealed class BroadcastSecurityAndHubTests
         {
             var slowConn = hub.HandleConnectionAsync(slowSocket, "app-key", Token);
             var fastConn = hub.HandleConnectionAsync(fastSocket, "app-key", Token);
-            await Task.WhenAll(slowSubscribed.Task, fastSubscribed.Task).WaitAsync(TimeSpan.FromSeconds(5), Token);
+            await Task.WhenAll(slowSubscribed.Task, fastSubscribed.Task).WaitAsync(OperationTimeout, Token);
 
             // First WS connection lazily subscribed exactly once.
             Assert.Equal(1, backplane.SubscribeCalls);
 
             await hub.BroadcastAsync(["news"], "BreakingNews", "{\"ok\":true}", null, Token);
-            await slowSendEntered.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
-            var fastPayload = await fastReceivedEvent.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            await slowSendEntered.Task.WaitAsync(OperationTimeout, Token);
+            var fastPayload = await fastReceivedEvent.Task.WaitAsync(OperationTimeout, Token);
             Assert.Contains("BreakingNews", fastPayload, StringComparison.Ordinal);
 
             // Release slow socket and abruptly disconnect both via WebSocketException - must exit cleanly without throwing.
             releaseSlowSend.TrySetResult();
             slowSocket.AbortWithWebSocketException();
             fastSocket.AbortWithWebSocketException();
-            await Task.WhenAll(slowConn, fastConn).WaitAsync(TimeSpan.FromSeconds(5), Token);
+            await Task.WhenAll(slowConn, fastConn).WaitAsync(OperationTimeout, Token);
             Assert.Equal(0, hub.ConnectedCount);
             Assert.False(slowSocket.HadConcurrentSend);
             Assert.False(fastSocket.HadConcurrentSend);
@@ -224,7 +225,7 @@ public sealed class BroadcastSecurityAndHubTests
                 return Task.CompletedTask;
             });
         await hub.HandleConnectionAsync(checkSocket, "app-key", Token);
-        Assert.Contains("4009", await errorReceived.Task.WaitAsync(TimeSpan.FromSeconds(5), Token), StringComparison.Ordinal);
+        Assert.Contains("4009", await errorReceived.Task.WaitAsync(OperationTimeout, Token), StringComparison.Ordinal);
         Assert.False(checkSocket.HadConcurrentSend);
 
         // Connection cancellation sends 4200 (Server shutting down), and unregistered close/error paths exit cleanly.
@@ -343,17 +344,17 @@ public sealed class BroadcastSecurityAndHubTests
         try
         {
             var connTask = hub.HandleConnectionAsync(socket, "app-key", Token);
-            var socketId = await connectedSocketId.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            var socketId = await connectedSocketId.Task.WaitAsync(OperationTimeout, Token);
 
             // Subscribe to private channel and send whisper while backplane publish throws; connection must stay alive.
             var privAuth = BroadcastSigning.Authorize("app-key", new("app-secret"), "private-room.1", socketId);
             socket.EnqueueIncoming(JsonSerializer.Serialize(new { @event = "pusher:subscribe", data = new { channel = "private-room.1", auth = privAuth.Auth } }));
-            await subscribedPrivate.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            await subscribedPrivate.Task.WaitAsync(OperationTimeout, Token);
 
             socket.EnqueueIncoming(JsonSerializer.Serialize(new { @event = "client-typing", channel = "private-room.1", data = new { typing = true } }));
             socket.EnqueueIncoming(JsonSerializer.Serialize(new { @event = "pusher:ping", data = new { } }));
-            await pongReceived.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
-            await failingBackplane.PublishAttempted.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            await pongReceived.Task.WaitAsync(OperationTimeout, Token);
+            await failingBackplane.PublishAttempted.Task.WaitAsync(OperationTimeout, Token);
             Assert.Equal(1, hub.ConnectedCount);
             Assert.True(failingBackplane.PublishAttempts >= 1);
 
@@ -365,13 +366,13 @@ public sealed class BroadcastSecurityAndHubTests
                 @event = "pusher:subscribe",
                 data = new { channel = "presence-room.1", auth = presAuth.Auth, channel_data = presAuth.ChannelData },
             }));
-            await subscribedPresence.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
-            var addedMsg = await failingBackplane.MemberAddedPublished.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            await subscribedPresence.Task.WaitAsync(OperationTimeout, Token);
+            var addedMsg = await failingBackplane.MemberAddedPublished.Task.WaitAsync(OperationTimeout, Token);
             Assert.Contains("presence-room.1", addedMsg.Channels);
 
             socket.AbortWithWebSocketException();
-            await connTask.WaitAsync(TimeSpan.FromSeconds(5), Token);
-            var removedMsg = await failingBackplane.MemberRemovedPublished.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            await connTask.WaitAsync(OperationTimeout, Token);
+            var removedMsg = await failingBackplane.MemberRemovedPublished.Task.WaitAsync(OperationTimeout, Token);
             Assert.Contains("presence-room.1", removedMsg.Channels);
         }
         finally
@@ -427,24 +428,24 @@ public sealed class BroadcastSecurityAndHubTests
         try
         {
             var connTask = hub.HandleConnectionAsync(silentSocket, "app-key", Token);
-            await established.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            await established.Task.WaitAsync(OperationTimeout, Token);
 
             silentSocket.EnqueueIncoming(SubscribeMessage("chan-1"));
             silentSocket.EnqueueIncoming(SubscribeMessage("chan-2"));
             silentSocket.EnqueueIncoming(SubscribeMessage("chan-3"));
-            var limitMsg = await limitError.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            var limitMsg = await limitError.Task.WaitAsync(OperationTimeout, Token);
             Assert.Contains("4301", limitMsg, StringComparison.Ordinal);
             Assert.Equal(2, Volatile.Read(ref subCount));
 
             // Advance clock past ActivityTimeout -> server sends pusher:ping.
             clock.Advance(options.ActivityTimeout);
-            await serverPing.Task.WaitAsync(TimeSpan.FromSeconds(30), Token);
+            await serverPing.Task.WaitAsync(OperationTimeout, Token);
 
             // Client remains silent past PingInterval -> server sends 4201 and disconnects with close code 4201.
             await AdvanceUntilAsync(clock, TimeSpan.FromMilliseconds(500), idleError.Task, Token);
             var timeoutMsg = await idleError.Task.ConfigureAwait(true);
             Assert.Contains("4201", timeoutMsg, StringComparison.Ordinal);
-            await connTask.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            await connTask.WaitAsync(OperationTimeout, Token);
             Assert.Equal((WebSocketCloseStatus)4201, silentSocket.LastCloseStatus);
             Assert.Equal(0, hub.ConnectedCount);
         }
@@ -473,21 +474,21 @@ public sealed class BroadcastSecurityAndHubTests
         try
         {
             var activeConn = hub.HandleConnectionAsync(activeSocket, "app-key", Token);
-            await activeEstablished.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            await activeEstablished.Task.WaitAsync(OperationTimeout, Token);
 
             clock.Advance(options.ActivityTimeout);
-            await activePing.Task.WaitAsync(TimeSpan.FromSeconds(30), Token);
+            await activePing.Task.WaitAsync(OperationTimeout, Token);
 
             activeSocket.EnqueueIncoming(JsonSerializer.Serialize(new { @event = "pusher:pong", data = new { } }));
             activeSocket.EnqueueIncoming(JsonSerializer.Serialize(new { @event = "pusher:ping", data = new { } }));
-            await activePong.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            await activePong.Task.WaitAsync(OperationTimeout, Token);
 
             clock.Advance(TimeSpan.FromSeconds(10));
             Assert.Equal(1, hub.ConnectedCount);
             Assert.False(activeConn.IsCompleted);
 
             activeSocket.AbortWithWebSocketException();
-            await activeConn.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            await activeConn.WaitAsync(OperationTimeout, Token);
             Assert.Equal(0, hub.ConnectedCount);
         }
         finally
@@ -536,28 +537,28 @@ public sealed class BroadcastSecurityAndHubTests
             var slowTask = hub.HandleConnectionAsync(slowSocket, "app-key", slowCts.Token);
             var peerTask = hub.HandleConnectionAsync(peerSocket, "app-key", Token);
 
-            var slowSocketId = await slowSocketIdTcs.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
-            var peerSocketId = await peerSocketIdTcs.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            var slowSocketId = await slowSocketIdTcs.Task.WaitAsync(OperationTimeout, Token);
+            var peerSocketId = await peerSocketIdTcs.Task.WaitAsync(OperationTimeout, Token);
 
             var slowAuth = BroadcastSigning.Authorize("app-key", new("app-secret"), "presence-chat.1", slowSocketId, new { user_id = "slow-user", user_info = new { name = "Slow" } });
             var peerAuth = BroadcastSigning.Authorize("app-key", new("app-secret"), "presence-chat.1", peerSocketId, new { user_id = "peer-user", user_info = new { name = "Peer" } });
 
             slowSocket.EnqueueIncoming(JsonSerializer.Serialize(new { @event = "pusher:subscribe", data = new { channel = "presence-chat.1", auth = slowAuth.Auth, channel_data = slowAuth.ChannelData } }));
             peerSocket.EnqueueIncoming(JsonSerializer.Serialize(new { @event = "pusher:subscribe", data = new { channel = "presence-chat.1", auth = peerAuth.Auth, channel_data = peerAuth.ChannelData } }));
-            await Task.WhenAll(slowSubscribed.Task, peerSubscribed.Task).WaitAsync(TimeSpan.FromSeconds(5), Token);
+            await Task.WhenAll(slowSubscribed.Task, peerSubscribed.Task).WaitAsync(OperationTimeout, Token);
             Assert.Equal(2, hub.ConnectedCount);
 
             // Trigger shutdown on slow peer; CloseAsync/CloseOutputAsync hangs until cancelled.
             await slowCts.CancelAsync();
-            await slowTask.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            await slowTask.WaitAsync(OperationTimeout, Token);
 
             Assert.True(slowSocket.WasAborted);
             Assert.Equal(1, hub.ConnectedCount);
-            var removedPayload = await memberRemoved.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            var removedPayload = await memberRemoved.Task.WaitAsync(OperationTimeout, Token);
             Assert.Contains("slow-user", removedPayload, StringComparison.Ordinal);
 
             peerSocket.AbortWithWebSocketException();
-            await peerTask.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            await peerTask.WaitAsync(OperationTimeout, Token);
             Assert.Equal(0, hub.ConnectedCount);
         }
         finally
@@ -592,13 +593,13 @@ public sealed class BroadcastSecurityAndHubTests
 
     private static async Task AdvanceUntilAsync(Clock clock, TimeSpan step, Task target, CancellationToken cancellationToken)
     {
-        var deadline = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(30);
+        var deadline = DateTimeOffset.UtcNow + OperationTimeout;
         while (!target.IsCompleted && DateTimeOffset.UtcNow < deadline)
         {
             clock.Advance(step);
             await Task.WhenAny(target, Task.Delay(10, cancellationToken)).ConfigureAwait(false);
         }
-        await target.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken).ConfigureAwait(false);
+        await target.WaitAsync(OperationTimeout, cancellationToken).ConfigureAwait(false);
     }
 
     private sealed class ThrowingDisposeBackplane : IBroadcastBackplane

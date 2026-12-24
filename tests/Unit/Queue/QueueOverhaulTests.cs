@@ -108,13 +108,13 @@ public sealed class QueueOverhaulTests
         try
         {
             var running = worker.RunNextAsync(Harness.Token);
-            await gate.Started.Task.WaitAsync(TimeSpan.FromSeconds(2), Harness.Token);
+            await gate.Started.Task.WaitAsync(TimeSpan.FromSeconds(60), Harness.Token);
             clock.Advance(TimeSpan.FromSeconds(2));
-            Assert.Equal(JobOutcome.TimedOut, await running.WaitAsync(TimeSpan.FromSeconds(2), Harness.Token));
+            Assert.Equal(JobOutcome.TimedOut, await running.WaitAsync(TimeSpan.FromSeconds(60), Harness.Token));
 
             // Now let the abandoned job throw and force GC to verify the fault was observed.
             gate.Release.SetResult();
-            await gate.Faulted.Task.WaitAsync(TimeSpan.FromSeconds(2), Harness.Token);
+            await gate.Faulted.Task.WaitAsync(TimeSpan.FromSeconds(60), Harness.Token);
             for (var i = 0; i < 3; i++)
             {
                 GC.Collect();

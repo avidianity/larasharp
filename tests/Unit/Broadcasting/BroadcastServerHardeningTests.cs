@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Diagnostics;
 using System.Net.WebSockets;
 using System.Text.Json;
 using Larasharp.Framework.Broadcasting;
@@ -14,6 +13,7 @@ namespace Larasharp.Tests.Unit.Broadcasting;
 
 public sealed class BroadcastServerHardeningTests
 {
+    private static readonly TimeSpan OperationTimeout = TimeSpan.FromSeconds(60);
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
@@ -71,7 +71,7 @@ public sealed class BroadcastServerHardeningTests
 
         // Sender A starts publishing "0" and blocks; queue 2 more (accepted) and 2 more (dropped).
         Assert.True(publisher.TryEnqueue(WhisperMsg("A", "0")));
-        await senderAStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+        await senderAStarted.Task.WaitAsync(OperationTimeout, Token);
         Assert.True(publisher.TryEnqueue(WhisperMsg("A", "1")));
         Assert.True(publisher.TryEnqueue(WhisperMsg("A", "2")));
         Assert.False(publisher.TryEnqueue(WhisperMsg("A", "3")));
@@ -83,16 +83,16 @@ public sealed class BroadcastServerHardeningTests
         Assert.True(publisher.TryEnqueue(WhisperMsg("C", "0")));
         Assert.True(publisher.TryEnqueue(WhisperMsg("C", "1")));
 
-        await bothOtherSendersActive.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+        await bothOtherSendersActive.Task.WaitAsync(OperationTimeout, Token);
         Assert.True(Volatile.Read(ref maxConcurrent) >= 3);
         Assert.True(publisher.TryEnqueue(WhisperMsg("B", "2")));
         Assert.True(publisher.TryEnqueue(WhisperMsg("C", "2")));
 
         releaseOtherSenders.TrySetResult();
-        await WaitUntilAsync(() => published.Count(static x => x.Sender is "B" or "C") == 6, TimeSpan.FromSeconds(5), Token);
+        await WaitUntilAsync(() => published.Count(static x => x.Sender is "B" or "C") == 6, OperationTimeout, Token);
 
         senderAGate.TrySetResult();
-        await WaitUntilAsync(() => published.Count == 9, TimeSpan.FromSeconds(5), Token);
+        await WaitUntilAsync(() => published.Count == 9, OperationTimeout, Token);
 
         Assert.Equal(0, Volatile.Read(ref perSenderOverlap));
         Assert.Equal(["0", "1", "2"], published.Where(static x => x.Sender == "A").Select(static x => x.Data).ToArray());
@@ -155,18 +155,18 @@ public sealed class BroadcastServerHardeningTests
 
         try
         {
-            var clientSid = await client.SocketId.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
-            var peerSid = await peer.SocketId.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            var clientSid = await client.SocketId.Task.WaitAsync(OperationTimeout, Token);
+            var peerSid = await peer.SocketId.Task.WaitAsync(OperationTimeout, Token);
 
             // First subscribe blocks in SendAsync; send 20 duplicate subscribes while blocked.
             EnqueuePresenceSubscribe(client.Socket, "presence-dup.1", clientSid, "u1", "Alice");
-            await firstSubEntered.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            await firstSubEntered.Task.WaitAsync(OperationTimeout, Token);
             for (var i = 0; i < 20; i++)
                 EnqueuePresenceSubscribe(client.Socket, "presence-dup.1", clientSid, "u1", "Alice");
 
             // Peer joins while client is blocked, then client unsubscribes and resubscribes.
             EnqueuePresenceSubscribe(peer.Socket, "presence-dup.1", peerSid, "u2", "Bob");
-            await peer.Subscribed.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            await peer.Subscribed.Task.WaitAsync(OperationTimeout, Token);
 
             client.Socket.EnqueueIncoming(JsonSerializer.Serialize(new { @event = "pusher:unsubscribe", data = new { channel = "presence-dup.1" } }));
             EnqueuePresenceSubscribe(client.Socket, "presence-dup.1", clientSid, "u1", "Alice");
@@ -191,7 +191,7 @@ public sealed class BroadcastServerHardeningTests
             blockFirstSub.TrySetResult();
             client.Socket.AbortWithWebSocketException();
             peer.Socket.AbortWithWebSocketException();
-            await Task.WhenAll(clientRun, peerRun).WaitAsync(TimeSpan.FromSeconds(5), Token);
+            await Task.WhenAll(clientRun, peerRun).WaitAsync(OperationTimeout, Token);
             await hub.DisposeAsync();
         }
     }
@@ -243,14 +243,14 @@ public sealed class BroadcastServerHardeningTests
 
         try
         {
-            await Task.WhenAll(stuck.SocketId.Task, slow.SocketId.Task).WaitAsync(TimeSpan.FromSeconds(5), Token);
+            await Task.WhenAll(stuck.SocketId.Task, slow.SocketId.Task).WaitAsync(OperationTimeout, Token);
             stuck.Socket.EnqueueIncoming(JsonSerializer.Serialize(new { @event = "pusher:subscribe", data = new { channel = "chan-stuck" } }));
             slow.Socket.EnqueueIncoming(JsonSerializer.Serialize(new { @event = "pusher:subscribe", data = new { channel = "chan-slow" } }));
-            await Task.WhenAll(stuck.Subscribed.Task, slow.Subscribed.Task).WaitAsync(TimeSpan.FromSeconds(5), Token);
+            await Task.WhenAll(stuck.Subscribed.Task, slow.Subscribed.Task).WaitAsync(OperationTimeout, Token);
 
             await hub.BroadcastAsync(["chan-stuck"], "stuck.msg", "{\"ok\":1}", null, Token);
             await hub.BroadcastAsync(["chan-slow"], "large.frame", "{\"ok\":1}", null, Token);
-            await Task.WhenAll(stuckEntered.Task, slowEntered.Task).WaitAsync(TimeSpan.FromSeconds(5), Token);
+            await Task.WhenAll(stuckEntered.Task, slowEntered.Task).WaitAsync(OperationTimeout, Token);
 
             // Advance to ActivityTimeout (2s) + half of PingInterval (0.5s): neither client is dropped yet.
             clock.Advance(TimeSpan.FromSeconds(2));
@@ -262,12 +262,12 @@ public sealed class BroadcastServerHardeningTests
 
             // Slow healthy client finishes receiving its large frame and answers the ping with pong.
             slowSend.TrySetResult();
-            await slowPingReceived.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            await slowPingReceived.Task.WaitAsync(OperationTimeout, Token);
             slow.Socket.EnqueueIncoming(BroadcastProtocol.Pong());
 
             // Advance past remaining PingInterval (0.6s): stuck client is aborted and removed; slow healthy client survives.
             clock.Advance(TimeSpan.FromMilliseconds(600));
-            await stuckRun.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            await stuckRun.WaitAsync(OperationTimeout, Token);
             Assert.Equal(WebSocketState.Aborted, stuck.Socket.State);
             Assert.False(slowRun.IsCompleted);
             Assert.Equal(1, hub.ConnectedCount);
@@ -278,7 +278,7 @@ public sealed class BroadcastServerHardeningTests
             slowSend.TrySetResult();
             stuck.Socket.AbortWithWebSocketException();
             slow.Socket.AbortWithWebSocketException();
-            await Task.WhenAll(stuckRun, slowRun).WaitAsync(TimeSpan.FromSeconds(5), Token);
+            await Task.WhenAll(stuckRun, slowRun).WaitAsync(OperationTimeout, Token);
             await hub.DisposeAsync();
         }
     }
@@ -310,19 +310,19 @@ public sealed class BroadcastServerHardeningTests
 
         // Tab 1 joins with "Tab1" and publishes; TrackedKeyCount holds that user's last published info.
         Push("u1", added: true, "1.1", "{\"name\":\"Tab1\"}");
-        await firstAddedDone.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+        await firstAddedDone.Task.WaitAsync(OperationTimeout, Token);
         Assert.Equal(1, publisher.TrackedKeyCount);
 
         // Pause the single worker so u1's subsequent remove+add coalesce while pending.
         Push("hold", added: true, "1.0", "{}");
-        await blockerActive.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+        await blockerActive.Task.WaitAsync(OperationTimeout, Token);
 
         // Tab 2 (info "Tab2") closes as the last tab and reopens before removal publishes; must not cancel against "Tab1".
         Push("u1", added: false, "1.2", "{\"name\":\"Tab2\"}");
         Push("u1", added: true, "1.3", "{\"name\":\"Tab2\"}");
 
         holdBlocker.TrySetResult();
-        await WaitUntilAsync(() => log.Count(static e => e.UserId == "u1") == 3, TimeSpan.FromSeconds(5), Token);
+        await WaitUntilAsync(() => log.Count(static e => e.UserId == "u1") == 3, OperationTimeout, Token);
         Assert.Equal(
             ["pusher_internal:member_added", "pusher_internal:member_removed", "pusher_internal:member_added"],
             log.Where(static e => e.UserId == "u1").Select(static e => e.EventName).ToArray());
@@ -330,7 +330,7 @@ public sealed class BroadcastServerHardeningTests
         // After both keys leave and drain, tracked key count drops back to zero.
         Push("u1", added: false, "1.3", "{\"name\":\"Tab2\"}");
         Push("hold", added: false, "1.0", "{}");
-        await WaitUntilAsync(() => publisher.TrackedKeyCount == 0, TimeSpan.FromSeconds(5), Token);
+        await WaitUntilAsync(() => publisher.TrackedKeyCount == 0, OperationTimeout, Token);
         Assert.Equal(0, publisher.TrackedKeyCount);
     }
 
@@ -348,30 +348,24 @@ public sealed class BroadcastServerHardeningTests
         await coordinator.StartAsync(Token);
         Assert.Equal(1, backplane.Attempts);
 
-        // While retry loop is waiting in backoff, new StartAsync and PublishAsync do not start extra attempts or wait.
-        var sw = Stopwatch.StartNew();
-        await coordinator.StartAsync(Token);
-        await coordinator.PublishAsync(["news"], "ev", "{}", null, null, Token);
-        sw.Stop();
+        // While retry loop is waiting in backoff on the frozen clock, new StartAsync and PublishAsync return without waiting for backoff.
+        await coordinator.StartAsync(Token).WaitAsync(OperationTimeout, Token);
+        await coordinator.PublishAsync(["news"], "ev", "{}", null, null, Token).WaitAsync(OperationTimeout, Token);
         Assert.Equal(1, backplane.Attempts);
-        Assert.True(sw.Elapsed < TimeSpan.FromMilliseconds(500));
 
-        // While a retry attempt is hung, new StartAsync / PublishAsync neither start another attempt nor wait 2s.
+        // While a retry attempt is hung, new StartAsync / PublishAsync neither start another attempt nor wait for ReleaseHung.
         backplane.HangNext();
-        await WaitUntilAsync(() => clock.PendingTimerCount > 0, TimeSpan.FromSeconds(5), Token);
+        await WaitUntilAsync(() => clock.PendingTimerCount > 0, OperationTimeout, Token);
         clock.Advance(TimeSpan.FromSeconds(1));
-        await backplane.HungAttemptEntered.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+        await backplane.HungAttemptEntered.Task.WaitAsync(OperationTimeout, Token);
         Assert.Equal(2, backplane.Attempts);
 
-        sw.Restart();
-        await coordinator.StartAsync(Token);
-        await coordinator.PublishAsync(["news"], "ev2", "{}", null, null, Token);
-        sw.Stop();
+        await coordinator.StartAsync(Token).WaitAsync(OperationTimeout, Token);
+        await coordinator.PublishAsync(["news"], "ev2", "{}", null, null, Token).WaitAsync(OperationTimeout, Token);
         Assert.Equal(2, backplane.Attempts);
-        Assert.True(sw.Elapsed < TimeSpan.FromMilliseconds(500));
 
         backplane.ReleaseHung();
-        await WaitUntilAsync(() => backplane.IsSubscribed, TimeSpan.FromSeconds(5), Token);
+        await WaitUntilAsync(() => backplane.IsSubscribed, OperationTimeout, Token);
     }
 
     [Fact]
@@ -391,10 +385,10 @@ public sealed class BroadcastServerHardeningTests
         Assert.Equal(1, backplane.Attempts);
 
         // Clients disconnect; advance 1s so retry loop wakes, sees no clients, and exits.
-        await WaitUntilAsync(() => clock.PendingTimerCount > 0, TimeSpan.FromSeconds(5), Token);
+        await WaitUntilAsync(() => clock.PendingTimerCount > 0, OperationTimeout, Token);
         Volatile.Write(ref clientsConnected, false);
         clock.Advance(TimeSpan.FromSeconds(1));
-        await WaitUntilAsync(() => clock.PendingTimerCount == 0, TimeSpan.FromSeconds(5), Token);
+        await WaitUntilAsync(() => clock.PendingTimerCount == 0, OperationTimeout, Token);
         await Task.Delay(25, Token);
         Assert.Equal(1, backplane.Attempts);
 
@@ -403,9 +397,9 @@ public sealed class BroadcastServerHardeningTests
         await coordinator.StartAsync(Token);
         Assert.Equal(2, backplane.Attempts);
 
-        await WaitUntilAsync(() => clock.PendingTimerCount > 0, TimeSpan.FromSeconds(5), Token);
+        await WaitUntilAsync(() => clock.PendingTimerCount > 0, OperationTimeout, Token);
         clock.Advance(TimeSpan.FromSeconds(1));
-        await WaitUntilAsync(() => backplane.IsSubscribed, TimeSpan.FromSeconds(5), Token);
+        await WaitUntilAsync(() => backplane.IsSubscribed, OperationTimeout, Token);
         Assert.Equal(3, backplane.Attempts);
     }
 

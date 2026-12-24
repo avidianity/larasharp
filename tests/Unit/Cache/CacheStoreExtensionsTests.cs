@@ -104,7 +104,7 @@ public sealed class CacheStoreExtensionsTests
         }, onBackgroundRefresh: t => refreshTask = t).ConfigureAwait(true);
         Assert.Equal(100, staleHit);
         Assert.NotNull(refreshTask);
-        await refreshStarted.Task.WaitAsync(TimeSpan.FromSeconds(2), Token).ConfigureAwait(true);
+        await refreshStarted.Task.WaitAsync(TimeSpan.FromSeconds(60), Token).ConfigureAwait(true);
 
         // Concurrent stale hit skips duplicate refresh because single-flight lock is held.
         Task? skippedRefresh = null;
@@ -250,7 +250,7 @@ public sealed class CacheStoreExtensionsTests
         var stale = await store.FlexibleAsync("k", fresh, longStale, () =>
         {
             observedAmbient = ambient.Value;
-            blockFactory.Wait(TimeSpan.FromSeconds(5), Token);
+            blockFactory.Wait(TimeSpan.FromSeconds(60), Token);
             return Task.FromResult(2);
         }, onBackgroundRefresh: t => refresh = t).ConfigureAwait(true);
         Assert.Equal(1, stale);
@@ -275,7 +275,7 @@ public sealed class CacheStoreExtensionsTests
             return Task.FromResult(999);
         }, onBackgroundRefresh: t => secondRefresh = t).ConfigureAwait(true);
         Assert.Equal(2, staleAgain);
-        await lockReached.Task.WaitAsync(TimeSpan.FromSeconds(2), Token).ConfigureAwait(true);
+        await lockReached.Task.WaitAsync(TimeSpan.FromSeconds(60), Token).ConfigureAwait(true);
 
         // Another worker refreshes the key before the gated refresh acquires the lock.
         await store.PutAsync("k", new { FreshUntil = (now + fresh).ToUnixTimeMilliseconds(), Value = 3 }, longStale).ConfigureAwait(true);

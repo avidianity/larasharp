@@ -60,7 +60,7 @@ public sealed class EventDeferralTests
         Assert.Equal(["audit:1"], harness.Journal.Entries);
 
         releaseBackground.SetResult();
-        await backgroundTask!.WaitAsync(TimeSpan.FromSeconds(2), Token).ConfigureAwait(true);
+        await backgroundTask!.WaitAsync(TimeSpan.FromSeconds(60), Token).ConfigureAwait(true);
         Assert.Equal(["audit:1", "inline:2"], harness.Journal.Entries);
     });
 

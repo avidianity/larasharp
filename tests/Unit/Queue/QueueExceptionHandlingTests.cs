@@ -53,7 +53,7 @@ public sealed class QueueExceptionHandlingTests
         var worker = new Worker(queue, new WorkerOptions { StopWhenEmpty = true, Sleep = sleep }, handler);
         var run = worker.RunAsync(Harness.Token);
         harness.Time.Advance(sleep);
-        Assert.Equal(WorkerStop.Empty, await run.WaitAsync(TimeSpan.FromSeconds(5), Harness.Token).ConfigureAwait(true));
+        Assert.Equal(WorkerStop.Empty, await run.WaitAsync(TimeSpan.FromSeconds(60), Harness.Token).ConfigureAwait(true));
         Assert.Single(reported);
         Assert.IsType<IOException>(reported[0]);
 

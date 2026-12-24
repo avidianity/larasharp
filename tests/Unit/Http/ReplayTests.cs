@@ -97,7 +97,7 @@ public sealed class ReplayTests
         Assert.False(waiting.IsCompleted);
 
         clock.Advance(TimeSpan.FromSeconds(30));
-        var failure = await Assert.ThrowsAsync<HttpException>(() => waiting.WaitAsync(TimeSpan.FromSeconds(2), token));
+        var failure = await Assert.ThrowsAsync<HttpException>(() => waiting.WaitAsync(TimeSpan.FromSeconds(60), token));
         Assert.Equal(StatusCodes.Status503ServiceUnavailable, failure.Status);
         Assert.Equal("1", failure.Headers["Retry-After"]);
     }

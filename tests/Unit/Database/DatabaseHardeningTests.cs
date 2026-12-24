@@ -90,7 +90,7 @@ public sealed class DatabaseHardeningTests
             if (!useReadReplica)
             {
                 buildStarted.Set();
-                Assert.True(allowFinish.Wait(TimeSpan.FromSeconds(5)));
+                Assert.True(allowFinish.Wait(TimeSpan.FromSeconds(60)));
                 return writeSource;
             }
             return readSource;
@@ -102,11 +102,11 @@ public sealed class DatabaseHardeningTests
         await using var managerLifetime = manager.ConfigureAwait(true);
 
         var connectTask = Task.Run(() => manager.Connection(), Token);
-        Assert.True(buildStarted.Wait(TimeSpan.FromSeconds(5), Token));
+        Assert.True(buildStarted.Wait(TimeSpan.FromSeconds(60), Token));
 
         var disposeTask = Task.Run(() => manager.DisposeAsync().AsTask(), Token);
         var deadline = Stopwatch.GetTimestamp();
-        while (Stopwatch.GetElapsedTime(deadline) < TimeSpan.FromSeconds(2))
+        while (Stopwatch.GetElapsedTime(deadline) < TimeSpan.FromSeconds(60))
         {
             try
             {

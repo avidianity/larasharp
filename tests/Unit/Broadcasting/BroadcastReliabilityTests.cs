@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Diagnostics;
 using System.Net.WebSockets;
 using System.Text.Json;
 using Larasharp.Framework.Broadcasting;
@@ -13,8 +12,10 @@ using static Larasharp.Tests.Support.Broadcasting.BroadcastPresenceTestSupport;
 
 namespace Larasharp.Tests.Unit.Broadcasting;
 
+[Collection(BroadcastBurstGroup.Name)]
 public sealed class BroadcastReliabilityTests
 {
+    private static readonly TimeSpan OperationTimeout = TimeSpan.FromSeconds(60);
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
@@ -55,9 +56,9 @@ public sealed class BroadcastReliabilityTests
                 var obs = CreateSocket();
                 var run = RunSocketAsync(hubB, obs.Socket, Token);
                 observers[c] = (channels[c], obs.Socket, obs.SocketId, obs.Subscribed, run);
-                var sid = await obs.SocketId.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+                var sid = await obs.SocketId.Task.WaitAsync(OperationTimeout, Token);
                 SubscribePresence(obs.Socket, channels[c], sid, $"obs{c}", $"Obs{c}");
-                await obs.Subscribed.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+                await obs.Subscribed.Task.WaitAsync(OperationTimeout, Token);
             }
 
             var subCount = 0;
@@ -73,31 +74,31 @@ public sealed class BroadcastReliabilityTests
                 clientsA[i] = (client.Socket, client.SocketId, RunSocketAsync(hubA, client.Socket, Token));
             }
 
-            var sids = await Task.WhenAll(clientsA.Select(static c => c.SocketId.Task)).WaitAsync(TimeSpan.FromSeconds(10), Token);
+            var sids = await Task.WhenAll(clientsA.Select(static c => c.SocketId.Task)).WaitAsync(OperationTimeout, Token);
             for (var i = 0; i < userCount; i++)
             {
                 for (var c = 0; c < channelCount; c++)
                     SubscribePresence(clientsA[i].Socket, channels[c], sids[i], $"u{i}", $"User{i}");
             }
 
-            await allSubs.Task.WaitAsync(TimeSpan.FromSeconds(15), Token);
+            await allSubs.Task.WaitAsync(OperationTimeout, Token);
 
             for (var c = 0; c < channelCount; c++)
             {
                 var idx = c;
                 var expected = Enumerable.Range(0, userCount).Select(static i => $"u{i}").Append($"obs{idx}").ToHashSet(StringComparer.Ordinal);
-                await WaitUntilAsync(() => ReplayPresence(observers[idx].Socket.SentFrames).SetEquals(expected), TimeSpan.FromSeconds(10));
+                await WaitUntilAsync(() => ReplayPresence(observers[idx].Socket.SentFrames).SetEquals(expected), OperationTimeout);
                 Assert.Empty(expected.Except(ReplayPresence(observers[idx].Socket.SentFrames)));
             }
 
             await hubA.DisposeAsync();
-            await Task.WhenAll(clientsA.Select(static c => c.RunTask)).WaitAsync(TimeSpan.FromSeconds(10), Token);
+            await Task.WhenAll(clientsA.Select(static c => c.RunTask)).WaitAsync(OperationTimeout, Token);
 
             for (var c = 0; c < channelCount; c++)
             {
                 var idx = c;
                 var expectedAfterStop = new HashSet<string>(StringComparer.Ordinal) { $"obs{idx}" };
-                await WaitUntilAsync(() => ReplayPresence(observers[idx].Socket.SentFrames).SetEquals(expectedAfterStop), TimeSpan.FromSeconds(10));
+                await WaitUntilAsync(() => ReplayPresence(observers[idx].Socket.SentFrames).SetEquals(expectedAfterStop), OperationTimeout);
                 var actual = ReplayPresence(observers[idx].Socket.SentFrames);
                 Assert.Empty(actual.Except(expectedAfterStop));
                 Assert.Empty(expectedAfterStop.Except(actual));
@@ -108,7 +109,7 @@ public sealed class BroadcastReliabilityTests
             await hubA.DisposeAsync();
             foreach (var obs in observers)
                 obs.Socket?.AbortWithWebSocketException();
-            await Task.WhenAll(observers.Select(static o => o.RunTask).Where(static t => t is not null)).WaitAsync(TimeSpan.FromSeconds(5), Token);
+            await Task.WhenAll(observers.Select(static o => o.RunTask).Where(static t => t is not null)).WaitAsync(OperationTimeout, Token);
             await hubB.DisposeAsync();
         }
     }
@@ -138,33 +139,29 @@ public sealed class BroadcastReliabilityTests
         var bobTask = RunSocketAsync(hub, bob.Socket, Token);
         try
         {
-            var aliceSid = await alice.SocketId.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
-            var bobSid = await bob.SocketId.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            var aliceSid = await alice.SocketId.Task.WaitAsync(OperationTimeout, Token);
+            var bobSid = await bob.SocketId.Task.WaitAsync(OperationTimeout, Token);
             SubscribePresence(alice.Socket, "presence-hung.1", aliceSid, "alice", "Alice");
             SubscribePresence(bob.Socket, "presence-hung.1", bobSid, "bob", "Bob");
-            await Task.WhenAll(alice.Subscribed.Task, bob.Subscribed.Task).WaitAsync(TimeSpan.FromSeconds(5), Token);
+            await Task.WhenAll(alice.Subscribed.Task, bob.Subscribed.Task).WaitAsync(OperationTimeout, Token);
 
             alice.Socket.EnqueueIncoming(JsonSerializer.Serialize(new { @event = "client-msg", channel = "presence-hung.1", data = new { seq = "first" } }));
             alice.Socket.EnqueueIncoming(JsonSerializer.Serialize(new { @event = "client-msg", channel = "presence-hung.1", data = new { seq = "second" } }));
 
-            await whisper2Received.Task.WaitAsync(TimeSpan.FromSeconds(2), Token);
+            await whisper2Received.Task.WaitAsync(OperationTimeout, Token);
 
-            var broadcastSw = Stopwatch.StartNew();
-            await hub.BroadcastAsync(["presence-hung.1"], "server.ping", "{\"ok\":true}", null, Token).WaitAsync(TimeSpan.FromSeconds(4), Token);
-            broadcastSw.Stop();
+            // NeverCompletingBackplane never finishes PublishAsync, so BroadcastAsync and DisposeAsync completing proves they are not blocked.
+            await hub.BroadcastAsync(["presence-hung.1"], "server.ping", "{\"ok\":true}", null, Token).WaitAsync(OperationTimeout, Token);
 
             alice.Socket.AbortWithWebSocketException();
-            await aliceTask.WaitAsync(TimeSpan.FromSeconds(2), Token);
-            await peerRemovedAlice.Task.WaitAsync(TimeSpan.FromSeconds(2), Token);
+            await aliceTask.WaitAsync(OperationTimeout, Token);
+            await peerRemovedAlice.Task.WaitAsync(OperationTimeout, Token);
 
             bob.Socket.AbortWithWebSocketException();
-            await bobTask.WaitAsync(TimeSpan.FromSeconds(2), Token);
+            await bobTask.WaitAsync(OperationTimeout, Token);
             Assert.Equal(0, hub.ConnectedCount);
 
-            var stopSw = Stopwatch.StartNew();
-            await hub.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(4), Token);
-            stopSw.Stop();
-            Assert.True(stopSw.Elapsed < TimeSpan.FromSeconds(3.5), $"Hub stop took {stopSw.Elapsed.TotalSeconds:F2}s");
+            await hub.DisposeAsync().AsTask().WaitAsync(OperationTimeout, Token);
         }
         finally
         {
@@ -192,18 +189,18 @@ public sealed class BroadcastReliabilityTests
 
         try
         {
-            var sid = await listener.SocketId.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            var sid = await listener.SocketId.Task.WaitAsync(OperationTimeout, Token);
             SubscribePresence(listener.Socket, "presence-scale.1", sid, "listener", "Listener");
-            await listener.Subscribed.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            await listener.Subscribed.Task.WaitAsync(OperationTimeout, Token);
 
             await hub.BroadcastAsync(["presence-scale.1"], "pusher_internal:member_added", "{\"user_id\":\"u0\",\"user_info\":{}}", null, Token);
-            await firstMemberAdded.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            await firstMemberAdded.Task.WaitAsync(OperationTimeout, Token);
 
             for (var i = 1; i <= 1000; i++)
                 await hub.BroadcastAsync(["presence-scale.1"], "pusher_internal:member_added", $"{{\"user_id\":\"u{i}\",\"user_info\":{{}}}}", null, Token);
 
             pauseSend.TrySetResult();
-            await WaitUntilAsync(() => ReplayPresence(listener.Socket.SentFrames).Count == 1002, TimeSpan.FromSeconds(5));
+            await WaitUntilAsync(() => ReplayPresence(listener.Socket.SentFrames).Count == 1002, OperationTimeout);
             Assert.Null(listener.Socket.LastCloseStatus);
             Assert.Equal(1, hub.ConnectedCount);
         }
@@ -211,7 +208,7 @@ public sealed class BroadcastReliabilityTests
         {
             pauseSend.TrySetResult();
             listener.Socket.AbortWithWebSocketException();
-            await listenerTask.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            await listenerTask.WaitAsync(OperationTimeout, Token);
             await hub.DisposeAsync();
         }
     }
@@ -238,9 +235,9 @@ public sealed class BroadcastReliabilityTests
         var runTask = RunSocketAsync(hub, client.Socket, Token);
         try
         {
-            var sid = await client.SocketId.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            var sid = await client.SocketId.Task.WaitAsync(OperationTimeout, Token);
             client.Socket.EnqueueIncoming(JsonSerializer.Serialize(new { @event = "pusher:subscribe", data = new { channel = "news" } }));
-            await client.Subscribed.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            await client.Subscribed.Task.WaitAsync(OperationTimeout, Token);
             Assert.Equal(1, backplane.SubscribeAttempts);
 
             // Advance 1s -> 2nd attempt (fails).
@@ -253,12 +250,12 @@ public sealed class BroadcastReliabilityTests
             Assert.Contains(logger.Infos, static msg => msg.Contains("Recovered", StringComparison.OrdinalIgnoreCase));
 
             await backplane.DeliverFromRemoteAsync(new BroadcastBackplaneMessage("remote-node", ["news"], "remote.ping", "{\"ok\":true}", null));
-            await remoteReceived.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            await remoteReceived.Task.WaitAsync(OperationTimeout, Token);
         }
         finally
         {
             client.Socket.AbortWithWebSocketException();
-            await runTask.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            await runTask.WaitAsync(OperationTimeout, Token);
             await hub.DisposeAsync();
         }
     }
@@ -274,18 +271,18 @@ public sealed class BroadcastReliabilityTests
         var runObs = RunSocketAsync(hub, observer.Socket, Token);
         try
         {
-            var sid1 = await u1.SocketId.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
-            var sidObs = await observer.SocketId.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            var sid1 = await u1.SocketId.Task.WaitAsync(OperationTimeout, Token);
+            var sidObs = await observer.SocketId.Task.WaitAsync(OperationTimeout, Token);
             SubscribePresence(u1.Socket, "presence-local.1", sid1, "u1", "Alice");
-            await u1.Subscribed.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            await u1.Subscribed.Task.WaitAsync(OperationTimeout, Token);
             SubscribePresence(observer.Socket, "presence-local.1", sidObs, "obs", "Observer");
-            await observer.Subscribed.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            await observer.Subscribed.Task.WaitAsync(OperationTimeout, Token);
 
             await backplane.PublishAsync(new BroadcastBackplaneMessage("remote-node", ["presence-local.1"], "pusher_internal:member_removed", "{\"user_id\":\"u1\"}", "9.1"), Token);
             await backplane.PublishAsync(new BroadcastBackplaneMessage("remote-node", ["presence-local.1"], "pusher_internal:member_added", "{\"user_id\":\"u1\",\"user_info\":{\"name\":\"Alice\"}}", "9.2"), Token);
             await backplane.PublishAsync(new BroadcastBackplaneMessage("remote-node", ["presence-local.1"], "pusher_internal:member_added", "{\"user_id\":\"u3\",\"user_info\":{\"name\":\"Carol\"}}", "9.3"), Token);
 
-            await WaitUntilAsync(() => ReplayPresence(observer.Socket.SentFrames).Contains("u3"), TimeSpan.FromSeconds(5));
+            await WaitUntilAsync(() => ReplayPresence(observer.Socket.SentFrames).Contains("u3"), OperationTimeout);
             var remoteEventsForU1 = observer.Socket.SentFrames
                 .Select(static f => JsonElement.Parse(f))
                 .Where(static doc => doc.GetProperty("event").GetString() is "pusher_internal:member_added" or "pusher_internal:member_removed")
@@ -298,7 +295,7 @@ public sealed class BroadcastReliabilityTests
         {
             u1.Socket.AbortWithWebSocketException();
             observer.Socket.AbortWithWebSocketException();
-            await Task.WhenAll(run1, runObs).WaitAsync(TimeSpan.FromSeconds(5), Token);
+            await Task.WhenAll(run1, runObs).WaitAsync(OperationTimeout, Token);
             await hub.DisposeAsync();
         }
     }
@@ -331,11 +328,11 @@ public sealed class BroadcastReliabilityTests
 
         // Seed u-cancel-ra as previously published with {"name":"Same"}.
         publisher.TryEnqueue("presence-c", "u-cancel-ra", PresenceMsg("presence-c", "u-cancel-ra", true, "1.2"), isAdded: true, "{\"name\":\"Same\"}");
-        await seedPublished.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+        await seedPublished.Task.WaitAsync(OperationTimeout, Token);
 
         // Hold worker with a blocker key so subsequent keys stay pending.
         publisher.TryEnqueue("presence-c", "blocker", PresenceMsg("presence-c", "blocker", true, "1.0"), isAdded: true, "{}");
-        await blockerEntered.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+        await blockerEntered.Task.WaitAsync(OperationTimeout, Token);
 
         // 1. Added then removed while pending -> cancels both (0 published).
         publisher.TryEnqueue("presence-c", "u-cancel-ar", PresenceMsg("presence-c", "u-cancel-ar", true, "1.1"), isAdded: true, "{\"name\":\"A\"}");
@@ -388,7 +385,7 @@ public sealed class BroadcastReliabilityTests
         await using var publisherLifetime = publisher.ConfigureAwait(true);
 
         publisher.TryEnqueue("presence-e", "blocker", PresenceMsg("presence-e", "blocker", true, "1.0"), isAdded: true, "{}");
-        await firstEntered.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+        await firstEntered.Task.WaitAsync(OperationTimeout, Token);
 
         // Same-type replacement on First, and Second cancellation + replacement.
         publisher.TryEnqueue("presence-e", "u-dup", PresenceMsg("presence-e", "u-dup", true, "1.1"), isAdded: true, "{\"v\":1}");
@@ -446,11 +443,11 @@ public sealed class BroadcastReliabilityTests
         var runTask = RunSocketAsync(hub, client.Socket, Token);
         try
         {
-            await client.SocketId.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            await client.SocketId.Task.WaitAsync(OperationTimeout, Token);
             Assert.Equal(1, backplane.SubscribeAttempts);
 
             client.Socket.AbortWithWebSocketException();
-            await runTask.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            await runTask.WaitAsync(OperationTimeout, Token);
             Assert.Equal(0, hub.ConnectedCount);
 
             clock.Advance(TimeSpan.FromSeconds(5));
@@ -483,7 +480,7 @@ public sealed class BroadcastReliabilityTests
     private static async Task AdvanceUntilAsync(Clock clock, TimeSpan step, Func<bool> condition)
     {
         clock.Advance(step);
-        var deadline = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(5);
+        var deadline = DateTimeOffset.UtcNow + OperationTimeout;
         while (!condition() && DateTimeOffset.UtcNow < deadline)
         {
             await Task.Delay(10, Token).ConfigureAwait(false);

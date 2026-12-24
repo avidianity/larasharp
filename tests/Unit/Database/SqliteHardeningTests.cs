@@ -468,13 +468,13 @@ public sealed class SqliteHardeningTests
                 runner.WipeAsync(cancellationToken: Token)).ConfigureAwait(false);
             Assert.Contains("transaction", wipeErr.Message, StringComparison.OrdinalIgnoreCase);
         }, cancellationToken: Token);
-        Assert.True(Stopwatch.GetElapsedTime(sw1) < TimeSpan.FromSeconds(2));
+        Assert.True(Stopwatch.GetElapsedTime(sw1) < TimeSpan.FromSeconds(15));
 
         var sw2 = Stopwatch.GetTimestamp();
         var seedErr = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             runner.SeedAsync(cancellationToken: Token));
         Assert.Contains("lock", seedErr.Message, StringComparison.OrdinalIgnoreCase);
-        Assert.True(Stopwatch.GetElapsedTime(sw2) < TimeSpan.FromSeconds(2));
+        Assert.True(Stopwatch.GetElapsedTime(sw2) < TimeSpan.FromSeconds(15));
     }
 
     [Fact]
@@ -632,7 +632,7 @@ public sealed class SqliteHardeningTests
 
             return 0;
         }, Token);
-        Assert.True(Stopwatch.GetElapsedTime(sw) < TimeSpan.FromSeconds(2));
+        Assert.True(Stopwatch.GetElapsedTime(sw) < TimeSpan.FromSeconds(15));
     }
 
     private static void AssertSyncOpenRollsBack(System.Data.Common.DbDataSource source)

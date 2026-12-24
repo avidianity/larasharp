@@ -27,7 +27,7 @@ public sealed class JwtAuthGuardTests
             hasher.Make("correct-horse-battery-staple"),
             new Dictionary<string, string> { ["email"] = "alice@example.com", ["role"] = "admin" }));
 
-        using var arrayCache = new ArrayCache();
+        using var arrayCache = new ArrayCache(clock);
         var revocations = new CacheTokenRevocationStore(new CacheStore(arrayCache, "jwt-guard", clock.Now));
         var options = new JwtOptions
         {
@@ -149,7 +149,7 @@ public sealed class JwtAuthGuardTests
     {
         var clock = new Clock();
         clock.Freeze(new DateTimeOffset(2030, 5, 1, 9, 0, 0, TimeSpan.Zero));
-        using var arrayCache = new ArrayCache();
+        using var arrayCache = new ArrayCache(clock);
         var revocations = new CacheTokenRevocationStore(new CacheStore(arrayCache, "jwt-concurrent", clock.Now));
         var options = new JwtOptions
         {

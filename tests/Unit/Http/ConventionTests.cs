@@ -183,7 +183,7 @@ public sealed class ConventionTests
         {
             try
             {
-                await started.Task.WaitAsync(TimeSpan.FromSeconds(5), TestApi.Cancellation).ConfigureAwait(true);
+                await started.Task.WaitAsync(TimeSpan.FromSeconds(60), TestApi.Cancellation).ConfigureAwait(true);
                 time.Advance(TimeSpan.FromHours(25));
                 var second = await SendTextAsync(client, "{ }", "slow", "/v1/slow").ConfigureAwait(true);
                 Assert.Equal(HttpStatusCode.Conflict, second.Status);

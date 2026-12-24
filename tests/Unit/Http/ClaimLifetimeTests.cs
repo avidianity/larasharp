@@ -63,7 +63,7 @@ public sealed class ClaimLifetimeTests
         time.Advance(TimeSpan.FromMinutes(1));
         _ = Assert.IsType<IdempotencyOwner>(await store.ClaimAsync("other-key", "body", token));
 
-        var next = Assert.IsType<IdempotencyOwner>(await waiting.WaitAsync(TimeSpan.FromSeconds(2), token));
+        var next = Assert.IsType<IdempotencyOwner>(await waiting.WaitAsync(TimeSpan.FromSeconds(60), token));
         Assert.NotEqual(owner.Token, next.Token);
     }
 

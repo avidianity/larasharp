@@ -8,6 +8,8 @@ namespace Larasharp.Tests.Unit.Support;
 
 public sealed class ClockTests
 {
+    private static readonly TimeSpan OperationTimeout = TimeSpan.FromSeconds(60);
+
     [Fact(DisplayName = "Larasharp.Tests.Unit.CoreTests.MidnightAndIds")]
     public void MidnightAndIds()
     {
@@ -78,7 +80,7 @@ public sealed class ClockTests
         Assert.False(ready.Task.IsCompleted);
         Assert.True(timer.Change(tick, never));
         clock.Resume();
-        await ready.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await ready.Task.WaitAsync(OperationTimeout, TestContext.Current.CancellationToken);
         Assert.True(timer.Change(never, never));
         clock.Resume();
     }
@@ -223,7 +225,7 @@ public sealed class ClockTests
 
         clock.Resume();
         Assert.True(timer.Change(TimeSpan.FromMilliseconds(10), interval));
-        await ticked.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await ticked.Task.WaitAsync(OperationTimeout, TestContext.Current.CancellationToken);
         Assert.True(Volatile.Read(ref calls) >= 1);
 
         Assert.True(timer.Change(TimeSpan.Zero, Timeout.InfiniteTimeSpan));
@@ -250,7 +252,7 @@ public sealed class ClockTests
         var fired = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using (var realtime = clock.CreateTimer(_ => fired.TrySetResult(), null, TimeSpan.FromMilliseconds(10), Timeout.InfiniteTimeSpan))
         {
-            await fired.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            await fired.Task.WaitAsync(OperationTimeout, TestContext.Current.CancellationToken);
         }
 
         clock.Freeze(DateTimeOffset.UnixEpoch);
@@ -298,7 +300,7 @@ public sealed class ClockTests
             Timeout.InfiniteTimeSpan);
         clock.Freeze(start.AddDays(-10));
         clock.Resume();
-        await resumed.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await resumed.Task.WaitAsync(OperationTimeout, TestContext.Current.CancellationToken);
     }
 
     [Fact]

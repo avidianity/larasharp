@@ -173,22 +173,43 @@ public sealed class ValidationMediumRegressionsTests
     public async Task LargeDynamicListValidatesInLinearTime()
     {
         var ct = TestContext.Current.CancellationToken;
-        const int count = 16_000;
+        var rules = new Dictionary<string, RuleSpec>(StringComparer.Ordinal) { ["rows.*.id"] = "integer" };
+
+        // Warm up JIT and caches before timing so the small run is not skewed by first-call overhead.
+        await DynamicValidator.Make(CreateRowsPayload(100), rules).ValidateAsync(ct);
+
+        const int smallCount = 2_000;
+        const int largeCount = 16_000;
+        var smallPayload = CreateRowsPayload(smallCount);
+        var largePayload = CreateRowsPayload(largeCount);
+
+        var smallSw = Stopwatch.StartNew();
+        var smallValidated = await DynamicValidator.Make(smallPayload, rules).ValidateAsync(ct);
+        smallSw.Stop();
+
+        var largeSw = Stopwatch.StartNew();
+        var validated = await DynamicValidator.Make(largePayload, rules).ValidateAsync(ct);
+        largeSw.Stop();
+
+        Assert.Equal(smallCount, Assert.IsType<List<object?>>(smallValidated["rows"]).Count);
+        Assert.Equal(largeCount, Assert.IsType<List<object?>>(validated["rows"]).Count);
+
+        // 8x input scales ~8x for O(n) vs ~64x for O(n^2); floor the baseline at 20ms to avoid timer noise.
+        var baselineMs = Math.Max(smallSw.Elapsed.TotalMilliseconds, 20d);
+        var ratio = largeSw.Elapsed.TotalMilliseconds / baselineMs;
+        Assert.True(
+            ratio < 32d,
+            $"Expected linear-time validation (8x input), took {smallSw.ElapsedMilliseconds}ms for {smallCount} and {largeSw.ElapsedMilliseconds}ms for {largeCount} (ratio {ratio:F1}x).");
+    }
+
+    private static Dictionary<string, object?> CreateRowsPayload(int count)
+    {
         var rows = new object?[count];
         for (var i = 0; i < count; i++)
         {
             rows[i] = new Dictionary<string, object?>(StringComparer.Ordinal) { ["id"] = i };
         }
-
-        var data = new Dictionary<string, object?>(StringComparer.Ordinal) { ["rows"] = rows };
-        var rules = new Dictionary<string, RuleSpec>(StringComparer.Ordinal) { ["rows.*.id"] = "integer" };
-
-        var sw = Stopwatch.StartNew();
-        var validated = await DynamicValidator.Make(data, rules).ValidateAsync(ct);
-        sw.Stop();
-
-        Assert.Equal(count, Assert.IsType<List<object?>>(validated["rows"]).Count);
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(5), $"Expected linear-time validation, took {sw.ElapsedMilliseconds}ms.");
+        return new Dictionary<string, object?>(StringComparer.Ordinal) { ["rows"] = rows };
     }
 
     [Fact]

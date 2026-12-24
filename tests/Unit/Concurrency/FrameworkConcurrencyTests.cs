@@ -119,9 +119,9 @@ public sealed class FrameworkConcurrencyTests
             Token);
 
         Assert.All(responses, value => Assert.Equal(100, value));
-        await refreshStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+        await refreshStarted.Task.WaitAsync(TimeSpan.FromSeconds(60), Token);
         releaseFactory.SetResult(200);
-        await Task.WhenAll(backgroundTasks).WaitAsync(TimeSpan.FromSeconds(5), Token);
+        await Task.WhenAll(backgroundTasks).WaitAsync(TimeSpan.FromSeconds(60), Token);
 
         Assert.Equal(1, Volatile.Read(ref factoryCalls));
         Assert.Equal(200, await store.FlexibleAsync("rate", fresh, stale, () => Task.FromResult(999)));
@@ -168,14 +168,14 @@ public sealed class FrameworkConcurrencyTests
 
             foreach (var socket in steadySockets)
             {
-                await socket.WaitForOutboundAsync("FinalSentinel", TimeSpan.FromSeconds(5), Token);
+                await socket.WaitForOutboundAsync("FinalSentinel", TimeSpan.FromSeconds(60), Token);
                 Assert.False(socket.HadConcurrentSend);
                 Assert.Equal(8, socket.Outbound.Count(frame => frame.Contains("\"Tick\"", StringComparison.Ordinal)));
             }
 
             foreach (var socket in steadySockets)
                 socket.CloseGracefully();
-            await Task.WhenAll(connections).WaitAsync(TimeSpan.FromSeconds(5), Token);
+            await Task.WhenAll(connections).WaitAsync(TimeSpan.FromSeconds(60), Token);
             Assert.Equal(0, hub.ConnectedCount);
             Assert.All(allSockets, socket => Assert.False(socket.HadConcurrentSend));
         }
@@ -339,15 +339,15 @@ public sealed class FrameworkConcurrencyTests
                 paddedTasks.Add(task);
         }
 
-        await allReady.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+        await allReady.Task.WaitAsync(TimeSpan.FromSeconds(60), Token);
         release.SetResult();
 
-        var earlyResults = await Task.WhenAll(earlyTasks).WaitAsync(TimeSpan.FromSeconds(5), Token);
+        var earlyResults = await Task.WhenAll(earlyTasks).WaitAsync(TimeSpan.FromSeconds(60), Token);
         Assert.Equal(Contention / 2, earlyResults.Length);
         Assert.All(earlyResults, value => Assert.StartsWith("early-", value, StringComparison.Ordinal));
 
         // Wait deterministically until every padded call has entered Clock's frozen timer queue before advancing time.
-        var deadline = Environment.TickCount64 + 5000;
+        var deadline = Environment.TickCount64 + 60_000;
         while (clock.PendingTimerCount < Contention / 2 && Environment.TickCount64 < deadline)
             await Task.Yield();
         Assert.Equal(Contention / 2, clock.PendingTimerCount);
@@ -355,7 +355,7 @@ public sealed class FrameworkConcurrencyTests
         Assert.False(timebox.ShouldReturnEarly);
 
         clock.Advance(minimum);
-        var paddedResults = await Task.WhenAll(paddedTasks).WaitAsync(TimeSpan.FromSeconds(5), Token);
+        var paddedResults = await Task.WhenAll(paddedTasks).WaitAsync(TimeSpan.FromSeconds(60), Token);
         Assert.Equal(Contention / 2, paddedResults.Length);
         Assert.All(paddedResults, value => Assert.StartsWith("wait-", value, StringComparison.Ordinal));
     }
@@ -422,7 +422,7 @@ public sealed class FrameworkConcurrencyTests
 
             if (Interlocked.Increment(ref mutated) == Contention)
                 allMutated.TrySetResult();
-            await allMutated.Task.WaitAsync(TimeSpan.FromSeconds(5), Token).ConfigureAwait(false);
+            await allMutated.Task.WaitAsync(TimeSpan.FromSeconds(60), Token).ConfigureAwait(false);
 
             Assert.Equal("root", context.Get<string>("outer"));
             Assert.Equal("root-secret", context.GetHidden<string>("outer_secret"));

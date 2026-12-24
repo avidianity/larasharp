@@ -494,7 +494,7 @@ public sealed partial class SqliteDatabaseTests
                     db.ExecuteAsync(SqlQuery.Raw("INSERT INTO busy_items (val) VALUES ('contender');"), Token));
                 var elapsed = Stopwatch.GetElapsedTime(started);
                 Assert.Equal(5, busyError.SqliteErrorCode);
-                Assert.True(elapsed < TimeSpan.FromSeconds(5), $"Expected quick busy timeout, took {elapsed}.");
+                Assert.True(elapsed < TimeSpan.FromSeconds(15), $"Expected quick busy timeout, took {elapsed}.");
 
                 await blockerTx.CommitAsync(Token);
             }

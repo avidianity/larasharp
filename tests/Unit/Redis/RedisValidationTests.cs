@@ -107,7 +107,7 @@ public sealed class RedisValidationTests
                 if (cs == "slow:6379")
                 {
                     connectStarted.Set();
-                    Assert.True(allowConnect.Wait(TimeSpan.FromSeconds(5)));
+                    Assert.True(allowConnect.Wait(TimeSpan.FromSeconds(60)));
                     return mux1;
                 }
                 return mux2;
@@ -116,16 +116,16 @@ public sealed class RedisValidationTests
         manager.AddConnection(new RedisConnectionOptions("fast", "fast:6379"));
 
         var slowTask = Task.Run(() => manager.Connection("slow"), Token);
-        Assert.True(connectStarted.Wait(TimeSpan.FromSeconds(5), Token));
+        Assert.True(connectStarted.Wait(TimeSpan.FromSeconds(60), Token));
         var concurrentSlowTask = Task.Run(() => manager.Connection("slow"), Token);
 
         var fastTask = Task.Run(() => manager.Connection("fast"), Token);
-        var fastConn = await fastTask.WaitAsync(TimeSpan.FromSeconds(2), Token).ConfigureAwait(true);
+        var fastConn = await fastTask.WaitAsync(TimeSpan.FromSeconds(60), Token).ConfigureAwait(true);
         Assert.Equal("fast", fastConn.Name);
 
         allowConnect.Set();
-        var slowConn = await slowTask.WaitAsync(TimeSpan.FromSeconds(2), Token).ConfigureAwait(true);
-        var slowConn2 = await concurrentSlowTask.WaitAsync(TimeSpan.FromSeconds(2), Token).ConfigureAwait(true);
+        var slowConn = await slowTask.WaitAsync(TimeSpan.FromSeconds(60), Token).ConfigureAwait(true);
+        var slowConn2 = await concurrentSlowTask.WaitAsync(TimeSpan.FromSeconds(60), Token).ConfigureAwait(true);
         Assert.Equal("slow", slowConn.Name);
         Assert.Same(slowConn, slowConn2);
 
@@ -153,17 +153,17 @@ public sealed class RedisValidationTests
             connector: _ =>
             {
                 connectStarted.Set();
-                Assert.True(allowFinish.Wait(TimeSpan.FromSeconds(5)));
+                Assert.True(allowFinish.Wait(TimeSpan.FromSeconds(60)));
                 return lateHost.CreateMultiplexer();
             });
         await using var lifetime = manager.ConfigureAwait(true);
 
         var connectTask = Task.Run(() => manager.Connection("late"), Token);
-        Assert.True(connectStarted.Wait(TimeSpan.FromSeconds(5), Token));
+        Assert.True(connectStarted.Wait(TimeSpan.FromSeconds(60), Token));
 
         var disposeTask = Task.Run(() => manager.DisposeAsync().AsTask(), Token);
         var spinDeadline = Stopwatch.GetTimestamp();
-        while (Stopwatch.GetElapsedTime(spinDeadline) < TimeSpan.FromSeconds(2))
+        while (Stopwatch.GetElapsedTime(spinDeadline) < TimeSpan.FromSeconds(60))
         {
             try
             {

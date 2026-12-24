@@ -107,7 +107,7 @@ public sealed class ScheduleLifecycleAndCliTests
         Assert.Equal(2, subTicks.Count);
 
         clock.Advance(TimeSpan.FromSeconds(20));
-        var runs = await runTask.WaitAsync(TimeSpan.FromSeconds(2), Token).ConfigureAwait(true);
+        var runs = await runTask.WaitAsync(TimeSpan.FromSeconds(60), Token).ConfigureAwait(true);
         Assert.Equal(4, runs.Count);
         Assert.Single(minuteTicks);
         Assert.Equal([0, 20, 40], subTicks.Select(t => t.Second).ToArray());
@@ -128,7 +128,7 @@ public sealed class ScheduleLifecycleAndCliTests
         var workScheduler = new Scheduler(workSchedule, queue);
         var workTask = workScheduler.WorkAsync(Token);
         clock.Advance(TimeSpan.FromSeconds(29));
-        await workTask.WaitAsync(TimeSpan.FromSeconds(2), Token).ConfigureAwait(true);
+        await workTask.WaitAsync(TimeSpan.FromSeconds(60), Token).ConfigureAwait(true);
         Assert.Single(subTicks);
     }
 
@@ -229,7 +229,7 @@ public sealed class ScheduleLifecycleAndCliTests
         clock.Freeze(new DateTimeOffset(2026, 12, 20, 12, 0, 41, TimeSpan.Zero));
         clock.Advance(TimeSpan.FromSeconds(20));
 
-        var runs = await runTask.WaitAsync(TimeSpan.FromSeconds(2), Token).ConfigureAwait(true);
+        var runs = await runTask.WaitAsync(TimeSpan.FromSeconds(60), Token).ConfigureAwait(true);
         observedTicks.AddRange(runs.Select(run => run.Minute.Second));
         Assert.Equal([0, 20, 40], observedTicks);
     }

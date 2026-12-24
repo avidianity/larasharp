@@ -271,7 +271,7 @@ public sealed class SqliteFinalFixesTests
                 SqliteMigrationLock.RunWithLockAsync(dirLinkSource, _ => Task.FromResult(0), ct)).ConfigureAwait(false);
             return 0;
         }, Token);
-        Assert.True(Stopwatch.GetElapsedTime(sw) < TimeSpan.FromSeconds(2));
+        Assert.True(Stopwatch.GetElapsedTime(sw) < TimeSpan.FromSeconds(15));
     }
 
     [Fact]

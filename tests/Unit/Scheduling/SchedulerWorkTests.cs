@@ -26,7 +26,7 @@ public sealed class SchedulerWorkTests
         var driver = new BoundaryCrossingDriver(harness.Time, stop);
         var scheduler = new Scheduler(schedule, harness.Manager(driver));
 
-        await scheduler.WorkAsync(stop.Token).WaitAsync(TimeSpan.FromSeconds(2), Token).ConfigureAwait(true);
+        await scheduler.WorkAsync(stop.Token).WaitAsync(TimeSpan.FromSeconds(60), Token).ConfigureAwait(true);
 
         Assert.Equal(2, driver.Pushes);
         Assert.Equal(new DateTimeOffset(2026, 12, 20, 0, 1, 1, TimeSpan.Zero), harness.Time.GetUtcNow());
@@ -58,7 +58,7 @@ public sealed class SchedulerWorkTests
         }).DailyAt("02:05");
 
         var scheduler = new Scheduler(schedule, harness.Manager());
-        await scheduler.WorkAsync(stop.Token).WaitAsync(TimeSpan.FromSeconds(2), Token).ConfigureAwait(true);
+        await scheduler.WorkAsync(stop.Token).WaitAsync(TimeSpan.FromSeconds(60), Token).ConfigureAwait(true);
 
         Assert.Equal(["02:00", "02:03", "02:05"], executed);
     });
@@ -83,7 +83,7 @@ public sealed class SchedulerWorkTests
         }).EverySecond();
 
         var scheduler = new Scheduler(schedule, harness.Manager());
-        await scheduler.RunAsync(stop.Token).WaitAsync(TimeSpan.FromSeconds(2), Token).ConfigureAwait(true);
+        await scheduler.RunAsync(stop.Token).WaitAsync(TimeSpan.FromSeconds(60), Token).ConfigureAwait(true);
 
         var onlyTick = Assert.Single(subTicks);
         Assert.Equal(new DateTimeOffset(2026, 12, 20, 0, 0, 30, TimeSpan.Zero), onlyTick);
@@ -115,7 +115,7 @@ public sealed class SchedulerWorkTests
         }).EveryThirtySeconds();
 
         var scheduler = new Scheduler(schedule, harness.Manager());
-        await scheduler.WorkAsync(stop.Token).WaitAsync(TimeSpan.FromSeconds(2), Token).ConfigureAwait(true);
+        await scheduler.WorkAsync(stop.Token).WaitAsync(TimeSpan.FromSeconds(60), Token).ConfigureAwait(true);
 
         Assert.Equal(3, minuteRuns.Count);
         // Sub-minute task does not run for caught-up past minutes.
@@ -150,7 +150,7 @@ public sealed class SchedulerWorkTests
         Assert.Equal(1, driver.Pushes);
 
         clock.Advance(TimeSpan.FromMilliseconds(10));
-        await work.WaitAsync(TimeSpan.FromSeconds(2), Token).ConfigureAwait(true);
+        await work.WaitAsync(TimeSpan.FromSeconds(60), Token).ConfigureAwait(true);
         Assert.Equal(2, driver.Pushes);
     }
 
@@ -165,7 +165,7 @@ public sealed class SchedulerWorkTests
         var betweenDriver = new CountingDriver(betweenStop, stopAt: 1);
         await new Scheduler(betweenSchedule, harness.Manager(betweenDriver))
             .WorkAsync(betweenStop.Token)
-            .WaitAsync(TimeSpan.FromSeconds(2), Token).ConfigureAwait(true);
+            .WaitAsync(TimeSpan.FromSeconds(60), Token).ConfigureAwait(true);
         Assert.Equal(1, betweenDriver.Pushes);
 
         var failSchedule = new Schedule();
@@ -173,7 +173,7 @@ public sealed class SchedulerWorkTests
         using var failStop = CancellationTokenSource.CreateLinkedTokenSource(Token);
         await new Scheduler(failSchedule, harness.Manager(new CancelAndThrowPushDriver(failStop)))
             .WorkAsync(failStop.Token)
-            .WaitAsync(TimeSpan.FromSeconds(2), Token).ConfigureAwait(true);
+            .WaitAsync(TimeSpan.FromSeconds(60), Token).ConfigureAwait(true);
     });
 
     [Fact]

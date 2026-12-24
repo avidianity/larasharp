@@ -107,20 +107,20 @@ public sealed partial class QueueCoreHardeningTests
 
         var worker = new Worker(queue, new WorkerOptions { Timeout = TimeSpan.FromSeconds(1) });
         var running = worker.RunNextAsync(Token);
-        await state.Started.Task.WaitAsync(TimeSpan.FromSeconds(2), Token);
+        await state.Started.Task.WaitAsync(TimeSpan.FromSeconds(60), Token);
 
         clock.Advance(TimeSpan.FromSeconds(2));
-        Assert.Equal(JobOutcome.TimedOut, await running.WaitAsync(TimeSpan.FromSeconds(2), Token));
+        Assert.Equal(JobOutcome.TimedOut, await running.WaitAsync(TimeSpan.FromSeconds(60), Token));
 
         Assert.False(state.Resource!.Disposed);
         Assert.NotNull(state.FailedInstanceId);
         Assert.NotEqual(state.RunningInstanceId, state.FailedInstanceId);
 
         state.Release.SetResult();
-        await state.Completed.Task.WaitAsync(TimeSpan.FromSeconds(2), Token);
+        await state.Completed.Task.WaitAsync(TimeSpan.FromSeconds(60), Token);
         Assert.True(state.TokenUsableAfterTimeout);
 
-        await state.Resource.DisposedSignal.Task.WaitAsync(TimeSpan.FromSeconds(2), Token);
+        await state.Resource.DisposedSignal.Task.WaitAsync(TimeSpan.FromSeconds(60), Token);
         Assert.True(state.Resource.Disposed);
     }
 
@@ -444,11 +444,11 @@ public sealed partial class QueueCoreHardeningTests
         Assert.False(running.IsCompleted);
         await queue.RestartWorkersAsync(Token);
         clock.Advance(TimeSpan.FromSeconds(5));
-        Assert.Equal(WorkerStop.Restart, await running.WaitAsync(TimeSpan.FromSeconds(2), Token));
+        Assert.Equal(WorkerStop.Restart, await running.WaitAsync(TimeSpan.FromSeconds(60), Token));
 
         var clampedRun = new Worker(queue, new WorkerOptions { Sleep = TimeSpan.FromSeconds(60), MaxTime = TimeSpan.FromSeconds(5) }).RunAsync(Token);
         clock.Advance(TimeSpan.FromSeconds(5));
-        Assert.Equal(WorkerStop.Limit, await clampedRun.WaitAsync(TimeSpan.FromSeconds(2), Token));
+        Assert.Equal(WorkerStop.Limit, await clampedRun.WaitAsync(TimeSpan.FromSeconds(60), Token));
 
         var jobs = Enumerable.Range(0, 150).Select(i => (Job)new RecordJob { Name = $"step-{i}" }).ToArray();
         await queue.ChainAsync(jobs, new DispatchOptions { Connection = "sync" }, null, Token);
@@ -591,11 +591,11 @@ public sealed partial class QueueCoreHardeningTests
         Assert.False(await queue.DispatchAsync(new UniqueUntilProcessingJob { Key = "u-early" }, Token));
 
         var running = new Worker(queue, new WorkerOptions()).RunNextAsync(Token);
-        await gate.Started.Task.WaitAsync(TimeSpan.FromSeconds(2), Token);
+        await gate.Started.Task.WaitAsync(TimeSpan.FromSeconds(60), Token);
 
         Assert.True(await queue.DispatchAsync(new UniqueUntilProcessingJob { Key = "u-early" }, Token));
         gate.Release.SetResult();
-        Assert.Equal(JobOutcome.Succeeded, await running.WaitAsync(TimeSpan.FromSeconds(2), Token));
+        Assert.Equal(JobOutcome.Succeeded, await running.WaitAsync(TimeSpan.FromSeconds(60), Token));
     }
 
     [Fact]

@@ -54,7 +54,7 @@ public sealed class ConsoleRuntimeFeaturesTests
         registry.Register(command);
 
         var firstTask = registry.CallAsync("app:isolated", ["--isolated"], cancellationToken: TestContext.Current.CancellationToken);
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken);
 
         var blockedDefault = await registry.CallAsync("app:isolated", ["--isolated"], cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(CommandExitCodes.Success, blockedDefault.ExitCode);
@@ -170,7 +170,7 @@ public sealed class ConsoleRuntimeFeaturesTests
         using var firstScope = provider.CreateScope();
         var firstTask = firstScope.ServiceProvider.GetRequiredService<ICommandDispatcher>()
             .CallAsync("app:isolated", ["--isolated"], cancellationToken: token);
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(60), token);
 
         using var secondScope = provider.CreateScope();
         var blocked = await secondScope.ServiceProvider.GetRequiredService<ICommandDispatcher>()

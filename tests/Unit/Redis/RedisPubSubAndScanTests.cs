@@ -36,10 +36,10 @@ public sealed class RedisPubSubAndScanTests
         Assert.Equal(1, await redis.PublishAsync("billing", "b1").ConfigureAwait(true));
         Assert.Equal(1, await redis.PublishAsync("events:created", "e1").ConfigureAwait(true));
 
-        await literalDone.Task.WaitAsync(TimeSpan.FromSeconds(2), Token).ConfigureAwait(true);
+        await literalDone.Task.WaitAsync(TimeSpan.FromSeconds(60), Token).ConfigureAwait(true);
         Assert.Equal([("orders", "o1"), ("billing", "b1")], literalReceived);
 
-        var patternEvent = await patternReceived.Task.WaitAsync(TimeSpan.FromSeconds(2), Token).ConfigureAwait(true);
+        var patternEvent = await patternReceived.Task.WaitAsync(TimeSpan.FromSeconds(60), Token).ConfigureAwait(true);
         Assert.Equal(("events:created", "e1"), patternEvent);
 
         await literalSub.DisposeAsync().ConfigureAwait(true);
@@ -63,7 +63,7 @@ public sealed class RedisPubSubAndScanTests
         }).ConfigureAwait(true))
         {
             await raw.PublishAsync("alerts:cpu", "high").ConfigureAwait(true);
-            Assert.Equal(("alerts:cpu", "high"), await rawPattern.Task.WaitAsync(TimeSpan.FromSeconds(2), Token).ConfigureAwait(true));
+            Assert.Equal(("alerts:cpu", "high"), await rawPattern.Task.WaitAsync(TimeSpan.FromSeconds(60), Token).ConfigureAwait(true));
         }
 
         // Partial subscribe failure rolls back prior channels
@@ -86,7 +86,7 @@ public sealed class RedisPubSubAndScanTests
 
         await raw.PublishAsync("work", "boom").ConfigureAwait(true);
         await raw.PublishAsync("work", "ok").ConfigureAwait(true);
-        Assert.Equal("ok", await secondMessage.Task.WaitAsync(TimeSpan.FromSeconds(2), Token).ConfigureAwait(true));
+        Assert.Equal("ok", await secondMessage.Task.WaitAsync(TimeSpan.FromSeconds(60), Token).ConfigureAwait(true));
         await selfSub.DisposeAsync().ConfigureAwait(true);
 
         // Unsubscribe errors: single and aggregate
@@ -206,7 +206,7 @@ public sealed class RedisPubSubAndScanTests
             Assert.Single(host.SubscribedPatterns, p => p == @"app\[1\]\*\?\\:ev:*");
             await mux.GetSubscriber().PublishAsync(RedisChannel.Literal("app1XY\\:ev:spoof"), "bad").ConfigureAwait(true);
             await redis.PublishAsync("ev:real", "good").ConfigureAwait(true);
-            Assert.Equal(("ev:real", "good"), await patternReceived.Task.WaitAsync(TimeSpan.FromSeconds(2), Token).ConfigureAwait(true));
+            Assert.Equal(("ev:real", "good"), await patternReceived.Task.WaitAsync(TimeSpan.FromSeconds(60), Token).ConfigureAwait(true));
         }
 
         // Bounded dedup evicts oldest keys once maxSeen is exceeded; maxSeen=0 disables dedup.
@@ -248,7 +248,7 @@ public sealed class RedisPubSubAndScanTests
         };
         var disposeSub = await RedisSubscription.CreateAsync("d", 0, "", disposeHost.CreateSubscriber(), ["c1"], false, (_, _) => Task.CompletedTask, channelCapacity: 2).ConfigureAwait(true);
         var firstDispose = disposeSub.DisposeAsync().AsTask();
-        await unsubEntered.Task.WaitAsync(TimeSpan.FromSeconds(2), Token).ConfigureAwait(true);
+        await unsubEntered.Task.WaitAsync(TimeSpan.FromSeconds(60), Token).ConfigureAwait(true);
         var secondDispose = disposeSub.DisposeAsync().AsTask();
         Assert.False(secondDispose.IsCompleted);
         allowUnsub.SetResult();

@@ -14,6 +14,7 @@ namespace Larasharp.Tests.Unit.Broadcasting;
 
 public sealed class BroadcastPresenceOrderingTests
 {
+    private static readonly TimeSpan OperationTimeout = TimeSpan.FromSeconds(60);
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
@@ -38,7 +39,7 @@ public sealed class BroadcastPresenceOrderingTests
                 connectionTasks[i] = RunAndDisposeWebSocketAsync(hub, socket, Token);
             }
 
-            var socketIds = await Task.WhenAll(clients.Select(c => c.SocketId.Task)).WaitAsync(TimeSpan.FromSeconds(10), Token);
+            var socketIds = await Task.WhenAll(clients.Select(c => c.SocketId.Task)).WaitAsync(OperationTimeout, Token);
 
             var startGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var joinTasks = new Task[clientCount];
@@ -62,7 +63,7 @@ public sealed class BroadcastPresenceOrderingTests
                     }));
                     if (idx < leavingCount)
                     {
-                        await clients[idx].Subscribed.Task.WaitAsync(TimeSpan.FromSeconds(10), Token).ConfigureAwait(false);
+                        await clients[idx].Subscribed.Task.WaitAsync(OperationTimeout, Token).ConfigureAwait(false);
                         clients[idx].Socket.EnqueueIncoming(JsonSerializer.Serialize(new
                         {
                             @event = "pusher:unsubscribe",
@@ -73,13 +74,13 @@ public sealed class BroadcastPresenceOrderingTests
             }
 
             startGate.TrySetResult();
-            await Task.WhenAll(joinTasks).WaitAsync(TimeSpan.FromSeconds(10), Token);
+            await Task.WhenAll(joinTasks).WaitAsync(OperationTimeout, Token);
 
             var remainingClients = clients.Skip(leavingCount).ToArray();
-            await Task.WhenAll(remainingClients.Select(c => c.Subscribed.Task)).WaitAsync(TimeSpan.FromSeconds(10), Token);
+            await Task.WhenAll(remainingClients.Select(c => c.Subscribed.Task)).WaitAsync(OperationTimeout, Token);
 
             var expectedMembers = remainingClients.Select(c => c.UserId).ToHashSet(StringComparer.Ordinal);
-            var deadline = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(5);
+            var deadline = DateTimeOffset.UtcNow + OperationTimeout;
             while (DateTimeOffset.UtcNow < deadline)
             {
                 if (remainingClients.All(c => ReplayPusherPresence(c.Socket.SentFrames).Members.SetEquals(expectedMembers)))
@@ -106,7 +107,7 @@ public sealed class BroadcastPresenceOrderingTests
         {
             foreach (var c in clients)
                 c.Socket?.AbortWithWebSocketException();
-            await Task.WhenAll(connectionTasks.Where(static t => t is not null)).WaitAsync(TimeSpan.FromSeconds(5), Token);
+            await Task.WhenAll(connectionTasks.Where(static t => t is not null)).WaitAsync(OperationTimeout, Token);
             await hub.DisposeAsync();
         }
     }
@@ -120,14 +121,15 @@ public sealed class BroadcastPresenceOrderingTests
         var connTask = RunAndDisposeWebSocketAsync(hub, socket, Token);
         try
         {
-            EnqueuePresenceSubscribe(socket, "presence-slow.1", await socketIdTcs.Task.WaitAsync(TimeSpan.FromSeconds(5), Token), "u1", "Alice");
-            await subscribedTcs.Task.WaitAsync(TimeSpan.FromSeconds(2), Token);
-            Assert.True(backplane.PublishStarted.Task.IsCompleted || await Task.WhenAny(backplane.PublishStarted.Task, Task.Delay(500, Token)) == backplane.PublishStarted.Task);
+            EnqueuePresenceSubscribe(socket, "presence-slow.1", await socketIdTcs.Task.WaitAsync(OperationTimeout, Token), "u1", "Alice");
+            // HangingPublishBackplane never completes PublishAsync, so subscription_succeeded arriving proves publish did not block it.
+            await subscribedTcs.Task.WaitAsync(OperationTimeout, Token);
+            await backplane.PublishStarted.Task.WaitAsync(OperationTimeout, Token);
         }
         finally
         {
             socket.AbortWithWebSocketException();
-            await connTask.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            await connTask.WaitAsync(OperationTimeout, Token);
             await hub.DisposeAsync();
         }
     }
@@ -161,7 +163,7 @@ public sealed class BroadcastPresenceOrderingTests
             var closeFrame = await BroadcastTestHost.ReceiveCloseAsync(ws, Token);
             Assert.Equal((WebSocketCloseStatus)4200, closeFrame.CloseStatus);
             await ws.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "ack", Token);
-            await stopTask.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            await stopTask.WaitAsync(OperationTimeout, Token);
         }
 
         // Part B: Healthy backplane receives member_removed for all connected clients on shutdown.
@@ -204,7 +206,7 @@ public sealed class BroadcastPresenceOrderingTests
                     await ws.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "ack", Token);
                 }
 
-                await stopTask.WaitAsync(TimeSpan.FromSeconds(5), Token);
+                await stopTask.WaitAsync(OperationTimeout, Token);
                 var removedUsers = recordingBackplane.Published
                     .Where(m => m.EventName == "pusher_internal:member_removed")
                     .Select(m => JsonElement.Parse(m.DataJson).GetProperty("user_id").GetString()!)
@@ -253,10 +255,10 @@ public sealed class BroadcastPresenceOrderingTests
         try
         {
             var connTask = hub.HandleConnectionAsync(socket, "app-key", shutdownCts.Token);
-            await blockingSubscribe.SubscribeEntered.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            await blockingSubscribe.SubscribeEntered.Task.WaitAsync(OperationTimeout, Token);
             await shutdownCts.CancelAsync();
 
-            await connTask.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            await connTask.WaitAsync(OperationTimeout, Token);
             Assert.Equal((WebSocketCloseStatus)4200, socket.LastCloseStatus);
         }
         finally
@@ -272,7 +274,7 @@ public sealed class BroadcastPresenceOrderingTests
         var connTask2 = RunAndDisposeWebSocketAsync(hub2, socket2, Token);
         try
         {
-            var establishedId = await socketIdTcs2.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            var establishedId = await socketIdTcs2.Task.WaitAsync(OperationTimeout, Token);
             Assert.False(string.IsNullOrWhiteSpace(establishedId));
             Assert.Contains(logger.Warnings, static m => m.Contains("Timed out subscribing", StringComparison.Ordinal));
         }
@@ -280,7 +282,7 @@ public sealed class BroadcastPresenceOrderingTests
         {
             await hub2.DisposeAsync();
             socket2.AbortWithWebSocketException();
-            await connTask2.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            await connTask2.WaitAsync(OperationTimeout, Token);
             hangingSubscribe.CompleteLate(NoopDisposable.Instance);
         }
 
@@ -297,7 +299,7 @@ public sealed class BroadcastPresenceOrderingTests
         using var hostile = new InfiniteOversizedWebSocket();
         try
         {
-            await hub.HandleConnectionAsync(hostile, "app-key", Token).WaitAsync(TimeSpan.FromSeconds(5), Token);
+            await hub.HandleConnectionAsync(hostile, "app-key", Token).WaitAsync(OperationTimeout, Token);
             Assert.Equal((WebSocketCloseStatus)4301, hostile.LastCloseStatus);
             Assert.True(hostile.WasAborted);
         }
@@ -319,19 +321,19 @@ public sealed class BroadcastPresenceOrderingTests
 
         try
         {
-            var sid1 = await tab1Id.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
-            var sid2 = await tab2Id.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            var sid1 = await tab1Id.Task.WaitAsync(OperationTimeout, Token);
+            var sid2 = await tab2Id.Task.WaitAsync(OperationTimeout, Token);
 
             EnqueuePresenceSubscribe(tab1, "presence-tabs.1", sid1, "u1", "Alice");
-            await tab1Sub.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            await tab1Sub.Task.WaitAsync(OperationTimeout, Token);
             await backplane.WaitForCountAsync(1, Token);
 
             backplane.HoldNextPublish();
             tab1.EnqueueIncoming(JsonSerializer.Serialize(new { @event = "pusher:unsubscribe", data = new { channel = "presence-tabs.1" } }));
-            await backplane.HeldPublishEntered.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            await backplane.HeldPublishEntered.Task.WaitAsync(OperationTimeout, Token);
 
             EnqueuePresenceSubscribe(tab2, "presence-tabs.1", sid2, "u1", "Alice");
-            await tab2Sub.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            await tab2Sub.Task.WaitAsync(OperationTimeout, Token);
 
             backplane.ReleaseHeldPublish();
             await backplane.WaitForCountAsync(3, Token);
@@ -343,7 +345,7 @@ public sealed class BroadcastPresenceOrderingTests
         {
             tab1.AbortWithWebSocketException();
             tab2.AbortWithWebSocketException();
-            await Task.WhenAll(conn1, conn2).WaitAsync(TimeSpan.FromSeconds(5), Token);
+            await Task.WhenAll(conn1, conn2).WaitAsync(OperationTimeout, Token);
             await hub.DisposeAsync();
         }
     }
@@ -367,7 +369,7 @@ public sealed class BroadcastPresenceOrderingTests
         try
         {
             Assert.False(connA.EnqueueText("ordinary-0", isProtected: false));
-            await sendEntered.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            await sendEntered.Task.WaitAsync(OperationTimeout, Token);
 
             Assert.False(connA.EnqueueText("protected-first", isProtected: true));
             for (var i = 1; i <= BroadcastOutboundQueue.DefaultOrdinaryCapacity + 1; i++)
@@ -377,7 +379,7 @@ public sealed class BroadcastPresenceOrderingTests
 
             releaseSend.TrySetResult();
             connA.CompleteOutbound();
-            await loopA.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            await loopA.WaitAsync(OperationTimeout, Token);
         }
         finally
         {
@@ -406,18 +408,18 @@ public sealed class BroadcastPresenceOrderingTests
         var slowConnTask = RunAndDisposeWebSocketAsync(hub, slowSocket, Token);
         try
         {
-            var slowSid = await slowSocketIdTcs.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            var slowSid = await slowSocketIdTcs.Task.WaitAsync(OperationTimeout, Token);
             EnqueuePresenceSubscribe(slowSocket, "presence-overflow.1", slowSid, "slow", "Slow");
-            await slowSubscribed.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            await slowSubscribed.Task.WaitAsync(OperationTimeout, Token);
 
             await hub.BroadcastAsync(["presence-overflow.1"], "pusher_internal:member_added", "{\"user_id\":\"p0\",\"user_info\":{}}", null, Token);
-            await slowSendEntered.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            await slowSendEntered.Task.WaitAsync(OperationTimeout, Token);
 
             for (var i = 1; i <= BroadcastOutboundQueue.DefaultProtectedCapacity + 1; i++)
                 await hub.BroadcastAsync(["presence-overflow.1"], "pusher_internal:member_added", $"{{\"user_id\":\"p{i}\",\"user_info\":{{}}}}", null, Token);
 
             releaseSlowSend.TrySetResult();
-            await slowConnTask.WaitAsync(TimeSpan.FromSeconds(5), Token);
+            await slowConnTask.WaitAsync(OperationTimeout, Token);
             Assert.Equal((WebSocketCloseStatus)4100, slowSocket.LastCloseStatus);
         }
         finally
@@ -612,7 +614,7 @@ public sealed class BroadcastPresenceOrderingTests
                 waitForCount = new(TaskCreationOptions.RunContinuationsAsynchronously);
                 tcs = waitForCount;
             }
-            await tcs.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken).ConfigureAwait(false);
+            await tcs.Task.WaitAsync(OperationTimeout, cancellationToken).ConfigureAwait(false);
         }
 
         public async Task PublishAsync(BroadcastBackplaneMessage message, CancellationToken cancellationToken = default)

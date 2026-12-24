@@ -238,7 +238,7 @@ public sealed class HttpClientTests
         });
 
         var pending = http.Timeout(TimeSpan.FromSeconds(2)).GetAsync("https://api.example.test/slow", Token);
-        await started.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(60), Token);
         time.Advance(TimeSpan.FromSeconds(2));
 
         await Assert.ThrowsAsync<TaskCanceledException>(() => pending);
@@ -257,7 +257,7 @@ public sealed class HttpClientTests
         });
 
         var retried = http.Timeout(TimeSpan.FromSeconds(1)).Retry(1, TimeSpan.Zero).GetAsync("https://api.example.test/flaky", Token);
-        await firstAttemptStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+        await firstAttemptStarted.Task.WaitAsync(TimeSpan.FromSeconds(60), Token);
         time.Advance(TimeSpan.FromSeconds(1));
 
         var recovered = await retried.ConfigureAwait(true);

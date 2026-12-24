@@ -227,7 +227,7 @@ public sealed class SqlRowGeneratorUnitTests
     }
 
     private static readonly CSharpCompilationOptions LibraryOptions =
-        new(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable);
+        new(OutputKind.DynamicallyLinkedLibrary, concurrentBuild: false, nullableContextOptions: NullableContextOptions.Enable);
 
     private static CSharpCompilation BuildCompilation(string assemblyName, string source, CancellationToken cancellationToken)
     {

@@ -203,7 +203,7 @@ public sealed class AuthComponentsTests
 
         var clock = new Clock();
         clock.Freeze(new DateTimeOffset(2030, 6, 1, 12, 0, 0, TimeSpan.Zero));
-        using var arrayCache = new ArrayCache();
+        using var arrayCache = new ArrayCache(clock);
         var cache = new CacheStore(arrayCache, "revocation", clock.Now);
         var store = new CacheTokenRevocationStore(cache);
 

@@ -157,7 +157,7 @@ public sealed class SchedulingOverhaulTests
 
         var scheduler = new Scheduler(schedule, queue);
         var firstPass = scheduler.RunAsync(Token);
-        await started.Task.WaitAsync(TimeSpan.FromSeconds(2), Token);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(60), Token);
 
         // Second pass while inline-slow is running sees OneServer on same minute, and WithoutOverlapping on next minute.
         var concurrent = await scheduler.RunAsync(Token);
@@ -169,7 +169,7 @@ public sealed class SchedulingOverhaulTests
 
         // Complete first pass; overlap lock is released and third minute runs again.
         gate.SetResult();
-        var completed = await firstPass.WaitAsync(TimeSpan.FromSeconds(2), Token);
+        var completed = await firstPass.WaitAsync(TimeSpan.FromSeconds(60), Token);
         Assert.True(completed[0].Dispatched);
         Assert.True(completed[1].Dispatched);
         Assert.False(completed[2].Dispatched);

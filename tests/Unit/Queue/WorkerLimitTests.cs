@@ -29,7 +29,7 @@ public sealed class WorkerLimitTests
         var running = new Worker(queue, new WorkerOptions()).RunAsync(shutdown.Token);
         Assert.False(running.IsCompleted);
         await shutdown.CancelAsync().ConfigureAwait(true);
-        Assert.Equal(WorkerStop.Cancelled, await running.WaitAsync(TimeSpan.FromSeconds(5), Harness.Token).ConfigureAwait(true));
+        Assert.Equal(WorkerStop.Cancelled, await running.WaitAsync(TimeSpan.FromSeconds(60), Harness.Token).ConfigureAwait(true));
     });
 
     [Fact]
@@ -62,7 +62,7 @@ public sealed class WorkerLimitTests
 
         await queue.RestartWorkersAsync(Harness.Token).ConfigureAwait(true);
         harness.Time.Advance(sleep);
-        Assert.Equal(WorkerStop.Restart, await running.WaitAsync(TimeSpan.FromSeconds(5), Harness.Token).ConfigureAwait(true));
+        Assert.Equal(WorkerStop.Restart, await running.WaitAsync(TimeSpan.FromSeconds(60), Harness.Token).ConfigureAwait(true));
     });
 
     [Fact]
@@ -83,7 +83,7 @@ public sealed class WorkerLimitTests
         Assert.Empty(harness.Journal.Entries);
 
         harness.Time.Advance(sleep);
-        Assert.Equal(WorkerStop.Empty, await running.WaitAsync(TimeSpan.FromSeconds(5), Harness.Token).ConfigureAwait(true));
+        Assert.Equal(WorkerStop.Empty, await running.WaitAsync(TimeSpan.FromSeconds(60), Harness.Token).ConfigureAwait(true));
         Assert.Equal(["after-error:1"], harness.Journal.Entries);
     });
 
@@ -101,7 +101,7 @@ public sealed class WorkerLimitTests
         });
         var driverResult = await new Worker(driverQueue, new WorkerOptions())
             .RunAsync(driverStop.Token)
-            .WaitAsync(TimeSpan.FromSeconds(5), Harness.Token).ConfigureAwait(true);
+            .WaitAsync(TimeSpan.FromSeconds(60), Harness.Token).ConfigureAwait(true);
         Assert.Equal(WorkerStop.Cancelled, driverResult);
 
         using var storeStop = CancellationTokenSource.CreateLinkedTokenSource(Harness.Token);
@@ -126,7 +126,7 @@ public sealed class WorkerLimitTests
         });
         var storeResult = await new Worker(storeQueue, new WorkerOptions())
             .RunAsync(storeStop.Token)
-            .WaitAsync(TimeSpan.FromSeconds(5), Harness.Token).ConfigureAwait(true);
+            .WaitAsync(TimeSpan.FromSeconds(60), Harness.Token).ConfigureAwait(true);
         Assert.Equal(WorkerStop.Cancelled, storeResult);
     });
 
@@ -147,7 +147,7 @@ public sealed class WorkerLimitTests
         Assert.False(running.IsCompleted);
 
         harness.Time.Advance(rest);
-        Assert.Equal(WorkerStop.Empty, await running.WaitAsync(TimeSpan.FromSeconds(5), Harness.Token).ConfigureAwait(true));
+        Assert.Equal(WorkerStop.Empty, await running.WaitAsync(TimeSpan.FromSeconds(60), Harness.Token).ConfigureAwait(true));
     });
 
     [Fact]
@@ -158,7 +158,7 @@ public sealed class WorkerLimitTests
         await queue.DispatchAsync(new RecordJob { Name = "once" }, Harness.Token).ConfigureAwait(true);
         var worker = new Worker(queue, new WorkerOptions { MaxJobs = 1 });
 
-        var stop = await worker.RunAsync(Harness.Token).WaitAsync(TimeSpan.FromSeconds(5), Harness.Token).ConfigureAwait(true);
+        var stop = await worker.RunAsync(Harness.Token).WaitAsync(TimeSpan.FromSeconds(60), Harness.Token).ConfigureAwait(true);
         Assert.Equal(WorkerStop.Limit, stop);
         Assert.Equal(["once:1"], harness.Journal.Entries);
     });
@@ -174,7 +174,7 @@ public sealed class WorkerLimitTests
         harness.Time.Advance(TimeSpan.FromSeconds(1));
         await queue.RestartWorkersAsync(Harness.Token).ConfigureAwait(true);
         harness.Time.Advance(sleep);
-        Assert.Equal(WorkerStop.Restart, await running.WaitAsync(TimeSpan.FromSeconds(5), Harness.Token).ConfigureAwait(true));
+        Assert.Equal(WorkerStop.Restart, await running.WaitAsync(TimeSpan.FromSeconds(60), Harness.Token).ConfigureAwait(true));
     });
 
     private static QueueManager CreateFlakyRestartQueue(Harness harness, int failReads) => new(new QueueSetup

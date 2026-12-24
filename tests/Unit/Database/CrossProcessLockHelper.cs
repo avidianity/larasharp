@@ -52,7 +52,7 @@ internal static class CrossProcessLockHelper
             "LockHolder",
             [CSharpSyntaxTree.ParseText(HelperSource)],
             references,
-            new CSharpCompilationOptions(OutputKind.ConsoleApplication));
+            new CSharpCompilationOptions(OutputKind.ConsoleApplication, concurrentBuild: false));
 
         var result = compilation.Emit(dllPath);
         if (!result.Success)
