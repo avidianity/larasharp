@@ -232,6 +232,8 @@ internal static class SqliteAlterTableTranslator
                 "Name the constraint when you create it (CONSTRAINT my_name CHECK ...). For NOT NULL, use ALTER COLUMN ... DROP NOT NULL.");
             return;
         }
+        if (SqliteReferencedKeys.RejectConstraintDrop(model, constraintName, context))
+            return;
         var removed = model.TableConstraints.RemoveAll(c => c.Name?.IsExactly(constraintName) == true);
         foreach (var col in model.Columns)
             removed += RemoveInlineConstraintByName(col, constraintName);

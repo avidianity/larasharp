@@ -28,17 +28,6 @@ internal static class SqliteAstRewriter
         return index.WhereClause is not null && ExpressionReferencesColumn(index.WhereClause, columnName);
     }
 
-    internal static bool ForeignKeyReferencesParentColumn(Constraint constraint, string parentTable, string columnName)
-    {
-        if (constraint.Contype != ConstrType.ConstrForeign)
-            return false;
-        if (!string.Equals(constraint.Pktable?.Relname, parentTable, StringComparison.OrdinalIgnoreCase))
-            return false;
-        if (constraint.PkAttrs.Count == 0)
-            return true;
-        return ContainsName(constraint.PkAttrs, columnName);
-    }
-
     internal static void RenameTableInConstraint(Constraint constraint, string oldTable, string newTable)
     {
         if (constraint.Pktable is not null
@@ -140,7 +129,7 @@ internal static class SqliteAstRewriter
         return false;
     }
 
-    private static bool ContainsName(IList<Node> list, string name) =>
+    internal static bool ContainsName(IList<Node> list, string name) =>
         list.Any(n => string.Equals(n.String?.Sval, name, StringComparison.OrdinalIgnoreCase));
 
     private static void RenameInStringList(IList<Node> list, string oldName, string newName)

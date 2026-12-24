@@ -52,6 +52,9 @@ internal static class SqlResultCorpus
         ("JoinsOrderingAndFunctions", GeneralSchema, SqlQueryResultCases.JoinsOrderingAndFunctions()),
         ("WritesAndExpressions", GeneralSchema, SqlQueryResultCases.WritesAndExpressions()),
         ("ReturningExpressions", GeneralSchema, SqlQueryResultCases.ReturningExpressions()),
+        ("SchemaChanges", string.Empty, SqlMigrationResultCases.SchemaChanges()),
+        ("GeneratedColumns", string.Empty, SqlMigrationResultCases.GeneratedColumns()),
+        ("ReferencedKeys", string.Empty, SqlMigrationResultCases.ReferencedKeys()),
     ];
 
     /// <summary>Date, time, window, CTE and array constructs on a schema with several rows.</summary>
@@ -441,7 +444,7 @@ internal static class SqlResultCorpus
         new(Same, "create table t1 (a int check (a > 0)); alter table t1 drop constraint t1_a_check, add constraint t1_a_check check (a < 0); insert into t1 values (-1);", IsMigration: true),
         new(Same, "create table t1 (b boolean check (b)); alter table t1 drop constraint t1_b_check; insert into t1 values (false);", IsMigration: true),
         new(Refused, "create table p (id int primary key); create table c (p int references p); alter table p drop constraint p_pkey cascade; insert into c values (4);", IsMigration: true),
-        new(BothFail, "create table p (id int primary key); create table c (p int references p); alter table p drop constraint p_pkey; insert into c values (4);", IsMigration: true),
+        new(Refused, "create table p (id int primary key); create table c (p int references p); alter table p drop constraint p_pkey; insert into c values (4);", IsMigration: true),
         new(Same, "create table t1 (id int primary key, a int); alter table t1 drop constraint t1_pkey; insert into t1 values (1,1),(1,2);", IsMigration: true),
         new(BothFail, "create table t1 (id int primary key, a int); alter table t1 drop constraint t1_pkey; insert into t1 values (null,1);", IsMigration: true),
         new(Same, "create table t1 (id int primary key, a int); alter table t1 rename column a to \"A\"; insert into t1 values (1,1);", IsMigration: true),

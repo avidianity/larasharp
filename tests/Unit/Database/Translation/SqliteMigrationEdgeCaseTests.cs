@@ -192,6 +192,7 @@ public sealed class SqliteMigrationEdgeCaseTests
             alter table base rename to root;
             alter table root alter column id type bigint;
             alter table root alter column s type text;
+            alter table child drop constraint child_base_id_fkey;
             alter table root drop constraint pk_base;
             """);
         Assert.Contains("ON \"root\" (((\"root\".\"num\" + 1))) WHERE (\"root\".\"num\" > 0);", m1[1].RenderedBody!, StringComparison.Ordinal);

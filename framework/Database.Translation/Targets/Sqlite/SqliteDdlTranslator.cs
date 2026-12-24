@@ -71,7 +71,10 @@ internal static class SqliteDdlTranslator
         {
             SqliteIdentifierHelper.RejectRelationCaseVariant(plainName, context);
             if (drop.RemoveType == ObjectType.ObjectIndex)
+            {
                 SqliteDefaultNaming.RejectUncertainRelation("DROP INDEX", plainName, context);
+                SqliteReferencedKeys.RejectIndexDrop(plainName, context);
+            }
             UpdateCatalogOnDrop(drop.RemoveType, plainName, context.Catalog);
             lines.Add($"DROP {keyword} {ifExists}{SqliteIdentifierHelper.QuoteIdentifier(plainName)};");
         }

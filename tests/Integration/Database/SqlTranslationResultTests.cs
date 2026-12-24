@@ -101,8 +101,13 @@ public sealed class SqlTranslationResultTests
             await SqlTranslationMatrixAndGeneratorTests.ExecuteRawAsync(connection, scripts[0], ct).ConfigureAwait(false);
             scripts = scripts[1..];
         }
-        return await RunAsync(connection, driver, scripts, parameters, null, ct).ConfigureAwait(false);
+        return await RunAsync(connection, driver, [.. scripts.Select(ApplyForeignKeyDirective)], parameters, null, ct).ConfigureAwait(false);
     }
+
+    private static string ApplyForeignKeyDirective(string script) =>
+        script.Contains("-- +migrate WithoutForeignKeys", StringComparison.Ordinal)
+            ? $"PRAGMA foreign_keys = OFF;\n{script}\nPRAGMA foreign_keys = ON;"
+            : script;
 
     private static SqlResultOutcome? Classify(
         (string[] Columns, string[] Rows, string? Error) postgres,

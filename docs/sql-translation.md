@@ -226,6 +226,8 @@ SQLite has no function that raises an error in a query, so such an error reads `
 - **`CREATE INDEX CONCURRENTLY`**: `CONCURRENTLY` is stripped because SQLite builds indexes synchronously; `-- +migrate NoTransaction` is preserved.
 - **Table rebuilds**: constraints and indexes are kept as AST nodes in the catalog so `RENAME TABLE` and `RENAME COLUMN` update dependent constraints, foreign keys, and indexes accurately and allow later rebuilds.
   `DROP COLUMN` removes dependent indexes (plain, unique, partial, expression) and constraints from the catalog and rebuilds; dropping a column referenced by another table's foreign key is refused.
+  Dropping a key constraint or unique index that a foreign key uses is also refused.
+  Adding a `STORED` generated column rebuilds the table, because SQLite can add only `VIRTUAL` ones in place.
   `ADD COLUMN` puts the new column in scope for its own `CHECK` constraint, and `ADD COLUMN` with `REFERENCES` and a non-NULL `DEFAULT` uses a rebuild.
   `ALTER COLUMN TYPE` allows only integer widening (`smallint` to `integer`/`bigint`, `integer` to `bigint`) and `text`/`varchar` widening (`varchar(n)` to `text` or `varchar(m)` with `m >= n`).
   Rebuilds emit `-- +migrate WithoutForeignKeys` and carry over `sqlite_sequence` for identity columns.

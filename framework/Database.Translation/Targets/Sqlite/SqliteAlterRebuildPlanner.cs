@@ -154,23 +154,18 @@ internal static class SqliteAlterRebuildPlanner
 
     private static bool HasNonInPlaceAddColumnConstraint(ColumnDef colDef)
     {
-        var hasForeignKey = false;
-        var hasNonNullDefault = false;
-        foreach (var node in colDef.Constraints)
-        {
-            var c = node.Constraint;
-            if (c.Contype is ConstrType.ConstrPrimary or ConstrType.ConstrUnique or ConstrType.ConstrIdentity)
-                return true;
-            if (c.Contype == ConstrType.ConstrForeign)
-                hasForeignKey = true;
-            if (c.Contype == ConstrType.ConstrDefault)
-            {
-                if (c.RawExpr.Unwrap() is not A_Const)
-                    return true;
-                if (c.RawExpr.AConst?.Isnull != true)
-                    hasNonNullDefault = true;
-            }
-        }
-        return hasForeignKey && hasNonNullDefault;
+        var constraints = colDef.Constraints.Select(static n => n.Constraint).ToArray();
+        return Array.Exists(constraints, RequiresRebuild)
+            || (Array.Exists(constraints, static c => c.Contype == ConstrType.ConstrForeign)
+                && Array.Exists(constraints, static c => c.Contype == ConstrType.ConstrDefault && !c.RawExpr.AConst.Isnull));
     }
+
+    private static bool RequiresRebuild(Constraint constraint) =>
+        constraint.Contype switch
+        {
+            ConstrType.ConstrPrimary or ConstrType.ConstrUnique or ConstrType.ConstrIdentity => true,
+            ConstrType.ConstrGenerated => !string.Equals(constraint.GeneratedKind, "v", StringComparison.OrdinalIgnoreCase),
+            ConstrType.ConstrDefault => constraint.RawExpr.Unwrap() is not A_Const,
+            _ => false,
+        };
 }

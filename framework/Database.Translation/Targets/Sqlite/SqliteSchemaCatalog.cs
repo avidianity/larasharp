@@ -13,6 +13,8 @@ internal sealed class SqliteSchemaCatalog
     private readonly Dictionary<string, SqliteViewModel> views = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> unknownTables = new(StringComparer.OrdinalIgnoreCase);
 
+    internal IEnumerable<SqliteTableModel> Tables => tables.Values;
+
     internal SqliteSchemaCatalog Clone()
     {
         var copy = new SqliteSchemaCatalog();
@@ -227,6 +229,8 @@ internal sealed class SqliteSchemaCatalog
         indexes[index.IndexName] = index;
     }
 
+    internal SqliteIndexModel? FindIndex(string indexName) => indexes.GetValueOrDefault(indexName);
+
     internal void DropIndex(string indexName) => indexes.Remove(indexName);
 
     internal void RemoveIndexesReferencingColumn(string tableName, string columnName)
@@ -253,16 +257,10 @@ internal sealed class SqliteSchemaCatalog
 
     internal bool IsColumnReferencedByForeignKey(string parentTable, string columnName, out string? childTable)
     {
-        foreach (var other in tables.Values)
-        {
-            if (other.HasForeignKeyToColumn(parentTable, columnName))
-            {
-                childTable = other.Name;
-                return true;
-            }
-        }
-        childTable = null;
-        return false;
+        var isPrimaryKey = !TryGetTable(parentTable, out var parent) || parent is null || SqliteReferencedKeys.IsPrimaryKeyColumn(parent, columnName);
+        childTable = tables.Values.FirstOrDefault(t => t.ForeignKeysTo(parentTable)
+            .Any(f => f.PkAttrs.Count == 0 ? isPrimaryKey : SqliteAstRewriter.ContainsName(f.PkAttrs, columnName)))?.Name;
+        return childTable is not null;
     }
 
     internal bool HasForeignKeyFromTo(string childTable, string parentTable) =>

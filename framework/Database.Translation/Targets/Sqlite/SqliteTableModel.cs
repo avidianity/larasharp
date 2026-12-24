@@ -57,9 +57,10 @@ internal sealed class SqliteTableModel(string name)
         }
     }
 
-    internal bool HasForeignKeyToColumn(string parentTable, string columnName) =>
-        TableConstraints.Any(c => SqliteAstRewriter.ForeignKeyReferencesParentColumn(c.Ast, parentTable, columnName))
-        || Columns.Any(col => col.InlineConstraints.Any(c => SqliteAstRewriter.ForeignKeyReferencesParentColumn(c.Ast, parentTable, columnName)));
+    internal IEnumerable<Constraint> ForeignKeysTo(string parentTable) =>
+        TableConstraints.Concat(Columns.SelectMany(static c => c.InlineConstraints))
+            .Select(static c => c.Ast)
+            .Where(c => c.Contype == ConstrType.ConstrForeign && string.Equals(c.Pktable.Relname, parentTable, StringComparison.OrdinalIgnoreCase));
 
     internal void RewriteForeignKeyTable(string oldTable, string newTable)
     {
