@@ -494,7 +494,7 @@ public sealed class SqlTranslationMatrixAndGeneratorTests
         }
     }
 
-    private static async Task ExecuteRawAsync(DbConnection conn, string sql, CancellationToken ct)
+    internal static async Task ExecuteRawAsync(DbConnection conn, string sql, CancellationToken ct)
     {
         var cmd = conn.CreateCommand();
         await using (cmd.ConfigureAwait(false))
@@ -504,7 +504,7 @@ public sealed class SqlTranslationMatrixAndGeneratorTests
         }
     }
 
-    private static async Task<(string[] Columns, string[] Rows, string? Error)> QueryRowsAsync(
+    internal static async Task<(string[] Columns, string[] Rows, string? Error)> QueryRowsAsync(
         DbConnection conn,
         IDatabaseDriver driver,
         string sql,
