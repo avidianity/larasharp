@@ -4,7 +4,7 @@ namespace Larasharp.Framework.Database.Targets.Sqlite;
 internal sealed class SqliteQueryScope(SqliteQueryScope? parent = null)
 {
     private readonly List<(string Alias, IReadOnlyList<SqliteColumnInfo> Columns)> sources = [];
-    private readonly List<(string Name, IReadOnlyList<SqliteColumnInfo> Columns)> ctes = [];
+    private readonly List<SqliteCte> ctes = [];
     private readonly HashSet<string> mergedNames = new(StringComparer.Ordinal);
     private IReadOnlyList<string> selectAliases = [];
 
@@ -14,6 +14,24 @@ internal sealed class SqliteQueryScope(SqliteQueryScope? parent = null)
     internal List<SqliteVisibleColumn> VisibleColumns { get; } = [];
 
     internal bool HasMergedColumns => mergedNames.Count > 0;
+
+    /// <summary>Gets the conditions of inner joins, which hold for every row that reaches <c>WHERE</c>.</summary>
+    internal List<string> JoinConditions { get; } = [];
+
+    /// <summary>Gets the conditions of <c>WHERE</c> and of the inner joins that raise no error.</summary>
+    internal List<string> PlainConditions { get; } = [];
+
+    /// <summary>Gets the join conditions with a runtime check, which move to <c>WHERE</c>.</summary>
+    internal List<string> GuardedJoinConditions { get; } = [];
+
+    /// <summary>Gets the filters inside the subqueries of this level that still need the conditions of this level.</summary>
+    internal List<SqliteFilterSource> FilterSources { get; } = [];
+
+    /// <summary>Gets the subqueries, CTEs and views whose own filter must run before a runtime check of this level.</summary>
+    internal List<int> Fences { get; } = [];
+
+    /// <summary>Gets or sets whether an outer join may add rows for the tables that are translated now.</summary>
+    internal bool IsOptionalSide { get; set; }
 
     /// <summary>Gets or sets whether nested queries skip this level, as subqueries in <c>FROM</c> do.</summary>
     internal bool HidesSources { get; set; }
@@ -28,7 +46,7 @@ internal sealed class SqliteQueryScope(SqliteQueryScope? parent = null)
 
     internal void AddQualifiedOnlySource(string alias, IReadOnlyList<SqliteColumnInfo> columns) => sources.Add((alias, columns));
 
-    internal void AddCte(string name, IReadOnlyList<SqliteColumnInfo> columns) => ctes.Add((name, columns));
+    internal void AddCte(SqliteCte cte) => ctes.Add(cte);
 
     internal void ShowSelectAliases(IReadOnlyList<string> aliases) => selectAliases = aliases;
 
@@ -65,7 +83,7 @@ internal sealed class SqliteQueryScope(SqliteQueryScope? parent = null)
     }
 
     /// <summary>Finds the nearest CTE whose name matches without regard to case, as SQLite does.</summary>
-    internal (string Name, IReadOnlyList<SqliteColumnInfo> Columns)? FindCte(string name)
+    internal SqliteCte? FindCte(string name)
     {
         for (var i = ctes.Count - 1; i >= 0; i--)
         {

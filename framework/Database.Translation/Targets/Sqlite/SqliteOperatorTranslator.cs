@@ -159,7 +159,8 @@ internal static class SqliteOperatorTranslator
         var rightSqls = new string[rightRow.Args.Count];
         for (var i = 0; i < leftRow.Args.Count; i++)
             (leftSqls[i], rightSqls[i]) = UnifyComparisonPair(leftRow.Args[i], rightRow.Args[i], $"row comparison '{sqlOp}'", isOrdering, context);
-        return new TranslatedExpr($"(({string.Join(", ", leftSqls)}) {sqlOp} ({string.Join(", ", rightSqls)}))", SqlValueType.Boolean);
+        return SqliteGuardedComparison.TryCompareRows(sqlOp, isOrdering, leftSqls, rightSqls, context)
+            ?? new TranslatedExpr($"(({string.Join(", ", leftSqls)}) {sqlOp} ({string.Join(", ", rightSqls)}))", SqlValueType.Boolean);
     }
 
     private static (string LeftSql, string RightSql) UnifyComparisonPair(
@@ -199,14 +200,20 @@ internal static class SqliteOperatorTranslator
         return new TranslatedExpr(sql, fixedReturnType ?? commonType);
     }
 
+    /// <summary>SQLite reads a list with one item as a comparison, so it gets the same form.</summary>
+    private static string FormatList(string value, bool isNot, string[] items) =>
+        items.Length == 1
+            ? $"({value} {(isNot ? "<>" : "=")} {items[0]})"
+            : $"({value} {(isNot ? "NOT IN" : "IN")} ({string.Join(", ", items)}))";
+
     private static TranslatedExpr TranslateIn(A_Expr expr, SqliteTranslationContext context)
     {
         var isNot = string.Equals(expr.Name[0].String.Sval, "<>", StringComparison.Ordinal);
         var rawItems = expr.Rexpr.List.Items;
         if (expr.Lexpr.RowExpr is { } row && rawItems.All(static i => i.RowExpr is not null))
         {
-            var comparisons = rawItems.Select(i => TranslateRowComparison("=", isOrdering: false, row, i.RowExpr, context).Sql);
-            return new TranslatedExpr($"({(isNot ? "NOT " : string.Empty)}({string.Join(" OR ", comparisons)}))", SqlValueType.Boolean);
+            var comparisons = rawItems.Select(i => TranslateRowComparison("=", isOrdering: false, row, i.RowExpr, context).Sql).ToArray();
+            return new TranslatedExpr($"({(isNot ? "NOT " : string.Empty)}{SqliteConditionTranslator.Combine(comparisons, isAnd: false, context)})", SqlValueType.Boolean);
         }
         var all = new TranslatedExpr[rawItems.Count + 1];
         all[0] = SqliteExpressionTranslator.Translate(expr.Lexpr, context);
@@ -218,9 +225,10 @@ internal static class SqliteOperatorTranslator
             SqliteTypeRules.EnsureEqualityAllowed(commonType, context);
 
         var hasDecimalList = rawItems.Count > 1 && (SqliteScaledNumeric.IsScaled(commonType) || commonType == SqlValueType.Numeric);
-        var rhsList = string.Join(", ", unified.Skip(1).Select((u, i) =>
-            hasDecimalList && all[i + 1].IsParameter ? SqliteRuntimeGuard.DecimalListParameter(all[i + 1].Sql, u.Sql) : u.Sql));
-        return new TranslatedExpr($"({unified[0].Sql} {(isNot ? "NOT IN" : "IN")} ({rhsList}))", SqlValueType.Boolean);
+        var items = unified.Skip(1).Select((u, i) =>
+            hasDecimalList && all[i + 1].IsParameter ? SqliteRuntimeGuard.DecimalListParameter(all[i + 1].Sql, u.Sql) : u.Sql).ToArray();
+        return SqliteGuardedComparison.TryFindInList(unified[0].Sql, isNot, rawItems, items, context)
+            ?? new TranslatedExpr(FormatList(unified[0].Sql, isNot, items), SqlValueType.Boolean);
     }
 
     private static TranslatedExpr TranslateBetween(A_Expr expr, bool negated, SqliteTranslationContext context)
@@ -238,7 +246,8 @@ internal static class SqliteOperatorTranslator
             SqliteTypeRules.EnsureEqualityAllowed(commonType, context);
             SqliteTypeRules.EnsureOrderable(commonType, "BETWEEN", context);
         }
-        return new TranslatedExpr($"({unified[0].Sql} {(negated ? "NOT BETWEEN" : "BETWEEN")} {unified[1].Sql} AND {unified[2].Sql})", SqlValueType.Boolean);
+        return SqliteGuardedComparison.TryCompareRange(unified[0].Sql, negated, unified[1].Sql, unified[2].Sql, context)
+            ?? new TranslatedExpr($"({unified[0].Sql} {(negated ? "NOT BETWEEN" : "BETWEEN")} {unified[1].Sql} AND {unified[2].Sql})", SqlValueType.Boolean);
     }
 
     private static TranslatedExpr TranslateBitwise(string op, Node lexpr, Node rexpr, SqliteTranslationContext context)

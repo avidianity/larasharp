@@ -56,10 +56,8 @@ internal static class SqliteStatementTranslator
     internal static string Translate(RawStmt rawStmt, SqliteTranslationContext context)
     {
         var unwrapped = rawStmt.Stmt?.Unwrap();
-        if (TryTranslateDdl(unwrapped, context, out var ddl))
-            return ddl;
-        if (TryTranslateDml(unwrapped, context, out var dml))
-            return dml;
+        if (TryTranslateDdl(unwrapped, context, out var sql) || TryTranslateDml(unwrapped, context, out sql))
+            return context.OuterConditions.Resolve(sql, context.IsRowGuarded);
         return RejectUnsupported(unwrapped, context);
     }
 

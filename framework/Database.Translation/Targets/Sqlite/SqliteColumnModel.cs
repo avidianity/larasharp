@@ -103,7 +103,13 @@ internal sealed class SqliteColumnModel(string name, string typeName, SqlValueTy
         if (Collation is not null)
             parts.Add($"COLLATE {Collation}");
         if (GeneratedExprAst is not null && GeneratedKind is not null)
-            parts.Add($"GENERATED ALWAYS AS ({TranslateGeneratedValue(GeneratedExprAst, context)}) {GeneratedKind}");
+        {
+            var value = TranslateGeneratedValue(GeneratedExprAst, context);
+            context.RejectIf(string.Equals(GeneratedKind, "VIRTUAL", StringComparison.Ordinal) && context.IsGuarded(value), $"virtual generated column '{Name}'",
+                "The expression can raise an error, for example for a division by zero. PostgreSQL raises it when a query reads the column, and SQLite already when a row is written.",
+                "Use STORED, or prevent the error in the expression, for example with nullif(x, 0) for a divisor.");
+            parts.Add($"GENERATED ALWAYS AS ({value}) {GeneratedKind}");
+        }
         if (TypeCheckSql is not null)
             parts.Add($"CHECK ({TypeCheckSql})");
     }

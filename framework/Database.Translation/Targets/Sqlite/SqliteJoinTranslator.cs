@@ -16,12 +16,12 @@ internal static class SqliteJoinTranslator
         SqliteFieldGuard.Verify(join, context);
         context.RejectIf(join.Alias is not null, "JOIN alias", "Aliased JOIN expressions are not supported.", "Use a subquery with an alias.");
         var scope = context.Scope;
-        var leftStart = scope.VisibleColumns.Count;
-        var left = SqliteFromTranslator.TranslateFromItem(join.Larg, context);
-        var rightStart = scope.VisibleColumns.Count;
-        var right = join.Rarg.JoinExpr is not null
-            ? $"({SqliteFromTranslator.TranslateFromItem(join.Rarg, context)})"
-            : SqliteFromTranslator.TranslateFromItem(join.Rarg, context);
+        var (leftStart, leftSources) = (scope.VisibleColumns.Count, scope.FilterSources.Count);
+        var left = TranslateSide(join.Larg, join.Jointype is JoinType.JoinRight or JoinType.JoinFull, context);
+        var (rightStart, rightSources) = (scope.VisibleColumns.Count, scope.FilterSources.Count);
+        var right = TranslateSide(join.Rarg, join.Jointype is JoinType.JoinLeft or JoinType.JoinFull, context);
+        if (join.Rarg.JoinExpr is not null)
+            right = $"({right})";
 
         var names = join.IsNatural
             ? FindNaturalColumns(scope, leftStart, rightStart, context)
@@ -29,12 +29,25 @@ internal static class SqliteJoinTranslator
         var sql = $"{left} {MapJoinKind(join, context)} {right}";
         if (names.Length > 0)
         {
-            MergeJoinColumns(names, join.Jointype, leftStart, rightStart, context);
+            var equalities = MergeJoinColumns(names, join.Jointype, leftStart, rightStart, context);
+            SqliteQueryFilters.PassToSubqueries(join.Jointype, equalities, leftSources, rightSources, context);
+            if (join.Jointype == JoinType.JoinInner && !scope.IsOptionalSide)
+                scope.JoinConditions.AddRange(equalities);
             return $"{sql} USING ({string.Join(", ", names.Select(SqliteIdentifierHelper.QuoteIdentifier))})";
         }
         return join.Quals is not null
-            ? $"{sql} ON {SqliteExpressionTranslator.TranslateCondition(join.Quals, "JOIN ON clause", context).Sql}"
+            ? $"{sql} ON {SqliteQueryFilters.RenderJoin(join, leftSources, rightSources, context)}"
             : sql;
+    }
+
+    private static string TranslateSide(Node side, bool isOptional, SqliteTranslationContext context)
+    {
+        var scope = context.Scope;
+        var previous = scope.IsOptionalSide;
+        scope.IsOptionalSide |= isOptional;
+        var sql = SqliteFromTranslator.TranslateFromItem(side, context);
+        scope.IsOptionalSide = previous;
+        return sql;
     }
 
     private static string MapJoinKind(JoinExpr join, SqliteTranslationContext context)
@@ -73,10 +86,12 @@ internal static class SqliteJoinTranslator
         return isKnown ? common : [];
     }
 
-    private static void MergeJoinColumns(string[] names, JoinType kind, int leftStart, int rightStart, SqliteTranslationContext context)
+    /// <summary>Merges the joined columns and returns the equalities that the join checks.</summary>
+    private static string[] MergeJoinColumns(string[] names, JoinType kind, int leftStart, int rightStart, SqliteTranslationContext context)
     {
         var scope = context.Scope;
         var merged = new List<SqliteVisibleColumn>(names.Length);
+        var equalities = new List<string>(names.Length);
         foreach (var name in names)
         {
             var left = FindJoinColumn(scope, name, leftStart, rightStart, context);
@@ -87,9 +102,11 @@ internal static class SqliteJoinTranslator
                 JoinType.JoinFull => $"COALESCE({left.Sql}, {right.Sql})",
                 _ => left.Sql,
             };
+            equalities.Add($"({left.Sql} = {right.Sql})");
             merged.Add(new SqliteVisibleColumn(name, UnifyJoinTypes(name, left.Type, right.Type, context), sql));
         }
         scope.MergeColumns(leftStart, merged);
+        return [.. equalities];
     }
 
     private static SqliteVisibleColumn FindJoinColumn(

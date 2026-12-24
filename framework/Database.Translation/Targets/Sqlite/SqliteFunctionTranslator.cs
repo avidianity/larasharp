@@ -72,6 +72,7 @@ internal static class SqliteFunctionTranslator
                 "Remove the advisory lock, skip with '-- +translate skip sqlite: <reason>', or write a handwritten SQLite query.");
         }
 
+        call = SqliteGuardedWindow.Prepare(name, call, context);
         var suffix = TranslateAggregateSuffix(call, context);
         if (string.Equals(name, "sum", StringComparison.OrdinalIgnoreCase) && call.Args.Count == 1)
         {
@@ -199,7 +200,8 @@ internal static class SqliteFunctionTranslator
         var b = SqliteExpressionTranslator.Translate(call.Args[1], context);
         if (!SqliteTypeRules.IsInteger(a.Type) || !SqliteTypeRules.IsInteger(b.Type))
             return context.FailExpr("mod()", "SQLite % only matches PostgreSQL mod() on integer operands.", "Use integer operands, or cast an untyped parameter (@p::int).");
-        return new TranslatedExpr($"({a.Sql} % {SqliteRuntimeGuard.Divisor(a.Sql, b.Sql)})", SqliteTypeRules.PromoteNumeric(a.Type, b.Type));
+        SqliteDivisor.RejectConstantZero(call.Args[0], call.Args[1], b.Sql, context);
+        return new TranslatedExpr($"({a.Sql} % {SqliteDivisor.Check(a, call.Args[1], b)})", SqliteTypeRules.PromoteNumeric(a.Type, b.Type), NotNullSql: SqliteRuntimeGuard.BothNotNull(a, b));
     }
 
     private static TranslatedExpr TranslateLeft(FuncCall call, SqliteTranslationContext context)

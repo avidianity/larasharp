@@ -21,6 +21,9 @@ internal static class SqliteWindowFrameHelper
     private const int ExcludeMask = 0x08000 | 0x10000 | 0x20000;
     private const int AnyOffsetMask = StartOffsetPreceding | EndOffsetPreceding | StartOffsetFollowing | EndOffsetFollowing;
 
+    /// <summary>Whether a frame can start after or end before the current row.</summary>
+    internal static bool CanExcludeCurrentRow(WindowDef window) => (window.FrameOptions & (StartOffsetFollowing | EndOffsetPreceding)) != 0;
+
     internal static string? TranslateFrameClause(WindowDef window, SqliteTranslationContext context)
     {
         var opts = window.FrameOptions;

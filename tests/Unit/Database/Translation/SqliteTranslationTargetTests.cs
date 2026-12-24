@@ -156,7 +156,7 @@ public sealed class SqliteTranslationTargetTests
         Assert.Contains("MAX(coalesce(\"score\", 10, NULL), coalesce(10, \"score\", 10, NULL)", body, StringComparison.Ordinal);
         Assert.Contains("MIN(coalesce(", body, StringComparison.Ordinal);
         Assert.Contains("\"score\" DESC NULLS FIRST, \"email\" ASC NULLS LAST", body, StringComparison.Ordinal);
-        Assert.Contains("LIMIT (CASE WHEN @limit IS NULL THEN -1 WHEN typeof(@limit) = 'integer' AND @limit >= 0 THEN @limit ELSE ", body, StringComparison.Ordinal);
+        Assert.Contains("LIMIT (CASE WHEN @limit IS NULL THEN -1 WHEN typeof(@limit) = 'integer' AND @limit >= 0 THEN @limit WHEN (typeof(@limit) = 'real' OR ", body, StringComparison.Ordinal);
     }
 
     [Fact]

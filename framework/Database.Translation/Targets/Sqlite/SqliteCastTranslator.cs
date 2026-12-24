@@ -25,6 +25,7 @@ internal static class SqliteCastTranslator
         }
 
         var arg = SqliteExpressionTranslator.Translate(typeCast.Arg, context);
+        RejectConstantOutOfRange(typeCast, target.ValueType, context);
 
         return SqliteConversionTable.Convert(
             arg,
@@ -33,5 +34,18 @@ internal static class SqliteCastTranslator
             $"cast to '{target.ValueType}'",
             context,
             target.SizeLimit);
+    }
+
+    /// <summary>PostgreSQL converts a constant while it plans the query, so it fails even when no row needs the value.</summary>
+    private static void RejectConstantOutOfRange(TypeCast typeCast, SqlValueType target, SqliteTranslationContext context)
+    {
+        var (min, max) = target switch
+        {
+            SqlValueType.SmallInt => (short.MinValue, short.MaxValue),
+            SqlValueType.Integer => (int.MinValue, int.MaxValue),
+            _ => (long.MinValue, long.MaxValue),
+        };
+        if (SqliteTypeRules.IsInteger(target) && SqliteConstantNumber.TryRead(new Node { TypeCast = typeCast }) is { Value: { } value })
+            context.RejectIf(value < min || value > max, $"cast to '{target}'", "The constant is outside the range of the type, and PostgreSQL raises an error.", "Use a wider type.");
     }
 }

@@ -100,7 +100,7 @@ internal static class SqliteOrderByHelper
         if (expr.Type == SqlValueType.Null)
             return whenNull;
         if (expr.IsParameter)
-            return SqliteRuntimeGuard.RowCount(expr.Sql, clause, whenNull);
+            return SqliteRuntimeGuard.RowCountParameter(expr.Sql, clause, whenNull);
         if (!SqliteTypeRules.IsInteger(expr.Type))
         {
             context.Fail($"{clause} expression",

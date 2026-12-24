@@ -74,11 +74,14 @@ internal static class SqliteIndexAndViewTranslator
             "Write a handwritten SQLite migration, or use DROP VIEW and CREATE VIEW when the triggers can go.");
         ValidateViewQuery(view.Query.SelectStmt, context);
         context.InViewDefinition = true;
-        var (query, columns) = SqliteSelectTranslator.TranslateWithOutputTypes(view.Query.SelectStmt, context);
+        var ((query, columns), sources) = context.OuterConditions.Merge(
+            () => SqliteSelectTranslator.TranslateWithOutputTypes(view.Query.SelectStmt, context));
         context.InViewDefinition = false;
         RejectDuplicateViewColumns(view.View.Relname, columns, context);
         context.Catalog.RegisterView(
-            view.View.Relname, new RawStmt { Stmt = view.Query }, columns.Select(static c => new SqliteColumnInfo(c.Name, c.Type)).ToArray());
+            view.View.Relname, new RawStmt { Stmt = view.Query },
+            columns.Select(c => new SqliteColumnInfo(c.Name, c.Type, SqliteSelectValuesHelper.IsGuarded(c, context))).ToArray(),
+            hasGuardedFilter: sources.Any(s => query.Contains(SqliteOuterConditions.FormatPlaceholder(s.Slot), StringComparison.Ordinal)));
         var prefix = view.Replace ? $"DROP VIEW IF EXISTS {name};\n" : string.Empty;
         return $"{prefix}CREATE VIEW {name} AS {query};";
     }

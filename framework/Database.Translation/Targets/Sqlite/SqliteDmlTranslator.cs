@@ -77,9 +77,8 @@ internal static class SqliteDmlTranslator
         try
         {
             var usingSql = string.Join(", ", delete.UsingClause.Select(u => SqliteFromTranslator.TranslateFromItem(u, context)));
-            var whereSql = delete.WhereClause is not null
-                ? $" WHERE {SqliteExpressionTranslator.TranslateCondition(delete.WhereClause, "DELETE USING WHERE clause", context).Sql}"
-                : string.Empty;
+            var where = SqliteQueryFilters.RenderWhere(delete.WhereClause, "DELETE USING WHERE clause", string.Empty, context);
+            var whereSql = where is null ? string.Empty : $" WHERE {where}";
             RejectAmbiguousColumns(delete.WhereClause, target, context);
             parts.Add($"WHERE EXISTS (SELECT 1 FROM {usingSql}{whereSql})");
             SqliteReturningAndConflictHelper.AppendReturning(
@@ -109,10 +108,8 @@ internal static class SqliteDmlTranslator
 
     private static void AppendWhereClause(Node? whereClause, string construct, List<string> parts, SqliteTranslationContext context)
     {
-        if (whereClause is null)
-            return;
-        var where = SqliteExpressionTranslator.TranslateCondition(whereClause, construct, context);
-        parts.Add($"WHERE {where.Sql}");
+        if (SqliteQueryFilters.RenderWhere(whereClause, construct, string.Empty, context) is { } where)
+            parts.Add($"WHERE {where}");
     }
 
     internal static string TranslateAssignment(
@@ -241,10 +238,15 @@ internal static class SqliteDmlTranslator
         if (IsPlainValues(select))
             return TranslateInsertValues(select, targetColumns, context);
 
+        if (NeedsOnConflictWhereDisambiguator(select, hasOnConflict))
+        {
+            select = select.Clone();
+            select.WhereClause = new Node { AConst = new A_Const { Boolval = new PgSqlParser.Boolean { Boolval = true } } };
+        }
         var (sql, _) = SqliteSelectTranslator.TranslateWithOutputTypes(select, context, expectedTypes, ConversionContext.Assignment);
         if (hasOnConflict && select.Op != SetOperation.SetopNone)
             return $"SELECT * FROM ({sql}) WHERE 1";
-        return NeedsOnConflictWhereDisambiguator(select, hasOnConflict) ? sql + " WHERE 1" : sql;
+        return sql;
     }
 
     private static bool IsPlainValues(SelectStmt select) =>

@@ -7,6 +7,9 @@ internal static class SqliteRuntimeGuard
 {
     private const string DatePattern = "[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]";
 
+    private const string RowMarker = "json_extract('{}', ";
+    private const string ConstantMarker = "json_extract('[]', ";
+
     private static readonly int[] UuidGroupLengths = [8, 4, 4, 4, 12];
 
     internal static string UuidPattern { get; } =
@@ -17,13 +20,42 @@ internal static class SqliteRuntimeGuard
     /// The value must not make the message NULL, because <c>json_extract</c> returns NULL for a NULL path and raises nothing.
     /// </summary>
     internal static string Raise(string message, string valueSql) =>
-        $"json_extract('{{}}', {SqliteIdentifierHelper.QuoteStringLiteral(message + ": ")} || coalesce({valueSql}, 'NULL'))";
+        $"{(DependsOnRow(valueSql) ? RowMarker : ConstantMarker)}{SqliteIdentifierHelper.QuoteStringLiteral(message + ": ")} || coalesce({valueSql}, 'NULL'))";
+
+    /// <summary>Whether the SQL contains a runtime check. A string literal of the application doubles its quotes, so it never matches.</summary>
+    internal static bool IsGuarded(string sql) =>
+        IsRowGuarded(sql) || sql.Contains(ConstantMarker, StringComparison.Ordinal);
+
+    /// <summary>Whether the SQL contains a runtime check of a column or an aggregate, and not only of parameters.</summary>
+    internal static bool IsRowGuarded(string sql) => sql.Contains(RowMarker, StringComparison.Ordinal);
+
+    /// <summary>Whether the SQL raises an error that PostgreSQL raises too, and not only an error for a value that SQLite cannot hold.</summary>
+    internal static bool FailsInPostgres(string sql) =>
+        IsRowGuarded(sql)
+        && (sql.Contains("'division by zero'", StringComparison.Ordinal)
+            || sql.Contains(" out of range: '", StringComparison.Ordinal)
+            || sql.Contains(" = 0 AND ", StringComparison.Ordinal));
+
+    private static bool DependsOnRow(string sql) =>
+        sql.Contains('"', StringComparison.Ordinal) || sql.Contains("(*)", StringComparison.Ordinal);
 
     /// <summary>
     /// Returns the divisor, which raises an error when it is zero: SQLite would return NULL. PostgreSQL returns NULL for <c>NULL / 0</c>.
     /// </summary>
-    internal static string Divisor(string dividendSql, string divisorSql) =>
-        $"(CASE WHEN {IsDivisionByZero(dividendSql, divisorSql)} THEN {Raise("division by zero", dividendSql)} ELSE {divisorSql} END)";
+    internal static string Divisor(TranslatedExpr dividend, TranslatedExpr divisor)
+    {
+        var marker = DependsOnRow(dividend.Sql) || DependsOnRow(divisor.Sql) ? RowMarker : ConstantMarker;
+        return $"coalesce(nullif({divisor.Sql}, 0), CASE WHEN {BothNotNull(dividend, divisor)} THEN {marker}'division by zero') END)";
+    }
+
+    /// <summary>
+    /// Returns the condition that a quotient or another operation on two numbers is not NULL. It names only the operands, so that a chain of
+    /// divisions does not repeat itself in each check.
+    /// </summary>
+    internal static string BothNotNull(TranslatedExpr left, TranslatedExpr right) =>
+        $"({left.NotNullSql ?? IsNotNull(left.Sql)} AND {right.NotNullSql ?? IsNotNull(right.Sql)})";
+
+    private static string IsNotNull(string sql) => $"{sql} IS NOT NULL";
 
     /// <summary>Whether PostgreSQL raises an error for a quotient because the divisor is zero.</summary>
     internal static string IsDivisionByZero(string dividendSql, string divisorSql) => $"({divisorSql} = 0 AND {dividendSql} IS NOT NULL)";
@@ -100,6 +132,16 @@ internal static class SqliteRuntimeGuard
     internal static string RowCount(string sql, string clause, string whenNull) =>
         $"(CASE WHEN {sql} IS NULL THEN {whenNull} WHEN typeof({sql}) = 'integer' AND {sql} >= 0 THEN {sql} ELSE {Raise($"{clause} is not a row count", sql)} END)";
 
+    /// <summary>PostgreSQL rounds a decimal half away from zero and a double half to even.</summary>
+    internal static string RowCountParameter(string parameter, string clause, string whenNull)
+    {
+        var number = $"CAST({parameter} AS REAL)";
+        var rounded = $"CAST(CASE WHEN typeof({parameter}) = 'real' AND abs({number} - trunc({number})) = 0.5 THEN 2 * round({number} / 2.0) ELSE round({number}) END AS INTEGER)";
+        return $"(CASE WHEN {parameter} IS NULL THEN {whenNull} WHEN typeof({parameter}) = 'integer' AND {parameter} >= 0 THEN {parameter} "
+            + $"WHEN (typeof({parameter}) = 'real' OR {IsExactDecimalText(parameter)}) AND abs({number}) < 1e15 AND {rounded} >= 0 THEN {rounded} "
+            + $"ELSE {Raise($"{clause} is not a row count", parameter)} END)";
+    }
+
     internal static string UuidParameter(string parameter) =>
         Require($"lower({parameter}) GLOB '{UuidPattern}'", $"lower({parameter})", parameter, "uuid");
 
@@ -115,7 +157,7 @@ internal static class SqliteRuntimeGuard
         return $"(CASE WHEN {parameter} IS NULL THEN NULL "
             + $"WHEN {parameter} GLOB '{DatePattern}' AND {parameter} >= '0001' AND date({parameter}) = {parameter} THEN {parameter} || 'T00:00:00.0000000{suffix}' "
             + $"WHEN rtrim({parameter}, 'Z') GLOB '{DatePattern}T{fullTime}' AND {parameter} >= '0001' "
-            + $"AND strftime({seconds}, substr({parameter}, 1, 19)) = substr({parameter}, 1, 19) THEN rtrim({parameter}, 'Z') || '{suffix}' "
+            + $"AND substr({parameter}, 12, 2) < '24' AND strftime({seconds}, substr({parameter}, 1, 19)) = substr({parameter}, 1, 19) THEN rtrim({parameter}, 'Z') || '{suffix}' "
             + $"ELSE {Raise($"parameter is not of type {(type == SqlValueType.Timestamptz ? "timestamptz" : "timestamp")}", parameter)} END)";
     }
 

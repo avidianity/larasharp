@@ -29,6 +29,7 @@ internal static class SqliteScaledQuotientTranslator
         {
             return false;
         }
+        SqliteDivisor.RejectConstantZero(expr.Lexpr, expr.Rexpr, rhs.Sql, context);
         quotient = Divide(numerator, denominator, scale);
         return true;
     }

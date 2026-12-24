@@ -11,33 +11,21 @@ internal static class SqliteArithmeticTranslator
         var rhs = SqliteExpressionTranslator.Translate(rexpr, context);
         if (SqliteTemporalArithmeticTranslator.TryTranslateTemporalArithmetic(op, lhs, rhs, context, out var temporal))
             return temporal;
+        if (op is "/" or "%")
+            SqliteDivisor.RejectConstantZero(lexpr, rexpr, rhs.Sql, context);
         if (SqliteScaledArithmeticTranslator.Applies(op, lhs, rhs, context))
-            return SqliteScaledArithmeticTranslator.Translate(op, lhs, rhs, context);
+            return SqliteScaledArithmeticTranslator.Translate(op, lhs, rhs, rexpr, context);
 
         var (lhsType, lhsSql) = ResolveOperand(lhs, rhs.Type, op, context);
         var (rhsType, rhsSql) = ResolveOperand(rhs, lhs.Type, op, context);
         if (lhsType == SqlValueType.Unknown || rhsType == SqlValueType.Unknown)
             return new TranslatedExpr("NULL", SqlValueType.Unknown);
 
-        if (op is "/" or "%" && !IsNeverZero(rexpr))
-            rhsSql = SqliteRuntimeGuard.Divisor(lhsSql, rhsSql);
-        return FormatArithmeticResult(op, lhs with { Sql = lhsSql }, lhsType, rhs with { Sql = rhsSql }, rhsType, context);
+        lhs = lhs with { Sql = lhsSql };
+        rhs = rhs with { Sql = rhsSql };
+        var checkedRhs = op is "/" or "%" ? rhs with { Sql = SqliteDivisor.Check(lhs, rexpr, rhs) } : rhs;
+        return FormatArithmeticResult(op, lhs, lhsType, checkedRhs, rhsType, context) with { NotNullSql = SqliteRuntimeGuard.BothNotNull(lhs, rhs) };
     }
-
-    /// <summary>Recognizes a constant divisor and <c>nullif(x, 0)</c>, which need no check at run time.</summary>
-    private static bool IsNeverZero(Node divisor) =>
-        divisor.AExpr is { Kind: A_Expr_Kind.AexprNullif } nullIf
-            ? IsZero(nullIf.Rexpr) == true
-            : IsZero(divisor) == false;
-
-    /// <summary>Returns whether a numeric constant is zero, or <see langword="null"/> for any other expression.</summary>
-    private static bool? IsZero(Node node) =>
-        node.AConst switch
-        {
-            { Ival: { } integer } => integer.Ival == 0,
-            { Fval: { } number } => !number.Fval.AsSpan().ContainsAnyInRange('1', '9'),
-            _ => null,
-        };
 
     private static TranslatedExpr FormatArithmeticResult(
         string op,

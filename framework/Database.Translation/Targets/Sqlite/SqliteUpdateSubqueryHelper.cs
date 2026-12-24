@@ -58,9 +58,8 @@ internal static class SqliteUpdateSubqueryHelper
 
         // The inner SELECT gives its source the name of the target, so each expression means the same as in the original statement.
         var (setClauses, selectItems) = BuildSnapshotAssignments(update.TargetList, tableModel, quotedSub, usedNames, context);
-        var whereClause = update.WhereClause is null
-            ? string.Empty
-            : " WHERE " + SqliteExpressionTranslator.TranslateCondition(update.WhereClause, "WHERE clause", context).Sql;
+        var where = SqliteQueryFilters.RenderWhere(update.WhereClause, "WHERE clause", string.Empty, context);
+        var whereClause = where is null ? string.Empty : " WHERE " + where;
         var innerFrom = $"{SqliteIdentifierHelper.QuoteIdentifier(targetTable)} AS {quotedTargetRef}";
         var subQuery = $"SELECT {quotedTargetRef}.rowid AS {quotedKey}, {string.Join(", ", selectItems)} FROM {innerFrom}{whereClause}";
 

@@ -221,7 +221,7 @@ internal static class SqlQueryResultCases
         new(Refused, "select 'abc'::bytea;"),
         new(Same, "select 9223372036854775807, -9223372036854775808, 9223372036854775808;"),
         new(Same, "select 2147483648 = n from t order by id;"),
-        new(BothFail, "select -2147483648::int;"),
+        new(Refused, "select -2147483648::int;"),
         new(Same, "select (-2147483648)::int;"),
         new(Same, "with recursive r(a) as (select 1 union all select a + 1 from r where a < 4) select a from r order by a;"),
         new(Refused, "with recursive r as (select 1 as a, null as b union all select a + 1, 'x' from r where a < 4) select a from r order by a;"),

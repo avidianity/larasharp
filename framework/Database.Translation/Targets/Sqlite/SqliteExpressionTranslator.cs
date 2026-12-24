@@ -49,10 +49,10 @@ internal static class SqliteExpressionTranslator
                 "Rewrite using standard SQL expressions or write a handwritten SQLite query.");
         }
         if (unwrapped is BoolExpr or A_Expr)
-            return handler(unwrapped, context);
+            return SqliteExpressionSize.Limit(handler(unwrapped, context), context);
         var prev = context.InConditionContext;
         context.InConditionContext = false;
-        try { return handler(unwrapped, context); }
+        try { return SqliteExpressionSize.Limit(handler(unwrapped, context), context); }
         finally { context.InConditionContext = prev; }
     }
 
@@ -159,15 +159,18 @@ internal static class SqliteExpressionTranslator
     private static TranslatedExpr TranslateBoolExpr(BoolExpr boolExpr, SqliteTranslationContext context)
     {
         SqliteFieldGuard.Verify(boolExpr, context);
-        var args = boolExpr.Args.Select(a =>
-            SqliteConversionTable.Convert(Translate(a, context), SqlValueType.Boolean, ConversionContext.Implicit, "boolean expression", context).Sql);
-        var sql = boolExpr.Boolop switch
-        {
-            BoolExprType.AndExpr => $"({string.Join(" AND ", args)})",
-            BoolExprType.OrExpr => $"({string.Join(" OR ", args)})",
-            _ => $"(NOT {args.First()})",
-        };
+        var args = boolExpr.Args.Select(a => TranslateBooleanOperand(a, context).Sql).ToArray();
+        var sql = boolExpr.Boolop == BoolExprType.NotExpr
+            ? $"(NOT {args[0]})"
+            : SqliteConditionTranslator.Combine(args, isAnd: boolExpr.Boolop == BoolExprType.AndExpr, context);
         return new TranslatedExpr(sql, SqlValueType.Boolean);
+    }
+
+    internal static TranslatedExpr TranslateBooleanOperand(Node node, SqliteTranslationContext context)
+    {
+        var operand = Translate(node, context);
+        return SqliteConversionTable.Convert(operand, SqlValueType.Boolean, ConversionContext.Implicit, "boolean expression", context)
+            with { Conjuncts = operand.Conjuncts };
     }
 
     private static TranslatedExpr TranslateNullTest(NullTest nullTest, SqliteTranslationContext context)

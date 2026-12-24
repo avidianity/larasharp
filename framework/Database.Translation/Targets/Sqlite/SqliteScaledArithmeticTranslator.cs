@@ -1,3 +1,5 @@
+using PgSqlParser;
+
 namespace Larasharp.Framework.Database.Targets.Sqlite;
 
 /// <summary>Translates <c>+</c>, <c>-</c> and <c>*</c> on exact <c>numeric(p, s)</c> values as arithmetic on whole units.</summary>
@@ -13,12 +15,12 @@ internal static class SqliteScaledArithmeticTranslator
         && (other.Type == SqlValueType.DecimalLiteral || (!other.IsParameter && SqliteTypeRules.IsInteger(other.Type)))
         && SqliteScaledOperand.TryReadConstant(constant, out _);
 
-    internal static TranslatedExpr Translate(string op, TranslatedExpr lhs, TranslatedExpr rhs, SqliteTranslationContext context)
+    internal static TranslatedExpr Translate(string op, TranslatedExpr lhs, TranslatedExpr rhs, Node divisor, SqliteTranslationContext context)
     {
         if (lhs.Type == SqlValueType.Null || rhs.Type == SqlValueType.Null)
             return new TranslatedExpr("NULL", lhs.Type == SqlValueType.Null ? rhs.Type : lhs.Type);
         if (op != "%" && (lhs.Type == SqlValueType.Double || rhs.Type == SqlValueType.Double))
-            return new TranslatedExpr($"(CAST({lhs.Sql} AS REAL) {op} CAST({(op == "/" ? SqliteRuntimeGuard.Divisor(lhs.Sql, rhs.Sql) : rhs.Sql)} AS REAL))", SqlValueType.Double);
+            return new TranslatedExpr($"(CAST({lhs.Sql} AS REAL) {op} CAST({(op == "/" ? SqliteDivisor.Check(lhs, divisor, rhs) : rhs.Sql)} AS REAL))", SqlValueType.Double, NotNullSql: SqliteRuntimeGuard.BothNotNull(lhs, rhs));
 
         var construct = $"arithmetic '{op}' on numeric(p, s)";
         return op is "/" or "%"

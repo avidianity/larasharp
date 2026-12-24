@@ -20,6 +20,7 @@ internal static class SqliteScaledAggregateTranslator
     internal static bool TryTranslateAverage(FuncCall call, int scale, SqliteTranslationContext context, out SqliteScaledOperand average)
     {
         average = default;
+        call = SqliteGuardedWindow.Prepare("avg", call, context);
         var argument = SqliteExpressionTranslator.Translate(call.Args[0], context);
         if (!SqliteScaledOperand.TryCreate(argument, out var operand))
             return false;

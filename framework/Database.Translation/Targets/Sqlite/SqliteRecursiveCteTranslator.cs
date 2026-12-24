@@ -21,7 +21,7 @@ internal static class SqliteRecursiveCteTranslator
         var recScope = context.PushScope();
         try
         {
-            recScope.AddCte(cte.Ctename, SqliteFromTranslator.DescribeOutput($"CTE '{cte.Ctename}'", leftCols, cte.Aliascolnames, context));
+            recScope.AddCte(new SqliteCte(cte.Ctename, SqliteFromTranslator.DescribeOutput($"CTE '{cte.Ctename}'", leftCols, cte.Aliascolnames, context), []));
             var (rightSql, rightCols) = SqliteSelectTranslator.TranslateWithOutputTypes(select.Rarg, context);
             ValidateRecursiveTermTypes(cte.Ctename, leftCols, rightCols, context);
             var parts = new List<string> { $"{leftSql} {(select.All ? "UNION ALL" : "UNION")} {rightSql}" };

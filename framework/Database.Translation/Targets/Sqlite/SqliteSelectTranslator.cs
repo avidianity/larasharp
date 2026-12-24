@@ -14,13 +14,14 @@ internal static class SqliteSelectTranslator
         SqliteFieldGuard.Verify(select, context);
         ValidateUnsupportedClauses(select, context);
 
+        var isMerged = context.OuterConditions.TakeMerged();
         context.PushScope();
         try
         {
             var prefix = select.WithClause is not null
                 ? SqliteFromTranslator.TranslateWithClause(select.WithClause, context) + " "
                 : string.Empty;
-            var (sql, cols) = TranslateBody(select, context, expectedTypes, expectedContext);
+            var (sql, cols) = TranslateBody(select, isMerged, context, expectedTypes, expectedContext);
             return (prefix + sql, cols);
         }
         finally
@@ -63,17 +64,18 @@ internal static class SqliteSelectTranslator
         SelectStmt select,
         List<string> parts,
         Func<Node, string> translateGroupItem,
-        SqliteTranslationContext context)
+        SqliteTranslationContext context,
+        string outerConditions = "")
     {
-        if (select.WhereClause is not null)
-            parts.Add("WHERE " + SqliteExpressionTranslator.TranslateCondition(select.WhereClause, "WHERE clause", context).Sql);
+        if (SqliteQueryFilters.RenderWhere(select.WhereClause, "WHERE clause", outerConditions, context) is { } where)
+            parts.Add("WHERE " + where);
         if (select.GroupClause.Count > 0)
         {
             context.RejectIf(select.GroupDistinct, "GROUP BY DISTINCT", "GROUP BY DISTINCT is not supported in SQLite.", "Use standard GROUP BY.");
             parts.Add("GROUP BY " + string.Join(", ", select.GroupClause.Select(translateGroupItem)));
         }
         if (select.HavingClause is not null)
-            parts.Add("HAVING " + SqliteExpressionTranslator.TranslateCondition(select.HavingClause, "HAVING clause", context).Sql);
+            parts.Add("HAVING " + SqliteQueryFilters.RenderHaving(select, outerConditions, context));
         if (select.WindowClause.Count > 0)
         {
             var windows = select.WindowClause.Select(w =>
@@ -84,6 +86,7 @@ internal static class SqliteSelectTranslator
 
     private static (string Sql, List<SqliteOutputColumn> OutputColumns) TranslateBody(
         SelectStmt select,
+        bool isMerged,
         SqliteTranslationContext context,
         IReadOnlyList<SqlValueType>? expectedTypes,
         ConversionContext expectedContext)
@@ -91,17 +94,18 @@ internal static class SqliteSelectTranslator
         if (select.ValuesLists.Count > 0)
             return SqliteSelectValuesHelper.TranslateValues(select, context, expectedTypes, expectedContext);
         if (select.Op != SetOperation.SetopNone)
-            return SqliteSelectValuesHelper.TranslateSetOperation(select, context, expectedTypes, expectedContext);
+            return SqliteSelectValuesHelper.TranslateSetOperation(select, isMerged, context, expectedTypes, expectedContext);
 
         var fromSql = SqliteFromTranslator.TranslateFromClause(select, context);
         return SqliteDistinctOnHelper.IsDistinctOn(select)
             ? SqliteDistinctOnHelper.Translate(select, fromSql, context, expectedTypes, expectedContext)
-            : TranslateSimpleSelect(select, fromSql, context, expectedTypes, expectedContext);
+            : TranslateSimpleSelect(select, fromSql, isMerged, context, expectedTypes, expectedContext);
     }
 
     private static (string Sql, List<SqliteOutputColumn> OutputColumns) TranslateSimpleSelect(
         SelectStmt select,
         string? fromSql,
+        bool isMerged,
         SqliteTranslationContext context,
         IReadOnlyList<SqlValueType>? expectedTypes,
         ConversionContext expectedContext)
@@ -110,11 +114,19 @@ internal static class SqliteSelectTranslator
         var outputCols = targets.Select(static t => t.Column).ToList();
         context.Scope.ShowSelectAliases(outputCols.Where(static c => !c.IsOpaque).Select(static c => c.Name!).ToArray());
 
-        var distinct = select.DistinctClause.Count > 0 ? "DISTINCT " : string.Empty;
-        var parts = new List<string> { $"SELECT {distinct}{string.Join(", ", targets.Select(static t => t.Render()).OfType<string>())}" };
+        var parts = new List<string>();
         if (fromSql is not null)
             parts.Add("FROM " + fromSql);
-        AppendFilterAndGrouping(select, parts, n => SqliteOrderByHelper.TranslateGroupItem(n, outputCols, context), context);
+        var slot = isMerged ? context.OuterConditions.Reserve() : -1;
+        AppendFilterAndGrouping(select, parts, n => SqliteOrderByHelper.TranslateGroupItem(n, outputCols, context), context,
+            isMerged ? SqliteOuterConditions.FormatPlaceholder(slot) : string.Empty);
+        if (isMerged)
+        {
+            SqliteQueryFilters.Export(select, slot, outputCols, context);
+            SqliteQueryFilters.ProtectTargets(select, targets, context);
+        }
+        var distinct = select.DistinctClause.Count > 0 ? "DISTINCT " : string.Empty;
+        parts.Insert(0, $"SELECT {distinct}{string.Join(", ", targets.Select(static t => t.Render()).OfType<string>())}");
         SqliteOrderByHelper.AppendOrderAndLimit(select, parts, outputCols, context);
         return (string.Join(' ', parts), outputCols);
     }

@@ -8,6 +8,7 @@ internal static class SqliteSelectValuesHelper
 {
     internal static (string Sql, List<SqliteOutputColumn> OutputColumns) TranslateSetOperation(
         SelectStmt select,
+        bool isMerged,
         SqliteTranslationContext context,
         IReadOnlyList<SqlValueType>? expectedTypes,
         ConversionContext expectedContext)
@@ -21,8 +22,9 @@ internal static class SqliteSelectValuesHelper
             return ("SELECT 0", []);
         }
 
-        var (leftSql, leftCols) = SqliteSelectTranslator.TranslateWithOutputTypes(select.Larg, context);
-        var (rightSql, rightCols) = SqliteSelectTranslator.TranslateWithOutputTypes(select.Rarg, context);
+        isMerged &= select.LimitCount is null && select.LimitOffset is null;
+        var (leftSql, leftCols) = TranslateBranch(select.Larg, isMerged, null, context);
+        var (rightSql, rightCols) = TranslateBranch(select.Rarg, isMerged, null, context);
         var isKnown = !leftCols.Exists(static c => c.IsOpaque) && !rightCols.Exists(static c => c.IsOpaque);
         if (!isKnown || leftCols.Count != rightCols.Count)
         {
@@ -34,7 +36,7 @@ internal static class SqliteSelectValuesHelper
             return ("SELECT 0", []);
         }
 
-        (leftSql, rightSql, var finalCols) = UnifySetOperationBranches(select, leftSql, leftCols, rightSql, rightCols, context);
+        (leftSql, rightSql, var finalCols) = UnifySetOperationBranches(select, isMerged, leftSql, leftCols, rightSql, rightCols, context);
         if (NeedsSetOpWrapper(select.Larg))
             leftSql = $"SELECT * FROM ({leftSql})";
         if (NeedsSetOpWrapper(select.Rarg))
@@ -119,6 +121,7 @@ internal static class SqliteSelectValuesHelper
 
     private static (string LeftSql, string RightSql, List<SqliteOutputColumn> FinalCols) UnifySetOperationBranches(
         SelectStmt select,
+        bool isMerged,
         string leftSql,
         List<SqliteOutputColumn> leftCols,
         string rightSql,
@@ -143,15 +146,28 @@ internal static class SqliteSelectValuesHelper
         }
 
         if (retranslateLeft)
-            (leftSql, leftCols) = SqliteSelectTranslator.TranslateWithOutputTypes(select.Larg, context, unifiedTypes, ConversionContext.Implicit);
+            (leftSql, leftCols) = TranslateBranch(select.Larg, isMerged, unifiedTypes, context);
         if (retranslateRight)
-            (rightSql, _) = SqliteSelectTranslator.TranslateWithOutputTypes(select.Rarg, context, unifiedTypes, ConversionContext.Implicit);
+            (rightSql, _) = TranslateBranch(select.Rarg, isMerged, unifiedTypes, context);
 
         var finalCols = new List<SqliteOutputColumn>(leftCols.Count);
         for (var i = 0; i < leftCols.Count; i++)
-            finalCols.Add(new SqliteOutputColumn(leftCols[i].Name, unifiedTypes[i]));
+            finalCols.Add(new SqliteOutputColumn(leftCols[i].Name, unifiedTypes[i], IsGuarded: IsGuarded(leftCols[i], context) || IsGuarded(rightCols[i], context)));
         return (leftSql, rightSql, finalCols);
     }
+
+    private static (string Sql, List<SqliteOutputColumn> OutputColumns) TranslateBranch(
+        SelectStmt branch,
+        bool isMerged,
+        IReadOnlyList<SqlValueType>? types,
+        SqliteTranslationContext context)
+    {
+        context.OuterConditions.MergeBranch(isMerged);
+        return SqliteSelectTranslator.TranslateWithOutputTypes(branch, context, types);
+    }
+
+    internal static bool IsGuarded(SqliteOutputColumn column, SqliteTranslationContext context) =>
+        column.IsGuarded || (column.Source is { } source && context.IsRowGuarded(source.Sql));
 
     private static bool NeedsBranchRetranslation(SqliteOutputColumn col, SqlValueType targetType) =>
         col.Type != targetType

@@ -295,6 +295,7 @@ SQLite has no function that raises an error in a query, so such an error reads `
   Hex `bytea` literals (`'\x...'`) translate to `X'...'`; escape-format `bytea` literals are refused.
   Integer division (`5 / 2 = 2`) and floating-point division match PostgreSQL.
   Division by zero raises an error on both databases, also for `%`, `mod()`, and rounded quotients, and `NULL / 0` is `NULL`.
+  See [Errors at run time](#errors-at-run-time) for queries that avoid the error with a condition.
 - **String concatenation**: `||` requires at least one text operand (`n || n` is refused) and accepts only text and integer operands; `concat(...)` accepts only text and integer operands.
 - **JSON (`->` and `->>`)**: requires a `json` or `jsonb` column and a constant string key or non-negative integer index.
   String keys are quoted as JSON paths (`$."key"`), and `->>` uses `CASE json_type(...)` so booleans return `'true'`/`'false'`, integers return text, and `null` returns SQL `NULL`.
@@ -313,6 +314,7 @@ SQLite has no function that raises an error in a query, so such an error reads `
 - **Parameters and .NET bound types**: named `@param` parameters are preserved as `@param`; positional `$1, $2` parameters translate to `@p0, @p1`.
   Temporal parameters are normalized with `CASE WHEN length(@p) = 10 THEN @p || 'T00:00:00.0000000' ELSE rtrim(@p, 'Z') END` (with `'Z'` appended for `timestamptz`), and comparisons with `date` columns widen the `date` side to `d || 'T00:00:00.0000000'` so `DateOnly` and `DateTime` (at midnight or with a time-of-day) match PostgreSQL.
   A parameter with a cast to `date`, `timestamp`, or `timestamptz` must hold a day and a time that exist, so `2026-02-30` raises an error.
+  The hour `24` raises an error on SQLite, although PostgreSQL reads it as midnight of the next day.
   Assignments to `date` columns use `COALESCE(date(@p), @p)` so invalid non-date text is rejected by the column `CHECK` constraint instead of silently becoming `NULL`.
   `COALESCE`, `GREATEST`, `LEAST`, `CASE`, and `NULLIF` combining a `date` with an untyped parameter are refused because PostgreSQL's result type depends on the bound .NET type; cast the parameter explicitly (`CAST(@p AS date)`).
   Bind `string` for `text` columns, `Guid` for `uuid`, `bool` for `boolean`, `DateOnly` or `DateTime` for `date`, `TimeOnly` or `TimeSpan` for `time`, `DateTime`/`DateTimeOffset` for `timestamp`/`timestamptz`, and `int`/`long`/`double`/`decimal` for numeric columns.
@@ -321,6 +323,7 @@ SQLite has no function that raises an error in a query, so such an error reads `
   Text for a numeric type may hold one sign, digits, and one point, such as `-12.50`.
   Other text raises an error on SQLite, also the forms ` 1 `, `1e3`, `1_000`, and `NaN` that PostgreSQL accepts.
   A negative `LIMIT` or `OFFSET` raises an error, as on PostgreSQL.
+  A `decimal` or `double` parameter for `LIMIT` or `OFFSET` is rounded as on PostgreSQL: the `decimal` 2.5 gives 3, and the `double` 2.5 gives 2.
   A parameter can follow an operator without a space (`n<@p`), as Npgsql allows.
   `x = ANY(@ids)` and `x <> ALL(@ids)` are supported in boolean conditions (`WHERE`, `ON`, `HAVING`, `FILTER`), also with an array cast (`@ids::bigint[]`), using `json_each(@ids)` with explicit `NULL` array guards; `SqliteDatabaseDriver` encodes arrays and lists of `short`, `int`, `long`, `string`, `Guid`, `Ulid`, and typed IDs (`EntityId<T>`, `LegacyId<T>`, `UlidId<T>`) as JSON arrays using `Utf8JsonWriter` without reflection.
 - **Schemas**: unqualified names and `public.` are accepted (`public.` is stripped).
@@ -339,6 +342,35 @@ SQLite has no function that raises an error in a query, so such an error reads `
   Put the rebuild and the write in separate migration files.
   Rebuilds are refused when the table was touched by a handwritten migration or skipped statement (including `DROP TABLE`, `ALTER TABLE`, and `RENAME`), has generated columns, or is referenced by a view.
   `ALTER COLUMN ... TYPE ... USING` and combining a rebuild with `-- +migrate NoTransaction` are also refused.
+
+## Errors at run time
+
+A division by zero or a cast out of range raises an error on PostgreSQL, and the generated SQL checks for it.
+The check fails for the same rows as on PostgreSQL, and a condition that excludes a row also prevents the error:
+
+```sql
+select id, m <> 0 and n / m > 1 as is_high from e;
+select id from e where n / m > 1 and m <> 0;
+select sum(n / m) filter (where m <> 0) over () from e;
+```
+
+- **Values**: PostgreSQL evaluates `and` and `or` from left to right in a select list, `CASE`, `FILTER`, `ORDER BY`, a `CHECK` constraint, an index, a generated column, and `SET`, and so does the generated SQL.
+- **Filters**: in `WHERE`, `HAVING`, and `ON`, the generated SQL evaluates the conditions with a check last.
+  It also uses the conditions of inner joins, and the outer conditions on a subquery, view, or CTE that PostgreSQL merges into the query.
+- **Statements that fail only on PostgreSQL**: PostgreSQL chooses the order of filters and joins, so it can raise an error for a row that a later condition or join excludes, and SQLite returns the rows.
+  It can also raise an error for a column of a CTE that the query reads twice, for a row that the query does not use.
+  For `create index ... where n / m > 1 and false`, PostgreSQL computes the division, and SQLite does not.
+  PostgreSQL also computes an expression that holds only constants and parameters before it reads a row, so `case when id > 100 then 1 / @p::int end` fails there for 0 even when no row has such an id.
+  Write the condition into a `CASE`, or use `nullif(m, 0)`, when a query must not depend on this order.
+- **Constants**: a constant zero divisor and a constant outside the range of its cast are refused, because PostgreSQL fails even when no row needs the value.
+  A divisor such as `length('ab')`, which only PostgreSQL can compute, is refused too.
+- **Virtual columns**: a `VIRTUAL` generated column that can raise an error is refused, because SQLite computes it when a row is written, and PostgreSQL when a query reads it.
+  Use `STORED` or `nullif(m, 0)`.
+- **Window functions**: `lag`, `lead`, `first_value`, `last_value`, `nth_value`, and frames without the current row refuse an argument that can raise an error, because PostgreSQL computes it only for some rows.
+- **Views**: a view whose filter can raise an error is written into each query that reads it.
+  It is refused after a rename of its table or column, and in a query whose CTE has the name of a table in the view.
+- **Size**: a check repeats its operands, so an expression that needs more than 100,000 characters is refused.
+  Compute the inner part in a subquery, or write `nullif(m, 0)` for the divisors.
 
 ## Decimal columns
 

@@ -138,6 +138,10 @@ internal sealed class SqliteSchemaCatalog
             MarkTableUnknown(child.Name);
     }
 
+    /// <summary>Finds a view whose filter contains a runtime check.</summary>
+    internal SqliteViewModel? FindGuardedView(string name) =>
+        views.TryGetValue(name, out var view) && view.GuardedQuery is not null && !unknownTables.Contains(name) ? view : null;
+
     internal bool IsKnownView(string name) => views.ContainsKey(name);
 
     internal IReadOnlyList<string> KnownRelations => [.. tables.Keys, .. indexes.Keys, .. views.Keys];
@@ -164,7 +168,7 @@ internal sealed class SqliteSchemaCatalog
     internal IEnumerable<(string ChildTable, Constraint ForeignKey)> ForeignKeysTo(string parentTable) =>
         TablesWithLastKnown.SelectMany(t => t.ForeignKeysTo(parentTable).Select(f => (t.Name, f)));
 
-    internal void RegisterView(string viewName, RawStmt viewStmt, IReadOnlyList<SqliteColumnInfo> columns)
+    internal void RegisterView(string viewName, RawStmt viewStmt, IReadOnlyList<SqliteColumnInfo> columns, bool hasGuardedFilter)
     {
         var dependencies = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var range in viewStmt.Descendants<RangeVar>())
@@ -176,7 +180,7 @@ internal sealed class SqliteSchemaCatalog
             }
         }
         unknownTables.Remove(viewName);
-        views[viewName] = new SqliteViewModel(viewName, columns, dependencies);
+        views[viewName] = new SqliteViewModel(viewName, columns, dependencies, hasGuardedFilter || dependencies.Any(d => FindGuardedView(d) is not null) ? viewStmt.Stmt.SelectStmt.Clone() : null);
     }
 
     internal void DropView(string viewName)
@@ -239,8 +243,10 @@ internal sealed class SqliteSchemaCatalog
 
         foreach (var view in views.Values)
         {
-            if (view.Dependencies.Remove(oldName))
-                view.Dependencies.Add(newName);
+            if (!view.Dependencies.Remove(oldName))
+                continue;
+            view.Dependencies.Add(newName);
+            view.IsRenamed = true;
         }
     }
 
@@ -257,6 +263,8 @@ internal sealed class SqliteSchemaCatalog
             if (string.Equals(index.TableName, tableName, StringComparison.OrdinalIgnoreCase))
                 SqliteAstRewriter.RenameColumnInIndex(index.Ast, tableName, oldColumn, newColumn);
         }
+        foreach (var view in views.Values.Where(v => v.Dependencies.Contains(tableName)))
+            view.IsRenamed = true;
     }
 
     internal void RegisterIndex(SqliteIndexModel index)
