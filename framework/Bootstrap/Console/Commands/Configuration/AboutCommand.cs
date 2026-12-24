@@ -1,4 +1,5 @@
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Configuration.Contracts;
 using Larasharp.Framework.Console;
 using System.Buffers;
 using System.Text;
@@ -11,7 +12,7 @@ internal sealed class AboutCommand(string root) : RuntimeCommand("about {--only=
     public override async Task HandleAsync(Arguments arguments, TextWriter output, CancellationToken cancellationToken)
     {
         var options = Definition.LoadConfiguration(root, allowSample: true);
-        var maintenance = new FileMaintenanceMode(root).IsActive;
+        var maintenance = await IsMaintenanceActiveAsync(options, cancellationToken).ConfigureAwait(false);
         var sections = ParseSections(arguments.Get("only"));
         if (arguments.Has("json"))
         {
@@ -64,8 +65,22 @@ internal sealed class AboutCommand(string root) : RuntimeCommand("about {--only=
         new("broadcasting", options.Broadcast.Default),
         new("auth", options.Auth.Default),
         new("logging", options.Log.Channel),
+        new("maintenance", options.App.MaintenanceDriver),
         new("telemetry", options.Telemetry.Enabled ? "enabled" : "disabled"),
     ];
+
+    private async Task<bool> IsMaintenanceActiveAsync(ApplicationOptions options, CancellationToken cancellationToken)
+    {
+        if (!string.Equals(options.App.MaintenanceDriver, "cache", StringComparison.Ordinal))
+            return await new FileMaintenanceMode(root).IsActiveAsync(cancellationToken).ConfigureAwait(false);
+
+        var active = false;
+        await ConsoleHost.RunAsync(Definition, root, async (services, token) =>
+        {
+            active = await services.GetRequiredService<IMaintenanceMode>().IsActiveAsync(token).ConfigureAwait(false);
+        }, cancellationToken).ConfigureAwait(false);
+        return active;
+    }
 
     private static async Task WriteSectionAsync(TextWriter output, string title, KeyValuePair<string, string>[] entries, CancellationToken token)
     {

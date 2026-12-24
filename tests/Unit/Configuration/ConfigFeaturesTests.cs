@@ -242,13 +242,14 @@ public sealed class ConfigFeaturesTests
         var temp = Directory.CreateTempSubdirectory("maintenance ");
         try
         {
+            var token = TestContext.Current.CancellationToken;
             var mode = new FileMaintenanceMode(temp.FullName);
-            Assert.False(mode.IsActive);
-            Assert.Null(mode.Current());
-            mode.Deactivate();
+            Assert.False(await mode.IsActiveAsync(token));
+            Assert.Null(await mode.CurrentAsync(token));
+            await mode.DeactivateAsync(token);
 
-            Assert.Throws<ArgumentOutOfRangeException>(() => mode.Activate(new MaintenancePayload(Status: 200)));
-            Assert.Throws<ArgumentOutOfRangeException>(() => mode.Activate(new MaintenancePayload(RetryAfterSeconds: 0)));
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => mode.ActivateAsync(new MaintenancePayload(Status: 200), token));
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => mode.ActivateAsync(new MaintenancePayload(RetryAfterSeconds: 0), token));
 
             var setup = new ApplicationBuilderOptions
             {
@@ -278,34 +279,35 @@ public sealed class ConfigFeaturesTests
             var downDir = Path.Combine(temp.FullName, "storage", "framework");
             var downPath = Path.Combine(downDir, "down");
             Directory.CreateDirectory(downDir);
-            await File.WriteAllTextAsync(downPath, "{}", TestContext.Current.CancellationToken);
-            Assert.Equal(503, mode.Current()!.Status);
+            await File.WriteAllTextAsync(downPath, "{}", token);
+            Assert.Equal(503, (await mode.CurrentAsync(token))!.Status);
 
-            await File.WriteAllTextAsync(downPath, "{corrupt-json", TestContext.Current.CancellationToken);
-            Assert.Equal(503, mode.Current()!.Status);
+            await File.WriteAllTextAsync(downPath, "{corrupt-json", token);
+            Assert.Equal(503, (await mode.CurrentAsync(token))!.Status);
 
-            await File.WriteAllTextAsync(downPath, "[]", TestContext.Current.CancellationToken);
-            Assert.Equal(503, mode.Current()!.Status);
+            await File.WriteAllTextAsync(downPath, "[]", token);
+            Assert.Equal(503, (await mode.CurrentAsync(token))!.Status);
 
-            await File.WriteAllTextAsync(downPath, """{"status":"bad","retry":-1}""", TestContext.Current.CancellationToken);
-            var fallbackPayload = mode.Current()!;
+            await File.WriteAllTextAsync(downPath, """{"status":"bad","retry":-1}""", token);
+            var fallbackPayload = (await mode.CurrentAsync(token))!;
             Assert.Equal(503, fallbackPayload.Status);
             Assert.Null(fallbackPayload.RetryAfterSeconds);
-            mode.Deactivate();
+            await mode.DeactivateAsync(token);
 
-            mode.Activate(new MaintenancePayload(
+            await mode.ActivateAsync(new MaintenancePayload(
                 Status: StatusCodes.Status503ServiceUnavailable,
                 RetryAfterSeconds: 120,
                 Secret: "bypass-token-123",
                 Except: ["/excluded", "/public/*"],
-                Message: "Scheduled upgrade."));
-            Assert.True(mode.IsActive);
+                Message: "Scheduled upgrade."), token);
+            Assert.True(await mode.IsActiveAsync(token));
             FileProtection.Check(downPath);
             if (!OperatingSystem.IsWindows())
                 Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(downPath));
-            Assert.Equal("Scheduled upgrade.", mode.Current()!.Message);
-            Assert.False(mode.Current()!.MatchesCookie(null));
-            Assert.False(mode.Current()!.MatchesSecret(null));
+            var activePayload = (await mode.CurrentAsync(token))!;
+            Assert.Equal("Scheduled upgrade.", activePayload.Message);
+            Assert.False(activePayload.MatchesCookie(null));
+            Assert.False(activePayload.MatchesSecret(null));
 
             // Regular endpoint returns 503 with Retry-After and message.
             using var blocked = await client.GetPathAsync("/health");
@@ -351,8 +353,8 @@ public sealed class ConfigFeaturesTests
             using var badCookieRes = await rawClient.SendAsync(badCookieReq, TestContext.Current.CancellationToken);
             Assert.Equal(HttpStatusCode.ServiceUnavailable, badCookieRes.StatusCode);
 
-            mode.Deactivate();
-            Assert.False(mode.IsActive);
+            await mode.DeactivateAsync(token);
+            Assert.False(await mode.IsActiveAsync(token));
             using var restored = await client.GetPathAsync("/health");
             Assert.Equal(HttpStatusCode.OK, restored.StatusCode);
         }
@@ -443,7 +445,7 @@ public sealed class ConfigFeaturesTests
             var (downExit, downText) = await RunCliAsync(registry, ["down", "--secret=sec1", "--retry=60", "--status=503", "--message=Upgrading", "--except=/health"]);
             Assert.Equal(0, downExit);
             Assert.Contains("maintenance mode", downText, StringComparison.Ordinal);
-            Assert.True(new FileMaintenanceMode(temp.FullName).IsActive);
+            Assert.True(await new FileMaintenanceMode(temp.FullName).IsActiveAsync(TestContext.Current.CancellationToken));
 
             var (_, downAbout) = await RunCliAsync(registry, ["about"]);
             Assert.Contains("maintenance: down", downAbout, StringComparison.Ordinal);
@@ -451,7 +453,7 @@ public sealed class ConfigFeaturesTests
             var (upExit, upText) = await RunCliAsync(registry, ["up"]);
             Assert.Equal(0, upExit);
             Assert.Contains("live", upText, StringComparison.Ordinal);
-            Assert.False(new FileMaintenanceMode(temp.FullName).IsActive);
+            Assert.False(await new FileMaintenanceMode(temp.FullName).IsActiveAsync(TestContext.Current.CancellationToken));
         }
         finally
         {

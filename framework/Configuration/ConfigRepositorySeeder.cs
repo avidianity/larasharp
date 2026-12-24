@@ -11,6 +11,7 @@ internal static class ConfigRepositorySeeder
             ("app.env", options.App.Environment),
             ("app.debug", options.App.Debug),
             ("app.multi_server", options.App.MultiServer),
+            ("app.maintenance.driver", options.App.MaintenanceDriver),
             ("app.timezone", options.App.Timezone),
             ("app.locale", options.App.Locale),
             ("app.fallback_locale", options.App.FallbackLocale),

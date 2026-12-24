@@ -1,4 +1,5 @@
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Configuration.Contracts;
 using Larasharp.Framework.Console;
 using System.Globalization;
 
@@ -18,7 +19,16 @@ internal sealed class DownCommand(string root) : RuntimeCommand("down {--secret=
             Except: except.Count > 0 ? except : null,
             Message: arguments.Get("message"),
             ActivatedAt: DateTimeOffset.UtcNow);
-        new FileMaintenanceMode(root).Activate(payload);
+        var options = Definition.LoadConfiguration(root, allowSample: true);
+        if (string.Equals(options.App.MaintenanceDriver, "cache", StringComparison.Ordinal))
+        {
+            await ConsoleHost.RunAsync(Definition, root, (services, token) =>
+                services.GetRequiredService<IMaintenanceMode>().ActivateAsync(payload, token), cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            await new FileMaintenanceMode(root).ActivateAsync(payload, cancellationToken).ConfigureAwait(false);
+        }
         await output.WriteLineAsync("Application is now in maintenance mode.".AsMemory(), cancellationToken).ConfigureAwait(false);
     }
 

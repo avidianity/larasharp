@@ -404,10 +404,10 @@ public sealed class MultiServerStartupTests : IDisposable
 
     private sealed class SharedMaintenanceMode : IMaintenanceMode
     {
-        public bool IsActive => false;
-        public MaintenancePayload? Current() => null;
-        public void Activate(MaintenancePayload payload) { }
-        public void Deactivate() { }
+        public ValueTask<bool> IsActiveAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult(false);
+        public ValueTask<MaintenancePayload?> CurrentAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<MaintenancePayload?>(null);
+        public Task ActivateAsync(MaintenancePayload payload, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task DeactivateAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 
     private sealed class SharedAtomicStore : IAtomicStore

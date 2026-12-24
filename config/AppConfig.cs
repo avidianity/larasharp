@@ -13,6 +13,7 @@ internal static class AppConfig
         {
             Debug = env.Bool("APP_DEBUG", config.App.Debug),
             MultiServer = env.Bool("APP_MULTI_SERVER", config.App.MultiServer),
+            MaintenanceDriver = env.String("MAINTENANCE_DRIVER", config.App.MaintenanceDriver),
             Url = env.OptionalUri("APP_URL", config.App.Url),
             Timezone = env.String("APP_TIMEZONE", "UTC"),
             Locale = env.String("APP_LOCALE", "en"),

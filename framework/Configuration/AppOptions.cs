@@ -4,6 +4,7 @@ public sealed record AppOptions(string Name, string Environment)
 {
     public bool Debug { get; init; }
     public bool MultiServer { get; init; }
+    public string MaintenanceDriver { get; init; } = "file";
     public Uri? Url { get; init; }
     public string Timezone { get; init; } = "UTC";
     public string Locale { get; init; } = "en";

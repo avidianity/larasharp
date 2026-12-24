@@ -10,22 +10,35 @@ internal sealed class MaintenanceModeMiddleware : IMiddleware
     public const string SecretHeader = "X-Maintenance-Secret";
     public const string BypassCookie = "larasharp_maintenance";
 
-    public Task InvokeAsync(HttpContext context, RequestDelegate next)
+    public async Task InvokeAsync(HttpContext context, RequestDelegate next)
     {
         var maintenance = context.RequestServices.GetService<IMaintenanceMode>();
-        if (maintenance is null || !maintenance.IsActive)
-            return next(context);
+        if (maintenance is null)
+        {
+            await next(context).ConfigureAwait(false);
+            return;
+        }
 
-        var payload = maintenance.Current();
+        var payload = await maintenance.CurrentAsync(context.RequestAborted).ConfigureAwait(false);
         if (payload is null)
-            return next(context);
+        {
+            await next(context).ConfigureAwait(false);
+            return;
+        }
 
         var path = context.Request.Path.Value ?? "/";
         if (payload.IsExcluded(path))
-            return next(context);
+        {
+            await next(context).ConfigureAwait(false);
+            return;
+        }
 
         if (TryHandleBypass(context, payload, path, out var handled))
-            return handled ? Task.CompletedTask : next(context);
+        {
+            if (!handled)
+                await next(context).ConfigureAwait(false);
+            return;
+        }
 
         throw HttpException.Maintenance(payload.Status, payload.RetryAfterSeconds, payload.Message);
     }

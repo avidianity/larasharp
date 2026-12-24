@@ -1,7 +1,8 @@
 using Larasharp.Framework.Cache.Contracts;
-using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Cache.Drivers;
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Configuration.Contracts;
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Support;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -22,6 +23,18 @@ public sealed class CacheServiceProvider : IServiceProviderModule
         services.AddHealthChecks().AddCheck<DriverHealthCheck<ICacheDriver>>("cache", timeout: TimeSpan.FromSeconds(5));
         services.AddScoped<CacheManager>();
         services.AddScoped(provider => provider.GetRequiredService<CacheManager>().Store());
+        services.TryAddSingleton<IMaintenanceMode>(provider =>
+        {
+            var options = provider.GetRequiredService<ApplicationOptions>();
+            if (!string.Equals(options.App.MaintenanceDriver, "cache", StringComparison.Ordinal))
+                return new FileMaintenanceMode(provider.GetService<IHostEnvironment>()?.ContentRootPath ?? AppContext.BaseDirectory);
+            var clock = provider.GetRequiredService<Clock>();
+            return new CacheMaintenanceMode(
+                DefaultDriver(provider),
+                options.App.Name + ":" + options.App.Environment,
+                clock.Now,
+                provider.GetService<TimeProvider>() ?? clock);
+        });
     }
 
     public Task BootAsync(IServiceProvider services, CancellationToken cancellationToken) =>

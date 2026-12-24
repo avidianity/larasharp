@@ -1,5 +1,6 @@
 using Larasharp.Framework.Configuration.Contracts;
 using Larasharp.Framework.Foundation.Contracts;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Larasharp.Framework.Configuration;
 
@@ -20,7 +21,10 @@ public sealed class ConfigurationServiceProvider(ApplicationOptions options) : I
         services.AddSingleton(options.Log);
         services.AddSingleton(options.RateLimits);
         services.AddSingleton(options.Telemetry);
-        services.AddSingleton<IMaintenanceMode>(provider =>
-            new FileMaintenanceMode(provider.GetService<IHostEnvironment>()?.ContentRootPath ?? AppContext.BaseDirectory));
+        if (string.Equals(options.App.MaintenanceDriver, "file", StringComparison.Ordinal))
+        {
+            services.TryAddSingleton<IMaintenanceMode>(provider =>
+                new FileMaintenanceMode(provider.GetService<IHostEnvironment>()?.ContentRootPath ?? AppContext.BaseDirectory));
+        }
     }
 }

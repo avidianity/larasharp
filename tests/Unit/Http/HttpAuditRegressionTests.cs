@@ -10,6 +10,7 @@ using Larasharp.Framework.Http.Exceptions;
 using Larasharp.Framework.Http.Idempotency;
 using Larasharp.Framework.Http.Middleware;
 using Larasharp.Framework.Testing;
+using Larasharp.Tests.Support.Configuration;
 using Larasharp.Tests.Support.Http;
 using Microsoft.AspNetCore.Mvc.Formatters;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
@@ -343,7 +344,7 @@ public sealed class HttpAuditRegressionTests
     [Fact]
     public async Task MaintenanceModeRestrictsBypassToGetHeadPreservesPathBaseAndSetsNoStoreOn503()
     {
-        var mode = new StubMaintenanceMode(new MaintenancePayload(
+        var mode = new StaticMaintenanceMode(new MaintenancePayload(
             Status: StatusCodes.Status503ServiceUnavailable,
             RetryAfterSeconds: 60,
             Secret: "secret-bypass",
@@ -382,14 +383,6 @@ public sealed class HttpAuditRegressionTests
     }
 
     private sealed record SimpleDto(string DisplayName);
-
-    private sealed class StubMaintenanceMode(MaintenancePayload payload) : IMaintenanceMode
-    {
-        public bool IsActive => true;
-        public MaintenancePayload? Current() => payload;
-        public void Activate(MaintenancePayload next) => throw new NotSupportedException();
-        public void Deactivate() => throw new NotSupportedException();
-    }
 
     private sealed class ObservingStream(Action onWrite) : Stream
     {

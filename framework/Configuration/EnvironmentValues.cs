@@ -19,6 +19,7 @@ internal sealed class EnvironmentValues(IDictionary<string, string> data)
         {
             Debug = OptionalBool("APP_DEBUG", fallback: false),
             MultiServer = OptionalBool("APP_MULTI_SERVER", fallback: false),
+            MaintenanceDriver = Has("MAINTENANCE_DRIVER") ? Choice("MAINTENANCE_DRIVER", "file", "cache") : "file",
             Url = Has("APP_URL") ? Endpoint("APP_URL") : null,
             Timezone = timezone,
             Locale = OptionalString("APP_LOCALE") ?? "en",

@@ -12,6 +12,7 @@ using Larasharp.Framework.Http.Middleware;
 using Larasharp.Framework.Support;
 using Larasharp.Framework.Testing;
 using Larasharp.Tests.Support.Core;
+using Larasharp.Tests.Support.Configuration;
 using Larasharp.Tests.Support.Http;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -200,7 +201,7 @@ public sealed class CookieFeatureTests
 
         // Maintenance bypass cookie works by default with UseCookies active.
         (await client.GetJsonAsync("/v1/test-cookies/read?name=any", Token)).AssertStatus(503);
-        var bypassCookie = maintenance.Current()!.CookieToken()!;
+        var bypassCookie = (await maintenance.CurrentAsync(Token))!.CookieToken()!;
         (await client.WithHeader("Cookie", $"{MaintenanceModeMiddleware.BypassCookie}={bypassCookie}")
             .GetJsonAsync("/v1/test-cookies/read?name=any", Token))
             .AssertOk();
@@ -759,14 +760,6 @@ public sealed class CookieFeatureTests
     {
         var header = FindSetCookie(response, name);
         return header.Split(';')[0][(name.Length + 1)..];
-    }
-
-    private sealed class StaticMaintenanceMode(MaintenancePayload payload) : IMaintenanceMode
-    {
-        public bool IsActive => true;
-        public MaintenancePayload? Current() => payload;
-        public void Activate(MaintenancePayload value) => throw new NotSupportedException();
-        public void Deactivate() => throw new NotSupportedException();
     }
 
     private sealed class CustomCookieJar : Larasharp.Framework.Http.Contracts.ICookieJar
