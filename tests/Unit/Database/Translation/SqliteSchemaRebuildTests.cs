@@ -171,7 +171,7 @@ public sealed class SqliteSchemaRebuildTests
         Assert.True(outputs[0].Succeeded, string.Join('\n', outputs[0].Diagnostics.Select(static d => d.Format())));
         var body = outputs[0].RenderedBody!;
         Assert.Contains("\"p_a_idx\"", body, StringComparison.Ordinal);
-        Assert.Contains("\"p_a_idx_1\"", body, StringComparison.Ordinal);
+        Assert.Contains("\"p_a_idx1\"", body, StringComparison.Ordinal);
         Assert.Contains("DROP TABLE \"c\";", body, StringComparison.Ordinal);
         Assert.Contains("DROP TABLE \"comp_pk\";", body, StringComparison.Ordinal);
         Assert.True(body.IndexOf("DROP TABLE \"p\";", StringComparison.Ordinal) > body.IndexOf("DROP TABLE \"c\";", StringComparison.Ordinal));
