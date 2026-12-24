@@ -92,11 +92,6 @@ public sealed class OAuthOptions
 
     internal OAuthScope? FindScope(string name) => scopes.GetValueOrDefault(name);
 
-    internal OAuthResource? FindResource(string? uri) =>
-        OAuthResource.Canonicalize(uri) is { } identifier
-            ? resources.FirstOrDefault(resource => string.Equals(resource.Identifier, identifier, StringComparison.Ordinal))
-            : null;
-
     /// <summary>Finds the local resource of a request.</summary>
     /// <remarks>
     /// A client can send the path base in a header when no proxy overwrites it.
@@ -110,8 +105,6 @@ public sealed class OAuthOptions
     /// <summary>Finds the local resource with the longest path that covers a public path.</summary>
     internal OAuthResource? ResourceFor(string path) =>
         resources.Where(resource => resource.IsLocal && resource.Covers(path)).MaxBy(resource => resource.Path.Length);
-
-    internal string Url(string endpoint) => $"{Issuer}{Path}/{endpoint}";
 
     internal OAuthOptions Validated()
     {

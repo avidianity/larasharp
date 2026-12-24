@@ -10,17 +10,18 @@ internal static class DiscoveryEndpoints
     internal static Task MetadataAsync(HttpContext context)
     {
         var options = context.RequestServices.GetRequiredService<OAuthOptions>();
+        var addresses = context.RequestServices.GetRequiredService<OAuthAddresses>();
         context.Response.Headers.CacheControl = CacheControl;
         return OAuthResponse.WriteAsync(context, StatusCodes.Status200OK, json =>
         {
-            json.WriteString("issuer", options.Issuer);
-            json.WriteString("authorization_endpoint", options.Url("authorize"));
-            json.WriteString("token_endpoint", options.Url("token"));
-            json.WriteString("revocation_endpoint", options.Url("revoke"));
-            json.WriteString("introspection_endpoint", options.Url("introspect"));
-            json.WriteString("jwks_uri", options.Url("jwks"));
+            json.WriteString("issuer", addresses.Issuer);
+            json.WriteString("authorization_endpoint", addresses.Url("authorize"));
+            json.WriteString("token_endpoint", addresses.Url("token"));
+            json.WriteString("revocation_endpoint", addresses.Url("revoke"));
+            json.WriteString("introspection_endpoint", addresses.Url("introspect"));
+            json.WriteString("jwks_uri", addresses.Url("jwks"));
             if (options.DynamicClientRegistration)
-                json.WriteString("registration_endpoint", options.Url("register"));
+                json.WriteString("registration_endpoint", addresses.Url("register"));
             json.WriteStrings("scopes_supported", options.AdvertisedScopes);
             json.WriteStrings("response_types_supported", ["code"]);
             json.WriteStrings("response_modes_supported", ["query"]);

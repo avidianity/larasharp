@@ -40,6 +40,7 @@ public sealed class OAuthServiceProvider(Action<OAuthOptions>? configure = null)
             return options.Validated();
         });
         services.AddSingleton(provider => SigningKeys.Load(provider.GetRequiredService<OAuthOptions>()));
+        services.AddSingleton<OAuthAddresses>();
         services.AddSingleton<AccessTokenIssuer>();
         services.AddSingleton(provider => ClientMetadataFetcher.Create(provider.GetRequiredService<TimeProvider>()));
         services.AddSingleton<IPreflightCheck, OAuthPreflightCheck>();

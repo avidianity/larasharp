@@ -5,7 +5,8 @@ namespace Larasharp.Framework.OAuth.Tokens;
 
 /// <summary>Exchanges codes, refresh tokens, and client credentials for access tokens.</summary>
 internal sealed class TokenGrants(
-    GrantStore grants, AccessTokenIssuer issuer, ClientResolver clients, OAuthSql sql, OAuthOptions options, TimeProvider time)
+    GrantStore grants, AccessTokenIssuer issuer, ClientResolver clients, OAuthSql sql, OAuthOptions options,
+    OAuthAddresses addresses, TimeProvider time)
 {
     internal Task<IssuedTokens> IssueAsync(OAuthClient client, OAuthParameters form, CancellationToken cancellationToken)
     {
@@ -69,8 +70,10 @@ internal sealed class TokenGrants(
                 return null;
             }
 
-            if (form.Optional("resource") is { } resource && options.FindResource(resource)?.Identifier != grant.Resource)
+            if (form.Optional("resource") is { } resource && addresses.FindResource(resource)?.Identifier != grant.Resource)
                 throw OAuthException.InvalidTarget();
+            if (addresses.IsAbandoned(grant.Resource))
+                throw OAuthException.InvalidGrant();
             var scopes = NarrowScopes(client, grant, form.Optional("scope"));
             if (!grant.IsRefreshable || !client.Allows(OAuthGrantTypes.RefreshToken))
             {
@@ -86,7 +89,7 @@ internal sealed class TokenGrants(
 
     private async Task<IssuedTokens> IssueToClientAsync(OAuthClient client, OAuthParameters form, CancellationToken cancellationToken)
     {
-        var resource = form.Optional("resource") is { } requested ? options.FindResource(requested) : options.Resources[0];
+        var resource = form.Optional("resource") is { } requested ? addresses.FindResource(requested) : addresses.DefaultResource;
         if (resource is null)
             throw OAuthException.InvalidTarget();
         var scopes = clients.RequestedScopes(client, form.Optional("scope"));

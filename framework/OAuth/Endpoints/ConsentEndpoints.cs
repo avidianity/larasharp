@@ -50,8 +50,8 @@ internal static class ConsentEndpoints
     private static void RequireTrustedOrigin(HttpContext context)
     {
         var origin = context.Request.Headers.Origin.ToString();
-        var options = context.RequestServices.GetRequiredService<OAuthOptions>();
-        if (origin.Length > 0 && origin != OriginOf(options.ConsentUrl!) && origin != OriginOf(new Uri(options.Issuer)))
+        var addresses = context.RequestServices.GetRequiredService<OAuthAddresses>();
+        if (origin.Length > 0 && origin != OriginOf(addresses.ConsentUrl) && origin != OriginOf(new Uri(addresses.Issuer)))
         {
             throw new OAuthException(
                 "invalid_origin", "Only the consent page can decide on a request.", StatusCodes.Status403Forbidden);

@@ -1,4 +1,5 @@
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Mcp.Server;
 using System.Security.Claims;
 using System.Text.Json.Nodes;
@@ -13,25 +14,32 @@ internal sealed class McpProtectedResource
 
     private readonly McpServerDefinition server;
     private readonly McpOAuthOptions oauth;
-    private readonly string identifier;
+    private readonly Uri configured;
+    private readonly IScopedApplication? application;
     private readonly string metadataPath;
-    private readonly string metadataUrl;
 
-    private McpProtectedResource(McpServerDefinition server, McpOAuthOptions oauth, Uri resource)
+    private McpProtectedResource(McpServerDefinition server, McpOAuthOptions oauth, Uri resource, IScopedApplication? application)
     {
         this.server = server;
         this.oauth = oauth;
-        identifier = resource.AbsoluteUri.TrimEnd('/');
+        configured = resource;
+        this.application = application;
         metadataPath = WellKnown + resource.AbsolutePath.TrimEnd('/');
-        metadataUrl = McpOrigin.Of(resource) + metadataPath;
     }
+
+    /// <summary>Gets the address of the server, which has the host of the scope in an application with scopes.</summary>
+    private Uri Address => application?.Apply(configured, isOwn: true) ?? configured;
+
+    private string Identifier => Address.AbsoluteUri.TrimEnd('/');
 
     public IReadOnlyList<string> RequiredScopes => oauth.RequiredScopes;
 
     public static McpProtectedResource? Create(McpServerDefinition server, string pattern, IServiceProvider services) =>
-        server.OAuth is { } oauth ? new(server, oauth, oauth.ResourceUri ?? DefaultResource(server, pattern, services)) : null;
+        server.OAuth is { } oauth
+            ? new(server, oauth, oauth.ResourceUri ?? DefaultResource(server, pattern, services), services.GetService<IScopedApplication>())
+            : null;
 
-    public bool IsAudience(ClaimsPrincipal user) => oauth.Audience(user, identifier);
+    public bool IsAudience(ClaimsPrincipal user) => oauth.Audience(user, Identifier);
 
     public HashSet<string> GrantedScopes(ClaimsPrincipal user) => oauth.GrantedScopes(user).ToHashSet(StringComparer.Ordinal);
 
@@ -44,11 +52,10 @@ internal sealed class McpProtectedResource
     public void Map(IEndpointRouteBuilder endpoints)
     {
         McpServerRegistry.From(endpoints.ServiceProvider).ReserveMetadataPath(metadataPath, server.Name);
-        var document = Document();
         endpoints.MapGet(metadataPath, async context =>
         {
             context.Response.ContentType = "application/json";
-            await context.Response.WriteAsync(document, context.RequestAborted).ConfigureAwait(false);
+            await context.Response.WriteAsync(Document(), context.RequestAborted).ConfigureAwait(false);
         }).WithMetadata(new McpEndpointMetadata(server));
     }
 
@@ -56,8 +63,8 @@ internal sealed class McpProtectedResource
     {
         var document = new JsonObject
         {
-            ["resource"] = identifier,
-            ["authorization_servers"] = Array(oauth.Servers.Select(issuer => issuer.OriginalString)),
+            ["resource"] = Identifier,
+            ["authorization_servers"] = Array(oauth.Servers.Select(Issuer)),
             ["bearer_methods_supported"] = Array(["header"]),
         };
         if (server.Scopes.Any())
@@ -65,9 +72,18 @@ internal sealed class McpProtectedResource
         return document.ToJsonString();
     }
 
+    /// <summary>Gives the issuer as the application wrote it, with the host of the scope when this application is the issuer.</summary>
+    private string Issuer(Uri issuer)
+    {
+        var address = application?.Apply(issuer, isOwn: false) ?? issuer;
+        if (address == issuer)
+            return issuer.OriginalString;
+        return issuer.OriginalString.EndsWith('/', StringComparison.Ordinal) ? address.AbsoluteUri : address.AbsoluteUri.TrimEnd('/');
+    }
+
     private McpChallengeException Challenge(int status, string message, string? error, IReadOnlyList<string> scopes)
     {
-        var parts = new List<string> { $"resource_metadata=\"{metadataUrl}\"" };
+        var parts = new List<string> { $"resource_metadata=\"{McpOrigin.Of(Address)}{metadataPath}\"" };
         if (error is not null)
             parts.Insert(0, $"error=\"{error}\"");
         if (scopes.Count > 0)

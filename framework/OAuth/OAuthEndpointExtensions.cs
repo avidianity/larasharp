@@ -1,3 +1,5 @@
+using Larasharp.Framework.Foundation.Contracts;
+using Larasharp.Framework.Http.Exceptions;
 using Larasharp.Framework.Http.RateLimiting;
 using Larasharp.Framework.OAuth.Endpoints;
 
@@ -20,8 +22,18 @@ public static class OAuthEndpointExtensions
         MapProtocol(group.MapGroup(options.Path), options);
         if (issuerPath.Length > 0)
             MapProtocol(group.MapGroup(issuerPath + options.Path), options);
+        if (endpoints.ServiceProvider.GetService<IScopedApplication>() is not null)
+            RequireScope(group, endpoints.ServiceProvider.GetRequiredService<IIsolationScope>());
         return group;
     }
+
+    /// <summary>Hides the endpoints outside a scope, even when the application maps them for hosts without one.</summary>
+    private static void RequireScope(RouteGroupBuilder group, IIsolationScope isolation) =>
+        ((IEndpointConventionBuilder)group).Add(builder =>
+        {
+            var next = builder.RequestDelegate!;
+            builder.RequestDelegate = context => isolation.Current is null ? throw HttpException.NotFound() : next(context);
+        });
 
     /// <summary>Maps the endpoints below one prefix.</summary>
     /// <remarks>

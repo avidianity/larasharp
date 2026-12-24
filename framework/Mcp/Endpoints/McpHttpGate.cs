@@ -1,6 +1,7 @@
 using Larasharp.Framework.Authentication;
 using Larasharp.Framework.Authentication.Contracts;
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Http.Exceptions;
 using Larasharp.Framework.Mcp.Server;
 using System.Security.Claims;
@@ -12,14 +13,16 @@ internal sealed class McpHttpGate
 {
     private readonly McpServerDefinition server;
     private readonly HashSet<string> origins;
+    private readonly Uri? address;
+    private readonly IScopedApplication? application;
 
     public McpHttpGate(McpServerDefinition server, McpProtectedResource? resource, IServiceProvider services)
     {
         this.server = server;
         Resource = resource;
         origins = new HashSet<string>(server.AllowedOrigins, StringComparer.OrdinalIgnoreCase);
-        if (services.GetService<ApplicationOptions>()?.App.Url is { } url)
-            origins.Add(McpOrigin.Of(url));
+        address = services.GetService<ApplicationOptions>()?.App.Url;
+        application = services.GetService<IScopedApplication>();
     }
 
     public McpProtectedResource? Resource { get; }
@@ -44,9 +47,15 @@ internal sealed class McpHttpGate
     private void CheckOrigin(HttpRequest request)
     {
         if (request.Headers.Origin is { Count: > 0 } origin
-            && (McpOrigin.TryParse(origin.ToString()) is not { } value || !origins.Contains(value)))
+            && (McpOrigin.TryParse(origin.ToString()) is not { } value || !IsAllowed(value)))
             throw HttpException.Forbidden("This origin may not use the MCP server.");
     }
+
+    /// <summary>Accepts the listed origins and the origin of the application, which has the host of the scope inside one.</summary>
+    private bool IsAllowed(string origin) =>
+        origins.Contains(origin)
+        || (address is not null
+            && string.Equals(origin, McpOrigin.Of(application?.Apply(address, isOwn: true) ?? address), StringComparison.OrdinalIgnoreCase));
 
     private async Task<ClaimsPrincipal> AuthenticateAsync(HttpContext context)
     {

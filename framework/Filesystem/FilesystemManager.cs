@@ -30,6 +30,6 @@ public sealed class FilesystemManager(
         if (current is not null)
             key = IsolationKey.DeriveKey(key, current);
         return new StorageDisk(
-            driver, origin, key, clock.Now, IsolationKey.PathPrefix(current), new IsolationGuard(isolation, "storage disk"), services.GetService<IFileUrlHost>());
+            driver, origin, key, clock.Now, IsolationKey.PathPrefix(current), new IsolationGuard(isolation, "storage disk"), services.GetService<IScopedApplication>());
     }
 }

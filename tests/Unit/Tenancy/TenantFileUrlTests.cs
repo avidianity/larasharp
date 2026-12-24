@@ -55,7 +55,7 @@ public sealed class TenantFileUrlTests
     {
         foreach (var make in (Func<Uri>[])[() => disk.Url("a.txt"), () => disk.TemporaryUrl("a.txt", Ttl)])
             Assert.Equal(
-                "Tenant 'bb' has no hostname for its file URLs. Run 'tenant:hostname bb --add=<hostname>'.",
+                "Tenant 'bb' has no hostname for its URLs. Run 'tenant:hostname bb --add=<hostname>'.",
                 Assert.Throws<TenancyException>(make).Message);
         await PutAsync(disk).ConfigureAwait(true);
     });

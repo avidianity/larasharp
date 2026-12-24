@@ -4,12 +4,13 @@ using Larasharp.Framework.OAuth.Contracts;
 namespace Larasharp.Framework.OAuth.Commands;
 
 [CommandSignature("oauth:clients", "List the OAuth clients.")]
-internal sealed class OAuthClientsCommand(IOAuthClients clients) : ConsoleCommand
+internal sealed class OAuthClientsCommand(IServiceProvider services) : OAuthStoreCommand<IOAuthClients>(services)
 {
-    public override async Task<int> ExecuteAsync(ConsoleContext context)
+    protected override string Name => "oauth:clients";
+
+    protected override async Task<int> RunAsync(ConsoleContext context, IOAuthClients store)
     {
-        ArgumentNullException.ThrowIfNull(context);
-        var rows = await clients.ListAsync(context.CancellationToken).ConfigureAwait(false);
+        var rows = await store.ListAsync(context.CancellationToken).ConfigureAwait(false);
         context.Output.Table(["ID", "Name", "Type", "Grants", "Status"], rows.Select(IReadOnlyList<string> (client) =>
         [
             client.Id,

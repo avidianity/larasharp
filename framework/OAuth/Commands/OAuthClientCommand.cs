@@ -6,11 +6,12 @@ namespace Larasharp.Framework.OAuth.Commands;
 [CommandSignature(
     "oauth:client {name} {--redirect=*} {--scope=*} {--public} {--credentials} {--first-party}",
     "Create an OAuth client and show its secret once.")]
-internal sealed class OAuthClientCommand(IOAuthClients clients) : ConsoleCommand
+internal sealed class OAuthClientCommand(IServiceProvider services) : OAuthStoreCommand<IOAuthClients>(services)
 {
-    public override async Task<int> ExecuteAsync(ConsoleContext context)
+    protected override string Name => "oauth:client";
+
+    protected override async Task<int> RunAsync(ConsoleContext context, IOAuthClients store)
     {
-        ArgumentNullException.ThrowIfNull(context);
         var arguments = context.Arguments;
         var draft = new NewOAuthClient(arguments.Get("name") ?? string.Empty)
         {
@@ -23,7 +24,7 @@ internal sealed class OAuthClientCommand(IOAuthClients clients) : ConsoleCommand
         CreatedOAuthClient created;
         try
         {
-            created = await clients.CreateAsync(draft, context.CancellationToken).ConfigureAwait(false);
+            created = await store.CreateAsync(draft, context.CancellationToken).ConfigureAwait(false);
         }
         catch (ArgumentException error)
         {

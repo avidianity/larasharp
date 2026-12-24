@@ -5,7 +5,8 @@ using Larasharp.Framework.OAuth.Tokens;
 namespace Larasharp.Framework.OAuth.Consent;
 
 /// <summary>Validates authorization requests and stores them until the user decides.</summary>
-internal sealed class AuthorizationRequests(ClientResolver clients, PendingRequestStore requests, OAuthOptions options, TimeProvider time)
+internal sealed class AuthorizationRequests(
+    ClientResolver clients, PendingRequestStore requests, OAuthOptions options, OAuthAddresses addresses, TimeProvider time)
 {
     private const int MaxStateLength = 2048;
 
@@ -22,12 +23,12 @@ internal sealed class AuthorizationRequests(ClientResolver clients, PendingReque
         {
             var request = Validate(client, redirectUri, parameters);
             var id = await requests.AddAsync(request, browser(), cancellationToken).ConfigureAwait(false);
-            return WebAddress.AddQuery(options.ConsentUrl!.AbsoluteUri, ("request", id));
+            return WebAddress.AddQuery(addresses.ConsentUrl.AbsoluteUri, ("request", id));
         }
         catch (OAuthException error) when (!client.IsSelfRegistered)
         {
             return WebAddress.AddQuery(redirectUri,
-                ("error", error.Error), ("error_description", error.Message), ("state", StateOf(parameters)), ("iss", options.Issuer));
+                ("error", error.Error), ("error_description", error.Message), ("state", StateOf(parameters)), ("iss", addresses.Issuer));
         }
     }
 
@@ -54,7 +55,7 @@ internal sealed class AuthorizationRequests(ClientResolver clients, PendingReque
         var state = parameters.Optional("state");
         if (state?.Length > MaxStateLength)
             throw OAuthException.InvalidRequest("The state parameter is too long.");
-        var resource = parameters.Optional("resource") is { } requested ? options.FindResource(requested) : options.Resources[0];
+        var resource = parameters.Optional("resource") is { } requested ? addresses.FindResource(requested) : addresses.DefaultResource;
         return new PendingRequest(
             client.Id,
             client.Name,

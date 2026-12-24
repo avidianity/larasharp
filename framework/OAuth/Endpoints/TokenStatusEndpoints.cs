@@ -31,19 +31,20 @@ internal static class TokenStatusEndpoints
         var refresh = access is null
             ? await inspector.InspectRefreshTokenAsync(token, client.Id, context.RequestAborted).ConfigureAwait(false)
             : null;
+        var issuer = context.RequestServices.GetRequiredService<OAuthAddresses>().Issuer;
         await OAuthResponse.WriteAsync(context, StatusCodes.Status200OK, json =>
         {
             json.WriteBoolean("active", access is not null || refresh is not null);
             if (access is not null)
             {
-                WriteClaims(json, options.Issuer, access.ClientId, access.Subject, access.Audiences[0], access.Scopes, access.ExpiresAt);
+                WriteClaims(json, issuer, access.ClientId, access.Subject, access.Audiences[0], access.Scopes, access.ExpiresAt);
                 json.WriteString("token_type", "Bearer");
                 json.WriteNumber("iat", access.IssuedAt.ToUnixTimeSeconds());
                 json.WriteString("jti", access.Id);
             }
             else if (refresh is var (grant, expiresAt))
             {
-                WriteClaims(json, options.Issuer, grant.ClientId, grant.UserId ?? grant.ClientId, grant.Resource, grant.Scopes, expiresAt);
+                WriteClaims(json, issuer, grant.ClientId, grant.UserId ?? grant.ClientId, grant.Resource, grant.Scopes, expiresAt);
             }
         }).ConfigureAwait(false);
     }

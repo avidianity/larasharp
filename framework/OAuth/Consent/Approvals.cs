@@ -6,7 +6,8 @@ namespace Larasharp.Framework.OAuth.Consent;
 
 /// <summary>Lets the signed-in user read, approve, or deny the pending request of the current browser.</summary>
 internal sealed class Approvals(
-    PendingRequestStore requests, ConsentStore consents, GrantStore grants, ClientResolver clients, OAuthSql sql, OAuthOptions options)
+    PendingRequestStore requests, ConsentStore consents, GrantStore grants, ClientResolver clients, OAuthSql sql, OAuthOptions options,
+    OAuthAddresses addresses)
 {
     internal async Task<OpenedRequest> OpenAsync(string id, string browser, string userId, CancellationToken cancellationToken)
     {
@@ -33,14 +34,14 @@ internal sealed class Approvals(
                 cancellationToken).ConfigureAwait(false);
             var code = await grants.AddCodeAsync(
                 grant.Id, request.RedirectUri, request.Challenge, options.CodeLifetime, cancellationToken).ConfigureAwait(false);
-            return WebAddress.AddQuery(request.RedirectUri, ("code", code), ("state", request.State), ("iss", options.Issuer));
+            return WebAddress.AddQuery(request.RedirectUri, ("code", code), ("state", request.State), ("iss", addresses.Issuer));
         }, cancellationToken);
 
     internal async Task<string> DenyAsync(string id, string browser, string userId, CancellationToken cancellationToken)
     {
         var request = await TakeAsync(id, browser, userId, cancellationToken).ConfigureAwait(false);
         return WebAddress.AddQuery(request.RedirectUri,
-            ("error", "access_denied"), ("error_description", "The user denied the request."), ("state", request.State), ("iss", options.Issuer));
+            ("error", "access_denied"), ("error_description", "The user denied the request."), ("state", request.State), ("iss", addresses.Issuer));
     }
 
     private async Task<PendingRequest> TakeAsync(string id, string browser, string userId, CancellationToken cancellationToken) =>

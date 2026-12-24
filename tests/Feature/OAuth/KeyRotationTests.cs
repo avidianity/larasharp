@@ -145,10 +145,12 @@ public sealed class KeyRotationTests
         }
     }
 
+    private static OAuthOptions Options { get; } = new() { Issuer = OAuthTestApp.Issuer };
+
     private static Grant Grant { get; } = new("grant", "client", "alice", ["a"], OAuthTestApp.Api, IsRefreshable: false);
 
     private static AccessTokenIssuer Issuer(SigningKeys keys) =>
-        new(new OAuthOptions { Issuer = OAuthTestApp.Issuer }, keys, TimeProvider.System);
+        new(Options, new OAuthAddresses(Options), keys, TimeProvider.System);
 
     /// <summary>Loads the keys that a server gets when it starts with the current environment file.</summary>
     private static SigningKeys Keys(TempWorkspace workspace)

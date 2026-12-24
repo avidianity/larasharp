@@ -1,0 +1,22 @@
+namespace Larasharp.Framework.Foundation.Contracts;
+
+/// <summary>Describes an application that keeps isolation scopes apart, for packages that know nothing else about scopes.</summary>
+internal interface IScopedApplication
+{
+    /// <summary>Gets the folder, relative to the project, of the migrations that create the tables of every scope.</summary>
+    string MigrationFolder { get; }
+
+    /// <summary>Gets the command that runs those migrations.</summary>
+    string MigrateCommand { get; }
+
+    /// <summary>Returns the address with a host that reaches the current scope, or the same address without a scope.</summary>
+    /// <param name="address">The configured address.</param>
+    /// <param name="isOwn">
+    /// Whether this application certainly serves the address.
+    /// Otherwise the host changes only when it is a host of the application.
+    /// </param>
+    Uri Apply(Uri address, bool isOwn);
+
+    /// <summary>Explains how to run a console command inside a scope when it runs without one, or returns null.</summary>
+    string? ExplainMissingScope(string command);
+}

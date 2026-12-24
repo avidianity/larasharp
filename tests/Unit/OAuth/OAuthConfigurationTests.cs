@@ -103,7 +103,7 @@ public sealed class OAuthConfigurationTests
         var options = Options();
         options.Issuer = "http://localhost:8080";
         options.ConsentUrl = new Uri("http://127.0.0.1:3000/consent");
-        Assert.Equal("http://localhost:8080/oauth/token", options.Validated().Url("token"));
+        Assert.Equal("http://localhost:8080/oauth/token", new OAuthAddresses(options.Validated()).Url("token"));
     }
 
     [Fact]
@@ -144,12 +144,12 @@ public sealed class OAuthConfigurationTests
     [Fact]
     public void ResourceLookupUsesTheCanonicalForm()
     {
-        var options = Options().Resource("https://API.example.com/mcp/");
-        Assert.NotNull(options.FindResource("https://api.example.com/mcp"));
-        Assert.NotNull(options.FindResource("HTTPS://api.example.com:443/mcp"));
-        Assert.Null(options.FindResource("https://api.example.com/MCP"));
-        Assert.Null(options.FindResource("https://api.example.com/mcp?x=1"));
-        Assert.Null(options.FindResource(null));
+        var addresses = new OAuthAddresses(Options().Resource("https://API.example.com/mcp/"));
+        Assert.NotNull(addresses.FindResource("https://api.example.com/mcp"));
+        Assert.NotNull(addresses.FindResource("HTTPS://api.example.com:443/mcp"));
+        Assert.Null(addresses.FindResource("https://api.example.com/MCP"));
+        Assert.Null(addresses.FindResource("https://api.example.com/mcp?x=1"));
+        Assert.Null(addresses.FindResource(null));
     }
 
     [Fact]
@@ -167,7 +167,7 @@ public sealed class OAuthConfigurationTests
         Assert.Equal(["crv", "kty", "x", "y"], SigningKeys.PublicMembers(keys.Active).Select(member => member.Name));
         Assert.Equal(2, keys.All.Select(key => key.KeyId).Distinct(StringComparer.Ordinal).Count());
         var grant = new Grant("grant", "client", "alice", ["a"], "https://auth.example.com", IsRefreshable: false);
-        var issuer = new AccessTokenIssuer(options, keys, TimeProvider.System);
+        var issuer = new AccessTokenIssuer(options, new OAuthAddresses(options), keys, TimeProvider.System);
         Assert.Equal("alice", issuer.Read(issuer.Issue(grant, ["a"]), out _)?.Subject);
     }
 
@@ -187,7 +187,7 @@ public sealed class OAuthConfigurationTests
         var claims = new Dictionary<string, object?>(StringComparer.Ordinal) { ["client_id"] = "client", ["grant_id"] = "grant", ["sub"] = "alice" };
         claims.Remove(missing);
 
-        Assert.Null(new AccessTokenIssuer(options, keys, TimeProvider.System).Read(foreign.CreateToken(claims, tokenType: null), out var failure));
+        Assert.Null(new AccessTokenIssuer(options, new OAuthAddresses(options), keys, TimeProvider.System).Read(foreign.CreateToken(claims, tokenType: null), out var failure));
         Assert.Equal("missing_claim", failure);
     }
 

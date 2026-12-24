@@ -16,7 +16,7 @@ public sealed class StorageDisk
     private readonly Func<DateTimeOffset> clock;
     private readonly string? pathPrefix;
     private readonly IsolationGuard? guard;
-    private readonly IFileUrlHost? host;
+    private readonly IScopedApplication? host;
 
     public StorageDisk(IFilesystemDriver backend, Uri origin, ReadOnlySpan<byte> signingKey, Func<DateTimeOffset> clock)
         : this(backend, origin, signingKey, clock, pathPrefix: null)
@@ -40,7 +40,7 @@ public sealed class StorageDisk
         Func<DateTimeOffset> clock,
         string? pathPrefix,
         IsolationGuard? guard,
-        IFileUrlHost? host = null)
+        IScopedApplication? host = null)
     {
         ArgumentNullException.ThrowIfNull(backend);
         ArgumentNullException.ThrowIfNull(origin);

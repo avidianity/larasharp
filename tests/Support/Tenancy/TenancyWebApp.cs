@@ -1,15 +1,18 @@
 using Larasharp.Framework.Bootstrap;
+using Larasharp.Framework.Broadcasting.Contracts;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Http.Middleware;
 using Larasharp.Framework.Tenancy;
 using Larasharp.Framework.Tenancy.Contracts;
 using Larasharp.Tests.Support.Http;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Security.Claims;
 
 namespace Larasharp.Tests.Support.Tenancy;
 
 /// <summary>Serves the application of a <see cref="TenancyWorkspace"/> on a real port, and sends requests to any hostname.</summary>
+[SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "The HTTP client owns its handler.")]
 internal sealed class TenancyWebApp : IAsyncDisposable
 {
     internal const string UserHeader = "X-Test-User";
@@ -19,7 +22,7 @@ internal sealed class TenancyWebApp : IAsyncDisposable
     private TenancyWebApp(WebApplication web)
     {
         Web = web;
-        http = new HttpClient { BaseAddress = new Uri(web.Urls.Single()) };
+        http = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false }) { BaseAddress = new Uri(web.Urls.Single()) };
     }
 
     internal WebApplication Web { get; }
@@ -37,9 +40,22 @@ internal sealed class TenancyWebApp : IAsyncDisposable
     }
 
     internal static async Task<TenancyWebApp> StartAsync(
-        TenancyWorkspace workspace, Action<IServiceCollection>? services = null, bool withMiddleware = true, params IServiceProviderModule[] modules)
+        TenancyWorkspace workspace,
+        Action<IServiceCollection>? services = null,
+        bool withMiddleware = true,
+        Action<WebApplication>? routes = null,
+        Action<IBroadcastChannelRegistry>? channels = null,
+        Type[]? controllers = null,
+        params IServiceProviderModule[] modules)
     {
         var definition = workspace.Define(modules)
+            .WithRouting(
+                api: web =>
+                {
+                    web.MapControllers();
+                    routes?.Invoke(web);
+                },
+                channels: channels)
             .WithMiddleware(pipeline =>
             {
                 if (withMiddleware)
@@ -53,7 +69,7 @@ internal sealed class TenancyWebApp : IAsyncDisposable
                 Services = collection =>
                 {
                     collection.AddTransient(provider => new TenantItemsController(provider.GetRequiredService<ITenancy>(), provider));
-                    TestRoutes.Controllers(typeof(TenantItemsController))(collection);
+                    TestRoutes.Controllers([typeof(TenantItemsController), .. controllers ?? []])(collection);
                     services?.Invoke(collection);
                 },
                 Middleware = SignInFromHeader,
@@ -64,9 +80,13 @@ internal sealed class TenancyWebApp : IAsyncDisposable
     }
 
     internal async Task<(int Status, string Body, HttpResponseMessage Response)> SendAsync(
-        string method, string host, string path, params (string Name, string Value)[] headers)
+        string method, string host, string path, params (string Name, string Value)[] headers) =>
+        await SendAsync(method, host, path, body: null, headers).ConfigureAwait(false);
+
+    internal async Task<(int Status, string Body, HttpResponseMessage Response)> SendAsync(
+        string method, string host, string path, HttpContent? body, params (string Name, string Value)[] headers)
     {
-        using var request = new HttpRequestMessage(new HttpMethod(method), path);
+        using var request = new HttpRequestMessage(new HttpMethod(method), path) { Content = body };
         request.Headers.Host = host;
         foreach (var (name, value) in headers)
             request.Headers.TryAddWithoutValidation(name, value);
