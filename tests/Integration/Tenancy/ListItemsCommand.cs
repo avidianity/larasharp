@@ -1,5 +1,4 @@
 using Larasharp.Framework.Console;
-using Larasharp.Framework.Console.Contracts;
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Tenancy.Contracts;

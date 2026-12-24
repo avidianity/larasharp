@@ -3,6 +3,7 @@ using Larasharp.Framework.Database;
 using Larasharp.Framework.Events;
 using Larasharp.Framework.Queue.Workers;
 using Larasharp.Framework.Testing;
+using Larasharp.Tests.Integration.Tenancy.Jobs;
 using Larasharp.Tests.Support.Events;
 using Larasharp.Tests.Support.Queue;
 using Xunit;
@@ -37,7 +38,8 @@ public sealed class EventTests
         using var output = new StringWriter();
         Assert.Equal(0, await JobCommands.EventListAsync(events, output, Token).ConfigureAwait(true));
         Assert.Equal(
-            $"{typeof(DeferredEvents.CommittedOrder).FullName}\t{typeof(DeferredEvents.CommittedOrderListener).FullName}\tinline{Environment.NewLine}"
+            $"{typeof(TenantEvent).FullName}\t{typeof(TenantListener).FullName}\tqueued{Environment.NewLine}"
+            + $"{typeof(DeferredEvents.CommittedOrder).FullName}\t{typeof(DeferredEvents.CommittedOrderListener).FullName}\tinline{Environment.NewLine}"
             + $"{typeof(DeferredEvents.DeferredOrder).FullName}\t{typeof(DeferredEvents.AfterCommitOrderListener).FullName}\tafter-commit{Environment.NewLine}"
             + $"{typeof(DeferredEvents.DeferredOrder).FullName}\t{typeof(DeferredEvents.ImmediateOrderListener).FullName}\tinline{Environment.NewLine}"
             + $"{typeof(DeferredEvents.InlineCommittedOrder).FullName}\t{typeof(DeferredEvents.QueuedInlineCommittedListener).FullName}\tqueued{Environment.NewLine}"

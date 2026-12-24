@@ -1,4 +1,3 @@
-using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Queue.Workers;
 using Larasharp.Framework.Tenancy.Exceptions;
 using Larasharp.Tests.Support.Tenancy;

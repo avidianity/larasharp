@@ -1,6 +1,5 @@
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
-using Larasharp.Framework.Tenancy;
 using Larasharp.Framework.Tenancy.Contracts;
 using Larasharp.Framework.Tenancy.Databases;
 using Larasharp.Framework.Tenancy.Exceptions;

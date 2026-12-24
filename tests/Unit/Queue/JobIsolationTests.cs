@@ -1,6 +1,5 @@
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Queue;
-using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Queue.Workers;
 using Larasharp.Tests.Support.Queue;
 using System.Text.Json;
