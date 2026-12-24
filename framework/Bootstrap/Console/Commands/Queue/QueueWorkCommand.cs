@@ -8,7 +8,7 @@ namespace Larasharp.Framework.Bootstrap.Console.Commands.Queue;
 
 internal sealed class QueueWorkCommand(string root) : QueueCommand(root,
     "queue:work {connection?} {--queue=} {--tries=1} {--backoff=0} {--timeout=60} {--sleep=3}" +
-    " {--rest=0} {--max-jobs=0} {--max-time=0} {--stop-when-empty} {--once}")
+    " {--rest=0} {--max-jobs=0} {--max-time=0} {--stop-when-empty} {--once} {--force}")
 {
     protected override Task ExecuteAsync(QueueManager service, Arguments arguments, TextWriter output, CancellationToken token) =>
         CheckAsync(JobCommands.WorkAsync(service, WorkOptions(arguments), token));
@@ -28,6 +28,7 @@ internal sealed class QueueWorkCommand(string root) : QueueCommand(root,
             MaxJobs = args.Has("once") ? 1 : maxJobs,
             MaxTime = TimeSpan.FromSeconds(Number(args, "max-time")),
             StopWhenEmpty = args.Has("once") || args.Has("stop-when-empty"),
+            Force = args.Has("force"),
         };
     }
 

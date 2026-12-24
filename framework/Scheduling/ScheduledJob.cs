@@ -46,6 +46,9 @@ public sealed class ScheduledJob
     /// <summary>Gets a value indicating whether only one scheduler may run each due tick.</summary>
     public bool OneServer { get; private set; }
 
+    /// <summary>Gets a value indicating whether the entry runs even when the application is in maintenance mode.</summary>
+    public bool RunsInMaintenanceMode { get; private set; }
+
     /// <summary>Gets the sub-minute interval in seconds when configured, or null for minute-granularity schedules.</summary>
     public int? RepeatSeconds { get; private set; }
 
@@ -183,6 +186,13 @@ public sealed class ScheduledJob
     public ScheduledJob OnOneServer()
     {
         OneServer = true;
+        return this;
+    }
+
+    /// <summary>Runs the entry even when the application is in maintenance mode.</summary>
+    public ScheduledJob EvenInMaintenanceMode()
+    {
+        RunsInMaintenanceMode = true;
         return this;
     }
 

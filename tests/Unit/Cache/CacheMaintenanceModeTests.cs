@@ -100,6 +100,147 @@ public sealed class CacheMaintenanceModeTests
     }
 
     [Fact]
+    public async Task StalledCacheBoundsStarterWaitAndServesKnownStateImmediatelyToOtherRequests()
+    {
+        var clock = CreateFrozenClock();
+        using var inner = new ArrayCache(clock);
+        var driver = new ControlledCacheDriver(inner);
+        var mode = new CacheMaintenanceMode(driver, "demo:production", clock.Now, clock);
+        var token = TestContext.Current.CancellationToken;
+
+        // Unknown state: waits at most 1 second then serves live (null).
+        var initialGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        driver.BlockNextGet(initialGate.Task);
+        var initialCall = mode.CurrentAsync(token).AsTask();
+        await driver.WaitForGetStartedAsync(token);
+        clock.Advance(TimeSpan.FromMilliseconds(999));
+        await Task.Yield();
+        Assert.False(initialCall.IsCompleted);
+        clock.Advance(TimeSpan.FromMilliseconds(1));
+        Assert.Null(await initialCall.WaitAsync(token));
+        initialGate.SetResult();
+        await Task.Yield();
+
+        // Known state: starter waits up to 250ms; other requests serve known state immediately.
+        await mode.ActivateAsync(new MaintenancePayload(Message: "KnownDown"), token);
+        driver.ResetGets();
+        clock.Advance(TimeSpan.FromSeconds(1));
+
+        var stalledGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        driver.BlockNextGet(stalledGate.Task);
+
+        var starter = mode.CurrentAsync(token).AsTask();
+        await driver.WaitForGetStartedAsync(token);
+        Assert.False(starter.IsCompleted);
+
+        // Concurrent request serves known state at once without waiting.
+        var concurrent = mode.CurrentAsync(token);
+        Assert.True(concurrent.IsCompletedSuccessfully);
+        Assert.Equal("KnownDown", (await concurrent.ConfigureAwait(true))?.Message);
+        Assert.Equal(1, driver.GetCalls);
+
+        // Starter still waits until 250ms, then serves known state while refresh continues.
+        clock.Advance(TimeSpan.FromMilliseconds(249));
+        await Task.Yield();
+        Assert.False(starter.IsCompleted);
+        clock.Advance(TimeSpan.FromMilliseconds(1));
+        Assert.Equal("KnownDown", (await starter.WaitAsync(token))?.Message);
+
+        // Subsequent request while refresh is still in flight serves known state immediately with no second refresh.
+        var afterTimeout = mode.CurrentAsync(token);
+        Assert.True(afterTimeout.IsCompletedSuccessfully);
+        Assert.Equal("KnownDown", (await afterTimeout.ConfigureAwait(true))?.Message);
+        Assert.Equal(1, driver.GetCalls);
+
+        stalledGate.SetResult();
+    }
+
+    [Fact]
+    public async Task RefreshStartedBeforeDownOrUpDoesNotOverwriteNewerState()
+    {
+        var clock = CreateFrozenClock();
+        using var inner = new ArrayCache(clock);
+        var driver = new ControlledCacheDriver(inner);
+        var mode = new CacheMaintenanceMode(driver, "demo:production", clock.Now, clock);
+        var token = TestContext.Current.CancellationToken;
+
+        // Observe initial live state.
+        Assert.Null(await mode.CurrentAsync(token));
+        clock.Advance(TimeSpan.FromSeconds(1));
+
+        // Start a refresh that reads null (before down), then pause before returning.
+        var beforeDownGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        driver.BlockNextGetAfterRead(beforeDownGate.Task);
+        var staleRefresh = mode.CurrentAsync(token).AsTask();
+        await driver.WaitForGetStartedAsync(token);
+
+        // Activate maintenance while the stale refresh is still in flight.
+        await mode.ActivateAsync(new MaintenancePayload(Message: "FreshDown"), token);
+        beforeDownGate.SetResult();
+        await staleRefresh.WaitAsync(token);
+
+        // Stale refresh must NOT overwrite FreshDown with null.
+        Assert.Equal("FreshDown", (await mode.CurrentAsync(token))?.Message);
+
+        // Now test the reverse: refresh reads FreshDown, then DeactivateAsync runs before it completes.
+        clock.Advance(TimeSpan.FromSeconds(1));
+        var beforeUpGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        driver.BlockNextGetAfterRead(beforeUpGate.Task);
+        var staleDownRefresh = mode.CurrentAsync(token).AsTask();
+        await driver.WaitForGetStartedAsync(token);
+
+        await mode.DeactivateAsync(token);
+        beforeUpGate.SetResult();
+        await staleDownRefresh.WaitAsync(token);
+
+        // Stale refresh must NOT overwrite live (null) with FreshDown.
+        Assert.Null(await mode.CurrentAsync(token));
+    }
+
+    [Fact]
+    public async Task OutageLogsSingleWarningAndSingleRecoveryInformation()
+    {
+        var clock = CreateFrozenClock();
+        using var inner = new ArrayCache(clock);
+        var driver = new ControlledCacheDriver(inner) { FailGets = true };
+        var logger = new RecordingLogger();
+        var mode = new CacheMaintenanceMode(driver, "demo:production", clock.Now, clock, logger: logger);
+        var token = TestContext.Current.CancellationToken;
+
+        // Multiple failed refreshes with no known state log only one warning stating "live".
+        Assert.Null(await mode.CurrentAsync(token));
+        clock.Advance(TimeSpan.FromSeconds(1));
+        Assert.Null(await mode.CurrentAsync(token));
+        clock.Advance(TimeSpan.FromSeconds(1));
+        Assert.Null(await mode.CurrentAsync(token));
+
+        var initialWarnings = logger.Entries.Where(entry => entry.Level == LogLevel.Warning).ToArray();
+        Assert.Single(initialWarnings);
+        Assert.Contains("live", initialWarnings[0].Message, StringComparison.Ordinal);
+
+        // Recovery logs one information entry.
+        driver.FailGets = false;
+        clock.Advance(TimeSpan.FromSeconds(1));
+        Assert.Null(await mode.CurrentAsync(token));
+        clock.Advance(TimeSpan.FromSeconds(1));
+        Assert.Null(await mode.CurrentAsync(token));
+
+        var recoveries = logger.Entries.Where(entry => entry.Level == LogLevel.Information).ToArray();
+        Assert.Single(recoveries);
+
+        // Outage after a known state logs one warning stating "last known state".
+        driver.FailGets = true;
+        clock.Advance(TimeSpan.FromSeconds(1));
+        Assert.Null(await mode.CurrentAsync(token));
+        clock.Advance(TimeSpan.FromSeconds(1));
+        Assert.Null(await mode.CurrentAsync(token));
+
+        var allWarnings = logger.Entries.Where(entry => entry.Level == LogLevel.Warning).ToArray();
+        Assert.Equal(2, allWarnings.Length);
+        Assert.Contains("last known state", allWarnings[1].Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task OutageFailsOpenWithoutKnownStateAndKeepsLastKnownStateAfterwards()
     {
         var clock = new Clock();
@@ -223,10 +364,27 @@ public sealed class CacheMaintenanceModeTests
         public Task<string?> ExecuteAsync(CacheOperation operation) => Task.FromResult<string?>(null);
     }
 
+    private sealed class RecordingLogger : ILogger
+    {
+        public List<(LogLevel Level, string Message)> Entries { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel,
+            EventId eventId,
+            TState state,
+            Exception? exception,
+            Func<TState, Exception?, string> formatter) =>
+            Entries.Add((logLevel, formatter(state, exception)));
+    }
+
     private sealed class ControlledCacheDriver(ICacheDriver inner) : ICacheDriver
     {
         private int getCalls;
         private Task? nextGetGate;
+        private Task? nextGetAfterReadGate;
         private TaskCompletionSource? getStarted;
 
         public bool FailGets { get; set; }
@@ -237,6 +395,12 @@ public sealed class CacheMaintenanceModeTests
         public void BlockNextGet(Task gate)
         {
             nextGetGate = gate;
+            getStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+
+        public void BlockNextGetAfterRead(Task gate)
+        {
+            nextGetAfterReadGate = gate;
             getStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         }
 
@@ -256,6 +420,14 @@ public sealed class CacheMaintenanceModeTests
                 }
                 if (FailGets)
                     throw new IOException("Cache unreachable.");
+                var afterGate = Interlocked.Exchange(ref nextGetAfterReadGate, null);
+                if (afterGate is not null)
+                {
+                    var value = await inner.ExecuteAsync(operation).ConfigureAwait(false);
+                    getStarted?.TrySetResult();
+                    await afterGate.ConfigureAwait(false);
+                    return value;
+                }
             }
             return await inner.ExecuteAsync(operation).ConfigureAwait(false);
         }

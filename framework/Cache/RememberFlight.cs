@@ -3,18 +3,20 @@ using Larasharp.Framework.Cache.Drivers;
 using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
 
 namespace Larasharp.Framework.Cache;
 
 /// <summary>
 /// Coordinates single-flight <see cref="CacheStore.RememberAsync"/> computations across callers and servers
-/// using <see cref="CacheLock"/> with a bounded wait fallback and reentrancy detection.
+/// using an internal <see cref="CacheLock"/> namespace with bounded exponential backoff and reentrancy detection.
 /// </summary>
 internal static class RememberFlight
 {
     internal static readonly TimeSpan LockTtl = TimeSpan.FromSeconds(30);
     internal static readonly TimeSpan WaitTimeout = TimeSpan.FromSeconds(5);
-    internal static readonly TimeSpan RetryInterval = TimeSpan.FromMilliseconds(25);
+    internal static readonly TimeSpan InitialRetryInterval = TimeSpan.FromMilliseconds(25);
+    internal static readonly TimeSpan MaxRetryInterval = TimeSpan.FromMilliseconds(250);
 
     private static readonly ConditionalWeakTable<ICacheDriver, ConcurrentDictionary<(string Scope, string Key), TaskCompletionSource>> Flights = new();
     private static readonly AsyncLocal<ActiveKey?> Active = new();
@@ -26,7 +28,7 @@ internal static class RememberFlight
         TimeProvider time,
         string key,
         TimeSpan ttl,
-        Func<Task<string>> computeRaw,
+        Func<CancellationToken, Task<string>> computeRaw,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -34,7 +36,7 @@ internal static class RememberFlight
             return warm;
 
         if (backend is NullCache || IsActive(backend, scope, key))
-            return await ComputeDirectAsync(store, key, ttl, computeRaw).ConfigureAwait(false);
+            return await ComputeDirectAsync(store, key, ttl, computeRaw, cancellationToken).ConfigureAwait(false);
 
         return await ExecuteWithLockAsync(store, backend, scope, time, key, ttl, computeRaw, cancellationToken)
             .ConfigureAwait(false);
@@ -49,21 +51,21 @@ internal static class RememberFlight
         TimeProvider time,
         string key,
         TimeSpan ttl,
-        Func<Task<string>> computeRaw,
+        Func<CancellationToken, Task<string>> computeRaw,
         CancellationToken cancellationToken)
     {
-        var cacheLock = store.Lock($"remember:{key}", LockTtl);
+        var cacheLock = store.InternalLock(CacheStore.RememberLocksScopePrefix, key, LockTtl);
         var started = time.GetTimestamp();
-        var waited = false;
+        var attempt = 0;
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (waited && await store.GetAsync(key).ConfigureAwait(false) is { } cached)
+            if (attempt > 0 && await store.GetAsync(key).ConfigureAwait(false) is { } cached)
                 return cached;
 
             if (await cacheLock.AcquireAsync().ConfigureAwait(false) is { } handle)
             {
-                if (waited && await store.GetAsync(key).ConfigureAwait(false) is { } lateHit)
+                if (await store.GetAsync(key).ConfigureAwait(false) is { } lateHit)
                 {
                     await ReleaseQuietlyAsync(handle).ConfigureAwait(false);
                     return lateHit;
@@ -72,71 +74,55 @@ internal static class RememberFlight
                     .ConfigureAwait(false);
             }
 
-            waited = true;
             var elapsed = time.GetElapsedTime(started);
             if (elapsed >= WaitTimeout)
                 break;
 
-            await WaitForRetryAsync(backend, scope, key, WaitTimeout - elapsed, time, cancellationToken)
+            await WaitForRetryAsync(backend, scope, key, attempt, WaitTimeout - elapsed, time, cancellationToken)
                 .ConfigureAwait(false);
+            attempt++;
         }
 
-        return await ComputeDirectAsync(store, key, ttl, computeRaw).ConfigureAwait(false);
+        return await ComputeDirectAsync(store, key, ttl, computeRaw, cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task<string> ComputeDirectAsync(
         CacheStore store,
         string key,
         TimeSpan ttl,
-        Func<Task<string>> computeRaw)
+        Func<CancellationToken, Task<string>> computeRaw,
+        CancellationToken cancellationToken)
     {
-        var value = await computeRaw().ConfigureAwait(false);
+        var value = await computeRaw(cancellationToken).ConfigureAwait(false);
         await store.PutAsync(key, value, ttl).ConfigureAwait(false);
         return value;
     }
 
-    private static Task<string> ComputeUnderLockAsync(
+    private static async Task<string> ComputeUnderLockAsync(
         CacheStore store,
         ICacheDriver backend,
         string scope,
         string key,
         TimeSpan ttl,
         CacheLockHandle handle,
-        Func<Task<string>> computeRaw,
+        Func<CancellationToken, Task<string>> computeRaw,
         CancellationToken cancellationToken)
     {
         var map = Flights.GetOrCreateValue(backend);
         var signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         map[(scope, key)] = signal;
-        var owned = RunOwnedAsync(store, backend, scope, key, ttl, handle, signal, computeRaw);
-        _ = owned.ContinueWith(
-            static completed => _ = completed.Exception,
-            CancellationToken.None,
-            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
-            TaskScheduler.Default);
-        return owned.WaitAsync(cancellationToken);
-    }
-
-    private static async Task<string> RunOwnedAsync(
-        CacheStore store,
-        ICacheDriver backend,
-        string scope,
-        string key,
-        TimeSpan ttl,
-        CacheLockHandle handle,
-        TaskCompletionSource signal,
-        Func<Task<string>> computeRaw)
-    {
         var previous = Active.Value;
-        Active.Value = new ActiveKey(backend, scope, key, previous);
+        var entry = new ActiveKey(backend, scope, key, previous);
+        Active.Value = entry;
         try
         {
-            var value = await computeRaw().ConfigureAwait(false);
+            var value = await computeRaw(cancellationToken).ConfigureAwait(false);
             await store.PutAsync(key, value, ttl).ConfigureAwait(false);
             return value;
         }
         finally
         {
+            entry.MarkFinished();
             Active.Value = previous;
             await ReleaseQuietlyAsync(handle).ConfigureAwait(false);
             RemoveSignal(backend, scope, key, signal);
@@ -148,6 +134,7 @@ internal static class RememberFlight
         ICacheDriver backend,
         string scope,
         string key,
+        int attempt,
         TimeSpan remaining,
         TimeProvider time,
         CancellationToken cancellationToken)
@@ -165,8 +152,17 @@ internal static class RememberFlight
             return;
         }
 
-        var delay = remaining < RetryInterval ? remaining : RetryInterval;
+        var delay = ComputeBackoffDelay(attempt, remaining);
         await Task.Delay(delay, time, cancellationToken).ConfigureAwait(false);
+    }
+
+    internal static TimeSpan ComputeBackoffDelay(int attempt, TimeSpan remaining)
+    {
+        var shift = Math.Min(attempt, 4);
+        var ceilingMs = Math.Min(InitialRetryInterval.TotalMilliseconds * (1 << shift), MaxRetryInterval.TotalMilliseconds);
+        var jitter = RandomNumberGenerator.GetInt32(500, 1001) / 1000.0;
+        var delay = TimeSpan.FromMilliseconds(Math.Max(1.0, ceilingMs * jitter));
+        return remaining < delay ? remaining : delay;
     }
 
     private static void RemoveSignal(ICacheDriver backend, string scope, string key, TaskCompletionSource signal)
@@ -193,7 +189,8 @@ internal static class RememberFlight
     {
         for (var current = Active.Value; current is not null; current = current.Parent)
         {
-            if (ReferenceEquals(current.Backend, backend)
+            if (!current.IsFinished
+                && ReferenceEquals(current.Backend, backend)
                 && string.Equals(current.Scope, scope, StringComparison.Ordinal)
                 && string.Equals(current.Key, key, StringComparison.Ordinal))
             {
@@ -203,5 +200,16 @@ internal static class RememberFlight
         return false;
     }
 
-    private sealed record ActiveKey(ICacheDriver Backend, string Scope, string Key, ActiveKey? Parent);
+    private sealed class ActiveKey(ICacheDriver backend, string scope, string key, ActiveKey? parent)
+    {
+        private int finished;
+
+        public ICacheDriver Backend { get; } = backend;
+        public string Scope { get; } = scope;
+        public string Key { get; } = key;
+        public ActiveKey? Parent { get; } = parent;
+        public bool IsFinished => Volatile.Read(ref finished) != 0;
+
+        public void MarkFinished() => Volatile.Write(ref finished, 1);
+    }
 }

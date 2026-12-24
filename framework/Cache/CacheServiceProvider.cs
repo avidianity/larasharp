@@ -33,7 +33,8 @@ public sealed class CacheServiceProvider : IServiceProviderModule
                 DefaultDriver(provider),
                 options.App.Name + ":" + options.App.Environment,
                 clock.Now,
-                provider.GetService<TimeProvider>() ?? clock);
+                provider.GetService<TimeProvider>() ?? clock,
+                logger: provider.GetService<ILogger<CacheMaintenanceMode>>());
         });
     }
 

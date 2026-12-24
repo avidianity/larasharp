@@ -11,16 +11,32 @@ public static class ConsoleHost
         string root,
         Func<IServiceProvider, CancellationToken, Task> action,
         CancellationToken cancellationToken = default) =>
+        RunAsync(definition, root, action, validateMultiServer: true, cancellationToken);
+
+    internal static Task RunAsync(
+        ApplicationDefinition definition,
+        string root,
+        Func<IServiceProvider, CancellationToken, Task> action,
+        bool validateMultiServer,
+        CancellationToken cancellationToken = default) =>
         RunAsync(definition, root, async (services, token) =>
         {
             await action(services, token).ConfigureAwait(false);
             return CommandExitCodes.Success;
-        }, cancellationToken);
+        }, validateMultiServer, cancellationToken);
 
-    public static async Task<int> RunAsync(
+    public static Task<int> RunAsync(
         ApplicationDefinition definition,
         string root,
         Func<IServiceProvider, CancellationToken, Task<int>> action,
+        CancellationToken cancellationToken = default) =>
+        RunAsync(definition, root, action, validateMultiServer: true, cancellationToken);
+
+    internal static async Task<int> RunAsync(
+        ApplicationDefinition definition,
+        string root,
+        Func<IServiceProvider, CancellationToken, Task<int>> action,
+        bool validateMultiServer,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(definition);
@@ -33,7 +49,8 @@ public static class ConsoleHost
         });
         builder.Logging.AddFilter("Microsoft.Hosting.Lifetime", LogLevel.Warning);
         FrameworkProviders.Register(builder.Services, options, definition,
-            [new ValidationServiceProvider(definition.ApplicationAssembly), new ConsoleServiceProvider(definition.ApplicationAssembly, definition.PackageCommands())]);
+            [new ValidationServiceProvider(definition.ApplicationAssembly), new ConsoleServiceProvider(definition.ApplicationAssembly, definition.PackageCommands())],
+            validateMultiServer);
         if (definition.ConfigureExceptions is not null)
             builder.Services.AddSingleton(definition.ConfigureExceptions);
         using var host = builder.Build();

@@ -45,6 +45,13 @@ internal static class MultiServerValidator
 
     private static void CheckStorage(IServiceProvider services, ApplicationOptions options, List<Issue> issues)
     {
+        if (options.Encryption.Key is null)
+        {
+            issues.Add(new(
+                "APP_KEY",
+                "APP_KEY is not configured, so each server generates a different random encryption key.",
+                "Run 'key:generate' or set APP_KEY to the same base64 key across all servers."));
+        }
         CheckInstance(issues, "FILESYSTEM_DISK", services.GetKeyedService<IFilesystemDriver>(options.Storage.Disk));
         if (options.FileKeyGenerated)
         {

@@ -1,3 +1,4 @@
+using Larasharp.Framework.Configuration.Contracts;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Drivers;
@@ -11,7 +12,8 @@ namespace Larasharp.Framework.Scheduling;
 /// <param name="schedule">The schedule.</param>
 /// <param name="queue">The queue.</param>
 /// <param name="exceptions">Optional application exception handler for task failures.</param>
-public sealed class Scheduler(Schedule schedule, QueueManager queue, IApplicationExceptionHandler? exceptions = null)
+/// <param name="maintenance">Optional maintenance mode store; falls back to the queue service container.</param>
+public sealed class Scheduler(Schedule schedule, QueueManager queue, IApplicationExceptionHandler? exceptions = null, IMaintenanceMode? maintenance = null)
 {
     /// <summary>Lists scheduled entries with their next due time in UTC.</summary>
     public IReadOnlyList<ScheduleEntry> List() => List(sortByNext: false, displayTimeZone: null);
@@ -207,6 +209,8 @@ public sealed class Scheduler(Schedule schedule, QueueManager queue, IApplicatio
     private async Task<ScheduleRun> RunOneAsync(
         ScheduledJob job, DateTimeOffset tick, bool ignoreFilters, long started, CancellationToken cancellationToken)
     {
+        if (!ignoreFilters && !job.RunsInMaintenanceMode && await ScheduleObservability.IsInMaintenanceAsync(queue, maintenance, cancellationToken).ConfigureAwait(false))
+            return new ScheduleRun(job.Name, tick, false, "application is in maintenance mode");
         if (!ignoreFilters && !await job.ShouldRunAsync(queue.Runtime.Services, tick, cancellationToken).ConfigureAwait(false))
             return new ScheduleRun(job.Name, tick, false, "skipped by filter");
         if (job.Callback is { } callback)
@@ -214,9 +218,9 @@ public sealed class Scheduler(Schedule schedule, QueueManager queue, IApplicatio
         var connection = queue.Connection(job.Options.Connection);
         var payload = queue.Package(job.JobFactory!(), connection, job.Options.Queue);
         var server = await ClaimServerAsync(job, tick, payload.Id.ToString(), cancellationToken).ConfigureAwait(false);
-        if (job.OneServer && server is null)
-            return new ScheduleRun(job.Name, tick, false, "another scheduler ran it");
-        return await DispatchClaimedAsync(job, tick, connection, payload, server, started, cancellationToken).ConfigureAwait(false);
+        return job.OneServer && server is null
+            ? new ScheduleRun(job.Name, tick, false, "another scheduler ran it")
+            : await DispatchClaimedAsync(job, tick, connection, payload, server, started, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<ScheduleRun> RunInlineAsync(

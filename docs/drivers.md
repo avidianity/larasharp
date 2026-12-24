@@ -54,7 +54,7 @@ Cache and queue drivers manage their own namespaces.
 Use positive millisecond TTLs.
 `IncrementAsync` starts absent counters at one and preserves existing deadlines.
 Store counters as canonical signed decimal integers.
-`RememberAsync` serializes cold-key computations across concurrent callers and servers through `CacheLock` (30-second lock TTL, 5-second bounded wait fallback, 25 ms cross-server poll interval) while warm hits cost a single read with no lock round trip.
+`RememberAsync` serializes cold-key computations across concurrent callers and servers through an internal lock namespace (30-second lock TTL, 5-second bounded wait fallback, 25 ms to 250 ms exponential backoff with jitter) while warm hits cost a single read with no lock round trip.
 Factory failures release the lock immediately without caching the error, cancelling one caller does not cancel others, reentrant calls for the same key compute directly without deadlocking, and the `null` driver computes directly.
 `AddAsync` atomically inserts only missing or expired entries.
 `AcquireAsync` returns a random owner token or null.

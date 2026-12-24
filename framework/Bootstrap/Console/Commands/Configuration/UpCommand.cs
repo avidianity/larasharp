@@ -12,7 +12,7 @@ internal sealed class UpCommand(string root) : RuntimeCommand("up")
         if (string.Equals(options.App.MaintenanceDriver, "cache", StringComparison.Ordinal))
         {
             await ConsoleHost.RunAsync(Definition, root, (services, token) =>
-                services.GetRequiredService<IMaintenanceMode>().DeactivateAsync(token), cancellationToken).ConfigureAwait(false);
+                services.GetRequiredService<IMaintenanceMode>().DeactivateAsync(token), validateMultiServer: false, cancellationToken).ConfigureAwait(false);
         }
         else
         {

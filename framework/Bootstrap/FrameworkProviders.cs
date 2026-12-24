@@ -29,7 +29,8 @@ public static class FrameworkProviders
         IServiceCollection services,
         ApplicationOptions? options,
         ApplicationDefinition definition,
-        IEnumerable<IServiceProviderModule> additional)
+        IEnumerable<IServiceProviderModule> additional,
+        bool validateMultiServer = true)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(definition);
@@ -45,7 +46,7 @@ public static class FrameworkProviders
                 new ContextServiceProvider(),
                 new EncryptionServiceProvider(),
                 new DatabaseServiceProvider(options), new RedisServiceProvider(options),
-                new BootstrapServiceProvider(options, definition.RegisterConsoleRoutes),
+                new BootstrapServiceProvider(options, definition.RegisterConsoleRoutes, validateMultiServer),
                 new TelemetryServiceProvider(), new LoggingServiceProvider(),
                 new CacheServiceProvider(), new FilesystemServiceProvider(),
                 new QueueServiceProvider(), new EventServiceProvider(),

@@ -6,11 +6,13 @@ namespace Larasharp.Framework.Bootstrap.Console.Commands;
 internal abstract class ScopedCommand<T>(string root, string signature) : RuntimeCommand(signature)
     where T : notnull
 {
+    protected virtual bool ValidateMultiServer => true;
+
     public sealed override Task HandleAsync(Arguments arguments, TextWriter output, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         return ConsoleHost.RunAsync(Definition, root, (services, token) =>
-            ExecuteAsync(services.GetRequiredService<T>(), arguments, output, token), cancellationToken);
+            ExecuteAsync(services.GetRequiredService<T>(), arguments, output, token), ValidateMultiServer, cancellationToken);
     }
 
     protected abstract Task ExecuteAsync(T service, Arguments arguments, TextWriter output, CancellationToken token);

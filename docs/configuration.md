@@ -50,7 +50,8 @@ dotnet run --project app -- up
 
 While active, `MaintenanceModeMiddleware` returns the configured status (default `503`) with `Retry-After` in JSON or TOON.
 Requests matching `--except` paths, carrying `X-Maintenance-Secret`, presenting the signed `larasharp_maintenance` cookie, or visiting `/{secret}` (which sets the signed cookie and redirects to `/`) bypass maintenance mode.
-With `MAINTENANCE_DRIVER=cache`, each process caches the maintenance state for 1 second, shares concurrent refreshes, keeps the last known state during cache outages, and fails open (serves as live) if the cache is unreachable before any state has been observed.
+With `MAINTENANCE_DRIVER=cache`, each process caches the maintenance state for 1 second, bounds refresh waits (250 ms when a state is known, 1 second when unknown), logs outage and recovery once, keeps the last known state during cache outages, and fails open (serves as live) if the cache is unreachable before any state has been observed.
+Both drivers apply to HTTP requests, `schedule:run` and `schedule:work` (unless marked `EvenInMaintenanceMode()`), and `queue:work` (unless started with `--force`).
 
 ## Diagnostics
 

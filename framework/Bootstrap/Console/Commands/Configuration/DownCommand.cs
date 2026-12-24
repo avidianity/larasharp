@@ -23,7 +23,7 @@ internal sealed class DownCommand(string root) : RuntimeCommand("down {--secret=
         if (string.Equals(options.App.MaintenanceDriver, "cache", StringComparison.Ordinal))
         {
             await ConsoleHost.RunAsync(Definition, root, (services, token) =>
-                services.GetRequiredService<IMaintenanceMode>().ActivateAsync(payload, token), cancellationToken).ConfigureAwait(false);
+                services.GetRequiredService<IMaintenanceMode>().ActivateAsync(payload, token), validateMultiServer: false, cancellationToken).ConfigureAwait(false);
         }
         else
         {

@@ -20,12 +20,14 @@ namespace Larasharp.Framework.Bootstrap;
 
 public sealed class BootstrapServiceProvider(
     ApplicationOptions options,
-    Action<Schedule>? registerSchedule = null) : IServiceProviderModule
+    Action<Schedule>? registerSchedule = null,
+    bool validateMultiServer = true) : IServiceProviderModule
 {
     public Task BootAsync(IServiceProvider services, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        MultiServerValidator.Validate(services, options);
+        if (validateMultiServer)
+            MultiServerValidator.Validate(services, options);
         if (registerSchedule is not null && services.GetService<Schedule>() is { } schedule)
             registerSchedule(schedule);
         return Task.CompletedTask;

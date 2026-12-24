@@ -8,6 +8,9 @@ namespace Larasharp.Framework.Cache;
 
 public sealed class CacheStore
 {
+    internal const string DataScopePrefix = "data:";
+    internal const string LocksScopePrefix = "locks:";
+    internal const string RememberLocksScopePrefix = "locks::remember:";
     private static readonly TimeSpan MaxFlexibleLockTtl = TimeSpan.FromSeconds(30);
     private readonly ICacheDriver backend;
     private readonly string scope;
@@ -109,16 +112,37 @@ public sealed class CacheStore
         Func<Task<string>> factory,
         CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(factory);
+        return RememberAsync(key, ttl, _ => factory(), cancellationToken);
+    }
+
+    public Task<string> RememberAsync(
+        string key,
+        TimeSpan ttl,
+        Func<CancellationToken, Task<string>> factory,
+        CancellationToken cancellationToken = default)
+    {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
         ArgumentNullException.ThrowIfNull(factory);
         ArgumentOutOfRangeException.ThrowIfLessThan(ttl, TimeSpan.FromMilliseconds(1));
         return RememberFlight.ExecuteAsync(this, backend, scope, time, key, ttl, factory, cancellationToken);
     }
 
-    public async Task<T> RememberAsync<T>(
+    public Task<T> RememberAsync<T>(
         string key,
         TimeSpan ttl,
         Func<Task<T>> factory,
+        JsonSerializerOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(factory);
+        return RememberAsync(key, ttl, _ => factory(), options, cancellationToken);
+    }
+
+    public async Task<T> RememberAsync<T>(
+        string key,
+        TimeSpan ttl,
+        Func<CancellationToken, Task<T>> factory,
         JsonSerializerOptions? options = null,
         CancellationToken cancellationToken = default)
     {
@@ -132,7 +156,7 @@ public sealed class CacheStore
             time,
             key,
             ttl,
-            async () => Serialize(await factory().ConfigureAwait(false), options),
+            async ct => Serialize(await factory(ct).ConfigureAwait(false), options),
             cancellationToken).ConfigureAwait(false);
         return Deserialize<T>(raw, options)!;
     }
@@ -171,17 +195,28 @@ public sealed class CacheStore
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
         ArgumentOutOfRangeException.ThrowIfLessThan(ttl, TimeSpan.FromMilliseconds(1));
-        return new(this, key, ttl, time);
+        return new(this, key, ttl, time, LocksScopePrefix);
     }
 
-    public async Task<string?> AcquireAsync(string key, TimeSpan ttl)
+    internal CacheLock InternalLock(string scopePrefix, string key, TimeSpan ttl)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
+        ArgumentOutOfRangeException.ThrowIfLessThan(ttl, TimeSpan.FromMilliseconds(1));
+        return new(this, key, ttl, time, scopePrefix);
+    }
+
+    public Task<string?> AcquireAsync(string key, TimeSpan ttl) => AcquireAsync(key, ttl, LocksScopePrefix);
+
+    internal async Task<string?> AcquireAsync(string key, TimeSpan ttl, string scopePrefix)
     {
         var owner = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
-        return await RunAsync("add", key, owner, ttl, true).ConfigureAwait(false);
+        return await RunAsync("add", key, owner, ttl, scopePrefix).ConfigureAwait(false);
     }
 
-    public async Task<bool> ReleaseAsync(string key, string owner) =>
-        await RunAsync("release", key, owner, locks: true).ConfigureAwait(false) != null;
+    public Task<bool> ReleaseAsync(string key, string owner) => ReleaseAsync(key, owner, LocksScopePrefix);
+
+    internal async Task<bool> ReleaseAsync(string key, string owner, string scopePrefix) =>
+        await RunAsync("release", key, owner, scopePrefix: scopePrefix).ConfigureAwait(false) != null;
 
     public Task ClearAsync() => RunAsync("clear", "*");
 
@@ -261,7 +296,12 @@ public sealed class CacheStore
         return value;
     }
 
-    private async Task<string?> RunAsync(string verb, string key, string value = "", TimeSpan? ttl = null, bool locks = false)
+    private async Task<string?> RunAsync(
+        string verb,
+        string key,
+        string value = "",
+        TimeSpan? ttl = null,
+        string scopePrefix = DataScopePrefix)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
         ArgumentNullException.ThrowIfNull(value);
@@ -271,10 +311,11 @@ public sealed class CacheStore
         var now = clock();
         var start = now.ToUnixTimeMilliseconds();
         var end = (now + ttl.GetValueOrDefault()).ToUnixTimeMilliseconds();
-        using var activity = CacheTelemetry.Start(verb, scope, locks);
+        var isLock = !string.Equals(scopePrefix, DataScopePrefix, StringComparison.Ordinal);
+        using var activity = CacheTelemetry.Start(verb, scope, isLock);
         try
         {
-            var result = await backend.ExecuteAsync(new CacheOperation((locks ? "locks:" : "data:") + scope, key, verb, value, start, end))
+            var result = await backend.ExecuteAsync(new CacheOperation(scopePrefix + scope, key, verb, value, start, end))
                 .ConfigureAwait(false);
             CacheTelemetry.RecordResult(activity, verb, scope, result is not null);
             return result;

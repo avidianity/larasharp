@@ -8,21 +8,28 @@ public sealed class CacheLock
     private readonly string key;
     private readonly TimeSpan ttl;
     private readonly TimeProvider time;
+    private readonly string scopePrefix;
 
-    internal CacheLock(CacheStore store, string key, TimeSpan ttl, TimeProvider? time = null)
+    internal CacheLock(
+        CacheStore store,
+        string key,
+        TimeSpan ttl,
+        TimeProvider? time = null,
+        string scopePrefix = CacheStore.LocksScopePrefix)
     {
         this.store = store;
         this.key = key;
         this.ttl = ttl;
         this.time = time ?? TimeProvider.System;
+        this.scopePrefix = scopePrefix;
     }
 
-    internal CacheLock WithTime(TimeProvider provider) => new(store, key, ttl, provider);
+    internal CacheLock WithTime(TimeProvider provider) => new(store, key, ttl, provider, scopePrefix);
 
     public async Task<CacheLockHandle?> AcquireAsync()
     {
-        var owner = await store.AcquireAsync(key, ttl).ConfigureAwait(false);
-        return owner is null ? null : new CacheLockHandle(store, key, owner);
+        var owner = await store.AcquireAsync(key, ttl, scopePrefix).ConfigureAwait(false);
+        return owner is null ? null : new CacheLockHandle(store, key, owner, scopePrefix);
     }
 
     public async Task<CacheLockHandle> BlockAsync(
@@ -37,8 +44,8 @@ public sealed class CacheLock
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (await store.AcquireAsync(key, ttl).ConfigureAwait(false) is { } owner)
-                return new CacheLockHandle(store, key, owner);
+            if (await store.AcquireAsync(key, ttl, scopePrefix).ConfigureAwait(false) is { } owner)
+                return new CacheLockHandle(store, key, owner, scopePrefix);
             var elapsed = time.GetElapsedTime(started);
             if (elapsed >= waitTimeout)
                 throw new TimeoutException($"Timed out acquiring cache lock '{key}'.");

@@ -4,11 +4,13 @@ namespace Larasharp.Framework.Cache;
 public sealed class CacheLockHandle : IAsyncDisposable
 {
     private readonly CacheStore store;
+    private readonly string scopePrefix;
     private int released;
 
-    internal CacheLockHandle(CacheStore store, string key, string owner)
+    internal CacheLockHandle(CacheStore store, string key, string owner, string scopePrefix = CacheStore.LocksScopePrefix)
     {
         this.store = store;
+        this.scopePrefix = scopePrefix;
         Key = key;
         Owner = owner;
     }
@@ -21,7 +23,7 @@ public sealed class CacheLockHandle : IAsyncDisposable
     {
         if (Interlocked.Exchange(ref released, 1) != 0)
             return false;
-        return await store.ReleaseAsync(Key, Owner).ConfigureAwait(false);
+        return await store.ReleaseAsync(Key, Owner, scopePrefix).ConfigureAwait(false);
     }
 
     public async ValueTask DisposeAsync() =>

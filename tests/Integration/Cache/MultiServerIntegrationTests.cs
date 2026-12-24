@@ -12,6 +12,7 @@ using Larasharp.Tests.Support.Bootstrap;
 using Larasharp.Tests.Support.Http;
 using Npgsql;
 using StackExchange.Redis;
+using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using Xunit;
@@ -87,6 +88,50 @@ public sealed class MultiServerIntegrationTests
             var realPg = new PostgresCache(source);
             await realPg.InitializeAsync();
             await VerifyOutagePreservesStateAsync(realPg, appName + ":outage", "Pg outage test");
+        }
+    }
+
+    [Trait("Category", "Integration")]
+    [Fact(Skip = "Requires disposable service", SkipUnless = nameof(PostgresEnabled))]
+    public async Task CancellingRememberAsyncInsidePostgresTransactionFinishesPromptlyAndKeepsConnectionUsable()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var source = NpgsqlDataSource.Create(Environment.GetEnvironmentVariable("DRIVER_POSTGRES")!);
+        await using (source.ConfigureAwait(true))
+        {
+            var pgCache = new PostgresCache(source);
+            await pgCache.InitializeAsync();
+            var store = new CacheStore(pgCache, "PgCancel:" + Guid.NewGuid().ToString("N")[..8], () => DateTimeOffset.UtcNow);
+
+            var connection = await source.OpenConnectionAsync(token);
+            await using (connection.ConfigureAwait(true))
+            {
+                var transaction = await connection.BeginTransactionAsync(token);
+                await using (transaction.ConfigureAwait(true))
+                {
+                    using var requestCts = CancellationTokenSource.CreateLinkedTokenSource(token);
+                    var sw = Stopwatch.StartNew();
+                    requestCts.CancelAfter(TimeSpan.FromMilliseconds(150));
+
+                    await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                        store.RememberAsync("pg-sleep-key", TimeSpan.FromMinutes(1), async ct =>
+                        {
+                            using var cmd = connection.CreateCommand();
+                            cmd.Transaction = transaction;
+                            cmd.CommandText = "SELECT pg_sleep(10)";
+                            await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
+                            return "completed";
+                        }, requestCts.Token));
+
+                    Assert.True(sw.Elapsed < TimeSpan.FromSeconds(5), $"Cancellation took too long: {sw.Elapsed}.");
+                    await transaction.RollbackAsync(token);
+                }
+
+                // Connection must remain cleanly usable immediately after rollback.
+                using var probe = connection.CreateCommand();
+                probe.CommandText = "SELECT 1";
+                Assert.Equal(1, Convert.ToInt32(await probe.ExecuteScalarAsync(token), CultureInfo.InvariantCulture));
+            }
         }
     }
 

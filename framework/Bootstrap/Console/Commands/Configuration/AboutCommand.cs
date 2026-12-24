@@ -78,7 +78,7 @@ internal sealed class AboutCommand(string root) : RuntimeCommand("about {--only=
         await ConsoleHost.RunAsync(Definition, root, async (services, token) =>
         {
             active = await services.GetRequiredService<IMaintenanceMode>().IsActiveAsync(token).ConfigureAwait(false);
-        }, cancellationToken).ConfigureAwait(false);
+        }, validateMultiServer: false, cancellationToken).ConfigureAwait(false);
         return active;
     }
 

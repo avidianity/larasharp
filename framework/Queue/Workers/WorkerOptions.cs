@@ -32,4 +32,7 @@ public sealed record WorkerOptions
 
     /// <summary>Gets a value indicating whether the worker stops when the queues are empty.</summary>
     public bool StopWhenEmpty { get; init; }
+
+    /// <summary>Gets a value indicating whether the worker processes jobs while the application is in maintenance mode.</summary>
+    public bool Force { get; init; }
 }

@@ -1,3 +1,4 @@
+using Larasharp.Framework.Configuration.Contracts;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Queue.Events;
 using System.Diagnostics.CodeAnalysis;
@@ -15,12 +16,18 @@ public sealed class Worker
     private readonly QueueConnection connection;
     private readonly IReadOnlyList<string> queues;
     private readonly IApplicationExceptionHandler? exceptions;
+    private readonly IMaintenanceMode? maintenance;
 
     /// <summary>Initializes a new instance of the <see cref="Worker"/> class.</summary>
     /// <param name="queue">The queue service.</param>
     /// <param name="options">The worker options.</param>
     /// <param name="exceptions">Optional application exception handler for worker loop failures.</param>
-    public Worker(QueueManager queue, WorkerOptions options, IApplicationExceptionHandler? exceptions = null)
+    /// <param name="maintenance">Optional maintenance mode store; falls back to the queue service container.</param>
+    public Worker(
+        QueueManager queue,
+        WorkerOptions options,
+        IApplicationExceptionHandler? exceptions = null,
+        IMaintenanceMode? maintenance = null)
     {
         ArgumentNullException.ThrowIfNull(queue);
         ArgumentNullException.ThrowIfNull(options);
@@ -28,6 +35,7 @@ public sealed class Worker
         this.queue = queue;
         this.options = options;
         this.exceptions = exceptions;
+        this.maintenance = maintenance;
         connection = queue.Connection(options.Connection);
         queues = options.Queues.Count > 0 ? options.Queues : [connection.Queue];
         foreach (var name in queues)
@@ -47,6 +55,8 @@ public sealed class Worker
     /// <returns>What happened to the job.</returns>
     public async Task<JobOutcome> RunNextAsync(CancellationToken cancellationToken)
     {
+        if (!options.Force && await IsInMaintenanceAsync(cancellationToken).ConfigureAwait(false))
+            return JobOutcome.None;
         var reserved = await connection.Driver.PopAsync(queues, connection.RetryAfter, cancellationToken).ConfigureAwait(false);
         return reserved is null ? JobOutcome.None : await RunReservedAsync(reserved).ConfigureAwait(false);
     }
@@ -126,6 +136,8 @@ public sealed class Worker
         var ran = false;
         try
         {
+            if (!options.Force && await IsInMaintenanceAsync(cancellationToken).ConfigureAwait(false))
+                return new StepOutcome(JobOutcome.None, false, false);
             var reserved = await connection.Driver.PopAsync(queues, connection.RetryAfter, cancellationToken).ConfigureAwait(false);
             if (reserved is null)
                 return new StepOutcome(JobOutcome.None, false, false);
@@ -202,6 +214,12 @@ public sealed class Worker
 
     private Task ReportWorkerErrorAsync(Exception exception, CancellationToken cancellationToken) =>
         ReportSafelyAsync(queue.Runtime.Services, exceptions, queue.Runtime.Logger, connection.Name, exception, cancellationToken);
+
+    private ValueTask<bool> IsInMaintenanceAsync(CancellationToken cancellationToken)
+    {
+        var mode = maintenance ?? queue.Runtime.Services?.GetService(typeof(IMaintenanceMode)) as IMaintenanceMode;
+        return mode is null ? ValueTask.FromResult(false) : mode.IsActiveAsync(cancellationToken);
+    }
 
     private readonly record struct StepOutcome(JobOutcome? Job, bool Processed, bool Errored);
 

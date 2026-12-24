@@ -6,6 +6,8 @@ With the default `APP_MULTI_SERVER=false`, single-server development and testing
 When `APP_MULTI_SERVER=true`, Larasharp inspects every selected driver and store at startup across web hosts, queue workers, and schedulers.
 Any driver or store implementing `ISingleServerOnly` with `IsSingleServerOnly == true` is refused before the process begins serving requests or jobs.
 All problems are reported together in a single startup error with their setting name, reason, and fix, and secrets are never printed.
+Drivers chosen dynamically by name in application code are not inspected at startup; only the configured default drivers, active pools, and registered stores are checked.
+Operator repair commands (`about`, `down`, `up`, `cache:clear`, and `queue:restart`) skip unrelated multi-server refusals so operators can diagnose or recover a cluster, while runtime commands (`serve`, `queue:work`, `schedule:run`, and `schedule:work`) enforce them.
 
 ## Recommended configuration
 
@@ -43,6 +45,7 @@ If you store files on a shared network filesystem (such as NFS or Azure Files) m
 
 | Subsystem | Multi-server drivers | Refused when `APP_MULTI_SERVER=true` |
 | --- | --- | --- |
+| Application encryption (`APP_KEY`) | Explicit shared base64 key | Unconfigured / auto-generated key in `local` or `testing` |
 | Cache (`CACHE_STORE`) | `redis`, `database` (PostgreSQL), custom shared `ICacheDriver` | `array`, `null`, custom `ISingleServerOnly` |
 | Filesystem (`FILESYSTEM_DISK`) | `azure`, `local` with `FILESYSTEM_SHARED=true`, custom shared `IFilesystemDriver` | `array`, `local` without `FILESYSTEM_SHARED=true` |
 | Filesystem signing (`FILESYSTEM_KEY`) | Shared 64-character hex key | Auto-generated `change-me` key |
@@ -58,6 +61,7 @@ If you store files on a shared network filesystem (such as NFS or Azure Files) m
 
 ## What each check protects
 
+- **Unconfigured `APP_KEY`**: Prevents each server in `local` or `testing` mode from generating a different random encryption key and failing to decrypt data from other servers.
 - **Cache (`array`, `null`)**: Prevents stale per-node caches, broken token revocation, and ineffective distributed locks (`CacheLock` and `RememberAsync`).
 - **Filesystem (`array`, unshared `local`)**: Prevents uploads written on one node from returning 404 on another node.
 - **Generated `FILESYSTEM_KEY`**: Prevents each process from signing temporary file URLs with a different random key.
@@ -74,17 +78,26 @@ Custom drivers and stores can opt into the same startup check by implementing `I
 
 Set `MAINTENANCE_DRIVER=cache` to store maintenance state in the configured cache store under a dedicated `maintenance:<APP_NAME>:<APP_ENV>` scope.
 Running `cache:clear` or `CacheStore.ClearAsync()` never deletes maintenance mode state.
-Each process caches the observed maintenance state for 1 second, and concurrent requests share a single refresh call.
+Each process caches the observed maintenance state for 1 second, and only one refresh runs at a time.
 
-If the cache becomes unreachable after a process has observed maintenance mode, the process keeps its last known state and retries every second so maintenance never ends silently and live servers do not fail requests.
-If the cache is unreachable before a process has observed any state at startup, requests fail open (served as live) so a cache outage does not take the application down.
+When a process already has a known state, the request that starts a refresh waits at most 250 ms before serving the known state while the refresh finishes in the background, and every other request arriving during that refresh serves the known state immediately.
+When a process has not yet observed any state at startup, requests wait at most 1 second before serving live so a stalled cache cannot hang startup.
+If refreshes start failing, `CacheMaintenanceMode` logs one warning stating whether the last known state or live is served, keeps retrying every second without repeating the warning, and logs one information entry when the cache recovers.
+
+Both `file` and `cache` maintenance drivers also apply to the scheduler and queue workers.
+During maintenance mode, `schedule:run` and `schedule:work` skip scheduled tasks unless the task is marked with `EvenInMaintenanceMode()`.
+Queue workers finish any job already in progress, stop taking new jobs while maintenance mode is active, and resume automatically after `up`, unless started with `queue:work --force` (or `WorkerOptions.Force = true`).
 
 ## Single-flight `RememberAsync`
 
-`CacheStore.RememberAsync` coordinates cold-key computations across concurrent callers and servers using `CacheLock` with a 30-second lock TTL and a 5-second bounded wait.
+`CacheStore.RememberAsync` coordinates cold-key computations across concurrent callers and servers using an internal lock namespace (`locks::remember:<scope>`) that cannot collide with public `CacheStore.Lock` keys.
 Warm hits return after a single cache read with no lock round trip.
-If a factory throws, the lock is released immediately, failures are not cached, and waiting callers retry.
-Cancelling a waiter or the computing caller does not cancel other waiters.
+Cross-server waiters poll with exponential backoff plus jitter from 25 ms up to 250 ms inside a 5-second wait limit, reducing Redis calls for 1,000 concurrent waiters over 2 seconds from 138,582 (fixed 25 ms polling) to 27,076.
+After 5 seconds of waiting, each caller computes the value for itself so a stalled server cannot block callers indefinitely.
+
+If a factory throws, the lock is released immediately, failures are not cached, and waiting callers retry; a factory that always fails causes callers to retry sequentially until they fail themselves or reach the 5-second wait limit.
+The caller that runs the factory always awaits its own factory to completion so scoped services and database transactions are never abandoned mid-flight.
+Cancellation applies directly to waiting callers; factories that accept a `CancellationToken` can stop themselves promptly when their caller cancels, releasing the lock so a waiting caller computes instead.
 
 ## Not covered yet
 

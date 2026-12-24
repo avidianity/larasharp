@@ -276,6 +276,53 @@ public sealed class MultiServerStartupTests : IDisposable
         Assert.Contains("CustomSingleServerCache keeps state on one node.", scheduleErr, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task RefusesGeneratedAppKeyAlone()
+    {
+        var env = MultiServerBaseEnv();
+        env["APP_ENV"] = "local";
+        env["APP_KEY"] = "";
+        WriteEnv(env);
+
+        var error = await AssertWebStartupRefusedAsync(ConfigureSharedServices);
+        Assert.Contains("APP_KEY", error.Message, StringComparison.Ordinal);
+        Assert.Single(IssueLines(error.Message));
+    }
+
+    [Fact]
+    public async Task OperatorRepairCommandsRunEvenWhenUnrelatedMultiServerSettingIsRefused()
+    {
+        var env = MultiServerBaseEnv();
+        env["MAINTENANCE_DRIVER"] = "cache";
+        env["FILESYSTEM_DISK"] = "local";
+        env["FILESYSTEM_SHARED"] = "false";
+        WriteEnv(env);
+
+        var (aboutExit, _) = await RunConsoleAsync(["about"], ConfigureSharedServices);
+        Assert.Equal(0, aboutExit);
+
+        var (downExit, _) = await RunConsoleAsync(["down"], ConfigureSharedServices);
+        Assert.Equal(0, downExit);
+
+        var (upExit, _) = await RunConsoleAsync(["up"], ConfigureSharedServices);
+        Assert.Equal(0, upExit);
+
+        var (clearExit, _) = await RunConsoleAsync(["cache:clear"], ConfigureSharedServices);
+        Assert.Equal(0, clearExit);
+
+        var (restartExit, _) = await RunConsoleAsync(["queue:restart"], ConfigureSharedServices);
+        Assert.Equal(0, restartExit);
+
+        // Runtime commands still enforce multi-server validation.
+        var (workExit, workErr) = await RunConsoleAsync(["queue:work", "--stop-when-empty", "--once"], ConfigureSharedServices);
+        Assert.Equal(1, workExit);
+        Assert.Contains("FILESYSTEM_DISK", workErr, StringComparison.Ordinal);
+
+        var (scheduleExit, scheduleErr) = await RunConsoleAsync(["schedule:run"], ConfigureSharedServices);
+        Assert.Equal(1, scheduleExit);
+        Assert.Contains("FILESYSTEM_DISK", scheduleErr, StringComparison.Ordinal);
+    }
+
     private static Dictionary<string, string> MultiServerBaseEnv() => new(StringComparer.Ordinal)
     {
         ["APP_MULTI_SERVER"] = "true",
@@ -400,7 +447,7 @@ public sealed class MultiServerStartupTests : IDisposable
         public Task UnlockAsync(string key, string owner, CancellationToken cancellationToken) => throw new NotImplementedException();
         public Task<AtomicCount> IncrementAsync(string key, TimeSpan window, CancellationToken cancellationToken) => throw new NotImplementedException();
         public Task ForgetAsync(string key, CancellationToken cancellationToken) => throw new NotImplementedException();
-        public Task SetAsync(string key, long value, TimeSpan ttl, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public Task SetAsync(string key, long value, TimeSpan ttl, CancellationToken cancellationToken) => Task.CompletedTask;
         public Task<long?> GetAsync(string key, CancellationToken cancellationToken) => Task.FromResult<long?>(null);
         public Task<AtomicCount?> ReadCountAsync(string key, CancellationToken cancellationToken) => throw new NotImplementedException();
         public Task<int> PruneAsync(DateTimeOffset before, CancellationToken cancellationToken) => throw new NotImplementedException();
