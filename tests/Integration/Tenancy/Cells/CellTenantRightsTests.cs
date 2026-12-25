@@ -44,6 +44,15 @@ public sealed class CellTenantRightsTests
     /// <summary>A later migration can replace a function or change a type only with the login that owns it.</summary>
     [DatabaseTheory]
     [InlineData("create function price(amount integer) returns integer language sql return amount", "routine public.price(amount integer)")]
+    [InlineData("create aggregate total(integer) (sfunc = int4pl, stype = integer)", "routine public.total(integer)")]
+    [InlineData("create aggregate rows(*) (sfunc = int8inc, stype = bigint, initcond = 0)", "routine public.rows()")]
+    [InlineData(
+        "create aggregate pct(double precision order by anyelement) (sfunc = ordered_set_transition, stype = internal, finalfunc = percentile_disc_final, finalfunc_extra)",
+        "routine public.pct(double precision, anyelement)")]
+    [InlineData(
+        "create aggregate place(variadic \"any\" order by variadic \"any\") (sfunc = ordered_set_transition_multi, stype = internal, finalfunc = rank_final, finalfunc_extra, hypothetical)",
+        "routine public.place(\"any\")")]
+    [InlineData("create procedure book(amount integer, out id integer) language sql as 'select amount'", "routine public.book(IN amount integer, OUT id integer)")]
     [InlineData("create type color as enum ('red')", "type public.color")]
     [InlineData("create type size as (width integer)", "type public.size")]
     [InlineData("create domain code as text", "type public.code")]

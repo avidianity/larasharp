@@ -1,5 +1,13 @@
 select format(
-    'alter routine %I.%I(%s) owner to %I', schemas.nspname, routines.proname, pg_get_function_identity_arguments(routines.oid), current_user
+    'alter routine %I.%I(%s) owner to %I',
+    schemas.nspname,
+    routines.proname,
+    -- The arguments of an aggregate can contain ORDER BY, which only ALTER AGGREGATE accepts. The types alone work for every aggregate.
+    case routines.prokind
+        when 'a' then oidvectortypes(routines.proargtypes)
+        else pg_get_function_identity_arguments(routines.oid)
+    end,
+    current_user
 )
 from pg_proc as routines
 inner join pg_namespace as schemas on schemas.oid = routines.pronamespace
