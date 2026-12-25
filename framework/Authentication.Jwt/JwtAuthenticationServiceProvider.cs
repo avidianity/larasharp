@@ -3,6 +3,7 @@ using Larasharp.Framework.Authentication.Drivers;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Configuration.Contracts;
 using Larasharp.Framework.Foundation.Contracts;
+using Larasharp.Framework.Hashing.Contracts;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Larasharp.Framework.Authentication;
@@ -18,9 +19,22 @@ public sealed class JwtAuthenticationServiceProvider : IServiceProviderModule
         services.TryAddSingleton<IJwtTokenService>(provider => new JwtTokenService(
             provider.GetRequiredService<JwtOptions>(),
             provider.GetService<TimeProvider>(),
-            provider.GetService<IIsolationScope>()));
+            provider.GetService<IIsolationScope>())
+        {
+            RevocationPlace = provider.GetService<JwtRevocationPlace>(),
+        });
         services.AddTransient<IScopeTokenReader, JwtScopeReader>();
-        services.TryAddEnumerable(ServiceDescriptor.Scoped<IAuthGuard, JwtAuthGuard>());
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<IAuthGuard, JwtAuthGuard>(static provider => new JwtAuthGuard(
+            provider.GetRequiredService<IJwtTokenService>(),
+            provider.GetRequiredService<ITokenRevocationStore>(),
+            provider.GetRequiredService<JwtOptions>(),
+            provider.GetService<TimeProvider>(),
+            provider.GetService<IAuthUserProvider>(),
+            provider.GetService<IHashManager>(),
+            provider.GetService<IIsolationScope>())
+        {
+            RevocationPlace = provider.GetService<JwtRevocationPlace>(),
+        }));
     }
 
     private static JwtOptions ResolveOptions(IServiceProvider provider)

@@ -10,6 +10,7 @@ namespace Larasharp.Tests.Integration.Tenancy.Cells;
 public sealed class CellTokenTests
 {
     private const string Host = "aa.example.com";
+    private const string CentralHost = "admin.example.com";
     private static readonly TimeSpan Hour = TimeSpan.FromHours(1);
 
     [DatabaseFact]
@@ -19,10 +20,10 @@ public sealed class CellTokenTests
         var first = await StartAsync(app).ConfigureAwait(false);
         await using (first.ConfigureAwait(false))
         {
-            revoked = await first.GetAsync(Host, "/credentials/access").ConfigureAwait(false);
-            used = await first.GetAsync(Host, "/credentials/refresh").ConfigureAwait(false);
-            valid = await first.GetAsync(Host, "/credentials/access").ConfigureAwait(false);
-            Assert.Equal("done", await first.GetAsync(Host, "/credentials/revoke/token", (TenantCredentialsController.ValueHeader, revoked)).ConfigureAwait(false));
+            revoked = await AskAsync(first, Host, "access").ConfigureAwait(false);
+            used = await AskAsync(first, Host, "refresh").ConfigureAwait(false);
+            valid = await AskAsync(first, Host, "access").ConfigureAwait(false);
+            Assert.Equal("done", await AskAsync(first, Host, "revoke/token", revoked).ConfigureAwait(false));
             Assert.Equal(["false", "true", "true"], await CheckAsync(first).ConfigureAwait(false));
         }
 
@@ -35,27 +36,65 @@ public sealed class CellTokenTests
         // A refresh token works once, so the first check uses it.
         async Task<string[]> CheckAsync(TenancyWebApp web) =>
         [
-            await web.GetAsync(Host, "/credentials/access/check", (TenantCredentialsController.ValueHeader, revoked)).ConfigureAwait(false),
-            await web.GetAsync(Host, "/credentials/refresh/check", (TenantCredentialsController.ValueHeader, used)).ConfigureAwait(false),
-            await web.GetAsync(Host, "/credentials/access/check", (TenantCredentialsController.ValueHeader, valid)).ConfigureAwait(false),
+            await AskAsync(web, Host, "access/check", revoked).ConfigureAwait(false),
+            await AskAsync(web, Host, "refresh/check", used).ConfigureAwait(false),
+            await AskAsync(web, Host, "access/check", valid).ConfigureAwait(false),
         ];
     });
 
-    [DatabaseFact]
-    public Task TokenOfACentralHostIsRevokedInTheCache() => CellApp.RunInCellAsync(async app =>
+    /// <summary>The cache of the installation before the cells knows what was revoked, and no cell reads it. So a cell refuses every older token.</summary>
+    [DatabaseTheory]
+    [InlineData(Host)]
+    [InlineData(CentralHost)]
+    public Task TokenFromBeforeTheCellsNeverWorksAgain(string host) => CellApp.RunAsync(async app =>
     {
-        const string Central = "admin.example.com";
-        var web = await StartAsync(app).ConfigureAwait(false);
-        await using var lifetime = web.ConfigureAwait(false);
-        var token = await web.GetAsync(Central, "/central-credentials/access").ConfigureAwait(false);
-        Assert.Equal("true", await web.GetAsync(Central, "/central-credentials/access/check", (TenantCredentialsController.ValueHeader, token)).ConfigureAwait(false));
+        await app.Workspace.CreateTenantsAsync("aa").ConfigureAwait(false);
+        var old = await StartAsync(app).ConfigureAwait(false);
+        string revoked, valid, refresh;
+        await using (old.ConfigureAwait(false))
+        {
+            revoked = await AskAsync(old, host, "access").ConfigureAwait(false);
+            valid = await AskAsync(old, host, "access").ConfigureAwait(false);
+            refresh = await AskAsync(old, host, "refresh").ConfigureAwait(false);
+            await AskAsync(old, host, "revoke/token", revoked).ConfigureAwait(false);
+            Assert.Equal("false", await AskAsync(old, host, "access/check", revoked).ConfigureAwait(false));
+            Assert.Equal("true", await AskAsync(old, host, "access/check", valid).ConfigureAwait(false));
+        }
 
-        await web.GetAsync(Central, "/central-credentials/revoke/token", (TenantCredentialsController.ValueHeader, token)).ConfigureAwait(false);
+        await app.AddCellAsync("cell-a").ConfigureAwait(false);
+        await app.AssignAsync("aa", "cell-a").ConfigureAwait(false);
+        app.Set("APP_INSTANCE", "cell-a");
+        var cell = await StartAsync(app).ConfigureAwait(false);
+        await using var lifetime = cell.ConfigureAwait(false);
 
-        Assert.Equal("false", await web.GetAsync(Central, "/central-credentials/access/check", (TenantCredentialsController.ValueHeader, token)).ConfigureAwait(false));
-        var refresh = await web.GetAsync(Central, "/central-credentials/refresh").ConfigureAwait(false);
-        Assert.Equal("true", await web.GetAsync(Central, "/central-credentials/refresh/check", (TenantCredentialsController.ValueHeader, refresh)).ConfigureAwait(false));
-        Assert.Equal("false", await web.GetAsync(Central, "/central-credentials/refresh/check", (TenantCredentialsController.ValueHeader, refresh)).ConfigureAwait(false));
+        Assert.Equal("false", await AskAsync(cell, host, "access/check", revoked).ConfigureAwait(false));
+        Assert.Equal("false", await AskAsync(cell, host, "access/check", valid).ConfigureAwait(false));
+        Assert.Equal("false", await AskAsync(cell, host, "refresh/check", refresh).ConfigureAwait(false));
+        Assert.Equal("true", await AskAsync(cell, host, "access/check", await AskAsync(cell, host, "access").ConfigureAwait(false)).ConfigureAwait(false));
+    });
+
+    /// <summary>Every cell serves the central hosts, so a token that one of them revokes must not work in another one.</summary>
+    [DatabaseFact]
+    public Task TokenOfACentralHostIsRevokedInEveryCell() => CellApp.RunInCellAsync(async app =>
+    {
+        string revoked, used;
+        var first = await StartAsync(app).ConfigureAwait(false);
+        await using (first.ConfigureAwait(false))
+        {
+            revoked = await AskAsync(first, CentralHost, "access").ConfigureAwait(false);
+            used = await AskAsync(first, CentralHost, "refresh").ConfigureAwait(false);
+            Assert.Equal("true", await AskAsync(first, CentralHost, "access/check", revoked).ConfigureAwait(false));
+            await AskAsync(first, CentralHost, "revoke/token", revoked).ConfigureAwait(false);
+            Assert.Equal("false", await AskAsync(first, CentralHost, "access/check", revoked).ConfigureAwait(false));
+            Assert.Equal("true", await AskAsync(first, CentralHost, "refresh/check", used).ConfigureAwait(false));
+            Assert.Equal("false", await AskAsync(first, CentralHost, "refresh/check", used).ConfigureAwait(false));
+        }
+
+        app.Set("APP_INSTANCE", "cell-b");
+        var second = await StartAsync(app).ConfigureAwait(false);
+        await using var lifetime = second.ConfigureAwait(false);
+        Assert.Equal("false", await AskAsync(second, CentralHost, "access/check", revoked).ConfigureAwait(false));
+        Assert.Equal("false", await AskAsync(second, CentralHost, "refresh/check", used).ConfigureAwait(false));
     });
 
     /// <summary>Two requests with the same refresh token must not both get new tokens.</summary>
@@ -124,10 +163,22 @@ public sealed class CellTokenTests
                     (await Assert.ThrowsAsync<TenancyException>(use).ConfigureAwait(false)).Message);
             }
         }).ConfigureAwait(false);
+
+        await app.ExecuteAsync("drop table framework.revoked_tokens").ConfigureAwait(false);
+        var scope = services.CreateAsyncScope();
+        await using var lifetime = scope.ConfigureAwait(false);
+        var store = scope.ServiceProvider.GetRequiredService<ITokenRevocationStore>();
+        Assert.Equal(
+            "The central database has no table for revoked tokens. Run 'cell:install' and then 'migrate'.",
+            (await Assert.ThrowsAsync<TenancyException>(() => store.IsRevokedAsync("token", CellApp.Token)).ConfigureAwait(false)).Message);
     }));
 
     private static Task<TenancyWebApp> StartAsync(CellApp app) =>
         TenancyWebApp.StartAsync(app.Workspace, controllers: [typeof(TenantCredentialsController), typeof(CentralCredentialsController)]);
+
+    /// <summary>Issues, checks, or revokes a token on a host.</summary>
+    private static Task<string> AskAsync(TenancyWebApp web, string host, string action, string token = "") =>
+        web.GetAsync(host, TenantCredentialsController.PathFor(host) + action, (TenantCredentialsController.ValueHeader, token));
 
     private static async Task<bool> TryRevokeAsync(IServiceProvider services, string token)
     {

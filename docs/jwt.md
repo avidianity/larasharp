@@ -49,6 +49,7 @@ With [`Larasharp.Tenancy`](tenancy.md#tokens), a token carries its tenant in the
 `IJwtTokenService` writes and checks the claim, so every guard that uses it follows the rule.
 A claims factory or `IssueAsync` with extra claims cannot change it.
 An application without that package issues tokens without the claim, and refuses tokens that have it.
+In a [cell](cells.md#revoked-tokens), the signed claim `larasharp:revocations` follows the same rules.
 
 ## Deterministic testing
 

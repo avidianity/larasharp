@@ -23,6 +23,8 @@ public sealed class JwtTokenService : IJwtTokenService
         checks = new JwtClaimChecks(options, this.time);
     }
 
+    internal JwtRevocationPlace? RevocationPlace { get; init; }
+
     private string? Scope => isolation is null ? IsolationFlow.Current : isolation.Current;
 
     public string CreateToken(
@@ -80,7 +82,7 @@ public sealed class JwtTokenService : IJwtTokenService
         if (!TryReadSigned(token, out var header, out var keyId, out var payload, out failureReason))
             return Reject(out failureReason, failureReason!);
 
-        if (!JwtScopeClaim.Matches(payload, Scope))
+        if (!JwtBoundClaims.Match(payload, Scope, RevocationPlace))
             return Reject(out failureReason, "invalid_token");
 
         if (!checks.TryValidate(payload, expectedTokenType, out var validated, out failureReason))
@@ -109,7 +111,7 @@ public sealed class JwtTokenService : IJwtTokenService
     /// </summary>
     internal string? FindScope(string token) =>
         TryReadSigned(token, out _, out _, out var payload, out _) && checks.TryValidate(payload, expectedTokenType: null, out _, out _)
-            ? payload.GetValueOrDefault(JwtScopeClaim.Name) as string
+            ? JwtBoundClaims.FindScope(payload, RevocationPlace)
             : null;
 
     private bool TryReadSigned(
@@ -198,7 +200,7 @@ public sealed class JwtTokenService : IJwtTokenService
             payload["iss"] = options.Issuer;
         if (!string.IsNullOrWhiteSpace(options.Audience) && !payload.ContainsKey("aud"))
             payload["aud"] = options.Audience;
-        JwtScopeClaim.Write(payload, Scope);
+        JwtBoundClaims.Write(payload, Scope, RevocationPlace);
 
         return payload;
     }

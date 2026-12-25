@@ -86,3 +86,9 @@ create table framework.tenant_missed_tasks (
     due_at timestamptz not null,
     primary key (tenant_id, task)
 );
+
+create table framework.revoked_tokens (
+    token_id text primary key,
+    expires_at timestamptz not null
+);
+create index revoked_tokens_expires_at on framework.revoked_tokens (expires_at);

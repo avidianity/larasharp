@@ -99,10 +99,20 @@ Start such work as a job.
 
 ## Revoked tokens
 
-Inside a tenant, a cell stores revoked tokens in the database of the tenant, so they stay revoked after a move.
+A cell stores revoked tokens in a database instead of in the cache.
+The tokens of a tenant are in its own database, so they stay revoked after a move.
+The tokens of central hosts are in the central database, so they are revoked in every cell.
 Each token check costs one query there.
-Tokens that you revoked before you started to use cells are only in the cache.
-Let them expire before you move a tenant.
+
+A cell cannot see which tokens you revoked in the cache before you started to use cells.
+So it refuses every JWT from that time, and each user signs in once more.
+For this, each token of a cell has the signed claim `larasharp:revocations` with the value `database`, and a cell refuses tokens without it.
+A later move signs nobody out, because every cell uses the same claim.
+A service of your own that signs JWTs for the application must add the claim too.
+OAuth tokens are not affected, because their revocation was always in the database.
+
+A revocation belongs to the transaction in which your code makes it.
+When that transaction rolls back, the token is valid again, so revoke tokens outside of it or after it.
 
 ## Commands
 

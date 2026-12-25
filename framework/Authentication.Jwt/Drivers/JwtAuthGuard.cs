@@ -45,6 +45,8 @@ public sealed class JwtAuthGuard : IAuthGuard
 
     public string Name => GuardName;
 
+    internal JwtRevocationPlace? RevocationPlace { get; init; }
+
     public async Task<AuthResult> AuthenticateAsync(AuthRequest request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -56,7 +58,7 @@ public sealed class JwtAuthGuard : IAuthGuard
 
         if (!tokens.TryValidate(rawToken, out var parsed, out var failureReason, expectedTokenType: "access"))
             return AuthResult.Failed(Name, failureReason ?? "invalid_token");
-        if (!BelongsToScope(parsed))
+        if (!BelongsHere(parsed))
             return AuthResult.Failed(Name, "invalid_token");
 
         if (!string.IsNullOrWhiteSpace(parsed.TokenId)
@@ -151,7 +153,7 @@ public sealed class JwtAuthGuard : IAuthGuard
         if (!tokens.TryValidate(refreshToken, out var parsed, out _, expectedTokenType: "refresh"))
             return null;
 
-        if (!BelongsToScope(parsed) || string.IsNullOrWhiteSpace(parsed.Subject))
+        if (!BelongsHere(parsed) || string.IsNullOrWhiteSpace(parsed.Subject))
             return null;
 
         if (!string.IsNullOrWhiteSpace(parsed.TokenId))
@@ -187,7 +189,7 @@ public sealed class JwtAuthGuard : IAuthGuard
         if (tokenOrId.Contains('.', StringComparison.Ordinal))
         {
             if (tokens.TryValidate(tokenOrId, out var parsed, out _, expectedTokenType: null)
-                && BelongsToScope(parsed)
+                && BelongsHere(parsed)
                 && !string.IsNullOrWhiteSpace(parsed.TokenId))
             {
                 var remaining = ComputeRevocationTtl(parsed.ExpiresAt, options.AccessTokenTtl);
@@ -202,9 +204,9 @@ public sealed class JwtAuthGuard : IAuthGuard
         await revocations.RevokeAsync(tokenOrId, ttl, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Checks the scope again, because an application can replace the token service.</summary>
-    private bool BelongsToScope(JwtToken token) =>
-        JwtScopeClaim.Matches(token.Claims, isolation is null ? IsolationFlow.Current : isolation.Current);
+    /// <summary>Checks the scope and the place of the revocation again, because an application can replace the token service.</summary>
+    private bool BelongsHere(JwtToken token) =>
+        JwtBoundClaims.Match(token.Claims, isolation is null ? IsolationFlow.Current : isolation.Current, RevocationPlace);
 
     private TimeSpan ComputeRevocationTtl(DateTimeOffset? expiresAt, TimeSpan fallbackTtl) =>
         expiresAt is { } exp ? (exp + options.Leeway) - time.GetUtcNow() : fallbackTtl;
