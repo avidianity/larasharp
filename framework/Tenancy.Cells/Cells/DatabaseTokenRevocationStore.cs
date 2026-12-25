@@ -22,6 +22,9 @@ internal sealed class DatabaseTokenRevocationStore(IServiceProvider services, ID
     /// <summary>Each token names this place, so a token that was revoked in the cache of an older installation cannot become valid here.</summary>
     internal static readonly JwtRevocationPlace Place = new("database");
 
+    /// <summary>Another machine can be behind the clock of this one, and still accepts a token that has ended here.</summary>
+    private static readonly TimeSpan ExpiredRowLifetime = TimeSpan.FromDays(1);
+
     private EmbeddedSql Sql => CellsSql.On(
         (tenancy.Current is null ? manager.CentralConnection() : services.GetRequiredService<IDatabaseConnection>()).OnWrite());
 
@@ -53,7 +56,7 @@ internal sealed class DatabaseTokenRevocationStore(IServiceProvider services, ID
             ? [("token_id", tokenId), ("expires_at", expiresAt)]
             : [("token_id", tokenId), ("expires_at", expiresAt), ("now", now)];
         var written = await NamedAsync(Sql.ExecuteAsync(statement, cancellationToken, parameters)).ConfigureAwait(false);
-        await Sql.ExecuteAsync("delete_expired_tokens", cancellationToken, ("now", now)).ConfigureAwait(false);
+        await Sql.ExecuteAsync("delete_expired_tokens", cancellationToken, ("expired_before", now - ExpiredRowLifetime)).ConfigureAwait(false);
         return written;
     }
 

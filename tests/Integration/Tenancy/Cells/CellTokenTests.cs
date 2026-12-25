@@ -111,7 +111,7 @@ public sealed class CellTokenTests
     }));
 
     [DatabaseFact]
-    public Task RevocationEndsWithTheTokenAndIsRemoved() => CellApp.RunInCellAsync(app => app.UseCellAsync("cell-a", async (services, clock) =>
+    public Task RevocationEndsWithTheTokenAndIsRemovedADayLater() => CellApp.RunInCellAsync(app => app.UseCellAsync("cell-a", async (services, clock) =>
     {
         await InStoreAsync(services, async store =>
         {
@@ -130,12 +130,28 @@ public sealed class CellTokenTests
         await InStoreAsync(services, async store =>
         {
             Assert.Equal("long forever", await KnownAsync(store).ConfigureAwait(false));
-            await store.RevokeAsync("next", Hour, CellApp.Token).ConfigureAwait(false);
         }).ConfigureAwait(false);
-        Assert.Equal(
-            ["forever", "long", "next"],
-            await CellApp.QueryAsync("select token_id from framework.revoked_tokens order by token_id", app.ServerOf(app.Workspace.DatabaseName("aa"))).ConfigureAwait(false));
 
+        // Another machine may be behind this clock, so it still needs the row for some time.
+        clock.Advance(TimeSpan.FromMinutes(6));
+        await RevokeNextAsync().ConfigureAwait(false);
+        await AssertRowsAsync("forever", "long", "next", "short").ConfigureAwait(false);
+        clock.Advance(TimeSpan.FromHours(23));
+        await RevokeNextAsync().ConfigureAwait(false);
+        await AssertRowsAsync("forever", "long", "next", "short").ConfigureAwait(false);
+        clock.Advance(Hour);
+        await RevokeNextAsync().ConfigureAwait(false);
+        await AssertRowsAsync("forever", "long", "next").ConfigureAwait(false);
+
+        async Task RevokeNextAsync()
+        {
+            await CellApp.BeatAsync(services).ConfigureAwait(false);
+            await InStoreAsync(services, store => store.RevokeAsync("next", Hour, CellApp.Token)).ConfigureAwait(false);
+        }
+
+        async Task AssertRowsAsync(params string[] tokens) => Assert.Equal(
+            tokens,
+            await CellApp.QueryAsync("select token_id from framework.revoked_tokens order by token_id", app.ServerOf(app.Workspace.DatabaseName("aa"))).ConfigureAwait(false));
         static async Task<string> KnownAsync(ITokenRevocationStore store)
         {
             List<string> known = [];
