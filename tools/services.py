@@ -147,6 +147,13 @@ def application_postgres(key):
     return services([_postgres_spec([key])])
 
 
+def postgres_settings(key):
+    """Return the settings of an application for the PostgreSQL server in the variable."""
+    values = dict(pair.split("=", 1) for pair in os.environ[key].split(";"))
+    names = {"HOST": "Host", "PORT": "Port", "DATABASE": "Database", "USERNAME": "Username", "PASSWORD": "Password"}
+    return {"DB_CONNECTION": "pgsql", **{f"DB_{name}": values[key] for name, key in names.items()}}
+
+
 def _terminate(signum, frame):
     raise SystemExit(128 + signum)
 

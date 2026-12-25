@@ -1,13 +1,19 @@
-"""Build and run the code of docs/tenancy.md in a freshly installed application."""
+"""Build and run the code of docs/tenancy.md and docs/cells.md in a freshly installed application."""
 
+import json
 from pathlib import Path
 import re
 import shlex
 import subprocess
 import sys
 
+from process import require
+from services import application_postgres, postgres_settings
+
 ROOT = Path(__file__).resolve().parents[1]
 GUIDE = ROOT / "docs/tenancy.md"
+CELLS_GUIDE = ROOT / "docs/cells.md"
+CELLS_DATABASE = "CELLS_GUIDE_DATABASE_URL"
 GUIDE_NAME = "MyApp"
 BLOCK = re.compile(r"^```(\w+)\n(.*?)^```$", re.MULTILINE | re.DOTALL)
 FILE_NAME = re.compile(r"`([\w/]+\.cs)`")
@@ -90,6 +96,17 @@ def write_samples(app_dir, text):
         path.write_text(sample, encoding="utf-8")
 
 
+def sqlite_settings(app_dir):
+    return {"DB_CONNECTION": "sqlite", "DB_DATABASE": str(app_dir / "storage/central.sqlite")}
+
+
+def run_steps(app_dir, version, env, steps):
+    """Run shell lines of a guide with the packages of this check."""
+    for step in steps:
+        extra = ["--version", version] if step.startswith("dotnet add ") else []
+        subprocess.run([*shlex.split(step), *extra], cwd=app_dir, env=env, check=True)
+
+
 def verify_tenancy_guide(app_dir, version, env):
     """Follow the guide in a new application with SQLite, and run its samples."""
     def run(*command):
@@ -99,7 +116,7 @@ def verify_tenancy_guide(app_dir, version, env):
         run("dotnet", "run", "--project", "app", "--", *arguments)
 
     text = GUIDE.read_text(encoding="utf-8")
-    env = env | {"DB_CONNECTION": "sqlite", "DB_DATABASE": str(app_dir / "storage/central.sqlite")}
+    env = env | sqlite_settings(app_dir)
     steps = commands(text)
     console("make:controller", "Orders", "ShowOrder")
     write_samples(app_dir, text)
@@ -109,9 +126,7 @@ def verify_tenancy_guide(app_dir, version, env):
     migration = app_dir / "database/tenant/migrations/sqlite/20260201000000_orders.sql"
     migration.parent.mkdir(parents=True)
     migration.write_text(ORDERS, encoding="utf-8")
-    for step in steps:
-        extra = ["--version", version] if step.startswith("dotnet add ") else []
-        run(*shlex.split(step), *extra)
+    run_steps(app_dir, version, env, steps)
     env["ASPNETCORE_ENVIRONMENT"] = "Development"
     console("contract:generate")
     tested = subprocess.check_output(
@@ -121,3 +136,39 @@ def verify_tenancy_guide(app_dir, version, env):
     del env["ASPNETCORE_ENVIRONMENT"]
     run("dotnet", "run", "--project", "tests")
     print("The code of docs/tenancy.md builds and runs in a new application.")
+
+
+def verify_cells_guide(app_dir, version, env):
+    """Follow the guide of the cells in the application of the tenancy guide."""
+    lockfile = (app_dir / "app/packages.lock.json").read_text(encoding="utf-8")
+    require("Larasharp.Tenancy.Cells" not in lockfile, "Larasharp.Tenancy must not install Larasharp.Tenancy.Cells.")
+    text = CELLS_GUIDE.read_text(encoding="utf-8")
+    write_samples(app_dir, text)
+    with application_postgres(CELLS_DATABASE):
+        run_cells_steps(app_dir, version, env | postgres_settings(CELLS_DATABASE), commands(text))
+    # Without a name, the application serves its tenants as before, also with SQLite.
+    subprocess.run(["dotnet", "run", "--project", "tests"], cwd=app_dir, env=env | sqlite_settings(app_dir), check=True)
+    print("The code of docs/cells.md builds and runs in the application of docs/tenancy.md.")
+
+
+def run_cells_steps(app_dir, version, env, steps):
+    def console(*arguments, **settings):
+        command = ["dotnet", "run", "--project", "app", "--no-build", "--", *arguments]
+        return subprocess.run(command, cwd=app_dir, env=env | settings, capture_output=True, text=True)
+
+    package = steps.index("dotnet add app package Larasharp.Tenancy.Cells")
+    run_steps(app_dir, version, env, [
+        *steps[:package + 1],
+        "dotnet run --project app -- tenant:install",
+        *steps[package + 1:],
+        "dotnet run --project app -- tenant:create acme",
+    ])
+    described = console("cell:describe")
+    require(described.returncode == 0, f"cell:describe failed: {described.stderr}")
+    migrations = json.loads(described.stdout)["migrations"]
+    names = [migration["name"] for migration in migrations["central"] + migrations["tenant"]]
+    require(sum(name.endswith(("_create_cell_tables.sql", "_create_revoked_tokens.sql")) for name in names) == 2,
+            f"cell:describe must list the migrations of the package, found {names}.")
+    refused = console("tenant:run", "acme", "about", APP_INSTANCE="cell-a", APP_MULTI_SERVER="true", QUEUE_CONNECTION="database")
+    require(refused.returncode != 0 and "There is no cell 'cell-a'." in refused.stdout + refused.stderr,
+            f"A cell that does not exist must be refused, got: {refused.stdout}{refused.stderr}")

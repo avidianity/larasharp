@@ -22,7 +22,7 @@ CORE_MODULES = (
     "Support", "Foundation", "Configuration", "Encryption", "Hashing",
     "Context", "Process", "Pagination", "Authentication", "Authentication.Jwt",
     "Authorization", "Cache", "Database", "Database.Sqlite", "Database.Translation", "Filesystem", "Logging", "Mcp", "OAuth",
-    "Tenancy",
+    "Tenancy", "Tenancy.Cells",
 )
 
 ZERO_WARNING_MODULES = frozenset({
@@ -32,6 +32,7 @@ ZERO_WARNING_MODULES = frozenset({
     "Larasharp.Mcp",
     "Larasharp.OAuth",
     "Larasharp.Tenancy",
+    "Larasharp.Tenancy.Cells",
 })
 
 KNOWN_WARNING_CEILINGS = {

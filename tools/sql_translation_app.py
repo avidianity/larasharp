@@ -4,7 +4,7 @@ import os
 import sys
 
 from process import require, run
-from services import application_postgres
+from services import application_postgres, postgres_settings
 
 DATABASE_URL = "SQL_TRANSLATION_DATABASE_URL"
 RESULT_FILE = "SQL_TRANSLATION_RESULT_FILE"
@@ -162,12 +162,6 @@ def _sqlite_settings(app_dir):
     return {"DB_CONNECTION": "sqlite", "DB_DATABASE": str(app_dir / "storage" / "translation.sqlite")}
 
 
-def _postgres_settings():
-    values = dict(pair.split("=", 1) for pair in os.environ[DATABASE_URL].split(";"))
-    keys = {"HOST": "Host", "PORT": "Port", "DATABASE": "Database", "USERNAME": "Username", "PASSWORD": "Password"}
-    return {"DB_CONNECTION": "pgsql", **{f"DB_{name}": values[key] for name, key in keys.items()}}
-
-
 def _run_queries(app_dir, env, settings):
     results = app_dir / "storage" / f"results-{settings['DB_CONNECTION']}.txt"
     env = {**env, **settings, RESULT_FILE: str(results)}
@@ -189,4 +183,4 @@ def verify_translated_application(app_dir, version, env):
         print("Compared SQLite with the recorded PostgreSQL results, because this system has no PostgreSQL container.")
         return
     with application_postgres(DATABASE_URL):
-        _run_queries(app_dir, env, _postgres_settings())
+        _run_queries(app_dir, env, postgres_settings(DATABASE_URL))

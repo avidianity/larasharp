@@ -431,7 +431,7 @@ internal static void Register(Schedule schedule)
 - `tenant:run {code} {command*}` runs another command inside a tenant.
   Put `--` before a command that has options: `tenant:run acme -- make:report --month=5`.
 
-`tenant:run` refuses the commands `migrate`, `serve`, `down` and `up`, and every command that starts with `migrate:`, `db:`, `tenant:`, `queue:` or `schedule:`, because they work on the whole application.
+`tenant:run` refuses the commands `migrate`, `serve`, `down` and `up`, and every command that starts with `migrate:`, `db:`, `tenant:`, `cell:`, `queue:` or `schedule:`, because they work on the whole application.
 Your own command `migrate-orders` runs.
 Run `migrate` and `tenant:migrate` in each deployment.
 Other servers notice a paused, resumed or closed tenant, or a changed hostname, after at most `TENANCY_CACHE_SECONDS`.

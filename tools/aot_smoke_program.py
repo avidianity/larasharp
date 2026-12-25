@@ -136,14 +136,15 @@ try
     Directory.CreateDirectory(Path.Combine(tenancyRoot, "database", "tenants"));
     File.Create(Path.Combine(tenancyRoot, "database", "tenants", "tenant_acme.sqlite")).Dispose();
     File.Create(Path.Combine(tenancyRoot, "central.sqlite")).Dispose();
-    var application = ApplicationOptions.FromEnvironment(new Dictionary<string, string>
+    var tenancySettings = new Dictionary<string, string>
     {
         ["APP_NAME"] = "smoke", ["APP_ENV"] = "testing", ["DB_CONNECTION"] = "sqlite", ["DB_DATABASE"] = Path.Combine(tenancyRoot, "central.sqlite"),
         ["QUEUE_CONNECTION"] = "sync", ["CACHE_STORE"] = "array", ["FILESYSTEM_DISK"] = "array", ["FILESYSTEM_KEY"] = new string('a', 64),
         ["FILESYSTEM_URL"] = "https://files.example.test/", ["LOG_CHANNEL"] = "null", ["LOG_STACK"] = "null", ["LOG_LEVEL"] = "info",
         ["LOG_DAILY_DAYS"] = "7", ["MAIL_MAILER"] = "log", ["RATE_LIMIT_PER_MINUTE"] = "60", ["OTEL_ENABLED"] = "false",
         ["OTEL_EXPORTER_OTLP_ENDPOINT"] = "http://localhost:4317",
-    });
+    };
+    var application = ApplicationOptions.FromEnvironment(tenancySettings);
     var tenancyServices = new ServiceCollection();
     tenancyServices.AddLogging().AddSingleton<TimeProvider>(clock).AddSingleton(application)
         .AddSingleton<IHostEnvironment>(new SmokeEnvironment { ContentRootPath = tenancyRoot })
@@ -168,6 +169,27 @@ try
         return connection.Name;
     });
     Assert(used == "tenant:acme" && tenancy.Current is null, "Tenancy failed");
+
+    var cellServices = new ServiceCollection();
+    foreach (var service in tenancyServices.Where(static service => service.ServiceType != typeof(ApplicationOptions)))
+        cellServices.Add(service);
+    cellServices.AddSingleton(ApplicationOptions.FromEnvironment(new Dictionary<string, string>(tenancySettings) { ["APP_INSTANCE"] = "cell-a" }))
+        .AddSingleton<IHostApplicationLifetime, Microsoft.Extensions.Hosting.Internal.ApplicationLifetime>();
+    var cells = new CellsTenancyServiceProvider();
+    cells.Register(cellServices);
+    await using var cellProvider = cellServices.BuildServiceProvider();
+    await cells.BootAsync(cellProvider, CancellationToken.None);
+    var refusal = "";
+    try
+    {
+        await cellProvider.GetRequiredService<ITenancy>().RunAsync(tenant!, static _ => Task.CompletedTask);
+    }
+    catch (InvalidOperationException error)
+    {
+        refusal = error.Message;
+    }
+
+    Assert(refusal == "Cells need PostgreSQL. Set DB_CONNECTION=pgsql.", "Cells failed: " + refusal);
 }
 finally
 {

@@ -1,0 +1,143 @@
+# Cells: several versions of one application side by side
+
+`Larasharp.Tenancy.Cells` lets one deployment run several cells.
+A cell is a complete installation of the application with its own version, processes and settings.
+Each tenant of [`Larasharp.Tenancy`](tenancy.md) belongs to one cell, and only that cell works for it.
+All cells share one central database.
+The processes of a cell can run on several machines.
+
+The package is optional and is not part of `Larasharp.Framework`.
+An application without it, or without `APP_INSTANCE`, serves all tenants as before.
+The package contains the part that runs inside the application.
+The tools that create cells and move tenants are not part of it, and an application must not reference them.
+
+## Install
+
+Install [`Larasharp.Tenancy`](tenancy.md#install) with PostgreSQL first.
+Then add the package to the application project:
+
+```sh
+dotnet add app package Larasharp.Tenancy.Cells
+```
+
+Register its provider directly after `TenancyServiceProvider` in `bootstrap/Providers.cs`:
+
+```csharp
+new CellsTenancyServiceProvider(),
+```
+
+Then create the tables:
+
+```sh
+dotnet run --project app -- cell:install
+dotnet run --project app -- migrate
+dotnet run --project app -- tenant:migrate
+```
+
+`cell:install` writes one central migration and one tenant migration.
+Your code does not change.
+It works in a cell like in an application without cells.
+
+## Configuration
+
+Each process of a cell needs these settings:
+
+```env
+APP_INSTANCE=cell-a
+APP_MULTI_SERVER=true
+DB_CONNECTION=pgsql
+QUEUE_CONNECTION=database
+CACHE_STORE=redis
+```
+
+- `APP_INSTANCE` is the name of the cell.
+  It also [separates the jobs, cache and channels](scaling.md#several-installations-of-one-application) of the cells.
+- `APP_MULTI_SERVER=true` makes the start refuse [drivers that work on one machine only](scaling.md#compatible-drivers).
+- `QUEUE_CONNECTION=database` keeps the jobs in the central database, where they can change their cell together with the tenant.
+- All cells use the same Redis server, because unique jobs, idempotency keys and rate limits must survive a move.
+- All cells use the same `APP_KEY`, `JWT_SECRET`, OAuth keys and `FILESYSTEM_KEY`.
+  With other keys, the sessions, tokens and encrypted values of a tenant stop working after a move.
+
+`CACHE_STORE=database` works only when all cells use the same database login, because this cache creates its own table.
+
+A cell can keep its tenant databases on another PostgreSQL server.
+Set `TENANCY_DB_HOST` and `TENANCY_DB_PORT` to the server that the central database names for this cell.
+A process with another server does not start.
+
+As soon as the central database has a cell, a process without `APP_INSTANCE` does not start.
+
+## What a cell refuses
+
+Each process reads its tenants before it accepts work, and asks the central database every second whether they changed.
+A tenant is held while a move brings it to another cell.
+
+- A request for a held tenant or a tenant of another cell gets 503 with `Retry-After`.
+- A job of a held tenant waits, and loses no attempt.
+- A scheduled task with `PerTenant()` that was due while its tenant was held runs once after the move, in the new cell.
+  A task that the application no longer has is deleted one day after it was due.
+- WebSocket connections of the tenant close, and the clients connect again.
+- `tenant:run`, `tenant:migrate` and `tenant:db:seed` work only for the tenants of the cell.
+- `tenant:create` works only for a tenant that the central database already assigns to the cell.
+- `ITenancy.RunAsync` throws a `TenantUnavailableException`.
+
+When a process gets no answer from the central database, it takes no new work for tenants 15 seconds after the last answer.
+It then answers like for a held tenant, and continues by itself when the database is back.
+Other machines wait longer than this before they treat the process as gone, and they measure the time with the clock of the database.
+
+## What a move waits for
+
+During a move, PostgreSQL refuses the old cell on the database of the tenant.
+This is the fence.
+
+The fence protects only the PostgreSQL database of the tenant.
+It does not protect files in shared storage, rows in the central database, Redis, mail, or calls to other systems.
+For these, a move waits until the source has no counted work of the tenant.
+Requests, jobs, scheduled tasks, sockets, tenant commands and `ITenancy.RunAsync` are counted.
+Work that your code starts outside of them is not counted, for example a thread, a `Task.Run` that nobody awaits, or a program of your own.
+Such work can still write a file or call another system after the switch.
+Start such work as a job.
+
+## Revoked tokens
+
+Inside a tenant, a cell stores revoked tokens in the database of the tenant, so they stay revoked after a move.
+Each token check costs one query there.
+Tokens that you revoked before you started to use cells are only in the cache.
+Let them expire before you move a tenant.
+
+## Commands
+
+- `cell:install` adds the migrations of this package.
+- `cell:describe` prints the version, key fingerprints, job names and migrations of the application as JSON.
+  It never prints a key.
+- `cell:migrate` applies the central migrations.
+  It does nothing when a cell with a newer version already applied more of them.
+- `cell:prepare {move}` checks and migrates the database that a move brings to this cell.
+
+The deployment tools run the last three commands, so you rarely need them yourself.
+
+## Database rights
+
+Give each cell its own PostgreSQL login that cannot change where a tenant belongs.
+These are all rights that it needs on the framework tables of the central database:
+
+```sql
+grant usage on schema framework to cell_a;
+grant all on all tables in schema framework to cell_a;
+grant all on all sequences in schema framework to cell_a;
+revoke all on framework.cells, framework.cell_routing, framework.tenant_moves, framework.operations,
+    framework.cell_instances, framework.tenant_missed_tasks, framework.tenants, framework.tenant_hostnames from cell_a;
+grant select on framework.cells, framework.cell_routing, framework.tenant_moves, framework.tenants to cell_a;
+grant update (status, updated_at) on framework.tenants to cell_a;
+grant select, insert, delete on framework.tenant_hostnames to cell_a;
+grant select, insert, update, delete on framework.cell_instances, framework.tenant_missed_tasks to cell_a;
+```
+
+Repeat them after a central migration that adds a framework table.
+The login also needs all rights on the central tables of your application.
+Run the central migrations with another login that owns the tables.
+
+## Problems at the start
+
+A long-running process stops with a message that says what to do.
+A command starts anyway, because commands such as `migrate` run before the tables exist, and fails with the same message at the first work for a tenant.
+The central table `framework.cell_instances` shows every running process with its cell, machine, version and last sign of life.
