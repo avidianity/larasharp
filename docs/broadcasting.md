@@ -16,7 +16,8 @@ Supported built-in drivers:
 - `pusher` - delivers events via Pusher's HTTP REST API with HMAC-SHA256 request and channel signing.
 - `reverb` - uses the Pusher protocol targeting a self-hosted Reverb server.
 - `websocket` - delivers directly through the built-in Pusher-protocol WebSocket server hub.
-- `redis` - publishes JSON envelopes to Redis pub/sub channels (provided by `Larasharp.Broadcasting.Redis`).
+- `redis` - publishes JSON envelopes to Redis pub/sub channels for a WebSocket server of your own (provided by `Larasharp.Broadcasting.Redis`).
+  Laravel Echo cannot read these channels, and the built-in WebSocket server does not deliver them.
 
 Environment variables:
 
@@ -49,14 +50,17 @@ PUSHER_APP_SECRET=your-app-secret
 PUSHER_APP_CLUSTER=mt1
 ```
 
-For Redis pub/sub or multi-node WebSocket scaling:
+To run the built-in WebSocket server on several servers, keep `BROADCAST_CONNECTION=websocket` and add Redis.
+The servers then pass events to each other through Redis, so a client gets an event from any server:
 
 ```env
-BROADCAST_CONNECTION=redis
+BROADCAST_CONNECTION=websocket
 REDIS_CONNECTION=localhost:6379
 BROADCAST_REDIS_CONNECTION=default
 BROADCAST_REDIS_PREFIX=larasharp:
 ```
+
+Set `BROADCAST_CONNECTION=redis` only when a WebSocket server of your own subscribes to the Redis channels.
 
 Installations with an [`APP_INSTANCE`](scaling.md#several-installations-of-one-application) append it to this prefix, so each one delivers only its own events.
 
