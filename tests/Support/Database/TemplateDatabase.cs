@@ -34,10 +34,15 @@ internal static class TemplateDatabase
         try
         {
             settings.Database = database;
+            // Docker Desktop keeps a port for a minute after each connection and has about 10,000, so the suite must reuse connections.
+            // A database that becomes a template must have no open connection when it is copied.
+            settings.Pooling = prefix != "template_";
             await test(settings.ConnectionString).ConfigureAwait(true);
         }
         finally
         {
+            using (var pooled = new NpgsqlConnection(settings.ConnectionString))
+                NpgsqlConnection.ClearPool(pooled);
             await ExecuteAsync(connection, $"drop database if exists {database} with (force)", CancellationToken.None).ConfigureAwait(true);
         }
     }

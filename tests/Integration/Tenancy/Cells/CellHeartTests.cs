@@ -277,10 +277,14 @@ public sealed class CellHeartTests
             gate.Check(await TenantGateModule.FindAsync(services, "bb").ConfigureAwait(false)));
     }
 
-    /// <summary>Takes the central database away from everyone, or gives it back.</summary>
-    private static Task<string[]> SetConnectionsAsync(CellApp app, string database, bool isAllowed) => CellApp.QueryAsync(
-        $"alter database {database} allow_connections {isAllowed}; select pg_terminate_backend(pid) from pg_stat_activity where datname = '{database}'",
-        app.ServerOf("postgres"));
+    /// <summary>Takes the central database away from everyone, or gives it back. The test itself must not use a connection again that this ended.</summary>
+    private static async Task SetConnectionsAsync(CellApp app, string database, bool isAllowed)
+    {
+        var sql = $"alter database {database} allow_connections {isAllowed}; select pg_terminate_backend(pid) from pg_stat_activity where datname = '{database}'";
+        await CellApp.QueryAsync(sql, app.ServerOf("postgres")).ConfigureAwait(false);
+        using var ended = new NpgsqlConnection(app.Workspace.Postgres);
+        NpgsqlConnection.ClearPool(ended);
+    }
 
     /// <summary>The heartbeats wait while the action runs, and the returned one must end after it.</summary>
     private static async Task DelayHeartbeatsAsync(CellApp app, Func<Task<Task>> action)
