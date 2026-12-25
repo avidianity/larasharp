@@ -70,7 +70,7 @@ create table framework.cell_instances (
     role text not null check (role in ('router', 'serve', 'queue', 'schedule', 'command')),
     host text not null,
     version text not null,
-    seen_revision bigint,
+    seen_revision uuid,
     busy uuid[] not null default '{}',
     state text not null check (state in ('running', 'stopping')),
     started_at timestamptz not null default now(),
@@ -81,9 +81,9 @@ create index cell_instances_cell_id on framework.cell_instances (cell_id);
 
 create table framework.cell_routing (
     id boolean primary key default true check (id),
-    revision bigint not null
+    revision uuid not null default gen_random_uuid()
 );
-insert into framework.cell_routing (revision) values (1);
+insert into framework.cell_routing default values;
 
 create table framework.tenant_missed_tasks (
     tenant_id uuid not null references framework.tenants (id) on delete cascade,

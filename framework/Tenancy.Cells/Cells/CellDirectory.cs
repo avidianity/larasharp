@@ -33,11 +33,11 @@ internal sealed class CellDirectory(IDatabaseManager manager, ApplicationOptions
     /// <param name="process">This process.</param>
     /// <param name="state">What it reports.</param>
     /// <param name="cancellationToken">Stops the query.</param>
-    internal async Task<long> BeatAsync(Guid? cell, CellProcess process, CellState state, CancellationToken cancellationToken)
+    internal async Task<Guid> BeatAsync(Guid? cell, CellProcess process, CellState state, CancellationToken cancellationToken)
     {
         var revisions = await Sql.ListAsync(
             "beat",
-            static reader => reader.IsDBNull(0) ? throw NoRouting() : reader.GetInt64(0),
+            static reader => reader.IsDBNull(0) ? throw NoRouting() : reader.Get<Guid>(0),
             cancellationToken,
             ("id", process.Id),
             ("cell_id", cell),
@@ -58,7 +58,7 @@ internal sealed class CellDirectory(IDatabaseManager manager, ApplicationOptions
         {
             if (!reader.IsDBNull(1))
                 tenants.Add(reader.Get<Guid>(1), new TenantAssignment(reader.GetString(2), reader.GetBoolean(3)));
-            return reader.GetInt64(0);
+            return reader.Get<Guid>(0);
         }, cancellationToken, ("cell_id", cell)).ConfigureAwait(false);
         return revisions is [var revision, ..] ? new CellMap(revision, tenants) : throw NoRouting();
     }
@@ -94,5 +94,5 @@ internal sealed class CellDirectory(IDatabaseManager manager, ApplicationOptions
     }
 
     private static TenancyException NoRouting() =>
-        new("Table 'framework.cell_routing' has no row. Restore the central database, or run: insert into framework.cell_routing (revision) values (1)");
+        new("Table 'framework.cell_routing' has no row. Restore the central database, or run: insert into framework.cell_routing default values");
 }

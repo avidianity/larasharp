@@ -232,7 +232,7 @@ public sealed class CellHeartTests
             Assert.Equal([$"command running {await RevisionAsync(app).ConfigureAwait(false)} 0", $"command running {await RevisionAsync(app).ConfigureAwait(false)} 1"], await InstancesAsync().ConfigureAwait(false));
         }).ConfigureAwait(false);
 
-        Task<string[]> InstancesAsync() => app.ExecuteAsync(Instances + " order by seen_revision, cardinality(busy)");
+        Task<string[]> InstancesAsync() => app.ExecuteAsync($"{Instances} order by seen_revision = '{before}' desc, cardinality(busy)");
     })));
 
     [DatabaseFact]
@@ -243,8 +243,27 @@ public sealed class CellHeartTests
         var error = await Assert.ThrowsAsync<TenancyException>(() => CellApp.BeatAsync(services)).ConfigureAwait(false);
 
         Assert.Equal(
-            "Table 'framework.cell_routing' has no row. Restore the central database, or run: insert into framework.cell_routing (revision) values (1)",
+            "Table 'framework.cell_routing' has no row. Restore the central database, or run: insert into framework.cell_routing default values",
             error.Message);
+    }));
+
+    /// <summary>
+    /// A failover can lose the change that a process already read, together with the row of the process.
+    /// With numbers the next change would get the number of the lost one, and the process would keep the lost tenants.
+    /// </summary>
+    [DatabaseFact]
+    public Task AProcessThatSawALostChangeReadsTheNextOne() => CellApp.RunInCellAsync(app => app.UseCellAsync("cell-a", async (services, _) =>
+    {
+        var before = await RevisionAsync(app).ConfigureAwait(false);
+        await app.ChangeRoutingAsync("update framework.tenants set status = status").ConfigureAwait(false);
+        await CellApp.BeatAsync(services).ConfigureAwait(false);
+        await app.ExecuteAsync($"update framework.cell_routing set revision = '{before}'; update framework.cell_instances set seen_revision = '{before}'").ConfigureAwait(false);
+
+        await app.HoldAsync("aa", "cell-b").ConfigureAwait(false);
+        await CellApp.BeatAsync(services).ConfigureAwait(false);
+
+        var tenant = await TenantGateModule.FindAsync(services, "aa").ConfigureAwait(false);
+        Assert.Equal(TenantAccess.Held, services.GetRequiredService<ITenantGate>().Check(tenant));
     }));
 
     private static async Task<string> RevisionAsync(CellApp app) => (await app.ExecuteAsync("select revision from framework.cell_routing").ConfigureAwait(false)).Single();

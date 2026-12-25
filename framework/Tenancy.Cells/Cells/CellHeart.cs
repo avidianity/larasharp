@@ -21,7 +21,7 @@ internal sealed partial class CellHeart(
     private readonly CancellationTokenSource stopped = new();
     private readonly SemaphoreSlim beating = new(1);
     private Guid cell;
-    private long? seenRevision;
+    private Guid? seenRevision;
     private bool isLost;
     private bool hasSeenStop;
     private bool isRemoved;
@@ -126,7 +126,7 @@ internal sealed partial class CellHeart(
         }
     }
 
-    private Task<long> ReportAsync(CancellationToken cancellationToken) => directory.BeatAsync(
+    private Task<Guid> ReportAsync(CancellationToken cancellationToken) => directory.BeatAsync(
         cell, process, new CellState(seenRevision, gate.Busy, stopped.IsCancellationRequested || lifetime.ApplicationStopping.IsCancellationRequested), cancellationToken);
 
     private async Task RunAsync()

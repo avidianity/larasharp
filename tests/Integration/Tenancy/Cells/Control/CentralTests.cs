@@ -35,16 +35,18 @@ public sealed class CentralTests
     [DatabaseFact]
     public Task TheRevisionRisesOnlyWithItsTransaction() => CellApp.RunAsync(app => new ControlApp(app).LockAsync(async session =>
     {
+        var before = await app.ExecuteAsync(Revision).ConfigureAwait(false);
         await Assert.ThrowsAsync<InvalidOperationException>(() => CellRouting.RaiseAsync(session, CellApp.Token)).ConfigureAwait(false);
-        await Assert.ThrowsAsync<TenancyException>(() => session.TransactionAsync<long>(async () =>
+        await Assert.ThrowsAsync<TenancyException>(() => session.TransactionAsync<Guid>(async () =>
         {
-            Assert.Equal(2, await CellRouting.RaiseAsync(session, CellApp.Token).ConfigureAwait(false));
+            await CellRouting.RaiseAsync(session, CellApp.Token).ConfigureAwait(false);
             throw new TenancyException("Undo it.");
         }, CellApp.Token)).ConfigureAwait(false);
-        Assert.Equal(["1"], await app.ExecuteAsync(Revision).ConfigureAwait(false));
+        Assert.Equal(before, await app.ExecuteAsync(Revision).ConfigureAwait(false));
 
-        Assert.Equal(2, await session.TransactionAsync(() => CellRouting.RaiseAsync(session, CellApp.Token), CellApp.Token).ConfigureAwait(false));
-        Assert.Equal(["2"], await app.ExecuteAsync(Revision).ConfigureAwait(false));
+        var after = await session.TransactionAsync(() => CellRouting.RaiseAsync(session, CellApp.Token), CellApp.Token).ConfigureAwait(false);
+        Assert.NotEqual(before, [after.ToString()]);
+        Assert.Equal([after.ToString()], await app.ExecuteAsync(Revision).ConfigureAwait(false));
         await Assert.ThrowsAsync<InvalidOperationException>(() => session.TransactionAsync(
             () => session.TransactionAsync(() => Task.FromResult(1), CellApp.Token), CellApp.Token)).ConfigureAwait(false);
 
@@ -53,9 +55,29 @@ public sealed class CentralTests
             () => CellRouting.RaiseAsync(session, CellApp.Token), CellApp.Token)).ConfigureAwait(false);
     }));
 
+    /// <summary>The operator can only repair a lost row by hand, and no process may confirm the next change because of an old value.</summary>
+    [DatabaseFact]
+    public Task AfterTheRepairNobodyConfirmsAChangeThatItDoesNotKnow() => CellApp.RunInCellAsync(app => app.UseCellAsync("cell-a", async (_, _) =>
+    {
+        await app.ExecuteAsync("delete from framework.cell_routing").ConfigureAwait(false);
+        await new ControlApp(app).LockAsync(async session =>
+        {
+            var lost = await Assert.ThrowsAsync<TenancyException>(() => session.TransactionAsync(
+                () => CellRouting.RaiseAsync(session, CellApp.Token), CellApp.Token)).ConfigureAwait(false);
+            await app.ExecuteAsync(lost.Message.Split(": ")[^1]).ConfigureAwait(false);
+
+            var revision = await session.TransactionAsync(() => CellRouting.RaiseAsync(session, CellApp.Token), CellApp.Token).ConfigureAwait(false);
+            var cell = await CellRow.GetAsync(session.Sql, "cell-a", CellApp.Token).ConfigureAwait(false);
+            var process = Assert.Single(await ProcessRow.ListAsync(session.Sql, cell.Id, CellApp.Token).ConfigureAwait(false));
+            Assert.NotNull(process.SeenRevision);
+            Assert.Equal(ProcessStanding.Waiting, process.StandingAt(revision));
+        }).ConfigureAwait(false);
+    }));
+
     [DatabaseFact]
     public Task ARouterWritesItsRowWithoutACell() => CellApp.RunInCellAsync(async app =>
     {
+        var seen = Guid.NewGuid();
         var router = new CellProcess("", CellProcess.Router);
         await app.UseCellAsync("cell-a", async (services, _) =>
         {
@@ -63,14 +85,14 @@ public sealed class CentralTests
             await app.ExecuteAsync("insert into framework.cell_instances (id, role, host, version, state, heartbeat_at) values (gen_random_uuid(), 'router', 'lost', '1', 'running', now() - interval '25 hours')").ConfigureAwait(false);
             var tenant = Guid.CreateVersion7();
             Assert.Single(await app.ExecuteAsync("select 1 from framework.cell_instances where role = 'router'").ConfigureAwait(false));
-            var revision = await directory.BeatAsync(null, router, new CellState(3, [tenant], IsStopping: true), CellApp.Token).ConfigureAwait(false);
+            var revision = await directory.BeatAsync(null, router, new CellState(seen, [tenant], IsStopping: true), CellApp.Token).ConfigureAwait(false);
             await directory.RemoveLostAsync(null, CellApp.Token).ConfigureAwait(false);
             Assert.Equal([$"{revision}"], await app.ExecuteAsync(Revision).ConfigureAwait(false));
 
             await new ControlApp(app).LockAsync(async session =>
             {
                 var row = Assert.Single(await ProcessRow.ListAsync(session.Sql, cell: null, CellApp.Token).ConfigureAwait(false));
-                Assert.Equal((router.Id, "router", router.Host, 3L, true), (row.Id, row.Role, row.Host, row.SeenRevision, row.IsStopping));
+                Assert.Equal((router.Id, "router", router.Host, (Guid?)seen, true), (row.Id, row.Role, row.Host, row.SeenRevision, row.IsStopping));
                 Assert.Equal(tenant, Assert.Single(row.Busy));
                 Assert.InRange(row.Silence, TimeSpan.Zero, TimeSpan.FromMinutes(1));
                 var cell = await CellRow.GetAsync(session.Sql, "cell-a", CellApp.Token).ConfigureAwait(false);

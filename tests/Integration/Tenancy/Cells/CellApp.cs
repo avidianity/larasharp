@@ -81,7 +81,7 @@ internal sealed class CellApp(TenancyWorkspace workspace)
     }
 
     internal Task ChangeRoutingAsync(string sql) =>
-        ExecuteAsync($"begin; {sql}; update framework.cell_routing set revision = revision + 1; commit");
+        ExecuteAsync($"begin; {sql}; update framework.cell_routing set revision = gen_random_uuid(); commit");
 
     internal Task<string[]> ExecuteAsync(string sql) => QueryAsync(sql, workspace.Postgres!);
 

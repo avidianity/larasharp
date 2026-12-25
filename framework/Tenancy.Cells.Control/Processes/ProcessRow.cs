@@ -17,7 +17,7 @@ internal sealed record ProcessRow(
     string Role,
     string Host,
     string Version,
-    long? SeenRevision,
+    Guid? SeenRevision,
     IReadOnlyList<Guid> Busy,
     bool IsStopping,
     TimeSpan Silence)
@@ -33,11 +33,11 @@ internal sealed record ProcessRow(
         sql.ListAsync("list_processes", Read, cancellationToken, ("cell_id", cell));
 
     /// <summary>Decides whether a change of the routing still has to wait for this process.</summary>
-    /// <param name="revision">The revision that the change returned.</param>
+    /// <param name="revision">The revision that <see cref="CellRouting.RaiseAsync"/> returned in this run of the operation.</param>
     /// <param name="tenant">The tenant that must have no running work, or null when only the routing matters.</param>
-    internal ProcessStanding StandingAt(long revision, Guid? tenant = null)
+    internal ProcessStanding StandingAt(Guid revision, Guid? tenant = null)
     {
-        if (SeenRevision >= revision && (tenant is not { } id || !Busy.Contains(id)))
+        if (SeenRevision == revision && (tenant is not { } id || !Busy.Contains(id)))
             return ProcessStanding.Confirmed;
         if (Silence >= EndedAfter)
             return ProcessStanding.Ended;
@@ -49,7 +49,7 @@ internal sealed record ProcessRow(
         reader.GetString(1),
         reader.GetString(2),
         reader.GetString(3),
-        reader.IsDBNull(4) ? null : reader.GetInt64(4),
+        reader.GetNullable<Guid>(4),
         reader.GetFieldValue<Guid[]>(5),
         reader.GetBoolean(6),
         TimeSpan.FromSeconds(reader.GetDouble(7)));

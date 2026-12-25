@@ -1,4 +1,4 @@
 update framework.cell_routing
-set revision = revision + 1
+set revision = gen_random_uuid()
 where id
 returning revision

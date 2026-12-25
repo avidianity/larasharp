@@ -57,7 +57,7 @@ public sealed class CellRightsTests
                 "update framework.tenants set cell_id = null",
                 "update framework.tenants set move_id = null",
                 "update framework.tenants set database_name = 'other'",
-                "update framework.cell_routing set revision = 9",
+                "update framework.cell_routing set revision = gen_random_uuid()",
                 "update framework.tenant_moves set state = 'done'",
                 "update framework.cells set status = 'retired'",
             ])
