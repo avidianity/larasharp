@@ -31,17 +31,23 @@ internal sealed class TenantQueue : IServiceProviderModule
             async workspace =>
             {
                 await workspace.CreateTenantsAsync("aa", "bb").ConfigureAwait(false);
-                var queue = new TenantQueue { Workspace = workspace };
-                await workspace.UseAsync(
-                    async provider =>
-                    {
-                        queue.services = provider;
-                        await test(queue).ConfigureAwait(false);
-                    },
-                    queue).ConfigureAwait(false);
+                await UseAsync(workspace, test).ConfigureAwait(false);
             },
             EnvironmentOf(connection),
             modules);
+
+    /// <summary>Starts one process of an application that exists already.</summary>
+    internal static Task UseAsync(TenancyWorkspace workspace, Func<TenantQueue, Task> test, params IServiceProviderModule[] modules)
+    {
+        var queue = new TenantQueue { Workspace = workspace };
+        return workspace.UseAsync(
+            async provider =>
+            {
+                queue.services = provider;
+                await test(queue).ConfigureAwait(false);
+            },
+            [queue, .. modules]);
+    }
 
     internal static string EnvironmentOf(string connection) =>
         $"QUEUE_CONNECTION={connection}\nAPP_NAME=t{Guid.NewGuid():N}\nMAIL_MAILER=log\nJWT_SECRET={new string('k', 48)}"

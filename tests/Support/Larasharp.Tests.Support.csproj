@@ -15,6 +15,7 @@
     <ProjectReference Include="../../app/Larasharp.App.csproj" />
     <ProjectReference Include="../../framework/OAuth/Larasharp.OAuth.csproj" />
     <ProjectReference Include="../../framework/Tenancy/Larasharp.Tenancy.csproj" />
+    <ProjectReference Include="../../framework/Tenancy.Cells/Larasharp.Tenancy.Cells.csproj" />
     <ProjectReference Include="../../framework/Testing/Larasharp.Testing.csproj" />
     <Content Include="../../contract/*.json" Link="contract/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../database/**/*.sql" Link="database/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

@@ -9,10 +9,5 @@ namespace Larasharp.Tests.Integration.Tenancy;
 internal sealed class DatabaseTheoryAttribute : TheoryAttribute
 {
     public DatabaseTheoryAttribute([CallerFilePath] string? sourceFilePath = null, [CallerLineNumber] int sourceLineNumber = -1)
-        : base(sourceFilePath, sourceLineNumber)
-    {
-        SkipUnless = nameof(DatabaseTests.Configured);
-        SkipType = typeof(DatabaseTests);
-        Skip = "Set TEST_DATABASE_URL to a disposable PostgreSQL server.";
-    }
+        : base(sourceFilePath, sourceLineNumber) => DatabaseTests.Require(this);
 }

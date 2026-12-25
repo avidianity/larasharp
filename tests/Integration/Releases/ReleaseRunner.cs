@@ -18,11 +18,15 @@ internal static class ReleaseRunner
         var root = args[0];
         var release = new Release(root, args[1]);
         return ApplicationDefinition.Create(typeof(Application).Assembly)
-            .WithProviders(() => [new TenancyServiceProvider(), release])
+            .WithProviders(() => HasCells(root) ? [new TenancyServiceProvider(), new CellsTenancyServiceProvider(), release] : [new TenancyServiceProvider(), release])
             .WithRouting(api: static web => web.MapControllers(), console: schedule => AddTasks(schedule, release))
             .WithMiddleware(static pipeline => pipeline.UseTenancy())
             .RunConsoleAsync(args[2..], root);
     }
+
+    /// <summary>The test installs the package in the project folder, as a user does.</summary>
+    private static bool HasCells(string root) =>
+        Directory.GetFiles(Path.Combine(root, "database", "migrations"), "*_create_cell_tables.sql", SearchOption.AllDirectories).Length > 0;
 
     private static void AddTasks(Schedule schedule, Release release)
     {

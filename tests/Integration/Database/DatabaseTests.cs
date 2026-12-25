@@ -19,6 +19,14 @@ public sealed class DatabaseTests
     public static bool Configured => !string.IsNullOrEmpty(Admin);
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
+    /// <summary>Skips a test when no server is configured.</summary>
+    internal static void Require(FactAttribute test)
+    {
+        test.SkipUnless = nameof(Configured);
+        test.SkipType = typeof(DatabaseTests);
+        test.Skip = "Set TEST_DATABASE_URL to a disposable PostgreSQL server.";
+    }
+
     [Fact(DisplayName = "LS-010__production_guard")]
     public async Task ProductionRejectsDestructiveCommands()
     {

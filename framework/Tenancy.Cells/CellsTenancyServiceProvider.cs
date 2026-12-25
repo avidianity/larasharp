@@ -1,0 +1,67 @@
+using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Console.Contracts;
+using Larasharp.Framework.Foundation;
+using Larasharp.Framework.Foundation.Contracts;
+using Larasharp.Framework.Tenancy.Cells;
+using Larasharp.Framework.Tenancy.Commands;
+using Larasharp.Framework.Tenancy.Contracts;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+
+namespace Larasharp.Framework.Tenancy;
+
+/// <summary>
+/// Lets the application run as a cell that serves only its own tenants. Register it directly after <see cref="TenancyServiceProvider"/>.
+/// The setting <c>APP_INSTANCE</c> is the name of the cell. Without a name, the application serves all tenants as before.
+/// </summary>
+public sealed class CellsTenancyServiceProvider : IServiceProviderModule, ICommandProvider
+{
+    /// <inheritdoc />
+    public IReadOnlyList<Type> Commands { get; } =
+    [
+        typeof(CellInstallCommand),
+        typeof(CellDescribeCommand),
+        typeof(CellMigrateCommand),
+        typeof(CellPrepareCommand),
+    ];
+
+    /// <inheritdoc />
+    public void Register(IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        var name = NameOf(services);
+        services.AddSingleton(provider => CellProcess.Of(
+            name, provider.GetService<RunningCommand>(), provider.GetRequiredService<IServiceProviderIsService>().IsService(typeof(IServer))));
+        services.AddSingleton<CellDirectory>();
+        services.AddSingleton<CellGate>();
+        services.AddSingleton<CellHeart>();
+        services.AddSingleton<CellStartup>();
+        services.AddScoped<CellInstallCommand>();
+        services.AddScoped<CellDescribeCommand>();
+        services.AddScoped<CellMigrateCommand>();
+        services.AddScoped<CellPrepareCommand>();
+        if (name.Length > 0)
+            RegisterCell(services);
+    }
+
+    /// <inheritdoc />
+    public Task BootAsync(IServiceProvider services, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        return services.GetRequiredService<CellStartup>().StartAsync(cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public Task StopAsync(IServiceProvider services, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        return services.GetRequiredService<CellHeart>().StopAsync(cancellationToken);
+    }
+
+    private static void RegisterCell(IServiceCollection services) =>
+        services.Replace(ServiceDescriptor.Singleton<ITenantGate>(static provider => provider.GetRequiredService<CellGate>()));
+
+    /// <summary>Reads the name of the cell from the settings, which are registered before the providers.</summary>
+    private static string NameOf(IServiceCollection services) =>
+        (services.LastOrDefault(static service => service.ServiceType == typeof(ApplicationOptions))?.ImplementationInstance as ApplicationOptions)?.App.Instance ?? "";
+}

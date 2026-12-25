@@ -1,0 +1,88 @@
+-- +migrate Up
+create table framework.cells (
+    id uuid primary key,
+    name text not null unique check (name ~ '^[a-z][a-z0-9-]{1,30}$'),
+    version_line text not null check (version_line ~ '^[0-9]+\.[0-9]+$'),
+    version text,
+    image text,
+    release integer not null default 0,
+    api_url text,
+    database_server text,
+    keys jsonb,
+    status text not null check (status in ('creating', 'active', 'draining', 'retired')),
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now(),
+    constraint cells_serving_is_complete check (
+        status not in ('active', 'draining') or (version is not null and image is not null and api_url is not null)
+    )
+);
+
+create table framework.operations (
+    id uuid primary key,
+    action text not null check (
+        action in ('cell.create', 'cell.deploy', 'cell.drain', 'cell.retire', 'tenant.create', 'tenant.move', 'tenant.drop-copy')
+    ),
+    input jsonb not null,
+    status text not null default 'pending' check (status in ('pending', 'running', 'done', 'failed')),
+    step text,
+    requested_by text not null,
+    error text,
+    created_at timestamptz not null default now(),
+    started_at timestamptz,
+    finished_at timestamptz
+);
+create index operations_pending on framework.operations (id) where status = 'pending';
+
+create table framework.tenant_moves (
+    id uuid primary key,
+    tenant_id uuid not null references framework.tenants (id),
+    source_cell_id uuid not null references framework.cells (id),
+    target_cell_id uuid not null references framework.cells (id),
+    operation_id uuid not null unique references framework.operations (id),
+    source_database text not null,
+    target_database text not null,
+    state text not null check (state in ('closing', 'copying', 'switched', 'done', 'reverted')),
+    is_back boolean not null default false,
+    requested_by text not null,
+    error text,
+    created_at timestamptz not null default now(),
+    closed_at timestamptz,
+    switched_at timestamptz,
+    finished_at timestamptz,
+    constraint tenant_moves_changes_the_cell check (source_cell_id <> target_cell_id),
+    constraint tenant_moves_switch_has_a_time check (state not in ('switched', 'done') or switched_at is not null)
+);
+create index tenant_moves_target_cell_id on framework.tenant_moves (target_cell_id);
+create unique index tenant_moves_one_open on framework.tenant_moves (tenant_id) where state in ('closing', 'copying', 'switched');
+
+alter table framework.tenants add column cell_id uuid references framework.cells (id);
+alter table framework.tenants add column move_id uuid references framework.tenant_moves (id);
+create index tenants_cell_id on framework.tenants (cell_id);
+
+create table framework.cell_instances (
+    id uuid primary key,
+    cell_id uuid references framework.cells (id),
+    role text not null check (role in ('router', 'serve', 'queue', 'schedule', 'command')),
+    host text not null,
+    version text not null,
+    seen_revision bigint,
+    busy uuid[] not null default '{}',
+    state text not null check (state in ('running', 'stopping')),
+    started_at timestamptz not null default now(),
+    heartbeat_at timestamptz not null default now(),
+    constraint cell_instances_only_routers_have_no_cell check ((cell_id is null) = (role = 'router'))
+);
+create index cell_instances_cell_id on framework.cell_instances (cell_id);
+
+create table framework.cell_routing (
+    id boolean primary key default true check (id),
+    revision bigint not null
+);
+insert into framework.cell_routing (revision) values (1);
+
+create table framework.tenant_missed_tasks (
+    tenant_id uuid not null references framework.tenants (id) on delete cascade,
+    task text not null,
+    due_at timestamptz not null,
+    primary key (tenant_id, task)
+);

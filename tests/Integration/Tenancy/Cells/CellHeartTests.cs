@@ -1,0 +1,222 @@
+using Larasharp.Framework.Tenancy;
+using Larasharp.Framework.Tenancy.Cells;
+using Larasharp.Framework.Tenancy.Contracts;
+using Larasharp.Framework.Tenancy.Exceptions;
+using Larasharp.Tests.Support.Tenancy;
+using Microsoft.Extensions.Hosting;
+using Npgsql;
+using Xunit;
+
+namespace Larasharp.Tests.Integration.Tenancy.Cells;
+
+/// <summary>Follows the routing in the central database, and reports what the process knows and does.</summary>
+[Trait("Category", "Integration")]
+public sealed class CellHeartTests
+{
+    private const string Instances = "select role, state, seen_revision, cardinality(busy) from framework.cell_instances";
+
+    private static CancellationToken Token => TenancyWorkspace.Token;
+
+    [DatabaseFact]
+    public Task ProcessKnowsItsTenantsBeforeItWorksAndFollowsEachChange() => CellApp.RunInCellAsync(app => app.UseCellAsync("cell-a", async (services, _) =>
+    {
+        Assert.Equal([$"command running {await RevisionAsync(app).ConfigureAwait(false)} 0"], await app.ExecuteAsync(Instances).ConfigureAwait(false));
+        Assert.Equal((TenantAccess.Open, TenantAccess.Elsewhere), await AccessAsync(services).ConfigureAwait(false));
+
+        await app.HoldAsync("aa", "cell-b").ConfigureAwait(false);
+        await app.HoldAsync("bb", "cell-a").ConfigureAwait(false);
+        Assert.Equal((TenantAccess.Open, TenantAccess.Elsewhere), await AccessAsync(services).ConfigureAwait(false));
+        await CellApp.BeatAsync(services).ConfigureAwait(false);
+        // The target holds the tenant too, so a request that reaches it early gets the answer to try again.
+        Assert.Equal((TenantAccess.Held, TenantAccess.Held), await AccessAsync(services).ConfigureAwait(false));
+        Assert.Equal([$"command running {await RevisionAsync(app).ConfigureAwait(false)} 0"], await app.ExecuteAsync(Instances).ConfigureAwait(false));
+
+        await app.AssignAsync("aa", "cell-b").ConfigureAwait(false);
+        await app.AssignAsync("bb", "cell-a").ConfigureAwait(false);
+        await CellApp.BeatAsync(services).ConfigureAwait(false);
+        Assert.Equal((TenantAccess.Elsewhere, TenantAccess.Open), await AccessAsync(services).ConfigureAwait(false));
+    }));
+
+    /// <summary>Control reads this row to learn when a tenant is quiet, so the work must be in it as soon as the new revision is.</summary>
+    [DatabaseFact]
+    public Task ConfirmedRevisionShowsTheWorkThatStartedBefore() => CellApp.RunInCellAsync(app => app.UseCellAsync("cell-a", (services, _) =>
+        TenancyWorkspace.InTenantAsync(services, "aa", async _ =>
+        {
+            await app.HoldAsync("aa", "cell-b").ConfigureAwait(false);
+            Assert.DoesNotContain($"command running {await RevisionAsync(app).ConfigureAwait(false)} 1", await app.ExecuteAsync(Instances).ConfigureAwait(false));
+
+            await CellApp.BeatAsync(services).ConfigureAwait(false);
+
+            Assert.Equal([$"command running {await RevisionAsync(app).ConfigureAwait(false)} 1"], await app.ExecuteAsync(Instances).ConfigureAwait(false));
+        })));
+
+    [DatabaseFact]
+    public Task HeartbeatComesEachSecondAndAtOnceWhenTheProcessStops() => CellApp.RunInCellAsync(app => app.UseCellAsync("cell-a", async (services, clock) =>
+    {
+        await app.HoldAsync("aa", "cell-b").ConfigureAwait(false);
+        await WaitAsync(async () =>
+        {
+            clock.Advance(TimeSpan.FromSeconds(1));
+            return (await AccessAsync(services).ConfigureAwait(false)).First == TenantAccess.Held;
+        }).ConfigureAwait(false);
+
+        services.GetRequiredService<IHostApplicationLifetime>().StopApplication();
+
+        await WaitAsync(async () => (await app.ExecuteAsync(Instances).ConfigureAwait(false)).Single().StartsWith("command stopping", StringComparison.Ordinal)).ConfigureAwait(false);
+    }));
+
+    [DatabaseFact]
+    public Task ProcessRemovesItselfAndLostOnes() => CellApp.RunInCellAsync(async app =>
+    {
+        await app.ExecuteAsync("""
+            insert into framework.cell_instances (id, cell_id, role, host, version, state, heartbeat_at)
+            select gen_random_uuid(), id, 'queue', age, '1', 'running', now() - cast(age as interval)
+            from framework.cells, (values ('25 hours'), ('23 hours')) as lost (age)
+            """).ConfigureAwait(false);
+
+        await app.UseCellAsync("cell-a", async (_, _) =>
+            Assert.Equal(["cell-a 23 hours", "cell-b 23 hours", "cell-b 25 hours"], await LostAsync().ConfigureAwait(false))).ConfigureAwait(false);
+
+        Assert.Empty(await app.ExecuteAsync("select 1 from framework.cell_instances where host not like '%hours'").ConfigureAwait(false));
+
+        Task<string[]> LostAsync() => app.ExecuteAsync("""
+            select cells.name, instances.host
+            from framework.cell_instances as instances
+            inner join framework.cells as cells on cells.id = instances.cell_id
+            where instances.host like '%hours'
+            order by 1, 2
+            """);
+    });
+
+    /// <summary>Work that the process could not finish may still write, so its row stays until someone knows that the process ended.</summary>
+    [DatabaseFact]
+    public Task ProcessThatEndsWithRunningWorkKeepsItsRow() => CellApp.RunInCellAsync(async app =>
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var work = Task.CompletedTask;
+        await app.UseCellAsync("cell-a", async (services, _) =>
+        {
+            var tenant = await TenantGateModule.FindAsync(services, "aa").ConfigureAwait(false);
+            var visit = services.GetRequiredService<ITenantGate>().TryEnter(tenant)!;
+            work = release.Task.ContinueWith(_ => visit.Dispose(), Token, TaskContinuationOptions.None, TaskScheduler.Default);
+        }).ConfigureAwait(false);
+
+        Assert.Equal([$"command stopping {await RevisionAsync(app).ConfigureAwait(false)} 1"], await app.ExecuteAsync(Instances).ConfigureAwait(false));
+        release.SetResult();
+        await work.ConfigureAwait(false);
+    });
+
+    /// <summary>A process without the central database soon takes no new work, because another cell may get its tenants. It warns once, and works again later.</summary>
+    [DatabaseFact]
+    public async Task LostCentralDatabaseStopsNewWorkUntilItIsBack()
+    {
+        using var log = new CellLog();
+        await CellApp.RunInCellAsync(app => app.UseCellAsync("cell-a", async (services, clock) =>
+        {
+            var database = new NpgsqlConnectionStringBuilder(app.Workspace.Postgres).Database!;
+            var tenant = await TenantGateModule.FindAsync(services, "aa").ConfigureAwait(false);
+            await SetConnectionsAsync(app, database, isAllowed: false).ConfigureAwait(false);
+            await WaitAsync(() =>
+            {
+                clock.Advance(TimeSpan.FromSeconds(1));
+                return Task.FromResult(log.Entries.Count > 0);
+            }).ConfigureAwait(false);
+            for (var beat = 0; beat < 3; beat++)
+                await Assert.ThrowsAnyAsync<Exception>(() => CellApp.BeatAsync(services)).ConfigureAwait(false);
+            var gate = services.GetRequiredService<ITenantGate>();
+            using (var work = gate.TryEnter(tenant))
+            {
+                Assert.NotNull(work);
+                clock.Advance(CellGate.Lease);
+                Assert.Equal(TenantAccess.Held, gate.Check(tenant));
+                Assert.Null(gate.TryEnter(tenant));
+            }
+
+            await SetConnectionsAsync(app, database, isAllowed: true).ConfigureAwait(false);
+            await app.AssignAsync("aa", "cell-b").ConfigureAwait(false);
+            await WaitAsync(async () =>
+            {
+                clock.Advance(TimeSpan.FromSeconds(1));
+                return (await AccessAsync(services).ConfigureAwait(false)).First == TenantAccess.Elsewhere;
+            }).ConfigureAwait(false);
+        }, log)).ConfigureAwait(true);
+
+        Assert.Equal(
+            [
+                "Warning Cell cell-a cannot reach the central database. It takes no new work for tenants 15 seconds after the last answer, and tries again every second.",
+                "Information Cell cell-a reaches the central database again.",
+            ],
+            log.Entries);
+    }
+
+    /// <summary>The heartbeat alone proves nothing, because the database may already have given the tenant to another cell.</summary>
+    [DatabaseFact]
+    public Task ProcessThatWasSilentReadsItsTenantsBeforeItWorksAgain() => CellApp.RunInCellAsync(app => app.UseCellAsync("cell-a", async (services, clock) =>
+    {
+        var gate = services.GetRequiredService<ITenantGate>();
+        var tenant = await TenantGateModule.FindAsync(services, "aa").ConfigureAwait(false);
+        await app.ExecuteAsync("alter table framework.tenants rename to hidden").ConfigureAwait(false);
+        await app.ChangeRoutingAsync("select 1").ConfigureAwait(false);
+        clock.Advance(CellGate.Lease);
+
+        await Assert.ThrowsAnyAsync<Exception>(() => CellApp.BeatAsync(services)).ConfigureAwait(false);
+        Assert.Equal(TenantAccess.Held, gate.Check(tenant));
+
+        await app.ExecuteAsync("alter table framework.hidden rename to tenants").ConfigureAwait(false);
+        await CellApp.BeatAsync(services).ConfigureAwait(false);
+        Assert.Equal(TenantAccess.Open, gate.Check(tenant));
+    }));
+
+    /// <summary>Two machines can have the same host name, so each process has its own row and confirms for itself.</summary>
+    [DatabaseFact]
+    public Task EachProcessOfACellConfirmsForItself() => CellApp.RunInCellAsync(app => app.UseCellAsync("cell-a", (first, _) => app.UseCellAsync("cell-a", async (second, _) =>
+    {
+        var before = await RevisionAsync(app).ConfigureAwait(false);
+        await TenancyWorkspace.InTenantAsync(second, "aa", async _ =>
+        {
+            await app.HoldAsync("aa", "cell-b").ConfigureAwait(false);
+            await CellApp.BeatAsync(first).ConfigureAwait(false);
+            Assert.Equal([$"command running {before} 0", $"command running {await RevisionAsync(app).ConfigureAwait(false)} 0"], await InstancesAsync().ConfigureAwait(false));
+
+            await CellApp.BeatAsync(second).ConfigureAwait(false);
+            Assert.Equal([$"command running {await RevisionAsync(app).ConfigureAwait(false)} 0", $"command running {await RevisionAsync(app).ConfigureAwait(false)} 1"], await InstancesAsync().ConfigureAwait(false));
+        }).ConfigureAwait(false);
+
+        Task<string[]> InstancesAsync() => app.ExecuteAsync(Instances + " order by seen_revision, cardinality(busy)");
+    })));
+
+    [DatabaseFact]
+    public Task MissingRoutingRowIsNamed() => CellApp.RunInCellAsync(app => app.UseCellAsync("cell-a", async (services, _) =>
+    {
+        await app.ExecuteAsync("delete from framework.cell_routing").ConfigureAwait(false);
+
+        var error = await Assert.ThrowsAsync<TenancyException>(() => CellApp.BeatAsync(services)).ConfigureAwait(false);
+
+        Assert.Equal(
+            "Table 'framework.cell_routing' has no row. Restore the central database, or run: insert into framework.cell_routing (revision) values (1)",
+            error.Message);
+    }));
+
+    private static async Task<string> RevisionAsync(CellApp app) => (await app.ExecuteAsync("select revision from framework.cell_routing").ConfigureAwait(false)).Single();
+
+    private static async Task<(TenantAccess First, TenantAccess Second)> AccessAsync(IServiceProvider services)
+    {
+        var gate = services.GetRequiredService<ITenantGate>();
+        return (
+            gate.Check(await TenantGateModule.FindAsync(services, "aa").ConfigureAwait(false)),
+            gate.Check(await TenantGateModule.FindAsync(services, "bb").ConfigureAwait(false)));
+    }
+
+    /// <summary>Takes the central database away from everyone, or gives it back.</summary>
+    private static Task<string[]> SetConnectionsAsync(CellApp app, string database, bool isAllowed) => CellApp.QueryAsync(
+        $"alter database {database} allow_connections {isAllowed}; select pg_terminate_backend(pid) from pg_stat_activity where datname = '{database}'",
+        app.ServerOf("postgres"));
+
+    private static async Task WaitAsync(Func<Task<bool>> condition)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        limit.CancelAfter(TimeSpan.FromSeconds(30));
+        while (!await condition().ConfigureAwait(false))
+            await Task.Delay(TimeSpan.FromMilliseconds(20), limit.Token).ConfigureAwait(false);
+    }
+}

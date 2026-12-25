@@ -1,0 +1,143 @@
+using Larasharp.Framework.Foundation;
+using Larasharp.Framework.Tenancy.Databases;
+using Larasharp.Framework.Tenancy.Exceptions;
+
+namespace Larasharp.Framework.Tenancy.Cells;
+
+/// <summary>
+/// Tells the central database each second that this process runs, which tenants it knows, and for which it works.
+/// A process confirms a new revision only after its gate uses it, together with the work that was admitted before.
+/// </summary>
+internal sealed partial class CellHeart(
+    CellDirectory directory,
+    CellGate gate,
+    CellProcess process,
+    TenantConnections connections,
+    IHostApplicationLifetime lifetime,
+    TimeProvider time,
+    ILogger<CellHeart> logger) : IDisposable
+{
+    private static readonly TimeSpan Interval = TimeSpan.FromSeconds(1);
+    private readonly CancellationTokenSource stopped = new();
+    private readonly SemaphoreSlim beating = new(1);
+    private Guid cell;
+    private long? seenRevision;
+    private bool isLost;
+    private Task? loop;
+
+    /// <summary>Reads the tenants of the cell before the process accepts work, and starts the heartbeat.</summary>
+    internal async Task StartAsync(CancellationToken cancellationToken)
+    {
+        var found = await directory.FindAsync(process.Cell, cancellationToken).ConfigureAwait(false)
+            ?? throw new TenancyException($"There is no cell '{process.Cell}'. Correct APP_INSTANCE, or create the cell first.");
+        if (found.IsRetired)
+            throw new TenancyException($"Cell '{process.Cell}' is retired, and its name is not used again. Set APP_INSTANCE to another cell.");
+        if (!string.Equals(found.DatabaseServer, connections.Server, StringComparison.OrdinalIgnoreCase))
+            throw new TenancyException(WrongServer(found.DatabaseServer));
+        cell = found.Id;
+        await directory.RemoveLostAsync(cell, cancellationToken).ConfigureAwait(false);
+        await BeatAsync(cancellationToken).ConfigureAwait(false);
+        loop = DetachedFlow.Run(RunAsync);
+    }
+
+    /// <summary>
+    /// Reports the state, and reads the tenants again when the routing changed.
+    /// New work is allowed again only after the gate uses the revision that the database has.
+    /// </summary>
+    internal async Task BeatAsync(CancellationToken cancellationToken)
+    {
+        await beating.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var startedAt = time.GetTimestamp();
+            if (await ReportAsync(cancellationToken).ConfigureAwait(false) == seenRevision)
+            {
+                gate.Renew(startedAt);
+                return;
+            }
+
+            var map = await directory.ReadMapAsync(cell, cancellationToken).ConfigureAwait(false);
+            gate.Replace(map.Tenants);
+            gate.Renew(startedAt);
+            seenRevision = map.Revision;
+            await ReportAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            beating.Release();
+        }
+    }
+
+    /// <summary>Refuses new work and removes this process, unless work for a tenant still runs.</summary>
+    internal async Task StopAsync(CancellationToken cancellationToken)
+    {
+        if (loop is null)
+            return;
+        await stopped.CancelAsync().ConfigureAwait(false);
+        await loop.ConfigureAwait(false);
+        try
+        {
+            if (gate.Close().Count == 0)
+                await directory.RemoveAsync(process, cancellationToken).ConfigureAwait(false);
+            else
+                await ReportAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            RemovalFailed(logger, process.Cell, error);
+        }
+    }
+
+    public void Dispose()
+    {
+        stopped.Dispose();
+        beating.Dispose();
+    }
+
+    /// <summary>A wrong server can hold an old copy of a tenant database, so the process must not use it.</summary>
+    private string WrongServer(string? expected) => expected is null
+        ? $"Cell '{process.Cell}' keeps its tenant databases on the server of the central database. Remove TENANCY_DB_HOST and TENANCY_DB_PORT."
+        : $"Cell '{process.Cell}' keeps its tenant databases on server '{expected}'. Set TENANCY_DB_HOST and TENANCY_DB_PORT to that server.";
+
+    private Task<long> ReportAsync(CancellationToken cancellationToken) => directory.BeatAsync(
+        cell, process, new CellState(seenRevision, gate.Busy, stopped.IsCancellationRequested || lifetime.ApplicationStopping.IsCancellationRequested), cancellationToken);
+
+    private async Task RunAsync()
+    {
+        while (await WaitAsync().ConfigureAwait(false))
+        {
+            try
+            {
+                await BeatAsync(stopped.Token).ConfigureAwait(false);
+                if (isLost)
+                    Found(logger, process.Cell);
+                isLost = false;
+            }
+            catch (Exception error) when (error is not OutOfMemoryException)
+            {
+                // A heartbeat that the end of the process interrupts is not a lost database.
+                if (!isLost && !stopped.IsCancellationRequested)
+                    Lost(logger, process.Cell, error);
+                isLost = true;
+            }
+        }
+    }
+
+    /// <summary>Waits for the next heartbeat, which comes at once when the process begins to stop.</summary>
+    private async Task<bool> WaitAsync()
+    {
+        using var wake = CancellationTokenSource.CreateLinkedTokenSource(
+            stopped.Token, lifetime.ApplicationStopping.IsCancellationRequested ? CancellationToken.None : lifetime.ApplicationStopping);
+        await Task.Delay(Interval, time, wake.Token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        return !stopped.IsCancellationRequested;
+    }
+
+    [LoggerMessage(LogLevel.Information, "Cell {Cell} reaches the central database again.")]
+    private static partial void Found(ILogger logger, string cell);
+
+    [LoggerMessage(LogLevel.Warning, "Cell {Cell} cannot reach the central database. It takes no new work for tenants 15 seconds after the last answer, and tries again every second.")]
+    private static partial void Lost(ILogger logger, string cell, Exception error);
+
+    [LoggerMessage(LogLevel.Warning, "Cell {Cell} could not report that this process ended.")]
+    private static partial void RemovalFailed(ILogger logger, string cell, Exception error);
+}

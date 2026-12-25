@@ -1,0 +1,68 @@
+using Larasharp.Framework.Database;
+using Larasharp.Framework.Database.Contracts;
+using Larasharp.Framework.Tenancy.Exceptions;
+
+namespace Larasharp.Framework.Tenancy.Cells;
+
+/// <summary>Reads the cells and their tenants from the central database, and writes the heartbeat of this process.</summary>
+internal sealed class CellDirectory(IDatabaseManager manager)
+{
+    private EmbeddedSql Sql => CellsSql.On(manager.CentralConnection().OnWrite());
+
+    /// <summary>Returns whether the central database has cells, so that an installation without a name must not use it.</summary>
+    internal async Task<bool> HasCellsAsync(CancellationToken cancellationToken) =>
+        (await Sql.ListAsync("cell_tables_exist", static reader => reader.GetBoolean(0), cancellationToken).ConfigureAwait(false)).Single()
+        && await Sql.FirstAsync("cells_exist", static reader => reader.GetString(0), cancellationToken).ConfigureAwait(false) is not null;
+
+    internal Task<CellRecord?> FindAsync(string name, CancellationToken cancellationToken) =>
+        Sql.FirstAsync("find_cell", static reader => new CellRecord(
+            reader.Get<Guid>(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2)), cancellationToken, ("name", name));
+
+    /// <summary>Writes the state of this process, and returns the current revision of the routing.</summary>
+    internal async Task<long> BeatAsync(Guid cell, CellProcess process, CellState state, CancellationToken cancellationToken)
+    {
+        var revisions = await Sql.ListAsync(
+            "beat",
+            static reader => reader.IsDBNull(0) ? throw NoRouting() : reader.GetInt64(0),
+            cancellationToken,
+            ("id", process.Id),
+            ("cell_id", cell),
+            ("role", process.Role),
+            ("host", process.Host),
+            ("version", process.Version),
+            ("seen_revision", state.SeenRevision),
+            ("busy", state.Busy.ToArray()),
+            ("state", state.IsStopping ? "stopping" : "running")).ConfigureAwait(false);
+        return revisions.Single();
+    }
+
+    /// <summary>Reads the revision and the tenants in one query, so they belong together.</summary>
+    internal async Task<CellMap> ReadMapAsync(Guid cell, CancellationToken cancellationToken)
+    {
+        Dictionary<Guid, TenantAssignment> tenants = [];
+        var revisions = await Sql.ListAsync("read_map", reader =>
+        {
+            if (!reader.IsDBNull(1))
+                tenants.Add(reader.Get<Guid>(1), new TenantAssignment(reader.GetString(2), reader.GetBoolean(3)));
+            return reader.GetInt64(0);
+        }, cancellationToken, ("cell_id", cell)).ConfigureAwait(false);
+        return revisions is [var revision, ..] ? new CellMap(revision, tenants) : throw NoRouting();
+    }
+
+    internal Task RemoveAsync(CellProcess process, CancellationToken cancellationToken) =>
+        Sql.ExecuteAsync("delete_instance", cancellationToken, ("id", process.Id));
+
+    /// <summary>Removes processes of the cell that ended long ago without removing themselves.</summary>
+    internal Task RemoveLostAsync(Guid cell, CancellationToken cancellationToken) =>
+        Sql.ExecuteAsync("delete_lost_instances", cancellationToken, ("cell_id", cell));
+
+    internal Task<MoveRecord?> FindMoveAsync(Guid id, CancellationToken cancellationToken) =>
+        Sql.FirstAsync(
+            "find_move",
+            static reader => new MoveRecord(reader.Get<Guid>(0), reader.GetString(1), reader.GetString(2), reader.GetString(3)),
+            cancellationToken,
+            ("id", id));
+
+    private static TenancyException NoRouting() =>
+        new("Table 'framework.cell_routing' has no row. Restore the central database, or run: insert into framework.cell_routing (revision) values (1)");
+}

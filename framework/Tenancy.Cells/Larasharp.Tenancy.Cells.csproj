@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Larasharp.Tenancy.Cells</PackageId>
+    <AssemblyName>Larasharp.Tenancy.Cells</AssemblyName>
+    <RootNamespace>Larasharp.Framework.Tenancy</RootNamespace>
+    <Description>Runs a Larasharp application as one of several cells that share a central database and serve different tenants.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Authentication/Larasharp.Authentication.csproj" />
+    <ProjectReference Include="../Authentication.Jwt/Larasharp.Authentication.Jwt.csproj" />
+    <ProjectReference Include="../Cache/Larasharp.Cache.csproj" />
+    <ProjectReference Include="../Configuration/Larasharp.Configuration.csproj" />
+    <ProjectReference Include="../Console/Larasharp.Console.csproj" />
+    <ProjectReference Include="../Database/Larasharp.Database.csproj" />
+    <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
+    <ProjectReference Include="../Http/Larasharp.Http.csproj" />
+    <ProjectReference Include="../Queue/Larasharp.Queue.csproj" />
+    <ProjectReference Include="../Scheduling/Larasharp.Scheduling.csproj" />
+    <ProjectReference Include="../Support/Larasharp.Support.csproj" />
+    <ProjectReference Include="../Tenancy/Larasharp.Tenancy.csproj" />
+    <PackageReference Include="Npgsql" />
+    <EmbeddedResource Include="Sql/pgsql/*.sql" LogicalName="Larasharp.Framework.Tenancy.Cells.Sql.pgsql.%(Filename).sql" />
+  </ItemGroup>
+</Project>

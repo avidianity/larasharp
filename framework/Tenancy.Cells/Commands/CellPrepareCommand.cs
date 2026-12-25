@@ -1,0 +1,48 @@
+using Larasharp.Framework.Console;
+using Larasharp.Framework.Database.Contracts;
+using Larasharp.Framework.Tenancy.Cells;
+using Larasharp.Framework.Tenancy.Databases;
+using Larasharp.Framework.Tenancy.Exceptions;
+
+namespace Larasharp.Framework.Tenancy.Commands;
+
+[CommandSignature("cell:prepare {move}", "Check and migrate the database that a move brings to this cell.")]
+internal sealed class CellPrepareCommand(
+    IDatabaseManager manager, TenantStore store, TenantDatabases databases, TenancyManager tenancy, CellDirectory directory, CellGate gate, CellProcess process)
+    : TenantCommand(manager)
+{
+    protected override async Task<int> RunAsync(ConsoleContext context)
+    {
+        if (!process.HasCell)
+            throw new TenancyException("This command runs in a cell. Set APP_INSTANCE to the name of the cell.");
+        var tenant = await FindTenantAsync(context.Argument("move")!, context.CancellationToken).ConfigureAwait(false);
+        gate.Prepare(tenant);
+        await tenancy.RunAsync(tenant, services => CheckOwnerAsync(services, tenant, context.CancellationToken)).ConfigureAwait(false);
+        context.Output.Line(await databases.RunAsync(tenant, ["migrate"], context.CancellationToken).ConfigureAwait(false));
+        context.Output.Info($"Database '{tenant.DatabaseName}' of tenant '{tenant.Code}' is ready for cell '{process.Cell}'.");
+        return CommandExitCodes.Success;
+    }
+
+    /// <summary>Returns the tenant with the database that it has after the move.</summary>
+    private async Task<Tenant> FindTenantAsync(string value, CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(value, out var id) || await directory.FindMoveAsync(id, cancellationToken).ConfigureAwait(false) is not { } move)
+            throw new TenancyException($"There is no move '{value}'.");
+        if (move.TargetCell != process.Cell)
+            throw new TenancyException($"Move '{value}' goes to cell '{move.TargetCell}'. Run this command there.");
+        if (move.State != "copying")
+            throw new TenancyException($"Move '{value}' is in state '{move.State}'. A database is prepared only in state 'copying'.");
+        var tenant = await store.FindAsync(move.TenantId, cancellationToken).ConfigureAwait(false);
+        return tenant! with { DatabaseName = TenantDatabaseName.Validate(move.TargetDatabase) };
+    }
+
+    /// <summary>A copy keeps the owners of the source, and only an owner can migrate a table.</summary>
+    private static async Task CheckOwnerAsync(IServiceProvider services, Tenant tenant, CancellationToken cancellationToken)
+    {
+        var foreign = await CellsSql.On(services.GetRequiredService<IDatabaseConnection>().OnWrite())
+            .ListAsync("list_foreign_objects", static reader => reader.GetString(0), cancellationToken).ConfigureAwait(false);
+        if (foreign.Count > 0)
+            throw new TenancyException(
+                $"Database '{tenant.DatabaseName}' has objects of another login: {string.Join(", ", foreign)}. Give them to the login of this cell with 'reassign owned'.");
+    }
+}

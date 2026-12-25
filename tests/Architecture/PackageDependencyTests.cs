@@ -98,6 +98,17 @@ public sealed class PackageDependencyTests
             "Microsoft.Data.Sqlite", "StackExchange.Redis", "Larasharp.Database.Sqlite", "Larasharp.Bootstrap", "Larasharp.Framework");
     }
 
+    /// <summary>A cell must not be able to start containers or to move tenants, so it does not know the tools that do.</summary>
+    [Fact]
+    public void CellsStayOptionalAndIndependentOfTheirTools()
+    {
+        string[] tools = ["Larasharp.Tenancy.Cells.Router", "Larasharp.Tenancy.Cells.Control", "Larasharp.Process", "Yarp.ReverseProxy", "pgsqlparser"];
+        string[] optional = ["Microsoft.Data.Sqlite", "StackExchange.Redis", "Larasharp.Database.Sqlite", "Larasharp.OAuth", "Larasharp.Bootstrap"];
+        AssertNoClosureReference(typeof(Larasharp.Framework.Tenancy.CellsTenancyServiceProvider).Assembly, [.. tools, .. optional]);
+        foreach (var type in new[] { typeof(Larasharp.Framework.Tenancy.TenancyServiceProvider), typeof(Larasharp.App.Bootstrap.Application) })
+            AssertNoClosureReference(type.Assembly, "Larasharp.Tenancy.Cells", "Larasharp.Tenancy.Cells.Router", "Larasharp.Tenancy.Cells.Control");
+    }
+
     [Fact]
     public void SqlTranslationStaysOptionalAndIndependentOfRuntimeDrivers()
     {
