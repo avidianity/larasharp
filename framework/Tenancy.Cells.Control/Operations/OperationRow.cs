@@ -40,12 +40,15 @@ internal sealed record OperationRow(
     /// <summary>Gets the command that goes on in the same direction. A retry would turn a cancellation around.</summary>
     internal string NextCommand => $"'{(IsCancelled ? "operation:cancel" : "operation:retry")} {Id}'";
 
+    /// <summary>Gets the start of the input. PostgreSQL sorts the fields by their length, so the short ones are in it.</summary>
+    private string ShortInput => Input.Length <= 200 ? Input : $"{Input[..200]}...";
+
     /// <summary>Gets why no other operation may run while this one is interrupted or broken, and what the operator can do.</summary>
     internal string BlockReason => this switch
     {
-        { IsBroken: true } => $"{(IsCancelled ? "The cancellation of operation" : "Operation")} {Id} ({Action} {Input}) failed, and can have left something half done. {Choices}",
-        { IsCancelled: true } => $"The cancellation of operation {Id} ({Action} {Input}) was interrupted. Continue it with {NextCommand}.",
-        _ => $"Operation {Id} ({Action} {Input}) was interrupted. {Choices}",
+        { IsBroken: true } => $"{(IsCancelled ? "The cancellation of operation" : "Operation")} {Id} ({Action} {ShortInput}) failed, and can have left something half done. {Choices}",
+        { IsCancelled: true } => $"The cancellation of operation {Id} ({Action} {ShortInput}) was interrupted. Continue it with {NextCommand}.",
+        _ => $"Operation {Id} ({Action} {ShortInput}) was interrupted. {Choices}",
     };
 
     /// <summary>Gets the two ways to go on, and first the one that keeps the direction.</summary>
