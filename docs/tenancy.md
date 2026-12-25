@@ -647,6 +647,61 @@ A tenant without a hostname gets a `TenancyException` that names the command to 
 - A file that you save without a tenant keeps the host of `FILESYSTEM_URL`.
   Mark its download route with `[CentralRoute]`.
 
+## Links, webhooks and sockets on a shared host
+
+`TENANCY_SHARED_HOSTS` names the hostnames that all tenants share, such as `api.example.com`.
+Some requests there carry no token and come from no website of a tenant: a file link in a mail, a webhook, and the socket of a mobile app.
+Their address then names the tenant.
+On every other hostname nothing in this section applies.
+
+**File links** need no work.
+`TemporaryUrl` and `Url` create links to the shared host, unless the current request came through a hostname of the tenant.
+A `Url` of a CDN or a public bucket stays as it is.
+The link contains its tenant, and the signature of `TemporaryUrl` covers it.
+A changed or expired link answers 404 before the application reads anything of a tenant.
+A link of `Url` has no signature and opens only public files.
+
+**Webhooks and sockets** use a public key, which is random and does not show the name of the tenant.
+A tenant has one current key for webhooks and one for sockets, and neither works for the other purpose:
+
+```text
+tenant:key acme --create=webhook
+tenant:key acme --create=websocket
+tenant:key acme
+tenant:key acme --replace=webhook --keep-days=30
+tenant:key acme --remove=tk_3f0c...
+```
+
+The third command shows the keys.
+A replaced key works for 7 more days, or for the days in `--keep-days`, so both keys work while you change the other side.
+`--keep-days=0` ends it at once.
+Other servers notice a removed key after at most `TENANCY_CACHE_SECONDS`.
+
+Put the webhook key in a path segment of its own, anywhere in your route:
+
+```text
+[HttpPost("/webhooks/{key}/payments")]
+public Task<IActionResult> Paid(string key, CancellationToken cancellationToken)
+```
+
+The sender then calls `https://api.example.com/webhooks/tk_3f0c.../payments`, and the action runs inside the tenant.
+The key only selects the tenant, and it is not a secret.
+Always check the signature of the webhook too, with the secret that this tenant has for the sender.
+
+Give the socket key to Laravel Echo in place of `BROADCAST_WEBSOCKET_KEY`:
+
+```text
+new Echo({ broadcaster: 'reverb', key: 'tk_9b1e...', wsHost: 'api.example.com', ... })
+```
+
+The route of the WebSocket server must keep `{key}` as a path segment of its own, as the default `/app/{key}` does.
+A socket keeps its tenant until it closes, also after you remove its key.
+A key that belongs to no tenant closes the socket with code `4001`, and the official client does not try again.
+Channel authorization is a normal request, which must name the same tenant through its token.
+
+A paused or closed tenant answers as on its own hostname.
+A request whose sources name two different tenants answers 400.
+
 ## What is separate for each tenant
 
 - The database, its migrations and its seeders.
