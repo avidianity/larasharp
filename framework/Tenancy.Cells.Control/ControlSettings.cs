@@ -45,6 +45,15 @@ internal sealed class ControlSettings
     internal Secret? FindSecret(string name) =>
         values.TryGetValue(name, out var value) && value.Length > 0 ? new Secret(value) : null;
 
+    /// <summary>Gets the password that the operator chose for the database login of a cell.</summary>
+    /// <exception cref="TenancyException">The setting is missing.</exception>
+    internal Secret CellPassword(string cell)
+    {
+        // The name of a cell has only small letters, digits and '-', so two cells never have the same setting.
+        var name = $"CONTROL_CELL_{cell.ToUpperInvariant().Replace('-', '_')}_PASSWORD";
+        return FindSecret(name) ?? throw new TenancyException($"The password for the database login of cell '{cell}' is missing. Set {name}.");
+    }
+
     private static DatabaseConnectionOptions ReadCentral(IReadOnlyDictionary<string, string> values)
     {
         DatabaseOptions database;

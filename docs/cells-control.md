@@ -28,12 +28,16 @@ DB_DATABASE=central
 DB_USERNAME=control
 DB_PASSWORD=
 CONTROL_SERVER_EAST=postgresql://control:password@east.internal:5432
+CONTROL_CELL_CELL_A_PASSWORD=
 ```
 
 The settings `DB_*` name the central database.
 Add one setting `CONTROL_SERVER_<NAME>` for each other PostgreSQL server that has tenant databases.
 Its host and port must be equal to `database_server` of the cells on it.
 Write special characters of a password as in a URL, for example `%40` for `@`.
+Add one setting `CONTROL_CELL_<NAME>_PASSWORD` with the password for the database login of each cell.
+Write the name of the cell in capital letters, with `_` for each `-`.
+So cell `cell-a` needs `CONTROL_CELL_CELL_A_PASSWORD`.
 The other settings of the connection, such as `DB_SSLMODE`, are the same for all servers.
 
 The central database never contains a password.
@@ -64,6 +68,7 @@ After a finished operation it starts a new one.
   Then the command says so, and `operation:retry {id}` goes on.
 - `control:work` runs all waiting operations in the order of their creation, until it gets a stop signal.
   You need it only when something else than a command writes operations.
+  When the central database does not answer, it says so once and tries again every second.
 
 ### When a command is interrupted
 

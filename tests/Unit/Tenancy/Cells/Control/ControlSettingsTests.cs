@@ -91,6 +91,16 @@ public sealed class ControlSettingsTests
         Assert.Null(settings.FindSecret("OTHER"));
     }
 
+    [Fact]
+    public void ThePasswordOfACellHasItsOwnSetting()
+    {
+        var settings = Read(("CONTROL_CELL_CELL_EAST_1_PASSWORD", "hidden"));
+
+        Assert.Equal("hidden", settings.CellPassword("cell-east-1").Reveal());
+        Assert.Contains(
+            "Set CONTROL_CELL_CELL_B_PASSWORD.", Assert.Throws<TenancyException>(() => settings.CellPassword("cell-b")).Message, StringComparison.Ordinal);
+    }
+
     private static ControlSettings Read(params (string Name, string Value)[] changes)
     {
         var values = new Dictionary<string, string>(StringComparer.Ordinal)

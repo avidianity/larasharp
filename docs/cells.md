@@ -35,6 +35,8 @@ dotnet run --project app -- tenant:migrate
 ```
 
 `cell:install` writes one central migration and one tenant migration.
+The tables changed before the first release.
+So create a development database again when it already ran an older version of these migrations, and run `cell:install` again after you deleted them.
 Undo them only when no process uses cells any more, because this also deletes the list of revoked tokens.
 Your code does not change.
 It works in a cell like in an application without cells.

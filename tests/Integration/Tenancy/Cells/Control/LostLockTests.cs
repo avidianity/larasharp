@@ -41,6 +41,23 @@ public sealed class LostLockTests
         await AssertLostAsync(app, control).ConfigureAwait(false);
     });
 
+    [DatabaseFact]
+    public Task TheWorkerGoesOnAfterItLostItsConnection() => CellApp.RunAsync(async app =>
+    {
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(CellApp.Token);
+        var runs = 0;
+        ControlApp? control = null;
+        control = new ControlApp(app, new DrainPart((_, _, _) => ++runs < 3 ? control!.CutAsync() : stop.CancelAsync()));
+        await control.AddAsync(Guid.CreateVersion7(), "cell.drain", """{"cell":"cell-a"}""", "pending").ConfigureAwait(false);
+
+        var (code, output) = await control.RunAsync(stop.Token, "control:work").ConfigureAwait(false);
+
+        Assert.Equal(CommandExitCodes.Success, code);
+        Assert.Equal(3, runs);
+        Assert.Equal(2, output.Split("lost its connection").Length);
+        Assert.Equal(["done"], await app.ExecuteAsync(Status).ConfigureAwait(false));
+    });
+
     private static async Task StopsAsync(CellApp app, Func<ControlApp, Task> cut, TimeSpan limit)
     {
         var elapsed = TimeSpan.MaxValue;

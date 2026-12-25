@@ -48,7 +48,7 @@ public sealed class CentralTests
         var error = await Assert.ThrowsAsync<TenancyException>(() => new ControlApp(app).LockAsync(static _ => Task.CompletedTask)).ConfigureAwait(false);
 
         Assert.Contains("connection pooler", error.Message, StringComparison.Ordinal);
-        Assert.Empty(await app.ExecuteAsync("select 1 from pg_locks where locktype = 'advisory' and objid = 792640035").ConfigureAwait(false));
+        Assert.Empty(await app.ExecuteAsync("select 1 from pg_locks where locktype = 'advisory' and objid = 792640035 and database = (select oid from pg_database where datname = current_database())").ConfigureAwait(false));
     });
 
     /// <summary>Cells run different versions side by side, and one of them can be newer than the control tool.</summary>
