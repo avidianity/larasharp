@@ -1,8 +1,5 @@
-using Larasharp.Framework.Foundation.Contracts;
-using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Queue.Locks;
 using Larasharp.Framework.Scheduling;
-using Larasharp.Framework.Scheduling.Contracts;
 using Larasharp.Tests.Support.Queue;
 using Larasharp.Tests.Support.Scheduling;
 using Xunit;
@@ -104,38 +101,50 @@ public sealed class HeldScopeTests
     });
 
     [Fact]
-    public Task FiltersDecideWhenTheTaskIsDueAndWhenItRuns()
+    public Task FiltersDecideWhenTheTaskRuns()
     {
         var allowed = false;
-        return WithTwoAsync(task => task.Hourly().Between("01:00", "02:30").When(() => allowed), async (source, _) =>
+        return WithTwoAsync(task => task.Hourly().When(() => allowed), async (source, _) =>
         {
             source.Scope.State = ScheduleScopeState.Held;
-            Assert.Equal("scope is held", await source.RunAsync().ConfigureAwait(true));
-            Assert.Empty(missed.Stored);
-
-            Advance(TimeSpan.FromHours(1), source);
             Assert.Equal(Later, await source.RunAsync().ConfigureAwait(true));
             source.Scope.State = ScheduleScopeState.Active;
             Advance(TimeSpan.FromMinutes(1), source);
             Assert.Equal("skipped by filter", await source.RunAsync().ConfigureAwait(true));
 
-            source.Scope.State = ScheduleScopeState.Held;
-            Advance(TimeSpan.FromMinutes(59), source);
-            Assert.Equal(Later, await source.RunAsync().ConfigureAwait(true));
             allowed = true;
-            source.Scope.State = ScheduleScopeState.Active;
-            Advance(TimeSpan.FromMinutes(31), source);
-            Assert.Equal("skipped by filter", await source.RunAsync().ConfigureAwait(true));
+            Advance(TimeSpan.FromMinutes(1), source);
+            Assert.Null(await source.RunAsync().ConfigureAwait(true));
             Assert.Empty(ran);
         });
     }
+
+    /// <summary>The scope opens at 00:31. A window contains 00:00 or 00:31, but not both.</summary>
+    [Theory]
+    [InlineData(false, "00:00", "00:30", true)]
+    [InlineData(false, "00:31", "01:00", false)]
+    [InlineData(true, "00:31", "01:00", true)]
+    [InlineData(true, "00:00", "00:30", false)]
+    public Task WindowsCountAtTheTimeWhenTheTaskWasDue(bool isUnless, string start, string end, bool runs) => WithTwoAsync(
+        task => isUnless ? task.DailyAt("00:00").UnlessBetween(start, end) : task.DailyAt("00:00").Between(start, end),
+        async (source, _) =>
+        {
+            source.Scope.State = ScheduleScopeState.Held;
+            Assert.Equal(runs ? Later : "scope is held", await source.RunAsync().ConfigureAwait(true));
+            Assert.Equal(runs ? 1 : 0, missed.Stored.Count);
+
+            source.Scope.State = ScheduleScopeState.Active;
+            Advance(TimeSpan.FromMinutes(31), source);
+            Assert.Equal(runs ? "ran" : null, await source.RunAsync().ConfigureAwait(true));
+            Assert.Equal(runs ? 1 : 0, ran.Count);
+        });
 
     [Fact]
     public Task ManualRunOfAHeldScopeIsNotStored() => WithTwoAsync(static task => task, async (source, _) =>
     {
         source.Scope.State = ScheduleScopeState.Held;
 
-        Assert.Equal("scope is held", Reason(await source.Scheduler.TestAsync("report", Token).ConfigureAwait(true)));
+        Assert.Equal("scope is held", ScheduleInstallation.Reason(await source.Scheduler.TestAsync("report", Token).ConfigureAwait(true)));
 
         Assert.Empty(missed.Stored);
     });
@@ -174,25 +183,22 @@ public sealed class HeldScopeTests
         },
         hasStore: false);
 
-    private static void Advance(TimeSpan time, params Installation[] installations)
+    private static void Advance(TimeSpan time, params ScheduleInstallation[] installations)
     {
         foreach (var installation in installations)
             installation.Harness.Time.Advance(time);
     }
 
-    private static string? Reason(IReadOnlyList<ScheduleRun>? runs) =>
-        runs!.SingleOrDefault() is { } run ? run.Dispatched ? "ran" : run.Reason : null;
-
     /// <summary>Creates two installations with the same scope, the same task and shared stores.</summary>
-    private Task WithTwoAsync(Func<ScheduledJob, ScheduledJob> configure, Func<Installation, Installation, Task> test, bool hasStore = true) =>
+    private Task WithTwoAsync(Func<ScheduledJob, ScheduledJob> configure, Func<ScheduleInstallation, ScheduleInstallation, Task> test, bool hasStore = true) =>
         Harness.RunAsync(Harness.Memory, first => Harness.RunAsync(Harness.Memory, second =>
         {
             var atomics = new MemoryAtomicStore(first.Time);
             return test(Create(first, "source"), Create(second, "target"));
 
-            Installation Create(Harness harness, string name)
+            ScheduleInstallation Create(Harness harness, string name)
             {
-                var installation = new Installation(harness, name, atomics, hasStore ? missed : null);
+                var installation = new ScheduleInstallation(harness, name, atomics, hasStore ? missed : null);
                 configure(installation.Schedule.Call("report", _ =>
                 {
                     ran.Add(name);
@@ -201,30 +207,4 @@ public sealed class HeldScopeTests
                 return installation;
             }
         }));
-
-    private sealed class Installation
-    {
-        internal Installation(Harness harness, string name, IAtomicStore atomics, MemoryMissedTasks? missed)
-        {
-            Harness = harness;
-            var queue = harness.Manager(instance: name, atomics: atomics);
-            Scheduler = new Scheduler(Schedule, queue);
-            Scope = new OneScheduleScope(queue.Runtime.Services!);
-            harness.Register(typeof(Scheduler), Scheduler);
-            harness.Register(typeof(IScheduleScopes), Scope);
-            harness.Register(typeof(IIsolationScope), Scope.Isolation);
-            if (missed is not null)
-                harness.Register(typeof(IMissedTasks), missed);
-        }
-
-        internal Harness Harness { get; }
-
-        internal Schedule Schedule { get; } = new();
-
-        internal Scheduler Scheduler { get; }
-
-        internal OneScheduleScope Scope { get; }
-
-        internal async Task<string?> RunAsync() => Reason(await Scheduler.RunAsync(Token).ConfigureAwait(false));
-    }
 }

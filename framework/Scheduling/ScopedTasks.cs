@@ -73,12 +73,8 @@ internal sealed class ScopedTasks(QueueManager queue, Schedule schedule, IApplic
             foreach (var job in due)
             {
                 var state = scope.State == ScheduleScopeState.Held ? scope.State : await Scopes.RunAsync(scope, async services =>
-                {
-                    var trigger = force ? ScheduleTrigger.Manual : await TriggerAsync(job).ConfigureAwait(false);
-                    runs.AddRange(trigger is { } reason
-                        ? await services.GetRequiredService<Scheduler>().RunJobsAsync([job], tick, reason, cancellationToken).ConfigureAwait(false)
-                        : [new ScheduleRun(job.Name, tick, false, Scheduler.ClaimedReason)]);
-                }, cancellationToken).ConfigureAwait(false);
+                    runs.AddRange(await RunInsideAsync(services.GetRequiredService<Scheduler>(), scope, job, tick, force, IsMissed(job), cancellationToken).ConfigureAwait(false)),
+                    cancellationToken).ConfigureAwait(false);
                 if (state == ScheduleScopeState.Inactive)
                     runs.Add(new ScheduleRun(job.Name, tick, false, $"{Label} is no longer active"));
                 else if (state == ScheduleScopeState.Held)
@@ -94,14 +90,41 @@ internal sealed class ScopedTasks(QueueManager queue, Schedule schedule, IApplic
         }
 
         bool IsMissed(ScheduledJob job) => job.RepeatSeconds is null && missed.Contains(locks.TaskKey(job));
+    }
 
-        // A stored task whose last due time is this tick has the claim of the tick already, from the scheduler that stored it.
-        async Task<ScheduleTrigger?> TriggerAsync(ScheduledJob job)
+    /// <summary>Runs a task inside its scope. A stored task runs instead of the due one, so both together are one run.</summary>
+    private async Task<IReadOnlyList<ScheduleRun>> RunInsideAsync(
+        Scheduler scheduler, ScheduleScope scope, ScheduledJob job, DateTimeOffset tick, bool force, bool isMissed, CancellationToken cancellationToken)
+    {
+        if (isMissed)
         {
-            if (IsMissed(job)
-                && await MissedTasks!.TakeAsync(scope.Key, locks.TaskKey(job), cancellationToken).ConfigureAwait(false) is { } dueAt)
-                return dueAt >= tick ? ScheduleTrigger.Missed : ScheduleTrigger.Due;
-            return job.IsDueAt(tick) ? ScheduleTrigger.Due : null;
+            if (await Scheduler.IsStoppedByMaintenanceAsync(queue, job, cancellationToken).ConfigureAwait(false))
+                return [new ScheduleRun(job.Name, tick, false, Scheduler.MaintenanceReason)];
+            cancellationToken.ThrowIfCancellationRequested();
+
+            // A stop does not interrupt the take, because the store could then lose the task.
+            if (await MissedTasks!.TakeAsync(scope.Key, locks.TaskKey(job), CancellationToken.None).ConfigureAwait(false) is { } dueAt)
+                return await RunMissedAsync(scheduler, scope, job, tick, dueAt, cancellationToken).ConfigureAwait(false);
+            if (!job.IsDueAt(tick))
+                return [new ScheduleRun(job.Name, tick, false, Scheduler.ClaimedReason)];
+        }
+        var pass = new SchedulePass(tick, force ? ScheduleTrigger.Manual : ScheduleTrigger.Due);
+        return await scheduler.RunJobsAsync([job], pass, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Runs a task that this scheduler took from the store, and puts it back when it certainly did not start.</summary>
+    private async Task<IReadOnlyList<ScheduleRun>> RunMissedAsync(
+        Scheduler scheduler, ScheduleScope scope, ScheduledJob job, DateTimeOffset tick, DateTimeOffset dueAt, CancellationToken cancellationToken)
+    {
+        var pass = new SchedulePass(tick, ScheduleTrigger.Missed, dueAt);
+        try
+        {
+            return await scheduler.RunJobsAsync([job], pass, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (!pass.IsSettled)
+                await MissedTasks!.AddAsync(scope.Key, locks.TaskKey(job), dueAt, CancellationToken.None).ConfigureAwait(false);
         }
     }
 

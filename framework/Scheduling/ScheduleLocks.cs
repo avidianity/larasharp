@@ -18,11 +18,11 @@ internal sealed class ScheduleLocks(QueueManager queue, Schedule schedule)
     /// Any other task has one claim for each named installation.
     /// </summary>
     public async Task<TickClaim> ClaimTickAsync(
-        ScheduledJob job, DateTimeOffset tick, ScheduleTrigger trigger, string owner, CancellationToken cancellationToken)
+        ScheduledJob job, SchedulePass pass, string owner, CancellationToken cancellationToken)
     {
-        if (trigger == ScheduleTrigger.Missed || (!job.OneServer && (trigger == ScheduleTrigger.Manual || !queue.Runtime.HasInstance)))
+        if (pass.HasClaim || (!job.OneServer && (pass.Trigger == ScheduleTrigger.Manual || !queue.Runtime.HasInstance)))
             return new TickClaim(Granted: true, Lock: null);
-        var claimed = await ClaimAsync(new JobLock(queue.Runtime.Isolate(TickKey(job, tick)), owner, Lifetime(job)), cancellationToken).ConfigureAwait(false);
+        var claimed = await ClaimAsync(new JobLock(queue.Runtime.Isolate(TickKey(job, pass.Tick)), owner, Lifetime(job)), cancellationToken).ConfigureAwait(false);
         return new TickClaim(claimed is not null, claimed);
     }
 
@@ -38,7 +38,7 @@ internal sealed class ScheduleLocks(QueueManager queue, Schedule schedule)
             return false;
         try
         {
-            await missed.AddAsync(scope.Key, TaskKey(job), tick, cancellationToken).ConfigureAwait(false);
+            await missed.AddAsync(scope.Key, TaskKey(job), tick, CancellationToken.None).ConfigureAwait(false);
             return true;
         }
         catch
@@ -92,6 +92,10 @@ internal sealed class ScheduleLocks(QueueManager queue, Schedule schedule)
     private int Occurrence(ScheduledJob job) =>
         schedule.Jobs.Take(job.Position).Count(other => string.Equals(other.Name, job.Name, StringComparison.Ordinal));
 
-    private async Task<JobLock?> ClaimAsync(JobLock claimed, CancellationToken cancellationToken) =>
-        await queue.Runtime.Atomics.LockAsync(claimed.Key, claimed.Owner, claimed.Ttl, cancellationToken).ConfigureAwait(false) ? claimed : null;
+    /// <summary>A stop does not interrupt the claim itself, because the store could then keep a claim that nobody knows of.</summary>
+    private async Task<JobLock?> ClaimAsync(JobLock claimed, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return await queue.Runtime.Atomics.LockAsync(claimed.Key, claimed.Owner, claimed.Ttl, CancellationToken.None).ConfigureAwait(false) ? claimed : null;
+    }
 }

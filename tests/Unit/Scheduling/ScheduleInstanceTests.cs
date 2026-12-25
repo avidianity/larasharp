@@ -1,3 +1,4 @@
+using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Queue.Locks;
 using Larasharp.Framework.Scheduling;
@@ -44,6 +45,71 @@ public sealed class ScheduleInstanceTests
         await new Scheduler(Tasks(ran), harness.Manager(instance: "cell-a", atomics: atomics)).RunAsync(Token).ConfigureAwait(true);
 
         Assert.Equal(["same-1", "same-2", "other"], ran);
+    });
+
+    [Fact]
+    public Task StopInABeforeHookLeavesTheTaskToTheNextScheduler() => RunAsync(async (harness, atomics) =>
+    {
+        var ran = 0;
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        Scheduler Create(Func<Task> before)
+        {
+            var schedule = new Schedule();
+            schedule.Call("report", _ => Task.FromResult(ran++)).Before((_, _) => before());
+            return new Scheduler(schedule, harness.Manager(instance: "cell-a", atomics: atomics));
+        }
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Create(stop.CancelAsync).RunAsync(stop.Token)).ConfigureAwait(true);
+        Assert.Equal(0, ran);
+
+        Assert.True(Assert.Single(await Create(() => Task.CompletedTask).RunAsync(Token).ConfigureAwait(true)).Dispatched);
+        Assert.Equal(1, ran);
+    });
+
+    /// <summary>The store takes the claim, and the client then sees the stop instead of the answer.</summary>
+    [Fact]
+    public Task StopDuringTheClaimGivesTheClaimBack() => RunAsync(async (harness, atomics) =>
+    {
+        var ran = new List<string>();
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var stopping = new DelegatingAtomicStore(atomics) { OnLocked = _ => stop.CancelAsync() };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            new Scheduler(Tasks(ran), harness.Manager(instance: "cell-a", atomics: stopping)).RunAsync(stop.Token)).ConfigureAwait(true);
+        Assert.Empty(ran);
+
+        await new Scheduler(Tasks(ran), harness.Manager(instance: "cell-a", atomics: atomics)).RunAsync(Token).ConfigureAwait(true);
+        Assert.Equal(["same-1", "same-2", "other"], ran);
+    });
+
+    [Fact]
+    public Task StopDuringThePushDispatchesTheJobOnce() => RunAsync(async (harness, atomics) =>
+    {
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var driver = new FakeQueueDriver { OnPush = _ => stop.CancelAsync() };
+        var schedule = new Schedule();
+        schedule.Job(() => new RecordJob { Name = "report" });
+        var queue = harness.Manager(driver, instance: "cell-a", atomics: atomics);
+
+        Assert.True(Assert.Single(await new Scheduler(schedule, queue).RunAsync(stop.Token).ConfigureAwait(true)).Dispatched);
+        Assert.False(Assert.Single(await new Scheduler(schedule, queue).RunAsync(Token).ConfigureAwait(true)).Dispatched);
+
+        Assert.Equal(1, await queue.SizeAsync(null, null, Token).ConfigureAwait(true));
+    });
+
+    /// <summary>The sync connection runs the job inside the push, so the job must still see the stop.</summary>
+    [Fact]
+    public Task StopReachesAJobThatRunsInsideThePush() => RunAsync(async (harness, atomics) =>
+    {
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var schedule = new Schedule();
+        schedule.Job(() => new SlowJob(), new DispatchOptions { Connection = "sync" });
+        var running = new Scheduler(schedule, harness.Manager(instance: "cell-a", atomics: atomics)).RunAsync(stop.Token);
+        await harness.Journal.Started.Task.WaitAsync(TimeSpan.FromSeconds(10), Token).ConfigureAwait(true);
+
+        await stop.CancelAsync().ConfigureAwait(true);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => running.WaitAsync(TimeSpan.FromSeconds(10), Token)).ConfigureAwait(true);
     });
 
     [Fact]

@@ -135,7 +135,7 @@ public static class ScheduledJobFrequencies
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (allowed.Count == 0)
             throw new ArgumentException("At least one environment name is required.", nameof(environments));
-        return job.AddInstantFilter((services, _, _) =>
+        return job.When((services, _) =>
         {
             var current = services?.GetService<IHostEnvironment>()?.EnvironmentName
                 ?? Environment.GetEnvironmentVariable("APP_ENV")

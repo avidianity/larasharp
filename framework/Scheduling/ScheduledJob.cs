@@ -8,7 +8,7 @@ public sealed class ScheduledJob
 {
     private static readonly string[] TimeFormats = ["HH:mm", "H:mm"];
 
-    private readonly List<Func<IServiceProvider?, DateTimeOffset, CancellationToken, Task<bool>>> filters = [];
+    private readonly List<Func<IServiceProvider?, CancellationToken, Task<bool>>> filters = [];
     private readonly List<Func<DateTimeOffset, bool>> windows = [];
     private readonly List<Func<IServiceProvider?, CancellationToken, Task>> beforeHooks = [];
     private readonly List<Func<IServiceProvider?, CancellationToken, Task>> afterHooks = [];
@@ -166,7 +166,7 @@ public sealed class ScheduledJob
     public ScheduledJob When(Func<IServiceProvider?, CancellationToken, Task<bool>> predicate)
     {
         ArgumentNullException.ThrowIfNull(predicate);
-        filters.Add((services, _, token) => predicate(services, token));
+        filters.Add(predicate);
         return this;
     }
 
@@ -181,7 +181,7 @@ public sealed class ScheduledJob
     public ScheduledJob Skip(Func<IServiceProvider?, CancellationToken, Task<bool>> predicate)
     {
         ArgumentNullException.ThrowIfNull(predicate);
-        filters.Add(async (services, _, token) => !await predicate(services, token).ConfigureAwait(false));
+        filters.Add(async (services, token) => !await predicate(services, token).ConfigureAwait(false));
         return this;
     }
 
@@ -308,21 +308,14 @@ public sealed class ScheduledJob
         return this;
     }
 
-    /// <summary>Adds a filter that receives the due time as local time of the task.</summary>
-    internal ScheduledJob AddInstantFilter(Func<IServiceProvider?, DateTimeOffset, CancellationToken, Task<bool>> filter)
-    {
-        filters.Add(filter);
-        return this;
-    }
-
-    /// <summary>Adds a filter that depends only on the local time of the task.</summary>
+    /// <summary>Adds a condition on the local time at which the task is due.</summary>
     internal ScheduledJob AddWindow(Func<DateTimeOffset, bool> window)
     {
         windows.Add(window);
-        return AddInstantFilter((_, local, _) => Task.FromResult(window(local)));
+        return this;
     }
 
-    /// <summary>Says whether the time windows of the task contain the instant. Other filters need the services of a run.</summary>
+    /// <summary>Says whether the time windows of the task contain the instant at which it is due.</summary>
     internal bool IsInWindow(DateTimeOffset instant)
     {
         var local = TimeZoneInfo.ConvertTime(instant, Zone);
@@ -367,12 +360,11 @@ public sealed class ScheduledJob
         return null;
     }
 
-    internal async Task<bool> ShouldRunAsync(IServiceProvider? services, DateTimeOffset instant, CancellationToken cancellationToken)
+    internal async Task<bool> PassesFiltersAsync(IServiceProvider? services, CancellationToken cancellationToken)
     {
-        var local = TimeZoneInfo.ConvertTime(instant, Zone);
         foreach (var filter in filters)
         {
-            if (!await filter(services, local, cancellationToken).ConfigureAwait(false))
+            if (!await filter(services, cancellationToken).ConfigureAwait(false))
                 return false;
         }
         return true;
