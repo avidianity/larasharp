@@ -39,6 +39,9 @@ public static class IsolationKey
     public static string? PathPrefix(string? isolationScope) =>
         isolationScope is null ? null : $"~iso/{Encode(isolationScope)}";
 
+    /// <summary>Returns whether a path is in the reserved area of the scopes, also when it names none.</summary>
+    internal static bool IsScopePath(string path) => path == "~iso" || path.StartsWith("~iso/", StringComparison.Ordinal);
+
     /// <summary>Returns the scope of a path below <see cref="PathPrefix"/>, or null for every other path.</summary>
     internal static string? ScopeOfPath(string path)
     {

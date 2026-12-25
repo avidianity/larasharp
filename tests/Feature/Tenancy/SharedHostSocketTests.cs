@@ -1,3 +1,5 @@
+using Larasharp.Framework.Database;
+using Larasharp.Framework.Database.Contracts;
 using Larasharp.Tests.Support.Broadcasting;
 using Larasharp.Tests.Support.Tenancy;
 using System.Net.WebSockets;
@@ -78,6 +80,52 @@ public sealed class SharedHostSocketTests
         },
         "TENANCY_CACHE_SECONDS=600");
 
+    /// <summary>The client chooses its headers, so only the route may decide what a key is for.</summary>
+    [Fact]
+    public Task UpgradeHeadersDoNotChangeThePurposeOfAKey() => RunAsync(static async (app, workspace, _) =>
+    {
+        (string, string)[] upgrade =
+        [
+            ("Connection", "Upgrade"), ("Upgrade", "websocket"), ("Sec-WebSocket-Version", "13"), ("Sec-WebSocket-Key", Convert.ToBase64String(new byte[16])),
+        ];
+        var websocket = await TenantKeyOutput.CreateAsync(workspace, "aa", "websocket").ConfigureAwait(true);
+        var webhook = await TenantKeyOutput.CreateAsync(workspace, "aa", "webhook").ConfigureAwait(true);
+
+        Assert.Equal("404", await app.GetAsync(Shared, "/cache/" + websocket, upgrade).ConfigureAwait(true));
+        Assert.Equal("404", await app.GetAsync(Shared, "/unmapped/" + websocket, upgrade).ConfigureAwait(true));
+        Assert.Equal("none", await app.GetAsync(Shared, "/cache/" + webhook, upgrade).ConfigureAwait(true));
+        Assert.Equal("400", await app.GetAsync(Shared, "/app/" + websocket).ConfigureAwait(true));
+        Assert.Equal("404", await app.GetAsync(Shared, "/app/" + webhook).ConfigureAwait(true));
+    });
+
+    [Fact]
+    public Task SocketWhoseSourcesDisagreeCloses() => RunAsync(
+        static async (app, workspace, _) =>
+        {
+            var key = await TenantKeyOutput.CreateAsync(workspace, "aa", "websocket").ConfigureAwait(true);
+
+            Assert.Equal(4001, await CloseCodeAsync(app, Shared, key, ("Origin", "https://bb.example.com")).ConfigureAwait(true));
+            Assert.Equal(4001, await CloseCodeAsync(app, Shared, key, ("X-Tenant", "bb")).ConfigureAwait(true));
+            Assert.Equal(4001, await CloseCodeAsync(app, Shared, key, ("X-Tenant", "unknown")).ConfigureAwait(true));
+            Assert.Equal(4001, await CloseCodeAsync(app, Shared, "tk_" + new string('0', 40), ("X-Tenant", "aa")).ConfigureAwait(true));
+            Assert.Equal(4001, await CloseCodeAsync(app, "aa.example.com", TenantBroadcastServer.AppKey, ("X-Tenant", "bb")).ConfigureAwait(true));
+        },
+        "TENANCY_HEADER=X-Tenant");
+
+    /// <summary>A client stops for good after code 4001, so a failure must refuse the handshake, which the client repeats.</summary>
+    [Fact]
+    public Task FailureOfTheCentralDatabaseLetsTheClientTryAgain() => RunAsync(static async (app, workspace, _) =>
+    {
+        var key = await TenantKeyOutput.CreateAsync(workspace, "aa", "websocket").ConfigureAwait(true);
+        await RenameAsync(app, "tenant_keys", "hidden_keys").ConfigureAwait(true);
+
+        var error = await Assert.ThrowsAsync<WebSocketException>(() => CloseCodeAsync(app, Shared, key)).ConfigureAwait(true);
+
+        Assert.Contains("500", error.Message, StringComparison.Ordinal);
+        await RenameAsync(app, "hidden_keys", "tenant_keys").ConfigureAwait(true);
+        using var socket = await SubscribeAsync(app, key).ConfigureAwait(true);
+    });
+
     private static async Task RunAsync(Func<TenancyWebApp, TenancyWorkspace, TenantGateModule, Task> test, string environment = "")
     {
         var workspace = await TenancyWorkspace.CreateAsync(
@@ -89,6 +137,10 @@ public sealed class SharedHostSocketTests
         await using var appLifetime = app.ConfigureAwait(true);
         await test(app, workspace, gate).ConfigureAwait(true);
     }
+
+    private static Task<int> RenameAsync(TenancyWebApp app, string table, string name) =>
+        app.Web.Services.GetRequiredService<IDatabaseManager>().CentralConnection()
+            .ExecuteAsync(SqlQuery.Raw($"alter table {table} rename to {name}"), Token);
 
     private static async Task BroadcastAsync(TenancyWebApp app, string code)
     {
@@ -113,9 +165,9 @@ public sealed class SharedHostSocketTests
         return data.RootElement.GetProperty("value").GetString();
     }
 
-    private static async Task<int> CloseCodeAsync(TenancyWebApp app, string host, string key)
+    private static async Task<int> CloseCodeAsync(TenancyWebApp app, string host, string key, params (string Name, string Value)[] headers)
     {
-        using var socket = await ConnectAsync(app, host, key).ConfigureAwait(false);
+        using var socket = await ConnectAsync(app, host, key, headers).ConfigureAwait(false);
         return await ReadCloseCodeAsync(socket).ConfigureAwait(false);
     }
 
@@ -129,10 +181,11 @@ public sealed class SharedHostSocketTests
         return (int)socket.CloseStatus!.Value;
     }
 
-    private static async Task<ClientWebSocket> ConnectAsync(TenancyWebApp app, string host, string key)
+    private static async Task<ClientWebSocket> ConnectAsync(TenancyWebApp app, string host, string key, params (string Name, string Value)[] headers)
     {
         var socket = new ClientWebSocket();
-        socket.Options.SetRequestHeader("Host", host);
+        foreach (var (name, value) in headers.Append(("Host", host)))
+            socket.Options.SetRequestHeader(name, value);
         await socket.ConnectAsync(BroadcastTestHost.GetServerEndpoints(app.Web, key).WebSocketUri, Token).ConfigureAwait(false);
         return socket;
     }

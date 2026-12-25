@@ -1,6 +1,7 @@
 using Larasharp.Framework.Filesystem;
 using Larasharp.Framework.Filesystem.Drivers;
 using Larasharp.Framework.Foundation;
+using Larasharp.Framework.Http.Exceptions;
 using Larasharp.Framework.Support;
 using Larasharp.Framework.Tenancy;
 using Larasharp.Framework.Tenancy.Contracts;
@@ -13,10 +14,11 @@ namespace Larasharp.Tests.Unit.Tenancy;
 public sealed class TenantLinkTests
 {
     private const string Files = "https://files.example.com/files/";
-    private const string Shared = "TENANCY_SHARED_HOSTS=api.example.com,second.example.com";
+    private const string Shared = "TENANCY_SHARED_HOSTS=second.example.com,api.example.com";
     private static readonly TimeSpan Ttl = TimeSpan.FromMinutes(5);
     private static readonly Tenant A = TenancyServices.NewTenant("aa") with { Hostname = "aa.example.com" };
     private static readonly Tenant B = TenancyServices.NewTenant("bb");
+    private static readonly Tenant Deleted = TenancyServices.NewTenant("deleted");
 
     [Theory]
     [InlineData(null)]
@@ -45,7 +47,6 @@ public sealed class TenantLinkTests
             text[..^1] + (text[^1] == '0' ? '1' : '0'),
             text[..text.IndexOf("&signature", StringComparison.Ordinal)],
             text + "&more=1",
-            text.Replace("/files/", "/other/", StringComparison.Ordinal),
             text.Replace("/files/", "/files/~other%20disk/", StringComparison.Ordinal),
             other.AbsoluteUri.Replace("/~other%20disk/", "/", StringComparison.Ordinal),
         ];
@@ -53,12 +54,45 @@ public sealed class TenantLinkTests
         foreach (var address in changed)
         {
             Assert.NotEqual(text, address);
-            Assert.Null(await ResolveAsync(services, new Uri(address)).ConfigureAwait(true));
+            await RefusesAsync(services, new Uri(address)).ConfigureAwait(true);
         }
-        Assert.Null(await ResolveAsync(services, link, method: "POST").ConfigureAwait(true));
-        Assert.Null(await ResolveAsync(services, link, host: "aa.example.com").ConfigureAwait(true));
+        await RefusesAsync(services, link, method: "POST").ConfigureAwait(true);
         services.GetRequiredService<Clock>().Freeze(DateTimeOffset.UtcNow + Ttl + Ttl);
-        Assert.Null(await ResolveAsync(services, link).ConfigureAwait(true));
+        await RefusesAsync(services, link).ConfigureAwait(true);
+        Assert.Equal(0, store.Calls);
+    });
+
+    [Theory]
+    [InlineData("~iso")]
+    [InlineData("~iso/")]
+    [InlineData("~iso/YWE")]
+    [InlineData("~iso/no-tenant/a.txt")]
+    [InlineData("~iso/YWE/a.txt")]
+    [InlineData("~disk/~iso/YWE/a.txt")]
+    public Task BrokenLinkIsRefused(string path) => RunAsync((services, _) => RefusesAsync(services, new Uri(Files + path)));
+
+    [Fact]
+    public Task SignedLinkOfADeletedTenantIsRefused() => RunAsync(async (services, store) =>
+    {
+        var link = await LinkAsync(services, Deleted, static files => files.Disk().TemporaryUrl("a.txt", Ttl)).ConfigureAwait(true);
+
+        await RefusesAsync(services, link).ConfigureAwait(true);
+        Assert.Equal(1, store.Calls);
+    });
+
+    [Theory]
+    [InlineData("https://api.example.com/other/~iso/YWE/a.txt")]
+    [InlineData("https://api.example.com/files/a.txt")]
+    [InlineData("https://api.example.com/files/iso/YWE/a.txt")]
+    [InlineData("https://api.example.com/files/~isolated/a.txt")]
+    [InlineData("https://api.example.com/files/~disk/a.txt")]
+    [InlineData("https://api.example.com/files/folder/~iso/a.txt")]
+    [InlineData("https://api.example.com/files")]
+    [InlineData("https://api.example.com/")]
+    [InlineData("https://aa.example.com/files/~iso/YWE/a.txt")]
+    public Task PathOfTheApplicationIsNoLink(string address) => RunAsync(async (services, store) =>
+    {
+        Assert.Null(await ResolveAsync(services, new Uri(address), host: new Uri(address).Host).ConfigureAwait(true));
         Assert.Equal(0, store.Calls);
     });
 
@@ -71,12 +105,13 @@ public sealed class TenantLinkTests
     });
 
     [Theory]
-    [InlineData("https://localhost/files/", null, "api.example.com", "api.example.com")]
+    [InlineData("https://localhost/files/", null, "second.example.com", "second.example.com")]
+    [InlineData("https://localhost/files/", "api.example.com", "api.example.com", "api.example.com")]
     [InlineData("https://localhost/files/", "second.example.com", "second.example.com", "second.example.com")]
-    [InlineData("https://localhost/files/", "other.example.com", "api.example.com", "api.example.com")]
-    [InlineData("https://second.example.com/files/", null, "second.example.com", "second.example.com")]
-    [InlineData("https://second.example.com/files/", "api.example.com", "second.example.com", "second.example.com")]
-    [InlineData("https://cdn.example.net/files/", null, "api.example.com", "cdn.example.net")]
+    [InlineData("https://localhost/files/", "other.example.com", "second.example.com", "second.example.com")]
+    [InlineData("https://api.example.com/files/", null, "api.example.com", "api.example.com")]
+    [InlineData("https://api.example.com/files/", "second.example.com", "api.example.com", "api.example.com")]
+    [InlineData("https://cdn.example.net/files/", null, "second.example.com", "cdn.example.net")]
     public Task NewLinksUseASharedHost(string configured, string? requestHost, string signedHost, string publicHost) => RunAsync(
         async (services, _) =>
         {
@@ -99,7 +134,7 @@ public sealed class TenantLinkTests
 
     private static Task RunAsync(Func<IServiceProvider, CountingTenantStore, Task> test, string configured = Files)
     {
-        var store = new CountingTenantStore(static id => Task.FromResult<Tenant?>(id == A.Id.ToString("D") ? A : B));
+        var store = new CountingTenantStore(static id => Task.FromResult(new[] { A, B }.FirstOrDefault(tenant => tenant.Id.ToString("D") == id)));
         return TenantDisks.RunAsync(configured, Shared, store, new MemoryStorage(), services => test(services, store));
     }
 
@@ -109,6 +144,12 @@ public sealed class TenantLinkTests
             var files = scoped.GetRequiredService<FilesystemManager>();
             return Task.FromResult(create(files));
         });
+
+    private static async Task RefusesAsync(IServiceProvider services, Uri link, string method = "GET")
+    {
+        var error = await Assert.ThrowsAsync<HttpException>(() => ResolveAsync(services, link, method)).ConfigureAwait(false);
+        Assert.Equal(404, error.Status);
+    }
 
     private static async Task<Tenant?> ResolveAsync(IServiceProvider services, Uri link, string method = "GET", string host = "api.example.com")
     {

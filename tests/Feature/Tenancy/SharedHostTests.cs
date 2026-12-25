@@ -24,7 +24,7 @@ public sealed class SharedHostTests
         // Both tenants have the file, so only the signature keeps the link of one away from the other.
         Assert.Equal("404", await app.GetAsync(Shared, signed.Replace(ScopeOf(signed), ScopeOf(other), StringComparison.Ordinal)).ConfigureAwait(true));
         Assert.Equal("404", await app.GetAsync(Shared, signed.Split('?')[0]).ConfigureAwait(true));
-        Assert.Equal("404", await app.GetAsync(Shared, "/files/disk.txt").ConfigureAwait(true));
+        Assert.Equal("400", await app.GetAsync(Shared, "/files/disk.txt").ConfigureAwait(true));
         Assert.Equal("404", await app.GetAsync("unknown.example.com", signed).ConfigureAwait(true));
         Assert.Equal("400", await app.GetAsync(Shared, signed, ("X-Tenant", "bb")).ConfigureAwait(true));
     });
@@ -44,7 +44,7 @@ public sealed class SharedHostTests
         Assert.Equal("aa", await CallAsync(app, Shared, webhook).ConfigureAwait(true));
         Assert.Equal("404", await CallAsync(app, Shared, websocket).ConfigureAwait(true));
         Assert.Equal("404", await CallAsync(app, Shared, webhook[..^1] + (webhook[^1] == '0' ? '1' : '0')).ConfigureAwait(true));
-        Assert.Equal("404", await CallAsync(app, Shared, "acme").ConfigureAwait(true));
+        Assert.Equal("400", await CallAsync(app, Shared, "acme").ConfigureAwait(true));
         Assert.Equal("400", await CallAsync(app, Shared, webhook, ("X-Tenant", "bb")).ConfigureAwait(true));
 
         // On every other host the key is only a part of the path.
@@ -53,6 +53,30 @@ public sealed class SharedHostTests
 
         await app.Workspace.RunAsync("tenant:key", "aa", "--remove=" + webhook).ConfigureAwait(true);
         Assert.Equal("404", await CallAsync(app, Shared, webhook).ConfigureAwait(true));
+    });
+
+    /// <summary>The sender of a wrong address must not reach another tenant because of a header or a page.</summary>
+    [Fact]
+    public Task AddressThatFindsNoTenantIsRefusedWhateverElseNamesOne() => RunAsync(static async app =>
+    {
+        var signed = await PutAsync(app, "aa", "disk").ConfigureAwait(true);
+        var webhook = await TenantKeyOutput.CreateAsync(app.Workspace, "aa", "webhook").ConfigureAwait(true);
+        var websocket = await TenantKeyOutput.CreateAsync(app.Workspace, "aa", "websocket").ConfigureAwait(true);
+        var removed = await TenantKeyOutput.CreateAsync(app.Workspace, "bb", "webhook").ConfigureAwait(true);
+        await app.Workspace.RunAsync("tenant:key", "bb", "--remove=" + removed).ConfigureAwait(true);
+
+        foreach (var source in ((string, string)[])[("X-Tenant", "aa"), ("X-Tenant", "bb"), ("Origin", "https://bb.example.com")])
+        {
+            foreach (var key in (string[])[websocket, removed, "tk_" + new string('0', 40)])
+                Assert.Equal("404", await CallAsync(app, Shared, key, source).ConfigureAwait(true));
+            Assert.Equal("404", await app.GetAsync(Shared, $"/{webhook}/{webhook}", source).ConfigureAwait(true));
+            Assert.Equal("404", await app.GetAsync(Shared, signed + "0", source).ConfigureAwait(true));
+            Assert.Equal("404", await app.GetAsync(Shared, signed.Replace(ScopeOf(signed), "x", StringComparison.Ordinal), source).ConfigureAwait(true));
+        }
+
+        // A path that only resembles a key belongs to the application.
+        foreach (var path in (string[])["tk_orders", "x" + webhook, webhook.ToUpperInvariant()])
+            Assert.Equal("bb", await CallAsync(app, Shared, path, ("X-Tenant", "bb")).ConfigureAwait(true));
     });
 
     [Fact]

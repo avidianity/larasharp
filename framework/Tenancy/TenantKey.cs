@@ -1,3 +1,4 @@
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Tenancy.Exceptions;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
@@ -15,17 +16,12 @@ internal sealed partial record TenantKey(string Value, TenantKeyPurpose Purpose,
 
     internal static string NewValue() => Prefix + RandomNumberGenerator.GetHexString(RandomLength, lowercase: true);
 
-    /// <summary>
-    /// Reads the key and its purpose from a request, or returns null without exactly one key.
-    /// It needs only the path and the kind of request, so it works before routing and in a proxy.
-    /// </summary>
-    internal static (string Value, TenantKeyPurpose Purpose)? Read(HttpContext context)
-    {
-        var keys = (context.Request.Path.Value ?? "").Split('/').Where(static segment => Pattern().IsMatch(segment)).Take(2).ToArray();
-        return keys is [var key]
-            ? (key, context.WebSockets.IsWebSocketRequest ? TenantKeyPurpose.WebSocket : TenantKeyPurpose.Webhook)
-            : null;
-    }
+    /// <summary>Returns every path segment that has the form of a key. Several of them name no tenant.</summary>
+    internal static string[] Read(PathString path) => [.. (path.Value ?? "").Split('/').Where(static segment => Pattern().IsMatch(segment))];
+
+    /// <summary>Returns the only purpose that an endpoint accepts. The headers of the request cannot change it, and no endpoint accepts no sockets.</summary>
+    internal static TenantKeyPurpose PurposeOf(Endpoint? endpoint) =>
+        endpoint?.Metadata.GetMetadata<ScopeSocketMetadata>() is null ? TenantKeyPurpose.Webhook : TenantKeyPurpose.WebSocket;
 
     internal static string PurposeToString(TenantKeyPurpose purpose) => purpose switch
     {

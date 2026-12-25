@@ -53,6 +53,7 @@ public static class BroadcastEndpointExtensions
         return endpoints.NeedsIsolationScope(nameof(MapBroadcastingWebSockets)).MapGet(path, HandleWebSocketAsync)
             .WithMetadata(new BroadcastEndpointMetadata())
             .WithMetadata(new BroadcastScopeRefusal())
+            .WithMetadata(new ScopeSocketMetadata())
             .WithMetadata(new DisableThrottleAttribute());
     }
 
