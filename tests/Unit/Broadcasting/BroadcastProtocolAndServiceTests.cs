@@ -91,7 +91,7 @@ public sealed class BroadcastProtocolAndServiceTests
         var hub = new BroadcastWebSocketHub(new WebSocketBroadcastOptions());
         await using var hubLifetime = hub.ConfigureAwait(false);
         var wsDriver = new WebSocketBroadcastDriver(hub, new WebSocketBroadcastOptions());
-        await wsDriver.BroadcastAsync([], "Ignored", new Dictionary<string, object?>(), cancellationToken: Token);
+        await wsDriver.BroadcastAsync(BroadcastMessage.Prepare([], "Ignored", new Dictionary<string, object?>()), Token);
 
         // Channel equality and metadata properties.
         var channel = new Channel("news");

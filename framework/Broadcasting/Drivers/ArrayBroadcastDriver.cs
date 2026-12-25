@@ -4,8 +4,8 @@ using Larasharp.Framework.Foundation.Contracts;
 
 namespace Larasharp.Framework.Broadcasting.Drivers;
 
-/// <summary>Records broadcasts in memory for local development and automated testing.</summary>
-public sealed class ArrayBroadcastDriver(IBroadcastEncrypter? encrypter = null) : IBroadcastDriver, ISingleServerOnly
+/// <summary>Records broadcasts in memory for local development and automated testing, with their plain payload.</summary>
+public sealed class ArrayBroadcastDriver : ILocalBroadcastDriver, ISingleServerOnly
 {
     private readonly Lock gate = new();
     private readonly List<BroadcastRecord> sent = [];
@@ -27,38 +27,20 @@ public sealed class ArrayBroadcastDriver(IBroadcastEncrypter? encrypter = null) 
     }
 
     /// <inheritdoc />
-    public Task BroadcastAsync(
-        IReadOnlyList<string> channels,
-        string eventName,
-        IReadOnlyDictionary<string, object?> payload,
-        string? socketId = null,
-        CancellationToken cancellationToken = default) =>
-        BroadcastAsync(channels, eventName, payload, socketId, eventType: null, eventTypeName: null, cancellationToken);
-
-    internal Task BroadcastAsync(
-        IReadOnlyList<string> channels,
-        string eventName,
-        IReadOnlyDictionary<string, object?> payload,
-        string? socketId,
-        Type? eventType,
-        string? eventTypeName,
-        CancellationToken cancellationToken)
+    public Task BroadcastAsync(BroadcastMessage message, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(channels);
-        BroadcastPayloadBuilder.ValidateEventName(eventName);
-        ArgumentNullException.ThrowIfNull(payload);
-        BroadcastDelivery.RequireEncrypter(channels, encrypter);
+        ArgumentNullException.ThrowIfNull(message);
         cancellationToken.ThrowIfCancellationRequested();
 
         var record = new BroadcastRecord(
-            [.. channels],
-            eventName,
-            new Dictionary<string, object?>(payload, StringComparer.Ordinal),
-            socketId,
+            message.Channels,
+            message.EventName,
+            new Dictionary<string, object?>(message.PlainPayloadForTests, StringComparer.Ordinal),
+            message.SocketId,
             Name,
-            eventType)
+            message.EventType)
         {
-            EventTypeName = eventTypeName ?? eventType?.FullName,
+            EventTypeName = message.EventTypeName,
             IsolationScope = IsolationFlow.Current,
         };
         lock (gate)

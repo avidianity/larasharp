@@ -4,47 +4,36 @@ using Larasharp.Framework.Foundation.Contracts;
 namespace Larasharp.Framework.Broadcasting.Drivers;
 
 /// <summary>Logs broadcast events without sending them over a network transport.</summary>
-public sealed partial class LogBroadcastDriver : IBroadcastDriver
+public sealed partial class LogBroadcastDriver : ILocalBroadcastDriver
 {
     private readonly IServiceScopeFactory? scopes;
     private readonly ILogger<LogBroadcastDriver>? directLogger;
-    private readonly IBroadcastEncrypter? encrypter;
 
-    public LogBroadcastDriver(IServiceScopeFactory scopes, IBroadcastEncrypter? encrypter = null)
+    public LogBroadcastDriver(IServiceScopeFactory scopes)
     {
         ArgumentNullException.ThrowIfNull(scopes);
         this.scopes = scopes;
-        this.encrypter = encrypter;
     }
 
-    public LogBroadcastDriver(ILogger<LogBroadcastDriver> logger, IBroadcastEncrypter? encrypter = null)
+    public LogBroadcastDriver(ILogger<LogBroadcastDriver> logger)
     {
         ArgumentNullException.ThrowIfNull(logger);
         directLogger = logger;
-        this.encrypter = encrypter;
     }
 
     /// <inheritdoc />
     public string Name => "log";
 
     /// <inheritdoc />
-    public async Task BroadcastAsync(
-        IReadOnlyList<string> channels,
-        string eventName,
-        IReadOnlyDictionary<string, object?> payload,
-        string? socketId = null,
-        CancellationToken cancellationToken = default)
+    public async Task BroadcastAsync(BroadcastMessage message, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(channels);
-        BroadcastPayloadBuilder.ValidateEventName(eventName);
-        ArgumentNullException.ThrowIfNull(payload);
-        BroadcastDelivery.RequireEncrypter(channels, encrypter);
+        ArgumentNullException.ThrowIfNull(message);
         cancellationToken.ThrowIfCancellationRequested();
 
-        var joinedChannels = string.Join(", ", channels);
+        var joinedChannels = string.Join(", ", message.Channels);
         if (directLogger is not null)
         {
-            Logged(directLogger, eventName, joinedChannels, socketId ?? "");
+            Logged(directLogger, message.EventName, joinedChannels, message.SocketId ?? "");
             return;
         }
 
@@ -53,13 +42,13 @@ public sealed partial class LogBroadcastDriver : IBroadcastDriver
         var provider = scope.ServiceProvider;
         if (provider.GetService<IStructuredLog>() is { } structured)
         {
-            await structured.InfoAsync($"broadcast.logged event={eventName} channels={joinedChannels}", cancellationToken)
+            await structured.InfoAsync($"broadcast.logged event={message.EventName} channels={joinedChannels}", cancellationToken)
                 .ConfigureAwait(false);
             return;
         }
         if (provider.GetService<ILogger<LogBroadcastDriver>>() is { } logger)
         {
-            Logged(logger, eventName, joinedChannels, socketId ?? "");
+            Logged(logger, message.EventName, joinedChannels, message.SocketId ?? "");
             return;
         }
         throw new InvalidOperationException("No logger is registered for LogBroadcastDriver.");

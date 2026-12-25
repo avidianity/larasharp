@@ -31,7 +31,7 @@ public sealed class BroadcastEventBridge : IEventDispatchInterceptor
         if (!BroadcastPayloadBuilder.TryBuildEnvelope(broadcastEvent, broadcaster.GetCurrentSocketId, null, out var envelope))
             return Task.CompletedTask;
 
-        BroadcastDelivery.RequireEncrypter(envelope.Channels, encrypter);
+        BroadcastMessage.RequireEncrypter(envelope.Channels, encrypter);
         var queueName = broadcastEvent.BroadcastQueue();
         var concrete = broadcastEvent.GetType();
         var immediate = concrete.IsDefined(typeof(BroadcastNowAttribute), inherit: true);

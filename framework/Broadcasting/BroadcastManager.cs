@@ -3,7 +3,6 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Security.Claims;
 using Larasharp.Framework.Broadcasting.Contracts;
-using Larasharp.Framework.Broadcasting.Drivers;
 
 namespace Larasharp.Framework.Broadcasting;
 
@@ -99,21 +98,19 @@ public sealed class BroadcastManager : IBroadcaster
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(channels);
-        BroadcastPayloadBuilder.ValidateEventName(eventName);
         ArgumentNullException.ThrowIfNull(payload);
-        if (channels.Count == 0)
+        var message = new BroadcastMessage(channels, eventName, payload, encrypter, socketId, eventType, eventTypeName);
+        if (message.Channels.Count == 0)
             return;
-        BroadcastDelivery.RequireEncrypter(channels, encrypter);
 
         var driver = Connection(connection);
         var start = Stopwatch.GetTimestamp();
         using var activity = BroadcastingTelemetry.StartBroadcast(driver.Name, eventName, channels.Count);
         try
         {
-            if (driver is ArrayBroadcastDriver arrayDriver)
-                await arrayDriver.BroadcastAsync(channels, eventName, payload, socketId, eventType, eventTypeName, cancellationToken).ConfigureAwait(false);
-            else
-                await driver.BroadcastAsync(channels, eventName, payload, socketId, cancellationToken).ConfigureAwait(false);
+            if (driver is not ILocalBroadcastDriver)
+                message.EnsurePrepared();
+            await driver.BroadcastAsync(message, cancellationToken).ConfigureAwait(false);
             BroadcastingTelemetry.RecordSuccess(driver.Name, eventName, Stopwatch.GetElapsedTime(start).TotalMilliseconds);
         }
         catch (Exception error) when (error is not OutOfMemoryException)

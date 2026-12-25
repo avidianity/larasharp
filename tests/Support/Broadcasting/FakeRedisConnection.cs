@@ -4,7 +4,7 @@ using Larasharp.Framework.Redis;
 using Larasharp.Framework.Redis.Contracts;
 using StackExchange.Redis;
 
-namespace Larasharp.Tests.Unit.Broadcasting;
+namespace Larasharp.Tests.Support.Broadcasting;
 
 /// <summary>Delivers published messages to subscribers in memory.</summary>
 internal sealed class FakeRedisConnection : IRedisConnection

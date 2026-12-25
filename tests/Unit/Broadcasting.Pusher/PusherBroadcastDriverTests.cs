@@ -32,7 +32,7 @@ public sealed class PusherBroadcastDriverTests
         var driver = new PusherBroadcastDriver(client, options, clock);
         Assert.Equal("pusher", driver.Name);
 
-        await driver.BroadcastAsync(["orders.1"], "OrderShipped", new Dictionary<string, object?> { ["id"] = 42 }, "123.456", Token);
+        await driver.BroadcastAsync(BroadcastMessage.Prepare(["orders.1"], "OrderShipped", new Dictionary<string, object?> { ["id"] = 42 }, socketId: "123.456"), Token);
 
         var (uri, body) = Assert.Single(captured);
         Assert.Equal("https", uri.Scheme);
@@ -52,7 +52,7 @@ public sealed class PusherBroadcastDriverTests
         // Batching over 100 channels splits into two HTTP requests.
         captured.Clear();
         var manyChannels = Enumerable.Range(1, 105).Select(i => $"ch.{i}").ToArray();
-        await driver.BroadcastAsync(manyChannels, "BulkEvent", new Dictionary<string, object?>(), null, Token);
+        await driver.BroadcastAsync(BroadcastMessage.Prepare(manyChannels, "BulkEvent", new Dictionary<string, object?>()), Token);
         Assert.Equal(2, captured.Count);
 
         // Channel signing for private, encrypted private, and presence channels.
@@ -76,12 +76,7 @@ public sealed class PusherBroadcastDriverTests
 
         // Broadcast to private-encrypted-* encrypts the data payload.
         captured.Clear();
-        await encryptedDriver.BroadcastAsync(
-            [encryptedChannel],
-            "SecretOrder",
-            new Dictionary<string, object?> { ["secret"] = "classified" },
-            null,
-            Token);
+        await encryptedDriver.BroadcastAsync(BroadcastMessage.Prepare([encryptedChannel], "SecretOrder", new Dictionary<string, object?> { ["secret"] = "classified" }, new BroadcastEncrypter(masterKey)), Token);
         var (_, encryptedBody) = Assert.Single(captured);
         using var encryptedDoc = JsonDocument.Parse(encryptedBody);
         var envelopeJson = encryptedDoc.RootElement.GetProperty("data").GetString()!;
@@ -112,7 +107,7 @@ public sealed class PusherBroadcastDriverTests
         Assert.Equal("reverb", driver.Name);
 
         var error = await Assert.ThrowsAsync<HttpRequestException>(() =>
-            driver.BroadcastAsync(["news"], "Headline", new Dictionary<string, object?>(), null, Token));
+            driver.BroadcastAsync(BroadcastMessage.Prepare(["news"], "Headline", new Dictionary<string, object?>()), Token));
         Assert.Equal(HttpStatusCode.BadGateway, error.StatusCode);
         Assert.Equal("http://localhost:8080/apps/reverb-1/events", capturedUri!.GetLeftPart(UriPartial.Path));
     }
@@ -128,7 +123,7 @@ public sealed class PusherBroadcastDriverTests
             http, new PusherBroadcastOptions("1", "key", new("secret"), "service.example.com"), TimeProvider.System, name, encryptionMasterKey: null, scope);
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => driver.BroadcastAsync(["orders"], "saved", new Dictionary<string, object?>(), cancellationToken: TestContext.Current.CancellationToken));
+            () => driver.BroadcastAsync(BroadcastMessage.Prepare(["orders"], "saved", new Dictionary<string, object?>()), TestContext.Current.CancellationToken));
         Assert.Contains(name, error.Message, StringComparison.Ordinal);
         await Assert.ThrowsAsync<InvalidOperationException>(
             () => driver.AuthorizeAsync("private-orders", "1.1", cancellationToken: TestContext.Current.CancellationToken));
@@ -149,9 +144,9 @@ public sealed class PusherBroadcastDriverTests
         using var client = new HttpClient(handler);
         var driver = new PusherBroadcastDriver(client, new PusherBroadcastOptions("1", "k", new Secret("s")));
 
-        await driver.BroadcastAsync(["a", "b"], "né<w>", new Dictionary<string, object?> { ["id"] = 42 }, "1.2", Token);
-        await driver.BroadcastAsync(["a"], "new", new Dictionary<string, object?>(), null, Token);
-        await driver.BroadcastAsync([], "ignored", new Dictionary<string, object?>(), null, Token);
+        await driver.BroadcastAsync(BroadcastMessage.Prepare(["a", "b"], "né<w>", new Dictionary<string, object?> { ["id"] = 42 }, socketId: "1.2"), Token);
+        await driver.BroadcastAsync(BroadcastMessage.Prepare(["a"], "new", new Dictionary<string, object?>()), Token);
+        await driver.BroadcastAsync(BroadcastMessage.Prepare([], "ignored", new Dictionary<string, object?>()), Token);
 
         Assert.Equal(
             [
@@ -173,8 +168,7 @@ public sealed class PusherBroadcastDriverTests
         using var client = new HttpClient(handler);
         var driver = new PusherBroadcastDriver(client, new PusherBroadcastOptions("1", "k", new Secret("s")));
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => driver.BroadcastAsync(
-            ["orders", "private-encrypted-x"], "saved", new Dictionary<string, object?> { ["card"] = "4111" }, null, Token));
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => driver.BroadcastAsync(BroadcastMessage.Prepare(["orders", "private-encrypted-x"], "saved", new Dictionary<string, object?> { ["card"] = "4111" }, new BroadcastEncrypter(null)), Token));
 
         Assert.StartsWith("BROADCAST_ENCRYPTION_MASTER_KEY is required", error.Message, StringComparison.Ordinal);
         Assert.Equal(0, requests);

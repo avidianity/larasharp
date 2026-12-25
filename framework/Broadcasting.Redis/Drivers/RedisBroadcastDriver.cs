@@ -1,7 +1,11 @@
+using System.Buffers;
+using System.Text;
+using System.Text.Json;
 using Larasharp.Framework.Broadcasting.Contracts;
 using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Redis.Contracts;
+using Larasharp.Framework.Support;
 
 namespace Larasharp.Framework.Broadcasting.Drivers;
 
@@ -11,50 +15,35 @@ public sealed class RedisBroadcastDriver : IBroadcastDriver
     private readonly IRedisConnection redis;
     private readonly string prefix;
     private readonly IIsolationScope isolation;
-    private readonly IBroadcastEncrypter? encrypter;
+    private readonly Secret? encryptionMasterKey;
 
     public RedisBroadcastDriver(
-        IRedisConnection redis, string prefix = "", IIsolationScope? isolationScope = null, IBroadcastEncrypter? encrypter = null)
+        IRedisConnection redis, string prefix = "", IIsolationScope? isolationScope = null, Secret? encryptionMasterKey = null)
     {
         ArgumentNullException.ThrowIfNull(redis);
         ArgumentNullException.ThrowIfNull(prefix);
         this.redis = redis;
         this.prefix = prefix;
         isolation = isolationScope ?? NullIsolationScope.Instance;
-        this.encrypter = encrypter;
+        this.encryptionMasterKey = encryptionMasterKey;
     }
 
     /// <inheritdoc />
     public string Name => "redis";
 
     /// <inheritdoc />
-    public async Task BroadcastAsync(
-        IReadOnlyList<string> channels,
-        string eventName,
-        IReadOnlyDictionary<string, object?> payload,
-        string? socketId = null,
-        CancellationToken cancellationToken = default)
+    public async Task BroadcastAsync(BroadcastMessage message, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(channels);
-        BroadcastPayloadBuilder.ValidateEventName(eventName);
-        ArgumentNullException.ThrowIfNull(payload);
-        if (channels.Count == 0)
-            return;
-        BroadcastDelivery.RequireEncrypter(channels, encrypter);
-
-        var envelope = new Dictionary<string, object?>(3, StringComparer.Ordinal)
-        {
-            ["event"] = eventName,
-            ["data"] = payload,
-            ["socket"] = socketId,
-        };
-        var json = BroadcastJson.Serialize(envelope);
-
+        ArgumentNullException.ThrowIfNull(message);
         var scope = isolation.Current;
-        foreach (var channel in channels)
+        foreach (var delivery in message.Deliveries)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            await redis.PublishAsync(prefix + IsolationKey.Scope(channel, scope), json).ConfigureAwait(false);
+            var json = WriteEnvelope(message, delivery.DataJson);
+            foreach (var channel in delivery.Channels)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                await redis.PublishAsync(prefix + IsolationKey.Scope(channel, scope), json).ConfigureAwait(false);
+            }
         }
     }
 
@@ -68,6 +57,25 @@ public sealed class RedisBroadcastDriver : IBroadcastDriver
         ArgumentException.ThrowIfNullOrWhiteSpace(channelName);
         ArgumentException.ThrowIfNullOrWhiteSpace(socketId);
         cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(BroadcastAuthResult.Allowed(string.Empty, BroadcastSigning.SerializeChannelData(channelData)));
+        var sharedSecret = Channel.IsEncryptedPrivate(channelName)
+            ? Convert.ToBase64String(BroadcastSigning.DeriveSharedSecret(encryptionMasterKey, channelName, isolation.Current))
+            : null;
+        return Task.FromResult(BroadcastAuthResult.Allowed(string.Empty, BroadcastSigning.SerializeChannelData(channelData), sharedSecret));
+    }
+
+    /// <summary>Writes the data as a JSON object, because pusher-js and Laravel Echo read it in this form too.</summary>
+    private static string WriteEnvelope(BroadcastMessage message, string dataJson)
+    {
+        var buffer = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(buffer))
+        {
+            writer.WriteStartObject();
+            writer.WriteString("event", message.EventName);
+            writer.WritePropertyName("data");
+            writer.WriteRawValue(dataJson);
+            writer.WriteString("socket", message.SocketId);
+            writer.WriteEndObject();
+        }
+        return Encoding.UTF8.GetString(buffer.WrittenSpan);
     }
 }

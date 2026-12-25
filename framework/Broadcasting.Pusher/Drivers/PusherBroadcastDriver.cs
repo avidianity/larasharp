@@ -18,7 +18,6 @@ public sealed class PusherBroadcastDriver : IBroadcastDriver
     private readonly TimeProvider time;
     private readonly Secret? encryptionMasterKey;
     private readonly IIsolationScope? isolationScope;
-    private readonly IBroadcastEncrypter encrypter;
 
     public PusherBroadcastDriver(
         HttpClient http,
@@ -26,8 +25,7 @@ public sealed class PusherBroadcastDriver : IBroadcastDriver
         TimeProvider? time = null,
         string name = "pusher",
         Secret? encryptionMasterKey = null,
-        IIsolationScope? isolationScope = null,
-        IBroadcastEncrypter? encrypter = null)
+        IIsolationScope? isolationScope = null)
     {
         ArgumentNullException.ThrowIfNull(http);
         ArgumentNullException.ThrowIfNull(options);
@@ -37,7 +35,6 @@ public sealed class PusherBroadcastDriver : IBroadcastDriver
         this.time = time ?? TimeProvider.System;
         this.encryptionMasterKey = encryptionMasterKey;
         this.isolationScope = isolationScope;
-        this.encrypter = encrypter ?? new BroadcastEncrypter(encryptionMasterKey, isolationScope);
         Name = name;
     }
 
@@ -45,19 +42,14 @@ public sealed class PusherBroadcastDriver : IBroadcastDriver
     public string Name { get; }
 
     /// <inheritdoc />
-    public async Task BroadcastAsync(
-        IReadOnlyList<string> channels,
-        string eventName,
-        IReadOnlyDictionary<string, object?> payload,
-        string? socketId = null,
-        CancellationToken cancellationToken = default)
+    public async Task BroadcastAsync(BroadcastMessage message, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(message);
         EnsureUnscoped();
-        BroadcastPayloadBuilder.ValidateEventName(eventName);
-        foreach (var delivery in BroadcastDelivery.Prepare(channels, payload, encrypter))
+        foreach (var delivery in message.Deliveries)
         {
             foreach (var batch in delivery.Channels.Chunk(MaxChannelsPerRequest))
-                await SendBatchAsync(batch, eventName, delivery.DataJson, socketId, cancellationToken).ConfigureAwait(false);
+                await SendBatchAsync(batch, message.EventName, delivery.DataJson, message.SocketId, cancellationToken).ConfigureAwait(false);
         }
     }
 

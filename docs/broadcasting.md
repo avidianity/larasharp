@@ -64,9 +64,8 @@ Channel 'private-encrypted-orders.42' needs the package Larasharp.Broadcasting.E
 The event fails for all its channels, even when only one of them is encrypted.
 Queued events keep the plain payload in your queue until delivery, and failed jobs keep it until you delete them.
 Use `[BroadcastNow]` when the payload must not be stored in the queue.
-Your own `IBroadcastDriver` receives the plain payload.
-Call `BroadcastDelivery.Prepare(channels, payload, encrypter)` in it to get the encrypted data for each channel.
-The `redis` driver also publishes the plain payload to your Redis server, because your own WebSocket server delivers it.
+Every driver that sends data, also `redis` and [your own](#your-own-driver), receives the data of encrypted channels already encrypted.
+The `null`, `log` and `array` drivers send nothing, so they need the package but no master key.
 `BroadcastWebSocketHub.BroadcastAsync` refuses encrypted channels, so send their events through `IBroadcaster`.
 
 > Breaking change: `BroadcastSecretBox` and the encryption of payloads moved to `Larasharp.Broadcasting.Encryption`, and `PusherBroadcastDriver` moved to `Larasharp.Broadcasting.Pusher`.
@@ -96,6 +95,20 @@ BROADCAST_REDIS_PREFIX=larasharp:
 ```
 
 Set `BROADCAST_CONNECTION=redis` only when a WebSocket server of your own subscribes to the Redis channels.
+The driver publishes one message to each channel:
+
+```text
+orders.42                    {"event":"order.shipped","data":{"id":42},"socket":"12.34"}
+private-encrypted-orders.42  {"event":"order.shipped","data":{"nonce":"<base64>","ciphertext":"<base64>"},"socket":"12.34"}
+```
+
+Your server sends `event`, `data` and the channel name to the subscribers, except to the socket in `socket`.
+Send `data` unchanged: Laravel Echo and pusher-js decrypt it with the `shared_secret` from `/broadcasting/auth`.
+This driver returns an empty `auth` value, so your server cannot verify a subscription with it.
+Your server must check itself who may subscribe to private and presence channels.
+
+> Breaking change: the `redis` driver publishes encrypted `data` on `private-encrypted-*` channels.
+> A server that read the plain payload of these channels must now forward it unchanged, or decrypt it with `BroadcastEncrypter.Decrypt`.
 
 Installations with an [`APP_INSTANCE`](scaling.md#several-installations-of-one-application) append it to this prefix, so each one delivers only its own events.
 
@@ -130,6 +143,12 @@ Four channel types are provided:
 
 The prefixes `private-`, `private-encrypted-` and `presence-` are lowercase.
 A name such as `Private-orders.42`, or a prefixed name with a space around it, throws an `ArgumentException` instead of becoming a public channel.
+The channel types check the complete name, so `new PrivateChannel("x ")` and `new PrivateChannel("Encrypted-x")` throw too.
+Control and format characters, such as a zero-width space, are refused in every channel name:
+
+```text
+Channel '<U+200B>private-x' contains the invisible character U+200B. Remove control and format characters from the name.
+```
 
 Register channel authorization patterns in `routes/Channels.cs` using `{param}` wildcards.
 
@@ -352,6 +371,94 @@ Deliberately unsupported on the built-in WebSocket server:
 - Client whispers on `private-encrypted-*` channels (also disallowed by `pusher-js`).
 - Pusher Cloud webhooks and HTTP REST query endpoints on the built-in server.
 
+## Your own driver
+
+Implement `IBroadcastDriver` and register it under the name of its connection:
+
+```csharp
+using System.Net.Http.Headers;
+using Larasharp.Framework.Broadcasting;
+using Larasharp.Framework.Broadcasting.Contracts;
+using Larasharp.Framework.Foundation.Contracts;
+using Larasharp.Framework.Support;
+
+public sealed class HttpBroadcastDriver(HttpClient http, Secret? masterKey, IIsolationScope isolation) : IBroadcastDriver
+{
+    public string Name => "http";
+
+    public async Task BroadcastAsync(BroadcastMessage message, CancellationToken cancellationToken = default)
+    {
+        foreach (var delivery in message.Deliveries)
+        {
+            var channels = Uri.EscapeDataString(string.Join(',', delivery.Channels));
+            var address = new Uri($"/events/{Uri.EscapeDataString(message.EventName)}?channels={channels}", UriKind.Relative);
+            using var content = new StringContent(delivery.DataJson, new MediaTypeHeaderValue("application/json"));
+            using var response = await http.PostAsync(address, content, cancellationToken);
+            response.EnsureSuccessStatusCode();
+        }
+    }
+
+    public Task<BroadcastAuthResult> AuthorizeAsync(
+        string channelName, string socketId, object? channelData = null, CancellationToken cancellationToken = default)
+    {
+        var sharedSecret = Channel.IsEncryptedPrivate(channelName)
+            ? Convert.ToBase64String(BroadcastSigning.DeriveSharedSecret(masterKey, channelName, isolation.Current))
+            : null;
+        return Task.FromResult(BroadcastAuthResult.Allowed(auth: "", sharedSecret: sharedSecret));
+    }
+}
+
+services.AddKeyedSingleton<IBroadcastDriver>("http", (provider, _) => new HttpBroadcastDriver(
+    new HttpClient { BaseAddress = new Uri("https://events.example.com") },
+    provider.GetRequiredService<ApplicationOptions>().Broadcast.EncryptionMasterKey,
+    provider.GetRequiredService<IIsolationScope>()));
+```
+
+`message.Deliveries` holds one delivery for each encrypted channel, then one delivery for all other channels.
+Send `DataJson` unchanged.
+It is already encrypted when `IsEncrypted` is true, and the driver cannot read the plain payload of an encrypted channel.
+An event that cannot be encrypted fails before your driver is called.
+
+`AuthorizeAsync` runs after the application allowed the subscription.
+Clients of an encrypted channel cannot decrypt without the `shared_secret` in this answer.
+Pass `isolation.Current` to `DeriveSharedSecret`, because each tenant has its own keys.
+Return a signature in `auth` when your service checks subscriptions itself, for example with `BroadcastSigning.Authorize(...)`.
+
+Call `BroadcastMessage.Prepare(channels, eventName, payload, encrypter)` to test your driver directly.
+
+### Several drivers for one event
+
+An event names one connection.
+To send it through several drivers, register a driver that passes the same message on:
+
+```csharp
+public sealed class RedisAndSocketDriver(
+    [FromKeyedServices("websocket")] IBroadcastDriver socket,
+    [FromKeyedServices("redis")] IBroadcastDriver redis) : IBroadcastDriver
+{
+    public string Name => "both";
+
+    public async Task BroadcastAsync(BroadcastMessage message, CancellationToken cancellationToken = default)
+    {
+        await socket.BroadcastAsync(message, cancellationToken);
+        await redis.BroadcastAsync(message, cancellationToken);
+    }
+
+    public Task<BroadcastAuthResult> AuthorizeAsync(
+        string channelName, string socketId, object? channelData = null, CancellationToken cancellationToken = default) =>
+        socket.AuthorizeAsync(channelName, socketId, channelData, cancellationToken);
+}
+```
+
+The message is serialized once, and encrypted once for each encrypted channel, however many drivers send it.
+Each extra driver costs only its own network calls.
+A call of `IBroadcaster.BroadcastAsync` for each connection serializes and encrypts the event again each time.
+When the second driver fails, the first one has already sent the event, and a retry of the queued job sends it again.
+
+> Breaking change: `IBroadcastDriver.BroadcastAsync` receives a `BroadcastMessage` instead of the channels and the plain payload.
+> `BroadcastDelivery.Prepare` is gone, because `IBroadcaster` prepares every event.
+> The constructors of the drivers no longer take an `IBroadcastEncrypter`.
+
 ## Testing with BroadcastFake
 
 Replace `IBroadcaster` and `IBroadcastDriver` in tests with `BroadcastFake`:
@@ -366,6 +473,15 @@ fake.AssertSentTimes("order.shipped", 1);
 ```
 
 The fake records events on encrypted channels without the encryption package, because it sends nothing.
+`BroadcastRecord.PlainPayload` holds the payload for assertions, and it is never encrypted:
+
+```csharp
+fake.AssertSent<OrderShipped>(record => Equals(record.PlainPayload["TrackingCode"], "TRK-1"));
+```
+
+The `array` driver records the same in `Sent`.
+
+> Breaking change: `BroadcastRecord.Payload` is now `BroadcastRecord.PlainPayload`.
 
 ## NativeAOT
 
@@ -383,6 +499,11 @@ A payload, and the user information of a presence channel, can then hold only va
 
 Any other type throws a `NotSupportedException` that names it, for example your own record, an enum or an ID type.
 Convert such values in `BroadcastWith()`.
+
+An application can turn reflection-based JSON on again with `JsonSerializerIsReflectionEnabledByDefault`.
+Types nested in a payload are then not protected from trimming.
+An anonymous object in a payload can become `{"x":{}}`, without a warning and without an error.
+Use only the types above in a trimmed application, also when reflection-based JSON is on.
 
 ## Telemetry
 

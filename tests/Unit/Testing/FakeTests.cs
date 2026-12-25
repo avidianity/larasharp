@@ -171,7 +171,7 @@ public sealed class FakeTests
         await fake.BroadcastEventAsync(new AliasedOrderShipped(42), cancellationToken: Token);
 
         fake.AssertSent<AliasedOrderShipped>();
-        fake.AssertSent<AliasedOrderShipped>(record => Equals(record.Payload["OrderId"], 42));
+        fake.AssertSent<AliasedOrderShipped>(record => Equals(record.PlainPayload["OrderId"], 42));
         fake.AssertSentTimes<AliasedOrderShipped>(1);
         fake.AssertSent("order.shipped");
         fake.AssertNotSent<OtherBroadcastEvent>();

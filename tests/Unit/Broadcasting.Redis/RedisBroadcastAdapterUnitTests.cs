@@ -122,14 +122,14 @@ public sealed class RedisBroadcastAdapterUnitTests
         var driver = new RedisBroadcastDriver(connection, "pfx:");
         var payload = new Dictionary<string, object?> { ["amount"] = 10 };
 
-        await Assert.ThrowsAsync<ArgumentNullException>(() => driver.BroadcastAsync(null!, "Ev", payload, cancellationToken: Token));
-        await Assert.ThrowsAsync<ArgumentException>(() => driver.BroadcastAsync(["ch"], "   ", payload, cancellationToken: Token));
-        await Assert.ThrowsAsync<ArgumentNullException>(() => driver.BroadcastAsync(["ch"], "Ev", null!, cancellationToken: Token));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => driver.BroadcastAsync(BroadcastMessage.Prepare(null!, "Ev", payload), Token));
+        await Assert.ThrowsAsync<ArgumentException>(() => driver.BroadcastAsync(BroadcastMessage.Prepare(["ch"], "   ", payload), Token));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => driver.BroadcastAsync(BroadcastMessage.Prepare(["ch"], "Ev", null!), Token));
 
         using var cancelled = new CancellationTokenSource();
         await cancelled.CancelAsync();
         await Assert.ThrowsAsync<OperationCanceledException>(() =>
-            driver.BroadcastAsync(["ch"], "Ev", payload, cancellationToken: cancelled.Token));
+            driver.BroadcastAsync(BroadcastMessage.Prepare(["ch"], "Ev", payload), cancelled.Token));
         Assert.Empty(stub.Published);
 
         await Assert.ThrowsAsync<ArgumentException>(() => driver.AuthorizeAsync(" ", "1.2", null, Token));

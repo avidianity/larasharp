@@ -14,14 +14,12 @@ public sealed class WebSocketBroadcastDriver : IBroadcastDriver, ISingleServerOn
     private readonly WebSocketBroadcastOptions options;
     private readonly Secret? encryptionMasterKey;
     private readonly IIsolationScope isolation;
-    private readonly IBroadcastEncrypter? encrypter;
 
     public WebSocketBroadcastDriver(
         BroadcastWebSocketHub hub,
         WebSocketBroadcastOptions options,
         Secret? encryptionMasterKey = null,
-        IIsolationScope? isolationScope = null,
-        IBroadcastEncrypter? encrypter = null)
+        IIsolationScope? isolationScope = null)
     {
         ArgumentNullException.ThrowIfNull(hub);
         ArgumentNullException.ThrowIfNull(options);
@@ -29,7 +27,6 @@ public sealed class WebSocketBroadcastDriver : IBroadcastDriver, ISingleServerOn
         this.options = options;
         this.encryptionMasterKey = encryptionMasterKey;
         isolation = isolationScope ?? NullIsolationScope.Instance;
-        this.encrypter = encrypter;
     }
 
     /// <inheritdoc />
@@ -40,16 +37,11 @@ public sealed class WebSocketBroadcastDriver : IBroadcastDriver, ISingleServerOn
     public string SingleServerFix => "Configure REDIS_CONNECTION so RedisBroadcastBackplane fans out messages across servers, or register a custom IBroadcastBackplane.";
 
     /// <inheritdoc />
-    public async Task BroadcastAsync(
-        IReadOnlyList<string> channels,
-        string eventName,
-        IReadOnlyDictionary<string, object?> payload,
-        string? socketId = null,
-        CancellationToken cancellationToken = default)
+    public async Task BroadcastAsync(BroadcastMessage message, CancellationToken cancellationToken = default)
     {
-        BroadcastPayloadBuilder.ValidateEventName(eventName);
-        foreach (var delivery in BroadcastDelivery.Prepare(channels, payload, encrypter))
-            await hub.DeliverAsync(delivery, eventName, socketId, cancellationToken).ConfigureAwait(false);
+        ArgumentNullException.ThrowIfNull(message);
+        foreach (var delivery in message.Deliveries)
+            await hub.DeliverAsync(delivery, message.EventName, message.SocketId, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />

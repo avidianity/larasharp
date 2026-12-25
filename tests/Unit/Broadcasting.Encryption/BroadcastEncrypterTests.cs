@@ -22,22 +22,22 @@ public sealed class BroadcastEncrypterTests
         const string vaultChannelB = "private-encrypted-vault.2";
         var hub = new BroadcastWebSocketHub(new WebSocketBroadcastOptions { Key = "k", Secret = new("s") });
         await using var hubLifetime = hub.ConfigureAwait(false);
-        var unconfiguredDriver = new WebSocketBroadcastDriver(hub, new WebSocketBroadcastOptions { Key = "k", Secret = new("s") }, encrypter: new BroadcastEncrypter(null));
+        var unconfiguredDriver = new WebSocketBroadcastDriver(hub, new WebSocketBroadcastOptions { Key = "k", Secret = new("s") });
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             unconfiguredDriver.AuthorizeAsync(vaultChannelA, "1.2", null, Token));
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            unconfiguredDriver.BroadcastAsync([vaultChannelA], "SecretEvent", new Dictionary<string, object?> { ["k"] = "v" }, null, Token));
+            unconfiguredDriver.BroadcastAsync(BroadcastMessage.Prepare([vaultChannelA], "SecretEvent", new Dictionary<string, object?> { ["k"] = "v" }, new BroadcastEncrypter(null)), Token));
 
         var masterKey = TestMasterKey;
-        var driver = new WebSocketBroadcastDriver(hub, new WebSocketBroadcastOptions { Key = "k", Secret = new("s") }, masterKey, encrypter: new BroadcastEncrypter(masterKey));
+        var driver = new WebSocketBroadcastDriver(hub, new WebSocketBroadcastOptions { Key = "k", Secret = new("s") }, masterKey);
         var authA = await driver.AuthorizeAsync(vaultChannelA, "1.2", null, Token);
         var authB = await driver.AuthorizeAsync(vaultChannelB, "1.2", null, Token);
 
         Assert.NotNull(authA.SharedSecret);
         Assert.NotNull(authB.SharedSecret);
         Assert.NotEqual(authA.SharedSecret, authB.SharedSecret);
-        await driver.BroadcastAsync([vaultChannelA], "SecretEvent", new Dictionary<string, object?> { ["k"] = "v" }, null, Token);
+        await driver.BroadcastAsync(BroadcastMessage.Prepare([vaultChannelA], "SecretEvent", new Dictionary<string, object?> { ["k"] = "v" }, new BroadcastEncrypter(masterKey)), Token);
 
         var encrypted = new BroadcastEncrypter(masterKey).Encrypt(vaultChannelA, "{\"secret\":\"top-secret-payload-value\",\"unicode\":\"héllo 世界 🚀\"}");
         Assert.DoesNotContain("top-secret-payload-value", encrypted, StringComparison.Ordinal);

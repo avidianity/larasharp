@@ -72,7 +72,7 @@ public sealed class BroadcastManagerAndEventsTests
         Assert.Equal("order.shipped", sent.EventName);
         Assert.Equal(["private-orders.99"], sent.Channels);
         Assert.Equal("111.222", sent.SocketId);
-        Assert.Equal(99, sent.Payload["id"]);
+        Assert.Equal(99, sent.PlainPayload["id"]);
 
         await manager.BroadcastEventAsync(new SkippedBroadcastEvent(), cancellationToken: Token);
         Assert.Single(primary.Sent);
@@ -183,8 +183,8 @@ public sealed class BroadcastManagerAndEventsTests
         Assert.Equal(2, arrayDriver.Sent.Count);
         var queuedRecord = arrayDriver.Sent[1];
         Assert.Equal("QueuedInvoiceEvent", queuedRecord.EventName);
-        Assert.Equal(101L, queuedRecord.Payload["InvoiceId"]);
-        Assert.Equal(true, queuedRecord.Payload["Active"]);
+        Assert.Equal(101L, queuedRecord.PlainPayload["InvoiceId"]);
+        Assert.Equal(true, queuedRecord.PlainPayload["Active"]);
 
         // 4. [AfterCommit] defers until ambient transaction commits.
         var transaction = new FakeTransaction();
@@ -242,12 +242,7 @@ public sealed class BroadcastManagerAndEventsTests
     {
         public string Name => "failing";
 
-        public Task BroadcastAsync(
-            IReadOnlyList<string> channels,
-            string eventName,
-            IReadOnlyDictionary<string, object?> payload,
-            string? socketId = null,
-            CancellationToken cancellationToken = default) =>
+        public Task BroadcastAsync(BroadcastMessage message, CancellationToken cancellationToken = default) =>
             throw new InvalidOperationException("Transport down.");
 
         public Task<BroadcastAuthResult> AuthorizeAsync(

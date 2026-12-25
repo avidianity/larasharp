@@ -33,9 +33,8 @@ public sealed class BroadcastingServiceProvider(Action<IBroadcastChannelRegistry
 
         services.TryAddKeyedSingleton<IBroadcastDriver>("null", static (_, _) => new NullBroadcastDriver());
         services.TryAddKeyedSingleton<IBroadcastDriver>("log", static (provider, _) =>
-            new LogBroadcastDriver(provider.GetRequiredService<IServiceScopeFactory>(), provider.GetService<IBroadcastEncrypter>()));
-        services.TryAddKeyedSingleton<IBroadcastDriver>("array", static (provider, _) =>
-            new ArrayBroadcastDriver(provider.GetService<IBroadcastEncrypter>()));
+            new LogBroadcastDriver(provider.GetRequiredService<IServiceScopeFactory>()));
+        services.TryAddKeyedSingleton<IBroadcastDriver>("array", static (_, _) => new ArrayBroadcastDriver());
         services.TryAddKeyedSingleton<IBroadcastDriver>("websocket", static (provider, _) =>
         {
             var broadcast = provider.GetRequiredService<ApplicationOptions>().Broadcast;
@@ -43,8 +42,7 @@ public sealed class BroadcastingServiceProvider(Action<IBroadcastChannelRegistry
                 provider.GetRequiredService<BroadcastWebSocketHub>(),
                 broadcast.WebSocket,
                 broadcast.EncryptionMasterKey,
-                provider.GetService<IIsolationScope>(),
-                provider.GetService<IBroadcastEncrypter>());
+                provider.GetService<IIsolationScope>());
         });
 
         services.TryAddSingleton(static provider =>

@@ -3,22 +3,15 @@ using Larasharp.Framework.Broadcasting.Contracts;
 namespace Larasharp.Framework.Broadcasting.Drivers;
 
 /// <summary>No-op broadcast driver used when broadcasting is disabled.</summary>
-public sealed class NullBroadcastDriver : IBroadcastDriver
+public sealed class NullBroadcastDriver : ILocalBroadcastDriver
 {
     /// <inheritdoc />
     public string Name => "null";
 
     /// <inheritdoc />
-    public Task BroadcastAsync(
-        IReadOnlyList<string> channels,
-        string eventName,
-        IReadOnlyDictionary<string, object?> payload,
-        string? socketId = null,
-        CancellationToken cancellationToken = default)
+    public Task BroadcastAsync(BroadcastMessage message, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(channels);
-        BroadcastPayloadBuilder.ValidateEventName(eventName);
-        ArgumentNullException.ThrowIfNull(payload);
+        ArgumentNullException.ThrowIfNull(message);
         cancellationToken.ThrowIfCancellationRequested();
         return Task.CompletedTask;
     }

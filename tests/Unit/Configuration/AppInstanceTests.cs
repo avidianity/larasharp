@@ -6,8 +6,8 @@ using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Configuration.Contracts;
 using Larasharp.Framework.Redis.Contracts;
 using Larasharp.Framework.Support;
+using Larasharp.Tests.Support.Broadcasting;
 using Larasharp.Tests.Support.Core;
-using Larasharp.Tests.Unit.Broadcasting;
 using Xunit;
 
 namespace Larasharp.Tests.Unit.Configuration;
@@ -76,7 +76,7 @@ public sealed class AppInstanceTests
         await using var provider = services.BuildServiceProvider();
 
         await provider.GetRequiredKeyedService<IBroadcastDriver>("redis")
-            .BroadcastAsync(["news"], "Ping", new Dictionary<string, object?>(), cancellationToken: Token);
+            .BroadcastAsync(BroadcastMessage.Prepare(["news"], "Ping", new Dictionary<string, object?>()), Token);
         await provider.GetRequiredService<IBroadcastBackplane>()
             .PublishAsync(new BroadcastBackplaneMessage("n1", ["news"], "Ping", "{}", null), Token);
 

@@ -134,7 +134,7 @@ To test with a real driver, call `WithEnv("HASH_DRIVER", "bcrypt")` and register
 ### BroadcastFake
 
 `BroadcastFake` implements `IBroadcaster` and `IBroadcastDriver` in memory.
-Use `Recorded`, `SentOf<T>`, `SentNamed`, and broadcast assertions to verify channel names, event names, payloads, and socket exclusions.
+Use `Recorded`, `SentOf<T>`, `SentNamed`, and broadcast assertions to verify channel names, event names, plain payloads (`PlainPayload`), and socket exclusions.
 
 ### CacheFake
 

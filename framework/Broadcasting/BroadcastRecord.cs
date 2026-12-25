@@ -1,10 +1,16 @@
 namespace Larasharp.Framework.Broadcasting;
 
-/// <summary>Immutable record of a broadcast captured by in-memory drivers and test fakes.</summary>
+/// <summary>A broadcast that the array driver or a test fake recorded.</summary>
+/// <param name="Channels">The channels of the event, encrypted ones included.</param>
+/// <param name="EventName">The event name that clients listen to.</param>
+/// <param name="PlainPayload">The payload for assertions. It is never encrypted, not even on encrypted channels.</param>
+/// <param name="SocketId">The socket that must not receive the event, or null.</param>
+/// <param name="Connection">The name of the driver that recorded the event.</param>
+/// <param name="EventType">The event type, or null for an event without a type.</param>
 public sealed record BroadcastRecord(
     IReadOnlyList<string> Channels,
     string EventName,
-    IReadOnlyDictionary<string, object?> Payload,
+    IReadOnlyDictionary<string, object?> PlainPayload,
     string? SocketId,
     string Connection,
     Type? EventType = null)

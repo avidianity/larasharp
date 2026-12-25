@@ -162,9 +162,9 @@ public sealed class BroadcastClusterPresenceReviewTests
 
         await Assert.ThrowsAsync<ArgumentException>(() => hub.BroadcastAsync(["news"], "larasharp:presence:goodbye", "{}", null, Token));
         await Assert.ThrowsAsync<ArgumentException>(() => hub.BroadcastAsync(["news"], "LARASHARP:presence:delta", "{}", null, Token));
-        await Assert.ThrowsAsync<ArgumentException>(() => wsDriver.BroadcastAsync(["news"], "larasharp:presence:goodbye", new Dictionary<string, object?>(), null, Token));
-        await Assert.ThrowsAsync<ArgumentException>(() => arrayDriver.BroadcastAsync(["news"], "larasharp:custom", new Dictionary<string, object?>(), null, Token));
-        await Assert.ThrowsAsync<ArgumentException>(() => nullDriver.BroadcastAsync(["news"], "larasharp:custom", new Dictionary<string, object?>(), null, Token));
+        await Assert.ThrowsAsync<ArgumentException>(() => wsDriver.BroadcastAsync(BroadcastMessage.Prepare(["news"], "larasharp:presence:goodbye", new Dictionary<string, object?>()), Token));
+        await Assert.ThrowsAsync<ArgumentException>(() => arrayDriver.BroadcastAsync(BroadcastMessage.Prepare(["news"], "larasharp:custom", new Dictionary<string, object?>()), Token));
+        await Assert.ThrowsAsync<ArgumentException>(() => nullDriver.BroadcastAsync(BroadcastMessage.Prepare(["news"], "larasharp:custom", new Dictionary<string, object?>()), Token));
 
         Assert.Empty(backplane.Published);
         Assert.Empty(arrayDriver.Sent);

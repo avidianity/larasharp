@@ -47,18 +47,8 @@ public sealed class BroadcastPlainTextTests
 
     [Theory]
     [MemberData(nameof(Channels))]
-    public async Task EveryDriverRefusesWithoutTheManager(string[] channels)
-    {
-        var world = new World(withEncryption: false);
-        await using var lifetime = world.ConfigureAwait(true);
-        foreach (var connection in World.Connections.Where(static name => name is not ("null" or "custom")))
-        {
-            var driver = world.Services.GetRequiredKeyedService<IBroadcastDriver>(connection);
-            await AssertMissingAsync(() => driver.BroadcastAsync(channels, "saved", Payload, cancellationToken: Token));
-        }
-
-        world.AssertNothingLeft();
-    }
+    public void MessageForADirectCallOfADriverRefusesToo(string[] channels) =>
+        Assert.Equal(Missing, Assert.Throws<InvalidOperationException>(() => BroadcastMessage.Prepare(channels, "saved", Payload)).Message);
 
     [Fact]
     public async Task HubRefusesRawDataForEncryptedChannelsWithAndWithoutThePackage()
@@ -192,9 +182,7 @@ public sealed class BroadcastPlainTextTests
         public int Calls { get; private set; }
         public string Name => "custom";
 
-        public Task BroadcastAsync(
-            IReadOnlyList<string> channels, string eventName, IReadOnlyDictionary<string, object?> payload,
-            string? socketId = null, CancellationToken cancellationToken = default)
+        public Task BroadcastAsync(BroadcastMessage message, CancellationToken cancellationToken = default)
         {
             Calls++;
             return Task.CompletedTask;

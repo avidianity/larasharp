@@ -5,6 +5,7 @@ using Larasharp.Framework.Broadcasting.Drivers;
 using Larasharp.Framework.Broadcasting.Server;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Redis.Contracts;
+using Larasharp.Tests.Support.Broadcasting;
 using Larasharp.Tests.Support.Core;
 using StackExchange.Redis;
 using Xunit;
@@ -22,15 +23,10 @@ public sealed class RedisBroadcastingTests
         var driver = new RedisBroadcastDriver(redis, prefix: "app:");
 
         Assert.Equal("redis", driver.Name);
-        await driver.BroadcastAsync([], "EmptyIgnored", new Dictionary<string, object?>(), cancellationToken: Token);
+        await driver.BroadcastAsync(BroadcastMessage.Prepare([], "EmptyIgnored", new Dictionary<string, object?>()), Token);
         Assert.Empty(redis.Published);
 
-        await driver.BroadcastAsync(
-            ["orders.1", "private-orders.2"],
-            "OrderCreated",
-            new Dictionary<string, object?> { ["total"] = 25 },
-            socketId: "12.34",
-            cancellationToken: Token);
+        await driver.BroadcastAsync(BroadcastMessage.Prepare(["orders.1", "private-orders.2"], "OrderCreated", new Dictionary<string, object?> { ["total"] = 25 }, socketId: "12.34"), Token);
 
         Assert.Equal(2, redis.Published.Count);
         Assert.Equal("app:orders.1", redis.Published.ElementAt(0).Channel);
@@ -93,7 +89,7 @@ public sealed class RedisBroadcastingTests
         foreach (var current in (string?[])[null, "a", "b"])
         {
             scope.Current = current;
-            await driver.BroadcastAsync(["orders"], "saved", new Dictionary<string, object?>(), cancellationToken: Token);
+            await driver.BroadcastAsync(BroadcastMessage.Prepare(["orders"], "saved", new Dictionary<string, object?>()), Token);
         }
 
         Assert.Equal(["app:orders", "app:iso:YQ:orders", "app:iso:Yg:orders"], redis.Published.Select(static item => item.Channel));
@@ -137,7 +133,7 @@ public sealed class RedisBroadcastingTests
         new RedisBroadcastingServiceProvider().Register(managerServices);
         await using var managerProvider = managerServices.BuildServiceProvider();
         var managedDriver = managerProvider.GetRequiredKeyedService<IBroadcastDriver>("redis");
-        await managedDriver.BroadcastAsync(["events"], "Ping", new Dictionary<string, object?>(), cancellationToken: Token);
+        await managedDriver.BroadcastAsync(BroadcastMessage.Prepare(["events"], "Ping", new Dictionary<string, object?>()), Token);
         Assert.Contains(redis.Published, item => item.Channel == "mgr:events");
         var managedBackplane = managerProvider.GetRequiredService<IBroadcastBackplane>();
         await managedBackplane.PublishAsync(new BroadcastBackplaneMessage("n1", ["events"], "Ping", "{}", null), Token);

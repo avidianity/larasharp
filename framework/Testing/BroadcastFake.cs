@@ -7,10 +7,10 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 namespace Larasharp.Framework.Testing;
 
 /// <summary>Captures broadcasts in memory for assertions without sending them over a transport.</summary>
-public sealed class BroadcastFake : IBroadcaster, IBroadcastDriver
+public sealed class BroadcastFake : IBroadcaster, ILocalBroadcastDriver
 {
     private static readonly RecordOnlyEncrypter Encrypter = new();
-    private readonly ArrayBroadcastDriver driver = new(Encrypter);
+    private readonly ArrayBroadcastDriver driver = new();
     private readonly BroadcastManager manager;
 
     public BroadcastFake()
@@ -21,7 +21,7 @@ public sealed class BroadcastFake : IBroadcaster, IBroadcastDriver
     /// <inheritdoc />
     public string Name => driver.Name;
 
-    /// <summary>Gets all recorded broadcasts in order.</summary>
+    /// <summary>Gets all recorded broadcasts in order, with their plain payload.</summary>
     public IReadOnlyList<BroadcastRecord> Recorded => driver.Sent;
 
     /// <summary>Replaces <see cref="IBroadcaster"/> and <see cref="IBroadcastDriver"/> in DI with a shared fake.</summary>
@@ -56,13 +56,8 @@ public sealed class BroadcastFake : IBroadcaster, IBroadcastDriver
         manager.BroadcastAsync(channels, eventName, payload, socketId, connection: null, eventTypeName, cancellationToken);
 
     /// <inheritdoc />
-    Task IBroadcastDriver.BroadcastAsync(
-        IReadOnlyList<string> channels,
-        string eventName,
-        IReadOnlyDictionary<string, object?> payload,
-        string? socketId,
-        CancellationToken cancellationToken) =>
-        driver.BroadcastAsync(channels, eventName, payload, socketId, cancellationToken);
+    Task IBroadcastDriver.BroadcastAsync(BroadcastMessage message, CancellationToken cancellationToken) =>
+        driver.BroadcastAsync(message, cancellationToken);
 
     /// <inheritdoc />
     public Task BroadcastEventAsync(

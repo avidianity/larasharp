@@ -23,7 +23,7 @@ internal sealed class ScopedHub : IAsyncDisposable
     internal ScopedHub(FaultyBackplane? backplane = null, IScopeStates? states = null, TimeProvider? clock = null)
     {
         hub = new BroadcastWebSocketHub(Options, backplane, clock, logger: null, maxSnapshotPartBytes: 65_536, isolationScope: scope, scopeStates: states);
-        Driver = new WebSocketBroadcastDriver(hub, Options, MasterKey, scope, new BroadcastEncrypter(MasterKey, scope));
+        Driver = new WebSocketBroadcastDriver(hub, Options, MasterKey, scope);
     }
 
     internal WebSocketBroadcastDriver Driver { get; }
@@ -61,7 +61,7 @@ internal sealed class ScopedHub : IAsyncDisposable
     internal Task BroadcastAsync(string? inScope, string channel, string eventName)
     {
         scope.Current = inScope;
-        return Driver.BroadcastAsync([channel], eventName, new Dictionary<string, object?>(), cancellationToken: Token);
+        return Driver.BroadcastAsync(BroadcastMessage.Prepare([channel], eventName, new Dictionary<string, object?>(), new BroadcastEncrypter(MasterKey, scope)), Token);
     }
 
     internal static Task WaitAsync(Func<bool> condition) => BroadcastPresenceTestSupport.WaitUntilAsync(condition, Limit, Token);

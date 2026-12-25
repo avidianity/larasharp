@@ -39,11 +39,22 @@ internal static class BroadcastSmoke
         IBroadcastDriver pusher = new PusherBroadcastDriver(
             client, new PusherBroadcastOptions("1", "key", new Secret("secret")), clock, "pusher", new Secret(MasterKey));
         var payload = new Dictionary<string, object?> { ["id"] = 7, ["name"] = "Ann", ["paid"] = true, ["note"] = null };
-        await pusher.BroadcastAsync(["private-encrypted-orders", "orders"], "saved", payload);
+        var message = BroadcastMessage.Prepare(["private-encrypted-orders", "orders"], "saved", payload, new BroadcastEncrypter(new Secret(MasterKey)));
+        await pusher.BroadcastAsync(message);
         var sharedSecret = (await pusher.AuthorizeAsync("private-encrypted-orders", "1.2")).SharedSecret!;
         var data = handler.Bodies.Select(static body => JsonElement.Parse(body).GetProperty("data").GetString()!).ToArray();
         Check(data.Length == 2 && data[1] == SavedJson && data[0] != SavedJson, "Pusher sent the wrong data");
         Check(BroadcastEncrypter.Decrypt(sharedSecret, data[0]) == SavedJson, "Pusher encryption failed");
+
+        var published = new List<string>();
+        var redis = new RedisStub();
+        await redis.SubscribeAsync("", (_, text) =>
+        {
+            published.Add(JsonElement.Parse(text).GetProperty("data").GetRawText());
+            return Task.CompletedTask;
+        });
+        await new RedisBroadcastDriver(redis).BroadcastAsync(message);
+        Check(published.SequenceEqual(data), "The Redis driver sent other data than Pusher");
     }
 
     private static async Task ServerAsync()

@@ -30,7 +30,7 @@ public sealed class BroadcastFakeTests
         await broadcaster.BroadcastAsync(["updates"], "custom.event", new Dictionary<string, object?> { ["ok"] = true }, "1.2", cancellationToken: Token);
 
         Assert.Equal(2, fake.Recorded.Count);
-        fake.AssertSent<FakeOrderEvent>(record => Equals(record.Payload["OrderId"], 7));
+        fake.AssertSent<FakeOrderEvent>(record => Equals(record.PlainPayload["OrderId"], 7));
         fake.AssertSent("custom.event", record => record.SocketId == "1.2");
         fake.AssertSentOn("private-orders.7");
         fake.AssertSentOn("updates", record => record.EventName == "custom.event");

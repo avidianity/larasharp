@@ -1,3 +1,6 @@
+using System.Globalization;
+using System.Text;
+
 namespace Larasharp.Framework.Broadcasting;
 
 /// <summary>Represents a public broadcast channel.</summary>
@@ -8,7 +11,7 @@ public class Channel : IEquatable<Channel>
     public Channel(string name)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        RequireExactPrefix(name);
+        RequireSafeName(name);
         Name = name;
     }
 
@@ -54,9 +57,20 @@ public class Channel : IEquatable<Channel>
     }
 
     /// <summary>Refuses a name that only looks like a private, encrypted or presence channel, because its events would be public.</summary>
-    internal static void RequireExactPrefix(string channelName)
+    /// <remarks>Control and format characters are refused in every name, because nobody can see them in front of a prefix.</remarks>
+    internal static void RequireSafeName(string channelName)
     {
         ArgumentNullException.ThrowIfNull(channelName);
+        foreach (var rune in channelName.EnumerateRunes())
+        {
+            if (Rune.GetUnicodeCategory(rune) is UnicodeCategory.Control or UnicodeCategory.Format)
+            {
+                var visibleName = channelName.Replace(rune.ToString(), $"<U+{rune.Value:X4}>", StringComparison.Ordinal);
+                throw new ArgumentException(
+                    $"Channel '{visibleName}' contains the invisible character U+{rune.Value:X4}. Remove control and format characters from the name.", nameof(channelName));
+            }
+        }
+
         var trimmed = channelName.Trim();
         var prefix = ProtectedPrefixes.FirstOrDefault(candidate => trimmed.StartsWith(candidate, StringComparison.OrdinalIgnoreCase));
         if (prefix is not null && (trimmed.Length != channelName.Length || !channelName.StartsWith(prefix, StringComparison.Ordinal)))

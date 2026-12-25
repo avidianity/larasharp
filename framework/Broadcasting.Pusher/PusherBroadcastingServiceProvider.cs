@@ -42,7 +42,6 @@ public sealed class PusherBroadcastingServiceProvider : IServiceProviderModule
             provider.GetService<TimeProvider>(),
             name,
             broadcast.EncryptionMasterKey,
-            provider.GetService<IIsolationScope>(),
-            provider.GetRequiredService<IBroadcastEncrypter>());
+            provider.GetService<IIsolationScope>());
     }
 }
