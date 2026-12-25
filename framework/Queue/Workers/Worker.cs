@@ -52,7 +52,8 @@ public sealed class Worker
     {
         if (!options.Force && await IsInMaintenanceAsync(queue, cancellationToken).ConfigureAwait(false))
             return JobOutcome.None;
-        var reserved = await connection.Driver.PopAsync(queues, connection.RetryAfter, cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        var reserved = await PopAsync().ConfigureAwait(false);
         return reserved is null ? JobOutcome.None : await RunReservedAsync(reserved).ConfigureAwait(false);
     }
 
@@ -98,6 +99,10 @@ public sealed class Worker
         ArgumentNullException.ThrowIfNull(options.Queues, nameof(options));
     }
 
+    /// <summary>A stop does not interrupt a pop, because the driver could then keep a job reserved that no worker runs.</summary>
+    private Task<Contracts.ReservedJob?> PopAsync() =>
+        connection.Driver.PopAsync(queues, connection.RetryAfter, CancellationToken.None);
+
     private async Task<JobOutcome> RunReservedAsync(Contracts.ReservedJob reserved)
     {
         var outcome = JobOutcome.None;
@@ -136,7 +141,8 @@ public sealed class Worker
         {
             if (!options.Force && await IsInMaintenanceAsync(queue, cancellationToken).ConfigureAwait(false))
                 return new StepOutcome(JobOutcome.None, false, false, Maintenance: true);
-            var reserved = await connection.Driver.PopAsync(queues, connection.RetryAfter, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            var reserved = await PopAsync().ConfigureAwait(false);
             if (reserved is null)
                 return new StepOutcome(JobOutcome.None, false, false);
             ran = true;

@@ -3,6 +3,10 @@ using Larasharp.Framework.Queue.Contracts;
 
 namespace Larasharp.Tests.Support.Queue;
 
+/// <summary>
+/// Keeps jobs in memory. A push and a pop look at the token after their change,
+/// like a database client that is cancelled while the server commits.
+/// </summary>
 internal sealed class FakeQueueDriver : IQueueDriver
 {
     private readonly Queue<JobPayload> pending = new();
@@ -24,6 +28,7 @@ internal sealed class FakeQueueDriver : IQueueDriver
         if (OnPush is not null)
             await OnPush(payload).ConfigureAwait(false);
         pending.Enqueue(payload);
+        cancellationToken.ThrowIfCancellationRequested();
     }
 
     public async Task<ReservedJob?> PopAsync(IReadOnlyList<string> queues, TimeSpan retryAfter, CancellationToken cancellationToken)
@@ -33,6 +38,7 @@ internal sealed class FakeQueueDriver : IQueueDriver
         if (pending.Count == 0)
             return null;
         var payload = pending.Dequeue();
+        cancellationToken.ThrowIfCancellationRequested();
         var reserved = payload with { Attempts = payload.Attempts + 1 };
         return new ReservedJob(reserved, PayloadJson.Write(reserved), 0, DateTimeOffset.UnixEpoch);
     }

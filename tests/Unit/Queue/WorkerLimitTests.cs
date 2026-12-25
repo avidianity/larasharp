@@ -1,4 +1,6 @@
 using Larasharp.Framework.Bootstrap;
+using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Configuration.Contracts;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Queue.Drivers;
@@ -130,6 +132,41 @@ public sealed class WorkerLimitTests
         Assert.Equal(WorkerStop.Cancelled, storeResult);
     });
 
+    /// <summary>The driver reserves the job, and its client then sees the stop instead of the job.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task StopDuringAPopStillRunsTheReservedJob(bool once) => Harness.RunAsync(Harness.Memory, async harness =>
+    {
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Harness.Token);
+        var queue = harness.Manager(new FakeQueueDriver { OnPop = stop.CancelAsync });
+        await Harness.DispatchAsync(queue, new RecordJob { Name = "first" }, new RecordJob { Name = "second" }).ConfigureAwait(true);
+        var worker = new Worker(queue, new WorkerOptions());
+
+        if (once)
+            Assert.Equal(JobOutcome.Succeeded, await worker.RunNextAsync(stop.Token).ConfigureAwait(true));
+        else
+            Assert.Equal(WorkerStop.Cancelled, await worker.RunAsync(stop.Token).ConfigureAwait(true));
+
+        Assert.Equal(["first:1"], harness.Journal.Entries);
+        Assert.Equal(1, await queue.SizeAsync(null, null, Harness.Token).ConfigureAwait(true));
+    });
+
+    [Fact]
+    public Task StoppedWorkerStartsNoPop() => Harness.RunAsync(Harness.Memory, async harness =>
+    {
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Harness.Token);
+        var pops = 0;
+        var queue = harness.Manager(new FakeQueueDriver { OnPop = () => Task.FromResult(pops++) });
+        harness.Register(typeof(IMaintenanceMode), new StoppingMaintenanceMode(stop));
+        var worker = new Worker(queue, new WorkerOptions());
+
+        Assert.Equal(WorkerStop.Cancelled, await worker.RunAsync(stop.Token).ConfigureAwait(true));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => worker.RunNextAsync(stop.Token)).ConfigureAwait(true);
+
+        Assert.Equal(0, pops);
+    });
+
     [Fact]
     public Task RestPausesBetweenProcessedJobs() => Harness.RunAsync(Harness.Memory, async harness =>
     {
@@ -210,5 +247,21 @@ public sealed class WorkerLimitTests
             key == "queue:restart" && ++reads <= failReads
                 ? throw new IOException("transient store outage")
                 : inner.GetAsync(key, cancellationToken);
+    }
+
+    /// <summary>The stop arrives while the worker asks for maintenance mode, which is not active.</summary>
+    private sealed class StoppingMaintenanceMode(CancellationTokenSource stop) : IMaintenanceMode
+    {
+        public async ValueTask<bool> IsActiveAsync(CancellationToken cancellationToken = default)
+        {
+            await stop.CancelAsync().ConfigureAwait(false);
+            return false;
+        }
+
+        public ValueTask<MaintenancePayload?> CurrentAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public Task ActivateAsync(MaintenancePayload payload, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public Task DeactivateAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 }
