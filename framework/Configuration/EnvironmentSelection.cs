@@ -26,7 +26,22 @@ public static class EnvironmentSelection
             return ApplicationOptions.FromEnvironment(processEnv, "environment", Path.GetFullPath(root));
         if (allowSample && target is null or "local")
             return ApplicationOptions.LoadLocalDefaults(root, processEnv);
-        return ApplicationOptions.Load(path, processEnv);
+        try
+        {
+            return ApplicationOptions.Load(path, processEnv);
+        }
+        catch (FileNotFoundException error)
+        {
+            throw MissingFile(path, error);
+        }
+    }
+
+    private static FileNotFoundException MissingFile(string path, FileNotFoundException cause)
+    {
+        var error = new FileNotFoundException(
+            $"The configuration file '{Path.GetFileName(path)}' is missing. Create it with 'env:init', or set APP_NAME and the other settings in the process environment.", cause);
+        error.Data["larasharp.config.safe"] = true;
+        return error;
     }
 
     private static void ValidateTargetConflict(string path, string? target)

@@ -104,6 +104,5 @@ public sealed class Env
 
     /// <summary>Keeps a value hidden when any reader treated it as a secret.</summary>
     private void Remember(string key, string value) =>
-        display.AddOrUpdate(key, ConfigMasking.HasUserInfo(value) ? ConfigMasking.Hidden : value,
-            (_, known) => known == ConfigMasking.Hidden || ConfigMasking.HasUserInfo(value) ? ConfigMasking.Hidden : value);
+        display.AddOrUpdate(key, value, (_, known) => known == ConfigMasking.Hidden ? known : value);
 }

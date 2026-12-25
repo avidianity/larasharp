@@ -13,8 +13,7 @@ internal sealed class AboutCommand(string root) : RuntimeCommand("about {--only=
     public override async Task HandleAsync(Arguments arguments, TextWriter output, CancellationToken cancellationToken)
     {
         var options = Definition.LoadConfiguration(root, allowSample: true);
-        await CheckSettingsAsync(options, cancellationToken).ConfigureAwait(false);
-        var maintenance = await IsMaintenanceActiveAsync(options, cancellationToken).ConfigureAwait(false);
+        var maintenance = await InspectAsync(options, cancellationToken).ConfigureAwait(false);
         var sections = ParseSections(arguments.Get("only"));
         if (arguments.Has("json"))
         {
@@ -29,11 +28,17 @@ internal sealed class AboutCommand(string root) : RuntimeCommand("about {--only=
             await WriteSectionAsync(output, "Drivers", DriverEntries(options), cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Builds the host without starting it, because the checks need the services and this command needs no database.</summary>
-    private async Task CheckSettingsAsync(ApplicationOptions options, CancellationToken cancellationToken)
+    /// <summary>Checks the settings and reads the maintenance state. The host is built but never started, so no provider boots and no worker runs.</summary>
+    private async Task<bool> InspectAsync(ApplicationOptions options, CancellationToken cancellationToken)
     {
         using var host = ConsoleHost.Build(Definition, root, options, validateMultiServer: false, command: null);
         await new ConfigurationServiceProvider(options).BootAsync(host.Services, cancellationToken).ConfigureAwait(false);
+        if (!string.Equals(options.App.MaintenanceDriver, "cache", StringComparison.Ordinal))
+            return await new FileMaintenanceMode(root).IsActiveAsync(cancellationToken).ConfigureAwait(false);
+
+        var scope = host.Services.CreateAsyncScope();
+        await using (scope.ConfigureAwait(false))
+            return await scope.ServiceProvider.GetRequiredService<IMaintenanceMode>().IsActiveAsync(cancellationToken).ConfigureAwait(false);
     }
 
     private static HashSet<string> ParseSections(string? raw)
@@ -64,7 +69,11 @@ internal sealed class AboutCommand(string root) : RuntimeCommand("about {--only=
         new("maintenance", maintenance ? "down" : "up"),
     ];
 
+    /// <summary>The name of a driver can hold a login by mistake.</summary>
     private static KeyValuePair<string, string>[] DriverEntries(ApplicationOptions options) =>
+        [.. Drivers(options).Select(static entry => KeyValuePair.Create(entry.Key, ConfigMasking.MaskLogin(entry.Value)))];
+
+    private static KeyValuePair<string, string>[] Drivers(ApplicationOptions options) =>
     [
         new("database", options.DatabaseConfigured ? options.Database.Driver : "unconfigured"),
         new("cache", options.Cache.Store),
@@ -78,19 +87,6 @@ internal sealed class AboutCommand(string root) : RuntimeCommand("about {--only=
         new("maintenance", options.App.MaintenanceDriver),
         new("telemetry", options.Telemetry.Enabled ? "enabled" : "disabled"),
     ];
-
-    private async Task<bool> IsMaintenanceActiveAsync(ApplicationOptions options, CancellationToken cancellationToken)
-    {
-        if (!string.Equals(options.App.MaintenanceDriver, "cache", StringComparison.Ordinal))
-            return await new FileMaintenanceMode(root).IsActiveAsync(cancellationToken).ConfigureAwait(false);
-
-        var active = false;
-        await ConsoleHost.RunAsync(Definition, root, async (services, token) =>
-        {
-            active = await services.GetRequiredService<IMaintenanceMode>().IsActiveAsync(token).ConfigureAwait(false);
-        }, validateMultiServer: false, command: null, cancellationToken).ConfigureAwait(false);
-        return active;
-    }
 
     private static async Task WriteSectionAsync(TextWriter output, string title, KeyValuePair<string, string>[] entries, CancellationToken token)
     {

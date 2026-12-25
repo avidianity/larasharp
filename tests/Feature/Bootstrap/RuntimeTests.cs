@@ -177,6 +177,21 @@ public sealed class RuntimeTests : IDisposable
     }
 
     [Fact]
+    public async Task MissingConfigurationFileIsNamed()
+    {
+        const string message = "The configuration file '.env' is missing. Create it with 'env:init', or set APP_NAME and the other settings in the process environment.";
+        foreach (var command in new[] { "down", "up" })
+        {
+            Assert.Equal(0, (await RuntimeProcess.ExecuteAsync(Root, command, "local")).Exit);
+            var (exit, output) = await RuntimeProcess.ExecuteAsync(Root, command, "local", ("MAINTENANCE_DRIVER", "cache"));
+            Assert.Equal(1, exit);
+            Assert.Contains(message, output, StringComparison.Ordinal);
+        }
+
+        Assert.Equal(0, (await RuntimeProcess.ExecuteAsync(Root, "about", "local", ("MAINTENANCE_DRIVER", "cache"))).Exit);
+    }
+
+    [Fact]
     public async Task NestedBindingsRestoreTheCallerAfterAnException()
     {
         EnvironmentFile.Initialize(Root);

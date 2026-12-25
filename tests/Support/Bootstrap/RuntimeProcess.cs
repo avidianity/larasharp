@@ -15,7 +15,8 @@ internal static class RuntimeProcess
         return directory;
     }
 
-    public static async Task<(int Exit, string Output)> ExecuteAsync(string root, string command, string target)
+    public static async Task<(int Exit, string Output)> ExecuteAsync(
+        string root, string command, string target, params (string Key, string Value)[] environment)
     {
         var start = new ProcessStartInfo("dotnet")
         {
@@ -26,6 +27,8 @@ internal static class RuntimeProcess
             RedirectStandardError = true,
             Environment = { ["APP_ENV"] = target },
         };
+        foreach (var (key, value) in environment)
+            start.Environment[key] = value;
         using var process = Process.Start(start)!;
         var token = TestContext.Current.CancellationToken;
         var output = process.StandardOutput.ReadToEndAsync(token);

@@ -23,12 +23,14 @@ internal static class ConfigMasking
         || SensitiveTokens.Any(token => key.Contains(token, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Tells whether a text can hold a login, as in <c>mongodb://user:password@host</c>. It rather hides too much.</summary>
-    internal static bool HasUserInfo(string value)
+    private static bool HasUserInfo(string value)
     {
         var colon = value.IndexOf(':', StringComparison.Ordinal);
         return colon >= 0 && value.AsSpan(colon).Contains('@');
     }
 
     internal static string Mask(string key, string value) =>
-        IsSensitiveKey(key) ? Hidden : value;
+        IsSensitiveKey(key) ? Hidden : MaskLogin(value);
+
+    internal static string MaskLogin(string value) => HasUserInfo(value) ? Hidden : value;
 }
