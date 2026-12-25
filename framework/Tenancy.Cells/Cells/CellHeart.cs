@@ -37,7 +37,17 @@ internal sealed partial class CellHeart(
             throw new TenancyException(WrongServer(found.DatabaseServer));
         cell = found.Id;
         await directory.RemoveLostAsync(cell, cancellationToken).ConfigureAwait(false);
-        await BeatAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await BeatAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            // The first heartbeat may have worked, and nobody else removes the row of a process that did not start.
+            await RemoveAsync(CancellationToken.None).ConfigureAwait(false);
+            throw;
+        }
+
         loop = DetachedFlow.Run(RunAsync);
     }
 
@@ -76,17 +86,10 @@ internal sealed partial class CellHeart(
             return;
         await stopped.CancelAsync().ConfigureAwait(false);
         await loop.ConfigureAwait(false);
-        try
-        {
-            if (gate.Close().Count == 0)
-                await directory.RemoveAsync(process, cancellationToken).ConfigureAwait(false);
-            else
-                await ReportAsync(cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception error) when (error is not OutOfMemoryException)
-        {
-            RemovalFailed(logger, process.Cell, error);
-        }
+        if (gate.Close().Count == 0)
+            await RemoveAsync(cancellationToken).ConfigureAwait(false);
+        else
+            await EndAsync(() => ReportAsync(cancellationToken)).ConfigureAwait(false);
     }
 
     public void Dispose()
@@ -99,6 +102,21 @@ internal sealed partial class CellHeart(
     private string WrongServer(string? expected) => expected is null
         ? $"Cell '{process.Cell}' keeps its tenant databases on the server of the central database. Remove TENANCY_DB_HOST and TENANCY_DB_PORT."
         : $"Cell '{process.Cell}' keeps its tenant databases on server '{expected}'. Set TENANCY_DB_HOST and TENANCY_DB_PORT to that server.";
+
+    private Task RemoveAsync(CancellationToken cancellationToken) => EndAsync(() => directory.RemoveAsync(process, cancellationToken));
+
+    /// <summary>Reports the end of the process. An error must not hide why it ends.</summary>
+    private async Task EndAsync(Func<Task> report)
+    {
+        try
+        {
+            await report().ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            RemovalFailed(logger, process.Cell, error);
+        }
+    }
 
     private Task<long> ReportAsync(CancellationToken cancellationToken) => directory.BeatAsync(
         cell, process, new CellState(seenRevision, gate.Busy, stopped.IsCancellationRequested || lifetime.ApplicationStopping.IsCancellationRequested), cancellationToken);

@@ -104,6 +104,21 @@ public sealed class CellStartupTests
         Assert.Contains("cell:install", await app.Workspace.RunAsync("list").ConfigureAwait(true), StringComparison.Ordinal);
     });
 
+    /// <summary>The row of a process that never served a tenant would keep every later move waiting.</summary>
+    [DatabaseFact]
+    public Task ProcessThatCannotStartLeavesNoRow() => CellApp.RunInCellAsync(async app =>
+    {
+        // The first heartbeat still works, and only reading the tenants after it fails.
+        await app.ExecuteAsync("alter table framework.tenants rename to hidden").ConfigureAwait(true);
+        app.Set("APP_INSTANCE", "cell-a");
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => TenancyWebApp.StartAsync(app.Workspace)).ConfigureAwait(true);
+        Assert.Empty(await app.ExecuteAsync("select role from framework.cell_instances").ConfigureAwait(true));
+
+        await app.Workspace.UseAsync(async _ =>
+            Assert.Empty(await app.ExecuteAsync("select role from framework.cell_instances").ConfigureAwait(false))).ConfigureAwait(true);
+    });
+
     private static async Task AssertRefusedAsync(CellApp app, string message, bool usesTenant = true)
     {
         foreach (var command in (string[][])[["queue:work", "--stop-when-empty"], ["schedule:work"]])
