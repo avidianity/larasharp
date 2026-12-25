@@ -124,6 +124,22 @@ public sealed class TenantVisitTests : IAsyncDisposable
         Assert.IsType<TenantUnavailableException>(Assert.Single(errors));
     }
 
+    [Fact]
+    public async Task FailureOfTheErrorHandlerIsNotHandledAgain()
+    {
+        List<Exception> errors = [];
+        var handlerFailure = new InvalidOperationException("handler");
+
+        var detached = Work.Start(_ => throw new InvalidOperationException("work"), error =>
+        {
+            errors.Add(error);
+            throw handlerFailure;
+        });
+
+        Assert.Same(handlerFailure, await Assert.ThrowsAsync<InvalidOperationException>(() => detached));
+        Assert.Equal("work", Assert.Single(errors).Message);
+    }
+
     /// <summary>A job that ran out of time still uses its services, after everything else of the visit ended.</summary>
     [Fact]
     public async Task ServiceScopeKeepsTheTenantCounted()

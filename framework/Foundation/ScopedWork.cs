@@ -1,4 +1,5 @@
 using Larasharp.Framework.Foundation.Contracts;
+using System.Runtime.ExceptionServices;
 
 namespace Larasharp.Framework.Foundation;
 
@@ -19,20 +20,30 @@ internal sealed class ScopedWork(IServiceScopeFactory scopes, IIsolationScope is
 
     /// <summary>
     /// Starts work that outlives its caller. It keeps the isolation scope of the caller, but not its transaction,
-    /// request, or services. Failures go to <paramref name="onError"/>, and the returned task then still succeeds.
+    /// request, or services. Failures go to <paramref name="onError"/>, and the returned task then still succeeds, unless the handler fails.
     /// </summary>
     internal Task Start(Func<IServiceProvider, Task> work, Action<Exception> onError)
     {
         var enter = isolation.Capture();
         var hold = isolation.Hold();
+        var isReported = false;
         return DetachedFlow.Run(async () =>
         {
             using (hold)
             {
                 // A failure of the work is handled inside its isolation scope. The scope itself can also refuse the work.
-                await HandleAsync(() => enter(() => HandleAsync(() => RunAsync(work), onError)), onError).ConfigureAwait(false);
+                await HandleAsync(() => enter(() => HandleAsync(() => RunAsync(work), Report)), Report).ConfigureAwait(false);
             }
         });
+
+        // An error after the first one comes from the handler itself, which must not get it back.
+        void Report(Exception error)
+        {
+            if (isReported)
+                ExceptionDispatchInfo.Throw(error);
+            isReported = true;
+            onError(error);
+        }
     }
 
     private Task<bool> RunAsync(Func<IServiceProvider, Task> work) => RunAsync(async services =>
