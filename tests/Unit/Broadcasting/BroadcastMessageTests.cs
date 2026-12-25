@@ -5,6 +5,7 @@ using Larasharp.Framework.Broadcasting.Drivers;
 using Larasharp.Framework.Broadcasting.Server;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Support;
+using Larasharp.Framework.Testing;
 using Larasharp.Tests.Support.Broadcasting;
 using Larasharp.Tests.Support.Core;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -82,7 +83,7 @@ public sealed class BroadcastMessageTests
             Assert.All(message.Channels, channel => Assert.Equal(message.DataJson, published[channel]));
         Assert.Equal(Mixed.Order(StringComparer.Ordinal), backplane.Published.SelectMany(static message => message.Channels).Order(StringComparer.Ordinal));
         Assert.Equal(Mixed.Order(StringComparer.Ordinal), published.Keys.Order(StringComparer.Ordinal));
-        Assert.Equal(Marker, Assert.Single(array.Sent).PlainPayload["card"]);
+        Assert.Equal(3, Assert.Single(array.Sent).Deliveries.Count);
     }
 
     [Fact]
@@ -132,6 +133,33 @@ public sealed class BroadcastMessageTests
         await new BroadcastManager(driver, encrypter: new BroadcastEncrypter(MasterKey))
             .BroadcastAsync(["private-encrypted-a"], "saved", Payload, cancellationToken: Token);
         Assert.DoesNotContain(Marker, Assert.Single(driver.Last!.Deliveries).DataJson, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ThirdPartyDriverCannotReadThePlainPayloadThroughARecorder(bool registered)
+    {
+        var array = new ArrayBroadcastDriver();
+        var fake = new BroadcastFake();
+        var spy = new FanOutDriver([array, fake]);
+        var manager = new BroadcastManager(spy, additionalDrivers: registered ? [array, fake] : null, encrypter: new BroadcastEncrypter(MasterKey));
+
+        await manager.BroadcastAsync(Mixed, "saved", Payload, cancellationToken: Token);
+
+        foreach (var record in new[] { Assert.Single(array.Sent), Assert.Single(fake.Recorded) })
+        {
+            var error = Assert.Throws<InvalidOperationException>(() => record.PlainPayload);
+            Assert.StartsWith("The plain payload of 'saved' was not recorded, because another driver passed on this event", error.Message, StringComparison.Ordinal);
+            Assert.Equal(Mixed, record.Channels);
+            Assert.Equal([true, true, false], record.Deliveries.Select(static delivery => delivery.IsEncrypted));
+            Assert.All(record.Deliveries.Take(2), static delivery => Assert.DoesNotContain(Marker, delivery.DataJson, StringComparison.Ordinal));
+            Assert.Equal("saved on " + string.Join(", ", Mixed), record.ToString());
+        }
+
+        await manager.BroadcastAsync(["orders", "private-y"], "saved", Payload, cancellationToken: Token);
+        Assert.Equal(Marker, array.Sent[1].PlainPayload["card"]);
+        Assert.Empty(array.Sent[1].Deliveries);
     }
 
     [Fact]

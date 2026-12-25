@@ -127,7 +127,8 @@ public static partial class BroadcastSigning
         return $"{unsignedQuery}&auth_signature={signature}";
     }
 
-    internal static string? SerializeChannelData(object? channelData) => channelData switch
+    /// <summary>Returns the presence data as the JSON text that clients and signatures expect, or null without data.</summary>
+    public static string? SerializeChannelData(object? channelData) => channelData switch
     {
         null => null,
         string raw => raw,

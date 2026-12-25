@@ -4,7 +4,11 @@ using Larasharp.Framework.Foundation.Contracts;
 
 namespace Larasharp.Framework.Broadcasting.Drivers;
 
-/// <summary>Records broadcasts in memory for local development and automated testing, with their plain payload.</summary>
+/// <summary>Records broadcasts in memory for local development and automated testing.</summary>
+/// <remarks>
+/// It records the plain payload of an encrypted channel only as the driver of the connection.
+/// When another driver passes the event on, it records the encrypted deliveries instead.
+/// </remarks>
 public sealed class ArrayBroadcastDriver : ILocalBroadcastDriver, ISingleServerOnly
 {
     private readonly Lock gate = new();
@@ -32,14 +36,16 @@ public sealed class ArrayBroadcastDriver : ILocalBroadcastDriver, ISingleServerO
         ArgumentNullException.ThrowIfNull(message);
         cancellationToken.ThrowIfCancellationRequested();
 
+        var plainPayload = message.PlainPayloadFor(this);
         var record = new BroadcastRecord(
             message.Channels,
             message.EventName,
-            new Dictionary<string, object?>(message.PlainPayloadForTests, StringComparer.Ordinal),
+            plainPayload is null ? null : new Dictionary<string, object?>(plainPayload, StringComparer.Ordinal),
             message.SocketId,
             Name,
             message.EventType)
         {
+            Deliveries = plainPayload is null ? message.Deliveries : [],
             EventTypeName = message.EventTypeName,
             IsolationScope = IsolationFlow.Current,
         };

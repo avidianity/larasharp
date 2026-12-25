@@ -7,6 +7,7 @@ namespace Larasharp.Framework.Broadcasting;
 public sealed class BroadcastMessage
 {
     private readonly IBroadcastEncrypter? encrypter;
+    private readonly IReadOnlyDictionary<string, object?> plainPayload;
     private IReadOnlyList<BroadcastDelivery>? deliveries;
 
     /// <exception cref="InvalidOperationException">A channel is encrypted and <paramref name="encrypter"/> is null.</exception>
@@ -26,7 +27,7 @@ public sealed class BroadcastMessage
         this.encrypter = encrypter;
         Channels = [.. channels];
         EventName = eventName;
-        PlainPayloadForTests = payload;
+        plainPayload = payload;
         SocketId = socketId;
         EventType = eventType;
         EventTypeName = eventTypeName ?? eventType?.FullName;
@@ -49,12 +50,12 @@ public sealed class BroadcastMessage
 
     internal Type? EventType { get; }
 
-    /// <summary>Gets the payload that nothing encrypted. Only drivers that send nothing may read it.</summary>
-    internal IReadOnlyDictionary<string, object?> PlainPayloadForTests { get; }
+    /// <summary>Gets or sets the driver that the manager chose for this event, or null for a direct call of a driver.</summary>
+    internal IBroadcastDriver? SelectedDriver { get; set; }
 
     /// <summary>Prepares an event for a direct call of a driver, for example in the tests of your own driver.</summary>
     /// <remarks>All encryption happens here, so an event that cannot be encrypted fails before any part of it is sent.</remarks>
-    /// <exception cref="ArgumentException">A name holds an invisible character, or looks like a private channel but has another letter case or a space around it.</exception>
+    /// <exception cref="ArgumentException">A name holds a control character, or only looks like a private, encrypted or presence channel.</exception>
     /// <exception cref="InvalidOperationException">A channel is encrypted, and the encrypter or its master key is missing.</exception>
     public static BroadcastMessage Prepare(
         IReadOnlyList<string> channels,
@@ -67,6 +68,10 @@ public sealed class BroadcastMessage
         message.EnsurePrepared();
         return message;
     }
+
+    /// <summary>Returns the payload that nothing encrypted, or null when another driver could read an encrypted channel through the reader.</summary>
+    internal IReadOnlyDictionary<string, object?>? PlainPayloadFor(IBroadcastDriver reader) =>
+        ReferenceEquals(SelectedDriver, reader) || !Channels.Any(Channel.IsEncryptedPrivate) ? plainPayload : null;
 
     /// <summary>Encrypts now, in the tenant of the event and before a driver sends any part.</summary>
     internal void EnsurePrepared() => _ = Deliveries;
@@ -86,7 +91,7 @@ public sealed class BroadcastMessage
         if (Channels.Count == 0)
             return prepared;
 
-        var dataJson = BroadcastPayloadBuilder.SerializePayload(PlainPayloadForTests);
+        var dataJson = BroadcastPayloadBuilder.SerializePayload(plainPayload);
         foreach (var channel in Channels.Where(Channel.IsEncryptedPrivate))
             prepared.Add(new BroadcastDelivery([channel], encrypter!.Encrypt(channel, dataJson), isEncrypted: true));
         string[] plain = [.. Channels.Where(static channel => !Channel.IsEncryptedPrivate(channel))];

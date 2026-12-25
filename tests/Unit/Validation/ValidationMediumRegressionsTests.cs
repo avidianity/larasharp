@@ -188,10 +188,13 @@ public sealed class ValidationMediumRegressionsTests
         var small = new List<(TimeSpan Time, long Bytes)>();
         var large = new List<(TimeSpan Time, long Bytes)>();
         // A busy machine can disturb all of the first 5 runs, so up to 20 more follow until the times are clear.
+        // A ratio of 32 or more is no disturbance, so 3 runs are enough to fail.
         for (var run = 0; run < 5 || (run < 25 && TimeRatio() >= 16d); run++)
         {
             small.Add(await MeasureAsync(smallPayload, rules, ct, times: largeCount / smallCount));
             large.Add(await MeasureAsync(largePayload, rules, ct));
+            if (run >= 2 && TimeRatio() >= 32d)
+                break;
         }
 
         // 8x input costs ~8x for O(n) and ~64x for O(n^2). Allocations do not depend on the load of the machine, so their limit is tight.

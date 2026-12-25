@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text;
 
 namespace Larasharp.Framework.Broadcasting;
@@ -57,28 +56,28 @@ public class Channel : IEquatable<Channel>
     }
 
     /// <summary>Refuses a name that only looks like a private, encrypted or presence channel, because its events would be public.</summary>
-    /// <remarks>Control and format characters are refused in every name, because nobody can see them in front of a prefix.</remarks>
+    /// <remarks>
+    /// Control characters are refused in every name.
+    /// Other characters outside ASCII are refused only in front of a prefix or inside it, where they hide that the channel is public.
+    /// </remarks>
     internal static void RequireSafeName(string channelName)
     {
         ArgumentNullException.ThrowIfNull(channelName);
-        foreach (var rune in channelName.EnumerateRunes())
-        {
-            if (Rune.GetUnicodeCategory(rune) is UnicodeCategory.Control or UnicodeCategory.Format)
-            {
-                var visibleName = channelName.Replace(rune.ToString(), $"<U+{rune.Value:X4}>", StringComparison.Ordinal);
-                throw new ArgumentException(
-                    $"Channel '{visibleName}' contains the invisible character U+{rune.Value:X4}. Remove control and format characters from the name.", nameof(channelName));
-            }
-        }
+        if (channelName.Any(char.IsControl))
+            throw new ArgumentException($"Channel '{ShowHidden(channelName)}' contains a control character.", nameof(channelName));
 
-        var trimmed = channelName.Trim();
-        var prefix = ProtectedPrefixes.FirstOrDefault(candidate => trimmed.StartsWith(candidate, StringComparison.OrdinalIgnoreCase));
-        if (prefix is not null && (trimmed.Length != channelName.Length || !channelName.StartsWith(prefix, StringComparison.Ordinal)))
+        var ascii = string.Concat(channelName.Where(char.IsAscii)).Trim();
+        var prefix = ProtectedPrefixes.FirstOrDefault(candidate => ascii.StartsWith(candidate, StringComparison.OrdinalIgnoreCase));
+        if (prefix is not null && (channelName.Trim().Length != channelName.Length || !channelName.StartsWith(prefix, StringComparison.Ordinal)))
         {
             throw new ArgumentException(
-                $"Channel '{channelName}' is not a valid '{prefix}' channel. Write the prefix in lowercase, without spaces around the name.", nameof(channelName));
+                $"Channel '{ShowHidden(channelName)}' is not a valid '{prefix}' channel. "
+                + "Start the name with the prefix in lowercase, without spaces around the name.", nameof(channelName));
         }
     }
+
+    private static string ShowHidden(string channelName) => string.Concat(channelName.EnumerateRunes().Select(static rune =>
+        rune.IsAscii && !Rune.IsControl(rune) ? rune.ToString() : $"<U+{rune.Value:X4}>"));
 
     protected static string ValidateBaseName(string name)
     {

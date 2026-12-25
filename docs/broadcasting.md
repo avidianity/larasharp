@@ -94,23 +94,36 @@ BROADCAST_REDIS_CONNECTION=default
 BROADCAST_REDIS_PREFIX=larasharp:
 ```
 
+Installations with an [`APP_INSTANCE`](scaling.md#several-installations-of-one-application) append it to this prefix, so each one delivers only its own events.
+
 Set `BROADCAST_CONNECTION=redis` only when a WebSocket server of your own subscribes to the Redis channels.
-The driver publishes one message to each channel:
+The driver publishes one message to each channel.
+The Redis channel is the prefix, then the instance, then the tenant, then the name that clients use.
+This is the event of the tenant `acme` with `BROADCAST_REDIS_PREFIX=larasharp:` and `APP_INSTANCE=eu`:
 
 ```text
-orders.42                    {"event":"order.shipped","data":{"id":42},"socket":"12.34"}
-private-encrypted-orders.42  {"event":"order.shipped","data":{"nonce":"<base64>","ciphertext":"<base64>"},"socket":"12.34"}
+larasharp:eu:iso:YWNtZQ:orders.42                    {"event":"order.shipped","data":{"id":42},"socket":"12.34"}
+larasharp:eu:iso:YWNtZQ:private-encrypted-orders.42  {"event":"order.shipped","data":{"nonce":"<base64>","ciphertext":"<base64>"},"socket":"12.34"}
 ```
 
-Your server sends `event`, `data` and the channel name to the subscribers, except to the socket in `socket`.
+- Without `APP_INSTANCE`, the part `eu:` is missing.
+- Without a tenant, the part `iso:YWNtZQ:` is missing.
+  `YWNtZQ` is the tenant ID in base64url without padding, and `IsolationKey.Scope("orders.42", "acme")` returns `iso:YWNtZQ:orders.42`.
+
+Your server must know the tenant of each client, for example from the hostname of its connection.
+For a client of `acme` that subscribes to `orders.42`, subscribe to the complete Redis channel of `acme`.
+Remove the prefix, the instance and the tenant part before you send the channel name, because the client knows only `orders.42`.
+Deliver the message only to clients of that tenant.
+
+> Warning: a server that ignores the tenant part sends the events of one tenant to the clients of another tenant.
+
+Send `event`, `data` and the plain channel name to the subscribers, except to the socket in `socket`.
 Send `data` unchanged: Laravel Echo and pusher-js decrypt it with the `shared_secret` from `/broadcasting/auth`.
 This driver returns an empty `auth` value, so your server cannot verify a subscription with it.
 Your server must check itself who may subscribe to private and presence channels.
 
 > Breaking change: the `redis` driver publishes encrypted `data` on `private-encrypted-*` channels.
 > A server that read the plain payload of these channels must now forward it unchanged, or decrypt it with `BroadcastEncrypter.Decrypt`.
-
-Installations with an [`APP_INSTANCE`](scaling.md#several-installations-of-one-application) append it to this prefix, so each one delivers only its own events.
 
 ## Defining Broadcastable Events
 
@@ -144,11 +157,13 @@ Four channel types are provided:
 The prefixes `private-`, `private-encrypted-` and `presence-` are lowercase.
 A name such as `Private-orders.42`, or a prefixed name with a space around it, throws an `ArgumentException` instead of becoming a public channel.
 The channel types check the complete name, so `new PrivateChannel("x ")` and `new PrivateChannel("Encrypted-x")` throw too.
-Control and format characters, such as a zero-width space, are refused in every channel name:
+Characters outside ASCII in front of a prefix or inside it are refused too, because nobody can see some of them:
 
 ```text
-Channel '<U+200B>private-x' contains the invisible character U+200B. Remove control and format characters from the name.
+Channel '<U+200B>private-x' is not a valid 'private-' channel. Start the name with the prefix in lowercase, without spaces around the name.
 ```
+
+Control characters are refused in every name.
 
 Register channel authorization patterns in `routes/Channels.cs` using `{param}` wildcards.
 
@@ -377,6 +392,7 @@ Implement `IBroadcastDriver` and register it under the name of its connection:
 
 ```csharp
 using System.Net.Http.Headers;
+using System.Text.Json.Nodes;
 using Larasharp.Framework.Broadcasting;
 using Larasharp.Framework.Broadcasting.Contracts;
 using Larasharp.Framework.Foundation.Contracts;
@@ -390,10 +406,16 @@ public sealed class HttpBroadcastDriver(HttpClient http, Secret? masterKey, IIso
     {
         foreach (var delivery in message.Deliveries)
         {
-            var channels = Uri.EscapeDataString(string.Join(',', delivery.Channels));
-            var address = new Uri($"/events/{Uri.EscapeDataString(message.EventName)}?channels={channels}", UriKind.Relative);
-            using var content = new StringContent(delivery.DataJson, new MediaTypeHeaderValue("application/json"));
-            using var response = await http.PostAsync(address, content, cancellationToken);
+            var body = new JsonObject
+            {
+                ["tenant"] = isolation.Current,
+                ["channels"] = new JsonArray([.. delivery.Channels.Select(name => JsonValue.Create(name))]),
+                ["event"] = message.EventName,
+                ["data"] = delivery.DataJson,
+                ["socket"] = message.SocketId,
+            };
+            using var content = new StringContent(body.ToJsonString(), new MediaTypeHeaderValue("application/json"));
+            using var response = await http.PostAsync(new Uri("/events", UriKind.Relative), content, cancellationToken);
             response.EnsureSuccessStatusCode();
         }
     }
@@ -404,7 +426,7 @@ public sealed class HttpBroadcastDriver(HttpClient http, Secret? masterKey, IIso
         var sharedSecret = Channel.IsEncryptedPrivate(channelName)
             ? Convert.ToBase64String(BroadcastSigning.DeriveSharedSecret(masterKey, channelName, isolation.Current))
             : null;
-        return Task.FromResult(BroadcastAuthResult.Allowed(auth: "", sharedSecret: sharedSecret));
+        return Task.FromResult(BroadcastAuthResult.Allowed(auth: "", BroadcastSigning.SerializeChannelData(channelData), sharedSecret));
     }
 }
 
@@ -415,12 +437,14 @@ services.AddKeyedSingleton<IBroadcastDriver>("http", (provider, _) => new HttpBr
 ```
 
 `message.Deliveries` holds one delivery for each encrypted channel, then one delivery for all other channels.
-Send `DataJson` unchanged.
+Send `DataJson` unchanged, together with the tenant.
+The channel names are equal in every tenant, so your service must deliver the event only to clients of that tenant.
 It is already encrypted when `IsEncrypted` is true, and the driver cannot read the plain payload of an encrypted channel.
 An event that cannot be encrypted fails before your driver is called.
 Implement `ILocalBroadcastDriver` instead when your driver sends nothing, for example when it only counts events: it then needs no master key.
 
 `AuthorizeAsync` runs after the application allowed the subscription.
+Return `channelData` on presence channels, because the client reads its own member from it.
 Clients of an encrypted channel cannot decrypt without the `shared_secret` in this answer.
 Pass `isolation.Current` to `DeriveSharedSecret`, because each tenant has its own keys.
 Return a signature in `auth` when your service checks subscriptions itself, for example with `BroadcastSigning.Authorize(...)`.
@@ -474,13 +498,15 @@ fake.AssertSentTimes("order.shipped", 1);
 ```
 
 The fake records events on encrypted channels without the encryption package, because it sends nothing.
-`BroadcastRecord.PlainPayload` holds the payload for assertions, and it is never encrypted:
+`BroadcastRecord.PlainPayload` holds the payload for assertions, without encryption:
 
 ```csharp
 fake.AssertSent<OrderShipped>(record => Equals(record.PlainPayload["TrackingCode"], "TRK-1"));
 ```
 
-The `array` driver records the same in `Sent`.
+The `array` driver records the same in `Sent` when it is the connection of the event.
+When your own driver passes an event with an encrypted channel on to it, `PlainPayload` throws an `InvalidOperationException`, and `Deliveries` holds the encrypted data.
+Without this rule, any driver could read the plain payload through an `array` driver.
 
 > Breaking change: `BroadcastRecord.Payload` is now `BroadcastRecord.PlainPayload`.
 

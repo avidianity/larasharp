@@ -19,34 +19,38 @@ public sealed class BroadcastChannelNameTests
     [InlineData("PRIVATE-ENCRYPTED-x", "private-encrypted-")]
     [InlineData(" private-encrypted-x", "private-encrypted-")]
     [InlineData("private-encrypted-x ", "private-encrypted-")]
-    [InlineData("\u00a0private-x", "private-")]
     [InlineData("Private-x", "private-")]
     [InlineData("private-x ", "private-")]
     [InlineData("Presence-x", "presence-")]
-    public Task NameThatOnlyLooksProtectedIsRefusedEverywhere(string name, string prefix) =>
+    [InlineData("\u00a0private-x", "private-", "<U+00A0>private-x")]
+    [InlineData("\u200bprivate-x", "private-", "<U+200B>private-x")]
+    [InlineData("\u200b private-x", "private-", "<U+200B> private-x")]
+    [InlineData("\u3164private-x", "private-", "<U+3164>private-x")]
+    [InlineData("\u2800private-x", "private-", "<U+2800>private-x")]
+    [InlineData("\u034fprivate-x", "private-", "<U+034F>private-x")]
+    [InlineData("\ufe0fPresence-x", "presence-", "<U+FE0F>Presence-x")]
+    [InlineData("pri\u00advate-x", "private-", "pri<U+00AD>vate-x")]
+    [InlineData("private-\u200bencrypted-x", "private-encrypted-", "private-<U+200B>encrypted-x")]
+    [InlineData("\U000e0001private-x", "private-", "<U+E0001>private-x")]
+    [InlineData("private-x\u00a0", "private-", "private-x<U+00A0>")]
+    public Task NameThatOnlyLooksProtectedIsRefusedEverywhere(string name, string prefix, string? shown = null) =>
         AssertRefusedEverywhereAsync(
-            name, $"Channel '{name}' is not a valid '{prefix}' channel. Write the prefix in lowercase, without spaces around the name.");
+            name, $"Channel '{shown ?? name}' is not a valid '{prefix}' channel. Start the name with the prefix in lowercase, without spaces around the name.");
 
     [Theory]
-    [InlineData("\u200bprivate-x", "<U+200B>private-x", "U+200B")]
-    [InlineData("\ufeffprivate-encrypted-x", "<U+FEFF>private-encrypted-x", "U+FEFF")]
-    [InlineData("pri\u00advate-x", "pri<U+00AD>vate-x", "U+00AD")]
-    [InlineData("private-x\u202e", "private-x<U+202E>", "U+202E")]
-    [InlineData("\U000e0001private-x", "<U+E0001>private-x", "U+E0001")]
-    [InlineData("\tprivate-x", "<U+0009>private-x", "U+0009")]
-    [InlineData("private-x\n", "private-x<U+000A>", "U+000A")]
-    [InlineData("orders\0", "orders<U+0000>", "U+0000")]
-    public Task InvisibleCharacterIsRefusedEverywhere(string name, string visibleName, string character) =>
-        AssertRefusedEverywhereAsync(
-            name, $"Channel '{visibleName}' contains the invisible character {character}. Remove control and format characters from the name.");
+    [InlineData("\tprivate-x", "<U+0009>private-x")]
+    [InlineData("private-x\n", "private-x<U+000A>")]
+    [InlineData("orders\0", "orders<U+0000>")]
+    [InlineData("orders\u0085", "orders<U+0085>")]
+    public Task ControlCharacterIsRefusedEverywhere(string name, string shown) =>
+        AssertRefusedEverywhereAsync(name, $"Channel '{shown}' contains a control character.");
 
     [Fact]
     public void ChannelTypesCheckTheirBaseNameToo()
     {
         Assert.Throws<ArgumentException>(() => new PrivateChannel("x "));
         Assert.Throws<ArgumentException>(() => new PrivateChannel("Encrypted-x"));
-        Assert.Throws<ArgumentException>(() => new PrivateChannel("\u200bx"));
-        Assert.Throws<ArgumentException>(() => new EncryptedPrivateChannel("x\u200b"));
+        Assert.Throws<ArgumentException>(() => new PrivateChannel("\u200bEncrypted-x"));
         Assert.Throws<ArgumentException>(() => new PresenceChannel("x "));
     }
 
@@ -77,5 +81,9 @@ public sealed class BroadcastChannelNameTests
     [InlineData("privateer")]
     [InlineData("my-Private-x")]
     [InlineData("private-X")]
+    [InlineData("\u0646\u0627\u0645\u0647\u200c\u0647\u0627")]
+    [InlineData("private-\u0646\u0627\u0645\u0647\u200c\u0647\u0627")]
+    [InlineData("\U0001F468\u200d\U0001F469\u200d\U0001F467")]
+    [InlineData("caf\u00e9-private-x")]
     public void OtherNamesStayValid(string name) => Assert.Equal(name, new Channel(name).Name);
 }

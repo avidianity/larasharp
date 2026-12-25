@@ -1,3 +1,4 @@
+using Larasharp.Framework.Broadcasting;
 using Larasharp.Framework.Broadcasting.Contracts;
 using Larasharp.Framework.Cache;
 using Larasharp.Framework.Cache.Contracts;
@@ -41,8 +42,13 @@ internal sealed class LeakStores(CacheFake cache, FilesystemFake files, QueueFak
         [.. files.History.Select(static entry => FromFile(entry.Path, entry.IsWrite, entry.Content))],
         [.. queue.Payloads.Select(static payload => new LeakAccess("job", payload.Job, $"{payload.Id}", Encode(payload.Isolation), IsWrite: true, payload.Data) { NeedsTenant = true })],
         [.. broadcasts.Recorded.SelectMany(static (record, index) => record.Channels.Select(channel =>
-            new LeakAccess("broadcast channel", channel, $"{index}:{channel}", Encode(record.IsolationScope), IsWrite: true, JsonSerializer.Serialize(record.PlainPayload)) { NeedsTenant = true }))],
+            new LeakAccess("broadcast channel", channel, $"{index}:{channel}", Encode(record.IsolationScope), IsWrite: true, Payload(record)) { NeedsTenant = true }))],
     ];
+
+    private static string Payload(BroadcastRecord record) =>
+        record.Deliveries.Count == 0
+            ? JsonSerializer.Serialize(record.PlainPayload)
+            : string.Join('\n', record.Deliveries.Select(static delivery => delivery.DataJson));
 
     private static LeakAccess FromCache(CacheOperation operation, string? result)
     {

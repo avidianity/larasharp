@@ -97,17 +97,16 @@ public sealed class BroadcastManager : IBroadcaster
         string? eventTypeName,
         CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(channels);
-        ArgumentNullException.ThrowIfNull(payload);
         var message = new BroadcastMessage(channels, eventName, payload, encrypter, socketId, eventType, eventTypeName);
         if (message.Channels.Count == 0)
             return;
 
         var driver = Connection(connection);
         var start = Stopwatch.GetTimestamp();
-        using var activity = BroadcastingTelemetry.StartBroadcast(driver.Name, eventName, channels.Count);
+        using var activity = BroadcastingTelemetry.StartBroadcast(driver.Name, eventName, message.Channels.Count);
         try
         {
+            message.SelectedDriver = driver;
             if (driver is not ILocalBroadcastDriver)
                 message.EnsurePrepared();
             await driver.BroadcastAsync(message, cancellationToken).ConfigureAwait(false);
