@@ -75,6 +75,23 @@ public sealed class CellHeartTests
     }));
 
     [DatabaseFact]
+    public Task StopDuringAHeartbeatIsReportedAtOnce() => CellApp.RunInCellAsync(app => app.UseCellAsync("cell-a", async (services, clock) =>
+    {
+        await DelayHeartbeatsAsync(app, async () =>
+        {
+            await WaitAsync(async () =>
+            {
+                clock.Advance(TimeSpan.FromSeconds(1));
+                return (await app.ExecuteAsync("select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'").ConfigureAwait(false)).Length > 0;
+            }).ConfigureAwait(false);
+            services.GetRequiredService<IHostApplicationLifetime>().StopApplication();
+            return Task.CompletedTask;
+        }).ConfigureAwait(false);
+
+        await WaitAsync(async () => (await app.ExecuteAsync(Instances).ConfigureAwait(false)).Single().StartsWith("command stopping", StringComparison.Ordinal)).ConfigureAwait(false);
+    }));
+
+    [DatabaseFact]
     public Task ProcessRemovesItselfAndLostOnes() => CellApp.RunInCellAsync(async app =>
     {
         await app.ExecuteAsync("""
@@ -183,37 +200,21 @@ public sealed class CellHeartTests
         var duration = TimeSpan.FromMilliseconds(500);
         var gate = services.GetRequiredService<ITenantGate>();
         var tenant = await TenantGateModule.FindAsync(services, "aa").ConfigureAwait(false);
-        await DelayHeartbeatsAsync(() =>
+        await DelayHeartbeatsAsync(app, () =>
         {
             var beat = CellApp.BeatAsync(services);
             clock.Advance(duration);
-            return beat;
+            return Task.FromResult(beat);
         }).ConfigureAwait(false);
 
-        await DelayHeartbeatsAsync(() =>
+        await DelayHeartbeatsAsync(app, () =>
         {
             clock.Advance(CellGate.Lease - duration - TimeSpan.FromTicks(1));
             Assert.Equal(TenantAccess.Open, gate.Check(tenant));
             clock.Advance(TimeSpan.FromTicks(1));
             Assert.Equal(TenantAccess.Held, gate.Check(tenant));
-            return Task.CompletedTask;
+            return Task.FromResult(Task.CompletedTask);
         }).ConfigureAwait(false);
-
-        // The heartbeats of this process wait while the action runs, and the returned one must end after it.
-        async Task DelayHeartbeatsAsync(Func<Task> action)
-        {
-            Task beat;
-            var connection = new NpgsqlConnection(app.ServerOf(new NpgsqlConnectionStringBuilder(app.Workspace.Postgres).Database!));
-            await using (connection.ConfigureAwait(false))
-            {
-                await connection.OpenAsync(Token).ConfigureAwait(false);
-                using var command = new NpgsqlCommand("begin; lock table framework.cell_instances", connection);
-                await command.ExecuteNonQueryAsync(Token).ConfigureAwait(false);
-                beat = action();
-            }
-
-            await beat.ConfigureAwait(false);
-        }
     }));
 
     /// <summary>Two machines can have the same host name, so each process has its own row and confirms for itself.</summary>
@@ -260,6 +261,22 @@ public sealed class CellHeartTests
     private static Task<string[]> SetConnectionsAsync(CellApp app, string database, bool isAllowed) => CellApp.QueryAsync(
         $"alter database {database} allow_connections {isAllowed}; select pg_terminate_backend(pid) from pg_stat_activity where datname = '{database}'",
         app.ServerOf("postgres"));
+
+    /// <summary>The heartbeats wait while the action runs, and the returned one must end after it.</summary>
+    private static async Task DelayHeartbeatsAsync(CellApp app, Func<Task<Task>> action)
+    {
+        Task beat;
+        var connection = new NpgsqlConnection(app.ServerOf(new NpgsqlConnectionStringBuilder(app.Workspace.Postgres).Database!));
+        await using (connection.ConfigureAwait(false))
+        {
+            await connection.OpenAsync(Token).ConfigureAwait(false);
+            using var command = new NpgsqlCommand("begin; lock table framework.cell_instances", connection);
+            await command.ExecuteNonQueryAsync(Token).ConfigureAwait(false);
+            beat = await action().ConfigureAwait(false);
+        }
+
+        await beat.ConfigureAwait(false);
+    }
 
     /// <summary>Fails with an assertion, because the host takes a cancellation after the stop for a normal end.</summary>
     private static async Task WaitAsync(Func<Task<bool>> condition)

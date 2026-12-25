@@ -23,6 +23,7 @@ internal sealed partial class CellHeart(
     private Guid cell;
     private long? seenRevision;
     private bool isLost;
+    private bool hasSeenStop;
     private Task? loop;
 
     /// <summary>Reads the tenants of the cell before the process accepts work, and starts the heartbeat.</summary>
@@ -123,12 +124,13 @@ internal sealed partial class CellHeart(
         }
     }
 
-    /// <summary>Waits for the next heartbeat, which comes at once when the process begins to stop.</summary>
+    /// <summary>Waits for the next heartbeat. One comes at once when the process begins to stop, also when that happened during the last heartbeat.</summary>
     private async Task<bool> WaitAsync()
     {
         using var wake = CancellationTokenSource.CreateLinkedTokenSource(
-            stopped.Token, lifetime.ApplicationStopping.IsCancellationRequested ? CancellationToken.None : lifetime.ApplicationStopping);
+            stopped.Token, hasSeenStop ? CancellationToken.None : lifetime.ApplicationStopping);
         await Task.Delay(Interval, time, wake.Token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        hasSeenStop = lifetime.ApplicationStopping.IsCancellationRequested;
         return !stopped.IsCancellationRequested;
     }
 
