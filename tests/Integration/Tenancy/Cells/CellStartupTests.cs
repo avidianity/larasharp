@@ -108,7 +108,8 @@ public sealed class CellStartupTests
     {
         foreach (var command in (string[][])[["queue:work", "--stop-when-empty"], ["schedule:work"]])
         {
-            var (exitCode, output) = await app.Workspace.TryRunAsync(command).ConfigureAwait(false);
+            // A worker that is not refused would run until the test session ends.
+            var (exitCode, output) = await app.Workspace.TryRunAsync(command).WaitAsync(TimeSpan.FromMinutes(1), TenancyWorkspace.Token).ConfigureAwait(false);
             Assert.NotEqual(0, exitCode);
             Assert.Contains(message, output, StringComparison.Ordinal);
         }

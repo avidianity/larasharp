@@ -51,15 +51,24 @@ public sealed class CellHeartTests
         })));
 
     [DatabaseFact]
-    public Task HeartbeatComesEachSecondAndAtOnceWhenTheProcessStops() => CellApp.RunInCellAsync(app => app.UseCellAsync("cell-a", async (services, clock) =>
+    public Task HeartbeatComesEachSecond() => CellApp.RunInCellAsync(app => app.UseCellAsync("cell-a", async (services, clock) =>
     {
+        await app.ExecuteAsync("update framework.cell_instances set heartbeat_at = now() - interval '1 hour'").ConfigureAwait(false);
         await app.HoldAsync("aa", "cell-b").ConfigureAwait(false);
+        var confirmed = $"command running {await RevisionAsync(app).ConfigureAwait(false)} 0";
         await WaitAsync(async () =>
         {
             clock.Advance(TimeSpan.FromSeconds(1));
-            return (await AccessAsync(services).ConfigureAwait(false)).First == TenantAccess.Held;
+            return (await app.ExecuteAsync(Instances).ConfigureAwait(false)).Single() == confirmed;
         }).ConfigureAwait(false);
+        Assert.Equal(TenantAccess.Held, (await AccessAsync(services).ConfigureAwait(false)).First);
+        Assert.Single(await app.ExecuteAsync("select 1 from framework.cell_instances where heartbeat_at > now() - interval '30 minutes'").ConfigureAwait(false));
+    }));
 
+    /// <summary>The clock stands still here, so only the stop itself can cause the heartbeat.</summary>
+    [DatabaseFact]
+    public Task HeartbeatComesAtOnceWhenTheProcessStops() => CellApp.RunInCellAsync(app => app.UseCellAsync("cell-a", async (services, _) =>
+    {
         services.GetRequiredService<IHostApplicationLifetime>().StopApplication();
 
         await WaitAsync(async () => (await app.ExecuteAsync(Instances).ConfigureAwait(false)).Single().StartsWith("command stopping", StringComparison.Ordinal)).ConfigureAwait(false);
@@ -165,6 +174,46 @@ public sealed class CellHeartTests
         await app.ExecuteAsync("alter table framework.hidden rename to tenants").ConfigureAwait(false);
         await CellApp.BeatAsync(services).ConfigureAwait(false);
         Assert.Equal(TenantAccess.Open, gate.Check(tenant));
+    }));
+
+    /// <summary>The database wrote its time during the heartbeat, so the time of the process must start before it.</summary>
+    [DatabaseFact]
+    public Task SlowHeartbeatDoesNotAllowMoreTime() => CellApp.RunInCellAsync(app => app.UseCellAsync("cell-a", async (services, clock) =>
+    {
+        var duration = TimeSpan.FromMilliseconds(500);
+        var gate = services.GetRequiredService<ITenantGate>();
+        var tenant = await TenantGateModule.FindAsync(services, "aa").ConfigureAwait(false);
+        await DelayHeartbeatsAsync(() =>
+        {
+            var beat = CellApp.BeatAsync(services);
+            clock.Advance(duration);
+            return beat;
+        }).ConfigureAwait(false);
+
+        await DelayHeartbeatsAsync(() =>
+        {
+            clock.Advance(CellGate.Lease - duration - TimeSpan.FromTicks(1));
+            Assert.Equal(TenantAccess.Open, gate.Check(tenant));
+            clock.Advance(TimeSpan.FromTicks(1));
+            Assert.Equal(TenantAccess.Held, gate.Check(tenant));
+            return Task.CompletedTask;
+        }).ConfigureAwait(false);
+
+        // The heartbeats of this process wait while the action runs, and the returned one must end after it.
+        async Task DelayHeartbeatsAsync(Func<Task> action)
+        {
+            Task beat;
+            var connection = new NpgsqlConnection(app.ServerOf(new NpgsqlConnectionStringBuilder(app.Workspace.Postgres).Database!));
+            await using (connection.ConfigureAwait(false))
+            {
+                await connection.OpenAsync(Token).ConfigureAwait(false);
+                using var command = new NpgsqlCommand("begin; lock table framework.cell_instances", connection);
+                await command.ExecuteNonQueryAsync(Token).ConfigureAwait(false);
+                beat = action();
+            }
+
+            await beat.ConfigureAwait(false);
+        }
     }));
 
     /// <summary>Two machines can have the same host name, so each process has its own row and confirms for itself.</summary>

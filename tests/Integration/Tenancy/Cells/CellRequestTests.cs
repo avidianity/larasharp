@@ -35,7 +35,9 @@ public sealed class CellRequestTests
         await using var lifetime = web.ConfigureAwait(false);
 
         var request = web.GetAsync("aa.example.com", "/stopping");
-        await started.Task.WaitAsync(CellApp.Token).ConfigureAwait(false);
+        // A refused request never starts the work, and its answer must fail the test at once.
+        await Task.WhenAny(started.Task, request).WaitAsync(CellApp.Token).ConfigureAwait(false);
+        Assert.True(started.Task.IsCompleted);
         await web.Web.StopAsync(CellApp.Token).ConfigureAwait(false);
 
         Assert.Equal("Open", await request.ConfigureAwait(false));
