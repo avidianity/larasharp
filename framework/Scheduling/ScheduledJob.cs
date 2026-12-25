@@ -9,6 +9,7 @@ public sealed class ScheduledJob
     private static readonly string[] TimeFormats = ["HH:mm", "H:mm"];
 
     private readonly List<Func<IServiceProvider?, DateTimeOffset, CancellationToken, Task<bool>>> filters = [];
+    private readonly List<Func<DateTimeOffset, bool>> windows = [];
     private readonly List<Func<IServiceProvider?, CancellationToken, Task>> beforeHooks = [];
     private readonly List<Func<IServiceProvider?, CancellationToken, Task>> afterHooks = [];
     private readonly List<Func<IServiceProvider?, CancellationToken, Task>> successHooks = [];
@@ -312,6 +313,20 @@ public sealed class ScheduledJob
     {
         filters.Add(filter);
         return this;
+    }
+
+    /// <summary>Adds a filter that depends only on the local time of the task.</summary>
+    internal ScheduledJob AddWindow(Func<DateTimeOffset, bool> window)
+    {
+        windows.Add(window);
+        return AddInstantFilter((_, local, _) => Task.FromResult(window(local)));
+    }
+
+    /// <summary>Says whether the time windows of the task contain the instant. Other filters need the services of a run.</summary>
+    internal bool IsInWindow(DateTimeOffset instant)
+    {
+        var local = TimeZoneInfo.ConvertTime(instant, Zone);
+        return windows.TrueForAll(window => window(local));
     }
 
     internal bool IsDueAt(DateTimeOffset instant)

@@ -7,10 +7,14 @@ using Larasharp.Framework.Scheduling.Contracts;
 namespace Larasharp.Framework.Scheduling;
 
 /// <summary>Runs scheduled tasks once in each active isolation scope, a few scopes at a time.</summary>
-internal sealed class ScopedTasks(QueueManager queue, IApplicationExceptionHandler? exceptions)
+internal sealed class ScopedTasks(QueueManager queue, Schedule schedule, IApplicationExceptionHandler? exceptions)
 {
+    private readonly ScheduleLocks locks = new(queue, schedule);
+
     private IScheduleScopes Scopes => queue.Runtime.Services?.GetService<IScheduleScopes>()
         ?? throw new InvalidOperationException("A scheduled task runs in each isolation scope, but no registered package provides isolation scopes.");
+
+    private IMissedTasks? MissedTasks => queue.Runtime.Services?.GetService<IMissedTasks>();
 
     internal string Label => Scopes.Label;
 
@@ -21,11 +25,14 @@ internal sealed class ScopedTasks(QueueManager queue, IApplicationExceptionHandl
             return [];
         try
         {
+            var missed = force || jobs.All(static job => job.RepeatSeconds is not null) || MissedTasks is not { } store
+                ? Enumerable.Empty<string>().ToLookup(static task => task, StringComparer.Ordinal)
+                : await store.ListAsync(cancellationToken).ConfigureAwait(false);
             var scopes = await ActiveAsync(cancellationToken).ConfigureAwait(false);
             var runs = new IReadOnlyList<ScheduleRun>[scopes.Length];
             var limit = new ParallelOptions { MaxDegreeOfParallelism = Scopes.MaxParallel, CancellationToken = cancellationToken };
             await Parallel.ForEachAsync(Enumerable.Range(0, scopes.Length), limit, async (index, _) =>
-                runs[index] = await RunInScopeAsync(scopes[index], jobs, tick, force, cancellationToken).ConfigureAwait(false)).ConfigureAwait(false);
+                runs[index] = await RunInScopeAsync(scopes[index], jobs, missed[scopes[index].Key].ToHashSet(StringComparer.Ordinal), tick, force, cancellationToken).ConfigureAwait(false)).ConfigureAwait(false);
             return [.. runs.SelectMany(static run => run)];
         }
         catch (Exception error) when (IsFailure(error, cancellationToken))
@@ -52,25 +59,30 @@ internal sealed class ScopedTasks(QueueManager queue, IApplicationExceptionHandl
         job.HasOwnZone ? job : job.InZone(TimeZoneInfo.FindSystemTimeZoneById(timeZone));
 
     private async Task<ScheduleScope[]> ActiveAsync(CancellationToken cancellationToken) =>
-        [.. (await Scopes.ListAsync(cancellationToken).ConfigureAwait(false)).Where(static scope => scope.IsActive)];
+        [.. (await Scopes.ListAsync(cancellationToken).ConfigureAwait(false)).Where(static scope => scope.State != ScheduleScopeState.Inactive)];
 
     private async Task<IReadOnlyList<ScheduleRun>> RunInScopeAsync(
-        ScheduleScope scope, ScheduledJob[] jobs, DateTimeOffset tick, bool force, CancellationToken cancellationToken)
+        ScheduleScope scope, ScheduledJob[] jobs, HashSet<string> missed, DateTimeOffset tick, bool force, CancellationToken cancellationToken)
     {
         var due = jobs;
         var runs = new List<ScheduleRun>();
         try
         {
-            due = [.. jobs.Select(job => Localize(job, scope.TimeZone)).Where(job => force || job.IsDueAt(tick))];
+            due = [.. jobs.Select(job => Localize(job, scope.TimeZone)).Where(job => force || job.IsDueAt(tick) || IsMissed(job))];
             // Each task enters the scope again, because a scope can pause or close while an earlier task runs.
             foreach (var job in due)
             {
-                var ran = await Scopes.RunAsync(
-                    scope,
-                    async services => runs.AddRange(await services.GetRequiredService<Scheduler>().RunJobsAsync([job], tick, force, cancellationToken).ConfigureAwait(false)),
-                    cancellationToken).ConfigureAwait(false);
-                if (!ran)
+                var state = scope.State == ScheduleScopeState.Held ? scope.State : await Scopes.RunAsync(scope, async services =>
+                {
+                    var trigger = force ? ScheduleTrigger.Manual : await TriggerAsync(job).ConfigureAwait(false);
+                    runs.AddRange(trigger is { } reason
+                        ? await services.GetRequiredService<Scheduler>().RunJobsAsync([job], tick, reason, cancellationToken).ConfigureAwait(false)
+                        : [new ScheduleRun(job.Name, tick, false, Scheduler.ClaimedReason)]);
+                }, cancellationToken).ConfigureAwait(false);
+                if (state == ScheduleScopeState.Inactive)
                     runs.Add(new ScheduleRun(job.Name, tick, false, $"{Label} is no longer active"));
+                else if (state == ScheduleScopeState.Held)
+                    runs.Add(new ScheduleRun(job.Name, tick, false, await HoldAsync(scope, job, tick, force, cancellationToken).ConfigureAwait(false)));
             }
 
             return [.. runs.Select(run => run with { Scope = scope.Name })];
@@ -80,6 +92,28 @@ internal sealed class ScopedTasks(QueueManager queue, IApplicationExceptionHandl
             var failed = await FailAsync(due[runs.Count..], scope, tick, error, cancellationToken).ConfigureAwait(false);
             return [.. runs.Select(run => run with { Scope = scope.Name }), .. failed];
         }
+
+        bool IsMissed(ScheduledJob job) => job.RepeatSeconds is null && missed.Contains(locks.TaskKey(job));
+
+        // A stored task whose last due time is this tick has the claim of the tick already, from the scheduler that stored it.
+        async Task<ScheduleTrigger?> TriggerAsync(ScheduledJob job)
+        {
+            if (IsMissed(job)
+                && await MissedTasks!.TakeAsync(scope.Key, locks.TaskKey(job), cancellationToken).ConfigureAwait(false) is { } dueAt)
+                return dueAt >= tick ? ScheduleTrigger.Missed : ScheduleTrigger.Due;
+            return job.IsDueAt(tick) ? ScheduleTrigger.Due : null;
+        }
+    }
+
+    /// <summary>Stores a due task of a held scope for later, and returns the reason why it does not run now.</summary>
+    private async Task<string> HoldAsync(ScheduleScope scope, ScheduledJob job, DateTimeOffset tick, bool force, CancellationToken cancellationToken)
+    {
+        // A task that repeats within a minute runs again soon after, so it has nothing to catch up on.
+        if (force || job.RepeatSeconds is not null || !job.IsDueAt(tick) || !job.IsInWindow(tick) || MissedTasks is not { } missed)
+            return $"{Label} is held";
+        return await locks.TryStoreMissedAsync(missed, scope, job, tick, cancellationToken).ConfigureAwait(false)
+            ? $"{Label} is held, so the task runs later"
+            : Scheduler.ClaimedReason;
     }
 
     private async Task<IReadOnlyList<ScheduleRun>> FailAsync(

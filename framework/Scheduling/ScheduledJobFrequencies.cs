@@ -149,13 +149,13 @@ public static class ScheduledJobFrequencies
         ArgumentNullException.ThrowIfNull(job);
         var start = ScheduledJob.ParseTime(startTime);
         var end = ScheduledJob.ParseTime(endTime);
-        return job.AddInstantFilter((_, instant, _) =>
+        return job.AddWindow(instant =>
         {
             var local = TimeOnly.FromDateTime(instant.DateTime);
             var inside = start <= end
                 ? local >= start && local <= end
                 : local >= start || local <= end;
-            return Task.FromResult(invert ? !inside : inside);
+            return invert ? !inside : inside;
         });
     }
 

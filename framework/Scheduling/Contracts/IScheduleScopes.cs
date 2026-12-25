@@ -12,6 +12,6 @@ internal interface IScheduleScopes
     /// <summary>Reads the scopes that exist now, also those that do not run work at the moment.</summary>
     Task<IReadOnlyList<ScheduleScope>> ListAsync(CancellationToken cancellationToken);
 
-    /// <summary>Runs work with the services of a scope. The result is false when the scope no longer runs work.</summary>
-    Task<bool> RunAsync(ScheduleScope scope, Func<IServiceProvider, Task> work, CancellationToken cancellationToken);
+    /// <summary>Runs work with the services of a scope. The work ran only when the result is <see cref="ScheduleScopeState.Active"/>.</summary>
+    Task<ScheduleScopeState> RunAsync(ScheduleScope scope, Func<IServiceProvider, Task> work, CancellationToken cancellationToken);
 }

@@ -95,11 +95,12 @@ Without `APP_INSTANCE`, every key, queue name and channel name stays as it was.
 | --- | --- |
 | Jobs and failed jobs, stored as `cell-a:default` | Job batches |
 | Cache entries and maintenance mode, under `Shop:production@cell-a` | Unique jobs, job rate limits and other atomic keys of the application |
-| Broadcast channels in Redis, such as `cell-a:orders` | `OnOneServer` claims |
+| Broadcast channels in Redis, such as `cell-a:orders` | Claims of `OnOneServer` and `PerTenant()` tasks |
 | `queue:restart` and `schedule:interrupt` | HTTP rate limits and idempotency keys |
 | Overlap locks of its scheduled tasks | Overlap locks of `OnOneServer` and `PerTenant()` tasks |
-| Claims of its scheduled tasks | Keys that your code writes through `IRedisConnection` |
+| Claims of its other scheduled tasks | Keys that your code writes through `IRedisConnection` |
 
+A `PerTenant()` task therefore runs once for each tenant and due minute, in one of the installations.
 Queue names in your code, in `queue:work --queue=` and in `queue:failed` stay without the name of the installation.
 Set `APP_INSTANCE` before the first deploy, or let the queue run empty before you change it.
 Jobs that are already stored keep the old name, and no worker of the new name takes them.

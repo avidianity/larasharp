@@ -1,5 +1,7 @@
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Locks;
+using Larasharp.Framework.Scheduling.Contracts;
 using System.Globalization;
 
 namespace Larasharp.Framework.Scheduling;
@@ -12,18 +14,49 @@ internal sealed class ScheduleLocks(QueueManager queue, Schedule schedule)
 
     /// <summary>
     /// Claims one tick of a task, so no other scheduler runs it.
-    /// A task on one server has one claim for all installations, and any other task has one claim for each named installation.
+    /// A task on one server or in each scope has one claim for all installations.
+    /// Any other task has one claim for each named installation.
     /// </summary>
-    public async Task<TickClaim> ClaimTickAsync(ScheduledJob job, DateTimeOffset tick, bool manual, string owner, CancellationToken cancellationToken)
+    public async Task<TickClaim> ClaimTickAsync(
+        ScheduledJob job, DateTimeOffset tick, ScheduleTrigger trigger, string owner, CancellationToken cancellationToken)
     {
-        if (!job.OneServer && (manual || !queue.Runtime.HasInstance))
+        if (trigger == ScheduleTrigger.Missed || (!job.OneServer && (trigger == ScheduleTrigger.Manual || !queue.Runtime.HasInstance)))
             return new TickClaim(Granted: true, Lock: null);
+        var claimed = await ClaimAsync(new JobLock(queue.Runtime.Isolate(TickKey(job, tick)), owner, Lifetime(job)), cancellationToken).ConfigureAwait(false);
+        return new TickClaim(claimed is not null, claimed);
+    }
+
+    /// <summary>
+    /// Stores a task that is due in a held scope, unless another scheduler already ran or stored it.
+    /// The claim of the tick stays, so a scheduler that sees the scope open again does not run the same tick too.
+    /// </summary>
+    public async Task<bool> TryStoreMissedAsync(
+        IMissedTasks missed, ScheduleScope scope, ScheduledJob job, DateTimeOffset tick, CancellationToken cancellationToken)
+    {
+        var claim = new JobLock(IsolationKey.Scope(TickKey(job, tick), scope.Key), Guid.CreateVersion7(tick).ToString(), Lifetime(job));
+        if (await ClaimAsync(claim, cancellationToken).ConfigureAwait(false) is null)
+            return false;
+        try
+        {
+            await missed.AddAsync(scope.Key, TaskKey(job), tick, cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+        catch
+        {
+            await queue.UnlockAllAsync(CancellationToken.None, claim).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    /// <summary>Gets the name of a task with its number among the tasks of the same name.</summary>
+    public string TaskKey(ScheduledJob job) => $"{job.Name}:{Occurrence(job)}";
+
+    private string TickKey(ScheduledJob job, DateTimeOffset tick)
+    {
         var isSubMinute = job.RepeatSeconds is not null;
         var stamp = tick.ToString(isSubMinute ? "yyyyMMddHHmmss" : "yyyyMMddHHmm", CultureInfo.InvariantCulture);
-        var name = job.OneServer ? job.Name : queue.Runtime.ForInstance($"{job.Name}:{Occurrence(job)}");
-        var claimed = await ClaimAsync(
-            new JobLock(queue.Runtime.Isolate($"schedule:{name}:{stamp}"), owner, Lifetime(job)), cancellationToken).ConfigureAwait(false);
-        return new TickClaim(claimed is not null, claimed);
+        var name = job.OneServer ? job.Name : TaskKey(job);
+        return $"schedule:{(job.OneServer || job.IsPerScope ? name : queue.Runtime.ForInstance(name))}:{stamp}";
     }
 
     public Task ReleaseAsync(JobLock? overlap, JobLock? server) =>
