@@ -106,22 +106,6 @@ framework/Database/Drivers/PostgresDatabaseDriver.cs | Name | pgsql
 framework/Database/MigrationCommand.cs | RunAsync | pgsql
 framework/Filesystem/Drivers/LocalStorage.cs | SingleServerFix | azure
 framework/Filesystem/Drivers/MemoryStorage.cs | SingleServerFix | azure
-framework/Hashing/Drivers/Argon2IHasher.cs | Argon2IHasher | argon
-framework/Hashing/Drivers/Argon2IHasher.cs | Argon2IHasher | argon2i
-framework/Hashing/Drivers/Argon2IdHasher.cs | Argon2IdHasher | argon2id
-framework/Hashing/Drivers/Argon2IdHasher.cs | Argon2IdHasher | argon2id #2
-framework/Hashing/Drivers/BcryptHasher.cs | Check | bcrypt
-framework/Hashing/Drivers/BcryptHasher.cs | Name | bcrypt
-framework/Hashing/Drivers/BcryptHasher.cs | ValidateLimit | bcrypt
-framework/Hashing/Drivers/BcryptHasher.cs | ValidateRounds | bcrypt
-framework/Hashing/HashFormatParser.cs | TryParseArgon2 | argon2i
-framework/Hashing/HashFormatParser.cs | TryParseArgon2 | argon2id
-framework/Hashing/HashFormatParser.cs | TryParseBcrypt | bcrypt
-framework/Hashing/HashFormatParser.cs | TryParseBcrypt | bcrypt #2
-framework/Hashing/HashManager.cs | Driver | argon
-framework/Hashing/HashManager.cs | Driver | argon2i
-framework/Hashing/HashManager.cs | VerifyConfiguration | argon
-framework/Hashing/HashManager.cs | VerifyConfiguration | argon2i
 framework/Http/Idempotency/MemoryIdempotencyClaimStore.cs | SingleServerFix | postgresql
 framework/Http/Idempotency/MemoryIdempotencyClaimStore.cs | SingleServerFix | redis
 framework/Http/RateLimiting/MemoryThrottleStore.cs | SingleServerFix | postgresql

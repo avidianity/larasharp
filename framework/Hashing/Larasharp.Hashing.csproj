@@ -3,14 +3,11 @@
     <PackageId>Larasharp.Hashing</PackageId>
     <AssemblyName>Larasharp.Hashing</AssemblyName>
     <RootNamespace>Larasharp.Framework.Hashing</RootNamespace>
-    <Description>Bcrypt, Argon2i, and Argon2id password hashing drivers, hash inspection, and manager for Larasharp.</Description>
+    <Description>Password hashing contract, hash inspection, and driver manager for Larasharp.</Description>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="BCrypt.Net-Next" />
-    <PackageReference Include="Isopoh.Cryptography.Argon2" />
     <ProjectReference Include="../Configuration/Larasharp.Configuration.csproj" />
     <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
     <ProjectReference Include="../Support/Larasharp.Support.csproj" />
-    <InternalsVisibleTo Include="Larasharp.Framework" />
   </ItemGroup>
 </Project>

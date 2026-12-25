@@ -20,7 +20,7 @@ RUN_TIMEOUT = 30
 SMOKE_MARKER = "AOT_SMOKE_OK"
 
 CORE_MODULES = (
-    "Support", "Foundation", "Configuration", "Encryption", "Hashing",
+    "Support", "Foundation", "Configuration", "Encryption", "Hashing", "Hashing.Argon2", "Hashing.Bcrypt",
     "Context", "Process", "Pagination", "Authentication", "Authentication.Jwt",
     "Authorization", "Broadcasting", "Broadcasting.Encryption", "Broadcasting.Pusher",
     "Broadcasting.Redis", "Cache", "Database", "Database.Sqlite", "Database.Translation", "Filesystem", "Logging", "Mcp", "OAuth",
@@ -29,7 +29,7 @@ CORE_MODULES = (
 
 ZERO_WARNING_MODULES = frozenset({
     "Larasharp.Broadcasting", "Larasharp.Broadcasting.Encryption", "Larasharp.Broadcasting.Pusher", "Larasharp.Broadcasting.Redis",
-    "Larasharp.Support", "Larasharp.Configuration", "Larasharp.Hashing",
+    "Larasharp.Support", "Larasharp.Configuration", "Larasharp.Hashing", "Larasharp.Hashing.Argon2", "Larasharp.Hashing.Bcrypt",
     "Larasharp.Process", "Larasharp.Authentication", "Larasharp.Authentication.Jwt",
     "Larasharp.Database", "Larasharp.Database.Sqlite", "Larasharp.Database.Translation", "Larasharp.Filesystem",
     "Larasharp.Mcp",

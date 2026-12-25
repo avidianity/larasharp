@@ -471,8 +471,8 @@ public sealed class TestApplicationTests
             Assert.Equal("hello", encrypter.DecryptString(encrypter.EncryptString("hello")));
 
             var hasher = scope.ServiceProvider.GetRequiredService<IHashManager>();
-            var hashed = hasher.Driver("bcrypt").Make("secret");
-            Assert.True(hasher.Driver("bcrypt").Check("secret", hashed));
+            var hashed = hasher.Make("secret");
+            Assert.True(hasher.Check("secret", hashed));
 
             Assert.NotNull(scope.ServiceProvider.GetRequiredService<IAuthManager>());
 

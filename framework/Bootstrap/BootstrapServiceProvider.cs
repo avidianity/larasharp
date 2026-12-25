@@ -6,6 +6,7 @@ using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Filesystem;
 using Larasharp.Framework.Foundation.Contracts;
+using Larasharp.Framework.Hashing;
 using Larasharp.Framework.Http;
 using Larasharp.Framework.Http.Contracts;
 using Larasharp.Framework.Queue;
@@ -43,6 +44,8 @@ public sealed class BootstrapServiceProvider(
         new EncryptionBroadcastingServiceProvider().Register(services);
         new PusherBroadcastingServiceProvider().Register(services);
         new RedisBroadcastingServiceProvider().Register(services);
+        new BcryptHashingServiceProvider().Register(services);
+        new Argon2HashingServiceProvider().Register(services);
         new JwtAuthenticationServiceProvider().Register(services);
         new SqliteDatabaseServiceProvider().Register(services);
         if (options.DatabaseConfigured)

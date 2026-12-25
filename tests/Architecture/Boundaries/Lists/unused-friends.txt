@@ -31,7 +31,6 @@ Events -> Larasharp.Mail
 Events -> Larasharp.Notifications
 Filesystem -> Larasharp.Framework
 Filesystem.Azure -> Larasharp.Framework
-Hashing -> Larasharp.Framework
 Http -> Larasharp.OpenApi
 Http -> Larasharp.Pagination
 Logging -> Larasharp.Framework

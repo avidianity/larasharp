@@ -13,22 +13,22 @@ public abstract class Argon2HasherBase : IHasher
     private const int HashLengthBytes = 32;
 
     private readonly Argon2Type type;
-    private readonly string expectedAlgorithm;
+    private readonly string algorithm;
     private readonly ArgonOptions defaults;
 
-    private protected Argon2HasherBase(Argon2Type type, string name, string expectedAlgorithm, ArgonOptions? options)
+    private protected Argon2HasherBase(Argon2Type type, string name, string algorithm, ArgonOptions? options)
     {
         var resolved = options ?? new ArgonOptions();
         ValidateOptions(resolved.Memory, resolved.Time, resolved.Threads);
         this.type = type;
         Name = name;
-        this.expectedAlgorithm = expectedAlgorithm;
+        this.algorithm = algorithm;
         defaults = resolved;
     }
 
     public string Name { get; }
 
-    public HashInfo Info(string hashedValue) => HashFormatParser.Parse(hashedValue);
+    public HashInfo Info(string hashedValue) => Argon2HashFormat.Parse(hashedValue, algorithm);
 
     public string Make(string value, HashParameters? options = null)
     {
@@ -69,11 +69,10 @@ public abstract class Argon2HasherBase : IHasher
             return false;
 
         var verify = options?.Verify ?? defaults.Verify;
-        var info = HashFormatParser.Parse(hashedValue);
-        if (!string.Equals(info.AlgorithmName, expectedAlgorithm, StringComparison.Ordinal))
+        if (!IsHashed(hashedValue))
         {
             if (verify)
-                throw new InvalidOperationException($"This password does not use the {expectedAlgorithm} algorithm.");
+                throw new InvalidOperationException($"This password does not use the {algorithm} algorithm.");
             return false;
         }
 
@@ -87,16 +86,13 @@ public abstract class Argon2HasherBase : IHasher
         var threads = options?.Threads ?? defaults.Threads;
         ValidateOptions(memory, time, threads);
 
-        var info = HashFormatParser.Parse(hashedValue);
-        if (!string.Equals(info.AlgorithmName, expectedAlgorithm, StringComparison.Ordinal))
-            return true;
-
+        var info = Info(hashedValue);
         return !OptionMatches(info, "memory_cost", memory)
             || !OptionMatches(info, "time_cost", time)
             || !OptionMatches(info, "threads", threads);
     }
 
-    public bool IsHashed(string value) => HashFormatParser.IsHashed(value);
+    public bool IsHashed(string value) => Info(value).IsKnown;
 
     private static void ValidateOptions(int memory, int time, int threads)
     {

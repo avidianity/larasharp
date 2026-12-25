@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Larasharp.Hashing.Bcrypt</PackageId>
+    <AssemblyName>Larasharp.Hashing.Bcrypt</AssemblyName>
+    <RootNamespace>Larasharp.Framework.Hashing</RootNamespace>
+    <Description>Bcrypt password hashing driver with PHP-compatible hashes for Larasharp.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="BCrypt.Net-Next" />
+    <ProjectReference Include="../Configuration/Larasharp.Configuration.csproj" />
+    <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
+    <ProjectReference Include="../Hashing/Larasharp.Hashing.csproj" />
+    <ProjectReference Include="../Support/Larasharp.Support.csproj" />
+  </ItemGroup>
+</Project>

@@ -3,15 +3,11 @@
 # When a test prints 'moved: replace X with Y' and it is the same problem in a new place, replace the line.
 # The number of lines must not grow, except when a reviewed branch brings an older problem along.
 
-Authentication.Jwt reaches BCrypt through Hashing
-Authentication.Jwt reaches Isopoh through Hashing
 Bootstrap reaches Azure through Filesystem.Azure
-Bootstrap reaches BCrypt through Authentication.Jwt
-Bootstrap reaches BCrypt through Hashing
+Bootstrap reaches BCrypt through Hashing.Bcrypt
 Bootstrap reaches BouncyCastle through Broadcasting.Encryption
 Bootstrap reaches BouncyCastle through Broadcasting.Pusher
-Bootstrap reaches Isopoh through Authentication.Jwt
-Bootstrap reaches Isopoh through Hashing
+Bootstrap reaches Isopoh through Hashing.Argon2
 Bootstrap reaches Microsoft.Data.Sqlite through Database.Sqlite
 Bootstrap reaches Npgsql through Cache.Postgres
 Bootstrap reaches Npgsql through Database
@@ -27,23 +23,9 @@ Bootstrap uses StackExchange.Redis
 Cache.Postgres uses Npgsql
 Database uses Npgsql
 Database.Sqlite reaches Npgsql through Database
-Hashing uses BCrypt
-Hashing uses Isopoh
-OAuth reaches BCrypt through Authentication.Jwt
-OAuth reaches Isopoh through Authentication.Jwt
 OAuth reaches Npgsql through Database
 Queue.Postgres reaches Npgsql through Database
 Queue.Postgres uses Npgsql
 Tenancy reaches Npgsql through Database
 Tenancy uses Npgsql
-Tenancy.Cells reaches BCrypt through Authentication.Jwt
-Tenancy.Cells reaches Isopoh through Authentication.Jwt
-Tenancy.Cells.Control reaches BCrypt through Tenancy.Cells
-Tenancy.Cells.Control reaches Isopoh through Tenancy.Cells
-Tenancy.Cells.Router reaches BCrypt through Tenancy.Cells
-Tenancy.Cells.Router reaches Isopoh through Tenancy.Cells
-Testing reaches BCrypt through Authentication.Jwt
-Testing reaches BCrypt through Hashing
-Testing reaches Isopoh through Authentication.Jwt
-Testing reaches Isopoh through Hashing
 Testing reaches Npgsql through Database

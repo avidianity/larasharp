@@ -11,6 +11,7 @@ using Larasharp.Framework.Events;
 using Larasharp.Framework.Filesystem;
 using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Hashing;
+using Larasharp.Framework.Hashing.Contracts;
 using Larasharp.Framework.Http;
 using Larasharp.Framework.Http.Bootstrap;
 using Larasharp.Framework.Http.Contracts;
@@ -155,6 +156,9 @@ internal static class TestApplicationRuntime
         new ConfigurationServiceProvider(options).Register(services);
         new ContextServiceProvider().Register(services);
         new EncryptionServiceProvider().Register(services);
+        services.AddKeyedSingleton<IHasher>(HashFake.DriverName, static (_, _) => new HashFake());
+        if (!builder.Env.ContainsKey("HASH_DRIVER"))
+            services.AddSingleton(options.Hashing with { Driver = HashFake.DriverName });
         new HashingServiceProvider().Register(services);
         new CacheServiceProvider().Register(services);
         new FilesystemServiceProvider().Register(services);

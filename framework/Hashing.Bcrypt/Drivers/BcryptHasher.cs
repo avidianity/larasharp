@@ -26,7 +26,7 @@ public sealed class BcryptHasher : IHasher
 
     public string Name => "bcrypt";
 
-    public HashInfo Info(string hashedValue) => HashFormatParser.Parse(hashedValue);
+    public HashInfo Info(string hashedValue) => BcryptHashFormat.Parse(hashedValue);
 
     public string Make(string value, HashParameters? options = null)
     {
@@ -50,8 +50,7 @@ public sealed class BcryptHasher : IHasher
             return false;
 
         var verify = options?.Verify ?? verifyAlgorithm;
-        var info = HashFormatParser.Parse(hashedValue);
-        if (!string.Equals(info.AlgorithmName, Name, StringComparison.Ordinal))
+        if (!IsHashed(hashedValue))
         {
             if (verify)
                 throw new InvalidOperationException("This password does not use the Bcrypt algorithm.");
@@ -71,13 +70,12 @@ public sealed class BcryptHasher : IHasher
         var rounds = options?.Rounds ?? defaultRounds;
         ValidateRounds(rounds);
 
-        var info = HashFormatParser.Parse(hashedValue);
-        return !string.Equals(info.AlgorithmName, Name, StringComparison.Ordinal)
-            || !info.Options.TryGetValue("cost", out var cost)
+        var info = BcryptHashFormat.Parse(hashedValue);
+        return !info.Options.TryGetValue("cost", out var cost)
             || cost != rounds;
     }
 
-    public bool IsHashed(string value) => HashFormatParser.IsHashed(value);
+    public bool IsHashed(string value) => BcryptHashFormat.Parse(value).IsKnown;
 
     private static void ValidateRounds(int rounds)
     {

@@ -4,9 +4,6 @@ namespace Larasharp.Tests.Architecture.Boundaries;
 
 public sealed class DriverNameTests
 {
-    /// <summary>The table for the error "needs the package", which no code branches on.</summary>
-    private const string Exception = "framework/Configuration/DriverPackages.cs";
-
     /// <summary>Cells work only with a queue in the central database, so their check for that name is right.</summary>
     private static readonly (string Package, string Word) Cells = ("Tenancy.Cells", "database");
 
@@ -16,7 +13,7 @@ public sealed class DriverNameTests
         "ask the driver for a capability, or register it by its key in its own package. In a message, say what is needed, such as "
             + "'a shared cache store'. The owners of each name are in tests/Architecture/Boundaries/DriverNames.cs.",
         from file in SourceFile.Framework
-        where file.Path != Exception
+        where file.Path != DriverNames.PackageTable
         from text in file.Strings()
         from name in DriverNames.FindForeign(file.Package, text.ValueText)
         select file.Report(text, name));
@@ -27,7 +24,7 @@ public sealed class DriverNameTests
         "only the package of a driver has types, members and variables with its name.",
         "move the code into the package of the driver, or name it after the capability that it needs.",
         from file in SourceFile.Framework
-        where file.Path != Exception
+        where file.Path != DriverNames.PackageTable
         from same in file.Identifiers().GroupBy(static token => token.ValueText, StringComparer.Ordinal)
         where DriverNames.FindForeign(file.Package, same.Key).Any()
         select new Violation($"{file.Path} | {same.Key}", file.Locate(same.First())));

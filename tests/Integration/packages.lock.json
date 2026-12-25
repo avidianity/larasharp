@@ -503,6 +503,8 @@
           "Larasharp.Filesystem.Azure": "[0.4.0, )",
           "Larasharp.Foundation": "[0.4.0, )",
           "Larasharp.Hashing": "[0.4.0, )",
+          "Larasharp.Hashing.Argon2": "[0.4.0, )",
+          "Larasharp.Hashing.Bcrypt": "[0.4.0, )",
           "Larasharp.Http": "[0.4.0, )",
           "Larasharp.Logging": "[0.4.0, )",
           "Larasharp.Mail": "[0.4.0, )",
@@ -525,10 +527,28 @@
       "larasharp.hashing": {
         "type": "Project",
         "dependencies": {
-          "BCrypt.Net-Next": "[4.2.0, )",
+          "Larasharp.Configuration": "[0.4.0, )",
+          "Larasharp.Foundation": "[0.4.0, )",
+          "Larasharp.Support": "[0.4.0, )"
+        }
+      },
+      "larasharp.hashing.argon2": {
+        "type": "Project",
+        "dependencies": {
           "Isopoh.Cryptography.Argon2": "[2.0.0, )",
           "Larasharp.Configuration": "[0.4.0, )",
           "Larasharp.Foundation": "[0.4.0, )",
+          "Larasharp.Hashing": "[0.4.0, )",
+          "Larasharp.Support": "[0.4.0, )"
+        }
+      },
+      "larasharp.hashing.bcrypt": {
+        "type": "Project",
+        "dependencies": {
+          "BCrypt.Net-Next": "[4.2.0, )",
+          "Larasharp.Configuration": "[0.4.0, )",
+          "Larasharp.Foundation": "[0.4.0, )",
+          "Larasharp.Hashing": "[0.4.0, )",
           "Larasharp.Support": "[0.4.0, )"
         }
       },

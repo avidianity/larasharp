@@ -125,6 +125,12 @@ Use `Sent`, `SentOf<T>`, `SentTo<T>`, `AssertSentTo<T>`, `AssertNotSentTo<T>`, `
 `EventFake` replaces `IEventDispatcher` in DI and supports selective faking with `Only`, `Except`, `FakeForAsync`, `WithoutFakingAsync`, and `Reset`.
 Use `AssertDispatched<T>`, `AssertDispatchedTimes<T>`, `AssertDispatchedCount`, `AssertNotDispatched<T>`, and `AssertNothingDispatched`.
 
+### HashFake
+
+`TestApplication` hashes passwords with `HashFake`, which is fast and needs no hashing package.
+Its hashes are easy to break, so it is only for tests, and `HASH_DRIVER` does not accept it.
+To test with a real driver, call `WithEnv("HASH_DRIVER", "bcrypt")` and register the provider of its package with `ConfigureServices`.
+
 ### BroadcastFake
 
 `BroadcastFake` implements `IBroadcaster` and `IBroadcastDriver` in memory.

@@ -1,0 +1,90 @@
+using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Foundation.Contracts;
+using Larasharp.Framework.Hashing;
+using Larasharp.Framework.Hashing.Contracts;
+using Larasharp.Framework.Hashing.Drivers;
+using Xunit;
+
+namespace Larasharp.Tests.Unit.Hashing;
+
+public sealed class HashingPackagesTests
+{
+    private static readonly HashingOptions Options = new()
+    {
+        Bcrypt = new BcryptOptions(Rounds: 4),
+        Argon = new ArgonOptions(Memory: 1024, Threads: 1, Time: 1),
+    };
+
+    [Theory]
+    [InlineData("bcrypt", "needs the package Larasharp.Hashing.Bcrypt.")]
+    [InlineData("argon", "needs the package Larasharp.Hashing.Argon2.")]
+    [InlineData("argon2i", "needs the package Larasharp.Hashing.Argon2.")]
+    [InlineData("argon2id", "needs the package Larasharp.Hashing.Argon2.")]
+    [InlineData("custom", "names a driver that no installed package registers.")]
+    public async Task ADefaultDriverWithoutItsPackageFailsAtStartup(string driver, string problem)
+    {
+        await using var services = Build(driver);
+        var error = await Assert.ThrowsAsync<InvalidDataException>(() =>
+            new HashingServiceProvider().BootAsync(services, TestContext.Current.CancellationToken));
+        Assert.Equal($"HASH_DRIVER={driver} {problem}", error.Message);
+        Assert.True(error.Data["larasharp.config.safe"] is true);
+    }
+
+    [Theory]
+    [InlineData("argon")]
+    [InlineData("argon2i")]
+    [InlineData("argon2id")]
+    public async Task TheArgon2PackageWorksWithoutTheBcryptPackage(string driver)
+    {
+        await using var services = Build(driver, new Argon2HashingServiceProvider());
+        await new HashingServiceProvider().BootAsync(services, TestContext.Current.CancellationToken);
+        var manager = services.GetRequiredService<IHashManager>();
+
+        var hash = manager.Make("secret");
+        Assert.True(manager.Check("secret", hash));
+        Assert.True(manager.VerifyConfiguration(hash));
+        Assert.Same(manager.Driver("argon"), manager.Driver("argon2i"));
+        var error = Assert.Throws<InvalidOperationException>(() => manager.Driver("bcrypt"));
+        Assert.Equal("No installed package registers the hash driver 'bcrypt'.", error.Message);
+    }
+
+    [Fact]
+    public async Task AHashOfTheOtherPackageNeedsARehashAfterTheDefaultChanges()
+    {
+        var old = new BcryptHasher(Options.Bcrypt).Make("secret");
+        await using var services = Build("argon2id", new BcryptHashingServiceProvider(), new Argon2HashingServiceProvider());
+        var manager = services.GetRequiredService<IHashManager>();
+
+        Assert.True(manager.IsHashed(old));
+        Assert.Equal("bcrypt", manager.Info(old).AlgorithmName);
+        Assert.True(manager.Driver("bcrypt").Check("secret", old));
+        Assert.True(manager.NeedsRehash(old));
+        Assert.False(manager.VerifyConfiguration(old));
+        Assert.False(manager.NeedsRehash(manager.Make("secret")));
+    }
+
+    [Fact]
+    public async Task AHashWhosePackageIsMissingNeverPasses()
+    {
+        var stored = new Argon2IdHasher(Options.Argon).Make("secret");
+        await using var services = Build("bcrypt", new BcryptHashingServiceProvider());
+        var manager = services.GetRequiredService<IHashManager>();
+
+        var error = Assert.Throws<InvalidOperationException>(() => manager.Check("secret", stored));
+        Assert.Equal("This password does not use the Bcrypt algorithm.", error.Message);
+        Assert.False(manager.Check("secret", stored, new HashParameters { Verify = false }));
+        Assert.True(manager.NeedsRehash(stored));
+        Assert.False(manager.IsHashed(stored));
+        Assert.Same(HashInfo.Unknown, manager.Info(stored));
+        Assert.False(manager.VerifyConfiguration(stored));
+    }
+
+    private static ServiceProvider Build(string driver, params IServiceProviderModule[] packages)
+    {
+        var services = new ServiceCollection().AddSingleton(Options with { Driver = driver });
+        new HashingServiceProvider().Register(services);
+        foreach (var package in packages)
+            package.Register(services);
+        return services.BuildServiceProvider();
+    }
+}

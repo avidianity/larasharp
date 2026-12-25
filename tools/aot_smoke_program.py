@@ -19,6 +19,7 @@ using Larasharp.Framework.Filesystem;
 using Larasharp.Framework.Filesystem.Contracts;
 using Larasharp.Framework.Filesystem.Drivers;
 using Larasharp.Framework.Hashing;
+using Larasharp.Framework.Hashing.Contracts;
 using Larasharp.Framework.Http;
 using Larasharp.Framework.Mcp;
 using Larasharp.Framework.Mcp.Testing;
@@ -49,11 +50,16 @@ var encKey = Encrypter.GenerateKey();
 var encrypter = new Encrypter(encKey);
 Assert(encrypter.DecryptString(encrypter.EncryptString("hello-aot")) == "hello-aot", "Encrypter failed");
 
-var hasher = new HashManager();
+var hashServices = new ServiceCollection();
+new HashingServiceProvider().Register(hashServices);
+new BcryptHashingServiceProvider().Register(hashServices);
+new Argon2HashingServiceProvider().Register(hashServices);
+using var hashProvider = hashServices.BuildServiceProvider();
+var hasher = hashProvider.GetRequiredService<IHashManager>();
 var bcryptHash = hasher.Driver("bcrypt").Make("secret-pw");
 Assert(hasher.Driver("bcrypt").Check("secret-pw", bcryptHash), "Bcrypt failed");
 var argonHash = hasher.Driver("argon2id").Make("secret-pw");
-Assert(hasher.Driver("argon2id").Check("secret-pw", argonHash), "Argon2id failed");
+Assert(hasher.Driver("argon2id").Check("secret-pw", argonHash) && hasher.IsHashed(argonHash) && hasher.NeedsRehash(argonHash), "Argon2id failed");
 
 var jwtKey = JwtSigningKey.FromSymmetric(new Secret("0123456789abcdef0123456789abcdef"), "k1");
 var jwt = new JwtTokenService(new JwtOptions { Algorithm = JwtAlgorithm.HS256, SigningKey = jwtKey, Issuer = "smoke", Audience = "smoke" }, clock);

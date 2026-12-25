@@ -3,7 +3,9 @@
 # When a test prints 'moved: replace X with Y' and it is the same problem in a new place, replace the line.
 # The number of lines must not grow, except when a reviewed branch brings an older problem along.
 
+framework/Bootstrap/BootstrapServiceProvider.cs | Argon2HashingServiceProvider
 framework/Bootstrap/BootstrapServiceProvider.cs | AzureFilesystemServiceProvider
+framework/Bootstrap/BootstrapServiceProvider.cs | BcryptHashingServiceProvider
 framework/Bootstrap/BootstrapServiceProvider.cs | HttpPostgres
 framework/Bootstrap/BootstrapServiceProvider.cs | HttpRedis
 framework/Bootstrap/BootstrapServiceProvider.cs | NpgsqlDataSource
@@ -130,44 +132,6 @@ framework/Database/SqlCommandExecutor.cs | NpgsqlParameter
 framework/Database/SqlCommandExecutor.cs | NpgsqlTypes
 framework/Database/SqlCommandExecutor.cs | npgsql
 framework/Database/SqlSession.cs | PostgresDatabaseDriver
-framework/Hashing/Argon2HasherBase.cs | Argon2
-framework/Hashing/Argon2HasherBase.cs | Argon2Config
-framework/Hashing/Argon2HasherBase.cs | Argon2HasherBase
-framework/Hashing/Argon2HasherBase.cs | Argon2Type
-framework/Hashing/Argon2HasherBase.cs | Argon2Version
-framework/Hashing/Argon2HasherBase.cs | ArgonOptions
-framework/Hashing/Drivers/Argon2IHasher.cs | Argon2HasherBase
-framework/Hashing/Drivers/Argon2IHasher.cs | Argon2IHasher
-framework/Hashing/Drivers/Argon2IHasher.cs | Argon2Type
-framework/Hashing/Drivers/Argon2IHasher.cs | ArgonOptions
-framework/Hashing/Drivers/Argon2IdHasher.cs | Argon2HasherBase
-framework/Hashing/Drivers/Argon2IdHasher.cs | Argon2IdHasher
-framework/Hashing/Drivers/Argon2IdHasher.cs | Argon2Type
-framework/Hashing/Drivers/Argon2IdHasher.cs | ArgonOptions
-framework/Hashing/Drivers/BcryptHasher.cs | BCrypt
-framework/Hashing/Drivers/BcryptHasher.cs | BcryptHasher
-framework/Hashing/Drivers/BcryptHasher.cs | BcryptOptions
-framework/Hashing/HashFormatParser.cs | BcryptLength
-framework/Hashing/HashFormatParser.cs | HasBcryptPrefix
-framework/Hashing/HashFormatParser.cs | IsValidBcryptBody
-framework/Hashing/HashFormatParser.cs | MaxBcryptCost
-framework/Hashing/HashFormatParser.cs | MinBcryptCost
-framework/Hashing/HashFormatParser.cs | TryParseArgon2
-framework/Hashing/HashFormatParser.cs | TryParseArgon2Parameters
-framework/Hashing/HashFormatParser.cs | TryParseBcrypt
-framework/Hashing/HashFormatParser.cs | argonInfo
-framework/Hashing/HashFormatParser.cs | bcryptInfo
-framework/Hashing/HashManager.cs | Argon
-framework/Hashing/HashManager.cs | Argon2IHasher
-framework/Hashing/HashManager.cs | Argon2IdHasher
-framework/Hashing/HashManager.cs | Bcrypt
-framework/Hashing/HashManager.cs | BcryptHasher
-framework/Hashing/HashManager.cs | argon
-framework/Hashing/HashingServiceProvider.cs | Argon
-framework/Hashing/HashingServiceProvider.cs | Argon2IHasher
-framework/Hashing/HashingServiceProvider.cs | Argon2IdHasher
-framework/Hashing/HashingServiceProvider.cs | Bcrypt
-framework/Hashing/HashingServiceProvider.cs | BcryptHasher
 framework/Tenancy/Databases/LostDatabase.cs | PostgresErrorCodes
 framework/Tenancy/Databases/LostDatabase.cs | PostgresException
 framework/Tenancy/Databases/TenantConnections.cs | IsSqlite

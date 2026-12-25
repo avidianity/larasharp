@@ -11,6 +11,8 @@ Bootstrap references Cache.Postgres
 Bootstrap references Cache.Redis
 Bootstrap references Database.Sqlite
 Bootstrap references Filesystem.Azure
+Bootstrap references Hashing.Argon2
+Bootstrap references Hashing.Bcrypt
 Bootstrap references Queue.Postgres
 Bootstrap references Queue.Redis
 Bootstrap references Redis

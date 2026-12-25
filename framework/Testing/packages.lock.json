@@ -2,19 +2,6 @@
   "version": 2,
   "dependencies": {
     "net11.0": {
-      "Isopoh.Cryptography.Blake2b": {
-        "type": "Transitive",
-        "resolved": "2.0.0",
-        "contentHash": "Co56bjSZV13fpvYHEN04qG8hqc0rKRm4os8iEgpJ/kujvt0pYtOVhj5J0Q7HBPbHwpcChRh2CjYVCGm4nw85VQ==",
-        "dependencies": {
-          "Isopoh.Cryptography.SecureArray": "2.0.0"
-        }
-      },
-      "Isopoh.Cryptography.SecureArray": {
-        "type": "Transitive",
-        "resolved": "2.0.0",
-        "contentHash": "oWbRv/BTztKJxKFr3FBurWBBCgE1+nUTm3pwtA3Yg7Xeo4wDpaLstAwqx8HeQG3/b9yOs2qykpqfbNPJ40McIw=="
-      },
       "larasharp.authentication": {
         "type": "Project",
         "dependencies": {
@@ -118,8 +105,6 @@
       "larasharp.hashing": {
         "type": "Project",
         "dependencies": {
-          "BCrypt.Net-Next": "[4.2.0, )",
-          "Isopoh.Cryptography.Argon2": "[2.0.0, )",
           "Larasharp.Configuration": "[0.4.0, )",
           "Larasharp.Foundation": "[0.4.0, )",
           "Larasharp.Support": "[0.4.0, )"
@@ -176,27 +161,11 @@
       "larasharp.support": {
         "type": "Project"
       },
-      "BCrypt.Net-Next": {
-        "type": "CentralTransitive",
-        "requested": "[4.2.0, )",
-        "resolved": "4.2.0",
-        "contentHash": "gwLD2KfCuwQesP17aVh4h6lpiMPEVt5Lbpndo0ej903hNUUTtyxt3ARdDjmuydBRTAUICc7OVKVbaOvc6SQYXA=="
-      },
       "dotenv.net": {
         "type": "CentralTransitive",
         "requested": "[4.2.0, )",
         "resolved": "4.2.0",
         "contentHash": "3j0Vw0f8Hn0NQyXFqbURgNifPXL9hMLrNJ/f7+uOj8LGxlUdNCU5mErPa52UqHn8RocjUvMS/UnakCr4Fk8mMQ=="
-      },
-      "Isopoh.Cryptography.Argon2": {
-        "type": "CentralTransitive",
-        "requested": "[2.0.0, )",
-        "resolved": "2.0.0",
-        "contentHash": "8ytWN19j+qARb/XYi7KkNMm4Z8zS6tfGgnsZ1N5ihbQ5LXfyL+uYowfJxtGW9TO0S8NM2q0BaTKGOtOlsrhclQ==",
-        "dependencies": {
-          "Isopoh.Cryptography.Blake2b": "2.0.0",
-          "Isopoh.Cryptography.SecureArray": "2.0.0"
-        }
       },
       "Npgsql": {
         "type": "CentralTransitive",

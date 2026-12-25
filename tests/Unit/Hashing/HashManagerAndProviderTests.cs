@@ -20,20 +20,22 @@ public sealed class HashManagerAndProviderTests
         Argon = new ArgonOptions(Memory: 1024, Threads: 1, Time: 1, Verify: true),
     };
 
+    private static HashManager Manager(string driver = "bcrypt") => new(driver,
+        [new BcryptHasher(FastOptions.Bcrypt), new Argon2IHasher(FastOptions.Argon), new Argon2IdHasher(FastOptions.Argon)]);
+
     [Fact]
-    public void ResolvesBuiltInDriversAliasesCustomExtensionsAndVerifiesConfiguration()
+    public void ResolvesDriversCustomExtensionsAndVerifiesConfiguration()
     {
-        var manager = new HashManager(FastOptions);
+        var manager = Manager();
         Assert.Equal("bcrypt", manager.Name);
         Assert.IsType<BcryptHasher>(manager.Driver());
         Assert.IsType<BcryptHasher>(manager.Driver("bcrypt"));
         Assert.IsType<Argon2IHasher>(manager.Driver("argon"));
-        Assert.Same(manager.Driver("argon"), manager.Driver("argon2i"));
         Assert.IsType<Argon2IdHasher>(manager.Driver("argon2id"));
         Assert.Throws<InvalidOperationException>(() => manager.Driver("unknown"));
 
         var bcryptHash = manager.Make("secret");
-        var argon2iHash = manager.Driver("argon2i").Make("secret");
+        var argon2iHash = manager.Driver("argon").Make("secret");
         var argon2idHash = manager.Driver("argon2id").Make("secret");
 
         Assert.True(manager.Check("secret", bcryptHash));
@@ -50,15 +52,11 @@ public sealed class HashManagerAndProviderTests
         Assert.False(manager.VerifyConfiguration("not-a-hash"));
         Assert.False(manager.VerifyConfiguration(""));
 
-        var argonManager = new HashManager(FastOptions with { Driver = "argon" });
+        var argonManager = Manager("argon");
         Assert.True(argonManager.VerifyConfiguration(argon2iHash));
         Assert.False(argonManager.VerifyConfiguration(argon2idHash));
 
-        var argonAliasManager = new HashManager(FastOptions with { Driver = "argon2i" });
-        Assert.Equal("argon", argonAliasManager.Name);
-        Assert.True(argonAliasManager.VerifyConfiguration(argon2iHash));
-
-        var argonIdManager = new HashManager(FastOptions with { Driver = "argon2id" });
+        var argonIdManager = Manager("argon2id");
         Assert.True(argonIdManager.VerifyConfiguration(argon2idHash));
         Assert.False(argonIdManager.VerifyConfiguration(bcryptHash));
 
@@ -83,15 +81,14 @@ public sealed class HashManagerAndProviderTests
         var providerModule = new HashingServiceProvider();
 
         var bareServices = new ServiceCollection();
-        providerModule.Register(bareServices);
+        RegisterAll(bareServices);
         await using (var bareProvider = bareServices.BuildServiceProvider())
         {
             await providerModule.BootAsync(bareProvider, token);
             var manager = bareProvider.GetRequiredService<IHashManager>();
             Assert.Same(manager, bareProvider.GetRequiredService<IHasher>());
-            Assert.Same(bareProvider.GetRequiredService<BcryptHasher>(), manager.Driver("bcrypt"));
-            Assert.Same(bareProvider.GetRequiredService<Argon2IHasher>(), manager.Driver("argon"));
-            Assert.Same(bareProvider.GetRequiredService<Argon2IdHasher>(), manager.Driver("argon2id"));
+            Assert.IsType<BcryptHasher>(manager.Driver());
+            Assert.Same(bareProvider.GetRequiredKeyedService<IHasher>("argon2id"), manager.Driver("argon2id"));
             Assert.Same(manager, new ApplicationServices(bareProvider).Hash);
         }
 
@@ -101,7 +98,7 @@ public sealed class HashManagerAndProviderTests
 
         var configuredServices = new ServiceCollection();
         configuredServices.AddSingleton(appOptions);
-        providerModule.Register(configuredServices);
+        RegisterAll(configuredServices);
         await using (var configuredProvider = configuredServices.BuildServiceProvider())
         {
             await providerModule.BootAsync(configuredProvider, token);
@@ -110,12 +107,13 @@ public sealed class HashManagerAndProviderTests
             var hash = manager.Make("configured-secret");
             Assert.True(manager.Check("configured-secret", hash));
         }
+    }
 
-        var invalidServices = new ServiceCollection();
-        invalidServices.AddSingleton(new HashingOptions("missing-driver"));
-        providerModule.Register(invalidServices);
-        await using var invalidProvider = invalidServices.BuildServiceProvider();
-        await Assert.ThrowsAsync<InvalidOperationException>(() => providerModule.BootAsync(invalidProvider, token));
+    private static void RegisterAll(IServiceCollection services)
+    {
+        new HashingServiceProvider().Register(services);
+        new BcryptHashingServiceProvider().Register(services);
+        new Argon2HashingServiceProvider().Register(services);
     }
 
     [Fact]
@@ -152,7 +150,7 @@ public sealed class HashManagerAndProviderTests
         });
         meterListener.Start();
 
-        var manager = new HashManager(FastOptions);
+        var manager = Manager();
         var hash = manager.Make(password);
         Assert.True(manager.Check(password, hash));
         Assert.False(manager.NeedsRehash(hash));

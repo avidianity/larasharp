@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Larasharp.Hashing.Argon2</PackageId>
+    <AssemblyName>Larasharp.Hashing.Argon2</AssemblyName>
+    <RootNamespace>Larasharp.Framework.Hashing</RootNamespace>
+    <Description>Argon2i and Argon2id password hashing drivers for Larasharp.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Isopoh.Cryptography.Argon2" />
+    <ProjectReference Include="../Configuration/Larasharp.Configuration.csproj" />
+    <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
+    <ProjectReference Include="../Hashing/Larasharp.Hashing.csproj" />
+    <ProjectReference Include="../Support/Larasharp.Support.csproj" />
+  </ItemGroup>
+</Project>

@@ -30,6 +30,8 @@ internal static class PackageRules
         ["Filesystem.Azure"] = PackageKind.Driver,
         ["Foundation"] = PackageKind.Core,
         ["Hashing"] = PackageKind.Core,
+        ["Hashing.Argon2"] = PackageKind.Driver,
+        ["Hashing.Bcrypt"] = PackageKind.Driver,
         ["Http"] = PackageKind.Core,
         ["Logging"] = PackageKind.Core,
         ["Mail"] = PackageKind.Core,

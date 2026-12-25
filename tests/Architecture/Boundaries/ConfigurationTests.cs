@@ -19,6 +19,7 @@ public sealed partial class ConfigurationTests
         "Configuration holds the environment and the settings of the application itself, and each package reads its own settings.",
         "read the setting in the settings record of the package that uses it.",
         from file in Files
+        where file.Path != DriverNames.PackageTable
         from text in file.Strings()
         from name in Setting().Matches(text.ValueText).Select(static match => match.Value)
             .Where(static name => !SecretWords.Contains(name, StringComparer.Ordinal) && !OwnSettings.Any(own => name.StartsWith(own, StringComparison.Ordinal)))

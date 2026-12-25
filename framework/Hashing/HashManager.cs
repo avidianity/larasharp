@@ -1,21 +1,25 @@
 using System.Collections.Concurrent;
-using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Hashing.Contracts;
-using Larasharp.Framework.Hashing.Drivers;
 
 namespace Larasharp.Framework.Hashing;
 
-/// <summary>Manages password hashing drivers, custom extensions, and telemetry-instrumented default hashing.</summary>
+/// <summary>Finds the hashing drivers of the installed packages and hashes passwords with the default one.</summary>
 public sealed class HashManager : IHashManager
 {
-    private readonly ConcurrentDictionary<string, IHasher> drivers = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, IHasher> explicitDrivers = new(StringComparer.Ordinal);
+    private readonly IServiceProvider? services;
     private readonly string defaultDriver;
 
-    public HashManager(HashingOptions? options = null)
-        : this(ResolveDefaultDriver(options), BuildDefaultDrivers(options))
+    /// <summary>Uses the drivers that packages register as keyed <see cref="IHasher"/> services.</summary>
+    public HashManager(string defaultDriver, IServiceProvider services)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(defaultDriver);
+        ArgumentNullException.ThrowIfNull(services);
+        this.defaultDriver = defaultDriver;
+        this.services = services;
     }
 
+    /// <summary>Uses only the given drivers, without dependency injection.</summary>
     public HashManager(string defaultDriver, IEnumerable<IHasher> drivers)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(defaultDriver);
@@ -24,7 +28,7 @@ public sealed class HashManager : IHashManager
         foreach (var driver in drivers)
         {
             ArgumentNullException.ThrowIfNull(driver);
-            this.drivers[driver.Name] = driver;
+            explicitDrivers[driver.Name] = driver;
         }
     }
 
@@ -33,25 +37,20 @@ public sealed class HashManager : IHashManager
     public IHasher Driver(string? name = null)
     {
         var target = string.IsNullOrWhiteSpace(name) ? defaultDriver : name;
-        if (drivers.TryGetValue(target, out var direct))
-            return direct;
-        if (string.Equals(target, "argon2i", StringComparison.OrdinalIgnoreCase)
-            && drivers.TryGetValue("argon", out var argon))
-        {
-            return argon;
-        }
-
-        throw new InvalidOperationException($"Hash driver '{target}' is not supported.");
+        return explicitDrivers.GetValueOrDefault(target)
+            ?? services?.GetKeyedService<IHasher>(target)
+            ?? throw new InvalidOperationException($"No installed package registers the hash driver '{target}'.");
     }
 
     public void Extend(string name, IHasher driver)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(driver);
-        drivers[name] = driver;
+        explicitDrivers[name] = driver;
     }
 
-    public HashInfo Info(string hashedValue) => Driver().Info(hashedValue);
+    public HashInfo Info(string hashedValue) =>
+        AllDrivers().Select(driver => driver.Info(hashedValue)).FirstOrDefault(static info => info.IsKnown) ?? HashInfo.Unknown;
 
     public string Make(string value, HashParameters? options = null)
     {
@@ -71,51 +70,12 @@ public sealed class HashManager : IHashManager
         return HashingTelemetry.Execute("needs_rehash", driver.Name, () => driver.NeedsRehash(hashedValue, options));
     }
 
-    public bool IsHashed(string value)
-    {
-        if (string.IsNullOrEmpty(value))
-            return false;
+    public bool IsHashed(string value) =>
+        !string.IsNullOrEmpty(value) && AllDrivers().Any(driver => driver.IsHashed(value));
 
-        var active = Driver();
-        if (active.IsHashed(value))
-            return true;
+    public bool VerifyConfiguration(string value) =>
+        !string.IsNullOrEmpty(value) && Driver().IsHashed(value);
 
-        foreach (var driver in drivers.Values)
-        {
-            if (!ReferenceEquals(driver, active) && driver.IsHashed(value))
-                return true;
-        }
-
-        return false;
-    }
-
-    public bool VerifyConfiguration(string value)
-    {
-        if (string.IsNullOrEmpty(value))
-            return false;
-
-        var driver = Driver();
-        var info = driver.Info(value);
-        if (!info.IsKnown)
-            return false;
-
-        var expectedAlgorithm = string.Equals(driver.Name, "argon", StringComparison.OrdinalIgnoreCase)
-            ? "argon2i"
-            : driver.Name;
-        return string.Equals(info.AlgorithmName, expectedAlgorithm, StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static string ResolveDefaultDriver(HashingOptions? options) =>
-        (options ?? new HashingOptions()).Driver;
-
-    private static IHasher[] BuildDefaultDrivers(HashingOptions? options)
-    {
-        var resolved = options ?? new HashingOptions();
-        return
-        [
-            new BcryptHasher(resolved.Bcrypt),
-            new Argon2IHasher(resolved.Argon),
-            new Argon2IdHasher(resolved.Argon),
-        ];
-    }
+    private IEnumerable<IHasher> AllDrivers() =>
+        [Driver(), .. explicitDrivers.Values, .. services?.GetKeyedServices<IHasher>(KeyedService.AnyKey) ?? []];
 }

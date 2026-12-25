@@ -1,0 +1,62 @@
+using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Hashing;
+using Larasharp.Framework.Hashing.Contracts;
+using Larasharp.Framework.Testing;
+using Larasharp.Tests.Unit.Hashing;
+using Xunit;
+
+namespace Larasharp.Tests.Unit.Testing;
+
+public sealed class HashFakeTests
+{
+    [Fact]
+    public void BehavesLikeADriverWithoutALibrary()
+    {
+        var fake = new HashFake();
+        var hash = HashAssertions.AssertRoundTripAndTamperRejection(fake, "secret", "$fake$");
+
+        Assert.NotEqual(hash, fake.Make("secret"));
+        Assert.DoesNotContain("secret", hash, StringComparison.Ordinal);
+        Assert.Equal("fake", fake.Info(hash).AlgorithmName);
+        Assert.False(fake.NeedsRehash(hash));
+
+        Assert.False(fake.Info("other").IsKnown);
+        Assert.False(fake.IsHashed(null!));
+        Assert.True(fake.NeedsRehash("other"));
+        Assert.False(fake.Check("secret", "other", new HashParameters { Verify = false }));
+        Assert.Throws<InvalidOperationException>(() => fake.Check("secret", "other"));
+    }
+
+    [Fact]
+    public async Task TestApplicationUsesTheFakeUntilTheTestSelectsADriver()
+    {
+        await using (var app = TestApplication.Create().Build())
+            Assert.IsType<HashFake>(app.Services.GetRequiredService<IHashManager>().Driver());
+
+        await using (var app = TestApplication.Create()
+            .WithEnv("HASH_DRIVER", "bcrypt")
+            .WithEnv("BCRYPT_ROUNDS", "4")
+            .ConfigureServices(new BcryptHashingServiceProvider().Register)
+            .Build())
+            Assert.Equal("bcrypt", app.Services.GetRequiredService<IHashManager>().Name);
+
+        await using var missing = TestApplication.Create().WithEnv("HASH_DRIVER", "bcrypt").Build();
+        var error = Assert.Throws<InvalidDataException>(() => missing.Services.GetRequiredService<IHashManager>());
+        Assert.Equal("HASH_DRIVER=bcrypt needs the package Larasharp.Hashing.Bcrypt.", error.Message);
+    }
+
+    [Fact]
+    public async Task ConfigurationRefusesTheFake()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            await File.WriteAllTextAsync(path, "HASH_DRIVER=fake\n", TestContext.Current.CancellationToken);
+            Assert.ThrowsAny<InvalidDataException>(() => ApplicationOptions.Load(path));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+}

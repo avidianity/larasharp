@@ -5,6 +5,7 @@ using Larasharp.Framework.Cache;
 using Larasharp.Framework.Cache.Drivers;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Hashing;
+using Larasharp.Framework.Hashing.Drivers;
 using Larasharp.Framework.Support;
 using Xunit;
 
@@ -21,7 +22,7 @@ public sealed class JwtAuthGuardTests
         var clock = new Clock();
         clock.Freeze(new DateTimeOffset(2030, 5, 1, 9, 0, 0, TimeSpan.Zero));
 
-        var hasher = new HashManager(new HashingOptions("bcrypt") { Bcrypt = new BcryptOptions(Rounds: 4) });
+        var hasher = new HashManager("bcrypt", [new BcryptHasher(new BcryptOptions(Rounds: 4))]);
         var users = new InMemoryUserProvider().Add(new AuthUser(
             "user-99",
             hasher.Make("correct-horse-battery-staple"),
@@ -187,7 +188,7 @@ public sealed class JwtAuthGuardTests
     {
         var clock = new Clock();
         clock.Freeze(new DateTimeOffset(2030, 5, 1, 9, 0, 0, TimeSpan.Zero));
-        var probe = new CountingHasher(new Larasharp.Framework.Hashing.Drivers.BcryptHasher(new BcryptOptions(Rounds: 4)));
+        var probe = new CountingHasher(new BcryptHasher(new BcryptOptions(Rounds: 4)));
         var hasher = new HashManager("counting", [probe]);
         var users = new InMemoryUserProvider()
             .Add(new AuthUser("alice", hasher.Make("real-pass"), new Dictionary<string, string> { ["email"] = "alice@example.com" }))
