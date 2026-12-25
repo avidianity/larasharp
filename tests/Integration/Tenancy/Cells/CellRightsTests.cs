@@ -12,10 +12,8 @@ public sealed class CellRightsTests
     /// <summary>These are all rights that a cell needs on the tables of the cells and tenants. The guide lists the same.</summary>
     private const string Grants = """
         grant usage on schema framework to {0};
-        grant all on all tables in schema framework to {0};
-        grant all on all sequences in schema framework to {0};
-        revoke all on framework.cells, framework.cell_routing, framework.tenant_moves, framework.operations,
-            framework.cell_instances, framework.tenant_missed_tasks, framework.tenants, framework.tenant_hostnames from {0};
+        grant select, insert, update, delete on framework.jobs, framework.failed_jobs, framework.job_batches,
+            framework.job_atomics, framework.revoked_tokens to {0};
         grant select on framework.cells, framework.cell_routing, framework.tenant_moves, framework.tenants to {0};
         grant update (status, updated_at) on framework.tenants to {0};
         grant select, insert, delete on framework.tenant_hostnames to {0};

@@ -27,6 +27,11 @@ internal sealed class CellLogin : IAsyncDisposable
             for command in
                 select format('alter table %s owner to {Name}', oid::regclass) from pg_class where relkind in ('r', 'p') and relnamespace::regnamespace::text !~ '^(pg_|information_schema$)'
                 union all
+                select format('alter routine %s owner to {Name}', oid::regprocedure) from pg_proc where pronamespace::regnamespace::text !~ '^(pg_|information_schema$)'
+                union all
+                select format('alter type %s owner to {Name}', oid::regtype) from pg_type
+                where typnamespace::regnamespace::text !~ '^(pg_|information_schema$)' and (typtype in ('e', 'd', 'r') or typrelid in (select oid from pg_class where relkind = 'c'))
+                union all
                 select format('alter schema %s owner to {Name}', oid::regnamespace) from pg_namespace where nspname !~ '^(pg_|public$|information_schema$)'
             loop
                 execute command;
@@ -35,10 +40,16 @@ internal sealed class CellLogin : IAsyncDisposable
         """,
         app.ServerOf(database));
 
-    /// <summary>Removes the login after the databases that it may own, because the server refuses it before.</summary>
+    /// <summary>Removes the login after the tenant databases that it owns or uses, because the server refuses it before.</summary>
     public async ValueTask DisposeAsync()
     {
-        foreach (var database in await app.ExecuteAsync($"select datname from pg_database where datdba = '{Name}'::regrole").ConfigureAwait(false))
+        var used = await app.ExecuteAsync(
+            $"""
+            select datname from pg_database
+            where datname <> current_database()
+                and (datdba = '{Name}'::regrole or oid in (select dbid from pg_shdepend where refclassid = 'pg_authid'::regclass and refobjid = '{Name}'::regrole))
+            """).ConfigureAwait(false);
+        foreach (var database in used)
             await app.ExecuteAsync($"drop database \"{database}\" with (force)").ConfigureAwait(false);
         await app.ExecuteAsync($"drop owned by {Name}").ConfigureAwait(false);
         await app.ExecuteAsync($"drop role {Name}").ConfigureAwait(false);

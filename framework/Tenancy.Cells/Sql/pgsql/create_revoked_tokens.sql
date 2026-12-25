@@ -1,5 +1,5 @@
 -- +migrate Up
-create schema if not exists framework;
+-- The framework schema exists already, because the owner of the database is recorded in it.
 
 create table framework.revoked_tokens (
     token_id text primary key,

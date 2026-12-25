@@ -36,11 +36,13 @@ internal sealed class CellPrepareCommand(
         return tenant! with { DatabaseName = TenantDatabaseName.Validate(move.TargetDatabase) };
     }
 
-    /// <summary>A copy keeps the owners of the source, and only an owner can migrate a table.</summary>
+    /// <summary>A copy keeps the owners of the source, and only an owner can change a table, function or type.</summary>
     private static async Task CheckOwnerAsync(IServiceProvider services, Tenant tenant, CancellationToken cancellationToken)
     {
-        var foreign = await CellsSql.On(services.GetRequiredService<IDatabaseConnection>().OnWrite())
-            .ListAsync("list_foreign_objects", static reader => reader.GetString(0), cancellationToken).ConfigureAwait(false);
+        var sql = CellsSql.On(services.GetRequiredService<IDatabaseConnection>().OnWrite());
+        var foreign = new List<string>();
+        foreach (var query in (string[])["list_foreign_tables", "list_foreign_routines", "list_foreign_types"])
+            foreign.AddRange(await sql.ListAsync(query, static reader => reader.GetString(0), cancellationToken).ConfigureAwait(false));
         if (foreign.Count > 0)
             throw new TenancyException(
                 $"Database '{tenant.DatabaseName}' has objects of another login: {string.Join(", ", foreign)}. Give them to the login of this cell with 'reassign owned'.");

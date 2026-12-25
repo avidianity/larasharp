@@ -139,19 +139,31 @@ These are all rights that it needs on the framework tables of the central databa
 
 ```sql
 grant usage on schema framework to cell_a;
-grant all on all tables in schema framework to cell_a;
-grant all on all sequences in schema framework to cell_a;
-revoke all on framework.cells, framework.cell_routing, framework.tenant_moves, framework.operations,
-    framework.cell_instances, framework.tenant_missed_tasks, framework.tenants, framework.tenant_hostnames from cell_a;
+grant select, insert, update, delete on framework.jobs, framework.failed_jobs, framework.job_batches,
+    framework.job_atomics, framework.revoked_tokens to cell_a;
 grant select on framework.cells, framework.cell_routing, framework.tenant_moves, framework.tenants to cell_a;
 grant update (status, updated_at) on framework.tenants to cell_a;
 grant select, insert, delete on framework.tenant_hostnames to cell_a;
 grant select, insert, update, delete on framework.cell_instances, framework.tenant_missed_tasks to cell_a;
 ```
 
-Repeat them after a central migration that adds a framework table.
-The login also needs all rights on the central tables of your application.
-Run the central migrations with another login that owns the tables.
+The login also needs rights on the central tables of your application, and on the `framework.oauth_` tables if they are central.
+Run the central migrations with another login that owns the tables, and do not give the cell the right to change them.
+After an update that adds a central framework table, compare your rights with this list again.
+
+The login that a cell uses for tenant databases (`TENANCY_DB_USERNAME`) needs these rights on each database:
+
+```sql
+revoke all on database acme from public;
+grant connect on database acme to cell_a_tenants;
+grant usage, create on schema public to cell_a_tenants;
+```
+
+It must also own every table, view, sequence, function and type, and the `framework` schema with its tables, because migrations change them.
+`cell:prepare` names the tables, views, sequences, functions and types that belong to another login.
+A migration with `create schema` also needs `create` on the database, even with `if not exists` for a schema that exists.
+The migration of [OAuth](oauth.md) is one of them.
+`tenant:create` needs a login that can create databases, and this login then owns the new database.
 
 ## Problems at the start
 
