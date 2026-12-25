@@ -96,6 +96,12 @@ def write_samples(app_dir, text):
         path.write_text(sample, encoding="utf-8")
 
 
+def require_not_installed(app_dir, package):
+    """Stop when an optional package reached the application without a request."""
+    assets = (app_dir / "app/obj/project.assets.json").read_text(encoding="utf-8")
+    require(f'"{package}/' not in assets, f"The application must not install {package}.")
+
+
 def sqlite_settings(app_dir):
     return {"DB_CONNECTION": "sqlite", "DB_DATABASE": str(app_dir / "storage/central.sqlite")}
 
@@ -140,8 +146,7 @@ def verify_tenancy_guide(app_dir, version, env):
 
 def verify_cells_guide(app_dir, version, env):
     """Follow the guide of the cells in the application of the tenancy guide."""
-    lockfile = (app_dir / "app/packages.lock.json").read_text(encoding="utf-8")
-    require("Larasharp.Tenancy.Cells" not in lockfile, "Larasharp.Tenancy must not install Larasharp.Tenancy.Cells.")
+    require_not_installed(app_dir, "Larasharp.Tenancy.Cells")
     text = CELLS_GUIDE.read_text(encoding="utf-8")
     write_samples(app_dir, text)
     with application_postgres(CELLS_DATABASE):
@@ -169,6 +174,13 @@ def run_cells_steps(app_dir, version, env, steps):
     names = [migration["name"] for migration in migrations["central"] + migrations["tenant"]]
     require(sum(name.endswith(("_create_cell_tables.sql", "_create_revoked_tokens.sql")) for name in names) == 2,
             f"cell:describe must list the migrations of the package, found {names}.")
-    refused = console("tenant:run", "acme", "about", APP_INSTANCE="cell-a", APP_MULTI_SERVER="true", QUEUE_CONNECTION="database")
+    shared = {
+        "APP_MULTI_SERVER": "true",
+        "CACHE_STORE": "database",
+        "FILESYSTEM_SHARED": "true",
+        "MAINTENANCE_DRIVER": "cache",
+        "QUEUE_CONNECTION": "database",
+    }
+    refused = console("tenant:run", "acme", "about", APP_INSTANCE="cell-a", **shared)
     require(refused.returncode != 0 and "There is no cell 'cell-a'." in refused.stdout + refused.stderr,
             f"A cell that does not exist must be refused, got: {refused.stdout}{refused.stderr}")

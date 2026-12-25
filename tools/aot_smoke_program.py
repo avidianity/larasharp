@@ -171,8 +171,9 @@ try
     Assert(used == "tenant:acme" && tenancy.Current is null, "Tenancy failed");
 
     var cellServices = new ServiceCollection();
+    ICollection<ServiceDescriptor> cellDescriptors = cellServices;
     foreach (var service in tenancyServices.Where(static service => service.ServiceType != typeof(ApplicationOptions)))
-        cellServices.Add(service);
+        cellDescriptors.Add(service);
     cellServices.AddSingleton(ApplicationOptions.FromEnvironment(new Dictionary<string, string>(tenancySettings) { ["APP_INSTANCE"] = "cell-a" }))
         .AddSingleton<IHostApplicationLifetime, Microsoft.Extensions.Hosting.Internal.ApplicationLifetime>();
     var cells = new CellsTenancyServiceProvider();

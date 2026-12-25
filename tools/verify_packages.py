@@ -11,7 +11,7 @@ import zipfile
 
 from process import require, run
 from sql_translation_app import verify_translated_application
-from verify_guide import verify_cells_guide, verify_tenancy_guide
+from verify_guide import require_not_installed, verify_cells_guide, verify_tenancy_guide
 
 ROOT = Path(__file__).resolve().parents[1]
 INSTALLER_ID = "Larasharp.Installer"
@@ -77,11 +77,26 @@ def pack_all(feed, version):
     validate_nupkg(installer_pkg, require_symbols=False)
     print(f"Packed and validated {len(libraries)} library packages + {INSTALLER_ID} ({version}).")
 
+# The same version can already be on nuget.org, so the applications of this check take our packages only from its own feed.
+OWN_PACKAGES = """<?xml version="1.0" encoding="utf-8"?>
+<configuration>
+  <packageSourceMapping>
+    <packageSource key="larasharp-local">
+      <package pattern="Larasharp.*" />
+    </packageSource>
+    <packageSource key="nuget.org">
+      <package pattern="*" />
+    </packageSource>
+  </packageSourceMapping>
+</configuration>
+"""
+
 
 def run_installer_e2e(feed, version, scratch):
     tools_dir = scratch / "tools"
     workspace = scratch / "workspace"
     workspace.mkdir()
+    (scratch / "nuget.config").write_text(OWN_PACKAGES, encoding="utf-8")
     nuget_cache = scratch / "nuget-cache"
     env = os.environ.copy()
     env["NUGET_PACKAGES"] = str(nuget_cache)
@@ -92,7 +107,7 @@ def run_installer_e2e(feed, version, scratch):
     run([
         "dotnet", "tool", "install", INSTALLER_ID,
         "--version", version,
-        "--add-source", str(feed),
+        "--source", str(feed),
         "--tool-path", str(tools_dir),
     ], cwd=ROOT, env=env)
 
@@ -116,6 +131,8 @@ def run_installer_e2e(feed, version, scratch):
     verify_cells_guide(guide_app, version, env)
 
     run(["dotnet", "build", "--no-restore"], cwd=app_dir, env=env)
+    for optional in ("Larasharp.Tenancy", "Larasharp.Tenancy.Cells"):
+        require_not_installed(app_dir, optional)
     about = subprocess.check_output(
         ["dotnet", "run", "--project", "app", "--no-build", "--", "about"],
         cwd=app_dir, env=env, text=True,
