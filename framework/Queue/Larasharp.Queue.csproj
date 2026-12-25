@@ -16,6 +16,7 @@
     <InternalsVisibleTo Include="Larasharp.Notifications" />
     <InternalsVisibleTo Include="Larasharp.Queue.Postgres" />
     <InternalsVisibleTo Include="Larasharp.Queue.Redis" />
+    <InternalsVisibleTo Include="Larasharp.Tenancy" />
     <InternalsVisibleTo Include="Larasharp.Testing" />
     <InternalsVisibleTo Include="Larasharp.Framework" />
   </ItemGroup>

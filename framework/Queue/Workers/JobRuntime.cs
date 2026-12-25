@@ -68,6 +68,10 @@ internal sealed class JobRuntime(QueueSetup setup)
         RunWithContextAsync(payload.Context, () => setup.JobIsolation.RunAsync(
             payload.Isolation, admission => RunAsync(queue, scoped => attempt(scoped, admission)), cancellationToken));
 
+    /// <summary>Changes stored jobs of an isolation scope. The result is the refusal of the scope, or null when the change ran.</summary>
+    public Task<Exception?> TryChangeAsync(JobPayload payload, Func<Task> change, CancellationToken cancellationToken) =>
+        setup.JobIsolation.TryChangeAsync(payload.Isolation, change, cancellationToken);
+
     private Task RunWithContextAsync(ContextSnapshot? snapshot, Func<Task> action)
     {
         var context = Context;

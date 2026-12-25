@@ -3,6 +3,7 @@ using Larasharp.Framework.Tenancy.Contracts;
 using Larasharp.Framework.Tenancy.Exceptions;
 using Larasharp.Tests.Support.Tenancy;
 using Xunit;
+using JobCommands = Larasharp.Framework.Console.Commands.JobCommands;
 
 namespace Larasharp.Tests.Integration.Tenancy.Jobs;
 
@@ -64,6 +65,27 @@ public sealed class TenantGateJobTests
         limit.CancelAfter(TimeSpan.FromSeconds(30));
         while (await gate.IsBusyAsync(app.Services, "aa").ConfigureAwait(true))
             await Task.Delay(TimeSpan.FromMilliseconds(20), limit.Token).ConfigureAwait(true);
+    });
+
+    [DatabaseTheory]
+    [InlineData("pgsql", "database")]
+    public Task RetryOfAFailedJobPassesTheGate(string database, string connection) => RunAsync(database, connection, async app =>
+    {
+        await app.DispatchAsync("aa", new TenantJob { Name = "again", Failures = 1 }).ConfigureAwait(true);
+        Assert.Equal(JobOutcome.Failed, await app.WorkAsync().ConfigureAwait(true));
+        await gate.HoldAsync(app.Services, "aa").ConfigureAwait(true);
+        var output = new StringWriter();
+        await using var lifetime = output.ConfigureAwait(true);
+
+        Assert.Equal(1, await JobCommands.RetryAsync(app.Queue, ["all"], output, output, Token).ConfigureAwait(true));
+        Assert.Contains(": Tenant 'aa' takes no work at the moment. Try again soon.", output.ToString(), StringComparison.Ordinal);
+        Assert.Equal(0, await app.Queue.SizeAsync(null, null, Token).ConfigureAwait(true));
+        Assert.Single(await app.Queue.Failed.ListAsync(null, Token).ConfigureAwait(true));
+
+        await gate.OpenAsync(app.Services, "aa").ConfigureAwait(true);
+        Assert.Equal(0, await JobCommands.RetryAsync(app.Queue, ["all"], output, output, Token).ConfigureAwait(true));
+        Assert.Empty(await app.Queue.Failed.ListAsync(null, Token).ConfigureAwait(true));
+        Assert.Equal(JobOutcome.Succeeded, await app.WorkAsync().ConfigureAwait(true));
     });
 
     [Fact]

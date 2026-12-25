@@ -33,6 +33,20 @@ internal sealed partial class TenantJobs(
         });
     }
 
+    /// <summary>The central rows of a tenant belong to its work, also when an operator changes them.</summary>
+    async Task<Exception?> IJobIsolation.TryChangeAsync(string? scope, Func<Task> change, CancellationToken cancellationToken)
+    {
+        if (visits.IsAlwaysOpen
+            || !Guid.TryParseExact(scope, "D", out var id)
+            || await lookup.ByIdAsync(id, cancellationToken).ConfigureAwait(false) is not { } tenant)
+        {
+            await change().ConfigureAwait(false);
+            return null;
+        }
+
+        return await visits.TryRunAsync(tenant, change).ConfigureAwait(false) ? null : visits.Refusal(tenant);
+    }
+
     [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "A failed lookup must not cost the job an attempt.")]
     private async Task<(Tenant? Tenant, JobAdmission Admission)> AdmitAsync(string scope, CancellationToken cancellationToken)
     {

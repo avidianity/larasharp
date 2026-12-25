@@ -61,7 +61,7 @@ internal static class QueueRetryCommands
         var code = 0;
         foreach (var job in found)
         {
-            if (!await RetryOneAsync(queue, job, output, error, cancellationToken).ConfigureAwait(false))
+            if (!await RetryInScopeAsync(queue, job, output, error, cancellationToken).ConfigureAwait(false))
                 code = 1;
         }
         return code;
@@ -90,10 +90,23 @@ internal static class QueueRetryCommands
         var ok = true;
         foreach (var job in found)
         {
-            if (!await RetryOneAsync(queue, job, output, error, cancellationToken).ConfigureAwait(false))
+            if (!await RetryInScopeAsync(queue, job, output, error, cancellationToken).ConfigureAwait(false))
                 ok = false;
         }
         return ok;
+    }
+
+    private static async Task<bool> RetryInScopeAsync(
+        QueueManager queue, FailedJob job, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+    {
+        var retried = false;
+        var refusal = await queue.Runtime.TryChangeAsync(
+            job.Payload,
+            async () => retried = await RetryOneAsync(queue, job, output, error, cancellationToken).ConfigureAwait(false),
+            cancellationToken).ConfigureAwait(false);
+        if (refusal is not null)
+            await WriteLineAsync(error, $"Unable to retry failed job with ID [{job.Id}]: {refusal.Message}", cancellationToken).ConfigureAwait(false);
+        return retried;
     }
 
     private static async Task<bool> RetryOneAsync(
