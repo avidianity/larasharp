@@ -87,5 +87,7 @@ Support -> Larasharp.Tenancy
 Tenancy -> Larasharp.Tenancy.Cells
 Tenancy -> Larasharp.Tenancy.Cells.Router
 Tenancy.Cells -> Larasharp.Tenancy.Cells.Router
+Tenancy -> Larasharp.Tenancy.Cells.Control
+Tenancy.Cells -> Larasharp.Tenancy.Cells.Control
 Validation -> Larasharp.Mcp
 Validation -> Larasharp.OpenApi

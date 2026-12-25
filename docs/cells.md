@@ -214,8 +214,9 @@ It must also own every table, view, sequence, function and type, and the `framew
 `cell:prepare` prints an `alter ... owner to` statement for each table, view, sequence, function and type that belongs to another login.
 Do not use `reassign owned` for this, because it also changes the owner of other databases.
 A migration with `create schema` also needs `create` on the database, even with `if not exists` for a schema that exists.
-The migration of [OAuth](oauth.md) is one of them.
-`tenant:create` needs a login that can create databases, and this login then owns the new database.
+The migration of [OAuth](oauth.md) and the history migration of a new application are two of them.
+`tenant:create` of the application needs a login that can create databases, and this login then owns the new database.
+Create the tenant with the [control tool](cells-control.md#create-a-tenant) first, and the login of the cell needs no such right.
 
 ## Problems at the start
 

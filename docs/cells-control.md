@@ -166,6 +166,86 @@ The login stays too, because it can still own objects.
 `cell:retire` also removes a cell that never became `active`, together with its row and its login.
 You can use its name again.
 
+## Create a tenant
+
+```sh
+dotnet run -- tenant:create acme --cell=cell-a --name="Acme Inc" --hostname=acme.example.com --time-zone=Europe/Vienna
+```
+
+Without `--name` the tenant gets its code as its name, and without `--time-zone` it gets `UTC`.
+Repeat `--hostname` for more hostnames, and write the one for links first.
+The command checks everything before its first change.
+The cell must be `active`, the code and the hostnames must be free, and the database login of the cell must exist.
+
+Then the control tool does its part:
+
+1. It adds the tenant with its cell and the status `provisioning`.
+2. It creates a closed database with a new name, which the control login owns.
+3. It takes all rights from `PUBLIC` and opens the database.
+4. It marks the database for the tenant, and gives the cell login its rights on it.
+
+Nobody serves the tenant yet.
+The command prints what you must run in the cell, for example in one of its containers:
+
+```text
+Tenant 'acme' belongs to cell 'cell-a', but it is not served yet. Run this command in cell 'cell-a' to finish it:
+  tenant:create acme --hostname=acme.example.com
+Add --seed to run the tenant seeders too.
+```
+
+This command of the application runs the migrations with the login of the cell, and then makes the tenant `active`.
+Before the control tool has finished its part, it fails, because the cell login cannot connect to the database.
+
+The cell login may connect to the database and create schemas in it, but it does not own the database.
+So it cannot open a database that a move closed.
+The control login must be able to act for it.
+Run this once as an administrator for each cell login:
+
+```sql
+grant cell_a_tenants to control with admin true, inherit true, set true;
+```
+
+The same command changes nothing after it has finished, and prints the next command again.
+With other options it refuses, because the tenant exists.
+
+`operation:cancel {id}` takes the tenant from its cell, and deletes the database and the tenant.
+It refuses when the cell has already finished the tenant, or when the database has data of somebody else.
+A cancelled command can run again, and then it creates a database with another name.
+A process that hung for a long time can leave an empty database behind that no tenant uses.
+
+## Check the deployment
+
+```sh
+dotnet run -- server:check
+```
+
+The command compares the central database with itself and with each PostgreSQL server.
+It only reads, and it needs no lock, so it can run at any time.
+It prints one line for each problem:
+
+- a tenant without a cell, in a retired cell, or not finished
+- a tenant without a database, or with a closed one although no move is running
+- a database with the wrong owner, wrong rights, objects of another login, or without the mark of its tenant
+- a cell login that does not exist, is a superuser, or for which the control login may not act
+- a cell that does not know a key of another cell, or without a stored description
+- an old copy that a move left behind
+- queued and failed jobs in the queue of another cell, or in a queue that no cell reads
+- a server that does not answer, or that has no setting `CONTROL_SERVER_<NAME>`
+
+It checks all servers at the same time, and waits only a few seconds for each answer.
+So one lost server does not hide the problems of the others.
+It leaves out the rights and the content of a database while a move holds its tenant.
+It finds jobs only in the `database` queue.
+
+| Exit code | Meaning |
+| --- | --- |
+| `0` | There is no problem. |
+| `1` | There are problems, or the central database did not answer. |
+| `2` | A setting of the control tool is missing or wrong. |
+
+The output contains no passwords and no keys.
+When another command changes a tenant or a cell during the check, the output says so, and you run the check again.
+
 ## Operations
 
 Each command that changes the deployment writes an operation to `framework.operations` first.

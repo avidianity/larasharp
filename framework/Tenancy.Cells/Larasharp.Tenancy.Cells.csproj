@@ -19,6 +19,7 @@
     <ProjectReference Include="../Tenancy/Larasharp.Tenancy.csproj" />
     <PackageReference Include="Npgsql" />
     <InternalsVisibleTo Include="Larasharp.Tenancy.Cells.Router" />
+    <InternalsVisibleTo Include="Larasharp.Tenancy.Cells.Control" />
     <EmbeddedResource Include="Sql/pgsql/*.sql" LogicalName="Larasharp.Framework.Tenancy.Cells.Sql.pgsql.%(Filename).sql" />
   </ItemGroup>
 </Project>

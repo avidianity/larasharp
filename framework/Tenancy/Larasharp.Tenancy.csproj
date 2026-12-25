@@ -18,6 +18,7 @@
     <PackageReference Include="Npgsql" />
     <InternalsVisibleTo Include="Larasharp.Tenancy.Cells" />
     <InternalsVisibleTo Include="Larasharp.Tenancy.Cells.Router" />
+    <InternalsVisibleTo Include="Larasharp.Tenancy.Cells.Control" />
     <EmbeddedResource Include="Sql/pgsql/*.sql" LogicalName="Larasharp.Framework.Tenancy.Sql.pgsql.%(Filename).sql" />
     <EmbeddedResource Include="Sql/sqlite/*.sql" LogicalName="Larasharp.Framework.Tenancy.Sql.sqlite.%(Filename).sql" />
   </ItemGroup>

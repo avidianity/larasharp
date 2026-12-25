@@ -2,6 +2,8 @@ using Larasharp.Framework.Console;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Tenancy.Cells;
 using Larasharp.Framework.Tenancy.Databases;
+using Larasharp.Framework.Tenancy.Servers;
+using Larasharp.Framework.Tenancy.Tenants;
 using System.Runtime.InteropServices;
 
 namespace Larasharp.Framework.Tenancy;
@@ -10,7 +12,14 @@ namespace Larasharp.Framework.Tenancy;
 public static class CellControl
 {
     /// <summary>Gets the parts of the tool. Each part registers its own services and commands.</summary>
-    private static IReadOnlyList<IServiceProviderModule> Parts => [new OperationsPart(), new CellsPart(), new DatabasesPart()];
+    private static IReadOnlyList<IServiceProviderModule> Parts =>
+    [
+        new OperationsPart(),
+        new CellsPart(),
+        new DatabasesPart(),
+        new TenantsPart(),
+        new ServersPart(),
+    ];
 
     /// <summary>Runs one command, and returns the exit code of the process. A stop signal ends the command in an orderly way.</summary>
     /// <param name="args">The name of the command and its arguments.</param>

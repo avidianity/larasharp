@@ -1,4 +1,5 @@
 using Larasharp.Framework.Tenancy;
+using Larasharp.Framework.Tenancy.Tenants;
 using Larasharp.Tests.Integration.Tenancy.Cells.Control;
 
 namespace Larasharp.Tests.Integration.Releases;
@@ -9,7 +10,7 @@ internal static class ControlRunner
     internal const string Argument = "--control";
 
     internal static Task<int> RunAsync(string[] args) => CellControl.RunAsync(
-        args[1..], args[0], [new OperationsPart(), CreatePart(args[0])], System.Console.Out, System.Console.Error, CancellationToken.None);
+        args[1..], args[0], [new OperationsPart(), new TenantsPart(), CreatePart(args[0])], System.Console.Out, System.Console.Error, CancellationToken.None);
 
     /// <summary>While the file <c>hold</c> exists, the action and its undo never end, so a test can kill the process there.</summary>
     internal static DrainPart CreatePart(string root)
