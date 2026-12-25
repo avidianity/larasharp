@@ -185,6 +185,7 @@ Use `Schedule.Job<T>(factory, options)`, `Schedule.Job<T>(queue, connection)`, o
 `Schedule.Call` and `Schedule.Command` run inline inside a fresh dependency injection scope with `WithoutOverlapping` and `OnOneServer` locks.
 `Schedule.Command` resolves `IScheduledCommandRunner`, registered automatically by `ConsoleServiceProvider` for discovered `ICommand` types.
 A failed push releases the overlap, one-server and unique locks so another scheduler or retry can recover in the same tick.
+A `Before` hook that fails or is stopped also releases these locks, so the hook can run again on another server in the same minute.
 Rolling back an ambient transaction releases any overlap lock acquired inside it.
 Run `schedule:clear-cache` to remove stuck overlap locks after a hard worker crash.
 Run `schedule:interrupt` to stop running `schedule:work` and sub-minute `schedule:run` loops gracefully.

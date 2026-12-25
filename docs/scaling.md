@@ -117,6 +117,8 @@ So the schedulers of the old and the new release can run at the same time, and e
 Start the new scheduler first, and then stop the old one.
 
 On `SIGTERM`, a worker finishes its job and takes no other job, and a scheduler finishes its task and leaves the rest of the minute to the other scheduler.
+A task that is still in its `Before` hook does not start, and the other scheduler can run it.
+With a single scheduler, this tick of the task is lost.
 Both then exit with code 0.
 Give the container a stop period longer than the longest job, because the container runtime kills the process when the period ends.
 A `Schedule.Call` task that passes its cancellation token on stops early, and does not run again for that minute.

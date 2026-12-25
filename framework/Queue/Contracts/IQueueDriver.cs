@@ -15,6 +15,10 @@ public interface IQueueDriver
     bool LockRollsBack(IAtomicStore atomics, ITransactionContext? transaction, Exception exception) => false;
 
     /// <summary>Stores a job.</summary>
+    /// <remarks>
+    /// The scheduler passes <see cref="CancellationToken.None"/>, so a stop does not interrupt the push of a scheduled job.
+    /// The call must therefore end by itself in bounded time, for example with a command timeout.
+    /// </remarks>
     /// <param name="payload">The job.</param>
     /// <param name="availableAt">When it becomes available.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
@@ -22,6 +26,10 @@ public interface IQueueDriver
     Task PushAsync(JobPayload payload, DateTimeOffset availableAt, CancellationToken cancellationToken);
 
     /// <summary>Reserves the next available job, trying queues in priority order.</summary>
+    /// <remarks>
+    /// The worker passes <see cref="CancellationToken.None"/>, so a stop does not interrupt a pop that may already have reserved a job.
+    /// The call must therefore end by itself in bounded time, for example with a command timeout, and must not wait for a job.
+    /// </remarks>
     /// <param name="queues">The queues, highest priority first.</param>
     /// <param name="retryAfter">How long the reservation lasts.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
