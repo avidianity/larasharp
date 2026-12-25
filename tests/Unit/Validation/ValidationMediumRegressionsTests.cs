@@ -187,7 +187,8 @@ public sealed class ValidationMediumRegressionsTests
         // The small list runs 8 times in a row, so that both sizes take equally long and other work interrupts them equally often.
         var small = new List<(TimeSpan Time, long Bytes)>();
         var large = new List<(TimeSpan Time, long Bytes)>();
-        for (var run = 0; run < 5; run++)
+        // A busy machine can disturb all of the first 5 runs, so up to 20 more follow until the times are clear.
+        for (var run = 0; run < 5 || (run < 25 && TimeRatio() >= 16d); run++)
         {
             small.Add(await MeasureAsync(smallPayload, rules, ct, times: largeCount / smallCount));
             large.Add(await MeasureAsync(largePayload, rules, ct));
@@ -196,9 +197,11 @@ public sealed class ValidationMediumRegressionsTests
         // 8x input costs ~8x for O(n) and ~64x for O(n^2). Allocations do not depend on the load of the machine, so their limit is tight.
         // Time also finds a form that scans the list again for each item without allocating.
         var bytesRatio = (double)large.Min(static run => run.Bytes) / small.Min(static run => run.Bytes);
-        var timeRatio = large.Min(static run => run.Time) / small.Min(static run => run.Time);
+        var timeRatio = TimeRatio();
         Assert.True(bytesRatio < 12d, $"Expected linear allocations (8x input), but {largeCount} rows allocate {bytesRatio:F1}x the bytes of {smallCount}.");
         Assert.True(timeRatio < 16d, $"Expected linear-time validation (8x input), but {largeCount} rows take {timeRatio:F1}x the time of {smallCount}.");
+
+        double TimeRatio() => large.Min(static run => run.Time) / small.Min(static run => run.Time);
     }
 
     /// <summary>Returns the average cost of one validation.</summary>
