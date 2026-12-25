@@ -50,7 +50,7 @@ internal sealed class CellStartup(
                 await heart.StartAsync(cancellationToken).ConfigureAwait(false);
                 return;
             }
-            catch (Exception error) when (retries > 0 && error is TimeoutException or NpgsqlException { IsTransient: true } and not PostgresException)
+            catch (Exception error) when (retries > 0 && error is TimeoutException or SocketException or NpgsqlException { IsTransient: true } and not PostgresException)
             {
                 // The next attempt has a new connection.
             }

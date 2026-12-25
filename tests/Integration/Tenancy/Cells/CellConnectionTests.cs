@@ -41,6 +41,19 @@ public sealed class CellConnectionTests
             TenancyWorkspace.InTenantAsync(services, "aa", static _ => Task.CompletedTask)).ConfigureAwait(false);
     });
 
+    /// <summary>A long-running process stops instead, and its supervisor starts it again.</summary>
+    [DatabaseFact]
+    public Task CommandTriesAConnectionAgainThatClosedWhileItOpened() => CellApp.RunInCellAsync(async app =>
+    {
+        app.UseRedisCache();
+        var openings = new ClosedOpenings(2, isCentral: false);
+
+        await app.UseCellAsync("cell-a", static (services, _) =>
+            TenancyWorkspace.InTenantAsync(services, "aa", static _ => Task.CompletedTask), openings).ConfigureAwait(false);
+
+        Assert.Equal(0, openings.Left);
+    });
+
     /// <summary>The process takes no new work after 15 seconds, so a dead connection must be replaced long before.</summary>
     [DatabaseFact]
     public Task DeadConnectionIsReplacedBeforeTheCellCloses() => CellApp.RunInCellAsync(async app =>

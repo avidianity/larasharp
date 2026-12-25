@@ -3,6 +3,7 @@ using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Database.Drivers;
 using Larasharp.Framework.Tenancy.Exceptions;
 using Npgsql;
+using System.Net.Sockets;
 
 namespace Larasharp.Framework.Tenancy.Central;
 
@@ -47,7 +48,8 @@ internal sealed class CentralDatabase(IDatabaseManager manager, ControlSettings 
         _ when MigrationFailure.Describe(error, manager.CentralConnection().Driver.DescribeFailure(error)) is { } reason => reason,
         // The states 57P* say that the server stops or starts, so the settings are right.
         PostgresException refusal when !refusal.SqlState.StartsWith("57P", StringComparison.Ordinal) => $"PostgreSQL refused with {refusal.SqlState}. Check the settings DB_* and CONTROL_SERVER_* and the rights of their logins.",
-        NpgsqlException => "A PostgreSQL server does not answer. Check the settings DB_* and CONTROL_SERVER_*, and try again.",
+        // On some systems the driver reports a connection that the server closed while it opened as a plain socket error.
+        NpgsqlException or SocketException => "A PostgreSQL server does not answer. Check the settings DB_* and CONTROL_SERVER_*, and try again.",
         _ => null,
     };
 }

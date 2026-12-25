@@ -3,6 +3,7 @@ using Larasharp.Framework.Database;
 using Larasharp.Framework.Tenancy.Exceptions;
 using Larasharp.Framework.Tenancy.Operations;
 using Npgsql;
+using System.Net.Sockets;
 using Xunit;
 
 namespace Larasharp.Tests.Integration.Tenancy.Cells.Control;
@@ -60,6 +61,44 @@ public sealed class LostLockTests
         Assert.Equal(3, runs);
         Assert.Equal(2, output.Split("lost its connection").Length);
         Assert.Equal(["done"], await app.ExecuteAsync(Status).ConfigureAwait(false));
+    });
+
+    /// <summary>Nobody watches the worker, so no kind of a lost connection may end it.</summary>
+    [DatabaseFact]
+    public Task TheWorkerTriesAConnectionAgainThatClosedWhileItOpened() => CellApp.RunAsync(async app =>
+    {
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(CellApp.Token);
+        var openings = new ClosedOpenings(2, isCentral: true);
+        var control = new ControlApp(app, new DrainPart((_, _, _) => stop.CancelAsync()), openings);
+        await control.AddAsync(Guid.CreateVersion7(), "cell.drain", """{"cell":"cell-a"}""", "pending").ConfigureAwait(false);
+
+        var (code, output) = await control.RunAsync(stop.Token, "control:work").ConfigureAwait(false);
+
+        Assert.Equal(CommandExitCodes.Success, code);
+        Assert.Equal(0, openings.Left);
+        Assert.Equal(2, output.Split("A PostgreSQL server does not answer").Length);
+        Assert.Equal(["done"], await app.ExecuteAsync(Status).ConfigureAwait(false));
+    });
+
+    /// <summary>The rule for the end is the same as for every other error, and the operator learns the reason.</summary>
+    [DatabaseTheory]
+    [InlineData(false, "failed")]
+    [InlineData(true, "broken")]
+    public Task AnActionWithAConnectionThatClosedWhileItOpenedIsExplained(bool isAfterChange, string expected) => CellApp.RunAsync(async app =>
+    {
+        var control = new ControlApp(app, new DrainPart(async (_, run, token) =>
+        {
+            if (isAfterChange)
+                await run.StepAsync("change", token).ConfigureAwait(false);
+            throw new SocketException((int)SocketError.InvalidArgument);
+        }));
+
+        var (code, output) = await control.RunAsync("test:drain", "cell-a").ConfigureAwait(false);
+
+        Assert.Equal(CommandExitCodes.Failure, code);
+        Assert.Contains("A PostgreSQL server does not answer", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("SocketException", output, StringComparison.Ordinal);
+        Assert.Equal([expected], await app.ExecuteAsync(Status).ConfigureAwait(false));
     });
 
     /// <summary>The driver reports a connection that ended between two queries as a wrong use of it, which would end the worker.</summary>
