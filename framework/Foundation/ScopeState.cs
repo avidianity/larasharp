@@ -7,6 +7,6 @@ internal enum ScopeState
     Suspended,
     Ended,
 
-    /// <summary>A request on a host that all scopes share names no scope that exists.</summary>
+    /// <summary>A request names no scope that exists, or more than one.</summary>
     Unknown,
 }

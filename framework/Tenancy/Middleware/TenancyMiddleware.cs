@@ -38,7 +38,7 @@ internal sealed class TenancyMiddleware(RequestDelegate next, TenancyManager ten
     {
         if (isShared && endpoint?.Metadata.GetMetadata<ScopeHostMetadata>() is { } own)
             throw HttpException.NotFound(own.Explanation);
-        var found = await ResolveAsync(context).ConfigureAwait(false);
+        var (found, refusal) = await FindAsync(context).ConfigureAwait(false);
         if (found is { Status: TenantStatus.Active })
         {
             if (isShared)
@@ -48,12 +48,30 @@ internal sealed class TenancyMiddleware(RequestDelegate next, TenancyManager ten
             found = found with { Status = TenantStatus.Paused };
         }
 
-        if (!await TryRefuseAsync(context, endpoint, StateOf(found, isShared)).ConfigureAwait(false))
-            throw found is null && isShared ? shared.MissingTenant(context.Request) : Unavailable(found?.Status);
+        if (found is null && isShared)
+            refusal ??= shared.MissingTenant(context.Request);
+        await RefuseAsync(context, endpoint, found?.Status, refusal).ConfigureAwait(false);
     }
 
-    private static ScopeState StateOf(Tenant? found, bool isShared) =>
-        found is null && isShared ? ScopeState.Unknown : TenantStates.StateOf(found?.Status);
+    private async Task RefuseAsync(HttpContext context, Endpoint? endpoint, TenantStatus? status, HttpException? refusal)
+    {
+        var state = refusal is null ? TenantStates.StateOf(status) : ScopeState.Unknown;
+        if (!await TryRefuseAsync(context, endpoint, state).ConfigureAwait(false))
+            throw refusal ?? Unavailable(status);
+    }
+
+    /// <summary>Returns the tenant, or the final refusal of a request that names none or several. Any other failure passes, so clients try again.</summary>
+    private static async Task<(Tenant? Found, HttpException? Refusal)> FindAsync(HttpContext context)
+    {
+        try
+        {
+            return (await ResolveAsync(context).ConfigureAwait(false), null);
+        }
+        catch (HttpException error) when (error.Status is StatusCodes.Status400BadRequest or StatusCodes.Status404NotFound)
+        {
+            return (null, error);
+        }
+    }
 
     private static bool IsCentralRoute(Endpoint endpoint) => endpoint.Metadata.GetMetadata<CentralRouteAttribute>() is not null;
 

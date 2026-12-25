@@ -34,5 +34,23 @@ public sealed class TenantEchoTests
         Assert.Equal("""{"scenarios":["events","presence","whispers","names","pause","close"]}""", stdout.Trim());
     }
 
+    /// <summary>A refused handshake would make the client connect again forever, because it cannot read the status.</summary>
+    [Fact]
+    public async Task EchoClientStopsWhenItsPageBelongsToAnotherTenant()
+    {
+        EchoScript.RequirePrerequisites();
+        var workspace = await TenancyWorkspace.CreateAsync(environment: TenantBroadcastServer.Environment + "\nTENANCY_SHARED_HOSTS=api.example.com");
+        await using var workspaceLifetime = workspace.ConfigureAwait(true);
+        await workspace.CreateTenantsAsync("aa", "bb");
+        var key = await TenantKeyOutput.CreateAsync(workspace, "aa", "websocket");
+        var app = await TenantBroadcastServer.StartAsync(workspace);
+        await using var appLifetime = app.ConfigureAwait(true);
+
+        var (exitCode, stdout, stderr) = await EchoScript.RunAsync(
+            "tenant-conflict.mjs", [PortOf(app), key, "https://bb.example.com"], TimeSpan.FromSeconds(30), TenancyWorkspace.Token);
+
+        Assert.True(exitCode == 0, stdout + stderr);
+    }
+
     private static string PortOf(TenancyWebApp app) => new Uri(app.Web.Urls.Single()).Port.ToString(CultureInfo.InvariantCulture);
 }
