@@ -45,7 +45,7 @@ public sealed class ApplicationOptions
         Log = values.ReadLogging();
         Raw = values.Raw;
         display = values.Display.ToFrozenDictionary(StringComparer.Ordinal);
-        Vars = new Env(Raw, prefersProcess: true);
+        Vars = new Env(Raw);
         Settings = new SettingsStore(Raw);
         Services = FrozenDictionary<string, object?>.Empty;
         Custom = FrozenDictionary<string, object?>.Empty;
@@ -217,6 +217,13 @@ public sealed class ApplicationOptions
         if (options.App.Environment != "local" || options.DatabaseConfigured)
             throw new InvalidDataException("APP_ENV");
         return options;
+    }
+
+    /// <summary>Only the sample itself must be harmless. The values of the process environment are real.</summary>
+    internal static ApplicationOptions LoadLocalDefaults(string root, IReadOnlyDictionary<string, string> overrides)
+    {
+        _ = LoadLocalDefaults(root);
+        return Read(Path.Combine(root, ".env.example"), overrides);
     }
 
     internal static Dictionary<string, string> ReadProcessEnvironment()

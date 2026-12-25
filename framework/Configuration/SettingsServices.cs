@@ -5,6 +5,8 @@ namespace Larasharp.Framework.Configuration;
 /// <summary>Gives service providers access to the settings of their package.</summary>
 public static class SettingsServices
 {
+    private const string NotRegistered = "names a driver that no installed package registers.";
+
     /// <summary>Tells whether the host has settings. The host that only reads routes for the contract has none.</summary>
     public static bool HasSettings(this IServiceCollection services) => FindStore(services) is not null;
 
@@ -28,7 +30,7 @@ public static class SettingsServices
         return services.AddSingleton(settings).AddSingleton(new SettingsCheck(typeof(T), settings.Check));
     }
 
-    /// <summary>Fails when a setting selects no driver, or one that no package registered.</summary>
+    /// <summary>Fails when a setting selects no driver, or one that no package registered. The error shows only a value that can be a driver name.</summary>
     public static void CheckDriver<TDriver>(this IServiceProvider services, string setting, string name)
         where TDriver : notnull
     {
@@ -38,9 +40,11 @@ public static class SettingsServices
             throw SettingsError.Missing(setting);
         if (services.GetRequiredService<IServiceProviderIsKeyedService>().IsKeyedService(typeof(TDriver), name))
             return;
+        if (!DriverName.IsValid(name))
+            throw SettingsError.Of(setting, NotRegistered);
         var package = DriverPackages.Find(setting, name);
         throw SettingsError.Of($"{setting}={name}", package is null
-            ? "names a driver that no installed package registers."
+            ? NotRegistered
             : $"needs the package {package.Package}.");
     }
 

@@ -12,6 +12,7 @@ Set `APP_ENV` to `local`, `testing`, `staging` or `production` to select `.env.<
 The host falls back to `.env` and rejects any mismatch between the selected environment and file.
 Every other process environment variable overrides the value of the file; see [configuration](configuration.md#environment-loading).
 Only `about` can read sample defaults without a private file, and only for local use.
+Process environment variables override these defaults too.
 Replace the sample database password and configure PostgreSQL before starting production.
 The server checks connectivity at startup in production.
 Local applications may omit all database settings unless they select a database driver.
@@ -20,6 +21,7 @@ The loader takes each value of the file as it is written, and does not expand va
 ## Commands
 
 - `about [--only=environment,drivers] [--json]` prints application name, environment, drivers, and maintenance state.
+  It fails on a wrong setting with the same error as the server, but opens no database connection and starts no worker.
 - `config:show [key]` identifies the selected file, lists parsed settings (optionally filtered by section or prefix) and masks secrets.
 - `env:encrypt` and `env:decrypt` encrypt and restore `.env` files with authenticated AES-256-GCM; see [configuration](configuration.md).
 - `down` and `up` toggle maintenance mode (backed by `MAINTENANCE_DRIVER=file` or `cache`) with optional secret bypass, `Retry-After`, and path exclusions.

@@ -16,15 +16,8 @@ public sealed class Env
     private readonly IReadOnlyDictionary<string, string> raw;
     private readonly ConcurrentDictionary<string, string> display = new(StringComparer.Ordinal);
 
-    private readonly bool prefersProcess;
-
     /// <param name="raw">The values, which already contain the process environment when the application loaded them.</param>
-    /// <param name="prefersProcess">Whether a variable of the process wins over <paramref name="raw"/>.</param>
-    internal Env(IReadOnlyDictionary<string, string> raw, bool prefersProcess = false)
-    {
-        this.raw = raw;
-        this.prefersProcess = prefersProcess;
-    }
+    internal Env(IReadOnlyDictionary<string, string> raw) => this.raw = raw;
 
     /// <summary>The keys that were read and have a value, with masked secrets.</summary>
     internal IReadOnlyDictionary<string, string> Display => display;
@@ -106,9 +99,6 @@ public sealed class Env
     private string? Find(string key)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
-        var processValue = prefersProcess ? Environment.GetEnvironmentVariable(key) : null;
-        if (!string.IsNullOrWhiteSpace(processValue))
-            return processValue.Trim();
         return raw.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value) ? value.Trim() : null;
     }
 

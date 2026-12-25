@@ -6,7 +6,8 @@
 
 Without `APP_ENV`, the host loads `.env`.
 When `APP_ENV` is set to `local`, `testing`, `staging`, or `production`, `EnvironmentSelection.Load` selects `.env.<environment>` when present or falls back to `.env`, rejecting any mismatch between `APP_ENV` and the file.
-Process environment variables always override values loaded from `.env`, and when no `.env` file exists on disk (such as in container deployments), the host boots directly from the process environment when `APP_NAME` is set.
+At startup, process environment variables override values loaded from `.env`, and when no `.env` file exists on disk (such as in container deployments), the host boots directly from the process environment when `APP_NAME` is set.
+Code that calls `ApplicationOptions.Load(path, overrides)` itself gets only the file and its own overrides.
 Private files must have owner-only permissions (`0600` on Unix or an owner-only ACL on Windows) and cannot be symbolic links.
 Run `env:init` to create an owner-only `.env` file from `.env.example` with a fresh 32-byte signing key.
 
@@ -54,6 +55,12 @@ public sealed record CourierSettings(string Driver, Secret? Key) : ISettings<Cou
 - `Check` demands what the selected driver needs, and checks rules such as ranges.
   It runs at startup, when all providers are registered, and sees the final values after every change of the application.
   `CheckDriver` names the missing package, such as `CACHE_STORE=redis needs the package Larasharp.Cache.Redis.`
+  An error shows the value only when it can be a driver name, because another text can hold a secret.
+- Call `CheckDriver` in `Check` when the name must always belong to a registered driver.
+  Call it in the package's own factory when an application may replace the selected service, as with `IMailTransport`.
+  `Check` then resolves the service, so a wrong name still stops the start, and a service of the application needs no known name.
+  The constructor of such a service must not open a connection.
+- The command `about` runs every `Check` without starting the application, and fails on a wrong setting.
 - Two packages cannot use the same section name.
 - `config:show courier` lists every variable that the section read, and hides the secrets.
   Read a secret with `OptionalSecret`, because a value that `String` or `List` reads is shown.

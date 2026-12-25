@@ -65,6 +65,28 @@ public sealed class MailSettingsTests : IDisposable
         Assert.False(boot.IsBooted);
     }
 
+    [Theory]
+    [InlineData("acme", "log", "MAIL_MAILER=acme names a driver that no installed package registers.")]
+    [InlineData("failover", "log,acme", "MAIL_FAILOVER_MAILERS=acme names a driver that no installed package registers.")]
+    [InlineData("smtp://user:hunter2@mail.test", "log", "MAIL_MAILER names a driver that no installed package registers.")]
+    public async Task WrongMailerStopsAboutAndTheOtherCommands(string mailer, string pool, string message)
+    {
+        WriteEnv(("MAIL_MAILER", mailer), ("MAIL_FAILOVER_MAILERS", pool));
+        Assert.Equal((1, message), await RunAsync(new BootProbe(), ["about"]).ConfigureAwait(true));
+        Assert.Equal((1, message), await RunAsync(new BootProbe(), ["schedule:list"]).ConfigureAwait(true));
+    }
+
+    [Fact]
+    public async Task AboutAcceptsTheOwnTransportOfTheApplication()
+    {
+        WriteEnv(("MAIL_MAILER", "acme"));
+        var own = new BootProbe(static services => services.AddSingleton<IMailTransport>(new ArrayMailTransport()));
+        var (exit, output) = await RunAsync(own, ["about"]).ConfigureAwait(true);
+        Assert.Equal(0, exit);
+        Assert.Contains("mail: acme", output, StringComparison.Ordinal);
+        Assert.False(own.IsBooted);
+    }
+
     [Fact]
     public async Task OwnTransportNeedsNoRegisteredName()
     {
@@ -116,13 +138,11 @@ public sealed class MailSettingsTests : IDisposable
     private static ApplicationDefinition Define(BootProbe boot) =>
         ApplicationDefinition.Create(typeof(ApplicationDefinition).Assembly).WithProviders(() => [boot]);
 
-    private sealed class BootProbe : IServiceProviderModule
+    private sealed class BootProbe(Action<IServiceCollection>? register = null) : IServiceProviderModule
     {
         internal bool IsBooted { get; private set; }
 
-        public void Register(IServiceCollection services)
-        {
-        }
+        public void Register(IServiceCollection services) => register?.Invoke(services);
 
         public Task BootAsync(IServiceProvider services, CancellationToken cancellationToken)
         {

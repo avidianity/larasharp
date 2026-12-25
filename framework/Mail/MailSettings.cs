@@ -1,5 +1,6 @@
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Configuration.Contracts;
+using Larasharp.Framework.Mail.Contracts;
 using Larasharp.Framework.Support;
 using System.Net.Mail;
 
@@ -63,6 +64,9 @@ public sealed record MailSettings(string Mailer) : ISettings<MailSettings>
             CheckSmtp(services);
         if (usesSendGrid && SendGridApiKey is null)
             throw SettingsError.Missing("SENDGRID_API_KEY");
+
+        // The factory of this package checks the names of the mailers. A transport of the application needs no name.
+        _ = services.GetService<IMailTransport>();
     }
 
     private bool Uses(string mailer) =>
@@ -80,16 +84,13 @@ public sealed record MailSettings(string Mailer) : ISettings<MailSettings>
     {
         if (Mailer == pool && names.Count == 0)
             throw SettingsError.Missing(setting);
-        if (!names.All(IsMailerName))
+        if (!names.All(DriverName.IsValid))
             throw SettingsError.Of(setting, "must be a list of mailer names, separated by commas.");
         if (names.Contains(pool, StringComparer.Ordinal))
             throw SettingsError.Of(setting, $"must not contain '{pool}'.");
         if (names.Distinct(StringComparer.Ordinal).Count() != names.Count)
             throw SettingsError.Of(setting, "must not contain a mailer twice.");
     }
-
-    private static bool IsMailerName(string name) =>
-        name.Length > 0 && name.All(static character => char.IsAsciiLetterOrDigit(character) || character is '_' or '-');
 
     private static void CheckAddress(string setting, string? value)
     {

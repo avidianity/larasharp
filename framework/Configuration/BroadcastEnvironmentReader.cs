@@ -7,7 +7,7 @@ internal static class BroadcastEnvironmentReader
     internal static BroadcastOptions Read(EnvironmentValues values)
     {
         var connection = values.OptionalString("BROADCAST_CONNECTION") ?? "null";
-        if (!EnvironmentValues.ValidChannel(connection))
+        if (!DriverName.IsValid(connection))
             throw new InvalidDataException("BROADCAST_CONNECTION");
 
         var environment = values.OptionalString("APP_ENV");

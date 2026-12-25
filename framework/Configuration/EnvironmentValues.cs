@@ -43,10 +43,10 @@ internal sealed class EnvironmentValues(IDictionary<string, string> data)
     {
         var stack = Get("LOG_STACK").Split(',', StringSplitOptions.TrimEntries);
         if (stack.Distinct(StringComparer.Ordinal).Count() != stack.Length || stack.Contains("stack", StringComparer.Ordinal)
-            || stack.Any(name => !ValidChannel(name)))
+            || stack.Any(name => !DriverName.IsValid(name)))
             throw new InvalidDataException("LOG_STACK");
         var channel = Get("LOG_CHANNEL");
-        if (!ValidChannel(channel))
+        if (!DriverName.IsValid(channel))
             throw new InvalidDataException("LOG_CHANNEL");
         var minimum = Level("LOG_LEVEL");
         var levelKeys = IndexChannelLevelKeys();
@@ -100,7 +100,7 @@ internal sealed class EnvironmentValues(IDictionary<string, string> data)
         if (Has("AUTH_GUARD"))
         {
             var guard = Get("AUTH_GUARD");
-            if (!ValidChannel(guard))
+            if (!DriverName.IsValid(guard))
                 throw new InvalidDataException("AUTH_GUARD");
             return new AuthOptions(guard);
         }
@@ -169,7 +169,7 @@ internal sealed class EnvironmentValues(IDictionary<string, string> data)
             if (!key.StartsWith("LOG_", StringComparison.Ordinal) || !key.EndsWith("_LEVEL", StringComparison.Ordinal) || key.Length <= 10)
                 continue;
             var channel = ToAsciiLower(key[4..^6]);
-            if (!ValidChannel(channel))
+            if (!DriverName.IsValid(channel))
                 continue;
             if (!keys.TryAdd(channel, key))
                 throw new InvalidDataException(key);
@@ -195,9 +195,6 @@ internal sealed class EnvironmentValues(IDictionary<string, string> data)
             throw new InvalidDataException(key);
         return new Secret(uri.AbsoluteUri);
     }
-
-    internal static bool ValidChannel(string name) => name.Length > 0 &&
-        name.All(character => char.IsAsciiLetterOrDigit(character) || character is '_' or '-');
 
     private static bool TryFindTimeZone(string id)
     {

@@ -25,7 +25,7 @@ public static class EnvironmentSelection
         if (processEnv.ContainsKey("APP_NAME"))
             return ApplicationOptions.FromEnvironment(processEnv, "environment", Path.GetFullPath(root));
         if (allowSample && target is null or "local")
-            return ApplicationOptions.LoadLocalDefaults(root);
+            return ApplicationOptions.LoadLocalDefaults(root, processEnv);
         return ApplicationOptions.Load(path, processEnv);
     }
 

@@ -50,13 +50,6 @@ public sealed class MailServiceProvider : IServiceProviderModule
         services.TryAddScoped<IMailManager, MailManager>();
     }
 
-    public Task BootAsync(IServiceProvider services, CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        _ = services.GetRequiredService<IMailTransport>();
-        return Task.CompletedTask;
-    }
-
     private static MailGlobals BuildGlobals(MailSettings mail)
     {
         var globals = new MailGlobals();
@@ -84,7 +77,7 @@ public sealed class MailServiceProvider : IServiceProviderModule
         return [.. names.Select(name => Resolve(provider, setting, name))];
     }
 
-    /// <summary>Checks the name here and not in <see cref="MailSettings"/>, because an application can replace the transport.</summary>
+    /// <summary>Checks the name here, because an application can replace the transport. <see cref="MailSettings"/> resolves it at startup.</summary>
     private static IMailTransport Resolve(IServiceProvider provider, string setting, string name)
     {
         provider.CheckDriver<IMailTransport>(setting, name);

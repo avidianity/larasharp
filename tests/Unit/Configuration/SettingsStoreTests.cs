@@ -1,4 +1,5 @@
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Console;
 using Xunit;
 
 namespace Larasharp.Tests.Unit.Configuration;
@@ -39,11 +40,43 @@ public sealed class SettingsStoreTests
             using var fixture = new Larasharp.Tests.Support.Core.Fixture();
             var options = ApplicationOptions.Load(fixture.PathName, new Dictionary<string, string> { ["SAMPLE_HOST"] = "caller" });
             Assert.Equal("caller", options.Settings.Get<SampleSettings>().Host);
+            options = options.Configure(static config =>
+            {
+                Assert.Equal("caller", config.Vars.String("SAMPLE_HOST", ""));
+                config.Settings.Change<SampleSettings>(static (sample, env) => sample with { Host = env.String("SAMPLE_HOST", "") + "-changed" });
+            });
+            Assert.Equal("caller-changed", options.Settings.Get<SampleSettings>().Host);
+            Assert.Equal("caller", options.Display["SAMPLE_HOST"]);
             Assert.Equal("redis", Store("redis").Get<SampleSettings>().Host);
         }
         finally
         {
             Environment.SetEnvironmentVariable("SAMPLE_HOST", previous);
+        }
+    }
+
+    /// <summary>The command "about" can run without a file, and then shows what a start with this process environment would use.</summary>
+    [Fact]
+    public void SampleDefaultsFollowTheProcessEnvironment()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        File.Copy(Path.Combine(ProjectRoot.Find(AppContext.BaseDirectory), ".env.example"), Path.Combine(directory.FullName, ".env.example"));
+        var key = "SAMPLE_" + Guid.NewGuid().ToString("N");
+        Environment.SetEnvironmentVariable(key, "process");
+        try
+        {
+            var options = EnvironmentSelection.Load(directory.FullName, allowSample: true)
+                .Configure(config => Assert.Equal("process", config.Env(key)));
+            Assert.Equal(("process", ".env.example"), (options.Display[key], options.FileName));
+
+            var merged = ApplicationOptions.LoadLocalDefaults(directory.FullName,
+                new Dictionary<string, string> { ["APP_LOCALE"] = "fr", ["DB_PASSWORD"] = "private" });
+            Assert.Equal(("fr", true), (merged.App.Locale, merged.DatabaseConfigured));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(key, null);
+            directory.Delete(recursive: true);
         }
     }
 
@@ -128,6 +161,18 @@ public sealed class SettingsStoreTests
         services.AddKeyedSingleton(driver, new Uri("https://example.test"));
         await using var working = services.BuildServiceProvider();
         await configuration.BootAsync(working, TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>The value can hold a secret by mistake, and the console shows the error.</summary>
+    [Theory]
+    [InlineData("smtp://user:hunter2@mail.test")]
+    [InlineData("Host=db;Password=hunter2")]
+    [InlineData("hunter 2")]
+    public void ErrorHidesAValueThatIsNoDriverName(string value)
+    {
+        using var services = new ServiceCollection().BuildServiceProvider();
+        var error = Assert.Throws<InvalidDataException>(() => services.CheckDriver<Uri>("CACHE_STORE", value));
+        Assert.Equal("CACHE_STORE names a driver that no installed package registers.", error.Message);
     }
 
     private static SettingsStore Store(string host) =>

@@ -12,58 +12,50 @@ public sealed class ApplicationOptionsBuilderTests
     public void ConfigureAppliesTypedOverridesAndSeedsMaskedServicesInRepository()
     {
         using var fixture = new Fixture();
-        var baseline = ApplicationOptions.Load(fixture.PathName);
+        const string envKey = "LARASHARP_TEST_ENV";
+        var baseline = ApplicationOptions.Load(fixture.PathName, new Dictionary<string, string> { [envKey] = "from-caller" });
         Assert.Same(baseline, baseline.Configure(null));
 
-        var envKey = "LARASHARP_TEST_ENV_" + Guid.NewGuid().ToString("N");
-        Environment.SetEnvironmentVariable(envKey, "from-process");
-        try
+        var customized = baseline.Configure(config =>
         {
-            var customized = baseline.Configure(config =>
-            {
-                Assert.Equal("Larasharp", config.Env("APP_NAME"));
-                Assert.Equal("from-process", config.Env(envKey));
-                Assert.Equal("fallback", config.Env("LARASHARP_MISSING_ENV_KEY", "fallback"));
+            Assert.Equal("Larasharp", config.Env("APP_NAME"));
+            Assert.Equal("from-caller", config.Env(envKey));
+            Assert.Equal("fallback", config.Env("LARASHARP_MISSING_ENV_KEY", "fallback"));
 
-                config.App = config.App with { Timezone = "Asia/Manila", Locale = "en-PH" };
-                config.Auth = new AuthOptions("jwt");
-                config.Cache = new CacheOptions("array");
-                config.Queue = new QueueOptions("sync");
-                config.Storage = new StorageOptions("local");
-                config.Settings.Change<MailSettings>((mail, _) => mail with { Mailer = "array", From = "ops@example.test" });
-                config.Log = config.Log with { Channel = "single", DailyDays = 7 };
-                config.RateLimits = new RateLimitOptions(120);
-                config.Telemetry = new TelemetryOptions(true, new Uri("http://localhost:4318"));
-                config.NotificationTransport = "array";
-                config.RedisConnection = null;
-                config.AzureConnection = null;
-                config.AzureContainer = "uploads";
-                config.SetService("stripe.public", "pk_test_123");
-                config.SetService("stripe.secret", new Secret("sk_test_secret"));
-                config.SetService("temp.key", "remove-me");
-                config.SetService("temp.key", null);
-            });
+            config.App = config.App with { Timezone = "Asia/Manila", Locale = "en-PH" };
+            config.Auth = new AuthOptions("jwt");
+            config.Cache = new CacheOptions("array");
+            config.Queue = new QueueOptions("sync");
+            config.Storage = new StorageOptions("local");
+            config.Settings.Change<MailSettings>((mail, _) => mail with { Mailer = "array", From = "ops@example.test" });
+            config.Log = config.Log with { Channel = "single", DailyDays = 7 };
+            config.RateLimits = new RateLimitOptions(120);
+            config.Telemetry = new TelemetryOptions(true, new Uri("http://localhost:4318"));
+            config.NotificationTransport = "array";
+            config.RedisConnection = null;
+            config.AzureConnection = null;
+            config.AzureContainer = "uploads";
+            config.SetService("stripe.public", "pk_test_123");
+            config.SetService("stripe.secret", new Secret("sk_test_secret"));
+            config.SetService("temp.key", "remove-me");
+            config.SetService("temp.key", null);
+        });
 
-            Assert.Equal("Asia/Manila", customized.App.Timezone);
-            Assert.Equal("en-PH", customized.App.Locale);
-            Assert.Equal("jwt", customized.Auth.Default);
-            Assert.Equal("array", customized.Settings.Get<MailSettings>().Mailer);
-            Assert.Equal(120, customized.RateLimits.PerMinute);
-            Assert.True(customized.Telemetry.Enabled);
-            Assert.Equal("uploads", customized.AzureContainer);
-            Assert.False(customized.Services.ContainsKey("temp.key"));
+        Assert.Equal("Asia/Manila", customized.App.Timezone);
+        Assert.Equal("en-PH", customized.App.Locale);
+        Assert.Equal("jwt", customized.Auth.Default);
+        Assert.Equal("array", customized.Settings.Get<MailSettings>().Mailer);
+        Assert.Equal(120, customized.RateLimits.PerMinute);
+        Assert.True(customized.Telemetry.Enabled);
+        Assert.Equal("uploads", customized.AzureContainer);
+        Assert.False(customized.Services.ContainsKey("temp.key"));
 
-            var repository = new ConfigRepository(customized);
-            Assert.Equal("pk_test_123", repository.String("services.stripe.public"));
-            Assert.Equal("sk_test_secret", repository.Secret("services.stripe.secret").Reveal());
-            var masked = repository.Masked();
-            Assert.Equal("pk_test_123", masked["services.stripe.public"]);
-            Assert.Equal("***", masked["services.stripe.secret"]);
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable(envKey, null);
-        }
+        var repository = new ConfigRepository(customized);
+        Assert.Equal("pk_test_123", repository.String("services.stripe.public"));
+        Assert.Equal("sk_test_secret", repository.Secret("services.stripe.secret").Reveal());
+        var masked = repository.Masked();
+        Assert.Equal("pk_test_123", masked["services.stripe.public"]);
+        Assert.Equal("***", masked["services.stripe.secret"]);
     }
 
     [Fact]
@@ -121,92 +113,68 @@ public sealed class ApplicationOptionsBuilderTests
         Assert.Equal("ContainerApp", envOnly.App.Name);
         Assert.True(envOnly.App.IsProduction);
         Assert.Equal("ContainerApp", envOnly.Display["APP_NAME"]);
-
-        var overrideKey = "APP_LOCALE";
-        var previous = Environment.GetEnvironmentVariable(overrideKey);
-        Environment.SetEnvironmentVariable(overrideKey, "fr");
-        try
-        {
-            var customized = ApplicationOptions.Load(fixture.PathName).Configure(config =>
-            {
-                Assert.Equal("fr", config.Env(overrideKey));
-            });
-            Assert.NotNull(customized);
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable(overrideKey, previous);
-        }
     }
 
     [Fact]
     public void NestedConfigMapsAndTypedEnvFlattenIntoConfigRepositoryWithMasking()
     {
         using var fixture = new Fixture();
-        var envKey = "LARASHARP_NESTED_PORT_" + Guid.NewGuid().ToString("N");
-        Environment.SetEnvironmentVariable(envKey, "8443");
-        try
+        const string envKey = "LARASHARP_NESTED_PORT";
+        var customized = ApplicationOptions.Load(fixture.PathName, new Dictionary<string, string> { [envKey] = "8443" }).Configure(config =>
         {
-            var customized = ApplicationOptions.Load(fixture.PathName).Configure(config =>
+            var env = config.Vars;
+            Assert.Equal(8443, env.Int(envKey, 8080));
+            Assert.Equal(42, env.Int("LARASHARP_MISSING_INT", 42));
+            Assert.True(env.Bool("LARASHARP_MISSING_BOOL", true));
+            Assert.Empty(env.List("LARASHARP_MISSING_LIST"));
+            Assert.Equal(Severity.Info, env.Enum("LARASHARP_MISSING_ENUM", Severity.Info));
+
+            config.Section("services", new()
             {
-                var env = config.Vars;
-                Assert.Equal(8443, env.Int(envKey, 8080));
-                Assert.Equal(42, env.Int("LARASHARP_MISSING_INT", 42));
-                Assert.True(env.Bool("LARASHARP_MISSING_BOOL", true));
-                Assert.Empty(env.List("LARASHARP_MISSING_LIST"));
-                Assert.Equal(Severity.Info, env.Enum("LARASHARP_MISSING_ENUM", Severity.Info));
-
-                config.Section("services", new()
+                ["stripe"] = new ConfigMap
                 {
-                    ["stripe"] = new ConfigMap
+                    ["public_key"] = "pk_live_123",
+                    ["secret"] = new Secret("sk_live_hidden"),
+                    ["webhook"] = new ConfigMap
                     {
-                        ["public_key"] = "pk_live_123",
-                        ["secret"] = new Secret("sk_live_hidden"),
-                        ["webhook"] = new ConfigMap
-                        {
-                            ["secret"] = new Secret("whsec_hidden"),
-                            ["tolerance_seconds"] = 300,
-                        },
+                        ["secret"] = new Secret("whsec_hidden"),
+                        ["tolerance_seconds"] = 300,
                     },
-                });
-
-                config.Section("billing", new()
-                {
-                    ["currency"] = "USD",
-                    ["tax"] = new ConfigMap
-                    {
-                        ["enabled"] = true,
-                        ["rate"] = 0.08,
-                    },
-                });
+                },
             });
 
-            var repo = new ConfigRepository(customized);
-            Assert.Equal("pk_live_123", repo.String("services.stripe.public_key"));
-            Assert.Equal("sk_live_hidden", repo.Secret("services.stripe.secret").Reveal());
-            Assert.Equal("whsec_hidden", repo.Secret("services.stripe.webhook.secret").Reveal());
-            Assert.Equal(300, repo.Integer("services.stripe.webhook.tolerance_seconds"));
-            Assert.Equal("USD", repo.String("billing.currency"));
-            Assert.True(repo.Boolean("billing.tax.enabled"));
-            Assert.Equal(0.08, repo.Float("billing.tax.rate"));
+            config.Section("billing", new()
+            {
+                ["currency"] = "USD",
+                ["tax"] = new ConfigMap
+                {
+                    ["enabled"] = true,
+                    ["rate"] = 0.08,
+                },
+            });
+        });
 
-            var stripeSection = repo.Section("services.stripe");
-            Assert.Equal("pk_live_123", stripeSection["public_key"]);
-            Assert.Equal(300, stripeSection["webhook.tolerance_seconds"]);
+        var repo = new ConfigRepository(customized);
+        Assert.Equal("pk_live_123", repo.String("services.stripe.public_key"));
+        Assert.Equal("sk_live_hidden", repo.Secret("services.stripe.secret").Reveal());
+        Assert.Equal("whsec_hidden", repo.Secret("services.stripe.webhook.secret").Reveal());
+        Assert.Equal(300, repo.Integer("services.stripe.webhook.tolerance_seconds"));
+        Assert.Equal("USD", repo.String("billing.currency"));
+        Assert.True(repo.Boolean("billing.tax.enabled"));
+        Assert.Equal(0.08, repo.Float("billing.tax.rate"));
 
-            var masked = repo.Masked();
-            Assert.Equal("USD", masked["billing.currency"]);
-            Assert.Equal("***", masked["services.stripe.public_key"]);
-            Assert.Equal("***", masked["services.stripe.secret"]);
-            Assert.Equal("***", masked["services.stripe.webhook.secret"]);
+        var stripeSection = repo.Section("services.stripe");
+        Assert.Equal("pk_live_123", stripeSection["public_key"]);
+        Assert.Equal(300, stripeSection["webhook.tolerance_seconds"]);
 
-            // Built-in nested keys are also seeded automatically.
-            Assert.Equal("pgsql", repo.String("database.default"));
-            Assert.Equal("local", repo.String("filesystems.default"));
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable(envKey, null);
-        }
+        var masked = repo.Masked();
+        Assert.Equal("USD", masked["billing.currency"]);
+        Assert.Equal("***", masked["services.stripe.public_key"]);
+        Assert.Equal("***", masked["services.stripe.secret"]);
+        Assert.Equal("***", masked["services.stripe.webhook.secret"]);
+
+        // Built-in nested keys are also seeded automatically.
+        Assert.Equal("pgsql", repo.String("database.default"));
+        Assert.Equal("local", repo.String("filesystems.default"));
     }
 }
