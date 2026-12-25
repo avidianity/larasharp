@@ -261,11 +261,14 @@ public sealed class CellHeartTests
         $"alter database {database} allow_connections {isAllowed}; select pg_terminate_backend(pid) from pg_stat_activity where datname = '{database}'",
         app.ServerOf("postgres"));
 
+    /// <summary>Fails with an assertion, because the host takes a cancellation after the stop for a normal end.</summary>
     private static async Task WaitAsync(Func<Task<bool>> condition)
     {
-        using var limit = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        limit.CancelAfter(TimeSpan.FromSeconds(30));
+        var startedAt = TimeProvider.System.GetTimestamp();
         while (!await condition().ConfigureAwait(false))
-            await Task.Delay(TimeSpan.FromMilliseconds(20), limit.Token).ConfigureAwait(false);
+        {
+            Assert.True(TimeProvider.System.GetElapsedTime(startedAt) < TimeSpan.FromSeconds(30), "The condition did not become true in 30 seconds.");
+            await Task.Delay(TimeSpan.FromMilliseconds(20), Token).ConfigureAwait(false);
+        }
     }
 }
