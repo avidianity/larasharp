@@ -105,6 +105,11 @@ Queue names in your code, in `queue:work --queue=` and in `queue:failed` stay wi
 Set `APP_INSTANCE` before the first deploy, or let the queue run empty before you change it.
 Jobs that are already stored keep the old name, and no worker of the new name takes them.
 
+As soon as one installation has a name, give a name to every installation on the same database.
+An installation without a name matches the failed jobs of all installations.
+There `queue:failed` lists the jobs of the others as `cell-a:default`, and `queue:flush` and `queue:prune-failed` delete them.
+`queue:retry` stores such a job for the worker of the wrong installation, and removes it from the failed jobs of its own.
+
 ### Replacing a release
 
 With `APP_INSTANCE`, each scheduler claims each due task before it runs it.

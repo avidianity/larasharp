@@ -129,6 +129,46 @@ public sealed class TenantGateRequestTests
         });
     }
 
+    /// <summary>The tenant is held in the middle of a response, which still reaches its last byte.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task StreamIsCountedUntilItsLastByteOrItsAbort(bool isAborted)
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        return RunAsync(web => web.Use(async (HttpContext context, RequestDelegate _) =>
+        {
+            await context.Response.WriteAsync("first ", context.RequestAborted).ConfigureAwait(false);
+            await context.Response.Body.FlushAsync(context.RequestAborted).ConfigureAwait(false);
+            await release.Task.WaitAsync(context.RequestAborted).ConfigureAwait(false);
+            await context.Response.WriteAsync("last", context.RequestAborted).ConfigureAwait(false);
+        }), async (app, gate) =>
+        {
+            await gate.OpenAsync(app.Web.Services, "aa").ConfigureAwait(true);
+            using var http = new HttpClient { BaseAddress = new Uri(app.Web.Urls.Single()) };
+            http.DefaultRequestHeaders.Host = "aa.example.com";
+            var stream = await http.GetStreamAsync(new Uri("/gate/stream", UriKind.Relative), Token).ConfigureAwait(true);
+            await using var streamLifetime = stream.ConfigureAwait(true);
+            var first = new byte["first ".Length];
+            await stream.ReadExactlyAsync(first, Token).ConfigureAwait(true);
+
+            await gate.HoldAsync(app.Web.Services, "aa").ConfigureAwait(true);
+            Assert.True(await gate.IsBusyAsync(app.Web.Services, "aa").ConfigureAwait(true));
+
+            if (isAborted)
+            {
+                await stream.DisposeAsync().ConfigureAwait(true);
+            }
+            else
+            {
+                release.SetResult();
+                using var reader = new StreamReader(stream);
+                Assert.Equal("last", await reader.ReadToEndAsync(Token).ConfigureAwait(true));
+            }
+            await WaitUntilIdleAsync(app, gate).ConfigureAwait(true);
+        });
+    }
+
     [Fact]
     public async Task SocketOfAHeldTenantIsClosedAndCountedUntilThen()
     {
