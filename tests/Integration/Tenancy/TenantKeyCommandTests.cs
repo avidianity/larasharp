@@ -1,3 +1,4 @@
+using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Tenancy;
 using Larasharp.Framework.Tenancy.Databases;
 using Larasharp.Tests.Support.Tenancy;
@@ -56,6 +57,51 @@ public sealed class TenantKeyCommandTests
             Assert.Null(await FindAsync(app, keys[0], TenantKeyPurpose.Webhook).ConfigureAwait(true));
         }, modules: time);
     }
+
+    [DatabaseTheory, EveryDatabase]
+    public Task EveryReplacementAtTheSameTimeGivesANewKey(string driver) => TenancyDrivers.RunAsync(driver, async app =>
+    {
+        await app.CreateTenantsAsync("aa").ConfigureAwait(true);
+        await TenantKeyOutput.CreateAsync(app, "aa", "webhook").ConfigureAwait(true);
+
+        for (var round = 1; round <= 10; round++)
+        {
+            await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => app.RunAsync("tenant:key", "aa", "--replace=webhook"))).ConfigureAwait(true);
+            var output = await app.RunAsync("tenant:key", "aa").ConfigureAwait(true);
+            Assert.Equal(1 + (4 * round), TenantKeyOutput.Read(output).Length);
+            Assert.Single(output.Split('\n'), static line => line.Contains("no limit", StringComparison.Ordinal));
+        }
+    });
+
+    [DatabaseTheory, EveryDatabase]
+    public Task CommandWithTwoActionsChangesNothing(string driver) => TenancyDrivers.RunAsync(driver, async app =>
+    {
+        await app.CreateTenantsAsync("aa").ConfigureAwait(true);
+        var key = await TenantKeyOutput.CreateAsync(app, "aa", "webhook").ConfigureAwait(true);
+
+        foreach (var arguments in (string[][])
+            [["--create=websocket", "--replace=webhook"], ["--create=websocket", "--remove=" + key], ["--replace=webhook", "--remove=" + key]])
+            await RefusesAsync(app, "Use only one of --create, --replace and --remove.", ["aa", .. arguments]).ConfigureAwait(true);
+
+        Assert.Equal([key], TenantKeyOutput.Read(await app.RunAsync("tenant:key", "aa").ConfigureAwait(true)));
+    });
+
+    /// <summary>A tenant can own a hostname before it becomes a shared host.</summary>
+    [DatabaseTheory, EveryDatabase]
+    public Task KeyFindsATenantWithItsNextHostnameWhenTheFirstIsShared(string driver) => TenancyDrivers.RunAsync(driver, async app =>
+    {
+        await app.CreateTenantsAsync("aa").ConfigureAwait(true);
+        await app.RunAsync("tenant:hostname", "aa", "--add=next.example.com").ConfigureAwait(true);
+        var key = await TenantKeyOutput.CreateAsync(app, "aa", "webhook").ConfigureAwait(true);
+
+        await app.UseAsync(async services =>
+        {
+            var options = new TenancyOptions { SharedHosts = ["aa.example.com"] }.Validated();
+            var store = new TenantStore(services.GetRequiredService<IDatabaseManager>(), TimeProvider.System, options);
+            var tenant = await store.FindByKeyAsync(key, TenantKeyPurpose.Webhook, TenancyWorkspace.Token).ConfigureAwait(true);
+            Assert.Equal(("aa", "next.example.com"), (tenant?.Code, tenant?.Hostname));
+        }).ConfigureAwait(true);
+    });
 
     [DatabaseTheory, EveryDatabase]
     public Task OnlyTheOwnerOfAKeyCanLoseIt(string driver) => TenancyDrivers.RunAsync(driver, async app =>

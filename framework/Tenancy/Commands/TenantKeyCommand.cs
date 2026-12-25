@@ -11,11 +11,14 @@ internal sealed class TenantKeyCommand(IDatabaseManager manager, TenantStore sto
 {
     private const int DefaultKeepDays = 7;
     private const int MaxKeepDays = 3650;
+    private static readonly string[] Actions = ["create", "replace", "remove"];
 
     protected override async Task<int> RunAsync(ConsoleContext context)
     {
         var tenant = await FindAsync(store, context).ConfigureAwait(false);
         var token = context.CancellationToken;
+        if (Actions.Count(name => context.Option(name) is not null) > 1)
+            throw new TenancyException("Use only one of --create, --replace and --remove.");
         if (context.Option("keep-days") is not null && context.Option("replace") is null)
             throw new TenancyException("--keep-days works only with --replace.");
         var keep = ReadKeepDays(context.Option("keep-days"));

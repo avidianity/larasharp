@@ -30,6 +30,8 @@ internal sealed class TenantKeys(IDatabaseManager manager, TimeProvider time)
             var sql = TenantSql.On(connection);
             var now = time.GetUtcNow();
             var name = TenantKey.PurposeToString(purpose);
+            // Replacements of one tenant run one after another. Without the lock, a waiting one would not see the key that the first one created.
+            await sql.ExecuteAsync("lock_tenant", cancellationToken, ("id", tenant.Id)).ConfigureAwait(false);
             if (await sql.ExecuteAsync(
                     "expire_key", cancellationToken, ("tenant_id", tenant.Id), ("purpose", name), ("expires_at", now + keep)).ConfigureAwait(false) == 0)
                 throw new TenancyException($"Tenant '{tenant.Code}' has no current {name} key. Use --create={name}.");
