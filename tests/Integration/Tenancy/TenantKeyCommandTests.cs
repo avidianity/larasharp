@@ -1,3 +1,4 @@
+using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Tenancy;
 using Larasharp.Framework.Tenancy.Databases;
@@ -73,6 +74,29 @@ public sealed class TenantKeyCommandTests
         }
     });
 
+    /// <summary>Holds the row of the tenant until every replacement waits, so all of them meet.</summary>
+    [DatabaseTheory, InlineData("pgsql")]
+    public Task ReplacementsThatWaitForEachOtherAllGiveANewKey(string driver) => TenancyDrivers.RunAsync(driver, async app =>
+    {
+        await app.CreateTenantsAsync("aa").ConfigureAwait(true);
+        await TenantKeyOutput.CreateAsync(app, "aa", "webhook").ConfigureAwait(true);
+        Task<string>[] replacements = [];
+
+        await app.UseAsync(async services =>
+        {
+            var central = services.GetRequiredService<IDatabaseManager>().CentralConnection();
+            await central.TransactionAsync(async _ =>
+            {
+                await central.ScalarAsync<int>(SqlQuery.Raw("select 1 from framework.tenants where code = 'aa' for update"), TenancyWorkspace.Token).ConfigureAwait(false);
+                replacements = [.. Enumerable.Range(0, 4).Select(_ => app.RunAsync("tenant:key", "aa", "--replace=webhook"))];
+                await WaitForLocksAsync(central, replacements.Length).ConfigureAwait(false);
+            }, cancellationToken: TenancyWorkspace.Token).ConfigureAwait(false);
+        }).ConfigureAwait(true);
+
+        await Task.WhenAll(replacements).ConfigureAwait(true);
+        Assert.Equal(5, TenantKeyOutput.Read(await app.RunAsync("tenant:key", "aa").ConfigureAwait(true)).Length);
+    });
+
     [DatabaseTheory, EveryDatabase]
     public Task CommandWithTwoActionsChangesNothing(string driver) => TenancyDrivers.RunAsync(driver, async app =>
     {
@@ -126,6 +150,19 @@ public sealed class TenantKeyCommandTests
         var (exitCode, output) = await app.TryRunAsync(["tenant:key", .. arguments]).ConfigureAwait(false);
         Assert.Equal(1, exitCode);
         Assert.Contains(reason, output, StringComparison.Ordinal);
+    }
+
+    private static async Task WaitForLocksAsync(IDatabaseConnection central, int count)
+    {
+        var waiting = SqlQuery.Raw("select count(*) from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'");
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(TenancyWorkspace.Token);
+        limit.CancelAfter(TimeSpan.FromSeconds(60));
+        while (await central.ScalarAsync<long>(waiting, limit.Token).ConfigureAwait(false) < count)
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(20), limit.Token).ConfigureAwait(false);
+            // PostgreSQL shows the same activity until the transaction ends or clears it.
+            await central.ExecuteAsync(SqlQuery.Raw("select pg_stat_clear_snapshot()"), limit.Token).ConfigureAwait(false);
+        }
     }
 
     private static async Task<string?> FindAsync(TenancyWorkspace app, string key, TenantKeyPurpose purpose)
