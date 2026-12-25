@@ -44,11 +44,8 @@ internal sealed class TenantStore(IDatabaseManager manager, TimeProvider time, T
         (await Sql.ListAsync("list_all_hostnames", static reader => Tuple.Create(reader.Get<Guid>(0), reader.GetString(1)), cancellationToken).ConfigureAwait(false))
         .ToLookup(static row => row.Item1, static row => row.Item2);
 
-    internal async Task<Tenant> CreateAsync(string code, string name, string timeZone, string databaseName, CancellationToken cancellationToken)
-    {
-        var now = time.GetUtcNow();
-        var tenant = new Tenant(Guid.CreateVersion7(now), Tenant.ValidateCode(code), name, timeZone, TenantStatus.Provisioning, TenantDatabaseName.Validate(databaseName));
-        await Sql.ExecuteAsync(
+    internal Task AddAsync(Tenant tenant, CancellationToken cancellationToken) =>
+        Sql.ExecuteAsync(
             "insert_tenant",
             cancellationToken,
             ("id", tenant.Id),
@@ -57,9 +54,7 @@ internal sealed class TenantStore(IDatabaseManager manager, TimeProvider time, T
             ("time_zone", tenant.TimeZone),
             ("status", Tenant.StatusToString(tenant.Status)),
             ("database_name", tenant.DatabaseName),
-            ("now", now)).ConfigureAwait(false);
-        return tenant;
-    }
+            ("now", time.GetUtcNow()));
 
     /// <summary>Changes the status only when the tenant still has the expected one, and returns whether it changed.</summary>
     internal async Task<bool> ChangeStatusAsync(Tenant tenant, TenantStatus status, CancellationToken cancellationToken) =>

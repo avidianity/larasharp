@@ -28,7 +28,7 @@ internal sealed class DownCommand(string root) : RuntimeCommand("down {--secret=
                 var mode = services.GetRequiredService<IMaintenanceMode>();
                 EnsureSharedCacheMaintenance(mode);
                 return mode.ActivateAsync(payload, token);
-            }, validateMultiServer: false, cancellationToken).ConfigureAwait(false);
+            }, validateMultiServer: false, command: null, cancellationToken).ConfigureAwait(false);
         }
         else
         {

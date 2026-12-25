@@ -97,6 +97,10 @@ public sealed class Schedule
         return Add(new ScheduledJob(displayName, (services, token) => RunCommandAsync(trimmed, args, services, token)) { CommandName = trimmed });
     }
 
+    /// <summary>Gets the name of a task with its number among the tasks of the same name, because each of them needs its own claim.</summary>
+    internal string KeyOf(ScheduledJob job) =>
+        $"{job.Name}:{jobs.Take(job.Position).Count(other => string.Equals(other.Name, job.Name, StringComparison.Ordinal))}";
+
     private ScheduledJob Add(ScheduledJob entry)
     {
         entry.Position = jobs.Count;

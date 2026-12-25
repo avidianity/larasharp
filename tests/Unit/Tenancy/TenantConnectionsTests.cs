@@ -22,7 +22,21 @@ public sealed class TenantConnectionsTests
         Assert.Equal(("primary.internal", 6432), (port.Host, port.Port));
     }
 
-    private static async Task<DatabaseConnectionOptions> SettingsAsync(Action<TenancyOptions> change)
+    /// <summary>A cell compares this name with the central table, so a missing half comes from the central settings.</summary>
+    [Fact]
+    public async Task ServerIsNamedOnlyWhenItIsNotTheCentralOne()
+    {
+        Assert.Null(await ServerAsync(static options => options.DatabaseUsername = "tenants").ConfigureAwait(true));
+        Assert.Equal("tenants.internal:5432", await ServerAsync(static options => options.DatabaseHost = "tenants.internal").ConfigureAwait(true));
+        Assert.Equal("primary.internal:6432", await ServerAsync(static options => options.DatabasePort = 6432).ConfigureAwait(true));
+    }
+
+    private static Task<string?> ServerAsync(Action<TenancyOptions> change) => UseAsync(change, static connections => connections.Server);
+
+    private static Task<DatabaseConnectionOptions> SettingsAsync(Action<TenancyOptions> change) =>
+        UseAsync(change, static connections => connections.Settings(new Tenant(Guid.NewGuid(), "aa", "aa", "UTC", TenantStatus.Active, "tenant_aa")));
+
+    private static async Task<T> UseAsync<T>(Action<TenancyOptions> change, Func<TenantConnections, T> read)
     {
         using var fixture = new Fixture();
         await File.AppendAllTextAsync(
@@ -34,7 +48,6 @@ public sealed class TenantConnectionsTests
         change(options);
         var manager = new DatabaseManager(new Dictionary<string, IDatabaseDriver>(), DatabaseConnectionOptions.FromOptions(application.Database));
         await using var lifetime = manager.ConfigureAwait(true);
-        var tenant = new Tenant(Guid.NewGuid(), "aa", "aa", "UTC", TenantStatus.Active, "tenant_aa");
-        return new TenantConnections(manager, application, options, new HostingEnvironment()).Settings(tenant);
+        return read(new TenantConnections(manager, application, options, new HostingEnvironment()));
     }
 }

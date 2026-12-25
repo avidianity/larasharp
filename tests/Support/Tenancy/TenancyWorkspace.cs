@@ -35,6 +35,9 @@ internal sealed class TenancyWorkspace : IAsyncDisposable
 
     internal string Root => workspace.Root;
 
+    /// <summary>Gets the connection string of the central database on PostgreSQL.</summary>
+    internal string? Postgres => postgres;
+
     internal string Driver => postgres is null ? "sqlite" : "pgsql";
 
     internal IServiceProviderModule[] Modules { get; init; } = [];

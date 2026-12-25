@@ -13,6 +13,12 @@ public sealed record MigrationOptions(
 {
     public static MigrationOptions Default { get; } = new();
 
+    /// <summary>
+    /// Gets a value indicating whether 'migrate' accepts a database that a newer version of the application has migrated.
+    /// The files of this version must still be the first migrations of the database, and then there is nothing to do.
+    /// </summary>
+    internal bool AcceptsNewerDatabase { get; init; }
+
     internal void Validate()
     {
         if (Step is <= 0)

@@ -6,7 +6,7 @@ namespace Larasharp.Framework.Tenancy.Databases;
 /// <summary>Creates a tenant step by step. A stopped run continues when it starts again, and only one run is active at a time.</summary>
 internal sealed class TenantCreator(
     IDatabaseManager manager, TenantStore store, TenantDatabases databases, TenantHostnames hostnames, TenancyOptions options,
-    TenantVisits visits)
+    TenantVisits visits, TimeProvider time)
 {
     internal async Task<Tenant> CreateAsync(NewTenant draft, Action<string> report, CancellationToken cancellationToken)
     {
@@ -58,12 +58,16 @@ internal sealed class TenantCreator(
     {
         if (await store.FindByCodeAsync(draft.Code, cancellationToken).ConfigureAwait(false) is not { } existing)
         {
-            var created = await store.CreateAsync(
-                draft.Code,
+            var created = new Tenant(
+                Guid.CreateVersion7(time.GetUtcNow()),
+                Tenant.ValidateCode(draft.Code),
                 draft.Name ?? draft.Code,
                 draft.TimeZone ?? "UTC",
-                TenantDatabaseName.Build(options.DatabasePrefix, draft.Code),
-                cancellationToken).ConfigureAwait(false);
+                TenantStatus.Provisioning,
+                TenantDatabaseName.Validate(TenantDatabaseName.Build(options.DatabasePrefix, draft.Code)));
+            if (visits.Check(created) == TenantAccess.Elsewhere)
+                throw new TenancyException($"Tenant '{created.Code}' is not assigned to this installation. Create it with the tool that assigns tenants to installations, and then run this command again.");
+            await store.AddAsync(created, cancellationToken).ConfigureAwait(false);
             report($"Tenant '{created.Code}' is registered.");
             return created;
         }

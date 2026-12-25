@@ -1,6 +1,7 @@
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
+using System.Globalization;
 
 namespace Larasharp.Framework.Tenancy.Databases;
 
@@ -12,6 +13,11 @@ internal sealed class TenantConnections(IDatabaseManager manager, ApplicationOpt
 
     /// <summary>Gets a value indicating whether tenant databases are on the server of the central database.</summary>
     private bool IsCentralServer => options.DatabaseHost is null && options.DatabasePort is null;
+
+    /// <summary>Gets the host and port of the server of the tenant databases, or null when it is the server of the central database.</summary>
+    internal string? Server => IsCentralServer
+        ? null
+        : string.Create(CultureInfo.InvariantCulture, $"{options.DatabaseHost ?? application.Database.Host}:{options.DatabasePort ?? application.Database.Port}");
 
     internal bool IsSqlite => application.Database.Driver == "sqlite";
 

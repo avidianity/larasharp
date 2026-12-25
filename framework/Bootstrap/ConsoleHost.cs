@@ -1,4 +1,5 @@
 using Larasharp.Framework.Console;
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Validation;
 
 namespace Larasharp.Framework.Bootstrap;
@@ -11,32 +12,34 @@ public static class ConsoleHost
         string root,
         Func<IServiceProvider, CancellationToken, Task> action,
         CancellationToken cancellationToken = default) =>
-        RunAsync(definition, root, action, validateMultiServer: true, cancellationToken);
+        RunAsync(definition, root, action, validateMultiServer: true, command: null, cancellationToken);
 
     internal static Task RunAsync(
         ApplicationDefinition definition,
         string root,
         Func<IServiceProvider, CancellationToken, Task> action,
         bool validateMultiServer,
+        RunningCommand? command,
         CancellationToken cancellationToken = default) =>
         RunAsync(definition, root, async (services, token) =>
         {
             await action(services, token).ConfigureAwait(false);
             return CommandExitCodes.Success;
-        }, validateMultiServer, cancellationToken);
+        }, validateMultiServer, command, cancellationToken);
 
     public static Task<int> RunAsync(
         ApplicationDefinition definition,
         string root,
         Func<IServiceProvider, CancellationToken, Task<int>> action,
         CancellationToken cancellationToken = default) =>
-        RunAsync(definition, root, action, validateMultiServer: true, cancellationToken);
+        RunAsync(definition, root, action, validateMultiServer: true, command: null, cancellationToken);
 
     internal static async Task<int> RunAsync(
         ApplicationDefinition definition,
         string root,
         Func<IServiceProvider, CancellationToken, Task<int>> action,
         bool validateMultiServer,
+        RunningCommand? command,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(definition);
@@ -48,6 +51,8 @@ public static class ConsoleHost
             ContentRootPath = root,
         });
         builder.Logging.AddFilter("Microsoft.Hosting.Lifetime", LogLevel.Warning);
+        if (command is not null)
+            builder.Services.AddSingleton(command);
         FrameworkProviders.Register(builder.Services, options, definition,
             [new ValidationServiceProvider(definition.ApplicationAssembly), new ConsoleServiceProvider(definition.ApplicationAssembly, definition.PackageCommands())],
             validateMultiServer);

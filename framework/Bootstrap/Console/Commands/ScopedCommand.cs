@@ -1,4 +1,5 @@
 using Larasharp.Framework.Console;
+using Larasharp.Framework.Foundation;
 using System.Globalization;
 
 namespace Larasharp.Framework.Bootstrap.Console.Commands;
@@ -12,7 +13,7 @@ internal abstract class ScopedCommand<T>(string root, string signature) : Runtim
     {
         cancellationToken.ThrowIfCancellationRequested();
         return ConsoleHost.RunAsync(Definition, root, (services, token) =>
-            ExecuteAsync(services.GetRequiredService<T>(), arguments, output, token), ValidateMultiServer, cancellationToken);
+            ExecuteAsync(services.GetRequiredService<T>(), arguments, output, token), ValidateMultiServer, RunningCommand.Of(Signature), cancellationToken);
     }
 
     protected abstract Task ExecuteAsync(T service, Arguments arguments, TextWriter output, CancellationToken token);

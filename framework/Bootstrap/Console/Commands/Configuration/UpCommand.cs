@@ -16,7 +16,7 @@ internal sealed class UpCommand(string root) : RuntimeCommand("up")
                 var mode = services.GetRequiredService<IMaintenanceMode>();
                 DownCommand.EnsureSharedCacheMaintenance(mode);
                 return mode.DeactivateAsync(token);
-            }, validateMultiServer: false, cancellationToken).ConfigureAwait(false);
+            }, validateMultiServer: false, command: null, cancellationToken).ConfigureAwait(false);
         }
         else
         {

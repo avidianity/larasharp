@@ -1,3 +1,4 @@
+using Larasharp.Framework.Tenancy.Contracts;
 using Larasharp.Tests.Support.Tenancy;
 using Xunit;
 
@@ -41,14 +42,19 @@ public sealed class TenantGateCommandTests
         Assert.Contains("is paused", await app.RunAsync("tenant:pause", code).ConfigureAwait(true), StringComparison.Ordinal);
     });
 
+    /// <summary>A tenant that no installation serves would exist without a way to create its database.</summary>
     [Fact]
-    public Task CreationOfATenantPassesTheGate() => RunAsync(async app =>
+    public Task TenantIsAssignedBeforeItIsCreated() => RunAsync(async app =>
     {
         var (exitCode, output) = await app.TryRunAsync("tenant:create", "dd", "--hostname=dd.example.com").ConfigureAwait(true);
 
         Assert.NotEqual(0, exitCode);
-        Assert.Contains("Another installation works for tenant 'dd'.", output, StringComparison.Ordinal);
-        Assert.DoesNotContain("is ready", output, StringComparison.Ordinal);
+        Assert.Contains(
+            "Tenant 'dd' is not assigned to this installation. Create it with the tool that assigns tenants to installations, and then run this command again.",
+            output,
+            StringComparison.Ordinal);
+        await app.UseAsync(async services => Assert.Null(
+            await services.GetRequiredService<ITenantStore>().FindByCodeAsync("dd", TenancyWorkspace.Token).ConfigureAwait(false))).ConfigureAwait(true);
     });
 
     private Task RunAsync(Func<TenancyWorkspace, Task> test) => TenancyDrivers.RunAsync(

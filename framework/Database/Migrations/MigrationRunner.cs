@@ -54,8 +54,7 @@ public sealed partial class MigrationRunner
         var needsSessionLock = false;
         var output = await RunTransactionalAsync(async ct =>
         {
-            var applied = await ReadAppliedAsync(bootstrap: false, files.Length + 1, ct).ConfigureAwait(false);
-            MigrationFormatter.Verify(applied, files);
+            var applied = await ReadVerifiedAsync(files, resolved, bootstrap: false, ct).ConfigureAwait(false);
             var pending = files.Skip(applied.Count).ToArray();
             if (pending.Any(RequiresSessionLock))
             {
@@ -124,8 +123,7 @@ public sealed partial class MigrationRunner
         var output = "";
         await dialect.WithSessionLockAsync(connection, async ct =>
         {
-            var applied = await ReadAppliedAsync(bootstrap: true, files.Length + 1, ct).ConfigureAwait(false);
-            MigrationFormatter.Verify(applied, files);
+            var applied = await ReadVerifiedAsync(files, options, bootstrap: true, ct).ConfigureAwait(false);
             var batch = MigrationFormatter.NextBatch(applied);
             foreach (var file in files.Skip(applied.Count))
                 await ExecuteUnderModeAsync(file, token => ApplyFileAsync(file, batch, token), ct).ConfigureAwait(false);
@@ -269,6 +267,16 @@ public sealed partial class MigrationRunner
                 return await work(outerCt).ConfigureAwait(false);
             }, outerCt),
             cancellationToken);
+
+    /// <summary>Reads one migration more than there are files, to notice a newer database, unless the options accept one.</summary>
+    private async Task<IReadOnlyList<AppliedMigration>> ReadVerifiedAsync(
+        MigrationFile[] files, MigrationOptions options, bool bootstrap, CancellationToken cancellationToken)
+    {
+        var limit = options.AcceptsNewerDatabase ? files.Length : files.Length + 1;
+        var applied = await ReadAppliedAsync(bootstrap, limit, cancellationToken).ConfigureAwait(false);
+        MigrationFormatter.Verify(applied, files);
+        return applied;
+    }
 
     private async Task<IReadOnlyList<AppliedMigration>> ReadAppliedAsync(bool bootstrap, int limit, CancellationToken cancellationToken)
     {

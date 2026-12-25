@@ -57,8 +57,7 @@ internal sealed class ScheduleLocks(QueueManager queue, Schedule schedule)
             || job.IsDueAt(tick);
     }
 
-    /// <summary>Gets the name of a task with its number among the tasks of the same name.</summary>
-    public string TaskKey(ScheduledJob job) => $"{job.Name}:{Occurrence(job)}";
+    public string TaskKey(ScheduledJob job) => schedule.KeyOf(job);
 
     private string TickKey(ScheduledJob job, DateTimeOffset tick)
     {
@@ -96,10 +95,6 @@ internal sealed class ScheduleLocks(QueueManager queue, Schedule schedule)
             return TimeSpan.FromMinutes(2);
         return TimeSpan.FromHours(job.OneServer ? 1 : 2);
     }
-
-    /// <summary>Tasks can share a name, and each of them needs its own claim.</summary>
-    private int Occurrence(ScheduledJob job) =>
-        schedule.Jobs.Take(job.Position).Count(other => string.Equals(other.Name, job.Name, StringComparison.Ordinal));
 
     /// <summary>
     /// Claims a lock for one pass. All attempts of a missed task have the same owner.

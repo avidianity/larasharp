@@ -7,6 +7,7 @@ using Larasharp.Framework.Bootstrap.Console.Commands.Queue;
 using Larasharp.Framework.Bootstrap.Console.Commands.Scheduling;
 using Larasharp.Framework.Console;
 using Larasharp.Framework.Console.Contracts;
+using Larasharp.Framework.Foundation;
 using Npgsql;
 using StackExchange.Redis;
 using System.Data.Common;
@@ -44,7 +45,9 @@ public static class RuntimeCommands
             var attribute = type.GetCustomAttribute<CommandSignatureAttribute>()!;
             var options = new CommandOptions(attribute.Aliases, attribute.Hidden, typeof(IIsolatableCommand).IsAssignableFrom(type));
             line.Register(attribute.Signature, attribute.Description, context => RunWithExitCodeAsync(() => WithStandardStreamsAsync(type, () =>
-                ConsoleHost.RunAsync(definition, root, (services, token) => InvokeDiscoveredAsync(type, context, services, token), context.CancellationToken))),
+                ConsoleHost.RunAsync(
+                    definition, root, (services, token) => InvokeDiscoveredAsync(type, context, services, token),
+                    validateMultiServer: true, RunningCommand.Of(attribute.Signature), context.CancellationToken))),
                 options);
         }
     }
