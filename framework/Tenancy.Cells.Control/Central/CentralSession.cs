@@ -14,6 +14,7 @@ namespace Larasharp.Framework.Tenancy.Central;
 /// </summary>
 internal sealed class CentralSession : IAsyncDisposable
 {
+    internal const string LostMessage = "The control tool lost its connection to the central database.";
     private static readonly TimeSpan WatchInterval = TimeSpan.FromMilliseconds(250);
     private readonly NpgsqlConnection connection;
     private readonly CancellationTokenSource lost = new();
@@ -27,7 +28,11 @@ internal sealed class CentralSession : IAsyncDisposable
         Sql = ControlSql.On(driver, RunAsync);
     }
 
-    /// <summary>Gets the SQL files on this connection, and in its transaction when one is open.</summary>
+    /// <summary>
+    /// Gets the SQL files on this connection, and in its transaction when one is open. Each statement has 10 seconds.
+    /// Use <see cref="EmbeddedSql.WithLimit"/> for one that needs longer. While it runs, <see cref="Lost"/> can come as late as its limit
+    /// when the network is silent, so do nothing else at the same time.
+    /// </summary>
     internal EmbeddedSql Sql { get; }
 
     /// <summary>Gets a value indicating whether the connection ended, and the lock with it.</summary>
@@ -46,13 +51,14 @@ internal sealed class CentralSession : IAsyncDisposable
     {
         if (HasTransaction)
             throw new InvalidOperationException("The session already has a transaction.");
-        var current = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
-        await using var lifetime = current.ConfigureAwait(false);
+        NpgsqlTransaction? current = null;
+        await RunAsync(async (_, _) => current = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
+        await using var lifetime = current!.ConfigureAwait(false);
         transaction = current;
         try
         {
             var result = await work().ConfigureAwait(false);
-            await current.CommitAsync(cancellationToken).ConfigureAwait(false);
+            await RunAsync((_, _) => current!.CommitAsync(cancellationToken), cancellationToken).ConfigureAwait(false);
             return result;
         }
         finally
@@ -110,9 +116,17 @@ internal sealed class CentralSession : IAsyncDisposable
         }
     }
 
-    private Task RunAsync(Func<DbConnection, DbTransaction?, Task> work, CancellationToken cancellationToken)
+    /// <summary>The driver reports a connection that ended between two queries as a wrong use of it, which nobody could explain.</summary>
+    private async Task RunAsync(Func<DbConnection, DbTransaction?, Task> work, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        return work(connection, transaction);
+        try
+        {
+            await work(connection, transaction).ConfigureAwait(false);
+        }
+        catch (InvalidOperationException error) when (IsLost)
+        {
+            throw new TenancyException(LostMessage, error);
+        }
     }
 }

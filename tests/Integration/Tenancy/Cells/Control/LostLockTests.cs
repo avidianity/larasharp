@@ -1,4 +1,7 @@
 using Larasharp.Framework.Console;
+using Larasharp.Framework.Tenancy.Exceptions;
+using Larasharp.Framework.Tenancy.Operations;
+using Npgsql;
 using Xunit;
 
 namespace Larasharp.Tests.Integration.Tenancy.Cells.Control;
@@ -57,6 +60,46 @@ public sealed class LostLockTests
         Assert.Equal(2, output.Split("lost its connection").Length);
         Assert.Equal(["done"], await app.ExecuteAsync(Status).ConfigureAwait(false));
     });
+
+    /// <summary>The driver reports a connection that ended between two queries as a wrong use of it, which would end the worker.</summary>
+    [DatabaseFact]
+    public Task AQueryAfterTheLossIsExplained() => CellApp.RunAsync(async app =>
+    {
+        var control = new ControlApp(app);
+        await control.LockAsync(async session =>
+        {
+            await control.CutAsync().ConfigureAwait(false);
+            await CellApp.WaitAsync(() => Task.FromResult(session.IsLost)).ConfigureAwait(false);
+
+            var query = await Assert.ThrowsAsync<TenancyException>(() => new OperationTable(session.Sql).FindNextAsync(CellApp.Token)).ConfigureAwait(false);
+            var transaction = await Assert.ThrowsAsync<TenancyException>(() =>
+                session.TransactionAsync(() => Task.FromResult(true), CellApp.Token)).ConfigureAwait(false);
+
+            Assert.Contains("lost its connection", query.Message, StringComparison.Ordinal);
+            Assert.Equal(query.Message, transaction.Message);
+        }).ConfigureAwait(false);
+    });
+
+    [DatabaseFact]
+    public Task AStatementCanHaveItsOwnLimit() => CellApp.RunAsync(app => new ControlApp(app).LockAsync(async session =>
+    {
+        var blocker = await app.LockAsync("framework.operations").ConfigureAwait(false);
+        await using (blocker.ConfigureAwait(false))
+        {
+            var startedAt = TimeProvider.System.GetTimestamp();
+            await Assert.ThrowsAnyAsync<NpgsqlException>(() => new OperationTable(session.Sql.WithLimit(TimeSpan.FromSeconds(1))).FindNextAsync(CellApp.Token)).ConfigureAwait(false);
+            Assert.InRange(TimeProvider.System.GetElapsedTime(startedAt), TimeSpan.Zero, TimeSpan.FromSeconds(8));
+
+            var longer = new OperationTable(session.Sql.WithLimit(TimeSpan.FromMinutes(1))).FindNextAsync(CellApp.Token);
+            await Task.Delay(TimeSpan.FromSeconds(12), CellApp.Token).ConfigureAwait(false);
+            Assert.False(longer.IsCompleted);
+            await blocker.CloseAsync().ConfigureAwait(false);
+            Assert.Null(await longer.ConfigureAwait(false));
+        }
+
+        Assert.False(session.IsLost);
+        Assert.Throws<ArgumentOutOfRangeException>(() => session.Sql.WithLimit(TimeSpan.Zero));
+    }));
 
     private static async Task StopsAsync(CellApp app, Func<ControlApp, Task> cut, TimeSpan limit)
     {

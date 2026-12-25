@@ -63,17 +63,21 @@ After a finished operation it starts a new one.
 - `operation:cancel {id}` gives an operation up.
   One that never started ends at once.
   One that was interrupted or failed is undone first.
+  One that is already cancelled stays as it is, so newer work is safe.
   When another process runs the operation at this moment, that run ends first.
   Some operations have a point after which there is no way back.
   Then the command says so, and `operation:retry {id}` goes on.
+  When somebody starts the operation again in the meantime, the command says so and runs nothing.
 - `control:work` runs all waiting operations in the order of their creation, until it gets a stop signal.
   You need it only when something else than a command writes operations.
   When the central database does not answer, it says so once and tries again every second.
+  It does the same behind an operation that needs your decision, and the waiting operations stay `pending`.
 
 ### When a command is interrupted
 
 A command that you stop, for example with Ctrl+C, does not give its operation up.
 It prints the ID, and you decide with `operation:retry {id}` or `operation:cancel {id}`.
+After Ctrl+C in `operation:cancel {id}`, run the same command again.
 A running `control:work` continues the operation by itself.
 
 An operation whose process died stays `running`.
@@ -81,10 +85,23 @@ It can have left something half done, such as a closed tenant.
 So every other command refuses to start and names this operation, until you continue it or cancel it.
 A waiting operation that never started stops nobody.
 
+A version of the control tool that does not know the action, or cannot read its input, changes nothing.
+Use the version that started the operation.
+
 The process also stops when it loses its connection to the central database, because it loses its lock with it.
 It then prints how to continue.
 
 ### Errors
+
+The column `status` says how an operation ended:
+
+- `done`: it is complete.
+- `failed`: it refused to go on, and left nothing closed.
+  Other operations can run.
+- `cancelled`: you gave it up, and it is undone.
+- `broken`: an unexpected error ended it, for example a server that did not answer.
+  It can have left a tenant closed, so every other command refuses to start.
+  Continue it with `operation:retry {id}`, or undo it with `operation:cancel {id}`.
 
 The error in the table never contains a password.
 An unexpected failure stores only its type, and the process that ran it prints the details.

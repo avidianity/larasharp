@@ -4,21 +4,50 @@ namespace Larasharp.Framework.Tenancy.Operations;
 /// <param name="Id">The id of the operation.</param>
 /// <param name="Action">The name of the action, such as <c>cell.create</c>.</param>
 /// <param name="Input">The input of the action as JSON.</param>
-/// <param name="Status">One of <c>pending</c>, <c>running</c>, <c>done</c> and <c>failed</c>.</param>
+/// <param name="Status">One of the constants of this type, or <c>pending</c>.</param>
 /// <param name="Step">The last step that started, only for people.</param>
 /// <param name="Error">Why the operation failed.</param>
-/// <param name="HasStarted">Whether the action ran before, also when somebody retried the operation later.</param>
+/// <param name="HasStarted">Whether the action ran since the operation was added or undone, also when somebody retried it later.</param>
 /// <param name="IsCancelled">Whether the operator gave the operation up. The next run undoes it.</param>
 internal sealed record OperationRow(
     Guid Id, string Action, string Input, string Status, string? Step, string? Error, bool HasStarted, bool IsCancelled)
 {
-    /// <summary>The error of an operation that was given up, and left nothing behind.</summary>
-    internal const string Cancelled = "It was cancelled.";
+    /// <summary>A process runs the action, or died while it did.</summary>
+    internal const string Running = "running";
 
-    internal bool IsDone => Status == "done";
+    internal const string Done = "done";
 
-    internal bool IsFailed => Status == "failed";
+    /// <summary>The action refused to go on, and left nothing closed. Other operations can run.</summary>
+    internal const string Failed = "failed";
 
-    /// <summary>Gets a value indicating whether a process runs the action, or died while it did.</summary>
-    internal bool IsRunning => Status == "running";
+    /// <summary>The operator gave it up, and it is undone. A later cancellation changes nothing.</summary>
+    internal const string Undone = "cancelled";
+
+    /// <summary>The action ended with an unexpected error, and can have left a tenant closed. No other operation runs before a retry or a cancellation.</summary>
+    internal const string Broken = "broken";
+
+    internal bool IsDone => Status == Done;
+
+    internal bool IsUndone => Status == Undone;
+
+    internal bool IsBroken => Status == Broken;
+
+    internal bool IsRunning => Status == Running;
+
+    /// <summary>Gets a value indicating whether no process works on it, and none will before the operator asks for it.</summary>
+    internal bool HasEnded => Status is Done or Failed or Undone or Broken;
+
+    /// <summary>Gets the command that goes on in the same direction. A retry would turn a cancellation around.</summary>
+    internal string NextCommand => $"'{(IsCancelled ? "operation:cancel" : "operation:retry")} {Id}'";
+
+    /// <summary>Gets why no other operation may run while this one is interrupted or broken, and what the operator can do.</summary>
+    internal string BlockReason => this switch
+    {
+        { IsBroken: true } => $"Operation {Id} ({Action} {Input}) failed unexpectedly, and can have left something half done. {Choices}",
+        { IsCancelled: true } => $"The cancellation of operation {Id} ({Action} {Input}) was interrupted. Continue it with {NextCommand}.",
+        _ => $"Operation {Id} ({Action} {Input}) was interrupted. {Choices}",
+    };
+
+    /// <summary>Gets the two ways to go on.</summary>
+    internal string Choices => $"Continue it with 'operation:retry {Id}', or give it up with 'operation:cancel {Id}'.";
 }

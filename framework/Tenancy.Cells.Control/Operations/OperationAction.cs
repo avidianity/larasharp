@@ -10,7 +10,8 @@ namespace Larasharp.Framework.Tenancy.Operations;
 /// A process can die at any point, and the next one then runs the action again from its beginning.
 /// So each step looks at the real state first, and changes only what is missing.
 /// The token ends when the operator stops the process, and when the process loses the lock. Give it to everything that can wait.
-/// A suspended process can still make one change after it lost the lock, when another process already works. So a change outside
+/// A suspended process can still make one change after it lost the lock, when another process already works. Two tools can
+/// also overlap for up to about 2 seconds after the connection was closed, because the first one does not notice that at once. So a change outside
 /// of the central database uses names that only this operation has, such as the ID of the operation in the name of a new database.
 /// It checks the state in the same statement when that is possible, and it never deletes or replaces something by a name that others use.
 /// The input is stored in the central database, so it must never contain a secret.
@@ -35,19 +36,27 @@ internal abstract class OperationAction<TInput> : OperationHandler
 
     internal string Write(TInput input) => JsonSerializer.Serialize(input, type);
 
-    internal sealed override Task RunAsync(string input, OperationRun run, CancellationToken cancellationToken) =>
-        RunAsync(Read(input), run, cancellationToken);
+    internal sealed override Func<OperationRun, CancellationToken, Task> Prepare(string input, bool isCancelled)
+    {
+        var known = Read(input);
+        return isCancelled
+            ? (run, cancellationToken) => CancelAsync(known, run, cancellationToken)
+            : (run, cancellationToken) => RunAsync(known, run, cancellationToken);
+    }
 
-    internal sealed override Task CancelAsync(string input, OperationRun run, CancellationToken cancellationToken) =>
-        CancelAsync(Read(input), run, cancellationToken);
-
-    /// <summary>Runs all steps. A <see cref="TenancyException"/> tells the operator why it failed and what to do.</summary>
+    /// <summary>
+    /// Runs all steps. A <see cref="TenancyException"/> tells the operator why it failed and what to do.
+    /// Throw one only when nothing is left closed or half done, because other operations can run after it.
+    /// After any other exception none runs, until the operator continues this operation or gives it up.
+    /// </summary>
     protected abstract Task RunAsync(TInput input, OperationRun run, CancellationToken cancellationToken);
 
     /// <summary>
     /// Undoes what an earlier run left, so nothing stays closed or half done. It runs only for an operation that started.
     /// A process can die here too, and an earlier run can have stopped at any point, also after its last step.
+    /// Other operations can have finished since. Undo only what still belongs to this operation, and check that in the same statement.
     /// Throw a <see cref="TenancyException"/> when there is no way back. The operator can then go on with <c>operation:retry</c>.
+    /// The rule for exceptions is the same as for a run, so open what this operation closed before you throw one.
     /// </summary>
     protected abstract Task CancelAsync(TInput input, OperationRun run, CancellationToken cancellationToken);
 

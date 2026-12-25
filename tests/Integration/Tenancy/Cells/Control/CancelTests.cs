@@ -43,7 +43,7 @@ public sealed class CancelTests
         var (cancelled, text) = await control.RunAsync("operation:cancel", id).ConfigureAwait(false);
         Assert.Equal(CommandExitCodes.Success, cancelled);
         Assert.Contains("is cancelled", text, StringComparison.Ordinal);
-        Assert.Equal(["typo failed It was cancelled.", "good done -"], await app.ExecuteAsync(Rows).ConfigureAwait(false));
+        Assert.Equal(["typo cancelled -", "good done -"], await app.ExecuteAsync(Rows).ConfigureAwait(false));
 
         Assert.Equal(CommandExitCodes.Success, (await control.RunAsync("test:drain", "typo").ConfigureAwait(false)).Code);
         Assert.Equal(["typo done -", "good done -"], await app.ExecuteAsync(Rows).ConfigureAwait(false));
@@ -66,7 +66,7 @@ public sealed class CancelTests
         Assert.Equal(CommandExitCodes.Success, (await control.RunAsync("operation:cancel", Interrupted.ToString()).ConfigureAwait(false)).Code);
         Assert.Equal(CommandExitCodes.Success, (await control.RunAsync("test:drain", "new").ConfigureAwait(false)).Code);
         Assert.Equal(["undo", "new"], work);
-        Assert.Equal(["old failed It was cancelled.", "new done -"], await app.ExecuteAsync(Rows).ConfigureAwait(false));
+        Assert.Equal(["old cancelled -", "new done -"], await app.ExecuteAsync(Rows).ConfigureAwait(false));
     });
 
     [DatabaseFact]
@@ -83,12 +83,12 @@ public sealed class CancelTests
         await control.RunAsync("operation:cancel", id).ConfigureAwait(false);
 
         Assert.Equal(["cell-a", "undo"], work);
-        Assert.Equal(["cell-a failed It was cancelled."], await app.ExecuteAsync(Rows).ConfigureAwait(false));
+        Assert.Equal(["cell-a cancelled -"], await app.ExecuteAsync(Rows).ConfigureAwait(false));
     });
 
     /// <summary>The running process ends its run first. When that run fails, the undo must still come.</summary>
     [DatabaseTheory]
-    [InlineData(true, CommandExitCodes.Success, "cell-a failed It was cancelled.", "is cancelled")]
+    [InlineData(true, CommandExitCodes.Success, "cell-a cancelled -", "is cancelled")]
     [InlineData(false, CommandExitCodes.Failure, "cell-a done -", "is already done")]
     public Task ACancellationWaitsForTheRunningProcess(bool fails, int expectedCode, string expectedRow, string expectedText) => CellApp.RunAsync(async app =>
     {
@@ -158,7 +158,7 @@ public sealed class CancelTests
             .TryRunNextAsync(new ConsoleOutput(TextWriter.Null), CellApp.Token).ConfigureAwait(false))).ConfigureAwait(false);
 
         Assert.Equal(["undo"], work);
-        Assert.Equal(["cell-a failed It was cancelled."], await app.ExecuteAsync(Rows).ConfigureAwait(false));
+        Assert.Equal(["cell-a cancelled -"], await app.ExecuteAsync(Rows).ConfigureAwait(false));
     });
 
     private static DrainPart Recording(List<string> work, Exception? failure = null) => new(

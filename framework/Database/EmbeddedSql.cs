@@ -28,6 +28,16 @@ internal sealed class EmbeddedSql(
     {
     }
 
+    /// <summary>Gets the longest time for one statement, or null for the limit of the connection.</summary>
+    private TimeSpan? Limit { get; init; }
+
+    /// <summary>Returns the same SQL files with another limit for each statement.</summary>
+    internal EmbeddedSql WithLimit(TimeSpan limit)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(limit, TimeSpan.Zero);
+        return new EmbeddedSql(driver, assembly, prefix, open) { Limit = limit };
+    }
+
     internal static string Text(Assembly assembly, string prefix, string driver, string name)
     {
         var normalized = SqlFileCatalog.NormalizeDriver(driver, nameof(driver));
@@ -70,6 +80,8 @@ internal sealed class EmbeddedSql(
             {
                 command.CommandText = Text(assembly, prefix, driver.Name, name);
                 command.Transaction = transaction;
+                if (Limit is { } limit)
+                    command.CommandTimeout = (int)Math.Ceiling(limit.TotalSeconds);
                 for (var index = 0; index < parameters.Length; index++)
                 {
                     var parameter = command.CreateParameter();

@@ -22,7 +22,7 @@ create table framework.operations (
         action in ('cell.create', 'cell.switch', 'cell.drain', 'cell.retire', 'tenant.create', 'tenant.move', 'tenant.drop-copy')
     ),
     input jsonb not null,
-    status text not null default 'pending' check (status in ('pending', 'running', 'done', 'failed')),
+    status text not null default 'pending' check (status in ('pending', 'running', 'done', 'failed', 'cancelled', 'broken')),
     step text,
     requested_by text not null,
     error text,

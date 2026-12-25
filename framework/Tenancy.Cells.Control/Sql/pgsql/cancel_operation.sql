@@ -1,5 +1,5 @@
 update framework.operations
 set
     cancel_requested_at = now(), error = null, finished_at = null,
-    status = case when status = 'failed' then 'pending' else status end
-where id = @id and status <> 'done'
+    status = case status when 'failed' then 'pending' when 'broken' then 'running' else status end
+where id = @id and status not in ('done', 'cancelled')

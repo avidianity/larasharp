@@ -18,39 +18,46 @@ internal sealed class OperationConsole(CentralDatabase central, OperationWorker 
     /// <summary>Waits for the end of an operation, does its work when no other process works, and returns the exit code of the command.</summary>
     internal async Task<int> FollowAsync(ConsoleContext context, Guid id)
     {
-        var operation = await WaitAsync(context, id).ConfigureAwait(false);
-        if (operation.IsFailed)
+        var operation = await WaitAsync(context, id, isUndo: false).ConfigureAwait(false);
+        if (operation.IsDone)
         {
-            context.Output.Error($"{operation.Action} {id} failed: {operation.Error}");
-            return CommandExitCodes.Failure;
+            context.Output.Info($"{operation.Action} {id} is done.");
+            return CommandExitCodes.Success;
         }
 
-        context.Output.Info($"{operation.Action} {id} is done.");
-        return CommandExitCodes.Success;
+        context.Output.Error(operation.IsUndone ? $"{operation.Action} {id} was cancelled." : $"{operation.Action} {id} failed: {ReasonOf(operation)}");
+        return CommandExitCodes.Failure;
     }
 
     /// <summary>Gives an operation up, waits until it is undone, and returns the exit code of the command.</summary>
     internal async Task<int> CancelAsync(ConsoleContext context, Guid id)
     {
         await new OperationTable(central.Sql).CancelAsync(id, context.CancellationToken).ConfigureAwait(false);
-        var operation = await WaitAsync(context, id).ConfigureAwait(false);
-        if (operation is { IsFailed: true, Error: OperationRow.Cancelled })
+        var operation = await WaitAsync(context, id, isUndo: true).ConfigureAwait(false);
+        if (operation.IsUndone)
         {
             context.Output.Info($"{operation.Action} {id} is cancelled.");
             return CommandExitCodes.Success;
         }
 
-        context.Output.Error(operation.IsDone
-            ? $"{operation.Action} {id} is already done, so it cannot be cancelled."
-            : $"{operation.Action} {id} could not be cancelled: {operation.Error}");
+        context.Output.Error(operation switch
+        {
+            { IsDone: true } => $"{operation.Action} {id} is already done, so it cannot be cancelled.",
+            { IsCancelled: false } => $"Somebody started {operation.Action} {id} again, so it is not cancelled. Run 'operation:cancel {id}' again to give it up.",
+            _ => $"{operation.Action} {id} could not be cancelled: {ReasonOf(operation)}",
+        });
         return CommandExitCodes.Failure;
     }
 
+    private static string ReasonOf(OperationRow operation) => operation.IsBroken
+        ? $"{operation.Error} It can have left something half done, so no other operation runs now. {operation.Choices}"
+        : operation.Error ?? "";
+
     /// <summary>
-    /// Returns the operation after its end. This process runs only this operation, and never one that somebody else started,
+    /// Returns the operation after its end, or when it must be undone, but somebody started it again. This process runs only this operation, and never one that somebody else started,
     /// because the operator of this command does not know the other one, and perhaps gave it up.
     /// </summary>
-    private async Task<OperationRow> WaitAsync(ConsoleContext context, Guid id)
+    private async Task<OperationRow> WaitAsync(ConsoleContext context, Guid id, bool isUndo)
     {
         var table = new OperationTable(central.Sql);
         var isWaiting = false;
@@ -60,9 +67,9 @@ internal sealed class OperationConsole(CentralDatabase central, OperationWorker 
             {
                 var operation = await table.FindAsync(id, context.CancellationToken).ConfigureAwait(false)
                     ?? throw new TenancyException($"There is no operation '{id}'.");
-                if (operation.IsDone || operation.IsFailed)
+                if (operation.HasEnded || (isUndo && !operation.IsCancelled))
                     return operation;
-                if (await worker.TryRunAsync(id, context.Output, context.CancellationToken).ConfigureAwait(false))
+                if (await worker.TryRunAsync(id, isUndo, context.Output, context.CancellationToken).ConfigureAwait(false))
                     continue;
                 if (!isWaiting)
                     context.Output.Line($"Operation {id} waits for another control process.");
@@ -72,8 +79,9 @@ internal sealed class OperationConsole(CentralDatabase central, OperationWorker 
         }
         catch (OperationCanceledException) when (context.CancellationToken.IsCancellationRequested)
         {
-            context.Output.Error(
-                $"Operation {id} is not finished, and 'control:work' would still run it. Continue it with 'operation:retry {id}', or give it up with 'operation:cancel {id}'.");
+            context.Output.Error(isUndo
+                ? $"Operation {id} is not undone yet, and 'control:work' would still undo it. Continue with 'operation:cancel {id}'."
+                : $"Operation {id} is not finished, and 'control:work' would still run it. Continue it with 'operation:retry {id}', or give it up with 'operation:cancel {id}'.");
             throw;
         }
     }

@@ -30,22 +30,25 @@ internal sealed class OperationTable(EmbeddedSql sql)
     internal Task<OperationRow?> FindAsync(Guid id, CancellationToken cancellationToken) =>
         sql.FirstAsync("find_operation", Read, cancellationToken, ("id", id));
 
-    /// <summary>Finds the operation to run next. One that runs comes first, because without the lock its process is dead.</summary>
+    /// <summary>Finds the operation to run next. One that runs or is broken comes first, because without the lock no process works on it.</summary>
     internal Task<OperationRow?> FindNextAsync(CancellationToken cancellationToken) =>
         sql.FirstAsync("find_next_operation", Read, cancellationToken);
 
-    /// <summary>Finds another operation that has started and not ended. While this process has the lock, the process of that one is dead.</summary>
+    /// <summary>Finds another operation that is broken, or has started and not ended. While this process has the lock, the process of that one is dead.</summary>
     internal Task<OperationRow?> FindInterruptedAsync(Guid other, CancellationToken cancellationToken) =>
         sql.FirstAsync("find_interrupted_operation", Read, cancellationToken, ("id", other));
 
     /// <summary>
-    /// Asks the next run of an operation to undo it, also after a failure. It changes nothing when the operation is done.
+    /// Asks the next run of an operation to undo it, also after a failure. It changes nothing when the operation is done or already undone.
     /// It needs no lock, because a process that runs the operation now ends its run first.
     /// </summary>
     internal Task CancelAsync(Guid id, CancellationToken cancellationToken) =>
         sql.ExecuteAsync("cancel_operation", cancellationToken, ("id", id));
 
-    /// <summary>Lets a failed operation run again, and changes no other one.</summary>
+    /// <summary>
+    /// Lets an operation run again that failed or was undone, and changes no other one.
+    /// A broken one counts as interrupted again, so it still stops the others until it runs.
+    /// </summary>
     internal Task RetryAsync(Guid id, CancellationToken cancellationToken) =>
         sql.ExecuteAsync("retry_operation", cancellationToken, ("id", id));
 
@@ -56,11 +59,11 @@ internal sealed class OperationTable(EmbeddedSql sql)
         sql.ExecuteAsync("set_operation_step", cancellationToken, ("id", id), ("step", step));
 
     /// <summary>
-    /// Ends an operation. Without an error it is done.
+    /// Ends an operation with one of the constants of <see cref="OperationRow"/>.
     /// A failed run leaves the operation as it is when the operator cancelled it in the meantime, because the undo is still missing.
     /// </summary>
-    internal Task FinishAsync(OperationRow operation, string? error, CancellationToken cancellationToken) =>
-        sql.ExecuteAsync("finish_operation", cancellationToken, ("id", operation.Id), ("error", error), ("is_cancelled", operation.IsCancelled));
+    internal Task FinishAsync(OperationRow operation, string status, string? error, CancellationToken cancellationToken) => sql.ExecuteAsync(
+        "finish_operation", cancellationToken, ("id", operation.Id), ("status", status), ("error", error), ("is_cancelled", operation.IsCancelled));
 
     private static OperationRow Read(DbDataReader reader) => new(
         reader.Get<Guid>(0),

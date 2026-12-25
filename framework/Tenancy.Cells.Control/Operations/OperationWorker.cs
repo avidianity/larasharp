@@ -12,15 +12,22 @@ internal sealed class OperationWorker(CentralDatabase central, IEnumerable<Opera
     private readonly Dictionary<string, OperationHandler> handlers = handlers.ToDictionary(static handler => handler.Name, StringComparer.Ordinal);
 
     /// <summary>Runs the operation that waits longest, after one of a dead process. Returns false when none waits, or when another process works.</summary>
-    /// <exception cref="TenancyException">The connection with the lock ended, so the operation is not finished.</exception>
+    /// <exception cref="TenancyException">
+    /// The connection with the lock ended, or the operation is broken, or this tool does not understand it. No later operation runs then.
+    /// </exception>
     internal async Task<bool> TryRunNextAsync(ConsoleOutput output, CancellationToken cancellationToken) =>
-        await new OperationTable(central.Sql).FindNextAsync(cancellationToken).ConfigureAwait(false) is not null
-        && await TryRunAsync(table => table.FindNextAsync(cancellationToken), output, cancellationToken).ConfigureAwait(false);
+        await FindNextAsync(new OperationTable(central.Sql), cancellationToken).ConfigureAwait(false) is not null
+        && await TryRunAsync(table => FindNextAsync(table, cancellationToken), output, cancellationToken).ConfigureAwait(false);
 
-    /// <summary>Runs only this operation, unless it has ended. Returns false when another process works.</summary>
-    /// <exception cref="TenancyException">The connection with the lock ended, so the operation is not finished.</exception>
-    internal Task<bool> TryRunAsync(Guid id, ConsoleOutput output, CancellationToken cancellationToken) =>
-        TryRunAsync(table => table.FindAsync(id, cancellationToken), output, cancellationToken);
+    /// <summary>
+    /// Runs or undoes only this operation, unless it has ended. Returns false when another process works,
+    /// and also when it must be undone, but somebody started it again since the cancellation.
+    /// </summary>
+    /// <exception cref="TenancyException">The connection with the lock ended, or this tool does not understand the operation. It is not finished.</exception>
+    internal Task<bool> TryRunAsync(Guid id, bool onlyUndo, ConsoleOutput output, CancellationToken cancellationToken) => TryRunAsync(
+        async table => await table.FindAsync(id, cancellationToken).ConfigureAwait(false) is { } operation && (operation.IsCancelled || !onlyUndo) ? operation : null,
+        output,
+        cancellationToken);
 
     private async Task<bool> TryRunAsync(Func<OperationTable, Task<OperationRow?>> find, ConsoleOutput output, CancellationToken cancellationToken)
     {
@@ -30,7 +37,7 @@ internal sealed class OperationWorker(CentralDatabase central, IEnumerable<Opera
         await using var lifetime = session.ConfigureAwait(false);
         if (await find(new OperationTable(session.Sql)).ConfigureAwait(false) is not { } operation)
             return false;
-        if (operation.IsDone || operation.IsFailed)
+        if (operation.HasEnded)
             return true;
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, session.Lost);
         try
@@ -39,8 +46,7 @@ internal sealed class OperationWorker(CentralDatabase central, IEnumerable<Opera
         }
         catch (Exception error) when (session.IsLost && !cancellationToken.IsCancellationRequested)
         {
-            throw new TenancyException(
-                $"The control tool lost its connection to the central database. The next 'control:work' or 'operation:retry {operation.Id}' continues the operation.", error);
+            throw new TenancyException($"{CentralSession.LostMessage} The next 'control:work' or {operation.NextCommand} continues the operation.", error);
         }
 
         return true;
@@ -49,48 +55,79 @@ internal sealed class OperationWorker(CentralDatabase central, IEnumerable<Opera
     private async Task RunAsync(OperationRow operation, OperationRun run, CancellationToken cancellationToken)
     {
         var table = new OperationTable(run.Session.Sql);
-        string? error;
-        if (operation is { IsCancelled: true, IsRunning: false, HasStarted: false })
-        {
-            error = OperationRow.Cancelled;
-        }
-        else if (!operation.IsRunning && await table.FindInterruptedAsync(operation.Id, cancellationToken).ConfigureAwait(false) is { } other)
-        {
-            error = $"Operation {other.Id} ({other.Action} {other.Input}) was interrupted. Continue it with 'operation:retry {other.Id}', or give it up with 'operation:cancel {other.Id}'. Then try again.";
-        }
-        else
-        {
-            run.Output.Line($"{(operation.IsCancelled ? "Cancelling " : "")}{operation.Action} {operation.Id}");
-            await table.StartAsync(operation.Id, cancellationToken).ConfigureAwait(false);
-            error = await HandleAsync(operation, run, cancellationToken).ConfigureAwait(false);
-        }
-
-        await table.FinishAsync(operation, error, CancellationToken.None).ConfigureAwait(false);
+        var (status, error) = await EndAsync(operation, table, run, cancellationToken).ConfigureAwait(false);
+        await table.FinishAsync(operation, status, error, CancellationToken.None).ConfigureAwait(false);
     }
 
-    /// <summary>Runs or undoes one operation, and returns why it failed. A stop leaves it as it is, and the next process continues it.</summary>
-    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Every failure must end the operation, or it would run again and again.")]
-    private async Task<string?> HandleAsync(OperationRow operation, OperationRun run, CancellationToken cancellationToken)
+    /// <summary>Runs or undoes one operation, and returns how it ended.</summary>
+    /// <exception cref="TenancyException">
+    /// This tool does not understand an interrupted operation. It stays as it is, because a tenant can be closed, and only a tool that knows the action can open it.
+    /// </exception>
+    private async Task<(string Status, string? Error)> EndAsync(
+        OperationRow operation, OperationTable table, OperationRun run, CancellationToken cancellationToken)
+    {
+        if (operation is { IsCancelled: true, IsRunning: false, HasStarted: false })
+            return (OperationRow.Undone, null);
+        if (!operation.IsRunning && await table.FindInterruptedAsync(operation.Id, cancellationToken).ConfigureAwait(false) is { } other)
+            return (OperationRow.Failed, $"{other.BlockReason} Then try again.");
+        Func<OperationRun, CancellationToken, Task> work;
+        try
+        {
+            work = Prepare(operation);
+        }
+        catch (TenancyException refusal) when (!operation.IsRunning)
+        {
+            return (OperationRow.Failed, refusal.Message);
+        }
+
+        run.Output.Line($"{(operation.IsCancelled ? "Cancelling " : "")}{operation.Action} {operation.Id}");
+        await table.StartAsync(operation.Id, cancellationToken).ConfigureAwait(false);
+        return await HandleAsync(work, operation, run, cancellationToken).ConfigureAwait(false);
+    }
+
+    private Func<OperationRun, CancellationToken, Task> Prepare(OperationRow operation)
     {
         try
         {
-            if (!handlers.TryGetValue(operation.Action, out var handler))
-                throw new TenancyException($"This version of the control tool does not know the action {operation.Action}. Update it, and then run 'operation:retry {operation.Id}'.");
-            await (operation.IsCancelled
-                ? handler.CancelAsync(operation.Input, run, cancellationToken)
-                : handler.RunAsync(operation.Input, run, cancellationToken)).ConfigureAwait(false);
-            return operation.IsCancelled ? OperationRow.Cancelled : null;
+            return handlers.TryGetValue(operation.Action, out var handler)
+                ? handler.Prepare(operation.Input, operation.IsCancelled)
+                : throw new TenancyException($"This version of the control tool does not know the action {operation.Action}.");
+        }
+        catch (TenancyException error)
+        {
+            throw new TenancyException($"{error.Message} Operation {operation.Id} did not run. Use the version of the control tool that started it, and then run {operation.NextCommand}.", error);
+        }
+    }
+
+    /// <summary>Does the work, and returns how it ended. A stop leaves the operation as it is, and the next process continues it.</summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Every failure must end the operation, or it would run again and again.")]
+    private async Task<(string Status, string? Error)> HandleAsync(
+        Func<OperationRun, CancellationToken, Task> work, OperationRow operation, OperationRun run, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await work(run, cancellationToken).ConfigureAwait(false);
+            return (operation.IsCancelled ? OperationRow.Undone : OperationRow.Done, null);
         }
         catch (Exception error) when (run.Session.IsLost || (error is OperationCanceledException && cancellationToken.IsCancellationRequested))
         {
             throw;
         }
+        catch (TenancyException error)
+        {
+            return (OperationRow.Failed, error.Message);
+        }
         catch (Exception error)
         {
             if (central.Explain(error) is { } reason)
-                return reason;
+                return (OperationRow.Broken, reason);
             run.Output.Error(error.ToString());
-            return $"The operation failed with {error.GetType().Name}. The process that ran it printed the details.";
+            return (OperationRow.Broken, $"The operation failed with {error.GetType().Name}. The process that ran it printed the details.");
         }
     }
+
+    private static async Task<OperationRow?> FindNextAsync(OperationTable table, CancellationToken cancellationToken) =>
+        await table.FindNextAsync(cancellationToken).ConfigureAwait(false) is not { } next ? null
+        : next.IsBroken ? throw new TenancyException(next.BlockReason)
+        : next;
 }

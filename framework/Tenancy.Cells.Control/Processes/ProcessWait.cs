@@ -11,7 +11,7 @@ internal static class ProcessWait
     /// <summary>
     /// Waits until each router, or each process of a cell, uses the revision.
     /// A silent process needs no wait, because it admits nothing until it has read the tenants again.
-    /// Requests that a router sent just before can still be on their way.
+    /// The operator learns which one it is. Requests that a router sent just before can still be on their way.
     /// </summary>
     /// <param name="run">The run of the operation.</param>
     /// <param name="cell">The cell, or null for the routers.</param>
@@ -24,9 +24,16 @@ internal static class ProcessWait
         OperationRun run, Guid? cell, Guid revision, TimeSpan limit, TimeProvider time, CancellationToken cancellationToken)
     {
         List<ProcessRow> open = [];
+        HashSet<Guid> told = [];
         await Waiting.UntilAsync(async token =>
         {
             open = await ProcessRow.ListAsync(run.Session.Sql, cell, token).ConfigureAwait(false);
+            foreach (var process in open)
+            {
+                if (process.StandingAt(revision) is ProcessStanding.Silent or ProcessStanding.Ended && told.Add(process.Id))
+                    run.Output.Warn($"{NameOf(process)} does not answer. The change does not wait for it, because it takes no new work until it has read the tenants again.");
+            }
+
             open.RemoveAll(process => process.StandingAt(revision) != ProcessStanding.Waiting);
             return open.Count == 0;
         }, limit, time, cancellationToken).ConfigureAwait(false);
@@ -67,10 +74,12 @@ internal static class ProcessWait
         {
             if (standing is not (ProcessStanding.Silent or ProcessStanding.Ended) || !told.Add((process.Id, standing)))
                 return;
-            var name = $"Process {process.Id} ({process.Role} on {process.Host})";
+            var name = NameOf(process);
             run.Output.Warn(standing == ProcessStanding.Silent
                 ? $"{name} does not answer. It counts as ended after {ProcessRow.EndedAfter.TotalMinutes:0} minutes without an answer."
                 : $"{name} does not answer, and it now counts as ended. Make sure that it does not run any more, because its old work could still write files or call other systems.");
         }
     }
+
+    private static string NameOf(ProcessRow process) => $"Process {process.Id} ({process.Role} on {process.Host})";
 }

@@ -6,7 +6,7 @@ internal abstract class OperationHandler(string name)
 {
     internal string Name { get; } = name;
 
-    internal abstract Task RunAsync(string input, OperationRun run, CancellationToken cancellationToken);
-
-    internal abstract Task CancelAsync(string input, OperationRun run, CancellationToken cancellationToken);
+    /// <summary>Reads the input, and returns the work that runs or undoes the operation. It changes nothing yet.</summary>
+    /// <exception cref="Exceptions.TenancyException">The input is not valid.</exception>
+    internal abstract Func<OperationRun, CancellationToken, Task> Prepare(string input, bool isCancelled);
 }

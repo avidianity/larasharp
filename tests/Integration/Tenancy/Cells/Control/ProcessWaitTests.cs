@@ -10,12 +10,15 @@ public sealed class ProcessWaitTests
     private static readonly Guid Tenant = Guid.CreateVersion7();
 
     [DatabaseFact]
-    public Task OnlyARouterThatAnswersIsWaitedFor() => RunAsync(async (app, run, _, _) =>
+    public Task OnlyARouterThatAnswersIsWaitedFor() => RunAsync(async (app, run, _, output) =>
     {
         var revision = await RaiseAsync(run).ConfigureAwait(false);
         await AddAsync(app, "confirmed", "router", 0, revision).ConfigureAwait(false);
         await AddAsync(app, "silent", "router", 31, null).ConfigureAwait(false);
         Assert.Empty(await WaitAsync().ConfigureAwait(false));
+
+        Assert.Contains("(router on silent) does not answer", output.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("on confirmed", output.ToString(), StringComparison.Ordinal);
 
         await AddAsync(app, "old", "router", 0, null).ConfigureAwait(false);
         Assert.Equal("old", Assert.Single(await WaitAsync().ConfigureAwait(false)).Host);
