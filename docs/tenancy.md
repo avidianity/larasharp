@@ -241,6 +241,8 @@ On a shared host this does not help against random origins and codes, so [limit 
 
 Implement `ITenantResolver` and register it to find the tenant in another way.
 Every resolver runs, and two that find different tenants answer 400.
+If your resolver can find different tenants for the same address, add that host to `TENANCY_SHARED_HOSTS`.
+Only shared hosts keep the response caches and cookies of tenants apart.
 
 ### The tenant header
 
@@ -329,6 +331,7 @@ In the browser, the name of each cookie ends with the ID of its tenant.
 Your code reads and writes the usual names, and sees only the cookies of the current tenant.
 JavaScript sees the long names.
 A cookie that middleware sets before `UseTenancy` keeps its name, and only such middleware can read it.
+That middleware must set the cookie before it calls `next`, because a later one gets the long name.
 A cookie does not name the tenant, so each request still needs one of the three sources.
 
 ### Addresses and OAuth
