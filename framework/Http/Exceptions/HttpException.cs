@@ -65,8 +65,13 @@ public sealed class HttpException : Exception, IHttpException
     public static HttpException BadRequest(string? message = null, string code = ErrorCodes.BadRequest) =>
         new(StatusCodes.Status400BadRequest, code) { UserMessage = NormalizeMessage(message) };
 
-    public static HttpException Unauthenticated(string? message = null) =>
-        new(StatusCodes.Status401Unauthorized, ErrorCodes.Unauthenticated) { UserMessage = NormalizeMessage(message) };
+    /// <summary>A caller who is not signed in. Pass a challenge, such as <c>Bearer</c>, for the <c>WWW-Authenticate</c> header.</summary>
+    public static HttpException Unauthenticated(string? message = null, string? challenge = null) =>
+        new(StatusCodes.Status401Unauthorized, ErrorCodes.Unauthenticated)
+        {
+            UserMessage = NormalizeMessage(message),
+            Headers = challenge is null ? new Dictionary<string, string>() : new Dictionary<string, string> { ["WWW-Authenticate"] = challenge },
+        };
 
     public static HttpException Forbidden(string? message = null) =>
         new(StatusCodes.Status403Forbidden, ErrorCodes.Forbidden) { UserMessage = NormalizeMessage(message) };

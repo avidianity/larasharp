@@ -9,7 +9,9 @@ using Larasharp.Framework.Scheduling.Contracts;
 using Larasharp.Framework.Tenancy.Commands;
 using Larasharp.Framework.Tenancy.Contracts;
 using Larasharp.Framework.Tenancy.Databases;
+using Larasharp.Framework.Tenancy.Middleware;
 using Larasharp.Framework.Tenancy.Resolvers;
+using Microsoft.AspNetCore.OutputCaching;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Larasharp.Framework.Tenancy;
@@ -106,7 +108,14 @@ public sealed class TenancyServiceProvider(Action<TenancyOptions>? configure = n
         services.AddSingleton<IPreflightCheck, TenancyPreflightCheck>();
         services.AddSingleton<TenantLookup>();
         services.AddSingleton<ITenantResolver, HostnameTenantResolver>();
+        services.AddSingleton<ITenantResolver, TokenTenantResolver>();
+        services.AddSingleton<ITenantResolver, OriginTenantResolver>();
         services.AddSingleton<ITenantResolver, HeaderTenantResolver>();
+        services.AddOptions<OutputCacheOptions>().Configure<TenancyOptions, IIsolationScope>(static (cache, options, isolation) =>
+        {
+            if (options.NormalizedSharedHosts.Count > 0)
+                cache.AddBasePolicy(new TenantOutputCachePolicy(options, isolation));
+        });
     }
 
     private static void RegisterCommands(IServiceCollection services)

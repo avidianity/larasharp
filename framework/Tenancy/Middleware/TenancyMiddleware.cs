@@ -11,6 +11,8 @@ namespace Larasharp.Framework.Tenancy.Middleware;
 /// <summary>Finds the tenant of a request and runs the rest of the pipeline inside it, with services of a new scope.</summary>
 internal sealed class TenancyMiddleware(RequestDelegate next, TenancyManager tenancy, TenantVisits visits, TenancyOptions options)
 {
+    private readonly SharedHost shared = new(options);
+
     public async Task InvokeAsync(HttpContext context)
     {
         var endpoint = context.GetEndpoint();
@@ -20,26 +22,34 @@ internal sealed class TenancyMiddleware(RequestDelegate next, TenancyManager ten
             return;
         }
 
-        if (IsCentralHost(context.Request.Host))
-        {
-            if (endpoint is not null && !IsCentralRoute(endpoint))
-                throw HttpException.NotFound();
-            await next(context).ConfigureAwait(false);
-            return;
-        }
-
-        if (endpoint is not null && IsCentralRoute(endpoint))
+        var isCentral = options.IsCentralHost(context.Request.Host.Value);
+        var isShared = options.IsSharedHost(context.Request.Host.Value);
+        if (isShared)
+            shared.KeepOutOfCaches(context);
+        if (endpoint is not null && IsCentralRoute(endpoint) != isCentral)
             throw HttpException.NotFound();
+        if (isCentral)
+            await next(context).ConfigureAwait(false);
+        else
+            await ServeTenantAsync(context, endpoint, isShared).ConfigureAwait(false);
+    }
+
+    private async Task ServeTenantAsync(HttpContext context, Endpoint? endpoint, bool isShared)
+    {
+        if (isShared && endpoint?.Metadata.GetMetadata<ScopeHostMetadata>() is { } own)
+            throw HttpException.NotFound(own.Explanation);
         var found = await ResolveAsync(context).ConfigureAwait(false);
         if (found is { Status: TenantStatus.Active })
         {
+            if (isShared)
+                TenantCookies.Separate(context, found);
             if (await visits.TryRunAsync(found, () => RunInTenantAsync(context, found)).ConfigureAwait(false))
                 return;
             found = found with { Status = TenantStatus.Paused };
         }
 
         if (!await TryRefuseAsync(context, endpoint, TenantStates.StateOf(found?.Status)).ConfigureAwait(false))
-            throw Unavailable(found?.Status);
+            throw found is null && isShared ? shared.MissingTenant(context.Request) : Unavailable(found?.Status);
     }
 
     private static bool IsCentralRoute(Endpoint endpoint) => endpoint.Metadata.GetMetadata<CentralRouteAttribute>() is not null;
@@ -61,9 +71,6 @@ internal sealed class TenancyMiddleware(RequestDelegate next, TenancyManager ten
 
         return found;
     }
-
-    private bool IsCentralHost(HostString host) =>
-        TenantHostname.TryNormalize(host.Value) is { } hostname && options.NormalizedCentralHosts.Contains(hostname);
 
     private HttpException Unavailable(TenantStatus? status) => status switch
     {
