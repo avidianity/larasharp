@@ -72,7 +72,7 @@ internal static class SqliteTemporalArithmeticTranslator
         SqliteTranslationContext context)
     {
         var sign = amount >= 0 ? "+" : string.Empty;
-        var modifier = SqliteIdentifierHelper.QuoteStringLiteral($"{sign}{amount.ToString(CultureInfo.InvariantCulture)} {unit.Name}");
+        var modifier = SqliteQuoting.QuoteStringLiteral($"{sign}{amount.ToString(CultureInfo.InvariantCulture)} {unit.Name}");
         if (unit.IsCalendar)
             return ShiftCalendar(baseExpr, modifier, context);
         var isNow = string.Equals(baseExpr.Sql.Text, SqliteFunctionTranslator.SqliteNowExpression, StringComparison.Ordinal);
@@ -125,7 +125,7 @@ internal static class SqliteTemporalArithmeticTranslator
         {
             var days = op == "-" ? -intExpr.IntLiteral.Value : intExpr.IntLiteral.Value;
             var sign = days >= 0 ? "+" : string.Empty;
-            var mod = SqliteIdentifierHelper.QuoteStringLiteral($"{sign}{days.ToString(CultureInfo.InvariantCulture)} days");
+            var mod = SqliteQuoting.QuoteStringLiteral($"{sign}{days.ToString(CultureInfo.InvariantCulture)} days");
             return new TranslatedExpr(SqliteRuntimeGuard.InDateRange($"date({dateExpr.Sql}, {mod})", dateExpr.Sql), SqlValueType.Date);
         }
         var expr = op == "-" ? SqlFragment.Of($"(-({intExpr.Sql}))") : $"({intExpr.Sql})";

@@ -9,7 +9,7 @@ internal sealed class UlidBindingController : Larasharp.Framework.Http.Controlle
     internal readonly struct OrderTag;
 
     [SuppressMessage("Performance", "CA1812:Avoid uninstantiated internal classes", Justification = "JSON creates it.")]
-    internal sealed record UlidBody(Ulid Id, UlidId<OrderTag>? Typed, EntityId<OrderTag>? Entity, LegacyId<OrderTag>? Legacy);
+    internal sealed record UlidBody(Ulid Id, UlidId<OrderTag>? Typed, EntityId<OrderTag>? Entity, IntId<OrderTag>? Number);
 
     [HttpGet("/ulids/{id}")]
     public OkObjectResult GetUlid(Ulid id, [FromQuery] Ulid? after) =>

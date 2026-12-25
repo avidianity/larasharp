@@ -39,7 +39,7 @@ internal sealed partial class SqliteFences
         var filter = where.Length == 0 ? " LIMIT -1" : $" WHERE {where} LIMIT -1";
         if (alias is null)
             return ")" + filter;
-        return alias.Length == 0 ? filter + ")" : $"{filter}) AS {SqliteIdentifierHelper.QuoteIdentifier(alias)}";
+        return alias.Length == 0 ? filter + ")" : $"{filter}) AS {SqliteQuoting.QuoteIdentifier(alias)}";
     }
 
     private static int ReadSlot(Match match) => int.Parse(match.Groups[1].ValueSpan, CultureInfo.InvariantCulture);

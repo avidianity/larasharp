@@ -5,23 +5,8 @@ using System.Globalization;
 namespace Larasharp.Framework.Database.Targets.Sqlite;
 
 /// <summary>Rewrites <c>UPDATE ... SET</c> statements whose expressions contain subqueries reading the target table into snapshot-safe SQLite <c>FROM (SELECT ... rowid ...)</c> updates.</summary>
-internal static class SqliteUpdateSubqueryHelper
+internal static class SqliteSnapshotUpdate
 {
-    internal static bool HasSelfReferencingSubquery(
-        IList<Node> targetList,
-        string targetTable,
-        WithClause? withClause)
-    {
-        var selfCtes = CollectSelfReferencingCtes(withClause, targetTable);
-        foreach (var node in targetList)
-        {
-            var val = node.ResTarget?.Val;
-            if (val is not null && ExpressionHasSelfSubquery(val, targetTable, selfCtes))
-                return true;
-        }
-        return false;
-    }
-
     internal static bool TryTranslateSnapshotUpdate(
         UpdateStmt update,
         SqliteTableModel? tableModel,
@@ -29,7 +14,7 @@ internal static class SqliteUpdateSubqueryHelper
         SqliteTranslationContext context)
     {
         var targetTable = update.Relation.Relname;
-        if (!HasSelfReferencingSubquery(update.TargetList, targetTable, update.WithClause))
+        if (!SqliteSelfReferences.HasSelfReferencingSubquery(update.TargetList, targetTable, update.WithClause))
             return false;
 
         if (update.FromClause.Count > 0)
@@ -50,24 +35,24 @@ internal static class SqliteUpdateSubqueryHelper
         var keyCol = PickFreshAlias("__ls_k", usedNames);
 
         var targetAlias = update.Relation.Alias?.Aliasname ?? targetTable;
-        var quotedTargetRef = SqliteIdentifierHelper.QuoteIdentifier(targetAlias);
-        var quotedSub = SqliteIdentifierHelper.QuoteIdentifier(subAlias);
-        var quotedKey = SqliteIdentifierHelper.QuoteIdentifier(keyCol);
+        var quotedTargetRef = SqliteQuoting.QuoteIdentifier(targetAlias);
+        var quotedSub = SqliteQuoting.QuoteIdentifier(subAlias);
+        var quotedKey = SqliteQuoting.QuoteIdentifier(keyCol);
 
-        parts.Add($"UPDATE {SqliteIdentifierHelper.TranslateRangeVar(update.Relation, context)}");
+        parts.Add($"UPDATE {SqliteTableReferences.TranslateRangeVar(update.Relation, context)}");
 
         // The inner SELECT gives its source the name of the target, so each expression means the same as in the original statement.
         var (setClauses, selectItems) = BuildSnapshotAssignments(update.TargetList, tableModel, quotedSub, usedNames, context);
         var where = SqliteQueryFilters.RenderWhere(update.WhereClause, "WHERE clause", string.Empty, context);
         var whereClause = where is null ? string.Empty : " WHERE " + where;
-        SqlFragment innerFrom = $"{SqliteIdentifierHelper.QuoteIdentifier(targetTable)} AS {quotedTargetRef}";
+        SqlFragment innerFrom = $"{SqliteQuoting.QuoteIdentifier(targetTable)} AS {quotedTargetRef}";
         SqlFragment subQuery = $"SELECT {quotedTargetRef}.rowid AS {quotedKey}, {SqlFragment.Join(", ", selectItems)} FROM {innerFrom}{whereClause}";
 
         parts.Add($"SET {SqlFragment.Join(", ", setClauses)}");
         parts.Add($"FROM ({subQuery}) AS {quotedSub}");
         parts.Add($"WHERE {quotedSub}.{quotedKey} = {quotedTargetRef}.rowid");
 
-        SqliteReturningAndConflictHelper.AppendReturning(
+        SqliteReturning.AppendReturning(
             update.ReturningClause, targetTable, update.Relation.Alias?.Aliasname, joinConstruct: null, parts, context);
         return true;
     }
@@ -84,61 +69,11 @@ internal static class SqliteUpdateSubqueryHelper
         for (var i = 0; i < targetList.Count; i++)
         {
             var target = targetList[i].ResTarget;
-            var valAlias = SqliteIdentifierHelper.QuoteIdentifier(PickFreshAlias($"__ls_v{(i + 1).ToString(CultureInfo.InvariantCulture)}", usedNames));
+            var valAlias = SqliteQuoting.QuoteIdentifier(PickFreshAlias($"__ls_v{(i + 1).ToString(CultureInfo.InvariantCulture)}", usedNames));
             selectItems.Add($"({SqliteDmlTranslator.TranslateAssignedValue(target, tableModel, context)}) AS {valAlias}");
-            setClauses.Add($"{SqliteIdentifierHelper.QuoteIdentifier(target.Name)} = {quotedSub}.{valAlias}");
+            setClauses.Add($"{SqliteQuoting.QuoteIdentifier(target.Name)} = {quotedSub}.{valAlias}");
         }
         return (setClauses, selectItems);
-    }
-
-    private static bool ExpressionHasSelfSubquery(Node node, string targetTable, HashSet<string> selfCtes)
-    {
-        foreach (var subLink in node.Descendants<SubLink>())
-        {
-            if (SubqueryReadsTarget(subLink.Subselect, targetTable, selfCtes))
-                return true;
-        }
-        return node.SubLink is { } direct && SubqueryReadsTarget(direct.Subselect, targetTable, selfCtes);
-    }
-
-    private static bool SubqueryReadsTarget(Node? subselect, string targetTable, HashSet<string> selfCtes)
-    {
-        if (subselect is null)
-            return false;
-        foreach (var rv in subselect.Descendants<RangeVar>())
-        {
-            if (string.Equals(rv.Relname, targetTable, StringComparison.OrdinalIgnoreCase)
-                || selfCtes.Contains(rv.Relname))
-            {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static HashSet<string> CollectSelfReferencingCtes(WithClause? withClause, string targetTable)
-    {
-        var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        if (withClause is null)
-            return result;
-
-        var changed = true;
-        while (changed)
-        {
-            changed = false;
-            foreach (var cteNode in withClause.Ctes)
-            {
-                var cte = cteNode.CommonTableExpr;
-                if (cte is null || result.Contains(cte.Ctename))
-                    continue;
-                if (SubqueryReadsTarget(cte.Ctequery, targetTable, result))
-                {
-                    result.Add(cte.Ctename);
-                    changed = true;
-                }
-            }
-        }
-        return result;
     }
 
     private static HashSet<string> CollectUsedIdentifiers(UpdateStmt update)

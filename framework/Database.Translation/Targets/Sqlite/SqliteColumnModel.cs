@@ -69,7 +69,7 @@ internal sealed class SqliteColumnModel(string name, string typeName, SqlValueTy
         var effectiveType = IsPrimaryKey && !IsAutoIncrement && string.Equals(TypeName, "INTEGER", StringComparison.Ordinal)
             ? "INT"
             : TypeName;
-        var parts = new List<SqlFragment> { SqliteIdentifierHelper.QuoteIdentifier(Name), effectiveType };
+        var parts = new List<SqlFragment> { SqliteQuoting.QuoteIdentifier(Name), effectiveType };
         AppendKeyAndNullability(parts);
         AppendOptionalClauses(parts, context);
         foreach (var inline in InlineConstraints)

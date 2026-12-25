@@ -10,7 +10,7 @@ namespace Larasharp.Framework.Validation.Validators;
 /// The client-supplied Content-Type is consulted only to choose between formats the bytes cannot tell apart,
 /// such as legacy Office documents that share the OLE2 container or plain text that is meant as CSV.
 /// </summary>
-internal static class FileSignature
+internal static class FileTypeDetector
 {
     internal const string Html = "text/html";
     internal const string PlainText = "text/plain";

@@ -9,8 +9,8 @@ internal static class SqliteTableRebuildRenderer
     internal static string Render(SqliteTableModel table, IReadOnlyList<string> preservedColumns, SqliteTranslationContext context)
     {
         var tempName = $"__larasharp_rebuild_{table.Name}";
-        var quotedTemp = SqliteIdentifierHelper.QuoteIdentifier(tempName);
-        var quotedTable = SqliteIdentifierHelper.QuoteIdentifier(table.Name);
+        var quotedTemp = SqliteQuoting.QuoteIdentifier(tempName);
+        var quotedTable = SqliteQuoting.QuoteIdentifier(table.Name);
 
         var builder = new StringBuilder();
         builder.Append(table.RenderCreate(context, tempName, ifNotExists: false));
@@ -18,14 +18,14 @@ internal static class SqliteTableRebuildRenderer
 
         if (preservedColumns.Count > 0)
         {
-            var cols = string.Join(", ", preservedColumns.Select(SqliteIdentifierHelper.QuoteIdentifier));
+            var cols = string.Join(", ", preservedColumns.Select(SqliteQuoting.QuoteIdentifier));
             builder.Append(CultureInfo.InvariantCulture, $"INSERT INTO {quotedTemp} ({cols}) SELECT {cols} FROM {quotedTable};\n");
         }
 
         if (table.Columns.Any(static c => c.IsAutoIncrement))
         {
-            var litTemp = SqliteIdentifierHelper.QuoteStringLiteral(tempName);
-            var litTable = SqliteIdentifierHelper.QuoteStringLiteral(table.Name);
+            var litTemp = SqliteQuoting.QuoteStringLiteral(tempName);
+            var litTable = SqliteQuoting.QuoteStringLiteral(table.Name);
             builder.Append(CultureInfo.InvariantCulture, $"DELETE FROM sqlite_sequence WHERE name = {litTemp};\n");
             builder.Append(CultureInfo.InvariantCulture,
                 $"INSERT INTO sqlite_sequence (name, seq) SELECT {litTemp}, seq FROM sqlite_sequence WHERE name = {litTable};\n");

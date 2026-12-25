@@ -39,7 +39,7 @@ internal static class SqliteFromTranslator
 
     private static SqlFragment TranslateFromRangeVar(RangeVar range, SqliteTranslationContext context)
     {
-        SqlFragment sql = SqliteIdentifierHelper.TranslateRangeVar(range, context);
+        SqlFragment sql = SqliteTableReferences.TranslateRangeVar(range, context);
         var alias = range.Alias?.Aliasname ?? range.Relname;
         if (context.Scope.FindCte(range.Relname) is { } cte)
         {
@@ -48,7 +48,7 @@ internal static class SqliteFromTranslator
         }
         var columns = context.Catalog.DescribeRelation(range.Relname);
         if (SqliteGuardedViews.TryTranslate(range, context, ref columns, out var viewSql, out var sources))
-            sql = $"{viewSql} AS {SqliteIdentifierHelper.QuoteIdentifier(alias)}";
+            sql = $"{viewSql} AS {SqliteQuoting.QuoteIdentifier(alias)}";
         else if (context.Catalog.IsKnownView(range.Relname))
             sql = FenceView(range, sql, columns, ref sources, context);
         RegisterSource(alias, columns, sources, context);
@@ -62,7 +62,7 @@ internal static class SqliteFromTranslator
         ref IReadOnlyList<SqliteFilterSource> sources,
         SqliteTranslationContext context)
     {
-        var name = SqliteIdentifierHelper.QuoteIdentifier(range.Relname);
+        var name = SqliteQuoting.QuoteIdentifier(range.Relname);
         var fenced = context.OuterConditions.AddFence(
             name, columns.Select(static c => c.Name), ref sources, isRelation: true, alias: range.Alias is null ? range.Relname : null);
         return fenced + SqlFragment.Of(sql.Text[name.Length..]);
@@ -103,7 +103,7 @@ internal static class SqliteFromTranslator
             return $"({innerSql}{string.Concat(outputCols.Select(static c => c.Reads))})";
         innerSql = context.OuterConditions.AddFence(innerSql, outputCols.Select(static c => c.Name), ref sources);
         RegisterSource(sub.Alias.Aliasname, DescribeOutput($"subquery '{sub.Alias.Aliasname}'", outputCols, null, context), sources, context);
-        return $"({innerSql}) {SqliteIdentifierHelper.TranslateAlias(sub.Alias, context)}";
+        return $"({innerSql}) {SqliteTableReferences.TranslateAlias(sub.Alias, context)}";
     }
 
     /// <summary>Translates a subquery that cannot see the other <c>FROM</c> items of its own query level.</summary>
@@ -155,7 +155,7 @@ internal static class SqliteFromTranslator
             context.Fail("data-modifying CTE",
                 "SQLite does not support INSERT, UPDATE, or DELETE inside a WITH (CTE) clause.",
                 "Split into separate statements or write a handwritten SQLite query.");
-            return $"{SqliteIdentifierHelper.QuoteIdentifier(cte.Ctename)} AS (SELECT 0)";
+            return $"{SqliteQuoting.QuoteIdentifier(cte.Ctename)} AS (SELECT 0)";
         }
 
         var isSelfReading = isRecursive && SqliteRecursiveCteTranslator.IsSelfReading(cte.Ctename, select);
@@ -172,10 +172,10 @@ internal static class SqliteFromTranslator
         context.Scope.AddCte(described);
 
         var cols = cte.Aliascolnames.Count > 0
-            ? $" ({SqlFragment.Join(", ", cte.Aliascolnames.Select(static c => SqliteIdentifierHelper.QuoteIdentifier(c.String.Sval)))})"
+            ? $" ({SqlFragment.Join(", ", cte.Aliascolnames.Select(static c => SqliteQuoting.QuoteIdentifier(c.String.Sval)))})"
             : SqlFragment.Empty;
         var mat = FormatMaterializeHint(described.References.IsVolatile ? CTEMaterialize.Always : cte.Ctematerialized);
-        return $"{SqliteIdentifierHelper.QuoteIdentifier(cte.Ctename)}{cols} AS{mat} ({innerSql})";
+        return $"{SqliteQuoting.QuoteIdentifier(cte.Ctename)}{cols} AS{mat} ({innerSql})";
     }
 
     /// <summary>Translates a CTE that PostgreSQL always computes as a whole.</summary>

@@ -5,6 +5,6 @@ internal sealed record SqliteSelectTarget(SqlFragment? ValueSql, bool NeedsAlias
 {
     internal SqlFragment? Render() =>
         NeedsAlias && ValueSql is not null && Column.Name is { } name
-            ? $"{ValueSql} AS {SqliteIdentifierHelper.QuoteIdentifier(name)}"
+            ? $"{ValueSql} AS {SqliteQuoting.QuoteIdentifier(name)}"
             : ValueSql;
 }

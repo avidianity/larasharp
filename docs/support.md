@@ -19,9 +19,9 @@ ULIDs generated in the same millisecond are consecutive, so never use them as se
 If a project also references the Cysharp `Ulid` package, add `using Ulid = Larasharp.Framework.Support.Ulid;` to disambiguate the type name.
 Use `clock.NewUlid()` and `clock.NewUlidId<T>()` to generate ULIDs using the `Clock` time.
 `UlidId<T>` wraps a `Ulid` with `Timestamp`, `IComparable<UlidId<T>>`, and `IParsable<UlidId<T>>` beside `EntityId<T>`.
-`UlidId<T>`, `EntityId<T>`, and `LegacyId<T>` serialize and deserialize as their plain scalar values and dictionary keys in `System.Text.Json`.
+`UlidId<T>`, `EntityId<T>`, and `IntId<T>` serialize and deserialize as their plain scalar values and dictionary keys in `System.Text.Json`.
 `EntityId<T>` wraps a validated UUID v7 with `Timestamp` extraction, chronological ordering via `IComparable<EntityId<T>>`, and ASP.NET Core route/query binding via `IParsable<EntityId<T>>`.
-`LegacyId<T>` wraps an integer identifier with `IComparable<LegacyId<T>>` and `IParsable<LegacyId<T>>`.
+`IntId<T>` wraps an integer identifier with `IComparable<IntId<T>>` and `IParsable<IntId<T>>`.
 `Money` enforces three-letter uppercase currency codes and supports same-currency `+`, `-`, comparisons, unary `-`, `Abs`, `*`, `/`, and `Round`.
 `Secret` redacts `ToString()` and debugger tooltips to `"***"`, blocks direct `System.Text.Json` serialization and deserialization, and compares values in constant time with `Equals` and `Matches`.
 

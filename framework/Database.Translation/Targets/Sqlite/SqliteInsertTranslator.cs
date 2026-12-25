@@ -15,7 +15,7 @@ internal static class SqliteInsertTranslator
 
         return SqliteDmlTranslator.RunInDmlScope(insert.Relation, insert.WithClause, addExcluded: true, context, (tableModel, parts) =>
         {
-            parts.Add($"INSERT INTO {SqliteIdentifierHelper.TranslateRangeVar(insert.Relation, context)}");
+            parts.Add($"INSERT INTO {SqliteTableReferences.TranslateRangeVar(insert.Relation, context)}");
             var targetColumns = ResolveInsertColumns(insert, tableModel, context);
             if (insert.Cols.Count > 0)
                 parts.Add($"({SqlFragment.Join(", ", insert.Cols.Select(c => TranslateColumnTarget(c, context)))})");
@@ -27,9 +27,9 @@ internal static class SqliteInsertTranslator
                 : "DEFAULT VALUES");
 
             if (insert.OnConflictClause is not null)
-                parts.Add(SqliteReturningAndConflictHelper.TranslateOnConflict(insert.OnConflictClause, tableModel, insert.Relation.Relname, insert.WithClause, context));
+                parts.Add(SqliteOnConflict.TranslateOnConflict(insert.OnConflictClause, tableModel, insert.Relation.Relname, insert.WithClause, context));
 
-            SqliteReturningAndConflictHelper.AppendReturning(insert.ReturningClause, insert.Relation.Relname, insert.Relation.Alias?.Aliasname, joinConstruct: null, parts, context);
+            SqliteReturning.AppendReturning(insert.ReturningClause, insert.Relation.Relname, insert.Relation.Alias?.Aliasname, joinConstruct: null, parts, context);
         });
     }
 
@@ -44,7 +44,7 @@ internal static class SqliteInsertTranslator
 
         return tableModel.Columns
             .Take(suppliedCount.Value)
-            .Select(static c => SqliteIdentifierHelper.QuoteIdentifier(c.Name))
+            .Select(static c => SqliteQuoting.QuoteIdentifier(c.Name))
             .ToList();
     }
 
@@ -158,6 +158,6 @@ internal static class SqliteInsertTranslator
         context.RejectIf(target.Indirection.Count > 0, "column indirection",
             "Array or composite field assignment in INSERT is not supported in SQLite.",
             "Assign whole column values.");
-        return SqliteIdentifierHelper.QuoteIdentifier(target.Name);
+        return SqliteQuoting.QuoteIdentifier(target.Name);
     }
 }

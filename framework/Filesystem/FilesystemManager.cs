@@ -20,7 +20,7 @@ public sealed class FilesystemManager(
         var origin = otherDisk is null ? options.FileOrigin : new Uri(options.FileOrigin, "~" + Uri.EscapeDataString(otherDisk) + "/");
         var isolation = isolationScope ?? NullIsolationScope.Instance;
         var current = isolation.Current;
-        var key = FileSignature.KeyOf(options.FileKey, otherDisk, current);
+        var key = FileLinkSigner.KeyOf(options.FileKey, otherDisk, current);
         return new StorageDisk(
             driver, origin, key, clock.Now, IsolationKey.PathPrefix(current), new IsolationGuard(isolation, "storage disk"), services.GetService<IScopedApplication>());
     }

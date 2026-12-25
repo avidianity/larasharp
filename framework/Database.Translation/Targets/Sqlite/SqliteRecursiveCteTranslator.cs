@@ -16,9 +16,9 @@ internal static class SqliteRecursiveCteTranslator
     {
         SqliteFieldGuard.Verify(select, context);
         var (leftSql, leftCols) = SqliteSelectTranslator.TranslateWithOutputTypes(select.Larg, context);
-        if (SqliteSelectValuesHelper.NeedsSetOpWrapper(select.Larg))
+        if (SqliteSetOperations.NeedsSetOpWrapper(select.Larg))
             leftSql = $"SELECT * FROM ({leftSql})";
-        context.RejectIf(SqliteSelectValuesHelper.NeedsSetOpWrapper(select.Rarg), $"WITH RECURSIVE '{cte.Ctename}'",
+        context.RejectIf(SqliteSetOperations.NeedsSetOpWrapper(select.Rarg), $"WITH RECURSIVE '{cte.Ctename}'",
             "SQLite cannot read a recursive CTE from a nested set operation, ORDER BY or LIMIT.",
             "Write one plain SELECT as the recursive term.");
         RejectRowByRowDifferences(cte.Ctename, select, context);
@@ -29,7 +29,7 @@ internal static class SqliteRecursiveCteTranslator
             var (rightSql, rightCols) = SqliteSelectTranslator.TranslateWithOutputTypes(select.Rarg, context);
             ValidateRecursiveTermTypes(cte.Ctename, leftCols, rightCols, context);
             var parts = new List<SqlFragment> { $"{leftSql} {(select.All ? "UNION ALL" : "UNION")} {rightSql}" };
-            SqliteOrderByHelper.AppendCompoundOrderAndLimit(select, parts, leftCols, context);
+            SqliteOrderBy.AppendCompoundOrderAndLimit(select, parts, leftCols, context);
             return (SqlFragment.Join(" ", parts), leftCols);
         }
         finally

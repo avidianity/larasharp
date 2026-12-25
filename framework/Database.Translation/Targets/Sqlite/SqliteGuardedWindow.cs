@@ -16,7 +16,7 @@ internal static class SqliteGuardedWindow
         if (!arguments.Any(static a => a.IsGuarded))
             return call;
 
-        context.RejectIf(!SqliteLazyWindow.Applies(name) && SqliteWindowFrameHelper.CanExcludeCurrentRow(call.Over) && arguments.Any(static a => a.Has(SqlFacts.Failure)), $"{name}() over an expression that can fail",
+        context.RejectIf(!SqliteLazyWindow.Applies(name) && SqliteWindowFrames.CanExcludeCurrentRow(call.Over) && arguments.Any(static a => a.Has(SqlFacts.Failure)), $"{name}() over an expression that can fail",
             "PostgreSQL computes the argument only for the rows that a frame reads, and SQLite computes it for every row, so it could fail where PostgreSQL does not.",
             "Prevent the error in the argument, for example with nullif(x, 0) for a divisor.");
         return call.AggFilter is null ? call : MoveFilterIntoArguments(call, arguments);

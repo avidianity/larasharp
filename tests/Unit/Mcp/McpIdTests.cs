@@ -23,7 +23,7 @@ public sealed class McpIdTests
           "order": {{{Id}}},
           "previous": {{{OptionalId}}},
           "entity": { "type": "string", "format": "uuid" },
-          "legacy": { "type": "integer", "format": "int32", "minimum": -2147483648, "maximum": 2147483647 },
+          "number": { "type": "integer", "format": "int32", "minimum": -2147483648, "maximum": 2147483647 },
           "lines": { "type": "array", "items": {{{Id}}} },
           "related": { "type": "array", "items": {{{Id}}} },
           "named": { "type": "object", "additionalProperties": {{{OptionalId}}} }
@@ -34,7 +34,7 @@ public sealed class McpIdTests
         $$"""
         {
           "batch": "{{UlidText}}", "parent": null, "order": "{{UlidText}}", "previous": "{{UlidText}}", "entity": "{{EntityText}}",
-          "legacy": 7, "lines": ["{{UlidText}}"], "related": ["{{UlidText}}"], "named": { "a": "{{UlidText}}", "b": null }
+          "number": 7, "lines": ["{{UlidText}}"], "related": ["{{UlidText}}"], "named": { "a": "{{UlidText}}", "b": null }
         }
         """;
 
@@ -69,8 +69,8 @@ public sealed class McpIdTests
     [InlineData("order", "null")]
     [InlineData("previous", "\"01arz3ndektsv4rrffq69g5fau\"")]
     [InlineData("entity", "\"0195c8e0-5c4a-4f2a-8b1d-4f6a9c3e2b10\"")]
-    [InlineData("legacy", "\"7\"")]
-    [InlineData("legacy", "2147483648")]
+    [InlineData("number", "\"7\"")]
+    [InlineData("number", "2147483648")]
     [InlineData("lines", "[\"bad\"]")]
     [InlineData("related", "[\"bad\"]")]
     [InlineData("named", "{\"a\":\"bad\"}")]
@@ -87,9 +87,9 @@ public sealed class McpIdTests
     {
         await using var app = Build();
         var client = app.Services.Mcp("ids");
-        var arguments = JsonNode.Parse($$"""{"batch":"{{UlidText}}","order":"{{UlidText}}","entity":"{{EntityText}}","legacy":"7"}""")!.AsObject();
+        var arguments = JsonNode.Parse($$"""{"batch":"{{UlidText}}","order":"{{UlidText}}","entity":"{{EntityText}}","number":"7"}""")!.AsObject();
         (await client.GetPromptAsync("ids", arguments.ToJsonString(), Token)).AssertOk().AssertSee($"{UlidText} {UlidText} {EntityText} 7");
-        foreach (var name in new[] { "batch", "order", "entity", "legacy" })
+        foreach (var name in new[] { "batch", "order", "entity", "number" })
         {
             var wrong = arguments.DeepClone();
             wrong[name] = "x";

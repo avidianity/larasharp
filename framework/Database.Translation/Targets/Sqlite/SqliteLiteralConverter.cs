@@ -31,8 +31,8 @@ internal static class SqliteLiteralConverter
             [SqlValueType.Json] = ConvertJson,
             [SqlValueType.Jsonb] = ConvertJson,
             [SqlValueType.Bytea] = static (lit, _, ctx) => ConvertBytea(lit, ctx),
-            [SqlValueType.Text] = static (lit, t, _) => new(SqliteIdentifierHelper.QuoteStringLiteral(lit), t),
-            [SqlValueType.BinaryText] = static (lit, t, _) => new(SqliteIdentifierHelper.QuoteStringLiteral(lit), t),
+            [SqlValueType.Text] = static (lit, t, _) => new(SqliteQuoting.QuoteStringLiteral(lit), t),
+            [SqlValueType.BinaryText] = static (lit, t, _) => new(SqliteQuoting.QuoteStringLiteral(lit), t),
         }.ToFrozenDictionary();
 
     internal static bool TryConvertStringLiteral(
@@ -55,7 +55,7 @@ internal static class SqliteLiteralConverter
         if (!literal.All(static c => char.IsAsciiHexDigit(c) || c is '-' or '{' or '}') || !Guid.TryParse(literal, out var guid))
             return InvalidLiteral("uuid", literal, "Provide a valid UUID literal.", SqlValueType.Uuid, context);
         var lower = guid.ToString("D");
-        return new TranslatedExpr(SqliteIdentifierHelper.QuoteStringLiteral(lower), SqlValueType.Uuid);
+        return new TranslatedExpr(SqliteQuoting.QuoteStringLiteral(lower), SqlValueType.Uuid);
     }
 
     private static TranslatedExpr ConvertBoolean(string literal, SqliteTranslationContext context)
@@ -199,7 +199,7 @@ internal static class SqliteLiteralConverter
     }
 
     private static TranslatedExpr FormatQuoted(string formatted, SqlValueType type) =>
-        new(SqliteIdentifierHelper.QuoteStringLiteral(formatted), type);
+        new(SqliteQuoting.QuoteStringLiteral(formatted), type);
 
     private static TranslatedExpr InvalidLiteral(
         string kind,

@@ -3,7 +3,7 @@ using PgSqlParser;
 namespace Larasharp.Framework.Database.Targets.Sqlite;
 
 /// <summary>Translates PostgreSQL window frame clauses (<c>ROWS BETWEEN ...</c>) into SQLite window frames.</summary>
-internal static class SqliteWindowFrameHelper
+internal static class SqliteWindowFrames
 {
     private const int NonDefault = 0x00001;
     private const int Range = 0x00002;

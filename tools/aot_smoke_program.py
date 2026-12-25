@@ -37,9 +37,9 @@ using Microsoft.Extensions.Hosting;
 static void Assert(bool ok, string msg) { if (!ok) throw new InvalidOperationException(msg); }
 
 var clock = new Clock(); clock.Freeze(new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero));
-var tU = clock.NewUlidId<AotTag>(); var tE = clock.NewId<AotTag>(); var tL = new LegacyId<AotTag>(7);
+var tU = clock.NewUlidId<AotTag>(); var tE = clock.NewId<AotTag>(); var tL = new IntId<AotTag>(7);
 Assert(JsonSerializer.Deserialize(JsonSerializer.Serialize(tU, AotJson.Default.UlidIdAotTag), AotJson.Default.UlidIdAotTag) == tU && JsonSerializer.Serialize(new UlidId<AotTag>(Ulid.MaxValue), AotJson.Default.UlidIdAotTag) == '"' + Ulid.MaxValue.ToString() + '"', "AOT UlidId failed");
-Assert(JsonSerializer.Deserialize(JsonSerializer.Serialize(tE, AotJson.Default.EntityIdAotTag), AotJson.Default.EntityIdAotTag) == tE && JsonSerializer.Deserialize(JsonSerializer.Serialize(tL, AotJson.Default.LegacyIdAotTag), AotJson.Default.LegacyIdAotTag) == tL, "AOT TypedId failed");
+Assert(JsonSerializer.Deserialize(JsonSerializer.Serialize(tE, AotJson.Default.EntityIdAotTag), AotJson.Default.EntityIdAotTag) == tE && JsonSerializer.Deserialize(JsonSerializer.Serialize(tL, AotJson.Default.IntIdAotTag), AotJson.Default.IntIdAotTag) == tL, "AOT TypedId failed");
 var d = JsonSerializer.Deserialize("{\\\"U1\\\":\\\"01aryz6s41tsv4rrffq69g5fav\\\",\\\"U2\\\":\\\"7zzzzzzzzzzzzzzzzzzzzzzzzz\\\",\\\"E1\\\":\\\"0195c8e0-5c4a-7f2a-8b1d-4f6a9c3e2b10\\\",\\\"E2\\\":\\\"0195c8e0-5c4a-7f2a-8b1d-4f6a9c3e2b11\\\",\\\"L1\\\":11,\\\"L2\\\":22,\\\"UMap\\\":{\\\"01aryz6s41tsv4rrffq69g5fav\\\":\\\"a\\\"},\\\"EMap\\\":{\\\"0195c8e0-5c4a-7f2a-8b1d-4f6a9c3e2b10\\\":\\\"b\\\"},\\\"LMap\\\":{\\\"33\\\":\\\"c\\\"}}", AotJson.Default.DeserDto)!;
 Assert(d.U1.ToString() == "01aryz6s41tsv4rrffq69g5fav" && d.U2.ToString() == "7zzzzzzzzzzzzzzzzzzzzzzzzz" && d.E1.Value.Version == 7 && d.E2.Value.Version == 7 && d.L1.Value == 11 && d.L2.Value == 22 && d.UMap.Count == 1 && d.EMap.Count == 1 && d.LMap.Count == 1, "AOT deserialize-only TypedId failed");
 Assert(Str.Limit("hello world", 5) == "hello..." && Str.Mask("secret@example.com", '*', 2, 4) == "se****@example.com", "Str failed");
@@ -223,8 +223,8 @@ Assert(sqlReport.Succeeded && File.ReadAllText(Path.Combine(translatorDir, "data
 Directory.Delete(translatorDir, recursive: true);
 Console.WriteLine("AOT_SMOKE_OK");
 readonly struct AotTag; sealed class DeserClassTag; readonly struct DeserStructTag;
-sealed record DeserDto(UlidId<DeserClassTag> U1, UlidId<DeserStructTag> U2, EntityId<DeserClassTag> E1, EntityId<DeserStructTag> E2, LegacyId<DeserClassTag> L1, LegacyId<DeserStructTag> L2, Dictionary<UlidId<DeserStructTag>, string> UMap, Dictionary<EntityId<DeserClassTag>, string> EMap, Dictionary<LegacyId<DeserStructTag>, string> LMap);
-[JsonSerializable(typeof(UlidId<AotTag>)), JsonSerializable(typeof(EntityId<AotTag>)), JsonSerializable(typeof(LegacyId<AotTag>)), JsonSerializable(typeof(DeserDto))]
+sealed record DeserDto(UlidId<DeserClassTag> U1, UlidId<DeserStructTag> U2, EntityId<DeserClassTag> E1, EntityId<DeserStructTag> E2, IntId<DeserClassTag> L1, IntId<DeserStructTag> L2, Dictionary<UlidId<DeserStructTag>, string> UMap, Dictionary<EntityId<DeserClassTag>, string> EMap, Dictionary<IntId<DeserStructTag>, string> LMap);
+[JsonSerializable(typeof(UlidId<AotTag>)), JsonSerializable(typeof(EntityId<AotTag>)), JsonSerializable(typeof(IntId<AotTag>)), JsonSerializable(typeof(DeserDto))]
 sealed partial class AotJson : JsonSerializerContext;
 
 internal sealed record EchoInput([property: System.ComponentModel.Description("A word.")] string Word, EchoTone Tone, UlidId<AotTag> Id, IReadOnlyList<Ulid>? Others);

@@ -18,19 +18,19 @@ internal static class SqliteWindowTranslator
     private static SqlFragment TranslateOver(WindowDef window, SqliteTranslationContext context) =>
         string.IsNullOrEmpty(window.Name)
             ? TranslateWindowDefinition(window, context)
-            : SqliteIdentifierHelper.QuoteIdentifier(window.Name);
+            : SqliteQuoting.QuoteIdentifier(window.Name);
 
     internal static SqlFragment TranslateWindowDefinition(WindowDef window, SqliteTranslationContext context)
     {
         SqliteFieldGuard.Verify(window, context);
         var parts = new List<SqlFragment>();
         if (!string.IsNullOrEmpty(window.Refname))
-            parts.Add(SqliteIdentifierHelper.QuoteIdentifier(window.Refname));
+            parts.Add(SqliteQuoting.QuoteIdentifier(window.Refname));
         if (window.PartitionClause.Count > 0)
             parts.Add($"PARTITION BY {SqlFragment.Join(", ", window.PartitionClause.Select(n => SqliteExpressionTranslator.Translate(n, context).Sql))}");
         if (window.OrderClause.Count > 0)
-            parts.Add($"ORDER BY {SqliteOrderByHelper.TranslateExpressionSort(window.OrderClause, context)}");
-        if (SqliteWindowFrameHelper.TranslateFrameClause(window, context) is { } frame)
+            parts.Add($"ORDER BY {SqliteOrderBy.TranslateExpressionSort(window.OrderClause, context)}");
+        if (SqliteWindowFrames.TranslateFrameClause(window, context) is { } frame)
             parts.Add(frame);
         return $"({SqlFragment.Join(" ", parts)})";
     }

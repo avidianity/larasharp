@@ -19,5 +19,5 @@ internal sealed class FileLinkScopes(ApplicationOptions options, Clock clock) : 
     }
 
     private bool IsSigned(FileLink link) =>
-        new FileSignature(FileSignature.KeyOf(options.FileKey, link.Disk, link.Scope), clock.Now).IsValid(link.Address);
+        new FileLinkSigner(FileLinkSigner.KeyOf(options.FileKey, link.Disk, link.Scope), clock.Now).IsValid(link.Address);
 }

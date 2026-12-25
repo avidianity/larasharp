@@ -1,14 +1,10 @@
 using StackExchange.Redis;
-using System.Buffers;
-using System.Diagnostics.CodeAnalysis;
-using System.Security.Cryptography;
-using System.Text;
 
 namespace Larasharp.Framework.Redis;
 
-internal static class RedisCommandHelpers
+/// <summary>Checks the arguments of Redis commands and maps their replies.</summary>
+internal static class RedisCommands
 {
-    private static readonly SearchValues<char> GlobMetaChars = SearchValues.Create(['\\', '*', '?', '[', ']']);
     internal static RedisKey[] ValidateKeys(IReadOnlyList<string> keys)
     {
         ArgumentNullException.ThrowIfNull(keys);
@@ -62,21 +58,6 @@ internal static class RedisCommandHelpers
         return pairs;
     }
 
-    internal static byte[] ParseSha1(string sha1)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(sha1);
-        if (sha1.Length != 40)
-            throw new ArgumentException("SHA-1 hash must be a 40-character hexadecimal string.", nameof(sha1));
-        try
-        {
-            return Convert.FromHexString(sha1);
-        }
-        catch (FormatException ex)
-        {
-            throw new ArgumentException("SHA-1 hash must be a 40-character hexadecimal string.", nameof(sha1), ex);
-        }
-    }
-
     internal static Dictionary<string, string?> MapValues(string[] keys, RedisValue[] values)
     {
         var result = new Dictionary<string, string?>(keys.Length, StringComparer.Ordinal);
@@ -84,25 +65,6 @@ internal static class RedisCommandHelpers
             result[keys[i]] = values[i].IsNull ? null : values[i].ToString();
         return result;
     }
-
-    internal static string EscapeGlob(string value)
-    {
-        if (value.Length == 0 || value.AsSpan().IndexOfAny(GlobMetaChars) < 0)
-            return value;
-        var builder = new StringBuilder(value.Length + 4);
-        foreach (var ch in value)
-        {
-            if (ch is '\\' or '*' or '?' or '[' or ']')
-                builder.Append('\\');
-            builder.Append(ch);
-        }
-        return builder.ToString();
-    }
-
-    [SuppressMessage("Security", "CA5350:Do Not Use Weak Cryptographic Algorithms",
-        Justification = "Redis EVALSHA requires SHA-1 script digests.")]
-    internal static string ComputeSha1Hex(string script) =>
-        Convert.ToHexStringLower(SHA1.HashData(Encoding.UTF8.GetBytes(script)));
 
     internal static Dictionary<string, string> MapHashEntries(HashEntry[] entries)
     {

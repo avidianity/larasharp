@@ -17,11 +17,11 @@ internal static class SqliteJsonTranslator
         if (rhs.StringLiteral is not null)
         {
             var escaped = rhs.StringLiteral.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal);
-            jsonPath = SqliteIdentifierHelper.QuoteStringLiteral($"$.\"{escaped}\"");
+            jsonPath = SqliteQuoting.QuoteStringLiteral($"$.\"{escaped}\"");
         }
         else if (rhs.IntLiteral is >= 0)
         {
-            jsonPath = SqliteIdentifierHelper.QuoteStringLiteral($"$[{rhs.IntLiteral.Value.ToString(CultureInfo.InvariantCulture)}]");
+            jsonPath = SqliteQuoting.QuoteStringLiteral($"$[{rhs.IntLiteral.Value.ToString(CultureInfo.InvariantCulture)}]");
         }
         else
         {

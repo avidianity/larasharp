@@ -77,7 +77,7 @@ internal static class SqliteExpressionTranslator
                 IsSimpleRepeatable: true),
             A_Const.ValOneofCase.Fval => TranslateFloatOrBigIntConst(constant.Fval.Fval),
             A_Const.ValOneofCase.Sval => new TranslatedExpr(
-                SqliteIdentifierHelper.QuoteStringLiteral(constant.Sval.Sval),
+                SqliteQuoting.QuoteStringLiteral(constant.Sval.Sval),
                 SqlValueType.Text,
                 StringLiteral: constant.Sval.Sval,
                 IsSimpleRepeatable: true),
@@ -102,7 +102,7 @@ internal static class SqliteExpressionTranslator
         var rawNames = columnRef.Fields.Select(static f => f.String?.Sval).ToArray();
         if (parts.Length == 3 && rawNames[0] is { } schema)
         {
-            SqliteIdentifierHelper.TranslateSchema(schema, context);
+            SqliteQualifiedNames.TranslateSchema(schema, context);
             parts = parts[1..];
             rawNames = rawNames[1..];
         }
@@ -139,7 +139,7 @@ internal static class SqliteExpressionTranslator
         {
             parts[i] = columnRef.Fields[i].Unwrap() switch
             {
-                PgSqlParser.String str => SqliteIdentifierHelper.QuoteIdentifier(str.Sval),
+                PgSqlParser.String str => SqliteQuoting.QuoteIdentifier(str.Sval),
                 A_Star => "*",
                 _ => context.FailExpr("column reference", "Unsupported column reference segment.", "Use plain column identifiers.").Sql.Text,
             };
@@ -266,7 +266,7 @@ internal static class SqliteExpressionTranslator
     private static TranslatedExpr TranslateCollate(CollateClause collate, SqliteTranslationContext context)
     {
         SqliteFieldGuard.Verify(collate, context);
-        var name = SqliteIdentifierHelper.ExtractPlainName(collate.Collname, context, "COLLATE");
+        var name = SqliteQualifiedNames.ExtractPlainName(collate.Collname, context, "COLLATE");
         var arg = Translate(collate.Arg, context);
         if (string.Equals(name, "C", StringComparison.OrdinalIgnoreCase) || string.Equals(name, "POSIX", StringComparison.OrdinalIgnoreCase))
             return new TranslatedExpr($"({arg.Sql} COLLATE BINARY)", SqlValueType.BinaryText, StringLiteral: arg.StringLiteral);

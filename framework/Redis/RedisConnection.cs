@@ -49,12 +49,12 @@ public sealed class RedisConnection : IRedisConnection
 
     public Task<IReadOnlyDictionary<string, string?>> MGetAsync(IEnumerable<string> keys)
     {
-        var (distinctKeys, redisKeys) = RedisCommandHelpers.ValidateDistinctKeys(keys);
+        var (distinctKeys, redisKeys) = RedisCommands.ValidateDistinctKeys(keys);
         if (redisKeys.Length == 0)
             return Task.FromResult<IReadOnlyDictionary<string, string?>>(new Dictionary<string, string?>(StringComparer.Ordinal));
 
         return ExecuteAsync<IReadOnlyDictionary<string, string?>>("MGET", async () =>
-            RedisCommandHelpers.MapValues(distinctKeys, await Database.StringGetAsync(redisKeys).ConfigureAwait(false)));
+            RedisCommands.MapValues(distinctKeys, await Database.StringGetAsync(redisKeys).ConfigureAwait(false)));
     }
 
     public Task<bool> SetAsync(string key, string value, TimeSpan? expiry = null, bool onlyIfAbsent = false)
@@ -73,7 +73,7 @@ public sealed class RedisConnection : IRedisConnection
 
     public Task<bool> MSetAsync(IReadOnlyDictionary<string, string> values, bool onlyIfAbsent = false)
     {
-        var pairs = RedisCommandHelpers.ValidateKeyValues(values);
+        var pairs = RedisCommands.ValidateKeyValues(values);
         if (pairs.Length == 0)
             return Task.FromResult(true);
 
@@ -86,7 +86,7 @@ public sealed class RedisConnection : IRedisConnection
 
     public Task<long> DeleteManyAsync(IEnumerable<string> keys)
     {
-        var (_, redisKeys) = RedisCommandHelpers.ValidateDistinctKeys(keys);
+        var (_, redisKeys) = RedisCommands.ValidateDistinctKeys(keys);
         return redisKeys.Length == 0
             ? Task.FromResult(0L)
             : ExecuteAsync("DEL", () => Database.KeyDeleteAsync(redisKeys));
@@ -128,7 +128,7 @@ public sealed class RedisConnection : IRedisConnection
 
     public Task<IReadOnlyDictionary<string, string>> HashGetAllAsync(string key) =>
         RunKeyAsync<IReadOnlyDictionary<string, string>>(key, "HGETALL", async () =>
-            RedisCommandHelpers.MapHashEntries(await Database.HashGetAllAsync(key).ConfigureAwait(false)));
+            RedisCommands.MapHashEntries(await Database.HashGetAllAsync(key).ConfigureAwait(false)));
 
     public Task<bool> HashDeleteAsync(string key, string field) =>
         RunHashFieldAsync(key, field, "HDEL", () => Database.HashDeleteAsync(key, field));
@@ -186,15 +186,15 @@ public sealed class RedisConnection : IRedisConnection
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(script);
         ArgumentNullException.ThrowIfNull(values);
-        var redisKeys = RedisCommandHelpers.ValidateKeys(keys);
+        var redisKeys = RedisCommands.ValidateKeys(keys);
         return ExecuteAsync("EVAL", () => Database.ScriptEvaluateAsync(script, redisKeys, [.. values]));
     }
 
     public Task<RedisResult> EvaluateShaAsync(string sha1, IReadOnlyList<string> keys, IReadOnlyList<RedisValue> values)
     {
-        var hash = RedisCommandHelpers.ParseSha1(sha1);
+        var hash = RedisScriptDigest.Parse(sha1);
         ArgumentNullException.ThrowIfNull(values);
-        var redisKeys = RedisCommandHelpers.ValidateKeys(keys);
+        var redisKeys = RedisCommands.ValidateKeys(keys);
         return ExecuteAsync("EVALSHA", () => Database.ScriptEvaluateAsync(hash, redisKeys, [.. values]));
     }
 

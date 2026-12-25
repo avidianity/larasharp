@@ -17,7 +17,7 @@ public sealed partial class UlidTests
     private sealed record TypedIdEnvelope(
         UlidId<Tag> UlidId,
         EntityId<Tag> EntityId,
-        LegacyId<Tag> LegacyId,
+        IntId<Tag> IntId,
         Dictionary<UlidId<Tag>, string> ByUlid,
         Dictionary<EntityId<Tag>, string> ByEntity);
 
@@ -25,7 +25,7 @@ public sealed partial class UlidTests
     [JsonSerializable(typeof(UlidEnvelope))]
     [JsonSerializable(typeof(UlidId<Tag>))]
     [JsonSerializable(typeof(EntityId<Tag>))]
-    [JsonSerializable(typeof(LegacyId<Tag>))]
+    [JsonSerializable(typeof(IntId<Tag>))]
     [JsonSerializable(typeof(TypedIdEnvelope))]
     private sealed partial class UlidJsonContext : JsonSerializerContext;
 
@@ -359,7 +359,7 @@ public sealed partial class UlidTests
         var ulidId = UlidId<Tag>.New();
         var maxUlidId = new UlidId<Tag>(Ulid.MaxValue);
         var entityId = EntityId<Tag>.New();
-        var legacyId = new LegacyId<Tag>(42);
+        var intId = new IntId<Tag>(42);
 
         Assert.Equal($"\"{ulidId}\"", JsonSerializer.Serialize(ulidId));
         Assert.Equal(ulidId, JsonSerializer.Deserialize<UlidId<Tag>>($"\"{ulidId.Value.ToString("U", CultureInfo.InvariantCulture)}\""));
@@ -369,13 +369,13 @@ public sealed partial class UlidTests
         Assert.Equal($"\"{entityId}\"", JsonSerializer.Serialize(entityId));
         Assert.Equal(entityId, JsonSerializer.Deserialize<EntityId<Tag>>($"\"{entityId}\""));
 
-        Assert.Equal("42", JsonSerializer.Serialize(legacyId));
-        Assert.Equal(legacyId, JsonSerializer.Deserialize<LegacyId<Tag>>("42"));
+        Assert.Equal("42", JsonSerializer.Serialize(intId));
+        Assert.Equal(intId, JsonSerializer.Deserialize<IntId<Tag>>("42"));
 
         var envelope = new TypedIdEnvelope(
             maxUlidId,
             entityId,
-            legacyId,
+            intId,
             new Dictionary<UlidId<Tag>, string> { [ulidId] = "u" },
             new Dictionary<EntityId<Tag>, string> { [entityId] = "e" });
         var aotJson = JsonSerializer.Serialize(envelope, UlidJsonContext.Default.TypedIdEnvelope);
@@ -386,7 +386,7 @@ public sealed partial class UlidTests
         var restored = JsonSerializer.Deserialize(aotJson, UlidJsonContext.Default.TypedIdEnvelope)!;
         Assert.Equal(maxUlidId, restored.UlidId);
         Assert.Equal(entityId, restored.EntityId);
-        Assert.Equal(legacyId, restored.LegacyId);
+        Assert.Equal(intId, restored.IntId);
         Assert.Equal("u", restored.ByUlid[ulidId]);
         Assert.Equal("e", restored.ByEntity[entityId]);
     }

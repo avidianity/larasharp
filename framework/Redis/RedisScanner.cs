@@ -24,7 +24,7 @@ internal static class RedisScanner
         var servers = SelectServers(multiplexer);
         var seen = maxSeen > 0 ? new HashSet<string>(StringComparer.Ordinal) : null;
         var order = maxSeen > 0 ? new Queue<string>() : null;
-        var prefixedPattern = RedisCommandHelpers.EscapeGlob(keyPrefix) + pattern;
+        var prefixedPattern = RedisGlob.Escape(keyPrefix) + pattern;
 
         using var scope = RedisTelemetry.Start(connectionName, database, "SCAN");
         foreach (var server in servers)

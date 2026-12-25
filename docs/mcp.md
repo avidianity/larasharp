@@ -109,7 +109,7 @@ An input record with properties needs a registered validator.
 The application fails its preflight check when a validator or JSON metadata is missing, instead of skipping the rules.
 Input records cannot use `PatchField<T>` or contain themselves.
 A record may use the same type for several properties.
-`Ulid`, `UlidId<T>`, `EntityId<T>` and `LegacyId<T>` properties get an exact schema, and an invalid ID is refused with the name of its field.
+`Ulid`, `UlidId<T>`, `EntityId<T>` and `IntId<T>` properties get an exact schema, and an invalid ID is refused with the name of its field.
 
 The schema marks a field as required only when a call without it fails.
 A `required` rule makes a field mandatory.

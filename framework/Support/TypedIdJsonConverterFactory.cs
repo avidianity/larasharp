@@ -5,7 +5,7 @@ using System.Text.Json.Serialization;
 
 namespace Larasharp.Framework.Support;
 
-/// <summary>AOT-safe <see cref="JsonConverterFactory"/> that serializes <see cref="UlidId{T}"/>, <see cref="EntityId{T}"/>, and <see cref="LegacyId{T}"/> as plain scalar values and dictionary keys.</summary>
+/// <summary>AOT-safe <see cref="JsonConverterFactory"/> that serializes <see cref="UlidId{T}"/>, <see cref="EntityId{T}"/>, and <see cref="IntId{T}"/> as plain scalar values and dictionary keys.</summary>
 public sealed class TypedIdJsonConverterFactory : JsonConverterFactory
 {
     private static readonly JsonConverter RootedCanonical = new Converter<UlidId<object>>();
@@ -15,7 +15,7 @@ public sealed class TypedIdJsonConverterFactory : JsonConverterFactory
         if (typeToConvert is null || !typeToConvert.IsGenericType)
             return false;
         var def = typeToConvert.GetGenericTypeDefinition();
-        return def == typeof(UlidId<>) || def == typeof(EntityId<>) || def == typeof(LegacyId<>);
+        return def == typeof(UlidId<>) || def == typeof(EntityId<>) || def == typeof(IntId<>);
     }
 
     public override JsonConverter CreateConverter(Type typeToConvert, JsonSerializerOptions options)

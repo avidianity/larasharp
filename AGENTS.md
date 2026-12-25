@@ -7,7 +7,6 @@ Keep lockfiles current and preserve zero codeint budgets.
 Follow the [delivery checks](docs/delivery.md) guide.
 Reproduce defects first.
 Add regression coverage, then run local verification before committing and before pushing.
-Record framework outcomes in [the ledger](work/ledger.md) when updating tracked milestones.
 
 ## Package and module structure
 

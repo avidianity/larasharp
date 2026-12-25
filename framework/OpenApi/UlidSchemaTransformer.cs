@@ -87,7 +87,7 @@ internal sealed class UlidSchemaTransformer : IOpenApiSchemaTransformer
             return IdKind.Ulid;
         if (def == typeof(EntityId<>))
             return IdKind.Uuid;
-        return def == typeof(LegacyId<>) ? IdKind.Int32 : null;
+        return def == typeof(IntId<>) ? IdKind.Int32 : null;
     }
 
     private static void ApplyScalar(OpenApiSchema schema, IdKind kind, bool nullable)

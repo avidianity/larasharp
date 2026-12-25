@@ -22,7 +22,7 @@ internal static class SqliteLikeTranslator
             }
             var globPattern = ConvertLikeLiteralToGlob(literal.Sval);
             var op = isNegated ? "NOT GLOB" : "GLOB";
-            return new TranslatedExpr($"({lhs.Sql} {op} {SqliteIdentifierHelper.QuoteStringLiteral(globPattern)})", SqlValueType.Boolean);
+            return new TranslatedExpr($"({lhs.Sql} {op} {SqliteQuoting.QuoteStringLiteral(globPattern)})", SqlValueType.Boolean);
         }
 
         return context.FailExpr(

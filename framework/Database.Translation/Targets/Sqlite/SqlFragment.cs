@@ -67,8 +67,8 @@ internal sealed class SqlFragment
 
     internal static SqlFragment ReadColumn(string? qualifier, string name, SqlFacts facts = SqlFacts.None, string? reads = null)
     {
-        var quoted = SqliteIdentifierHelper.QuoteIdentifier(name);
-        var sql = qualifier is null ? quoted : $"{SqliteIdentifierHelper.QuoteIdentifier(qualifier)}.{quoted}";
+        var quoted = SqliteQuoting.QuoteIdentifier(name);
+        var sql = qualifier is null ? quoted : $"{SqliteQuoting.QuoteIdentifier(qualifier)}.{quoted}";
         return new SqlFragment(0, 1) { Column = (qualifier, name), Facts = facts | SqlFacts.ReadsRow }.With(sql + reads);
     }
 

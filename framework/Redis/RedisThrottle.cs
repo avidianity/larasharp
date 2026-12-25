@@ -19,7 +19,7 @@ public sealed class RedisThrottle : RedisLimiter<RedisThrottle>
         return 1
         """;
 
-    private static readonly string AcquireScriptSha1 = RedisCommandHelpers.ComputeSha1Hex(AcquireScript);
+    private static readonly string AcquireScriptSha1 = RedisScriptDigest.Compute(AcquireScript);
 
     internal RedisThrottle(IRedisConnection connection, string key)
         : base(connection, "throttle", key, defaultCapacity: 60, defaultDuration: TimeSpan.FromMinutes(1))

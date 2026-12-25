@@ -10,10 +10,10 @@ internal static class SqliteDmlTranslator
         SqliteFieldGuard.Verify(update, context);
         return RunInDmlScope(update.Relation, update.WithClause, addExcluded: false, context, (tableModel, parts) =>
         {
-            if (SqliteUpdateSubqueryHelper.TryTranslateSnapshotUpdate(update, tableModel, parts, context))
+            if (SqliteSnapshotUpdate.TryTranslateSnapshotUpdate(update, tableModel, parts, context))
                 return;
 
-            parts.Add($"UPDATE {SqliteIdentifierHelper.TranslateRangeVar(update.Relation, context)}");
+            parts.Add($"UPDATE {SqliteTableReferences.TranslateRangeVar(update.Relation, context)}");
             var fromSql = update.FromClause.Count > 0
                 ? SqlFragment.Join(", ", update.FromClause.Select(f => SqliteFromTranslator.TranslateFromItem(f, context)))
                 : null;
@@ -21,7 +21,7 @@ internal static class SqliteDmlTranslator
             if (fromSql is not null)
                 parts.Add($"FROM {fromSql}");
             AppendWhereClause(update.WhereClause, "UPDATE WHERE clause", parts, context);
-            SqliteReturningAndConflictHelper.AppendReturning(update.ReturningClause, update.Relation.Relname, update.Relation.Alias?.Aliasname, joinConstruct: update.FromClause.Count > 0 ? "UPDATE ... FROM" : null, parts, context);
+            SqliteReturning.AppendReturning(update.ReturningClause, update.Relation.Relname, update.Relation.Alias?.Aliasname, joinConstruct: update.FromClause.Count > 0 ? "UPDATE ... FROM" : null, parts, context);
         });
     }
 
@@ -30,14 +30,14 @@ internal static class SqliteDmlTranslator
         SqliteFieldGuard.Verify(delete, context);
         return RunInDmlScope(delete.Relation, delete.WithClause, addExcluded: false, context, (_, parts) =>
         {
-            parts.Add($"DELETE FROM {SqliteIdentifierHelper.TranslateRangeVar(delete.Relation, context)}");
+            parts.Add($"DELETE FROM {SqliteTableReferences.TranslateRangeVar(delete.Relation, context)}");
             if (delete.UsingClause.Count > 0)
             {
                 AppendDeleteUsing(delete, parts, context);
                 return;
             }
             AppendWhereClause(delete.WhereClause, "DELETE WHERE clause", parts, context);
-            SqliteReturningAndConflictHelper.AppendReturning(
+            SqliteReturning.AppendReturning(
                 delete.ReturningClause, delete.Relation.Relname, delete.Relation.Alias?.Aliasname, joinConstruct: null, parts, context);
         });
     }
@@ -53,7 +53,7 @@ internal static class SqliteDmlTranslator
             var whereSql = where is null ? SqlFragment.Empty : $" WHERE {where}";
             RejectAmbiguousColumns(delete.WhereClause, target, context);
             parts.Add($"WHERE EXISTS (SELECT 1 FROM {usingSql}{whereSql})");
-            SqliteReturningAndConflictHelper.AppendReturning(
+            SqliteReturning.AppendReturning(
                 delete.ReturningClause, delete.Relation.Relname, delete.Relation.Alias?.Aliasname, "DELETE ... USING", parts, context);
         }
         finally
@@ -90,7 +90,7 @@ internal static class SqliteDmlTranslator
         SqliteTranslationContext context)
     {
         var target = node.ResTarget;
-        return $"{SqliteIdentifierHelper.QuoteIdentifier(target.Name)} = {TranslateAssignedValue(target, tableModel, context)}";
+        return $"{SqliteQuoting.QuoteIdentifier(target.Name)} = {TranslateAssignedValue(target, tableModel, context)}";
     }
 
     internal static SqlFragment TranslateAssignedValue(ResTarget target, SqliteTableModel? tableModel, SqliteTranslationContext context)

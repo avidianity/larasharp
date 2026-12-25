@@ -13,7 +13,7 @@ internal static class SqliteCastTranslator
             return TranslatedExpr.Refused;
 
         if (typeCast.Arg.FuncCall is { } funcCall
-            && SqliteTemporalFunctionHelper.TryTranslateExtractCast(funcCall, target.ValueType, context, out var extracted))
+            && SqliteTemporalFunctions.TryTranslateExtractCast(funcCall, target.ValueType, context, out var extracted))
         {
             return extracted;
         }

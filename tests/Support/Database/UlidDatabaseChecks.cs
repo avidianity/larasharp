@@ -10,7 +10,7 @@ using Xunit;
 
 namespace Larasharp.Tests.Support.Database;
 
-public static class UlidDatabaseTestHelper
+public static class UlidDatabaseChecks
 {
     public static async Task<Ulid> VerifyRoundTripAsync<TRow>(
         IDatabaseDriver driver,

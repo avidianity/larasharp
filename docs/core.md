@@ -29,7 +29,7 @@ Validate values when loading or changing them.
 
 ## Frozen time
 
-See [support](support.md) for `Clock`, `EntityId<T>`, `LegacyId<T>`, `Money`, `Secret`, `Str`, `Number`, `Url`, `Timebox`, and `Lottery`.
+See [support](support.md) for `Clock`, `EntityId<T>`, `IntId<T>`, `Money`, `Secret`, `Str`, `Number`, `Url`, `Timebox`, and `Lottery`.
 Call `clock.Freeze(instant)` before creating test timers.
 Use `clock.Advance(duration)` to complete delays and run periodic callbacks due through the new instant.
 Use `clock.GetTimestamp()` and `clock.GetElapsedTime(start)` for durations that follow the frozen clock.

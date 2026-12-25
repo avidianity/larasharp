@@ -343,7 +343,7 @@ public sealed class SqliteMigrationTests
     {
         var readyPath = Path.Combine(root, prefix + ".ready");
         var releasePath = Path.Combine(root, prefix + ".release");
-        using var process = CrossProcessLockHelper.StartLockHolder(root, lockPath, readyPath, releasePath);
+        using var process = CrossProcessLockHolder.Start(root, lockPath, readyPath, releasePath);
         try
         {
             var deadline = DateTime.UtcNow.AddSeconds(10);

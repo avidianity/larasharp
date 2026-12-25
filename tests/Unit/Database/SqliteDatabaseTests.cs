@@ -594,7 +594,7 @@ public sealed partial class SqliteDatabaseTests
         var driver = new SqliteDatabaseDriver();
         var guid = Guid.Parse("aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee");
         var entityId = Larasharp.Framework.Support.EntityId<string>.New();
-        var legacyId = new Larasharp.Framework.Support.LegacyId<string>(42);
+        var intId = new Larasharp.Framework.Support.IntId<string>(42);
         var ulidId = Larasharp.Framework.Support.UlidId<string>.New();
 
         int[] ints = [1, 2, 3];
@@ -609,7 +609,7 @@ public sealed partial class SqliteDatabaseTests
         AssertBoundJson(driver, new[] { ulidId.Value }, $"[\"{ulidId.Value}\"]");
         AssertBoundJson(driver, new Larasharp.Framework.Support.Ulid?[] { ulidId.Value, null }, $"[\"{ulidId.Value}\",null]");
         AssertBoundJson(driver, new[] { entityId }, $"[\"{entityId.Value:D}\"]");
-        AssertBoundJson(driver, new[] { legacyId, null }, "[42,null]");
+        AssertBoundJson(driver, new[] { intId, null }, "[42,null]");
         AssertBoundJson(driver, new List<Larasharp.Framework.Support.UlidId<string>> { ulidId }, $"[\"{ulidId.Value}\"]");
         AssertBoundJson(driver, Array.Empty<int>(), "[]");
     }

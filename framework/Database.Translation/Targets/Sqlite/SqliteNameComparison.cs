@@ -22,4 +22,8 @@ internal static class SqliteNameComparison
             $"Write the {kind} name exactly as it was created, or use names that differ by more than case.");
         return true;
     }
+
+    /// <summary>Refuses the name of a table, view or index that SQLite cannot tell apart from an existing one.</summary>
+    internal static bool RejectRelationCaseVariant(string name, SqliteTranslationContext context) =>
+        RejectCaseVariant("table, view or index", name, context.Catalog.FindRelationName(name), context);
 }

@@ -60,16 +60,16 @@ internal static class SqliteFunctionTranslator
             ["bool_and"] = static (call, context) => SqliteAggregateTranslator.TranslateBoolean("min", "bool_and", call, context),
             ["every"] = static (call, context) => SqliteAggregateTranslator.TranslateBoolean("min", "every", call, context),
             ["starts_with"] = TranslateStartsWith,
-            ["date_trunc"] = SqliteTemporalFunctionHelper.TranslateDateTrunc,
-            ["extract"] = SqliteTemporalFunctionHelper.RejectUncastExtract,
-            ["to_char"] = SqliteTemporalFunctionHelper.TranslateToChar,
-            ["timezone"] = SqliteTemporalFunctionHelper.TranslateTimezone,
+            ["date_trunc"] = SqliteTemporalFunctions.TranslateDateTrunc,
+            ["extract"] = SqliteTemporalFunctions.RejectUncastExtract,
+            ["to_char"] = SqliteTemporalFunctions.TranslateToChar,
+            ["timezone"] = SqliteTemporalFunctions.TranslateTimezone,
         }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
 
     internal static TranslatedExpr Translate(FuncCall call, SqliteTranslationContext context)
     {
         VerifyCall(call, context);
-        var name = SqliteIdentifierHelper.ExtractCatalogOrPublicName(
+        var name = SqliteQualifiedNames.ExtractCatalogOrPublicName(
             call.Funcname, context, "function", "Use a standard SQL function or write a handwritten SQLite query.");
         if (string.IsNullOrEmpty(name))
             return TranslatedExpr.Refused;
@@ -164,7 +164,7 @@ internal static class SqliteFunctionTranslator
         var distinct = call.AggDistinct ? "DISTINCT " : string.Empty;
         var argsSql = SqlFragment.Join(", ", args.Select(static a => a.Sql));
         var order = call.AggOrder.Count > 0
-            ? $" ORDER BY {SqliteOrderByHelper.TranslateExpressionSort(call.AggOrder, context)}"
+            ? $" ORDER BY {SqliteOrderBy.TranslateExpressionSort(call.AggOrder, context)}"
             : SqlFragment.Empty;
         return new TranslatedExpr($"{name.ToUpperInvariant()}({distinct}{argsSql}{order})", SqliteFunctionValidator.InferReturnType(name, args));
     }

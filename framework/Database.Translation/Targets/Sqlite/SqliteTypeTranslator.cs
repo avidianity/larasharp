@@ -52,7 +52,7 @@ internal static class SqliteTypeTranslator
         if (!ValidateCommonTypeFields(typeName, context))
             return new SqliteColumnType("TEXT", SqlValueType.Unknown, IsSerial: false, SizeLimit: null);
 
-        var name = SqliteIdentifierHelper.ExtractCatalogOrPublicName(
+        var name = SqliteQualifiedNames.ExtractCatalogOrPublicName(
             typeName.Names, context, "type", "Use a standard SQL column type or write a handwritten SQLite file.");
         if (name is null)
             return new SqliteColumnType("TEXT", SqlValueType.Unknown, IsSerial: false, SizeLimit: null);
@@ -127,7 +127,7 @@ internal static class SqliteTypeTranslator
 
     internal static string? BuildTypeCheckSql(string columnName, SqlValueType valueType, int? sizeLimit)
     {
-        var q = SqliteIdentifierHelper.QuoteIdentifier(columnName);
+        var q = SqliteQuoting.QuoteIdentifier(columnName);
         if (valueType is SqlValueType.Text or SqlValueType.BinaryText)
             return sizeLimit.HasValue ? $"({q} IS NULL OR length({q}) <= {sizeLimit.Value.ToString(CultureInfo.InvariantCulture)})" : null;
         if (SqliteScaledNumeric.IsScaled(valueType))

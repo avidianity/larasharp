@@ -4,7 +4,7 @@ using System.Collections.Frozen;
 namespace Larasharp.Framework.Database.Targets.Sqlite;
 
 /// <summary>Translates PostgreSQL <c>date_trunc</c>, <c>extract</c>, <c>to_char</c>, and <c>AT TIME ZONE 'UTC'</c> into exact SQLite SQL.</summary>
-internal static class SqliteTemporalFunctionHelper
+internal static class SqliteTemporalFunctions
 {
     private static readonly FrozenDictionary<string, Func<SqlFragment, SqlFragment>> DateTruncRenderers =
         new Dictionary<string, Func<SqlFragment, SqlFragment>>(StringComparer.OrdinalIgnoreCase)

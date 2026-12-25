@@ -328,7 +328,7 @@ SQLite has no function that raises an error in a query, so such an error reads `
   The same applies to integer arithmetic on parameters, such as `limit @size offset (@page - 1) * @size`, also with a cast of the result to an integer type.
   With a cast, SQLite rounds as PostgreSQL does: `limit @take::numeric` reads `decimal` 2.5 as 3, and `limit @take::float8` reads `double` 2.5 as 2.
   A parameter can follow an operator without a space (`n<@p`), as Npgsql allows.
-  `x = ANY(@ids)` and `x <> ALL(@ids)` are supported in boolean conditions (`WHERE`, `ON`, `HAVING`, `FILTER`), also with an array cast (`@ids::bigint[]`), using `json_each(@ids)` with explicit `NULL` array guards; `SqliteDatabaseDriver` encodes arrays and lists of `short`, `int`, `long`, `string`, `Guid`, `Ulid`, and typed IDs (`EntityId<T>`, `LegacyId<T>`, `UlidId<T>`) as JSON arrays using `Utf8JsonWriter` without reflection.
+  `x = ANY(@ids)` and `x <> ALL(@ids)` are supported in boolean conditions (`WHERE`, `ON`, `HAVING`, `FILTER`), also with an array cast (`@ids::bigint[]`), using `json_each(@ids)` with explicit `NULL` array guards; `SqliteDatabaseDriver` encodes arrays and lists of `short`, `int`, `long`, `string`, `Guid`, `Ulid`, and typed IDs (`EntityId<T>`, `IntId<T>`, `UlidId<T>`) as JSON arrays using `Utf8JsonWriter` without reflection.
 - **Schemas**: unqualified names and `public.` are accepted (`public.` is stripped).
   All other schemas (such as `history` or `framework`) are refused.
 - **Repeated column names**: when the first branch of a `UNION ALL` has a right or full join and returns two columns named `id`, SQLite names the second one `id:1`; give each column its own alias.

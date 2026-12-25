@@ -121,7 +121,7 @@ internal sealed class SqliteTableModel(string name)
         try
         {
             scope.AddTable(Name, this);
-            var name = SqliteIdentifierHelper.QuoteIdentifier(overrideName ?? Name);
+            var name = SqliteQuoting.QuoteIdentifier(overrideName ?? Name);
             var exists = ifNotExists ? "IF NOT EXISTS " : string.Empty;
             var entries = new List<string>(Columns.Count + TableConstraints.Count);
             foreach (var col in Columns)

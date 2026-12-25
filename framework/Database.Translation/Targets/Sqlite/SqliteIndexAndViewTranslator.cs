@@ -9,11 +9,11 @@ internal static class SqliteIndexAndViewTranslator
     {
         SqliteFieldGuard.Verify(index, context);
         ValidateIndexOptions(index, context);
-        SqliteIdentifierHelper.TranslateRangeVar(index.Relation, context, allowAlias: false);
+        SqliteTableReferences.TranslateRangeVar(index.Relation, context, allowAlias: false);
 
         var indexName = SqliteDefaultNaming.ForIndex(index, context);
-        SqliteIdentifierHelper.ValidateIdentifierName(indexName.Value, "index", context);
-        SqliteIdentifierHelper.RejectRelationCaseVariant(indexName.Value, context);
+        SqliteReservedNames.ValidateIdentifierName(indexName.Value, "index", context);
+        SqliteNameComparison.RejectRelationCaseVariant(indexName.Value, context);
         if (index.IfNotExists)
             SqliteDefaultNaming.RejectUncertainRelation("CREATE INDEX IF NOT EXISTS", indexName.Value, context);
 
@@ -51,7 +51,7 @@ internal static class SqliteIndexAndViewTranslator
             }
             var unique = model.IsUnique ? "UNIQUE " : string.Empty;
             var exists = model.IfNotExists ? "IF NOT EXISTS " : string.Empty;
-            return $"CREATE {unique}INDEX {exists}{SqliteIdentifierHelper.QuoteIdentifier(model.IndexName)} ON {SqliteIdentifierHelper.QuoteIdentifier(model.TableName)} ({SqlFragment.Join(", ", elems)}){where}";
+            return $"CREATE {unique}INDEX {exists}{SqliteQuoting.QuoteIdentifier(model.IndexName)} ON {SqliteQuoting.QuoteIdentifier(model.TableName)} ({SqlFragment.Join(", ", elems)}){where}";
         }
         finally
         {
@@ -67,8 +67,8 @@ internal static class SqliteIndexAndViewTranslator
             "PostgreSQL view WITH options and CHECK OPTION are not supported in SQLite.",
             "Use a plain CREATE VIEW or write a handwritten SQLite migration.");
 
-        var name = SqliteIdentifierHelper.TranslateRangeVar(view.View, context, allowAlias: false);
-        SqliteIdentifierHelper.ValidateIdentifierName(view.View.Relname, "view", context);
+        var name = SqliteTableReferences.TranslateRangeVar(view.View, context, allowAlias: false);
+        SqliteReservedNames.ValidateIdentifierName(view.View.Relname, "view", context);
         context.RejectIf(view.Replace && context.Catalog.IsHandwrittenView(view.View.Relname), $"CREATE OR REPLACE VIEW {view.View.Relname}",
             "SQLite must drop the view first, which would also drop the triggers that a handwritten migration may have added to it.",
             "Write a handwritten SQLite migration, or use DROP VIEW and CREATE VIEW when the triggers can go.");

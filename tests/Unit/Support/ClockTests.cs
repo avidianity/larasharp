@@ -24,7 +24,7 @@ public sealed class ClockTests
         Assert.Equal(7, id.Value.Version);
         Assert.NotEqual(id, clock.NewId<Actor>());
         Assert.Throws<ArgumentException>(() => new EntityId<Actor>(Guid.Empty));
-        Assert.NotEqual(typeof(LegacyId<Actor>), typeof(LegacyId<SystemActor>));
+        Assert.NotEqual(typeof(IntId<Actor>), typeof(IntId<SystemActor>));
     }
 
     [Fact]

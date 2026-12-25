@@ -15,7 +15,7 @@ internal static class SqliteRuntimeGuard
     /// The value must not make the message NULL, because <c>json_extract</c> returns NULL for a NULL path and raises nothing.
     /// </summary>
     internal static SqlFragment Raise(string message, SqlFragment value) =>
-        RaiseText($"{SqliteIdentifierHelper.QuoteStringLiteral(message + ": ")} || coalesce({value}, 'NULL')", value);
+        RaiseText($"{SqliteQuoting.QuoteStringLiteral(message + ": ")} || coalesce({value}, 'NULL')", value);
 
     /// <summary>Raises an error that PostgreSQL raises for the same value.</summary>
     private static SqlFragment Fail(string message, SqlFragment value) => MarkFailure(Raise(message, value));

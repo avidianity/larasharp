@@ -49,7 +49,7 @@ internal sealed class RedisSubscription : IAsyncDisposable
 
         var uniqueTargets = CollectTargets(targets);
         var command = pattern ? "PSUBSCRIBE" : "SUBSCRIBE";
-        var escapedPrefix = pattern ? RedisCommandHelpers.EscapeGlob(keyPrefix) : keyPrefix;
+        var escapedPrefix = pattern ? RedisGlob.Escape(keyPrefix) : keyPrefix;
 
         return await RedisTelemetry.ExecuteAsync(connectionName, database, command, async () =>
         {
@@ -165,7 +165,7 @@ internal sealed class RedisSubscription : IAsyncDisposable
 
     private static string[] CollectTargets(IEnumerable<string> targets)
     {
-        var list = RedisCommandHelpers.CollectDistinctNonEmpty(targets);
+        var list = RedisCommands.CollectDistinctNonEmpty(targets);
         if (list.Length == 0)
             throw new ArgumentException("At least one channel or pattern is required.", nameof(targets));
         return list;

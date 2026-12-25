@@ -13,7 +13,7 @@ internal static class SqliteAlterTableTranslator
             "Skip with '-- +translate skip sqlite: <reason>' or write a handwritten SQLite migration.");
 
         var tableName = alter.Relation.Relname;
-        var quotedTable = SqliteIdentifierHelper.TranslateRangeVar(alter.Relation, context, allowAlias: false);
+        var quotedTable = SqliteTableReferences.TranslateRangeVar(alter.Relation, context, allowAlias: false);
         context.ReordersConstraints = alter.Cmds.Count > 1;
 
         foreach (var node in alter.Cmds)
@@ -48,7 +48,7 @@ internal static class SqliteAlterTableTranslator
             {
                 if (model is not null && SqliteRebuildCommands.FindColumn(model, cmd.Name, context) is { } dropped)
                     model.Columns.Remove(dropped);
-                statements.Add($"ALTER TABLE {quotedTable} DROP COLUMN {SqliteIdentifierHelper.QuoteIdentifier(cmd.Name)};");
+                statements.Add($"ALTER TABLE {quotedTable} DROP COLUMN {SqliteQuoting.QuoteIdentifier(cmd.Name)};");
             }
         }
         return statements.Count == 0

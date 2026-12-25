@@ -5,9 +5,9 @@ using System.Diagnostics;
 namespace Larasharp.Tests.Unit.Database;
 
 /// <summary>Compiles and launches a tiny cross-platform .NET child process holding a <see cref="FileShare.None"/> stream.</summary>
-internal static class CrossProcessLockHelper
+internal static class CrossProcessLockHolder
 {
-    private const string HelperSource = """
+    private const string ProgramSource = """
         using System;
         using System.IO;
         using System.Threading;
@@ -25,7 +25,7 @@ internal static class CrossProcessLockHelper
             Thread.Sleep(20);
         """;
 
-    internal static System.Diagnostics.Process StartLockHolder(string workspaceRoot, string lockPath, string readyPath, string releasePath)
+    internal static System.Diagnostics.Process Start(string workspaceRoot, string lockPath, string readyPath, string releasePath)
     {
         var dllPath = Path.Combine(workspaceRoot, "LockHolder.dll");
         var runtimeConfigPath = Path.Combine(workspaceRoot, "LockHolder.runtimeconfig.json");
@@ -50,7 +50,7 @@ internal static class CrossProcessLockHelper
 
         var compilation = CSharpCompilation.Create(
             "LockHolder",
-            [CSharpSyntaxTree.ParseText(HelperSource)],
+            [CSharpSyntaxTree.ParseText(ProgramSource)],
             references,
             new CSharpCompilationOptions(OutputKind.ConsoleApplication, concurrentBuild: false));
 
@@ -58,7 +58,7 @@ internal static class CrossProcessLockHelper
         if (!result.Success)
         {
             var errors = string.Join(Environment.NewLine, result.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
-            throw new InvalidOperationException($"Failed to compile LockHolder helper:{Environment.NewLine}{errors}");
+            throw new InvalidOperationException($"Failed to compile the LockHolder program:{Environment.NewLine}{errors}");
         }
 
         var frameworkVersion = Environment.Version;

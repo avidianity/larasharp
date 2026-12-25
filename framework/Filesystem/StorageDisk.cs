@@ -9,7 +9,7 @@ public sealed class StorageDisk
     private const int MaxPathLength = 1024;
     private readonly IFilesystemDriver backend;
     private readonly Uri origin;
-    private readonly FileSignature signature;
+    private readonly FileLinkSigner signer;
     private readonly Func<DateTimeOffset> clock;
     private readonly string? pathPrefix;
     private readonly IsolationGuard? guard;
@@ -56,7 +56,7 @@ public sealed class StorageDisk
 
         this.backend = backend;
         this.origin = origin;
-        signature = new FileSignature(signingKey.ToArray(), clock);
+        signer = new FileLinkSigner(signingKey.ToArray(), clock);
         this.clock = clock;
         this.pathPrefix = pathPrefix;
         this.guard = guard;
@@ -150,7 +150,7 @@ public sealed class StorageDisk
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(ttl, TimeSpan.FromMilliseconds(1));
         var resolved = ResolvePath(path);
-        return new Uri(PublicUrl(resolved, signed: true).AbsoluteUri + signature.CreateQuery(new Uri(origin, resolved), ttl));
+        return new Uri(PublicUrl(resolved, signed: true).AbsoluteUri + signer.CreateQuery(new Uri(origin, resolved), ttl));
     }
 
     public Uri DirectTemporaryUrl(string path, TimeSpan ttl)
@@ -166,7 +166,7 @@ public sealed class StorageDisk
         guard?.EnsureCurrent();
         url = WithConfiguredHost(url);
         if (!url.IsAbsoluteUri || !url.AbsoluteUri.StartsWith(origin.AbsoluteUri, StringComparison.Ordinal) ||
-            url.Fragment.Length != 0 || (url.Query.Length != 0 && !signature.IsValid(url)))
+            url.Fragment.Length != 0 || (url.Query.Length != 0 && !signer.IsValid(url)))
         {
             return Task.FromResult<Stream?>(null);
         }

@@ -34,7 +34,7 @@ internal static class SqliteJoinTranslator
             if (join.Jointype == JoinType.JoinInner && !scope.IsOptionalSide)
                 scope.JoinConditions.AddRange(equalities);
             var reads = string.Concat(scope.VisibleColumns.Skip(leftStart).Take(names.Length).Select(static c => c.Reads));
-            return $"{sql} USING ({SqlFragment.Join(", ", names.Select(SqliteIdentifierHelper.QuoteIdentifier))}){reads}";
+            return $"{sql} USING ({SqlFragment.Join(", ", names.Select(SqliteQuoting.QuoteIdentifier))}){reads}";
         }
         return join.Quals is not null
             ? $"{sql} ON {SqliteQueryFilters.RenderJoin(join, leftSources, rightSources, context)}"

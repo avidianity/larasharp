@@ -83,6 +83,6 @@ public sealed class RedisFunnel : RedisLimiter<RedisFunnel>
         return 1
         """;
 
-    private static readonly string AcquireScriptSha1 = RedisCommandHelpers.ComputeSha1Hex(AcquireScript);
-    private static readonly string ReleaseScriptSha1 = RedisCommandHelpers.ComputeSha1Hex(ReleaseScript);
+    private static readonly string AcquireScriptSha1 = RedisScriptDigest.Compute(AcquireScript);
+    private static readonly string ReleaseScriptSha1 = RedisScriptDigest.Compute(ReleaseScript);
 }

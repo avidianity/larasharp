@@ -76,7 +76,7 @@ public sealed class UlidHttpTests
     [InlineData("id", "7")]
     [InlineData("typed", "\"bad\"")]
     [InlineData("entity", "\"bad\"")]
-    [InlineData("legacy", "\"7\"")]
+    [InlineData("number", "\"7\"")]
     public async Task AnInvalidIdInABodyIsReportedWithItsField(string field, string value)
     {
         await using var app = Create();

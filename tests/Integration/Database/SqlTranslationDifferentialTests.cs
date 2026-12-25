@@ -764,7 +764,7 @@ public sealed class SqlTranslationDifferentialTests
                 VerifySql: "select id, e, u from t;",
                 Parameters:
                 [
-                    ("id", new Larasharp.Framework.Support.LegacyId<string>(7).Value),
+                    ("id", new Larasharp.Framework.Support.IntId<string>(7).Value),
                     ("e", Larasharp.Framework.Support.EntityId<string>.New().Value),
                     ("u", Larasharp.Framework.Support.UlidId<string>.New().Value),
                 ]),

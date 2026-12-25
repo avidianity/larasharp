@@ -11,7 +11,7 @@ internal static class SqliteConstraintTranslator
         SqliteTranslationContext context)
     {
         SqliteFieldGuard.Verify(colDef, context);
-        SqliteIdentifierHelper.ValidateIdentifierName(colDef.Colname, "column", context);
+        SqliteReservedNames.ValidateIdentifierName(colDef.Colname, "column", context);
         context.RejectIf(colDef.IsNotNull && colDef.Constraints.Count == 0, "column flag",
             "Unexpected standalone NOT NULL flag.", "Use standard NOT NULL column constraints.");
         context.RejectIf(colDef.Fdwoptions.Count > 0 || !string.IsNullOrEmpty(colDef.Compression),
@@ -27,17 +27,17 @@ internal static class SqliteConstraintTranslator
         };
 
         if (colDef.CollClause is not null)
-            SqliteColumnConstraintHelper.ApplyColumnCollation(col, colDef.CollClause, context);
+            SqliteColumnConstraints.ApplyColumnCollation(col, colDef.CollClause, context);
 
         var hasIdentity = false;
         foreach (var node in colDef.Constraints)
         {
             if (node.Constraint is { } constraint)
-                SqliteColumnConstraintHelper.ApplyColumnConstraint(col, constraint, tableModel, ref hasIdentity, context);
+                SqliteColumnConstraints.ApplyColumnConstraint(col, constraint, tableModel, ref hasIdentity, context);
         }
 
         if (colType.IsSerial || hasIdentity)
-            SqliteColumnConstraintHelper.ApplySerialOrIdentity(col, context);
+            SqliteColumnConstraints.ApplySerialOrIdentity(col, context);
 
         return col;
     }
@@ -70,7 +70,7 @@ internal static class SqliteConstraintTranslator
         };
         return string.IsNullOrEmpty(model.Ast.Conname)
             ? sql
-            : $"CONSTRAINT {SqliteIdentifierHelper.QuoteIdentifier(model.Ast.Conname)} {sql}";
+            : $"CONSTRAINT {SqliteQuoting.QuoteIdentifier(model.Ast.Conname)} {sql}";
     }
 
     internal static string RenderInlineConstraint(
@@ -87,7 +87,7 @@ internal static class SqliteConstraintTranslator
         };
         return string.IsNullOrEmpty(model.Ast.Conname)
             ? sql
-            : $"CONSTRAINT {SqliteIdentifierHelper.QuoteIdentifier(model.Ast.Conname)} {sql}";
+            : $"CONSTRAINT {SqliteQuoting.QuoteIdentifier(model.Ast.Conname)} {sql}";
     }
 
     internal static string FormatDefaultExpression(Node expr, SqlValueType targetType, int? sizeLimit, SqliteTranslationContext context)
@@ -128,7 +128,7 @@ internal static class SqliteConstraintTranslator
             "FOREIGN KEY MATCH FULL/PARTIAL",
             "SQLite does not enforce PostgreSQL MATCH FULL or MATCH PARTIAL foreign key semantics.",
             "Use MATCH SIMPLE (the default) or write a handwritten SQLite migration.");
-        var target = SqliteIdentifierHelper.TranslateRangeVar(constraint.Pktable, context, allowAlias: false);
+        var target = SqliteTableReferences.TranslateRangeVar(constraint.Pktable, context, allowAlias: false);
         tableModel?.ReferencedTables.Add(constraint.Pktable.Relname);
         var cols = constraint.PkAttrs.Count > 0 ? $" ({FormatKeyList(constraint.PkAttrs)})" : string.Empty;
         var sql = $"REFERENCES {target}{cols}";
@@ -228,7 +228,7 @@ internal static class SqliteConstraintTranslator
     }
 
     private static string FormatKeyList(IList<Node> keys) =>
-        string.Join(", ", keys.Select(k => SqliteIdentifierHelper.QuoteIdentifier(k.String.Sval)));
+        string.Join(", ", keys.Select(k => SqliteQuoting.QuoteIdentifier(k.String.Sval)));
 
     private static void RejectConstraint(SqliteTranslationContext context, string construct, string reason) =>
         context.Fail(construct, reason, "Remove the constraint, skip with '-- +translate skip sqlite: <reason>', or write a handwritten SQLite migration.");

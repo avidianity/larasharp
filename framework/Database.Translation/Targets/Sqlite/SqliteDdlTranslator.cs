@@ -9,8 +9,8 @@ internal static class SqliteDdlTranslator
     {
         SqliteFieldGuard.Verify(create, context);
         ValidateCreateTableOptions(create, context);
-        SqliteIdentifierHelper.TranslateRangeVar(create.Relation, context, allowAlias: false);
-        SqliteIdentifierHelper.ValidateIdentifierName(create.Relation.Relname, "table", context);
+        SqliteTableReferences.TranslateRangeVar(create.Relation, context, allowAlias: false);
+        SqliteReservedNames.ValidateIdentifierName(create.Relation.Relname, "table", context);
 
         var model = new SqliteTableModel(create.Relation.Relname);
         var scope = context.PushScope();
@@ -47,7 +47,7 @@ internal static class SqliteDdlTranslator
 
         var ifExists = drop.MissingOk ? "IF EXISTS " : string.Empty;
         var names = drop.Objects
-            .Select(obj => SqliteIdentifierHelper.ExtractPlainName(obj.List.Items, context, $"DROP {keyword}"))
+            .Select(obj => SqliteQualifiedNames.ExtractPlainName(obj.List.Items, context, $"DROP {keyword}"))
             .ToList();
 
         if (drop.RemoveType == ObjectType.ObjectTable)
@@ -56,11 +56,11 @@ internal static class SqliteDdlTranslator
         var lines = new List<string>(names.Count);
         foreach (var plainName in names)
         {
-            SqliteIdentifierHelper.RejectRelationCaseVariant(plainName, context);
+            SqliteNameComparison.RejectRelationCaseVariant(plainName, context);
             if (drop.RemoveType == ObjectType.ObjectIndex)
                 ValidateIndexDrop(plainName, context);
             UpdateCatalogOnDrop(drop.RemoveType, plainName, context.Catalog);
-            lines.Add($"DROP {keyword} {ifExists}{SqliteIdentifierHelper.QuoteIdentifier(plainName)};");
+            lines.Add($"DROP {keyword} {ifExists}{SqliteQuoting.QuoteIdentifier(plainName)};");
         }
         return string.Join('\n', lines);
     }
@@ -121,10 +121,10 @@ internal static class SqliteDdlTranslator
             return string.Empty;
         if (rename.RenameType == ObjectType.ObjectTable)
         {
-            var oldName = SqliteIdentifierHelper.TranslateRangeVar(rename.Relation, context, allowAlias: false);
-            SqliteIdentifierHelper.ValidateIdentifierName(rename.Newname, "table", context);
-            SqliteIdentifierHelper.RejectRelationCaseVariant(rename.Newname, context);
-            var newName = SqliteIdentifierHelper.QuoteIdentifier(rename.Newname);
+            var oldName = SqliteTableReferences.TranslateRangeVar(rename.Relation, context, allowAlias: false);
+            SqliteReservedNames.ValidateIdentifierName(rename.Newname, "table", context);
+            SqliteNameComparison.RejectRelationCaseVariant(rename.Newname, context);
+            var newName = SqliteQuoting.QuoteIdentifier(rename.Newname);
             context.Catalog.RenameTable(rename.Relation.Relname, rename.Newname);
             return $"ALTER TABLE {oldName} RENAME TO {newName};";
         }
@@ -139,8 +139,8 @@ internal static class SqliteDdlTranslator
 
     private static string TranslateRenameColumn(RenameStmt rename, SqliteTranslationContext context)
     {
-        var table = SqliteIdentifierHelper.TranslateRangeVar(rename.Relation, context, allowAlias: false);
-        SqliteIdentifierHelper.ValidateIdentifierName(rename.Newname, "column", context);
+        var table = SqliteTableReferences.TranslateRangeVar(rename.Relation, context, allowAlias: false);
+        SqliteReservedNames.ValidateIdentifierName(rename.Newname, "column", context);
         if (context.Catalog.TryGetTable(rename.Relation.Relname, out var model) && model is not null)
         {
             model.FindColumn(rename.Subname, context);
@@ -148,7 +148,7 @@ internal static class SqliteDdlTranslator
                 model.FindColumn(rename.Newname, context);
         }
         context.Catalog.RenameColumn(rename.Relation.Relname, rename.Subname, rename.Newname);
-        return $"ALTER TABLE {table} RENAME COLUMN {SqliteIdentifierHelper.QuoteIdentifier(rename.Subname)} TO {SqliteIdentifierHelper.QuoteIdentifier(rename.Newname)};";
+        return $"ALTER TABLE {table} RENAME COLUMN {SqliteQuoting.QuoteIdentifier(rename.Subname)} TO {SqliteQuoting.QuoteIdentifier(rename.Newname)};";
     }
 
     private static void AddTableElement(Node elt, SqliteTableModel model, SqliteTranslationContext context)

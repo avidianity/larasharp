@@ -82,7 +82,7 @@ internal static class SqliteSelectTranslator
         if (select.WindowClause.Count > 0)
         {
             var windows = select.WindowClause.Select(w =>
-                SqlFragment.Of($"{SqliteIdentifierHelper.QuoteIdentifier(w.WindowDef.Name)} AS {SqliteWindowTranslator.TranslateWindowDefinition(w.WindowDef, context)}"));
+                SqlFragment.Of($"{SqliteQuoting.QuoteIdentifier(w.WindowDef.Name)} AS {SqliteWindowTranslator.TranslateWindowDefinition(w.WindowDef, context)}"));
             parts.Add("WINDOW " + SqlFragment.Join(", ", windows));
         }
     }
@@ -95,14 +95,14 @@ internal static class SqliteSelectTranslator
         ConversionContext expectedContext)
     {
         if (select.ValuesLists.Count > 0)
-            return SqliteSelectValuesHelper.TranslateValues(select, context, expectedTypes, expectedContext);
+            return SqliteValues.TranslateValues(select, context, expectedTypes, expectedContext);
         if (select.Op != SetOperation.SetopNone)
-            return SqliteSelectValuesHelper.TranslateSetOperation(select, isMerged, context, expectedTypes, expectedContext);
+            return SqliteSetOperations.TranslateSetOperation(select, isMerged, context, expectedTypes, expectedContext);
 
         var fromSql = SqliteFromTranslator.TranslateFromClause(select, context);
         context.Scope.NonzeroColumns.StartRows(select.WhereClause);
-        return SqliteDistinctOnHelper.IsDistinctOn(select)
-            ? SqliteDistinctOnHelper.Translate(select, fromSql, context, expectedTypes, expectedContext)
+        return SqliteDistinctOn.IsDistinctOn(select)
+            ? SqliteDistinctOn.Translate(select, fromSql, context, expectedTypes, expectedContext)
             : TranslateSimpleSelect(select, fromSql, isMerged, context, expectedTypes, expectedContext);
     }
 
@@ -124,7 +124,7 @@ internal static class SqliteSelectTranslator
         if (fromSql is not null)
             parts.Add(SqlFragment.Of($"FROM {fromSql}").WithFacts(SqlFacts.ReadsRow));
         var slot = isMerged ? context.OuterConditions.Reserve() : -1;
-        AppendFilterAndGrouping(select, parts, n => SqliteOrderByHelper.TranslateGroupItem(n, outputCols, context), context,
+        AppendFilterAndGrouping(select, parts, n => SqliteOutputReferences.TranslateGroupItem(n, outputCols, context), context,
             isMerged ? SqliteOuterConditions.FormatPlaceholder(slot) : string.Empty);
         if (isMerged)
         {
@@ -136,7 +136,7 @@ internal static class SqliteSelectTranslator
             targets = [SkipTargets(targets)];
         var distinct = select.DistinctClause.Count > 0 ? "DISTINCT " : string.Empty;
         parts.Insert(0, $"SELECT {distinct}{SqlFragment.Join(", ", targets.Select(static t => t.Render()).OfType<SqlFragment>())}");
-        SqliteOrderByHelper.AppendOrderAndLimit(select, parts, outputCols, context);
+        SqliteOrderBy.AppendOrderAndLimit(select, parts, outputCols, context);
         return (SqlFragment.Join(" ", parts), outputCols.ConvertAll(c => c.DescribeChecks(isComputedFirst: !isMerged || IsComputedFirst(select, outputCols))));
     }
 
@@ -172,7 +172,7 @@ internal static class SqliteSelectTranslator
         if (expand || HasUnreadChecks(columns) || (qualifier is null && scope.HasMergedColumns))
             ExpandStar(columns, targets, context);
         else
-            KeepStar(qualifier is null ? "*" : $"{SqliteIdentifierHelper.QuoteIdentifier(qualifier)}.*", columns ?? [], targets);
+            KeepStar(qualifier is null ? "*" : $"{SqliteQuoting.QuoteIdentifier(qualifier)}.*", columns ?? [], targets);
     }
 
     /// <summary>Whether a query that reads this one can leave out a column that would raise an error.</summary>

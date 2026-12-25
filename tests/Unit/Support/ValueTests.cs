@@ -92,7 +92,7 @@ public sealed class ValueTests
     }
 
     [Fact]
-    public void EntityIdAndLegacyIdSupportParsingComparisonAndFormatting()
+    public void EntityIdAndIntIdSupportParsingComparisonAndFormatting()
     {
         var t1 = new DateTimeOffset(2031, 6, 1, 12, 0, 0, TimeSpan.Zero);
         var t2 = t1.AddSeconds(5);
@@ -112,12 +112,12 @@ public sealed class ValueTests
         Assert.True((EntityId<Actor>?)null >= (EntityId<Actor>?)null);
         Assert.True(first > (EntityId<Actor>?)null && first >= (EntityId<Actor>?)null);
 
-        var legacy1 = new LegacyId<Actor>(42);
-        var legacy2 = new LegacyId<Actor>(99);
-        Assert.Equal("42", legacy1.ToString());
-        AssertParsable(legacy1, "42", "abc");
-        AssertOrdered(legacy1, legacy2);
-        Assert.True(legacy1 < legacy2 && legacy1 <= legacy2 && legacy2 > legacy1 && legacy2 >= legacy1);
+        var number1 = new IntId<Actor>(42);
+        var number2 = new IntId<Actor>(99);
+        Assert.Equal("42", number1.ToString());
+        AssertParsable(number1, "42", "abc");
+        AssertOrdered(number1, number2);
+        Assert.True(number1 < number2 && number1 <= number2 && number2 > number1 && number2 >= number1);
     }
 
     private static void AssertParsable<T>(T expected, string valid, string invalid)

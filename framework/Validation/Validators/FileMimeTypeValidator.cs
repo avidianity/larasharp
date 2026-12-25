@@ -111,7 +111,7 @@ internal sealed class FileMimeTypeValidator<T> : PropertyValidator<T, IFormFile?
         }
 
         context.MessageFormatter.AppendArgument("Values", formattedList);
-        var detected = FileSignature.Detect(value, Canonicalize(StripParameters(value.ContentType)));
+        var detected = FileTypeDetector.Detect(value, Canonicalize(StripParameters(value.ContentType)));
         return detected is not null && allowedPatterns.Any(pattern => MatchesPattern(detected, pattern));
     }
 

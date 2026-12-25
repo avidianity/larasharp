@@ -3,7 +3,7 @@ using PgSqlParser;
 namespace Larasharp.Framework.Database.Targets.Sqlite;
 
 /// <summary>Applies inline PostgreSQL column constraints, collations, and identity settings to <see cref="SqliteColumnModel"/>.</summary>
-internal static class SqliteColumnConstraintHelper
+internal static class SqliteColumnConstraints
 {
     internal static void ApplySerialOrIdentity(SqliteColumnModel col, SqliteTranslationContext context)
     {
@@ -21,7 +21,7 @@ internal static class SqliteColumnConstraintHelper
     internal static void ApplyColumnCollation(SqliteColumnModel col, CollateClause collate, SqliteTranslationContext context)
     {
         SqliteFieldGuard.Verify(collate, context);
-        var collName = SqliteIdentifierHelper.ExtractPlainName(collate.Collname, context, "COLLATE");
+        var collName = SqliteQualifiedNames.ExtractPlainName(collate.Collname, context, "COLLATE");
         if (string.Equals(collName, "C", StringComparison.OrdinalIgnoreCase)
             || string.Equals(collName, "POSIX", StringComparison.OrdinalIgnoreCase))
         {

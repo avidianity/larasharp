@@ -217,7 +217,7 @@ internal static class SqliteConversionTable
         if (conversionContext == ConversionContext.Assignment && sizeLimit.HasValue && raw.Length > sizeLimit.Value)
         {
             if (raw.AsSpan(sizeLimit.Value).Trim(' ').IsEmpty)
-                return new TranslatedExpr(SqliteIdentifierHelper.QuoteStringLiteral(raw[..sizeLimit.Value]), targetType);
+                return new TranslatedExpr(SqliteQuoting.QuoteStringLiteral(raw[..sizeLimit.Value]), targetType);
             return context.FailExpr(construct,
                 $"String literal exceeds varchar({sizeLimit.Value.ToString(CultureInfo.InvariantCulture)}) with non-space characters.",
                 "Shorten the string literal to fit the column length.");

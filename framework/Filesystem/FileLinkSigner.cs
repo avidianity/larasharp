@@ -7,7 +7,7 @@ using System.Text;
 namespace Larasharp.Framework.Filesystem;
 
 /// <summary>Signs the addresses of one disk in one isolation scope, and checks them.</summary>
-internal sealed class FileSignature(byte[] key, Func<DateTimeOffset> clock)
+internal sealed class FileLinkSigner(byte[] key, Func<DateTimeOffset> clock)
 {
     private const string ExpiresName = "?expires=";
     private const string SignatureName = "&signature=";
