@@ -33,6 +33,44 @@ public sealed class AboutCommandTests : IDisposable
         Assert.Equal((false, false), (probe.IsBooted, probe.IsStarted));
     }
 
+    [Theory]
+    [InlineData(false, "could not be read")]
+    [InlineData(true, "did not answer in time")]
+    public async Task StoreThatCannotTellTheStateGivesUnknownAndAReason(bool isSilent, string reason)
+    {
+        WriteEnv(("MAINTENANCE_DRIVER", "cache"), ("CACHE_STORE", "shared"));
+        var probe = new StartProbe(services =>
+        {
+            services.AddKeyedSingleton<ICacheDriver>("shared", new BrokenCache(isSilent));
+            if (isSilent)
+                services.AddSingleton<TimeProvider>(new ShortTime());
+        });
+
+        foreach (var (command, state) in new[] { ("--only=environment", "maintenance: unknown"), ("--json", "\"maintenance\":\"unknown\"") })
+        {
+            var (exit, output, error) = await RunStreamsAsync(probe, "about", command);
+            Assert.Equal(0, exit);
+            Assert.Contains(state, output, StringComparison.Ordinal);
+            Assert.Equal($"The maintenance state is unknown, because the cache store 'shared' {reason}.", error.Trim());
+        }
+
+        var (_, _, quiet) = await RunStreamsAsync(probe, "about", "--only=drivers");
+        Assert.Empty(quiet);
+    }
+
+    [Fact]
+    public async Task StoreThatCannotBeCreatedGivesUnknown()
+    {
+        WriteEnv(("MAINTENANCE_DRIVER", "cache"), ("CACHE_STORE", "shared"));
+        var probe = new StartProbe(static services => services.AddKeyedSingleton<ICacheDriver>("shared", static (_, _) => throw new InvalidOperationException("password=hunter2")));
+
+        var (exit, output, error) = await RunStreamsAsync(probe, "about");
+
+        Assert.Equal(0, exit);
+        Assert.Contains("maintenance: unknown", output, StringComparison.Ordinal);
+        Assert.Equal("The maintenance state is unknown, because the cache store 'shared' could not be read.", error.Trim());
+    }
+
     [Fact]
     public async Task LoginInTheNameOfADriverStaysHidden()
     {
@@ -53,17 +91,37 @@ public sealed class AboutCommandTests : IDisposable
 
     private async Task<(int Exit, string Output)> RunAsync(StartProbe probe, params string[] command)
     {
+        var (exit, output, error) = await RunStreamsAsync(probe, command).ConfigureAwait(true);
+        return (exit, output + error);
+    }
+
+    private async Task<(int Exit, string Output, string Error)> RunStreamsAsync(StartProbe probe, params string[] command)
+    {
         using var output = new StringWriter();
+        using var error = new StringWriter();
         var exit = await ApplicationDefinition.Create(typeof(ApplicationDefinition).Assembly).WithProviders(() => [probe])
             .CreateConsole(workspace.FullName)
-            .RunAsync(command, output, output, input: null, TestContext.Current.CancellationToken).ConfigureAwait(true);
-        return (exit, output.ToString());
+            .RunAsync(command, output, error, input: null, TestContext.Current.CancellationToken).ConfigureAwait(true);
+        return (exit, output.ToString(), error.ToString());
     }
 
     private sealed class StateCache(bool isDown) : ICacheDriver
     {
         public Task<string?> ExecuteAsync(CacheOperation operation) =>
             Task.FromResult(isDown && operation.Verb == "get" ? MaintenancePayloadCodec.Serialize(new MaintenancePayload()) : null);
+    }
+
+    private sealed class BrokenCache(bool isSilent) : ICacheDriver
+    {
+        public Task<string?> ExecuteAsync(CacheOperation operation) =>
+            isSilent ? new TaskCompletionSource<string?>().Task : throw new IOException("password=hunter2");
+    }
+
+    /// <summary>Every time limit ends at once.</summary>
+    private sealed class ShortTime : TimeProvider
+    {
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) =>
+            base.CreateTimer(callback, state, TimeSpan.Zero, period);
     }
 
     private sealed class StartProbe(Action<IServiceCollection> register) : IServiceProviderModule, IHostedService

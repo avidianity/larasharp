@@ -91,6 +91,14 @@ public sealed partial class CacheMaintenanceMode : IMaintenanceMode, ISingleServ
         UpdateKnownState(null);
     }
 
+    /// <summary>Reads the state from the store and fails when the store fails. <see cref="CurrentAsync"/> serves the last known state instead.</summary>
+    public async Task<MaintenancePayload?> ReadAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var raw = await store.GetAsync(MaintenanceKey).ConfigureAwait(false);
+        return raw is null ? null : MaintenancePayloadCodec.Deserialize(raw);
+    }
+
     private ReadPlan PlanRead()
     {
         lock (gate)
@@ -147,14 +155,13 @@ public sealed partial class CacheMaintenanceMode : IMaintenanceMode, ISingleServ
         MaintenancePayload? result;
         try
         {
-            var getTask = store.GetAsync(MaintenanceKey);
+            var getTask = ReadAsync(CancellationToken.None);
             _ = getTask.ContinueWith(
                 static completed => _ = completed.Exception,
                 CancellationToken.None,
                 TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
                 TaskScheduler.Default);
-            var raw = await getTask.WaitAsync(RefreshDeadline, time).ConfigureAwait(false);
-            var payload = raw is null ? null : MaintenancePayloadCodec.Deserialize(raw);
+            var payload = await getTask.WaitAsync(RefreshDeadline, time).ConfigureAwait(false);
             result = RecordRefreshSuccess(completion.Task, startedVersion, payload, out var recovered);
             if (recovered)
                 LogRefreshRecovered(logger);

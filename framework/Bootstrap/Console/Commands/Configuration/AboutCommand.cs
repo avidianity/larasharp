@@ -1,8 +1,12 @@
+using Larasharp.Framework.Cache;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Configuration.Contracts;
 using Larasharp.Framework.Console;
+using Larasharp.Framework.Console.IO;
 using Larasharp.Framework.Mail;
 using System.Buffers;
+using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using System.Text.Json;
 
@@ -10,36 +14,79 @@ namespace Larasharp.Framework.Bootstrap.Console.Commands.Configuration;
 
 internal sealed class AboutCommand(string root) : RuntimeCommand("about {--only=} {--json}")
 {
-    public override async Task HandleAsync(Arguments arguments, TextWriter output, CancellationToken cancellationToken)
+    private const string Unknown = "unknown";
+    private static readonly TimeSpan ReadLimit = TimeSpan.FromSeconds(5);
+
+    internal override bool ReservesStandardOutput => true;
+
+    public override Task HandleAsync(Arguments arguments, TextWriter output, CancellationToken cancellationToken) =>
+        HandleAsync(arguments, new ConsoleOutput(output), cancellationToken);
+
+    internal override async Task HandleAsync(Arguments arguments, ConsoleOutput output, CancellationToken cancellationToken)
     {
         var options = Definition.LoadConfiguration(root, allowSample: true);
-        var maintenance = await InspectAsync(options, cancellationToken).ConfigureAwait(false);
         var sections = ParseSections(arguments.Get("only"));
+        var maintenance = await InspectAsync(options, sections.Contains("environment"), output.ErrorWriter, cancellationToken).ConfigureAwait(false);
+        var writer = output.Writer;
         if (arguments.Has("json"))
         {
-            await output.WriteLineAsync(FormatJson(options, maintenance, sections).AsMemory(), cancellationToken).ConfigureAwait(false);
+            await writer.WriteLineAsync(FormatJson(options, maintenance, sections).AsMemory(), cancellationToken).ConfigureAwait(false);
             return;
         }
 
-        await output.WriteLineAsync($"{options.App.Name} ({options.App.Environment}) [{options.FileName}]".AsMemory(), cancellationToken).ConfigureAwait(false);
+        await writer.WriteLineAsync($"{options.App.Name} ({options.App.Environment}) [{options.FileName}]".AsMemory(), cancellationToken).ConfigureAwait(false);
         if (sections.Contains("environment"))
-            await WriteSectionAsync(output, "Environment", EnvironmentEntries(options, maintenance), cancellationToken).ConfigureAwait(false);
+            await WriteSectionAsync(writer, "Environment", EnvironmentEntries(options, maintenance), cancellationToken).ConfigureAwait(false);
         if (sections.Contains("drivers"))
-            await WriteSectionAsync(output, "Drivers", DriverEntries(options), cancellationToken).ConfigureAwait(false);
+            await WriteSectionAsync(writer, "Drivers", DriverEntries(options), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Checks the settings and reads the maintenance state. The host is built but never started, so no provider boots and no worker runs.</summary>
-    private async Task<bool> InspectAsync(ApplicationOptions options, CancellationToken cancellationToken)
+    private async Task<string> InspectAsync(ApplicationOptions options, bool readsState, TextWriter error, CancellationToken cancellationToken)
     {
         using var host = ConsoleHost.Build(Definition, root, options, validateMultiServer: false, command: null);
         await new ConfigurationServiceProvider(options).BootAsync(host.Services, cancellationToken).ConfigureAwait(false);
+        if (!readsState)
+            return Unknown;
         if (!string.Equals(options.App.MaintenanceDriver, "cache", StringComparison.Ordinal))
-            return await new FileMaintenanceMode(root).IsActiveAsync(cancellationToken).ConfigureAwait(false);
-
-        var scope = host.Services.CreateAsyncScope();
-        await using (scope.ConfigureAwait(false))
-            return await scope.ServiceProvider.GetRequiredService<IMaintenanceMode>().IsActiveAsync(cancellationToken).ConfigureAwait(false);
+            return StateName(await new FileMaintenanceMode(root).IsActiveAsync(cancellationToken).ConfigureAwait(false));
+        return await ReadSharedStateAsync(host.Services, options.Cache.Store, error, cancellationToken).ConfigureAwait(false);
     }
+
+    /// <summary>Reports a store that fails or never answers as unknown. A server serves requests in that case, but this command must not guess.</summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Every failure of the store means that the state is unknown.")]
+    private static async Task<string> ReadSharedStateAsync(IServiceProvider services, string store, TextWriter error, CancellationToken cancellationToken)
+    {
+        string reason;
+        try
+        {
+            // The store can block while it connects, so it gets its own thread.
+            var read = Task.Run(() => IsDownAsync(services, cancellationToken), cancellationToken);
+            return StateName(await read.WaitAsync(ReadLimit, services.GetService<TimeProvider>() ?? TimeProvider.System, cancellationToken).ConfigureAwait(false));
+        }
+        catch (Exception failure) when (failure is not OutOfMemoryException && !cancellationToken.IsCancellationRequested)
+        {
+            Trace.TraceError("The maintenance state could not be read: {0}", failure);
+            reason = failure is TimeoutException ? "did not answer in time" : "could not be read";
+        }
+
+        await error.WriteLineAsync($"The maintenance state is unknown, because the cache store '{ConfigMasking.MaskLogin(store)}' {reason}.".AsMemory(), cancellationToken).ConfigureAwait(false);
+        return Unknown;
+    }
+
+    private static async Task<bool> IsDownAsync(IServiceProvider services, CancellationToken cancellationToken)
+    {
+        var scope = services.CreateAsyncScope();
+        await using (scope.ConfigureAwait(false))
+        {
+            var mode = scope.ServiceProvider.GetRequiredService<IMaintenanceMode>();
+            return mode is CacheMaintenanceMode shared
+                ? await shared.ReadAsync(cancellationToken).ConfigureAwait(false) is not null
+                : await mode.IsActiveAsync(cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private static string StateName(bool isDown) => isDown ? "down" : "up";
 
     private static HashSet<string> ParseSections(string? raw)
     {
@@ -57,7 +104,7 @@ internal sealed class AboutCommand(string root) : RuntimeCommand("about {--only=
         return selected;
     }
 
-    private static KeyValuePair<string, string>[] EnvironmentEntries(ApplicationOptions options, bool maintenance) =>
+    private static KeyValuePair<string, string>[] EnvironmentEntries(ApplicationOptions options, string maintenance) =>
     [
         new("name", options.App.Name),
         new("environment", options.App.Environment),
@@ -66,7 +113,7 @@ internal sealed class AboutCommand(string root) : RuntimeCommand("about {--only=
         new("debug", options.App.Debug ? "enabled" : "disabled"),
         new("timezone", options.App.Timezone),
         new("locale", options.App.Locale),
-        new("maintenance", maintenance ? "down" : "up"),
+        new("maintenance", maintenance),
     ];
 
     /// <summary>The name of a driver can hold a login by mistake.</summary>
@@ -95,7 +142,7 @@ internal sealed class AboutCommand(string root) : RuntimeCommand("about {--only=
             await output.WriteLineAsync($"  {key}: {value}".AsMemory(), token).ConfigureAwait(false);
     }
 
-    private static string FormatJson(ApplicationOptions options, bool maintenance, HashSet<string> sections)
+    private static string FormatJson(ApplicationOptions options, string maintenance, HashSet<string> sections)
     {
         var buffer = new ArrayBufferWriter<byte>();
         using (var writer = new Utf8JsonWriter(buffer))

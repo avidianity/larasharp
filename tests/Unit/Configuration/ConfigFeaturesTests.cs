@@ -147,6 +147,12 @@ public sealed class ConfigFeaturesTests
         Assert.Throws<InvalidOperationException>(() => config.Secret("num.val"));
         Assert.Throws<InvalidOperationException>(() => config.Secret("missing.secret"));
 
+        // A login under a harmless key stays hidden too, even when a comma cuts it into two items.
+        config.Set("search.host", "https://user:hunter2@search.test");
+        config.Set("search.nodes", "https://user:hunt,er2@search.test".Split(','));
+        Assert.Equal("***", config.Masked()["search.host"]);
+        Assert.Equal("***", config.Masked()["search.nodes"]);
+
         // Removing a key with Set(key, null) works and Masked() redacts custom secrets.
         config.Set("num.val", null);
         Assert.False(config.Has("num.val"));

@@ -8,6 +8,7 @@ using Larasharp.Tests.Support.Bootstrap;
 using Larasharp.Tests.Support.Http;
 using System.Globalization;
 using System.Net;
+using System.Text.Json;
 using Xunit;
 
 namespace Larasharp.Tests.Feature.Bootstrap;
@@ -179,16 +180,55 @@ public sealed class RuntimeTests : IDisposable
     [Fact]
     public async Task MissingConfigurationFileIsNamed()
     {
-        const string message = "The configuration file '.env' is missing. Create it with 'env:init', or set APP_NAME and the other settings in the process environment.";
+        (string, string) cache = ("MAINTENANCE_DRIVER", "cache");
         foreach (var command in new[] { "down", "up" })
-        {
             Assert.Equal(0, (await RuntimeProcess.ExecuteAsync(Root, command, "local")).Exit);
-            var (exit, output) = await RuntimeProcess.ExecuteAsync(Root, command, "local", ("MAINTENANCE_DRIVER", "cache"));
-            Assert.Equal(1, exit);
-            Assert.Contains(message, output, StringComparison.Ordinal);
-        }
+        Assert.Equal(0, (await RuntimeProcess.ExecuteAsync(Root, "about", "local", cache)).Exit);
 
-        Assert.Equal(0, (await RuntimeProcess.ExecuteAsync(Root, "about", "local", ("MAINTENANCE_DRIVER", "cache"))).Exit);
+        const string built = "The configuration file '.env' is missing. Create it, or set APP_NAME and the other settings in the process environment.";
+        await AssertRefusedAsync(built);
+        await File.WriteAllTextAsync(Path.Combine(directory.CreateSubdirectory("app").FullName, "Shop.App.csproj"), "<Project />", TestContext.Current.CancellationToken);
+        await AssertRefusedAsync(built.Replace("Create it,", "Create it with 'env:init',", StringComparison.Ordinal));
+
+        async Task AssertRefusedAsync(string message)
+        {
+            foreach (var command in new[] { "down", "up", "key:generate", "env:encrypt" })
+            {
+                var (exit, output) = await RuntimeProcess.ExecuteAsync(Root, command, "local", cache).ConfigureAwait(true);
+                Assert.Equal((command, 1), (command, exit));
+                Assert.Contains(message, output, StringComparison.Ordinal);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task MissingFileOfAnotherEnvironmentIsNamedWithoutACommandThatCannotCreateIt()
+    {
+        await File.WriteAllTextAsync(Path.Combine(directory.CreateSubdirectory("app").FullName, "Shop.App.csproj"), "<Project />", TestContext.Current.CancellationToken);
+
+        var (exit, _, error) = await RuntimeProcess.ExecuteStreamsAsync(Root, ["env:encrypt", "--env=production"], "local");
+
+        Assert.Equal(1, exit);
+        Assert.Contains("The configuration file '.env.production' is missing. Create it, or", error, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("database")]
+    [InlineData("redis")]
+    public async Task UnreachableStoreLeavesOnlyTheResultOnStandardOutput(string store)
+    {
+        EnvironmentFile.Initialize(Root);
+
+        var (exit, output, error) = await RuntimeProcess.ExecuteStreamsAsync(
+            Root, ["about", "--json"], "local",
+            ("MAINTENANCE_DRIVER", "cache"), ("CACHE_STORE", store), ("REDIS_CONNECTION", "127.0.0.1:1,password=hunter2"),
+            ("DB_HOST", "127.0.0.1"), ("DB_PORT", "1"), ("DB_DATABASE", "shop"), ("DB_USERNAME", "shop"), ("DB_PASSWORD", "hunter2"));
+
+        Assert.Equal(0, exit);
+        using var result = JsonDocument.Parse(output);
+        Assert.Equal("unknown", result.RootElement.GetProperty("environment").GetProperty("maintenance").GetString());
+        // Redis reports a closed port at once or only after its own time limit.
+        Assert.Matches($"^The maintenance state is unknown, because the cache store '{store}' (could not be read|did not answer in time)\\.$", error.Trim());
     }
 
     [Fact]

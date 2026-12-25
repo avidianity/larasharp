@@ -199,14 +199,14 @@ public sealed class ConfigRepository : IConfigRepository
     private static string FormatDisplay(string key, object value)
     {
         if (value is Secret || ConfigMasking.IsSensitiveKey(key))
-            return "***";
-        return value switch
+            return ConfigMasking.Hidden;
+        return ConfigMasking.MaskLogin(value switch
         {
             bool flag => flag ? "true" : "false",
             IReadOnlyList<string> list => string.Join(',', list),
             IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture),
             _ => value.ToString() ?? "",
-        };
+        });
     }
 
     private static InvalidOperationException Missing(string key) =>

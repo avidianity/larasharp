@@ -33,18 +33,18 @@ public static class RuntimeCommands
         foreach (var command in BuiltIns(root).Where(command => source || command is not (EnvInitCommand or MakeMigrationCommand or ConfigPublishCommand or LangPublishCommand)))
         {
             command.Definition = definition;
-            line.Register(command.Signature, command.Description, context => RunWithExitCodeAsync(async () =>
+            line.Register(command.Signature, command.Description, context => RunWithExitCodeAsync(() => WithStandardStreamsAsync(command.ReservesStandardOutput, async () =>
             {
-                await command.HandleAsync(context.Arguments, context.Output.Writer, context.CancellationToken).ConfigureAwait(false);
+                await command.HandleAsync(context.Arguments, context.Output, context.CancellationToken).ConfigureAwait(false);
                 return CommandExitCodes.Success;
-            }));
+            })));
         }
 
         foreach (var type in new ConsoleServiceProvider(definition.ApplicationAssembly, definition.PackageCommands()).CommandTypes)
         {
             var attribute = type.GetCustomAttribute<CommandSignatureAttribute>()!;
             var options = new CommandOptions(attribute.Aliases, attribute.Hidden, typeof(IIsolatableCommand).IsAssignableFrom(type));
-            line.Register(attribute.Signature, attribute.Description, context => RunWithExitCodeAsync(() => WithStandardStreamsAsync(type, () =>
+            line.Register(attribute.Signature, attribute.Description, context => RunWithExitCodeAsync(() => WithStandardStreamsAsync(type.IsAssignableTo(typeof(IStandardStreamCommand)), () =>
                 ConsoleHost.RunAsync(
                     definition, root, (services, token) => InvokeDiscoveredAsync(type, context, services, token),
                     validateMultiServer: true, RunningCommand.Of(attribute.Signature), context.CancellationToken))),
@@ -53,9 +53,9 @@ public static class RuntimeCommands
     }
 
     /// <summary>Sends everything that writes to the console to standard error while a command owns standard output.</summary>
-    private static async Task<int> WithStandardStreamsAsync(Type type, Func<Task<int>> run)
+    private static async Task<int> WithStandardStreamsAsync(bool reserved, Func<Task<int>> run)
     {
-        if (!type.IsAssignableTo(typeof(IStandardStreamCommand)))
+        if (!reserved)
             return await run().ConfigureAwait(false);
         var output = System.Console.Out;
         System.Console.SetOut(System.Console.Error);

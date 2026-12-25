@@ -21,8 +21,11 @@ internal sealed class KeyGenerateCommand(string root) : RuntimeCommand("key:gene
             return;
         }
 
-        FileProtection.Check(envPath);
-        var content = await File.ReadAllTextAsync(envPath, cancellationToken).ConfigureAwait(false);
+        var content = EnvironmentFile.NameMissing(root, () =>
+        {
+            FileProtection.Check(envPath);
+            return File.ReadAllText(envPath);
+        });
         var envState = ReadEnvState(content);
         var effectiveCipher = string.IsNullOrWhiteSpace(cipherOverride)
             ? envState.Cipher ?? Encrypter.DefaultCipher

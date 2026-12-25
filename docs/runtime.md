@@ -24,8 +24,10 @@ The loader takes each value of the file as it is written, and does not expand va
 - `about [--only=environment,drivers] [--json]` prints application name, environment, drivers, and maintenance state.
   It fails on a wrong setting with the same error as the server, but boots no provider and starts no worker.
   It opens no connection, except with `MAINTENANCE_DRIVER=cache`: then it reads the maintenance state from the cache store.
-  The command fails when it cannot connect to Redis.
-  Any other failure to read that state counts as `up`, as in the server.
+  A store that fails, or does not answer within 5 seconds, gives `maintenance: unknown`, and the reason goes to standard error.
+  The exit code stays `0`.
+  A running server treats such a failure differently: it keeps the last known state, or serves requests when it knows none.
+  Standard output holds only the result, so `--json` stays valid JSON; logs go to standard error.
 - `config:show [key]` identifies the selected file, lists parsed settings (optionally filtered by section or prefix) and masks secrets.
 - `env:encrypt` and `env:decrypt` encrypt and restore `.env` files with authenticated AES-256-GCM; see [configuration](configuration.md).
 - `down` and `up` toggle maintenance mode (backed by `MAINTENANCE_DRIVER=file` or `cache`) with optional secret bypass, `Retry-After`, and path exclusions.
