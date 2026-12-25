@@ -37,6 +37,7 @@ internal static class BroadcastTestHost
             builder.Services.AddSingleton(backplane);
         var providerRegistry = new ProviderRegistry();
         providerRegistry.Register(builder.Services, new BroadcastingServiceProvider(configureChannels));
+        providerRegistry.Register(builder.Services, new EncryptionBroadcastingServiceProvider());
         providerRegistry.Attach(builder.Services);
 
         var app = builder.Build();

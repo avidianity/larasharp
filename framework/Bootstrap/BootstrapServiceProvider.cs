@@ -40,6 +40,8 @@ public sealed class BootstrapServiceProvider(
         new AzureFilesystemServiceProvider().Register(services);
         new PostgresQueueServiceProvider().Register(services);
         new RedisQueueServiceProvider().Register(services);
+        new EncryptionBroadcastingServiceProvider().Register(services);
+        new PusherBroadcastingServiceProvider().Register(services);
         new RedisBroadcastingServiceProvider().Register(services);
         new JwtAuthenticationServiceProvider().Register(services);
         new SqliteDatabaseServiceProvider().Register(services);

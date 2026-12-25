@@ -1,11 +1,9 @@
 using System.Net;
 using System.Net.WebSockets;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Larasharp.Framework.Broadcasting;
 using Larasharp.Framework.Broadcasting.Contracts;
-using Larasharp.Framework.Broadcasting.Drivers;
 using Larasharp.Framework.Broadcasting.Server;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Foundation;
@@ -24,7 +22,6 @@ public sealed class BroadcastSecurityAndHubTests
 {
     private static readonly TimeSpan OperationTimeout = TimeSpan.FromSeconds(60);
     private static CancellationToken Token => TestContext.Current.CancellationToken;
-    private static Secret TestMasterKey => new(Convert.ToBase64String(Enumerable.Range(10, 32).Select(i => (byte)i).ToArray()));
 
     [Theory]
     [InlineData("123.456:private-admin")]
@@ -60,80 +57,6 @@ public sealed class BroadcastSecurityAndHubTests
             BroadcastSigning.Authorize("key", secret, privateChannel, "12.34", new { user_id = "1" }));
         var validPrivate = BroadcastSigning.Authorize("key", secret, privateChannel, "12.34");
         Assert.False(BroadcastSigning.VerifyChannelAuth("key", secret, privateChannel, "12.34", validPrivate.Auth, "{\"user_id\":\"1\"}"));
-    }
-
-    [Fact]
-    public async Task EncryptedPrivateChannelsDerivePerChannelKeysEncryptPayloadsAndRejectMissingMasterKey()
-    {
-        const string vaultChannelA = "private-encrypted-vault.1";
-        const string vaultChannelB = "private-encrypted-vault.2";
-        var hub = new BroadcastWebSocketHub(new WebSocketBroadcastOptions { Key = "k", Secret = new("s") });
-        await using var hubLifetime = hub.ConfigureAwait(false);
-        var unconfiguredDriver = new WebSocketBroadcastDriver(hub, new WebSocketBroadcastOptions { Key = "k", Secret = new("s") });
-
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            unconfiguredDriver.AuthorizeAsync(vaultChannelA, "1.2", null, Token));
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            unconfiguredDriver.BroadcastAsync([vaultChannelA], "SecretEvent", new Dictionary<string, object?> { ["k"] = "v" }, null, Token));
-
-        var masterKey = TestMasterKey;
-        var driver = new WebSocketBroadcastDriver(hub, new WebSocketBroadcastOptions { Key = "k", Secret = new("s") }, masterKey);
-        var authA = await driver.AuthorizeAsync(vaultChannelA, "1.2", null, Token);
-        var authB = await driver.AuthorizeAsync(vaultChannelB, "1.2", null, Token);
-
-        Assert.NotNull(authA.SharedSecret);
-        Assert.NotNull(authB.SharedSecret);
-        Assert.NotEqual(authA.SharedSecret, authB.SharedSecret);
-        await driver.BroadcastAsync([vaultChannelA], "SecretEvent", new Dictionary<string, object?> { ["k"] = "v" }, null, Token);
-
-        var encrypted = BroadcastSigning.EncryptPayload(masterKey, vaultChannelA, "{\"secret\":\"top-secret-payload-value\",\"unicode\":\"héllo 世界 🚀\"}");
-        Assert.DoesNotContain("top-secret-payload-value", encrypted, StringComparison.Ordinal);
-        Assert.Equal("{\"secret\":\"top-secret-payload-value\",\"unicode\":\"héllo 世界 🚀\"}", BroadcastSigning.DecryptPayload(authA.SharedSecret, vaultChannelA, encrypted));
-
-        // Verify exact tweetnacl secretbox + Pusher SHA-256 shared secret derivation vector.
-        var expectedSharedSecret = Convert.ToBase64String(
-        [
-            0xAD, 0xB7, 0x0F, 0x76, 0x0B, 0xB3, 0x96, 0x55, 0x42, 0x76, 0x68, 0xA4, 0x22, 0x08, 0x53, 0x81,
-            0xFE, 0x7C, 0x54, 0x4B, 0x4D, 0x17, 0x66, 0x11, 0x90, 0xA4, 0x59, 0xD6, 0x21, 0x40, 0xC7, 0x71,
-        ]);
-        const string vectorNonce = "ZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXp7";
-        const string vectorPlaintext = "{\"message\":\"héllo 世界 🚀\"}";
-        const string vectorCiphertext = "jd1ESGejkE2KYGxkvSvjktuSGi1fXwPnLf/Z4HnmQa4s/bUERB3eGojaHe10XRXd";
-        Assert.Equal(expectedSharedSecret, authA.SharedSecret);
-
-        var derivedBytes = BroadcastSigning.DeriveSharedSecretBytes(masterKey, vaultChannelA);
-        var deterministicEnvelope = BroadcastSigning.EncryptPayloadWithNonce(derivedBytes, Convert.FromBase64String(vectorNonce), vectorPlaintext);
-        using (var vecDoc = JsonDocument.Parse(deterministicEnvelope))
-        {
-            Assert.Equal(vectorNonce, vecDoc.RootElement.GetProperty("nonce").GetString());
-            Assert.Equal(vectorCiphertext, vecDoc.RootElement.GetProperty("ciphertext").GetString());
-        }
-        Assert.Equal(vectorPlaintext, BroadcastSigning.DecryptPayload(expectedSharedSecret, vaultChannelA, deterministicEnvelope));
-
-        // Empty plaintext secretbox round-trip succeeds.
-        var emptyEncrypted = BroadcastSigning.EncryptPayload(masterKey, vaultChannelA, string.Empty);
-        Assert.Equal(string.Empty, BroadcastSigning.DecryptPayload(authA.SharedSecret, vaultChannelA, emptyEncrypted));
-
-        // Wrong channel key or tampered tag fails authenticated decryption.
-        Assert.ThrowsAny<CryptographicException>(() =>
-            BroadcastSigning.DecryptPayload(authB.SharedSecret, vaultChannelB, encrypted));
-        var tamperedBytes = Convert.FromBase64String(vectorCiphertext);
-        tamperedBytes[0] ^= 0xFF;
-        var tamperedEnvelope = JsonSerializer.Serialize(new { nonce = vectorNonce, ciphertext = Convert.ToBase64String(tamperedBytes) });
-        Assert.Throws<CryptographicException>(() =>
-            BroadcastSigning.DecryptPayload(expectedSharedSecret, vaultChannelA, tamperedEnvelope));
-        Assert.Throws<CryptographicException>(() =>
-            BroadcastSigning.DecryptPayload(authA.SharedSecret, vaultChannelA, "{\"nonce\":\"x\"}"));
-        Assert.Throws<CryptographicException>(() =>
-            BroadcastSigning.DecryptPayload(authA.SharedSecret, vaultChannelA,
-                JsonSerializer.Serialize(new { nonce = Convert.ToBase64String(new byte[24]), ciphertext = Convert.ToBase64String(new byte[4]) })));
-        Assert.Throws<ArgumentException>(() =>
-            BroadcastSigning.DecryptPayload(authA.SharedSecret, vaultChannelA,
-                JsonSerializer.Serialize(new { nonce = Convert.ToBase64String(new byte[12]), ciphertext = Convert.ToBase64String(new byte[32]) })));
-        Assert.Throws<ArgumentException>(() =>
-            BroadcastSigning.DecryptPayload("not-base64!", vaultChannelA, encrypted));
-        Assert.Throws<ArgumentException>(() =>
-            BroadcastSigning.DecryptPayload(Convert.ToBase64String(new byte[16]), vaultChannelA, encrypted));
     }
 
     [Fact]

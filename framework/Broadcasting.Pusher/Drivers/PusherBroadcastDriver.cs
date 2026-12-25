@@ -1,15 +1,14 @@
+using System.Buffers;
 using System.Net.Http.Headers;
-using System.Text;
 using System.Text.Json;
 using Larasharp.Framework.Broadcasting.Contracts;
 using Larasharp.Framework.Configuration;
-using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Support;
 
 namespace Larasharp.Framework.Broadcasting.Drivers;
 
-/// <summary>Zero-dependency Pusher and Reverb HTTP REST broadcast driver with HMAC-SHA256 request and channel signing.</summary>
+/// <summary>Pusher and Reverb HTTP REST broadcast driver with HMAC-SHA256 request and channel signing.</summary>
 public sealed class PusherBroadcastDriver : IBroadcastDriver
 {
     private const int MaxChannelsPerRequest = 100;
@@ -18,24 +17,17 @@ public sealed class PusherBroadcastDriver : IBroadcastDriver
     private readonly PusherBroadcastOptions options;
     private readonly TimeProvider time;
     private readonly Secret? encryptionMasterKey;
-    private readonly IIsolationScope isolation;
+    private readonly IIsolationScope? isolationScope;
+    private readonly IBroadcastEncrypter encrypter;
 
     public PusherBroadcastDriver(
         HttpClient http,
         PusherBroadcastOptions options,
         TimeProvider? time = null,
-        string name = "pusher")
-        : this(http, options, time, name, encryptionMasterKey: null)
-    {
-    }
-
-    public PusherBroadcastDriver(
-        HttpClient http,
-        PusherBroadcastOptions options,
-        TimeProvider? time,
-        string name,
-        Secret? encryptionMasterKey,
-        IIsolationScope? isolationScope = null)
+        string name = "pusher",
+        Secret? encryptionMasterKey = null,
+        IIsolationScope? isolationScope = null,
+        IBroadcastEncrypter? encrypter = null)
     {
         ArgumentNullException.ThrowIfNull(http);
         ArgumentNullException.ThrowIfNull(options);
@@ -44,7 +36,8 @@ public sealed class PusherBroadcastDriver : IBroadcastDriver
         this.options = options;
         this.time = time ?? TimeProvider.System;
         this.encryptionMasterKey = encryptionMasterKey;
-        isolation = isolationScope ?? NullIsolationScope.Instance;
+        this.isolationScope = isolationScope;
+        this.encrypter = encrypter ?? new BroadcastEncrypter(encryptionMasterKey, isolationScope);
         Name = name;
     }
 
@@ -61,26 +54,10 @@ public sealed class PusherBroadcastDriver : IBroadcastDriver
     {
         EnsureUnscoped();
         BroadcastPayloadBuilder.ValidateEventName(eventName);
-        var (plainChannels, encryptedDeliveries, dataJson) = BroadcastSigning.PrepareDeliveries(
-            channels, eventName, payload, encryptionMasterKey);
-        if (plainChannels.Count == 0 && encryptedDeliveries.Count == 0)
-            return;
-
-        var path = $"/apps/{Uri.EscapeDataString(options.AppId)}/events";
-        var host = string.IsNullOrWhiteSpace(options.Host) ? $"api-{options.Cluster}.pusher.com" : options.Host;
-        var baseUrl = $"{options.Scheme}://{host}:{options.Port}";
-
-        foreach (var (channel, encryptedJson) in encryptedDeliveries)
-            await SendBatchAsync(baseUrl, path, [channel], eventName, encryptedJson, socketId, cancellationToken).ConfigureAwait(false);
-
-        for (var offset = 0; offset < plainChannels.Count; offset += MaxChannelsPerRequest)
+        foreach (var delivery in BroadcastDelivery.Prepare(channels, payload, encrypter))
         {
-            var count = Math.Min(MaxChannelsPerRequest, plainChannels.Count - offset);
-            var batch = new string[count];
-            for (var i = 0; i < count; i++)
-                batch[i] = plainChannels[offset + i];
-
-            await SendBatchAsync(baseUrl, path, batch, eventName, dataJson, socketId, cancellationToken).ConfigureAwait(false);
+            foreach (var batch in delivery.Channels.Chunk(MaxChannelsPerRequest))
+                await SendBatchAsync(batch, eventName, delivery.DataJson, socketId, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -100,7 +77,7 @@ public sealed class PusherBroadcastDriver : IBroadcastDriver
     /// <summary>The service sees one application with one set of channel names, and its clients see the names that it delivers.</summary>
     private void EnsureUnscoped()
     {
-        if (isolation.Current is not null)
+        if (isolationScope?.Current is not null)
         {
             throw new InvalidOperationException(
                 $"Broadcast driver '{Name}' cannot keep the channels of tenants apart. Set BROADCAST_CONNECTION=websocket for broadcasts inside a tenant.");
@@ -108,28 +85,19 @@ public sealed class PusherBroadcastDriver : IBroadcastDriver
     }
 
     private async Task SendBatchAsync(
-        string baseUrl,
-        string path,
         string[] batch,
         string eventName,
         string dataJson,
         string? socketId,
         CancellationToken cancellationToken)
     {
-        var body = new Dictionary<string, object?>(4, StringComparer.Ordinal)
-        {
-            ["name"] = eventName,
-            ["channels"] = batch,
-            ["data"] = dataJson,
-        };
-        if (!string.IsNullOrWhiteSpace(socketId))
-            body["socket_id"] = socketId;
+        var path = $"/apps/{Uri.EscapeDataString(options.AppId)}/events";
+        var host = string.IsNullOrWhiteSpace(options.Host) ? $"api-{options.Cluster}.pusher.com" : options.Host;
+        var body = WriteBody(batch, eventName, dataJson, socketId);
+        var query = BroadcastSigning.BuildRestQueryString(options.Key, options.Secret, path, body, time.GetUtcNow());
+        var uri = new Uri($"{options.Scheme}://{host}:{options.Port}{path}?{query}");
 
-        var bodyBytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(body, BroadcastPayloadBuilder.JsonOptions));
-        var query = BroadcastSigning.BuildRestQueryString(options.Key, options.Secret, path, bodyBytes, time.GetUtcNow());
-        var uri = new Uri($"{baseUrl}{path}?{query}");
-
-        using var content = new ByteArrayContent(bodyBytes);
+        using var content = new ByteArrayContent(body);
         content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
         using var request = new HttpRequestMessage(HttpMethod.Post, uri) { Content = content };
         using var response = await http.SendAsync(request, cancellationToken).ConfigureAwait(false);
@@ -141,5 +109,24 @@ public sealed class PusherBroadcastDriver : IBroadcastDriver
                 inner: null,
                 response.StatusCode);
         }
+    }
+
+    private static byte[] WriteBody(string[] channels, string eventName, string dataJson, string? socketId)
+    {
+        var buffer = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(buffer))
+        {
+            writer.WriteStartObject();
+            writer.WriteString("name", eventName);
+            writer.WriteStartArray("channels");
+            foreach (var channel in channels)
+                writer.WriteStringValue(channel);
+            writer.WriteEndArray();
+            writer.WriteString("data", dataJson);
+            if (!string.IsNullOrWhiteSpace(socketId))
+                writer.WriteString("socket_id", socketId);
+            writer.WriteEndObject();
+        }
+        return buffer.WrittenSpan.ToArray();
     }
 }

@@ -8,17 +8,20 @@ public sealed partial class LogBroadcastDriver : IBroadcastDriver
 {
     private readonly IServiceScopeFactory? scopes;
     private readonly ILogger<LogBroadcastDriver>? directLogger;
+    private readonly IBroadcastEncrypter? encrypter;
 
-    public LogBroadcastDriver(IServiceScopeFactory scopes)
+    public LogBroadcastDriver(IServiceScopeFactory scopes, IBroadcastEncrypter? encrypter = null)
     {
         ArgumentNullException.ThrowIfNull(scopes);
         this.scopes = scopes;
+        this.encrypter = encrypter;
     }
 
-    public LogBroadcastDriver(ILogger<LogBroadcastDriver> logger)
+    public LogBroadcastDriver(ILogger<LogBroadcastDriver> logger, IBroadcastEncrypter? encrypter = null)
     {
         ArgumentNullException.ThrowIfNull(logger);
         directLogger = logger;
+        this.encrypter = encrypter;
     }
 
     /// <inheritdoc />
@@ -35,6 +38,7 @@ public sealed partial class LogBroadcastDriver : IBroadcastDriver
         ArgumentNullException.ThrowIfNull(channels);
         BroadcastPayloadBuilder.ValidateEventName(eventName);
         ArgumentNullException.ThrowIfNull(payload);
+        BroadcastDelivery.RequireEncrypter(channels, encrypter);
         cancellationToken.ThrowIfCancellationRequested();
 
         var joinedChannels = string.Join(", ", channels);

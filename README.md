@@ -52,6 +52,7 @@ Every framework subsystem ships as an independent, open-source MIT NuGet package
 - Web modules: `Larasharp.Http`, `Larasharp.Validation`, `Larasharp.Pagination`, `Larasharp.OpenApi`, `Larasharp.Console`.
 - Data and infrastructure modules: `Larasharp.Database`, `Larasharp.Cache`, `Larasharp.Filesystem`, `Larasharp.Redis`, `Larasharp.Queue`, `Larasharp.Scheduling`, `Larasharp.Mail`, `Larasharp.Notifications`.
 - Optional storage driver modules: `Larasharp.Cache.Postgres`, `Larasharp.Cache.Redis`, `Larasharp.Filesystem.Azure`, `Larasharp.Queue.Postgres`, `Larasharp.Queue.Redis`.
+- Optional broadcasting modules: `Larasharp.Broadcasting.Encryption`, `Larasharp.Broadcasting.Pusher`, `Larasharp.Broadcasting.Redis`.
 - Optional [OAuth 2.1 authorization server](docs/oauth.md): `Larasharp.OAuth`, which is not part of `Larasharp.Framework`.
 - Optional [SQL dialect translator](docs/sql-translation.md): `Larasharp.Database.Translation`, which translates PostgreSQL migrations and query files into other dialects such as SQLite and is not part of `Larasharp.Framework`.
 - Optional [tenants with their own databases](docs/tenancy.md): `Larasharp.Tenancy`, which is not part of `Larasharp.Framework`.
@@ -86,7 +87,7 @@ Run `lefthook install` once after cloning to enable commit and push checks.
 The [delivery guide](docs/delivery.md) lists the required tools.
 
 Run `python3 -B tools/verify_packages.py` from this checkout.
-It packs all 41 library packages and `Larasharp.Installer`, verifies package metadata and symbols, installs `larasharp` into a temporary directory, scaffolds `DemoApp`, generates a controller, checks the OpenAPI contract and runs `DemoApp.Tests`.
+It packs all 44 library packages and `Larasharp.Installer`, verifies package metadata and symbols, installs `larasharp` into a temporary directory, scaffolds `DemoApp`, generates a controller, checks the OpenAPI contract and runs `DemoApp.Tests`.
 
 ## License
 

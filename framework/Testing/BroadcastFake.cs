@@ -2,18 +2,20 @@ using System.Security.Claims;
 using Larasharp.Framework.Broadcasting;
 using Larasharp.Framework.Broadcasting.Contracts;
 using Larasharp.Framework.Broadcasting.Drivers;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Larasharp.Framework.Testing;
 
 /// <summary>Captures broadcasts in memory for assertions without sending them over a transport.</summary>
 public sealed class BroadcastFake : IBroadcaster, IBroadcastDriver
 {
-    private readonly ArrayBroadcastDriver driver = new();
+    private static readonly RecordOnlyEncrypter Encrypter = new();
+    private readonly ArrayBroadcastDriver driver = new(Encrypter);
     private readonly BroadcastManager manager;
 
     public BroadcastFake()
     {
-        manager = new BroadcastManager(driver);
+        manager = new BroadcastManager(driver, encrypter: Encrypter);
     }
 
     /// <inheritdoc />
@@ -28,6 +30,7 @@ public sealed class BroadcastFake : IBroadcaster, IBroadcastDriver
         var fake = new BroadcastFake();
         FakeRegistration.RegisterShared<IBroadcastDriver, BroadcastFake>(services, fake);
         FakeRegistration.RegisterShared<IBroadcaster, BroadcastFake>(services, fake);
+        services.TryAddSingleton<IBroadcastEncrypter>(Encrypter);
         return fake;
     }
 
@@ -160,4 +163,11 @@ public sealed class BroadcastFake : IBroadcaster, IBroadcastDriver
 
     private static void AssertCountEqual(int actual, int expected, string subject) =>
         FakeCheck.That(actual == expected, $"Expected {expected} broadcast(s) of {subject}, found {actual}.");
+
+    /// <summary>Lets the fake record events on encrypted channels without the encryption package, and never returns plain text to a real driver.</summary>
+    private sealed class RecordOnlyEncrypter : IBroadcastEncrypter
+    {
+        public string Encrypt(string channelName, string payloadJson) =>
+            throw new NotSupportedException("BroadcastFake records payloads and encrypts nothing. Register EncryptionBroadcastingServiceProvider to test encryption.");
+    }
 }

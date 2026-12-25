@@ -58,6 +58,19 @@ public sealed class BroadcastFakeTests
         fake.AssertNothingSent();
     }
 
+    [Fact]
+    public async Task FakeRecordsEncryptedChannelsWithoutThePackageButNeverReturnsPlainText()
+    {
+        var services = new ServiceCollection();
+        var fake = BroadcastFake.Register(services);
+        await using var provider = services.BuildServiceProvider();
+
+        await fake.BroadcastAsync(["private-encrypted-x"], "saved", new Dictionary<string, object?> { ["id"] = 1 }, cancellationToken: Token);
+
+        fake.AssertSentOn("private-encrypted-x");
+        Assert.Throws<NotSupportedException>(() => provider.GetRequiredService<IBroadcastEncrypter>().Encrypt("private-encrypted-x", "{}"));
+    }
+
     private sealed record FakeOrderEvent(int OrderId) : IShouldBroadcast
     {
         public IReadOnlyList<Channel> BroadcastOn() => [new PrivateChannel($"orders.{OrderId}")];

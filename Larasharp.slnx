@@ -5,6 +5,8 @@
   <Project Path="framework/Authorization/Larasharp.Authorization.csproj" />
   <Project Path="framework/Bootstrap/Larasharp.Framework.csproj" />
   <Project Path="framework/Broadcasting/Larasharp.Broadcasting.csproj" />
+  <Project Path="framework/Broadcasting.Encryption/Larasharp.Broadcasting.Encryption.csproj" />
+  <Project Path="framework/Broadcasting.Pusher/Larasharp.Broadcasting.Pusher.csproj" />
   <Project Path="framework/Broadcasting.Redis/Larasharp.Broadcasting.Redis.csproj" />
   <Project Path="framework/Cache/Larasharp.Cache.csproj" />
   <Project Path="framework/Cache.Postgres/Larasharp.Cache.Postgres.csproj" />

@@ -8,7 +8,7 @@ using Larasharp.Framework.Support;
 
 namespace Larasharp.Framework.Broadcasting;
 
-/// <summary>Computes and verifies Pusher/Reverb HMAC-SHA256 channel signatures, HTTP REST signatures, and encrypted channel payloads.</summary>
+/// <summary>Computes and verifies Pusher/Reverb HMAC-SHA256 channel signatures, HTTP REST signatures, and the keys of encrypted channels.</summary>
 public static partial class BroadcastSigning
 {
     private const int MasterKeyBytes = 32;
@@ -54,7 +54,7 @@ public static partial class BroadcastSigning
         var signature = ComputeChannelSignature(secret, socketId, channelName, channelDataJson);
         var auth = $"{key}:{signature}";
         var sharedSecret = Channel.IsEncryptedPrivate(channelName)
-            ? Convert.ToBase64String(DeriveSharedSecretBytes(RequireMasterKey(encryptionMasterKey), channelName))
+            ? Convert.ToBase64String(DeriveSharedSecret(encryptionMasterKey, channelName))
             : null;
         return BroadcastAuthResult.Allowed(auth, channelDataJson, sharedSecret);
     }
@@ -88,56 +88,23 @@ public static partial class BroadcastSigning
             && CryptographicOperations.FixedTimeEquals(expectedBytes, actualBytes);
     }
 
-    /// <summary>Encrypts a JSON event payload for a <c>private-encrypted-*</c> channel using NaCl secretbox (XSalsa20-Poly1305) and a per-channel SHA-256 shared secret.</summary>
-    public static string EncryptPayload(Secret encryptionMasterKey, string channelName, string plaintextJson)
+    /// <summary>Derives the 32-byte key of one encrypted channel from the master key, the channel name, and the isolation scope.</summary>
+    /// <exception cref="InvalidOperationException">No master key is configured.</exception>
+    public static byte[] DeriveSharedSecret(Secret? encryptionMasterKey, string channelName, string? isolationScope = null)
     {
-        ArgumentNullException.ThrowIfNull(encryptionMasterKey);
         ValidateChannelName(channelName);
-        ArgumentNullException.ThrowIfNull(plaintextJson);
-
-        var derivedKey = DeriveSharedSecretBytes(encryptionMasterKey, channelName);
-        var nonce = RandomNumberGenerator.GetBytes(BroadcastSecretBox.NonceBytes);
+        var masterKey = BroadcastScopeSecrets.MasterKey(encryptionMasterKey, isolationScope) ?? throw new InvalidOperationException(
+            "BROADCAST_ENCRYPTION_MASTER_KEY is required for private-encrypted channels.");
+        var masterBytes = DecodeMasterKey(masterKey);
+        byte[] input = [.. Encoding.UTF8.GetBytes(channelName), .. masterBytes];
         try
         {
-            return EncryptPayloadWithNonce(derivedKey, nonce, plaintextJson);
+            return SHA256.HashData(input);
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(derivedKey);
-        }
-    }
-
-    /// <summary>Decrypts a NaCl secretbox (XSalsa20-Poly1305) event payload envelope using the channel's base64-encoded <c>shared_secret</c>.</summary>
-    public static string DecryptPayload(string sharedSecretBase64, string channelName, string encryptedEnvelopeJson)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(sharedSecretBase64);
-        ValidateChannelName(channelName);
-        ArgumentException.ThrowIfNullOrWhiteSpace(encryptedEnvelopeJson);
-
-        var key = DecodeExactBytes(sharedSecretBase64, MasterKeyBytes, nameof(sharedSecretBase64));
-        try
-        {
-            using var doc = JsonDocument.Parse(encryptedEnvelopeJson);
-            if (doc.RootElement.ValueKind != JsonValueKind.Object
-                || !doc.RootElement.TryGetProperty("nonce", out var nonceProp)
-                || !doc.RootElement.TryGetProperty("ciphertext", out var cipherProp)
-                || nonceProp.ValueKind != JsonValueKind.String
-                || cipherProp.ValueKind != JsonValueKind.String)
-            {
-                throw new CryptographicException("Encrypted broadcast payload must contain string 'nonce' and 'ciphertext' fields.");
-            }
-
-            var nonce = DecodeExactBytes(nonceProp.GetString()!, BroadcastSecretBox.NonceBytes, nameof(encryptedEnvelopeJson));
-            var box = Convert.FromBase64String(cipherProp.GetString()!);
-            if (box.Length < BroadcastSecretBox.TagBytes)
-                throw new CryptographicException("Encrypted broadcast ciphertext is truncated.");
-
-            var plaintext = BroadcastSecretBox.Open(key, nonce, box);
-            return Encoding.UTF8.GetString(plaintext);
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(key);
+            CryptographicOperations.ZeroMemory(masterBytes);
+            CryptographicOperations.ZeroMemory(input);
         }
     }
 
@@ -160,41 +127,6 @@ public static partial class BroadcastSigning
         var signature = HmacSha256Hex(secret.Reveal(), stringToSign);
         return $"{unsignedQuery}&auth_signature={signature}";
     }
-
-    internal static (List<string> PlainChannels, List<(string Channel, string EncryptedJson)> EncryptedDeliveries, string DataJson) PrepareDeliveries(
-        IReadOnlyList<string> channels,
-        string eventName,
-        IReadOnlyDictionary<string, object?> payload,
-        Secret? encryptionMasterKey)
-    {
-        ArgumentNullException.ThrowIfNull(channels);
-        ArgumentException.ThrowIfNullOrWhiteSpace(eventName);
-        ArgumentNullException.ThrowIfNull(payload);
-        if (channels.Count == 0)
-            return ([], [], string.Empty);
-
-        var dataJson = BroadcastPayloadBuilder.SerializePayload(payload);
-        var plain = new List<string>(channels.Count);
-        var encrypted = new List<(string Channel, string EncryptedJson)>();
-        Secret? resolvedMaster = null;
-        foreach (var channel in channels)
-        {
-            if (Channel.IsEncryptedPrivate(channel))
-            {
-                resolvedMaster ??= RequireMasterKey(encryptionMasterKey);
-                encrypted.Add((channel, EncryptPayload(resolvedMaster, channel, dataJson)));
-            }
-            else
-            {
-                plain.Add(channel);
-            }
-        }
-        return (plain, encrypted, dataJson);
-    }
-
-    internal static Secret RequireMasterKey(Secret? encryptionMasterKey) =>
-        encryptionMasterKey ?? throw new InvalidOperationException(
-            "BROADCAST_ENCRYPTION_MASTER_KEY is required for private-encrypted channels.");
 
     internal static string? SerializeChannelData(object? channelData) => channelData switch
     {
@@ -225,53 +157,12 @@ public static partial class BroadcastSigning
         return HmacSha256Hex(secret.Reveal(), payload);
     }
 
-    internal static string EncryptPayloadWithNonce(byte[] sharedSecret, byte[] nonce, string plaintextJson)
+    internal static byte[] DecodeMasterKey(Secret encryptionMasterKey)
     {
-        var plaintext = Encoding.UTF8.GetBytes(plaintextJson);
-        var box = BroadcastSecretBox.Seal(sharedSecret, nonce, plaintext);
-        return JsonSerializer.Serialize(new Dictionary<string, string>(2, StringComparer.Ordinal)
-        {
-            ["nonce"] = Convert.ToBase64String(nonce),
-            ["ciphertext"] = Convert.ToBase64String(box),
-        }, BroadcastPayloadBuilder.JsonOptions);
-    }
-
-    internal static byte[] DecodeMasterKey(Secret encryptionMasterKey) =>
-        DecodeExactBytes(encryptionMasterKey.Reveal(), MasterKeyBytes, nameof(encryptionMasterKey));
-
-    internal static byte[] DeriveSharedSecretBytes(Secret encryptionMasterKey, string channelName)
-    {
-        var masterBytes = DecodeMasterKey(encryptionMasterKey);
-        var channelBytes = Encoding.UTF8.GetBytes(channelName);
-        var input = new byte[channelBytes.Length + masterBytes.Length];
-        try
-        {
-            channelBytes.CopyTo(input, 0);
-            masterBytes.CopyTo(input, channelBytes.Length);
-            return SHA256.HashData(input);
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(masterBytes);
-            CryptographicOperations.ZeroMemory(input);
-        }
-    }
-
-    private static byte[] DecodeExactBytes(string base64, int expectedLength, string paramName)
-    {
-        byte[] bytes;
-        try
-        {
-            bytes = Convert.FromBase64String(base64);
-        }
-        catch (FormatException error)
-        {
-            throw new ArgumentException($"Expected a valid base64-encoded {expectedLength}-byte value.", paramName, error);
-        }
-
-        if (bytes.Length != expectedLength)
-            throw new ArgumentException($"Expected exactly {expectedLength} bytes.", paramName);
-        return bytes;
+        var bytes = new byte[MasterKeyBytes];
+        return Convert.TryFromBase64String(encryptionMasterKey.Reveal(), bytes, out var written) && written == MasterKeyBytes
+            ? bytes
+            : throw new ArgumentException($"Expected a base64 value of exactly {MasterKeyBytes} bytes.", nameof(encryptionMasterKey));
     }
 
     private static string HmacSha256Hex(string secret, string payload)

@@ -15,6 +15,7 @@ public sealed class BroadcastManager : IBroadcaster
     private readonly IServiceScopeFactory? scopeFactory;
     private readonly IBroadcastChannelRegistry channels;
     private readonly string defaultConnection;
+    private readonly IBroadcastEncrypter? encrypter;
     private readonly Dictionary<string, IBroadcastDriver> explicitDrivers = new(StringComparer.Ordinal);
 
     public BroadcastManager(
@@ -27,6 +28,7 @@ public sealed class BroadcastManager : IBroadcaster
         ArgumentException.ThrowIfNullOrWhiteSpace(defaultConnection);
         this.services = services;
         scopeFactory = services.GetService<IServiceScopeFactory>();
+        encrypter = services.GetService<IBroadcastEncrypter>();
         this.channels = channels;
         this.defaultConnection = defaultConnection;
     }
@@ -35,11 +37,13 @@ public sealed class BroadcastManager : IBroadcaster
     public BroadcastManager(
         IBroadcastDriver defaultDriver,
         IBroadcastChannelRegistry? channels = null,
-        IEnumerable<IBroadcastDriver>? additionalDrivers = null)
+        IEnumerable<IBroadcastDriver>? additionalDrivers = null,
+        IBroadcastEncrypter? encrypter = null)
     {
         ArgumentNullException.ThrowIfNull(defaultDriver);
         services = EmptyServiceProvider.Instance;
         this.channels = channels ?? new BroadcastChannelRegistry();
+        this.encrypter = encrypter;
         defaultConnection = defaultDriver.Name;
         explicitDrivers[defaultDriver.Name] = defaultDriver;
         if (additionalDrivers is not null)
@@ -98,6 +102,7 @@ public sealed class BroadcastManager : IBroadcaster
         ArgumentNullException.ThrowIfNull(payload);
         if (channels.Count == 0)
             return;
+        BroadcastDelivery.RequireEncrypter(channels, encrypter);
 
         var driver = Connection(connection);
         var start = Stopwatch.GetTimestamp();
@@ -178,7 +183,7 @@ public sealed class BroadcastManager : IBroadcaster
         if (string.Equals(target, defaultConnection, StringComparison.Ordinal)
             && services.GetService<IBroadcastDriver>() is { } fallback)
             return fallback;
-        throw new InvalidOperationException($"Broadcast driver '{target}' is not registered.");
+        throw BroadcastDriverPackages.Missing(target);
     }
 
     /// <inheritdoc />

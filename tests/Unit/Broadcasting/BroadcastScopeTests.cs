@@ -1,9 +1,6 @@
 using Larasharp.Framework.Broadcasting;
-using Larasharp.Framework.Broadcasting.Drivers;
-using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Foundation;
 using Larasharp.Tests.Support.Broadcasting;
-using Larasharp.Tests.Support.Core;
 using Larasharp.Tests.Support.Http;
 using System.Net.WebSockets;
 using Xunit;
@@ -94,26 +91,6 @@ public sealed class BroadcastScopeTests
         Assert.Contains("\"code\":4101", paused.Socket.SentFrames[^1].Replace("\\u0022", "\"", StringComparison.Ordinal), StringComparison.Ordinal);
         Assert.Equal(4003, (int)closed.Socket.LastCloseStatus!);
         Assert.All([open, central], static client => Assert.Null(client.Socket.LastCloseStatus));
-    }
-
-    [Theory]
-    [InlineData("pusher")]
-    [InlineData("reverb")]
-    public async Task HostedServiceRefusesWorkInsideScope(string name)
-    {
-        var scope = new SettableScope { Current = "aa" };
-        using var http = new HttpClient();
-        var driver = new PusherBroadcastDriver(
-            http, new PusherBroadcastOptions("1", "key", new("secret"), "service.example.com"), TimeProvider.System, name, encryptionMasterKey: null, scope);
-
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => driver.BroadcastAsync(["orders"], "saved", new Dictionary<string, object?>(), cancellationToken: TestContext.Current.CancellationToken));
-        Assert.Contains(name, error.Message, StringComparison.Ordinal);
-        await Assert.ThrowsAsync<InvalidOperationException>(
-            () => driver.AuthorizeAsync("private-orders", "1.1", cancellationToken: TestContext.Current.CancellationToken));
-
-        scope.Current = null;
-        Assert.StartsWith("key:", (await driver.AuthorizeAsync("private-orders", "1.1", cancellationToken: TestContext.Current.CancellationToken)).Auth, StringComparison.Ordinal);
     }
 
     /// <summary>Tries the authorizations of every scope on a socket of one scope, and names the accepted ones.</summary>

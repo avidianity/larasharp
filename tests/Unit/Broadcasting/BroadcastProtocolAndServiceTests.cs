@@ -93,10 +93,6 @@ public sealed class BroadcastProtocolAndServiceTests
         var wsDriver = new WebSocketBroadcastDriver(hub, new WebSocketBroadcastOptions());
         await wsDriver.BroadcastAsync([], "Ignored", new Dictionary<string, object?>(), cancellationToken: Token);
 
-        using var http = new HttpClient();
-        var pusher = new PusherBroadcastDriver(http, new PusherBroadcastOptions("1", "k", new Secret("s")));
-        await pusher.BroadcastAsync([], "Ignored", new Dictionary<string, object?>(), cancellationToken: Token);
-
         // Channel equality and metadata properties.
         var channel = new Channel("news");
         object otherObject = "news";
@@ -130,7 +126,7 @@ public sealed class BroadcastProtocolAndServiceTests
         var job = new BroadcastEventJob { Channels = ["a"], EventName = "E", PayloadJson = "{}" };
         await Assert.ThrowsAsync<InvalidOperationException>(() => syncQueue.DispatchAsync(job, Token));
 
-        // Service provider resolves pusher/reverb when configured and throws when missing.
+        // Service provider resolves every built-in driver.
         using var fixture = new Fixture();
         var defaultOptions = ApplicationOptions.Load(fixture.PathName);
         var services = new ServiceCollection();
@@ -144,19 +140,6 @@ public sealed class BroadcastProtocolAndServiceTests
             Assert.IsType<LogBroadcastDriver>(sp.GetRequiredKeyedService<IBroadcastDriver>("log"));
             Assert.IsType<ArrayBroadcastDriver>(sp.GetRequiredKeyedService<IBroadcastDriver>("array"));
             Assert.IsType<WebSocketBroadcastDriver>(sp.GetRequiredKeyedService<IBroadcastDriver>("websocket"));
-            Assert.Throws<InvalidOperationException>(() => sp.GetRequiredKeyedService<IBroadcastDriver>("pusher"));
-            Assert.Throws<InvalidOperationException>(() => sp.GetRequiredKeyedService<IBroadcastDriver>("reverb"));
-        }
-
-        await File.AppendAllTextAsync(fixture.PathName, "\nBROADCAST_CONNECTION=pusher\nPUSHER_APP_ID=1\nPUSHER_APP_KEY=k\nPUSHER_APP_SECRET=s\n", Token);
-        var pusherOptions = ApplicationOptions.Load(fixture.PathName);
-        var pusherServices = new ServiceCollection();
-        pusherServices.AddSingleton(pusherOptions);
-        new BroadcastingServiceProvider().Register(pusherServices);
-        await using (var sp = pusherServices.BuildServiceProvider())
-        {
-            Assert.IsType<PusherBroadcastDriver>(sp.GetRequiredKeyedService<IBroadcastDriver>("pusher"));
-            Assert.IsType<PusherBroadcastDriver>(sp.GetRequiredKeyedService<IBroadcastDriver>("reverb"));
         }
 
         // BroadcastClientConnection send after dispose is a safe no-op.

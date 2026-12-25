@@ -12,14 +12,17 @@ public sealed class RedisBroadcastDriver : IBroadcastDriver
     private readonly IRedisConnection redis;
     private readonly string prefix;
     private readonly IIsolationScope isolation;
+    private readonly IBroadcastEncrypter? encrypter;
 
-    public RedisBroadcastDriver(IRedisConnection redis, string prefix = "", IIsolationScope? isolationScope = null)
+    public RedisBroadcastDriver(
+        IRedisConnection redis, string prefix = "", IIsolationScope? isolationScope = null, IBroadcastEncrypter? encrypter = null)
     {
         ArgumentNullException.ThrowIfNull(redis);
         ArgumentNullException.ThrowIfNull(prefix);
         this.redis = redis;
         this.prefix = prefix;
         isolation = isolationScope ?? NullIsolationScope.Instance;
+        this.encrypter = encrypter;
     }
 
     /// <inheritdoc />
@@ -38,6 +41,7 @@ public sealed class RedisBroadcastDriver : IBroadcastDriver
         ArgumentNullException.ThrowIfNull(payload);
         if (channels.Count == 0)
             return;
+        BroadcastDelivery.RequireEncrypter(channels, encrypter);
 
         var envelope = new Dictionary<string, object?>(3, StringComparer.Ordinal)
         {

@@ -21,11 +21,12 @@ SMOKE_MARKER = "AOT_SMOKE_OK"
 CORE_MODULES = (
     "Support", "Foundation", "Configuration", "Encryption", "Hashing",
     "Context", "Process", "Pagination", "Authentication", "Authentication.Jwt",
-    "Authorization", "Cache", "Database", "Database.Sqlite", "Database.Translation", "Filesystem", "Logging", "Mcp", "OAuth",
+    "Authorization", "Broadcasting", "Broadcasting.Encryption", "Broadcasting.Pusher", "Cache", "Database", "Database.Sqlite", "Database.Translation", "Filesystem", "Logging", "Mcp", "OAuth",
     "Tenancy", "Tenancy.Cells",
 )
 
 ZERO_WARNING_MODULES = frozenset({
+    "Larasharp.Broadcasting.Encryption", "Larasharp.Broadcasting.Pusher",
     "Larasharp.Support", "Larasharp.Configuration", "Larasharp.Hashing",
     "Larasharp.Process", "Larasharp.Authentication", "Larasharp.Authentication.Jwt",
     "Larasharp.Database", "Larasharp.Database.Sqlite", "Larasharp.Database.Translation", "Larasharp.Filesystem",
@@ -37,6 +38,7 @@ ZERO_WARNING_MODULES = frozenset({
 
 KNOWN_WARNING_CEILINGS = {
     "Larasharp.Authorization": 6,
+    "Larasharp.Broadcasting": 4,
     "Larasharp.Cache": 13,
     "Larasharp.Console": 4,
     "Larasharp.Context": 4,

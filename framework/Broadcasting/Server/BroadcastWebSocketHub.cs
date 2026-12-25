@@ -119,13 +119,25 @@ public sealed class BroadcastWebSocketHub : IAsyncDisposable
     }
 
     /// <summary>Delivers an event to subscribed local clients and publishes to peer nodes through the backplane.</summary>
+    /// <remarks>The hub sends the data unchanged, so it refuses encrypted channels. <see cref="IBroadcaster"/> encrypts their events.</remarks>
     public Task BroadcastAsync(
-        IReadOnlyList<string> channels,
-        string eventName,
-        string dataJson,
-        string? socketId = null,
-        CancellationToken cancellationToken = default) =>
-        BroadcastInternalAsync(channels, eventName, dataJson, socketId, userId: null, cancellationToken);
+        IReadOnlyList<string> channels, string eventName, string dataJson, string? socketId = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(channels);
+        if (channels.FirstOrDefault(Channel.IsEncryptedPrivate) is { } encrypted)
+            throw new InvalidOperationException($"Channel '{encrypted}' is encrypted. Send its events through IBroadcaster, not directly through the hub.");
+        return DeliverAsync(new BroadcastDelivery(channels, dataJson), eventName, socketId, cancellationToken);
+    }
+
+    internal async Task DeliverAsync(BroadcastDelivery delivery, string eventName, string? socketId, CancellationToken cancellationToken)
+    {
+        BroadcastPayloadBuilder.ValidateEventName(eventName);
+        ArgumentNullException.ThrowIfNull(delivery.DataJson);
+
+        var channelKeys = delivery.Channels.Select(ScopedBy(isolation.Current)).ToArray();
+        DeliverLocal(channelKeys, eventName, delivery.DataJson, socketId);
+        await backplane.PublishAsync(channelKeys, eventName, delivery.DataJson, socketId, userId: null, cancellationToken).ConfigureAwait(false);
+    }
 
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
@@ -279,18 +291,6 @@ public sealed class BroadcastWebSocketHub : IAsyncDisposable
         }
         using var timeoutCts = new CancellationTokenSource(ShutdownSessionDrainTimeout);
         await Task.WhenAny(drainTask, Task.Delay(Timeout.InfiniteTimeSpan, timeoutCts.Token)).ConfigureAwait(false);
-    }
-
-    private async Task BroadcastInternalAsync(
-        IReadOnlyList<string> channels, string eventName, string dataJson, string? socketId, string? userId, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(channels);
-        BroadcastPayloadBuilder.ValidateEventName(eventName);
-        ArgumentNullException.ThrowIfNull(dataJson);
-
-        var channelKeys = channels.Select(ScopedBy(isolation.Current)).ToArray();
-        DeliverLocal(channelKeys, eventName, dataJson, socketId, userId);
-        await backplane.PublishAsync(channelKeys, eventName, dataJson, socketId, userId, cancellationToken).ConfigureAwait(false);
     }
 
     private Task OnBackplaneMessageAsync(BroadcastBackplaneMessage message)

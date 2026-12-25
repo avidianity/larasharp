@@ -11,8 +11,6 @@ namespace Larasharp.Framework.Broadcasting;
 /// <summary>Registers broadcast drivers, channel registry, built-in WebSocket hub, and the event-to-broadcast bridge.</summary>
 public sealed class BroadcastingServiceProvider(Action<IBroadcastChannelRegistry>? configureChannels) : IServiceProviderModule
 {
-    private const string PusherClientKey = "broadcast.pusher";
-
     public BroadcastingServiceProvider()
         : this(null)
     {
@@ -33,16 +31,11 @@ public sealed class BroadcastingServiceProvider(Action<IBroadcastChannelRegistry
             scopeStates: provider.GetService<IScopeStates>()));
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, BroadcastBackplaneHostedService>());
 
-        RegisterHttpClient(services);
-
         services.TryAddKeyedSingleton<IBroadcastDriver>("null", static (_, _) => new NullBroadcastDriver());
         services.TryAddKeyedSingleton<IBroadcastDriver>("log", static (provider, _) =>
-            new LogBroadcastDriver(provider.GetRequiredService<IServiceScopeFactory>()));
-        services.TryAddKeyedSingleton<IBroadcastDriver>("array", static (_, _) => new ArrayBroadcastDriver());
-        services.TryAddKeyedSingleton<IBroadcastDriver>("pusher", static (provider, _) =>
-            CreatePusherDriver(provider, "pusher", "PUSHER_APP_ID"));
-        services.TryAddKeyedSingleton<IBroadcastDriver>("reverb", static (provider, _) =>
-            CreatePusherDriver(provider, "reverb", "REVERB_APP_ID"));
+            new LogBroadcastDriver(provider.GetRequiredService<IServiceScopeFactory>(), provider.GetService<IBroadcastEncrypter>()));
+        services.TryAddKeyedSingleton<IBroadcastDriver>("array", static (provider, _) =>
+            new ArrayBroadcastDriver(provider.GetService<IBroadcastEncrypter>()));
         services.TryAddKeyedSingleton<IBroadcastDriver>("websocket", static (provider, _) =>
         {
             var broadcast = provider.GetRequiredService<ApplicationOptions>().Broadcast;
@@ -50,11 +43,15 @@ public sealed class BroadcastingServiceProvider(Action<IBroadcastChannelRegistry
                 provider.GetRequiredService<BroadcastWebSocketHub>(),
                 broadcast.WebSocket,
                 broadcast.EncryptionMasterKey,
-                provider.GetService<IIsolationScope>());
+                provider.GetService<IIsolationScope>(),
+                provider.GetService<IBroadcastEncrypter>());
         });
 
-        services.TryAddSingleton(provider => provider.GetRequiredKeyedService<IBroadcastDriver>(
-            provider.GetRequiredService<ApplicationOptions>().Broadcast.Default));
+        services.TryAddSingleton(static provider =>
+        {
+            var name = provider.GetRequiredService<ApplicationOptions>().Broadcast.Default;
+            return provider.GetKeyedService<IBroadcastDriver>(name) ?? throw BroadcastDriverPackages.Missing(name);
+        });
         services.TryAddSingleton<IBroadcaster>(provider => new BroadcastManager(
             provider,
             provider.GetRequiredService<IBroadcastChannelRegistry>(),
@@ -69,33 +66,5 @@ public sealed class BroadcastingServiceProvider(Action<IBroadcastChannelRegistry
         _ = services.GetRequiredService<IBroadcastDriver>();
         configureChannels?.Invoke(services.GetRequiredService<IBroadcastChannelRegistry>());
         return Task.CompletedTask;
-    }
-
-    private static PusherBroadcastDriver CreatePusherDriver(IServiceProvider provider, string name, string missingSetting)
-    {
-        var broadcast = provider.GetRequiredService<ApplicationOptions>().Broadcast;
-        var pusher = broadcast.Pusher ?? throw new InvalidOperationException(missingSetting);
-        return new PusherBroadcastDriver(
-            provider.GetRequiredKeyedService<HttpClient>(PusherClientKey),
-            pusher,
-            provider.GetService<TimeProvider>(),
-            name,
-            broadcast.EncryptionMasterKey,
-            provider.GetService<IIsolationScope>());
-    }
-
-    private static void RegisterHttpClient(IServiceCollection services)
-    {
-        services.TryAddKeyedSingleton<SocketsHttpHandler>(PusherClientKey, static (_, _) => new()
-        {
-            AllowAutoRedirect = false,
-            UseCookies = false,
-            PooledConnectionLifetime = TimeSpan.FromMinutes(5),
-        });
-        services.TryAddKeyedSingleton<HttpClient>(PusherClientKey, static (provider, _) =>
-            new HttpClient(provider.GetRequiredKeyedService<SocketsHttpHandler>(PusherClientKey), disposeHandler: false)
-            {
-                Timeout = TimeSpan.FromSeconds(10),
-            });
     }
 }

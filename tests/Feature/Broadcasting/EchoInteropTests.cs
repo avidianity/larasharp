@@ -109,6 +109,7 @@ public sealed class EchoInteropTests
         builder.Services.AddSingleton(backplane);
         var registry = new ProviderRegistry();
         registry.Register(builder.Services, new BroadcastingServiceProvider(RegisterChannels));
+        registry.Register(builder.Services, new EncryptionBroadcastingServiceProvider());
         registry.Attach(builder.Services);
 
         var app = builder.Build();

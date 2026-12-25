@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Larasharp.Broadcasting.Pusher</PackageId>
+    <AssemblyName>Larasharp.Broadcasting.Pusher</AssemblyName>
+    <RootNamespace>Larasharp.Framework.Broadcasting</RootNamespace>
+    <Description>Pusher and Reverb broadcast drivers over the Pusher HTTP API for Larasharp.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Broadcasting/Larasharp.Broadcasting.csproj" />
+    <ProjectReference Include="../Broadcasting.Encryption/Larasharp.Broadcasting.Encryption.csproj" />
+    <ProjectReference Include="../Configuration/Larasharp.Configuration.csproj" />
+    <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
+    <ProjectReference Include="../Support/Larasharp.Support.csproj" />
+  </ItemGroup>
+</Project>

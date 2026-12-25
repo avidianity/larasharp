@@ -23,7 +23,7 @@ internal sealed class ScopedHub : IAsyncDisposable
     internal ScopedHub(FaultyBackplane? backplane = null, IScopeStates? states = null, TimeProvider? clock = null)
     {
         hub = new BroadcastWebSocketHub(Options, backplane, clock, logger: null, maxSnapshotPartBytes: 65_536, isolationScope: scope, scopeStates: states);
-        Driver = new WebSocketBroadcastDriver(hub, Options, MasterKey, scope);
+        Driver = new WebSocketBroadcastDriver(hub, Options, MasterKey, scope, new BroadcastEncrypter(MasterKey, scope));
     }
 
     internal WebSocketBroadcastDriver Driver { get; }

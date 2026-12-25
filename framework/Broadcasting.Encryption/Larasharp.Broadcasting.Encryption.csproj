@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Larasharp.Broadcasting.Encryption</PackageId>
+    <AssemblyName>Larasharp.Broadcasting.Encryption</AssemblyName>
+    <RootNamespace>Larasharp.Framework.Broadcasting</RootNamespace>
+    <Description>Payload encryption for private-encrypted broadcast channels, in the format of Pusher clients, for Larasharp.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="BouncyCastle.Cryptography" />
+    <ProjectReference Include="../Broadcasting/Larasharp.Broadcasting.csproj" />
+    <ProjectReference Include="../Configuration/Larasharp.Configuration.csproj" />
+    <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
+    <ProjectReference Include="../Support/Larasharp.Support.csproj" />
+  </ItemGroup>
+</Project>

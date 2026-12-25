@@ -9,15 +9,30 @@ Channels are separate for each tenant of [`Larasharp.Tenancy`](tenancy.md#broadc
 Set `BROADCAST_CONNECTION` in `.env` to choose the default broadcast driver.
 The default value is `null`, which discards broadcasts safely when real-time delivery is disabled.
 
-Supported built-in drivers:
+Supported drivers:
 - `null` - discards broadcasts without network activity.
 - `log` - records broadcast events through `IStructuredLog` or `ILogger`.
 - `array` - captures broadcasts in memory for local development and tests.
-- `pusher` - delivers events via Pusher's HTTP REST API with HMAC-SHA256 request and channel signing.
-- `reverb` - uses the Pusher protocol targeting a self-hosted Reverb server.
+- `pusher` - delivers events via Pusher's HTTP REST API with HMAC-SHA256 request and channel signing (provided by `Larasharp.Broadcasting.Pusher`).
+- `reverb` - uses the Pusher protocol targeting a self-hosted Reverb server (provided by `Larasharp.Broadcasting.Pusher`).
 - `websocket` - delivers directly through the built-in Pusher-protocol WebSocket server hub.
 - `redis` - publishes JSON envelopes to Redis pub/sub channels for a WebSocket server of your own (provided by `Larasharp.Broadcasting.Redis`).
   Laravel Echo cannot read these channels, and the built-in WebSocket server does not deliver them.
+
+`Larasharp.Framework` already contains the driver packages and the encryption package.
+An application that references `Larasharp.Broadcasting` on its own adds the packages it uses and registers their providers:
+
+| Package | Provider | Use it for |
+| --- | --- | --- |
+| `Larasharp.Broadcasting.Pusher` | `PusherBroadcastingServiceProvider` | `pusher`, `reverb`; it also registers the encryption provider |
+| `Larasharp.Broadcasting.Encryption` | `EncryptionBroadcastingServiceProvider` | `private-encrypted-*` channels on every other driver |
+| `Larasharp.Broadcasting.Redis` | `RedisBroadcastingServiceProvider` | `redis`, and events between several WebSocket servers |
+
+Without its package, a driver fails with an error that names the package:
+
+```text
+BROADCAST_CONNECTION=pusher needs the package Larasharp.Broadcasting.Pusher.
+```
 
 Environment variables:
 
@@ -36,6 +51,22 @@ Set `BROADCAST_ENCRYPTION_MASTER_KEY` to a base64-encoded 32-byte key whenever y
 Larasharp derives a 32-byte per-channel `shared_secret` as `SHA-256(UTF8(channel_name) || raw_master_key)` (never from the app secret), matching the official Pusher server libraries.
 Each encrypted event payload is sealed with NaCl secretbox (XSalsa20-Poly1305, 24-byte random nonce, 16-byte authentication tag prepended to the ciphertext) in a `{"nonce":"<base64>","ciphertext":"<base64>"}` JSON envelope.
 Authorizing or broadcasting to an `EncryptedPrivateChannel` fails with an `InvalidOperationException` when `BROADCAST_ENCRYPTION_MASTER_KEY` is not configured.
+
+Broadcasting to a `private-encrypted-*` channel also needs the package `Larasharp.Broadcasting.Encryption`.
+Without it, the broadcast fails before any channel, queue, log or Redis server receives the event:
+
+```text
+Channel 'private-encrypted-orders.42' needs the package Larasharp.Broadcasting.Encryption.
+```
+
+The event fails for all its channels, even when only one of them is encrypted.
+Your own `IBroadcastDriver` receives the plain payload.
+Call `BroadcastDelivery.Prepare(channels, payload, encrypter)` in it to get the encrypted data for each channel.
+The `redis` driver also publishes the plain payload to your Redis server, because your own WebSocket server delivers it.
+`BroadcastWebSocketHub.BroadcastAsync` refuses encrypted channels, so send their events through `IBroadcaster`.
+
+> Breaking change: `BroadcastSecretBox` and the encryption of payloads moved to `Larasharp.Broadcasting.Encryption`, and `PusherBroadcastDriver` moved to `Larasharp.Broadcasting.Pusher`.
+> The format on the wire did not change.
 
 > Breaking change: `private-encrypted-*` channels now use Pusher-compatible SHA-256 shared-secret derivation and NaCl secretbox (XSalsa20-Poly1305 with a 24-byte nonce) instead of HKDF-SHA256 and AES-256-GCM.
 > Any custom non-Echo consumer that previously decrypted Larasharp's AES-256-GCM format must migrate to NaCl secretbox (`tweetnacl` / `libsodium`).
@@ -326,6 +357,14 @@ fake.AssertSent<OrderShipped>();
 fake.AssertSentOn($"private-orders.{orderId}");
 fake.AssertSentTimes("order.shipped", 1);
 ```
+
+The fake records events on encrypted channels without the encryption package, because it sends nothing.
+
+## NativeAOT
+
+Without reflection-based JSON, a payload can hold strings, booleans, numbers, `Guid`, dates, `JsonElement`, arrays, lists and dictionaries of these.
+Return such values from `BroadcastWith()`.
+Any other type in the payload throws `NotSupportedException`.
 
 ## Telemetry
 

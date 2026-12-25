@@ -337,12 +337,31 @@
       "larasharp.broadcasting": {
         "type": "Project",
         "dependencies": {
-          "BouncyCastle.Cryptography": "[2.7.0, )",
           "Larasharp.Configuration": "[0.4.0, )",
           "Larasharp.Events": "[0.4.0, )",
           "Larasharp.Foundation": "[0.4.0, )",
           "Larasharp.Http": "[0.4.0, )",
           "Larasharp.Queue": "[0.4.0, )",
+          "Larasharp.Support": "[0.4.0, )"
+        }
+      },
+      "larasharp.broadcasting.encryption": {
+        "type": "Project",
+        "dependencies": {
+          "BouncyCastle.Cryptography": "[2.7.0, )",
+          "Larasharp.Broadcasting": "[0.4.0, )",
+          "Larasharp.Configuration": "[0.4.0, )",
+          "Larasharp.Foundation": "[0.4.0, )",
+          "Larasharp.Support": "[0.4.0, )"
+        }
+      },
+      "larasharp.broadcasting.pusher": {
+        "type": "Project",
+        "dependencies": {
+          "Larasharp.Broadcasting": "[0.4.0, )",
+          "Larasharp.Broadcasting.Encryption": "[0.4.0, )",
+          "Larasharp.Configuration": "[0.4.0, )",
+          "Larasharp.Foundation": "[0.4.0, )",
           "Larasharp.Support": "[0.4.0, )"
         }
       },
@@ -472,6 +491,8 @@
           "Larasharp.Authentication.Jwt": "[0.4.0, )",
           "Larasharp.Authorization": "[0.4.0, )",
           "Larasharp.Broadcasting": "[0.4.0, )",
+          "Larasharp.Broadcasting.Encryption": "[0.4.0, )",
+          "Larasharp.Broadcasting.Pusher": "[0.4.0, )",
           "Larasharp.Broadcasting.Redis": "[0.4.0, )",
           "Larasharp.Cache": "[0.4.0, )",
           "Larasharp.Cache.Postgres": "[0.4.0, )",

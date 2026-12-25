@@ -5,7 +5,7 @@ using Larasharp.Framework.Foundation.Contracts;
 namespace Larasharp.Framework.Broadcasting.Drivers;
 
 /// <summary>Records broadcasts in memory for local development and automated testing.</summary>
-public sealed class ArrayBroadcastDriver : IBroadcastDriver, ISingleServerOnly
+public sealed class ArrayBroadcastDriver(IBroadcastEncrypter? encrypter = null) : IBroadcastDriver, ISingleServerOnly
 {
     private readonly Lock gate = new();
     private readonly List<BroadcastRecord> sent = [];
@@ -47,6 +47,7 @@ public sealed class ArrayBroadcastDriver : IBroadcastDriver, ISingleServerOnly
         ArgumentNullException.ThrowIfNull(channels);
         BroadcastPayloadBuilder.ValidateEventName(eventName);
         ArgumentNullException.ThrowIfNull(payload);
+        BroadcastDelivery.RequireEncrypter(channels, encrypter);
         cancellationToken.ThrowIfCancellationRequested();
 
         var record = new BroadcastRecord(
