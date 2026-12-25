@@ -29,7 +29,11 @@ internal sealed class CellDirectory(IDatabaseManager manager, ApplicationOptions
             reader.Get<Guid>(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2)), cancellationToken, ("name", name));
 
     /// <summary>Writes the state of this process, and returns the current revision of the routing.</summary>
-    internal async Task<long> BeatAsync(Guid cell, CellProcess process, CellState state, CancellationToken cancellationToken)
+    /// <param name="cell">The cell of the process, or null for a router.</param>
+    /// <param name="process">This process.</param>
+    /// <param name="state">What it reports.</param>
+    /// <param name="cancellationToken">Stops the query.</param>
+    internal async Task<long> BeatAsync(Guid? cell, CellProcess process, CellState state, CancellationToken cancellationToken)
     {
         var revisions = await Sql.ListAsync(
             "beat",
@@ -62,8 +66,8 @@ internal sealed class CellDirectory(IDatabaseManager manager, ApplicationOptions
     internal Task RemoveAsync(CellProcess process, CancellationToken cancellationToken) =>
         Sql.ExecuteAsync("delete_instance", cancellationToken, ("id", process.Id));
 
-    /// <summary>Removes processes of the cell that ended long ago without removing themselves.</summary>
-    internal Task RemoveLostAsync(Guid cell, CancellationToken cancellationToken) =>
+    /// <summary>Removes processes of the cell, or routers without a cell, that ended long ago without removing themselves.</summary>
+    internal Task RemoveLostAsync(Guid? cell, CancellationToken cancellationToken) =>
         Sql.ExecuteAsync("delete_lost_instances", cancellationToken, ("cell_id", cell));
 
     internal Task<MoveRecord?> FindMoveAsync(Guid id, CancellationToken cancellationToken) =>

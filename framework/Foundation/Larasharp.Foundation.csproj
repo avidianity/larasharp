@@ -23,6 +23,8 @@
     <InternalsVisibleTo Include="Larasharp.Framework" />
     <InternalsVisibleTo Include="Larasharp.Tenancy" />
     <InternalsVisibleTo Include="Larasharp.Tenancy.Cells" />
+    <InternalsVisibleTo Include="Larasharp.Tenancy.Cells.Control" />
+    <InternalsVisibleTo Include="Larasharp.Tenancy.Cells.Router" />
     <InternalsVisibleTo Include="Larasharp.Testing" />
     <InternalsVisibleTo Include="Larasharp.Validation" />
   </ItemGroup>

@@ -176,6 +176,7 @@ try
         cellDescriptors.Add(service);
     cellServices.AddSingleton(ApplicationOptions.FromEnvironment(new Dictionary<string, string>(tenancySettings) { ["APP_INSTANCE"] = "cell-a" }))
         .AddSingleton<IHostApplicationLifetime, Microsoft.Extensions.Hosting.Internal.ApplicationLifetime>();
+    Assert(await CellControl.RunAsync(["list"]) == 0, "Control tool failed");
     var cells = new CellsTenancyServiceProvider();
     cells.Register(cellServices);
     await using var cellProvider = cellServices.BuildServiceProvider();

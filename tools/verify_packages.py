@@ -131,7 +131,7 @@ def run_installer_e2e(feed, version, scratch):
     verify_cells_guide(guide_app, version, env)
 
     run(["dotnet", "build", "--no-restore"], cwd=app_dir, env=env)
-    for optional in ("Larasharp.Tenancy", "Larasharp.Tenancy.Cells"):
+    for optional in ("Larasharp.Tenancy", "Larasharp.Tenancy.Cells", "Larasharp.Tenancy.Cells.Control", "Larasharp.Tenancy.Cells.Router"):
         require_not_installed(app_dir, optional)
     about = subprocess.check_output(
         ["dotnet", "run", "--project", "app", "--no-build", "--", "about"],

@@ -6,7 +6,8 @@ create table framework.cells (
     version text,
     api_url text,
     database_server text,
-    keys jsonb,
+    database_login text,
+    description jsonb,
     status text not null check (status in ('creating', 'active', 'draining', 'retired')),
     created_at timestamptz not null default now(),
     updated_at timestamptz not null default now(),
@@ -36,7 +37,7 @@ create table framework.tenant_moves (
     tenant_id uuid not null references framework.tenants (id),
     source_cell_id uuid not null references framework.cells (id),
     target_cell_id uuid not null references framework.cells (id),
-    operation_id uuid not null unique references framework.operations (id),
+    operation_id uuid not null references framework.operations (id),
     source_database text not null,
     target_database text not null,
     source_server text,
@@ -56,6 +57,7 @@ create table framework.tenant_moves (
     constraint tenant_moves_switch_has_a_time check (state not in ('switched', 'done') or switched_at is not null)
 );
 create index tenant_moves_target_cell_id on framework.tenant_moves (target_cell_id);
+create unique index tenant_moves_one_of_an_operation on framework.tenant_moves (operation_id) where state <> 'reverted';
 create unique index tenant_moves_one_open on framework.tenant_moves (tenant_id) where state in ('closing', 'copying', 'switched');
 
 alter table framework.tenants add column cell_id uuid references framework.cells (id);

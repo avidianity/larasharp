@@ -19,6 +19,8 @@
     <InternalsVisibleTo Include="Larasharp.OAuth" />
     <InternalsVisibleTo Include="Larasharp.Tenancy" />
     <InternalsVisibleTo Include="Larasharp.Tenancy.Cells" />
+    <InternalsVisibleTo Include="Larasharp.Tenancy.Cells.Control" />
+    <InternalsVisibleTo Include="Larasharp.Tenancy.Cells.Router" />
     <InternalsVisibleTo Include="Larasharp.Framework" />
     <EmbeddedResource Include="Queries/pgsql/*.sql" LogicalName="Larasharp.Framework.Database.Queries.pgsql.%(Filename).sql" />
   </ItemGroup>

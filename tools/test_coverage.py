@@ -33,6 +33,16 @@ class CoverageTests(unittest.TestCase):
             coverage.check(empty)
         self.assertEqual(2, len(coverage.check_module("Example", [0] * 6)))
 
+    def test_only_a_project_with_code_is_expected(self):
+        with tempfile.TemporaryDirectory() as folder:
+            project = Path(folder)
+            generated = project / "obj" / "Debug"
+            generated.mkdir(parents=True)
+            (generated / "AssemblyInfo.cs").touch()
+            self.assertFalse(coverage.has_code(project))
+            (project / "Program.cs").touch()
+            self.assertTrue(coverage.has_code(project))
+
     def test_shared_source_locations_preserve_every_branch(self):
         counts = [0] * 6
         for hits in [0, 3]:

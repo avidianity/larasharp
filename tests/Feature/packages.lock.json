@@ -728,6 +728,33 @@
           "Npgsql": "[11.0.0, )"
         }
       },
+      "larasharp.tenancy.cells.control": {
+        "type": "Project",
+        "dependencies": {
+          "Larasharp.Configuration": "[0.4.0, )",
+          "Larasharp.Console": "[0.4.0, )",
+          "Larasharp.Database": "[0.4.0, )",
+          "Larasharp.Foundation": "[0.4.0, )",
+          "Larasharp.Process": "[0.4.0, )",
+          "Larasharp.Queue": "[0.4.0, )",
+          "Larasharp.Support": "[0.4.0, )",
+          "Larasharp.Tenancy": "[0.4.0, )",
+          "Larasharp.Tenancy.Cells": "[0.4.0, )",
+          "Npgsql": "[11.0.0, )"
+        }
+      },
+      "larasharp.tenancy.cells.router": {
+        "type": "Project",
+        "dependencies": {
+          "Larasharp.Configuration": "[0.4.0, )",
+          "Larasharp.Database": "[0.4.0, )",
+          "Larasharp.Foundation": "[0.4.0, )",
+          "Larasharp.Http": "[0.4.0, )",
+          "Larasharp.Support": "[0.4.0, )",
+          "Larasharp.Tenancy": "[0.4.0, )",
+          "Larasharp.Tenancy.Cells": "[0.4.0, )"
+        }
+      },
       "larasharp.testing": {
         "type": "Project",
         "dependencies": {
@@ -762,6 +789,8 @@
           "Larasharp.OAuth": "[0.4.0, )",
           "Larasharp.Tenancy": "[0.4.0, )",
           "Larasharp.Tenancy.Cells": "[0.4.0, )",
+          "Larasharp.Tenancy.Cells.Control": "[0.4.0, )",
+          "Larasharp.Tenancy.Cells.Router": "[0.4.0, )",
           "Larasharp.Testing": "[0.4.0, )",
           "Npgsql": "[11.0.0, )",
           "StackExchange.Redis": "[3.6.0, )",

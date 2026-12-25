@@ -108,6 +108,8 @@ public sealed class PackageDependencyTests
         AssertNoClosureReference(typeof(Larasharp.Framework.Tenancy.CellsTenancyServiceProvider).Assembly, [.. tools, .. optional]);
         foreach (var type in new[] { typeof(Larasharp.Framework.Tenancy.TenancyServiceProvider), typeof(Larasharp.App.Bootstrap.Application) })
             AssertNoClosureReference(type.Assembly, "Larasharp.Tenancy.Cells", "Larasharp.Tenancy.Cells.Router", "Larasharp.Tenancy.Cells.Control");
+        AssertNoClosureReference(Assembly.Load("Larasharp.Tenancy.Cells.Router"), "Larasharp.Tenancy.Cells.Control", "Larasharp.Process", "pgsqlparser", "Larasharp.Bootstrap");
+        AssertNoClosureReference(typeof(Larasharp.Framework.Tenancy.CellControl).Assembly, "Larasharp.Tenancy.Cells.Router", "Yarp.ReverseProxy", "Larasharp.Bootstrap");
     }
 
     [Fact]

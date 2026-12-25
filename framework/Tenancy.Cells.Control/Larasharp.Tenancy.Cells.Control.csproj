@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Larasharp.Tenancy.Cells.Control</PackageId>
+    <AssemblyName>Larasharp.Tenancy.Cells.Control</AssemblyName>
+    <RootNamespace>Larasharp.Framework.Tenancy</RootNamespace>
+    <Description>Command line tools that create the cells of a Larasharp deployment and move tenants between them.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Configuration/Larasharp.Configuration.csproj" />
+    <ProjectReference Include="../Console/Larasharp.Console.csproj" />
+    <ProjectReference Include="../Database/Larasharp.Database.csproj" />
+    <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
+    <ProjectReference Include="../Process/Larasharp.Process.csproj" />
+    <ProjectReference Include="../Queue/Larasharp.Queue.csproj" />
+    <ProjectReference Include="../Support/Larasharp.Support.csproj" />
+    <ProjectReference Include="../Tenancy/Larasharp.Tenancy.csproj" />
+    <ProjectReference Include="../Tenancy.Cells/Larasharp.Tenancy.Cells.csproj" />
+    <PackageReference Include="Npgsql" />
+    <EmbeddedResource Include="Sql/pgsql/*.sql" LogicalName="Larasharp.Framework.Tenancy.Control.Sql.pgsql.%(Filename).sql" />
+  </ItemGroup>
+</Project>

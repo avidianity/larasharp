@@ -81,6 +81,25 @@ public sealed class CellInstallTests
         await app.ExecuteAsync("update framework.tenant_moves set source_server = 'db-1:5432'").ConfigureAwait(true);
     });
 
+    /// <summary>A move that is tried again keeps its operation, but it needs a new database and so a new row.</summary>
+    [DatabaseFact]
+    public Task OneOperationHasOneMoveThatWasNotUndone() => CellApp.RunInCellAsync(async app =>
+    {
+        const string Again = """
+            insert into framework.tenant_moves
+            select (jsonb_populate_record(moves, jsonb_build_object('id', gen_random_uuid(), 'state', 'closing'))).*
+            from framework.tenant_moves as moves limit 1
+            """;
+        await app.HoldAsync("aa", "cell-b").ConfigureAwait(true);
+        await app.ExecuteAsync("update framework.tenant_moves set state = 'reverted'").ConfigureAwait(true);
+        await app.ExecuteAsync(Again).ConfigureAwait(true);
+
+        await app.ExecuteAsync("update framework.tenant_moves set state = 'done', switched_at = now() where state = 'closing'").ConfigureAwait(true);
+        var error = await Assert.ThrowsAsync<PostgresException>(() => app.ExecuteAsync(Again)).ConfigureAwait(true);
+
+        Assert.Equal("tenant_moves_one_of_an_operation", error.ConstraintName);
+    });
+
     /// <summary>The columns of the tenants must go too, or the old migration of the tenants could not be undone.</summary>
     [DatabaseFact]
     public Task MigrationsCanBeUndoneAndAppliedAgain() => CellApp.RunAsync(async app =>

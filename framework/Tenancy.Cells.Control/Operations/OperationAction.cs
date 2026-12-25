@@ -1,0 +1,49 @@
+using Larasharp.Framework.Tenancy.Exceptions;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
+
+namespace Larasharp.Framework.Tenancy.Operations;
+
+/// <summary>
+/// An action that changes the deployment. Register it as an <see cref="OperationHandler"/>, and start it with <see cref="OperationConsole"/>.
+/// A process can die at any point, and the next one then runs the action again from its beginning.
+/// So each step looks at the real state first, and changes only what is missing.
+/// The input is stored in the central database, so it must never contain a secret.
+/// </summary>
+/// <typeparam name="TInput">The input. It names everything that the action must know, because another process can run it.</typeparam>
+internal abstract class OperationAction<TInput> : OperationHandler
+    where TInput : class
+{
+    private readonly JsonTypeInfo<TInput> type;
+
+    /// <param name="name">The name in <c>framework.operations.action</c>, which has a fixed list.</param>
+    /// <param name="type">How to read and write the input. It must refuse unknown fields.</param>
+    protected OperationAction(string name, JsonTypeInfo<TInput> type)
+        : base(name)
+    {
+        if (type.Options.UnmappedMemberHandling != JsonUnmappedMemberHandling.Disallow)
+            throw new ArgumentException("The input must refuse unknown fields. Set UnmappedMemberHandling to Disallow.", nameof(type));
+        this.type = type;
+    }
+
+    internal string Write(TInput input) => JsonSerializer.Serialize(input, type);
+
+    internal sealed override Task RunAsync(string input, OperationRun run, CancellationToken cancellationToken) =>
+        RunAsync(Read(input), run, cancellationToken);
+
+    /// <summary>Runs all steps. A <see cref="TenancyException"/> tells the operator why it failed and what to do.</summary>
+    protected abstract Task RunAsync(TInput input, OperationRun run, CancellationToken cancellationToken);
+
+    private TInput Read(string input)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize(input, type) ?? throw new JsonException("It is empty.");
+        }
+        catch (JsonException error)
+        {
+            throw new TenancyException($"The input of {Name} is not valid: {error.Message}", error);
+        }
+    }
+}

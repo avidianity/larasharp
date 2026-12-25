@@ -54,10 +54,16 @@ def module_name(assembly, filename):
     return path.parts[0]
 
 
+def has_code(folder):
+    """An assembly without code has nothing to cover, so coverlet does not report it."""
+    return any(not {"bin", "obj"} & set(path.relative_to(folder).parts) for path in folder.rglob("*.cs"))
+
+
 def expected_assemblies():
     names = {"Larasharp.App.dll", "Larasharp.Installer.dll"}
     for project in (ROOT / "framework").glob("*/*.csproj"):
-        names.add(f"{project.stem}.dll")
+        if has_code(project.parent):
+            names.add(f"{project.stem}.dll")
     return names
 
 
@@ -89,7 +95,7 @@ def add_method(counts, method):
 def check(report):
     groups = breakdown(report)
     expected = {path.name for path in (ROOT / "framework").iterdir()
-                if path.is_dir() and path.name not in {"bin", "obj"} and any(path.rglob("*.cs"))}
+                if path.is_dir() and path.name not in {"bin", "obj"} and has_code(path)}
     missing = (expected | {"Application", "Installer"}) - groups.keys()
     if missing:
         sys.exit("Missing module coverage: " + ", ".join(sorted(missing)))

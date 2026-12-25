@@ -1,0 +1,49 @@
+using Larasharp.Framework.Database;
+using Larasharp.Framework.Database.Contracts;
+using Larasharp.Framework.Database.Drivers;
+using Larasharp.Framework.Tenancy.Exceptions;
+using Npgsql;
+
+namespace Larasharp.Framework.Tenancy.Central;
+
+/// <summary>The central database, as the control tool uses it.</summary>
+internal sealed class CentralDatabase(IDatabaseManager manager, ControlSettings settings)
+{
+    /// <summary>Gets SQL for reading, and for rows that need no lock. An action must write through its <see cref="CentralSession"/>.</summary>
+    internal EmbeddedSql Sql => ControlSql.On(manager.CentralConnection().OnWrite());
+
+    /// <summary>Takes the lock that only one control process has, or returns null while another process has it.</summary>
+    internal async Task<CentralSession?> TryLockAsync(CancellationToken cancellationToken)
+    {
+        var address = new NpgsqlConnectionStringBuilder(PostgresDatabaseDriver.BuildConnectionString(settings.Central, readOnly: false))
+        {
+            // A pool keeps the connection, and with it the lock.
+            Pooling = false,
+            KeepAlive = 15,
+        };
+        var session = new CentralSession(new NpgsqlConnection(address.ConnectionString), manager.CentralConnection().Driver);
+        try
+        {
+            if (await session.TryLockAsync(cancellationToken).ConfigureAwait(false))
+                return session;
+        }
+        catch
+        {
+            await session.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+
+        await session.DisposeAsync().ConfigureAwait(false);
+        return null;
+    }
+
+    /// <summary>Explains a failure without connection details, or returns null when no safe explanation exists.</summary>
+    internal string? Explain(Exception error) => error switch
+    {
+        TenancyException => error.Message,
+        _ when MigrationFailure.Describe(error, manager.CentralConnection().Driver.DescribeFailure(error)) is { } reason => reason,
+        PostgresException refusal => $"PostgreSQL refused with {refusal.SqlState}. Check the settings DB_* and CONTROL_SERVER_* and the rights of their logins.",
+        NpgsqlException => "A PostgreSQL server does not answer. Check the settings DB_* and CONTROL_SERVER_*, and try again.",
+        _ => null,
+    };
+}

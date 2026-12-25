@@ -42,6 +42,8 @@
   <Project Path="framework/Telemetry/Larasharp.Telemetry.csproj" />
   <Project Path="framework/Tenancy/Larasharp.Tenancy.csproj" />
   <Project Path="framework/Tenancy.Cells/Larasharp.Tenancy.Cells.csproj" />
+  <Project Path="framework/Tenancy.Cells.Control/Larasharp.Tenancy.Cells.Control.csproj" />
+  <Project Path="framework/Tenancy.Cells.Router/Larasharp.Tenancy.Cells.Router.csproj" />
   <Project Path="framework/Testing/Larasharp.Testing.csproj" />
   <Project Path="framework/Validation/Larasharp.Validation.csproj" />
   <Project Path="installer/Larasharp.Installer.csproj" />

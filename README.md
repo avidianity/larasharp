@@ -57,6 +57,8 @@ Every framework subsystem ships as an independent, open-source MIT NuGet package
 - Optional [SQL dialect translator](docs/sql-translation.md): `Larasharp.Database.Translation`, which translates PostgreSQL migrations and query files into other dialects such as SQLite and is not part of `Larasharp.Framework`.
 - Optional [tenants with their own databases](docs/tenancy.md): `Larasharp.Tenancy`, which is not part of `Larasharp.Framework`.
 - Optional [cells](docs/cells.md): `Larasharp.Tenancy.Cells`, which runs several versions of one application side by side for different tenants and is not part of `Larasharp.Framework`.
+- Tools for a deployment with cells: `Larasharp.Tenancy.Cells.Router`, a [router](docs/cells-router.md) in front of the cells, and `Larasharp.Tenancy.Cells.Control`, a [command line tool](docs/cells-control.md) for the operator.
+  Each one runs in its own project, and an application does not reference them.
 
 ## Project layout
 

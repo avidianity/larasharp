@@ -122,6 +122,8 @@ public sealed class ExtensionTests
             typeof(Larasharp.Framework.Database.SqlTranslation).Assembly,
             typeof(Larasharp.Framework.Tenancy.TenancyServiceProvider).Assembly,
             typeof(Larasharp.Framework.Tenancy.CellsTenancyServiceProvider).Assembly,
+            typeof(Larasharp.Framework.Tenancy.CellControl).Assembly,
+            Assembly.Load("Larasharp.Tenancy.Cells.Router"),
         ]);
         while (queue.Count > 0)
         {

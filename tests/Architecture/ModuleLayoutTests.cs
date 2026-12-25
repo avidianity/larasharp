@@ -31,7 +31,7 @@ public sealed class ModuleLayoutTests
                 var assembly = type.Assembly.GetName().Name!;
                 var prefix = $"Larasharp.{subsystem}.";
                 var expected = assembly.StartsWith(prefix, StringComparison.Ordinal)
-                    ? assembly[prefix.Length..] + name + "ServiceProvider"
+                    ? assembly[prefix.Length..].Replace(".", "", StringComparison.Ordinal) + name + "ServiceProvider"
                     : name + "ServiceProvider";
                 Assert.Equal(expected, type.Name);
             }

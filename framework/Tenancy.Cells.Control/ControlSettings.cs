@@ -1,0 +1,66 @@
+using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Database.Contracts;
+using Larasharp.Framework.Support;
+using Larasharp.Framework.Tenancy.Central;
+using Larasharp.Framework.Tenancy.Exceptions;
+
+namespace Larasharp.Framework.Tenancy;
+
+/// <summary>The settings of the control tool. They come from its own environment, or from the file <c>.env</c> in its folder.</summary>
+internal sealed class ControlSettings
+{
+    private readonly IReadOnlyDictionary<string, string> values;
+
+    private ControlSettings(IReadOnlyDictionary<string, string> values, DatabaseConnectionOptions central)
+    {
+        this.values = values;
+        Central = central;
+        Servers = DatabaseServers.Read(values, central);
+    }
+
+    /// <summary>Gets the login for the central database. It may create logins and databases.</summary>
+    internal DatabaseConnectionOptions Central { get; }
+
+    /// <summary>Gets the logins for the PostgreSQL servers of the tenant databases.</summary>
+    internal DatabaseServers Servers { get; }
+
+    internal static ControlSettings Read(string root)
+    {
+        var path = Path.Combine(root, ".env");
+        Dictionary<string, string> values = new(StringComparer.Ordinal);
+        if (File.Exists(path))
+        {
+            FileProtection.Check(path);
+            values = new(ApplicationOptions.ReadFileRaw(path), StringComparer.Ordinal);
+        }
+
+        foreach (var (name, value) in ApplicationOptions.ReadProcessEnvironment())
+            values[name] = value;
+        return From(values);
+    }
+
+    internal static ControlSettings From(IReadOnlyDictionary<string, string> values) => new(values, ReadCentral(values));
+
+    /// <summary>Finds a secret of one part, such as the password of a login. Never write it to a table or to the output.</summary>
+    internal Secret? FindSecret(string name) =>
+        values.TryGetValue(name, out var value) && value.Length > 0 ? new Secret(value) : null;
+
+    private static DatabaseConnectionOptions ReadCentral(IReadOnlyDictionary<string, string> values)
+    {
+        DatabaseOptions database;
+        try
+        {
+            database = DatabaseEnvironmentReader.Read(new EnvironmentValues(new Dictionary<string, string>(values, StringComparer.Ordinal)), basePath: null);
+        }
+        catch (InvalidDataException error)
+        {
+            throw new TenancyException($"The setting {error.Message} is missing or wrong. Set it in the environment or in the file '.env' of the control tool.", error);
+        }
+
+        if (database.Driver != ControlSql.Driver)
+            throw new TenancyException("Cells need PostgreSQL. Set DB_CONNECTION=pgsql.");
+        if (database.Host.Length == 0)
+            throw new TenancyException("The control tool needs the central database. Set DB_HOST, DB_PORT, DB_DATABASE, DB_USERNAME and DB_PASSWORD.");
+        return DatabaseConnectionOptions.FromOptions(database, "control") with { ReadHosts = [] };
+    }
+}

@@ -1,0 +1,81 @@
+using Larasharp.Framework.Tenancy.Cells;
+using Larasharp.Framework.Tenancy.Central;
+using Larasharp.Framework.Tenancy.Descriptions;
+using Larasharp.Framework.Tenancy.Exceptions;
+using Larasharp.Framework.Tenancy.Processes;
+using Xunit;
+
+namespace Larasharp.Tests.Integration.Tenancy.Cells.Control;
+
+public sealed class CentralTests
+{
+    private const string Revision = "select revision from framework.cell_routing";
+
+    [DatabaseFact]
+    public Task ACellIsReadWithItsDescription() => CellApp.RunAsync(async app =>
+    {
+        var description = new ApplicationDescription(
+            "1.0.0", new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal), ["mail"], new MigrationLists([], []));
+        await app.AddCellAsync("cell-a").ConfigureAwait(false);
+        await app.ExecuteAsync("insert into framework.cells (id, name, version_line, status) values (gen_random_uuid(), 'cell-b', '1.1', 'creating')").ConfigureAwait(false);
+        await app.ExecuteAsync($"update framework.cells set database_server = 'east:5432', database_login = 'cell_a', description = '{description.WriteWithoutSql()}' where name = 'cell-a'").ConfigureAwait(false);
+
+        await new ControlApp(app).LockAsync(async session =>
+        {
+            var cell = await CellRow.GetAsync(session.Sql, "cell-a", CellApp.Token).ConfigureAwait(false);
+            Assert.Equal(("active", "1.0", "1.0.0", "http://cell-a", "east:5432", "cell_a"), (cell.Status, cell.VersionLine, cell.Version, cell.ApiUrl, cell.DatabaseServer, cell.DatabaseLogin));
+            Assert.Equal(["mail"], cell.Description!.Jobs);
+            var cells = await CellRow.ListAsync(session.Sql, CellApp.Token).ConfigureAwait(false);
+            Assert.Equal(["cell-a", "cell-b"], cells.Select(static found => found.Name));
+            Assert.Equal((null, null, null), (cells[1].Version, cells[1].DatabaseLogin, cells[1].Description));
+            await Assert.ThrowsAsync<TenancyException>(() => CellRow.GetAsync(session.Sql, "cell-c", CellApp.Token)).ConfigureAwait(false);
+        }).ConfigureAwait(false);
+    });
+
+    [DatabaseFact]
+    public Task TheRevisionRisesOnlyWithItsTransaction() => CellApp.RunAsync(app => new ControlApp(app).LockAsync(async session =>
+    {
+        await Assert.ThrowsAsync<InvalidOperationException>(() => CellRouting.RaiseAsync(session, CellApp.Token)).ConfigureAwait(false);
+        await Assert.ThrowsAsync<TenancyException>(() => session.TransactionAsync<long>(async () =>
+        {
+            Assert.Equal(2, await CellRouting.RaiseAsync(session, CellApp.Token).ConfigureAwait(false));
+            throw new TenancyException("Undo it.");
+        }, CellApp.Token)).ConfigureAwait(false);
+        Assert.Equal(["1"], await app.ExecuteAsync(Revision).ConfigureAwait(false));
+
+        Assert.Equal(2, await session.TransactionAsync(() => CellRouting.RaiseAsync(session, CellApp.Token), CellApp.Token).ConfigureAwait(false));
+        Assert.Equal(["2"], await app.ExecuteAsync(Revision).ConfigureAwait(false));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => session.TransactionAsync(
+            () => session.TransactionAsync(() => Task.FromResult(1), CellApp.Token), CellApp.Token)).ConfigureAwait(false);
+
+        await app.ExecuteAsync("delete from framework.cell_routing").ConfigureAwait(false);
+        await Assert.ThrowsAsync<TenancyException>(() => session.TransactionAsync(
+            () => CellRouting.RaiseAsync(session, CellApp.Token), CellApp.Token)).ConfigureAwait(false);
+    }));
+
+    [DatabaseFact]
+    public Task ARouterWritesItsRowWithoutACell() => CellApp.RunInCellAsync(async app =>
+    {
+        var router = new CellProcess("", CellProcess.Router);
+        await app.UseCellAsync("cell-a", async (services, _) =>
+        {
+            var directory = services.GetRequiredService<CellDirectory>();
+            await app.ExecuteAsync("insert into framework.cell_instances (id, role, host, version, state, heartbeat_at) values (gen_random_uuid(), 'router', 'lost', '1', 'running', now() - interval '25 hours')").ConfigureAwait(false);
+            var tenant = Guid.CreateVersion7();
+            Assert.Single(await app.ExecuteAsync("select 1 from framework.cell_instances where role = 'router'").ConfigureAwait(false));
+            var revision = await directory.BeatAsync(null, router, new CellState(3, [tenant], IsStopping: true), CellApp.Token).ConfigureAwait(false);
+            await directory.RemoveLostAsync(null, CellApp.Token).ConfigureAwait(false);
+            Assert.Equal([$"{revision}"], await app.ExecuteAsync(Revision).ConfigureAwait(false));
+
+            await new ControlApp(app).LockAsync(async session =>
+            {
+                var row = Assert.Single(await ProcessRow.ListAsync(session.Sql, cell: null, CellApp.Token).ConfigureAwait(false));
+                Assert.Equal((router.Id, "router", router.Host, 3L, true), (row.Id, row.Role, row.Host, row.SeenRevision, row.IsStopping));
+                Assert.Equal(tenant, Assert.Single(row.Busy));
+                Assert.InRange(row.Silence, TimeSpan.Zero, TimeSpan.FromMinutes(1));
+                var cell = await CellRow.GetAsync(session.Sql, "cell-a", CellApp.Token).ConfigureAwait(false);
+                Assert.Equal("command", Assert.Single(await ProcessRow.ListAsync(session.Sql, cell.Id, CellApp.Token).ConfigureAwait(false)).Role);
+            }).ConfigureAwait(false);
+        }).ConfigureAwait(false);
+    });
+}

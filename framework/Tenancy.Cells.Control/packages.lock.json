@@ -1,0 +1,223 @@
+{
+  "version": 2,
+  "dependencies": {
+    "net11.0": {
+      "Npgsql": {
+        "type": "Direct",
+        "requested": "[11.0.0, )",
+        "resolved": "11.0.0",
+        "contentHash": "ozQ8GJcEAiW6XSKz2RUpdJDvM4l380BdHx/MRB7QJHL2cTH/0js7f/cisCaYMrZvVUj4/HIW80UjXxI+ikQQzQ=="
+      },
+      "Isopoh.Cryptography.Blake2b": {
+        "type": "Transitive",
+        "resolved": "2.0.0",
+        "contentHash": "Co56bjSZV13fpvYHEN04qG8hqc0rKRm4os8iEgpJ/kujvt0pYtOVhj5J0Q7HBPbHwpcChRh2CjYVCGm4nw85VQ==",
+        "dependencies": {
+          "Isopoh.Cryptography.SecureArray": "2.0.0"
+        }
+      },
+      "Isopoh.Cryptography.SecureArray": {
+        "type": "Transitive",
+        "resolved": "2.0.0",
+        "contentHash": "oWbRv/BTztKJxKFr3FBurWBBCgE1+nUTm3pwtA3Yg7Xeo4wDpaLstAwqx8HeQG3/b9yOs2qykpqfbNPJ40McIw=="
+      },
+      "larasharp.authentication": {
+        "type": "Project",
+        "dependencies": {
+          "Larasharp.Authorization": "[0.4.0, )",
+          "Larasharp.Cache": "[0.4.0, )",
+          "Larasharp.Configuration": "[0.4.0, )",
+          "Larasharp.Events": "[0.4.0, )",
+          "Larasharp.Foundation": "[0.4.0, )",
+          "Larasharp.Http": "[0.4.0, )",
+          "Larasharp.Support": "[0.4.0, )"
+        }
+      },
+      "larasharp.authentication.jwt": {
+        "type": "Project",
+        "dependencies": {
+          "Larasharp.Authentication": "[0.4.0, )",
+          "Larasharp.Configuration": "[0.4.0, )",
+          "Larasharp.Foundation": "[0.4.0, )",
+          "Larasharp.Hashing": "[0.4.0, )",
+          "Larasharp.Support": "[0.4.0, )"
+        }
+      },
+      "larasharp.authorization": {
+        "type": "Project",
+        "dependencies": {
+          "Larasharp.Foundation": "[0.4.0, )"
+        }
+      },
+      "larasharp.cache": {
+        "type": "Project",
+        "dependencies": {
+          "Larasharp.Configuration": "[0.4.0, )",
+          "Larasharp.Foundation": "[0.4.0, )",
+          "Larasharp.Support": "[0.4.0, )"
+        }
+      },
+      "larasharp.configuration": {
+        "type": "Project",
+        "dependencies": {
+          "Larasharp.Foundation": "[0.4.0, )",
+          "Larasharp.Support": "[0.4.0, )",
+          "dotenv.net": "[4.2.0, )"
+        }
+      },
+      "larasharp.console": {
+        "type": "Project",
+        "dependencies": {
+          "Larasharp.Events": "[0.4.0, )",
+          "Larasharp.Foundation": "[0.4.0, )",
+          "Larasharp.Queue": "[0.4.0, )",
+          "Larasharp.Scheduling": "[0.4.0, )"
+        }
+      },
+      "larasharp.context": {
+        "type": "Project",
+        "dependencies": {
+          "Larasharp.Foundation": "[0.4.0, )",
+          "Larasharp.Support": "[0.4.0, )"
+        }
+      },
+      "larasharp.database": {
+        "type": "Project",
+        "dependencies": {
+          "Larasharp.Configuration": "[0.4.0, )",
+          "Larasharp.Foundation": "[0.4.0, )",
+          "Larasharp.Support": "[0.4.0, )",
+          "Npgsql": "[11.0.0, )"
+        }
+      },
+      "larasharp.encryption": {
+        "type": "Project",
+        "dependencies": {
+          "Larasharp.Configuration": "[0.4.0, )",
+          "Larasharp.Foundation": "[0.4.0, )",
+          "Larasharp.Support": "[0.4.0, )"
+        }
+      },
+      "larasharp.events": {
+        "type": "Project",
+        "dependencies": {
+          "Larasharp.Foundation": "[0.4.0, )",
+          "Larasharp.Queue": "[0.4.0, )"
+        }
+      },
+      "larasharp.foundation": {
+        "type": "Project",
+        "dependencies": {
+          "Larasharp.Support": "[0.4.0, )"
+        }
+      },
+      "larasharp.hashing": {
+        "type": "Project",
+        "dependencies": {
+          "BCrypt.Net-Next": "[4.2.0, )",
+          "Isopoh.Cryptography.Argon2": "[2.0.0, )",
+          "Larasharp.Configuration": "[0.4.0, )",
+          "Larasharp.Foundation": "[0.4.0, )",
+          "Larasharp.Support": "[0.4.0, )"
+        }
+      },
+      "larasharp.http": {
+        "type": "Project",
+        "dependencies": {
+          "Larasharp.Authorization": "[0.4.0, )",
+          "Larasharp.Configuration": "[0.4.0, )",
+          "Larasharp.Context": "[0.4.0, )",
+          "Larasharp.Encryption": "[0.4.0, )",
+          "Larasharp.Foundation": "[0.4.0, )",
+          "Toon.Format": "[1.0.0, )"
+        }
+      },
+      "larasharp.process": {
+        "type": "Project",
+        "dependencies": {
+          "Larasharp.Foundation": "[0.4.0, )",
+          "Larasharp.Support": "[0.4.0, )"
+        }
+      },
+      "larasharp.queue": {
+        "type": "Project",
+        "dependencies": {
+          "Larasharp.Configuration": "[0.4.0, )",
+          "Larasharp.Context": "[0.4.0, )",
+          "Larasharp.Foundation": "[0.4.0, )",
+          "Larasharp.Support": "[0.4.0, )"
+        }
+      },
+      "larasharp.scheduling": {
+        "type": "Project",
+        "dependencies": {
+          "Larasharp.Foundation": "[0.4.0, )",
+          "Larasharp.Queue": "[0.4.0, )"
+        }
+      },
+      "larasharp.support": {
+        "type": "Project"
+      },
+      "larasharp.tenancy": {
+        "type": "Project",
+        "dependencies": {
+          "Larasharp.Configuration": "[0.4.0, )",
+          "Larasharp.Console": "[0.4.0, )",
+          "Larasharp.Context": "[0.4.0, )",
+          "Larasharp.Database": "[0.4.0, )",
+          "Larasharp.Foundation": "[0.4.0, )",
+          "Larasharp.Http": "[0.4.0, )",
+          "Larasharp.Queue": "[0.4.0, )",
+          "Larasharp.Scheduling": "[0.4.0, )",
+          "Larasharp.Support": "[0.4.0, )",
+          "Npgsql": "[11.0.0, )"
+        }
+      },
+      "larasharp.tenancy.cells": {
+        "type": "Project",
+        "dependencies": {
+          "Larasharp.Authentication": "[0.4.0, )",
+          "Larasharp.Authentication.Jwt": "[0.4.0, )",
+          "Larasharp.Configuration": "[0.4.0, )",
+          "Larasharp.Console": "[0.4.0, )",
+          "Larasharp.Database": "[0.4.0, )",
+          "Larasharp.Foundation": "[0.4.0, )",
+          "Larasharp.Http": "[0.4.0, )",
+          "Larasharp.Queue": "[0.4.0, )",
+          "Larasharp.Scheduling": "[0.4.0, )",
+          "Larasharp.Support": "[0.4.0, )",
+          "Larasharp.Tenancy": "[0.4.0, )",
+          "Npgsql": "[11.0.0, )"
+        }
+      },
+      "BCrypt.Net-Next": {
+        "type": "CentralTransitive",
+        "requested": "[4.2.0, )",
+        "resolved": "4.2.0",
+        "contentHash": "gwLD2KfCuwQesP17aVh4h6lpiMPEVt5Lbpndo0ej903hNUUTtyxt3ARdDjmuydBRTAUICc7OVKVbaOvc6SQYXA=="
+      },
+      "dotenv.net": {
+        "type": "CentralTransitive",
+        "requested": "[4.2.0, )",
+        "resolved": "4.2.0",
+        "contentHash": "3j0Vw0f8Hn0NQyXFqbURgNifPXL9hMLrNJ/f7+uOj8LGxlUdNCU5mErPa52UqHn8RocjUvMS/UnakCr4Fk8mMQ=="
+      },
+      "Isopoh.Cryptography.Argon2": {
+        "type": "CentralTransitive",
+        "requested": "[2.0.0, )",
+        "resolved": "2.0.0",
+        "contentHash": "8ytWN19j+qARb/XYi7KkNMm4Z8zS6tfGgnsZ1N5ihbQ5LXfyL+uYowfJxtGW9TO0S8NM2q0BaTKGOtOlsrhclQ==",
+        "dependencies": {
+          "Isopoh.Cryptography.Blake2b": "2.0.0",
+          "Isopoh.Cryptography.SecureArray": "2.0.0"
+        }
+      },
+      "Toon.Format": {
+        "type": "CentralTransitive",
+        "requested": "[1.0.0, )",
+        "resolved": "1.0.0",
+        "contentHash": "LUraK8XwRdDWaRjrlRfqO1eJ2gJPRsgjSNfeFT3gNmfjPSkSJ8PZlWh8ZT2kjPSecYSgkG2+VyHEqokQ4iGQ+A=="
+      }
+    }
+  }
+}

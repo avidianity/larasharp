@@ -24,7 +24,7 @@ CORE_MODULES = (
     "Context", "Process", "Pagination", "Authentication", "Authentication.Jwt",
     "Authorization", "Broadcasting", "Broadcasting.Encryption", "Broadcasting.Pusher",
     "Broadcasting.Redis", "Cache", "Database", "Database.Sqlite", "Database.Translation", "Filesystem", "Logging", "Mcp", "OAuth",
-    "Tenancy", "Tenancy.Cells",
+    "Tenancy", "Tenancy.Cells", "Tenancy.Cells.Control", "Tenancy.Cells.Router",
 )
 
 ZERO_WARNING_MODULES = frozenset({
@@ -36,6 +36,8 @@ ZERO_WARNING_MODULES = frozenset({
     "Larasharp.OAuth",
     "Larasharp.Tenancy",
     "Larasharp.Tenancy.Cells",
+    "Larasharp.Tenancy.Cells.Control",
+    "Larasharp.Tenancy.Cells.Router",
 })
 
 KNOWN_WARNING_CEILINGS = {
