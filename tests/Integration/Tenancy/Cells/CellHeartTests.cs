@@ -56,7 +56,7 @@ public sealed class CellHeartTests
         await app.ExecuteAsync("update framework.cell_instances set heartbeat_at = now() - interval '1 hour'").ConfigureAwait(false);
         await app.HoldAsync("aa", "cell-b").ConfigureAwait(false);
         var confirmed = $"command running {await RevisionAsync(app).ConfigureAwait(false)} 0";
-        await WaitAsync(async () =>
+        await CellApp.WaitAsync(async () =>
         {
             clock.Advance(TimeSpan.FromSeconds(1));
             return (await app.ExecuteAsync(Instances).ConfigureAwait(false)).Single() == confirmed;
@@ -71,7 +71,7 @@ public sealed class CellHeartTests
     {
         services.GetRequiredService<IHostApplicationLifetime>().StopApplication();
 
-        await WaitAsync(async () => (await app.ExecuteAsync(Instances).ConfigureAwait(false)).Single().StartsWith("command stopping", StringComparison.Ordinal)).ConfigureAwait(false);
+        await CellApp.WaitAsync(async () => (await app.ExecuteAsync(Instances).ConfigureAwait(false)).Single().StartsWith("command stopping", StringComparison.Ordinal)).ConfigureAwait(false);
     }));
 
     [DatabaseFact]
@@ -79,7 +79,7 @@ public sealed class CellHeartTests
     {
         await DelayHeartbeatsAsync(app, async () =>
         {
-            await WaitAsync(async () =>
+            await CellApp.WaitAsync(async () =>
             {
                 clock.Advance(TimeSpan.FromSeconds(1));
                 return (await app.ExecuteAsync("select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'").ConfigureAwait(false)).Length > 0;
@@ -88,7 +88,7 @@ public sealed class CellHeartTests
             return Task.CompletedTask;
         }).ConfigureAwait(false);
 
-        await WaitAsync(async () => (await app.ExecuteAsync(Instances).ConfigureAwait(false)).Single().StartsWith("command stopping", StringComparison.Ordinal)).ConfigureAwait(false);
+        await CellApp.WaitAsync(async () => (await app.ExecuteAsync(Instances).ConfigureAwait(false)).Single().StartsWith("command stopping", StringComparison.Ordinal)).ConfigureAwait(false);
     }));
 
     [DatabaseFact]
@@ -142,7 +142,7 @@ public sealed class CellHeartTests
             var database = new NpgsqlConnectionStringBuilder(app.Workspace.Postgres).Database!;
             var tenant = await TenantGateModule.FindAsync(services, "aa").ConfigureAwait(false);
             await SetConnectionsAsync(app, database, isAllowed: false).ConfigureAwait(false);
-            await WaitAsync(() =>
+            await CellApp.WaitAsync(() =>
             {
                 clock.Advance(TimeSpan.FromSeconds(1));
                 return Task.FromResult(log.Entries.Count > 0);
@@ -160,10 +160,10 @@ public sealed class CellHeartTests
 
             await SetConnectionsAsync(app, database, isAllowed: true).ConfigureAwait(false);
             await app.AssignAsync("aa", "cell-b").ConfigureAwait(false);
-            await WaitAsync(async () =>
+            await CellApp.WaitAsync(() =>
             {
                 clock.Advance(TimeSpan.FromSeconds(1));
-                return (await AccessAsync(services).ConfigureAwait(false)).First == TenantAccess.Elsewhere;
+                return Task.FromResult(gate.Check(tenant) == TenantAccess.Elsewhere);
             }).ConfigureAwait(false);
         }, log)).ConfigureAwait(true);
 
@@ -276,16 +276,5 @@ public sealed class CellHeartTests
         }
 
         await beat.ConfigureAwait(false);
-    }
-
-    /// <summary>Fails with an assertion, because the host takes a cancellation after the stop for a normal end.</summary>
-    private static async Task WaitAsync(Func<Task<bool>> condition)
-    {
-        var startedAt = TimeProvider.System.GetTimestamp();
-        while (!await condition().ConfigureAwait(false))
-        {
-            Assert.True(TimeProvider.System.GetElapsedTime(startedAt) < TimeSpan.FromSeconds(30), "The condition did not become true in 30 seconds.");
-            await Task.Delay(TimeSpan.FromMilliseconds(20), Token).ConfigureAwait(false);
-        }
     }
 }

@@ -7,6 +7,7 @@ using Larasharp.Tests.Support.Tenancy;
 using Npgsql;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using Xunit;
 
 namespace Larasharp.Tests.Integration.Tenancy.Cells;
 
@@ -118,5 +119,16 @@ internal sealed class CellApp(TenancyWorkspace workspace)
         Set("APP_INSTANCE", cell);
         var time = new ManualTimeModule();
         await workspace.UseAsync(services => action(services, time.Clock), [time, .. modules]).ConfigureAwait(false);
+    }
+
+    /// <summary>Fails with an assertion, because the host takes a cancellation after the stop for a normal end.</summary>
+    internal static async Task WaitAsync(Func<Task<bool>> condition)
+    {
+        var startedAt = TimeProvider.System.GetTimestamp();
+        while (!await condition().ConfigureAwait(false))
+        {
+            Assert.True(TimeProvider.System.GetElapsedTime(startedAt) < TimeSpan.FromSeconds(30), "The condition did not become true in 30 seconds.");
+            await Task.Delay(TimeSpan.FromMilliseconds(20), Token).ConfigureAwait(false);
+        }
     }
 }

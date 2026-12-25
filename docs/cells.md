@@ -80,6 +80,9 @@ A tenant is held while a move brings it to another cell.
 - `tenant:create` works only for a tenant that the central database already assigns to the cell.
 - `ITenancy.RunAsync` throws a `TenantUnavailableException`.
 
+Each process uses one more connection to the central database for this, outside of `DB_MAX_POOL_SIZE`.
+So slow queries of your application cannot close the cell, and a dead connection is replaced after a few seconds.
+
 When a process gets no answer from the central database, it takes no new work for tenants 15 seconds after the last answer.
 It then answers like for a held tenant, and continues by itself when the database is back.
 Other machines wait longer than this before they treat the process as gone, and they measure the time with the clock of the database.

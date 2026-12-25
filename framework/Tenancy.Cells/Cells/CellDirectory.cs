@@ -1,13 +1,28 @@
+using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
+using Larasharp.Framework.Database.Drivers;
 using Larasharp.Framework.Tenancy.Exceptions;
+using Npgsql;
 
 namespace Larasharp.Framework.Tenancy.Cells;
 
-/// <summary>Reads the cells and their tenants from the central database, and writes the heartbeat of this process.</summary>
-internal sealed class CellDirectory(IDatabaseManager manager)
+/// <summary>
+/// Reads the cells and their tenants from the central database, and writes the heartbeat of this process.
+/// It has its own connection, so slow queries of the application cannot delay the heartbeat.
+/// </summary>
+internal sealed class CellDirectory(IDatabaseManager manager, ApplicationOptions options) : IAsyncDisposable
 {
-    private EmbeddedSql Sql => CellsSql.On(manager.CentralConnection().OnWrite());
+    /// <summary>
+    /// The limit in seconds to connect, and again for one query. A dead connection costs both limits and two more seconds.
+    /// The next heartbeat then has a new connection, long before <see cref="CellGate.Lease"/> ends.
+    /// </summary>
+    private const int TimeLimit = 3;
+    private readonly Lazy<DatabaseConnection> connection = new(() => manager.CreateConnection(SettingsOf(options.Database)));
+
+    private EmbeddedSql Sql => CellsSql.On(connection.Value.OnWrite());
+
+    public ValueTask DisposeAsync() => connection.IsValueCreated ? connection.Value.DisposeAsync() : ValueTask.CompletedTask;
 
     /// <summary>Returns whether the central database has cells, so that an installation without a name must not use it.</summary>
     internal async Task<bool> HasCellsAsync(CancellationToken cancellationToken) =>
@@ -62,6 +77,22 @@ internal sealed class CellDirectory(IDatabaseManager manager)
             static reader => new MoveRecord(reader.Get<Guid>(0), reader.GetString(1), reader.GetString(2), reader.GetString(3)),
             cancellationToken,
             ("id", id));
+
+    private static DatabaseConnectionOptions SettingsOf(DatabaseOptions central)
+    {
+        var settings = DatabaseConnectionOptions.FromOptions(central, "cells");
+        return settings with
+        {
+            ReadHosts = [],
+            ConnectionString = new NpgsqlConnectionStringBuilder(PostgresDatabaseDriver.BuildConnectionString(settings, readOnly: false))
+            {
+                MaxPoolSize = 1,
+                Timeout = TimeLimit,
+                CommandTimeout = TimeLimit,
+                CancellationTimeout = 1000,
+            }.ConnectionString,
+        };
+    }
 
     private static TenancyException NoRouting() =>
         new("Table 'framework.cell_routing' has no row. Restore the central database, or run: insert into framework.cell_routing (revision) values (1)");
