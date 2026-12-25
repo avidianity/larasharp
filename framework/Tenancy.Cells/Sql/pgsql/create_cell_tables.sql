@@ -28,6 +28,7 @@ create table framework.operations (
     error text,
     created_at timestamptz not null default now(),
     started_at timestamptz,
+    cancel_requested_at timestamptz,
     finished_at timestamptz
 );
 create index operations_pending on framework.operations (id) where status = 'pending';

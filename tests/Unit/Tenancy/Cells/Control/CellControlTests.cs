@@ -49,5 +49,7 @@ public sealed class CellControlTests
     private sealed class LooseAction() : OperationAction<object>("cell.drain", JsonSerializerOptions.Web.GetTypeInfo<object>())
     {
         protected override Task RunAsync(object input, OperationRun run, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        protected override Task CancelAsync(object input, OperationRun run, CancellationToken cancellationToken) => Task.CompletedTask;
     }
 }

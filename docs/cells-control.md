@@ -46,17 +46,40 @@ The application may still use one.
 ## Operations
 
 Each command that changes the deployment writes an operation to `framework.operations` first.
-Then it runs the operation and shows its steps.
-Only one process runs operations at a time, and they run in the order of their creation.
-A second command waits, and it shows the result even when the first process did its work.
+Then it runs the operation, shows its ID and its steps, and waits for its end.
+Only one process runs operations at a time, so a second command waits for the first one.
+
+A command runs only its own operation, and never one that somebody else started.
 The same command with the same input joins its unfinished operation instead of starting a second one.
+After a failure or a cancellation it runs the same operation again.
+After a finished operation it starts a new one.
 
-- `control:work` runs waiting operations until it gets a stop signal.
-  You need it only when something else than a command writes operations.
-- `operation:retry {id}` runs a failed operation again.
+- `operation:retry {id}` runs a failed operation again, or continues one that was interrupted.
   It keeps the ID, and steps that are already done change nothing.
+- `operation:cancel {id}` gives an operation up.
+  One that never started ends at once.
+  One that was interrupted or failed is undone first.
+  When another process runs the operation at this moment, that run ends first.
+  Some operations have a point after which there is no way back.
+  Then the command says so, and `operation:retry {id}` goes on.
+- `control:work` runs all waiting operations in the order of their creation, until it gets a stop signal.
+  You need it only when something else than a command writes operations.
 
-When a process dies, its operation stays `running`.
-The next control process continues it before all others.
+### When a command is interrupted
+
+A command that you stop, for example with Ctrl+C, does not give its operation up.
+It prints the ID, and you decide with `operation:retry {id}` or `operation:cancel {id}`.
+A running `control:work` continues the operation by itself.
+
+An operation whose process died stays `running`.
+It can have left something half done, such as a closed tenant.
+So every other command refuses to start and names this operation, until you continue it or cancel it.
+A waiting operation that never started stops nobody.
+
+The process also stops when it loses its connection to the central database, because it loses its lock with it.
+It then prints how to continue.
+
+### Errors
+
 The error in the table never contains a password.
 An unexpected failure stores only its type, and the process that ran it prints the details.

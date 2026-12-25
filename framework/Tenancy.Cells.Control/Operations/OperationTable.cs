@@ -8,21 +8,22 @@ internal sealed class OperationTable(EmbeddedSql sql)
 {
     /// <summary>
     /// Finds the last operation with the same action and input, or adds a new one, and returns its id.
-    /// An operation that waits or runs is shared, a failed one is tried again, and after a finished one a new one starts.
+    /// An operation that waits or runs is shared, a failed or cancelled one is tried again, and after a finished one a new one starts.
     /// Two commands at the same moment can add two rows. The second one then finds nothing left to do.
+    /// A stop cannot come between the row and its id, so the operator always learns the id.
     /// </summary>
     internal async Task<Guid> SubmitAsync(string action, string input, CancellationToken cancellationToken)
     {
         var last = await sql.FirstAsync("find_same_operation", Read, cancellationToken, ("action", action), ("input", input)).ConfigureAwait(false);
         if (last is { IsDone: false })
         {
-            await RetryAsync(last.Id, cancellationToken).ConfigureAwait(false);
+            await RetryAsync(last.Id, CancellationToken.None).ConfigureAwait(false);
             return last.Id;
         }
 
         var id = Guid.CreateVersion7();
         await sql.ExecuteAsync(
-            "add_operation", cancellationToken, ("id", id), ("action", action), ("input", input), ("requested_by", Environment.UserName)).ConfigureAwait(false);
+            "add_operation", CancellationToken.None, ("id", id), ("action", action), ("input", input), ("requested_by", Environment.UserName)).ConfigureAwait(false);
         return id;
     }
 
@@ -32,6 +33,17 @@ internal sealed class OperationTable(EmbeddedSql sql)
     /// <summary>Finds the operation to run next. One that runs comes first, because without the lock its process is dead.</summary>
     internal Task<OperationRow?> FindNextAsync(CancellationToken cancellationToken) =>
         sql.FirstAsync("find_next_operation", Read, cancellationToken);
+
+    /// <summary>Finds another operation that has started and not ended. While this process has the lock, the process of that one is dead.</summary>
+    internal Task<OperationRow?> FindInterruptedAsync(Guid other, CancellationToken cancellationToken) =>
+        sql.FirstAsync("find_interrupted_operation", Read, cancellationToken, ("id", other));
+
+    /// <summary>
+    /// Asks the next run of an operation to undo it, also after a failure. It changes nothing when the operation is done.
+    /// It needs no lock, because a process that runs the operation now ends its run first.
+    /// </summary>
+    internal Task CancelAsync(Guid id, CancellationToken cancellationToken) =>
+        sql.ExecuteAsync("cancel_operation", cancellationToken, ("id", id));
 
     /// <summary>Lets a failed operation run again, and changes no other one.</summary>
     internal Task RetryAsync(Guid id, CancellationToken cancellationToken) =>
@@ -43,9 +55,12 @@ internal sealed class OperationTable(EmbeddedSql sql)
     internal Task SetStepAsync(Guid id, string step, CancellationToken cancellationToken) =>
         sql.ExecuteAsync("set_operation_step", cancellationToken, ("id", id), ("step", step));
 
-    /// <summary>Ends an operation. Without an error it is done.</summary>
-    internal Task FinishAsync(Guid id, string? error, CancellationToken cancellationToken) =>
-        sql.ExecuteAsync("finish_operation", cancellationToken, ("id", id), ("error", error));
+    /// <summary>
+    /// Ends an operation. Without an error it is done.
+    /// A failed run leaves the operation as it is when the operator cancelled it in the meantime, because the undo is still missing.
+    /// </summary>
+    internal Task FinishAsync(OperationRow operation, string? error, CancellationToken cancellationToken) =>
+        sql.ExecuteAsync("finish_operation", cancellationToken, ("id", operation.Id), ("error", error), ("is_cancelled", operation.IsCancelled));
 
     private static OperationRow Read(DbDataReader reader) => new(
         reader.Get<Guid>(0),
@@ -53,5 +68,7 @@ internal sealed class OperationTable(EmbeddedSql sql)
         reader.GetString(2),
         reader.GetString(3),
         reader.IsDBNull(4) ? null : reader.GetString(4),
-        reader.IsDBNull(5) ? null : reader.GetString(5));
+        reader.IsDBNull(5) ? null : reader.GetString(5),
+        reader.GetBoolean(6),
+        reader.GetBoolean(7));
 }

@@ -8,7 +8,7 @@ namespace Larasharp.Framework.Tenancy;
 /// <summary>Runs the operations of all other parts, one at a time.</summary>
 internal sealed class OperationsPart : IServiceProviderModule, ICommandProvider
 {
-    public IReadOnlyList<Type> Commands { get; } = [typeof(ControlWorkCommand), typeof(OperationRetryCommand)];
+    public IReadOnlyList<Type> Commands { get; } = [typeof(ControlWorkCommand), typeof(OperationRetryCommand), typeof(OperationCancelCommand)];
 
     public void Register(IServiceCollection services)
     {
@@ -16,5 +16,6 @@ internal sealed class OperationsPart : IServiceProviderModule, ICommandProvider
         services.AddSingleton<OperationConsole>();
         services.AddScoped<ControlWorkCommand>();
         services.AddScoped<OperationRetryCommand>();
+        services.AddScoped<OperationCancelCommand>();
     }
 }

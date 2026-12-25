@@ -76,7 +76,7 @@ public sealed class OperationTests
     {
         var control = new ControlApp(app, new DrainPart((_, _, _) => throw new InvalidOperationException("It must not run.")));
         var id = Guid.CreateVersion7();
-        await AddAsync(app, id, action, input, "pending").ConfigureAwait(false);
+        await control.AddAsync(id, action, input, "pending").ConfigureAwait(false);
 
         var (code, output) = await control.RunAsync("operation:retry", id.ToString()).ConfigureAwait(false);
 
@@ -99,7 +99,7 @@ public sealed class OperationTests
         }));
         var running = first.RunAsync("test:drain", "cell-a");
         await isInside.Task.WaitAsync(CellApp.Token).ConfigureAwait(false);
-        await AddAsync(app, Guid.CreateVersion7(), "cell.drain", """{"cell":"cell-b"}""", "pending").ConfigureAwait(false);
+        await first.AddAsync(Guid.CreateVersion7(), "cell.drain", """{"cell":"cell-b"}""", "pending").ConfigureAwait(false);
 
         await first.UseAsync(async services =>
         {
@@ -141,7 +141,7 @@ public sealed class OperationTests
         Assert.Equal(["start"], steps);
         Assert.Equal(["running - -"], await app.ExecuteAsync(Rows).ConfigureAwait(false));
 
-        await AddAsync(app, Guid.Empty, "cell.drain", """{"cell":"cell-b"}""", "pending").ConfigureAwait(false);
+        await control.AddAsync(Guid.Empty, "cell.drain", """{"cell":"cell-b"}""", "pending").ConfigureAwait(false);
         Assert.Equal(CommandExitCodes.Success, (await control.RunAsync("test:drain", "cell-a").ConfigureAwait(false)).Code);
         Assert.Equal(["start", "start", "change"], steps);
         Assert.Equal(["pending - -", "done change -"], await app.ExecuteAsync(Rows).ConfigureAwait(false));
@@ -157,7 +157,7 @@ public sealed class OperationTests
             token.ThrowIfCancellationRequested();
         }));
         var work = control.RunAsync(stop.Token, "control:work");
-        await AddAsync(app, Guid.CreateVersion7(), "cell.drain", """{"cell":"cell-a"}""", "pending").ConfigureAwait(false);
+        await control.AddAsync(Guid.CreateVersion7(), "cell.drain", """{"cell":"cell-a"}""", "pending").ConfigureAwait(false);
 
         Assert.Equal(CommandExitCodes.Success, (await work.ConfigureAwait(false)).Code);
         Assert.Equal(["running - -"], await app.ExecuteAsync(Rows).ConfigureAwait(false));
@@ -184,7 +184,4 @@ public sealed class OperationTests
         Assert.Equal(CommandExitCodes.Invalid, code);
         Assert.Contains("DB_PORT", output, StringComparison.Ordinal);
     });
-
-    private static Task<string[]> AddAsync(CellApp app, Guid id, string action, string input, string status) => app.ExecuteAsync(
-        $"insert into framework.operations (id, action, input, status, requested_by) values ('{id}', '{action}', '{input}', '{status}', 'test')");
 }

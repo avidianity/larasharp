@@ -7,4 +7,6 @@ internal abstract class OperationHandler(string name)
     internal string Name { get; } = name;
 
     internal abstract Task RunAsync(string input, OperationRun run, CancellationToken cancellationToken);
+
+    internal abstract Task CancelAsync(string input, OperationRun run, CancellationToken cancellationToken);
 }

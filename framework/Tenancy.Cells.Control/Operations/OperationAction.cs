@@ -14,6 +14,8 @@ namespace Larasharp.Framework.Tenancy.Operations;
 /// of the central database uses names that only this operation has, such as the ID of the operation in the name of a new database.
 /// It checks the state in the same statement when that is possible, and it never deletes or replaces something by a name that others use.
 /// The input is stored in the central database, so it must never contain a secret.
+/// After a finished operation the same command starts a new one. When a second run would do harm, the input names the row that the
+/// operator meant, such as the ID of the move to undo, and the action refuses when this row does not have the expected state any more.
 /// </summary>
 /// <typeparam name="TInput">The input. It names everything that the action must know, because another process can run it.</typeparam>
 internal abstract class OperationAction<TInput> : OperationHandler
@@ -36,8 +38,18 @@ internal abstract class OperationAction<TInput> : OperationHandler
     internal sealed override Task RunAsync(string input, OperationRun run, CancellationToken cancellationToken) =>
         RunAsync(Read(input), run, cancellationToken);
 
+    internal sealed override Task CancelAsync(string input, OperationRun run, CancellationToken cancellationToken) =>
+        CancelAsync(Read(input), run, cancellationToken);
+
     /// <summary>Runs all steps. A <see cref="TenancyException"/> tells the operator why it failed and what to do.</summary>
     protected abstract Task RunAsync(TInput input, OperationRun run, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Undoes what an earlier run left, so nothing stays closed or half done. It runs only for an operation that started.
+    /// A process can die here too, and an earlier run can have stopped at any point, also after its last step.
+    /// Throw a <see cref="TenancyException"/> when there is no way back. The operator can then go on with <c>operation:retry</c>.
+    /// </summary>
+    protected abstract Task CancelAsync(TInput input, OperationRun run, CancellationToken cancellationToken);
 
     private TInput Read(string input)
     {

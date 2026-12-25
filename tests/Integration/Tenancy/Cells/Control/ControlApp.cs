@@ -24,6 +24,10 @@ internal sealed class ControlApp(CellApp cells, params IServiceProviderModule[] 
 
     internal Task<(int Code, string Output)> RunAsync(params string[] args) => RunAsync(CellApp.Token, args);
 
+    /// <summary>Adds an operation, as a process that ended after this would leave it.</summary>
+    internal Task AddAsync(Guid id, string action, string input, string status) => cells.ExecuteAsync(
+        $"insert into framework.operations (id, action, input, status, requested_by) values ('{id}', '{action}', '{input}', '{status}', 'test')");
+
     /// <summary>Gives a test the services that a command would get.</summary>
     internal async Task UseAsync(Func<IServiceProvider, Task> test)
     {
