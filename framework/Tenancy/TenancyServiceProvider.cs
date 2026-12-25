@@ -29,6 +29,7 @@ public sealed class TenancyServiceProvider(Action<TenancyOptions>? configure = n
         typeof(TenantResumeCommand),
         typeof(TenantCloseCommand),
         typeof(TenantHostnameCommand),
+        typeof(TenantKeyCommand),
         typeof(TenantMigrateCommand),
         typeof(TenantMigrateStatusCommand),
         typeof(TenantMigrateRollbackCommand),
@@ -90,6 +91,7 @@ public sealed class TenancyServiceProvider(Action<TenancyOptions>? configure = n
         services.AddSingleton<TenantDatabases>();
         services.AddSingleton<TenantCreator>();
         services.AddSingleton<TenantHostnames>();
+        services.AddSingleton<TenantKeys>();
         services.AddSingleton<TenantSeeders>();
         services.AddSingleton<TenantStore>();
         services.AddSingleton<ITenantStore>(static provider => provider.GetRequiredService<TenantStore>());
@@ -117,6 +119,7 @@ public sealed class TenancyServiceProvider(Action<TenancyOptions>? configure = n
             if (options.NormalizedSharedHosts.Count > 0)
                 cache.AddBasePolicy(new TenantOutputCachePolicy(options, isolation));
         });
+        services.AddSingleton<ITenantResolver, KeyTenantResolver>();
     }
 
     private static void RegisterCommands(IServiceCollection services)
@@ -128,6 +131,7 @@ public sealed class TenancyServiceProvider(Action<TenancyOptions>? configure = n
         services.AddScoped<TenantResumeCommand>();
         services.AddScoped<TenantCloseCommand>();
         services.AddScoped<TenantHostnameCommand>();
+        services.AddScoped<TenantKeyCommand>();
         services.AddScoped<TenantMigrateCommand>();
         services.AddScoped<TenantMigrateStatusCommand>();
         services.AddScoped<TenantMigrateRollbackCommand>();

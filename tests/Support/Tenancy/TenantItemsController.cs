@@ -21,6 +21,9 @@ internal sealed class TenantItemsController(ITenancy tenancy, IServiceProvider s
     [HttpGet("/tenant")]
     public string Tenant() => $"{tenancy.Required.Code}:{services.GetRequiredService<IContextRepository>().Get("tenant")}";
 
+    [HttpPost("/webhooks/{key}")]
+    public string Webhook(string key) => $"{tenancy.Required.Code}:{key.Length}";
+
     [HttpGet("/central")]
     [CentralRoute]
     public string Central() => tenancy.Current?.Code ?? "none";

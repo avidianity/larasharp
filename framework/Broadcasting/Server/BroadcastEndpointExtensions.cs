@@ -105,6 +105,9 @@ public static class BroadcastEndpointExtensions
             : "";
         var protocol = context.Request.Query["protocol"].FirstOrDefault();
         var hub = context.RequestServices.GetRequiredService<BroadcastWebSocketHub>();
+        // A public key that found the isolation scope replaces the application key, which every scope shares.
+        if (key == context.Features.Get<ScopeKey>()?.Value)
+            key = hub.ApplicationKey;
         var lifetime = context.RequestServices.GetService<IHostApplicationLifetime>();
         using var linkedCts = lifetime is not null
             ? CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, lifetime.ApplicationStopping)

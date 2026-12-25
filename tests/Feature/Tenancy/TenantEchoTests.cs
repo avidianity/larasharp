@@ -8,13 +8,19 @@ namespace Larasharp.Tests.Feature.Tenancy;
 /// <summary>Uses the real Laravel Echo client in two tenants that share two servers, an application key, user ids and channel names.</summary>
 public sealed class TenantEchoTests
 {
-    [Fact]
-    public async Task EchoClientsOfTwoTenantsNeverMeet()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EchoClientsOfTwoTenantsNeverMeet(bool isHostShared)
     {
         EchoScript.RequirePrerequisites();
-        var workspace = await TenancyWorkspace.CreateAsync(environment: TenantBroadcastServer.Environment);
+        var workspace = await TenancyWorkspace.CreateAsync(environment: TenantBroadcastServer.Environment
+            + (isHostShared ? "\nTENANCY_SHARED_HOSTS=api.example.com\nTENANCY_HEADER=X-Tenant" : ""));
         await using var workspaceLifetime = workspace.ConfigureAwait(true);
         await workspace.CreateTenantsAsync("aa", "bb");
+        string[] keys = isHostShared
+            ? [await TenantKeyOutput.CreateAsync(workspace, "aa", "websocket"), await TenantKeyOutput.CreateAsync(workspace, "bb", "websocket")]
+            : [TenantBroadcastServer.AppKey];
         var backplane = new BackplaneModule(new FaultyBackplane());
         var first = await TenantBroadcastServer.StartAsync(workspace, backplane);
         await using var firstLifetime = first.ConfigureAwait(true);
@@ -22,7 +28,7 @@ public sealed class TenantEchoTests
         await using var secondLifetime = second.ConfigureAwait(true);
 
         var (exitCode, stdout, stderr) = await EchoScript.RunAsync(
-            "tenant-interop.mjs", [PortOf(first), PortOf(second), TenantBroadcastServer.AppKey], TimeSpan.FromSeconds(60), TenancyWorkspace.Token);
+            "tenant-interop.mjs", [PortOf(first), PortOf(second), .. keys], TimeSpan.FromSeconds(60), TenancyWorkspace.Token);
 
         Assert.True(exitCode == 0, stdout + stderr);
         Assert.Equal("""{"scenarios":["events","presence","whispers","names","pause","close"]}""", stdout.Trim());

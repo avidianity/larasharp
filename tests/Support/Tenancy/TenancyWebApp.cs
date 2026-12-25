@@ -31,11 +31,15 @@ internal sealed class TenancyWebApp : IAsyncDisposable
     internal TenancyWorkspace Workspace => owned!;
 
     /// <summary>Starts an application with the given tenants, and removes its files with it.</summary>
-    internal static async Task<TenancyWebApp> StartWithTenantsAsync(params string[] codes)
+    internal static Task<TenancyWebApp> StartWithTenantsAsync(params string[] codes) =>
+        StartWithTenantsAsync(environment: null, modules: [], codes);
+
+    internal static async Task<TenancyWebApp> StartWithTenantsAsync(
+        string? environment, IServiceProviderModule[] modules, params string[] codes)
     {
-        var workspace = await TenancyWorkspace.CreateAsync().ConfigureAwait(false);
+        var workspace = await TenancyWorkspace.CreateAsync(environment: environment).ConfigureAwait(false);
         await workspace.CreateTenantsAsync(codes).ConfigureAwait(false);
-        var app = await StartAsync(workspace).ConfigureAwait(false);
+        var app = await StartAsync(workspace, modules: modules).ConfigureAwait(false);
         app.owned = workspace;
         return app;
     }

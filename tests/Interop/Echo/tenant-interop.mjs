@@ -3,10 +3,14 @@ import dns from 'node:dns';
 import Echo from 'laravel-echo';
 import Pusher from 'pusher-js';
 
-const [portRaw, port2Raw, appKey] = process.argv.slice(2);
+const [portRaw, port2Raw, appKey, otherKey] = process.argv.slice(2);
 if (!portRaw || !port2Raw || !appKey) {
-  throw new Error('Usage: node tenant-interop.mjs <port> <port2> <appKey>');
+  throw new Error('Usage: node tenant-interop.mjs <port> <port2> <appKey> | <port> <port2> <keyOfAa> <keyOfBb>');
 }
+
+// With a key for each tenant, all clients use the host that the tenants share.
+const SHARED = otherKey ? 'api.example.com' : null;
+const keys = { aa: appKey, bb: otherKey ?? appKey };
 
 // Every hostname of the test is this computer. The client then sends the real hostname of each tenant.
 dns.lookup = (hostname, options, callback) => {
@@ -46,19 +50,20 @@ const command = async (name, tenant) => assert.equal(await post(CENTRAL, `/centr
 /** Connects a user of a tenant, and records everything that the client sees. */
 function connect(tenant, user, port) {
   const host = `${tenant}.example.com`;
+  const wsHost = SHARED ?? host;
   const echo = new Echo({
     broadcaster: 'reverb',
     Pusher,
-    key: appKey,
-    wsHost: host,
+    key: keys[tenant],
+    wsHost,
     wsPort: port,
     wssPort: port,
     forceTLS: false,
     enabledTransports: ['ws', 'wss'],
     disableStats: true,
-    authEndpoint: `http://${host}:${port}/broadcasting/auth`,
+    authEndpoint: `http://${wsHost}:${port}/broadcasting/auth`,
     namespace: false,
-    auth: { headers: { 'X-Test-User': user } },
+    auth: { headers: { 'X-Test-User': user, ...(SHARED && { 'X-Tenant': tenant }) } },
   });
   const client = { tenant, user, port, host, echo, events: [], members: new Set(), codes: [], connections: 0, frames: [] };
   const { connection } = echo.connector.pusher;
@@ -135,7 +140,9 @@ try {
   await command('pause', 'aa');
   await waitFor(() => ofA.every((client) => client.codes.includes(4101)), 'close code 4101');
   await delay(4000);
-  const attempts = Number(await (await fetch(`http://${CENTRAL}:${ports[0]}/central/handshakes/aa`)).text());
+  // On the shared host the first server also counts the one handshake of its client of bb.
+  const handshakes = await fetch(`http://${CENTRAL}:${ports[0]}/central/handshakes/${SHARED ? 'api' : 'aa'}`);
+  const attempts = Number(await handshakes.text()) - (SHARED ? 1 : 0);
   assert.ok(attempts >= 3 && attempts <= 8, `A client of a paused tenant tries again each second, but it made ${attempts}`);
   assert.ok(ofB.every((client) => client.connections === 1), 'the pause of aa must not close bb');
   await command('resume', 'aa');

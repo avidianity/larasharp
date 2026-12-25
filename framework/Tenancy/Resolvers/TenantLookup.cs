@@ -1,5 +1,6 @@
 using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Tenancy.Contracts;
+using Larasharp.Framework.Tenancy.Databases;
 using System.Diagnostics.CodeAnalysis;
 
 namespace Larasharp.Framework.Tenancy.Resolvers;
@@ -32,6 +33,9 @@ internal sealed class TenantLookup(ITenantStore store, TenancyOptions options, T
 
     internal Task<Tenant?> ByIdAsync(Guid id, CancellationToken cancellationToken) =>
         FindAsync("id:" + id.ToString("N"), () => store.FindAsync(id, CancellationToken.None), cancellationToken);
+
+    internal Task<Tenant?> ByKeyAsync(string value, TenantKeyPurpose purpose, TenantStore keys, CancellationToken cancellationToken) =>
+        FindAsync($"key:{purpose}:{value}", () => keys.FindByKeyAsync(value, purpose, CancellationToken.None), cancellationToken);
 
     private Task<Tenant?> FindAsync(string key, Func<Task<Tenant?>> find, CancellationToken cancellationToken)
     {

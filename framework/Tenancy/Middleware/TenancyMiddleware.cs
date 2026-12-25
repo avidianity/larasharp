@@ -48,9 +48,12 @@ internal sealed class TenancyMiddleware(RequestDelegate next, TenancyManager ten
             found = found with { Status = TenantStatus.Paused };
         }
 
-        if (!await TryRefuseAsync(context, endpoint, TenantStates.StateOf(found?.Status)).ConfigureAwait(false))
+        if (!await TryRefuseAsync(context, endpoint, StateOf(found, isShared)).ConfigureAwait(false))
             throw found is null && isShared ? shared.MissingTenant(context.Request) : Unavailable(found?.Status);
     }
+
+    private static ScopeState StateOf(Tenant? found, bool isShared) =>
+        found is null && isShared ? ScopeState.Unknown : TenantStates.StateOf(found?.Status);
 
     private static bool IsCentralRoute(Endpoint endpoint) => endpoint.Metadata.GetMetadata<CentralRouteAttribute>() is not null;
 

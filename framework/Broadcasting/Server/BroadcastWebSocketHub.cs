@@ -65,6 +65,7 @@ public sealed class BroadcastWebSocketHub : IAsyncDisposable
     /// <summary>Gets whether this hub is connected to a multi-server broadcast backplane.</summary>
     public bool HasBackplane => backplane.HasBackplane;
 
+    internal string ApplicationKey => options.Key;
     internal string NodeId => backplane.NodeId;
     internal int PeerCount => subscriptions.PeerCount;
     internal Action? BeforeRegisterClient { get; set; }

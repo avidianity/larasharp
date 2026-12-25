@@ -14,15 +14,19 @@ internal sealed class TenantStore(IDatabaseManager manager, TimeProvider time, T
     private EmbeddedSql Sql => TenantSql.On(manager.CentralConnection().OnWrite());
 
     public Task<Tenant?> FindAsync(Guid id, CancellationToken cancellationToken = default) =>
-        FindAsync("find_tenant_by_id", "id", id, cancellationToken);
+        FindAsync("find_tenant_by_id", cancellationToken, ("id", id));
 
     public Task<Tenant?> FindByCodeAsync(string code, CancellationToken cancellationToken = default) =>
-        FindAsync("find_tenant_by_code", "code", code, cancellationToken);
+        FindAsync("find_tenant_by_code", cancellationToken, ("code", code));
 
     public Task<Tenant?> FindByHostnameAsync(string hostname, CancellationToken cancellationToken = default) =>
         TenantHostname.TryNormalize(hostname) is { } normalized && !options.IsReservedHost(normalized)
-            ? FindAsync("find_tenant_by_hostname", "hostname", normalized, cancellationToken)
+            ? FindAsync("find_tenant_by_hostname", cancellationToken, ("hostname", normalized))
             : Task.FromResult<Tenant?>(null);
+
+    /// <summary>Finds the tenant of a public key that still works for this purpose.</summary>
+    internal Task<Tenant?> FindByKeyAsync(string key, TenantKeyPurpose purpose, CancellationToken cancellationToken) =>
+        FindAsync("find_tenant_by_key", cancellationToken, ("key", key), ("purpose", TenantKey.PurposeToString(purpose)), ("now", time.GetUtcNow()));
 
     public async Task<IReadOnlyList<Tenant>> ListAsync(CancellationToken cancellationToken = default)
     {
@@ -78,8 +82,8 @@ internal sealed class TenantStore(IDatabaseManager manager, TimeProvider time, T
     internal async Task<bool> RemoveHostnameAsync(Tenant tenant, string hostname, CancellationToken cancellationToken) =>
         await Sql.ExecuteAsync("delete_hostname", cancellationToken, ("tenant_id", tenant.Id), ("hostname", hostname)).ConfigureAwait(false) > 0;
 
-    private async Task<Tenant?> FindAsync(string query, string parameter, object value, CancellationToken cancellationToken) =>
-        await Sql.ListAsync(query, ReadTenant, cancellationToken, (parameter, value)).ConfigureAwait(false) is { Count: > 0 } rows
+    private async Task<Tenant?> FindAsync(string query, CancellationToken cancellationToken, params (string Name, object? Value)[] parameters) =>
+        await Sql.ListAsync(query, ReadTenant, cancellationToken, parameters).ConfigureAwait(false) is { Count: > 0 } rows
             ? WithFirstHostname(rows)
             : null;
 

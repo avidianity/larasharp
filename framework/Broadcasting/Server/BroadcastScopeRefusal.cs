@@ -18,7 +18,10 @@ internal sealed class BroadcastScopeRefusal : IScopeRefusal
         return true;
     }
 
-    internal static (WebSocketCloseStatus Status, string Reason) CloseOf(ScopeState state) => state is ScopeState.Ended
-        ? (BroadcastProtocol.CloseScopeEnded, "Application disabled")
-        : (BroadcastProtocol.CloseScopeSuspended, "Temporarily unavailable");
+    internal static (WebSocketCloseStatus Status, string Reason) CloseOf(ScopeState state) => state switch
+    {
+        ScopeState.Ended => (BroadcastProtocol.CloseScopeEnded, "Application disabled"),
+        ScopeState.Unknown => (BroadcastProtocol.CloseUnknownAppKey, "Application does not exist"),
+        _ => (BroadcastProtocol.CloseScopeSuspended, "Temporarily unavailable"),
+    };
 }
