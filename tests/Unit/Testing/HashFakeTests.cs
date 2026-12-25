@@ -2,6 +2,7 @@ using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Hashing;
 using Larasharp.Framework.Hashing.Contracts;
 using Larasharp.Framework.Testing;
+using Larasharp.Tests.Support.Core;
 using Larasharp.Tests.Unit.Hashing;
 using Xunit;
 
@@ -46,17 +47,11 @@ public sealed class HashFakeTests
     }
 
     [Fact]
-    public async Task ConfigurationRefusesTheFake()
+    public void ConfigurationRefusesTheFake()
     {
-        var path = Path.GetTempFileName();
-        try
-        {
-            await File.WriteAllTextAsync(path, "HASH_DRIVER=fake\n", TestContext.Current.CancellationToken);
-            Assert.ThrowsAny<InvalidDataException>(() => ApplicationOptions.Load(path));
-        }
-        finally
-        {
-            File.Delete(path);
-        }
+        using var fixture = new Fixture();
+        var error = Assert.ThrowsAny<InvalidDataException>(() => ApplicationOptions.Load(
+            fixture.PathName, new Dictionary<string, string>(StringComparer.Ordinal) { ["HASH_DRIVER"] = "fake" }));
+        Assert.Contains("HASH_DRIVER", error.Message, StringComparison.Ordinal);
     }
 }
