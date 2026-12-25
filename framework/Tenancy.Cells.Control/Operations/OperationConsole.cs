@@ -5,7 +5,7 @@ using Larasharp.Framework.Tenancy.Exceptions;
 namespace Larasharp.Framework.Tenancy.Operations;
 
 /// <summary>Runs an operation for a command, or follows the process that already runs it.</summary>
-internal sealed class OperationConsole(CentralDatabase central, OperationWorker worker, TimeProvider time)
+internal sealed class OperationConsole(ControlDatabase central, OperationWorker worker, TimeProvider time)
 {
     /// <summary>Writes the operation, waits for its end, and returns the exit code of the command.</summary>
     internal async Task<int> RunAsync<TInput>(ConsoleContext context, OperationAction<TInput> action, TInput input)

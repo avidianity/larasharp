@@ -8,7 +8,7 @@ using System.Net.Sockets;
 namespace Larasharp.Framework.Tenancy.Central;
 
 /// <summary>The central database, as the control tool uses it.</summary>
-internal sealed class CentralDatabase(IDatabaseManager manager, ControlSettings settings)
+internal sealed class ControlDatabase(IDatabaseManager manager, ControlSettings settings)
 {
     /// <summary>Gets SQL for reading, and for rows that need no lock. An action must write through its <see cref="CentralSession"/>.</summary>
     internal EmbeddedSql Sql => ControlSql.On(manager.CentralConnection().OnWrite());

@@ -6,7 +6,7 @@ using System.Diagnostics.CodeAnalysis;
 namespace Larasharp.Framework.Tenancy.Operations;
 
 /// <summary>Runs operations while this process has the lock, so two operations never run together.</summary>
-internal sealed class OperationWorker(CentralDatabase central, IEnumerable<OperationHandler> handlers)
+internal sealed class OperationWorker(ControlDatabase central, IEnumerable<OperationHandler> handlers)
 {
     internal static readonly TimeSpan Pause = TimeSpan.FromSeconds(1);
     private readonly Dictionary<string, OperationHandler> handlers = handlers.ToDictionary(static handler => handler.Name, StringComparer.Ordinal);

@@ -76,7 +76,7 @@ public sealed class CancelTests
         var control = new ControlApp(app, Recording(work, new TenancyException("The disk is full.")));
         await control.RunAsync("test:drain", "cell-a").ConfigureAwait(false);
         var id = (await app.ExecuteAsync("select id from framework.operations").ConfigureAwait(false)).Single();
-        await control.UseAsync(services => new OperationTable(services.GetRequiredService<CentralDatabase>().Sql)
+        await control.UseAsync(services => new OperationTable(services.GetRequiredService<ControlDatabase>().Sql)
             .RetryAsync(new Guid(id), mayTurnAround: true, CellApp.Token)).ConfigureAwait(false);
         Assert.Equal(["cell-a pending -"], await app.ExecuteAsync(Rows).ConfigureAwait(false));
 

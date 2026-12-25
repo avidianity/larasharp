@@ -5,7 +5,7 @@ using Larasharp.Framework.Tenancy.Operations;
 namespace Larasharp.Framework.Tenancy.Commands;
 
 [CommandSignature("operation:retry {id}", "Run a failed operation again, or follow one that is not finished.")]
-internal sealed class OperationRetryCommand(CentralDatabase central, OperationConsole operations) : ControlCommand(central)
+internal sealed class OperationRetryCommand(ControlDatabase central, OperationConsole operations) : ControlCommand(central)
 {
     protected override async Task<int> RunAsync(ConsoleContext context)
     {

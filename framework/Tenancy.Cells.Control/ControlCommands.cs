@@ -39,7 +39,7 @@ internal sealed class ControlCommands(string root, IReadOnlyList<IServiceProvide
         services.AddSingleton<IDatabaseManager>(static provider => new DatabaseManager(
             new Dictionary<string, IDatabaseDriver>(StringComparer.Ordinal) { [ControlSql.Driver] = new PostgresDatabaseDriver() },
             provider.GetRequiredService<ControlSettings>().Central));
-        services.AddSingleton<CentralDatabase>();
+        services.AddSingleton<ControlDatabase>();
         foreach (var part in parts)
             part.Register(services);
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });

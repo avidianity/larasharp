@@ -6,3 +6,4 @@
 OAuth constructs EmbeddedSql
 Tenancy constructs EmbeddedSql
 Tenancy.Cells constructs EmbeddedSql
+Tenancy.Cells.Control constructs EmbeddedSql

@@ -19,7 +19,7 @@ internal sealed class OperationRun(Guid id, CentralSession session, ConsoleOutpu
 
     /// <summary>
     /// Gets a value indicating whether this run can have changed something. The first step sets it, and so does the first use of the session.
-    /// It cannot tell reading from writing there, so check with <see cref="CentralDatabase.Sql"/> what must be right before the first change.
+    /// It cannot tell reading from writing there, so check with <see cref="ControlDatabase.Sql"/> what must be right before the first change.
     /// </summary>
     internal bool HasChanged => session.Uses != usesBefore;
 

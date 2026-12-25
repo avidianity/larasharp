@@ -39,7 +39,7 @@ internal sealed class ControlApp(CellApp cells, params IServiceProviderModule[] 
     /// <summary>Gives a test the session that a running operation would have.</summary>
     internal Task LockAsync(Func<CentralSession, Task> test) => UseAsync(async services =>
     {
-        var session = await services.GetRequiredService<CentralDatabase>().TryLockAsync(CellApp.Token).ConfigureAwait(false)
+        var session = await services.GetRequiredService<ControlDatabase>().TryLockAsync(CellApp.Token).ConfigureAwait(false)
             ?? throw new InvalidOperationException("Another process has the lock.");
         await using var lifetime = session.ConfigureAwait(false);
         await test(session).ConfigureAwait(false);

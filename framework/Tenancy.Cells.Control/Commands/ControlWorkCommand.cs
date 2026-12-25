@@ -5,7 +5,7 @@ using Larasharp.Framework.Tenancy.Operations;
 namespace Larasharp.Framework.Tenancy.Commands;
 
 [CommandSignature("control:work", "Run waiting operations, and continue the ones of a control process that died.")]
-internal sealed class ControlWorkCommand(CentralDatabase central, OperationWorker worker, TimeProvider time) : ControlCommand(central)
+internal sealed class ControlWorkCommand(ControlDatabase central, OperationWorker worker, TimeProvider time) : ControlCommand(central)
 {
     protected override async Task<int> RunAsync(ConsoleContext context)
     {

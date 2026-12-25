@@ -79,7 +79,7 @@ public sealed class ChangeTests
     [InlineData("transaction", "broken")]
     public Task AnErrorBlocksOnlyAfterTheFirstChange(string work, string expected) => CellApp.RunAsync(async app =>
     {
-        CentralDatabase? central = null;
+        ControlDatabase? central = null;
         async Task FailAsync(OperationRun run)
         {
             if (work == "check")
@@ -96,7 +96,7 @@ public sealed class ChangeTests
         var control = new ControlApp(app, new DrainPart((_, run, _) => FailAsync(run), FailAsync));
         await control.UseAsync(async services =>
         {
-            central = services.GetRequiredService<CentralDatabase>();
+            central = services.GetRequiredService<ControlDatabase>();
             await ChangeTests.FailAsync(control, "test:drain", "old").ConfigureAwait(false);
             Assert.Equal([$"old {expected}"], await app.ExecuteAsync(Rows).ConfigureAwait(false));
 

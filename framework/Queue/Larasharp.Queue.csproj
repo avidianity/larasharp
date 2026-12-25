@@ -18,7 +18,6 @@
     <InternalsVisibleTo Include="Larasharp.Queue.Redis" />
     <InternalsVisibleTo Include="Larasharp.Tenancy" />
     <InternalsVisibleTo Include="Larasharp.Tenancy.Cells" />
-    <InternalsVisibleTo Include="Larasharp.Tenancy.Cells.Control" />
     <InternalsVisibleTo Include="Larasharp.Testing" />
     <InternalsVisibleTo Include="Larasharp.Framework" />
   </ItemGroup>

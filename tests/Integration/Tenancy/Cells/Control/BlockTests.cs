@@ -155,7 +155,7 @@ public sealed class BlockTests
         }));
         await control.AddAsync(Old, "cell.drain", Input, "running").ConfigureAwait(false);
         await control.RunAsync("operation:cancel", Old.ToString()).ConfigureAwait(false);
-        await control.UseAsync(static services => new OperationTable(services.GetRequiredService<CentralDatabase>().Sql).RetryAsync(Old, mayTurnAround: true, CellApp.Token)).ConfigureAwait(false);
+        await control.UseAsync(static services => new OperationTable(services.GetRequiredService<ControlDatabase>().Sql).RetryAsync(Old, mayTurnAround: true, CellApp.Token)).ConfigureAwait(false);
         Assert.Equal(["pending"], await app.ExecuteAsync(Status).ConfigureAwait(false));
 
         Assert.Equal(CommandExitCodes.Success, (await control.RunAsync("operation:cancel", Old.ToString()).ConfigureAwait(false)).Code);

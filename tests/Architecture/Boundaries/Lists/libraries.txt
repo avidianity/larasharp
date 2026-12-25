@@ -38,6 +38,10 @@ Tenancy reaches Npgsql through Database
 Tenancy uses Npgsql
 Tenancy.Cells reaches BCrypt through Authentication.Jwt
 Tenancy.Cells reaches Isopoh through Authentication.Jwt
+Tenancy.Cells.Control reaches BCrypt through Tenancy.Cells
+Tenancy.Cells.Control reaches Isopoh through Tenancy.Cells
+Tenancy.Cells.Router reaches BCrypt through Tenancy.Cells
+Tenancy.Cells.Router reaches Isopoh through Tenancy.Cells
 Testing reaches BCrypt through Authentication.Jwt
 Testing reaches BCrypt through Hashing
 Testing reaches Isopoh through Authentication.Jwt

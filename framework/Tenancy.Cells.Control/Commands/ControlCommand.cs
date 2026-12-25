@@ -4,9 +4,9 @@ using Larasharp.Framework.Tenancy.Central;
 namespace Larasharp.Framework.Tenancy.Commands;
 
 /// <summary>A command of the control tool. It prints refusals and database failures without connection details.</summary>
-internal abstract class ControlCommand(CentralDatabase central) : ConsoleCommand
+internal abstract class ControlCommand(ControlDatabase central) : ConsoleCommand
 {
-    protected CentralDatabase Central => central;
+    protected ControlDatabase Central => central;
 
     public sealed override async Task<int> ExecuteAsync(ConsoleContext context)
     {

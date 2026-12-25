@@ -26,12 +26,14 @@ Configuration -> Larasharp.OAuth
 Configuration -> Larasharp.Queue.Redis
 Configuration -> Larasharp.Tenancy
 Configuration -> Larasharp.Tenancy.Cells
+Configuration -> Larasharp.Tenancy.Cells.Control
 Console -> Larasharp.Framework
 Database -> Larasharp.Database.Sqlite
 Database -> Larasharp.Framework
 Database -> Larasharp.OAuth
 Database -> Larasharp.Tenancy
 Database -> Larasharp.Tenancy.Cells
+Database -> Larasharp.Tenancy.Cells.Control
 Database -> Larasharp.Testing
 Database.Sqlite -> Larasharp.Framework
 Encryption -> Larasharp.Http

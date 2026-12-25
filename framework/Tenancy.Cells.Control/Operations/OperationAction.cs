@@ -7,7 +7,7 @@ namespace Larasharp.Framework.Tenancy.Operations;
 
 /// <summary>
 /// An action that changes the deployment. Register it as an <see cref="OperationHandler"/>, and start it with <see cref="OperationConsole"/>.
-/// Check first what can be wrong, and read the central database for that with <see cref="Central.CentralDatabase.Sql"/>. An error then blocks nobody.
+/// Check first what can be wrong, and read the central database for that with <see cref="Central.ControlDatabase.Sql"/>. An error then blocks nobody.
 /// The first change comes with the first <see cref="OperationRun.StepAsync"/> or the first use of <see cref="OperationRun.Session"/>.
 /// After it, every error keeps all other operations back, until the operator continues this one or gives it up.
 /// Only a <see cref="NothingLeftClosedException"/> ends that, so throw it on purpose, and only when nothing is left closed or half done.
