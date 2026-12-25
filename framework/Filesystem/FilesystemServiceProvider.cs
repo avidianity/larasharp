@@ -14,6 +14,7 @@ public sealed class FilesystemServiceProvider : IServiceProviderModule
         services.AddTransient(provider => new DriverHealthCheck<IFilesystemDriver>(DefaultDriver(provider)));
         services.AddHealthChecks().AddCheck<DriverHealthCheck<IFilesystemDriver>>("filesystem", timeout: TimeSpan.FromSeconds(5));
         services.AddScoped<FilesystemManager>();
+        services.AddSingleton<ILinkScopes, FileLinkScopes>();
         services.AddScoped(provider => provider.GetRequiredService<FilesystemManager>().Disk());
         services.TryAddKeyedSingleton<IFilesystemDriver, MemoryStorage>("array");
         services.TryAddKeyedSingleton<IFilesystemDriver>("local", (provider, _) =>

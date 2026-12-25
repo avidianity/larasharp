@@ -39,6 +39,15 @@ public static class IsolationKey
     public static string? PathPrefix(string? isolationScope) =>
         isolationScope is null ? null : $"~iso/{Encode(isolationScope)}";
 
+    /// <summary>Returns the scope of a path below <see cref="PathPrefix"/>, or null for every other path.</summary>
+    internal static string? ScopeOfPath(string path)
+    {
+        if (path.Split('/', 3) is not ["~iso", var token, not ""] || !Base64Url.IsValid(token))
+            return null;
+        var scope = Encoding.UTF8.GetString(Base64Url.DecodeFromChars(token));
+        return !string.IsNullOrWhiteSpace(scope) && PathPrefix(scope) == $"~iso/{token}" ? scope : null;
+    }
+
     /// <summary>Derives a scope-specific HMAC-SHA256 signing key, or returns a copy of <paramref name="baseKey"/> when unscoped.</summary>
     public static byte[] DeriveKey(ReadOnlySpan<byte> baseKey, string? isolationScope) =>
         isolationScope is null

@@ -111,6 +111,7 @@ public sealed class TenancyServiceProvider(Action<TenancyOptions>? configure = n
         services.AddSingleton<ITenantResolver, TokenTenantResolver>();
         services.AddSingleton<ITenantResolver, OriginTenantResolver>();
         services.AddSingleton<ITenantResolver, HeaderTenantResolver>();
+        services.AddSingleton<ITenantResolver, LinkTenantResolver>();
         services.AddOptions<OutputCacheOptions>().Configure<TenancyOptions, IIsolationScope>(static (cache, options, isolation) =>
         {
             if (options.NormalizedSharedHosts.Count > 0)

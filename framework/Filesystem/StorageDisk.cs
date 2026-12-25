@@ -1,9 +1,6 @@
 using Larasharp.Framework.Filesystem.Contracts;
 using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
-using System.Globalization;
-using System.Security.Cryptography;
-using System.Text;
 
 namespace Larasharp.Framework.Filesystem;
 
@@ -12,7 +9,7 @@ public sealed class StorageDisk
     private const int MaxPathLength = 1024;
     private readonly IFilesystemDriver backend;
     private readonly Uri origin;
-    private readonly byte[] signingKey;
+    private readonly FileSignature signature;
     private readonly Func<DateTimeOffset> clock;
     private readonly string? pathPrefix;
     private readonly IsolationGuard? guard;
@@ -59,7 +56,7 @@ public sealed class StorageDisk
 
         this.backend = backend;
         this.origin = origin;
-        this.signingKey = signingKey.ToArray();
+        signature = new FileSignature(signingKey.ToArray(), clock);
         this.clock = clock;
         this.pathPrefix = pathPrefix;
         this.guard = guard;
@@ -152,11 +149,8 @@ public sealed class StorageDisk
     public Uri TemporaryUrl(string path, TimeSpan ttl)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(ttl, TimeSpan.FromMilliseconds(1));
-        var deadline = (clock() + ttl).ToUnixTimeMilliseconds();
         var resolved = ResolvePath(path);
-        var query = "?expires=" + deadline.ToString(CultureInfo.InvariantCulture);
-        var signature = Convert.ToHexString(Sign(new Uri(origin, resolved).AbsoluteUri + query));
-        return new Uri(PublicUrl(resolved, signed: true).AbsoluteUri + query + "&signature=" + signature);
+        return new Uri(PublicUrl(resolved, signed: true).AbsoluteUri + signature.CreateQuery(new Uri(origin, resolved), ttl));
     }
 
     public Uri DirectTemporaryUrl(string path, TimeSpan ttl)
@@ -172,7 +166,7 @@ public sealed class StorageDisk
         guard?.EnsureCurrent();
         url = WithConfiguredHost(url);
         if (!url.IsAbsoluteUri || !url.AbsoluteUri.StartsWith(origin.AbsoluteUri, StringComparison.Ordinal) ||
-            url.Fragment.Length != 0 || (url.Query.Length != 0 && !ValidSignature(url)))
+            url.Fragment.Length != 0 || (url.Query.Length != 0 && !signature.IsValid(url)))
         {
             return Task.FromResult<Stream?>(null);
         }
@@ -183,7 +177,7 @@ public sealed class StorageDisk
             : Task.FromResult<Stream?>(null);
     }
 
-    private Uri PublicUrl(string resolved, bool signed) => new(host?.Apply(origin, signed) ?? origin, resolved);
+    private Uri PublicUrl(string resolved, bool signed) => new(host?.ApplyToLink(origin, signed) ?? origin, resolved);
 
     /// <summary>A signature covers the configured host, so a URL opens on every host of its isolation scope.</summary>
     private Uri WithConfiguredHost(Uri url) =>
@@ -225,22 +219,6 @@ public sealed class StorageDisk
             return resolved;
         return resolved.StartsWith(pathPrefix + "/", StringComparison.Ordinal) ? resolved[(pathPrefix.Length + 1)..] : null;
     }
-
-    private bool ValidSignature(Uri url)
-    {
-        var parts = url.Query.Split("&signature=", StringSplitOptions.None);
-        if (parts.Length != 2 || !parts[0].StartsWith("?expires=", StringComparison.Ordinal) ||
-            !long.TryParse(parts[0].AsSpan(9), NumberStyles.Integer, CultureInfo.InvariantCulture, out var deadline) ||
-            deadline <= clock().ToUnixTimeMilliseconds())
-        {
-            return false;
-        }
-
-        var expected = Convert.ToHexString(Sign(url.GetLeftPart(UriPartial.Path) + parts[0]));
-        return CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(expected), Encoding.UTF8.GetBytes(parts[1]));
-    }
-
-    private byte[] Sign(string resource) => HMACSHA256.HashData(signingKey, Encoding.UTF8.GetBytes(resource));
 
     private static bool IsValidPath(string path) =>
         !string.IsNullOrWhiteSpace(path) && path.Length <= MaxPathLength && !path.Split('/').Any(InvalidSegment);

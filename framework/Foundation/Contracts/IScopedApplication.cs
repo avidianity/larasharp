@@ -20,6 +20,12 @@ internal interface IScopedApplication
     /// </param>
     Uri Apply(Uri address, bool isOwn);
 
+    /// <summary>
+    /// Returns the address of a link that contains the current scope.
+    /// Such a link also works on a host that all scopes share. Everything else is as in <see cref="Apply"/>.
+    /// </summary>
+    Uri ApplyToLink(Uri address, bool isOwn);
+
     /// <summary>Explains how to run a console command inside a scope when it runs without one, or returns null.</summary>
     string? ExplainMissingScope(string command);
 }

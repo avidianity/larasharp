@@ -59,9 +59,15 @@ public sealed class TenancyOptions
 
     internal IReadOnlySet<string> NormalizedSharedHosts { get; private set; } = new HashSet<string>(StringComparer.Ordinal);
 
+    /// <summary>Gets the host of new links, or null when the application has no shared host.</summary>
+    internal string? FirstSharedHost { get; private set; }
+
     internal bool IsCentralHost(string? host) => Contains(NormalizedCentralHosts, host);
 
     internal bool IsSharedHost(string? host) => Contains(NormalizedSharedHosts, host);
+
+    /// <summary>Returns the normalized form of a shared host, or null for every other host.</summary>
+    internal string? FindSharedHost(string? host) => IsSharedHost(host) ? TenantHostname.TryNormalize(host) : null;
 
     /// <summary>Returns whether a host serves central routes or all tenants, so no tenant can own it.</summary>
     internal bool IsReservedHost(string? host) => IsCentralHost(host) || IsSharedHost(host);
@@ -73,6 +79,7 @@ public sealed class TenancyOptions
         Require(ScheduleParallelism >= 1, "TENANCY_SCHEDULE_PARALLELISM must be at least 1.");
         NormalizedCentralHosts = Normalize(CentralHosts, "TENANCY_CENTRAL_HOSTS");
         NormalizedSharedHosts = Normalize(SharedHosts, "TENANCY_SHARED_HOSTS");
+        FirstSharedHost = SharedHosts is [var first, ..] ? FindSharedHost(first) : null;
         var both = NormalizedSharedHosts.FirstOrDefault(NormalizedCentralHosts.Contains);
         Require(both is null, $"'{both}' is in TENANCY_CENTRAL_HOSTS and in TENANCY_SHARED_HOSTS. A host serves either central routes or tenants.");
         return this;

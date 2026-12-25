@@ -9,12 +9,7 @@ public static class SignedDownload
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(disk);
         ArgumentNullException.ThrowIfNull(options);
-        var request = context.Request;
-        var target = options.FileOrigin.GetLeftPart(UriPartial.Authority)
-            + request.PathBase.ToUriComponent()
-            + request.Path.ToUriComponent()
-            + request.QueryString.ToUriComponent();
-        if (!Uri.TryCreate(target, UriKind.Absolute, out var url))
+        if (FileLink.AddressOf(context.Request, options.FileOrigin) is not { } url)
         {
             context.Response.StatusCode = StatusCodes.Status404NotFound;
             return;

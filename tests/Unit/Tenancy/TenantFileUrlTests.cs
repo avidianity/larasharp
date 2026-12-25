@@ -1,12 +1,9 @@
-using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Filesystem;
 using Larasharp.Framework.Filesystem.Contracts;
 using Larasharp.Framework.Filesystem.Drivers;
-using Larasharp.Framework.Support;
 using Larasharp.Framework.Tenancy;
 using Larasharp.Framework.Tenancy.Contracts;
 using Larasharp.Framework.Tenancy.Exceptions;
-using Larasharp.Tests.Support.Core;
 using System.Text;
 using Xunit;
 
@@ -70,27 +67,13 @@ public sealed class TenantFileUrlTests
         Assert.Null(await disk.OpenUrlAsync(new UriBuilder(url) { Host = "aa.example.com" }.Uri, TestContext.Current.CancellationToken).ConfigureAwait(true));
     });
 
-    private static async Task RunAsync(string configured, Tenant? tenant, Func<StorageDisk, Task> test, IFilesystemDriver? driver = null)
-    {
-        using var fixture = new Fixture();
-        var environment = await File.ReadAllTextAsync(fixture.PathName, TestContext.Current.CancellationToken).ConfigureAwait(true);
-        await File.WriteAllTextAsync(
-            fixture.PathName,
-            environment.Replace("FILESYSTEM_URL=https://localhost/files/", "FILESYSTEM_URL=" + configured, StringComparison.Ordinal)
-                + "\nAPP_URL=https://app.example.com\nTENANCY_CENTRAL_HOSTS=admin.example.com\n",
-            TestContext.Current.CancellationToken).ConfigureAwait(true);
-        var services = TenancyServices.Build(configure: collection =>
+    private static Task RunAsync(string configured, Tenant? tenant, Func<StorageDisk, Task> test, IFilesystemDriver? driver = null) =>
+        TenantDisks.RunAsync(configured, environment: "", new CountingTenantStore(static _ => throw new NotSupportedException()), driver ?? new MemoryStorage(), services =>
         {
-            collection.AddSingleton(ApplicationOptions.Load(fixture.PathName));
-            collection.AddSingleton<Clock>();
-            new FilesystemServiceProvider().Register(collection);
-            collection.AddKeyedSingleton("local", driver ?? new MemoryStorage());
+            var tenancy = services.GetRequiredService<ITenancy>();
+            Task WithDisk(IServiceProvider provider) => test(provider.GetRequiredService<FilesystemManager>().Disk());
+            return tenant is null ? tenancy.RunCentralAsync(WithDisk) : tenancy.RunAsync(tenant, WithDisk);
         });
-        await using var lifetime = services.ConfigureAwait(true);
-        var tenancy = services.GetRequiredService<ITenancy>();
-        Task WithDisk(IServiceProvider provider) => test(provider.GetRequiredService<FilesystemManager>().Disk());
-        await (tenant is null ? tenancy.RunCentralAsync(WithDisk) : tenancy.RunAsync(tenant, WithDisk)).ConfigureAwait(true);
-    }
 
     private static async Task PutAsync(StorageDisk disk)
     {

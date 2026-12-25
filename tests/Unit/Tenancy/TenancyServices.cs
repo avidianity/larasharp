@@ -1,6 +1,7 @@
 using Larasharp.Framework.Context;
 using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Tenancy;
+using Larasharp.Framework.Tenancy.Contracts;
 
 namespace Larasharp.Tests.Unit.Tenancy;
 
@@ -8,7 +9,7 @@ namespace Larasharp.Tests.Unit.Tenancy;
 internal static class TenancyServices
 {
     internal static ServiceProvider Build(
-        Func<IServiceProvider, Func<Task>, Task>? bind = null, Action<IServiceCollection>? configure = null)
+        Func<IServiceProvider, Func<Task>, Task>? bind = null, Action<IServiceCollection>? configure = null, ITenantStore? store = null)
     {
         var services = new ServiceCollection();
         new FoundationServiceProvider().Register(services);
@@ -16,6 +17,8 @@ internal static class TenancyServices
         services.AddSingleton(bind ?? (static (_, action) => action()));
         configure?.Invoke(services);
         new TenancyServiceProvider().Register(services);
+        if (store is not null)
+            services.AddSingleton(store);
         return services.BuildServiceProvider(validateScopes: true);
     }
 

@@ -3,8 +3,6 @@ using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Support;
-using System.Security.Cryptography;
-using System.Text;
 
 namespace Larasharp.Framework.Filesystem;
 
@@ -18,17 +16,11 @@ public sealed class FilesystemManager(
     {
         name ??= options.Storage.Disk;
         var driver = services.GetRequiredKeyedService<IFilesystemDriver>(name);
-        var key = Convert.FromHexString(options.FileKey.Reveal());
-        var origin = options.FileOrigin;
-        if (name != options.Storage.Disk)
-        {
-            key = HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(name));
-            origin = new Uri(origin, "~" + Uri.EscapeDataString(name) + "/");
-        }
+        var otherDisk = name == options.Storage.Disk ? null : name;
+        var origin = otherDisk is null ? options.FileOrigin : new Uri(options.FileOrigin, "~" + Uri.EscapeDataString(otherDisk) + "/");
         var isolation = isolationScope ?? NullIsolationScope.Instance;
         var current = isolation.Current;
-        if (current is not null)
-            key = IsolationKey.DeriveKey(key, current);
+        var key = FileSignature.KeyOf(options.FileKey, otherDisk, current);
         return new StorageDisk(
             driver, origin, key, clock.Now, IsolationKey.PathPrefix(current), new IsolationGuard(isolation, "storage disk"), services.GetService<IScopedApplication>());
     }

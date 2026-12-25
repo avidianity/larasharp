@@ -28,6 +28,19 @@ internal sealed class TenantApplication(
         return new UriBuilder(address) { Host = hostname }.Uri;
     }
 
+    public Uri ApplyToLink(Uri address, bool isOwn)
+    {
+        if (tenancy.Current is not { } tenant || options.FirstSharedHost is not { } first)
+            return Apply(address, isOwn);
+
+        // A link names its tenant, so the hostname of the page that called a shared host does not matter.
+        var shared = options.FindSharedHost(requests.HttpContext?.Request.Host.Value);
+        var hostname = shared is null ? HostnameTenantResolver.HostOf(requests.HttpContext, tenant) : null;
+        return isOwn || IsServedHere(address, hostname ?? tenant.Hostname)
+            ? new UriBuilder(address) { Host = hostname ?? options.FindSharedHost(address.IdnHost) ?? shared ?? first }.Uri
+            : address;
+    }
+
     public string? ExplainMissingScope(string command) =>
         tenancy.Current is null ? $"'{command}' works on one tenant. Run 'tenant:run <code> -- {command}'." : null;
 
