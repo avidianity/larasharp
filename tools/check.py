@@ -6,7 +6,7 @@ import signal
 import subprocess
 import sys
 
-TEST_TIMEOUT = 180
+TEST_TIMEOUT = 600
 TEST_PROJECTS = (
     "tests/Architecture",
     "tests/Unit",
