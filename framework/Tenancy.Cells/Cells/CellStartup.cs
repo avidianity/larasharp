@@ -2,6 +2,7 @@ using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Tenancy.Exceptions;
 using Npgsql;
 using System.Data.Common;
+using System.Net.Sockets;
 
 namespace Larasharp.Framework.Tenancy.Cells;
 
@@ -24,7 +25,7 @@ internal sealed class CellStartup(
             CheckSettings();
             await heart.StartAsync(cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception error) when (error is TenancyException or DbException or InvalidOperationException or TimeoutException)
+        catch (Exception error) when (error is TenancyException or InvalidOperationException || IsLostDatabase(error))
         {
             var reason = Explain(error);
             if (process.IsLongRunning)
@@ -44,7 +45,7 @@ internal sealed class CellStartup(
         {
             reason = await check.FindReasonAsync(cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception error) when (error is DbException or TimeoutException)
+        catch (Exception error) when (IsLostDatabase(error))
         {
             if (process.IsLongRunning)
                 throw Refusal(UnnamedCheck.NoAnswer, error);
@@ -58,6 +59,9 @@ internal sealed class CellStartup(
         if (process.IsLongRunning)
             watch.Start();
     }
+
+    /// <summary>On macOS, Npgsql throws a plain socket error when the server closes the connection while it opens.</summary>
+    private static bool IsLostDatabase(Exception error) => error is DbException or TimeoutException or SocketException;
 
     private void CheckSettings()
     {
