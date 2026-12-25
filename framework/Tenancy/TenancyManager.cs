@@ -8,7 +8,7 @@ using System.Diagnostics.CodeAnalysis;
 namespace Larasharp.Framework.Tenancy;
 
 /// <summary>Holds the current tenant of each asynchronous flow and opens a new service scope for every change of tenant.</summary>
-internal sealed class TenancyManager(IServiceScopeFactory scopes, IContextRepository context) : ITenancy, IIsolationScope
+internal sealed class TenancyManager(IServiceScopeFactory scopes, IContextRepository context, TenantVisits visits) : ITenancy, IIsolationScope
 {
     internal const string LogContextKey = "tenant";
 
@@ -41,12 +41,15 @@ internal sealed class TenancyManager(IServiceScopeFactory scopes, IContextReposi
     Func<Func<Task>, Task> IIsolationScope.Capture()
     {
         var tenant = Current;
-        return work => RunAmbientAsync(tenant, async () =>
+        var visit = TenantVisits.Current;
+        return work => RunAmbientAsync(tenant, keepsContext: tenant?.Id == Current?.Id, async () =>
         {
             await work().ConfigureAwait(false);
             return true;
-        });
+        }, visit);
     }
+
+    IDisposable? IIsolationScope.Hold() => TenantVisits.Current?.Hold();
 
     /// <summary>Sets the tenant for work that opens its own service scope. Another tenant starts with an empty log context.</summary>
     internal Task<T> RunAmbientAsync<T>(Tenant? tenant, Func<Task<T>> action) =>
@@ -74,7 +77,21 @@ internal sealed class TenancyManager(IServiceScopeFactory scopes, IContextReposi
         };
     }
 
-    private async Task<T> RunAmbientAsync<T>(Tenant? tenant, bool keepsContext, Func<Task<T>> action)
+    /// <summary>Takes work for a tenant through the gate. Work that an earlier visit started belongs to that visit while it lasts.</summary>
+    /// <exception cref="TenantUnavailableException">The gate refused the work.</exception>
+    private async Task<T> RunAmbientAsync<T>(Tenant? tenant, bool keepsContext, Func<Task<T>> action, TenantVisit? visit = null)
+    {
+        if (tenant is null)
+            return await EnterAsync(tenant, keepsContext, action).ConfigureAwait(false);
+        T result = default!;
+        var ran = await visits.TryRunAsync(
+            tenant,
+            visit ?? TenantVisits.Current,
+            async () => result = await EnterAsync(tenant, keepsContext, action).ConfigureAwait(false)).ConfigureAwait(false);
+        return ran ? result : throw visits.Refusal(tenant);
+    }
+
+    private async Task<T> EnterAsync<T>(Tenant? tenant, bool keepsContext, Func<Task<T>> action)
     {
         var previous = Ambient.Value;
         SetAmbient(tenant);

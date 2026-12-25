@@ -4,11 +4,12 @@ using Larasharp.Framework.Http.Exceptions;
 using Larasharp.Framework.Tenancy.Contracts;
 using Larasharp.Framework.Tenancy.Routing;
 using Microsoft.AspNetCore.Http.Features;
+using System.Diagnostics.CodeAnalysis;
 
 namespace Larasharp.Framework.Tenancy.Middleware;
 
 /// <summary>Finds the tenant of a request and runs the rest of the pipeline inside it, with services of a new scope.</summary>
-internal sealed class TenancyMiddleware(RequestDelegate next, TenancyManager tenancy, TenancyOptions options)
+internal sealed class TenancyMiddleware(RequestDelegate next, TenancyManager tenancy, TenantVisits visits, TenancyOptions options)
 {
     public async Task InvokeAsync(HttpContext context)
     {
@@ -30,18 +31,21 @@ internal sealed class TenancyMiddleware(RequestDelegate next, TenancyManager ten
         if (endpoint is not null && IsCentralRoute(endpoint))
             throw HttpException.NotFound();
         var found = await ResolveAsync(context).ConfigureAwait(false);
-        if (await TryRefuseAsync(context, endpoint, found).ConfigureAwait(false))
-            return;
-        var tenant = Available(found);
-        tenancy.AddToLogs(tenant);
-        await RunInTenantAsync(context, tenant).ConfigureAwait(false);
+        if (found is { Status: TenantStatus.Active })
+        {
+            if (await visits.TryRunAsync(found, () => RunInTenantAsync(context, found)).ConfigureAwait(false))
+                return;
+            found = found with { Status = TenantStatus.Paused };
+        }
+
+        if (!await TryRefuseAsync(context, endpoint, TenantStates.StateOf(found?.Status)).ConfigureAwait(false))
+            throw Unavailable(found?.Status);
     }
 
     private static bool IsCentralRoute(Endpoint endpoint) => endpoint.Metadata.GetMetadata<CentralRouteAttribute>() is not null;
 
-    private static async Task<bool> TryRefuseAsync(HttpContext context, Endpoint? endpoint, Tenant? tenant) =>
-        TenantStates.StateOf(tenant?.Status) is var state and not ScopeState.Open
-        && endpoint?.Metadata.GetMetadata<IScopeRefusal>() is { } refusal
+    private static async Task<bool> TryRefuseAsync(HttpContext context, Endpoint? endpoint, ScopeState state) =>
+        endpoint?.Metadata.GetMetadata<IScopeRefusal>() is { } refusal
         && await refusal.TryRefuseAsync(context, state).ConfigureAwait(false);
 
     private static async Task<Tenant?> ResolveAsync(HttpContext context)
@@ -61,15 +65,29 @@ internal sealed class TenancyMiddleware(RequestDelegate next, TenancyManager ten
     private bool IsCentralHost(HostString host) =>
         TenantHostname.TryNormalize(host.Value) is { } hostname && options.NormalizedCentralHosts.Contains(hostname);
 
-    private Tenant Available(Tenant? tenant) => tenant?.Status switch
+    private HttpException Unavailable(TenantStatus? status) => status switch
     {
-        TenantStatus.Active => tenant,
-        TenantStatus.Paused => throw HttpException.ServiceUnavailable(options.PauseRetryAfter),
-        TenantStatus.Provisioning => throw HttpException.ServiceUnavailable(),
-        _ => throw HttpException.NotFound(),
+        TenantStatus.Paused => HttpException.ServiceUnavailable(options.PauseRetryAfter),
+        TenantStatus.Provisioning => HttpException.ServiceUnavailable(),
+        _ => HttpException.NotFound(),
     };
 
-    private Task RunInTenantAsync(HttpContext context, Tenant tenant) => tenancy.RunAsync(tenant, async services =>
+    private Task RunInTenantAsync(HttpContext context, Tenant tenant)
+    {
+        tenancy.AddToLogs(tenant);
+        KeepVisitUntilCompleted(context.Response);
+        return tenancy.RunAsync(tenant, services => RunAsync(context, services));
+    }
+
+    /// <summary>The server calls the response callbacks after the pipeline, and disposes what was registered first last.</summary>
+    [SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "The response disposes it.")]
+    private static void KeepVisitUntilCompleted(HttpResponse response)
+    {
+        if (TenantVisits.Current?.Hold() is { } visit)
+            response.RegisterForDispose(visit);
+    }
+
+    private async Task RunAsync(HttpContext context, IServiceProvider services)
     {
         var outer = context.RequestServices;
         var response = context.Features.GetRequiredFeature<IHttpResponseFeature>();
@@ -86,5 +104,5 @@ internal sealed class TenancyMiddleware(RequestDelegate next, TenancyManager ten
             context.Features.Set(response);
             context.RequestServices = outer;
         }
-    });
+    }
 }

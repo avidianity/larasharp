@@ -24,20 +24,32 @@ internal sealed class ScopedWork(IServiceScopeFactory scopes, IIsolationScope is
     internal Task Start(Func<IServiceProvider, Task> work, Action<Exception> onError)
     {
         var enter = isolation.Capture();
-        return DetachedFlow.Run(() => enter(async () =>
+        var hold = isolation.Hold();
+        return DetachedFlow.Run(async () =>
         {
-            try
+            using (hold)
             {
-                await RunAsync(async services =>
-                {
-                    await work(services).ConfigureAwait(false);
-                    return true;
-                }).ConfigureAwait(false);
+                // A failure of the work is handled inside its isolation scope. The scope itself can also refuse the work.
+                await HandleAsync(() => enter(() => HandleAsync(() => RunAsync(work), onError)), onError).ConfigureAwait(false);
             }
-            catch (Exception error) when (error is not OutOfMemoryException)
-            {
-                onError(error);
-            }
-        }));
+        });
+    }
+
+    private Task<bool> RunAsync(Func<IServiceProvider, Task> work) => RunAsync(async services =>
+    {
+        await work(services).ConfigureAwait(false);
+        return true;
+    });
+
+    private static async Task HandleAsync(Func<Task> work, Action<Exception> onError)
+    {
+        try
+        {
+            await work().ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            onError(error);
+        }
     }
 }

@@ -24,7 +24,7 @@ internal abstract class TenantCommand(IDatabaseManager manager) : ConsoleCommand
     protected abstract Task<int> RunAsync(ConsoleContext context);
 
     protected string? Describe(Exception error) =>
-        error is TenancyException
+        error is TenancyException or TenantUnavailableException
             ? error.Message
             : MigrationFailure.Describe(error, manager.CentralConnection().Driver.DescribeFailure(error));
 

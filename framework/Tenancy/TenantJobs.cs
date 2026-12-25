@@ -7,7 +7,8 @@ using System.Diagnostics.CodeAnalysis;
 namespace Larasharp.Framework.Tenancy;
 
 /// <summary>Runs each job in the tenant that dispatched it, after a new look at the state of that tenant.</summary>
-internal sealed partial class TenantJobs(TenancyManager tenancy, TenantLookup lookup, ILogger<TenantJobs> logger) : IJobIsolation
+internal sealed partial class TenantJobs(
+    TenancyManager tenancy, TenantVisits visits, TenantLookup lookup, ILogger<TenantJobs> logger) : IJobIsolation
 {
     private static readonly TimeSpan PostponeDelay = TimeSpan.FromSeconds(30);
 
@@ -16,11 +17,20 @@ internal sealed partial class TenantJobs(TenancyManager tenancy, TenantLookup lo
         var (tenant, admission) = scope is null
             ? (null, JobAdmission.Granted)
             : await AdmitAsync(scope, cancellationToken).ConfigureAwait(false);
-        await tenancy.RunJobAsync(tenant, async () =>
+        if (tenant is not null)
         {
-            await attempt(admission).ConfigureAwait(false);
+            if (await visits.TryRunAsync(tenant, () => RunAsync(tenant, admission)).ConfigureAwait(false))
+                return;
+            admission = JobAdmission.Postponed(visits.Refusal(tenant), PostponeDelay, isInScope: false);
+        }
+
+        await RunAsync(null, admission).ConfigureAwait(false);
+
+        Task RunAsync(Tenant? current, JobAdmission decision) => tenancy.RunJobAsync(current, async () =>
+        {
+            await attempt(decision).ConfigureAwait(false);
             return true;
-        }).ConfigureAwait(false);
+        });
     }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "A failed lookup must not cost the job an attempt.")]

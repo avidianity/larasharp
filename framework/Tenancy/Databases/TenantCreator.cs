@@ -5,7 +5,8 @@ namespace Larasharp.Framework.Tenancy.Databases;
 
 /// <summary>Creates a tenant step by step. A stopped run continues when it starts again, and only one run is active at a time.</summary>
 internal sealed class TenantCreator(
-    IDatabaseManager manager, TenantStore store, TenantDatabases databases, TenantHostnames hostnames, TenancyOptions options)
+    IDatabaseManager manager, TenantStore store, TenantDatabases databases, TenantHostnames hostnames, TenancyOptions options,
+    TenantVisits visits)
 {
     internal async Task<Tenant> CreateAsync(NewTenant draft, Action<string> report, CancellationToken cancellationToken)
     {
@@ -29,6 +30,14 @@ internal sealed class TenantCreator(
     {
         var tenant = await StartAsync(draft, report, cancellationToken).ConfigureAwait(false);
         tenant = tenant with { Hostname = tenant.Hostname ?? (draft.Hostnames is [var first, ..] ? first : null) };
+        // The steps change central tables too, so they are one visit.
+        if (!await visits.TryRunAsync(tenant, () => PrepareAsync(tenant, draft, report, cancellationToken)).ConfigureAwait(false))
+            throw visits.Refusal(tenant);
+        return tenant with { Status = TenantStatus.Active };
+    }
+
+    private async Task PrepareAsync(Tenant tenant, NewTenant draft, Action<string> report, CancellationToken cancellationToken)
+    {
         await databases.CreateAsync(tenant, cancellationToken).ConfigureAwait(false);
         report($"Database '{tenant.DatabaseName}' is ready.");
         await databases.RunAsync(tenant, ["migrate"], cancellationToken).ConfigureAwait(false);
@@ -43,7 +52,6 @@ internal sealed class TenantCreator(
             report($"Hostname '{await hostnames.AddAsync(tenant, hostname, cancellationToken).ConfigureAwait(false)}' is added.");
         if (!await store.ChangeStatusAsync(tenant, TenantStatus.Active, cancellationToken).ConfigureAwait(false))
             throw new TenancyException($"Tenant '{tenant.Code}' changed during its creation. Run 'tenant:list' to see its status.");
-        return tenant with { Status = TenantStatus.Active };
     }
 
     private async Task<Tenant> StartAsync(NewTenant draft, Action<string> report, CancellationToken cancellationToken)

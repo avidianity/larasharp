@@ -55,6 +55,8 @@ public sealed class TenancyServiceProvider(Action<TenancyOptions>? configure = n
 
     private static void RegisterTenant(IServiceCollection services)
     {
+        services.TryAddSingleton<ITenantGate, OpenTenantGate>();
+        services.AddSingleton<TenantVisits>();
         services.AddSingleton<TenancyManager>();
         services.AddSingleton<ITenancy>(static provider => provider.GetRequiredService<TenancyManager>());
         services.Replace(ServiceDescriptor.Singleton<IIsolationScope>(static provider => provider.GetRequiredService<TenancyManager>()));

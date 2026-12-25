@@ -5,12 +5,13 @@ using Larasharp.Framework.Tenancy.Databases;
 namespace Larasharp.Framework.Tenancy.Commands;
 
 [CommandSignature("tenant:list", "List the tenants with their status and hostnames.")]
-internal sealed class TenantListCommand(IDatabaseManager manager, TenantStore store) : TenantCommand(manager)
+internal sealed class TenantListCommand(IDatabaseManager manager, TenantStore store, TenantVisits visits) : TenantCommand(manager)
 {
     protected override async Task<int> RunAsync(ConsoleContext context)
     {
-        var tenants = await store.ListAsync(context.CancellationToken).ConfigureAwait(false);
-        if (tenants.Count == 0)
+        var all = await store.ListAsync(context.CancellationToken).ConfigureAwait(false);
+        var tenants = all.Where(tenant => visits.Check(tenant) != TenantAccess.Elsewhere).ToArray();
+        if (tenants.Length == 0)
         {
             context.Output.Line("There are no tenants.");
             return CommandExitCodes.Success;

@@ -9,7 +9,7 @@ namespace Larasharp.Framework.Tenancy.Commands;
 
 /// <summary>Runs a central database command on tenant databases, one after the other, and stops at the first failure.</summary>
 internal abstract class TenantDatabaseCommand(
-    IDatabaseManager manager, TenantStore store, TenantDatabases databases, IApplicationExceptionHandler exceptions, string command)
+    IDatabaseManager manager, TenantStore store, TenantDatabases databases, TenantVisits visits, IApplicationExceptionHandler exceptions, string command)
     : TenantCommand(manager)
 {
     private static readonly string[] Flags = ["pretend", "force", "no-history-check"];
@@ -70,7 +70,8 @@ internal abstract class TenantDatabaseCommand(
         if (context.Option("tenant") is not { } code)
         {
             var all = await store.ListAsync(context.CancellationToken).ConfigureAwait(false);
-            return [.. all.Where(static tenant => tenant.Status is TenantStatus.Active or TenantStatus.Paused)];
+            return [.. all.Where(tenant =>
+                tenant.Status is TenantStatus.Active or TenantStatus.Paused && visits.Check(tenant) != TenantAccess.Elsewhere)];
         }
 
         var tenant = await FindAsync(store, context, code).ConfigureAwait(false);
