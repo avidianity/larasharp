@@ -47,6 +47,92 @@ Its lock belongs to one connection, and a pooler gives one connection to several
 So the tool refuses a pooler for the central database.
 The application may still use one.
 
+## Cells
+
+### Create a cell
+
+First let the application of the new version describe itself, and copy the file to the control tool:
+
+```bash
+dotnet run -- cell:describe > cell.json
+```
+
+Then create the cell:
+
+```bash
+dotnet run -- cell:create cell-a --url=http://cell-a.internal:8080 --description=cell.json
+```
+
+- `--url` is the address of the web processes of the cell.
+  It starts with `http` or `https`, and has no login, query or fragment.
+- `--description` is the file from `cell:describe`.
+  The version of the cell comes from it.
+- `--server=east.internal:5432` names another PostgreSQL server for the tenant databases.
+  It needs a setting `CONTROL_SERVER_<NAME>`.
+- `--unnamed-stopped` confirms that no process without `APP_INSTANCE` runs.
+
+The command checks everything before its first change.
+The control login needs `createrole`, and must own the `framework` tables of the central database and the tenant databases, or be a member of their owner.
+It needs no rights of a superuser.
+Each server needs PostgreSQL 17 or later.
+
+The first cell needs more care, because a process without `APP_INSTANCE` serves all tenants.
+The command refuses while another login session is connected to the central database, and names these sessions.
+It cannot tell whether such a session belongs to your application, for example when it is a monitoring tool.
+Stop all processes without `APP_INSTANCE`, and then repeat the command with `--unnamed-stopped`.
+
+After the checks, the command does these steps:
+
+1. It adds the cell with the status `creating`.
+2. It creates the PostgreSQL login on the central server, and on the server of the tenant databases when this is another one.
+   The name has the name of the cell and a part of the ID of the operation, for example `cell_a_8b1d4f6a9c3e2b10`.
+   PostgreSQL gets only a SCRAM verifier, which is a value to check the password with.
+   So the password is never in SQL or in a log.
+   It may have only ASCII characters.
+3. It takes all rights of `PUBLIC` on the known tenant databases of these servers.
+4. It gives the login the [rights on the framework tables](cells.md#database-rights).
+5. It prints the name of the login, and waits up to 5 minutes for one `serve`, one `queue` and one `schedule` process with the new version.
+6. It sets the address, the version and the status `active` in one transaction.
+
+Start the processes of the cell while the command waits.
+Use the printed login for `DB_USERNAME` and `TENANCY_DB_USERNAME`, and your password from `CONTROL_CELL_<NAME>_PASSWORD` for both.
+The login has no rights on the central tables of your own application or on the `framework.oauth_` tables, so grant these yourself.
+When the time is over, start the processes and repeat the same command.
+It goes on with the same login.
+
+A timeout of the first cell also stops all other operations, because no process without `APP_INSTANCE` can start any more.
+Continue it, or give it up with `operation:cancel {id}`.
+A cancellation removes the row and the login.
+It refuses while a process of the cell runs, and there is no way back after the cell is `active`.
+It does not give `PUBLIC` the rights on the tenant databases back.
+
+The command does not compare the keys and migrations of the new version with the other cells.
+It also runs no migrations.
+Run the central migrations before `cell:create`.
+
+### List the cells
+
+`cell:list` shows each cell with its status, version, address, server, login, tenants, unfinished moves, jobs and processes.
+It changes nothing, and shows no password.
+A process `without an answer` was killed, or cannot reach the central database.
+
+### Remove a cell
+
+1. `cell:drain cell-a` stops new tenants and moves into the cell.
+   The cell still serves the tenants that it has.
+   No command makes a cell `active` again after this one is complete.
+2. Move its tenants to other cells.
+3. Let its workers finish all jobs, and then stop its processes.
+4. `cell:retire cell-a` blocks the login on each server and ends its sessions.
+
+`cell:retire` refuses while the cell has tenants, unfinished moves, waiting or failed jobs, or a running process.
+A process that was killed counts as running for 30 seconds.
+The row stays with the status `retired`, so the name cannot be used again.
+The login stays too, because it can still own objects.
+
+`cell:retire` also removes a cell that never became `active`, together with its row and its login.
+You can use its name again.
+
 ## Operations
 
 Each command that changes the deployment writes an operation to `framework.operations` first.

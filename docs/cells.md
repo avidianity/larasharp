@@ -184,6 +184,7 @@ The deployment tools run the last three commands, so you rarely need them yourse
 ## Database rights
 
 Give each cell its own PostgreSQL login that cannot change where a tenant belongs.
+[`cell:create`](cells-control.md#create-a-cell) creates the login and gives it these rights.
 These are all rights that it needs on the framework tables of the central database:
 
 ```sql
