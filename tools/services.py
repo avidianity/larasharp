@@ -80,7 +80,8 @@ def _postgres_spec(missing):
     return (
         "postgres:19", 5432, probe, b"R",
         # The databases are disposable, so waiting for disk flushes only makes tests slow and flaky.
-        ("postgres", "-c", "fsync=off", "-c", "full_page_writes=off", "-c", "synchronous_commit=off"),
+        # A test reads the log through SQL, to prove that it has no password.
+        ("postgres", "-c", "fsync=off", "-c", "full_page_writes=off", "-c", "synchronous_commit=off", "-c", "logging_collector=on"),
         {"POSTGRES_PASSWORD": password},
         lambda port: [(key, f"Host={HOST};Port={port};Database=postgres;"
                             f"Username=postgres;Password={password}") for key in missing],
