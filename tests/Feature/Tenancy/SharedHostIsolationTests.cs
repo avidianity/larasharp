@@ -106,6 +106,34 @@ public sealed class SharedHostIsolationTests
     }
 
     [Fact]
+    public async Task CookiesOfEarlierMiddlewareKeepTheirNames()
+    {
+        var app = await StartAsync(middleware: static pipeline =>
+        {
+            pipeline.Use(static (context, next) =>
+            {
+                context.Items["seen"] = context.Request.Cookies["visitor"];
+                context.Response.Headers.Append("Set-Cookie", "visitor=1; path=/");
+                context.Response.Headers.Append("Set-Cookie", "plain=early; path=/");
+                return next(context);
+            });
+            pipeline.UseTenancy();
+            pipeline.Use(static (context, next) =>
+            {
+                context.Response.Headers.Append("X-Seen", $"{context.Items["seen"]}|{context.Request.Headers.Cookie}");
+                return next(context);
+            });
+        });
+        await using var appLifetime = app.ConfigureAwait(true);
+        var (_, _, response) = await app.SendAsync("GET", "/shared/cookies", Code("aa"), ("Cookie", "visitor=1"));
+        Assert.Equal("1|", Assert.Single(response.Headers.GetValues("X-Seen")));
+        var names = response.Headers.GetValues("Set-Cookie").Select(static cookie => cookie.Split('=')[0]).ToArray();
+        Assert.Equal(4, names.Length);
+        Assert.Equal(["visitor", "plain"], names[..2]);
+        Assert.All(names[2..], static name => Assert.Contains('.', name));
+    }
+
+    [Fact]
     public async Task FileUrlsUseAHostnameOfTheTenant()
     {
         var app = await StartAsync();

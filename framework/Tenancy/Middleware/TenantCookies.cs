@@ -13,9 +13,10 @@ internal static class TenantCookies
     {
         var suffix = "." + tenant.Id.ToString("N");
         context.Request.Headers.Cookie = Keep(context.Request.Headers.Cookie, suffix);
+        var earlier = context.Response.Headers.SetCookie.ToList();
         context.Response.OnStarting(() =>
         {
-            context.Response.Headers.SetCookie = Mark(context.Response.Headers.SetCookie, suffix);
+            context.Response.Headers.SetCookie = Mark(context.Response.Headers.SetCookie, suffix, earlier);
             return Task.CompletedTask;
         });
     }
@@ -33,6 +34,7 @@ internal static class TenantCookies
         return kept.Count == 0 ? StringValues.Empty : string.Join("; ", kept);
     }
 
-    private static StringValues Mark(StringValues header, string suffix) =>
-        header.Select(cookie => cookie?.IndexOf('=', StringComparison.Ordinal) is { } end and > 0 ? cookie.Insert(end, suffix) : cookie).ToArray();
+    /// <summary>Cookies of the middleware before the tenant keep their names, because it reads them before the tenant is known.</summary>
+    private static StringValues Mark(StringValues header, string suffix, List<string?> earlier) =>
+        header.Select(cookie => !earlier.Remove(cookie) && cookie?.IndexOf('=', StringComparison.Ordinal) is { } end and > 0 ? cookie.Insert(end, suffix) : cookie).ToArray();
 }
