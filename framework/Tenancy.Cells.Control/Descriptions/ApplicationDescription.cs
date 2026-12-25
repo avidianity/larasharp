@@ -14,7 +14,7 @@ internal sealed record ApplicationDescription(
     IReadOnlyList<string> Jobs,
     MigrationLists Migrations)
 {
-    /// <summary>Reads the JSON of <c>cell:describe</c>, or the shorter form from <c>framework.cells.description</c>.</summary>
+    /// <summary>Reads the JSON of <c>cell:describe</c>, which must come from the same version of Larasharp.</summary>
     /// <exception cref="TenancyException">The JSON is broken, incomplete or has a field that this version of the control tool does not know.</exception>
     internal static ApplicationDescription Parse(string json)
     {
@@ -27,6 +27,30 @@ internal sealed record ApplicationDescription(
             throw new TenancyException(
                 $"The description of the application is not valid: {error.Message} Create it with 'cell:describe', and use the same version of Larasharp in the application and in the control tool.",
                 error);
+        }
+    }
+
+    /// <summary>
+    /// Reads <c>framework.cells.description</c>, which an older or newer control tool can have written.
+    /// It ignores unknown fields, and a missing one is empty. So a check must refuse what it does not find, and never take it for allowed.
+    /// </summary>
+    /// <exception cref="TenancyException">The JSON has another structure.</exception>
+    internal static ApplicationDescription ParseStored(string cell, string json)
+    {
+        try
+        {
+            var stored = JsonSerializer.Deserialize(json, StoredDescriptionJson.Default.ApplicationDescription) ?? throw new JsonException("It is empty.");
+            return new ApplicationDescription(
+                stored.Version ?? "",
+                (stored.Keys ?? new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal))
+                    .ToDictionary(static key => key.Key, static key => key.Value ?? [], StringComparer.Ordinal),
+                stored.Jobs ?? [],
+                new MigrationLists(stored.Migrations?.Central ?? [], stored.Migrations?.Tenant ?? []));
+        }
+        catch (JsonException error)
+        {
+            throw new TenancyException(
+                $"This control tool cannot read the stored description of cell '{cell}': {error.Message} Use the newest version of the control tool.", error);
         }
     }
 

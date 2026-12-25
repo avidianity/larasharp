@@ -14,7 +14,7 @@ namespace Larasharp.Framework.Tenancy.Central;
 /// <param name="ApiUrl">The address of its web processes, or null before the first version.</param>
 /// <param name="DatabaseServer">The host and port of the server of its tenant databases, or null for the server of the central database.</param>
 /// <param name="DatabaseLogin">The PostgreSQL login that owns the objects in its tenant databases.</param>
-/// <param name="Description">What the version printed about itself, without the SQL of its migrations.</param>
+/// <param name="StoredDescription">The JSON that <see cref="ReadDescription"/> reads.</param>
 internal sealed record CellRow(
     Guid Id,
     string Name,
@@ -24,8 +24,15 @@ internal sealed record CellRow(
     string? ApiUrl,
     string? DatabaseServer,
     string? DatabaseLogin,
-    ApplicationDescription? Description)
+    string? StoredDescription)
 {
+    /// <summary>
+    /// Reads what the version printed about itself, without the SQL of its migrations, or returns null before the first version.
+    /// Only a command that needs it calls this, so one bad description does not stop the commands for other cells.
+    /// </summary>
+    internal ApplicationDescription? ReadDescription() =>
+        StoredDescription is null ? null : ApplicationDescription.ParseStored(Name, StoredDescription);
+
     internal static Task<List<CellRow>> ListAsync(EmbeddedSql sql, CancellationToken cancellationToken) =>
         sql.ListAsync("list_cells", Read, cancellationToken, ("name", null));
 
@@ -43,7 +50,7 @@ internal sealed record CellRow(
         Text(reader, 5),
         Text(reader, 6),
         Text(reader, 7),
-        Text(reader, 8) is { } description ? ApplicationDescription.Parse(description) : null);
+        Text(reader, 8));
 
     private static string? Text(DbDataReader reader, int column) => reader.IsDBNull(column) ? null : reader.GetString(column);
 }

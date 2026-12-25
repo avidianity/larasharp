@@ -24,11 +24,27 @@ public sealed class CentralTests
         {
             var cell = await CellRow.GetAsync(session.Sql, "cell-a", CellApp.Token).ConfigureAwait(false);
             Assert.Equal(("active", "1.0", "1.0.0", "http://cell-a", "east:5432", "cell_a"), (cell.Status, cell.VersionLine, cell.Version, cell.ApiUrl, cell.DatabaseServer, cell.DatabaseLogin));
-            Assert.Equal(["mail"], cell.Description!.Jobs);
+            Assert.Equal(["mail"], cell.ReadDescription()!.Jobs);
             var cells = await CellRow.ListAsync(session.Sql, CellApp.Token).ConfigureAwait(false);
             Assert.Equal(["cell-a", "cell-b"], cells.Select(static found => found.Name));
-            Assert.Equal((null, null, null), (cells[1].Version, cells[1].DatabaseLogin, cells[1].Description));
+            Assert.Equal((null, null, null), (cells[1].Version, cells[1].DatabaseLogin, cells[1].ReadDescription()));
             await Assert.ThrowsAsync<TenancyException>(() => CellRow.GetAsync(session.Sql, "cell-c", CellApp.Token)).ConfigureAwait(false);
+        }).ConfigureAwait(false);
+    });
+
+    /// <summary>Cells run different versions side by side, and one of them can be newer than the control tool.</summary>
+    [DatabaseFact]
+    public Task ADescriptionOfAnotherVersionStopsNoOtherCell() => CellApp.RunAsync(async app =>
+    {
+        await app.AddCellAsync("cell-a").ConfigureAwait(false);
+        await app.AddCellAsync("cell-b").ConfigureAwait(false);
+        await app.ExecuteAsync("""update framework.cells set description = case name when 'cell-a' then '{"version":"2.0.0","more":{"a":1}}'::jsonb else '{"jobs":7}' end""").ConfigureAwait(false);
+
+        await new ControlApp(app).LockAsync(async session =>
+        {
+            var cells = await CellRow.ListAsync(session.Sql, CellApp.Token).ConfigureAwait(false);
+            Assert.Equal("2.0.0", cells[0].ReadDescription()!.Version);
+            Assert.Contains("'cell-b'", Assert.Throws<TenancyException>(cells[1].ReadDescription).Message, StringComparison.Ordinal);
         }).ConfigureAwait(false);
     });
 
