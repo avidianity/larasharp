@@ -72,8 +72,12 @@ Run it again after you change the driver.
 Set these variables in `.env`:
 
 - `TENANCY_CENTRAL_HOSTS`: comma-separated hostnames that serve central routes, such as `admin.example.com`.
-- `TENANCY_HEADER`: a request header that holds a tenant code.
+- `TENANCY_SHARED_HOSTS`: comma-separated hostnames that serve all tenants, such as `api.example.com`.
+  It is off by default, and each tenant then needs its own hostname.
+  Read [one address for all tenants](#one-address-for-all-tenants).
+- `TENANCY_HEADER`: the name of a request header that holds a tenant code, such as `X-Customer`.
   It is off by default.
+  Its [two uses](#the-tenant-header) have different rules.
 - `TENANCY_CACHE_SECONDS`: how long one server remembers a tenant lookup, 5 by default.
 - `TENANCY_CACHE_MAX_ENTRIES`: the most lookups that one server remembers, 10000 by default.
 - `TENANCY_PAUSE_RETRY_AFTER_SECONDS`: the `Retry-After` value for a paused tenant, 30 by default.
@@ -195,6 +199,7 @@ The hostname of a request selects the tenant.
 - A hostname in `TENANCY_CENTRAL_HOSTS` serves only central routes.
   Every other route answers 404 there.
 - A hostname of a tenant serves every route except the central ones.
+- A hostname in `TENANCY_SHARED_HOSTS` serves the same routes for [all tenants](#one-address-for-all-tenants).
 - An unknown hostname, and one of a closed tenant, answers 404.
 - A paused tenant answers 503 with `Retry-After`, and a tenant that is not ready yet answers 503.
 
@@ -230,16 +235,96 @@ A health route that asks for `IDatabaseConnection` gets `NoCurrentTenantExceptio
 
 During development, add `localhost` to `TENANCY_CENTRAL_HOSTS`, or give it to a tenant with `tenant:hostname`.
 
-Only turn on `TENANCY_HEADER` behind a proxy that you control and that removes the header from outside requests.
-Otherwise a caller can choose the tenant.
-A header that names another tenant than the hostname answers 400, and one with an unknown code answers 404.
-Central hosts ignore the header.
-
 A caller can send many random hostnames, and each new one costs a query on the central database.
 Let the proxy accept only your hostnames, or set `AllowedHosts`.
 
 Implement `ITenantResolver` and register it to find the tenant in another way.
 Every resolver runs, and two that find different tenants answer 400.
+
+### The tenant header
+
+`TENANCY_HEADER` is one setting with two uses:
+
+- On a shared host, any client may send the header.
+  It only selects a tenant, like a hostname does, and the user must still sign in there.
+- On every other host, the header is for a proxy that you control, for example one that receives a hostname the application does not know.
+  That proxy must remove the header from outside requests, because otherwise a caller reaches a tenant through a hostname that belongs to none.
+
+A header that names another tenant than the hostname answers 400, and one with an unknown code answers 404.
+Central hosts ignore the header.
+
+## One address for all tenants
+
+All tenants can share one address, for example for an API.
+Hostnames of tenants keep working next to it.
+
+```text
+TENANCY_SHARED_HOSTS=api.example.com
+TENANCY_HEADER=X-Customer
+```
+
+A request to a shared host names its tenant in one of these ways:
+
+1. The access token in `Authorization: Bearer`, from the [`jwt`](jwt.md) or the [`oauth`](oauth.md) guard.
+   Clients that send a token need nothing else.
+2. `Origin`, when a page on a hostname of the tenant sends the request.
+   The browser adds it.
+   Any other origin, and `null`, names no tenant.
+3. The header in `TENANCY_HEADER`, with the code of the tenant.
+
+Sign-in and refresh requests have no valid access token, so a client without a tenant's page must send the header there.
+Browsers leave out `Origin` in links, images and most `GET` requests to their own host.
+
+- Sources that name different tenants answer 400.
+- A request that names no tenant answers 400 with the code `tenant_required`, and the message lists the ways above.
+- An access token that is invalid, expired or central names no tenant, and answers the usual 401.
+  The application checks the signature before it looks for the tenant, so the answer does not tell whether a tenant exists.
+- Central routes answer 404, health routes run without a tenant, and paused and closed tenants answer as on their hostname.
+- A host cannot be central and shared, and `tenant:hostname` refuses a shared host.
+
+### Browsers on another origin
+
+A page on `acme.example.com` that calls `api.example.com` needs CORS.
+Call `UseCors` before `UseTenancy`:
+
+```text
+pipeline.UseCors();
+pipeline.UseTenancy();
+```
+
+The browser first sends a preflight request, which has no token and no tenant header.
+In this order, the CORS policy answers it without a tenant, and the page can also read the errors of `UseTenancy`.
+
+### Caches
+
+Every answer of a shared host lists the sources of the tenant in `Vary`, and is `private`.
+Shared caches, such as a CDN, therefore do not store it, even when your code sets `public` or `s-maxage`.
+Headers for one product, such as `CDN-Cache-Control`, stay as you set them, so do not use them on a shared host.
+
+Use output caching to store answers on the server.
+Call `UseOutputCache` after `UseTenancy`, and each tenant has its own entries.
+Before `UseTenancy` it stores nothing on a shared host.
+`UseResponseCaching` stores nothing there either, and answers 500 before `UseTenancy`.
+
+### Cookies
+
+Prefer access tokens on a shared host.
+Cookies also work, and those of two tenants cannot mix.
+In the browser, the name of each cookie ends with the ID of its tenant.
+Your code reads and writes the usual names, and sees only the cookies of the current tenant.
+JavaScript sees the long names.
+A cookie does not name the tenant, so each request still needs one of the three sources.
+
+### Addresses and OAuth
+
+Links that the application creates use a hostname of the tenant: the one in `Origin`, or else its first one.
+A tenant without a hostname still gets an error for them.
+
+OAuth sign-in, its consent page and its metadata stay on the hostname of each tenant, and answer 404 on a shared host.
+Give every tenant that uses OAuth a hostname.
+Its access tokens then also work on the shared host.
+A token that was issued on another hostname than the first one works there only when `Origin` has that hostname.
+MCP servers with OAuth also need the hostname of the tenant, because clients compare the address with the metadata.
 
 ## Jobs
 
@@ -339,7 +424,7 @@ Other servers notice a paused, resumed or closed tenant, or a changed hostname, 
 4. Run `tenant:hostname acme --remove=acme.example.com` when nobody uses the old hostname.
 
 One hostname belongs to one tenant.
-Do not add the hostname of a tenant to `TENANCY_CENTRAL_HOSTS`.
+Do not add the hostname of a tenant to `TENANCY_CENTRAL_HOSTS` or `TENANCY_SHARED_HOSTS`.
 
 ## Tokens
 
@@ -372,7 +457,7 @@ Its clients, codes, consents, registrations and tokens are in the tenant databas
 The host of `OAUTH_ISSUER`, of the consent page and of each local resource becomes the hostname of the request.
 Their scheme, port and path stay.
 Serve the consent page on every hostname of a tenant, because its cookie belongs to one host.
-An MCP server names the issuer of the tenant only when the host in `AuthorizationServer(...)` is the host of `APP_URL`, `localhost`, or a host in `TENANCY_CENTRAL_HOSTS`.
+An MCP server names the issuer of the tenant only when the host in `AuthorizationServer(...)` is the host of `APP_URL`, `localhost`, or a host in `TENANCY_CENTRAL_HOSTS` or `TENANCY_SHARED_HOSTS`.
 Any other host is an external authorization server, and stays.
 
 - The OAuth endpoints and the metadata documents answer 404 on central hosts.
@@ -448,6 +533,9 @@ public sealed class ShowOrderTests
 - The tenant must exist in the central database that the tests use.
   Create it once with `tenant:create`, with the environment of the tests.
 - `ForHost("admin.example.com")` sends the requests to a central host.
+- `ForHost("api.example.com").ForTenant("acme")` sends them to a host in `TENANCY_SHARED_HOSTS`.
+  The client names the tenant with `TENANCY_HEADER`, or else with `Origin`.
+  A tenant without a hostname uses the first shared host by itself.
 
 ### Finding leaks
 
@@ -534,7 +622,7 @@ A tenant without a hostname gets a `TenancyException` that names the command to 
 
 - A link opens on every hostname of its tenant, and on no other tenant.
 - `TemporaryUrl` always uses the tenant's hostname, because only your own download route can check its signature.
-- `Url` changes only when your application serves the host of `FILESYSTEM_URL`: `localhost`, the host of `APP_URL`, a host in `TENANCY_CENTRAL_HOSTS`, or a hostname of the current tenant.
+- `Url` changes only when your application serves the host of `FILESYSTEM_URL`: `localhost`, the host of `APP_URL`, a host in `TENANCY_CENTRAL_HOSTS` or `TENANCY_SHARED_HOSTS`, or a hostname of the current tenant.
   Every other host is a CDN or a public bucket, and stays.
 - `DirectTemporaryUrl` returns the URL of an external store unchanged.
 - A file that you save without a tenant keeps the host of `FILESYSTEM_URL`.

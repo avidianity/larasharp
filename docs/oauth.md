@@ -39,6 +39,7 @@ The HTTP server does not start without a signing key.
 
 With [`Larasharp.Tenancy`](tenancy.md#oauth), each tenant is its own authorization server.
 `oauth:install` then writes the migration to `database/tenant/migrations/<driver>`, and `tenant:migrate` runs it.
+Users sign in on the hostname of their tenant, and the access tokens also work on an [address that all tenants share](tenancy.md#one-address-for-all-tenants).
 
 ## Configuration
 
