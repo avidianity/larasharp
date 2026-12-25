@@ -1,5 +1,6 @@
 """Translate an installed application to SQLite and compare its queries on SQLite and PostgreSQL."""
 
+from datetime import datetime, timedelta
 import os
 import sys
 
@@ -133,6 +134,12 @@ def _write(path, text):
     path.write_text(text, encoding="utf-8")
 
 
+def next_second(timestamp):
+    """The second migration must sort after the generated one, and its timestamp must exist, also after second 59."""
+    form = "%Y%m%d%H%M%S"
+    return (datetime.strptime(timestamp, form) + timedelta(seconds=1)).strftime(form)
+
+
 def _write_application(app_dir, version):
     props = app_dir / "Directory.Packages.props"
     entry = f'  <PackageVersion Include="Larasharp.Database.Translation" Version="{version}" />\n  </ItemGroup>'
@@ -141,8 +148,7 @@ def _write_application(app_dir, version):
     _write(app_dir / "tools/SqlTranslate/Program.cs", TOOL_PROGRAM)
     created = next((app_dir / "database/migrations/pgsql").glob("*_create_products.sql"))
     _write(created, CREATE_PRODUCTS)
-    # The name must sort after the timestamp of the generated migration.
-    changed = created.with_name(f"{int(created.name[:14]) + 1}_require_stock.sql")
+    changed = created.with_name(f"{next_second(created.name[:14])}_require_stock.sql")
     _write(changed, REQUIRE_STOCK)
     for name, sql in QUERIES.items():
         _write(app_dir / f"database/queries/pgsql/products.{name}.sql", sql)

@@ -22,6 +22,7 @@ SELF_TESTS = (
     "tools/test_report.py",
     "tools/test_aot.py",
     "tools/test_check.py",
+    "tools/test_sql_translation_app.py",
 )
 
 

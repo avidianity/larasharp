@@ -53,6 +53,7 @@ jobs:
           python -B tools/test_services.py
           python -B tools/test_report.py
           python -B tools/test_aot.py
+          python -B tools/test_sql_translation_app.py
 
   aot-smoke:
     runs-on: ubuntu-latest
