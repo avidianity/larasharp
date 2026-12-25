@@ -90,6 +90,10 @@ So slow queries of your application cannot close the cell, and a dead connection
 When a process gets no answer from the central database, it takes no new work for tenants 15 seconds after the last answer.
 It then answers like for a held tenant, and continues by itself when the database is back.
 Other machines wait longer than this before they treat the process as gone, and they measure the time with the clock of the database.
+A machine that sleeps, or a virtual machine that is suspended, can break this rule.
+After the pause, its processes may finish old work and start new work for up to 15 seconds, even if the tenant moved.
+The fence still protects the tenant database then, but nothing protects files and other systems.
+So do not suspend a machine that runs a cell, and stop its processes before you take a snapshot or move the machine.
 
 ## What a move waits for
 
