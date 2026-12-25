@@ -38,6 +38,11 @@ The other settings of the connection, such as `DB_SSLMODE`, are the same for all
 
 The central database never contains a password.
 
+The tool needs a direct connection to each PostgreSQL server, without a connection pooler such as PgBouncer.
+Its lock belongs to one connection, and a pooler gives one connection to several processes.
+So the tool refuses a pooler for the central database.
+The application may still use one.
+
 ## Operations
 
 Each command that changes the deployment writes an operation to `framework.operations` first.

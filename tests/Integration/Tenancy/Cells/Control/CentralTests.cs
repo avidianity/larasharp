@@ -32,6 +32,25 @@ public sealed class CentralTests
         }).ConfigureAwait(false);
     });
 
+    /// <summary>
+    /// A pooler answers with a process ID of its own. Here the server lies instead, because the tests have no pooler.
+    /// The path names the schema of the system explicitly, or PostgreSQL would search it first.
+    /// </summary>
+    [DatabaseFact]
+    public Task AConnectionPoolerIsRefused() => CellApp.RunAsync(async app =>
+    {
+        await app.ExecuteAsync("""
+            create schema pooler;
+            create function pooler.pg_backend_pid() returns integer language sql as 'select 1';
+            do $$ begin execute format('alter database %I set search_path = pooler, pg_catalog', current_database()); end $$
+            """).ConfigureAwait(false);
+
+        var error = await Assert.ThrowsAsync<TenancyException>(() => new ControlApp(app).LockAsync(static _ => Task.CompletedTask)).ConfigureAwait(false);
+
+        Assert.Contains("connection pooler", error.Message, StringComparison.Ordinal);
+        Assert.Empty(await app.ExecuteAsync("select 1 from pg_locks where locktype = 'advisory' and objid = 792640035").ConfigureAwait(false));
+    });
+
     /// <summary>Cells run different versions side by side, and one of them can be newer than the control tool.</summary>
     [DatabaseFact]
     public Task ADescriptionOfAnotherVersionStopsNoOtherCell() => CellApp.RunAsync(async app =>

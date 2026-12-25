@@ -1,5 +1,6 @@
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
+using Larasharp.Framework.Tenancy.Exceptions;
 using Npgsql;
 using System.Data;
 using System.Data.Common;
@@ -56,9 +57,24 @@ internal sealed class CentralSession : IAsyncDisposable
     internal async Task<bool> TryLockAsync(CancellationToken cancellationToken)
     {
         await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await RefusePoolerAsync(cancellationToken).ConfigureAwait(false);
         await Sql.ExecuteAsync("prepare_session", cancellationToken).ConfigureAwait(false);
         var taken = await Sql.ListAsync("try_lock", static reader => reader.GetBoolean(0), cancellationToken).ConfigureAwait(false);
         return taken.Single();
+    }
+
+    /// <summary>
+    /// A pooler gives one server connection to several clients, so two processes could have the lock together.
+    /// It must answer the start of a connection itself, and so it cannot tell the process that will run the queries.
+    /// </summary>
+    private async Task RefusePoolerAsync(CancellationToken cancellationToken)
+    {
+        var backend = await Sql.ListAsync("find_backend", static reader => reader.GetInt32(0), cancellationToken).ConfigureAwait(false);
+        if (backend.Single() != connection.ProcessID)
+        {
+            throw new TenancyException(
+                "The control tool reaches the central database through a connection pooler, and there its lock protects nothing. Set DB_HOST and DB_PORT to the PostgreSQL server itself.");
+        }
     }
 
     private Task RunAsync(Func<DbConnection, DbTransaction?, Task> work, CancellationToken cancellationToken)
