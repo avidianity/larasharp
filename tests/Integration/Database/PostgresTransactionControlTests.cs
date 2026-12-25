@@ -206,26 +206,27 @@ public sealed class PostgresTransactionControlTests
         var adminSource = NpgsqlDataSource.Create(database);
         await using (adminSource.ConfigureAwait(true))
         {
-            var alter = adminSource.CreateCommand($"alter database \"{builder.Database}\" set statement_timeout = '1s'");
+            var alter = adminSource.CreateCommand($"alter database \"{builder.Database}\" set statement_timeout = '3s'");
             await using (alter.ConfigureAwait(true))
                 await alter.ExecuteNonQueryAsync(Token).ConfigureAwait(true);
         }
 
         var migrationsDir = Path.Combine(workspace.Root, "database", "migrations", "pgsql");
-        // 1. Two pg_sleep(0.6) in one file (1.2s total > 1s) must pass.
+        // The limit also counts for the other statements of the run, so it leaves room for a busy machine.
+        // 1. Two pg_sleep(1.6) in one file (3.2s total > 3s) must pass.
         await File.WriteAllTextAsync(
             Path.Combine(migrationsDir, "20260102000000_two_sleeps.sql"),
-            "select pg_sleep(0.6); select pg_sleep(0.6);",
+            "select pg_sleep(1.6); select pg_sleep(1.6);",
             Token).ConfigureAwait(true);
 
-        // 2. pg_sleep(1.5) with explicit set local statement_timeout = 0 must pass.
+        // 2. pg_sleep(3.5) with explicit set local statement_timeout = 0 must pass.
         await File.WriteAllTextAsync(
             Path.Combine(migrationsDir, "20260103000000_explicit_zero.sql"),
-            "set local statement_timeout = 0; select pg_sleep(1.5);",
+            "set local statement_timeout = 0; select pg_sleep(3.5);",
             Token).ConfigureAwait(true);
 
-        // 3. Original setting (1s) must be back for the next step; verify by capturing it inside the next step via a table.
-        // Wait: before step 3's DO block runs, the runner reads current_setting('statement_timeout') which should be '1s'.
+        // 3. Original setting (3s) must be back for the next step; verify by capturing it inside the next step via a table.
+        // Wait: before step 3's DO block runs, the runner reads current_setting('statement_timeout') which should be '3s'.
         // Even better, verify that a non-zero value set by step 3 is kept for step 4, AND verify restoration via a C# seeder on the same transaction!
         await File.WriteAllTextAsync(
             Path.Combine(migrationsDir, "20260104000000_set_custom.sql"),
@@ -233,11 +234,11 @@ public sealed class PostgresTransactionControlTests
             Token).ConfigureAwait(true);
 
         var (exit, _, errText) = await RunCliAsync(workspace.Root, ["migrate"]).ConfigureAwait(true);
-        Assert.Equal(0, exit);
         Assert.Empty(errText);
+        Assert.Equal(0, exit);
 
         // Now verify in a single fresh transaction:
-        // - after a normal migration (left at 0), the next step (C# seeder in same tx) sees the restored '1s'
+        // - after a normal migration (left at 0), the next step (C# seeder in same tx) sees the restored '3s'
         // - after a migration that sets '5s', the next step (C# seeder in same tx) sees '5s' kept!
         var driver = new Larasharp.Framework.Database.Drivers.PostgresDatabaseDriver();
         var connOpts = DatabaseConnectionOptions.FromConnectionString("timeout_test", "pgsql", database);
@@ -256,10 +257,10 @@ public sealed class PostgresTransactionControlTests
             };
             var runner = new Larasharp.Framework.Database.Migrations.MigrationRunner(db, Path.Combine(workspace.Root, "database"), seeders);
 
-            // Remove custom-timeout migration -> fresh + ReadNormal must see restored '1s'.
+            // Remove custom-timeout migration -> fresh + ReadNormal must see restored '3s'.
             File.Delete(Path.Combine(migrationsDir, "20260104000000_set_custom.sql"));
             await runner.FreshAsync(new MigrationOptions(RequireHistoryTriggers: false, Seed: true, SeederClass: "ReadNormal"), Token).ConfigureAwait(true);
-            Assert.Equal("1s", observedAfterNormal);
+            Assert.Equal("3s", observedAfterNormal);
 
             // Re-add custom-timeout migration ('5s') -> fresh + ReadCustom must see '5s' kept.
             await File.WriteAllTextAsync(
