@@ -10,6 +10,8 @@ namespace Larasharp.Framework.Tenancy.Cells;
 internal sealed class CellStartup(
     ApplicationOptions options, CellProcess process, CellGate gate, CellHeart heart, UnnamedCheck check, UnnamedGate unnamedGate, UnnamedWatch watch)
 {
+    private const int CommandRetries = 2;
+
     internal async Task StartAsync(CancellationToken cancellationToken)
     {
         if (process.IsUnattached)
@@ -23,7 +25,7 @@ internal sealed class CellStartup(
         try
         {
             CheckSettings();
-            await heart.StartAsync(cancellationToken).ConfigureAwait(false);
+            await ConnectAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (Exception error) when (error is TenancyException or InvalidOperationException || IsLostDatabase(error))
         {
@@ -32,6 +34,26 @@ internal sealed class CellStartup(
                 throw Refusal(reason.Message, error);
             // A command such as 'tenant:install' must run before the tables exist, so only work for a tenant fails.
             gate.Fail(reason);
+        }
+    }
+
+    /// <summary>
+    /// Reads the tenants of the cell. A command tries again after a slow or lost connection, because it can be one step of a longer operation,
+    /// and its limit must be as short as the one of a heartbeat. The supervisor of a long-running process starts it again.
+    /// </summary>
+    private async Task ConnectAsync(CancellationToken cancellationToken)
+    {
+        for (var retries = process.IsLongRunning ? 0 : CommandRetries; ; retries--)
+        {
+            try
+            {
+                await heart.StartAsync(cancellationToken).ConfigureAwait(false);
+                return;
+            }
+            catch (Exception error) when (retries > 0 && error is TimeoutException or NpgsqlException { IsTransient: true } and not PostgresException)
+            {
+                // The next attempt has a new connection.
+            }
         }
     }
 

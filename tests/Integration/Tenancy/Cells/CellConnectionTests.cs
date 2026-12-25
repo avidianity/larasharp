@@ -28,6 +28,19 @@ public sealed class CellConnectionTests
         }).ConfigureAwait(false);
     });
 
+    /// <summary>A command such as 'cell:prepare' runs while its tenant is closed, so one slow connection must not end it.</summary>
+    [DatabaseFact]
+    public Task CommandTriesASlowFirstConnectionAgain() => CellApp.RunInCellAsync(async app =>
+    {
+        app.UseRedisCache();
+        var proxy = StallingProxy.For(app);
+        await using var lifetime = proxy.ConfigureAwait(false);
+        proxy.DelayNext(TimeSpan.FromSeconds(4));
+
+        await app.UseCellAsync("cell-a", static (services, _) =>
+            TenancyWorkspace.InTenantAsync(services, "aa", static _ => Task.CompletedTask)).ConfigureAwait(false);
+    });
+
     /// <summary>The process takes no new work after 15 seconds, so a dead connection must be replaced long before.</summary>
     [DatabaseFact]
     public Task DeadConnectionIsReplacedBeforeTheCellCloses() => CellApp.RunInCellAsync(async app =>
