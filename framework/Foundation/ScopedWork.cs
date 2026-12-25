@@ -20,13 +20,13 @@ internal sealed class ScopedWork(IServiceScopeFactory scopes, IIsolationScope is
 
     /// <summary>
     /// Starts work that outlives its caller. It keeps the isolation scope of the caller, but not its transaction,
-    /// request, or services. Failures go to <paramref name="onError"/>, and the returned task then still succeeds, unless the handler fails.
+    /// request, or services. Failures go to <paramref name="onError"/>, and the returned task then still succeeds, unless the handler itself fails.
     /// </summary>
     internal Task Start(Func<IServiceProvider, Task> work, Action<Exception> onError)
     {
         var enter = isolation.Capture();
         var hold = isolation.Hold();
-        var isReported = false;
+        Exception? handlerFailure = null;
         return DetachedFlow.Run(async () =>
         {
             using (hold)
@@ -36,13 +36,20 @@ internal sealed class ScopedWork(IServiceScopeFactory scopes, IIsolationScope is
             }
         });
 
-        // An error after the first one comes from the handler itself, which must not get it back.
+        // The handler gets each failure of the work and of its scope, but not a failure of its own.
         void Report(Exception error)
         {
-            if (isReported)
+            if (ReferenceEquals(error, handlerFailure))
                 ExceptionDispatchInfo.Throw(error);
-            isReported = true;
-            onError(error);
+            try
+            {
+                onError(error);
+            }
+            catch (Exception failure)
+            {
+                handlerFailure = failure;
+                throw;
+            }
         }
     }
 

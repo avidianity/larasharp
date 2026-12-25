@@ -140,6 +140,18 @@ public sealed class TenantVisitTests : IAsyncDisposable
         Assert.Equal("work", Assert.Single(errors).Message);
     }
 
+    /// <summary>The work fails, and then its isolation scope fails to close.</summary>
+    [Fact]
+    public async Task FailureToLeaveTheScopeAlsoGoesToTheErrorHandler()
+    {
+        var broken = new ScopedWork(services.GetRequiredService<IServiceScopeFactory>(), new BrokenScope());
+        List<string> errors = [];
+
+        await broken.Start(_ => throw new InvalidOperationException("work"), error => errors.Add(error.Message));
+
+        Assert.Equal(["work", "leave"], errors);
+    }
+
     /// <summary>A job that ran out of time still uses its services, after everything else of the visit ended.</summary>
     [Fact]
     public async Task ServiceScopeKeepsTheTenantCounted()
@@ -208,5 +220,16 @@ public sealed class TenantVisitTests : IAsyncDisposable
         public string? Current => null;
 
         public Func<Func<Task>, Task> Capture() => static _ => throw new TenantUnavailableException("closed");
+    }
+
+    private sealed class BrokenScope : IIsolationScope
+    {
+        public string? Current => null;
+
+        public Func<Func<Task>, Task> Capture() => static async work =>
+        {
+            await work().ConfigureAwait(false);
+            throw new IOException("leave");
+        };
     }
 }
