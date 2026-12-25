@@ -10,7 +10,7 @@ internal sealed class OperationRetryCommand(CentralDatabase central, OperationCo
     protected override async Task<int> RunAsync(ConsoleContext context)
     {
         var id = OperationId.Read(context);
-        await new OperationTable(Central.Sql).RetryAsync(id, context.CancellationToken).ConfigureAwait(false);
+        await new OperationTable(Central.Sql).RetryAsync(id, mayTurnAround: true, context.CancellationToken).ConfigureAwait(false);
         return await operations.FollowAsync(context, id).ConfigureAwait(false);
     }
 }

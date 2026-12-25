@@ -9,11 +9,19 @@ namespace Larasharp.Framework.Tenancy.Operations;
 /// <param name="output">Shows progress and warnings to the operator.</param>
 internal sealed class OperationRun(Guid id, CentralSession session, ConsoleOutput output)
 {
+    private readonly long usesBefore = session.Uses;
+
     internal Guid Id => id;
 
     internal CentralSession Session => session;
 
     internal ConsoleOutput Output => output;
+
+    /// <summary>
+    /// Gets a value indicating whether this run can have changed something. The first step sets it, and so does the first use of the session.
+    /// It cannot tell reading from writing there, so check with <see cref="CentralDatabase.Sql"/> what must be right before the first change.
+    /// </summary>
+    internal bool HasChanged => session.Uses != usesBefore;
 
     /// <summary>
     /// Starts a step, and fails when this process lost the lock.

@@ -29,9 +29,14 @@ internal sealed class ReleaseProcess : IAsyncDisposable
 
     private string Output => string.Join('\n', output);
 
-    internal static ReleaseProcess Start(TenancyWorkspace app, string release, params string[] command)
+    internal static ReleaseProcess Start(TenancyWorkspace app, string release, params string[] command) => Start(app, [ReleaseRunner.Argument, app.Root, release, .. command]);
+
+    /// <summary>Starts a command of the control tool, with the action of <see cref="ControlRunner"/>.</summary>
+    internal static ReleaseProcess StartControl(TenancyWorkspace app, params string[] command) => Start(app, [ControlRunner.Argument, app.Root, .. command]);
+
+    private static ReleaseProcess Start(TenancyWorkspace app, string[] arguments)
     {
-        var start = new ProcessStartInfo("dotnet", ["exec", typeof(ReleaseProcess).Assembly.Location, ReleaseRunner.Argument, app.Root, release, .. command])
+        var start = new ProcessStartInfo("dotnet", ["exec", typeof(ReleaseProcess).Assembly.Location, .. arguments])
         {
             WorkingDirectory = app.Root,
             RedirectStandardOutput = true,
@@ -59,6 +64,14 @@ internal sealed class ReleaseProcess : IAsyncDisposable
     {
         Assert.False(process.HasExited, Output);
         Assert.Equal(0, SendSignal(process.Id, 15));
+    }
+
+    /// <summary>Ends the process at once, with SIGKILL on Unix, so none of its code runs any more.</summary>
+    internal async Task KillAsync()
+    {
+        Assert.False(process.HasExited, Output);
+        process.Kill();
+        await process.WaitForExitAsync(TenancyWorkspace.Token).ConfigureAwait(false);
     }
 
     internal async Task ExitsAsync(int expected = 0)

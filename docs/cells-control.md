@@ -56,6 +56,7 @@ Only one process runs operations at a time, so a second command waits for the fi
 A command runs only its own operation, and never one that somebody else started.
 The same command with the same input joins its unfinished operation instead of starting a second one.
 After a failure or a cancellation it runs the same operation again.
+It refuses while a cancellation of this operation is `broken`, because you gave the operation up.
 After a finished operation it starts a new one.
 
 - `operation:retry {id}` runs a failed operation again, or continues one that was interrupted.
@@ -96,12 +97,14 @@ It then prints how to continue.
 The column `status` says how an operation ended:
 
 - `done`: it is complete.
-- `failed`: it refused to go on, and left nothing closed.
+- `failed`: it ended before its first change, or it made sure that nothing is left closed.
   Other operations can run.
 - `cancelled`: you gave it up, and it is undone.
-- `broken`: an unexpected error ended it, for example a server that did not answer.
+- `broken`: an error ended it after its first change, for example a server that did not answer.
   It can have left a tenant closed, so every other command refuses to start.
   Continue it with `operation:retry {id}`, or undo it with `operation:cancel {id}`.
+  When the cancellation itself is broken, continue it with `operation:cancel {id}`.
+  Then `operation:retry {id}` instead runs the operation forward to its end.
 
 The error in the table never contains a password.
 An unexpected failure stores only its type, and the process that ran it prints the details.

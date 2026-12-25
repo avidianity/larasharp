@@ -9,6 +9,7 @@ internal sealed class OperationTable(EmbeddedSql sql)
     /// <summary>
     /// Finds the last operation with the same action and input, or adds a new one, and returns its id.
     /// An operation that waits or runs is shared, a failed or cancelled one is tried again, and after a finished one a new one starts.
+    /// A broken cancellation stays as it is, because the operator gave the operation up.
     /// Two commands at the same moment can add two rows. The second one then finds nothing left to do.
     /// A stop cannot come between the row and its id, so the operator always learns the id.
     /// </summary>
@@ -17,7 +18,7 @@ internal sealed class OperationTable(EmbeddedSql sql)
         var last = await sql.FirstAsync("find_same_operation", Read, cancellationToken, ("action", action), ("input", input)).ConfigureAwait(false);
         if (last is { IsDone: false })
         {
-            await RetryAsync(last.Id, CancellationToken.None).ConfigureAwait(false);
+            await RetryAsync(last.Id, mayTurnAround: false, CancellationToken.None).ConfigureAwait(false);
             return last.Id;
         }
 
@@ -49,8 +50,11 @@ internal sealed class OperationTable(EmbeddedSql sql)
     /// Lets an operation run again that failed or was undone, and changes no other one.
     /// A broken one counts as interrupted again, so it still stops the others until it runs.
     /// </summary>
-    internal Task RetryAsync(Guid id, CancellationToken cancellationToken) =>
-        sql.ExecuteAsync("retry_operation", cancellationToken, ("id", id));
+    /// <param name="id">The operation.</param>
+    /// <param name="mayTurnAround">Whether a broken cancellation runs forward again. Only an operator who names the operation can want that.</param>
+    /// <param name="cancellationToken">Stops the change.</param>
+    internal Task RetryAsync(Guid id, bool mayTurnAround, CancellationToken cancellationToken) =>
+        sql.ExecuteAsync("retry_operation", cancellationToken, ("id", id), ("may_turn_around", mayTurnAround));
 
     internal Task StartAsync(Guid id, CancellationToken cancellationToken) =>
         sql.ExecuteAsync("start_operation", cancellationToken, ("id", id));

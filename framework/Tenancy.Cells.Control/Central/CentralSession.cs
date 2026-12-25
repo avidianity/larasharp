@@ -40,9 +40,14 @@ internal sealed class CentralSession : IAsyncDisposable
 
     /// <summary>
     /// Gets a token that is cancelled when the connection ended. A closed connection is noticed in about 2 seconds,
-    /// and a network without any answer in about 12 seconds, long before the server gives the lock to another process.
+    /// and a network without any answer in about 12 seconds. The server gives the lock of a silent client away after about 30 seconds,
+    /// but at once when it ends the session itself. So another process can have the lock before this token comes.
+    /// A statement with a longer limit delays the token by up to that limit, and then this is possible for a silent network too.
     /// </summary>
     internal CancellationToken Lost => lost.Token;
+
+    /// <summary>Gets how often something used the connection, with or without success.</summary>
+    internal long Uses { get; private set; }
 
     internal bool HasTransaction => transaction is not null;
 
@@ -120,6 +125,7 @@ internal sealed class CentralSession : IAsyncDisposable
     private async Task RunAsync(Func<DbConnection, DbTransaction?, Task> work, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        Uses++;
         try
         {
             await work(connection, transaction).ConfigureAwait(false);

@@ -17,13 +17,13 @@ internal sealed record OperationRow(
 
     internal const string Done = "done";
 
-    /// <summary>The action refused to go on, and left nothing closed. Other operations can run.</summary>
+    /// <summary>It ended before its first change, or the action promised that nothing is left closed. Other operations can run.</summary>
     internal const string Failed = "failed";
 
     /// <summary>The operator gave it up, and it is undone. A later cancellation changes nothing.</summary>
     internal const string Undone = "cancelled";
 
-    /// <summary>The action ended with an unexpected error, and can have left a tenant closed. No other operation runs before a retry or a cancellation.</summary>
+    /// <summary>It ended with an error after its first change, and can have left a tenant closed. No other operation runs before a retry or a cancellation.</summary>
     internal const string Broken = "broken";
 
     internal bool IsDone => Status == Done;
@@ -43,11 +43,13 @@ internal sealed record OperationRow(
     /// <summary>Gets why no other operation may run while this one is interrupted or broken, and what the operator can do.</summary>
     internal string BlockReason => this switch
     {
-        { IsBroken: true } => $"Operation {Id} ({Action} {Input}) failed unexpectedly, and can have left something half done. {Choices}",
+        { IsBroken: true } => $"{(IsCancelled ? "The cancellation of operation" : "Operation")} {Id} ({Action} {Input}) failed, and can have left something half done. {Choices}",
         { IsCancelled: true } => $"The cancellation of operation {Id} ({Action} {Input}) was interrupted. Continue it with {NextCommand}.",
         _ => $"Operation {Id} ({Action} {Input}) was interrupted. {Choices}",
     };
 
-    /// <summary>Gets the two ways to go on.</summary>
-    internal string Choices => $"Continue it with 'operation:retry {Id}', or give it up with 'operation:cancel {Id}'.";
+    /// <summary>Gets the two ways to go on, and first the one that keeps the direction.</summary>
+    internal string Choices => IsCancelled
+        ? $"Continue the cancellation with {NextCommand}. The command 'operation:retry {Id}' instead runs it forward to its end."
+        : $"Continue it with {NextCommand}, or give it up with 'operation:cancel {Id}'.";
 }

@@ -28,13 +28,18 @@ internal sealed class EmbeddedSql(
     {
     }
 
+    /// <summary>Is almost 50 days. The timers of .NET and the drivers count milliseconds in 32 bits.</summary>
+    internal static readonly TimeSpan LongestLimit = TimeSpan.FromSeconds(uint.MaxValue / 1000);
+
     /// <summary>Gets the longest time for one statement, or null for the limit of the connection.</summary>
     private TimeSpan? Limit { get; init; }
 
     /// <summary>Returns the same SQL files with another limit for each statement.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">The limit is not positive, or longer than <see cref="LongestLimit"/>.</exception>
     internal EmbeddedSql WithLimit(TimeSpan limit)
     {
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(limit, TimeSpan.Zero);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(limit, LongestLimit);
         return new EmbeddedSql(driver, assembly, prefix, open) { Limit = limit };
     }
 

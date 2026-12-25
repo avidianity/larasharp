@@ -1,4 +1,5 @@
 using Larasharp.Framework.Console;
+using Larasharp.Framework.Database;
 using Larasharp.Framework.Tenancy.Exceptions;
 using Larasharp.Framework.Tenancy.Operations;
 using Npgsql;
@@ -98,7 +99,16 @@ public sealed class LostLockTests
         }
 
         Assert.False(session.IsLost);
+    }));
+
+    /// <summary>The driver would refuse a longer one only when the statement runs, and would not name the reason.</summary>
+    [DatabaseFact]
+    public Task ALimitMustFitTheDriver() => CellApp.RunAsync(app => new ControlApp(app).LockAsync(async session =>
+    {
+        Assert.Null(await new OperationTable(session.Sql.WithLimit(EmbeddedSql.LongestLimit)).FindNextAsync(CellApp.Token).ConfigureAwait(false));
         Assert.Throws<ArgumentOutOfRangeException>(() => session.Sql.WithLimit(TimeSpan.Zero));
+        var error = Assert.Throws<ArgumentOutOfRangeException>(() => session.Sql.WithLimit(TimeSpan.MaxValue));
+        Assert.Contains("less than or equal to '49.17:02:47'", error.Message, StringComparison.Ordinal);
     }));
 
     private static async Task StopsAsync(CellApp app, Func<ControlApp, Task> cut, TimeSpan limit)

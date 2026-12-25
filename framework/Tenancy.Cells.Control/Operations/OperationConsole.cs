@@ -25,7 +25,7 @@ internal sealed class OperationConsole(CentralDatabase central, OperationWorker 
             return CommandExitCodes.Success;
         }
 
-        context.Output.Error(operation.IsUndone ? $"{operation.Action} {id} was cancelled." : $"{operation.Action} {id} failed: {ReasonOf(operation)}");
+        context.Output.Error(operation.IsUndone ? $"{operation.Action} {id} was cancelled." : FailureOf(operation));
         return CommandExitCodes.Failure;
     }
 
@@ -44,14 +44,16 @@ internal sealed class OperationConsole(CentralDatabase central, OperationWorker 
         {
             { IsDone: true } => $"{operation.Action} {id} is already done, so it cannot be cancelled.",
             { IsCancelled: false } => $"Somebody started {operation.Action} {id} again, so it is not cancelled. Run 'operation:cancel {id}' again to give it up.",
-            _ => $"{operation.Action} {id} could not be cancelled: {ReasonOf(operation)}",
+            _ => FailureOf(operation),
         });
         return CommandExitCodes.Failure;
     }
 
-    private static string ReasonOf(OperationRow operation) => operation.IsBroken
-        ? $"{operation.Error} It can have left something half done, so no other operation runs now. {operation.Choices}"
-        : operation.Error ?? "";
+    private static string FailureOf(OperationRow operation)
+    {
+        var failure = $"{operation.Action} {operation.Id} {(operation.IsCancelled ? "could not be cancelled" : "failed")}: {operation.Error}";
+        return operation.IsBroken ? $"{failure} It can have left something half done, so no other operation runs now. {operation.Choices}" : failure;
+    }
 
     /// <summary>
     /// Returns the operation after its end, or when it must be undone, but somebody started it again. This process runs only this operation, and never one that somebody else started,

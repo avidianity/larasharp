@@ -77,7 +77,7 @@ public sealed class CancelTests
         await control.RunAsync("test:drain", "cell-a").ConfigureAwait(false);
         var id = (await app.ExecuteAsync("select id from framework.operations").ConfigureAwait(false)).Single();
         await control.UseAsync(services => new OperationTable(services.GetRequiredService<CentralDatabase>().Sql)
-            .RetryAsync(new Guid(id), CellApp.Token)).ConfigureAwait(false);
+            .RetryAsync(new Guid(id), mayTurnAround: true, CellApp.Token)).ConfigureAwait(false);
         Assert.Equal(["cell-a pending -"], await app.ExecuteAsync(Rows).ConfigureAwait(false));
 
         await control.RunAsync("operation:cancel", id).ConfigureAwait(false);

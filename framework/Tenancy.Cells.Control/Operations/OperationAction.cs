@@ -7,6 +7,10 @@ namespace Larasharp.Framework.Tenancy.Operations;
 
 /// <summary>
 /// An action that changes the deployment. Register it as an <see cref="OperationHandler"/>, and start it with <see cref="OperationConsole"/>.
+/// Check first what can be wrong, and read the central database for that with <see cref="Central.CentralDatabase.Sql"/>. An error then blocks nobody.
+/// The first change comes with the first <see cref="OperationRun.StepAsync"/> or the first use of <see cref="OperationRun.Session"/>.
+/// After it, every error keeps all other operations back, until the operator continues this one or gives it up.
+/// Only a <see cref="NothingLeftClosedException"/> ends that, so throw it on purpose, and only when nothing is left closed or half done.
 /// A process can die at any point, and the next one then runs the action again from its beginning.
 /// So each step looks at the real state first, and changes only what is missing.
 /// The token ends when the operator stops the process, and when the process loses the lock. Give it to everything that can wait.
@@ -46,8 +50,7 @@ internal abstract class OperationAction<TInput> : OperationHandler
 
     /// <summary>
     /// Runs all steps. A <see cref="TenancyException"/> tells the operator why it failed and what to do.
-    /// Throw one only when nothing is left closed or half done, because other operations can run after it.
-    /// After any other exception none runs, until the operator continues this operation or gives it up.
+    /// Throw a <see cref="NothingLeftClosedException"/> instead when it is safe that other operations run after it.
     /// </summary>
     protected abstract Task RunAsync(TInput input, OperationRun run, CancellationToken cancellationToken);
 
@@ -56,7 +59,7 @@ internal abstract class OperationAction<TInput> : OperationHandler
     /// A process can die here too, and an earlier run can have stopped at any point, also after its last step.
     /// Other operations can have finished since. Undo only what still belongs to this operation, and check that in the same statement.
     /// Throw a <see cref="TenancyException"/> when there is no way back. The operator can then go on with <c>operation:retry</c>.
-    /// The rule for exceptions is the same as for a run, so open what this operation closed before you throw one.
+    /// The rules for exceptions are the same as for a run.
     /// </summary>
     protected abstract Task CancelAsync(TInput input, OperationRun run, CancellationToken cancellationToken);
 

@@ -42,7 +42,7 @@ internal sealed class OperationWorker(CentralDatabase central, IEnumerable<Opera
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, session.Lost);
         try
         {
-            await RunAsync(operation, new OperationRun(operation.Id, session, output), stop.Token).ConfigureAwait(false);
+            await RunAsync(operation, session, output, stop.Token).ConfigureAwait(false);
         }
         catch (Exception error) when (session.IsLost && !cancellationToken.IsCancellationRequested)
         {
@@ -52,10 +52,10 @@ internal sealed class OperationWorker(CentralDatabase central, IEnumerable<Opera
         return true;
     }
 
-    private async Task RunAsync(OperationRow operation, OperationRun run, CancellationToken cancellationToken)
+    private async Task RunAsync(OperationRow operation, CentralSession session, ConsoleOutput output, CancellationToken cancellationToken)
     {
-        var table = new OperationTable(run.Session.Sql);
-        var (status, error) = await EndAsync(operation, table, run, cancellationToken).ConfigureAwait(false);
+        var table = new OperationTable(session.Sql);
+        var (status, error) = await EndAsync(operation, table, session, output, cancellationToken).ConfigureAwait(false);
         await table.FinishAsync(operation, status, error, CancellationToken.None).ConfigureAwait(false);
     }
 
@@ -64,7 +64,7 @@ internal sealed class OperationWorker(CentralDatabase central, IEnumerable<Opera
     /// This tool does not understand an interrupted operation. It stays as it is, because a tenant can be closed, and only a tool that knows the action can open it.
     /// </exception>
     private async Task<(string Status, string? Error)> EndAsync(
-        OperationRow operation, OperationTable table, OperationRun run, CancellationToken cancellationToken)
+        OperationRow operation, OperationTable table, CentralSession session, ConsoleOutput output, CancellationToken cancellationToken)
     {
         if (operation is { IsCancelled: true, IsRunning: false, HasStarted: false })
             return (OperationRow.Undone, null);
@@ -80,9 +80,9 @@ internal sealed class OperationWorker(CentralDatabase central, IEnumerable<Opera
             return (OperationRow.Failed, refusal.Message);
         }
 
-        run.Output.Line($"{(operation.IsCancelled ? "Cancelling " : "")}{operation.Action} {operation.Id}");
+        output.Line($"{(operation.IsCancelled ? "Cancelling " : "")}{operation.Action} {operation.Id}");
         await table.StartAsync(operation.Id, cancellationToken).ConfigureAwait(false);
-        return await HandleAsync(work, operation, run, cancellationToken).ConfigureAwait(false);
+        return await HandleAsync(work, operation, new OperationRun(operation.Id, session, output), cancellationToken).ConfigureAwait(false);
     }
 
     private Func<OperationRun, CancellationToken, Task> Prepare(OperationRow operation)
@@ -99,7 +99,11 @@ internal sealed class OperationWorker(CentralDatabase central, IEnumerable<Opera
         }
     }
 
-    /// <summary>Does the work, and returns how it ended. A stop leaves the operation as it is, and the next process continues it.</summary>
+    /// <summary>
+    /// Does the work, and returns how it ended. A stop leaves the operation as it is, and the next process continues it.
+    /// An error keeps the other operations back, unless this run changed nothing yet, or the action promises that nothing is closed.
+    /// An operation that was interrupted or broken before can have changed something in an earlier run.
+    /// </summary>
     [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Every failure must end the operation, or it would run again and again.")]
     private async Task<(string Status, string? Error)> HandleAsync(
         Func<OperationRun, CancellationToken, Task> work, OperationRow operation, OperationRun run, CancellationToken cancellationToken)
@@ -113,16 +117,17 @@ internal sealed class OperationWorker(CentralDatabase central, IEnumerable<Opera
         {
             throw;
         }
-        catch (TenancyException error)
+        catch (NothingLeftClosedException refusal)
         {
-            return (OperationRow.Failed, error.Message);
+            return (OperationRow.Failed, refusal.Message);
         }
         catch (Exception error)
         {
+            var status = operation.IsRunning || run.HasChanged ? OperationRow.Broken : OperationRow.Failed;
             if (central.Explain(error) is { } reason)
-                return (OperationRow.Broken, reason);
+                return (status, reason);
             run.Output.Error(error.ToString());
-            return (OperationRow.Broken, $"The operation failed with {error.GetType().Name}. The process that ran it printed the details.");
+            return (status, $"The operation failed with {error.GetType().Name}. The process that ran it printed the details.");
         }
     }
 

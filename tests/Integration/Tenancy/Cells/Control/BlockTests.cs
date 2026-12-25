@@ -66,10 +66,12 @@ public sealed class BlockTests
     public Task TheWorkerWaitsBehindABrokenOperation() => CellApp.RunAsync(async app =>
     {
         List<string> work = [];
-        var control = new ControlApp(app, new DrainPart((cell, _, _) =>
+        var control = new ControlApp(app, new DrainPart(async (cell, run, token) =>
         {
+            await run.StepAsync("change", token).ConfigureAwait(false);
             work.Add(cell);
-            return cell == "old" ? throw new InvalidOperationException("topsecret") : Task.CompletedTask;
+            if (cell == "old")
+                throw new InvalidOperationException("topsecret");
         }));
         await control.AddAsync(Old, "cell.drain", Input, "pending").ConfigureAwait(false);
         await control.AddAsync(Guid.CreateVersion7(), "cell.drain", """{"cell":"new"}""", "pending").ConfigureAwait(false);
@@ -153,7 +155,7 @@ public sealed class BlockTests
         }));
         await control.AddAsync(Old, "cell.drain", Input, "running").ConfigureAwait(false);
         await control.RunAsync("operation:cancel", Old.ToString()).ConfigureAwait(false);
-        await control.UseAsync(static services => new OperationTable(services.GetRequiredService<CentralDatabase>().Sql).RetryAsync(Old, CellApp.Token)).ConfigureAwait(false);
+        await control.UseAsync(static services => new OperationTable(services.GetRequiredService<CentralDatabase>().Sql).RetryAsync(Old, mayTurnAround: true, CellApp.Token)).ConfigureAwait(false);
         Assert.Equal(["pending"], await app.ExecuteAsync(Status).ConfigureAwait(false));
 
         Assert.Equal(CommandExitCodes.Success, (await control.RunAsync("operation:cancel", Old.ToString()).ConfigureAwait(false)).Code);
@@ -166,8 +168,11 @@ public sealed class BlockTests
     public Task AnInterruptedCancellationSaysHowToGoOn() => CellApp.RunAsync(async app =>
     {
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(CellApp.Token);
+        var isStopped = false;
         var control = new ControlApp(app, new DrainPart(static (_, _, _) => Task.CompletedTask, async _ =>
         {
+            if (isStopped)
+                return;
             await stop.CancelAsync().ConfigureAwait(false);
             stop.Token.ThrowIfCancellationRequested();
         }));
@@ -181,6 +186,9 @@ public sealed class BlockTests
         output = (await control.RunAsync("test:drain", "new").ConfigureAwait(false)).Output;
         Assert.Contains($"'operation:cancel {Old}'", output, StringComparison.Ordinal);
         Assert.DoesNotContain("operation:retry", output, StringComparison.Ordinal);
+        isStopped = true;
+        Assert.Equal(CommandExitCodes.Success, (await control.RunAsync("operation:cancel", Old.ToString()).ConfigureAwait(false)).Code);
+        Assert.Equal(["cancelled", "failed"], await app.ExecuteAsync(Status).ConfigureAwait(false));
     });
 
     /// <summary>Runs the worker until it prints the text, and longer, so a second problem would show.</summary>
