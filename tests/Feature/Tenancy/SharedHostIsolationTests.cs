@@ -134,12 +134,13 @@ public sealed class SharedHostIsolationTests
     }
 
     [Fact]
-    public async Task FileUrlsUseAHostnameOfTheTenant()
+    public async Task FileUrlsStayOnTheSharedHostWhateverPageAsksForThem()
     {
         var app = await StartAsync();
         await using var appLifetime = app.ConfigureAwait(true);
         await app.Workspace.RunAsync("tenant:hostname", "aa", "--add=second.example.com");
-        Assert.Equal("aa.example.com,bb.example.com,localhost", await app.GetAsync("/file-hosts/bb", Code("aa")));
-        Assert.Equal("second.example.com,bb.example.com,localhost", await app.GetAsync("/file-hosts/bb", Origin("second.example.com")));
+        foreach (var source in ((string, string)[])[Code("aa"), Origin("aa.example.com"), Origin("second.example.com")])
+            Assert.Equal("api.example.com,api.example.com,localhost", await app.GetAsync("/file-hosts/bb", source));
+        Assert.Equal("second.example.com,api.example.com,localhost", await app.Web.GetAsync("second.example.com", "/file-hosts/bb"));
     }
 }

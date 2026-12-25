@@ -218,8 +218,8 @@ public sealed class SharedHostSourceTests
         foreach (var origin in (string[])[Host, SecondHost, FormerlyOwned])
             Assert.Equal("400", await app.GetAsync(Host, "/tenant", Origin(origin)));
 
-        // The addresses of a tenant use its next hostname.
-        Assert.Equal(A + "," + A + ",localhost", await app.GetAsync(Host, "/file-hosts/aa", Code("aa")));
+        // The addresses of a tenant use its next hostname, and its file links the first shared host.
+        Assert.Equal(Host + "," + Host + ",localhost", await app.GetAsync(Host, "/file-hosts/aa", Code("aa")));
         var store = app.Web.Services.GetRequiredService<ITenantStore>();
         var tenants = await store.ListAsync(TenancyWorkspace.Token);
         Assert.Equal([A, null], tenants.Select(static tenant => tenant.Hostname));
