@@ -31,13 +31,14 @@ internal sealed class CellGate(TimeProvider time) : ITenantGate
     /// <summary>Allows new work again, because the central database confirmed the tenants after this moment.</summary>
     internal void Renew(long startedAt) => Volatile.Write(ref confirmedAt, startedAt);
 
-    /// <summary>Uses these tenants from now on.</summary>
+    /// <summary>Uses these tenants from now on. Only this ends a failure, because only a successful start reads the tenants.</summary>
     internal void Replace(IReadOnlyDictionary<Guid, TenantAssignment> current)
     {
         lock (change)
         {
             tenants = current;
             Apply();
+            Volatile.Write(ref problem, null);
         }
     }
 
@@ -82,13 +83,9 @@ internal sealed class CellGate(TimeProvider time) : ITenantGate
         return null;
     }
 
-    private void Apply()
-    {
-        assigned.Replace(prepared is { } tenant
-            ? new Dictionary<Guid, TenantAssignment>(tenants) { [tenant.Id] = new(tenant.DatabaseName, IsHeld: false) }
-            : tenants);
-        Volatile.Write(ref problem, null);
-    }
+    private void Apply() => assigned.Replace(prepared is { } tenant
+        ? new Dictionary<Guid, TenantAssignment>(tenants) { [tenant.Id] = new(tenant.DatabaseName, IsHeld: false) }
+        : tenants);
 
     private void ThrowIfUnknown()
     {

@@ -127,4 +127,26 @@ public sealed class CellCommandTests
         await app.UseCellAsync("cell-a", async (services, _) => await Assert.ThrowsAsync<TenantUnavailableException>(() =>
             TenancyWorkspace.InTenantAsync(services, "bb", static _ => Task.CompletedTask)).ConfigureAwait(false)).ConfigureAwait(false);
     });
+
+    /// <summary>A process with the settings of another cell could migrate a database that this cell does not own.</summary>
+    [DatabaseTheory]
+    [InlineData("update framework.cells set database_server = 'other:5432' where name = 'cell-a'", "", "Cell 'cell-a' keeps its tenant databases on server 'other:5432'.")]
+    [InlineData("update framework.cells set status = 'retired' where name = 'cell-a'", "", "Cell 'cell-a' is retired, and its name is not used again.")]
+    [InlineData("select 1", "sync", "Cells keep their jobs in the central database. Set QUEUE_CONNECTION=database.")]
+    public Task PreparationIsRefusedAfterAFailedStart(string change, string queue, string message) => CellApp.RunInCellAsync(async app =>
+    {
+        var copy = app.Workspace.DatabaseName("bb-copy");
+        await app.ExecuteAsync($"create database \"{copy}\" template \"{app.Workspace.DatabaseName("bb")}\"").ConfigureAwait(false);
+        var move = await app.HoldAsync("bb", "cell-a", "copying", copy).ConfigureAwait(false);
+        app.Workspace.AddMigration("20991231000000_extra", "create table extra (id bigint primary key);");
+        await app.ExecuteAsync(change).ConfigureAwait(false);
+        if (queue.Length > 0)
+            app.Set("QUEUE_CONNECTION", queue);
+
+        var (exitCode, output) = await app.Workspace.TryRunAsync("cell:prepare", move.ToString()).ConfigureAwait(false);
+
+        Assert.NotEqual(0, exitCode);
+        Assert.Contains(message, output, StringComparison.Ordinal);
+        Assert.Equal(["False"], await CellApp.QueryAsync("select to_regclass('extra') is not null", app.ServerOf(copy)).ConfigureAwait(false));
+    });
 }

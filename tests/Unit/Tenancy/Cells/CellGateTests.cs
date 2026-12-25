@@ -24,6 +24,8 @@ public sealed class CellGateTests
 
         gate.Fail(new TenancyException("There is no cell 'x'."));
         Assert.Equal("There is no cell 'x'.", Refusal(() => gate.Check(Other)));
+        gate.Prepare(Other);
+        Assert.Equal("There is no cell 'x'.", Refusal(() => gate.TryEnter(Other)));
 
         gate.Replace(Serving(Other));
         Assert.Equal(TenantAccess.Open, gate.Check(Other));
@@ -34,6 +36,7 @@ public sealed class CellGateTests
     [Fact]
     public void PreparedTenantIsAdmittedOnlyWithItsNewDatabase()
     {
+        gate.Replace(Serving());
         gate.Prepare(Moved with { DatabaseName = "copy" });
 
         Assert.Equal(TenantAccess.Open, gate.Check(Moved with { DatabaseName = "copy" }));
