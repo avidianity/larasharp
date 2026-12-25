@@ -7,6 +7,9 @@ namespace Larasharp.Framework.OAuth;
 /// <remarks>In an application with isolation scopes, each scope is its own authorization server on its own host.</remarks>
 internal sealed class OAuthAddresses(OAuthOptions options, IScopedApplication? application = null)
 {
+    /// <summary>Gets whether the current scope has a host. Without one it is no authorization server, and no token is for it.</summary>
+    internal bool IsServer => application is null or { HasHost: true };
+
     internal string Issuer => application is null ? options.Issuer : Apply(options.Issuer);
 
     /// <summary>Gets the consent page. Its cookie belongs to one host, so the page is on the host of the scope.</summary>
@@ -19,7 +22,7 @@ internal sealed class OAuthAddresses(OAuthOptions options, IScopedApplication? a
 
     /// <summary>Finds the local resource of a request.</summary>
     internal OAuthResource? ResourceFor(AuthRequest request) =>
-        options.ResourceFor(request) is { } resource ? Apply(resource) : null;
+        IsServer && options.ResourceFor(request) is { } resource ? Apply(resource) : null;
 
     internal OAuthResource? FindResource(string? uri) =>
         OAuthResource.Canonicalize(uri) is { } identifier

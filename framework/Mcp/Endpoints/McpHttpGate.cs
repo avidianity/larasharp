@@ -55,6 +55,7 @@ internal sealed class McpHttpGate
     private bool IsAllowed(string origin) =>
         origins.Contains(origin)
         || (address is not null
+            && application is null or { HasHost: true }
             && string.Equals(origin, McpOrigin.Of(application?.Apply(address, isOwn: true) ?? address), StringComparison.OrdinalIgnoreCase));
 
     private async Task<ClaimsPrincipal> AuthenticateAsync(HttpContext context)

@@ -13,12 +13,14 @@ internal sealed class TenantApplication(
 
     public string MigrateCommand => "tenant:migrate";
 
+    public bool HasHost => tenancy.Current is not { } tenant || HostOf(tenant) is not null;
+
     public Uri Apply(Uri address, bool isOwn)
     {
         if (tenancy.Current is not { } tenant)
             return address;
 
-        var hostname = HostnameTenantResolver.HostOf(requests.HttpContext, tenant) ?? tenant.Hostname;
+        var hostname = HostOf(tenant);
         if (!isOwn && !IsServedHere(address, hostname))
             return address;
         if (hostname is null)
@@ -29,10 +31,13 @@ internal sealed class TenantApplication(
     public string? ExplainMissingScope(string command) =>
         tenancy.Current is null ? $"'{command}' works on one tenant. Run 'tenant:run <code> -- {command}'." : null;
 
+    private string? HostOf(Tenant tenant) => HostnameTenantResolver.HostOf(requests.HttpContext, tenant) ?? tenant.Hostname;
+
     /// <summary>A host that neither the application nor the tenant has is a CDN, a public bucket, or another service.</summary>
     private bool IsServedHere(Uri address, string? hostname) =>
         address.IsLoopback
         || address.IdnHost == hostname
-        || options.NormalizedCentralHosts.Contains(address.IdnHost)
+        || options.IsCentralHost(address.IdnHost)
+        || options.IsSharedHost(address.IdnHost)
         || string.Equals(address.IdnHost, application?.App.Url?.IdnHost, StringComparison.Ordinal);
 }

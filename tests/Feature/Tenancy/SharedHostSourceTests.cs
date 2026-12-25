@@ -93,6 +93,16 @@ public sealed class SharedHostSourceTests
     }
 
     [Fact]
+    public async Task ValidTokenOfAnUnknownTenantFindsNothing()
+    {
+        var app = await StartAsync();
+        await using var appLifetime = app.ConfigureAwait(true);
+        var other = await StartAsync();
+        await using var otherLifetime = other.ConfigureAwait(true);
+        Assert.Equal("404", await app.GetAsync("/tenant", Bearer(await other.IssueAsync(A))));
+    }
+
+    [Fact]
     public async Task StatusOfTheTenantCountsAsOnItsHostname()
     {
         var gate = new TenantGateModule();

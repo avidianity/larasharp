@@ -43,9 +43,9 @@ internal sealed class TenantOAuthApp : IAsyncDisposable
         new OrdersModule(),
     ];
 
-    internal static async Task<TenantOAuthApp> StartAsync(string? postgres = null, bool isCentral = false)
+    internal static async Task<TenantOAuthApp> StartAsync(string? postgres = null, bool isCentral = false, string? environment = null)
     {
-        var workspace = await TenancyWorkspace.CreateAsync(postgres, Environment, Modules()).ConfigureAwait(false);
+        var workspace = await TenancyWorkspace.CreateAsync(postgres, Environment + environment, Modules()).ConfigureAwait(false);
         await workspace.RunAsync("oauth:install").ConfigureAwait(false);
         await workspace.CreateTenantsAsync("aa", "bb").ConfigureAwait(false);
         var web = await TenancyWebApp.StartAsync(
@@ -77,6 +77,7 @@ internal sealed class TenantOAuthApp : IAsyncDisposable
         if (isCentral)
             oauth.WithMetadata(new CentralRouteAttribute());
         routes.MapMcpServer("/mcp/orders", "orders");
+        routes.MapMcpServer("/mcp/signed-in", "signed-in");
     }
 
     public async ValueTask DisposeAsync()
@@ -87,12 +88,21 @@ internal sealed class TenantOAuthApp : IAsyncDisposable
 
     private sealed class OrdersModule : IServiceProviderModule
     {
-        public void Register(IServiceCollection services) => services.AddMcpServer("orders", server => server
-            .Guard("oauth")
-            .OAuth(oauth => oauth
-                .AuthorizationServer("https://admin.example.com")
-                .AuthorizationServer("https://login.partner.example")
-                .Scopes("orders:read"))
-            .Tool<TenantNameTool>());
+        public void Register(IServiceCollection services)
+        {
+            services.AddMcpServer("orders", server => server
+                .Guard("oauth")
+                .OAuth(oauth => oauth
+                    .AuthorizationServer("https://admin.example.com")
+                    .AuthorizationServer("https://login.partner.example")
+                    .Scopes("orders:read"))
+                .Tool<TenantNameTool>());
+
+            // The test server signs its user in, without the guard of this framework.
+            services.AddMcpServer("signed-in", server => server
+                .Guard("test")
+                .OAuth(oauth => oauth.AuthorizationServer("https://login.partner.example"))
+                .Tool<TenantNameTool>());
+        }
     }
 }

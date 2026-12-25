@@ -1,5 +1,6 @@
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Foundation.Contracts;
+using Larasharp.Framework.Http.Exceptions;
 using Larasharp.Framework.Mcp.Server;
 using System.Security.Claims;
 using System.Text.Json.Nodes;
@@ -30,6 +31,9 @@ internal sealed class McpProtectedResource
     /// <summary>Gets the address of the server, which has the host of the scope in an application with scopes.</summary>
     private Uri Address => application?.Apply(configured, isOwn: true) ?? configured;
 
+    /// <summary>Gets whether the scope has an address. Without one no token is for the server, and clients cannot sign in.</summary>
+    private bool HasAddress => application is null or { HasHost: true };
+
     private string Identifier => Address.AbsoluteUri.TrimEnd('/');
 
     public IReadOnlyList<string> RequiredScopes => oauth.RequiredScopes;
@@ -39,7 +43,7 @@ internal sealed class McpProtectedResource
             ? new(server, oauth, oauth.ResourceUri ?? DefaultResource(server, pattern, services), services.GetService<IScopedApplication>())
             : null;
 
-    public bool IsAudience(ClaimsPrincipal user) => oauth.Audience(user, Identifier);
+    public bool IsAudience(ClaimsPrincipal user) => HasAddress && oauth.Audience(user, Identifier);
 
     public HashSet<string> GrantedScopes(ClaimsPrincipal user) => oauth.GrantedScopes(user).ToHashSet(StringComparer.Ordinal);
 
@@ -54,6 +58,8 @@ internal sealed class McpProtectedResource
         McpServerRegistry.From(endpoints.ServiceProvider).ReserveMetadataPath(metadataPath, server.Name);
         endpoints.MapGet(metadataPath, async context =>
         {
+            if (!HasAddress)
+                throw HttpException.NotFound("This MCP server uses OAuth, which needs a hostname for each tenant.");
             context.Response.ContentType = "application/json";
             await context.Response.WriteAsync(Document(), context.RequestAborted).ConfigureAwait(false);
         }).WithMetadata(new McpEndpointMetadata(server));
@@ -83,12 +89,14 @@ internal sealed class McpProtectedResource
 
     private McpChallengeException Challenge(int status, string message, string? error, IReadOnlyList<string> scopes)
     {
-        var parts = new List<string> { $"resource_metadata=\"{McpOrigin.Of(Address)}{metadataPath}\"" };
+        var parts = new List<string>();
         if (error is not null)
-            parts.Insert(0, $"error=\"{error}\"");
+            parts.Add($"error=\"{error}\"");
+        if (HasAddress)
+            parts.Add($"resource_metadata=\"{McpOrigin.Of(Address)}{metadataPath}\"");
         if (scopes.Count > 0)
             parts.Add($"scope=\"{string.Join(' ', scopes)}\"");
-        return new McpChallengeException(status, message, "Bearer " + string.Join(", ", parts));
+        return new McpChallengeException(status, message, ("Bearer " + string.Join(", ", parts)).TrimEnd());
     }
 
     private static JsonArray Array(IEnumerable<string> values) => [.. values.Select(value => (JsonNode)JsonValue.Create(value))];

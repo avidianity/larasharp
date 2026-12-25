@@ -9,6 +9,9 @@ internal interface IScopedApplication
     /// <summary>Gets the command that runs those migrations.</summary>
     string MigrateCommand { get; }
 
+    /// <summary>Gets whether <see cref="Apply"/> has a host for the addresses of the current scope. It throws without one.</summary>
+    bool HasHost { get; }
+
     /// <summary>Returns the address with a host that reaches the current scope, or the same address without a scope.</summary>
     /// <param name="address">The configured address.</param>
     /// <param name="isOwn">

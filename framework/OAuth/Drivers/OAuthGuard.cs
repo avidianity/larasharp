@@ -20,9 +20,12 @@ public sealed class OAuthGuard(IServiceProvider services) : IChallengingGuard
         cancellationToken.ThrowIfCancellationRequested();
         if (request.GetBearerToken() is not { } bearer)
             return AuthResult.Unauthenticated(GuardName);
+        var addresses = services.GetRequiredService<OAuthAddresses>();
+        if (!addresses.IsServer)
+            return AuthResult.Failed(GuardName, "invalid_issuer");
         if (services.GetRequiredService<AccessTokenIssuer>().Read(bearer, out var failure) is not { } token)
             return AuthResult.Failed(GuardName, failure ?? "invalid_token");
-        var resource = services.GetRequiredService<OAuthAddresses>().ResourceFor(request);
+        var resource = addresses.ResourceFor(request);
         if (resource is null || !token.Audiences.Contains(resource.Identifier, StringComparer.Ordinal))
             return AuthResult.Failed(GuardName, "invalid_audience");
         var grant = await services.GetRequiredService<GrantStore>().FindActiveAsync(token.GrantId, cancellationToken).ConfigureAwait(false);
