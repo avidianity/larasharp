@@ -8,10 +8,21 @@ internal static class DriverPackages
 {
     private static readonly DriverPackage[] Known =
     [
+        new("AUTH_GUARD", "jwt", "Larasharp.Authentication.Jwt"),
+        new("AUTH_GUARD", "oauth", "Larasharp.OAuth"),
+        new("BROADCAST_CONNECTION", "pusher", "Larasharp.Broadcasting.Pusher"),
+        new("BROADCAST_CONNECTION", "redis", "Larasharp.Broadcasting.Redis"),
+        new("BROADCAST_CONNECTION", "reverb", "Larasharp.Broadcasting.Pusher"),
+        new("CACHE_STORE", "database", "Larasharp.Cache.Postgres"),
+        new("CACHE_STORE", "redis", "Larasharp.Cache.Redis"),
+        new("DB_CONNECTION", "sqlite", "Larasharp.Database.Sqlite"),
+        new("FILESYSTEM_DISK", "azure", "Larasharp.Filesystem.Azure"),
         new("HASH_DRIVER", "argon", "Larasharp.Hashing.Argon2"),
         new("HASH_DRIVER", "argon2i", "Larasharp.Hashing.Argon2"),
         new("HASH_DRIVER", "argon2id", "Larasharp.Hashing.Argon2"),
         new("HASH_DRIVER", "bcrypt", "Larasharp.Hashing.Bcrypt"),
+        new("QUEUE_CONNECTION", "database", "Larasharp.Queue.Postgres"),
+        new("QUEUE_CONNECTION", "redis", "Larasharp.Queue.Redis"),
     ];
 
     internal static DriverPackage? Find(string setting, string name) =>

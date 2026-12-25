@@ -1,4 +1,5 @@
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Mail;
 using Larasharp.Tests.Support.Core;
 using Xunit;
 
@@ -7,18 +8,22 @@ namespace Larasharp.Tests.Unit.Configuration;
 public sealed class OptionValidationTests
 {
     [Theory]
-    [InlineData("MAIL_HOST=bad/host", "MAIL_HOST")]
-    [InlineData("MAIL_FROM_ADDRESS=invalid", "MAIL_FROM_ADDRESS")]
-    [InlineData("MAIL_FROM_ADDRESS=Sender <sender@example.test>", "MAIL_FROM_ADDRESS")]
-    [InlineData("MAIL_PASSWORD=example", "MAIL_USERNAME")]
-    [InlineData("APP_ENV=staging\nMAIL_STARTTLS=false", "MAIL_STARTTLS")]
-    public void RejectsInvalidSmtpSettings(string settings, string key)
+    [InlineData("MAIL_HOST=bad/host", "MAIL_HOST must be a host name or an IP address.")]
+    [InlineData("MAIL_FROM_ADDRESS=invalid", "MAIL_FROM_ADDRESS must be an email address without a name.")]
+    [InlineData("MAIL_FROM_ADDRESS=Sender <sender@example.test>", "MAIL_FROM_ADDRESS must be an email address without a name.")]
+    [InlineData("MAIL_PASSWORD=example", "MAIL_USERNAME is required.")]
+    [InlineData("MAIL_PORT=many", "MAIL_PORT must be a whole number.")]
+    [InlineData("MAIL_PORT=0", "MAIL_PORT must be between 1 and 65535.")]
+    [InlineData("MAIL_STARTTLS=maybe", "MAIL_STARTTLS must be true or false.")]
+    [InlineData("APP_ENV=staging\nMAIL_STARTTLS=false", "MAIL_STARTTLS must be true outside the environments local and testing.")]
+    public void RejectsInvalidSmtpSettings(string settings, string message)
     {
         using var fixture = new Fixture();
         var keyValue = new string('a', 64);
         File.AppendAllText(fixture.PathName,
             $"\nFILESYSTEM_KEY={keyValue}\nMAIL_HOST=localhost\nMAIL_FROM_ADDRESS=sender@example.test\n{settings}\n");
-        Assert.Equal(key, Assert.Throws<InvalidDataException>(() => ApplicationOptions.Load(fixture.PathName)).Message);
+        Assert.Equal(message, Assert.Throws<InvalidDataException>(() =>
+            ApplicationOptions.Load(fixture.PathName).Settings.Get<MailSettings>()).Message);
     }
 
     [Theory]
@@ -30,7 +35,7 @@ public sealed class OptionValidationTests
         File.AppendAllText(fixture.PathName, $"\nAPP_ENV={environment}\nMAIL_HOST=localhost\nMAIL_PORT=2525\n" +
             "MAIL_FROM_ADDRESS=sender@example.test\nMAIL_STARTTLS=false\nLOG_CHANNEL=dev_local-1\n");
         var options = ApplicationOptions.Load(fixture.PathName);
-        Assert.Equal(new SmtpOptions("localhost", 2525, false), options.Mail.Smtp);
+        Assert.Equal(new SmtpOptions("localhost", 2525, false), options.Settings.Get<MailSettings>().Smtp);
         Assert.Equal("dev_local-1", options.Log.Channel);
     }
 

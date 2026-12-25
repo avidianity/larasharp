@@ -17,13 +17,7 @@ dotnet add app package Larasharp.Tenancy
 ```
 
 The samples use `MyApp` as the name of the application.
-Register the provider in `bootstrap/Providers.cs`:
-
-```csharp
-using Larasharp.Framework.Tenancy;
-
-new TenancyServiceProvider(),
-```
+The application [registers the package by itself](architecture.md#installed-packages).
 
 Call `UseTenancy` first in `ConfigureMiddleware` in `bootstrap/Application.cs`:
 
@@ -90,7 +84,8 @@ Set these variables in `.env`:
 - `TENANCY_SCHEDULE_PARALLELISM`: how many tenants one scheduler serves at the same time, 4 by default.
 - `TENANCY_SQLITE_DIR`: the folder of the SQLite tenant files, `database/tenants` by default.
 
-Code replaces these values with `new TenancyServiceProvider(tenancy => { ... })`.
+Code replaces these values with `new TenancyServiceProvider(tenancy => { ... })` in `bootstrap/Providers.cs`.
+This provider then takes the place of the one that the package registers.
 
 On PostgreSQL, the database user needs the `CREATEDB` privilege to run `tenant:create`.
 Plan the connection limit of the PostgreSQL server for the number of servers and workers, times the active tenants, times the pool size.

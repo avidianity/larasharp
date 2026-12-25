@@ -12,7 +12,8 @@ public sealed class MailServiceProvider : IServiceProviderModule
 {
     public void Register(IServiceCollection services)
     {
-        services.TryAddSingleton(provider => BuildGlobals(provider.GetRequiredService<ApplicationOptions>().Mail));
+        services.AddSettings<MailSettings>();
+        services.TryAddSingleton(provider => BuildGlobals(provider.GetRequiredService<MailSettings>()));
         services.TryAddKeyedSingleton<IMailTransport>("array", (provider, _) =>
             AttachContext(provider, new ArrayMailTransport()));
         services.TryAddKeyedSingleton<IMailTransport>("log", (provider, _) =>
@@ -20,7 +21,7 @@ public sealed class MailServiceProvider : IServiceProviderModule
         DeliveryClient.Register(services, "sendgrid");
         services.TryAddKeyedSingleton<IMailTransport>("smtp", (provider, _) =>
         {
-            var mail = provider.GetRequiredService<ApplicationOptions>().Mail;
+            var mail = provider.GetRequiredService<MailSettings>();
             return AttachContext(provider, new SmtpMailTransport(
                 mail.Smtp ?? throw new InvalidOperationException("MAIL_HOST"),
                 mail.From ?? throw new InvalidOperationException("MAIL_FROM_ADDRESS"),
@@ -28,7 +29,7 @@ public sealed class MailServiceProvider : IServiceProviderModule
         });
         services.TryAddKeyedSingleton<IMailTransport>("sendgrid", (provider, _) =>
         {
-            var mail = provider.GetRequiredService<ApplicationOptions>().Mail;
+            var mail = provider.GetRequiredService<MailSettings>();
             return AttachContext(provider, new SendGridMailTransport(
                 provider.GetRequiredKeyedService<HttpClient>("sendgrid"),
                 mail.SendGridApiKey ?? throw new InvalidOperationException("SENDGRID_API_KEY"),
@@ -37,16 +38,16 @@ public sealed class MailServiceProvider : IServiceProviderModule
         });
         services.TryAddKeyedSingleton<IMailTransport>("failover", (provider, _) =>
         {
-            var names = provider.GetRequiredService<ApplicationOptions>().Mail.FailoverMailers;
+            var names = provider.GetRequiredService<MailSettings>().FailoverMailers;
             return new FailoverMailTransport(ResolvePool(provider, names, "MAIL_FAILOVER_MAILERS"));
         });
         services.TryAddKeyedSingleton<IMailTransport>("roundrobin", (provider, _) =>
         {
-            var names = provider.GetRequiredService<ApplicationOptions>().Mail.RoundRobinMailers;
+            var names = provider.GetRequiredService<MailSettings>().RoundRobinMailers;
             return new RoundRobinMailTransport(ResolvePool(provider, names, "MAIL_ROUNDROBIN_MAILERS"));
         });
         services.TryAddSingleton(provider => provider.GetRequiredKeyedService<IMailTransport>(
-            provider.GetRequiredService<ApplicationOptions>().Mail.Mailer));
+            provider.GetRequiredService<MailSettings>().Mailer));
         services.TryAddScoped<IMailManager, MailManager>();
     }
 
@@ -57,7 +58,7 @@ public sealed class MailServiceProvider : IServiceProviderModule
         return Task.CompletedTask;
     }
 
-    private static MailGlobals BuildGlobals(MailOptions mail)
+    private static MailGlobals BuildGlobals(MailSettings mail)
     {
         var globals = new MailGlobals();
         if (mail.From is not null)

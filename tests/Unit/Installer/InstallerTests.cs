@@ -1,6 +1,7 @@
 using System.Security;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Encryption;
+using Larasharp.Framework.Mail;
 using Larasharp.Installer;
 using Xunit;
 
@@ -117,8 +118,8 @@ public sealed class InstallerTests : IDisposable
         var loadedSmtp = ApplicationOptions.Load(Path.Combine(appDir, ".env"));
         Assert.NotNull(loadedSmtp.Encryption.Key);
         Assert.Equal(32, Encrypter.ParseKey(loadedSmtp.Encryption.Key.Reveal()).Length);
-        Assert.Equal("localhost", loadedSmtp.Mail.Smtp?.Host);
-        Assert.Equal(587, loadedSmtp.Mail.Smtp?.Port);
+        Assert.Equal("localhost", loadedSmtp.Settings.Get<MailSettings>().Smtp?.Host);
+        Assert.Equal(587, loadedSmtp.Settings.Get<MailSettings>().Smtp?.Port);
 
         using var sgOut = new StringWriter();
         using var sgErr = new StringWriter();
@@ -126,9 +127,9 @@ public sealed class InstallerTests : IDisposable
             ["new", "mail-sendgrid", "--mail=sendgrid", "--no-install", "-n"],
             TextReader.Null, sgOut, sgErr, root.FullName, interactive: false));
         var loadedSendGrid = ApplicationOptions.Load(Path.Combine(root.FullName, "mail-sendgrid", ".env"));
-        Assert.Equal("sendgrid", loadedSendGrid.Mail.Mailer);
-        Assert.NotNull(loadedSendGrid.Mail.SendGridApiKey);
-        Assert.Equal("hello@example.test", loadedSendGrid.Mail.From);
+        Assert.Equal("sendgrid", loadedSendGrid.Settings.Get<MailSettings>().Mailer);
+        Assert.NotNull(loadedSendGrid.Settings.Get<MailSettings>().SendGridApiKey);
+        Assert.Equal("hello@example.test", loadedSendGrid.Settings.Get<MailSettings>().From);
         Assert.NotNull(loadedSendGrid.Encryption.Key);
         Assert.Equal(32, Encrypter.ParseKey(loadedSendGrid.Encryption.Key.Reveal()).Length);
         Assert.Contains("cd my-shop", output.ToString(), StringComparison.Ordinal);

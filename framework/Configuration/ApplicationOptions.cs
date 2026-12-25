@@ -8,6 +8,7 @@ namespace Larasharp.Framework.Configuration;
 public sealed class ApplicationOptions
 {
     internal static readonly string[] Channels = ["daily", "single", "stderr", "stdout", "otel", "opentelemetry", "null"];
+    private readonly FrozenDictionary<string, string> display;
 
     private ApplicationOptions(EnvironmentValues values, string fileName, string? basePath = null)
     {
@@ -38,13 +39,14 @@ public sealed class ApplicationOptions
         if (FileOrigin.Scheme != Uri.UriSchemeHttps || !FileOrigin.AbsolutePath.EndsWith('/', StringComparison.Ordinal))
             throw new InvalidDataException("FILESYSTEM_URL");
         (FileKey, FileKeyGenerated) = ReadFileKey(values, App.Environment);
-        Mail = values.ReadMail();
-        NotificationTransport = values.NotificationTransport(Mail.Mailer);
+        NotificationTransport = values.NotificationTransport();
         RateLimits = new(values.Number("RATE_LIMIT_PER_MINUTE", int.MaxValue));
         Telemetry = new(values.Boolean("OTEL_ENABLED"), values.Endpoint("OTEL_EXPORTER_OTLP_ENDPOINT"));
         Log = values.ReadLogging();
         Raw = values.Raw;
-        Display = values.Display.ToFrozenDictionary(StringComparer.Ordinal);
+        display = values.Display.ToFrozenDictionary(StringComparer.Ordinal);
+        Vars = new Env(Raw);
+        Settings = new SettingsStore(Raw);
         Services = FrozenDictionary<string, object?>.Empty;
         Custom = FrozenDictionary<string, object?>.Empty;
     }
@@ -72,13 +74,14 @@ public sealed class ApplicationOptions
             throw new InvalidDataException("FILESYSTEM_URL");
         FileKey = builder.FileKey;
         FileKeyGenerated = source.FileKeyGenerated && ReferenceEquals(builder.FileKey, source.FileKey);
-        Mail = builder.Mail;
         NotificationTransport = builder.NotificationTransport;
         RateLimits = builder.RateLimits;
         Telemetry = builder.Telemetry;
         Log = builder.Log;
         Raw = source.Raw;
-        Display = source.Display;
+        display = source.display;
+        Vars = builder.Vars;
+        Settings = builder.Settings;
         Services = builder.Services.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
         Custom = builder.Custom.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
     }
@@ -107,6 +110,18 @@ public sealed class ApplicationOptions
             throw SafeConfigError("CACHE_STORE=database requires PostgreSQL (DB_CONNECTION=pgsql) and is not supported with DB_CONNECTION=sqlite. Use CACHE_STORE=array, redis, or null instead.");
         if (Queue.Connection == "database")
             throw SafeConfigError("QUEUE_CONNECTION=database requires PostgreSQL (DB_CONNECTION=pgsql) and is not supported with DB_CONNECTION=sqlite. Use QUEUE_CONNECTION=sync, redis, or null instead.");
+    }
+
+    /// <summary>A value stays masked when at least one reader treated it as a secret.</summary>
+    private FrozenDictionary<string, string> MergeDisplay()
+    {
+        var merged = new Dictionary<string, string>(display, StringComparer.Ordinal);
+        foreach (var (key, value) in Settings.DisplayAll().Append(Vars.Display).SelectMany(static read => read))
+        {
+            if (merged.GetValueOrDefault(key) != ConfigMasking.Hidden)
+                merged[key] = value;
+        }
+        return merged.ToFrozenDictionary(StringComparer.Ordinal);
     }
 
     private static InvalidDataException SafeConfigError(string message)
@@ -148,15 +163,20 @@ public sealed class ApplicationOptions
     public BroadcastOptions Broadcast { get; }
     public HashingOptions Hashing { get; }
     public AuthOptions Auth { get; }
-    public MailOptions Mail { get; }
     public string NotificationTransport { get; }
     public LogOptions Log { get; }
     public RateLimitOptions RateLimits { get; }
     public TelemetryOptions Telemetry { get; }
-    public FrozenDictionary<string, string> Display { get; }
+
+    /// <summary>The settings that packages own.</summary>
+    public SettingsStore Settings { get; }
+
+    /// <summary>The settings that were read so far, with masked secrets.</summary>
+    public FrozenDictionary<string, string> Display => MergeDisplay();
     public FrozenDictionary<string, object?> Services { get; }
     public FrozenDictionary<string, object?> Custom { get; }
     internal IReadOnlyDictionary<string, string> Raw { get; }
+    internal Env Vars { get; }
 
     /// <summary>Returns a new <see cref="ApplicationOptions"/> with code-level configuration overrides applied.</summary>
     public ApplicationOptions Configure(Action<ApplicationOptionsBuilder>? configure)

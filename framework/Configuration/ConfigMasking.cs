@@ -2,6 +2,8 @@ namespace Larasharp.Framework.Configuration;
 
 internal static class ConfigMasking
 {
+    internal const string Hidden = "***";
+
     private static readonly string[] ExactSensitiveKeys =
     [
         "DB_PASSWORD", "REDIS_CONNECTION", "AZURE_STORAGE_CONNECTION", "FILESYSTEM_KEY",
@@ -21,5 +23,5 @@ internal static class ConfigMasking
         || SensitiveTokens.Any(token => key.Contains(token, StringComparison.OrdinalIgnoreCase));
 
     internal static string Mask(string key, string value) =>
-        IsSensitiveKey(key) ? "***" : value;
+        IsSensitiveKey(key) ? Hidden : value;
 }

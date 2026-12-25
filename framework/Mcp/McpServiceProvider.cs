@@ -1,4 +1,5 @@
 using Larasharp.Framework.Console.Contracts;
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Http.Contracts;
 using Larasharp.Framework.Mcp.Commands;
@@ -6,6 +7,8 @@ using Larasharp.Framework.Mcp.Endpoints;
 using Larasharp.Framework.Mcp.Server;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using ModelContextProtocol.AspNetCore;
+
+[assembly: PackageProvider<Larasharp.Framework.Mcp.McpServiceProvider>]
 
 namespace Larasharp.Framework.Mcp;
 

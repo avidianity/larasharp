@@ -15,6 +15,7 @@ Create a folder only when it contains code or resources.
   Keep the HTTP kernel and provider together in `Http/Bootstrap/` so routing and validation never depend on host composition.
   Use a provider when the subsystem registers services.
   Do not add empty managers or providers to value-only libraries.
+  Name the provider of an optional package with `[assembly: PackageProvider<T>]`, so that applications [register it by themselves](architecture.md#installed-packages).
 - Put interfaces in `Contracts/`, including interfaces used by drivers, listeners, middleware and transports.
   Use the C# `I` prefix.
   Keep value types that define a driver contract, such as queue reservations, with the contract.
@@ -26,7 +27,9 @@ Create a folder only when it contains code or resources.
   Place application SQL files under `database/migrations/<driver>/` and `database/queries/<driver>/`.
 - Register bindings in `Register` and perform startup checks in `BootAsync`.
   Resolve the selected implementation through its contract.
-  Keep typed environment settings in `framework/Configuration/` and application choices in `config/`.
+  Keep the settings of a subsystem in its own `<Subsystem>Settings` record, which implements [`ISettings<T>`](configuration.md#settings-of-a-package).
+  Older subsystems still have theirs in `framework/Configuration/`.
+  Keep application choices in `config/`.
   Keep reusable test doubles in `framework/Testing/`.
   Framework code never references the application.
 

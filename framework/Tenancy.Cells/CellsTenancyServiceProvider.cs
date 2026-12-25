@@ -11,10 +11,12 @@ using Larasharp.Framework.Tenancy.Contracts;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
+[assembly: PackageProvider<Larasharp.Framework.Tenancy.CellsTenancyServiceProvider>]
+
 namespace Larasharp.Framework.Tenancy;
 
 /// <summary>
-/// Lets the application run as a cell that serves only its own tenants. Register it directly after <see cref="TenancyServiceProvider"/>.
+/// Lets the application run as a cell that serves only its own tenants. It registers after <see cref="TenancyServiceProvider"/>, because it replaces some of its services.
 /// The setting <c>APP_INSTANCE</c> is the name of the cell. Without a name, the application serves all tenants as before.
 /// </summary>
 public sealed class CellsTenancyServiceProvider : IServiceProviderModule, ICommandProvider

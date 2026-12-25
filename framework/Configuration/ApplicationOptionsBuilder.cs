@@ -5,14 +5,13 @@ namespace Larasharp.Framework.Configuration;
 /// <summary>Mutable builder for customizing strongly-typed <see cref="ApplicationOptions"/> from application config files.</summary>
 public sealed class ApplicationOptionsBuilder
 {
-    private readonly IReadOnlyDictionary<string, string> raw;
     private readonly Dictionary<string, object?> services;
     private readonly Dictionary<string, object?> custom;
 
     internal ApplicationOptionsBuilder(ApplicationOptions source)
     {
-        raw = source.Raw;
-        Vars = new Env(raw);
+        Vars = source.Vars;
+        Settings = source.Settings.Copy();
         App = source.App;
         Cookies = source.Cookies;
         Encryption = source.Encryption;
@@ -23,7 +22,6 @@ public sealed class ApplicationOptionsBuilder
         Broadcast = source.Broadcast;
         Hashing = source.Hashing;
         Auth = source.Auth;
-        Mail = source.Mail;
         NotificationTransport = source.NotificationTransport;
         Log = source.Log;
         RateLimits = source.RateLimits;
@@ -39,6 +37,9 @@ public sealed class ApplicationOptionsBuilder
 
     public Env Vars { get; }
 
+    /// <summary>The settings that packages own.</summary>
+    public SettingsStore Settings { get; }
+
     public AppOptions App { get; set; }
     public CookieDefaultsOptions Cookies { get; set; }
     public EncryptionOptions Encryption { get; set; }
@@ -49,7 +50,6 @@ public sealed class ApplicationOptionsBuilder
     public BroadcastOptions Broadcast { get; set; }
     public HashingOptions Hashing { get; set; }
     public AuthOptions Auth { get; set; }
-    public MailOptions Mail { get; set; }
     public string NotificationTransport { get; set; }
     public LogOptions Log { get; set; }
     public RateLimitOptions RateLimits { get; set; }

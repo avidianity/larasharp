@@ -15,6 +15,7 @@
     <InternalsVisibleTo Include="Larasharp.Tests.Feature" />
     <InternalsVisibleTo Include="Larasharp.Tests.Integration" />
     <ProjectReference Include="../framework/Bootstrap/Larasharp.Framework.csproj" />
+    <ProjectReference Include="../framework/Foundation.Generators/Larasharp.Foundation.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
     <Content Include="../.env.example" Link=".env.example" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../contract/*.json" Link="contract/%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../lang/en/*.*" Link="lang/en/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

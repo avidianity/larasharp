@@ -7,7 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Support/Larasharp.Support.csproj" />
-    <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
+    <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" PrivateAssets="contentfiles;build" />
     <ProjectReference Include="../Hashing/Larasharp.Hashing.csproj" />
     <ProjectReference Include="../Hashing.Argon2/Larasharp.Hashing.Argon2.csproj" />
     <ProjectReference Include="../Hashing.Bcrypt/Larasharp.Hashing.Bcrypt.csproj" />

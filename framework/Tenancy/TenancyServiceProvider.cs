@@ -14,11 +14,20 @@ using Larasharp.Framework.Tenancy.Resolvers;
 using Microsoft.AspNetCore.OutputCaching;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
+[assembly: PackageProvider<Larasharp.Framework.Tenancy.TenancyServiceProvider>]
+
 namespace Larasharp.Framework.Tenancy;
 
 /// <summary>Registers the current tenant, the tenant databases, the request and job handling, and the <c>tenant:*</c> commands.</summary>
-public sealed class TenancyServiceProvider(Action<TenancyOptions>? configure = null) : IServiceProviderModule, ICommandProvider
+/// <param name="configure">Changes the settings in code, after they are read from the environment.</param>
+public sealed class TenancyServiceProvider(Action<TenancyOptions>? configure) : IServiceProviderModule, ICommandProvider
 {
+    /// <summary>Uses the settings from the environment.</summary>
+    public TenancyServiceProvider()
+        : this(configure: null)
+    {
+    }
+
     /// <inheritdoc />
     public IReadOnlyList<Type> Commands { get; } =
     [

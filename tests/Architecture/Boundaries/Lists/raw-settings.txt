@@ -19,7 +19,6 @@ framework/Configuration/EnvironmentValues.cs | NonNegativeNumber | TryParse
 framework/Configuration/EnvironmentValues.cs | Number | TryParse
 framework/Configuration/EnvironmentValues.cs | OptionalList | Split
 framework/Configuration/EnvironmentValues.cs | ReadLogging | Split
-framework/Configuration/EnvironmentValues.cs | ReadMailerPool | Split
 framework/OAuth/OAuthOptionsLoader.cs | SplitKeys | Split
 framework/Tenancy.Cells/Cells/KeyFingerprints.cs | OAuthKeys | Split
 framework/Tenancy/TenancyOptionsLoader.cs | ReadInt | TryParse

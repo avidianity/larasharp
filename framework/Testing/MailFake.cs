@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Mail;
 using Larasharp.Framework.Mail.Contracts;
 using Larasharp.Framework.Queue;
@@ -47,7 +46,7 @@ public sealed class MailFake : IMailTransport, IMailManager
         foreach (var item in managers)
             services.Remove(item);
         services.AddSingleton<IMailManager>(provider =>
-            fake.Bind(provider.GetService<ApplicationOptions>(), provider.GetService<MailGlobals>()));
+            fake.Bind(provider.GetService<MailSettings>(), provider.GetService<MailGlobals>()));
         return fake;
     }
 
@@ -209,10 +208,10 @@ public sealed class MailFake : IMailTransport, IMailManager
         FakeCheck.That(count == times, $"Expected {times} {label} message(s), found {count}.");
     }
 
-    private MailFake Bind(ApplicationOptions? options, MailGlobals? registeredGlobals)
+    private MailFake Bind(MailSettings? settings, MailGlobals? registeredGlobals)
     {
-        if (options is not null)
-            defaultMailer = options.Mail.Mailer;
+        if (settings is not null)
+            defaultMailer = settings.Mailer;
         if (registeredGlobals is not null)
             globals = registeredGlobals;
         return this;

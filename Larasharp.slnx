@@ -23,6 +23,7 @@
   <Project Path="framework/Filesystem/Larasharp.Filesystem.csproj" />
   <Project Path="framework/Filesystem.Azure/Larasharp.Filesystem.Azure.csproj" />
   <Project Path="framework/Foundation/Larasharp.Foundation.csproj" />
+  <Project Path="framework/Foundation.Generators/Larasharp.Foundation.Generators.csproj" />
   <Project Path="framework/Hashing/Larasharp.Hashing.csproj" />
   <Project Path="framework/Hashing.Argon2/Larasharp.Hashing.Argon2.csproj" />
   <Project Path="framework/Hashing.Bcrypt/Larasharp.Hashing.Bcrypt.csproj" />

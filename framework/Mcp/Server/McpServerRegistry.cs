@@ -20,7 +20,7 @@ internal sealed class McpServerRegistry
     /// <summary>Returns the registry, or explains how to register MCP.</summary>
     public static McpServerRegistry From(IServiceProvider services) =>
         services.GetService<McpServerRegistry>()
-        ?? throw new InvalidOperationException("Add new McpServiceProvider() to the application providers before using MCP.");
+        ?? throw new InvalidOperationException("MCP is not registered. Call WithPackages(Packages.All) in bootstrap/Application.cs, or add new McpServiceProvider() to the application providers.");
 
     /// <summary>Reserves the address of a server's OAuth metadata, which only one route can answer.</summary>
     public void ReserveMetadataPath(string path, string server)

@@ -1,17 +1,16 @@
-using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Mail.Contracts;
 using Larasharp.Framework.Queue;
 
 namespace Larasharp.Framework.Mail;
 
 /// <summary>Resolves named mailers and dispatches or queues standalone email and mailables.</summary>
-public sealed class MailManager(IServiceProvider services, ApplicationOptions options, MailGlobals? globals = null) : IMailManager
+public sealed class MailManager(IServiceProvider services, MailSettings settings, MailGlobals? globals = null) : IMailManager
 {
     private readonly IServiceProvider services = services ?? throw new ArgumentNullException(nameof(services));
-    private readonly ApplicationOptions options = options ?? throw new ArgumentNullException(nameof(options));
+    private readonly MailSettings settings = settings ?? throw new ArgumentNullException(nameof(settings));
 
     /// <inheritdoc />
-    public string DefaultMailer => options.Mail.Mailer;
+    public string DefaultMailer => settings.Mailer;
 
     /// <inheritdoc />
     public MailGlobals Globals { get; } = globals ?? new MailGlobals();

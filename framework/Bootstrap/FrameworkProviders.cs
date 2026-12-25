@@ -24,7 +24,7 @@ using Larasharp.Framework.Telemetry;
 
 namespace Larasharp.Framework.Bootstrap;
 
-/// <summary>Registers all built-in Larasharp service providers and application providers in deterministic order.</summary>
+/// <summary>Registers the providers of the framework, then of the installed packages, then of the application.</summary>
 public static class FrameworkProviders
 {
     public static void Register(
@@ -61,16 +61,11 @@ public static class FrameworkProviders
                 new ProcessServiceProvider());
         }
         registry.Register(services, additional);
-        var registered = new HashSet<Type>();
-        if (definition.ProvidersFactory is not null)
-        {
-            var explicitProviders = definition.ProvidersFactory().ToArray();
-            foreach (var provider in explicitProviders)
-                registered.Add(provider.GetType());
-            registry.Register(services, explicitProviders);
-        }
+        var providers = definition.CreateProviders();
+        registry.Register(services, providers);
         if (definition.ApplicationAssembly != typeof(FrameworkProviders).Assembly)
         {
+            var registered = providers.Select(provider => provider.GetType()).ToHashSet();
             var discovered = Discovery.Create<IServiceProviderModule>(definition.ApplicationAssembly)
                 .Where(provider => registered.Add(provider.GetType()))
                 .ToArray();
@@ -79,6 +74,10 @@ public static class FrameworkProviders
         }
         registry.Attach(services);
     }
+
+    /// <summary>Lets every provider read its settings without building a host, because only the providers know their sections.</summary>
+    internal static void ReadSettings(ApplicationOptions options, ApplicationDefinition definition) =>
+        Register(new ServiceCollection(), options, definition, []);
 
     public static Task BindAsync(IServiceProvider provider, Func<Task> action) =>
         ServiceScope.RunAsync(provider.GetRequiredService<ApplicationServices>(), action);

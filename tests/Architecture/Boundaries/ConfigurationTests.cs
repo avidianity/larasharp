@@ -42,7 +42,7 @@ public sealed partial class ConfigurationTests
     [GeneratedRegex(@"^(?!app\.|larasharp\.)[a-z_]+(\.[a-z0-9_]+)+(?<!\.com)$", RegexOptions.CultureInvariant)]
     private static partial Regex ConfigKey();
 
-    /// <summary><c>AppOptions</c> stays, and <c>ApplicationOptions</c> goes away because it holds the options of every package.</summary>
-    [GeneratedRegex("^(?!App(Options|Settings)$)(.*(Options|OptionsBuilder|Settings|EnvironmentReader|EnvironmentValues|RepositorySeeder))$", RegexOptions.CultureInvariant)]
+    /// <summary><c>AppOptions</c> stays, and <c>ApplicationOptions</c> goes away because it holds the options of every package. <c>ISettings</c> is the contract that the settings of each package implement.</summary>
+    [GeneratedRegex("^(?!(App(Options|Settings)|ISettings)$)(.*(Options|OptionsBuilder|Settings|EnvironmentReader|EnvironmentValues|RepositorySeeder))$", RegexOptions.CultureInvariant)]
     private static partial Regex SettingsType();
 }

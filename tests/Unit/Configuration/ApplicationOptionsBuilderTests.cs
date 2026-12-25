@@ -1,4 +1,5 @@
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Mail;
 using Larasharp.Framework.Support;
 using Larasharp.Tests.Support.Core;
 using Xunit;
@@ -29,7 +30,7 @@ public sealed class ApplicationOptionsBuilderTests
                 config.Cache = new CacheOptions("array");
                 config.Queue = new QueueOptions("sync");
                 config.Storage = new StorageOptions("local");
-                config.Mail = config.Mail with { Mailer = "array", From = "ops@example.test" };
+                config.Settings.Change<MailSettings>((mail, _) => mail with { Mailer = "array", From = "ops@example.test" });
                 config.Log = config.Log with { Channel = "single", DailyDays = 7 };
                 config.RateLimits = new RateLimitOptions(120);
                 config.Telemetry = new TelemetryOptions(true, new Uri("http://localhost:4318"));
@@ -46,7 +47,7 @@ public sealed class ApplicationOptionsBuilderTests
             Assert.Equal("Asia/Manila", customized.App.Timezone);
             Assert.Equal("en-PH", customized.App.Locale);
             Assert.Equal("jwt", customized.Auth.Default);
-            Assert.Equal("array", customized.Mail.Mailer);
+            Assert.Equal("array", customized.Settings.Get<MailSettings>().Mailer);
             Assert.Equal(120, customized.RateLimits.PerMinute);
             Assert.True(customized.Telemetry.Enabled);
             Assert.Equal("uploads", customized.AzureContainer);
@@ -202,7 +203,6 @@ public sealed class ApplicationOptionsBuilderTests
             // Built-in nested keys are also seeded automatically.
             Assert.Equal("pgsql", repo.String("database.default"));
             Assert.Equal("local", repo.String("filesystems.default"));
-            Assert.Equal("log", repo.String("mail.default"));
         }
         finally
         {

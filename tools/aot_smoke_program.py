@@ -18,9 +18,11 @@ using Larasharp.Framework.Encryption;
 using Larasharp.Framework.Filesystem;
 using Larasharp.Framework.Filesystem.Contracts;
 using Larasharp.Framework.Filesystem.Drivers;
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Hashing;
 using Larasharp.Framework.Hashing.Contracts;
 using Larasharp.Framework.Http;
+using Larasharp.Framework.Mail;
 using Larasharp.Framework.Mcp;
 using Larasharp.Framework.Mcp.Testing;
 using Larasharp.Framework.OAuth;
@@ -151,6 +153,10 @@ try
         ["OTEL_EXPORTER_OTLP_ENDPOINT"] = "http://localhost:4317",
     };
     var application = ApplicationOptions.FromEnvironment(tenancySettings);
+    application = application.Configure(config => config.Settings.Change<MailSettings>((mail, env) => mail with { Mailer = env.String("SMOKE_MAILER", "array") }));
+    Assert(application.Settings.Get<MailSettings>().Mailer == "array", "Settings failed");
+    var packages = Packages.All().Select(static provider => provider.GetType()).ToList();
+    Assert(packages.Contains(typeof(OAuthServiceProvider)) && packages.IndexOf(typeof(TenancyServiceProvider)) < packages.IndexOf(typeof(CellsTenancyServiceProvider)), "Package list failed");
     var tenancyServices = new ServiceCollection();
     tenancyServices.AddLogging().AddSingleton<TimeProvider>(clock).AddSingleton(application)
         .AddSingleton<IHostEnvironment>(new SmokeEnvironment { ContentRootPath = tenancyRoot })
@@ -231,6 +237,7 @@ var sqlReport = new SqlTranslator([new SqliteTranslationTarget()]).TranslateDire
 Assert(sqlReport.Succeeded && File.ReadAllText(Path.Combine(translatorDir, "database", "queries", "sqlite", "smoke.sql")).Contains("ASC NULLS LAST", StringComparison.Ordinal), "SQL translation AOT failed");
 Directory.Delete(translatorDir, recursive: true);
 Console.WriteLine("AOT_SMOKE_OK");
+[PackageList] static partial class Packages;
 readonly struct AotTag; sealed class DeserClassTag; readonly struct DeserStructTag;
 sealed record DeserDto(UlidId<DeserClassTag> U1, UlidId<DeserStructTag> U2, EntityId<DeserClassTag> E1, EntityId<DeserStructTag> E2, IntId<DeserClassTag> L1, IntId<DeserStructTag> L2, Dictionary<UlidId<DeserStructTag>, string> UMap, Dictionary<EntityId<DeserClassTag>, string> EMap, Dictionary<IntId<DeserStructTag>, string> LMap);
 [JsonSerializable(typeof(UlidId<AotTag>)), JsonSerializable(typeof(EntityId<AotTag>)), JsonSerializable(typeof(IntId<AotTag>)), JsonSerializable(typeof(DeserDto))]

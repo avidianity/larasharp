@@ -1,0 +1,101 @@
+using Larasharp.App.Bootstrap;
+using Larasharp.Framework.Bootstrap;
+using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Console.Contracts;
+using Larasharp.Framework.Foundation.Contracts;
+using Larasharp.Framework.Mail;
+using Larasharp.Framework.Tenancy;
+using Larasharp.Framework.Tenancy.Cells;
+using Larasharp.Framework.Tenancy.Contracts;
+using Larasharp.Tests.Support.Core;
+using Larasharp.Tests.Unit.Configuration;
+using Larasharp.Tests.Unit.Events;
+using Xunit;
+
+namespace Larasharp.Tests.Unit.Bootstrap;
+
+/// <summary>The packages register after the framework and before the application, which can replace a package provider.</summary>
+public sealed class PackageProvidersTests
+{
+    [Fact]
+    public void ExplicitTenancyTakesThePlaceOfTheGeneratedOneBeforeCells()
+    {
+        var definition = Define(
+            static () => [new TenancyServiceProvider(), new CellsTenancyServiceProvider()],
+            static () => [new First(), new TenancyServiceProvider(static tenancy => tenancy.Header = "X-Customer")]);
+        var services = new ServiceCollection();
+        services.AddLogging();
+        FrameworkProviders.Register(services, EventDeferralTests.LocalOptions("APP_INSTANCE=cell-a\nDB_CONNECTION=pgsql\nDB_DATABASE=app"), definition, []);
+
+        using var provider = services.BuildServiceProvider();
+        Assert.Equal("X-Customer", provider.GetRequiredService<TenancyOptions>().Header);
+        Assert.IsType<CellGate>(provider.GetRequiredService<ITenantGate>());
+        Assert.Equal(
+            [typeof(TenancyServiceProvider), typeof(CellsTenancyServiceProvider), typeof(First)],
+            definition.CreateProviders().Select(static module => module.GetType()));
+    }
+
+    [Fact]
+    public void PackagesSeeTheSettingsAndRegisterBeforeTheApplication()
+    {
+        var definition = Define(static () => [new Second()], static () => [new First()]);
+        var services = new ServiceCollection();
+        FrameworkProviders.Register(services, EventDeferralTests.LocalOptions("MAIL_MAILER=array"), definition, []);
+        Assert.Equal(["second:array", "first"], services.Where(static service => service.ServiceType == typeof(string)).Select(static service => service.ImplementationInstance));
+    }
+
+    [Fact]
+    public void EachHostGetsNewProvidersAndEveryCommandOnce()
+    {
+        var definition = Define(static () => [new Second(), new Third()], static () => [new Second()]);
+        Assert.NotSame(definition.CreateProviders()[0], definition.CreateProviders()[0]);
+        Assert.Equal([typeof(Second), typeof(Third)], definition.CreateProviders().Select(static provider => provider.GetType()));
+        Assert.Equal([typeof(Second)], definition.PackageCommands());
+    }
+
+    [Fact]
+    public void ApplicationWithoutPackagesHasOnlyItsOwnProviders()
+    {
+        Assert.Empty(ApplicationDefinition.Create(typeof(Application).Assembly).CreateProviders());
+        Assert.Throws<ArgumentNullException>(() => ApplicationDefinition.Create(typeof(Application).Assembly).WithPackages(null!));
+    }
+
+    [Fact]
+    public async Task ConfigShowListsTheSectionOfAPackageWithoutItsSecrets()
+    {
+        using var fixture = new Fixture();
+        await File.AppendAllTextAsync(fixture.PathName, "\nSAMPLE_HOST=redis\nSAMPLE_LOGIN=private\n", TestContext.Current.CancellationToken);
+        using var output = new StringWriter();
+        var exit = await Define(static () => [new Sample()], static () => []).CreateConsole(fixture.Root)
+            .RunAsync(["config:show", "sample"], output, output, input: null, TestContext.Current.CancellationToken);
+        Assert.Equal(
+            (0, $"File: .env{Environment.NewLine}SAMPLE_HOST=redis{Environment.NewLine}SAMPLE_LOGIN=***{Environment.NewLine}"),
+            (exit, output.ToString()));
+    }
+
+    private static ApplicationDefinition Define(
+        Func<IEnumerable<IServiceProviderModule>> packages, Func<IEnumerable<IServiceProviderModule>> application) =>
+        ApplicationDefinition.Create(typeof(Application).Assembly).WithPackages(packages).WithProviders(application);
+
+    private sealed class First : IServiceProviderModule
+    {
+        public void Register(IServiceCollection services) => services.AddSingleton("first");
+    }
+
+    private sealed class Second : IServiceProviderModule, ICommandProvider
+    {
+        public IReadOnlyList<Type> Commands { get; } = [typeof(Second)];
+
+        public void Register(IServiceCollection services) => services.AddSingleton("second:" + services.Settings<MailSettings>().Mailer);
+    }
+
+    private sealed class Third : IServiceProviderModule
+    {
+        public void Register(IServiceCollection services) => services.AddSingleton("third");
+    }
+
+    private sealed class Sample : IServiceProviderModule
+    {
+        public void Register(IServiceCollection services) => services.AddSettings<SampleSettings>();
+    }
+}

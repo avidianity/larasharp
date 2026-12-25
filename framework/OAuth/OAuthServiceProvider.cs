@@ -1,6 +1,7 @@
 using Larasharp.Framework.Authentication.Contracts;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Console.Contracts;
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Http;
 using Larasharp.Framework.Http.Contracts;
@@ -12,10 +13,13 @@ using Larasharp.Framework.OAuth.Drivers;
 using Larasharp.Framework.OAuth.Tokens;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
+[assembly: PackageProvider<Larasharp.Framework.OAuth.OAuthServiceProvider>]
+
 namespace Larasharp.Framework.OAuth;
 
 /// <summary>Registers the authorization server, the <c>oauth</c> guard, and the <c>oauth:*</c> commands.</summary>
-public sealed class OAuthServiceProvider(Action<OAuthOptions>? configure = null) : IServiceProviderModule, ICommandProvider
+/// <param name="configure">Changes the settings in code, after they are read from the environment.</param>
+public sealed class OAuthServiceProvider(Action<OAuthOptions>? configure) : IServiceProviderModule, ICommandProvider
 {
     /// <inheritdoc />
     public IReadOnlyList<Type> Commands { get; } =
@@ -27,6 +31,12 @@ public sealed class OAuthServiceProvider(Action<OAuthOptions>? configure = null)
         typeof(OAuthRevokeCommand),
         typeof(OAuthPurgeCommand),
     ];
+
+    /// <summary>Uses the settings from the environment.</summary>
+    public OAuthServiceProvider()
+        : this(configure: null)
+    {
+    }
 
     /// <inheritdoc />
     public void Register(IServiceCollection services)

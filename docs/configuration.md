@@ -22,9 +22,43 @@ For SQLite, set `DB_CONNECTION=sqlite` and `DB_DATABASE` (a path relative to the
 
 Use `WithConfig((config, env) => ...)` in `bootstrap/Application.cs` to configure typed subsystem options and nested `ConfigMap` sections with the typed `Env` reader (`String`, `Int`, `Bool`, `Secret`, `Uri`, `List`, `Enum`).
 Register arbitrary nested app or third-party sections with `config.Section("services", new() { ["stripe"] = new ConfigMap { ["secret"] = env.OptionalSecret("STRIPE_SECRET") } })`.
-`ConfigurationServiceProvider` registers `IConfigRepository` (`ConfigRepository`), seeded with built-in and nested dot-notation keys (`app.name`, `database.connections.pgsql.host`, `filesystems.disks.azure.container`, `mail.mailers.smtp.port`, `services.stripe.secret`) and all non-blank `.env` keys.
+`ConfigurationServiceProvider` registers `IConfigRepository` (`ConfigRepository`), seeded with built-in and nested dot-notation keys (`app.name`, `database.connections.pgsql.host`, `filesystems.disks.azure.container`, `services.stripe.secret`) and all non-blank `.env` keys.
 Read values with strict getters that throw on missing values or type mismatches: `String`, `Integer`, `Float`, `Boolean`, `Array`, `Enum<T>`, and `Secret`.
 Update values at runtime with `Set` or `SetSection`, read subtrees with `Section`, check presence with `Has`, and inspect redacted values with `Masked` (passwords, secrets, tokens, keys, credentials, webhooks, and connection strings mask to `***`).
+
+## Settings of a package
+
+A package owns its settings: one record reads, validates and checks them.
+
+```csharp
+public sealed record CourierSettings(string Region, Secret Key) : ISettings<CourierSettings>
+{
+    public static string Section => "courier";
+
+    public static CourierSettings Read(Env env) =>
+        new(env.String("COURIER_REGION", "eu"), env.RequiredSecret("COURIER_KEY"));
+
+    public void Check(IServiceProvider services) =>
+        services.CheckDriver<ICourier>("COURIER_REGION", Region);
+}
+```
+
+- The provider of the package calls `services.AddSettings<CourierSettings>()`, which makes the record available for injection.
+- `Read` runs once, when something first asks for the settings.
+  `Env` reports a wrong value with the name of the variable, such as `MAIL_PORT must be a whole number.`
+- `Check` runs at startup, when all providers are registered.
+  `CheckDriver` names the missing package, such as `CACHE_STORE=redis needs the package Larasharp.Cache.Redis.`
+- Two packages cannot use the same section name.
+- `config:show courier` lists every variable that the section read, and hides the secrets.
+
+An application changes the settings in a file under `config/`, before the providers register:
+
+```csharp
+config.Settings.Change<MailSettings>((mail, env) => mail with { Mailer = env.String("MAIL_MAILER", mail.Mailer) });
+```
+
+Mail uses this form today.
+The other subsystems still have a property on the `config` object.
 
 ## Encrypted environment files
 

@@ -12,11 +12,12 @@ flowchart TD
     Registry --> Local[Help, generators and setup]
     Registry --> HTTP[bootstrap/Application.cs]
     Registry --> CLI[bootstrap/ConsoleHost.cs]
-    HTTP --> Providers[bootstrap/Providers.cs]
+    HTTP --> Providers[bootstrap/Packages.cs and bootstrap/Providers.cs]
     CLI --> Providers
     Config[config/AppConfig.cs] --> Providers
     Providers --> Framework[Framework providers]
-    Framework --> App[Application providers and modules]
+    Framework --> Packages[Providers of the installed packages]
+    Packages --> App[Application providers and modules]
     App --> Container[Build one native service container]
     Container --> Pipeline[HttpKernel builds the HTTP pipeline]
     Pipeline --> Controllers[Map controller actions]
@@ -56,6 +57,31 @@ A failure stops startup.
 Use `AmbientTransaction.Suppress()` to run out-of-band work outside an active ambient transaction.
 Use a new scope for scoped dependencies during boot.
 Let the container dispose services it creates.
+
+## Installed packages
+
+An optional package names its provider with an assembly attribute, and the provider has a constructor without parameters:
+
+```csharp
+[assembly: PackageProvider<TenancyServiceProvider>]
+```
+
+The class with `[PackageList]` in `bootstrap/Packages.cs` receives the list of these providers when the application compiles.
+`bootstrap/Application.cs` passes it to the host with `.WithPackages(Packages.All)`.
+Nothing scans assemblies at run time, so the list also works with NativeAOT.
+
+- The providers register in this order: the framework, the installed packages, the application.
+- A package comes after every package that it uses.
+  Packages that do not use each other are sorted by name.
+- To pass arguments to the provider of a package, add it to `bootstrap/Providers.cs`.
+  It takes the place of the generated one, at the same position.
+- A package reference with `PrivateAssets="all"` in a library, or with `ExcludeAssets="compile"`, hides the package from the compiler of the application.
+  Such a package is not in the list, so add its provider to `bootstrap/Providers.cs`.
+- An application that references the framework as projects, not as packages, needs the generator as an analyzer:
+
+```xml
+<ProjectReference Include="../framework/Foundation.Generators/Larasharp.Foundation.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+```
 
 ## Choosing where code belongs
 

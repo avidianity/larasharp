@@ -1,7 +1,6 @@
 using Larasharp.Framework.Support;
 using System.Collections.Frozen;
 using System.Globalization;
-using System.Net.Mail;
 
 namespace Larasharp.Framework.Configuration;
 
@@ -39,28 +38,6 @@ internal sealed class EnvironmentValues(IDictionary<string, string> data)
     }
 
     internal DatabaseOptions ReadDatabase(string? basePath = null) => DatabaseEnvironmentReader.Read(this, basePath);
-
-    internal MailOptions ReadMail()
-    {
-        var name = Get("MAIL_MAILER");
-        var failover = ReadMailerPool("MAIL_FAILOVER_MAILERS", "failover", required: name == "failover");
-        var roundRobin = ReadMailerPool("MAIL_ROUNDROBIN_MAILERS", "roundrobin", required: name == "roundrobin");
-        if (failover.Contains("roundrobin", StringComparer.Ordinal) && roundRobin.Contains("failover", StringComparer.Ordinal))
-            throw new InvalidDataException("MAIL_FAILOVER_MAILERS");
-        var smtp = UsesMailer(name, "smtp", "MAIL_HOST", failover, roundRobin);
-        var sendGrid = UsesMailer(name, "sendgrid", "SENDGRID_API_KEY", failover, roundRobin);
-        return new(name)
-        {
-            From = ReadOptionalMailAddress("MAIL_FROM_ADDRESS", required: smtp || sendGrid),
-            FromName = Has("MAIL_FROM_NAME") ? ReadSingleLine("MAIL_FROM_NAME") : null,
-            AlwaysTo = ReadOptionalMailAddress("MAIL_ALWAYS_TO", required: false),
-            AlwaysReplyTo = ReadOptionalMailAddress("MAIL_ALWAYS_REPLY_TO", required: false),
-            Smtp = smtp ? ReadSmtp() : null,
-            SendGridApiKey = sendGrid ? new Secret(Get("SENDGRID_API_KEY")) : null,
-            FailoverMailers = failover,
-            RoundRobinMailers = roundRobin,
-        };
-    }
 
     internal LogOptions ReadLogging()
     {
@@ -131,8 +108,8 @@ internal sealed class EnvironmentValues(IDictionary<string, string> data)
         return new AuthOptions(Has("JWT_SECRET") || Has("JWT_PRIVATE_KEY") || Has("JWT_PUBLIC_KEY") ? "jwt" : "null");
     }
 
-    internal string NotificationTransport(string mailer) => Has("NOTIFICATION_TRANSPORT")
-        ? Get("NOTIFICATION_TRANSPORT") : mailer == "array" ? "array" : "log";
+    internal string NotificationTransport() => Has("NOTIFICATION_TRANSPORT")
+        ? Get("NOTIFICATION_TRANSPORT") : OptionalString("MAIL_MAILER") == "array" ? "array" : "log";
 
     internal bool Has(string key) => data.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value);
 
@@ -205,54 +182,6 @@ internal sealed class EnvironmentValues(IDictionary<string, string> data)
         var fallback = name == "stack" ? Severity.Debug : minimum;
         var key = levelKeys.TryGetValue(name, out var exact) ? exact : $"LOG_{name.ToUpperInvariant()}_LEVEL";
         return Level(key, fallback);
-    }
-
-    private bool UsesMailer(string active, string target, string indicatorKey, string[] failover, string[] roundRobin) =>
-        active == target || Has(indicatorKey)
-        || failover.Contains(target, StringComparer.Ordinal) || roundRobin.Contains(target, StringComparer.Ordinal);
-
-    private string? ReadOptionalMailAddress(string key, bool required)
-    {
-        if (!required && !Has(key))
-            return null;
-        var raw = Get(key);
-        if (raw.AsSpan().IndexOfAny('\r', '\n') >= 0 || !MailAddress.TryCreate(raw, out var address) || address.Address != raw)
-            throw new InvalidDataException(key);
-        return raw;
-    }
-
-    private string ReadSingleLine(string key)
-    {
-        var raw = Get(key);
-        if (raw.AsSpan().IndexOfAny('\r', '\n') >= 0)
-            throw new InvalidDataException(key);
-        return raw;
-    }
-
-    private string[] ReadMailerPool(string key, string disallowed, bool required)
-    {
-        if (!required && !Has(key))
-            return [];
-        var raw = Get(key).Split(',', StringSplitOptions.TrimEntries);
-        if (raw.Length == 0 || raw.Any(item => !ValidChannel(item) || string.Equals(item, disallowed, StringComparison.Ordinal))
-            || raw.Distinct(StringComparer.Ordinal).Count() != raw.Length)
-            throw new InvalidDataException(key);
-        return raw;
-    }
-
-    private SmtpOptions ReadSmtp()
-    {
-        var host = Get("MAIL_HOST");
-        if (Uri.CheckHostName(host) == UriHostNameType.Unknown)
-            throw new InvalidDataException("MAIL_HOST");
-        var port = Has("MAIL_PORT") ? Number("MAIL_PORT", 65535) : 587;
-        var tls = !Has("MAIL_STARTTLS") || Boolean("MAIL_STARTTLS");
-        var authenticate = Has("MAIL_USERNAME") || Has("MAIL_PASSWORD");
-        if (!tls && (authenticate || Get("APP_ENV") is not ("local" or "testing")))
-            throw new InvalidDataException("MAIL_STARTTLS");
-        if (!authenticate)
-            return new(host, port, tls);
-        return new(host, port, tls, Get("MAIL_USERNAME"), new Secret(Get("MAIL_PASSWORD")));
     }
 
     private Secret ReadWebhook()

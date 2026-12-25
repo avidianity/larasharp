@@ -20,11 +20,7 @@ Then add the package to the application project:
 dotnet add app package Larasharp.Tenancy.Cells
 ```
 
-Register its provider directly after `TenancyServiceProvider` in `bootstrap/Providers.cs`:
-
-```csharp
-new CellsTenancyServiceProvider(),
-```
+The application [registers the package by itself](architecture.md#installed-packages), always after `Larasharp.Tenancy`.
 
 Then create the tables:
 

@@ -24,10 +24,6 @@ public sealed class ChannelTests
     [InlineData("LOG_STACK=daily,daily", "LOG_STACK")]
     [InlineData("LOG_CHANNEL=slack", "LOG_SLACK_WEBHOOK_URL")]
     [InlineData("LOG_SLACK_WEBHOOK_URL=https://example.test/services/a/b/c", "LOG_SLACK_WEBHOOK_URL")]
-    [InlineData("MAIL_MAILER=smtp", "MAIL_FROM_ADDRESS")]
-    [InlineData("MAIL_FROM_ADDRESS=a@example.test\nMAIL_MAILER=sendgrid", "SENDGRID_API_KEY")]
-    [InlineData("MAIL_USERNAME=a\nMAIL_FROM_ADDRESS=a@example.test\nMAIL_HOST=localhost", "MAIL_PASSWORD")]
-    [InlineData("MAIL_STARTTLS=false\nMAIL_HOST=localhost\nMAIL_USERNAME=a\nMAIL_FROM_ADDRESS=a@example.test", "MAIL_STARTTLS")]
     public void InvalidSettingsFailBeforeDelivery(string settings, string expected)
     {
         using var fixture = new Fixture();
@@ -48,8 +44,8 @@ public sealed class ChannelTests
         var options = host.Services.GetRequiredService<ApplicationOptions>();
         Assert.Equal("***", options.Display["SENDGRID_API_KEY"]);
         Assert.Equal("***", options.Display["MAIL_PASSWORD"]);
-        Assert.True(options.Mail.Smtp!.StartTls);
-        Assert.Equal(587, options.Mail.Smtp.Port);
+        Assert.True(host.Services.GetRequiredService<MailSettings>().Smtp!.StartTls);
+        Assert.Equal(587, host.Services.GetRequiredService<MailSettings>().Smtp!.Port);
         Assert.IsType(expected, host.Services.GetRequiredService<IMailTransport>());
         Assert.False(host.Services.GetRequiredKeyedService<SocketsHttpHandler>("sendgrid").AllowAutoRedirect);
         await host.StopAsync(Token);

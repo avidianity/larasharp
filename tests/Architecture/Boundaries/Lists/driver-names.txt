@@ -78,17 +78,12 @@ framework/Configuration/ConfigRepositorySeeder.cs | Seed | pgsql #4
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | pgsql #5
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | pgsql #6
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | pgsql #7
-framework/Configuration/ConfigRepositorySeeder.cs | Seed | smtp
-framework/Configuration/ConfigRepositorySeeder.cs | Seed | smtp #2
-framework/Configuration/ConfigRepositorySeeder.cs | Seed | smtp #3
 framework/Configuration/DatabaseEnvironmentReader.cs | Read | pgsql
 framework/Configuration/DatabaseEnvironmentReader.cs | Read | sqlite
 framework/Configuration/DatabaseOptions.cs | driver | pgsql
 framework/Configuration/EnvironmentValues.cs | ReadLogging | slack
 framework/Configuration/EnvironmentValues.cs | ReadLogging | slack #2
 framework/Configuration/EnvironmentValues.cs | ReadLogging | slack #3
-framework/Configuration/EnvironmentValues.cs | ReadMail | sendgrid
-framework/Configuration/EnvironmentValues.cs | ReadMail | smtp
 framework/Configuration/EnvironmentValues.cs | ReadWebhook | slack
 framework/Configuration/EnvironmentValues.cs | ReadWebhook | slack #2
 framework/Configuration/HashingEnvironmentReader.cs | Read | argon

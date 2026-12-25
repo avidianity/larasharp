@@ -20,6 +20,7 @@ internal static partial class InstallerValidator
         "Larasharp",
         "Microsoft",
         "Middleware",
+        "Packages",
         "Path",
         "Program",
         "Providers",

@@ -13,6 +13,7 @@ internal static class Application
 
     private static ApplicationDefinition Build() =>
         ApplicationDefinition.Create(typeof(Application).Assembly)
+            .WithPackages(Packages.All)
             .WithProviders(Providers.All)
             .WithConfig((config, env) =>
             {
@@ -23,7 +24,7 @@ internal static class Application
                 DatabaseConfig.Configure(config, env);
                 FilesystemsConfig.Configure(config, env);
                 LoggingConfig.Configure(config, env);
-                MailConfig.Configure(config, env);
+                MailConfig.Configure(config.Settings);
                 QueueConfig.Configure(config, env);
                 ServicesConfig.Configure(config, env);
             })

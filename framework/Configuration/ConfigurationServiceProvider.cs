@@ -9,7 +9,9 @@ public sealed class ConfigurationServiceProvider(ApplicationOptions options) : I
     public void Register(IServiceCollection services)
     {
         var repository = new ConfigRepository(options);
+        options.Settings.Freeze();
         services.AddSingleton(options);
+        services.AddSingleton(options.Settings);
         services.AddSingleton(repository);
         services.AddSingleton<IConfigRepository>(repository);
         services.AddSingleton(options.App);
@@ -17,7 +19,6 @@ public sealed class ConfigurationServiceProvider(ApplicationOptions options) : I
         services.AddSingleton(options.Queue);
         services.AddSingleton(options.Cache);
         services.AddSingleton(options.Storage);
-        services.AddSingleton(options.Mail);
         services.AddSingleton(options.Log);
         services.AddSingleton(options.RateLimits);
         services.AddSingleton(options.Telemetry);
@@ -26,5 +27,15 @@ public sealed class ConfigurationServiceProvider(ApplicationOptions options) : I
             services.TryAddSingleton<IMaintenanceMode>(provider =>
                 new FileMaintenanceMode(provider.GetService<IHostEnvironment>()?.ContentRootPath ?? AppContext.BaseDirectory));
         }
+    }
+
+    public Task BootAsync(IServiceProvider services, CancellationToken cancellationToken)
+    {
+        foreach (var check in services.GetServices<SettingsCheck>())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            check.Run(services);
+        }
+        return Task.CompletedTask;
     }
 }

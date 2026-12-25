@@ -18,6 +18,7 @@ public sealed class ApplicationDefinition
 
     public Assembly ApplicationAssembly { get; }
     public Func<IEnumerable<IServiceProviderModule>>? ProvidersFactory { get; private set; }
+    public Func<IEnumerable<IServiceProviderModule>>? PackagesFactory { get; private set; }
     public Action<ApplicationOptionsBuilder>? ConfigureOptions { get; private set; }
     public Action<HttpOptions, ApplicationOptions>? ConfigureHttp { get; private set; }
     public OpenApiSettings OpenApi { get; private set; } = new("api", "current");
@@ -37,6 +38,14 @@ public sealed class ApplicationDefinition
     {
         ArgumentNullException.ThrowIfNull(providers);
         ProvidersFactory = providers;
+        return this;
+    }
+
+    /// <summary>Registers the providers of the installed packages, for example with the generated method <c>Packages.All</c>.</summary>
+    public ApplicationDefinition WithPackages(Func<IEnumerable<IServiceProviderModule>> packages)
+    {
+        ArgumentNullException.ThrowIfNull(packages);
+        PackagesFactory = packages;
         return this;
     }
 
@@ -96,9 +105,24 @@ public sealed class ApplicationDefinition
         return this;
     }
 
-    /// <summary>Lists the commands that the application providers contribute through <see cref="ICommandProvider"/>.</summary>
+    /// <summary>
+    /// Creates the providers of the installed packages, and then the providers of the application.
+    /// A provider of the application takes the place of the package provider with the same type.
+    /// </summary>
+    internal IServiceProviderModule[] CreateProviders()
+    {
+        IServiceProviderModule[] application = [.. ProvidersFactory?.Invoke() ?? []];
+        IServiceProviderModule[] packages =
+        [
+            .. (PackagesFactory?.Invoke() ?? []).Select(package =>
+                application.FirstOrDefault(provider => provider.GetType() == package.GetType()) ?? package),
+        ];
+        return [.. packages, .. application.Where(provider => !packages.Contains(provider))];
+    }
+
+    /// <summary>Lists the commands that the packages and the application contribute through <see cref="ICommandProvider"/>.</summary>
     internal Type[] PackageCommands() =>
-        [.. (ProvidersFactory?.Invoke() ?? []).OfType<ICommandProvider>().SelectMany(provider => provider.Commands)];
+        [.. CreateProviders().OfType<ICommandProvider>().SelectMany(provider => provider.Commands)];
 
     public ApplicationOptions LoadConfiguration(string root, bool allowSample = false) =>
         EnvironmentFile.Load(root, ConfigureOptions, allowSample);

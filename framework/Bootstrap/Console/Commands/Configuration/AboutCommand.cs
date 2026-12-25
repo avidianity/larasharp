@@ -1,6 +1,7 @@
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Configuration.Contracts;
 using Larasharp.Framework.Console;
+using Larasharp.Framework.Mail;
 using System.Buffers;
 using System.Text;
 using System.Text.Json;
@@ -61,7 +62,7 @@ internal sealed class AboutCommand(string root) : RuntimeCommand("about {--only=
         new("cache", options.Cache.Store),
         new("queue", options.Queue.Connection),
         new("filesystem", options.Storage.Disk),
-        new("mail", options.Mail.Mailer),
+        new("mail", options.Settings.Get<MailSettings>().Mailer),
         new("notifications", options.NotificationTransport),
         new("broadcasting", options.Broadcast.Default),
         new("auth", options.Auth.Default),

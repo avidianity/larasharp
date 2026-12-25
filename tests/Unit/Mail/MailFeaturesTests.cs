@@ -38,25 +38,31 @@ public sealed class MailFeaturesTests
             MAIL_ALWAYS_TO=staging@example.test
             MAIL_ALWAYS_REPLY_TO=reply@example.test
             """);
-        var options = ApplicationOptions.Load(valid.PathName);
-        Assert.Equal("failover", options.Mail.Mailer);
-        Assert.Equal("noreply@example.test", options.Mail.From);
-        Assert.Equal("Larasharp App", options.Mail.FromName);
-        Assert.Equal("staging@example.test", options.Mail.AlwaysTo);
-        Assert.Equal("reply@example.test", options.Mail.AlwaysReplyTo);
-        Assert.Equal(["array", "log"], options.Mail.FailoverMailers);
-        Assert.Equal(["array", "log"], options.Mail.RoundRobinMailers);
+        var mail = ApplicationOptions.Load(valid.PathName).Settings.Get<MailSettings>();
+        Assert.Equal("failover", mail.Mailer);
+        Assert.Equal("noreply@example.test", mail.From);
+        Assert.Equal("Larasharp App", mail.FromName);
+        Assert.Equal("staging@example.test", mail.AlwaysTo);
+        Assert.Equal("reply@example.test", mail.AlwaysReplyTo);
+        Assert.Equal(["array", "log"], mail.FailoverMailers);
+        Assert.Equal(["array", "log"], mail.RoundRobinMailers);
 
-        AssertInvalid("MAIL_MAILER=failover", "MAIL_FAILOVER_MAILERS");
-        AssertInvalid("MAIL_MAILER=failover\nMAIL_FAILOVER_MAILERS=failover", "MAIL_FAILOVER_MAILERS");
-        AssertInvalid("MAIL_MAILER=failover\nMAIL_FAILOVER_MAILERS=array,array", "MAIL_FAILOVER_MAILERS");
-        AssertInvalid("MAIL_MAILER=roundrobin", "MAIL_ROUNDROBIN_MAILERS");
-        AssertInvalid("MAIL_MAILER=roundrobin\nMAIL_ROUNDROBIN_MAILERS=roundrobin", "MAIL_ROUNDROBIN_MAILERS");
-        AssertInvalid("MAIL_FAILOVER_MAILERS=roundrobin\nMAIL_ROUNDROBIN_MAILERS=failover", "MAIL_FAILOVER_MAILERS");
-        AssertInvalid("MAIL_ALWAYS_TO=not-an-email", "MAIL_ALWAYS_TO");
-        AssertInvalid("MAIL_ALWAYS_REPLY_TO=Name <bad@example.test>", "MAIL_ALWAYS_REPLY_TO");
-        AssertInvalid("MAIL_MAILER=failover\nMAIL_FAILOVER_MAILERS=smtp,log", "MAIL_FROM_ADDRESS");
-        AssertInvalid("MAIL_MAILER=roundrobin\nMAIL_ROUNDROBIN_MAILERS=sendgrid,log\nMAIL_FROM_ADDRESS=a@example.test", "SENDGRID_API_KEY");
+        AssertInvalid("MAIL_MAILER=smtp", "MAIL_FROM_ADDRESS is required.");
+        AssertInvalid("MAIL_FROM_ADDRESS=a@example.test\nMAIL_MAILER=sendgrid", "SENDGRID_API_KEY is required.");
+        AssertInvalid("MAIL_USERNAME=a\nMAIL_FROM_ADDRESS=a@example.test\nMAIL_HOST=localhost", "MAIL_PASSWORD is required.");
+        AssertInvalid("MAIL_STARTTLS=false\nMAIL_HOST=localhost\nMAIL_USERNAME=a\nMAIL_FROM_ADDRESS=a@example.test", "MAIL_STARTTLS must be true when MAIL_USERNAME or MAIL_PASSWORD is set.");
+        AssertInvalid("MAIL_MAILER=failover", "MAIL_FAILOVER_MAILERS is required.");
+        AssertInvalid("MAIL_MAILER=failover\nMAIL_FAILOVER_MAILERS=failover", "MAIL_FAILOVER_MAILERS must not contain 'failover'.");
+        AssertInvalid("MAIL_MAILER=failover\nMAIL_FAILOVER_MAILERS=array,array", "MAIL_FAILOVER_MAILERS must not contain a mailer twice.");
+        AssertInvalid("MAIL_MAILER=roundrobin", "MAIL_ROUNDROBIN_MAILERS is required.");
+        AssertInvalid("MAIL_MAILER=roundrobin\nMAIL_ROUNDROBIN_MAILERS=roundrobin", "MAIL_ROUNDROBIN_MAILERS must not contain 'roundrobin'.");
+        AssertInvalid("MAIL_FAILOVER_MAILERS=roundrobin\nMAIL_ROUNDROBIN_MAILERS=failover", "MAIL_FAILOVER_MAILERS and MAIL_ROUNDROBIN_MAILERS must not contain each other.");
+        AssertInvalid("MAIL_ALWAYS_TO=not-an-email", "MAIL_ALWAYS_TO must be an email address without a name.");
+        AssertInvalid("MAIL_ALWAYS_REPLY_TO=Name <bad@example.test>", "MAIL_ALWAYS_REPLY_TO must be an email address without a name.");
+        AssertInvalid("MAIL_FAILOVER_MAILERS=array,bad name", "MAIL_FAILOVER_MAILERS must be a list of mailer names, separated by commas.");
+        AssertInvalid("MAIL_FAILOVER_MAILERS=,", "MAIL_FAILOVER_MAILERS must be a list of mailer names, separated by commas.");
+        AssertInvalid("MAIL_MAILER=failover\nMAIL_FAILOVER_MAILERS=smtp,log", "MAIL_FROM_ADDRESS is required.");
+        AssertInvalid("MAIL_MAILER=roundrobin\nMAIL_ROUNDROBIN_MAILERS=sendgrid,log\nMAIL_FROM_ADDRESS=a@example.test", "SENDGRID_API_KEY is required.");
     }
 
     [Fact]
@@ -191,7 +197,7 @@ public sealed class MailFeaturesTests
         services.AddLogging();
         services.AddSingleton(Larasharp.Tests.Unit.Events.EventDeferralTests.LocalOptions(
             "MAIL_MAILER=failover\nMAIL_FAILOVER_MAILERS=broken,array\nMAIL_ROUNDROBIN_MAILERS=array,log\n"
-            + "MAIL_FROM_ADDRESS=app@example.test\nMAIL_FROM_NAME=App\nMAIL_ALWAYS_TO=catchall@example.test\nMAIL_ALWAYS_REPLY_TO=reply@example.test"));
+            + "MAIL_FROM_ADDRESS=app@example.test\nMAIL_FROM_NAME=App\nMAIL_ALWAYS_TO=catchall@example.test\nMAIL_ALWAYS_REPLY_TO=reply@example.test").Settings);
         services.AddKeyedSingleton<IMailTransport>("broken", new FlakyTransport { Fail = true });
         new MailServiceProvider().Register(services);
         await using var provider = services.BuildServiceProvider(validateScopes: true);
@@ -219,7 +225,7 @@ public sealed class MailFeaturesTests
 
         var bareServices = new ServiceCollection();
         bareServices.AddLogging();
-        bareServices.AddSingleton(Larasharp.Tests.Unit.Events.EventDeferralTests.LocalOptions("MAIL_MAILER=array"));
+        bareServices.AddSingleton(Larasharp.Tests.Unit.Events.EventDeferralTests.LocalOptions("MAIL_MAILER=array").Settings);
         new MailServiceProvider().Register(bareServices);
         await using var bareProvider = bareServices.BuildServiceProvider(validateScopes: true);
         using var bareScope = bareProvider.CreateScope();
@@ -254,11 +260,12 @@ public sealed class MailFeaturesTests
         var alt = new ArrayMailTransport();
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddSingleton(Larasharp.Tests.Unit.Events.EventDeferralTests.LocalOptions("MAIL_MAILER=array"));
+        services.AddSingleton(Larasharp.Tests.Unit.Events.EventDeferralTests.LocalOptions("MAIL_MAILER=array").Settings);
         services.AddSingleton<IMailTransport>(array);
         services.AddKeyedSingleton<IMailTransport>("array", array);
         services.AddKeyedSingleton<IMailTransport>("alt", alt);
         services.AddSingleton(globals);
+        services.AddSingleton(new MailSettings("array"));
         services.AddScoped<IMailManager, MailManager>();
         await using var intermediate = services.BuildServiceProvider();
         var queue = new QueueManager(new QueueSetup
@@ -414,11 +421,11 @@ public sealed class MailFeaturesTests
         fake.AssertNothingOutgoing();
     }
 
-    private static void AssertInvalid(string settings, string expectedKey)
+    private static void AssertInvalid(string settings, string message)
     {
         using var fixture = new Fixture();
         File.AppendAllText(fixture.PathName, $"\n{settings}\n");
-        Assert.Equal(expectedKey, Assert.Throws<InvalidDataException>(() => ApplicationOptions.Load(fixture.PathName)).Message);
+        Assert.Equal(message, Assert.Throws<InvalidDataException>(() => ApplicationOptions.Load(fixture.PathName).Settings.Get<MailSettings>()).Message);
     }
 
     private static async Task AssertSmtpCapturesAsync(Email email, Action<List<string>, string> assert)

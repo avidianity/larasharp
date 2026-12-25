@@ -13,6 +13,7 @@
     <ProjectReference Include="../McpHost/Larasharp.Tests.McpHost.csproj" />
     <ProjectReference Include="../../app/Larasharp.App.csproj" />
     <ProjectReference Include="../../framework/Database.Generators/Larasharp.Database.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="true" />
+    <ProjectReference Include="../../framework/Foundation.Generators/Larasharp.Foundation.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="true" />
     <ProjectReference Include="../../framework/Database.Translation/Larasharp.Database.Translation.csproj" />
     <ProjectReference Include="../../framework/Testing/Larasharp.Testing.csproj" />
     <ProjectReference Include="../../installer/Larasharp.Installer.csproj" />

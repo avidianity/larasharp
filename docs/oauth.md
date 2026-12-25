@@ -7,7 +7,7 @@ An application without it has no OAuth code, routes or tables.
 
 ## Install
 
-Add the `Larasharp.OAuth` package to the application project, and register its provider in `bootstrap/Providers.cs` with the other framework providers:
+Add the `Larasharp.OAuth` package to the application project, and name your scopes and addresses in `bootstrap/Providers.cs`:
 
 ```csharp
 new OAuthServiceProvider(oauth =>
@@ -18,6 +18,8 @@ new OAuthServiceProvider(oauth =>
     oauth.Resource("https://api.example.com/api");
 }),
 ```
+
+This provider takes the place of the one that the [installed package registers](architecture.md#installed-packages).
 
 Map the endpoints in `routes/ApiRoutes.cs`:
 

@@ -2,7 +2,6 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text.Json.Nodes;
 using Larasharp.Framework.Bootstrap;
-using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Events;
 using Larasharp.Framework.Mail;
 using Larasharp.Framework.Mail.Contracts;
@@ -188,7 +187,7 @@ public sealed class MailOverhaulTests
     {
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddSingleton(Larasharp.Tests.Unit.Events.EventDeferralTests.LocalOptions("MAIL_MAILER=array"));
+        services.AddSingleton(Larasharp.Tests.Unit.Events.EventDeferralTests.LocalOptions("MAIL_MAILER=array").Settings);
         new MailServiceProvider().Register(services);
         await using var root = services.BuildServiceProvider(validateScopes: true);
         using var scope = root.CreateScope();

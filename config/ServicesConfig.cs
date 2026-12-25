@@ -10,7 +10,7 @@ internal static class ServicesConfig
         {
             ["sendgrid"] = new ConfigMap
             {
-                ["api_key"] = env.OptionalSecret("SENDGRID_API_KEY", config.Mail.SendGridApiKey),
+                ["api_key"] = env.OptionalSecret("SENDGRID_API_KEY"),
             },
             ["slack"] = new ConfigMap
             {

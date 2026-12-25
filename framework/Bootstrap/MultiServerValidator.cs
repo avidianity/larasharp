@@ -9,6 +9,7 @@ using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Http.Contracts;
 using Larasharp.Framework.Http.Idempotency;
 using Larasharp.Framework.Http.RateLimiting;
+using Larasharp.Framework.Mail;
 using Larasharp.Framework.Mail.Contracts;
 using Larasharp.Framework.Notifications.Contracts;
 using Larasharp.Framework.Queue;
@@ -32,7 +33,7 @@ internal static class MultiServerValidator
         CheckCacheAndDatabase(services, options, issues);
         CheckHttp(services, issues);
         CheckQueue(services, issues);
-        CheckMessaging(services, options, issues);
+        CheckMessaging(services, issues);
         CheckAuth(services, issues);
 
         if (issues.Count == 0)
@@ -92,12 +93,13 @@ internal static class MultiServerValidator
         CheckInstance(issues, "IBatchStore", setup.Batches);
     }
 
-    private static void CheckMessaging(IServiceProvider services, ApplicationOptions options, List<Issue> issues)
+    private static void CheckMessaging(IServiceProvider services, List<Issue> issues)
     {
+        var mail = services.GetRequiredService<MailSettings>();
         CheckInstance(issues, "BROADCAST_CONNECTION", services.GetService<IBroadcastDriver>());
         CheckInstance(issues, "MAIL_MAILER", services.GetService<IMailTransport>());
-        CheckMailPool(services, "MAIL_FAILOVER_MAILERS", options.Mail.Mailer == "failover" ? options.Mail.FailoverMailers : [], issues);
-        CheckMailPool(services, "MAIL_ROUNDROBIN_MAILERS", options.Mail.Mailer == "roundrobin" ? options.Mail.RoundRobinMailers : [], issues);
+        CheckMailPool(services, "MAIL_FAILOVER_MAILERS", mail.Mailer == "failover" ? mail.FailoverMailers : [], issues);
+        CheckMailPool(services, "MAIL_ROUNDROBIN_MAILERS", mail.Mailer == "roundrobin" ? mail.RoundRobinMailers : [], issues);
         CheckInstance(issues, "NOTIFICATION_TRANSPORT", services.GetService<INotificationTransport>());
         CheckInstance(issues, "INotificationStore", services.GetService<INotificationStore>());
     }

@@ -10,7 +10,6 @@ tools/verify_aot.py | does not name Console
 tools/verify_aot.py | does not name Events
 tools/verify_aot.py | does not name Filesystem.Azure
 tools/verify_aot.py | does not name Http
-tools/verify_aot.py | does not name Mail
 tools/verify_aot.py | does not name Notifications
 tools/verify_aot.py | does not name OpenApi
 tools/verify_aot.py | does not name Queue

@@ -537,6 +537,9 @@
           "Larasharp.Support": "[0.4.0, )"
         }
       },
+      "larasharp.foundation.generators": {
+        "type": "Project"
+      },
       "larasharp.framework": {
         "type": "Project",
         "dependencies": {

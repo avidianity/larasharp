@@ -7,6 +7,8 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Support/Larasharp.Support.csproj" />
+    <ProjectReference Include="../Foundation.Generators/Larasharp.Foundation.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <None Include="../Foundation.Generators/bin/$(Configuration)/netstandard2.0/Larasharp.Foundation.Generators.dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
     <InternalsVisibleTo Include="Larasharp.Authentication" />
     <InternalsVisibleTo Include="Larasharp.Authentication.Jwt" />
     <InternalsVisibleTo Include="Larasharp.Broadcasting" />

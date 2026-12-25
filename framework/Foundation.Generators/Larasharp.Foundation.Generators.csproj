@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <PackageId>Larasharp.Foundation.Generators</PackageId>
+    <AssemblyName>Larasharp.Foundation.Generators</AssemblyName>
+    <RootNamespace>Larasharp.Framework.Foundation.Generators</RootNamespace>
+    <Description>Source generator that lists the service providers of the installed packages at compile time.</Description>
+    <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
+    <BuildOutputTargetFolder>analyzers/dotnet/cs</BuildOutputTargetFolder>
+    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+    <NoPackageAnalysis>true</NoPackageAnalysis>
+    <NoWarn>$(NoWarn);RS2008</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Remove="Microsoft.AspNetCore.App" />
+    <Using Remove="Microsoft.AspNetCore.Builder" />
+    <Using Remove="Microsoft.AspNetCore.Hosting" />
+    <Using Remove="Microsoft.AspNetCore.Http" />
+    <Using Remove="Microsoft.AspNetCore.Routing" />
+    <Using Remove="Microsoft.Extensions.Configuration" />
+    <Using Remove="Microsoft.Extensions.DependencyInjection" />
+    <Using Remove="Microsoft.Extensions.Hosting" />
+    <Using Remove="Microsoft.Extensions.Logging" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

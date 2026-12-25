@@ -23,7 +23,7 @@ CORE_MODULES = (
     "Support", "Foundation", "Configuration", "Encryption", "Hashing", "Hashing.Argon2", "Hashing.Bcrypt",
     "Context", "Process", "Pagination", "Authentication", "Authentication.Jwt",
     "Authorization", "Broadcasting", "Broadcasting.Encryption", "Broadcasting.Pusher",
-    "Broadcasting.Redis", "Cache", "Database", "Database.Sqlite", "Database.Translation", "Filesystem", "Logging", "Mcp", "OAuth",
+    "Broadcasting.Redis", "Cache", "Database", "Database.Sqlite", "Database.Translation", "Filesystem", "Logging", "Mail", "Mcp", "OAuth",
     "Tenancy", "Tenancy.Cells", "Tenancy.Cells.Control", "Tenancy.Cells.Router",
 )
 
@@ -89,6 +89,9 @@ def render_csproj(repo_root=ROOT, modules=CORE_MODULES, native_aot=False):
         f'    <ProjectReference Include="{root / "framework" / module / f"Larasharp.{module}.csproj"}" />'
         for module in modules
     )
+    generator = "Foundation.Generators"
+    generators = root / "framework" / generator / f"Larasharp.{generator}.csproj"
+    refs += f'\n    <ProjectReference Include="{generators}" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />'
     aot_prop = "    <PublishAot>true</PublishAot>\n" if native_aot else ""
     return (
         '<Project Sdk="Microsoft.NET.Sdk">\n'

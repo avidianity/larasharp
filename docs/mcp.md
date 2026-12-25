@@ -10,19 +10,10 @@ An application without it has no MCP code, commands or routes.
 
 ## Set up
 
-Add the package and its provider:
+Add the package, which the application then [registers by itself](architecture.md#installed-packages):
 
 ```sh
 dotnet add app package Larasharp.Mcp
-```
-
-```csharp
-// bootstrap/Providers.cs
-internal static IServiceProviderModule[] All() =>
-[
-    new McpServiceProvider(),
-    new AppServiceProvider(),
-];
 ```
 
 Register a server in a module, and map it in `routes/ApiRoutes.cs`:
@@ -250,7 +241,6 @@ new OAuthServiceProvider(oauth =>
         "https://shop.example.com/mcp/orders",
         metadataUrl: new Uri("https://shop.example.com/.well-known/oauth-protected-resource/mcp/orders"));
 }),
-new McpServiceProvider(),
 ```
 
 Then use the `oauth` guard, and name the issuer as the authorization server:

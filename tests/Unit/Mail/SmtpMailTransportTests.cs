@@ -2,7 +2,6 @@ using Larasharp.Framework.Mail.Transports;
 using System.Net;
 using System.Net.Mail;
 using System.Net.Sockets;
-using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Mail;
 using Xunit;
 

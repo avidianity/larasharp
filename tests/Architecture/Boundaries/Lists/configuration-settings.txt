@@ -109,13 +109,6 @@ framework/Configuration/ConfigRepositorySeeder.cs | Seed | logging.channels.dail
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | logging.channels.stack.channels
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | logging.default
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | logging.level
-framework/Configuration/ConfigRepositorySeeder.cs | Seed | mail.default
-framework/Configuration/ConfigRepositorySeeder.cs | Seed | mail.from.address
-framework/Configuration/ConfigRepositorySeeder.cs | Seed | mail.from.name
-framework/Configuration/ConfigRepositorySeeder.cs | Seed | mail.mailer
-framework/Configuration/ConfigRepositorySeeder.cs | Seed | mail.mailers.smtp.host
-framework/Configuration/ConfigRepositorySeeder.cs | Seed | mail.mailers.smtp.port
-framework/Configuration/ConfigRepositorySeeder.cs | Seed | mail.mailers.smtp.starttls
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | queue.connection
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | queue.default
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | rate_limits.per_minute
@@ -160,6 +153,7 @@ framework/Configuration/EnvironmentValues.cs | JwtDisplayKeys | JWT_PUBLIC_KEY
 framework/Configuration/EnvironmentValues.cs | JwtDisplayKeys | JWT_REFRESH_TTL_MINUTES
 framework/Configuration/EnvironmentValues.cs | JwtDisplayKeys | JWT_SECRET
 framework/Configuration/EnvironmentValues.cs | JwtDisplayKeys | JWT_TTL_MINUTES
+framework/Configuration/EnvironmentValues.cs | NotificationTransport | MAIL_MAILER
 framework/Configuration/EnvironmentValues.cs | NotificationTransport | NOTIFICATION_TRANSPORT
 framework/Configuration/EnvironmentValues.cs | NotificationTransport | NOTIFICATION_TRANSPORT #2
 framework/Configuration/EnvironmentValues.cs | ReadAuth | AUTH_GUARD
@@ -175,29 +169,6 @@ framework/Configuration/EnvironmentValues.cs | ReadLogging | LOG_LEVEL
 framework/Configuration/EnvironmentValues.cs | ReadLogging | LOG_SLACK_WEBHOOK_URL
 framework/Configuration/EnvironmentValues.cs | ReadLogging | LOG_STACK
 framework/Configuration/EnvironmentValues.cs | ReadLogging | LOG_STACK #2
-framework/Configuration/EnvironmentValues.cs | ReadMail | MAIL_ALWAYS_REPLY_TO
-framework/Configuration/EnvironmentValues.cs | ReadMail | MAIL_ALWAYS_TO
-framework/Configuration/EnvironmentValues.cs | ReadMail | MAIL_FAILOVER_MAILERS
-framework/Configuration/EnvironmentValues.cs | ReadMail | MAIL_FAILOVER_MAILERS #2
-framework/Configuration/EnvironmentValues.cs | ReadMail | MAIL_FROM_ADDRESS
-framework/Configuration/EnvironmentValues.cs | ReadMail | MAIL_FROM_NAME
-framework/Configuration/EnvironmentValues.cs | ReadMail | MAIL_FROM_NAME #2
-framework/Configuration/EnvironmentValues.cs | ReadMail | MAIL_HOST
-framework/Configuration/EnvironmentValues.cs | ReadMail | MAIL_MAILER
-framework/Configuration/EnvironmentValues.cs | ReadMail | MAIL_ROUNDROBIN_MAILERS
-framework/Configuration/EnvironmentValues.cs | ReadMail | SENDGRID_API_KEY
-framework/Configuration/EnvironmentValues.cs | ReadMail | SENDGRID_API_KEY #2
-framework/Configuration/EnvironmentValues.cs | ReadSmtp | MAIL_HOST
-framework/Configuration/EnvironmentValues.cs | ReadSmtp | MAIL_HOST #2
-framework/Configuration/EnvironmentValues.cs | ReadSmtp | MAIL_PASSWORD
-framework/Configuration/EnvironmentValues.cs | ReadSmtp | MAIL_PASSWORD #2
-framework/Configuration/EnvironmentValues.cs | ReadSmtp | MAIL_PORT
-framework/Configuration/EnvironmentValues.cs | ReadSmtp | MAIL_PORT #2
-framework/Configuration/EnvironmentValues.cs | ReadSmtp | MAIL_STARTTLS
-framework/Configuration/EnvironmentValues.cs | ReadSmtp | MAIL_STARTTLS #2
-framework/Configuration/EnvironmentValues.cs | ReadSmtp | MAIL_STARTTLS #3
-framework/Configuration/EnvironmentValues.cs | ReadSmtp | MAIL_USERNAME
-framework/Configuration/EnvironmentValues.cs | ReadSmtp | MAIL_USERNAME #2
 framework/Configuration/EnvironmentValues.cs | ReadWebhook | LOG_SLACK_WEBHOOK_URL
 framework/Configuration/HashingEnvironmentReader.cs | Read | ARGON_MEMORY
 framework/Configuration/HashingEnvironmentReader.cs | Read | ARGON_THREADS

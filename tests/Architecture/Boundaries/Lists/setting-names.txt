@@ -13,5 +13,4 @@ framework/Configuration/ConfigRepositorySeeder.cs | database.default is also dat
 framework/Configuration/ConfigRepositorySeeder.cs | filesystems.default is also filesystem.disk
 framework/Configuration/ConfigRepositorySeeder.cs | filesystems.shared is also filesystem.shared
 framework/Configuration/ConfigRepositorySeeder.cs | logging.default is also logging.channel
-framework/Configuration/ConfigRepositorySeeder.cs | mail.default is also mail.mailer
 framework/Configuration/ConfigRepositorySeeder.cs | queue.default is also queue.connection

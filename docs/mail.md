@@ -18,6 +18,9 @@ It omits the recipient, subject and body.
 Use `array` to capture complete messages in memory for tests, and call `Clear()` to reset captured messages.
 Neither mailer delivers email externally.
 
+The record `MailSettings` holds these settings, and `config/MailConfig.cs` [changes them in code](configuration.md#settings-of-a-package).
+A wrong setting stops the start with a sentence such as `MAIL_PORT must be between 1 and 65535.`
+
 ## SMTP
 
 ```dotenv

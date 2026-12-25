@@ -280,7 +280,8 @@ public sealed class EventDeferralTests
         services.AddSingleton<Func<IServiceProvider, Func<Task>, Task>>((_, run) => run());
         services.AddSingleton<Journal>();
         services.AddSingleton<HashSet<int>>();
-        services.AddSingleton(LocalOptions(extra));
+        var options = LocalOptions(extra);
+        services.AddSingleton(options).AddSingleton(options.Settings);
         new QueueServiceProvider().Register(services);
         new EventServiceProvider().Register(services);
         return services;
