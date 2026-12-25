@@ -30,7 +30,11 @@ public sealed class TenancyOptions
     /// <summary>Gets or sets the folder of the SQLite tenant files, relative to the project.</summary>
     public string SqliteDirectory { get; set; } = Path.Combine("database", "tenants");
 
-    /// <summary>Gets or sets the request header that holds a tenant code. Only a trusted proxy may set it. Off by default.</summary>
+    /// <summary>Gets or sets the request header that holds a tenant code. Off by default.</summary>
+    /// <remarks>
+    /// On a shared host any client may send it, because it only selects a tenant, like a hostname does.
+    /// Everywhere else only a trusted proxy may set it.
+    /// </remarks>
     public string? Header { get; set; }
 
     /// <summary>Gets or sets how long one server remembers a tenant lookup, also for unknown hostnames.</summary>
@@ -42,6 +46,9 @@ public sealed class TenancyOptions
     /// <summary>Gets or sets the hostnames that serve central routes.</summary>
     public IReadOnlyList<string> CentralHosts { get; set; } = [];
 
+    /// <summary>Gets or sets the hostnames that serve all tenants, such as <c>api.example.com</c>. Off by default.</summary>
+    public IReadOnlyList<string> SharedHosts { get; set; } = [];
+
     /// <summary>Gets or sets the <c>Retry-After</c> value of responses for a paused tenant.</summary>
     public TimeSpan PauseRetryAfter { get; set; } = TimeSpan.FromSeconds(30);
 
@@ -50,12 +57,21 @@ public sealed class TenancyOptions
 
     internal IReadOnlySet<string> NormalizedCentralHosts { get; private set; } = new HashSet<string>(StringComparer.Ordinal);
 
+    internal IReadOnlySet<string> NormalizedSharedHosts { get; private set; } = new HashSet<string>(StringComparer.Ordinal);
+
+    internal bool IsCentralHost(string? host) => Contains(NormalizedCentralHosts, host);
+
+    internal bool IsSharedHost(string? host) => Contains(NormalizedSharedHosts, host);
+
     internal TenancyOptions Validated()
     {
         ValidateDatabase();
         ValidateHttp();
         Require(ScheduleParallelism >= 1, "TENANCY_SCHEDULE_PARALLELISM must be at least 1.");
-        NormalizedCentralHosts = BuildCentralHosts();
+        NormalizedCentralHosts = Normalize(CentralHosts, "TENANCY_CENTRAL_HOSTS");
+        NormalizedSharedHosts = Normalize(SharedHosts, "TENANCY_SHARED_HOSTS");
+        var both = NormalizedSharedHosts.FirstOrDefault(NormalizedCentralHosts.Contains);
+        Require(both is null, $"'{both}' is in TENANCY_CENTRAL_HOSTS and in TENANCY_SHARED_HOSTS. A host serves either central routes or tenants.");
         return this;
     }
 
@@ -76,13 +92,16 @@ public sealed class TenancyOptions
         Require(Header is null || IsValidHeaderName(Header), "TENANCY_HEADER must be a header name of letters, digits, dashes, and underscores.");
     }
 
-    private HashSet<string> BuildCentralHosts()
+    private static HashSet<string> Normalize(IReadOnlyList<string> hosts, string variable)
     {
-        var hosts = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var host in CentralHosts)
-            hosts.Add(TenantHostname.TryNormalize(host) ?? throw new InvalidOperationException($"TENANCY_CENTRAL_HOSTS contains '{host}', which is not a hostname."));
-        return hosts;
+        var normalized = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var host in hosts)
+            normalized.Add(TenantHostname.TryNormalize(host) ?? throw new InvalidOperationException($"{variable} contains '{host}', which is not a hostname."));
+        return normalized;
     }
+
+    private static bool Contains(IReadOnlySet<string> hosts, string? host) =>
+        hosts.Count > 0 && TenantHostname.TryNormalize(host) is { } hostname && hosts.Contains(hostname);
 
     private static bool IsValidHeaderName(string header) =>
         header.Length > 0 && header.All(static character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_');

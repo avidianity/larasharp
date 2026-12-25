@@ -34,6 +34,7 @@ public sealed class TenancyOptionsTests
             ["TENANCY_CACHE_SECONDS"] = "0",
             ["TENANCY_CACHE_MAX_ENTRIES"] = "50",
             ["TENANCY_CENTRAL_HOSTS"] = "Admin.Example.com, localhost:5000",
+            ["TENANCY_SHARED_HOSTS"] = "API.Example.com:8443, api.example.net.",
             ["TENANCY_PAUSE_RETRY_AFTER_SECONDS"] = "90",
             ["TENANCY_SCHEDULE_PARALLELISM"] = "8",
         }).Validated();
@@ -43,14 +44,19 @@ public sealed class TenancyOptionsTests
         Assert.Equal(("storage/tenants", "X-Tenant", 50), (options.SqliteDirectory, options.Header, options.MaxCacheEntries));
         Assert.Equal((0d, 90d, 8), (options.CacheLifetime.TotalSeconds, options.PauseRetryAfter.TotalSeconds, options.ScheduleParallelism));
         Assert.Equal(["admin.example.com", "localhost"], options.NormalizedCentralHosts.Order());
+        Assert.Equal(["api.example.com", "api.example.net"], options.NormalizedSharedHosts.Order());
+        Assert.True(options.IsSharedHost("Api.Example.com:443"));
+        Assert.False(options.IsSharedHost("admin.example.com"));
+        Assert.False(options.IsSharedHost(null));
     }
 
     [Fact]
     public void EmptyVariablesKeepTheDefaults()
     {
-        var options = Load(new() { ["TENANCY_HEADER"] = "", ["TENANCY_CENTRAL_HOSTS"] = " ", ["TENANCY_CACHE_SECONDS"] = "" }).Validated();
+        var options = Load(new() { ["TENANCY_HEADER"] = "", ["TENANCY_CENTRAL_HOSTS"] = " ", ["TENANCY_SHARED_HOSTS"] = " , ", ["TENANCY_CACHE_SECONDS"] = "" }).Validated();
         Assert.Null(options.Header);
         Assert.Empty(options.NormalizedCentralHosts);
+        Assert.Empty(options.NormalizedSharedHosts);
         Assert.Equal(5, options.CacheLifetime.TotalSeconds);
     }
 
@@ -86,6 +92,8 @@ public sealed class TenancyOptionsTests
         Check(options => options.ScheduleParallelism = 0, "TENANCY_SCHEDULE_PARALLELISM");
         Check(options => options.Header = "X Tenant", "TENANCY_HEADER");
         Check(options => options.CentralHosts = ["a b"], "TENANCY_CENTRAL_HOSTS");
+        Check(options => options.SharedHosts = ["a b"], "TENANCY_SHARED_HOSTS");
+        Check(options => (options.CentralHosts, options.SharedHosts) = (["a.example.com"], ["A.example.com:80"]), "TENANCY_SHARED_HOSTS");
 
         static void Check(Action<TenancyOptions> change, string name)
         {

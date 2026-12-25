@@ -13,7 +13,9 @@ internal static class TenancyOptionsLoader
         if (application is null)
             return options;
         LoadDatabase(application, options);
+        LoadHosts(application, options);
         LoadHttp(application, options);
+        options.PauseRetryAfter = ReadSeconds(application, "TENANCY_PAUSE_RETRY_AFTER_SECONDS") ?? options.PauseRetryAfter;
         options.ScheduleParallelism = ReadInt(application, "TENANCY_SCHEDULE_PARALLELISM") ?? options.ScheduleParallelism;
         return options;
     }
@@ -36,13 +38,19 @@ internal static class TenancyOptionsLoader
         options.Header = Read(application, "TENANCY_HEADER") ?? options.Header;
         options.CacheLifetime = ReadSeconds(application, "TENANCY_CACHE_SECONDS") ?? options.CacheLifetime;
         options.MaxCacheEntries = ReadInt(application, "TENANCY_CACHE_MAX_ENTRIES") ?? options.MaxCacheEntries;
-        if (Read(application, "TENANCY_CENTRAL_HOSTS") is { } centralHosts)
-            options.CentralHosts = centralHosts.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        options.PauseRetryAfter = ReadSeconds(application, "TENANCY_PAUSE_RETRY_AFTER_SECONDS") ?? options.PauseRetryAfter;
+    }
+
+    private static void LoadHosts(ApplicationOptions application, TenancyOptions options)
+    {
+        options.CentralHosts = ReadList(application, "TENANCY_CENTRAL_HOSTS") ?? options.CentralHosts;
+        options.SharedHosts = ReadList(application, "TENANCY_SHARED_HOSTS") ?? options.SharedHosts;
     }
 
     private static string? Read(ApplicationOptions application, string name) =>
         application.Raw.TryGetValue(name, out var value) && !string.IsNullOrWhiteSpace(value) ? value.Trim() : null;
+
+    private static string[]? ReadList(ApplicationOptions application, string name) =>
+        Read(application, name)?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
     private static TimeSpan? ReadSeconds(ApplicationOptions application, string name) =>
         ReadInt(application, name) is { } seconds ? TimeSpan.FromSeconds(seconds) : null;

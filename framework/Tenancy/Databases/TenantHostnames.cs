@@ -2,7 +2,7 @@ using Larasharp.Framework.Tenancy.Exceptions;
 
 namespace Larasharp.Framework.Tenancy.Databases;
 
-/// <summary>Gives hostnames to tenants. A hostname belongs to one tenant, or to the central routes.</summary>
+/// <summary>Gives hostnames to tenants. A hostname belongs to one tenant, to the central routes, or to all tenants.</summary>
 internal sealed class TenantHostnames(TenantStore store, TenancyOptions options)
 {
     /// <summary>Returns the stored form of a hostname that this tenant may have.</summary>
@@ -11,6 +11,8 @@ internal sealed class TenantHostnames(TenantStore store, TenancyOptions options)
         var hostname = Normalize(value);
         if (options.NormalizedCentralHosts.Contains(hostname))
             throw new TenancyException($"'{hostname}' is a central host in TENANCY_CENTRAL_HOSTS.");
+        if (options.NormalizedSharedHosts.Contains(hostname))
+            throw new TenancyException($"'{hostname}' serves all tenants, because it is in TENANCY_SHARED_HOSTS.");
         var owner = await store.FindByHostnameAsync(hostname, cancellationToken).ConfigureAwait(false);
         return owner is null || owner.Code == code ? hostname : throw Taken(hostname, owner);
     }
