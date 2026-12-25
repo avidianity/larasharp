@@ -501,6 +501,7 @@ Channels belong to the tenant that uses them.
 The application, Laravel Echo and pusher-js use the plain name, such as `orders.1`.
 
 - A socket gets its tenant from the hostname when it connects, and keeps it until it closes.
+  On a shared host, [the application key names the tenant](#links-webhooks-and-sockets-on-a-shared-host).
   Channel authorization callbacks run inside that tenant.
 - An event reaches only the sockets of its tenant, on every server.
   This includes presence members, whispers and events from queued jobs.
@@ -634,6 +635,9 @@ The check does not see:
   `QueueFake.Except(typeof(MyJob))` runs that job.
 
 ## File URLs
+
+This section describes links to the hostnames of tenants.
+With `TENANCY_SHARED_HOSTS`, [links use a shared host](#links-webhooks-and-sockets-on-a-shared-host) unless the request came through a hostname of the tenant, and a tenant needs no hostname.
 
 `TemporaryUrl` and `Url` link to a hostname of the current tenant, and keep the scheme, the port and the path of `FILESYSTEM_URL`.
 Inside a request they use the host of that request when it belongs to the current tenant.
