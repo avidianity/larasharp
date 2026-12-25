@@ -5,6 +5,7 @@ using Larasharp.Framework.Tenancy;
 using Larasharp.Framework.Tenancy.Cells;
 using Larasharp.Framework.Tenancy.Contracts;
 using Larasharp.Tests.Support.Tenancy;
+using Microsoft.Extensions.Hosting;
 using Xunit;
 
 namespace Larasharp.Tests.Integration.Tenancy.Cells;
@@ -39,6 +40,65 @@ public sealed class UnnamedInstallationTests
 
         await AssertUnchangedAsync(app).ConfigureAwait(false);
     }, modules: new CellsTenancyServiceProvider());
+
+    /// <summary>The start refuses a process without a name, but this one already runs when the first cell appears.</summary>
+    [DatabaseFact]
+    public async Task RunningProcessStopsSoonAfterTheFirstCellAppears()
+    {
+        using var log = new CellLog();
+        await CellApp.RunAsync(async app =>
+        {
+            await app.Workspace.CreateTenantsAsync("aa").ConfigureAwait(false);
+            await app.AddCellAsync("cell-old", "retired").ConfigureAwait(false);
+            var time = new ManualTimeModule();
+            var web = await TenancyWebApp.StartAsync(app.Workspace, modules: [time, log]).ConfigureAwait(false);
+            await using var lifetime = web.ConfigureAwait(false);
+            var stopping = web.Web.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping;
+            await app.ExecuteAsync("alter table framework.cells rename column status to hidden").ConfigureAwait(false);
+            await WaitForCheckAsync().ConfigureAwait(false);
+            await app.ExecuteAsync("alter table framework.cells rename column hidden to status").ConfigureAwait(false);
+            await WaitForCheckAsync().ConfigureAwait(false);
+            Assert.False(stopping.IsCancellationRequested);
+            Assert.Equal("aa:aa", await web.GetAsync("aa.example.com", "/tenant").ConfigureAwait(false));
+
+            await app.AddCellAsync("cell-a").ConfigureAwait(false);
+            await CellApp.WaitAsync(() =>
+            {
+                time.Clock.Advance(TimeSpan.FromSeconds(5));
+                return Task.FromResult(stopping.IsCancellationRequested);
+            }).ConfigureAwait(false);
+
+            // The server remembers the last query of each connection, also when it failed.
+            async Task WaitForCheckAsync()
+            {
+                var since = (await app.ExecuteAsync("select clock_timestamp()::text").ConfigureAwait(false)).Single();
+                await CellApp.WaitAsync(async () =>
+                {
+                    time.Clock.Advance(TimeSpan.FromSeconds(5));
+                    return (await app.ExecuteAsync(
+                        $"select 1 from pg_stat_activity where datname = current_database() and query like '%framework.cells%retired%' and state = 'idle' and query_start > '{since}' and pid <> pg_backend_pid()").ConfigureAwait(false)).Length > 0;
+                }).ConfigureAwait(false);
+            }
+        }).ConfigureAwait(false);
+
+        Assert.Equal(
+            ["Critical The central database has cells now, so this process stops. Set APP_INSTANCE to the name of the cell that this installation runs."],
+            log.Entries);
+    }
+
+    /// <summary>A worker of the old installation would take the jobs of every cell.</summary>
+    [DatabaseFact]
+    public Task RunningWorkerEndsWhenTheFirstCellAppears() => CellApp.RunAsync(async app =>
+    {
+        var worker = app.Workspace.TryRunAsync("queue:work");
+        await CellApp.WaitAsync(async () => (await app.ExecuteAsync(
+            "select 1 from pg_stat_activity where datname = current_database() and query like '%framework.cells%' and pid <> pg_backend_pid()").ConfigureAwait(false)).Length > 0).ConfigureAwait(false);
+        Assert.False(worker.IsCompleted);
+
+        await app.AddCellAsync("cell-a").ConfigureAwait(false);
+
+        await worker.WaitAsync(TimeSpan.FromSeconds(30), CellApp.Token).ConfigureAwait(false);
+    });
 
     private static async Task AssertUnchangedAsync(TenancyWorkspace app, Func<Task>? whileItRuns = null)
     {

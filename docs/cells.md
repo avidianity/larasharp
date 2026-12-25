@@ -65,6 +65,9 @@ Set `TENANCY_DB_HOST` and `TENANCY_DB_PORT` to the server that the central datab
 A process with another server does not start.
 
 As soon as the central database has a cell, a process without `APP_INSTANCE` does not start.
+A server, worker or scheduler without a name that already runs looks for cells every 5 seconds, and stops itself when it finds one.
+Until then it still serves every tenant, so stop all processes without a name before you create the first cell.
+A command without a name that already runs, such as `tenant:run`, does not look again.
 
 ## What a cell refuses
 

@@ -6,7 +6,7 @@ using System.Data.Common;
 namespace Larasharp.Framework.Tenancy.Cells;
 
 /// <summary>Checks the settings of the cell and connects the process to it.</summary>
-internal sealed class CellStartup(ApplicationOptions options, CellProcess process, CellDirectory directory, CellGate gate, CellHeart heart)
+internal sealed class CellStartup(ApplicationOptions options, CellProcess process, CellDirectory directory, CellGate gate, CellHeart heart, UnnamedWatch watch)
 {
     internal async Task StartAsync(CancellationToken cancellationToken)
     {
@@ -53,6 +53,8 @@ internal sealed class CellStartup(ApplicationOptions options, CellProcess proces
 
         if (hasCells)
             throw Refusal("The central database has cells. Set APP_INSTANCE to the name of the cell that this installation runs.");
+        if (process.IsLongRunning)
+            watch.Start();
     }
 
     private void CheckSettings()

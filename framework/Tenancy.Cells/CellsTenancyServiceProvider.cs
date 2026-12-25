@@ -38,6 +38,7 @@ public sealed class CellsTenancyServiceProvider : IServiceProviderModule, IComma
         services.AddSingleton<CellDirectory>();
         services.AddSingleton<CellGate>();
         services.AddSingleton<CellHeart>();
+        services.AddSingleton<UnnamedWatch>();
         services.AddSingleton<CellStartup>();
         services.AddScoped<CellInstallCommand>();
         services.AddScoped<CellDescribeCommand>();
@@ -55,10 +56,11 @@ public sealed class CellsTenancyServiceProvider : IServiceProviderModule, IComma
     }
 
     /// <inheritdoc />
-    public Task StopAsync(IServiceProvider services, CancellationToken cancellationToken)
+    public async Task StopAsync(IServiceProvider services, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(services);
-        return services.GetRequiredService<CellHeart>().StopAsync(cancellationToken);
+        await services.GetRequiredService<UnnamedWatch>().StopAsync().ConfigureAwait(false);
+        await services.GetRequiredService<CellHeart>().StopAsync(cancellationToken).ConfigureAwait(false);
     }
 
     private static void RegisterCell(IServiceCollection services)
