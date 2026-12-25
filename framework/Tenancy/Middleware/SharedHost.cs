@@ -30,7 +30,7 @@ internal sealed class SharedHost(TenancyOptions options)
     {
         if (TenantSources.FindBearerToken(request.Headers) is not null)
             return HttpException.Unauthenticated("Unauthenticated.", challenge: "Bearer");
-        if (HttpMethods.IsOptions(request.Method) && request.Headers.ContainsKey(HeaderNames.AccessControlRequestMethod))
+        if (TenantSources.IsPreflight(request))
             return Refuse("A CORS preflight request names no tenant. Call UseCors before UseTenancy.");
         var header = options.Header is { } name ? $", or send the code of the tenant in the header '{name}'" : string.Empty;
         return Refuse($"This address serves all tenants, and the request names none. Send an access token, call from a page on a hostname of the tenant{header}.");

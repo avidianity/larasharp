@@ -1,3 +1,5 @@
+using Microsoft.Net.Http.Headers;
+
 namespace Larasharp.Framework.Tenancy.Resolvers;
 
 /// <summary>
@@ -35,4 +37,8 @@ internal static class TenantSources
         code = values.ToString();
         return values.Count == 1 && !code.Contains(',', StringComparison.Ordinal);
     }
+
+    /// <summary>Tells whether a browser asks for permission first. The browser sends no token and no custom header with such a request.</summary>
+    internal static bool IsPreflight(HttpRequest request) =>
+        HttpMethods.IsOptions(request.Method) && request.Headers.ContainsKey(HeaderNames.AccessControlRequestMethod);
 }

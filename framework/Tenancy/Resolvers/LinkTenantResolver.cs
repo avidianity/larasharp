@@ -12,7 +12,8 @@ internal sealed class LinkTenantResolver(IEnumerable<ILinkScopes> links, TenantL
 {
     public async ValueTask<Tenant?> ResolveAsync(HttpContext context, CancellationToken cancellationToken = default)
     {
-        if (!options.IsSharedHost(context.Request.Host.Value))
+        // A preflight reads no file, and the shared host explains why it should not come here.
+        if (!options.IsSharedHost(context.Request.Host.Value) || TenantSources.IsPreflight(context.Request))
             return null;
 
         foreach (var link in links)

@@ -259,12 +259,14 @@ public sealed class SharedHostSourceTests
         Assert.Equal((200, "https://app.example.org"), (status, AllowedOrigin(response)));
     }
 
-    [Fact]
-    public async Task PreflightThatReachesTenancyExplainsTheOrder()
+    [Theory]
+    [InlineData("/tenant")]
+    [InlineData("/files/~iso/YWE/a.txt")]
+    public async Task PreflightThatReachesTenancyExplainsTheOrder(string path)
     {
         var app = await StartAsync();
         await using var appLifetime = app.ConfigureAwait(true);
-        var (status, body, _) = await app.SendAsync("OPTIONS", "/tenant", Origin("app.example.org"), ("Access-Control-Request-Method", "GET"));
+        var (status, body, _) = await app.SendAsync("OPTIONS", path, Origin("app.example.org"), ("Access-Control-Request-Method", "GET"));
         Assert.Equal(400, status);
         Assert.Equal("A CORS preflight request names no tenant. Call UseCors before UseTenancy.", Json(body, "message"));
     }
