@@ -74,8 +74,8 @@ public sealed class JwtRevocationPlaceTests
         services.AddSingleton(Options);
         services.AddSingleton<ITokenRevocationStore, NullTokenRevocationStore>();
         new JwtAuthenticationServiceProvider().Register(services);
-        if (PlaceOf(place) is { } registered)
-            services.AddSingleton(registered);
+        if (place is not null)
+            services.AddSingleton(new JwtRevocationPlace(place));
         await using var provider = services.BuildServiceProvider(validateScopes: true);
         await using var scope = provider.CreateAsyncScope();
 
@@ -87,10 +87,8 @@ public sealed class JwtRevocationPlaceTests
         Assert.Null(await guard.RefreshAsync(TokensOf("other").CreateToken(User, tokenType: "refresh"), Token));
     }
 
-    private static JwtRevocationPlace? PlaceOf(string? name) => name is null ? null : new JwtRevocationPlace(name);
-
-    private static JwtTokenService TokensOf(string? place) => new(Options) { RevocationPlace = PlaceOf(place) };
+    private static JwtTokenService TokensOf(string? place) => new(Options) { RevocationPlace = place };
 
     private static JwtAuthGuard GuardOf(IJwtTokenService tokens, string? place) =>
-        new(tokens, new NullTokenRevocationStore(), Options) { RevocationPlace = PlaceOf(place) };
+        new(tokens, new NullTokenRevocationStore(), Options) { RevocationPlace = place };
 }

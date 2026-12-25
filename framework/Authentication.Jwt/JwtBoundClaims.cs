@@ -10,18 +10,18 @@ internal static class JwtBoundClaims
     private const string Revocations = "larasharp:revocations";
 
     /// <summary>Adds the claims, and rejects supplied claims with other values.</summary>
-    internal static void Write(Dictionary<string, object?> claims, string? scope, JwtRevocationPlace? place)
+    internal static void Write(Dictionary<string, object?> claims, string? scope, string? place)
     {
         Write(claims, Scope, scope, "the current isolation scope");
-        Write(claims, Revocations, place?.Name, "the place that keeps the revoked tokens");
+        Write(claims, Revocations, place, "the place that keeps the revoked tokens");
     }
 
-    internal static bool Match(IReadOnlyDictionary<string, object?> claims, string? scope, JwtRevocationPlace? place) =>
-        Matches(claims, Scope, scope) && Matches(claims, Revocations, place?.Name);
+    internal static bool Match(IReadOnlyDictionary<string, object?> claims, string? scope, string? place) =>
+        Matches(claims, Scope, scope) && Matches(claims, Revocations, place);
 
     /// <summary>Returns the scope that issued a token, or null when another place keeps its revocation.</summary>
-    internal static string? FindScope(IReadOnlyDictionary<string, object?> claims, JwtRevocationPlace? place) =>
-        Matches(claims, Revocations, place?.Name) ? claims.GetValueOrDefault(Scope) as string : null;
+    internal static string? FindScope(IReadOnlyDictionary<string, object?> claims, string? place) =>
+        Matches(claims, Revocations, place) ? claims.GetValueOrDefault(Scope) as string : null;
 
     private static void Write(Dictionary<string, object?> claims, string name, string? value, string source)
     {

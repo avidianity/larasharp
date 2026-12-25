@@ -23,7 +23,11 @@ public sealed class JwtTokenService : IJwtTokenService
         checks = new JwtClaimChecks(options, this.time);
     }
 
-    internal JwtRevocationPlace? RevocationPlace { get; init; }
+    /// <summary>
+    /// Gets the name of the place where the application that accepts the tokens keeps its revocations. Tokens carry it as a signed claim.
+    /// Dependency injection sets it. Set it only on a service that you create to sign tokens for another application.
+    /// </summary>
+    public string? RevocationPlace { get; init; }
 
     private string? Scope => isolation is null ? IsolationFlow.Current : isolation.Current;
 

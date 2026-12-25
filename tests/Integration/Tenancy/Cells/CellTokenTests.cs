@@ -1,4 +1,6 @@
+using Larasharp.Framework.Authentication;
 using Larasharp.Framework.Authentication.Contracts;
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Tenancy.Exceptions;
 using Larasharp.Tests.Support.Tenancy;
 using Xunit;
@@ -97,6 +99,28 @@ public sealed class CellTokenTests
         Assert.Equal("false", await AskAsync(second, CentralHost, "refresh/check", used).ConfigureAwait(false));
     });
 
+    /// <summary>The guide shows this way for a service that signs tokens for the application with the same key.</summary>
+    [DatabaseFact]
+    public Task CellAcceptsTheTokenOfAnotherServiceThatNamesThePlace() => CellApp.RunInCellAsync(async app =>
+    {
+        var web = await StartAsync(app).ConfigureAwait(false);
+        await using var lifetime = web.ConfigureAwait(false);
+        var options = web.Web.Services.GetRequiredService<JwtOptions>();
+        var claims = new Dictionary<string, object?> { ["sub"] = "7" };
+        var tenant = new TenantScope((await TenantGateModule.FindAsync(web.Web.Services, "aa").ConfigureAwait(false)).Id.ToString("D"));
+
+        foreach (var (host, scope) in ((string, TenantScope?)[])[(CentralHost, null), (Host, tenant)])
+        {
+            var token = new JwtTokenService(options, isolation: scope) { RevocationPlace = "database" }.CreateToken(claims);
+            Assert.Equal("true", await AskAsync(web, host, "access/check", token).ConfigureAwait(false));
+            await AskAsync(web, host, "revoke/token", token).ConfigureAwait(false);
+            Assert.Equal("false", await AskAsync(web, host, "access/check", token).ConfigureAwait(false));
+
+            var withoutPlace = new JwtTokenService(options, isolation: scope).CreateToken(claims);
+            Assert.Equal("false", await AskAsync(web, host, "access/check", withoutPlace).ConfigureAwait(false));
+        }
+    });
+
     /// <summary>Two requests with the same refresh token must not both get new tokens.</summary>
     [DatabaseFact]
     public Task OnlyOneOfManyCallersRevokesAToken() => CellApp.RunInCellAsync(app => app.UseCellAsync("cell-a", async (services, clock) =>
@@ -188,6 +212,11 @@ public sealed class CellTokenTests
             "The central database has no table for revoked tokens. Run 'cell:install' and then 'migrate'.",
             (await Assert.ThrowsAsync<TenancyException>(() => store.IsRevokedAsync("token", CellApp.Token)).ConfigureAwait(false)).Message);
     }));
+
+    private sealed record TenantScope(string? Current) : IIsolationScope
+    {
+        public Func<Func<Task>, Task> Capture() => static work => work();
+    }
 
     private static Task<TenancyWebApp> StartAsync(CellApp app) =>
         TenancyWebApp.StartAsync(app.Workspace, controllers: [typeof(TenantCredentialsController), typeof(CentralCredentialsController)]);

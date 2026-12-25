@@ -21,7 +21,7 @@ public sealed class JwtAuthenticationServiceProvider : IServiceProviderModule
             provider.GetService<TimeProvider>(),
             provider.GetService<IIsolationScope>())
         {
-            RevocationPlace = provider.GetService<JwtRevocationPlace>(),
+            RevocationPlace = provider.GetService<JwtRevocationPlace>()?.Name,
         });
         services.AddTransient<IScopeTokenReader, JwtScopeReader>();
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IAuthGuard, JwtAuthGuard>(static provider => new JwtAuthGuard(
@@ -33,7 +33,7 @@ public sealed class JwtAuthenticationServiceProvider : IServiceProviderModule
             provider.GetService<IHashManager>(),
             provider.GetService<IIsolationScope>())
         {
-            RevocationPlace = provider.GetService<JwtRevocationPlace>(),
+            RevocationPlace = provider.GetService<JwtRevocationPlace>()?.Name,
         }));
     }
 

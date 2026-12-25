@@ -123,7 +123,38 @@ A cell cannot see which tokens you revoked in the cache before you started to us
 So it refuses every JWT from that time, and each user signs in once more.
 For this, each token of a cell has the signed claim `larasharp:revocations` with the value `database`, and a cell refuses tokens without it.
 A later move signs nobody out, because every cell uses the same claim.
-A service of your own that signs JWTs for the application must add the claim too.
+Your code inside a cell needs no change, because `IJwtTokenService` adds the claim.
+
+A separate service that signs JWTs for the application must name the place itself.
+For example, the service can have this class in `app/Tokens/TenantTokens.cs`:
+
+```csharp
+using Larasharp.Framework.Authentication;
+using Larasharp.Framework.Foundation.Contracts;
+
+namespace MyApp.App.Tokens;
+
+internal sealed class TenantTokens(JwtOptions options)
+{
+    public string Create(string tenantId, string userId)
+    {
+        var tokens = new JwtTokenService(options, isolation: new TenantScope(tenantId)) { RevocationPlace = "database" };
+        return tokens.CreateToken(new Dictionary<string, object?> { ["sub"] = userId });
+    }
+
+    private sealed record TenantScope(string? Current) : IIsolationScope
+    {
+        public Func<Func<Task>, Task> Capture() => static work => work();
+    }
+}
+```
+
+`tenantId` is the ID of the tenant as lowercase text with hyphens.
+Leave `isolation` out for a token of a central host.
+You cannot pass the claim to `CreateToken`, because the names that start with `larasharp:` are reserved there.
+A service in another language adds `larasharp:revocations` with the value `database`, and `larasharp:scope` with the ID of the tenant.
+Such a service must revoke tokens through the application, because a cell checks only its own database.
+
 OAuth tokens are not affected, because their revocation was always in the database.
 
 A revocation belongs to the transaction in which your code makes it.

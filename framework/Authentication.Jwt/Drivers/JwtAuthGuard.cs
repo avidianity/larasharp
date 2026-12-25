@@ -45,7 +45,7 @@ public sealed class JwtAuthGuard : IAuthGuard
 
     public string Name => GuardName;
 
-    internal JwtRevocationPlace? RevocationPlace { get; init; }
+    internal string? RevocationPlace { get; init; }
 
     public async Task<AuthResult> AuthenticateAsync(AuthRequest request, CancellationToken cancellationToken = default)
     {
