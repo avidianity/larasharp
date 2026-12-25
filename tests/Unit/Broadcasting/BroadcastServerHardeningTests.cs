@@ -166,25 +166,30 @@ public sealed class BroadcastServerHardeningTests
 
             // Peer joins while client is blocked, then client unsubscribes and resubscribes.
             EnqueuePresenceSubscribe(peer.Socket, "presence-dup.1", peerSid, "u2", "Bob");
-            await peer.Subscribed.Task.WaitAsync(OperationTimeout, Token);
+            EnqueuePresenceSubscribe(peer.Socket, "presence-dup.2", peerSid, "u2", "Bob");
+            await WaitUntilAsync(() => CountSucceeded(peer.Socket, "presence-dup.2") == 1, OperationTimeout, Token);
 
             client.Socket.EnqueueIncoming(JsonSerializer.Serialize(new { @event = "pusher:unsubscribe", data = new { channel = "presence-dup.1" } }));
-            EnqueuePresenceSubscribe(client.Socket, "presence-dup.1", clientSid, "u1", "Alice");
+            for (var i = 0; i < 20; i++)
+                EnqueuePresenceSubscribe(client.Socket, "presence-dup.1", clientSid, "u1", "Alice");
 
-            // The peer sees the client return only after the hub has read every frame that the client queued.
+            // The peer sees the client in the second channel only after the hub has read every frame that the client queued before.
+            EnqueuePresenceSubscribe(client.Socket, "presence-dup.2", clientSid, "u1", "Alice");
             await WaitUntilAsync(() =>
-                peer.Socket.SentFrames.Any(static f => f.Contains("member_added", StringComparison.Ordinal)),
+                peer.Socket.SentFrames.Any(static f => f.Contains("member_added", StringComparison.Ordinal) && f.Contains("presence-dup.2", StringComparison.Ordinal)),
                 OperationTimeout, Token);
             blockFirstSub.TrySetResult();
 
+            // The hub sends the frames of a client in order, so the pong comes after every frame that the subscriptions cause.
+            client.Socket.EnqueueIncoming(JsonSerializer.Serialize(new { @event = "pusher:ping", data = new { } }));
             await WaitUntilAsync(() =>
-                client.Socket.SentFrames.Count(static f => f.Contains("subscription_succeeded", StringComparison.Ordinal)) >= 2,
-                TimeSpan.FromSeconds(5), Token);
+                client.Socket.SentFrames.Any(static f => f.Contains("pusher:pong", StringComparison.Ordinal)),
+                OperationTimeout, Token);
 
-            var succeededCount = client.Socket.SentFrames.Count(static f => f.Contains("subscription_succeeded", StringComparison.Ordinal));
-            Assert.Equal(2, succeededCount); // 1 in-flight + 1 after unsubscribe/resubscribe (pre-unsubscribe duplicate cancelled)
+            // One was in flight, and one follows the new subscription. The duplicates before and after it add none.
+            Assert.Equal(2, CountSucceeded(client.Socket, "presence-dup.1"));
 
-            var replayed = ReplayPusherPresence(client.Socket.SentFrames);
+            var replayed = ReplayPusherPresence([.. client.Socket.SentFrames.Where(static f => f.Contains("presence-dup.1", StringComparison.Ordinal))]);
             Assert.True(replayed.Members.SetEquals(["u1", "u2"]));
             Assert.Null(client.Socket.LastCloseStatus);
         }
@@ -196,6 +201,9 @@ public sealed class BroadcastServerHardeningTests
             await Task.WhenAll(clientRun, peerRun).WaitAsync(OperationTimeout, Token);
             await hub.DisposeAsync();
         }
+
+        static int CountSucceeded(BroadcastTestWebSocket socket, string channel) => socket.SentFrames.Count(
+            f => f.Contains("subscription_succeeded", StringComparison.Ordinal) && f.Contains(channel, StringComparison.Ordinal));
     }
 
     [Fact]
