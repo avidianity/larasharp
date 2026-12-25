@@ -83,8 +83,16 @@ internal sealed class TenancyWebApp : IAsyncDisposable
                 Middleware = SignInFromHeader,
             },
             workspace.Root);
-        await web.StartAsync(TenancyWorkspace.Token).ConfigureAwait(false);
-        return new TenancyWebApp(web);
+        try
+        {
+            await web.StartAsync(TenancyWorkspace.Token).ConfigureAwait(false);
+            return new TenancyWebApp(web);
+        }
+        catch
+        {
+            await web.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
     }
 
     internal async Task<(int Status, string Body, HttpResponseMessage Response)> SendAsync(

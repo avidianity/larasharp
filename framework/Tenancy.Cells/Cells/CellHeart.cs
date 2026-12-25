@@ -15,7 +15,7 @@ internal sealed partial class CellHeart(
     TenantConnections connections,
     IHostApplicationLifetime lifetime,
     TimeProvider time,
-    ILogger<CellHeart> logger) : IDisposable
+    ILogger<CellHeart> logger) : IAsyncDisposable
 {
     private static readonly TimeSpan Interval = TimeSpan.FromSeconds(1);
     private readonly CancellationTokenSource stopped = new();
@@ -24,6 +24,7 @@ internal sealed partial class CellHeart(
     private long? seenRevision;
     private bool isLost;
     private bool hasSeenStop;
+    private bool isRemoved;
     private Task? loop;
 
     /// <summary>Reads the tenants of the cell before the process accepts work, and starts the heartbeat.</summary>
@@ -82,18 +83,21 @@ internal sealed partial class CellHeart(
     /// <summary>Refuses new work and removes this process, unless work for a tenant still runs.</summary>
     internal async Task StopAsync(CancellationToken cancellationToken)
     {
-        if (loop is null)
+        if (loop is null || isRemoved)
             return;
         await stopped.CancelAsync().ConfigureAwait(false);
         await loop.ConfigureAwait(false);
-        if (gate.Close().Count == 0)
+        isRemoved = gate.Close().Count == 0;
+        if (isRemoved)
             await RemoveAsync(cancellationToken).ConfigureAwait(false);
         else
             await EndAsync(() => ReportAsync(cancellationToken)).ConfigureAwait(false);
     }
 
-    public void Dispose()
+    /// <summary>Also removes the process of a host that did not start completely, which nobody stops, and one whose last work ended after the stop.</summary>
+    public async ValueTask DisposeAsync()
     {
+        await StopAsync(CancellationToken.None).ConfigureAwait(false);
         stopped.Dispose();
         beating.Dispose();
     }
