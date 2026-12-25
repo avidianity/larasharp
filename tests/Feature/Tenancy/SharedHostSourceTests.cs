@@ -129,8 +129,24 @@ public sealed class SharedHostSourceTests
         }
 
         await app.Workspace.RunAsync("tenant:close", "aa");
-        foreach (var source in ((string, string)[])[token, Origin(A), Code("aa")])
+        foreach (var source in ((string, string)[])[token, Code("aa")])
             Assert.Equal("404", await app.GetAsync("/tenant", source));
+    }
+
+    [Fact]
+    public async Task OriginOfAClosedTenantLooksUnknown()
+    {
+        var app = await StartAsync();
+        await using var appLifetime = app.ConfigureAwait(true);
+        await app.Workspace.RunAsync("tenant:close", "aa");
+        foreach (var headers in ((string, string)[][])[[], [Bearer("7")], [Code("bb")]])
+        {
+            var unknown = await app.SendAsync("GET", "/tenant", [Origin("unknown.example.com"), .. headers]);
+            var closed = await app.SendAsync("GET", "/tenant", [Origin(A), .. headers]);
+            Assert.Equal(unknown.Status, closed.Status);
+            if (unknown.Status != 200)
+                Assert.Equal((Json(unknown.Body, "code"), Json(unknown.Body, "message")), (Json(closed.Body, "code"), Json(closed.Body, "message")));
+        }
     }
 
     [Fact]
