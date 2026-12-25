@@ -1,5 +1,6 @@
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Tenancy;
+using Larasharp.Framework.Tenancy.Contracts;
 using Larasharp.Tests.Support.Tenancy;
 using System.Text.Json;
 using Xunit;
@@ -12,6 +13,8 @@ public sealed class SharedHostSourceTests
 {
     private const string A = "aa.example.com";
     private const string B = "bb.example.com";
+    private const string SecondHost = "api2.example.com";
+    private const string FormerlyOwned = "old.example.com";
 
     [Fact]
     public async Task EverySourceNamesTheTenant()
@@ -173,9 +176,28 @@ public sealed class SharedHostSourceTests
         var workspace = await TenancyWorkspace.CreateAsync();
         await using var workspaceLifetime = workspace.ConfigureAwait(true);
         await workspace.RunAsync("tenant:create", "aa", "--hostname=" + Host);
+        foreach (var hostname in (string[])[FormerlyOwned, A])
+            await workspace.RunAsync("tenant:hostname", "aa", "--add=" + hostname);
+        await workspace.RunAsync("tenant:create", "cc", "--hostname=" + SecondHost);
         var app = await TenancyWebApp.StartAsync(workspace, modules: new ShareModule());
         await using var appLifetime = app.ConfigureAwait(true);
         Assert.Equal("400", await app.GetAsync(Host, "/tenant"));
+        foreach (var origin in (string[])[Host, SecondHost, FormerlyOwned])
+            Assert.Equal("400", await app.GetAsync(Host, "/tenant", Origin(origin)));
+
+        // The addresses of a tenant use its next hostname.
+        Assert.Equal(A + "," + A + ",localhost", await app.GetAsync(Host, "/file-hosts/aa", Code("aa")));
+        var store = app.Web.Services.GetRequiredService<ITenantStore>();
+        var tenants = await store.ListAsync(TenancyWorkspace.Token);
+        Assert.Equal([A, null], tenants.Select(static tenant => tenant.Hostname));
+        foreach (var tenant in tenants)
+        {
+            Assert.Equal(tenant, await store.FindAsync(tenant.Id, TenancyWorkspace.Token));
+            Assert.Equal(tenant, await store.FindByCodeAsync(tenant.Code, TenancyWorkspace.Token));
+        }
+
+        Assert.Equal(tenants[0], await store.FindByHostnameAsync(A, TenancyWorkspace.Token));
+        Assert.Contains(Host, await workspace.RunAsync("tenant:hostname", "aa"), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -226,6 +248,12 @@ public sealed class SharedHostSourceTests
     private sealed class ShareModule : IServiceProviderModule
     {
         public void Register(IServiceCollection services) =>
-            services.AddSingleton(static _ => new TenancyOptions { SharedHosts = [Host], CacheLifetime = TimeSpan.Zero }.Validated());
+            services.AddSingleton(static _ => new TenancyOptions
+            {
+                SharedHosts = [Host, SecondHost],
+                CentralHosts = [FormerlyOwned],
+                Header = Header,
+                CacheLifetime = TimeSpan.Zero,
+            }.Validated());
     }
 }

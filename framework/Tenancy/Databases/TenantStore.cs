@@ -5,27 +5,29 @@ using System.Data.Common;
 
 namespace Larasharp.Framework.Tenancy.Databases;
 
-/// <summary>Reads and changes the tenants and their hostnames in the central database.</summary>
-internal sealed class TenantStore(IDatabaseManager manager, TimeProvider time) : ITenantStore
+/// <summary>
+/// Reads and changes the tenants and their hostnames in the central database.
+/// A central or shared host is no hostname of a tenant, also when a tenant received it before it was reserved.
+/// </summary>
+internal sealed class TenantStore(IDatabaseManager manager, TimeProvider time, TenancyOptions options) : ITenantStore
 {
     private EmbeddedSql Sql => TenantSql.On(manager.CentralConnection().OnWrite());
 
     public Task<Tenant?> FindAsync(Guid id, CancellationToken cancellationToken = default) =>
-        Sql.FirstAsync("find_tenant_by_id", ReadTenant, cancellationToken, ("id", id));
+        FindAsync("find_tenant_by_id", "id", id, cancellationToken);
 
     public Task<Tenant?> FindByCodeAsync(string code, CancellationToken cancellationToken = default) =>
-        Sql.FirstAsync("find_tenant_by_code", ReadTenant, cancellationToken, ("code", code));
+        FindAsync("find_tenant_by_code", "code", code, cancellationToken);
 
     public Task<Tenant?> FindByHostnameAsync(string hostname, CancellationToken cancellationToken = default) =>
-        TenantHostname.TryNormalize(hostname) is { } normalized
-            ? Sql.FirstAsync("find_tenant_by_hostname", ReadTenant, cancellationToken, ("hostname", normalized))
+        TenantHostname.TryNormalize(hostname) is { } normalized && !options.IsReservedHost(normalized)
+            ? FindAsync("find_tenant_by_hostname", "hostname", normalized, cancellationToken)
             : Task.FromResult<Tenant?>(null);
 
     public async Task<IReadOnlyList<Tenant>> ListAsync(CancellationToken cancellationToken = default)
     {
-        // The query returns a row for every hostname, with the first hostname of each tenant first.
         var rows = await Sql.ListAsync("list_tenants", ReadTenant, cancellationToken).ConfigureAwait(false);
-        return [.. rows.DistinctBy(static tenant => tenant.Id)];
+        return [.. rows.GroupBy(static row => row.Id).Select(group => WithFirstHostname([.. group]))];
     }
 
     public async Task<IReadOnlyList<string>> HostnamesAsync(Tenant tenant, CancellationToken cancellationToken = default)
@@ -75,6 +77,17 @@ internal sealed class TenantStore(IDatabaseManager manager, TimeProvider time) :
 
     internal async Task<bool> RemoveHostnameAsync(Tenant tenant, string hostname, CancellationToken cancellationToken) =>
         await Sql.ExecuteAsync("delete_hostname", cancellationToken, ("tenant_id", tenant.Id), ("hostname", hostname)).ConfigureAwait(false) > 0;
+
+    private async Task<Tenant?> FindAsync(string query, string parameter, object value, CancellationToken cancellationToken) =>
+        await Sql.ListAsync(query, ReadTenant, cancellationToken, (parameter, value)).ConfigureAwait(false) is { Count: > 0 } rows
+            ? WithFirstHostname(rows)
+            : null;
+
+    /// <summary>Every query returns a row for each hostname of a tenant, the oldest one first.</summary>
+    private Tenant WithFirstHostname(List<Tenant> rows) => rows[0] with
+    {
+        Hostname = rows.Select(static row => row.Hostname).FirstOrDefault(hostname => !options.IsReservedHost(hostname)),
+    };
 
     private static Tenant ReadTenant(DbDataReader reader) => new(
         reader.Get<Guid>(0),

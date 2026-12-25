@@ -33,7 +33,7 @@ public sealed class TenancyOptions
     /// <summary>Gets or sets the request header that holds a tenant code. Off by default.</summary>
     /// <remarks>
     /// On a shared host any client may send it, because it only selects a tenant, like a hostname does.
-    /// Everywhere else only a trusted proxy may set it.
+    /// Without shared hosts only a trusted proxy may set it, and must remove it from outside requests.
     /// </remarks>
     public string? Header { get; set; }
 
@@ -62,6 +62,9 @@ public sealed class TenancyOptions
     internal bool IsCentralHost(string? host) => Contains(NormalizedCentralHosts, host);
 
     internal bool IsSharedHost(string? host) => Contains(NormalizedSharedHosts, host);
+
+    /// <summary>Returns whether a host serves central routes or all tenants, so no tenant can own it.</summary>
+    internal bool IsReservedHost(string? host) => IsCentralHost(host) || IsSharedHost(host);
 
     internal TenancyOptions Validated()
     {
