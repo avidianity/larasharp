@@ -6,13 +6,14 @@
     <Description>Sends each request of a tenant to the cell that serves it.</Description>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Yarp.ReverseProxy" />
     <ProjectReference Include="../Configuration/Larasharp.Configuration.csproj" />
     <ProjectReference Include="../Database/Larasharp.Database.csproj" />
+    <ProjectReference Include="../Filesystem/Larasharp.Filesystem.csproj" />
     <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
     <ProjectReference Include="../Http/Larasharp.Http.csproj" />
     <ProjectReference Include="../Support/Larasharp.Support.csproj" />
     <ProjectReference Include="../Tenancy/Larasharp.Tenancy.csproj" />
     <ProjectReference Include="../Tenancy.Cells/Larasharp.Tenancy.Cells.csproj" />
-    <EmbeddedResource Include="Sql/pgsql/*.sql" LogicalName="Larasharp.Framework.Tenancy.Router.Sql.pgsql.%(Filename).sql" />
   </ItemGroup>
 </Project>

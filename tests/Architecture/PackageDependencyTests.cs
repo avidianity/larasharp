@@ -7,6 +7,7 @@ using Larasharp.Framework.Context;
 using Larasharp.Framework.Encryption;
 using Larasharp.Framework.Events;
 using Larasharp.Framework.Filesystem;
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Hashing;
 using Larasharp.Framework.Http.Controllers;
 using Larasharp.Framework.Logging;
@@ -111,6 +112,12 @@ public sealed class PackageDependencyTests
         AssertNoClosureReference(Assembly.Load("Larasharp.Tenancy.Cells.Router"), "Larasharp.Tenancy.Cells.Control", "Larasharp.Process", "pgsqlparser", "Larasharp.Framework");
         AssertNoClosureReference(typeof(Larasharp.Framework.Tenancy.CellControl).Assembly, "Larasharp.Tenancy.Cells.Router", "Yarp.ReverseProxy", "Larasharp.Framework");
     }
+
+    /// <summary>The router is a program of its own. An application that references it by mistake must not turn into a router.</summary>
+    [Fact]
+    public void ApplicationNeverRegistersTheRouterByItself() => Assert.DoesNotContain(
+        Assembly.Load("Larasharp.Tenancy.Cells.Router").GetCustomAttributesData(),
+        static attribute => attribute.AttributeType.IsGenericType && attribute.AttributeType.GetGenericTypeDefinition() == typeof(PackageProviderAttribute<>));
 
     [Fact]
     public void SqlTranslationStaysOptionalAndIndependentOfRuntimeDrivers()

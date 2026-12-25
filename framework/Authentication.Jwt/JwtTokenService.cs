@@ -118,6 +118,15 @@ public sealed class JwtTokenService : IJwtTokenService
             ? JwtBoundClaims.FindScope(payload, RevocationPlace)
             : null;
 
+    /// <summary>
+    /// Returns the scope that a token of any type names, without any check, so anybody can write it.
+    /// Only a program in front of the application may use it, to choose the server that then verifies the token.
+    /// </summary>
+    internal static string? ReadUnverifiedScope(string token) =>
+        TryDecodeParts(token, out var parts, out _) && JwtJsonCodec.TryParseObject(parts.PayloadBytes, out var payload)
+            ? JwtBoundClaims.ReadScope(payload)
+            : null;
+
     private bool TryReadSigned(
         string token,
         out Dictionary<string, object?> header,

@@ -3,8 +3,8 @@ using System.Collections.Concurrent;
 
 namespace Larasharp.Tests.Integration.Tenancy.Cells;
 
-/// <summary>Keeps what the Cells package writes to the log.</summary>
-internal sealed class CellLog : IServiceProviderModule, ILoggerProvider, ILogger
+/// <summary>Keeps what a package writes to the log.</summary>
+internal sealed class CellLog(string category = "Larasharp.Framework.Tenancy.Cells") : IServiceProviderModule, ILoggerProvider, ILogger
 {
     private readonly ConcurrentQueue<string> entries = new();
 
@@ -13,7 +13,7 @@ internal sealed class CellLog : IServiceProviderModule, ILoggerProvider, ILogger
     public void Register(IServiceCollection services) => services.AddSingleton<ILoggerProvider>(this);
 
     public ILogger CreateLogger(string categoryName) =>
-        categoryName.StartsWith("Larasharp.Framework.Tenancy.Cells", StringComparison.Ordinal) ? this : Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance;
+        categoryName.StartsWith(category, StringComparison.Ordinal) ? this : Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance;
 
     public IDisposable? BeginScope<TState>(TState state)
         where TState : notnull => null;

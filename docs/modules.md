@@ -16,6 +16,9 @@ Create a folder only when it contains code or resources.
   Use a provider when the subsystem registers services.
   Do not add empty managers or providers to value-only libraries.
   Name the provider of an optional package with `[assembly: PackageProvider<T>]`, so that applications [register it by themselves](architecture.md#installed-packages).
+  The attribute is for packages that extend an application.
+  Only `Tenancy.Cells.Router` has a provider for a standalone program, so it has no such attribute, and [that program registers it](cells-router.md#install).
+  Otherwise an application that references the router by mistake would turn into a router.
 - Put interfaces in `Contracts/`, including interfaces used by drivers, listeners, middleware and transports.
   Use the C# `I` prefix.
   Keep value types that define a driver contract, such as queue reservations, with the contract.

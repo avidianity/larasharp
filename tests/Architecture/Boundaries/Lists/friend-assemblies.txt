@@ -27,6 +27,7 @@ Configuration -> Larasharp.Queue.Redis
 Configuration -> Larasharp.Tenancy
 Configuration -> Larasharp.Tenancy.Cells
 Configuration -> Larasharp.Tenancy.Cells.Control
+Configuration -> Larasharp.Tenancy.Cells.Router
 Console -> Larasharp.Framework
 Database -> Larasharp.Database.Sqlite
 Database -> Larasharp.Framework
@@ -39,6 +40,7 @@ Database.Sqlite -> Larasharp.Framework
 Encryption -> Larasharp.Http
 Events -> Larasharp.Framework
 Events -> Larasharp.Testing
+Filesystem -> Larasharp.Tenancy.Cells.Router
 Filesystem -> Larasharp.Testing
 Foundation -> Larasharp.Authentication
 Foundation -> Larasharp.Authentication.Jwt
@@ -56,6 +58,7 @@ Foundation -> Larasharp.OAuth
 Foundation -> Larasharp.Redis
 Foundation -> Larasharp.Tenancy
 Foundation -> Larasharp.Tenancy.Cells
+Foundation -> Larasharp.Tenancy.Cells.Router
 Foundation -> Larasharp.Testing
 Foundation -> Larasharp.Validation
 Http -> Larasharp.Framework
@@ -82,5 +85,7 @@ Support -> Larasharp.Notifications
 Support -> Larasharp.Telemetry
 Support -> Larasharp.Tenancy
 Tenancy -> Larasharp.Tenancy.Cells
+Tenancy -> Larasharp.Tenancy.Cells.Router
+Tenancy.Cells -> Larasharp.Tenancy.Cells.Router
 Validation -> Larasharp.Mcp
 Validation -> Larasharp.OpenApi

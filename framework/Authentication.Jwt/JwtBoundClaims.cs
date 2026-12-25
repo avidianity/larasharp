@@ -21,7 +21,10 @@ internal static class JwtBoundClaims
 
     /// <summary>Returns the scope that issued a token, or null when another place keeps its revocation.</summary>
     internal static string? FindScope(IReadOnlyDictionary<string, object?> claims, string? place) =>
-        Matches(claims, Revocations, place) ? claims.GetValueOrDefault(Scope) as string : null;
+        Matches(claims, Revocations, place) ? ReadScope(claims) : null;
+
+    /// <summary>Returns the scope that a token names, whoever keeps its revocation.</summary>
+    internal static string? ReadScope(IReadOnlyDictionary<string, object?> claims) => claims.GetValueOrDefault(Scope) as string;
 
     private static void Write(Dictionary<string, object?> claims, string name, string? value, string source)
     {

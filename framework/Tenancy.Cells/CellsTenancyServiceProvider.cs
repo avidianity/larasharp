@@ -37,7 +37,8 @@ public sealed class CellsTenancyServiceProvider : IServiceProviderModule, IComma
         var name = NameOf(services);
         services.AddSingleton(provider => CellProcess.Of(
             name, provider.GetService<RunningCommand>(), provider.GetRequiredService<IServiceProviderIsService>().IsService(typeof(IServer))));
-        services.AddSingleton<CellDirectory>();
+        services.AddSingleton(static provider => new CellDirectory(
+            provider.GetRequiredService<IDatabaseManager>(), provider.GetRequiredService<ApplicationOptions>().Database));
         services.AddSingleton<CellGate>();
         services.AddSingleton<CellHeart>();
         services.AddSingleton<UnnamedCheck>();

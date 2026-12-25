@@ -11,14 +11,16 @@ namespace Larasharp.Framework.Tenancy.Cells;
 /// Reads the cells and their tenants from the central database, and writes the heartbeat of this process.
 /// It has its own connection, so slow queries of the application cannot delay the heartbeat.
 /// </summary>
-internal sealed class CellDirectory(IDatabaseManager manager, ApplicationOptions options) : IAsyncDisposable
+/// <param name="manager">Creates the connection.</param>
+/// <param name="central">The settings of the central database.</param>
+internal sealed class CellDirectory(IDatabaseManager manager, DatabaseOptions central) : IAsyncDisposable
 {
     /// <summary>
     /// The limit in seconds to connect, and again for one query. A dead connection costs both limits and two more seconds.
     /// The next heartbeat then has a new connection, long before <see cref="CellGate.Lease"/> ends.
     /// </summary>
     private const int TimeLimit = 3;
-    private readonly Lazy<DatabaseConnection> connection = new(() => manager.CreateConnection(SettingsOf(options.Database)));
+    private readonly Lazy<DatabaseConnection> connection = new(() => manager.CreateConnection(SettingsOf(central)));
 
     private EmbeddedSql Sql => CellsSql.On(connection.Value.OnWrite());
 
@@ -63,6 +65,18 @@ internal sealed class CellDirectory(IDatabaseManager manager, ApplicationOptions
         return revisions is [var revision, ..] ? new CellMap(revision, tenants) : throw NoRouting();
     }
 
+    /// <summary>Reads everything that a router needs in one query, so all rows belong to the same revision.</summary>
+    internal Task<List<RouteRow>> ReadRoutesAsync(CancellationToken cancellationToken) => Sql.ListAsync(
+        "read_routes",
+        static reader => new RouteRow(
+            reader.GetString(0),
+            reader.IsDBNull(1) ? null : reader.Get<Guid>(1),
+            reader.IsDBNull(2) ? null : reader.Get<Guid>(2),
+            reader.GetString(3),
+            reader.GetBoolean(4),
+            reader.GetInt64(5)),
+        cancellationToken);
+
     internal Task RemoveAsync(CellProcess process, CancellationToken cancellationToken) =>
         Sql.ExecuteAsync("delete_instance", cancellationToken, ("id", process.Id));
 
@@ -93,6 +107,6 @@ internal sealed class CellDirectory(IDatabaseManager manager, ApplicationOptions
         };
     }
 
-    private static TenancyException NoRouting() =>
+    internal static TenancyException NoRouting() =>
         new("Table 'framework.cell_routing' has no row. Restore the central database, or run: insert into framework.cell_routing default values");
 }

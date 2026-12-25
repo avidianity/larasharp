@@ -742,11 +742,13 @@
         "dependencies": {
           "Larasharp.Configuration": "[0.4.0, )",
           "Larasharp.Database": "[0.4.0, )",
+          "Larasharp.Filesystem": "[0.4.0, )",
           "Larasharp.Foundation": "[0.4.0, )",
           "Larasharp.Http": "[0.4.0, )",
           "Larasharp.Support": "[0.4.0, )",
           "Larasharp.Tenancy": "[0.4.0, )",
-          "Larasharp.Tenancy.Cells": "[0.4.0, )"
+          "Larasharp.Tenancy.Cells": "[0.4.0, )",
+          "Yarp.ReverseProxy": "[2.3.0, )"
         }
       },
       "larasharp.testing": {
@@ -897,6 +899,15 @@
         "requested": "[1.0.0, )",
         "resolved": "1.0.0",
         "contentHash": "LUraK8XwRdDWaRjrlRfqO1eJ2gJPRsgjSNfeFT3gNmfjPSkSJ8PZlWh8ZT2kjPSecYSgkG2+VyHEqokQ4iGQ+A=="
+      },
+      "Yarp.ReverseProxy": {
+        "type": "CentralTransitive",
+        "requested": "[2.3.0, )",
+        "resolved": "2.3.0",
+        "contentHash": "gxtkN3a+9biu9V9Zd5NaTO6VZWXAnS2mhQ0R/VXmSPoTuiQNZsakKikrKpDtKxrL5nUYzbRsHtl40WNq+ZBKKg==",
+        "dependencies": {
+          "System.IO.Hashing": "8.0.0"
+        }
       }
     }
   }

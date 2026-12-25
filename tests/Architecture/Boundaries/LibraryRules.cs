@@ -17,6 +17,7 @@ internal static class LibraryRules
         ["Npgsql"] = ["Database.Postgres", "Tenancy.Cells", "Tenancy.Cells.Control", "Tenancy.Cells.Router"],
         ["OpenTelemetry"] = ["Telemetry"],
         ["StackExchange.Redis"] = ["Broadcasting.Redis", "Cache.Redis", "Queue.Redis", "Redis"],
+        ["Yarp."] = ["Tenancy.Cells.Router"],
         ["pgsqlparser"] = ["Database.Translation", "Tenancy.Cells.Control"],
     };
 

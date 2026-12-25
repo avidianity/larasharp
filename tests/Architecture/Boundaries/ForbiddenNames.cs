@@ -7,7 +7,7 @@ namespace Larasharp.Tests.Architecture.Boundaries;
 internal static class ForbiddenNames
 {
     /// <summary>Packages of a branch that is not merged yet. Delete a line as soon as its package is there.</summary>
-    private static readonly string[] Coming = ["Yarp.ReverseProxy"];
+    private static readonly string[] Coming = [];
 
     private static readonly Lazy<HashSet<string>> Real = new(static () =>
     [

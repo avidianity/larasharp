@@ -107,13 +107,7 @@ public sealed class CellSharedHostTests
     private static async Task<Source[]> CreateSourcesAsync(CellApp app, TenancyWebApp web, string code)
     {
         var host = code + ".example.com";
-        var jwt = await web.GetAsync(host, "/credentials/access").ConfigureAwait(false);
-        var oauth = string.Empty;
-        await TenancyWorkspace.InTenantAsync(web.Web.Services, code, services =>
-        {
-            oauth = services.GetRequiredService<AccessTokenIssuer>().Issue(new Grant("grant", "client", "7", [], "https://api.example.com", IsRefreshable: false), []);
-            return Task.CompletedTask;
-        }).ConfigureAwait(false);
+        var (jwt, oauth) = await IssuedTokens.CreateAsync(web, code).ConfigureAwait(false);
         var key = await TenantKeyOutput.CreateAsync(app.Workspace, code, "webhook").ConfigureAwait(false);
         var name = $"{code}:{code}";
         var file = "file of " + code;
