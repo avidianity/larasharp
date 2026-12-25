@@ -296,6 +296,8 @@ Browsers leave out `Origin` in links, images and most `GET` requests to their ow
 ### Limit requests at the proxy
 
 Each new origin or tenant code costs a query on the central database, and the application counts requests only after it knows the tenant.
+The same is true for each random [key](#links-webhooks-and-sockets-on-a-shared-host) in a webhook or socket address, and for each random tenant in a file link without a signature.
+A link with a wrong signature costs no query.
 Limit the requests of each client address to a shared host at the proxy.
 A list of allowed hostnames does not help, because all these requests use the same one.
 
@@ -657,6 +659,7 @@ On every other hostname nothing in this section applies.
 **File links** need no work.
 `TemporaryUrl` and `Url` create links to the shared host, unless the current request came through a hostname of the tenant.
 A `Url` of a CDN or a public bucket stays as it is.
+Links that jobs, mail and commands create use the first host in `TENANCY_SHARED_HOSTS`.
 The link contains its tenant, and the signature of `TemporaryUrl` covers it.
 A changed or expired link answers 404 before the application reads anything of a tenant.
 A link of `Url` has no signature and opens only public files.
@@ -673,6 +676,7 @@ tenant:key acme --remove=tk_3f0c...
 ```
 
 The third command shows the keys.
+Each command does one action, so it refuses two of `--create`, `--replace` and `--remove` together.
 A replaced key works for 7 more days, or for the days in `--keep-days`, so both keys work while you change the other side.
 `--keep-days=0` ends it at once.
 Other servers notice a removed key after at most `TENANCY_CACHE_SECONDS`.
@@ -696,11 +700,22 @@ new Echo({ broadcaster: 'reverb', key: 'tk_9b1e...', wsHost: 'api.example.com', 
 
 The route of the WebSocket server must keep `{key}` as a path segment of its own, as the default `/app/{key}` does.
 A socket keeps its tenant until it closes, also after you remove its key.
-A key that belongs to no tenant closes the socket with code `4001`, and the official client does not try again.
+A socket whose address, page or header finds no tenant, or two different ones, closes with code `4001`, and the official client does not try again.
+When the central database does not answer, the server refuses the connection, and the client tries again.
 Channel authorization is a normal request, which must name the same tenant through its token.
 
 A paused or closed tenant answers as on its own hostname.
-A request whose sources name two different tenants answers 400.
+Other requests get these answers:
+
+- 404 for a broken link, and for a key that is unknown, removed, expired or made for the other purpose.
+  An access token, a page or a header that names a tenant does not change this.
+- 404 for an address with more than one key.
+- 400 when the address and another source name two different tenants.
+- 400 with the code `tenant_required` when nothing names a tenant.
+
+A path segment is a key only when it is `tk_` and 40 lowercase hexadecimal digits.
+A path is a file link only when `~iso` follows the path of `FILESYSTEM_URL`, or the name of a disk after it.
+Every other path belongs to your application.
 
 ## What is separate for each tenant
 
