@@ -196,6 +196,19 @@ public sealed class ThreeServerClusterProofTests
         }
     }
 
+    [Fact(Skip = "Requires disposable PostgreSQL and Redis services", SkipUnless = nameof(ServicesReady))]
+    public async Task NodeEndsWhenTheTestProcessIsGone()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var proofPrefix = "proof-" + Guid.NewGuid().ToString("N")[..10];
+        using var node = await StartNodeAsync("node-0", proofPrefix, BuildClusterEnvironment(proofPrefix), token).ConfigureAwait(true);
+
+        // The system closes this pipe too when it ends the test process.
+        node.Process.StandardInput.Close();
+
+        await node.Process.WaitForExitAsync(token).WaitAsync(RequestLimit, token).ConfigureAwait(true);
+    }
+
     private static Dictionary<string, string> BuildClusterEnvironment(string proofPrefix)
     {
         var pg = new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable("DRIVER_POSTGRES")!);
@@ -237,6 +250,7 @@ public sealed class ThreeServerClusterProofTests
         {
             WorkingDirectory = workspace.FullName,
             UseShellExecute = false,
+            RedirectStandardInput = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
         };

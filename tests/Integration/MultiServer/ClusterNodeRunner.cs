@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Security.Claims;
 using Larasharp.App.Bootstrap;
 using Larasharp.Framework.Bootstrap;
@@ -21,6 +22,7 @@ internal static class ClusterNodeRunner
         if (args.Length < 3)
             return 2;
 
+        _ = Task.Run(EndWithTheTestAsync);
         var root = args[0];
         var nodeName = args[1];
         var proofPrefix = args[2];
@@ -103,6 +105,14 @@ internal static class ClusterNodeRunner
             }
         }
         return next(context);
+    }
+
+    /// <summary>Ends this process with the test that started it, because its own session keeps it out of reach of a stopped check.</summary>
+    private static async Task EndWithTheTestAsync()
+    {
+        while (await Console.In.ReadLineAsync().ConfigureAwait(false) is not null) { }
+        using var self = Process.GetCurrentProcess();
+        self.Kill();
     }
 
     private static async Task RunWorkerLoopAsync(IServiceProvider services, CancellationToken token)
