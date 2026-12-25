@@ -163,7 +163,8 @@ public sealed class CellHeartTests
             await CellApp.WaitAsync(() =>
             {
                 clock.Advance(TimeSpan.FromSeconds(1));
-                return Task.FromResult(gate.Check(tenant) == TenantAccess.Elsewhere);
+                // The gate changes before the heartbeat ends, and only its end writes the second entry.
+                return Task.FromResult(gate.Check(tenant) == TenantAccess.Elsewhere && log.Entries.Count > 1);
             }).ConfigureAwait(false);
         }, log)).ConfigureAwait(true);
 
