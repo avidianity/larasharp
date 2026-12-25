@@ -58,11 +58,16 @@ public sealed class TestClient
         return new TestClient(httpClient, services, jsonOptions, headers.SetItem(HeaderNames.Host, hostname), query, tenant: null, observer);
     }
 
-    /// <summary>Sends subsequent requests to the first hostname of a tenant of the <c>Larasharp.Tenancy</c> package.</summary>
+    /// <summary>Sends subsequent requests to a tenant of the <c>Larasharp.Tenancy</c> package, at its first hostname.</summary>
+    /// <remarks>
+    /// After <see cref="ForHost"/> with a host of <c>TENANCY_SHARED_HOSTS</c>, the requests stay on that host.
+    /// They then name the tenant with the header of <c>TENANCY_HEADER</c>, or else with <c>Origin</c>.
+    /// Your own value of that header wins.
+    /// </remarks>
     public TestClient ForTenant(string code)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(code);
-        return new TestClient(httpClient, services, jsonOptions, headers.Remove(HeaderNames.Host), query, code, observer);
+        return new TestClient(httpClient, services, jsonOptions, headers, query, code, observer);
     }
 
     internal IServiceProvider? Services => services;
@@ -244,17 +249,20 @@ public sealed class TestClient
         CancellationToken cancellationToken)
     {
         if (tenant is not null)
-            pending = pending.WithHeader(HeaderNames.Host, await FindHostAsync(tenant, cancellationToken).ConfigureAwait(false));
+            pending = pending.WithHeaders(await FindTenantHeadersAsync(tenant, cancellationToken).ConfigureAwait(false));
         var response = await pending.SendAsync(method, url, body, cancellationToken).ConfigureAwait(false);
         var result = new TestResponse(response, jsonOptions);
         observer?.Invoke($"{method} {url}", result);
         return result;
     }
 
-    private Task<string> FindHostAsync(string code, CancellationToken cancellationToken) =>
-        (services?.GetService<ITenantGateway>()
-            ?? throw new InvalidOperationException("This application has no tenants. Register TenancyServiceProvider to use ForTenant."))
-        .FindHostAsync(code, cancellationToken);
+    private async Task<Dictionary<string, string>> FindTenantHeadersAsync(string code, CancellationToken cancellationToken)
+    {
+        var gateway = services?.GetService<ITenantGateway>()
+            ?? throw new InvalidOperationException("This application has no tenants. Register TenancyServiceProvider to use ForTenant.");
+        var found = await gateway.FindHeadersAsync(code, headers.GetValueOrDefault(HeaderNames.Host), cancellationToken).ConfigureAwait(false);
+        return found.Where(header => header.Key == HeaderNames.Host || !headers.ContainsKey(header.Key)).ToDictionary();
+    }
 
     private TestClient Clone(
         ImmutableDictionary<string, string>? headers = null,

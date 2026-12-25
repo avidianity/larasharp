@@ -47,6 +47,38 @@ public sealed class TenantClientTests
             (await Assert.ThrowsAsync<TenancyException>(() => client.ForTenant("bb").GetAsync("/tenant", Token))).Message);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ClientStaysOnASharedHost(bool hasHeader)
+    {
+        var workspace = await TenancyWorkspace.CreateAsync(environment: "TENANCY_SHARED_HOSTS=api.example.com" + (hasHeader ? "\nTENANCY_HEADER=X-Customer" : null));
+        await using var workspaceLifetime = workspace.ConfigureAwait(true);
+        await workspace.CreateTenantsAsync("aa", "bb");
+        await workspace.RunAsync("tenant:create", "cc");
+        var app = await TenancyWebApp.StartAsync(workspace);
+        await using var appLifetime = app.ConfigureAwait(true);
+        using var http = new HttpClient { BaseAddress = new Uri(app.Web.Urls.Single()) };
+        var shared = new TestClient(http, app.Web.Services).ForHost("api.example.com");
+
+        foreach (var code in (string[])["aa", "bb"])
+        {
+            var client = shared.ForTenant(code);
+            (await client.GetAsync("/tenant", Token)).AssertOk().AssertSee($"{code}:{code}").AssertHeader("Cache-Control", "private");
+            (await client.ForHost("aa.example.com").GetAsync("/tenant", Token)).AssertOk().AssertSee("aa:aa");
+            (await client.WithHeader("Origin", "https://aa.example.com").GetAsync("/tenant", Token))
+                .AssertStatus(code == "aa" || !hasHeader ? 200 : 400);
+        }
+
+        var nameless = new TestClient(http, app.Web.Services).ForTenant("cc");
+        if (hasHeader)
+            (await nameless.GetAsync("/tenant", Token)).AssertOk().AssertSee("cc:cc");
+        else
+            Assert.Equal(
+                "No header can name tenant 'cc' on 'api.example.com'. Set TENANCY_HEADER, or run 'tenant:hostname cc --add=<hostname>'.",
+                (await Assert.ThrowsAsync<TenancyException>(() => nameless.GetAsync("/tenant", Token))).Message);
+    }
+
     [Fact]
     public async Task ApplicationWithoutTheTenancyPackageIsExplained()
     {
