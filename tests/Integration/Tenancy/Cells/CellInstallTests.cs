@@ -54,6 +54,8 @@ public sealed class CellInstallTests
     [InlineData("insert into framework.cell_routing (revision) values (2)", "cell_routing_pkey")]
     [InlineData("insert into framework.cell_instances (id, role, host, version, state) values (gen_random_uuid(), 'serve', 'c', '1', 'running')", "cell_instances_only_routers_have_no_cell")]
     [InlineData("update framework.tenant_moves set target_cell_id = source_cell_id", "tenant_moves_changes_the_cell")]
+    [InlineData("update framework.tenant_moves set target_database = source_database", "tenant_moves_changes_the_database")]
+    [InlineData("update framework.tenant_moves set target_database = source_database, source_server = 'DB:5432', target_server = 'db:5432'", "tenant_moves_changes_the_database")]
     [InlineData("update framework.tenant_moves set state = 'switched'", "tenant_moves_switch_has_a_time")]
     [InlineData("insert into framework.operations (id, action, input, requested_by) values ('00000000-0000-0000-0000-000000000001', 'tenant.move', '{}', 'test'); insert into framework.tenant_moves select (jsonb_populate_record(moves, '{\"id\": \"00000000-0000-0000-0000-000000000001\", \"operation_id\": \"00000000-0000-0000-0000-000000000001\"}')).* from framework.tenant_moves as moves", "tenant_moves_one_open")]
     public Task TablesRefuseWrongRows(string sql, string rule) => CellApp.RunInCellAsync(async app =>
@@ -63,6 +65,47 @@ public sealed class CellInstallTests
         var error = await Assert.ThrowsAsync<PostgresException>(() => app.ExecuteAsync(sql)).ConfigureAwait(true);
 
         Assert.Equal(rule, error.ConstraintName);
+    });
+
+    /// <summary>The control tools write these rows, and <c>cell:switch</c> gets only a version and an address.</summary>
+    [DatabaseFact]
+    public Task TablesAcceptThePlannedActions() => CellApp.RunInCellAsync(async app =>
+    {
+        await app.ExecuteAsync(Cell + "(gen_random_uuid(), 'cell-new', '1.0', 'creating')").ConfigureAwait(true);
+        await app.ExecuteAsync("update framework.cells set version = '1.0.1', api_url = 'http://cell-new', status = 'active' where name = 'cell-new'").ConfigureAwait(true);
+        foreach (var action in (string[])["cell.create", "cell.switch", "cell.drain", "cell.retire", "tenant.create", "tenant.move", "tenant.drop-copy"])
+            await app.ExecuteAsync($"insert into framework.operations (id, action, input, requested_by) values (gen_random_uuid(), '{action}', '{"{}"}', 'test')").ConfigureAwait(true);
+
+        await app.HoldAsync("aa", "cell-b").ConfigureAwait(true);
+        await app.ExecuteAsync("update framework.tenant_moves set target_database = source_database, target_server = 'db-2:5432'").ConfigureAwait(true);
+        await app.ExecuteAsync("update framework.tenant_moves set source_server = 'db-1:5432'").ConfigureAwait(true);
+    });
+
+    /// <summary>The columns of the tenants must go too, or the old migration of the tenants could not be undone.</summary>
+    [DatabaseFact]
+    public Task MigrationsCanBeUndoneAndAppliedAgain() => CellApp.RunAsync(async app =>
+    {
+        const string Central = """
+            select table_name from information_schema.tables where table_schema = 'framework' and table_name ~ '^(cell|operation|tenant_m|revoked)'
+            union all
+            select column_name from information_schema.columns where table_name = 'tenants' and column_name in ('cell_id', 'move_id')
+            """;
+        const string Tenant = "select 1 from pg_tables where tablename = 'revoked_tokens'";
+        await app.Workspace.CreateTenantsAsync("aa").ConfigureAwait(true);
+        var server = app.ServerOf(app.Workspace.DatabaseName("aa"));
+        var before = await app.ExecuteAsync(Central).ConfigureAwait(true);
+        Assert.Equal(9, before.Length);
+
+        await app.Workspace.RunAsync("tenant:migrate:rollback", "--step=1").ConfigureAwait(true);
+        await app.Workspace.RunAsync("migrate:rollback", "--step=1").ConfigureAwait(true);
+        Assert.Empty(await app.ExecuteAsync(Central).ConfigureAwait(true));
+        Assert.Empty(await CellApp.QueryAsync(Tenant, server).ConfigureAwait(true));
+        Assert.Contains("aa.example.com", await app.Workspace.RunAsync("tenant:list").ConfigureAwait(true), StringComparison.Ordinal);
+
+        await app.Workspace.RunAsync("migrate").ConfigureAwait(true);
+        await app.Workspace.RunAsync("tenant:migrate").ConfigureAwait(true);
+        Assert.Equal(before.Order(), (await app.ExecuteAsync(Central).ConfigureAwait(true)).Order());
+        Assert.Single(await CellApp.QueryAsync(Tenant, server).ConfigureAwait(true));
     });
 
     private static string[] Files(CellApp app, params string[] folder) =>

@@ -35,6 +35,7 @@ dotnet run --project app -- tenant:migrate
 ```
 
 `cell:install` writes one central migration and one tenant migration.
+Undo them only when no process uses cells any more, because this also deletes the list of revoked tokens.
 Your code does not change.
 It works in a cell like in an application without cells.
 
