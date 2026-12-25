@@ -101,6 +101,17 @@ internal sealed class CellApp(TenancyWorkspace workspace)
         return [.. rows];
     }
 
+    /// <summary>Lets everyone else wait for a table of the central database until the returned connection closes.</summary>
+    [SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities", Justification = "Only tests write this SQL.")]
+    internal async Task<NpgsqlConnection> LockAsync(string table)
+    {
+        var connection = new NpgsqlConnection(ServerOf(new NpgsqlConnectionStringBuilder(workspace.Postgres).Database!));
+        await connection.OpenAsync(Token).ConfigureAwait(false);
+        using var command = new NpgsqlCommand($"begin; lock table {table}", connection);
+        await command.ExecuteNonQueryAsync(Token).ConfigureAwait(false);
+        return connection;
+    }
+
     /// <summary>Gets the connection string of another database or login on the same server.</summary>
     internal string ServerOf(string database, string? user = null, string? password = null)
     {

@@ -11,11 +11,10 @@ namespace Larasharp.Tests.Integration.Tenancy.Cells;
 [Trait("Category", "Integration")]
 public sealed class UnnamedDoubtTests
 {
-    private const string MissingRight =
-        "The central database has the tables of the cells, but the database login of this application cannot read them. "
-        + "If this installation belongs to a cell, set APP_INSTANCE to the name of the cell. "
-        + "If there are no cells, grant the login usage on schema 'framework' and select on table 'framework.cells'.";
+    private const string NoTableRight = "permission denied for table cells";
 
+    private const string Lost = "Warning The application cannot look for cells in the central database. It continues, and tries again every 5 seconds.";
+    private const string Back = "Information The application can look for cells again.";
     private static readonly TimeSpan Interval = TimeSpan.FromSeconds(5);
 
     /// <summary>The login had all rights that it needed before the owner created the tables of the cells.</summary>
@@ -44,19 +43,20 @@ public sealed class UnnamedDoubtTests
             await AdvanceUntilStoppedAsync(web, time).ConfigureAwait(false);
         }, modules: new CellsTenancyServiceProvider()).ConfigureAwait(false);
 
-        Assert.Equal(["Critical This process stops. " + MissingRight], log.Entries);
+        Assert.Equal(["Critical This process stops. " + MissingRight(NoTableRight)], log.Entries);
     }
 
     /// <summary>A process of the old installation has the login that worked before the cells.</summary>
     [DatabaseTheory]
-    [InlineData("revoke select on framework.cells from {0}", MissingRight)]
-    [InlineData("revoke usage on schema framework from {0}", MissingRight)]
+    [InlineData("revoke select on framework.cells from {0}", NoTableRight)]
+    [InlineData("revoke usage on schema framework from {0}", "permission denied for schema framework")]
     [InlineData(
         "alter table framework.cells rename column status to hidden",
         "The application could not read table 'framework.cells', so there may be cells. "
         + "If this installation belongs to a cell, set APP_INSTANCE to the name of the cell. If there are no cells, run 'cell:migrate'.")]
-    public Task NewProcessInDoubtIsRefused(string sql, string message) => CellApp.RunInCellAsync(async app =>
+    public Task NewProcessInDoubtIsRefused(string sql, string reason) => CellApp.RunInCellAsync(async app =>
     {
+        var message = reason.StartsWith("permission", StringComparison.Ordinal) ? MissingRight(reason) : reason;
         var login = await CellLogin.CreateAsync(app).ConfigureAwait(false);
         await using var lifetime = login.ConfigureAwait(false);
         await app.ExecuteAsync(
@@ -75,6 +75,71 @@ public sealed class UnnamedDoubtTests
 
         Assert.Equal(message, (await Assert.ThrowsAsync<InvalidDataException>(() => TenancyWebApp.StartAsync(app.Workspace)).ConfigureAwait(false)).Message);
     });
+
+    /// <summary>This database has no tables of the cells, so the message must not say that it has.</summary>
+    [DatabaseFact]
+    public Task LoginThatCannotConnectLearnsWhichRightIsMissing() => TenancyDrivers.RunAsync("pgsql", async workspace =>
+    {
+        var app = new CellApp(workspace);
+        var login = await CellLogin.CreateAsync(app).ConfigureAwait(false);
+        await using var lifetime = login.ConfigureAwait(false);
+        var database = UseLogin(app, login).Database;
+        app.UseRedisCache();
+        await app.ExecuteAsync($"revoke connect on database \"{database}\" from public").ConfigureAwait(false);
+
+        var (exitCode, output) = await workspace.TryRunAsync("tenant:migrate").ConfigureAwait(false);
+
+        Assert.NotEqual(0, exitCode);
+        Assert.Contains(MissingRight($"permission denied for database \"{database}\""), output, StringComparison.Ordinal);
+    }, modules: new CellsTenancyServiceProvider());
+
+    /// <summary>The lookup of a tenant does not read this table, so it works while the check waits. Another cell may then serve the same tenant.</summary>
+    [DatabaseFact]
+    public async Task ProcessThatCannotReadTheCellsForAMinuteStops()
+    {
+        using var log = new CellLog();
+        await ServeAsync(log, async (app, web, time) =>
+        {
+            var blocker = await app.LockAsync("framework.cells").ConfigureAwait(false);
+            await using var blockerLifetime = blocker.ConfigureAwait(false);
+
+            await AdvanceUntilLoggedAsync(time, log, 1).ConfigureAwait(false);
+            Assert.False(StoppingOf(web).IsCancellationRequested);
+            Assert.Equal("aa:aa", await web.GetAsync("aa.example.com", "/tenant").ConfigureAwait(false));
+            await AdvanceUntilStoppedAsync(web, time).ConfigureAwait(false);
+        }).ConfigureAwait(false);
+
+        Assert.Equal(
+            [
+                Lost,
+                "Critical This process stops. The application could not read table 'framework.cells' for one minute, so there may be cells. "
+                    + "If this installation belongs to a cell, set APP_INSTANCE to the name of the cell. "
+                    + "If there are no cells, look for a transaction that locks this table, and start again.",
+            ],
+            log.Entries);
+    }
+
+    /// <summary>A migration can lock the table for some seconds.</summary>
+    [DatabaseFact]
+    public async Task ShortLockStopsNothing()
+    {
+        using var log = new CellLog();
+        await ServeAsync(log, async (app, web, time) =>
+        {
+            for (var round = 1; round <= 3; round += 2)
+            {
+                var blocker = await app.LockAsync("framework.cells").ConfigureAwait(false);
+                await using (blocker.ConfigureAwait(false))
+                    await AdvanceUntilLoggedAsync(time, log, round).ConfigureAwait(false);
+                await AdvanceUntilLoggedAsync(time, log, round + 1).ConfigureAwait(false);
+                time.Clock.Advance(TimeSpan.FromMinutes(2));
+            }
+
+            Assert.False(StoppingOf(web).IsCancellationRequested);
+        }).ConfigureAwait(false);
+
+        Assert.Equal([Lost, Back, Lost, Back], log.Entries);
+    }
 
     /// <summary>The database can answer again after the check, and the command must not take that for an installation without cells.</summary>
     [DatabaseFact]
@@ -100,35 +165,39 @@ public sealed class UnnamedDoubtTests
     public async Task LostDatabaseIsReportedEachMinuteAndStopsNothing()
     {
         using var log = new CellLog();
-        await CellApp.RunAsync(async app =>
+        await ServeAsync(log, async (app, web, time) =>
         {
-            await app.Workspace.CreateTenantsAsync("aa").ConfigureAwait(false);
-            var time = new ManualTimeModule();
-            var web = await TenancyWebApp.StartAsync(app.Workspace, modules: [time, log]).ConfigureAwait(false);
-            await using var lifetime = web.ConfigureAwait(false);
             var central = new NpgsqlConnectionStringBuilder(app.Workspace.Postgres).Database!;
             var other = app.ServerOf("postgres");
             await CellApp.QueryAsync($"alter database \"{central}\" allow_connections false", other).ConfigureAwait(false);
             await CellApp.QueryAsync($"select pg_terminate_backend(pid) from pg_stat_activity where datname = '{central}'", other).ConfigureAwait(false);
 
-            await AdvanceUntilLoggedAsync(2).ConfigureAwait(false);
+            await AdvanceUntilLoggedAsync(time, log, 2).ConfigureAwait(false);
             await CellApp.QueryAsync($"alter database \"{central}\" allow_connections true", other).ConfigureAwait(false);
-            await AdvanceUntilLoggedAsync(3).ConfigureAwait(false);
+            await AdvanceUntilLoggedAsync(time, log, 3).ConfigureAwait(false);
 
             Assert.False(StoppingOf(web).IsCancellationRequested);
             Assert.Equal("aa:aa", await web.GetAsync("aa.example.com", "/tenant").ConfigureAwait(false));
-
-            Task AdvanceUntilLoggedAsync(int count) => CellApp.WaitAsync(() =>
-            {
-                time.Clock.Advance(Interval);
-                return Task.FromResult(log.Entries.Count >= count);
-            });
         }).ConfigureAwait(false);
 
-        const string Lost = "Warning The application cannot look for cells in the central database. It continues, and tries again every 5 seconds.";
         Assert.Equal([Lost, Lost], log.Entries.Take(2));
-        Assert.Equal("Information The application can look for cells again.", log.Entries.Last());
+        Assert.Equal(Back, log.Entries.Last());
     }
+
+    /// <summary>Runs a server without a name and with one tenant, whose clock the test moves.</summary>
+    private static Task ServeAsync(CellLog log, Func<CellApp, TenancyWebApp, ManualTimeModule, Task> test) => CellApp.RunAsync(async app =>
+    {
+        await app.Workspace.CreateTenantsAsync("aa").ConfigureAwait(false);
+        var time = new ManualTimeModule();
+        var web = await TenancyWebApp.StartAsync(app.Workspace, modules: [time, log]).ConfigureAwait(false);
+        await using var lifetime = web.ConfigureAwait(false);
+        await test(app, web, time).ConfigureAwait(false);
+    });
+
+    private static string MissingRight(string reason) =>
+        $"There may be cells, but the database login of this application has no right to look for them: {reason}. "
+        + "If this installation belongs to a cell, set APP_INSTANCE to the name of the cell. "
+        + "If there are no cells, grant the login the missing right. It needs connect on the central database, usage on schema 'framework' and select on table 'framework.cells'.";
 
     private static CancellationToken StoppingOf(TenancyWebApp web) => web.Web.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping;
 
@@ -136,6 +205,12 @@ public sealed class UnnamedDoubtTests
     {
         time.Clock.Advance(Interval);
         return Task.FromResult(StoppingOf(web).IsCancellationRequested);
+    });
+
+    private static Task AdvanceUntilLoggedAsync(ManualTimeModule time, CellLog log, int count) => CellApp.WaitAsync(() =>
+    {
+        time.Clock.Advance(Interval);
+        return Task.FromResult(log.Entries.Count >= count);
     });
 
     /// <summary>Lets every later process use the login for the central database, and returns the settings of its owner.</summary>

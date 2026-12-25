@@ -11,8 +11,15 @@ internal sealed partial class UnnamedWatch(
 {
     private static readonly TimeSpan Interval = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan ReportInterval = TimeSpan.FromMinutes(1);
+
+    /// <summary>The limit for one check. The application can allow its own queries much more time, and this process works all the while.</summary>
+    private static readonly TimeSpan CheckLimit = TimeSpan.FromSeconds(3);
+
+    /// <summary>A migration locks the table of the cells for a moment, but nothing has to lock it for this long.</summary>
+    private static readonly TimeSpan UnreadableLimit = TimeSpan.FromMinutes(1);
     private readonly CancellationTokenSource stopped = new();
     private long? reportedAt;
+    private long? unreadableSince;
     private Task loop = Task.CompletedTask;
 
     internal void Start() => loop = DetachedFlow.Run(RunAsync);
@@ -46,14 +53,18 @@ internal sealed partial class UnnamedWatch(
     }
 
     /// <summary>
-    /// A check without an answer proves nothing, but it must not stop an application that never used cells.
-    /// The process cannot look up a tenant either while the central database is lost, and the next check comes soon.
+    /// A check without an answer proves nothing, and a lost database must not stop an application that never used cells.
+    /// When the database says that the table of the cells exists and then does not let this process read it, there may be cells.
+    /// The lookup of tenants can work all the while, so the process stops when this lasts.
     /// </summary>
     private async Task<string?> FindReasonAsync()
     {
         try
         {
-            var reason = await check.FindReasonAsync(stopped.Token).ConfigureAwait(false);
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(stopped.Token);
+            limit.CancelAfter(CheckLimit);
+            var reason = await check.FindReasonAsync(limit.Token).ConfigureAwait(false);
+            unreadableSince = null;
             if (reportedAt is not null)
                 Answered(logger);
             reportedAt = null;
@@ -61,12 +72,23 @@ internal sealed partial class UnnamedWatch(
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
-            if (stopped.IsCancellationRequested || (reportedAt is { } last && time.GetElapsedTime(last) < ReportInterval))
+            if (stopped.IsCancellationRequested)
+                return null;
+            if (HasBeenUnreadable())
+                return UnnamedCheck.Unreadable;
+            if (reportedAt is { } last && time.GetElapsedTime(last) < ReportInterval)
                 return null;
             Unanswered(logger, error);
             reportedAt = time.GetTimestamp();
             return null;
         }
+    }
+
+    /// <summary>Counts only failed checks in a row that found the table. A lost database starts the count again.</summary>
+    private bool HasBeenUnreadable()
+    {
+        unreadableSince = check.HasTables ? unreadableSince ?? time.GetTimestamp() : null;
+        return unreadableSince is { } since && time.GetElapsedTime(since) >= UnreadableLimit;
     }
 
     [LoggerMessage(LogLevel.Critical, "This process stops. {Reason}")]

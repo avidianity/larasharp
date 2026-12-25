@@ -266,14 +266,9 @@ public sealed class CellHeartTests
     private static async Task DelayHeartbeatsAsync(CellApp app, Func<Task<Task>> action)
     {
         Task beat;
-        var connection = new NpgsqlConnection(app.ServerOf(new NpgsqlConnectionStringBuilder(app.Workspace.Postgres).Database!));
+        var connection = await app.LockAsync("framework.cell_instances").ConfigureAwait(false);
         await using (connection.ConfigureAwait(false))
-        {
-            await connection.OpenAsync(Token).ConfigureAwait(false);
-            using var command = new NpgsqlCommand("begin; lock table framework.cell_instances", connection);
-            await command.ExecuteNonQueryAsync(Token).ConfigureAwait(false);
             beat = await action().ConfigureAwait(false);
-        }
 
         await beat.ConfigureAwait(false);
     }

@@ -6,12 +6,19 @@ namespace Larasharp.Framework.Tenancy.Cells;
 
 /// <summary>
 /// Looks for cells on behalf of an installation without a name, which must not work when there are any.
-/// It uses the same connections as the lookup of a tenant. So while this check gets no answer, that lookup gets none either.
+/// It uses the same login and pool as the lookup of a tenant, but reads another table.
+/// So that lookup can work while this check gets no answer, for example when a transaction locks the table of the cells.
 /// </summary>
 internal sealed class UnnamedCheck(IDatabaseManager manager)
 {
     internal const string NoAnswer = "The application could not look for cells. Check that the central database runs and that the DB settings are correct.";
+    internal const string Unreadable = "The application could not read table 'framework.cells' for one minute, so there may be cells. "
+        + $"If this installation belongs to a cell, {SetName}. If there are no cells, look for a transaction that locks this table, and start again.";
+
     private const string SetName = "set APP_INSTANCE to the name of the cell";
+
+    /// <summary>Tells whether the last check found the tables of the cells, also when it could not read them.</summary>
+    internal bool HasTables { get; private set; }
 
     private EmbeddedSql Sql => CellsSql.On(manager.CentralConnection().OnWrite());
 
@@ -34,9 +41,9 @@ internal sealed class UnnamedCheck(IDatabaseManager manager)
         }
         catch (PostgresException error) when (error.SqlState == PostgresErrorCodes.InsufficientPrivilege)
         {
-            return "The central database has the tables of the cells, but the database login of this application cannot read them. "
-                + $"If this installation belongs to a cell, {SetName}. "
-                + "If there are no cells, grant the login usage on schema 'framework' and select on table 'framework.cells'.";
+            return $"There may be cells, but the database login of this application has no right to look for them: {error.MessageText}. "
+                + $"If this installation belongs to a cell, {SetName}. If there are no cells, grant the login the missing right. "
+                + "It needs connect on the central database, usage on schema 'framework' and select on table 'framework.cells'.";
         }
         catch (PostgresException error) when (error.SqlState.StartsWith("42", StringComparison.Ordinal))
         {
@@ -46,7 +53,11 @@ internal sealed class UnnamedCheck(IDatabaseManager manager)
         }
     }
 
-    private async Task<bool> HasCellsAsync(CancellationToken cancellationToken) =>
-        (await Sql.ListAsync("cell_tables_exist", static reader => reader.GetBoolean(0), cancellationToken).ConfigureAwait(false)).Single()
-        && await Sql.FirstAsync("cells_exist", static reader => reader.GetString(0), cancellationToken).ConfigureAwait(false) is not null;
+    private async Task<bool> HasCellsAsync(CancellationToken cancellationToken)
+    {
+        HasTables = false;
+        HasTables = (await Sql.ListAsync("cell_tables_exist", static reader => reader.GetBoolean(0), cancellationToken).ConfigureAwait(false)).Single();
+        return HasTables
+            && await Sql.FirstAsync("cells_exist", static reader => reader.GetString(0), cancellationToken).ConfigureAwait(false) is not null;
+    }
 }

@@ -72,6 +72,8 @@ A process without a name also stops, or does not start, when its login has no ri
 If your migrations run with another login and you have no cells yet, stop the application before `migrate`, run `grant select on framework.cells` for its login, and start it again.
 When the central database does not answer, a running process continues and writes a warning to its log every minute.
 A command starts then, but refuses all work for tenants.
+When the database answers but does not let the process read `framework.cells` for one minute, for example because a transaction locks it, the process stops.
+A policy of row-level security on `framework.cells` hides the cells from this check without an error, so do not use one there.
 A command without a name that already runs, such as `tenant:run`, does not look again.
 
 ## What a cell refuses
