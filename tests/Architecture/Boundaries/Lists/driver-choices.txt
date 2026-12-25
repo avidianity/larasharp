@@ -1,0 +1,19 @@
+# Code that decides by the name of a built-in driver, such as 'database' or 'sync'.
+# Known violations. This list may only shrink: delete a line when its violation is gone, and do not add one to make a test pass.
+
+framework/Bootstrap/BootstrapServiceProvider.cs | Register | database
+framework/Configuration/ApplicationOptions.cs | ValidateDatabase | database
+framework/Configuration/ApplicationOptions.cs | ValidateDatabase | database #2
+framework/Configuration/ApplicationOptions.cs | ValidateSqlite | database
+framework/Configuration/ApplicationOptions.cs | ValidateSqlite | database #2
+framework/Configuration/ConfigurationServiceProvider.cs | Register | file
+framework/Configuration/EnvironmentValues.cs | NotificationTransport | array
+framework/Database/DatabaseServiceProvider.cs | Register | database
+framework/Database/DatabaseServiceProvider.cs | Register | database #2
+framework/Notifications/NotificationTransports.cs | Create | array
+framework/Notifications/NotificationTransports.cs | Create | log
+framework/Queue/QueueServiceProvider.cs | BootAsync | null
+framework/Queue/QueueServiceProvider.cs | BootAsync | sync
+framework/Testing/QueueFakeRecorder.cs | CreateSetup | database
+framework/Testing/QueueFakeRecorder.cs | CreateSetup | null
+framework/Testing/QueueFakeRecorder.cs | CreateSetup | sync

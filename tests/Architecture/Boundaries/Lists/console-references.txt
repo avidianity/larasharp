@@ -1,0 +1,8 @@
+# Packages that Console still reaches.
+# Known violations. This list may only shrink: delete a line when its violation is gone, and do not add one to make a test pass.
+
+Console reaches Queue through Events
+Console reaches Queue through Scheduling
+Console references Events
+Console references Queue
+Console references Scheduling

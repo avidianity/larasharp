@@ -1,0 +1,4 @@
+# Types that have the same name as a type of another package.
+# Known violations. This list may only shrink: delete a line when its violation is gone, and do not add one to make a test pass.
+
+framework/Filesystem/FileSignature.cs | FileSignature is also in Validation

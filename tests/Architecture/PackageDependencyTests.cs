@@ -16,6 +16,7 @@ using Larasharp.Framework.Process;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Redis;
 using Larasharp.Framework.Scheduling;
+using Larasharp.Tests.Architecture.Boundaries;
 using Xunit;
 
 namespace Larasharp.Tests.Architecture;
@@ -86,7 +87,7 @@ public sealed class PackageDependencyTests
     {
         AssertNoClosureReference(typeof(Larasharp.Framework.Bootstrap.ApplicationServices).Assembly, "Larasharp.OAuth");
         AssertNoClosureReference(typeof(Larasharp.Framework.OAuth.OAuthServiceProvider).Assembly,
-            "Microsoft.Data.Sqlite", "StackExchange.Redis", "Larasharp.Database.Sqlite", "Larasharp.Bootstrap");
+            "Microsoft.Data.Sqlite", "StackExchange.Redis", "Larasharp.Database.Sqlite", "Larasharp.Framework");
     }
 
     [Fact]
@@ -95,7 +96,7 @@ public sealed class PackageDependencyTests
         AssertNoClosureReference(typeof(Larasharp.Framework.Bootstrap.ApplicationServices).Assembly, "Larasharp.Tenancy");
         AssertNoClosureReference(typeof(Larasharp.Framework.Testing.CacheFake).Assembly, "Larasharp.Tenancy");
         AssertNoClosureReference(typeof(Larasharp.Framework.Tenancy.TenancyServiceProvider).Assembly,
-            "Microsoft.Data.Sqlite", "StackExchange.Redis", "Larasharp.Database.Sqlite", "Larasharp.Bootstrap", "Larasharp.Framework");
+            "Microsoft.Data.Sqlite", "StackExchange.Redis", "Larasharp.Database.Sqlite", "Larasharp.Framework");
     }
 
     /// <summary>A cell must not be able to start containers or to move tenants, so it does not know the tools that do.</summary>
@@ -103,7 +104,7 @@ public sealed class PackageDependencyTests
     public void CellsStayOptionalAndIndependentOfTheirTools()
     {
         string[] tools = ["Larasharp.Tenancy.Cells.Router", "Larasharp.Tenancy.Cells.Control", "Larasharp.Process", "Yarp.ReverseProxy", "pgsqlparser"];
-        string[] optional = ["Microsoft.Data.Sqlite", "StackExchange.Redis", "Larasharp.Database.Sqlite", "Larasharp.OAuth", "Larasharp.Bootstrap"];
+        string[] optional = ["Microsoft.Data.Sqlite", "StackExchange.Redis", "Larasharp.Database.Sqlite", "Larasharp.OAuth", "Larasharp.Framework"];
         AssertNoClosureReference(typeof(Larasharp.Framework.Tenancy.CellsTenancyServiceProvider).Assembly, [.. tools, .. optional]);
         foreach (var type in new[] { typeof(Larasharp.Framework.Tenancy.TenancyServiceProvider), typeof(Larasharp.App.Bootstrap.Application) })
             AssertNoClosureReference(type.Assembly, "Larasharp.Tenancy.Cells", "Larasharp.Tenancy.Cells.Router", "Larasharp.Tenancy.Cells.Control");
@@ -127,6 +128,7 @@ public sealed class PackageDependencyTests
 
     private static void AssertNoClosureReference(Assembly root, params string[] forbidden)
     {
+        ForbiddenNames.AssertReal(forbidden);
         var visited = new HashSet<string>(StringComparer.Ordinal);
         var references = new HashSet<string>(StringComparer.Ordinal);
         var queue = new Queue<Assembly>([root]);

@@ -1,0 +1,11 @@
+# SQL files that are neither in Sql/<driver>/ nor in a migrations folder.
+# Known violations. This list may only shrink: delete a line when its violation is gone, and do not add one to make a test pass.
+
+framework/Database/Queries/pgsql/applied.sql
+framework/Database/Queries/pgsql/audit.sql
+framework/Database/Queries/pgsql/bootstrap.sql
+framework/Database/Queries/pgsql/fresh.sql
+framework/Database/Queries/pgsql/initialized.sql
+framework/Database/Queries/pgsql/lock.sql
+framework/Database/Queries/pgsql/record.sql
+framework/Database/Queries/pgsql/uncovered.sql

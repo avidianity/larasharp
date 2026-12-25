@@ -1,0 +1,22 @@
+# Types in a Contracts namespace that are more than an interface or a plain type in its signature.
+# Known violations. This list may only shrink: delete a line when its violation is gone, and do not add one to make a test pass.
+
+framework/Database.Translation/Contracts/SkippedSqlFile.cs | SkippedSqlFile is in no signature of a contract
+framework/Database.Translation/Contracts/SqlFileAction.cs | SqlFileAction is in no signature of a contract
+framework/Database.Translation/Contracts/SqlFileActionKind.cs | SqlFileActionKind is in no signature of a contract
+framework/Database.Translation/Contracts/SqlTranslationDiagnostic.cs | SqlTranslationDiagnostic has the method Format
+framework/Database.Translation/Contracts/SqlTranslationReport.cs | SqlTranslationReport is in no signature of a contract
+framework/Database/Contracts/DatabaseConnectionOptions.cs | DatabaseConnectionOptions has the method FromConnectionString
+framework/Database/Contracts/DatabaseConnectionOptions.cs | DatabaseConnectionOptions has the method FromOptions
+framework/Database/Contracts/DatabaseSessionContext.cs | DatabaseSessionContext has the method Validate
+framework/Database/Contracts/MigrationFailure.cs | MigrationFailure is a class or struct
+framework/Database/Contracts/MigrationOptions.cs | MigrationOptions has the method Validate
+framework/Database/Contracts/MigrationOptions.cs | MigrationOptions is in no signature of a contract
+framework/Database/Contracts/SqlColumnAttribute.cs | SqlColumnAttribute is a class or struct
+framework/Database/Contracts/SqlRowAttribute.cs | SqlRowAttribute is a class or struct
+framework/Database/Contracts/TransactionOptions.cs | TransactionOptions has the method Validate
+framework/Http/Contracts/CookieValidator.cs | CookieValidator is a class or struct
+framework/Http/Contracts/HttpCookie.cs | HttpCookie is a class or struct
+framework/Mail/Contracts/MailManagerExtensions.cs | MailManagerExtensions is a class or struct
+framework/Notifications/Contracts/NotifierExtensions.cs | NotifierExtensions is a class or struct
+framework/Redis/Contracts/RedisConnectionOptions.cs | RedisConnectionOptions has the method Validate

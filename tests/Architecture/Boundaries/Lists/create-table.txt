@@ -1,0 +1,33 @@
+# Tables that code outside a migration still creates.
+# Known violations. This list may only shrink: delete a line when its violation is gone, and do not add one to make a test pass.
+
+framework/Bootstrap/Sql/pgsql/http_schema.sql | framework.cache_entries
+framework/Cache.Postgres/Sql/pgsql/schema.sql | framework.cache_entries
+framework/OAuth/Sql/pgsql/create_oauth_tables.sql | framework.oauth_clients
+framework/OAuth/Sql/pgsql/create_oauth_tables.sql | framework.oauth_codes
+framework/OAuth/Sql/pgsql/create_oauth_tables.sql | framework.oauth_consents
+framework/OAuth/Sql/pgsql/create_oauth_tables.sql | framework.oauth_grants
+framework/OAuth/Sql/pgsql/create_oauth_tables.sql | framework.oauth_refresh_tokens
+framework/OAuth/Sql/pgsql/create_oauth_tables.sql | framework.oauth_requests
+framework/OAuth/Sql/sqlite/create_oauth_tables.sql | oauth_clients
+framework/OAuth/Sql/sqlite/create_oauth_tables.sql | oauth_codes
+framework/OAuth/Sql/sqlite/create_oauth_tables.sql | oauth_consents
+framework/OAuth/Sql/sqlite/create_oauth_tables.sql | oauth_grants
+framework/OAuth/Sql/sqlite/create_oauth_tables.sql | oauth_refresh_tokens
+framework/OAuth/Sql/sqlite/create_oauth_tables.sql | oauth_requests
+framework/Tenancy.Cells/Sql/pgsql/create_cell_tables.sql | framework.cell_instances
+framework/Tenancy.Cells/Sql/pgsql/create_cell_tables.sql | framework.cell_routing
+framework/Tenancy.Cells/Sql/pgsql/create_cell_tables.sql | framework.cells
+framework/Tenancy.Cells/Sql/pgsql/create_cell_tables.sql | framework.operations
+framework/Tenancy.Cells/Sql/pgsql/create_cell_tables.sql | framework.revoked_tokens
+framework/Tenancy.Cells/Sql/pgsql/create_cell_tables.sql | framework.tenant_missed_tasks
+framework/Tenancy.Cells/Sql/pgsql/create_cell_tables.sql | framework.tenant_moves
+framework/Tenancy.Cells/Sql/pgsql/create_revoked_tokens.sql | framework.revoked_tokens
+framework/Tenancy/Sql/pgsql/create_owner.sql | framework.tenant_owner
+framework/Tenancy/Sql/pgsql/create_tenancy_tables.sql | framework.tenant_hostnames
+framework/Tenancy/Sql/pgsql/create_tenancy_tables.sql | framework.tenant_keys
+framework/Tenancy/Sql/pgsql/create_tenancy_tables.sql | framework.tenants
+framework/Tenancy/Sql/sqlite/create_owner.sql | larasharp_tenant_owner
+framework/Tenancy/Sql/sqlite/create_tenancy_tables.sql | tenant_hostnames
+framework/Tenancy/Sql/sqlite/create_tenancy_tables.sql | tenant_keys
+framework/Tenancy/Sql/sqlite/create_tenancy_tables.sql | tenants

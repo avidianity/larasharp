@@ -1,0 +1,208 @@
+# Settings of other packages that the Configuration package still knows, by environment variable and by configuration key.
+# Known violations. This list may only shrink: delete a line when its violation is gone, and do not add one to make a test pass.
+
+framework/Configuration/ApplicationOptions.cs | ApplicationOptions | AZURE_STORAGE_CONNECTION
+framework/Configuration/ApplicationOptions.cs | ApplicationOptions | AZURE_STORAGE_CONNECTION #2
+framework/Configuration/ApplicationOptions.cs | ApplicationOptions | AZURE_STORAGE_CONTAINER
+framework/Configuration/ApplicationOptions.cs | ApplicationOptions | CACHE_STORE
+framework/Configuration/ApplicationOptions.cs | ApplicationOptions | FILESYSTEM_DISK
+framework/Configuration/ApplicationOptions.cs | ApplicationOptions | FILESYSTEM_SHARED
+framework/Configuration/ApplicationOptions.cs | ApplicationOptions | FILESYSTEM_URL
+framework/Configuration/ApplicationOptions.cs | ApplicationOptions | FILESYSTEM_URL #2
+framework/Configuration/ApplicationOptions.cs | ApplicationOptions | FILESYSTEM_URL #3
+framework/Configuration/ApplicationOptions.cs | ApplicationOptions | OTEL_ENABLED
+framework/Configuration/ApplicationOptions.cs | ApplicationOptions | OTEL_EXPORTER_OTLP_ENDPOINT
+framework/Configuration/ApplicationOptions.cs | ApplicationOptions | QUEUE_CONNECTION
+framework/Configuration/ApplicationOptions.cs | ApplicationOptions | RATE_LIMIT_PER_MINUTE
+framework/Configuration/ApplicationOptions.cs | ApplicationOptions | REDIS_CONNECTION
+framework/Configuration/ApplicationOptions.cs | ApplicationOptions | REDIS_CONNECTION #2
+framework/Configuration/ApplicationOptions.cs | ReadFileKey | FILESYSTEM_KEY
+framework/Configuration/ApplicationOptions.cs | ReadFileKey | FILESYSTEM_KEY #2
+framework/Configuration/ApplicationOptions.cs | ValidateDatabase | DB_DATABASE
+framework/Configuration/ApplicationOptions.cs | ValidateDatabase | DB_PASSWORD
+framework/Configuration/ApplicationOptions.cs | ValidateSqlite | CACHE_STORE
+framework/Configuration/ApplicationOptions.cs | ValidateSqlite | CACHE_STORE #2
+framework/Configuration/ApplicationOptions.cs | ValidateSqlite | DB_CONNECTION
+framework/Configuration/ApplicationOptions.cs | ValidateSqlite | DB_CONNECTION #2
+framework/Configuration/ApplicationOptions.cs | ValidateSqlite | DB_CONNECTION #3
+framework/Configuration/ApplicationOptions.cs | ValidateSqlite | DB_CONNECTION #4
+framework/Configuration/ApplicationOptions.cs | ValidateSqlite | DB_READ_HOSTS
+framework/Configuration/ApplicationOptions.cs | ValidateSqlite | DB_SSLMODE
+framework/Configuration/ApplicationOptions.cs | ValidateSqlite | QUEUE_CONNECTION
+framework/Configuration/ApplicationOptions.cs | ValidateSqlite | QUEUE_CONNECTION #2
+framework/Configuration/BroadcastEnvironmentReader.cs | Read | BROADCAST_CONNECTION
+framework/Configuration/BroadcastEnvironmentReader.cs | Read | BROADCAST_CONNECTION #2
+framework/Configuration/BroadcastEnvironmentReader.cs | ReadEncryptionMasterKey | BROADCAST_ENCRYPTION_MASTER_KEY
+framework/Configuration/BroadcastEnvironmentReader.cs | ReadEncryptionMasterKey | BROADCAST_ENCRYPTION_MASTER_KEY #2
+framework/Configuration/BroadcastEnvironmentReader.cs | ReadPusherOrReverb | PUSHER_APP_ID
+framework/Configuration/BroadcastEnvironmentReader.cs | ReadPusherOrReverb | PUSHER_APP_KEY
+framework/Configuration/BroadcastEnvironmentReader.cs | ReadPusherOrReverb | PUSHER_APP_SECRET
+framework/Configuration/BroadcastEnvironmentReader.cs | ReadPusherOrReverb | REVERB_APP_ID
+framework/Configuration/BroadcastEnvironmentReader.cs | ReadPusherOrReverb | REVERB_APP_KEY
+framework/Configuration/BroadcastEnvironmentReader.cs | ReadPusherOrReverb | REVERB_APP_SECRET
+framework/Configuration/BroadcastEnvironmentReader.cs | ReadRedis | BROADCAST_REDIS_CONNECTION
+framework/Configuration/BroadcastEnvironmentReader.cs | ReadRedis | BROADCAST_REDIS_CONNECTION #2
+framework/Configuration/BroadcastEnvironmentReader.cs | ReadRedis | BROADCAST_REDIS_PREFIX
+framework/Configuration/BroadcastEnvironmentReader.cs | ReadRedis | BROADCAST_REDIS_PREFIX #2
+framework/Configuration/BroadcastEnvironmentReader.cs | ReadWebSocket | BROADCAST_WEBSOCKET_ACTIVITY_TIMEOUT
+framework/Configuration/BroadcastEnvironmentReader.cs | ReadWebSocket | BROADCAST_WEBSOCKET_APP_ID
+framework/Configuration/BroadcastEnvironmentReader.cs | ReadWebSocket | BROADCAST_WEBSOCKET_KEY
+framework/Configuration/BroadcastEnvironmentReader.cs | ReadWebSocket | BROADCAST_WEBSOCKET_MAX_CHANNELS
+framework/Configuration/BroadcastEnvironmentReader.cs | ReadWebSocket | BROADCAST_WEBSOCKET_MAX_MESSAGE_BYTES
+framework/Configuration/BroadcastEnvironmentReader.cs | ReadWebSocket | BROADCAST_WEBSOCKET_MAX_PRESENCE_MEMBERS
+framework/Configuration/BroadcastEnvironmentReader.cs | ReadWebSocket | BROADCAST_WEBSOCKET_PATH
+framework/Configuration/BroadcastEnvironmentReader.cs | ReadWebSocket | BROADCAST_WEBSOCKET_PATH #2
+framework/Configuration/BroadcastEnvironmentReader.cs | ReadWebSocket | BROADCAST_WEBSOCKET_PING_INTERVAL
+framework/Configuration/BroadcastEnvironmentReader.cs | ReadWebSocketSecret | BROADCAST_CONNECTION
+framework/Configuration/BroadcastEnvironmentReader.cs | ReadWebSocketSecret | BROADCAST_WEBSOCKET_APP_SECRET
+framework/Configuration/BroadcastEnvironmentReader.cs | ReadWebSocketSecret | BROADCAST_WEBSOCKET_SECRET
+framework/Configuration/BroadcastEnvironmentReader.cs | ReadWebSocketSecret | BROADCAST_WEBSOCKET_SECRET #2
+framework/Configuration/ConfigMasking.cs | ExactSensitiveKeys | AZURE_STORAGE_CONNECTION
+framework/Configuration/ConfigMasking.cs | ExactSensitiveKeys | DB_PASSWORD
+framework/Configuration/ConfigMasking.cs | ExactSensitiveKeys | FILESYSTEM_KEY
+framework/Configuration/ConfigMasking.cs | ExactSensitiveKeys | LOG_SLACK_WEBHOOK_URL
+framework/Configuration/ConfigMasking.cs | ExactSensitiveKeys | MAIL_PASSWORD
+framework/Configuration/ConfigMasking.cs | ExactSensitiveKeys | OAUTH_PREVIOUS_KEYS
+framework/Configuration/ConfigMasking.cs | ExactSensitiveKeys | REDIS_CONNECTION
+framework/Configuration/ConfigMasking.cs | ExactSensitiveKeys | SENDGRID_API_KEY
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | auth.defaults.guard
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | auth.guard
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | broadcasting.connections.websocket.path
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | broadcasting.default
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | cache.default
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | cache.store
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | cookies.domain
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | cookies.http_only
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | cookies.path
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | cookies.same_site
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | cookies.secure
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | database.connections.pgsql.database
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | database.connections.pgsql.driver
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | database.connections.pgsql.host
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | database.connections.pgsql.port
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | database.connections.pgsql.require_history_triggers
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | database.connections.pgsql.sticky
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | database.connections.pgsql.username
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | database.default
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | database.driver
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | database.host
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | database.name
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | database.port
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | filesystem.disk
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | filesystem.shared
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | filesystems.default
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | filesystems.disks.azure.container
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | filesystems.disks.local.url
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | filesystems.shared
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | hashing.argon.memory
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | hashing.argon.threads
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | hashing.argon.time
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | hashing.argon.verify
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | hashing.bcrypt.limit
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | hashing.bcrypt.rounds
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | hashing.bcrypt.verify
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | hashing.driver
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | logging.channel
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | logging.channels.daily.days
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | logging.channels.stack.channels
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | logging.default
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | logging.level
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | mail.default
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | mail.from.address
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | mail.from.name
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | mail.mailer
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | mail.mailers.smtp.host
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | mail.mailers.smtp.port
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | mail.mailers.smtp.starttls
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | queue.connection
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | queue.default
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | rate_limits.per_minute
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | telemetry.enabled
+framework/Configuration/CookieEnvironmentReader.cs | Read | COOKIE_HTTP_ONLY
+framework/Configuration/CookieEnvironmentReader.cs | Read | COOKIE_SAME_SITE
+framework/Configuration/CookieEnvironmentReader.cs | Read | COOKIE_SECURE
+framework/Configuration/CookieEnvironmentReader.cs | ReadDomain | COOKIE_DOMAIN
+framework/Configuration/CookieEnvironmentReader.cs | ReadDomain | COOKIE_DOMAIN #2
+framework/Configuration/CookieEnvironmentReader.cs | ReadPath | COOKIE_PATH
+framework/Configuration/CookieEnvironmentReader.cs | ReadPath | COOKIE_PATH #2
+framework/Configuration/CookieEnvironmentReader.cs | ReadSameSite | COOKIE_SAME_SITE
+framework/Configuration/CookieEnvironmentReader.cs | ReadSameSite | COOKIE_SAME_SITE #2
+framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_BUSY_TIMEOUT
+framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_CONNECTION
+framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_DATABASE
+framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_FOREIGN_KEYS
+framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_HOST
+framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_HOST #2
+framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_JOURNAL_MODE
+framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_MAX_POOL_SIZE
+framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_PASSWORD
+framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_PORT
+framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_PORT #2
+framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_READ_HOSTS
+framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_REQUIRE_HISTORY_TRIGGERS
+framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_SSLMODE
+framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_STICKY
+framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_SYNCHRONOUS
+framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_TIMEOUT
+framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_USERNAME
+framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_USERNAME #2
+framework/Configuration/EnvironmentValues.cs | JwtDisplayKeys | JWT_ALGORITHM
+framework/Configuration/EnvironmentValues.cs | JwtDisplayKeys | JWT_AUDIENCE
+framework/Configuration/EnvironmentValues.cs | JwtDisplayKeys | JWT_COOKIE_NAME
+framework/Configuration/EnvironmentValues.cs | JwtDisplayKeys | JWT_ISSUER
+framework/Configuration/EnvironmentValues.cs | JwtDisplayKeys | JWT_KEY_ID
+framework/Configuration/EnvironmentValues.cs | JwtDisplayKeys | JWT_LEEWAY_SECONDS
+framework/Configuration/EnvironmentValues.cs | JwtDisplayKeys | JWT_PREVIOUS_SECRETS
+framework/Configuration/EnvironmentValues.cs | JwtDisplayKeys | JWT_PRIVATE_KEY
+framework/Configuration/EnvironmentValues.cs | JwtDisplayKeys | JWT_PUBLIC_KEY
+framework/Configuration/EnvironmentValues.cs | JwtDisplayKeys | JWT_REFRESH_TTL_MINUTES
+framework/Configuration/EnvironmentValues.cs | JwtDisplayKeys | JWT_SECRET
+framework/Configuration/EnvironmentValues.cs | JwtDisplayKeys | JWT_TTL_MINUTES
+framework/Configuration/EnvironmentValues.cs | NotificationTransport | NOTIFICATION_TRANSPORT
+framework/Configuration/EnvironmentValues.cs | NotificationTransport | NOTIFICATION_TRANSPORT #2
+framework/Configuration/EnvironmentValues.cs | ReadAuth | AUTH_GUARD
+framework/Configuration/EnvironmentValues.cs | ReadAuth | AUTH_GUARD #2
+framework/Configuration/EnvironmentValues.cs | ReadAuth | AUTH_GUARD #3
+framework/Configuration/EnvironmentValues.cs | ReadAuth | JWT_PRIVATE_KEY
+framework/Configuration/EnvironmentValues.cs | ReadAuth | JWT_PUBLIC_KEY
+framework/Configuration/EnvironmentValues.cs | ReadAuth | JWT_SECRET
+framework/Configuration/EnvironmentValues.cs | ReadLogging | LOG_CHANNEL
+framework/Configuration/EnvironmentValues.cs | ReadLogging | LOG_CHANNEL #2
+framework/Configuration/EnvironmentValues.cs | ReadLogging | LOG_DAILY_DAYS
+framework/Configuration/EnvironmentValues.cs | ReadLogging | LOG_LEVEL
+framework/Configuration/EnvironmentValues.cs | ReadLogging | LOG_SLACK_WEBHOOK_URL
+framework/Configuration/EnvironmentValues.cs | ReadLogging | LOG_STACK
+framework/Configuration/EnvironmentValues.cs | ReadLogging | LOG_STACK #2
+framework/Configuration/EnvironmentValues.cs | ReadMail | MAIL_ALWAYS_REPLY_TO
+framework/Configuration/EnvironmentValues.cs | ReadMail | MAIL_ALWAYS_TO
+framework/Configuration/EnvironmentValues.cs | ReadMail | MAIL_FAILOVER_MAILERS
+framework/Configuration/EnvironmentValues.cs | ReadMail | MAIL_FAILOVER_MAILERS #2
+framework/Configuration/EnvironmentValues.cs | ReadMail | MAIL_FROM_ADDRESS
+framework/Configuration/EnvironmentValues.cs | ReadMail | MAIL_FROM_NAME
+framework/Configuration/EnvironmentValues.cs | ReadMail | MAIL_FROM_NAME #2
+framework/Configuration/EnvironmentValues.cs | ReadMail | MAIL_HOST
+framework/Configuration/EnvironmentValues.cs | ReadMail | MAIL_MAILER
+framework/Configuration/EnvironmentValues.cs | ReadMail | MAIL_ROUNDROBIN_MAILERS
+framework/Configuration/EnvironmentValues.cs | ReadMail | SENDGRID_API_KEY
+framework/Configuration/EnvironmentValues.cs | ReadMail | SENDGRID_API_KEY #2
+framework/Configuration/EnvironmentValues.cs | ReadSmtp | MAIL_HOST
+framework/Configuration/EnvironmentValues.cs | ReadSmtp | MAIL_HOST #2
+framework/Configuration/EnvironmentValues.cs | ReadSmtp | MAIL_PASSWORD
+framework/Configuration/EnvironmentValues.cs | ReadSmtp | MAIL_PASSWORD #2
+framework/Configuration/EnvironmentValues.cs | ReadSmtp | MAIL_PORT
+framework/Configuration/EnvironmentValues.cs | ReadSmtp | MAIL_PORT #2
+framework/Configuration/EnvironmentValues.cs | ReadSmtp | MAIL_STARTTLS
+framework/Configuration/EnvironmentValues.cs | ReadSmtp | MAIL_STARTTLS #2
+framework/Configuration/EnvironmentValues.cs | ReadSmtp | MAIL_STARTTLS #3
+framework/Configuration/EnvironmentValues.cs | ReadSmtp | MAIL_USERNAME
+framework/Configuration/EnvironmentValues.cs | ReadSmtp | MAIL_USERNAME #2
+framework/Configuration/EnvironmentValues.cs | ReadWebhook | LOG_SLACK_WEBHOOK_URL
+framework/Configuration/HashingEnvironmentReader.cs | Read | ARGON_MEMORY
+framework/Configuration/HashingEnvironmentReader.cs | Read | ARGON_THREADS
+framework/Configuration/HashingEnvironmentReader.cs | Read | ARGON_TIME
+framework/Configuration/HashingEnvironmentReader.cs | Read | BCRYPT_LIMIT
+framework/Configuration/HashingEnvironmentReader.cs | Read | HASH_DRIVER
+framework/Configuration/HashingEnvironmentReader.cs | Read | HASH_DRIVER #2
+framework/Configuration/HashingEnvironmentReader.cs | Read | HASH_VERIFY
+framework/Configuration/HashingEnvironmentReader.cs | ReadBcryptRounds | BCRYPT_ROUNDS
+framework/Configuration/HashingEnvironmentReader.cs | ReadBcryptRounds | BCRYPT_ROUNDS #2

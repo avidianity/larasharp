@@ -1,0 +1,46 @@
+# Packages that use or reach a library that only an opt-in package may bring.
+# Known violations. This list may only shrink: delete a line when its violation is gone, and do not add one to make a test pass.
+
+Authentication.Jwt reaches BCrypt through Hashing
+Authentication.Jwt reaches Isopoh through Hashing
+Bootstrap reaches Azure through Filesystem.Azure
+Bootstrap reaches BCrypt through Authentication.Jwt
+Bootstrap reaches BCrypt through Hashing
+Bootstrap reaches BouncyCastle through Broadcasting
+Bootstrap reaches BouncyCastle through Broadcasting.Redis
+Bootstrap reaches Isopoh through Authentication.Jwt
+Bootstrap reaches Isopoh through Hashing
+Bootstrap reaches Microsoft.Data.Sqlite through Database.Sqlite
+Bootstrap reaches Npgsql through Cache.Postgres
+Bootstrap reaches Npgsql through Database
+Bootstrap reaches Npgsql through Database.Sqlite
+Bootstrap reaches Npgsql through Queue.Postgres
+Bootstrap reaches OpenTelemetry through Telemetry
+Bootstrap reaches StackExchange.Redis through Broadcasting.Redis
+Bootstrap reaches StackExchange.Redis through Cache.Redis
+Bootstrap reaches StackExchange.Redis through Queue.Redis
+Bootstrap reaches StackExchange.Redis through Redis
+Bootstrap uses Npgsql
+Bootstrap uses StackExchange.Redis
+Broadcasting uses BouncyCastle
+Broadcasting.Redis reaches BouncyCastle through Broadcasting
+Cache.Postgres uses Npgsql
+Database uses Npgsql
+Database.Sqlite reaches Npgsql through Database
+Hashing uses BCrypt
+Hashing uses Isopoh
+OAuth reaches BCrypt through Authentication.Jwt
+OAuth reaches Isopoh through Authentication.Jwt
+OAuth reaches Npgsql through Database
+Queue.Postgres reaches Npgsql through Database
+Queue.Postgres uses Npgsql
+Tenancy reaches Npgsql through Database
+Tenancy uses Npgsql
+Tenancy.Cells reaches BCrypt through Authentication.Jwt
+Tenancy.Cells reaches Isopoh through Authentication.Jwt
+Testing reaches BCrypt through Authentication.Jwt
+Testing reaches BCrypt through Hashing
+Testing reaches BouncyCastle through Broadcasting
+Testing reaches Isopoh through Authentication.Jwt
+Testing reaches Isopoh through Hashing
+Testing reaches Npgsql through Database

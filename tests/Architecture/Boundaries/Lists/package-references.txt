@@ -1,0 +1,14 @@
+# References from a package to a driver package.
+# Known violations. This list may only shrink: delete a line when its violation is gone, and do not add one to make a test pass.
+
+Bootstrap references Authentication.Jwt
+Bootstrap references Broadcasting.Redis
+Bootstrap references Cache.Postgres
+Bootstrap references Cache.Redis
+Bootstrap references Database.Sqlite
+Bootstrap references Filesystem.Azure
+Bootstrap references Queue.Postgres
+Bootstrap references Queue.Redis
+Bootstrap references Redis
+Bootstrap references Telemetry
+Testing references Authentication.Jwt

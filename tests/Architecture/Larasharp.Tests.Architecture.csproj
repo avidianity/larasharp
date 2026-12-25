@@ -4,6 +4,7 @@
     <RootNamespace>Larasharp.Tests.Architecture</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
     <PackageReference Include="xunit.v3" />
     <ProjectReference Include="../Support/Larasharp.Tests.Support.csproj" />
     <ProjectReference Include="../../app/Larasharp.App.csproj" />
