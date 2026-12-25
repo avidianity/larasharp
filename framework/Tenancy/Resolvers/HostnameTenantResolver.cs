@@ -18,6 +18,9 @@ internal sealed class HostnameTenantResolver(TenantLookup lookup) : ITenantResol
 
     internal static void Remember(HttpContext context, Tenant tenant, string hostname) => context.Items[HostItem] = (tenant.Id, hostname);
 
+    /// <summary>Returns whether a tenant owns the hostname of the request, or of its page on a shared host.</summary>
+    internal static bool HasOwner(HttpContext context) => context.Items.ContainsKey(HostItem);
+
     /// <summary>Gets the hostname of a request, or of its page on a shared host, that this tenant owns, or null for the request of another tenant.</summary>
     internal static string? HostOf(HttpContext? context, Tenant tenant) =>
         context?.Items[HostItem] is (Guid id, string hostname) && id == tenant.Id ? hostname : null;

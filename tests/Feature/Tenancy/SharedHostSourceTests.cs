@@ -149,6 +149,23 @@ public sealed class SharedHostSourceTests
         }
     }
 
+    [Theory]
+    [InlineData("alias.example.com")]
+    [InlineData("127.0.0.1")]
+    public async Task HeaderSelectsNothingOnAHostThatIsNotListed(string host)
+    {
+        var app = await StartAsync(static services => services.AddResponseCaching(), static pipeline =>
+        {
+            pipeline.UseTenancy();
+            pipeline.UseResponseCaching();
+        });
+        await using var appLifetime = app.ConfigureAwait(true);
+        foreach (var header in ((string, string)[])[Code("aa"), Code("bb"), Code("zz"), Code("aa, bb")])
+            Assert.Equal("404", await app.Web.GetAsync(host, "/shared/response-cache", header));
+        Assert.StartsWith("aa:", await app.Web.GetAsync(A, "/shared/response-cache", Code("aa")), StringComparison.Ordinal);
+        Assert.Equal("400", await app.Web.GetAsync(A, "/shared/response-cache", Code("bb")));
+    }
+
     [Fact]
     public async Task CentralAndHealthRoutesStayAsTheyAre()
     {
