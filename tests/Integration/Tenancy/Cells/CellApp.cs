@@ -56,7 +56,7 @@ internal sealed class CellApp(TenancyWorkspace workspace)
     }
 
     internal Task AddCellAsync(string name, string status = "active") => ExecuteAsync(
-        $"insert into framework.cells (id, name, version_line, version, api_url, status) values (gen_random_uuid(), '{name}', '1.0', '1.0.0', 'http://{name}', '{status}')");
+        $"insert into framework.cells (id, name, version_line, version, api_url, database_login, status) values (gen_random_uuid(), '{name}', '1.0', '1.0.0', 'http://{name}', '{name}', '{status}')");
 
     /// <summary>Gives a tenant to a cell, which ends any move.</summary>
     internal Task AssignAsync(string code, string cell) => ChangeRoutingAsync($"""

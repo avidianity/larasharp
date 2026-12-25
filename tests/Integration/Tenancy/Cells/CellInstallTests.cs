@@ -48,6 +48,7 @@ public sealed class CellInstallTests
     [InlineData(Cell + "(gen_random_uuid(), 'cell-z', '1', 'creating')", "cells_version_line_check")]
     [InlineData(Cell + "(gen_random_uuid(), 'cell-z', '1.0', 'gone')", "cells_status_check")]
     [InlineData(Cell + "(gen_random_uuid(), 'cell-z', '1.0', 'active')", "cells_serving_is_complete")]
+    [InlineData("update framework.cells set database_login = null", "cells_serving_is_complete")]
     [InlineData(Cell + "(gen_random_uuid(), 'cell-a', '1.0', 'creating')", "cells_name_key")]
     [InlineData("insert into framework.operations (id, action, input, requested_by) values (gen_random_uuid(), 'other', '{}', 'test')", "operations_action_check")]
     [InlineData("insert into framework.cell_routing (id) values (false)", "cell_routing_id_check")]
@@ -72,6 +73,7 @@ public sealed class CellInstallTests
     public Task TablesAcceptThePlannedActions() => CellApp.RunInCellAsync(async app =>
     {
         await app.ExecuteAsync(Cell + "(gen_random_uuid(), 'cell-new', '1.0', 'creating')").ConfigureAwait(true);
+        await app.ExecuteAsync("update framework.cells set database_login = 'cell_new' where name = 'cell-new'").ConfigureAwait(true);
         await app.ExecuteAsync("update framework.cells set version = '1.0.1', api_url = 'http://cell-new', status = 'active' where name = 'cell-new'").ConfigureAwait(true);
         foreach (var action in (string[])["cell.create", "cell.switch", "cell.drain", "cell.retire", "tenant.create", "tenant.move", "tenant.drop-copy"])
             await app.ExecuteAsync($"insert into framework.operations (id, action, input, requested_by) values (gen_random_uuid(), '{action}', '{"{}"}', 'test')").ConfigureAwait(true);

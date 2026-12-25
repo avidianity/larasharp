@@ -12,7 +12,7 @@ create table framework.cells (
     created_at timestamptz not null default now(),
     updated_at timestamptz not null default now(),
     constraint cells_serving_is_complete check (
-        status not in ('active', 'draining') or (version is not null and api_url is not null)
+        status not in ('active', 'draining') or (version is not null and api_url is not null and database_login is not null)
     )
 );
 
