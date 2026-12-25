@@ -171,8 +171,10 @@ public sealed class BroadcastServerHardeningTests
             client.Socket.EnqueueIncoming(JsonSerializer.Serialize(new { @event = "pusher:unsubscribe", data = new { channel = "presence-dup.1" } }));
             EnqueuePresenceSubscribe(client.Socket, "presence-dup.1", clientSid, "u1", "Alice");
 
-            // Give receive loop a moment to process all queued incoming frames before releasing send.
-            await Task.Delay(100, Token);
+            // The peer sees the client return only after the hub has read every frame that the client queued.
+            await WaitUntilAsync(() =>
+                peer.Socket.SentFrames.Any(static f => f.Contains("member_added", StringComparison.Ordinal)),
+                OperationTimeout, Token);
             blockFirstSub.TrySetResult();
 
             await WaitUntilAsync(() =>
