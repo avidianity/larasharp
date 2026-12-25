@@ -2,6 +2,7 @@ using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Console.Contracts;
 using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
+using Larasharp.Framework.Scheduling.Contracts;
 using Larasharp.Framework.Tenancy.Cells;
 using Larasharp.Framework.Tenancy.Commands;
 using Larasharp.Framework.Tenancy.Contracts;
@@ -58,8 +59,11 @@ public sealed class CellsTenancyServiceProvider : IServiceProviderModule, IComma
         return services.GetRequiredService<CellHeart>().StopAsync(cancellationToken);
     }
 
-    private static void RegisterCell(IServiceCollection services) =>
+    private static void RegisterCell(IServiceCollection services)
+    {
         services.Replace(ServiceDescriptor.Singleton<ITenantGate>(static provider => provider.GetRequiredService<CellGate>()));
+        services.AddSingleton<IMissedTasks, CellMissedTasks>();
+    }
 
     /// <summary>Reads the name of the cell from the settings, which are registered before the providers.</summary>
     private static string NameOf(IServiceCollection services) =>
