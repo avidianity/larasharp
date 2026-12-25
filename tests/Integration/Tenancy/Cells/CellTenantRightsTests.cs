@@ -43,13 +43,14 @@ public sealed class CellTenantRightsTests
 
     /// <summary>A later migration can replace a function or change a type only with the login that owns it.</summary>
     [DatabaseTheory]
-    [InlineData("create function price(amount integer) returns integer language sql return amount", "public.price(amount integer)")]
-    [InlineData("create type color as enum ('red')", "public.color")]
-    [InlineData("create type size as (width integer)", "public.size")]
-    [InlineData("create domain code as text", "public.code")]
-    [InlineData("create type span as range (subtype = integer)", "public.span")]
-    [InlineData("create view things as select 1 as id", "public.things")]
-    public Task PreparationNamesEachObjectOfAnotherLogin(string sql, string name) => CellApp.RunInCellAsync(async app =>
+    [InlineData("create function price(amount integer) returns integer language sql return amount", "routine public.price(amount integer)")]
+    [InlineData("create type color as enum ('red')", "type public.color")]
+    [InlineData("create type size as (width integer)", "type public.size")]
+    [InlineData("create domain code as text", "type public.code")]
+    [InlineData("create type span as range (subtype = integer)", "type public.span")]
+    [InlineData("create view things as select 1 as id", "table public.things")]
+    [InlineData("create table numbered (id serial, code integer generated always as identity)", "table public.numbered")]
+    public Task PreparationSaysHowToGetEachObjectOfAnotherLogin(string sql, string name) => CellApp.RunInCellAsync(async app =>
     {
         var login = await CellLogin.CreateAsync(app).ConfigureAwait(false);
         await using var lifetime = login.ConfigureAwait(false);
@@ -62,7 +63,13 @@ public sealed class CellTenantRightsTests
         var (exitCode, output) = await app.Workspace.TryRunAsync("cell:prepare", move).ConfigureAwait(false);
 
         Assert.NotEqual(0, exitCode);
-        Assert.Contains($"Database '{copy}' has objects of another login: {name}. Give them", output, StringComparison.Ordinal);
+        const string Start = "and then run 'cell:prepare' again:\n";
+        Assert.Contains($"Database '{copy}' has objects of another login. ", output, StringComparison.Ordinal);
+        var statements = output[(output.IndexOf(Start, StringComparison.Ordinal) + Start.Length)..].Trim();
+        Assert.Equal($"alter {name} owner to {login.Name};", statements);
+
+        await CellApp.QueryAsync(statements, app.ServerOf(copy)).ConfigureAwait(false);
+        await app.Workspace.RunAsync("cell:prepare", move).ConfigureAwait(false);
     });
 
     /// <summary>Copies the database of <c>bb</c> for a move to this cell, and lets the login use it.</summary>

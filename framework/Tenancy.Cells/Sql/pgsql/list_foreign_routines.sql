@@ -1,4 +1,6 @@
-select format('%I.%I(%s)', schemas.nspname, routines.proname, pg_get_function_identity_arguments(routines.oid))
+select format(
+    'alter routine %I.%I(%s) owner to %I', schemas.nspname, routines.proname, pg_get_function_identity_arguments(routines.oid), current_user
+)
 from pg_proc as routines
 inner join pg_namespace as schemas on schemas.oid = routines.pronamespace
 -- An extension owns its functions, and a range type owns the ones that build its values.
@@ -9,4 +11,3 @@ where schemas.nspname !~ '^(pg_|information_schema$)'
     -- codeint-ignore-next-line function-on-filter-column -- The catalog of one tenant is small, and only this function follows memberships.
     and not pg_has_role(routines.proowner, 'USAGE')
 order by schemas.nspname, routines.proname
-limit 5

@@ -168,7 +168,8 @@ grant usage, create on schema public to cell_a_tenants;
 ```
 
 It must also own every table, view, sequence, function and type, and the `framework` schema with its tables, because migrations change them.
-`cell:prepare` names the tables, views, sequences, functions and types that belong to another login.
+`cell:prepare` prints an `alter ... owner to` statement for each table, view, sequence, function and type that belongs to another login.
+Do not use `reassign owned` for this, because it also changes the owner of other databases.
 A migration with `create schema` also needs `create` on the database, even with `if not exists` for a schema that exists.
 The migration of [OAuth](oauth.md) is one of them.
 `tenant:create` needs a login that can create databases, and this login then owns the new database.

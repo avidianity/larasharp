@@ -45,6 +45,7 @@ internal sealed class CellPrepareCommand(
             foreign.AddRange(await sql.ListAsync(query, static reader => reader.GetString(0), cancellationToken).ConfigureAwait(false));
         if (foreign.Count > 0)
             throw new TenancyException(
-                $"Database '{tenant.DatabaseName}' has objects of another login: {string.Join(", ", foreign)}. Give them to the login of this cell with 'reassign owned'.");
+                $"Database '{tenant.DatabaseName}' has objects of another login. Run these statements in this database as an administrator, and then run 'cell:prepare' again:\n"
+                + string.Join('\n', foreign.Select(static statement => statement + ";")));
     }
 }

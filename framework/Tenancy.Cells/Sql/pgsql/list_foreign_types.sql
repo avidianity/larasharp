@@ -1,4 +1,4 @@
-select format('%I.%I', schemas.nspname, types.typname)
+select format('alter type %I.%I owner to %I', schemas.nspname, types.typname, current_user)
 from pg_type as types
 inner join pg_namespace as schemas on schemas.oid = types.typnamespace
 -- An extension owns its types, and the server makes the types of tables, arrays and multiranges itself.
@@ -9,4 +9,3 @@ where schemas.nspname !~ '^(pg_|information_schema$)'
     -- codeint-ignore-next-line function-on-filter-column -- The catalog of one tenant is small, and only this function follows memberships.
     and not pg_has_role(types.typowner, 'USAGE')
 order by schemas.nspname, types.typname
-limit 5

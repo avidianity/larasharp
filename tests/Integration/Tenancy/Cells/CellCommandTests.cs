@@ -112,8 +112,9 @@ public sealed class CellCommandTests
 
         var (exitCode, output) = await app.Workspace.TryRunAsync("cell:prepare", move.ToString()).ConfigureAwait(false);
         Assert.NotEqual(0, exitCode);
-        Assert.Contains($"Database '{copy}' has objects of another login: ", output, StringComparison.Ordinal);
-        Assert.Contains("Give them to the login of this cell with 'reassign owned'.", output, StringComparison.Ordinal);
+        Assert.Contains($"Database '{copy}' has objects of another login. ", output, StringComparison.Ordinal);
+        Assert.Contains($"alter table public.items owner to {login.Name};", output, StringComparison.Ordinal);
+        Assert.Contains($"alter table framework.revoked_tokens owner to {login.Name};", output, StringComparison.Ordinal);
 
         await login.OwnAsync(copy).ConfigureAwait(false);
         Assert.Contains(
