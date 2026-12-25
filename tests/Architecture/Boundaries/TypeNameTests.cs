@@ -24,10 +24,10 @@ public sealed partial class TypeNameTests
         "two packages do not have a top-level type with the same name, because a reader cannot tell which one is meant.",
         "rename the type that is less known, so that its name says what is different.",
         from item in SourceFile.Framework.SelectMany(static file => file.TopLevelTypes.Select(type => (file, type)))
-        group item by item.type.Identifier.ValueText into same
+        group item by (Name: item.type.Identifier.ValueText, Parameters: (item.type as TypeDeclarationSyntax)?.TypeParameterList?.Parameters.Count) into same
         let packages = same.Select(static item => item.file.Package).Distinct(StringComparer.Ordinal).ToArray()
         where packages.Length > 1
-        select same.First().file.Report(same.First().type, $"{same.Key} is also in {string.Join(", ", packages.Skip(1))}"));
+        select same.First().file.Report(same.First().type, $"{same.Key.Name} is also in {string.Join(", ", packages.Skip(1))}"));
 
     [Fact]
     public void NoPublicTypeIsLegacy() => KnownViolations.Check("legacy-names",

@@ -25,6 +25,7 @@ internal static class LibraryRules
     {
         ["FluentValidation"] = ["Mcp", "OpenApi", "Validation"],
         ["Microsoft.AspNetCore.OpenApi"] = ["OpenApi"],
+        ["Microsoft.CodeAnalysis.CSharp"] = ["Database.Generators"],
         ["Microsoft.OpenApi"] = ["OpenApi"],
         ["ModelContextProtocol.AspNetCore"] = ["Mcp"],
         ["Toon.Format"] = ["Http"],

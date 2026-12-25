@@ -1,5 +1,7 @@
 # Assemblies that may see the internals of a package.
-# Known violations. This list may only shrink: delete a line when its violation is gone, and do not add one to make a test pass.
+# Known violations. Delete a line when its violation is gone, and do not add one to make a test pass.
+# When a test prints 'moved: replace X with Y' and it is the same problem in a new place, replace the line.
+# The number of lines must not grow, except when a reviewed branch brings an older problem along.
 
 # The tests of the framework itself. These lines stay.
 every package -> Larasharp.Tests.Architecture
@@ -13,7 +15,6 @@ Authentication.Jwt -> Larasharp.OAuth
 Authentication.Jwt -> Larasharp.Tenancy.Cells
 Authorization -> Larasharp.Http
 Broadcasting -> Larasharp.Broadcasting.Redis
-Broadcasting -> Larasharp.Testing
 Cache -> Larasharp.Testing
 Configuration -> Larasharp.Authentication.Jwt
 Configuration -> Larasharp.Cache
@@ -34,7 +35,6 @@ Database -> Larasharp.Tenancy.Cells
 Database -> Larasharp.Testing
 Database.Sqlite -> Larasharp.Framework
 Encryption -> Larasharp.Http
-Encryption -> Larasharp.Tests.Unit
 Events -> Larasharp.Framework
 Events -> Larasharp.Testing
 Filesystem -> Larasharp.Testing
@@ -82,59 +82,3 @@ Support -> Larasharp.Tenancy
 Tenancy -> Larasharp.Tenancy.Cells
 Validation -> Larasharp.Mcp
 Validation -> Larasharp.OpenApi
-
-# Unused today: the framework builds without these 54 entries, so the cleanup can delete them first.
-Authentication -> Larasharp.Framework
-Authentication -> Larasharp.Testing
-Authentication.Jwt -> Larasharp.Framework
-Authorization -> Larasharp.Framework
-Authorization -> Larasharp.Logging
-Broadcasting -> Larasharp.Framework
-Broadcasting.Redis -> Larasharp.Framework
-Cache -> Larasharp.Framework
-Cache.Postgres -> Larasharp.Framework
-Cache.Redis -> Larasharp.Framework
-Configuration -> Larasharp.Authentication
-Configuration -> Larasharp.Filesystem
-Configuration -> Larasharp.Http
-Configuration -> Larasharp.Mail
-Configuration -> Larasharp.Notifications
-Configuration -> Larasharp.Queue
-Configuration -> Larasharp.Redis
-Configuration -> Larasharp.Telemetry
-Context -> Larasharp.Framework
-Database -> Larasharp.Events
-Database -> Larasharp.Queue
-Encryption -> Larasharp.Framework
-Events -> Larasharp.Console
-Events -> Larasharp.Mail
-Events -> Larasharp.Notifications
-Filesystem -> Larasharp.Framework
-Filesystem.Azure -> Larasharp.Framework
-Hashing -> Larasharp.Framework
-Http -> Larasharp.OpenApi
-Http -> Larasharp.Pagination
-Logging -> Larasharp.Framework
-Mail -> Larasharp.Framework
-Notifications -> Larasharp.Framework
-Notifications -> Larasharp.Testing
-OpenApi -> Larasharp.Framework
-Pagination -> Larasharp.Framework
-Pagination -> Larasharp.OpenApi
-Pagination -> Larasharp.Validation
-Process -> Larasharp.Framework
-Queue -> Larasharp.Framework
-Queue -> Larasharp.Tenancy.Cells
-Queue.Postgres -> Larasharp.Framework
-Queue.Redis -> Larasharp.Framework
-Redis -> Larasharp.Framework
-Scheduling -> Larasharp.Framework
-Support -> Larasharp.Cache
-Support -> Larasharp.Configuration
-Support -> Larasharp.Database
-Support -> Larasharp.Filesystem
-Support -> Larasharp.Foundation
-Support -> Larasharp.Queue
-Support -> Larasharp.Tenancy.Cells
-Telemetry -> Larasharp.Framework
-Validation -> Larasharp.Framework

@@ -15,6 +15,7 @@ internal static partial class DriverNames
     private static readonly Dictionary<string, string[]> Products = new(StringComparer.OrdinalIgnoreCase)
     {
         ["argon"] = ["Hashing.Argon2"],
+        ["argon2"] = ["Hashing.Argon2"],
         ["argon2i"] = ["Hashing.Argon2"],
         ["argon2id"] = ["Hashing.Argon2"],
         ["azure"] = ["Filesystem.Azure"],
@@ -32,17 +33,36 @@ internal static partial class DriverNames
         ["sqlite"] = ["Database.Sqlite", "Database.Translation"],
     };
 
-    /// <summary>Returns the driver names in a text that the package does not own, once for each time they appear.</summary>
-    internal static IEnumerable<string> FindForeign(string package, string text) => Words().Matches(ProtocolEvents().Replace(text, ""))
-        .SelectMany(static match => Products.Where(product => product.Key.Equals(match.Value, StringComparison.OrdinalIgnoreCase)))
-        .Where(product => !product.Value.Contains(package, StringComparer.Ordinal))
-        .Select(static product => product.Key);
+    /// <summary>The longest name comes first, so <c>argon2id</c> is not found as <c>argon2</c>.</summary>
+    private static readonly Regex Names = new(string.Join('|', Products.Keys.OrderByDescending(static name => name.Length)),
+        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
-    /// <summary>A word next to an underscore does not count, so the setting <c>REDIS_CONNECTION</c> is no driver name here.</summary>
-    [GeneratedRegex(@"(?<![A-Za-z0-9_])[A-Za-z][A-Za-z0-9]*(?![A-Za-z0-9_])", RegexOptions.CultureInvariant)]
-    private static partial Regex Words();
+    /// <summary>
+    /// Returns the driver names in a text or an identifier that the package does not own, once for each time they appear. A name may be
+    /// one word of a longer one, as in <c>RedisCache</c> and <c>redis_cluster</c>.
+    /// </summary>
+    internal static IEnumerable<string> FindForeign(string package, string text)
+    {
+        var words = NoNames().Replace(text, " ");
+        return Names.Matches(words).Where(match => IsWord(words, match) && !IsProse(words, match))
+            .Select(static match => Products.Keys.First(name => name.Equals(match.Value, StringComparison.OrdinalIgnoreCase))).Where(name => !Products[name].Contains(package, StringComparer.Ordinal));
+    }
 
-    /// <summary>The own WebSocket server speaks the protocol of Pusher, so the names of these events are not the name of a driver.</summary>
-    [GeneratedRegex(@"\bpusher(_internal)?:\w+", RegexOptions.CultureInvariant)]
-    private static partial Regex ProtocolEvents();
+    /// <summary>A word ends where the letters end, and in camel case where a capital letter follows a small one.</summary>
+    private static bool IsWord(string text, Match match)
+    {
+        var end = match.Index + match.Length;
+        var starts = match.Index == 0 || !char.IsAsciiLetter(text[match.Index - 1]) || char.IsAsciiLetterUpper(match.Value[0]);
+        return starts && (end == text.Length || !char.IsAsciiLetterLower(text[end]));
+    }
+
+    /// <summary>In a sentence, slack is also an ordinary word.</summary>
+    private static bool IsProse(string text, Match match) => match.Value == "slack" && text.Contains(' ', StringComparison.Ordinal);
+
+    /// <summary>
+    /// The names of settings, such as <c>REDIS_CONNECTION</c>, which have their own rule, and the events of the Pusher protocol, which the
+    /// own WebSocket server speaks.
+    /// </summary>
+    [GeneratedRegex(@"\b[A-Z][A-Z0-9]*(_[A-Z0-9]*)+|\bpusher(_internal\b|(_internal)?:\w+)", RegexOptions.CultureInvariant)]
+    private static partial Regex NoNames();
 }

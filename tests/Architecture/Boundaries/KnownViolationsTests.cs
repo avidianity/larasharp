@@ -32,6 +32,27 @@ public sealed class KnownViolationsTests
     public void ALineMayNotAppearTwice() =>
         Assert.Contains("more than once", Compare([Old.Key, Old.Key], Old), StringComparison.Ordinal);
 
+    [Theory]
+    [InlineData("framework/A/X.cs | Read | redis", "framework/B/X.cs | Read | redis")]
+    [InlineData("framework/A/X.cs | Read | redis #2", "framework/A/X.cs | Load | redis")]
+    [InlineData("Bootstrap reaches BCrypt through Hashing", "Bootstrap reaches BCrypt through Hashing.Bcrypt")]
+    [InlineData("framework/A/Queries/pgsql/lock.sql", "framework/B/Queries/pgsql/lock.sql")]
+    public void AMovedViolationReplacesItsLine(string old, string now)
+    {
+        var message = Compare([old], new Violation(now, "b.cs:7"));
+
+        Assert.Contains($"moved: replace {old} with {now}\n    at b.cs:7", message, StringComparison.Ordinal);
+        Assert.DoesNotContain("New violation", message, StringComparison.Ordinal);
+        Assert.DoesNotContain("thank you", message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("framework/A/X.cs | Read | redis", "framework/A/X.cs | Read | sqlite")]
+    [InlineData("framework/A/X.cs | Read | redis", "framework/B/Y.cs | Load | redis")]
+    [InlineData("Support -> Larasharp.Http", "Support -> Larasharp.Queue")]
+    public void AnotherProblemIsNoMove(string old, string now) =>
+        Assert.Contains("New violation", Compare([old], new Violation(now, "b.cs:7")), StringComparison.Ordinal);
+
     private static string Compare(string[] lines, params Violation[] found) =>
         KnownViolations.Compare("list.txt", lines, "the rule", "the fix", found);
 }

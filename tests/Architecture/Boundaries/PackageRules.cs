@@ -78,10 +78,13 @@ internal static class PackageRules
 
     internal static bool IsKnown(string package) => Kinds.ContainsKey(package);
 
+    /// <summary>Only the tests of an application use <c>Testing</c>, so no package references it.</summary>
     internal static bool IsAllowed(string from, string to)
     {
         if (!Kinds.TryGetValue(from, out var kind) || !Kinds.TryGetValue(to, out var target))
             return true;
+        if (to == "Testing")
+            return false;
         return target switch
         {
             PackageKind.Driver => Drivers.Contains((from, to)),

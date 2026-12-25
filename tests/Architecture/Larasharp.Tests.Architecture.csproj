@@ -4,7 +4,8 @@
     <RootNamespace>Larasharp.Tests.Architecture</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+    <!-- The boundary tests parse with the compiler version of the SDK in global.json, so that they understand its language. -->
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" VersionOverride="5.12.0" />
     <PackageReference Include="xunit.v3" />
     <ProjectReference Include="../Support/Larasharp.Tests.Support.csproj" />
     <ProjectReference Include="../../app/Larasharp.App.csproj" />

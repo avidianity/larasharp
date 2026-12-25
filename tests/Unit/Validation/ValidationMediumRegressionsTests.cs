@@ -175,31 +175,48 @@ public sealed class ValidationMediumRegressionsTests
         var ct = TestContext.Current.CancellationToken;
         var rules = new Dictionary<string, RuleSpec>(StringComparer.Ordinal) { ["rows.*.id"] = "integer" };
 
-        // Warm up JIT and caches before timing so the small run is not skewed by first-call overhead.
-        await DynamicValidator.Make(CreateRowsPayload(100), rules).ValidateAsync(ct);
-
         const int smallCount = 2_000;
         const int largeCount = 16_000;
         var smallPayload = CreateRowsPayload(smallCount);
         var largePayload = CreateRowsPayload(largeCount);
 
-        var smallSw = Stopwatch.StartNew();
-        var smallValidated = await DynamicValidator.Make(smallPayload, rules).ValidateAsync(ct);
-        smallSw.Stop();
+        // Warm up JIT and caches before measuring so the small run is not skewed by first-call overhead.
+        await MeasureAsync(CreateRowsPayload(100), rules, ct);
 
-        var largeSw = Stopwatch.StartNew();
-        var validated = await DynamicValidator.Make(largePayload, rules).ValidateAsync(ct);
-        largeSw.Stop();
+        // Other work on the machine only ever adds time, so the fastest of several runs is the closest to the real cost.
+        // The small list runs 8 times in a row, so that both sizes take equally long and other work interrupts them equally often.
+        var small = new List<(TimeSpan Time, long Bytes)>();
+        var large = new List<(TimeSpan Time, long Bytes)>();
+        for (var run = 0; run < 5; run++)
+        {
+            small.Add(await MeasureAsync(smallPayload, rules, ct, times: largeCount / smallCount));
+            large.Add(await MeasureAsync(largePayload, rules, ct));
+        }
 
-        Assert.Equal(smallCount, Assert.IsType<List<object?>>(smallValidated["rows"]).Count);
-        Assert.Equal(largeCount, Assert.IsType<List<object?>>(validated["rows"]).Count);
+        // 8x input costs ~8x for O(n) and ~64x for O(n^2). Allocations do not depend on the load of the machine, so their limit is tight.
+        // Time also finds a form that scans the list again for each item without allocating.
+        var bytesRatio = (double)large.Min(static run => run.Bytes) / small.Min(static run => run.Bytes);
+        var timeRatio = large.Min(static run => run.Time) / small.Min(static run => run.Time);
+        Assert.True(bytesRatio < 12d, $"Expected linear allocations (8x input), but {largeCount} rows allocate {bytesRatio:F1}x the bytes of {smallCount}.");
+        Assert.True(timeRatio < 16d, $"Expected linear-time validation (8x input), but {largeCount} rows take {timeRatio:F1}x the time of {smallCount}.");
+    }
 
-        // 8x input scales ~8x for O(n) vs ~64x for O(n^2); floor the baseline at 20ms to avoid timer noise.
-        var baselineMs = Math.Max(smallSw.Elapsed.TotalMilliseconds, 20d);
-        var ratio = largeSw.Elapsed.TotalMilliseconds / baselineMs;
-        Assert.True(
-            ratio < 32d,
-            $"Expected linear-time validation (8x input), took {smallSw.ElapsedMilliseconds}ms for {smallCount} and {largeSw.ElapsedMilliseconds}ms for {largeCount} (ratio {ratio:F1}x).");
+    /// <summary>Returns the average cost of one validation.</summary>
+    private static async Task<(TimeSpan Time, long Bytes)> MeasureAsync(
+        Dictionary<string, object?> payload, Dictionary<string, RuleSpec> rules, CancellationToken ct, int times = 1)
+    {
+        var validations = new Task<IReadOnlyDictionary<string, object?>>[times];
+        var bytes = GC.GetAllocatedBytesForCurrentThread();
+        var start = Stopwatch.GetTimestamp();
+        for (var i = 0; i < times; i++) validations[i] = DynamicValidator.Make(payload, rules).ValidateAsync(ct);
+        var time = Stopwatch.GetElapsedTime(start);
+        bytes = GC.GetAllocatedBytesForCurrentThread() - bytes;
+
+        Assert.True(Array.TrueForAll(validations, static validation => validation.IsCompleted), "The validation left the thread, so this test cannot measure it.");
+        var expected = ((object?[])payload["rows"]!).Length;
+        foreach (var validated in await Task.WhenAll(validations).ConfigureAwait(false))
+            Assert.Equal(expected, Assert.IsType<List<object?>>(validated["rows"]).Count);
+        return (time / times, bytes / times);
     }
 
     private static Dictionary<string, object?> CreateRowsPayload(int count)

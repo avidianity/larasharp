@@ -1,0 +1,60 @@
+# Assemblies that may see the internals of a package and do not use them. The cleanup can delete these first.
+# Known violations. Delete a line when its violation is gone, and do not add one to make a test pass.
+# When a test prints 'moved: replace X with Y' and it is the same problem in a new place, replace the line.
+# The number of lines must not grow, except when a reviewed branch brings an older problem along.
+
+Authentication -> Larasharp.Framework
+Authentication -> Larasharp.Testing
+Authentication.Jwt -> Larasharp.Framework
+Authorization -> Larasharp.Framework
+Authorization -> Larasharp.Logging
+Broadcasting -> Larasharp.Framework
+Broadcasting -> Larasharp.Testing
+Broadcasting.Redis -> Larasharp.Framework
+Cache -> Larasharp.Framework
+Cache.Postgres -> Larasharp.Framework
+Cache.Redis -> Larasharp.Framework
+Configuration -> Larasharp.Authentication
+Configuration -> Larasharp.Filesystem
+Configuration -> Larasharp.Http
+Configuration -> Larasharp.Mail
+Configuration -> Larasharp.Notifications
+Configuration -> Larasharp.Queue
+Configuration -> Larasharp.Redis
+Configuration -> Larasharp.Telemetry
+Context -> Larasharp.Framework
+Database -> Larasharp.Events
+Database -> Larasharp.Queue
+Encryption -> Larasharp.Framework
+Events -> Larasharp.Console
+Events -> Larasharp.Mail
+Events -> Larasharp.Notifications
+Filesystem -> Larasharp.Framework
+Filesystem.Azure -> Larasharp.Framework
+Hashing -> Larasharp.Framework
+Http -> Larasharp.OpenApi
+Http -> Larasharp.Pagination
+Logging -> Larasharp.Framework
+Mail -> Larasharp.Framework
+Notifications -> Larasharp.Framework
+Notifications -> Larasharp.Testing
+OpenApi -> Larasharp.Framework
+Pagination -> Larasharp.Framework
+Pagination -> Larasharp.OpenApi
+Pagination -> Larasharp.Validation
+Process -> Larasharp.Framework
+Queue -> Larasharp.Framework
+Queue -> Larasharp.Tenancy.Cells
+Queue.Postgres -> Larasharp.Framework
+Queue.Redis -> Larasharp.Framework
+Redis -> Larasharp.Framework
+Scheduling -> Larasharp.Framework
+Support -> Larasharp.Cache
+Support -> Larasharp.Configuration
+Support -> Larasharp.Database
+Support -> Larasharp.Filesystem
+Support -> Larasharp.Foundation
+Support -> Larasharp.Queue
+Support -> Larasharp.Tenancy.Cells
+Telemetry -> Larasharp.Framework
+Validation -> Larasharp.Framework

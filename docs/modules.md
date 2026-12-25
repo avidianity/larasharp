@@ -46,4 +46,5 @@ Create a folder only when it contains code or resources.
 - Mirror feature paths under `tests/Feature/Modules/<Name>/`.
   Group unit and integration tests by subsystem under `tests/Unit/` and `tests/Integration/`.
   Keep test fixtures in `tests/Support/` and structural rules in `tests/Architecture/`.
+  The rules for the boundaries between packages are in [`tests/Architecture/Boundaries/README.md`](../tests/Architecture/Boundaries/README.md).
   Update generators, tests and documentation together when changing these conventions.

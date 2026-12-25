@@ -1,0 +1,4 @@
+# References outside the project file of a package, or in a form that the other rules do not read.
+# Known violations. Delete a line when its violation is gone, and do not add one to make a test pass.
+# When a test prints 'moved: replace X with Y' and it is the same problem in a new place, replace the line.
+# The number of lines must not grow, except when a reviewed branch brings an older problem along.

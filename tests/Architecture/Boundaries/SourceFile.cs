@@ -1,13 +1,16 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Xunit;
 
 namespace Larasharp.Tests.Architecture.Boundaries;
 
 /// <summary>A parsed C# file.</summary>
 internal sealed record SourceFile(string Path, CompilationUnitSyntax Syntax)
 {
-    private static readonly CSharpParseOptions Options = new(LanguageVersion.Preview, DocumentationMode.None);
+    /// <summary>The symbols of the SDK are defined, so that code inside such a condition is not invisible.</summary>
+    private static readonly CSharpParseOptions Options = new(LanguageVersion.Preview, DocumentationMode.None, preprocessorSymbols:
+        ["NET", "NET11_0", .. Enumerable.Range(5, 7).Select(static version => $"NET{version}_0_OR_GREATER")]);
 
     /// <summary>Lazy, because the threads that parse would wait forever for a static initializer that waits for them.</summary>
     private static readonly Lazy<IReadOnlyList<SourceFile>> Parsed = new(static () => Parse("framework"));
@@ -24,8 +27,25 @@ internal sealed record SourceFile(string Path, CompilationUnitSyntax Syntax)
     internal static IReadOnlyList<SourceFile> Parse(string folder) =>
     [
         .. Repository.Files(folder, ".cs").AsParallel().AsOrdered().Select(static path =>
-            new SourceFile(path, SyntaxFactory.ParseCompilationUnit(Repository.Read(path), options: Options))),
+            ParseText(path, Repository.Read(path))),
     ];
+
+    /// <summary>Fails on an error, because the parser drops what it does not understand and the rules would not see it.</summary>
+    internal static SourceFile ParseText(string path, string text)
+    {
+        var syntax = SyntaxFactory.ParseCompilationUnit(text, options: Options);
+        if (syntax.GetDiagnostics().FirstOrDefault(static problem => problem.Severity == DiagnosticSeverity.Error) is { } error)
+            Assert.Fail($"The boundary tests cannot read {path}: {error}. When the code compiles, the Microsoft.CodeAnalysis.CSharp version in "
+                + "tests/Architecture/Larasharp.Tests.Architecture.csproj is older than the compiler of the SDK. Raise it.");
+        return new(path, syntax);
+    }
+
+    /// <summary>Returns the names that the code of the file declares or uses, without namespaces. The rules for references cover those.</summary>
+    internal IEnumerable<SyntaxToken> Identifiers() => Syntax
+        .DescendantTokens(static node => node is not (UsingDirectiveSyntax or QualifiedNameSyntax { Parent: BaseNamespaceDeclarationSyntax }))
+        .Where(static token => token.IsKind(SyntaxKind.IdentifierToken));
+
+    internal string Locate(SyntaxToken token) => Locate(token.SpanStart);
 
     internal Violation Report(SyntaxNode node, string problem) => new($"{Path} | {problem}", Locate(node.SpanStart));
 

@@ -1,4 +1,6 @@
 using System.Text.RegularExpressions;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Xunit;
 
@@ -6,6 +8,9 @@ namespace Larasharp.Tests.Architecture.Boundaries;
 
 public sealed partial class SqlTests
 {
+    private const string Create = @"\bcreate\s+(or\s+replace\s+)?((unlogged|virtual|foreign)\s+)?table\b\s*(if\s+not\s+exists\s+)?";
+    private const string Table = @"(?<table>[\w.""]+)";
+    private const string Columns = @"\s*(\(|(as|partition|using)\b)";
     private const string Loader = "framework/Database/SqlFileCatalog.cs";
 
     /// <summary>These load a text, a stub, a script or a translation, and no SQL.</summary>
@@ -36,6 +41,27 @@ public sealed partial class SqlTests
         select file.Report(name.Identifier, name.Identifier.ValueText));
 
     [Fact]
+    public void OnlyDatabaseConstructsTheLoader() => KnownViolations.Check("sql-constructors",
+        "only the Database package constructs EmbeddedSql.",
+        "ask PackageSqlFiles for the SQL of the package.",
+        from file in SourceFile.Framework
+        where file.Package != "Database"
+        from creation in file.Syntax.DescendantNodes().OfType<BaseObjectCreationExpressionSyntax>()
+        where FindCreated(creation) == "EmbeddedSql"
+        select file.Report(creation.NewKeyword, "new EmbeddedSql"));
+
+    /// <summary>In <c>EmbeddedSql sql = new(...)</c> the type stands in the declaration.</summary>
+    private static string? FindCreated(BaseObjectCreationExpressionSyntax creation) => creation is ObjectCreationExpressionSyntax named
+        ? named.Type.ToString()
+        : creation.Ancestors().Select(static node => node switch
+        {
+            VariableDeclarationSyntax variable => variable.Type,
+            MethodDeclarationSyntax method => method.ReturnType,
+            PropertyDeclarationSyntax property => property.Type,
+            _ => null,
+        }).FirstOrDefault(static type => type is not null)?.ToString();
+
+    [Fact]
     public void SqlFilesLiveInTheFolderOfTheirDriver() => KnownViolations.Check("sql-folders",
         "a SQL file is in Sql/<driver>/ of its package, or in a migrations folder.",
         "move the file, and correct its EmbeddedResource line in the project file.",
@@ -58,7 +84,7 @@ public sealed partial class SqlTests
     private static IEnumerable<Violation> FindInSql() =>
         from path in Files
         where !Migrations().IsMatch(path) && !Bootstrap.Contains(path, StringComparer.Ordinal)
-        from table in FindTables(Repository.Read(path))
+        from table in FindTables(Repository.Read(path), CreateTable())
         select new Violation($"{path} | {table}", path);
 
     /// <summary>The translator writes the migrations of another database, so its code contains the words on purpose.</summary>
@@ -66,11 +92,19 @@ public sealed partial class SqlTests
         from file in SourceFile.Framework
         where file.Package != "Database.Translation"
         from text in file.Strings()
-        from table in FindTables(text.ValueText)
+        from table in FindTables(text.ValueText, text.IsKind(SyntaxKind.InterpolatedStringTextToken) ? InterpolatedTable() : TableWithColumns())
         select file.Report(text, table);
 
-    private static IEnumerable<string> FindTables(string sql) => CreateTable().Matches(Comment().Replace(sql, ""))
+    private static IEnumerable<string> FindTables(string sql, Regex create) => create.Matches(Comment().Replace(sql, ""))
         .Select(static match => match.Groups["table"].Value is { Length: > 0 } table ? table : "a table with a computed name");
+
+    [Theory]
+    [InlineData("You must create table definitions first.", "")]
+    [InlineData("create temp table copied (id int)", "")]
+    [InlineData("create table if not exists jobs (id int)", "jobs")]
+    [InlineData("CREATE UNLOGGED TABLE framework.jobs AS SELECT 1", "framework.jobs")]
+    public void ATableCountsOnlyInAStatement(string text, string expected) =>
+        Assert.Equal(expected, string.Join(' ', FindTables(text, TableWithColumns())));
 
     [GeneratedRegex(@"^(framework/[^/]+/Sql/(?<driver>[a-z]+)|(.+/)?[Mm]igrations/(?<driver>[a-z]+)|database/queries/(?<driver>[a-z]+))/[^/]+\.sql$",
         RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture)]
@@ -79,9 +113,17 @@ public sealed partial class SqlTests
     [GeneratedRegex("/[Mm]igrations/", RegexOptions.CultureInvariant)]
     private static partial Regex Migrations();
 
-    [GeneratedRegex(@"\bcreate\s+(or\s+replace\s+)?((global|local)\s+)?((temp|temporary|unlogged|virtual|foreign)\s+)?table\b\s*(if\s+not\s+exists\s+)?(?<table>[\w.""]+)?",
-        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.ExplicitCapture)]
+    /// <summary>A temporary table is gone with the connection, so it does not count.</summary>
+    [GeneratedRegex(Create + Table + "?", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.ExplicitCapture)]
     private static partial Regex CreateTable();
+
+    /// <summary>In code the words may also be a sentence, so the columns or a query must follow.</summary>
+    [GeneratedRegex(Create + Table + Columns, RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.ExplicitCapture)]
+    private static partial Regex TableWithColumns();
+
+    /// <summary>The name of the table may be a value, and then the text ends before it.</summary>
+    [GeneratedRegex(Create + "(" + Table + Columns + @"|[""\[]?$)", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.ExplicitCapture)]
+    private static partial Regex InterpolatedTable();
 
     [GeneratedRegex(@"--[^\n]*|/\*.*?\*/", RegexOptions.CultureInvariant | RegexOptions.Singleline)]
     private static partial Regex Comment();

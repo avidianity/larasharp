@@ -1,29 +1,46 @@
 using System.Xml.Linq;
-using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Xunit;
 
 namespace Larasharp.Tests.Architecture.Boundaries;
 
+/// <summary>
+/// Reads the attribute from the built assemblies, so it does not matter how a project writes it. Each entry is on one of two lists: used
+/// or unused.
+/// </summary>
 public sealed class FriendAssemblyTests
 {
     private const string Shared = "framework/Directory.Build.props";
+
+    /// <summary>These packages use an internal constant. The compiler copies its value, so the assembly shows no use.</summary>
+    private static readonly string[] UsesOfConstants = ["Cache -> Larasharp.Testing", "Scheduling -> Larasharp.Console"];
+
+    private static readonly Dictionary<string, BuiltAssembly> Assemblies =
+        FrameworkPackage.All.Values.ToDictionary(static package => package.Name, BuiltAssembly.Read, StringComparer.Ordinal);
+
+    /// <summary>The tests of the framework, which see every package.</summary>
+    private static readonly string[] Tests =
+        [.. FrameworkPackage.Items(XElement.Parse(Repository.Read(Shared)), "InternalsVisibleTo").SelectMany(FrameworkPackage.Names)];
 
     [Fact]
     public void NoPackageOpensItsInternalsToAnotherOne() => KnownViolations.Check("friend-assemblies",
         "a package shows its internals only to the assemblies on the list, because a package from outside could not do the same.",
         "make the member public, small and documented, or move the code to its owner.",
-        FindInProjects().Concat(FindInCode()));
+        FindAll().Where(static entry => entry.IsUsed).Select(static entry => entry.Violation)
+            .Concat(Tests.Select(static name => new Violation($"every package -> {name}", Shared))));
 
-    private static IEnumerable<Violation> FindInProjects() =>
-        from project in FrameworkPackage.All.Values.Select(static package => (package.Name, package.ProjectPath, package.Project))
-            .Append(("every package", Shared, XElement.Parse(Repository.Read(Shared))))
-        from friend in FrameworkPackage.Items(project.Item3, "InternalsVisibleTo")
-        from name in ((string)friend.Attribute("Include")!).Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-        select new Violation($"{project.Item1} -> {name}", project.Item2);
+    [Fact]
+    public void EveryFriendIsUsed() => KnownViolations.Check("unused-friends",
+        "a package shows its internals to no assembly that does not use them.",
+        "delete the InternalsVisibleTo line from the project file.",
+        FindAll().Where(static entry => !entry.IsUsed).Select(static entry => entry.Violation));
 
-    private static IEnumerable<Violation> FindInCode() =>
-        from file in SourceFile.Framework
-        from attribute in file.Syntax.AttributeLists.SelectMany(static list => list.Attributes)
-        where attribute.Name.ToString().Contains("InternalsVisibleTo", StringComparison.Ordinal)
-        select file.Report((AttributeSyntax)attribute, attribute.ToString());
+    private static IEnumerable<(Violation Violation, bool IsUsed)> FindAll() =>
+        from package in FrameworkPackage.All.Values
+        from friend in Assemblies[package.Name].Friends.Except(Tests, StringComparer.Ordinal)
+        let key = $"{package.Name} -> {friend}"
+        select (new Violation(key, package.ProjectPath), IsUsed(package.Name, friend, key));
+
+    private static bool IsUsed(string package, string friend, string key) => UsesOfConstants.Contains(key, StringComparer.Ordinal)
+        || (FrameworkPackage.All.Values.FirstOrDefault(other => (other.Property("AssemblyName") ?? "") == friend) is { } user
+            && Assemblies[package].Internals.Overlaps(Assemblies[user.Name].Uses));
 }

@@ -1,16 +1,4 @@
 # Types whose name ends in 'Helper' or 'Helpers'.
-# Known violations. This list may only shrink: delete a line when its violation is gone, and do not add one to make a test pass.
-
-framework/Database.Translation/Targets/Sqlite/SqliteColumnConstraintHelper.cs | SqliteColumnConstraintHelper
-framework/Database.Translation/Targets/Sqlite/SqliteDistinctOnHelper.cs | SqliteDistinctOnHelper
-framework/Database.Translation/Targets/Sqlite/SqliteIdentifierHelper.cs | SqliteIdentifierHelper
-framework/Database.Translation/Targets/Sqlite/SqliteOrderByHelper.cs | SqliteOrderByHelper
-framework/Database.Translation/Targets/Sqlite/SqliteReturningAndConflictHelper.cs | SqliteReturningAndConflictHelper
-framework/Database.Translation/Targets/Sqlite/SqliteSelectValuesHelper.cs | SqliteSelectValuesHelper
-framework/Database.Translation/Targets/Sqlite/SqliteTemporalFunctionHelper.cs | SqliteTemporalFunctionHelper
-framework/Database.Translation/Targets/Sqlite/SqliteUpdateSubqueryHelper.cs | SqliteUpdateSubqueryHelper
-framework/Database.Translation/Targets/Sqlite/SqliteWindowFrameHelper.cs | SqliteWindowFrameHelper
-framework/Redis/RedisCommandHelpers.cs | RedisCommandHelpers
-tests/Support/Database/UlidDatabaseTestHelper.cs | UlidDatabaseTestHelper
-tests/Unit/Database/CrossProcessLockHelper.cs | CrossProcessLockHelper
-tests/Unit/Testing/DatabaseTestingHelpersTests.cs | DatabaseTestingHelpersTests
+# Known violations. Delete a line when its violation is gone, and do not add one to make a test pass.
+# When a test prints 'moved: replace X with Y' and it is the same problem in a new place, replace the line.
+# The number of lines must not grow, except when a reviewed branch brings an older problem along.

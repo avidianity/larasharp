@@ -1,5 +1,7 @@
 # Code that reads an embedded SQL file without EmbeddedSql.
-# Known violations. This list may only shrink: delete a line when its violation is gone, and do not add one to make a test pass.
+# Known violations. Delete a line when its violation is gone, and do not add one to make a test pass.
+# When a test prints 'moved: replace X with Y' and it is the same problem in a new place, replace the line.
+# The number of lines must not grow, except when a reviewed branch brings an older problem along.
 
 framework/Bootstrap/Http/HttpPostgres.cs | Sql | GetManifestResourceStream
 framework/Cache.Postgres/Drivers/PostgresCache.cs | Sql | GetManifestResourceStream

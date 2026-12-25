@@ -5,3 +5,5 @@ tools/hook text eol=lf
 *.txt text eol=lf
 *.json text eol=lf
 .env.example text eol=lf
+# Two branches that delete different lines then merge without a conflict. The tests ask to delete a line that comes back.
+tests/Architecture/Boundaries/Lists/*.txt merge=union

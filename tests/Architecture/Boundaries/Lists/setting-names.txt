@@ -1,0 +1,17 @@
+# Second names of a setting in the configuration.
+# Known violations. Delete a line when its violation is gone, and do not add one to make a test pass.
+# When a test prints 'moved: replace X with Y' and it is the same problem in a new place, replace the line.
+# The number of lines must not grow, except when a reviewed branch brings an older problem along.
+
+framework/Configuration/ConfigRepositorySeeder.cs | auth.defaults.guard is also auth.guard
+framework/Configuration/ConfigRepositorySeeder.cs | cache.default is also cache.store
+framework/Configuration/ConfigRepositorySeeder.cs | database.connections.pgsql.database is also database.name
+framework/Configuration/ConfigRepositorySeeder.cs | database.connections.pgsql.driver is also database.driver
+framework/Configuration/ConfigRepositorySeeder.cs | database.connections.pgsql.host is also database.host
+framework/Configuration/ConfigRepositorySeeder.cs | database.connections.pgsql.port is also database.port
+framework/Configuration/ConfigRepositorySeeder.cs | database.default is also database.driver
+framework/Configuration/ConfigRepositorySeeder.cs | filesystems.default is also filesystem.disk
+framework/Configuration/ConfigRepositorySeeder.cs | filesystems.shared is also filesystem.shared
+framework/Configuration/ConfigRepositorySeeder.cs | logging.default is also logging.channel
+framework/Configuration/ConfigRepositorySeeder.cs | mail.default is also mail.mailer
+framework/Configuration/ConfigRepositorySeeder.cs | queue.default is also queue.connection
