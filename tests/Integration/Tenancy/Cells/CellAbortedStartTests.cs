@@ -50,6 +50,20 @@ public sealed class CellAbortedStartTests
         }, part).ConfigureAwait(false);
     }
 
+    /// <summary>The host has a time for its end, and work that takes all of it must not cost the row.</summary>
+    [DatabaseFact]
+    public Task ServerWhoseTimeToStopHasPassedLeavesNoRow() => CellApp.RunInCellAsync(async app =>
+    {
+        var web = await TenancyWebApp.StartAsync(app.Workspace).ConfigureAwait(false);
+        await using (web.ConfigureAwait(false))
+        {
+            Assert.Single(await app.ExecuteAsync("select role from framework.cell_instances").ConfigureAwait(false));
+            await Record.ExceptionAsync(() => web.Web.StopAsync(new CancellationToken(canceled: true))).ConfigureAwait(false);
+        }
+
+        await AssertNoRowAsync(app).ConfigureAwait(false);
+    });
+
     private static async Task AssertNoRowAsync(CellApp app) =>
         Assert.Empty(await app.ExecuteAsync("select role, state from framework.cell_instances").ConfigureAwait(false));
 

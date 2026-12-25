@@ -45,7 +45,7 @@ internal sealed partial class CellHeart(
         catch
         {
             // The first heartbeat may have worked, and nobody else removes the row of a process that did not start.
-            await RemoveAsync(CancellationToken.None).ConfigureAwait(false);
+            await RemoveAsync().ConfigureAwait(false);
             throw;
         }
 
@@ -80,24 +80,26 @@ internal sealed partial class CellHeart(
         }
     }
 
-    /// <summary>Refuses new work and removes this process, unless work for a tenant still runs.</summary>
-    internal async Task StopAsync(CancellationToken cancellationToken)
+    /// <summary>
+    /// Refuses new work and removes this process, unless work for a tenant still runs. The end of the host tries again when this fails.
+    /// It takes no token, because the row must go also when the time of the host to stop has passed. The connection has short limits.
+    /// </summary>
+    internal async Task StopAsync()
     {
         if (loop is null || isRemoved)
             return;
         await stopped.CancelAsync().ConfigureAwait(false);
         await loop.ConfigureAwait(false);
-        isRemoved = gate.Close().Count == 0;
-        if (isRemoved)
-            await RemoveAsync(cancellationToken).ConfigureAwait(false);
+        if (gate.Close().Count == 0)
+            isRemoved = await RemoveAsync().ConfigureAwait(false);
         else
-            await EndAsync(() => ReportAsync(cancellationToken)).ConfigureAwait(false);
+            await EndAsync(() => ReportAsync(CancellationToken.None)).ConfigureAwait(false);
     }
 
     /// <summary>Also removes the process of a host that did not start completely, which nobody stops, and one whose last work ended after the stop.</summary>
     public async ValueTask DisposeAsync()
     {
-        await StopAsync(CancellationToken.None).ConfigureAwait(false);
+        await StopAsync().ConfigureAwait(false);
         stopped.Dispose();
         beating.Dispose();
     }
@@ -107,18 +109,20 @@ internal sealed partial class CellHeart(
         ? $"Cell '{process.Cell}' keeps its tenant databases on the server of the central database. Remove TENANCY_DB_HOST and TENANCY_DB_PORT."
         : $"Cell '{process.Cell}' keeps its tenant databases on server '{expected}'. Set TENANCY_DB_HOST and TENANCY_DB_PORT to that server.";
 
-    private Task RemoveAsync(CancellationToken cancellationToken) => EndAsync(() => directory.RemoveAsync(process, cancellationToken));
+    private Task<bool> RemoveAsync() => EndAsync(() => directory.RemoveAsync(process, CancellationToken.None));
 
-    /// <summary>Reports the end of the process. An error must not hide why it ends.</summary>
-    private async Task EndAsync(Func<Task> report)
+    /// <summary>Reports the end of the process, and returns whether that worked. An error must not hide why the process ends.</summary>
+    private async Task<bool> EndAsync(Func<Task> report)
     {
         try
         {
             await report().ConfigureAwait(false);
+            return true;
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
             RemovalFailed(logger, process.Cell, error);
+            return false;
         }
     }
 

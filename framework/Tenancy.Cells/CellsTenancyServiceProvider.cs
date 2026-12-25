@@ -64,7 +64,7 @@ public sealed class CellsTenancyServiceProvider : IServiceProviderModule, IComma
     {
         ArgumentNullException.ThrowIfNull(services);
         await services.GetRequiredService<UnnamedWatch>().StopAsync().ConfigureAwait(false);
-        await services.GetRequiredService<CellHeart>().StopAsync(cancellationToken).ConfigureAwait(false);
+        await services.GetRequiredService<CellHeart>().StopAsync().ConfigureAwait(false);
     }
 
     private static void RegisterCell(IServiceCollection services)
