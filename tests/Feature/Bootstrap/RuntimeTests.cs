@@ -186,19 +186,50 @@ public sealed class RuntimeTests : IDisposable
         Assert.Equal(0, (await RuntimeProcess.ExecuteAsync(Root, "about", "local", cache)).Exit);
 
         const string built = "The configuration file '.env' is missing. Create it, or set APP_NAME and the other settings in the process environment.";
-        await AssertRefusedAsync(built);
+        const string builtFile = "The configuration file '.env' is missing. Create it.";
+        await AssertRefusedAsync(built, "down", "up");
+        await AssertRefusedAsync(builtFile, "key:generate", "env:encrypt");
         await File.WriteAllTextAsync(Path.Combine(directory.CreateSubdirectory("app").FullName, "Shop.App.csproj"), "<Project />", TestContext.Current.CancellationToken);
-        await AssertRefusedAsync(built.Replace("Create it,", "Create it with 'env:init',", StringComparison.Ordinal));
+        await AssertRefusedAsync(built.Replace("Create it,", "Create it with 'env:init',", StringComparison.Ordinal), "down", "up");
+        await AssertRefusedAsync(builtFile.Replace("Create it.", "Create it with 'env:init'.", StringComparison.Ordinal), "key:generate", "env:encrypt");
 
-        async Task AssertRefusedAsync(string message)
+        // Without the sample, env:init has nothing to copy.
+        File.Delete(Path.Combine(Root, ".env.example"));
+        await AssertRefusedAsync(built, "about", "down", "up");
+
+        async Task AssertRefusedAsync(string message, params string[] commands)
         {
-            foreach (var command in new[] { "down", "up", "key:generate", "env:encrypt" })
+            foreach (var command in commands)
             {
-                var (exit, output) = await RuntimeProcess.ExecuteAsync(Root, command, "local", cache).ConfigureAwait(true);
-                Assert.Equal((command, 1), (command, exit));
-                Assert.Contains(message, output, StringComparison.Ordinal);
+                var (exit, _, error) = await RuntimeProcess.ExecuteStreamsAsync(Root, [command], "local", cache).ConfigureAwait(true);
+                Assert.Equal((command, 1, message), (command, exit, error.Trim()));
             }
         }
+    }
+
+    [Theory]
+    [InlineData("about")]
+    [InlineData("up")]
+    [InlineData("down")]
+    public async Task EmptyFolderNamesTheMissingFile(string command)
+    {
+        File.Delete(Path.Combine(Root, ".env.example"));
+
+        var (exit, _, error) = await RuntimeProcess.ExecuteStreamsAsync(Root, [command], "local");
+
+        Assert.Equal(1, exit);
+        Assert.Equal("The configuration file '.env' is missing. Create it, or set APP_NAME and the other settings in the process environment.", error.Trim());
+    }
+
+    [Fact]
+    public void MissingFileKeepsItsNameInEveryReader()
+    {
+        var sample = Path.Combine(Root, ".env.example");
+        File.Delete(sample);
+
+        Assert.Equal(sample, Assert.Throws<FileNotFoundException>(() => ApplicationOptions.LoadLocalDefaults(Root)).FileName);
+        Assert.Equal(PathName, Assert.Throws<FileNotFoundException>(() => ApplicationOptions.ReadFileRaw(PathName)).FileName);
+        Assert.Equal(PathName, Assert.Throws<FileNotFoundException>(() => ApplicationOptions.Load(PathName)).FileName);
     }
 
     [Fact]
@@ -209,7 +240,7 @@ public sealed class RuntimeTests : IDisposable
         var (exit, _, error) = await RuntimeProcess.ExecuteStreamsAsync(Root, ["env:encrypt", "--env=production"], "local");
 
         Assert.Equal(1, exit);
-        Assert.Contains("The configuration file '.env.production' is missing. Create it, or", error, StringComparison.Ordinal);
+        Assert.Equal("The configuration file '.env.production' is missing. Create it.", error.Trim());
     }
 
     [Theory]

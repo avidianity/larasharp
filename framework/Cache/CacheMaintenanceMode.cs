@@ -95,7 +95,7 @@ public sealed partial class CacheMaintenanceMode : IMaintenanceMode, ISingleServ
     public async Task<MaintenancePayload?> ReadAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var raw = await store.GetAsync(MaintenanceKey).ConfigureAwait(false);
+        var raw = await store.GetAsync(MaintenanceKey).WaitAsync(cancellationToken).ConfigureAwait(false);
         return raw is null ? null : MaintenancePayloadCodec.Deserialize(raw);
     }
 

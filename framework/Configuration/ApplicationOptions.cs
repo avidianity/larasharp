@@ -213,7 +213,7 @@ public sealed class ApplicationOptions
 
     public static ApplicationOptions LoadLocalDefaults(string root)
     {
-        var options = Read(Path.Combine(root, ".env.example"), overrides: null);
+        var options = Read(SamplePath(root), overrides: null);
         if (options.App.Environment != "local" || options.DatabaseConfigured)
             throw new InvalidDataException("APP_ENV");
         return options;
@@ -223,8 +223,10 @@ public sealed class ApplicationOptions
     internal static ApplicationOptions LoadLocalDefaults(string root, IReadOnlyDictionary<string, string> overrides)
     {
         _ = LoadLocalDefaults(root);
-        return Read(Path.Combine(root, ".env.example"), overrides);
+        return Read(SamplePath(root), overrides);
     }
+
+    internal static string SamplePath(string root) => Path.Combine(root, ".env.example");
 
     internal static Dictionary<string, string> ReadProcessEnvironment()
     {
@@ -240,9 +242,18 @@ public sealed class ApplicationOptions
         return result;
     }
 
-    internal static IDictionary<string, string> ReadFileRaw(string path) =>
-        DotEnv.Read(new DotEnvOptions(ignoreExceptions: false, envFilePaths: [path],
-            trimValues: true, overwriteExistingVars: true, supportVariableExpansion: false));
+    internal static IDictionary<string, string> ReadFileRaw(string path)
+    {
+        try
+        {
+            return DotEnv.Read(new DotEnvOptions(ignoreExceptions: false, envFilePaths: [path],
+                trimValues: true, overwriteExistingVars: true, supportVariableExpansion: false));
+        }
+        catch (FileNotFoundException error) when (error.FileName is null)
+        {
+            throw new FileNotFoundException(error.Message, path, error);
+        }
+    }
 
     private static ApplicationOptions Read(string path, IReadOnlyDictionary<string, string>? overrides)
     {

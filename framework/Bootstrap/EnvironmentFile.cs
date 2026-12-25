@@ -11,10 +11,10 @@ public static class EnvironmentFile
         string root,
         Action<ApplicationOptionsBuilder>? configure = null,
         bool allowSample = false) =>
-        NameMissing(root, () => EnvironmentSelection.Load(root, allowSample)).Configure(configure);
+        NameMissing(root, () => EnvironmentSelection.Load(root, allowSample), ", or set APP_NAME and the other settings in the process environment").Configure(configure);
 
-    /// <summary>Names the file when <paramref name="read"/> misses it. Only the source tree of an application has the command <c>env:init</c>, which creates <c>.env</c>.</summary>
-    internal static T NameMissing<T>(string root, Func<T> read)
+    /// <summary>Names the file when <paramref name="read"/> misses it. Only the source tree of an application has the command <c>env:init</c>, which copies the sample to <c>.env</c>.</summary>
+    internal static T NameMissing<T>(string root, Func<T> read, string alternative = "")
     {
         try
         {
@@ -23,9 +23,9 @@ public static class EnvironmentFile
         catch (FileNotFoundException cause)
         {
             var name = Path.GetFileName(cause.FileName);
-            var create = name == ".env" && ProjectRoot.IsSource(root) ? "Create it with 'env:init'" : "Create it";
+            var create = name == ".env" && ProjectRoot.IsSource(root) && File.Exists(ApplicationOptions.SamplePath(root)) ? "Create it with 'env:init'" : "Create it";
             var error = new FileNotFoundException(
-                $"The configuration file '{name}' is missing. {create}, or set APP_NAME and the other settings in the process environment.", cause.FileName, cause);
+                $"The configuration file '{name}' is missing. {create}{alternative}.", cause.FileName, cause);
             error.Data["larasharp.config.safe"] = true;
             throw error;
         }

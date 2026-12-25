@@ -100,6 +100,25 @@ public sealed class CacheMaintenanceModeTests
     }
 
     [Fact]
+    public async Task ReadOfAStoreThatNeverAnswersEndsWithItsToken()
+    {
+        var clock = CreateFrozenClock();
+        using var inner = new ArrayCache(clock);
+        var driver = new ControlledCacheDriver(inner);
+        var mode = new CacheMaintenanceMode(driver, "demo:production", clock.Now, clock);
+        var token = TestContext.Current.CancellationToken;
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
+        driver.BlockNextGet(new TaskCompletionSource().Task);
+
+        var read = mode.ReadAsync(cancellation.Token);
+        await driver.WaitForGetStartedAsync(token);
+        Assert.False(read.IsCompleted);
+        await cancellation.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => read.WaitAsync(TimeSpan.FromSeconds(5), token));
+    }
+
+    [Fact]
     public async Task StalledCacheBoundsStarterWaitAndServesKnownStateImmediatelyToOtherRequests()
     {
         var clock = CreateFrozenClock();
