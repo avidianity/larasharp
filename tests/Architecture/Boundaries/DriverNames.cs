@@ -26,6 +26,7 @@ internal static partial class DriverNames
         ["postgresql"] = Postgres,
         ["pusher"] = ["Broadcasting.Pusher"],
         ["redis"] = ["Broadcasting.Redis", "Cache.Redis", "Queue.Redis", "Redis"],
+        ["rediss"] = ["Broadcasting.Redis", "Cache.Redis", "Queue.Redis", "Redis"],
         ["reverb"] = ["Broadcasting.Pusher"],
         ["sendgrid"] = ["Mail"],
         ["slack"] = ["Logging", "Notifications"],
@@ -33,8 +34,11 @@ internal static partial class DriverNames
         ["sqlite"] = ["Database.Sqlite", "Database.Translation"],
     };
 
-    /// <summary>The longest name comes first, so <c>argon2id</c> is not found as <c>argon2</c>.</summary>
-    private static readonly Regex Names = new(string.Join('|', Products.Keys.OrderByDescending(static name => name.Length)),
+    /// <summary>
+    /// The longest name comes first, so <c>argon2id</c> is not found as <c>argon2</c>. A small letter after a name continues the word, so
+    /// <c>RedisServer</c> has <c>redis</c> and not <c>rediss</c>.
+    /// </summary>
+    private static readonly Regex Names = new($"({string.Join('|', Products.Keys.OrderByDescending(static name => name.Length))})(?-i:(?![a-z]))",
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
     /// <summary>
@@ -44,17 +48,13 @@ internal static partial class DriverNames
     internal static IEnumerable<string> FindForeign(string package, string text)
     {
         var words = NoNames().Replace(text, " ");
-        return Names.Matches(words).Where(match => IsWord(words, match) && !IsProse(words, match))
+        return Names.Matches(words).Where(match => StartsWord(words, match) && !IsProse(words, match))
             .Select(static match => Products.Keys.First(name => name.Equals(match.Value, StringComparison.OrdinalIgnoreCase))).Where(name => !Products[name].Contains(package, StringComparer.Ordinal));
     }
 
-    /// <summary>A word ends where the letters end, and in camel case where a capital letter follows a small one.</summary>
-    private static bool IsWord(string text, Match match)
-    {
-        var end = match.Index + match.Length;
-        var starts = match.Index == 0 || !char.IsAsciiLetter(text[match.Index - 1]) || char.IsAsciiLetterUpper(match.Value[0]);
-        return starts && (end == text.Length || !char.IsAsciiLetterLower(text[end]));
-    }
+    /// <summary>A word starts where the letters start, and in camel case with a capital letter.</summary>
+    private static bool StartsWord(string text, Match match) =>
+        match.Index == 0 || !char.IsAsciiLetter(text[match.Index - 1]) || char.IsAsciiLetterUpper(match.Value[0]);
 
     /// <summary>In a sentence, slack is also an ordinary word.</summary>
     private static bool IsProse(string text, Match match) => match.Value == "slack" && text.Contains(' ', StringComparison.Ordinal);

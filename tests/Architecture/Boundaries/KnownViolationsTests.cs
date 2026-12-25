@@ -50,6 +50,7 @@ public sealed class KnownViolationsTests
     [InlineData("framework/A/X.cs | Read | redis", "framework/A/X.cs | Read | sqlite")]
     [InlineData("framework/A/X.cs | Read | redis", "framework/B/Y.cs | Load | redis")]
     [InlineData("Support -> Larasharp.Http", "Support -> Larasharp.Queue")]
+    [InlineData("Authentication.Jwt reaches BCrypt through Hashing", "Bootstrap reaches BCrypt through Hashing.Bcrypt")]
     public void AnotherProblemIsNoMove(string old, string now) =>
         Assert.Contains("New violation", Compare([old], new Violation(now, "b.cs:7")), StringComparison.Ordinal);
 

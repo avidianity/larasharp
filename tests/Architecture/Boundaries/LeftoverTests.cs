@@ -10,8 +10,6 @@ public sealed partial class LeftoverTests
     private const string Host = "framework/Bootstrap/ApplicationHost.cs";
     private static readonly string[] Parsers = ["bool", "decimal", "double", "Enum", "int", "long", "System.Enum", "TimeSpan", "Uri"];
 
-    private static readonly SourceFile[] Application = [.. new[] { "app", "bootstrap", "config", "routes" }.SelectMany(SourceFile.Parse)];
-
     [Fact]
     public void TheOldWorkNotesStayAway()
     {
@@ -24,7 +22,7 @@ public sealed partial class LeftoverTests
     public void OnlyTheFrameworkConfiguresHttp() => KnownViolations.Check("configure-http",
         $"one method configures HttpOptions from the settings, and it is ConfigureHttp in {Host}.",
         "delete the copy, and let the application change only what is different.",
-        from file in SourceFile.Framework.Concat(Application)
+        from file in SourceFile.Framework.Concat(SourceFile.ParseApplication())
         where file.Path != Host
         from method in file.Syntax.DescendantNodes().OfType<MethodDeclarationSyntax>()
         where method.Identifier.ValueText == "ConfigureHttp"

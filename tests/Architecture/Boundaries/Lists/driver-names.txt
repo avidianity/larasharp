@@ -29,17 +29,15 @@ framework/Bootstrap/DatabaseRuleChecker.cs | BuildQuery | sqlite
 framework/Bootstrap/Http/HttpPostgres.cs | Sql | pgsql
 framework/Bootstrap/Http/RedisThrottleStore.cs | DecrementScript | redis
 framework/Bootstrap/Http/RedisThrottleStore.cs | DecrementScript | redis #2
-framework/Broadcasting/BroadcastingServiceProvider.cs | PusherClientKey | pusher
-framework/Broadcasting/BroadcastingServiceProvider.cs | Register | pusher
-framework/Broadcasting/BroadcastingServiceProvider.cs | Register | pusher #2
-framework/Broadcasting/BroadcastingServiceProvider.cs | Register | reverb
-framework/Broadcasting/BroadcastingServiceProvider.cs | Register | reverb #2
+framework/Broadcasting/BroadcastDriverPackages.cs | Packages | pusher
+framework/Broadcasting/BroadcastDriverPackages.cs | Packages | pusher #2
+framework/Broadcasting/BroadcastDriverPackages.cs | Packages | pusher #3
+framework/Broadcasting/BroadcastDriverPackages.cs | Packages | redis
+framework/Broadcasting/BroadcastDriverPackages.cs | Packages | redis #2
+framework/Broadcasting/BroadcastDriverPackages.cs | Packages | reverb
 framework/Broadcasting/Drivers/ArrayBroadcastDriver.cs | SingleServerFix | pusher
 framework/Broadcasting/Drivers/ArrayBroadcastDriver.cs | SingleServerFix | redis
 framework/Broadcasting/Drivers/ArrayBroadcastDriver.cs | SingleServerFix | reverb
-framework/Broadcasting/Drivers/PusherBroadcastDriver.cs | BroadcastAsync | pusher
-framework/Broadcasting/Drivers/PusherBroadcastDriver.cs | PusherBroadcastDriver | pusher
-framework/Broadcasting/Drivers/PusherBroadcastDriver.cs | SendBatchAsync | pusher
 framework/Broadcasting/Drivers/WebSocketBroadcastDriver.cs | SingleServerFix | redis
 framework/Cache.Postgres/PostgresCacheServiceProvider.cs | Register | redis
 framework/Cache/Drivers/ArrayCache.cs | SingleServerFix | postgresql

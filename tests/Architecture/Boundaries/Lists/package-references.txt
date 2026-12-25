@@ -4,6 +4,8 @@
 # The number of lines must not grow, except when a reviewed branch brings an older problem along.
 
 Bootstrap references Authentication.Jwt
+Bootstrap references Broadcasting.Encryption
+Bootstrap references Broadcasting.Pusher
 Bootstrap references Broadcasting.Redis
 Bootstrap references Cache.Postgres
 Bootstrap references Cache.Redis

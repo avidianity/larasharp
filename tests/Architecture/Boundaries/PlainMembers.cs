@@ -35,6 +35,8 @@ internal static class PlainMembers
 
     private static string? JudgeInRecord(MemberDeclarationSyntax member) => member switch
     {
+        IndexerDeclarationSyntax => "has an indexer",
+        EventDeclarationSyntax item => $"has the event {item.Identifier.ValueText} with logic",
         MethodDeclarationSyntax method => $"has the method {method.Identifier.ValueText}",
         PropertyDeclarationSyntax property when IsStatic(property) => $"has the static property {property.Identifier.ValueText}",
         PropertyDeclarationSyntax property when HasLogic(property) => $"has the property {property.Identifier.ValueText} with logic",
@@ -43,10 +45,10 @@ internal static class PlainMembers
 
     private static bool IsStatic(MemberDeclarationSyntax member) => member.Modifiers.Any(SyntaxKind.StaticKeyword);
 
-    /// <summary>A call in the initial value is logic too. The value of another member is not.</summary>
+    /// <summary>A call or a new object in the initial value is logic too. The value of another member and a collection expression are not.</summary>
     private static bool HasLogic(PropertyDeclarationSyntax property) => property.ExpressionBody is not null
         || property.AccessorList?.Accessors.Any(static accessor => accessor.Body is not null || accessor.ExpressionBody is not null) == true
-        || property.Initializer?.DescendantNodes().OfType<InvocationExpressionSyntax>().Any() == true;
+        || property.Initializer?.DescendantNodes().Any(static node => node is InvocationExpressionSyntax or BaseObjectCreationExpressionSyntax) == true;
 
     /// <summary>A plain constructor only copies its parameters.</summary>
     private static bool IsPlain(ConstructorDeclarationSyntax constructor) =>

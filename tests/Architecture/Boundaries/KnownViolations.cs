@@ -53,14 +53,14 @@ internal static partial class KnownViolations
 
     /// <summary>
     /// Compares the parts of two keys. In <c>file | member | problem</c> the problem stays and one other part changes. In a sentence such as
-    /// <c>Bootstrap reaches BCrypt through Hashing</c> the third word stays. A key that is only a path keeps the name of its file.
+    /// <c>Bootstrap reaches BCrypt through Hashing</c> the first and the third word stay. A key that is only a path keeps the name of its file.
     /// </summary>
     private static bool IsMove(string old, string now)
     {
         var (before, after) = (Split(old), Split(now));
         if (old.Contains(" | ", StringComparison.Ordinal) || !old.Contains(' ', StringComparison.Ordinal))
             return before.Length == after.Length && before[^1] == after[^1] && before.Zip(after).Count(static pair => pair.First != pair.Second) == 1;
-        return after.Length > 2 && before.Length > 2 && before[2] == after[2] && (before[0] == after[0] || before[1] == after[1]);
+        return after.Length > 2 && before.Length > 2 && before[0] == after[0] && before[2] == after[2];
     }
 
     private static string[] Split(string key)

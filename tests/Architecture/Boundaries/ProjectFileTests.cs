@@ -8,6 +8,9 @@ public sealed class ProjectFileTests
 {
     private static readonly string[] References = ["GlobalPackageReference", "PackageReference", "ProjectReference", "Reference"];
 
+    /// <summary>MSBuild reads only the nearest <c>Directory.Build.props</c>, so that file imports the one above it.</summary>
+    private const string NextFile = "$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))";
+
     /// <summary>The files that MSBuild adds to the projects in <c>framework/</c>, and all others there that a project may import.</summary>
     private static readonly string[] SharedFiles =
     [
@@ -19,7 +22,7 @@ public sealed class ProjectFileTests
     public void EachPackageNamesItsOwnReferences() => KnownViolations.Check("project-files",
         "a package names its references in its own project file, as a PackageReference or as a ProjectReference to another package.",
         "move the reference into the project file of the package that needs it.",
-        FindShared().Concat(FindAssemblies()).Concat(FindStrange()));
+        FindShared().Concat(FindAssemblies()).Concat(FindStrange()).Concat(FindImports()).Concat(FindForeignCode()));
 
     private static IEnumerable<Violation> FindShared() =>
         from path in SharedFiles
@@ -39,4 +42,23 @@ public sealed class ProjectFileTests
         from package in FrameworkPackage.All.Values
         from path in package.StrangeReferences
         select new Violation($"{package.ProjectPath} | {path} is no package in framework/", package.ProjectPath);
+
+    /// <summary>An imported file may have references that no rule reads.</summary>
+    private static IEnumerable<Violation> FindImports() =>
+        from project in Projects
+        from import in project.Content.Descendants("Import")
+        let file = (string?)import.Attribute("Project")
+        where file != NextFile
+        select new Violation($"{project.Path} | Import {file}", project.Path);
+
+    /// <summary>The SDK adds the code in the folder of the project, so a path that leaves the folder is the code of another package.</summary>
+    private static IEnumerable<Violation> FindForeignCode() =>
+        from project in Projects
+        from item in FrameworkPackage.Items(project.Content, "Compile")
+        from name in FrameworkPackage.Names(item)
+        where name.Contains("..", StringComparison.Ordinal) || name.Contains('$', StringComparison.Ordinal) || Path.IsPathRooted(name)
+        select new Violation($"{project.Path} | Compile {name}", project.Path);
+
+    private static IEnumerable<(string Path, XElement Content)> Projects => SharedFiles.Select(static path => (path, XElement.Parse(Repository.Read(path))))
+        .Concat(FrameworkPackage.All.Values.Select(static package => (package.ProjectPath, package.Project)));
 }

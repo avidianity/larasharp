@@ -11,6 +11,8 @@ internal static class PackageRules
         ["Authorization"] = PackageKind.Core,
         ["Bootstrap"] = PackageKind.Core,
         ["Broadcasting"] = PackageKind.Core,
+        ["Broadcasting.Encryption"] = PackageKind.Driver,
+        ["Broadcasting.Pusher"] = PackageKind.Driver,
         ["Broadcasting.Redis"] = PackageKind.Driver,
         ["Cache"] = PackageKind.Core,
         ["Cache.Postgres"] = PackageKind.Driver,

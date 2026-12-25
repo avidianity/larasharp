@@ -7,8 +7,7 @@ namespace Larasharp.Tests.Architecture.Boundaries;
 
 public sealed class UnusedSettingsTests
 {
-    private static readonly SourceFile[] Readers =
-        [.. SourceFile.Framework, .. new[] { "app", "bootstrap", "config", "routes" }.SelectMany(SourceFile.Parse)];
+    private static IEnumerable<SourceFile> Readers => SourceFile.Framework.Concat(SourceFile.ParseApplication());
 
     /// <summary>Compares names only, so a property whose name is read anywhere else counts as read. A computed property is not a setting.</summary>
     [Fact]

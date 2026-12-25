@@ -115,5 +115,10 @@ internal static class DriverChoices
 
     private static bool IsForm(SimpleNameSyntax name) => Forms.Contains(name.Identifier.ValueText, StringComparer.Ordinal);
 
-    private static bool IsHolder(string name) => Holders.Any(holder => name.EndsWith(holder, StringComparison.OrdinalIgnoreCase));
+    /// <summary>A <c>storeName</c> holds a driver as much as a <c>store</c>.</summary>
+    private static bool IsHolder(string name)
+    {
+        var plain = name.EndsWith("Name", StringComparison.Ordinal) ? name[..^"Name".Length] : name;
+        return Holders.Any(holder => plain.EndsWith(holder, StringComparison.OrdinalIgnoreCase));
+    }
 }

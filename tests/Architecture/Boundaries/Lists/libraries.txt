@@ -8,8 +8,8 @@ Authentication.Jwt reaches Isopoh through Hashing
 Bootstrap reaches Azure through Filesystem.Azure
 Bootstrap reaches BCrypt through Authentication.Jwt
 Bootstrap reaches BCrypt through Hashing
-Bootstrap reaches BouncyCastle through Broadcasting
-Bootstrap reaches BouncyCastle through Broadcasting.Redis
+Bootstrap reaches BouncyCastle through Broadcasting.Encryption
+Bootstrap reaches BouncyCastle through Broadcasting.Pusher
 Bootstrap reaches Isopoh through Authentication.Jwt
 Bootstrap reaches Isopoh through Hashing
 Bootstrap reaches Microsoft.Data.Sqlite through Database.Sqlite
@@ -24,8 +24,6 @@ Bootstrap reaches StackExchange.Redis through Queue.Redis
 Bootstrap reaches StackExchange.Redis through Redis
 Bootstrap uses Npgsql
 Bootstrap uses StackExchange.Redis
-Broadcasting uses BouncyCastle
-Broadcasting.Redis reaches BouncyCastle through Broadcasting
 Cache.Postgres uses Npgsql
 Database uses Npgsql
 Database.Sqlite reaches Npgsql through Database
@@ -42,7 +40,6 @@ Tenancy.Cells reaches BCrypt through Authentication.Jwt
 Tenancy.Cells reaches Isopoh through Authentication.Jwt
 Testing reaches BCrypt through Authentication.Jwt
 Testing reaches BCrypt through Hashing
-Testing reaches BouncyCastle through Broadcasting
 Testing reaches Isopoh through Authentication.Jwt
 Testing reaches Isopoh through Hashing
 Testing reaches Npgsql through Database

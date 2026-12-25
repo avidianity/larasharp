@@ -12,8 +12,13 @@ internal sealed record SourceFile(string Path, CompilationUnitSyntax Syntax)
     private static readonly CSharpParseOptions Options = new(LanguageVersion.Preview, DocumentationMode.None, preprocessorSymbols:
         ["NET", "NET11_0", .. Enumerable.Range(5, 7).Select(static version => $"NET{version}_0_OR_GREATER")]);
 
+    private static readonly string[] ApplicationFolders = ["app", "bootstrap", "config", "routes"];
+
     /// <summary>Lazy, because the threads that parse would wait forever for a static initializer that waits for them.</summary>
     private static readonly Lazy<IReadOnlyList<SourceFile>> Parsed = new(static () => Parse("framework"));
+
+    /// <summary>The first error of the file. The parser drops what it does not understand.</summary>
+    internal Diagnostic? Error => Syntax.GetDiagnostics().FirstOrDefault(static problem => problem.Severity == DiagnosticSeverity.Error);
 
     /// <summary>All files of the framework packages.</summary>
     internal static IReadOnlyList<SourceFile> Framework => Parsed.Value;
@@ -24,21 +29,21 @@ internal sealed record SourceFile(string Path, CompilationUnitSyntax Syntax)
     internal IEnumerable<BaseTypeDeclarationSyntax> TopLevelTypes => Syntax.DescendantNodes(static node =>
         node is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax).OfType<BaseTypeDeclarationSyntax>();
 
-    internal static IReadOnlyList<SourceFile> Parse(string folder) =>
-    [
-        .. Repository.Files(folder, ".cs").AsParallel().AsOrdered().Select(static path =>
-            ParseText(path, Repository.Read(path))),
-    ];
-
-    /// <summary>Fails on an error, because the parser drops what it does not understand and the rules would not see it.</summary>
-    internal static SourceFile ParseText(string path, string text)
+    /// <summary>Skips the test when a file has an error, because the rules would not see all of it. <c>ParsingTests</c> reports the error.</summary>
+    internal static IReadOnlyList<SourceFile> Parse(string folder)
     {
-        var syntax = SyntaxFactory.ParseCompilationUnit(text, options: Options);
-        if (syntax.GetDiagnostics().FirstOrDefault(static problem => problem.Severity == DiagnosticSeverity.Error) is { } error)
-            Assert.Fail($"The boundary tests cannot read {path}: {error}. When the code compiles, the Microsoft.CodeAnalysis.CSharp version in "
-                + "tests/Architecture/Larasharp.Tests.Architecture.csproj is older than the compiler of the SDK. Raise it.");
-        return new(path, syntax);
+        var files = ParseAll(folder);
+        Assert.SkipWhen(files.Any(static file => file.Error is not null), "A file has an error. See ParsingTests.");
+        return files;
     }
+
+    /// <summary>Returns the files of the application in this repository, which uses the framework as a user does.</summary>
+    internal static IEnumerable<SourceFile> ParseApplication() => ApplicationFolders.SelectMany(Parse);
+
+    internal static SourceFile[] ParseAll(string folder) =>
+        [.. Repository.Files(folder, ".cs").AsParallel().AsOrdered().Select(static path => ParseText(path, Repository.Read(path)))];
+
+    internal static SourceFile ParseText(string path, string text) => new(path, SyntaxFactory.ParseCompilationUnit(text, options: Options));
 
     /// <summary>Returns the names that the code of the file declares or uses, without namespaces. The rules for references cover those.</summary>
     internal IEnumerable<SyntaxToken> Identifiers() => Syntax

@@ -40,26 +40,14 @@ public sealed partial class SqlTests
         where name.Identifier.ValueText == "GetManifestResourceStream"
         select file.Report(name.Identifier, name.Identifier.ValueText));
 
+    /// <summary>Reads the built assemblies, because code can construct a type without naming it.</summary>
     [Fact]
     public void OnlyDatabaseConstructsTheLoader() => KnownViolations.Check("sql-constructors",
         "only the Database package constructs EmbeddedSql.",
         "ask PackageSqlFiles for the SQL of the package.",
-        from file in SourceFile.Framework
-        where file.Package != "Database"
-        from creation in file.Syntax.DescendantNodes().OfType<BaseObjectCreationExpressionSyntax>()
-        where FindCreated(creation) == "EmbeddedSql"
-        select file.Report(creation.NewKeyword, "new EmbeddedSql"));
-
-    /// <summary>In <c>EmbeddedSql sql = new(...)</c> the type stands in the declaration.</summary>
-    private static string? FindCreated(BaseObjectCreationExpressionSyntax creation) => creation is ObjectCreationExpressionSyntax named
-        ? named.Type.ToString()
-        : creation.Ancestors().Select(static node => node switch
-        {
-            VariableDeclarationSyntax variable => variable.Type,
-            MethodDeclarationSyntax method => method.ReturnType,
-            PropertyDeclarationSyntax property => property.Type,
-            _ => null,
-        }).FirstOrDefault(static type => type is not null)?.ToString();
+        from package in FrameworkPackage.All.Values
+        where BuiltAssembly.All[package.Name].Uses.Any(static use => use.StartsWith("Larasharp.Framework.Database.EmbeddedSql::.ctor ", StringComparison.Ordinal))
+        select new Violation($"{package.Name} constructs EmbeddedSql", package.ProjectPath));
 
     [Fact]
     public void SqlFilesLiveInTheFolderOfTheirDriver() => KnownViolations.Check("sql-folders",

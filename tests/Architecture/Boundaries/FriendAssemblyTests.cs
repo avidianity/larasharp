@@ -14,9 +14,6 @@ public sealed class FriendAssemblyTests
     /// <summary>These packages use an internal constant. The compiler copies its value, so the assembly shows no use.</summary>
     private static readonly string[] UsesOfConstants = ["Cache -> Larasharp.Testing", "Scheduling -> Larasharp.Console"];
 
-    private static readonly Dictionary<string, BuiltAssembly> Assemblies =
-        FrameworkPackage.All.Values.ToDictionary(static package => package.Name, BuiltAssembly.Read, StringComparer.Ordinal);
-
     /// <summary>The tests of the framework, which see every package.</summary>
     private static readonly string[] Tests =
         [.. FrameworkPackage.Items(XElement.Parse(Repository.Read(Shared)), "InternalsVisibleTo").SelectMany(FrameworkPackage.Names)];
@@ -36,11 +33,11 @@ public sealed class FriendAssemblyTests
 
     private static IEnumerable<(Violation Violation, bool IsUsed)> FindAll() =>
         from package in FrameworkPackage.All.Values
-        from friend in Assemblies[package.Name].Friends.Except(Tests, StringComparer.Ordinal)
+        from friend in BuiltAssembly.All[package.Name].Friends.Except(Tests, StringComparer.Ordinal)
         let key = $"{package.Name} -> {friend}"
         select (new Violation(key, package.ProjectPath), IsUsed(package.Name, friend, key));
 
     private static bool IsUsed(string package, string friend, string key) => UsesOfConstants.Contains(key, StringComparer.Ordinal)
         || (FrameworkPackage.All.Values.FirstOrDefault(other => (other.Property("AssemblyName") ?? "") == friend) is { } user
-            && Assemblies[package].Internals.Overlaps(Assemblies[user.Name].Uses));
+            && BuiltAssembly.All[package].Internals.Overlaps(BuiltAssembly.All[user.Name].Uses));
 }

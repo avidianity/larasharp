@@ -3,6 +3,6 @@
 # When a test prints 'moved: replace X with Y' and it is the same problem in a new place, replace the line.
 # The number of lines must not grow, except when a reviewed branch brings an older problem along.
 
-framework/OAuth/OAuthSql.cs | sql | new EmbeddedSql
-framework/Tenancy.Cells/Cells/CellsSql.cs | On | new EmbeddedSql
-framework/Tenancy/Databases/TenantSql.cs | On | new EmbeddedSql
+OAuth constructs EmbeddedSql
+Tenancy constructs EmbeddedSql
+Tenancy.Cells constructs EmbeddedSql

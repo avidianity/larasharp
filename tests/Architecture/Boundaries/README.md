@@ -19,14 +19,14 @@ They stop honest mistakes, not a developer who wants to cheat.
   A new package gets its kind in `PackageRules.cs`.
 - `libraries`: only an opt-in package brings the library of one product.
   The owners are in `LibraryRules.cs`.
-- `project-files`: a package names its references in its own project file.
+- `project-files`: a package names its references in its own project file, imports no other file, and compiles no code from outside its folder.
 - `driver-names`, `driver-identifiers`: only the package of a driver contains its name, in text and in identifiers.
   The owners are in `DriverNames.cs`.
 - `driver-choices`: no code compares the name of a driver with an ordinary word such as `sync`.
 - `friend-assemblies`, `unused-friends`: a package shows its internals to no other package, and to no assembly that does not use them.
-  These tests read the built assemblies, so build the solution first.
+  These tests and `sql-constructors` read the built assemblies, so build the solution first.
 - `contracts`: a `Contracts` namespace holds interfaces, and the plain records and enums in their signatures.
-- `sql-loaders`, `sql-constructors`, `sql-folders`, `create-table`: the `Database` package loads all SQL, each file is in the folder of its driver, and only a migration creates a table.
+- `sql-loaders`, `sql-constructors`, `sql-folders`, `create-table`: the `Database` package loads all SQL (the constructor rule names the package, not the line), each file is in the folder of its driver, and only a migration creates a table.
 - `package-names`, `package-lists`: a package has the name of its folder, and every hand-written list names it.
 - `equal-names`, `helper-names`, `legacy-names`: a type has a name of its own that says what it does.
 - `configuration-settings`, `configuration-types`, `unused-settings`: a package owns its settings, and some code reads each of them.
@@ -56,4 +56,5 @@ A reviewer must notice them.
 
 The tests parse the code with `Microsoft.CodeAnalysis.CSharp`.
 Its version must match the compiler of the SDK in `global.json`.
-A file that the parser does not understand fails the tests, so raise the version in `Larasharp.Tests.Architecture.csproj` together with the SDK.
+A file that the parser does not understand fails `ParsingTests`, and the rules that read it skip their test.
+Raise the version in `Larasharp.Tests.Architecture.csproj` together with the SDK.

@@ -4,8 +4,6 @@
 # The number of lines must not grow, except when a reviewed branch brings an older problem along.
 
 tools/verify_aot.py | does not name Bootstrap
-tools/verify_aot.py | does not name Broadcasting
-tools/verify_aot.py | does not name Broadcasting.Redis
 tools/verify_aot.py | does not name Cache.Postgres
 tools/verify_aot.py | does not name Cache.Redis
 tools/verify_aot.py | does not name Console

@@ -11,6 +11,7 @@ framework/Bootstrap/BootstrapServiceProvider.cs | PostgresCacheServiceProvider
 framework/Bootstrap/BootstrapServiceProvider.cs | PostgresIdempotencyClaimStore
 framework/Bootstrap/BootstrapServiceProvider.cs | PostgresQueueServiceProvider
 framework/Bootstrap/BootstrapServiceProvider.cs | PostgresThrottleStore
+framework/Bootstrap/BootstrapServiceProvider.cs | PusherBroadcastingServiceProvider
 framework/Bootstrap/BootstrapServiceProvider.cs | RedisBroadcastingServiceProvider
 framework/Bootstrap/BootstrapServiceProvider.cs | RedisCacheServiceProvider
 framework/Bootstrap/BootstrapServiceProvider.cs | RedisConnection
@@ -52,13 +53,6 @@ framework/Bootstrap/Http/RedisThrottleStore.cs | redis
 framework/Bootstrap/SqliteRuleComparison.cs | SqliteRuleComparison
 framework/Bootstrap/SqliteRuleComparison.cs | SqliteRuleInput
 framework/Bootstrap/SqliteRuleInput.cs | SqliteRuleInput
-framework/Broadcasting/BroadcastingServiceProvider.cs | CreatePusherDriver
-framework/Broadcasting/BroadcastingServiceProvider.cs | Pusher
-framework/Broadcasting/BroadcastingServiceProvider.cs | PusherBroadcastDriver
-framework/Broadcasting/BroadcastingServiceProvider.cs | PusherClientKey
-framework/Broadcasting/BroadcastingServiceProvider.cs | pusher
-framework/Broadcasting/Drivers/PusherBroadcastDriver.cs | PusherBroadcastDriver
-framework/Broadcasting/Drivers/PusherBroadcastDriver.cs | PusherBroadcastOptions
 framework/Configuration/ApplicationOptions.cs | AzureConnection
 framework/Configuration/ApplicationOptions.cs | AzureContainer
 framework/Configuration/ApplicationOptions.cs | RedisConnection

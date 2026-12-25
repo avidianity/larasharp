@@ -10,7 +10,13 @@ internal sealed record BuiltAssembly(string[] Friends, IReadOnlySet<string> Inte
     /// <summary>The tests run from <c>bin/Debug/net11.0/</c>, and the packages are built in the same configuration.</summary>
     private static readonly string Configuration = new DirectoryInfo(AppContext.BaseDirectory).Parent!.Name;
 
-    internal static BuiltAssembly Read(FrameworkPackage package)
+    private static readonly Lazy<IReadOnlyDictionary<string, BuiltAssembly>> Loaded = new(static () =>
+        FrameworkPackage.All.Values.ToDictionary(static package => package.Name, Read, StringComparer.Ordinal));
+
+    /// <summary>The assembly of each framework package, by the name of the package.</summary>
+    internal static IReadOnlyDictionary<string, BuiltAssembly> All => Loaded.Value;
+
+    private static BuiltAssembly Read(FrameworkPackage package)
     {
         var project = Path.GetFileNameWithoutExtension(package.ProjectPath);
         var path = $"framework/{package.Name}/bin/{Configuration}/{package.Property("TargetFramework") ?? "net11.0"}/{package.Property("AssemblyName") ?? project}.dll";

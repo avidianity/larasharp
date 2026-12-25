@@ -12,7 +12,7 @@ public sealed partial class ConfigurationTests
     /// <summary>Parts of the names of secrets, which the masking looks for. They are no settings.</summary>
     private static readonly string[] SecretWords = ["API_KEY", "CONNECTION_STRING", "PRIVATE_KEY", "WEBHOOK_URL"];
 
-    private static readonly SourceFile[] Files = [.. SourceFile.Framework.Where(static file => file.Package == "Configuration")];
+    private static SourceFile[] Files => [.. SourceFile.Framework.Where(static file => file.Package == "Configuration")];
 
     [Fact]
     public void ConfigurationKnowsNoSettingOfAPackage() => KnownViolations.Check("configuration-settings",
