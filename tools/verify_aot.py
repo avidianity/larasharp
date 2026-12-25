@@ -51,6 +51,7 @@ KNOWN_WARNING_CEILINGS = {
     "Larasharp.OpenApi": 3,
     "Larasharp.Pagination": 4,
     "Larasharp.Queue": 10,
+    "Larasharp.Redis": 4,
     "Larasharp.Validation": 37,
 }
 
