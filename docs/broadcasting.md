@@ -418,6 +418,7 @@ services.AddKeyedSingleton<IBroadcastDriver>("http", (provider, _) => new HttpBr
 Send `DataJson` unchanged.
 It is already encrypted when `IsEncrypted` is true, and the driver cannot read the plain payload of an encrypted channel.
 An event that cannot be encrypted fails before your driver is called.
+Implement `ILocalBroadcastDriver` instead when your driver sends nothing, for example when it only counts events: it then needs no master key.
 
 `AuthorizeAsync` runs after the application allowed the subscription.
 Clients of an encrypted channel cannot decrypt without the `shared_secret` in this answer.

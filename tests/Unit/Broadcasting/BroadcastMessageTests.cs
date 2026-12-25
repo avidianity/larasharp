@@ -122,6 +122,19 @@ public sealed class BroadcastMessageTests
     }
 
     [Fact]
+    public async Task DriverMarkedAsLocalStillCannotReadThePlainPayload()
+    {
+        var driver = new LocalDriver();
+        await new BroadcastManager(driver, encrypter: new BroadcastEncrypter(null))
+            .BroadcastAsync(["private-encrypted-a"], "saved", Payload, cancellationToken: Token);
+        Assert.Throws<InvalidOperationException>(() => driver.Last!.Deliveries);
+
+        await new BroadcastManager(driver, encrypter: new BroadcastEncrypter(MasterKey))
+            .BroadcastAsync(["private-encrypted-a"], "saved", Payload, cancellationToken: Token);
+        Assert.DoesNotContain(Marker, Assert.Single(driver.Last!.Deliveries).DataJson, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task ClientsOfTheRedisDriverGetTheKeyOfTheirTenant()
     {
         const string channel = "private-encrypted-a";
@@ -154,6 +167,22 @@ public sealed class BroadcastMessageTests
         public Task BroadcastAsync(BroadcastMessage message, CancellationToken cancellationToken = default)
         {
             Messages.Add(message);
+            return Task.CompletedTask;
+        }
+
+        public Task<BroadcastAuthResult> AuthorizeAsync(
+            string channelName, string socketId, object? channelData = null, CancellationToken cancellationToken = default) =>
+            Task.FromResult(BroadcastAuthResult.Denied());
+    }
+
+    private sealed class LocalDriver : ILocalBroadcastDriver
+    {
+        public BroadcastMessage? Last { get; private set; }
+        public string Name => "local";
+
+        public Task BroadcastAsync(BroadcastMessage message, CancellationToken cancellationToken = default)
+        {
+            Last = message;
             return Task.CompletedTask;
         }
 

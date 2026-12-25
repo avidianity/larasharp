@@ -9,7 +9,6 @@ Authentication.Jwt -> Larasharp.Framework
 Authorization -> Larasharp.Framework
 Authorization -> Larasharp.Logging
 Broadcasting -> Larasharp.Framework
-Broadcasting -> Larasharp.Testing
 Broadcasting.Redis -> Larasharp.Framework
 Cache -> Larasharp.Framework
 Cache.Postgres -> Larasharp.Framework
