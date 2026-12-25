@@ -17,6 +17,7 @@ public sealed class CellRightsTests
         grant select on framework.cells, framework.cell_routing, framework.tenant_moves, framework.tenants to {0};
         grant update (status, updated_at) on framework.tenants to {0};
         grant select, insert, delete on framework.tenant_hostnames to {0};
+        grant select, insert, update (expires_at), delete on framework.tenant_keys to {0};
         grant select, insert, update, delete on framework.cell_instances, framework.tenant_missed_tasks to {0}
         """;
 
@@ -38,6 +39,8 @@ public sealed class CellRightsTests
         await app.Workspace.RunAsync("tenant:pause", "aa").ConfigureAwait(false);
         await app.Workspace.RunAsync("tenant:resume", "aa").ConfigureAwait(false);
         await app.Workspace.RunAsync("tenant:hostname", "aa", "--add=new.example.com").ConfigureAwait(false);
+        await TenantKeyOutput.CreateAsync(app.Workspace, "aa", "webhook").ConfigureAwait(false);
+        await app.Workspace.RunAsync("tenant:key", "aa", "--replace=webhook", "--keep-days=0").ConfigureAwait(false);
         await app.UseCellAsync("cell-a", async (services, clock) =>
         {
             var missed = services.GetRequiredService<IMissedTasks>();

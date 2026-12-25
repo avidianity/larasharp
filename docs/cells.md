@@ -99,6 +99,16 @@ After the pause, its processes may finish old work and start new work for up to 
 The fence still protects the tenant database then, but nothing protects files and other systems.
 So do not suspend a machine that runs a cell, and stop its processes before you take a snapshot or move the machine.
 
+## Requests for another cell
+
+A request that reaches the wrong cell, or that arrives during a move, gets 503 with `Retry-After`, and a socket closes with code `4101`.
+The caller then tries again, and the cell never opens the database of that tenant.
+
+This also holds on [a host that all tenants share](tenancy.md#one-address-for-all-tenants), whatever names the tenant: a token, a page, the header, a file link, or a webhook or socket key.
+The proxy in front of the cells must find the tenant in the same places, and send the request to its cell.
+Links, keys and tokens that one cell created work in the next cell after a move.
+A JWT from [before the cells](#revoked-tokens) names no tenant, so a shared host answers 401.
+
 ## What a move waits for
 
 During a move, PostgreSQL refuses the old cell on the database of the tenant.
@@ -183,6 +193,7 @@ grant select, insert, update, delete on framework.jobs, framework.failed_jobs, f
 grant select on framework.cells, framework.cell_routing, framework.tenant_moves, framework.tenants to cell_a;
 grant update (status, updated_at) on framework.tenants to cell_a;
 grant select, insert, delete on framework.tenant_hostnames to cell_a;
+grant select, insert, update (expires_at), delete on framework.tenant_keys to cell_a;
 grant select, insert, update, delete on framework.cell_instances, framework.tenant_missed_tasks to cell_a;
 ```
 
