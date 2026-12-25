@@ -1,5 +1,7 @@
+using Npgsql;
 using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 
@@ -17,12 +19,24 @@ internal sealed class StallingProxy : IAsyncDisposable
     private readonly ConcurrentBag<Task> work = [];
     private readonly string host;
     private readonly int port;
+    private long delay;
+    private volatile bool isRefusing;
 
     internal StallingProxy(string host, int port)
     {
         (this.host, this.port) = (host, port);
         listener.Start();
         work.Add(AcceptAsync());
+    }
+
+    /// <summary>Starts a proxy for the central database, and lets every process that starts after this use it.</summary>
+    internal static StallingProxy For(CellApp app)
+    {
+        var server = new NpgsqlConnectionStringBuilder(app.Workspace.Postgres);
+        var proxy = new StallingProxy(server.Host!, server.Port);
+        app.Set("DB_HOST", "127.0.0.1");
+        app.Set("DB_PORT", proxy.Port.ToString(CultureInfo.InvariantCulture));
+        return proxy;
     }
 
     internal int Port => ((IPEndPoint)listener.LocalEndpoint).Port;
@@ -33,6 +47,12 @@ internal sealed class StallingProxy : IAsyncDisposable
         while (open.TryTake(out var connection))
             await connection.CancelAsync().ConfigureAwait(false);
     }
+
+    /// <summary>Makes only the next connection wait before it works, as on a busy machine.</summary>
+    internal void DelayNext(TimeSpan time) => Interlocked.Exchange(ref delay, time.Ticks);
+
+    /// <summary>Closes every new connection at once, or lets them work again.</summary>
+    internal void Refuse(bool isRefusing) => this.isRefusing = isRefusing;
 
     public async ValueTask DisposeAsync()
     {
@@ -60,6 +80,9 @@ internal sealed class StallingProxy : IAsyncDisposable
         using (client)
         using (stall)
         {
+            if (isRefusing)
+                return;
+            await Task.Delay(TimeSpan.FromTicks(Interlocked.Exchange(ref delay, 0)), stopped.Token).ConfigureAwait(false);
             await server.ConnectAsync(host, port, stopped.Token).ConfigureAwait(false);
             var (near, far) = (client.GetStream(), server.GetStream());
             await Task.WhenAny(near.CopyToAsync(far, stall.Token), far.CopyToAsync(near, stall.Token)).ConfigureAwait(false);

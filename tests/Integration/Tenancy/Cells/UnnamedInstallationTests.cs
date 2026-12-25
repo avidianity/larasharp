@@ -54,9 +54,6 @@ public sealed class UnnamedInstallationTests
             var web = await TenancyWebApp.StartAsync(app.Workspace, modules: [time, log]).ConfigureAwait(false);
             await using var lifetime = web.ConfigureAwait(false);
             var stopping = web.Web.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping;
-            await app.ExecuteAsync("alter table framework.cells rename column status to hidden").ConfigureAwait(false);
-            await WaitForCheckAsync().ConfigureAwait(false);
-            await app.ExecuteAsync("alter table framework.cells rename column hidden to status").ConfigureAwait(false);
             await WaitForCheckAsync().ConfigureAwait(false);
             Assert.False(stopping.IsCancellationRequested);
             Assert.Equal("aa:aa", await web.GetAsync("aa.example.com", "/tenant").ConfigureAwait(false));
@@ -68,7 +65,7 @@ public sealed class UnnamedInstallationTests
                 return Task.FromResult(stopping.IsCancellationRequested);
             }).ConfigureAwait(false);
 
-            // The server remembers the last query of each connection, also when it failed.
+            // The server remembers the last query of each connection.
             async Task WaitForCheckAsync()
             {
                 var since = (await app.ExecuteAsync("select clock_timestamp()::text").ConfigureAwait(false)).Single();
@@ -82,7 +79,7 @@ public sealed class UnnamedInstallationTests
         }).ConfigureAwait(false);
 
         Assert.Equal(
-            ["Critical The central database has cells now, so this process stops. Set APP_INSTANCE to the name of the cell that this installation runs."],
+            ["Critical This process stops. The central database has cells. Set APP_INSTANCE to the name of the cell that this installation runs."],
             log.Entries);
     }
 
@@ -91,13 +88,28 @@ public sealed class UnnamedInstallationTests
     public Task RunningWorkerEndsWhenTheFirstCellAppears() => CellApp.RunAsync(async app =>
     {
         var worker = app.Workspace.TryRunAsync("queue:work");
-        await CellApp.WaitAsync(async () => (await app.ExecuteAsync(
-            "select 1 from pg_stat_activity where datname = current_database() and query like '%framework.cells%' and pid <> pg_backend_pid()").ConfigureAwait(false)).Length > 0).ConfigureAwait(false);
-        Assert.False(worker.IsCompleted);
+        await CellApp.WaitAsync(async () =>
+        {
+            Assert.False(worker.IsCompleted, worker.IsCompletedSuccessfully ? (await worker.ConfigureAwait(false)).Output : "The worker ended.");
+            return (await app.ExecuteAsync(
+                "select 1 from pg_stat_activity where datname = current_database() and query like '%job_atomics%' and pid <> pg_backend_pid()").ConfigureAwait(false)).Length > 0;
+        }).ConfigureAwait(false);
 
         await app.AddCellAsync("cell-a").ConfigureAwait(false);
 
         await worker.WaitAsync(TimeSpan.FromSeconds(30), CellApp.Token).ConfigureAwait(false);
+    });
+
+    /// <summary>A busy machine needs longer for a connection than a heartbeat may wait, and this process has no heartbeat.</summary>
+    [DatabaseFact]
+    public Task SlowConnectionDoesNotStopTheStart() => CellApp.RunAsync(async app =>
+    {
+        app.UseRedisCache();
+        var proxy = StallingProxy.For(app);
+        await using var lifetime = proxy.ConfigureAwait(false);
+        proxy.DelayNext(TimeSpan.FromSeconds(4));
+
+        await app.Workspace.RunAsync("queue:work", "--stop-when-empty").ConfigureAwait(false);
     });
 
     private static async Task AssertUnchangedAsync(TenancyWorkspace app, Func<Task>? whileItRuns = null)

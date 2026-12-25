@@ -68,6 +68,10 @@ A process with another server does not start.
 As soon as the central database has a cell, a process without `APP_INSTANCE` does not start.
 A server, worker or scheduler without a name that already runs looks for cells every 5 seconds, and stops itself when it finds one.
 Until then it still serves every tenant, so stop all processes without a name before you create the first cell.
+A process without a name also stops, or does not start, when its login has no right to read `framework.cells`, because there may be cells then.
+If your migrations run with another login and you have no cells yet, stop the application before `migrate`, run `grant select on framework.cells` for its login, and start it again.
+When the central database does not answer, a running process continues and writes a warning to its log every minute.
+A command starts then, but refuses all work for tenants.
 A command without a name that already runs, such as `tenant:run`, does not look again.
 
 ## What a cell refuses

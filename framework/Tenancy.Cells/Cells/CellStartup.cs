@@ -6,7 +6,8 @@ using System.Data.Common;
 namespace Larasharp.Framework.Tenancy.Cells;
 
 /// <summary>Checks the settings of the cell and connects the process to it.</summary>
-internal sealed class CellStartup(ApplicationOptions options, CellProcess process, CellDirectory directory, CellGate gate, CellHeart heart, UnnamedWatch watch)
+internal sealed class CellStartup(
+    ApplicationOptions options, CellProcess process, CellGate gate, CellHeart heart, UnnamedCheck check, UnnamedGate unnamedGate, UnnamedWatch watch)
 {
     internal async Task StartAsync(CancellationToken cancellationToken)
     {
@@ -38,21 +39,22 @@ internal sealed class CellStartup(ApplicationOptions options, CellProcess proces
     {
         if (options.Database.Driver != CellsSql.Driver || !options.DatabaseConfigured)
             return;
-        bool hasCells;
+        string? reason;
         try
         {
-            hasCells = await directory.HasCellsAsync(cancellationToken).ConfigureAwait(false);
+            reason = await check.FindReasonAsync(cancellationToken).ConfigureAwait(false);
         }
-        catch (DbException error)
+        catch (Exception error) when (error is DbException or TimeoutException)
         {
             if (process.IsLongRunning)
-                throw Refusal("The application could not look for cells. Check that the central database runs and that the DB settings are correct.", error);
-            // The command reports the lost database itself when it needs one.
+                throw Refusal(UnnamedCheck.NoAnswer, error);
+            // A command such as 'list' needs no database. The database can answer again soon, so only work for a tenant fails.
+            unnamedGate.Fail(new TenancyException(UnnamedCheck.NoAnswer, error));
             return;
         }
 
-        if (hasCells)
-            throw Refusal("The central database has cells. Set APP_INSTANCE to the name of the cell that this installation runs.");
+        if (reason is not null)
+            throw Refusal(reason);
         if (process.IsLongRunning)
             watch.Start();
     }

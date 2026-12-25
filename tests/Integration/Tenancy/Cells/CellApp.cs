@@ -48,6 +48,13 @@ internal sealed class CellApp(TenancyWorkspace workspace)
     /// <summary>Changes a setting for every process that starts after this.</summary>
     internal void Set(string name, string value) => File.AppendAllText(workspace.PathOf(".env"), $"{name}={value}\n");
 
+    /// <summary>The database cache uses the database before the cells do, and needs the right to create its table.</summary>
+    internal void UseRedisCache()
+    {
+        Set("CACHE_STORE", "redis");
+        Set("REDIS_CONNECTION", System.Environment.GetEnvironmentVariable("DRIVER_REDIS")!);
+    }
+
     internal Task AddCellAsync(string name, string status = "active") => ExecuteAsync(
         $"insert into framework.cells (id, name, version_line, version, api_url, status) values (gen_random_uuid(), '{name}', '1.0', '1.0.0', 'http://{name}', '{status}')");
 

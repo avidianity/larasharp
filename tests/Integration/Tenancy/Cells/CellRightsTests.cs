@@ -28,8 +28,7 @@ public sealed class CellRightsTests
         await app.ExecuteAsync(Grants.Replace("{0}", login.Name, StringComparison.Ordinal)).ConfigureAwait(false);
         var central = new NpgsqlConnectionStringBuilder(app.Workspace.Postgres);
         // The database cache creates its table itself, so only one login can own it. Cells with their own logins share Redis.
-        app.Set("CACHE_STORE", "redis");
-        app.Set("REDIS_CONNECTION", Environment.GetEnvironmentVariable("DRIVER_REDIS")!);
+        app.UseRedisCache();
         app.Set("TENANCY_DB_USERNAME", central.Username!);
         app.Set("TENANCY_DB_PASSWORD", central.Password!);
         app.Set("DB_USERNAME", login.Name);

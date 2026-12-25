@@ -96,8 +96,7 @@ public sealed class CellStartupTests
     public Task LostDatabaseIsNamedAtTheStart(string cell, string message) => CellApp.RunInCellAsync(async app =>
     {
         app.Set("APP_INSTANCE", cell);
-        app.Set("CACHE_STORE", "redis");
-        app.Set("REDIS_CONNECTION", Environment.GetEnvironmentVariable("DRIVER_REDIS")!);
+        app.UseRedisCache();
         app.Set("DB_PORT", "1");
 
         await AssertRefusedAsync(app, message, usesTenant: false).ConfigureAwait(true);

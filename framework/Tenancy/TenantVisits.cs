@@ -14,7 +14,7 @@ internal sealed class TenantVisits(ITenantGate gate)
     internal static TenantVisit? Current => Ambient.Value;
 
     /// <summary>Gets a value indicating whether the gate never refuses work, so nobody needs to look up a tenant only for the gate.</summary>
-    internal bool IsAlwaysOpen => gate is OpenTenantGate;
+    internal bool IsAlwaysOpen => gate.IsAlwaysOpen;
 
     internal TenantAccess Check(Tenant tenant) => gate.Check(tenant);
 

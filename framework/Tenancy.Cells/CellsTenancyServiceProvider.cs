@@ -38,6 +38,8 @@ public sealed class CellsTenancyServiceProvider : IServiceProviderModule, IComma
         services.AddSingleton<CellDirectory>();
         services.AddSingleton<CellGate>();
         services.AddSingleton<CellHeart>();
+        services.AddSingleton<UnnamedCheck>();
+        services.AddSingleton<UnnamedGate>();
         services.AddSingleton<UnnamedWatch>();
         services.AddSingleton<CellStartup>();
         services.AddScoped<CellInstallCommand>();
@@ -46,6 +48,8 @@ public sealed class CellsTenancyServiceProvider : IServiceProviderModule, IComma
         services.AddScoped<CellPrepareCommand>();
         if (name.Length > 0)
             RegisterCell(services);
+        else
+            services.Replace(ServiceDescriptor.Singleton<ITenantGate>(static provider => provider.GetRequiredService<UnnamedGate>()));
     }
 
     /// <inheritdoc />

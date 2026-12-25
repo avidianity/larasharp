@@ -24,11 +24,6 @@ internal sealed class CellDirectory(IDatabaseManager manager, ApplicationOptions
 
     public ValueTask DisposeAsync() => connection.IsValueCreated ? connection.Value.DisposeAsync() : ValueTask.CompletedTask;
 
-    /// <summary>Returns whether the central database has cells, so that an installation without a name must not use it.</summary>
-    internal async Task<bool> HasCellsAsync(CancellationToken cancellationToken) =>
-        (await Sql.ListAsync("cell_tables_exist", static reader => reader.GetBoolean(0), cancellationToken).ConfigureAwait(false)).Single()
-        && await Sql.FirstAsync("cells_exist", static reader => reader.GetString(0), cancellationToken).ConfigureAwait(false) is not null;
-
     internal Task<CellRecord?> FindAsync(string name, CancellationToken cancellationToken) =>
         Sql.FirstAsync("find_cell", static reader => new CellRecord(
             reader.Get<Guid>(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2)), cancellationToken, ("name", name));
