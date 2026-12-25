@@ -237,6 +237,7 @@ During development, add `localhost` to `TENANCY_CENTRAL_HOSTS`, or give it to a 
 
 A caller can send many random hostnames, and each new one costs a query on the central database.
 Let the proxy accept only your hostnames, or set `AllowedHosts`.
+On a shared host this does not help against random origins and codes, so [limit the requests there](#limit-requests-at-the-proxy).
 
 Implement `ITenantResolver` and register it to find the tenant in another way.
 Every resolver runs, and two that find different tenants answer 400.
@@ -247,10 +248,14 @@ Every resolver runs, and two that find different tenants answer 400.
 
 - On a shared host, any client may send the header.
   It only selects a tenant, like a hostname does, and the user must still sign in there.
-- On every other host, the header is for a proxy that you control, for example one that receives a hostname the application does not know.
-  That proxy must remove the header from outside requests, because otherwise a caller reaches a tenant through a hostname that belongs to none.
+- Without shared hosts, the header is for a proxy that you control, for example one that receives a hostname the application does not know.
+  The application cannot tell who set the header.
+  The proxy must therefore remove it from every outside request before it sets its own value, or any caller can choose the tenant.
 
-A header that names another tenant than the hostname answers 400, and one with an unknown code answers 404.
+An application with shared hosts ignores the header on a host that is neither shared nor a hostname of a tenant, and answers 404.
+Add such a host to `TENANCY_SHARED_HOSTS`, also when only your proxy uses it.
+
+On the hostname of a tenant, a header that names another tenant than the hostname answers 400, and one with an unknown code answers 404.
 Central hosts ignore the header.
 
 ## One address for all tenants
@@ -272,6 +277,7 @@ A request to a shared host names its tenant in one of these ways:
    Any other origin, and `null`, names no tenant.
 3. The header in `TENANCY_HEADER`, with the code of the tenant.
 
+An opaque API key or a token of an external service does not name a tenant, so such a client must also send `Origin` or the header.
 Sign-in and refresh requests have no valid access token, so a client without a tenant's page must send the header there.
 Browsers leave out `Origin` in links, images and most `GET` requests to their own host.
 
@@ -280,7 +286,16 @@ Browsers leave out `Origin` in links, images and most `GET` requests to their ow
 - An access token that is invalid, expired or central names no tenant, and answers the usual 401.
   The application checks the signature before it looks for the tenant, so the answer does not tell whether a tenant exists.
 - Central routes answer 404, health routes run without a tenant, and paused and closed tenants answer as on their hostname.
+  Only the `Origin` of a closed tenant is ignored, like an unknown one.
 - A host cannot be central and shared, and `tenant:hostname` refuses a shared host.
+  A tenant that already has the hostname of a new central or shared host loses its use there, also for links.
+  Remove it with `tenant:hostname <code> --remove=<hostname>`.
+
+### Limit requests at the proxy
+
+Each new origin or tenant code costs a query on the central database, and the application counts requests only after it knows the tenant.
+Limit the requests of each client address to a shared host at the proxy.
+A list of allowed hostnames does not help, because all these requests use the same one.
 
 ### Browsers on another origin
 
@@ -313,6 +328,7 @@ Cookies also work, and those of two tenants cannot mix.
 In the browser, the name of each cookie ends with the ID of its tenant.
 Your code reads and writes the usual names, and sees only the cookies of the current tenant.
 JavaScript sees the long names.
+A cookie that middleware sets before `UseTenancy` keeps its name, and only such middleware can read it.
 A cookie does not name the tenant, so each request still needs one of the three sources.
 
 ### Addresses and OAuth
