@@ -16,5 +16,9 @@ public interface IHasher
     bool NeedsRehash(string hashedValue, HashParameters? options = null);
 
     /// <summary>Tells whether the algorithm of this driver made the value.</summary>
+    /// <remarks>
+    /// <see langword="false"/> does not mean plain text: another driver, or one that is not installed, can have made the value.
+    /// Never call <see cref="Make"/> on a stored value only because of it, or you destroy that hash.
+    /// </remarks>
     bool IsHashed(string value);
 }

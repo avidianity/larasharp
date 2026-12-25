@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
+using Larasharp.Framework.Configuration;
 
 namespace Larasharp.Framework.Hashing;
 
@@ -9,7 +10,10 @@ internal static class Argon2HashFormat
     private const int MinSaltChars = 11;
     private const int MinHashChars = 6;
 
-    /// <summary>Reads a hash that the given algorithm made, such as <c>argon2id</c>.</summary>
+    /// <summary>
+    /// Reads a hash that the given algorithm made, such as <c>argon2id</c>.
+    /// A cost above the limits of <see cref="ArgonOptions"/> gives an unknown hash, so nothing runs it.
+    /// </summary>
     internal static HashInfo Parse(string? value, string algorithm)
     {
         var parts = value?.Split('$') ?? [];
@@ -39,12 +43,12 @@ internal static class Argon2HashFormat
         threads = 0;
         var pairs = segment.Split(',');
         return pairs.Length == 3
-            && TryParsePrefixedPositiveInt(pairs[0], "m=", out memory)
-            && TryParsePrefixedPositiveInt(pairs[1], "t=", out time)
-            && TryParsePrefixedPositiveInt(pairs[2], "p=", out threads);
+            && TryParseCost(pairs[0], "m=", ArgonOptions.MaxMemory, out memory)
+            && TryParseCost(pairs[1], "t=", ArgonOptions.MaxTime, out time)
+            && TryParseCost(pairs[2], "p=", ArgonOptions.MaxThreads, out threads);
     }
 
-    private static bool TryParsePrefixedPositiveInt(string token, string prefix, out int value)
+    private static bool TryParseCost(string token, string prefix, int maximum, out int value)
     {
         value = 0;
         if (!token.StartsWith(prefix, StringComparison.Ordinal))
@@ -53,7 +57,8 @@ internal static class Argon2HashFormat
         var numberSpan = token.AsSpan(prefix.Length);
         return numberSpan.Length > 0
             && int.TryParse(numberSpan, NumberStyles.None, CultureInfo.InvariantCulture, out value)
-            && value > 0;
+            && value > 0
+            && value <= maximum;
     }
 
     private static bool IsPhcBase64(string segment, int minLength)

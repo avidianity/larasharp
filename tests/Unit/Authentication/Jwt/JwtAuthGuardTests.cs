@@ -183,20 +183,26 @@ public sealed class JwtAuthGuardTests
         Assert.Null(await guard.RefreshAsync(leewayIssued.RefreshToken!, Token));
     }
 
-    [Fact]
-    public async Task AttemptPerformsConstantCostDummyCheckForMissingOrPasswordlessUsers()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AttemptPerformsConstantCostDummyCheckWhenNoStoredHashCanBeChecked(bool verify)
     {
         var clock = new Clock();
         clock.Freeze(new DateTimeOffset(2030, 5, 1, 9, 0, 0, TimeSpan.Zero));
-        var probe = new CountingHasher(new BcryptHasher(new BcryptOptions(Rounds: 4)));
+        var probe = new CountingHasher(new BcryptHasher(new BcryptOptions(Rounds: 4, Verify: verify)));
         var hasher = new HashManager("counting", [probe]);
+        var otherHash = new Argon2IdHasher(new ArgonOptions(Memory: 1024, Time: 1)).Make("real-pass");
         var users = new InMemoryUserProvider()
+            .Add(new AuthUser("other", otherHash, new Dictionary<string, string> { ["email"] = "other@example.com" }))
             .Add(new AuthUser("alice", hasher.Make("real-pass"), new Dictionary<string, string> { ["email"] = "alice@example.com" }))
             .Add(new AuthUser("nopass", null, new Dictionary<string, string> { ["email"] = "nopass@example.com" }));
         var makeCountAfterSeed = probe.MakeCalls;
 
         var options = new JwtOptions { SigningKey = JwtSigningKey.FromSymmetric(TestSecret) };
-        var guard = new JwtAuthGuard(new JwtTokenService(options, clock), new NullTokenRevocationStore(), options, clock, users, hasher);
+        var log = new WarningLog();
+        var guard = new JwtAuthGuard(
+            new JwtTokenService(options, clock), new NullTokenRevocationStore(), options, clock, users, hasher, logger: log);
 
         Assert.Null(await guard.AttemptAsync(new Dictionary<string, string> { ["email"] = "missing@example.com", ["password"] = "guess" }, Token));
         Assert.Equal(1, probe.CheckCalls);
@@ -208,12 +214,46 @@ public sealed class JwtAuthGuardTests
 
         Assert.Null(await guard.AttemptAsync(new Dictionary<string, string> { ["email"] = "alice@example.com", ["password"] = "wrong" }, Token));
         Assert.Equal(3, probe.CheckCalls);
+        Assert.Empty(log.Messages);
+
+        Assert.Null(await guard.AttemptAsync(new Dictionary<string, string> { ["email"] = "other@example.com", ["password"] = "real-pass" }, Token));
+        Assert.Equal(4, probe.CheckCalls);
+        Assert.True(probe.IsHashed(probe.LastCheckedHash));
+        Assert.Equal(
+            "Refused the login of user other because the default hash driver counting cannot check the stored password hash.",
+            Assert.Single(log.Messages));
+    }
+
+    [Fact]
+    public async Task AttemptAcceptsAHashWithAnOutdatedCost()
+    {
+        var hasher = new HashManager("bcrypt", [new BcryptHasher(new BcryptOptions(Rounds: 5))]);
+        var outdated = new BcryptHasher(new BcryptOptions(Rounds: 4)).Make("real-pass");
+        var users = new InMemoryUserProvider()
+            .Add(new AuthUser("alice", outdated, new Dictionary<string, string> { ["email"] = "alice@example.com" }));
+        var options = new JwtOptions { SigningKey = JwtSigningKey.FromSymmetric(TestSecret) };
+        var guard = new JwtAuthGuard(new JwtTokenService(options), new NullTokenRevocationStore(), options, users: users, hasher: hasher);
+
+        Assert.True(hasher.NeedsRehash(outdated));
+        Assert.NotNull(await guard.AttemptAsync(new Dictionary<string, string> { ["email"] = "alice@example.com", ["password"] = "real-pass" }, Token));
+        Assert.Null(await guard.AttemptAsync(new Dictionary<string, string> { ["email"] = "alice@example.com", ["password"] = "wrong" }, Token));
+    }
+
+    private sealed class WarningLog : ILogger<JwtAuthGuard>
+    {
+        public List<string> Messages { get; } = [];
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => logLevel == LogLevel.Warning;
+        public void Log<TState>(
+            LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            Messages.Add(formatter(state, exception));
     }
 
     private sealed class CountingHasher(Larasharp.Framework.Hashing.Contracts.IHasher inner) : Larasharp.Framework.Hashing.Contracts.IHasher
     {
         public int MakeCalls { get; private set; }
         public int CheckCalls { get; private set; }
+        public string LastCheckedHash { get; private set; } = string.Empty;
         public string Name => "counting";
         public HashInfo Info(string hashedValue) => inner.Info(hashedValue);
         public string Make(string value, HashParameters? options = null)
@@ -224,6 +264,7 @@ public sealed class JwtAuthGuardTests
         public bool Check(string value, string hashedValue, HashParameters? options = null)
         {
             CheckCalls++;
+            LastCheckedHash = hashedValue;
             return inner.Check(value, hashedValue, options);
         }
         public bool NeedsRehash(string hashedValue, HashParameters? options = null) => inner.NeedsRehash(hashedValue, options);

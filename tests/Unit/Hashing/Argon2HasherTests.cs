@@ -90,6 +90,34 @@ public sealed class Argon2HasherTests
         Assert.Throws<ArgumentNullException>(() => hasher.Check(null!, "hash"));
     }
 
+    [Theory]
+    [InlineData("m=2147483647,t=1,p=1")]
+    [InlineData("m=2097153,t=1,p=1")]
+    [InlineData("m=1024,t=101,p=1")]
+    [InlineData("m=1024,t=1,p=65")]
+    public void NeverRunsAStoredHashWithACostAboveTheLimit(string cost)
+    {
+        var hasher = new Argon2IdHasher(FastOptions);
+        var stored = hasher.Make("secret").Replace("m=1024,t=1,p=1", cost, StringComparison.Ordinal);
+
+        Assert.False(hasher.IsHashed(stored));
+        Assert.Throws<InvalidOperationException>(() => hasher.Check("secret", stored));
+        Assert.False(hasher.Check("secret", stored, new HashParameters { Verify = false }));
+    }
+
+    [Fact]
+    public void MakesOnlyHashesThatItCanCheck()
+    {
+        var hasher = new Argon2IdHasher(FastOptions);
+        Assert.Throws<ArgumentOutOfRangeException>(() => new Argon2IdHasher(new ArgonOptions(Memory: ArgonOptions.MaxMemory + 1)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => hasher.Make("secret", new HashParameters { Time = ArgonOptions.MaxTime + 1 }));
+        Assert.Throws<ArgumentOutOfRangeException>(() => hasher.Make("secret", new HashParameters { Threads = ArgonOptions.MaxThreads + 1 }));
+
+        var highest = new HashParameters { Time = ArgonOptions.MaxTime, Threads = ArgonOptions.MaxThreads };
+        Assert.True(hasher.Check("secret", hasher.Make("secret", highest)));
+        Assert.True(hasher.IsHashed("$argon2id$v=19$m=2097152,t=100,p=64$c2FsdHNhbHRzYWx0$aGFzaGhhc2hoYXNo"));
+    }
+
     private static void AssertArgonDriverBehavior(IHasher hasher, string expectedAlgo, IHasher defaultHasher)
     {
         var hash = HashAssertions.AssertRoundTripAndTamperRejection(

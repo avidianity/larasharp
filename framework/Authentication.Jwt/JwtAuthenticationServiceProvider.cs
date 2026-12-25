@@ -31,7 +31,8 @@ public sealed class JwtAuthenticationServiceProvider : IServiceProviderModule
             provider.GetService<TimeProvider>(),
             provider.GetService<IAuthUserProvider>(),
             provider.GetService<IHashManager>(),
-            provider.GetService<IIsolationScope>())
+            provider.GetService<IIsolationScope>(),
+            provider.GetService<ILogger<JwtAuthGuard>>())
         {
             RevocationPlace = provider.GetService<JwtRevocationPlace>()?.Name,
         }));

@@ -44,6 +44,7 @@ ARGON_TIME=4
 `BCRYPT_LIMIT` is optional and rejects passwords whose UTF-8 byte length exceeds the configured limit.
 `HASH_VERIFY` defaults to `true` and causes `Check` to reject hashes produced by a different algorithm with `InvalidOperationException`.
 `ARGON_MEMORY` configures memory in KiB (default `65536`, equal to 64 MiB), `ARGON_TIME` sets iteration count (default `4`), and `ARGON_THREADS` sets parallelism lanes (default `1`).
+The highest accepted values are `2097152` (2 GiB) for memory, `100` for iterations, and `64` for lanes; the Argon2 drivers do not recognize a stored hash with a higher cost, and never run it.
 
 ## Hashing and Verification
 
@@ -99,6 +100,13 @@ if (driver.Check("plain-text-password", hash) && hashManager.NeedsRehash(hash))
 
 `NeedsRehash` returns `true` for every hash of another algorithm.
 Without the old package, its hashes never pass `Check`, `Info` returns `HashInfo.Unknown`, and `IsHashed` returns `false`.
+Never write `if (!IsHashed(x)) x = Make(x)` on stored values: it destroys every hash whose package is missing.
+
+`JwtAuthGuard` checks passwords only with the default driver.
+After a change of the algorithm, `AttemptAsync` returns `null` for every user with an old hash and logs a warning with the user ID.
+To let these users in, check the old hash with its own driver as shown above, store the new hash, and then call `AttemptAsync`.
+Without this step, they must reset their password.
+A hash of the default algorithm with only another cost still works.
 
 ## Custom Drivers
 
@@ -113,6 +121,11 @@ var customHash = hashManager.Driver("custom").Make("secret");
 
 > Breaking change: `BcryptHasher` moved to `Larasharp.Hashing.Bcrypt`, and `Argon2IHasher` and `Argon2IdHasher` moved to `Larasharp.Hashing.Argon2`.
 > The format of the hashes did not change.
+> The constructor `HashManager(HashingOptions?)` is gone: pass the name of the default driver and the drivers, or a service provider.
+> Hashers are no longer services under their own type: use `IHashManager.Driver(name)` or the keyed `IHasher` service.
+> Driver names are case-sensitive.
+> `Info` and `IsHashed` of one driver recognize only the hashes of that driver.
+> `ARGON_MEMORY`, `ARGON_TIME`, and `ARGON_THREADS` have upper limits, which also apply to stored hashes.
 
 ## Telemetry
 

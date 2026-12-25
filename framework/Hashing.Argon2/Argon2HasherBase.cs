@@ -99,6 +99,9 @@ public abstract class Argon2HasherBase : IHasher
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(memory);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(time);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(threads);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(memory, ArgonOptions.MaxMemory);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(time, ArgonOptions.MaxTime);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(threads, ArgonOptions.MaxThreads);
     }
 
     private static bool OptionMatches(HashInfo info, string key, int expected) =>

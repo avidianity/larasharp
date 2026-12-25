@@ -8,7 +8,7 @@ using Larasharp.Framework.Hashing.Contracts;
 namespace Larasharp.Framework.Authentication.Drivers;
 
 /// <summary>Stateless bearer/cookie JWT authentication guard with refresh token rotation and revocation support.</summary>
-public sealed class JwtAuthGuard : IAuthGuard
+public sealed partial class JwtAuthGuard : IAuthGuard
 {
     public const string GuardName = "jwt";
     private static readonly ConditionalWeakTable<IHashManager, Lazy<string>> DummyHashes = [];
@@ -20,6 +20,7 @@ public sealed class JwtAuthGuard : IAuthGuard
     private readonly IAuthUserProvider? users;
     private readonly IHashManager? hasher;
     private readonly IIsolationScope? isolation;
+    private readonly ILogger<JwtAuthGuard>? logger;
 
     public JwtAuthGuard(
         IJwtTokenService tokens,
@@ -28,7 +29,8 @@ public sealed class JwtAuthGuard : IAuthGuard
         TimeProvider? time = null,
         IAuthUserProvider? users = null,
         IHashManager? hasher = null,
-        IIsolationScope? isolation = null)
+        IIsolationScope? isolation = null,
+        ILogger<JwtAuthGuard>? logger = null)
     {
         ArgumentNullException.ThrowIfNull(tokens);
         ArgumentNullException.ThrowIfNull(revocations);
@@ -41,6 +43,7 @@ public sealed class JwtAuthGuard : IAuthGuard
         this.users = users;
         this.hasher = hasher;
         this.isolation = isolation;
+        this.logger = logger;
     }
 
     public string Name => GuardName;
@@ -87,9 +90,12 @@ public sealed class JwtAuthGuard : IAuthGuard
             return null;
 
         var user = await users.FindByCredentialsAsync(credentials, cancellationToken).ConfigureAwait(false);
-        if (user is null || string.IsNullOrEmpty(user.AuthPassword))
+        if (user is null || string.IsNullOrEmpty(user.AuthPassword) || !hasher.VerifyConfiguration(user.AuthPassword))
         {
+            // Every refusal costs one full check, so the response time does not reveal which users exist.
             _ = hasher.Check(password, GetDummyHash(hasher));
+            if (logger is not null && !string.IsNullOrEmpty(user?.AuthPassword))
+                StoredHashRefused(logger, user.AuthIdentifier, hasher.Name);
             return null;
         }
 
@@ -244,4 +250,7 @@ public sealed class JwtAuthGuard : IAuthGuard
         password = string.Empty;
         return false;
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Refused the login of user {UserId} because the default hash driver {Driver} cannot check the stored password hash.")]
+    private static partial void StoredHashRefused(ILogger logger, string userId, string driver);
 }

@@ -77,6 +77,9 @@ public sealed class HashingOptionsTests
     [InlineData("ARGON_MEMORY=0")]
     [InlineData("ARGON_THREADS=0")]
     [InlineData("ARGON_TIME=0")]
+    [InlineData("ARGON_MEMORY=2097153")]
+    [InlineData("ARGON_THREADS=65")]
+    [InlineData("ARGON_TIME=101")]
     public async Task RejectsInvalidHashingEnvironmentSettings(string line)
     {
         using var fixture = new Fixture();

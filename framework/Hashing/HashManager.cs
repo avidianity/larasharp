@@ -70,6 +70,11 @@ public sealed class HashManager : IHashManager
         return HashingTelemetry.Execute("needs_rehash", driver.Name, () => driver.NeedsRehash(hashedValue, options));
     }
 
+    /// <summary>Tells whether an installed driver made the value.</summary>
+    /// <remarks>
+    /// A hash whose package is missing also gives <see langword="false"/>.
+    /// Never call <see cref="Make"/> on a stored value only because of it, or you destroy that hash.
+    /// </remarks>
     public bool IsHashed(string value) =>
         !string.IsNullOrEmpty(value) && AllDrivers().Any(driver => driver.IsHashed(value));
 

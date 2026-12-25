@@ -13,9 +13,9 @@ internal static class HashingEnvironmentReader
         var verify = values.OptionalBool("HASH_VERIFY", fallback: true);
         var rounds = ReadBcryptRounds(values);
         var limit = values.OptionalNumber("BCRYPT_LIMIT", int.MaxValue);
-        var memory = values.OptionalNumber("ARGON_MEMORY", int.MaxValue) ?? 65536;
-        var threads = values.OptionalNumber("ARGON_THREADS", int.MaxValue) ?? 1;
-        var time = values.OptionalNumber("ARGON_TIME", int.MaxValue) ?? 4;
+        var memory = values.OptionalNumber("ARGON_MEMORY", ArgonOptions.MaxMemory) ?? 65536;
+        var threads = values.OptionalNumber("ARGON_THREADS", ArgonOptions.MaxThreads) ?? 1;
+        var time = values.OptionalNumber("ARGON_TIME", ArgonOptions.MaxTime) ?? 4;
 
         return new HashingOptions(driver)
         {
