@@ -2,7 +2,6 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
 using System.Text.RegularExpressions;
 using Larasharp.Framework.Support;
 
@@ -132,7 +131,7 @@ public static partial class BroadcastSigning
     {
         null => null,
         string raw => raw,
-        _ => JsonSerializer.Serialize(channelData, BroadcastPayloadBuilder.JsonOptions),
+        _ => BroadcastJson.Serialize(channelData),
     };
 
     private static void ValidateChannelName(string channelName)

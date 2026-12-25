@@ -84,7 +84,7 @@ public sealed class RedisBroadcastAdapterUnitTests
 
             var emptyChannelsJson = JsonSerializer.Serialize(
                 new BroadcastBackplaneMessage("remote-1", [], "EmptyChannelEvent", "{}", null),
-                BroadcastPayloadBuilder.JsonOptions);
+                JsonSerializerOptions.Web);
             await stub.DeliverAsync(channel, emptyChannelsJson);
         }
 

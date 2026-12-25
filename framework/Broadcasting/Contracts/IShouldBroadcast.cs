@@ -1,6 +1,10 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace Larasharp.Framework.Broadcasting.Contracts;
 
 /// <summary>Marks a domain event for real-time broadcasting to one or more channels.</summary>
+/// <remarks>Trimming keeps the public properties of every event, because they are the payload without <see cref="BroadcastWith"/>.</remarks>
+[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)]
 public interface IShouldBroadcast
 {
     /// <summary>Returns the channels this event broadcasts to.</summary>

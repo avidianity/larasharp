@@ -186,7 +186,7 @@ public sealed class EchoInteropTests
             channelName!,
             socketId!,
             channelData);
-        return Results.Json(auth, BroadcastPayloadBuilder.JsonOptions);
+        return Results.Json(auth, JsonSerializerOptions.Web);
     }
 
     private static void RegisterChannels(IBroadcastChannelRegistry channels)

@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Larasharp.Framework.Broadcasting.Contracts;
 using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
@@ -49,7 +48,7 @@ public sealed class RedisBroadcastDriver : IBroadcastDriver
             ["data"] = payload,
             ["socket"] = socketId,
         };
-        var json = JsonSerializer.Serialize(envelope, BroadcastPayloadBuilder.JsonOptions);
+        var json = BroadcastJson.Serialize(envelope);
 
         var scope = isolation.Current;
         foreach (var channel in channels)

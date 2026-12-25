@@ -11,6 +11,7 @@ import sys
 import tempfile
 import time
 
+from aot_smoke_broadcasting import BROADCAST_SMOKE
 from aot_smoke_program import render_program
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -21,12 +22,13 @@ SMOKE_MARKER = "AOT_SMOKE_OK"
 CORE_MODULES = (
     "Support", "Foundation", "Configuration", "Encryption", "Hashing",
     "Context", "Process", "Pagination", "Authentication", "Authentication.Jwt",
-    "Authorization", "Broadcasting", "Broadcasting.Encryption", "Broadcasting.Pusher", "Cache", "Database", "Database.Sqlite", "Database.Translation", "Filesystem", "Logging", "Mcp", "OAuth",
+    "Authorization", "Broadcasting", "Broadcasting.Encryption", "Broadcasting.Pusher",
+    "Broadcasting.Redis", "Cache", "Database", "Database.Sqlite", "Database.Translation", "Filesystem", "Logging", "Mcp", "OAuth",
     "Tenancy", "Tenancy.Cells",
 )
 
 ZERO_WARNING_MODULES = frozenset({
-    "Larasharp.Broadcasting.Encryption", "Larasharp.Broadcasting.Pusher",
+    "Larasharp.Broadcasting", "Larasharp.Broadcasting.Encryption", "Larasharp.Broadcasting.Pusher", "Larasharp.Broadcasting.Redis",
     "Larasharp.Support", "Larasharp.Configuration", "Larasharp.Hashing",
     "Larasharp.Process", "Larasharp.Authentication", "Larasharp.Authentication.Jwt",
     "Larasharp.Database", "Larasharp.Database.Sqlite", "Larasharp.Database.Translation", "Larasharp.Filesystem",
@@ -38,7 +40,6 @@ ZERO_WARNING_MODULES = frozenset({
 
 KNOWN_WARNING_CEILINGS = {
     "Larasharp.Authorization": 6,
-    "Larasharp.Broadcasting": 4,
     "Larasharp.Cache": 13,
     "Larasharp.Console": 4,
     "Larasharp.Context": 4,
@@ -232,6 +233,7 @@ def main(argv=None):
         app_csproj = app_dir / "AotSmoke.csproj"
         app_csproj.write_text(render_csproj(ROOT, native_aot=args.native_aot), encoding="utf-8")
         (app_dir / "Program.cs").write_text(render_program(), encoding="utf-8")
+        (app_dir / "BroadcastSmoke.cs").write_text(BROADCAST_SMOKE, encoding="utf-8")
         output, publish_seconds = publish_smoke_app(app_csproj, out_dir, scratch, native_aot=args.native_aot, timeout=args.timeout)
         warnings_by_project, third_party_count = parse_warnings(output, ROOT)
         run_seconds = execute_smoke_binary(out_dir)

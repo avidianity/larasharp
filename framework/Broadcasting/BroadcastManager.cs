@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Security.Claims;
 using Larasharp.Framework.Broadcasting.Contracts;
@@ -168,7 +169,7 @@ public sealed class BroadcastManager : IBroadcaster
         channels.Channel(pattern, authorizer);
 
     /// <inheritdoc />
-    public void RegisterChannel<TChannel>(string pattern)
+    public void RegisterChannel<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TChannel>(string pattern)
         where TChannel : class, IBroadcastChannel =>
         channels.Channel<TChannel>(pattern);
 
@@ -180,10 +181,10 @@ public sealed class BroadcastManager : IBroadcaster
             return direct;
         if (services.GetKeyedService<IBroadcastDriver>(target) is { } keyed)
             return keyed;
-        if (string.Equals(target, defaultConnection, StringComparison.Ordinal)
-            && services.GetService<IBroadcastDriver>() is { } fallback)
+        var isDefault = string.Equals(target, defaultConnection, StringComparison.Ordinal);
+        if (isDefault && services.GetService<IBroadcastDriver>() is { } fallback)
             return fallback;
-        throw BroadcastDriverPackages.Missing(target);
+        throw BroadcastDriverPackages.Missing(target, isDefault);
     }
 
     /// <inheritdoc />

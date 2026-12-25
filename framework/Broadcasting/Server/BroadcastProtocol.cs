@@ -21,8 +21,6 @@ internal static class BroadcastProtocol
     internal const WebSocketCloseStatus ClosePongTimeout = (WebSocketCloseStatus)4201;
     internal const WebSocketCloseStatus ClosePayloadTooLarge = (WebSocketCloseStatus)4301;
 
-    private static readonly JsonSerializerOptions JsonOptions = BroadcastPayloadBuilder.JsonOptions;
-
     internal static bool IsSupportedProtocolVersion(string? protocol)
     {
         if (string.IsNullOrWhiteSpace(protocol))
@@ -33,11 +31,11 @@ internal static class BroadcastProtocol
 
     internal static string ConnectionEstablished(string socketId, int activityTimeoutSeconds)
     {
-        var inner = JsonSerializer.Serialize(new Dictionary<string, object?>
+        var inner = BroadcastJson.Serialize(new Dictionary<string, object?>
         {
             ["socket_id"] = socketId,
             ["activity_timeout"] = activityTimeoutSeconds,
-        }, JsonOptions);
+        });
         return Envelope("pusher:connection_established", inner);
     }
 
@@ -47,24 +45,24 @@ internal static class BroadcastProtocol
 
     internal static string Error(string message, int code)
     {
-        var inner = JsonSerializer.Serialize(new Dictionary<string, object?>
+        var inner = BroadcastJson.Serialize(new Dictionary<string, object?>
         {
             ["message"] = message,
             ["code"] = code,
-        }, JsonOptions);
+        });
         return Envelope("pusher:error", inner);
     }
 
     internal static string SubscriptionError(string channel, string message, int code)
     {
         var isAuthError = code == 4009;
-        var inner = JsonSerializer.Serialize(new Dictionary<string, object?>
+        var inner = BroadcastJson.Serialize(new Dictionary<string, object?>
         {
             ["type"] = isAuthError ? "AuthError" : "SubscriptionError",
             ["error"] = message,
             ["status"] = isAuthError ? 403 : 400,
             ["code"] = code,
-        }, JsonOptions);
+        });
         return Envelope("pusher:subscription_error", inner, channel);
     }
 
@@ -78,7 +76,7 @@ internal static class BroadcastProtocol
             hash[member.UserId] = member.UserInfo;
 
         var ids = hash.Keys.ToArray();
-        var inner = JsonSerializer.Serialize(new Dictionary<string, object?>
+        var inner = BroadcastJson.Serialize(new Dictionary<string, object?>
         {
             ["presence"] = new Dictionary<string, object?>
             {
@@ -86,22 +84,22 @@ internal static class BroadcastProtocol
                 ["ids"] = ids,
                 ["hash"] = hash,
             },
-        }, JsonOptions);
+        });
         return Envelope("pusher_internal:subscription_succeeded", inner, channel);
     }
 
     internal static string MemberAddedData(PresenceMember member) =>
-        JsonSerializer.Serialize(new Dictionary<string, object?>
+        BroadcastJson.Serialize(new Dictionary<string, object?>
         {
             ["user_id"] = member.UserId,
             ["user_info"] = member.UserInfo,
-        }, JsonOptions);
+        });
 
     internal static string MemberRemovedData(string userId) =>
-        JsonSerializer.Serialize(new Dictionary<string, object?>
+        BroadcastJson.Serialize(new Dictionary<string, object?>
         {
             ["user_id"] = userId,
-        }, JsonOptions);
+        });
 
     internal static string ChannelEvent(string channel, string eventName, string dataJson, string? userId = null) =>
         Envelope(eventName, dataJson, channel, userId);
@@ -316,6 +314,6 @@ internal static class BroadcastProtocol
             frame["channel"] = channel;
         if (userId is not null)
             frame["user_id"] = userId;
-        return JsonSerializer.Serialize(frame, JsonOptions);
+        return BroadcastJson.Serialize(frame);
     }
 }

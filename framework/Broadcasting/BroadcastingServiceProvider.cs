@@ -50,7 +50,7 @@ public sealed class BroadcastingServiceProvider(Action<IBroadcastChannelRegistry
         services.TryAddSingleton(static provider =>
         {
             var name = provider.GetRequiredService<ApplicationOptions>().Broadcast.Default;
-            return provider.GetKeyedService<IBroadcastDriver>(name) ?? throw BroadcastDriverPackages.Missing(name);
+            return provider.GetKeyedService<IBroadcastDriver>(name) ?? throw BroadcastDriverPackages.Missing(name, isDefault: true);
         });
         services.TryAddSingleton<IBroadcaster>(provider => new BroadcastManager(
             provider,

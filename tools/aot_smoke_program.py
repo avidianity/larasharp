@@ -6,9 +6,6 @@ def render_program():
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Larasharp.Framework.Authentication;
-using Larasharp.Framework.Broadcasting;
-using Larasharp.Framework.Broadcasting.Contracts;
-using Larasharp.Framework.Broadcasting.Drivers;
 using Larasharp.Framework.Cache;
 using Larasharp.Framework.Cache.Drivers;
 using Larasharp.Framework.Configuration;
@@ -216,15 +213,7 @@ await using (var mcpProvider = mcpServices.BuildServiceProvider())
     (await mcp.CallToolAsync("echo", "{\\"word\\":\\"too long\\",\\"tone\\":\\"calm\\",\\"id\\":\\"01arz3ndektsv4rrffq69g5fav\\"}")).AssertError().AssertSee("word: ");
     (await mcp.CallToolAsync("echo", "{\\"word\\":\\"hello\\",\\"id\\":\\"bad\\"}")).AssertError().AssertSee("id: ");
 }
-var masterKey = new Secret(Convert.ToBase64String(new byte[32]));
-using var pusherHandler = new PusherStub();
-using var pusherClient = new HttpClient(pusherHandler);
-IBroadcastDriver pusher = new PusherBroadcastDriver(pusherClient, new PusherBroadcastOptions("1", "key", new Secret("secret")), clock, "pusher", masterKey);
-await pusher.BroadcastAsync(["private-encrypted-orders", "orders"], "saved", new Dictionary<string, object?> { ["id"] = 7, ["name"] = "Ann", ["paid"] = true, ["note"] = null });
-var sharedSecret = (await pusher.AuthorizeAsync("private-encrypted-orders", "1.2")).SharedSecret!;
-var pushed = pusherHandler.Bodies.Select(body => JsonElement.Parse(body).GetProperty("data").GetString()!).ToArray();
-const string pushedJson = "{\\"id\\":7,\\"name\\":\\"Ann\\",\\"paid\\":true,\\"note\\":null}";
-Assert(pushed.Length == 2 && pushed[1] == pushedJson && pushed[0] != pushedJson && BroadcastEncrypter.Decrypt(sharedSecret, pushed[0]) == pushedJson, "Broadcasting failed");
+await BroadcastSmoke.RunAsync(clock);
 
 var translatorDir = Path.Combine(Path.GetTempPath(), "larasharp-aot-sql-" + Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(Path.Combine(translatorDir, "database", "migrations", "pgsql"));
@@ -243,17 +232,6 @@ sealed partial class AotJson : JsonSerializerContext;
 internal sealed record EchoInput([property: System.ComponentModel.Description("A word.")] string Word, EchoTone Tone, UlidId<AotTag> Id, IReadOnlyList<Ulid>? Others);
 
 internal sealed record EchoOutput(string Echoed, EchoTone Tone, UlidId<AotTag> Id);
-
-internal sealed class PusherStub : HttpMessageHandler
-{
-    internal List<string> Bodies { get; } = [];
-
-    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-    {
-        Bodies.Add(await request.Content!.ReadAsStringAsync(cancellationToken));
-        return new HttpResponseMessage(System.Net.HttpStatusCode.OK);
-    }
-}
 
 internal sealed class SmokeEnvironment : IHostEnvironment
 {

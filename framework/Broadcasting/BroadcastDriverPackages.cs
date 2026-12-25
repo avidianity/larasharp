@@ -10,8 +10,8 @@ internal static class BroadcastDriverPackages
         ["redis"] = "Larasharp.Broadcasting.Redis",
     };
 
-    internal static InvalidOperationException Missing(string driver) => new(
+    internal static InvalidOperationException Missing(string driver, bool isDefault) => new(
         Packages.TryGetValue(driver, out var package)
-            ? $"BROADCAST_CONNECTION={driver} needs the package {package}."
+            ? $"{(isDefault ? $"BROADCAST_CONNECTION={driver}" : $"Broadcast connection '{driver}'")} needs the package {package}."
             : $"Broadcast driver '{driver}' is not registered.");
 }

@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Security.Claims;
 
 namespace Larasharp.Framework.Broadcasting.Contracts;
@@ -16,7 +17,7 @@ public interface IBroadcastChannelRegistry
         Func<ClaimsPrincipal, IReadOnlyDictionary<string, string>, bool> authorizer);
 
     /// <summary>Registers a typed <see cref="IBroadcastChannel"/> handler for a channel pattern.</summary>
-    void Channel<TChannel>(string pattern) where TChannel : class, IBroadcastChannel;
+    void Channel<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TChannel>(string pattern) where TChannel : class, IBroadcastChannel;
 
     /// <summary>Attempts to match a channel name against registered patterns.</summary>
     bool TryMatch(string channelName, out BroadcastChannelMatch match);

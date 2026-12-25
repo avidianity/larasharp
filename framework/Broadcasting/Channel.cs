@@ -3,9 +3,12 @@ namespace Larasharp.Framework.Broadcasting;
 /// <summary>Represents a public broadcast channel.</summary>
 public class Channel : IEquatable<Channel>
 {
+    private static readonly string[] ProtectedPrefixes = ["private-encrypted-", "private-", "presence-"];
+
     public Channel(string name)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        RequireExactPrefix(name);
         Name = name;
     }
 
@@ -48,6 +51,19 @@ public class Channel : IEquatable<Channel>
     {
         ArgumentNullException.ThrowIfNull(channelName);
         return channelName.StartsWith("presence-", StringComparison.Ordinal);
+    }
+
+    /// <summary>Refuses a name that only looks like a private, encrypted or presence channel, because its events would be public.</summary>
+    internal static void RequireExactPrefix(string channelName)
+    {
+        ArgumentNullException.ThrowIfNull(channelName);
+        var trimmed = channelName.Trim();
+        var prefix = ProtectedPrefixes.FirstOrDefault(candidate => trimmed.StartsWith(candidate, StringComparison.OrdinalIgnoreCase));
+        if (prefix is not null && (trimmed.Length != channelName.Length || !channelName.StartsWith(prefix, StringComparison.Ordinal)))
+        {
+            throw new ArgumentException(
+                $"Channel '{channelName}' is not a valid '{prefix}' channel. Write the prefix in lowercase, without spaces around the name.", nameof(channelName));
+        }
     }
 
     protected static string ValidateBaseName(string name)

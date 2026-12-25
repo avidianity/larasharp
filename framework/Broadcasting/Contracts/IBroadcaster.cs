@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Security.Claims;
 
 namespace Larasharp.Framework.Broadcasting.Contracts;
@@ -54,7 +55,7 @@ public interface IBroadcaster
         Channels.Channel(pattern, authorizer);
 
     /// <summary>Registers a typed <see cref="IBroadcastChannel"/> handler.</summary>
-    void RegisterChannel<TChannel>(string pattern) where TChannel : class, IBroadcastChannel =>
+    void RegisterChannel<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TChannel>(string pattern) where TChannel : class, IBroadcastChannel =>
         Channels.Channel<TChannel>(pattern);
 
     /// <summary>Returns the default or named broadcast driver.</summary>

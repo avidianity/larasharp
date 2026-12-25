@@ -20,6 +20,7 @@ public sealed record BroadcastDelivery(IReadOnlyList<string> Channels, string Da
         if (channels.Count == 0)
             return [];
 
+        RequireEncrypter(channels, encrypter);
         var dataJson = BroadcastPayloadBuilder.SerializePayload(payload);
         var plain = new List<string>(channels.Count);
         var deliveries = new List<BroadcastDelivery>();
@@ -36,12 +37,15 @@ public sealed record BroadcastDelivery(IReadOnlyList<string> Channels, string Da
     }
 
     /// <summary>Refuses encrypted channels when no encrypter is installed, so their payload never leaves in plain text.</summary>
+    /// <exception cref="ArgumentException">A name looks like a private channel but has another letter case or a space around it.</exception>
     /// <exception cref="InvalidOperationException">A channel is encrypted and <paramref name="encrypter"/> is null.</exception>
     public static void RequireEncrypter(IReadOnlyList<string> channels, IBroadcastEncrypter? encrypter)
     {
         ArgumentNullException.ThrowIfNull(channels);
-        if (encrypter is null && channels.FirstOrDefault(Channel.IsEncryptedPrivate) is { } channel)
-            throw MissingPackage(channel);
+        foreach (var channel in channels)
+            Channel.RequireExactPrefix(channel);
+        if (encrypter is null && channels.FirstOrDefault(Channel.IsEncryptedPrivate) is { } encrypted)
+            throw MissingPackage(encrypted);
     }
 
     private static InvalidOperationException MissingPackage(string channel) =>

@@ -7,10 +7,6 @@ namespace Larasharp.Framework.Broadcasting;
 /// <summary>Builds broadcast event names and JSON-safe payloads from <see cref="IShouldBroadcast"/> instances.</summary>
 public static class BroadcastPayloadBuilder
 {
-    internal static readonly JsonSerializerOptions JsonOptions = JsonSerializer.IsReflectionEnabledByDefault
-        ? new(JsonSerializerDefaults.Web)
-        : new(JsonSerializerDefaults.Web) { TypeInfoResolver = BroadcastJsonContext.Default };
-
     /// <summary>Validates that a broadcast event name is non-empty and does not use the reserved <c>larasharp:</c> prefix.</summary>
     public static void ValidateEventName(string eventName)
     {
@@ -78,7 +74,7 @@ public static class BroadcastPayloadBuilder
     public static string SerializePayload(IReadOnlyDictionary<string, object?> payload)
     {
         ArgumentNullException.ThrowIfNull(payload);
-        return JsonSerializer.Serialize(payload, JsonOptions);
+        return BroadcastJson.Serialize(payload);
     }
 
     /// <summary>Deserializes a JSON object string into a dictionary with normalized primitive CLR values.</summary>

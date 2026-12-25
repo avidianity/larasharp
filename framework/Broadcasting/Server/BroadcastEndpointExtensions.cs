@@ -90,7 +90,7 @@ public static class BroadcastEndpointExtensions
         }
 
         context.Response.StatusCode = StatusCodes.Status200OK;
-        await context.Response.WriteAsJsonAsync(result, BroadcastPayloadBuilder.JsonOptions, context.RequestAborted).ConfigureAwait(false);
+        await context.Response.WriteAsJsonAsync(result, BroadcastJson.TypeInfo<BroadcastAuthResult>(), cancellationToken: context.RequestAborted).ConfigureAwait(false);
     }
 
     private static async Task HandleWebSocketAsync(HttpContext context)

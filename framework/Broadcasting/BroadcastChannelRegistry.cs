@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Security.Claims;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -40,7 +41,7 @@ public sealed partial class BroadcastChannelRegistry : IBroadcastChannelRegistry
     }
 
     /// <inheritdoc />
-    public void Channel<TChannel>(string pattern)
+    public void Channel<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TChannel>(string pattern)
         where TChannel : class, IBroadcastChannel
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(pattern);

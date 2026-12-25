@@ -124,6 +124,8 @@ public sealed class BroadcastWebSocketHub : IAsyncDisposable
         IReadOnlyList<string> channels, string eventName, string dataJson, string? socketId = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(channels);
+        foreach (var channel in channels)
+            Channel.RequireExactPrefix(channel);
         if (channels.FirstOrDefault(Channel.IsEncryptedPrivate) is { } encrypted)
             throw new InvalidOperationException($"Channel '{encrypted}' is encrypted. Send its events through IBroadcaster, not directly through the hub.");
         return DeliverAsync(new BroadcastDelivery(channels, dataJson), eventName, socketId, cancellationToken);

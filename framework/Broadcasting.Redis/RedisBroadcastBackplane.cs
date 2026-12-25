@@ -32,7 +32,7 @@ public sealed class RedisBroadcastBackplane : IBroadcastBackplane
     {
         ArgumentNullException.ThrowIfNull(message);
         cancellationToken.ThrowIfCancellationRequested();
-        var payload = JsonSerializer.Serialize(message, BroadcastPayloadBuilder.JsonOptions);
+        var payload = BroadcastJson.Serialize(message);
         await redis.Value.PublishAsync(channelName, payload).ConfigureAwait(false);
     }
 
@@ -48,7 +48,7 @@ public sealed class RedisBroadcastBackplane : IBroadcastBackplane
             BroadcastBackplaneMessage? message;
             try
             {
-                message = JsonSerializer.Deserialize<BroadcastBackplaneMessage>(raw, BroadcastPayloadBuilder.JsonOptions);
+                message = BroadcastJson.Deserialize<BroadcastBackplaneMessage>(raw);
             }
             catch (JsonException)
             {

@@ -28,10 +28,12 @@ An application that references `Larasharp.Broadcasting` on its own adds the pack
 | `Larasharp.Broadcasting.Encryption` | `EncryptionBroadcastingServiceProvider` | `private-encrypted-*` channels on every other driver |
 | `Larasharp.Broadcasting.Redis` | `RedisBroadcastingServiceProvider` | `redis`, and events between several WebSocket servers |
 
-Without its package, a driver fails with an error that names the package:
+Without its package, a driver fails with an error that names the package.
+The second form is for a connection that an event selects with `BroadcastConnection()`:
 
 ```text
 BROADCAST_CONNECTION=pusher needs the package Larasharp.Broadcasting.Pusher.
+Broadcast connection 'pusher' needs the package Larasharp.Broadcasting.Pusher.
 ```
 
 Environment variables:
@@ -60,6 +62,8 @@ Channel 'private-encrypted-orders.42' needs the package Larasharp.Broadcasting.E
 ```
 
 The event fails for all its channels, even when only one of them is encrypted.
+Queued events keep the plain payload in your queue until delivery, and failed jobs keep it until you delete them.
+Use `[BroadcastNow]` when the payload must not be stored in the queue.
 Your own `IBroadcastDriver` receives the plain payload.
 Call `BroadcastDelivery.Prepare(channels, payload, encrypter)` in it to get the encrypted data for each channel.
 The `redis` driver also publishes the plain payload to your Redis server, because your own WebSocket server delivers it.
@@ -123,6 +127,9 @@ Four channel types are provided:
 - `PrivateChannel("orders.42")` - emits `private-orders.42` and requires authorization.
 - `EncryptedPrivateChannel("orders.42")` - emits `private-encrypted-orders.42`, derives a per-channel `shared_secret` from `BROADCAST_ENCRYPTION_MASTER_KEY`, and encrypts event payloads with NaCl secretbox (XSalsa20-Poly1305).
 - `PresenceChannel("chat.lobby")` - emits `presence-chat.lobby` and tracks active members.
+
+The prefixes `private-`, `private-encrypted-` and `presence-` are lowercase.
+A name such as `Private-orders.42`, or a prefixed name with a space around it, throws an `ArgumentException` instead of becoming a public channel.
 
 Register channel authorization patterns in `routes/Channels.cs` using `{param}` wildcards.
 
@@ -362,9 +369,20 @@ The fake records events on encrypted channels without the encryption package, be
 
 ## NativeAOT
 
-Without reflection-based JSON, a payload can hold strings, booleans, numbers, `Guid`, dates, `JsonElement`, arrays, lists and dictionaries of these.
-Return such values from `BroadcastWith()`.
-Any other type in the payload throws `NotSupportedException`.
+Trimming keeps the public properties of every event, so an event without `BroadcastWith()` sends the same payload as before.
+
+NativeAOT turns reflection-based JSON off.
+A payload, and the user information of a presence channel, can then hold only values of these types:
+
+- `string`, `bool`, `char`, `Guid`, `JsonElement`.
+- `byte`, `sbyte`, `short`, `ushort`, `int`, `uint`, `long`, `ulong`, `float`, `double`, `decimal`.
+- `DateOnly`, `TimeOnly`, `DateTime`, `DateTimeOffset`, `TimeSpan`.
+- `T[]`, `List<T>` and `Dictionary<string, T>`, where `T` is `object`, `string`, `bool`, `int`, `long`, `double`, `decimal`, `Guid`, `DateOnly`, `DateTime`, `DateTimeOffset` or `JsonElement`.
+- `byte[]`, which becomes base64 text.
+- `Dictionary<string, object?>[]` and `List<Dictionary<string, object?>>`.
+
+Any other type throws a `NotSupportedException` that names it, for example your own record, an enum or an ID type.
+Convert such values in `BroadcastWith()`.
 
 ## Telemetry
 
