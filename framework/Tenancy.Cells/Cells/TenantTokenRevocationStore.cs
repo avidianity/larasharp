@@ -1,0 +1,69 @@
+using Larasharp.Framework.Authentication.Contracts;
+using Larasharp.Framework.Database;
+using Larasharp.Framework.Database.Contracts;
+using Larasharp.Framework.Tenancy.Contracts;
+using Larasharp.Framework.Tenancy.Exceptions;
+using Npgsql;
+
+namespace Larasharp.Framework.Tenancy.Cells;
+
+/// <summary>Keeps the revoked tokens of a tenant in its database, so they stay revoked after a move to another cell.</summary>
+/// <param name="services">The service scope of the current work.</param>
+/// <param name="tenancy">The current tenant.</param>
+/// <param name="central">The store for work outside of a tenant.</param>
+/// <param name="time">The clock.</param>
+internal sealed class TenantTokenRevocationStore(IServiceProvider services, ITenancy tenancy, ITokenRevocationStore central, TimeProvider time)
+    : ITokenRevocationStore
+{
+    private EmbeddedSql Sql => CellsSql.On(services.GetRequiredService<IDatabaseConnection>().OnWrite());
+
+    public Task RevokeAsync(string tokenId, TimeSpan lifetime, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(tokenId);
+        if (tenancy.Current is null)
+            return central.RevokeAsync(tokenId, lifetime, cancellationToken);
+        return lifetime <= TimeSpan.Zero ? Task.CompletedTask : WriteAsync("revoke_token", tokenId, lifetime, cancellationToken);
+    }
+
+    public async Task<bool> TryRevokeAsync(string tokenId, TimeSpan ttl, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(tokenId);
+        if (tenancy.Current is null)
+            return await central.TryRevokeAsync(tokenId, ttl, cancellationToken).ConfigureAwait(false);
+        return ttl > TimeSpan.Zero && await WriteAsync("try_revoke_token", tokenId, ttl, cancellationToken).ConfigureAwait(false) > 0;
+    }
+
+    public async Task<bool> IsRevokedAsync(string tokenId, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(tokenId);
+        if (tenancy.Current is null)
+            return await central.IsRevokedAsync(tokenId, cancellationToken).ConfigureAwait(false);
+        var found = await NamedAsync(Sql.ListAsync(
+            "is_token_revoked", static reader => reader.GetString(0), cancellationToken, ("token_id", tokenId), ("now", time.GetUtcNow()))).ConfigureAwait(false);
+        return found.Count > 0;
+    }
+
+    private async Task<int> WriteAsync(string statement, string tokenId, TimeSpan lifetime, CancellationToken cancellationToken)
+    {
+        var now = time.GetUtcNow();
+        var expiresAt = lifetime < DateTimeOffset.MaxValue - now ? now + lifetime : DateTimeOffset.MaxValue;
+        (string, object?)[] parameters = statement == "revoke_token"
+            ? [("token_id", tokenId), ("expires_at", expiresAt)]
+            : [("token_id", tokenId), ("expires_at", expiresAt), ("now", now)];
+        var written = await NamedAsync(Sql.ExecuteAsync(statement, cancellationToken, parameters)).ConfigureAwait(false);
+        await Sql.ExecuteAsync("delete_expired_tokens", cancellationToken, ("now", now)).ConfigureAwait(false);
+        return written;
+    }
+
+    private async Task<T> NamedAsync<T>(Task<T> work)
+    {
+        try
+        {
+            return await work.ConfigureAwait(false);
+        }
+        catch (PostgresException error) when (error.SqlState is PostgresErrorCodes.UndefinedTable or PostgresErrorCodes.InvalidSchemaName)
+        {
+            throw new TenancyException($"The database of tenant '{tenancy.Current?.Code}' has no table for revoked tokens. Run 'cell:install' and then 'tenant:migrate'.", error);
+        }
+    }
+}

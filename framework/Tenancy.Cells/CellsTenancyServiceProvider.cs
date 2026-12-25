@@ -1,3 +1,6 @@
+using Larasharp.Framework.Authentication;
+using Larasharp.Framework.Authentication.Contracts;
+using Larasharp.Framework.Cache;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Console.Contracts;
 using Larasharp.Framework.Foundation;
@@ -63,6 +66,11 @@ public sealed class CellsTenancyServiceProvider : IServiceProviderModule, IComma
     {
         services.Replace(ServiceDescriptor.Singleton<ITenantGate>(static provider => provider.GetRequiredService<CellGate>()));
         services.AddSingleton<IMissedTasks, CellMissedTasks>();
+        services.Replace(ServiceDescriptor.Scoped<ITokenRevocationStore>(static provider => new TenantTokenRevocationStore(
+            provider,
+            provider.GetRequiredService<ITenancy>(),
+            new CacheTokenRevocationStore(provider.GetRequiredService<CacheStore>()),
+            provider.GetRequiredService<TimeProvider>())));
     }
 
     /// <summary>Reads the name of the cell from the settings, which are registered before the providers.</summary>
