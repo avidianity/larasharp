@@ -8,6 +8,7 @@ using Larasharp.Framework.Cache;
 using Larasharp.Framework.Cache.Drivers;
 using Larasharp.Framework.Support;
 using Larasharp.Tests.Support.Core;
+using Larasharp.Tests.Support.Http;
 using Xunit;
 
 namespace Larasharp.Tests.Unit.Authentication.Jwt;
@@ -84,6 +85,29 @@ public sealed class JwtScopeTests
             var input = parts[0] + "." + JwtCrypto.Base64UrlEncode(Encoding.UTF8.GetBytes(json));
             return input + "." + JwtCrypto.Base64UrlEncode(JwtCrypto.Sign(Options.Algorithm, Options.SigningKey!, Encoding.ASCII.GetBytes(input)));
         }
+    }
+
+    [Theory]
+    [InlineData("aa")]
+    [InlineData(null)]
+    public void ScopeIsReadOnlyFromAValidToken(string? issuer)
+    {
+        var scope = new SettableScope { Current = issuer };
+        var time = new ManualTime();
+        var tokens = new JwtTokenService(Options, time, scope);
+        var other = new JwtTokenService(new() { SigningKey = JwtSigningKey.FromSymmetric(new Secret(new string('x', 32))) }, time, scope);
+        var issued = tokens.CreateToken(new Dictionary<string, object?> { ["sub"] = "7" }, TimeSpan.FromMinutes(1));
+        var foreign = other.CreateToken(new Dictionary<string, object?> { ["sub"] = "7" }, TimeSpan.FromMinutes(1));
+
+        scope.Current = null;
+        var reader = new JwtScopeReader(tokens);
+        Assert.Equal(issuer, reader.FindScope(issued));
+        Assert.Null(reader.FindScope(foreign));
+        Assert.Null(reader.FindScope(issued[..^2] + "AA"));
+        Assert.Null(reader.FindScope("7"));
+        Assert.Null(new JwtScopeReader(new UnscopedTokens()).FindScope(issued));
+        time.Advance(TimeSpan.FromMinutes(1));
+        Assert.Null(reader.FindScope(issued));
     }
 
     [Fact]

@@ -19,6 +19,7 @@ public sealed class JwtAuthenticationServiceProvider : IServiceProviderModule
             provider.GetRequiredService<JwtOptions>(),
             provider.GetService<TimeProvider>(),
             provider.GetService<IIsolationScope>()));
+        services.AddTransient<IScopeTokenReader, JwtScopeReader>();
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IAuthGuard, JwtAuthGuard>());
     }
 

@@ -77,15 +77,8 @@ public sealed class JwtTokenService : IJwtTokenService
         parsed = null;
         using var activity = JwtTelemetry.StartValidation(options.Algorithm.ToHeaderName());
 
-        if (!TryDecodeParts(token, out var decoded, out failureReason)
-            || !JwtHeader.TryValidate(options, decoded.HeaderBytes, out var header, out var keyId, out failureReason)
-            || !TryVerifySignature(decoded.SigningInput, decoded.SignatureBytes, keyId, out failureReason))
-        {
+        if (!TryReadSigned(token, out var header, out var keyId, out var payload, out failureReason))
             return Reject(out failureReason, failureReason!);
-        }
-
-        if (!JwtJsonCodec.TryParseObject(decoded.PayloadBytes, out var payload))
-            return Reject(out failureReason, "malformed_payload");
 
         if (!JwtScopeClaim.Matches(payload, Scope))
             return Reject(out failureReason, "invalid_token");
@@ -108,6 +101,35 @@ public sealed class JwtTokenService : IJwtTokenService
 
         JwtTelemetry.RecordValidated(options.Algorithm.ToHeaderName());
         return true;
+    }
+
+    /// <summary>
+    /// Returns the scope that issued a token of any type, or null.
+    /// The token has passed every check except that its scope is the current one.
+    /// </summary>
+    internal string? FindScope(string token) =>
+        TryReadSigned(token, out _, out _, out var payload, out _) && checks.TryValidate(payload, expectedTokenType: null, out _, out _)
+            ? payload.GetValueOrDefault(JwtScopeClaim.Name) as string
+            : null;
+
+    private bool TryReadSigned(
+        string token,
+        out Dictionary<string, object?> header,
+        out string? keyId,
+        out Dictionary<string, object?> payload,
+        out string? failureReason)
+    {
+        header = payload = [];
+        keyId = null;
+        if (!TryDecodeParts(token, out var decoded, out failureReason)
+            || !JwtHeader.TryValidate(options, decoded.HeaderBytes, out header, out keyId, out failureReason)
+            || !TryVerifySignature(decoded.SigningInput, decoded.SignatureBytes, keyId, out failureReason))
+        {
+            return false;
+        }
+
+        failureReason = JwtJsonCodec.TryParseObject(decoded.PayloadBytes, out payload) ? null : "malformed_payload";
+        return failureReason is null;
     }
 
     private static bool TryDecodeParts(string token, out DecodedParts parts, out string? failureReason)

@@ -42,6 +42,7 @@ public sealed class OAuthServiceProvider(Action<OAuthOptions>? configure = null)
         services.AddSingleton(provider => SigningKeys.Load(provider.GetRequiredService<OAuthOptions>()));
         services.AddSingleton<OAuthAddresses>();
         services.AddSingleton<AccessTokenIssuer>();
+        services.AddTransient<IScopeTokenReader, AccessTokenScopeReader>();
         services.AddSingleton(provider => ClientMetadataFetcher.Create(provider.GetRequiredService<TimeProvider>()));
         services.AddSingleton<IPreflightCheck, OAuthPreflightCheck>();
         services.AddOptions<HttpOptions>().Configure<OAuthOptions>(OAuthLimiters.Configure);

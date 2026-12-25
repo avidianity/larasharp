@@ -10,18 +10,7 @@ internal sealed class AccessTokenIssuer(
     internal const string GrantClaim = "grant_id";
 
     /// <summary>Gets the token service of the current issuer, which depends on the host in an application with scopes.</summary>
-    private JwtTokenService Tokens => new(
-        new JwtOptions
-        {
-            Algorithm = keys.Algorithm,
-            SigningKey = keys.Active,
-            PreviousKeys = keys.Others,
-            Issuer = addresses.Issuer,
-            AccessTokenTtl = options.AccessTokenLifetime,
-            HeaderType = "at+jwt",
-        },
-        time,
-        isolation);
+    private JwtTokenService Tokens => CreateTokens(addresses.Issuer);
 
     internal string Issue(Grant grant, IEnumerable<string> scopes) =>
         Tokens.CreateToken(
@@ -51,4 +40,23 @@ internal sealed class AccessTokenIssuer(
         failure = "missing_claim";
         return null;
     }
+
+    /// <summary>
+    /// Returns the scope that issued a valid token, or null.
+    /// The issuer depends on that scope, so only <see cref="Read"/> checks it, inside the scope.
+    /// </summary>
+    internal string? FindScope(string token) => CreateTokens(issuer: null).FindScope(token);
+
+    private JwtTokenService CreateTokens(string? issuer) => new(
+        new JwtOptions
+        {
+            Algorithm = keys.Algorithm,
+            SigningKey = keys.Active,
+            PreviousKeys = keys.Others,
+            Issuer = issuer,
+            AccessTokenTtl = options.AccessTokenLifetime,
+            HeaderType = "at+jwt",
+        },
+        time,
+        isolation);
 }
