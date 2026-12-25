@@ -1,6 +1,7 @@
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Workers;
+using System.Diagnostics;
 
 namespace Larasharp.Framework.Scheduling;
 
@@ -229,13 +230,18 @@ public sealed class Scheduler(Schedule schedule, QueueManager queue, IApplicatio
             }
             else
             {
-                SchedulingTelemetry.Skipped(activity, job.Name, run.Reason);
-                await ScheduleObservability.NotifySkippedAsync(queue, job, tick, run.Reason, cancellationToken).ConfigureAwait(false);
-                JobsLog.Skipped(queue.Runtime.Logger, run.Name, tick, run.Reason);
+                await ReportSkippedAsync(activity, job, run, cancellationToken).ConfigureAwait(false);
             }
             runs.Add(run);
         }
         return runs;
+    }
+
+    internal async Task ReportSkippedAsync(Activity? activity, ScheduledJob job, ScheduleRun run, CancellationToken cancellationToken)
+    {
+        SchedulingTelemetry.Skipped(activity, job.Name, run.Reason);
+        await ScheduleObservability.NotifySkippedAsync(queue, job, run.Minute, run.Reason, cancellationToken).ConfigureAwait(false);
+        JobsLog.Skipped(queue.Runtime.Logger, run.Name, run.Minute, run.Reason);
     }
 
     /// <summary>Says whether maintenance mode stops a task. A missed task is checked before it leaves the store.</summary>

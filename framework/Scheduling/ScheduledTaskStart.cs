@@ -15,7 +15,7 @@ internal sealed class ScheduledTaskStart(QueueManager queue, Schedule schedule)
             return await RunInlineAsync(job, pass, callback, started, cancellationToken).ConfigureAwait(false);
         var connection = queue.Connection(job.Options.Connection);
         var payload = queue.Package(job.JobFactory!(), connection, job.Options.Queue);
-        var claim = await locks.ClaimTickAsync(job, pass, payload.Id.ToString(), cancellationToken).ConfigureAwait(false);
+        var claim = await locks.ClaimTickAsync(job, pass, payload.Id.ToString()).ConfigureAwait(false);
         return claim.Granted
             ? await DispatchClaimedAsync(job, pass, connection, payload, claim.Lock, started, cancellationToken).ConfigureAwait(false)
             : new ScheduleRun(job.Name, pass.Tick, false, Scheduler.ClaimedReason);
@@ -26,7 +26,7 @@ internal sealed class ScheduledTaskStart(QueueManager queue, Schedule schedule)
     {
         var tick = pass.Tick;
         var owner = Guid.CreateVersion7(queue.Runtime.Time.GetUtcNow()).ToString();
-        var claim = await locks.ClaimTickAsync(job, pass, owner, cancellationToken).ConfigureAwait(false);
+        var claim = await locks.ClaimTickAsync(job, pass, owner).ConfigureAwait(false);
         if (!claim.Granted)
             return new ScheduleRun(job.Name, tick, false, Scheduler.ClaimedReason);
         JobLock? overlap = null;
@@ -35,7 +35,7 @@ internal sealed class ScheduledTaskStart(QueueManager queue, Schedule schedule)
         {
             if (job.OverlapExpiry is { } expiry)
             {
-                overlap = await locks.ClaimOverlapAsync(job, owner, expiry, cancellationToken).ConfigureAwait(false);
+                overlap = await locks.ClaimOverlapAsync(job, pass, owner, expiry).ConfigureAwait(false);
                 if (overlap is null)
                 {
                     releaseServer = false;
@@ -73,7 +73,7 @@ internal sealed class ScheduledTaskStart(QueueManager queue, Schedule schedule)
         {
             if (job.OverlapExpiry is { } expiry)
             {
-                if (await locks.ClaimOverlapAsync(job, payload.Id.ToString(), expiry, cancellationToken).ConfigureAwait(false) is not { } overlap)
+                if (await locks.ClaimOverlapAsync(job, pass, payload.Id.ToString(), expiry).ConfigureAwait(false) is not { } overlap)
                 {
                     releaseServer = false;
                     return new ScheduleRun(job.Name, tick, false, "previous run still going");
@@ -82,13 +82,15 @@ internal sealed class ScheduledTaskStart(QueueManager queue, Schedule schedule)
             }
             await ScheduleObservability.NotifyStartingAsync(queue, job, tick, cancellationToken).ConfigureAwait(false);
             await job.RunBeforeAsync(queue.Runtime.Services, cancellationToken).ConfigureAwait(false);
-            cancellationToken.ThrowIfCancellationRequested();
-            pass.Settle();
 
             // A job that runs inside the push must see a stop. A stop does not interrupt any other push, which could still store the job.
-            releaseServer = connection.Driver is not SyncQueueDriver;
-            var pushToken = releaseServer ? CancellationToken.None : cancellationToken;
-            dispatched = await queue.SendAsync(payload, connection, job.Options, pushToken, server).ConfigureAwait(false);
+            var runsInPush = connection.Driver is SyncQueueDriver;
+            dispatched = await queue.SendAsync(payload, connection, job.Options, runsInPush ? cancellationToken : CancellationToken.None, server, () =>
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                releaseServer = !runsInPush;
+                pass.Settle();
+            }).ConfigureAwait(false);
             releaseServer = !dispatched;
             if (dispatched)
             {

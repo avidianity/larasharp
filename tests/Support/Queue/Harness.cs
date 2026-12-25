@@ -115,6 +115,7 @@ internal sealed class Harness : IAsyncDisposable
             Batches = DataSource is null ? null : new DatabaseBatchStore(DataSource, Time),
             Services = new ServiceMap(services),
             Instance = instance,
+            JobIsolation = services.GetValueOrDefault(typeof(IJobIsolation)) as IJobIsolation ?? new UnscopedJobs(),
         });
         services[typeof(QueueManager)] = manager;
         return manager;

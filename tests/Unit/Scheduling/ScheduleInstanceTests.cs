@@ -66,6 +66,39 @@ public sealed class ScheduleInstanceTests
         Assert.Equal(1, ran);
     });
 
+    [Fact]
+    public Task StopInABeforeHookPushesNoJob() => RunAsync(async (harness, atomics) =>
+    {
+        var pushes = 0;
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var schedule = new Schedule();
+        schedule.Job(() => new RecordJob { Name = "report" }).Before((_, _) => stop.CancelAsync());
+        var driver = new FakeQueueDriver { OnPush = _ => Task.FromResult(pushes++) };
+        var scheduler = new Scheduler(schedule, harness.Manager(driver, instance: "cell-a", atomics: atomics));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => scheduler.RunAsync(stop.Token)).ConfigureAwait(true);
+        Assert.Equal(0, pushes);
+
+        await scheduler.RunAsync(Token).ConfigureAwait(true);
+        Assert.Equal(1, pushes);
+    });
+
+    [Fact]
+    public Task FailureOfABeforeHookLeavesTheTaskToAnotherServer() => RunAsync(async (harness, atomics) =>
+    {
+        var ran = 0;
+        var hooks = 0;
+        var schedule = new Schedule();
+        schedule.Call("report", _ => Task.FromResult(ran++)).OnOneServer()
+            .Before((_, _) => hooks++ == 0 ? throw new IOException("hook") : Task.CompletedTask);
+        Task<IReadOnlyList<ScheduleRun>> RunServerAsync() => new Scheduler(schedule, harness.Manager(atomics: atomics)).RunAsync(Token);
+
+        Assert.Equal("dispatch failed", Assert.Single(await RunServerAsync().ConfigureAwait(true)).Reason);
+        Assert.True(Assert.Single(await RunServerAsync().ConfigureAwait(true)).Dispatched);
+        Assert.Equal("another scheduler ran it", Assert.Single(await RunServerAsync().ConfigureAwait(true)).Reason);
+        Assert.Equal(1, ran);
+    });
+
     /// <summary>The store takes the claim, and the client then sees the stop instead of the answer.</summary>
     [Fact]
     public Task StopDuringTheClaimGivesTheClaimBack() => RunAsync(async (harness, atomics) =>

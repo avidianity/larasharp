@@ -3,6 +3,7 @@ using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Scheduling;
 using Larasharp.Framework.Scheduling.Contracts;
 using Larasharp.Tests.Support.Queue;
+using Xunit;
 
 namespace Larasharp.Tests.Support.Scheduling;
 
@@ -36,4 +37,13 @@ internal sealed class ScheduleInstallation
 
     internal async Task<string?> RunAsync(CancellationToken? stop = null) =>
         Reason(await Scheduler.RunAsync(stop ?? Harness.Token).ConfigureAwait(false));
+
+    /// <summary>Stores the task of the held scope, and opens the scope after <paramref name="delay"/>.</summary>
+    internal async Task MissAsync(TimeSpan delay)
+    {
+        Scope.State = ScheduleScopeState.Held;
+        Assert.Equal("scope is held, so the task runs later", await RunAsync().ConfigureAwait(false));
+        Harness.Time.Advance(delay);
+        Scope.State = ScheduleScopeState.Active;
+    }
 }

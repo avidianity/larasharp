@@ -207,13 +207,19 @@ public sealed class QueueManager
     internal JobPayload? Callback(Job? job, QueueConnection connection, string? queue) =>
         job is null ? null : Package(job, connection, router.ResolveQueue(job, connection, queue, Connection), deferRetryUntil: true);
 
+    /// <summary>
+    /// Sends a job now or after the commit. <paramref name="onStart"/> runs directly before the job can be stored or can run,
+    /// and stops the dispatch when it throws.
+    /// </summary>
     internal async Task<bool> SendAsync(
         JobPayload payload, QueueConnection connection, DispatchOptions options, CancellationToken cancellationToken,
-        JobLock? onReject = null)
+        JobLock? onReject = null, Action? onStart = null)
     {
         var transaction = AmbientTransaction.Current;
         if (transaction is not null && Defers(transaction, connection, options))
         {
+            onStart?.Invoke();
+            onStart = null;
             transaction.AfterCommit(Runtime.KeepIsolation(DispatchPayloadAsync));
             RegisterRollbackUnlocks(transaction, payload, includeUnique: false, onReject);
             return true;
@@ -227,7 +233,7 @@ public sealed class QueueManager
             bool accepted;
             try
             {
-                accepted = await PushAsync(payload, connection, options.Delay, token).ConfigureAwait(false);
+                accepted = await PushAsync(payload, connection, options.Delay, token, onStart).ConfigureAwait(false);
             }
             catch (Exception error) when (!LockRollsBack(connection, error))
             {
@@ -244,7 +250,8 @@ public sealed class QueueManager
         }
     }
 
-    internal async Task<bool> PushAsync(JobPayload payload, QueueConnection connection, TimeSpan delay, CancellationToken cancellationToken)
+    internal async Task<bool> PushAsync(
+        JobPayload payload, QueueConnection connection, TimeSpan delay, CancellationToken cancellationToken, Action? onStart = null)
     {
         var availableAt = Runtime.Time.GetUtcNow() + delay;
         if (IsNullDriver(connection.Driver))
@@ -252,13 +259,18 @@ public sealed class QueueManager
             await UnlockAllAsync(CancellationToken.None, payload.Overlap).ConfigureAwait(false);
             using var nullSpan = QueueTelemetry.StartPublish(connection.Name, payload);
             payload = QueueTelemetry.WithTraceContext(payload, nullSpan);
+            onStart?.Invoke();
             await connection.Driver.PushAsync(payload, availableAt, cancellationToken).ConfigureAwait(false);
             await RecordQueuedAsync(connection.Name, payload, availableAt, cancellationToken).ConfigureAwait(false);
             return true;
         }
-        if (payload.Unique is { } unique
-            && !await Runtime.Atomics.LockAsync(unique.Key, unique.Owner, unique.Ttl, cancellationToken).ConfigureAwait(false))
-            return false;
+        if (payload.Unique is { } unique)
+        {
+            // A stop does not interrupt the lock itself, because the store could then keep a lock that nobody releases.
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!await Runtime.Atomics.LockAsync(unique.Key, unique.Owner, unique.Ttl, CancellationToken.None).ConfigureAwait(false))
+                return false;
+        }
         if (connection.Driver is SyncQueueDriver)
         {
             using (var syncSpan = QueueTelemetry.StartPublish(connection.Name, payload))
@@ -266,13 +278,14 @@ public sealed class QueueManager
                 payload = QueueTelemetry.WithTraceContext(payload, syncSpan);
                 await RecordQueuedAsync(connection.Name, payload, availableAt, cancellationToken).ConfigureAwait(false);
             }
-            await RunSyncChainAsync(payload, connection, cancellationToken).ConfigureAwait(false);
+            await RunSyncChainAsync(payload, connection, cancellationToken, onStart).ConfigureAwait(false);
             return true;
         }
         using var publishSpan = QueueTelemetry.StartPublish(connection.Name, payload);
         payload = QueueTelemetry.WithTraceContext(payload, publishSpan);
         try
         {
+            onStart?.Invoke();
             await connection.Driver.PushAsync(payload, availableAt, cancellationToken).ConfigureAwait(false);
             await RecordQueuedAsync(connection.Name, payload, availableAt, cancellationToken).ConfigureAwait(false);
         }
@@ -312,7 +325,8 @@ public sealed class QueueManager
         LockRollsBackOverride?.Invoke(connection, error)
         ?? connection.Driver.LockRollsBack(Runtime.Atomics, AmbientTransaction.Current, error);
 
-    internal async Task RunSyncChainAsync(JobPayload initial, QueueConnection connection, CancellationToken cancellationToken)
+    internal async Task RunSyncChainAsync(
+        JobPayload initial, QueueConnection connection, CancellationToken cancellationToken, Action? onStart = null)
     {
         var current = initial;
         while (true)
@@ -323,6 +337,8 @@ public sealed class QueueManager
             {
                 await Runtime.RunJobAsync(this, current, async (own, admission) =>
                 {
+                    onStart?.Invoke();
+                    onStart = null;
                     next = await own.Runner.RunSyncStepAsync(
                         current, connection, admission, () => failureHandled = true, cancellationToken).ConfigureAwait(false);
                 }, cancellationToken).ConfigureAwait(false);

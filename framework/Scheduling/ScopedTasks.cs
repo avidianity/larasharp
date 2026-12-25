@@ -78,7 +78,7 @@ internal sealed class ScopedTasks(QueueManager queue, Schedule schedule, IApplic
                 if (state == ScheduleScopeState.Inactive)
                     runs.Add(new ScheduleRun(job.Name, tick, false, $"{Label} is no longer active"));
                 else if (state == ScheduleScopeState.Held)
-                    runs.Add(new ScheduleRun(job.Name, tick, false, await HoldAsync(scope, job, tick, force, cancellationToken).ConfigureAwait(false)));
+                    runs.Add(new ScheduleRun(job.Name, tick, false, await HoldAsync(scope, job, tick, force).ConfigureAwait(false)));
             }
 
             return [.. runs.Select(run => run with { Scope = scope.Name })];
@@ -99,7 +99,7 @@ internal sealed class ScopedTasks(QueueManager queue, Schedule schedule, IApplic
         if (isMissed)
         {
             if (await Scheduler.IsStoppedByMaintenanceAsync(queue, job, cancellationToken).ConfigureAwait(false))
-                return [new ScheduleRun(job.Name, tick, false, Scheduler.MaintenanceReason)];
+                return [await WaitForMaintenanceAsync(scheduler, scope, job, tick, cancellationToken).ConfigureAwait(false)];
             cancellationToken.ThrowIfCancellationRequested();
 
             // A stop does not interrupt the take, because the store could then lose the task.
@@ -110,6 +110,18 @@ internal sealed class ScopedTasks(QueueManager queue, Schedule schedule, IApplic
         }
         var pass = new SchedulePass(tick, force ? ScheduleTrigger.Manual : ScheduleTrigger.Due);
         return await scheduler.RunJobsAsync([job], pass, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<ScheduleRun> WaitForMaintenanceAsync(
+        Scheduler scheduler, ScheduleScope scope, ScheduledJob job, DateTimeOffset tick, CancellationToken cancellationToken)
+    {
+        var run = new ScheduleRun(job.Name, tick, false, Scheduler.MaintenanceReason);
+        if (await locks.ReportsWaitAsync(scope, job, tick).ConfigureAwait(false))
+        {
+            using var activity = SchedulingTelemetry.StartTask(job.Name, job.DisplayExpression, tick);
+            await scheduler.ReportSkippedAsync(activity, job, run, cancellationToken).ConfigureAwait(false);
+        }
+        return run;
     }
 
     /// <summary>Runs a task that this scheduler took from the store, and puts it back when it certainly did not start.</summary>
@@ -129,12 +141,12 @@ internal sealed class ScopedTasks(QueueManager queue, Schedule schedule, IApplic
     }
 
     /// <summary>Stores a due task of a held scope for later, and returns the reason why it does not run now.</summary>
-    private async Task<string> HoldAsync(ScheduleScope scope, ScheduledJob job, DateTimeOffset tick, bool force, CancellationToken cancellationToken)
+    private async Task<string> HoldAsync(ScheduleScope scope, ScheduledJob job, DateTimeOffset tick, bool force)
     {
         // A task that repeats within a minute runs again soon after, so it has nothing to catch up on.
         if (force || job.RepeatSeconds is not null || !job.IsDueAt(tick) || !job.IsInWindow(tick) || MissedTasks is not { } missed)
             return $"{Label} is held";
-        return await locks.TryStoreMissedAsync(missed, scope, job, tick, cancellationToken).ConfigureAwait(false)
+        return await locks.TryStoreMissedAsync(missed, scope, job, tick).ConfigureAwait(false)
             ? $"{Label} is held, so the task runs later"
             : Scheduler.ClaimedReason;
     }

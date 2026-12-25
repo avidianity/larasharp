@@ -10,6 +10,9 @@ internal sealed class SchedulePass(DateTimeOffset tick, ScheduleTrigger trigger,
 
     public ScheduleTrigger Trigger => trigger;
 
+    /// <summary>Gets when a missed task was last due, or null for any other task.</summary>
+    public DateTimeOffset? MissedAt => missedAt;
+
     /// <summary>Gets a value indicating whether the scheduler that stored the task already claimed this tick.</summary>
     public bool HasClaim => missedAt >= tick;
 

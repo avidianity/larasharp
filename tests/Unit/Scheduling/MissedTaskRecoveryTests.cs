@@ -5,6 +5,8 @@ using Larasharp.Framework.Configuration.Contracts;
 using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Queue.Locks;
 using Larasharp.Framework.Scheduling;
+using Larasharp.Framework.Scheduling.Contracts;
+using Larasharp.Framework.Scheduling.Events;
 using Larasharp.Tests.Support.Queue;
 using Larasharp.Tests.Support.Scheduling;
 using Xunit;
@@ -38,7 +40,7 @@ public sealed class MissedTaskRecoveryTests
                 return true;
             })
             .Before((_, _) => StopAsync("hook"));
-        await MissAsync(installation, isSameMinute ? TimeSpan.Zero : TimeSpan.FromMinutes(1)).ConfigureAwait(true);
+        await installation.MissAsync(isSameMinute ? TimeSpan.Zero : TimeSpan.FromMinutes(1)).ConfigureAwait(true);
         missed.OnChanged = moment == "take" ? stop.Cancel : null;
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => installation.RunAsync(stop.Token)).ConfigureAwait(true);
@@ -60,17 +62,26 @@ public sealed class MissedTaskRecoveryTests
     public Task MaintenanceModeKeepsTheTask() => RunAsync(async (harness, atomics) =>
     {
         using var cache = new ArrayCache(harness.Time);
+        var firstMinute = (harness.Time.GetUtcNow() - DateTimeOffset.UnixEpoch).TotalMinutes;
         var mode = new CacheMaintenanceMode(cache, "demo:production", harness.Time.Now, harness.Time);
         harness.Register(typeof(IMaintenanceMode), mode);
+        var observer = new SkipObserver();
+        harness.Register(typeof(IEnumerable<IScheduleObserver>), new IScheduleObserver[] { observer });
         var installation = Create(harness, atomics);
-        await MissAsync(installation, TimeSpan.FromMinutes(1)).ConfigureAwait(true);
+        await installation.MissAsync(TimeSpan.FromMinutes(1)).ConfigureAwait(true);
         await mode.ActivateAsync(new MaintenancePayload(Message: "Down"), Token).ConfigureAwait(true);
 
-        Assert.Equal("application is in maintenance mode", await installation.RunAsync().ConfigureAwait(true));
-        Assert.Single(missed.Stored);
+        for (var minute = 1; minute <= 62; minute++)
+        {
+            Assert.Equal("application is in maintenance mode", await installation.RunAsync().ConfigureAwait(true));
+            Assert.Single(missed.Stored);
+            harness.Time.Advance(TimeSpan.FromMinutes(1));
+        }
+
+        // The first pass, the minute in which the task is due again, and one hour after the first pass.
+        Assert.Equal([1, 60, 61], observer.Skipped.Select(tick => (tick - DateTimeOffset.UnixEpoch).TotalMinutes - firstMinute));
 
         await mode.DeactivateAsync(Token).ConfigureAwait(true);
-        harness.Time.Advance(TimeSpan.FromMinutes(1));
         Assert.Equal("ran", await installation.RunAsync().ConfigureAwait(true));
         Assert.Empty(missed.Stored);
         Assert.Equal(1, ran);
@@ -83,7 +94,7 @@ public sealed class MissedTaskRecoveryTests
         var failing = new DelegatingAtomicStore(atomics) { OnLock = _ => isDown ? throw new IOException("atomic store") : Task.CompletedTask };
         var installation = new ScheduleInstallation(harness, "cell-a", failing, missed, new FakeQueueDriver());
         installation.Schedule.Job(() => new RecordJob { Name = "report" }).Hourly().InEachScope();
-        await MissAsync(installation, TimeSpan.FromMinutes(1)).ConfigureAwait(true);
+        await installation.MissAsync(TimeSpan.FromMinutes(1)).ConfigureAwait(true);
         isDown = true;
 
         Assert.Equal("dispatch failed", await installation.RunAsync().ConfigureAwait(true));
@@ -102,7 +113,7 @@ public sealed class MissedTaskRecoveryTests
         var driver = new FakeQueueDriver { OnPush = _ => ++pushes > 0 ? throw new IOException("connection lost") : Task.CompletedTask };
         var installation = new ScheduleInstallation(harness, "cell-a", atomics, missed, driver);
         installation.Schedule.Job(() => new RecordJob { Name = "report" }).Hourly().InEachScope();
-        await MissAsync(installation, TimeSpan.FromMinutes(1)).ConfigureAwait(true);
+        await installation.MissAsync(TimeSpan.FromMinutes(1)).ConfigureAwait(true);
 
         Assert.Equal("dispatch failed", await installation.RunAsync().ConfigureAwait(true));
 
@@ -126,7 +137,7 @@ public sealed class MissedTaskRecoveryTests
             token.ThrowIfCancellationRequested();
             throw new InvalidOperationException("broken");
         }).Hourly().InEachScope();
-        await MissAsync(installation, TimeSpan.FromMinutes(1)).ConfigureAwait(true);
+        await installation.MissAsync(TimeSpan.FromMinutes(1)).ConfigureAwait(true);
 
         if (isStopped)
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => installation.RunAsync(stop.Token)).ConfigureAwait(true);
@@ -163,19 +174,21 @@ public sealed class MissedTaskRecoveryTests
     private static Task RunAsync(Func<Harness, MemoryAtomicStore, Task> test) =>
         Harness.RunAsync(Harness.Memory, harness => test(harness, new MemoryAtomicStore(harness.Time)));
 
-    /// <summary>Stores the task of a held scope, and opens the scope after <paramref name="delay"/>.</summary>
-    private static async Task MissAsync(ScheduleInstallation installation, TimeSpan delay)
-    {
-        installation.Scope.State = ScheduleScopeState.Held;
-        Assert.Equal("scope is held, so the task runs later", await installation.RunAsync().ConfigureAwait(false));
-        installation.Harness.Time.Advance(delay);
-        installation.Scope.State = ScheduleScopeState.Active;
-    }
-
     private ScheduleInstallation Create(Harness harness, IAtomicStore atomics)
     {
         var installation = new ScheduleInstallation(harness, "cell-a", atomics, missed);
         installation.Schedule.Call("report", _ => Task.FromResult(ran++)).Hourly().InEachScope();
         return installation;
+    }
+
+    private sealed class SkipObserver : IScheduleObserver
+    {
+        public List<DateTimeOffset> Skipped { get; } = [];
+
+        public Task OnTaskSkippedAsync(ScheduledTaskSkippedEvent skipped, CancellationToken cancellationToken)
+        {
+            Skipped.Add(skipped.ScheduledAt);
+            return Task.CompletedTask;
+        }
     }
 }
