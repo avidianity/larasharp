@@ -178,8 +178,10 @@ public sealed class DriverLifecycleTests
                 return Task.FromException(new InvalidOperationException("transient failure"));
             }
 
+            // The test replaces Ready as soon as it sees Entered.
+            var ready = Ready.Task;
             Entered.TrySetResult();
-            return Ready.Task.WaitAsync(cancellationToken);
+            return ready.WaitAsync(cancellationToken);
         }
 
         public Task<string?> ExecuteAsync(CacheOperation operation) => Task.FromResult<string?>("ok");
