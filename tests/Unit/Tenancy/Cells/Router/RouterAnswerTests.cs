@@ -14,6 +14,8 @@ public sealed class RouterAnswerTests
     private const string Unavailable = "The service is not available at the moment. Try again soon.";
     private const string NoAnswer = "The application does not answer.";
 
+    public static bool IsMac => OperatingSystem.IsMacOS();
+
     [Fact]
     public async Task UnknownHostnameGetsAShortText()
     {
@@ -42,7 +44,7 @@ public sealed class RouterAnswerTests
     }
 
     /// <summary>The queue of the listener is full, so the system drops new connections, as a dead machine does.</summary>
-    [Fact]
+    [Fact(SkipWhen = nameof(IsMac), Skip = "macOS resets the connections that do not fit in the queue, instead of dropping them")]
     public async Task ConnectionThatNobodyTakesEndsAfterTwoSeconds()
     {
         using var listener = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
