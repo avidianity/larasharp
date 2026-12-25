@@ -10,7 +10,7 @@ internal sealed record SampleSettings(string Host, int Port, Secret? Password) :
     public static string Section => "sample";
 
     public static SampleSettings Read(Env env) =>
-        new(env.Required("SAMPLE_HOST"), env.Int("SAMPLE_PORT", 1), env.OptionalSecret("SAMPLE_LOGIN"));
+        new(env.String("SAMPLE_HOST", ""), env.Int("SAMPLE_PORT", 1), env.OptionalSecret("SAMPLE_LOGIN"));
 
     public void Check(IServiceProvider services) => services.CheckDriver<Uri>("CACHE_STORE", Host);
 }

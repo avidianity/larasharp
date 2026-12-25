@@ -6,7 +6,7 @@ using System.Globalization;
 namespace Larasharp.Framework.Configuration;
 
 /// <summary>
-/// Typed environment variable reader with process-over-dotenv precedence.
+/// Typed reader of environment variables.
 /// It remembers each key that it reads for <c>config:show</c>, and never the value of a secret.
 /// </summary>
 [SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "Matches typed environment reader getter names.")]
@@ -16,19 +16,18 @@ public sealed class Env
     private readonly IReadOnlyDictionary<string, string> raw;
     private readonly ConcurrentDictionary<string, string> display = new(StringComparer.Ordinal);
 
-    internal Env(IReadOnlyDictionary<string, string> raw) => this.raw = raw;
+    private readonly bool prefersProcess;
+
+    /// <param name="raw">The values, which already contain the process environment when the application loaded them.</param>
+    /// <param name="prefersProcess">Whether a variable of the process wins over <paramref name="raw"/>.</param>
+    internal Env(IReadOnlyDictionary<string, string> raw, bool prefersProcess = false)
+    {
+        this.raw = raw;
+        this.prefersProcess = prefersProcess;
+    }
 
     /// <summary>The keys that were read and have a value, with masked secrets.</summary>
     internal IReadOnlyDictionary<string, string> Display => display;
-
-    /// <summary>Tells whether the key has a value.</summary>
-    public bool Has(string key) => Find(key) is not null;
-
-    /// <summary>Reads a value that must exist.</summary>
-    public string Required(string key) => OptionalString(key) ?? throw Missing(key);
-
-    /// <summary>Reads a secret that must exist.</summary>
-    public Secret RequiredSecret(string key) => OptionalSecret(key) ?? throw Missing(key);
 
     public string String(string key, string defaultValue) => OptionalString(key) ?? defaultValue;
 
@@ -81,19 +80,16 @@ public sealed class Env
         var text = OptionalString(key);
         if (text is null)
             return defaultValue;
-        if (!System.Uri.TryCreate(text, UriKind.Absolute, out var uri))
-            throw SettingsError.Of(key, "must be an absolute URL.");
-        if (uri.UserInfo.Length > 0)
-            Remember(key, ConfigMasking.Hidden);
-        return uri;
+        return System.Uri.TryCreate(text, UriKind.Absolute, out var uri) ? uri : throw SettingsError.Of(key, "must be an absolute URL.");
     }
 
-    public IReadOnlyList<string> List(string key, IReadOnlyList<string>? defaultValue = null)
+    /// <summary>Reads values that are separated by commas. An empty entry is left out, or kept so that a check can refuse it.</summary>
+    public IReadOnlyList<string> List(string key, IReadOnlyList<string>? defaultValue = null, bool keepEmpty = false)
     {
         var text = OptionalString(key);
         return text is null
             ? defaultValue ?? []
-            : text.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            : text.Split(',', StringSplitOptions.TrimEntries | (keepEmpty ? StringSplitOptions.None : StringSplitOptions.RemoveEmptyEntries));
     }
 
     public TEnum Enum<TEnum>(string key, TEnum defaultValue) where TEnum : struct, Enum
@@ -110,7 +106,7 @@ public sealed class Env
     private string? Find(string key)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
-        var processValue = Environment.GetEnvironmentVariable(key);
+        var processValue = prefersProcess ? Environment.GetEnvironmentVariable(key) : null;
         if (!string.IsNullOrWhiteSpace(processValue))
             return processValue.Trim();
         return raw.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value) ? value.Trim() : null;
@@ -118,7 +114,6 @@ public sealed class Env
 
     /// <summary>Keeps a value hidden when any reader treated it as a secret.</summary>
     private void Remember(string key, string value) =>
-        display.AddOrUpdate(key, value, (_, known) => known == ConfigMasking.Hidden ? known : value);
-
-    private static InvalidDataException Missing(string key) => SettingsError.Of(key, "is required.");
+        display.AddOrUpdate(key, ConfigMasking.HasUserInfo(value) ? ConfigMasking.Hidden : value,
+            (_, known) => known == ConfigMasking.Hidden || ConfigMasking.HasUserInfo(value) ? ConfigMasking.Hidden : value);
 }

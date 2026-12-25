@@ -73,6 +73,20 @@ public sealed class PackageProvidersTests
             (exit, output.ToString()));
     }
 
+    [Fact]
+    public async Task ContractHostAcceptsAPackageWithSettings()
+    {
+        using var fixture = new Fixture();
+        var snapshot = "--snapshot=" + Path.Combine(fixture.Root, "openapi.json");
+        var console = Define(static () => [new Sample()], static () => []).CreateConsole(fixture.Root);
+        string[][] commands = [["route:list"], ["contract:generate", Path.Combine(fixture.Root, "openapi.json")], ["contract:check", snapshot]];
+        foreach (var command in commands)
+        {
+            using var output = new StringWriter();
+            Assert.True(await console.RunAsync(command, output, output, input: null, TestContext.Current.CancellationToken) == 0, output.ToString());
+        }
+    }
+
     private static ApplicationDefinition Define(
         Func<IEnumerable<IServiceProviderModule>> packages, Func<IEnumerable<IServiceProviderModule>> application) =>
         ApplicationDefinition.Create(typeof(Application).Assembly).WithPackages(packages).WithProviders(application);

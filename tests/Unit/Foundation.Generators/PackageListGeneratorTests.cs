@@ -81,13 +81,34 @@ public sealed class PackageListGeneratorTests
         Assert.Equal(["Acme.Alpha.Provider"], List(Run("[Larasharp.Framework.Foundation.PackageList] static partial class Installed;", Package("Acme.Alpha"))));
 
     [Theory]
+    [InlineData("namespace Shop.@event; [Larasharp.Framework.Foundation.PackageList] static partial class Packages;")]
+    [InlineData("[Larasharp.Framework.Foundation.PackageList] static partial class @event;")]
+    [InlineData("[Larasharp.Framework.Foundation.PackageList] static partial class @record;")]
+    public void KeywordAsANameGetsTheList(string source)
+    {
+        var result = Run(source, Package("Acme.Alpha"));
+        Assert.Empty(result.Diagnostics);
+        Assert.Equal(["Acme.Alpha.Provider"], List(result));
+    }
+
+    [Fact]
+    public void ProviderThatTwoPackagesNameIsListedOnce()
+    {
+        var alpha = Package("Acme.Alpha");
+        var beta = Compile("Acme.Beta", "[assembly: Larasharp.Framework.Foundation.PackageProvider<Acme.Alpha.Provider>]", alpha);
+        Assert.Equal(["Acme.Alpha.Provider"], List(Run(Marked, beta, alpha)));
+    }
+
+    [Theory]
     [InlineData("static partial class Outer { [Larasharp.Framework.Foundation.PackageList] static partial class Packages; }")]
     [InlineData("[Larasharp.Framework.Foundation.PackageList] static partial class Packages<T>;")]
     public void ClassThatCannotReceiveTheListIsAnError(string source)
     {
+        ArgumentNullException.ThrowIfNull(source);
         var result = Run(source);
         var error = Assert.Single(result.Diagnostics);
         Assert.Equal("LSFD001", error.Id);
+        Assert.Equal(source.LastIndexOf("Packages", StringComparison.Ordinal), error.Location.SourceSpan.Start);
         Assert.Equal("The class 'Packages' with [PackageList] must be a top-level class without type parameters", error.GetMessage(System.Globalization.CultureInfo.InvariantCulture));
         Assert.Empty(result.Sources);
     }

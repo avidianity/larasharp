@@ -1,3 +1,4 @@
+using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Console;
 using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Validation;
@@ -44,21 +45,7 @@ public static class ConsoleHost
     {
         ArgumentNullException.ThrowIfNull(definition);
         ArgumentNullException.ThrowIfNull(action);
-        var options = definition.LoadConfiguration(root);
-        var builder = Microsoft.Extensions.Hosting.Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
-        {
-            EnvironmentName = options.App.Environment,
-            ContentRootPath = root,
-        });
-        builder.Logging.AddFilter("Microsoft.Hosting.Lifetime", LogLevel.Warning);
-        if (command is not null)
-            builder.Services.AddSingleton(command);
-        FrameworkProviders.Register(builder.Services, options, definition,
-            [new ValidationServiceProvider(definition.ApplicationAssembly), new ConsoleServiceProvider(definition.ApplicationAssembly, definition.PackageCommands())],
-            validateMultiServer);
-        if (definition.ConfigureExceptions is not null)
-            builder.Services.AddSingleton(definition.ConfigureExceptions);
-        using var host = builder.Build();
+        using var host = Build(definition, root, definition.LoadConfiguration(root), validateMultiServer, command);
         var lifetime = host.Services.GetRequiredService<IHostApplicationLifetime>();
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(
             lifetime.ApplicationStopping,
@@ -93,5 +80,28 @@ public static class ConsoleHost
             if (started)
                 await host.StopAsync(CancellationToken.None).ConfigureAwait(false);
         }
+    }
+
+    internal static IHost Build(
+        ApplicationDefinition definition,
+        string root,
+        ApplicationOptions options,
+        bool validateMultiServer,
+        RunningCommand? command)
+    {
+        var builder = Microsoft.Extensions.Hosting.Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
+        {
+            EnvironmentName = options.App.Environment,
+            ContentRootPath = root,
+        });
+        builder.Logging.AddFilter("Microsoft.Hosting.Lifetime", LogLevel.Warning);
+        if (command is not null)
+            builder.Services.AddSingleton(command);
+        FrameworkProviders.Register(builder.Services, options, definition,
+            [new ValidationServiceProvider(definition.ApplicationAssembly), new ConsoleServiceProvider(definition.ApplicationAssembly, definition.PackageCommands())],
+            validateMultiServer);
+        if (definition.ConfigureExceptions is not null)
+            builder.Services.AddSingleton(definition.ConfigureExceptions);
+        return builder.Build();
     }
 }

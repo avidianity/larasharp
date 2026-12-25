@@ -44,8 +44,8 @@ public sealed class ChannelTests
         var options = host.Services.GetRequiredService<ApplicationOptions>();
         Assert.Equal("***", options.Display["SENDGRID_API_KEY"]);
         Assert.Equal("***", options.Display["MAIL_PASSWORD"]);
-        Assert.True(host.Services.GetRequiredService<MailSettings>().Smtp!.StartTls);
-        Assert.Equal(587, host.Services.GetRequiredService<MailSettings>().Smtp!.Port);
+        Assert.True(host.Services.GetRequiredService<MailSettings>().Smtp.StartTls);
+        Assert.Equal(587, host.Services.GetRequiredService<MailSettings>().Smtp.Port);
         Assert.IsType(expected, host.Services.GetRequiredService<IMailTransport>());
         Assert.False(host.Services.GetRequiredKeyedService<SocketsHttpHandler>("sendgrid").AllowAutoRedirect);
         await host.StopAsync(Token);

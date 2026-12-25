@@ -10,7 +10,12 @@ public sealed class SettingsStore
     private readonly Dictionary<string, Entry> sections = new(StringComparer.OrdinalIgnoreCase);
     private bool frozen;
 
-    internal SettingsStore(IReadOnlyDictionary<string, string> raw) => this.raw = raw;
+    /// <summary>Creates a store that reads only these variables. A package uses it to test its settings without a host.</summary>
+    public SettingsStore(IReadOnlyDictionary<string, string> variables)
+    {
+        ArgumentNullException.ThrowIfNull(variables);
+        raw = variables;
+    }
 
     /// <summary>Gets the settings of one package.</summary>
     public T Get<T>()

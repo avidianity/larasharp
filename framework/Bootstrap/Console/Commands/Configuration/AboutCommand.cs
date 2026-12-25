@@ -13,6 +13,7 @@ internal sealed class AboutCommand(string root) : RuntimeCommand("about {--only=
     public override async Task HandleAsync(Arguments arguments, TextWriter output, CancellationToken cancellationToken)
     {
         var options = Definition.LoadConfiguration(root, allowSample: true);
+        await CheckSettingsAsync(options, cancellationToken).ConfigureAwait(false);
         var maintenance = await IsMaintenanceActiveAsync(options, cancellationToken).ConfigureAwait(false);
         var sections = ParseSections(arguments.Get("only"));
         if (arguments.Has("json"))
@@ -26,6 +27,13 @@ internal sealed class AboutCommand(string root) : RuntimeCommand("about {--only=
             await WriteSectionAsync(output, "Environment", EnvironmentEntries(options, maintenance), cancellationToken).ConfigureAwait(false);
         if (sections.Contains("drivers"))
             await WriteSectionAsync(output, "Drivers", DriverEntries(options), cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Builds the host without starting it, because the checks need the services and this command needs no database.</summary>
+    private async Task CheckSettingsAsync(ApplicationOptions options, CancellationToken cancellationToken)
+    {
+        using var host = ConsoleHost.Build(Definition, root, options, validateMultiServer: false, command: null);
+        await new ConfigurationServiceProvider(options).BootAsync(host.Services, cancellationToken).ConfigureAwait(false);
     }
 
     private static HashSet<string> ParseSections(string? raw)

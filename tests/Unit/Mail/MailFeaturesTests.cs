@@ -47,6 +47,7 @@ public sealed class MailFeaturesTests
         Assert.Equal(["array", "log"], mail.FailoverMailers);
         Assert.Equal(["array", "log"], mail.RoundRobinMailers);
 
+        AssertInvalid("MAIL_MAILER=", "MAIL_MAILER is required.");
         AssertInvalid("MAIL_MAILER=smtp", "MAIL_FROM_ADDRESS is required.");
         AssertInvalid("MAIL_FROM_ADDRESS=a@example.test\nMAIL_MAILER=sendgrid", "SENDGRID_API_KEY is required.");
         AssertInvalid("MAIL_USERNAME=a\nMAIL_FROM_ADDRESS=a@example.test\nMAIL_HOST=localhost", "MAIL_PASSWORD is required.");
@@ -60,6 +61,7 @@ public sealed class MailFeaturesTests
         AssertInvalid("MAIL_ALWAYS_TO=not-an-email", "MAIL_ALWAYS_TO must be an email address without a name.");
         AssertInvalid("MAIL_ALWAYS_REPLY_TO=Name <bad@example.test>", "MAIL_ALWAYS_REPLY_TO must be an email address without a name.");
         AssertInvalid("MAIL_FAILOVER_MAILERS=array,bad name", "MAIL_FAILOVER_MAILERS must be a list of mailer names, separated by commas.");
+        AssertInvalid("MAIL_MAILER=failover\nMAIL_FAILOVER_MAILERS=array,,log", "MAIL_FAILOVER_MAILERS must be a list of mailer names, separated by commas.");
         AssertInvalid("MAIL_FAILOVER_MAILERS=,", "MAIL_FAILOVER_MAILERS must be a list of mailer names, separated by commas.");
         AssertInvalid("MAIL_MAILER=failover\nMAIL_FAILOVER_MAILERS=smtp,log", "MAIL_FROM_ADDRESS is required.");
         AssertInvalid("MAIL_MAILER=roundrobin\nMAIL_ROUNDROBIN_MAILERS=sendgrid,log\nMAIL_FROM_ADDRESS=a@example.test", "SENDGRID_API_KEY is required.");
@@ -425,7 +427,7 @@ public sealed class MailFeaturesTests
     {
         using var fixture = new Fixture();
         File.AppendAllText(fixture.PathName, $"\n{settings}\n");
-        Assert.Equal(message, Assert.Throws<InvalidDataException>(() => ApplicationOptions.Load(fixture.PathName).Settings.Get<MailSettings>()).Message);
+        Assert.Equal(message, Assert.Throws<InvalidDataException>(() => MailSettingsTests.Check(ApplicationOptions.Load(fixture.PathName))).Message);
     }
 
     private static async Task AssertSmtpCapturesAsync(Email email, Action<List<string>, string> assert)

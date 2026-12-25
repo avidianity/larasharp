@@ -23,7 +23,7 @@ public sealed class MailServiceProvider : IServiceProviderModule
         {
             var mail = provider.GetRequiredService<MailSettings>();
             return AttachContext(provider, new SmtpMailTransport(
-                mail.Smtp ?? throw new InvalidOperationException("MAIL_HOST"),
+                mail.Smtp.Host.Length > 0 ? mail.Smtp : throw new InvalidOperationException("MAIL_HOST"),
                 mail.From ?? throw new InvalidOperationException("MAIL_FROM_ADDRESS"),
                 mail.FromName));
         });
@@ -46,8 +46,7 @@ public sealed class MailServiceProvider : IServiceProviderModule
             var names = provider.GetRequiredService<MailSettings>().RoundRobinMailers;
             return new RoundRobinMailTransport(ResolvePool(provider, names, "MAIL_ROUNDROBIN_MAILERS"));
         });
-        services.TryAddSingleton(provider => provider.GetRequiredKeyedService<IMailTransport>(
-            provider.GetRequiredService<MailSettings>().Mailer));
+        services.TryAddSingleton(static provider => Resolve(provider, "MAIL_MAILER", provider.GetRequiredService<MailSettings>().Mailer));
         services.TryAddScoped<IMailManager, MailManager>();
     }
 
@@ -82,6 +81,13 @@ public sealed class MailServiceProvider : IServiceProviderModule
     {
         if (names.Count == 0)
             throw new InvalidOperationException(setting);
-        return [.. names.Select(provider.GetRequiredKeyedService<IMailTransport>)];
+        return [.. names.Select(name => Resolve(provider, setting, name))];
+    }
+
+    /// <summary>Checks the name here and not in <see cref="MailSettings"/>, because an application can replace the transport.</summary>
+    private static IMailTransport Resolve(IServiceProvider provider, string setting, string name)
+    {
+        provider.CheckDriver<IMailTransport>(setting, name);
+        return provider.GetRequiredKeyedService<IMailTransport>(name);
     }
 }

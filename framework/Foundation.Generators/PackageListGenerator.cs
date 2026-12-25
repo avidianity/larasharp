@@ -28,7 +28,8 @@ public sealed class PackageListGenerator : IIncrementalGenerator
         var classes = context.SyntaxProvider.ForAttributeWithMetadataName(
             "Larasharp.Framework.Foundation.PackageListAttribute",
             predicate: static (node, _) => node is TypeDeclarationSyntax,
-            transform: static (attributeContext, _) => PackageListClass.Of((INamedTypeSymbol)attributeContext.TargetSymbol));
+            transform: static (attributeContext, _) => PackageListClass.Of(
+                (INamedTypeSymbol)attributeContext.TargetSymbol, (TypeDeclarationSyntax)attributeContext.TargetNode));
 
         // The whole list is one string, so an edit that changes no package keeps the cached output.
         var providers = context.CompilationProvider.Select(static (compilation, token) =>
@@ -40,9 +41,9 @@ public sealed class PackageListGenerator : IIncrementalGenerator
 
     private static void Write(SourceProductionContext production, PackageListClass target, string[] providers)
     {
-        if (!target.IsSupported)
+        if (target.Unsupported is { } position)
         {
-            production.ReportDiagnostic(Diagnostic.Create(UnsupportedClass, Location.None, target.Name));
+            production.ReportDiagnostic(Diagnostic.Create(UnsupportedClass, position.ToLocation(), target.Name));
             return;
         }
         foreach (var hidden in providers.Where(static provider => provider.StartsWith(InstalledPackages.HiddenPrefix, StringComparison.Ordinal)))

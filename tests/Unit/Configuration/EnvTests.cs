@@ -9,8 +9,6 @@ public sealed class EnvTests
     public void WrongValuesNameTheVariableAndTheProblem()
     {
         var env = Read("maybe");
-        Assert.Equal("SAMPLE is required.", Error(() => Read(" ").Required("SAMPLE")));
-        Assert.Equal("SAMPLE is required.", Error(() => Read(" ").RequiredSecret("SAMPLE")));
         Assert.Equal("SAMPLE must be a whole number.", Error(() => env.Int("SAMPLE", 1)));
         Assert.Equal("SAMPLE must be true or false.", Error(() => env.Bool("SAMPLE", true)));
         Assert.Equal("SAMPLE must be an absolute URL.", Error(() => env.OptionalUri("SAMPLE")));
@@ -22,7 +20,7 @@ public sealed class EnvTests
     public void EmptyValuesCountAsMissing()
     {
         var env = Read(" ");
-        Assert.False(env.Has("SAMPLE"));
+        Assert.Null(env.OptionalSecret("SAMPLE"));
         Assert.Equal((3, true, DateTimeKind.Utc), (env.Int("SAMPLE", 3), env.Bool("SAMPLE", true), env.Enum("SAMPLE", DateTimeKind.Utc)));
         Assert.Empty(env.Display);
     }
@@ -31,16 +29,38 @@ public sealed class EnvTests
     public void DisplayNeverHoldsASecret()
     {
         var env = Read("https://user:private@example.test/");
-        Assert.True(env.Has("SAMPLE"));
         Assert.Empty(env.Display);
         _ = env.OptionalUri("SAMPLE");
         Assert.Equal("***", env.Display["SAMPLE"]);
 
         var secret = Read("private");
         _ = secret.String("SAMPLE", "");
-        _ = secret.RequiredSecret("SAMPLE");
+        _ = secret.OptionalSecret("SAMPLE");
         _ = secret.String("SAMPLE", "");
         Assert.Equal("***", secret.Display["SAMPLE"]);
+    }
+
+    [Theory]
+    [InlineData("mongodb://user:private@db/x")]
+    [InlineData("https://private@example.test/")]
+    [InlineData("db-1:27017,mongodb://user:private@db-2/x")]
+    [InlineData("user:private@db")]
+    public void DisplayHidesUserInfoForEveryReader(string value)
+    {
+        var text = Read(value);
+        _ = text.String("SAMPLE", "");
+        Assert.Equal("***", text.Display["SAMPLE"]);
+
+        var list = Read(value);
+        _ = list.List("SAMPLE");
+        Assert.Equal("***", list.Display["SAMPLE"]);
+    }
+
+    [Fact]
+    public void ListKeepsEmptyEntriesOnlyOnRequest()
+    {
+        Assert.Equal(["a", "b"], Read("a,,b,").List("SAMPLE"));
+        Assert.Equal(["a", "", "b", ""], Read("a,,b,").List("SAMPLE", keepEmpty: true));
     }
 
     private static Env Read(string value) => new(new Dictionary<string, string> { ["SAMPLE"] = value });

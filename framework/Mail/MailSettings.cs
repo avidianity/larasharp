@@ -1,6 +1,5 @@
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Configuration.Contracts;
-using Larasharp.Framework.Mail.Contracts;
 using Larasharp.Framework.Support;
 using System.Net.Mail;
 
@@ -9,6 +8,8 @@ namespace Larasharp.Framework.Mail;
 /// <summary>The settings of outgoing email.</summary>
 public sealed record MailSettings(string Mailer) : ISettings<MailSettings>
 {
+    private const int DefaultPort = 587;
+
     /// <inheritdoc />
     public static string Section => "mail";
 
@@ -16,7 +17,7 @@ public sealed record MailSettings(string Mailer) : ISettings<MailSettings>
     public string? FromName { get; init; }
     public string? AlwaysTo { get; init; }
     public string? AlwaysReplyTo { get; init; }
-    public SmtpOptions? Smtp { get; init; }
+    public SmtpOptions Smtp { get; init; } = new("", DefaultPort);
     public Secret? SendGridApiKey { get; init; }
     public IReadOnlyList<string> FailoverMailers { get; init; } = [];
     public IReadOnlyList<string> RoundRobinMailers { get; init; } = [];
@@ -25,102 +26,112 @@ public sealed record MailSettings(string Mailer) : ISettings<MailSettings>
     public static MailSettings Read(Env env)
     {
         ArgumentNullException.ThrowIfNull(env);
-        var mailer = env.Required("MAIL_MAILER");
-        var failover = ReadPool(env, "MAIL_FAILOVER_MAILERS", mailer, "failover");
-        var roundRobin = ReadPool(env, "MAIL_ROUNDROBIN_MAILERS", mailer, "roundrobin");
-        if (failover.Contains("roundrobin", StringComparer.Ordinal) && roundRobin.Contains("failover", StringComparer.Ordinal))
-            throw SettingsError.Of("MAIL_FAILOVER_MAILERS", "and MAIL_ROUNDROBIN_MAILERS must not contain each other.");
-        string[] used = [mailer, .. failover, .. roundRobin];
-        var usesSmtp = used.Contains("smtp", StringComparer.Ordinal) || env.Has("MAIL_HOST");
-        var usesSendGrid = used.Contains("sendgrid", StringComparer.Ordinal) || env.Has("SENDGRID_API_KEY");
-        if (usesSmtp || usesSendGrid)
-            _ = env.Required("MAIL_FROM_ADDRESS");
-        return new(mailer)
+        return new(env.String("MAIL_MAILER", ""))
         {
-            From = ReadAddress(env, "MAIL_FROM_ADDRESS"),
-            FromName = ReadLine(env, "MAIL_FROM_NAME"),
-            AlwaysTo = ReadAddress(env, "MAIL_ALWAYS_TO"),
-            AlwaysReplyTo = ReadAddress(env, "MAIL_ALWAYS_REPLY_TO"),
-            Smtp = usesSmtp ? ReadSmtp(env) : null,
-            SendGridApiKey = usesSendGrid ? env.RequiredSecret("SENDGRID_API_KEY") : null,
-            FailoverMailers = failover,
-            RoundRobinMailers = roundRobin,
+            From = env.OptionalString("MAIL_FROM_ADDRESS"),
+            FromName = env.OptionalString("MAIL_FROM_NAME"),
+            AlwaysTo = env.OptionalString("MAIL_ALWAYS_TO"),
+            AlwaysReplyTo = env.OptionalString("MAIL_ALWAYS_REPLY_TO"),
+            Smtp = new(
+                env.String("MAIL_HOST", ""),
+                env.Int("MAIL_PORT", DefaultPort),
+                env.Bool("MAIL_STARTTLS", defaultValue: true),
+                env.OptionalString("MAIL_USERNAME"),
+                env.OptionalSecret("MAIL_PASSWORD")),
+            SendGridApiKey = env.OptionalSecret("SENDGRID_API_KEY"),
+            FailoverMailers = env.List("MAIL_FAILOVER_MAILERS", keepEmpty: true),
+            RoundRobinMailers = env.List("MAIL_ROUNDROBIN_MAILERS", keepEmpty: true),
         };
     }
 
-    /// <summary>Checks that every selected mailer is registered.</summary>
+    /// <summary>Checks the values that the selected mailers need, and those of SMTP and SendGrid when they are configured.</summary>
     public void Check(IServiceProvider services)
     {
-        services.CheckDriver<IMailTransport>("MAIL_MAILER", Mailer);
-        if (Mailer == "failover")
-            CheckPool(services, "MAIL_FAILOVER_MAILERS", FailoverMailers);
-        if (Mailer == "roundrobin")
-            CheckPool(services, "MAIL_ROUNDROBIN_MAILERS", RoundRobinMailers);
+        ArgumentNullException.ThrowIfNull(services);
+        if (string.IsNullOrWhiteSpace(Mailer))
+            throw SettingsError.Missing("MAIL_MAILER");
+        CheckPools();
+        CheckAddress("MAIL_FROM_ADDRESS", From);
+        CheckLine("MAIL_FROM_NAME", FromName);
+        CheckAddress("MAIL_ALWAYS_TO", AlwaysTo);
+        CheckAddress("MAIL_ALWAYS_REPLY_TO", AlwaysReplyTo);
+        var usesSmtp = Uses("smtp") || Smtp.Host.Length > 0;
+        var usesSendGrid = Uses("sendgrid") || SendGridApiKey is not null;
+        if ((usesSmtp || usesSendGrid) && From is null)
+            throw SettingsError.Missing("MAIL_FROM_ADDRESS");
+        if (usesSmtp)
+            CheckSmtp(services);
+        if (usesSendGrid && SendGridApiKey is null)
+            throw SettingsError.Missing("SENDGRID_API_KEY");
     }
 
-    private static void CheckPool(IServiceProvider services, string setting, IReadOnlyList<string> mailers)
+    private bool Uses(string mailer) =>
+        Mailer == mailer || FailoverMailers.Concat(RoundRobinMailers).Contains(mailer, StringComparer.Ordinal);
+
+    private void CheckPools()
     {
-        foreach (var mailer in mailers)
-            services.CheckDriver<IMailTransport>(setting, mailer);
+        CheckPool("MAIL_FAILOVER_MAILERS", "failover", FailoverMailers);
+        CheckPool("MAIL_ROUNDROBIN_MAILERS", "roundrobin", RoundRobinMailers);
+        if (FailoverMailers.Contains("roundrobin", StringComparer.Ordinal) && RoundRobinMailers.Contains("failover", StringComparer.Ordinal))
+            throw SettingsError.Of("MAIL_FAILOVER_MAILERS", "and MAIL_ROUNDROBIN_MAILERS must not contain each other.");
     }
 
-    private static IReadOnlyList<string> ReadPool(Env env, string key, string mailer, string pool)
+    private void CheckPool(string setting, string pool, IReadOnlyList<string> names)
     {
-        if (mailer != pool && !env.Has(key))
-            return [];
-        _ = env.Required(key);
-        var names = env.List(key);
-        if (names.Count == 0 || !names.All(IsMailerName))
-            throw SettingsError.Of(key, "must be a list of mailer names, separated by commas.");
+        if (Mailer == pool && names.Count == 0)
+            throw SettingsError.Missing(setting);
+        if (!names.All(IsMailerName))
+            throw SettingsError.Of(setting, "must be a list of mailer names, separated by commas.");
         if (names.Contains(pool, StringComparer.Ordinal))
-            throw SettingsError.Of(key, $"must not contain '{pool}'.");
+            throw SettingsError.Of(setting, $"must not contain '{pool}'.");
         if (names.Distinct(StringComparer.Ordinal).Count() != names.Count)
-            throw SettingsError.Of(key, "must not contain a mailer twice.");
-        return names;
+            throw SettingsError.Of(setting, "must not contain a mailer twice.");
     }
 
     private static bool IsMailerName(string name) =>
-        name.All(static character => char.IsAsciiLetterOrDigit(character) || character is '_' or '-');
+        name.Length > 0 && name.All(static character => char.IsAsciiLetterOrDigit(character) || character is '_' or '-');
 
-    private static string? ReadAddress(Env env, string key)
+    private static void CheckAddress(string setting, string? value)
     {
-        var value = ReadLine(env, key);
-        if (value is null || (MailAddress.TryCreate(value, out var address) && address.Address == value))
-            return value;
-        throw SettingsError.Of(key, "must be an email address without a name.");
+        CheckLine(setting, value);
+        if (value is not null && !(MailAddress.TryCreate(value, out var address) && address.Address == value))
+            throw SettingsError.Of(setting, "must be an email address without a name.");
     }
 
-    private static string? ReadLine(Env env, string key)
+    private static void CheckLine(string setting, string? value)
     {
-        var value = env.OptionalString(key);
-        return value is null || value.AsSpan().IndexOfAny('\r', '\n') < 0
-            ? value
-            : throw SettingsError.Of(key, "must not contain a line break.");
+        if (value.AsSpan().ContainsAny('\r', '\n'))
+            throw SettingsError.Of(setting, "must not contain a line break.");
     }
 
-    private static SmtpOptions ReadSmtp(Env env)
+    private void CheckSmtp(IServiceProvider services)
     {
-        var host = env.Required("MAIL_HOST");
-        if (Uri.CheckHostName(host) == UriHostNameType.Unknown)
+        if (Smtp.Host.Length == 0)
+            throw SettingsError.Missing("MAIL_HOST");
+        if (Uri.CheckHostName(Smtp.Host) == UriHostNameType.Unknown)
             throw SettingsError.Of("MAIL_HOST", "must be a host name or an IP address.");
-        var port = env.Int("MAIL_PORT", 587);
-        if (port is < 1 or > 65535)
+        if (Smtp.Port is < 1 or > 65535)
             throw SettingsError.Of("MAIL_PORT", "must be between 1 and 65535.");
-        var hasLogin = env.Has("MAIL_USERNAME") || env.Has("MAIL_PASSWORD");
-        var startTls = ReadStartTls(env, hasLogin);
-        return hasLogin
-            ? new(host, port, startTls, env.Required("MAIL_USERNAME"), env.RequiredSecret("MAIL_PASSWORD"))
-            : new(host, port, startTls);
+        var hasLogin = Smtp.Username is not null || Smtp.Password is not null;
+        if (!Smtp.StartTls)
+            CheckPlainText(services, hasLogin);
+        if (hasLogin)
+            CheckLogin();
     }
 
-    private static bool ReadStartTls(Env env, bool hasLogin)
+    private void CheckLogin()
     {
-        if (env.Bool("MAIL_STARTTLS", defaultValue: true))
-            return true;
+        if (Smtp.Username is null)
+            throw SettingsError.Missing("MAIL_USERNAME");
+        if (Smtp.Password is null)
+            throw SettingsError.Missing("MAIL_PASSWORD");
+    }
+
+    private static void CheckPlainText(IServiceProvider services, bool hasLogin)
+    {
         if (hasLogin)
             throw SettingsError.Of("MAIL_STARTTLS", "must be true when MAIL_USERNAME or MAIL_PASSWORD is set.");
-        return env.Required("APP_ENV") is "local" or "testing"
-            ? false
-            : throw SettingsError.Of("MAIL_STARTTLS", "must be true outside the environments local and testing.");
+        if (services.GetRequiredService<AppOptions>().Environment is not ("local" or "testing"))
+            throw SettingsError.Of("MAIL_STARTTLS", "must be true outside the environments local and testing.");
     }
 }

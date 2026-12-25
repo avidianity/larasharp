@@ -118,8 +118,8 @@ public sealed class InstallerTests : IDisposable
         var loadedSmtp = ApplicationOptions.Load(Path.Combine(appDir, ".env"));
         Assert.NotNull(loadedSmtp.Encryption.Key);
         Assert.Equal(32, Encrypter.ParseKey(loadedSmtp.Encryption.Key.Reveal()).Length);
-        Assert.Equal("localhost", loadedSmtp.Settings.Get<MailSettings>().Smtp?.Host);
-        Assert.Equal(587, loadedSmtp.Settings.Get<MailSettings>().Smtp?.Port);
+        Assert.Equal("localhost", loadedSmtp.Settings.Get<MailSettings>().Smtp.Host);
+        Assert.Equal(587, loadedSmtp.Settings.Get<MailSettings>().Smtp.Port);
 
         using var sgOut = new StringWriter();
         using var sgErr = new StringWriter();

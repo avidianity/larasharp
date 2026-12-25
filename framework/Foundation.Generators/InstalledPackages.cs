@@ -31,7 +31,7 @@ internal static class InstalledPackages
             waiting.Remove(next);
             ordered.AddRange(next.Providers);
         }
-        return ordered;
+        return [.. ordered.Distinct(StringComparer.Ordinal)];
     }
 
     private static List<string> ProvidersOf(IAssemblySymbol assembly, Compilation compilation)

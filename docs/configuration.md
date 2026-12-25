@@ -28,28 +28,45 @@ Update values at runtime with `Set` or `SetSection`, read subtrees with `Section
 
 ## Settings of a package
 
-A package owns its settings: one record reads, validates and checks them.
+A package owns its settings: one record reads and checks them.
 
 ```csharp
-public sealed record CourierSettings(string Region, Secret Key) : ISettings<CourierSettings>
+public sealed record CourierSettings(string Driver, Secret? Key) : ISettings<CourierSettings>
 {
     public static string Section => "courier";
 
     public static CourierSettings Read(Env env) =>
-        new(env.String("COURIER_REGION", "eu"), env.RequiredSecret("COURIER_KEY"));
+        new(env.String("COURIER_DRIVER", "log"), env.OptionalSecret("COURIER_KEY"));
 
-    public void Check(IServiceProvider services) =>
-        services.CheckDriver<ICourier>("COURIER_REGION", Region);
+    public void Check(IServiceProvider services)
+    {
+        services.CheckDriver<ICourier>("COURIER_DRIVER", Driver);
+        if (Driver == "express" && Key is null)
+            throw SettingsError.Missing("COURIER_KEY");
+    }
 }
 ```
 
 - The provider of the package calls `services.AddSettings<CourierSettings>()`, which makes the record available for injection.
-- `Read` runs once, when something first asks for the settings.
-  `Env` reports a wrong value with the name of the variable, such as `MAIL_PORT must be a whole number.`
-- `Check` runs at startup, when all providers are registered.
+- `Read` only parses, and never demands a value.
+  An installed package that the application does not use must not stop the start, and the application can still supply the value in code.
+  `Env` reports a text that it cannot parse with the name of the variable, such as `MAIL_PORT must be a whole number.`
+- `Check` demands what the selected driver needs, and checks rules such as ranges.
+  It runs at startup, when all providers are registered, and sees the final values after every change of the application.
   `CheckDriver` names the missing package, such as `CACHE_STORE=redis needs the package Larasharp.Cache.Redis.`
 - Two packages cannot use the same section name.
 - `config:show courier` lists every variable that the section read, and hides the secrets.
+  Read a secret with `OptionalSecret`, because a value that `String` or `List` reads is shown.
+  Only a value with a login in it, such as `mongodb://user:password@host`, is always hidden.
+
+A test needs no host to read and check the settings:
+
+```csharp
+var settings = new SettingsStore(new Dictionary<string, string> { ["COURIER_DRIVER"] = "express" }).Get<CourierSettings>();
+var error = Assert.Throws<InvalidDataException>(() => settings.Check(services));
+```
+
+The store reads only the variables that it receives, never the environment of the process.
 
 An application changes the settings in a file under `config/`, before the providers register:
 

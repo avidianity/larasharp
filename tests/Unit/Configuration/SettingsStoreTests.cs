@@ -19,12 +19,32 @@ public sealed class SettingsStoreTests
     [Fact]
     public void MissingAndWrongSettingsNameTheVariable()
     {
-        var missing = Assert.Throws<InvalidDataException>(() => new SettingsStore(new Dictionary<string, string>()).Get<SampleSettings>());
-        Assert.Equal("SAMPLE_HOST is required.", missing.Message);
+        using var services = new ServiceCollection().BuildServiceProvider();
+        var empty = new SettingsStore(new Dictionary<string, string>());
+        var missing = Assert.Throws<InvalidDataException>(() => empty.Get<SampleSettings>().Check(services));
+        Assert.Equal("CACHE_STORE is required.", missing.Message);
         Assert.Equal(true, missing.Data["larasharp.config.safe"]);
 
         var wrong = new SettingsStore(new Dictionary<string, string> { ["SAMPLE_HOST"] = "redis", ["SAMPLE_PORT"] = "many" });
         Assert.Equal("SAMPLE_PORT must be a whole number.", Assert.Throws<InvalidDataException>(wrong.Get<SampleSettings>).Message);
+    }
+
+    [Fact]
+    public void ProcessEnvironmentDoesNotReplaceTheValuesOfTheCaller()
+    {
+        var previous = Environment.GetEnvironmentVariable("SAMPLE_HOST");
+        Environment.SetEnvironmentVariable("SAMPLE_HOST", "process");
+        try
+        {
+            using var fixture = new Larasharp.Tests.Support.Core.Fixture();
+            var options = ApplicationOptions.Load(fixture.PathName, new Dictionary<string, string> { ["SAMPLE_HOST"] = "caller" });
+            Assert.Equal("caller", options.Settings.Get<SampleSettings>().Host);
+            Assert.Equal("redis", Store("redis").Get<SampleSettings>().Host);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("SAMPLE_HOST", previous);
+        }
     }
 
     [Fact]
@@ -80,12 +100,13 @@ public sealed class SettingsStoreTests
     }
 
     [Fact]
-    public void HostWithoutSettingsIsAnError()
+    public void HostWithoutSettingsSkipsThemUntilAProviderReadsThem()
     {
         var services = new ServiceCollection();
         Assert.False(services.HasSettings());
+        Assert.Empty(services.AddSettings<SampleSettings>());
         Assert.StartsWith("The settings section 'sample' is not available, because this host has no settings.",
-            Assert.Throws<InvalidOperationException>(services.AddSettings<SampleSettings>).Message, StringComparison.Ordinal);
+            Assert.Throws<InvalidOperationException>(services.Settings<SampleSettings>).Message, StringComparison.Ordinal);
     }
 
     [Theory]

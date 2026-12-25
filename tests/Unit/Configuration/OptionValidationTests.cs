@@ -23,7 +23,7 @@ public sealed class OptionValidationTests
         File.AppendAllText(fixture.PathName,
             $"\nFILESYSTEM_KEY={keyValue}\nMAIL_HOST=localhost\nMAIL_FROM_ADDRESS=sender@example.test\n{settings}\n");
         Assert.Equal(message, Assert.Throws<InvalidDataException>(() =>
-            ApplicationOptions.Load(fixture.PathName).Settings.Get<MailSettings>()).Message);
+            Mail.MailSettingsTests.Check(ApplicationOptions.Load(fixture.PathName))).Message);
     }
 
     [Theory]
@@ -35,6 +35,7 @@ public sealed class OptionValidationTests
         File.AppendAllText(fixture.PathName, $"\nAPP_ENV={environment}\nMAIL_HOST=localhost\nMAIL_PORT=2525\n" +
             "MAIL_FROM_ADDRESS=sender@example.test\nMAIL_STARTTLS=false\nLOG_CHANNEL=dev_local-1\n");
         var options = ApplicationOptions.Load(fixture.PathName);
+        Mail.MailSettingsTests.Check(options);
         Assert.Equal(new SmtpOptions("localhost", 2525, false), options.Settings.Get<MailSettings>().Smtp);
         Assert.Equal("dev_local-1", options.Log.Channel);
     }
