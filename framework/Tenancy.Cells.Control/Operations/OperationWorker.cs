@@ -25,9 +25,19 @@ internal sealed class OperationWorker(CentralDatabase central, IEnumerable<Opera
         if (await table.FindNextAsync(cancellationToken).ConfigureAwait(false) is not { } next)
             return false;
         output.Line($"{next.Action} {next.Id}");
-        await table.StartAsync(next.Id, cancellationToken).ConfigureAwait(false);
-        var error = await RunAsync(next, new OperationRun(next.Id, session, output), cancellationToken).ConfigureAwait(false);
-        await table.FinishAsync(next.Id, error, CancellationToken.None).ConfigureAwait(false);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, session.Lost);
+        try
+        {
+            await table.StartAsync(next.Id, stop.Token).ConfigureAwait(false);
+            var error = await RunAsync(next, new OperationRun(next.Id, session, output), stop.Token).ConfigureAwait(false);
+            await table.FinishAsync(next.Id, error, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception error) when (session.IsLost && !cancellationToken.IsCancellationRequested)
+        {
+            throw new TenancyException(
+                $"The control tool lost its connection to the central database. The next 'control:work' or 'operation:retry {next.Id}' continues the operation.", error);
+        }
+
         return true;
     }
 
@@ -42,14 +52,9 @@ internal sealed class OperationWorker(CentralDatabase central, IEnumerable<Opera
             await handler.RunAsync(operation.Input, run, cancellationToken).ConfigureAwait(false);
             return null;
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        catch (Exception error) when (run.Session.IsLost || (error is OperationCanceledException && cancellationToken.IsCancellationRequested))
         {
             throw;
-        }
-        catch (Exception error) when (run.Session.IsLost)
-        {
-            throw new TenancyException(
-                $"The control tool lost its connection to the central database. The next 'control:work' or 'operation:retry {operation.Id}' continues the operation.", error);
         }
         catch (Exception error)
         {

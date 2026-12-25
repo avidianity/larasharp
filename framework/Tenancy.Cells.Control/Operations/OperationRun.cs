@@ -17,8 +17,9 @@ internal sealed class OperationRun(Guid id, CentralSession session, ConsoleOutpu
 
     /// <summary>
     /// Starts a step, and fails when this process lost the lock.
-    /// Call it before each change outside of the central database, because only this stops a process that lost the lock.
-    /// A change that already runs cannot be stopped, so the next process can meet it.
+    /// Call it before each change outside of the central database.
+    /// The system can suspend this process between this call and the change, and then the change comes after the loss of the lock.
+    /// So the change must also be safe then, as the rules of <see cref="OperationAction{TInput}"/> say.
     /// </summary>
     internal async Task StepAsync(string step, CancellationToken cancellationToken)
     {

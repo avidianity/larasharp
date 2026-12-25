@@ -19,7 +19,10 @@ internal sealed class CentralDatabase(IDatabaseManager manager, ControlSettings 
         {
             // A pool keeps the connection, and with it the lock.
             Pooling = false,
-            KeepAlive = 15,
+
+            // Both limits together are shorter than the 30 seconds after which the server gives the lock of a silent client away.
+            KeepAlive = 2,
+            CommandTimeout = 10,
         };
         var session = new CentralSession(new NpgsqlConnection(address.ConnectionString), manager.CentralConnection().Driver);
         try
@@ -42,7 +45,8 @@ internal sealed class CentralDatabase(IDatabaseManager manager, ControlSettings 
     {
         TenancyException => error.Message,
         _ when MigrationFailure.Describe(error, manager.CentralConnection().Driver.DescribeFailure(error)) is { } reason => reason,
-        PostgresException refusal => $"PostgreSQL refused with {refusal.SqlState}. Check the settings DB_* and CONTROL_SERVER_* and the rights of their logins.",
+        // The states 57P* say that the server stops or starts, so the settings are right.
+        PostgresException refusal when !refusal.SqlState.StartsWith("57P", StringComparison.Ordinal) => $"PostgreSQL refused with {refusal.SqlState}. Check the settings DB_* and CONTROL_SERVER_* and the rights of their logins.",
         NpgsqlException => "A PostgreSQL server does not answer. Check the settings DB_* and CONTROL_SERVER_*, and try again.",
         _ => null,
     };

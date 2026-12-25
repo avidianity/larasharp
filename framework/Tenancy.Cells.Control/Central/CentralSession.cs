@@ -14,7 +14,11 @@ namespace Larasharp.Framework.Tenancy.Central;
 /// </summary>
 internal sealed class CentralSession : IAsyncDisposable
 {
+    private static readonly TimeSpan WatchInterval = TimeSpan.FromMilliseconds(250);
     private readonly NpgsqlConnection connection;
+    private readonly CancellationTokenSource lost = new();
+    private readonly CancellationTokenSource closed = new();
+    private Task watch = Task.CompletedTask;
     private NpgsqlTransaction? transaction;
 
     internal CentralSession(NpgsqlConnection connection, IDatabaseDriver driver)
@@ -28,6 +32,12 @@ internal sealed class CentralSession : IAsyncDisposable
 
     /// <summary>Gets a value indicating whether the connection ended, and the lock with it.</summary>
     internal bool IsLost => connection.State != ConnectionState.Open;
+
+    /// <summary>
+    /// Gets a token that is cancelled when the connection ended. A closed connection is noticed in about 2 seconds,
+    /// and a network without any answer in about 12 seconds, long before the server gives the lock to another process.
+    /// </summary>
+    internal CancellationToken Lost => lost.Token;
 
     internal bool HasTransaction => transaction is not null;
 
@@ -51,7 +61,14 @@ internal sealed class CentralSession : IAsyncDisposable
         }
     }
 
-    public ValueTask DisposeAsync() => connection.DisposeAsync();
+    public async ValueTask DisposeAsync()
+    {
+        await closed.CancelAsync().ConfigureAwait(false);
+        await watch.ConfigureAwait(false);
+        await connection.DisposeAsync().ConfigureAwait(false);
+        closed.Dispose();
+        lost.Dispose();
+    }
 
     /// <summary>Opens the connection and tries to take the lock. The server notices a dead machine after about 30 seconds.</summary>
     internal async Task<bool> TryLockAsync(CancellationToken cancellationToken)
@@ -60,7 +77,23 @@ internal sealed class CentralSession : IAsyncDisposable
         await RefusePoolerAsync(cancellationToken).ConfigureAwait(false);
         await Sql.ExecuteAsync("prepare_session", cancellationToken).ConfigureAwait(false);
         var taken = await Sql.ListAsync("try_lock", static reader => reader.GetBoolean(0), cancellationToken).ConfigureAwait(false);
+        watch = WatchAsync();
         return taken.Single();
+    }
+
+    /// <summary>Npgsql asks the server every 2 seconds while the connection is idle, and closes the connection when no answer comes.</summary>
+    private async Task WatchAsync()
+    {
+        while (!closed.IsCancellationRequested)
+        {
+            if (IsLost)
+            {
+                await lost.CancelAsync().ConfigureAwait(false);
+                return;
+            }
+
+            await Task.Delay(WatchInterval, closed.Token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        }
     }
 
     /// <summary>

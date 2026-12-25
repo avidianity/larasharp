@@ -9,6 +9,10 @@ namespace Larasharp.Framework.Tenancy.Operations;
 /// An action that changes the deployment. Register it as an <see cref="OperationHandler"/>, and start it with <see cref="OperationConsole"/>.
 /// A process can die at any point, and the next one then runs the action again from its beginning.
 /// So each step looks at the real state first, and changes only what is missing.
+/// The token ends when the operator stops the process, and when the process loses the lock. Give it to everything that can wait.
+/// A suspended process can still make one change after it lost the lock, when another process already works. So a change outside
+/// of the central database uses names that only this operation has, such as the ID of the operation in the name of a new database.
+/// It checks the state in the same statement when that is possible, and it never deletes or replaces something by a name that others use.
 /// The input is stored in the central database, so it must never contain a secret.
 /// </summary>
 /// <typeparam name="TInput">The input. It names everything that the action must know, because another process can run it.</typeparam>
