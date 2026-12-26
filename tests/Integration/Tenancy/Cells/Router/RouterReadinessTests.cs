@@ -38,13 +38,17 @@ public sealed class RouterReadinessTests
     public Task RouterBecomesReadyWhileTheRoutesChangeAllTheTime() => CellApp.RunInCellAsync(async app =>
     {
         using var stop = new CancellationTokenSource();
+        const string revision = "select revision from framework.cell_routing";
+        var before = (await app.ExecuteAsync(revision).ConfigureAwait(false)).Single();
         var changes = ChangeUntilAsync(app, stop.Token);
+        await CellApp.WaitAsync(async () => (await app.ExecuteAsync(revision).ConfigureAwait(false)).Single() != before).ConfigureAwait(false);
         var router = await RoutedCells.StartRouterAsync(app, new ManualTime()).ConfigureAwait(false);
         await using var lifetime = router.ConfigureAwait(false);
 
         await RoutedCells.WaitUntilReadyAsync(router).ConfigureAwait(false);
+        Assert.False(changes.IsCompleted);
         await stop.CancelAsync().ConfigureAwait(false);
-        Assert.True(await changes.ConfigureAwait(false) > 10);
+        await changes.ConfigureAwait(false);
     });
 
     /// <summary>Moves a tenant while the first report of a router waits for a table. Control does not see this router, so it does not wait for it.</summary>
@@ -73,15 +77,13 @@ public sealed class RouterReadinessTests
         Assert.Equal("http://cell-b", router.Table.Current?.FindByCode("aa")?.Address);
     }
 
-    private static async Task<int> ChangeUntilAsync(CellApp app, CancellationToken stop)
+    private static async Task ChangeUntilAsync(CellApp app, CancellationToken stop)
     {
         var connection = new NpgsqlConnection(app.Workspace.Postgres);
         await using var lifetime = connection.ConfigureAwait(false);
         await connection.OpenAsync(CellApp.Token).ConfigureAwait(false);
         using var command = new NpgsqlCommand("set synchronous_commit = off; update framework.cell_routing set revision = gen_random_uuid()", connection);
-        var count = 0;
-        for (; !stop.IsCancellationRequested; count++)
+        while (!stop.IsCancellationRequested)
             await command.ExecuteNonQueryAsync(CellApp.Token).ConfigureAwait(false);
-        return count;
     }
 }
