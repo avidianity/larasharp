@@ -138,6 +138,8 @@ A process `without an answer` was killed, or cannot reach the central database.
    The cell still serves the tenants that it has.
    No command makes a cell `active` again after this one is complete.
 2. Move its tenants to other cells.
+   A cell that drains takes no tenant, so [these moves cannot go back](#bring-a-tenant-back).
+   When you want to keep the way back for a while, move the tenants first, and drain the cell later.
 3. Let its workers finish all jobs, and then stop its processes.
 4. `cell:retire cell-a` blocks the login on each server and ends its sessions.
 
@@ -216,10 +218,10 @@ The control login must be able to act for it.
 Run this once as an administrator for each cell login:
 
 ```sql
-grant cell_a_tenants to control with admin false, inherit true, set true;
+grant cell_a_tenants to control with admin true, inherit true, set true;
 ```
 
-[A move](#move-a-tenant) needs `admin true` here.
+`tenant:create` works without the admin right, but [a move](#move-a-tenant) needs it.
 
 The same command changes nothing after it has finished, and prints the next command again.
 With other options it refuses, because the tenant exists.
@@ -276,6 +278,10 @@ Then it does these steps:
    ```
 
    `--prepare-limit=15` is the time in minutes for this step.
+   When it passes, the move goes back and says how many migrations did not run.
+   The next move prints the command with another ID.
+   `cell:prepare` refuses while the copy is not ready yet.
+   When it says that the database is ready but the move still waits, it ran in an older image than the one of the new cell.
 4. It gives the tenant and its jobs to the new cell in one transaction.
    This is the switch.
 5. It opens the new database, and waits until the new cell and the routers know the change.
@@ -300,7 +306,12 @@ So decide it before the move.
 When nothing needs the key any more, remove it from the old cell too.
 Otherwise add it to the new cell.
 
-A way back does not compare keys, because the new version may be broken, and the old cell knows its own data.
+A way back does not compare the two cells, because the new version may be broken.
+But the old database can need every value of `APP_KEY` that the old cell had when the tenant left.
+So a way back refuses when the old cell does not know one of them any more.
+Then add this key there to `APP_PREVIOUS_KEYS` first.
+It does not check the other settings, because they only sign links and tokens.
+Such a link or token can stop working when its key was removed after the move.
 
 ### When a move fails
 
@@ -328,6 +339,15 @@ dotnet run -- tenant:move acme --back --discard-changes
 ```
 
 **Warning:** This deletes every change in the database of the tenant since the switch.
+This includes the security changes that the application stores there, for example:
+
+- A changed password is the old one again.
+- A blocked or deleted user can sign in again.
+- A right or role that somebody lost is back.
+- The entries of the security audit and of the history since the switch are gone.
+
+So write down these changes before, and repeat them as soon as the tenant is open.
+
 Without `--discard-changes` the command changes nothing, and prints the time of the switch.
 
 The tenant gets its old database and its old cell back, and the newer database is deleted.
@@ -336,10 +356,20 @@ The old cell runs the version that it has now, which can be newer than at the ti
 When the old database does not have all migrations of this version, the command prints a warning.
 Then run `tenant:migrate --tenant=acme` in the old cell as soon as the tenant is open.
 The new cell may be broken, but the tenant waits until its processes have no work for it.
+Its PostgreSQL server must answer, and the control login must have the admin right on its login.
+The command checks this before it closes the tenant.
+When the server is gone for good, there is no way back with this command.
 
-- A token that was revoked after the switch stays revoked.
+- What was revoked or used after the switch stays revoked or used.
+  This covers revoked tokens, and the grants, clients, codes, refresh tokens, consents and sign-in requests of [OAuth](oauth.md).
+  Access that an application got after the switch does not exist in the old database, so its user connects it again.
+  An application can also have to connect again when it renewed its token after the switch.
+- The command refuses when the old database cannot store such a revocation.
+  This happens when it has no table for it, or when somebody changed this table, for example with a trigger.
 - A job that was made after the switch does not run.
   It becomes a failed job with the reason, because the old version may not know it.
+  The time of a job comes from the computer that made it.
+  So when the clock there is wrong, an older job can be here too, or a newer one can run.
 - All other waiting and failed jobs go back to the old cell.
 
 Only the last move can go back, and only while its old database exists.
@@ -359,6 +389,22 @@ The command deletes the old databases of all moves of the tenant that ended at l
 It never deletes the database that the tenant uses.
 The tenant works all the time.
 A deletion that began cannot be undone, so `operation:cancel {id}` finishes it.
+
+### Take jobs from another cell
+
+A process that did not answer for 5 minutes counts as ended, and the move goes on without it.
+When it wakes up later, it can write a failed job for the old cell, where nobody can run it.
+`server:check` names such jobs.
+This command gives them to the cell that serves the tenant now:
+
+```sh
+dotnet run -- tenant:take-jobs acme
+```
+
+It changes only the queue of the waiting and failed jobs, and runs no failed job.
+Run `queue:retry` in the cell of the tenant for that.
+A job can have done a part of its work before, so read its error first.
+The command refuses while the tenant moves.
 
 ## Check the deployment
 
@@ -380,7 +426,7 @@ It prints one line for each problem:
 - a hostname that the application reserves
 - a cell that does not know the [key with which another cell writes](#change-a-key), or whose keys nobody knows
 - an old copy that a move left behind
-- queued and failed jobs in the queue of another cell, or in a queue that no cell reads
+- queued and failed jobs in the queue of another cell, or in a queue that no cell reads, with the [command that takes them](#take-jobs-from-another-cell)
 - a server that does not answer, or that has no setting `CONTROL_SERVER_<NAME>`
 
 An unfinished tenant comes with the command that continues it.
@@ -693,6 +739,9 @@ So change `APP_KEY` or `JWT_SECRET` in three rounds, and bring each round to all
 1. Add the new key as a previous one, to `APP_PREVIOUS_KEYS` or `JWT_PREVIOUS_SECRETS`.
 2. Make the new key the first one, and the old key a previous one.
 3. Remove the old key, when no data, link or token needs it any more.
+   The old database of a move can still need it, although the current one does not.
+   So [a way back](#bring-a-tenant-back) to a cell without this `APP_KEY` is refused.
+   Start this round when you do not need the way back any more.
 
 Bring each round with `cell:check` and `cell:switch`, like a new version.
 In the third round `cell:check` warns that the running version or another cell still accepts the old key.

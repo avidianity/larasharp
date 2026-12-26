@@ -166,7 +166,8 @@ You cannot pass the claim to `CreateToken`, because the names that start with `l
 A service in another language adds `larasharp:revocations` with the value `database`, and `larasharp:scope` with the ID of the tenant.
 Such a service must revoke tokens through the application, because a cell checks only its own database.
 
-OAuth tokens are not affected, because their revocation was always in the database.
+OAuth always stores its revocations in the database of the tenant, so it needs no setting here.
+When [a tenant goes back](cells-control.md#bring-a-tenant-back) to its old database, the control tool copies the revocations of both kinds of tokens there.
 
 A revocation belongs to the transaction in which your code makes it.
 When that transaction rolls back, the token is valid again, so revoke tokens outside of it or after it.
