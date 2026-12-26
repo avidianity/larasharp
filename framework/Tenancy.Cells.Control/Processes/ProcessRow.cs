@@ -1,4 +1,5 @@
 using Larasharp.Framework.Database;
+using Larasharp.Framework.Tenancy.Central;
 using System.Data.Common;
 
 namespace Larasharp.Framework.Tenancy.Processes;
@@ -28,6 +29,9 @@ internal sealed record ProcessRow(
     /// <summary>The usual jobs and requests have reached their limits after this time.</summary>
     internal static readonly TimeSpan EndedAfter = TimeSpan.FromMinutes(5);
 
+    /// <summary>Gets the name of the process for the operator.</summary>
+    internal string Label => $"Process {Id} ({Role} on {Host})";
+
     /// <summary>Reads the processes of a cell, or the routers when the cell is null.</summary>
     internal static Task<List<ProcessRow>> ListAsync(EmbeddedSql sql, Guid? cell, CancellationToken cancellationToken) =>
         sql.ListAsync("list_processes", Read, cancellationToken, ("cell_id", cell));
@@ -47,8 +51,8 @@ internal sealed record ProcessRow(
     private static ProcessRow Read(DbDataReader reader) => new(
         reader.Get<Guid>(0),
         reader.GetString(1),
-        reader.GetString(2),
-        reader.GetString(3),
+        CellText.Clean(reader.GetString(2)),
+        CellText.Clean(reader.GetString(3)),
         reader.GetNullable<Guid>(4),
         reader.GetFieldValue<Guid[]>(5),
         reader.GetBoolean(6),

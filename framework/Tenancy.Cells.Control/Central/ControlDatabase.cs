@@ -45,7 +45,9 @@ internal sealed class ControlDatabase(IDatabaseManager manager, ControlSettings 
     internal string? Explain(Exception error) => error switch
     {
         TenancyException => error.Message,
-        _ when MigrationFailure.Describe(error, manager.CentralConnection().Driver.DescribeFailure(error)) is { } reason => reason,
+        PostgresException { SqlState: PostgresErrorCodes.LockNotAvailable } =>
+            "The control tool waited for a lock in PostgreSQL that another session holds. End the transaction of that session, and try again.",
+        _ when MigrationFailure.Describe(error, manager.CentralConnection().Driver.DescribeFailure(error)) is { } reason => CellText.Clean(reason, limit: 1000),
         // The states 57P* say that the server stops or starts, so the settings are right.
         PostgresException refusal when !refusal.SqlState.StartsWith("57P", StringComparison.Ordinal) => $"PostgreSQL refused with {refusal.SqlState}. Check the settings DB_* and CONTROL_SERVER_* and the rights of their logins.",
         // On some systems the driver reports a connection that the server closed while it opened as a plain socket error.

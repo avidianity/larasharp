@@ -20,6 +20,8 @@ public sealed class CreateCellInputTests
     [InlineData("dev")]
     [InlineData("1")]
     [InlineData("1.4x")]
+    [InlineData("1.4.0 beta")]
+    [InlineData("1.4.0-\\u001b[31m")]
     public void AVersionWithoutALineIsRefused(string version) =>
         Assert.Throws<TenancyException>(() => (Valid with { Description = $$"""{"version":"{{version}}"}""" }).Check());
 
@@ -34,6 +36,9 @@ public sealed class CreateCellInputTests
 
     [Theory]
     [InlineData("cell-a:8080")]
+    [InlineData("http://cell-a:8080\n")]
+    [InlineData(" http://cell-a:8080")]
+    [InlineData("http://cell-a:8080/\e[31m")]
     [InlineData("/cell")]
     [InlineData("ftp://cell-a")]
     [InlineData("http://cell-a?key=topsecret")]
@@ -48,6 +53,7 @@ public sealed class CreateCellInputTests
 
     [Theory]
     [InlineData("east.internal")]
+    [InlineData("east\e[31m:5432")]
     [InlineData("postgresql://control:topsecret@east.internal:5432")]
     public void AServerIsOnlyAHostAndAPort(string server)
     {

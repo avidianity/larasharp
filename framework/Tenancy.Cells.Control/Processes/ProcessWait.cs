@@ -31,7 +31,7 @@ internal static class ProcessWait
             foreach (var process in open)
             {
                 if (process.StandingAt(revision) is ProcessStanding.Silent or ProcessStanding.Ended && told.Add(process.Id))
-                    run.Output.Warn($"{NameOf(process)} does not answer. The change does not wait for it, because it takes no new work until it has read the tenants again.");
+                    run.Output.Warn($"{process.Label} does not answer. The change does not wait for it, because it takes no new work until it has read the tenants again.");
             }
 
             open.RemoveAll(process => process.StandingAt(revision) != ProcessStanding.Waiting);
@@ -74,12 +74,9 @@ internal static class ProcessWait
         {
             if (standing is not (ProcessStanding.Silent or ProcessStanding.Ended) || !told.Add((process.Id, standing)))
                 return;
-            var name = NameOf(process);
             run.Output.Warn(standing == ProcessStanding.Silent
-                ? $"{name} does not answer. It counts as ended after {ProcessRow.EndedAfter.TotalMinutes:0} minutes without an answer."
-                : $"{name} does not answer, and it now counts as ended. Make sure that it does not run any more, because its old work could still write files or call other systems.");
+                ? $"{process.Label} does not answer. It counts as ended after {ProcessRow.EndedAfter.TotalMinutes:0} minutes without an answer."
+                : $"{process.Label} does not answer, and it now counts as ended. Make sure that it does not run any more, because its old work could still write files or call other systems.");
         }
     }
-
-    private static string NameOf(ProcessRow process) => $"Process {process.Id} ({process.Role} on {process.Host})";
 }
