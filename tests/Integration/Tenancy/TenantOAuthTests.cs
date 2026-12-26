@@ -9,7 +9,7 @@ public sealed class TenantOAuthTests
 {
     /// <summary>Installs OAuth as a developer does, and creates a client in one tenant.</summary>
     [DatabaseTheory, EveryDatabase]
-    public Task EachTenantHasItsOwnAuthorizationServerTables(string driver) => TenancyDrivers.RunAsync(
+    public Task EachTenantHasItsOwnAuthorizationServerTables(string driver) => TenancyDrivers.RunInstalledAsync(
         driver,
         async workspace =>
         {

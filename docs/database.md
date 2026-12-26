@@ -251,4 +251,4 @@ In tests (`Larasharp.Testing`):
 - `SqlSchemaVerifier.VerifyAsync<TRow>` and `SqlSchemaVerifier.VerifyFileAsync<TRow>` verify queries and `.sql` files against a migrated database schema without executing rows.
 
 Set `TEST_DATABASE_URL` to a disposable PostgreSQL 19 maintenance database (`CREATEDB` privilege) to run integration tests.
-Each test migrates an isolated template, clones it, and drops both databases afterward.
+The first test that needs the migrated tables prepares a template, each test works on its own copy and drops it, and the end of the run drops the template.
