@@ -52,7 +52,10 @@ internal sealed class OperationConsole(ControlDatabase central, OperationWorker 
     private static string FailureOf(OperationRow operation)
     {
         var failure = $"{operation.Action} {operation.Id} {(operation.IsCancelled ? "could not be cancelled" : "failed")}: {operation.Error}";
-        return operation.IsBroken ? $"{failure} It can have left something half done, so no other operation runs now. {operation.Choices}" : failure;
+        if (operation.IsBroken)
+            failure += " It can have left something half done, so no other operation runs now.";
+        // A failed operation left nothing closed, but a retry of a cancellation would turn it around.
+        return (operation.IsBroken || operation.IsCancelled) && !operation.OnlyGoesForward ? $"{failure} {operation.Choices}" : failure;
     }
 
     /// <summary>

@@ -28,6 +28,13 @@ public sealed class CopyServers(SecondServer second) : IAsyncLifetime
 
     public ValueTask InitializeAsync() => ValueTask.CompletedTask;
 
+    /// <summary>Gets the PostgreSQL server of the integration tests, for a test that needs no case.</summary>
+    internal async Task<CopyServer> GetHereAsync()
+    {
+        await (start ??= StartAsync()).ConfigureAwait(false);
+        return Here;
+    }
+
     /// <summary>Makes a case with a new database on one server and a name for the copy on the other or the same one.</summary>
     internal async Task<MoveCase> CreateAsync(bool between, bool isSmall = false, bool isBack = false)
     {

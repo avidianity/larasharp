@@ -23,7 +23,7 @@ public sealed class DroppedDatabaseTests(CopyServers servers)
     [InlineData(true)]
     public async Task AQueryGoesOnWhenADatabaseDisappears(bool isDropped)
     {
-        var server = servers.Here;
+        var server = await servers.GetHereAsync().ConfigureAwait(false);
         var victim = $"victim_{Guid.NewGuid():N}";
         await server.RunAsync("postgres", $"create database {victim} template template0 locale_provider icu icu_locale '{Locale}' locale 'C'", server.Control).ConfigureAwait(false);
         // Other tests give rights to the logins of the server at the same time, and one query lists only a few of them.

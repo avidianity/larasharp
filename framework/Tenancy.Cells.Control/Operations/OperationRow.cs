@@ -44,13 +44,19 @@ internal sealed record OperationRow(
     /// <summary>Gets the command that goes on in the same direction. A retry would turn a cancellation around.</summary>
     internal string NextCommand => $"'{(IsCancelled ? "operation:cancel" : "operation:retry")} {Id}'";
 
-    /// <summary>Gets the input without the description of an application, which is long and tells the operator nothing.</summary>
+    /// <summary>Gets a value indicating whether the action passed its point of no return. Its error then names the retry as the only way.</summary>
+    internal bool OnlyGoesForward => Error?.Contains(RetryCommand, StringComparison.Ordinal) == true;
+
+    private string RetryCommand => $"'operation:retry {Id}'";
+
+    /// <summary>Gets the input without the fields that are long and tell the operator nothing.</summary>
     private string ShortInput
     {
         get
         {
             var fields = JsonNode.Parse(Input)!.AsObject();
             fields.Remove("description");
+            fields.Remove("source_keys");
             var text = string.Join(", ", fields.Select(static item => $"{item.Key}: {item.Value?.ToJsonString() ?? "null"}"));
             return text.Length <= Shown ? text : $"{text[..Shown]}...";
         }
@@ -64,8 +70,11 @@ internal sealed record OperationRow(
         _ => $"Operation {Id} ({Action} {ShortInput}) was interrupted. {Choices}",
     };
 
-    /// <summary>Gets the two ways to go on, and first the one that keeps the direction.</summary>
-    internal string Choices => IsCancelled
-        ? $"Continue the cancellation with {NextCommand}. The command 'operation:retry {Id}' instead runs it forward to its end."
-        : $"Continue it with {NextCommand}, or give it up with 'operation:cancel {Id}'.";
+    /// <summary>Gets the ways to go on that exist, and first the one that keeps the direction.</summary>
+    internal string Choices => this switch
+    {
+        { OnlyGoesForward: true } => $"Continue it with {RetryCommand}.",
+        { IsCancelled: true } => $"Continue the cancellation with {NextCommand}. The command {RetryCommand} instead runs it forward to its end.",
+        _ => $"Continue it with {NextCommand}, or give it up with 'operation:cancel {Id}'.",
+    };
 }

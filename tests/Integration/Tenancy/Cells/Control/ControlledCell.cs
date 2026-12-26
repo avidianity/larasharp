@@ -78,6 +78,14 @@ internal sealed class ControlledCell : IAsyncDisposable
     internal async Task<string> OperationAsync(string status) =>
         (await App.ExecuteAsync($"select id from framework.operations where status = '{status}'").ConfigureAwait(false)).Single();
 
+    /// <summary>Gets the newest operation, which must have the status.</summary>
+    internal async Task<string> LastOperationAsync(string status = "done")
+    {
+        var last = (await App.ExecuteAsync("select id || ' ' || status from framework.operations order by id desc limit 1").ConfigureAwait(false)).Single().Split(' ');
+        Assert.Equal(status, last[1]);
+        return last[0];
+    }
+
     /// <summary>Stops every control process just before a step, or before the end with <c>end</c>, until the returned connection closes.</summary>
     internal async Task<NpgsqlConnection> HoldAsync(string step)
     {
