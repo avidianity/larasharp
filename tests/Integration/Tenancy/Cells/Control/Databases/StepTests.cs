@@ -63,7 +63,7 @@ public sealed class StepTests(CopyServers servers)
                 catch (Exception error) when (error is NpgsqlException or SocketException)
                 {
                     Interlocked.Increment(ref refused);
-                    await Task.Delay(5).ConfigureAwait(false);
+                    await Task.Delay(20).ConfigureAwait(false);
                 }
             }
         }

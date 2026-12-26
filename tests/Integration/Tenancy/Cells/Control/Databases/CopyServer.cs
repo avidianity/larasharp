@@ -53,10 +53,10 @@ internal sealed class CopyServer(string administrator, string suffix)
 
     internal Task<string[]> RunAsync(string database, string sql, string? login = null) => CellApp.QueryAsync(sql, AddressOf(database, login));
 
-    /// <summary>Gets a connection string without a pool. Without a login, it is the one of an administrator. The driver cannot load a type whose name contains a dot.</summary>
+    /// <summary>Gets a connection string without a pool, except for the administrator in the database that no test removes. Without a login, it is the one of an administrator. The driver cannot load a type whose name contains a dot.</summary>
     internal string AddressOf(string database, string? login = null)
     {
-        var address = new NpgsqlConnectionStringBuilder(administrator) { Database = database, Pooling = false, IncludeErrorDetail = true, ["Server Compatibility Mode"] = "NoTypeLoading" };
+        var address = new NpgsqlConnectionStringBuilder(administrator) { Database = database, Pooling = login is null && database == "postgres", IncludeErrorDetail = true, ["Server Compatibility Mode"] = "NoTypeLoading" };
         if (login is not null)
             (address.Username, address.Password) = (login, Password);
         return address.ConnectionString;

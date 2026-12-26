@@ -29,7 +29,7 @@ internal static class TemplateDatabase
     /// <summary>Runs one statement on the server.</summary>
     internal static async Task ExecuteAsync(string admin, string sql)
     {
-        var connection = new NpgsqlConnection(new NpgsqlConnectionStringBuilder(admin) { Pooling = false }.ConnectionString);
+        var connection = new NpgsqlConnection(admin);
         await using var lifetime = connection.ConfigureAwait(false);
         await connection.OpenAsync(CancellationToken.None).ConfigureAwait(false);
         await ExecuteAsync(connection, sql, CancellationToken.None).ConfigureAwait(false);
@@ -43,8 +43,9 @@ internal static class TemplateDatabase
         CancellationToken cancellationToken)
     {
         var database = prefix + Guid.NewGuid().ToString("N");
-        var settings = new NpgsqlConnectionStringBuilder(admin) { Pooling = false };
-        var connection = new NpgsqlConnection(settings.ConnectionString);
+        var settings = new NpgsqlConnectionStringBuilder(admin);
+        // Docker Desktop keeps a port for a minute after each connection and has about 10,000, so the suite must reuse connections.
+        var connection = new NpgsqlConnection(admin);
         await using var connectionLifetime = connection.ConfigureAwait(true);
         await connection.OpenAsync(cancellationToken).ConfigureAwait(true);
         var create = template is null ? $"create database {database}" : $"create database {database} template {template}";
@@ -52,8 +53,6 @@ internal static class TemplateDatabase
         try
         {
             settings.Database = database;
-            // Docker Desktop keeps a port for a minute after each connection and has about 10,000, so the suite must reuse connections.
-            settings.Pooling = true;
             await test(settings.ConnectionString).ConfigureAwait(true);
         }
         finally

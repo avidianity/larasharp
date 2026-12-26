@@ -143,7 +143,7 @@ public sealed class OpeningTests(CopyServers servers)
                 }
                 catch (Exception error) when (error is NpgsqlException or SocketException)
                 {
-                    await Task.Delay(5).ConfigureAwait(false);
+                    await Task.Delay(20).ConfigureAwait(false);
                 }
             }
         }
