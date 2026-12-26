@@ -149,7 +149,8 @@ class AbandonedTests(unittest.TestCase):
         self.assertEqual([("rm", "--force", "--volumes", "ended")], calls[1:])
         self.assertIn("ended", errors.getvalue())
 
-    def test_a_container_carries_the_label_of_its_owner(self):
+    def runs(self, *specs):
+        """Return the arguments of each container that starts."""
         calls = []
 
         def docker(*args, **_):
@@ -157,10 +158,18 @@ class AbandonedTests(unittest.TestCase):
             return "127.0.0.1:16379" if args[0] == "port" else ""
 
         with patch.object(services, "_docker", side_effect=docker), patch.object(services, "_probe_once", return_value=True), \
-             patch.dict(os.environ), services.services([services._redis_spec()]):
-            pass
-        run = next(call for call in calls if call[0] == "run")
+             patch.dict(os.environ), services.services(specs):
+            return [call for call in calls if call[0] == "run"]
+
+    def test_a_container_carries_the_label_of_its_owner(self):
+        [run] = self.runs(services._redis_spec())
         self.assertEqual(f"{services.OWNER_LABEL}={self.owner}", run[run.index("--label") + 1])
+
+    def test_only_postgres_keeps_its_files_in_memory(self):
+        [run] = self.runs(services._postgres_spec(["TEST_DATABASE_URL"]))
+        self.assertEqual("/var/lib/postgresql", run[run.index("--tmpfs") + 1])
+        [run] = self.runs(services._redis_spec())
+        self.assertNotIn("--tmpfs", run)
 
 
 class Pong(socketserver.BaseRequestHandler):

@@ -44,7 +44,8 @@ The wrapper passes child output through unchanged.
 
 The wrapper trusts each nonempty value and skips Docker entirely when all four are present.
 Missing PostgreSQL settings share one `postgres:19` container.
-That container runs with disk flushing off, because its databases are disposable.
+That container runs with disk flushing off and keeps its files in memory, because its databases are disposable.
+The complete integration suite needs less than 1 GB of memory for these files.
 Missing Redis and Azure settings start `redis:8-alpine` and `mcr.microsoft.com/azure-storage/azurite:latest` respectively.
 Azurite runs only the Blob service and accepts newer SDK API versions.
 

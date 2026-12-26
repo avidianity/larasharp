@@ -144,13 +144,14 @@ def _wait_ready(image, port, probe, expected, cancel):
 
 
 def _start(stack, lock, cancel, spec):
-    image, internal, probe, expected, command, environment, _ = spec
+    image, internal, probe, expected, command, environment, memory, _ = spec
     name = "larasharp-" + secrets.token_hex(12)
     with lock:
         stack.callback(_remove, name)
     owner = _owner()
     flags = ["--label", f"{OWNER_LABEL}={owner}"] if owner else []
     flags += [arg for key in environment for arg in ("--env", key)]
+    flags += [arg for folder in memory for arg in ("--tmpfs", folder)]
     _docker("run", "--rm", "--detach", "--name", name, "--publish",
             f"{HOST}::{internal}", *flags, image, *command, timeout=300, **environment)
     port = int(_docker("port", name, str(internal)).removeprefix(HOST + ":"))
@@ -180,6 +181,8 @@ def _postgres_spec(missing):
          # The integration tests run in parallel and come close to the default of 100.
          "-c", "max_connections=300"),
         {"POSTGRES_PASSWORD": password},
+        # The tests create more than a thousand databases, and a disk writes all their files.
+        ("/var/lib/postgresql",),
         lambda port: [(key, f"Host={HOST};Port={port};Database=postgres;"
                             f"Username=postgres;Password={password}") for key in missing],
     )
@@ -187,7 +190,7 @@ def _postgres_spec(missing):
 
 def _redis_spec():
     return (
-        "redis:8-alpine", 6379, b"PING\r\n", b"+PONG\r\n", (), {},
+        "redis:8-alpine", 6379, b"PING\r\n", b"+PONG\r\n", (), {}, (),
         lambda port: [("DRIVER_REDIS", f"{HOST}:{port}")],
     )
 
@@ -199,7 +202,7 @@ def _azure_spec():
         b"GET /larasharp?comp=list HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
         b"HTTP/1.1 403",
         ("azurite-blob", "--blobHost", "0.0.0.0", "--silent", "--skipApiVersionCheck"),
-        {"AZURITE_ACCOUNTS": f"larasharp:{key}"},
+        {"AZURITE_ACCOUNTS": f"larasharp:{key}"}, (),
         lambda port: [("DRIVER_AZURE", f"DefaultEndpointsProtocol=http;AccountName=larasharp;"
                                        f"AccountKey={key};BlobEndpoint=http://{HOST}:{port}/larasharp")],
     )
