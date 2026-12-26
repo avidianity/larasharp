@@ -70,6 +70,13 @@ internal sealed record ApplicationDescription(
         }
     }
 
+    /// <summary>Lists what a stored description does not say, so a check does not take it for empty.</summary>
+    internal static List<string> FindMissingFields(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        return [.. ((string[])["keys", "jobs", "migrations"]).Where(field => !document.RootElement.TryGetProperty(field, out var value) || value.ValueKind == JsonValueKind.Null)];
+    }
+
     /// <summary>Writes the form for <c>framework.cells.description</c>, which leaves out the SQL because no later step needs it.</summary>
     internal string WriteWithoutSql()
     {

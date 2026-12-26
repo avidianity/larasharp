@@ -11,17 +11,22 @@ namespace Larasharp.Framework.Tenancy.Deploys;
 internal sealed class CellCheck(ControlDatabase central, PendingMigrations migrations)
 {
     /// <exception cref="TenancyException">The cell does not exist or is retired.</exception>
-    internal async Task<IReadOnlyList<string>> FindProblemsAsync(string name, ApplicationDescription description, CancellationToken cancellationToken)
+    internal async Task<(IReadOnlyList<string> Problems, IReadOnlyList<string> Warnings)> FindProblemsAsync(string name, ApplicationDescription description, CancellationToken cancellationToken)
     {
         var cell = await CellRow.GetAsync(central.Sql, name, cancellationToken).ConfigureAwait(false);
         if (cell.Status == CellStatus.Retired)
             throw new TenancyException($"Cell '{name}' is retired, so it gets no new version.");
         var cells = await CellRow.ListAsync(central.Sql, cancellationToken).ConfigureAwait(false);
         List<string> problems = [];
+
+        // Only a cell that never had a process has no version.
+        var isNew = cell.Version is null && (await ProcessRow.ListAsync(central.Sql, cell.Id, cancellationToken).ConfigureAwait(false)).Count == 0;
         ApplicationDescription? running = null;
         try
         {
             running = cell.ReadDescription();
+            if (!isNew && VersionCheck.FindUnknown(cell) is { } unknown)
+                problems.Add(unknown);
         }
         catch (TenancyException error)
         {
@@ -29,9 +34,6 @@ internal sealed class CellCheck(ControlDatabase central, PendingMigrations migra
         }
 
         problems.AddRange(VersionCheck.FindProblems(cell, cells, description, running));
-
-        // Without a description nobody knows what a running process uses. Only a cell that never had a process has no version.
-        var isNew = cell.Version is null && (await ProcessRow.ListAsync(central.Sql, cell.Id, cancellationToken).ConfigureAwait(false)).Count == 0;
         problems.AddRange(await migrations.FindProblemsAsync(
             cell,
             cells,
@@ -39,6 +41,6 @@ internal sealed class CellCheck(ControlDatabase central, PendingMigrations migra
             isNew ? RunningVersion.None : new RunningVersion(running?.Migrations.Central ?? []),
             isNew ? RunningVersion.None : new RunningVersion(running?.Migrations.Tenant ?? []),
             cancellationToken).ConfigureAwait(false));
-        return problems;
+        return (problems, [.. VersionCheck.FindWarnings(cell, cells, description, running)]);
     }
 }

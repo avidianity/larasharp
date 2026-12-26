@@ -28,7 +28,7 @@ public sealed class CellCheckTests
         var output = await tool.CheckAsync(1).ConfigureAwait(false);
         Assert.Contains($"Migration '{Pending}.sql' must not run in the central database:", output, StringComparison.Ordinal);
         Assert.Contains($"Migration '{Pending}.sql' must not run in tenant 'acme', tenant 'beta':", output, StringComparison.Ordinal);
-        Assert.Contains("does not know 1 of the keys", output, StringComparison.Ordinal);
+        Assert.Contains("does not know the key with which the running version 1.0.0 writes for APP_KEY", output, StringComparison.Ordinal);
         Assert.Contains("Version 1.0.1 must not go to cell 'cell-a'. The check found ", output, StringComparison.Ordinal);
         Assert.Equal(state, await ReadStateAsync(tool).ConfigureAwait(false));
     });

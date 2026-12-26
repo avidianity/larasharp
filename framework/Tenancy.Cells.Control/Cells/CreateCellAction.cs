@@ -27,7 +27,7 @@ internal sealed class CreateCellAction(
             return;
         }
 
-        await check.RunAsync(input, cells, cancellationToken).ConfigureAwait(false);
+        await check.RunAsync(run.Id, input, cells, cancellationToken).ConfigureAwait(false);
         await InsertAsync(input, line, run, cancellationToken).ConfigureAwait(false);
         var login = CellLogins.NameOf(input.Name, run.Id);
         await logins.CreateAsync(run, input.Server, login, verifier, cancellationToken).ConfigureAwait(false);
@@ -71,7 +71,7 @@ internal sealed class CreateCellAction(
                 $"Another operation already creates cell '{cell.Name}' with other values. Continue it with 'operation:retry {cell.Id}', or remove the cell with 'cell:retire {cell.Name}'.");
         }
 
-        return cell.Status == CellStatus.Active && (cell.ApiUrl, cell.Version, cell.DatabaseServer) == (input.Url, version, input.Server)
+        return cell.Status == CellStatus.Active && (cell.Version, cell.DatabaseServer) == (version, input.Server) && CellAddress.IsSame(cell.ApiUrl, input.Url)
             ? true
             : throw new TenancyException($"Cell '{cell.Name}' already exists with other values, and is {cell.Status}. Choose another name.");
     }

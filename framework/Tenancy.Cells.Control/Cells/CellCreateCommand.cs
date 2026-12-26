@@ -19,12 +19,12 @@ internal sealed class CellCreateCommand(ControlDatabase central, OperationConsol
         var description = await ApplicationDescription.ReadFileAsync(file, context.CancellationToken).ConfigureAwait(false);
         var input = new CreateCellInput(
             context.Argument("name")!,
-            url,
+            CellAddress.Normalize(url),
             servers.Normalize(context.Option("server")),
             description.WriteWithoutSql(),
             context.HasOption("unnamed-stopped"));
 
-        // The input goes to a table, so a login in an address must be refused before that.
+        // The input goes to a table, so a login in the address of the server must be refused before that.
         input.Check();
         return await operations.RunAsync(context, action, input).ConfigureAwait(false);
     }

@@ -26,6 +26,10 @@ internal sealed record CellRow(
     string? DatabaseLogin,
     string? StoredDescription)
 {
+    /// <summary>Gets how the control tool learns again what the running version is.</summary>
+    internal string DescribeAgain =>
+        $"Start version {Version} at another address, and switch to it with 'cell:switch' and the output of its 'cell:describe'.";
+
     /// <summary>
     /// Reads what the version printed about itself, without the SQL of its migrations, or returns null before the first version.
     /// Only a command that needs it calls this, so one bad description does not stop the commands for other cells.

@@ -31,6 +31,10 @@ internal sealed class OperationTable(EmbeddedSql sql)
     internal Task<OperationRow?> FindAsync(Guid id, CancellationToken cancellationToken) =>
         sql.FirstAsync("find_operation", Read, cancellationToken, ("id", id));
 
+    /// <summary>Finds the last operation that sent a cell to a version and address, whatever the cell had before.</summary>
+    internal Task<OperationRow?> FindLastSwitchAsync(Guid cell, string version, string url, string description, CancellationToken cancellationToken) => sql.FirstAsync(
+        "find_last_switch", Read, cancellationToken, ("id", cell.ToString()), ("version", version), ("url", url), ("description", description));
+
     /// <summary>Finds the operation to run next. One that runs or is broken comes first, because without the lock no process works on it.</summary>
     internal Task<OperationRow?> FindNextAsync(CancellationToken cancellationToken) =>
         sql.FirstAsync("find_next_operation", Read, cancellationToken);

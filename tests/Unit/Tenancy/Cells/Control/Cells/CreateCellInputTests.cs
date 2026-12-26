@@ -46,9 +46,20 @@ public sealed class CreateCellInputTests
     [InlineData("http://user:topsecret@cell-a")]
     public void AnAddressThatTheRouterRefusesIsRefused(string address)
     {
-        var error = Assert.Throws<TenancyException>(() => (Valid with { Url = address }).Check());
+        var error = Assert.Throws<TenancyException>(() => CellAddress.Normalize(address));
 
         Assert.DoesNotContain("topsecret", error.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("HTTP://Cell-A:80/", "http://cell-a")]
+    [InlineData("https://cell-a:443", "https://cell-a")]
+    [InlineData("http://cell-a:8080/Base/", "http://cell-a:8080/Base")]
+    public void OneAddressHasOneForm(string address, string expected)
+    {
+        Assert.Equal(expected, CellAddress.Normalize(address));
+        Assert.True(CellAddress.IsSame(address, expected));
+        Assert.False(CellAddress.IsSame(address, $"{expected}/other"));
     }
 
     [Theory]

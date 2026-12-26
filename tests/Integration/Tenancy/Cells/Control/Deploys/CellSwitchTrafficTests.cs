@@ -55,7 +55,12 @@ public sealed class CellSwitchTrafficTests
             // A request that started before the end of the command can finish after it.
             Assert.All(answers.Skip(before + clients.Length), static answer => Assert.Equal(New, answer));
         },
-        static (app, _) => StartAsync(app, Old));
+        static (app, _) =>
+        {
+            // The clients send as fast as they can, and more than any useful limit allows.
+            app.Set("RATE_LIMIT_PER_MINUTE", int.MaxValue.ToString(CultureInfo.InvariantCulture));
+            return StartAsync(app, Old);
+        });
 
     /// <summary>Starts a web process that names itself in each answer.</summary>
     private static Task<TenancyWebApp> StartAsync(CellApp app, string name) => TenancyWebApp.StartAsync(app.Workspace, middleware: pipeline =>

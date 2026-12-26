@@ -29,10 +29,10 @@ internal sealed class PendingMigrations(ControlDatabase central, ControlSettings
             .Where(tenant => tenant.Cell is not null && used.ContainsKey(tenant.Cell)).ToList();
 
         await CheckAsync(
-            [new Source("the central database", settings.Central, IsNew: false, IsChecked: true)], login: null, described.Central, runningCentral).ConfigureAwait(false);
+            [new Source("central", "the central database", settings.Central, IsNew: false, IsChecked: true)], login: null, described.Central, runningCentral).ConfigureAwait(false);
         await CheckAsync(
             [.. tenants.Select(tenant => new Source(
-                $"tenant '{tenant.Code}'", Open(used[tenant.Cell!], tenant), tenant.Status == TenantStatus.Provisioning, tenant.Cell == cell.Name))],
+                tenant.Code, $"tenant '{tenant.Code}'", Open(used[tenant.Cell!], tenant), tenant.Status == TenantStatus.Provisioning, tenant.Cell == cell.Name))],
             cell.DatabaseLogin,
             described.Tenant,
             runningTenant).ConfigureAwait(false);
@@ -54,11 +54,11 @@ internal sealed class PendingMigrations(ControlDatabase central, ControlSettings
         async Task CheckAsync(IReadOnlyList<Source> sources, string? login, IReadOnlyList<DescribedMigration> files, RunningVersion running)
         {
             var databases = await ReadAsync(sources, problems, cancellationToken).ConfigureAwait(false);
-            var applied = databases.ToDictionary(static pair => pair.Key.Owner, static pair => pair.Value, StringComparer.Ordinal);
+            var applied = databases.ToDictionary(static pair => pair.Key.Name, static pair => pair.Value, StringComparer.Ordinal);
             await VisitAsync(databases.Keys.Where(source => source.IsChecked && !(source.IsNew && databases[source].Count == 0)), problems, async source =>
             {
                 var facts = await reader.ReadFactsAsync(source.Options!, login, cancellationToken).ConfigureAwait(false);
-                foreach (var problem in MigrationCheck.FindProblems(cell.VersionLine, lines, files, running, source.Owner, applied, facts))
+                foreach (var problem in MigrationCheck.FindProblems(cell.VersionLine, lines, files, running, source.Name, applied, facts))
                     problems.Add(source.Owner, problem);
             }, cancellationToken).ConfigureAwait(false);
         }
@@ -117,9 +117,10 @@ internal sealed class PendingMigrations(ControlDatabase central, ControlSettings
     };
 
     /// <summary>A database to read.</summary>
+    /// <param name="Name">The code of its tenant, or <c>central</c>.</param>
     /// <param name="Owner">Who uses it, for the operator.</param>
     /// <param name="Options">How to open it, or null when the control tool has no login for its server.</param>
     /// <param name="IsNew">Whether its tenant is not finished, so it can be empty or missing.</param>
     /// <param name="IsChecked">Whether the cell of the check uses it.</param>
-    private sealed record Source(string Owner, DatabaseConnectionOptions? Options, bool IsNew, bool IsChecked);
+    private sealed record Source(string Name, string Owner, DatabaseConnectionOptions? Options, bool IsNew, bool IsChecked);
 }

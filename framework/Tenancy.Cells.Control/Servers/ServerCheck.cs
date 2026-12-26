@@ -17,7 +17,7 @@ internal sealed class ServerCheck(ControlDatabase central, ControlSettings setti
         [
             .. CentralCheck.FindLostTenants(tenants, cells),
             .. CentralCheck.FindReservedHostnames(tenants, settings.Tenancy),
-            .. CentralCheck.FindMissingKeys(cells),
+            .. CellKeys.FindProblems(cells),
             .. await CentralCheck.FindLostJobsAsync(sql, cancellationToken).ConfigureAwait(false),
         ];
         var servers = AddCentral(Sort(cells, tenants, copies, problems));

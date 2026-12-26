@@ -1,7 +1,6 @@
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Tenancy.Cells;
 using Larasharp.Framework.Tenancy.Central;
-using Larasharp.Framework.Tenancy.Exceptions;
 
 namespace Larasharp.Framework.Tenancy.Servers;
 
@@ -33,36 +32,6 @@ internal static class CentralCheck
         from hostname in tenant.Hostnames
         where options.IsReservedHost(hostname)
         select $"Tenant '{tenant.Code}' has the hostname '{hostname}', but TENANCY_SHARED_HOSTS or TENANCY_CENTRAL_HOSTS reserves it.";
-
-    /// <summary>Compares the keys of all cells that serve tenants. Each one must read what each other one wrote, because tenants move.</summary>
-    internal static List<string> FindMissingKeys(IReadOnlyList<CellRow> cells)
-    {
-        List<string> problems = [];
-        Dictionary<string, IReadOnlyDictionary<string, IReadOnlyList<string>>> known = new(StringComparer.Ordinal);
-        foreach (var cell in cells.Where(static cell => cell.Status is CellStatus.Active or CellStatus.Draining))
-        {
-            try
-            {
-                if (cell.ReadDescription() is { } description)
-                    known.Add(cell.Name, description.Keys);
-                else
-                    problems.Add($"Cell '{cell.Name}' has no stored description, so nobody knows its keys.");
-            }
-            catch (TenancyException error)
-            {
-                problems.Add(error.Message);
-            }
-        }
-
-        problems.AddRange(
-            from cell in known
-            from other in known
-            from setting in other.Value
-            let missing = setting.Value.Except(cell.Value.GetValueOrDefault(setting.Key) ?? [], StringComparer.Ordinal).Count()
-            where missing > 0
-            select $"Cell '{cell.Key}' does not know {missing} of the keys that cell '{other.Key}' has for {setting.Key}, so it cannot read all data of a tenant from there.");
-        return problems;
-    }
 
     /// <summary>Finds queued and failed jobs that no process of the right cell ever takes. Without the database queue there are none here.</summary>
     internal static async Task<List<string>> FindLostJobsAsync(EmbeddedSql sql, CancellationToken cancellationToken) =>

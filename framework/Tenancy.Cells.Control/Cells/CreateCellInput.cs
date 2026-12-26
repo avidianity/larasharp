@@ -6,7 +6,7 @@ namespace Larasharp.Framework.Tenancy.Cells;
 
 /// <summary>What <c>cell:create</c> knows about the new cell.</summary>
 /// <param name="Name">The name of the cell.</param>
-/// <param name="Url">The address of its web processes.</param>
+/// <param name="Url">The address of its web processes, as <see cref="CellAddress.Normalize"/> returns it.</param>
 /// <param name="Server">The host and port of the server of its tenant databases, or null for the server of the central database.</param>
 /// <param name="Description">What <c>cell:describe</c> printed, without the SQL of the migrations.</param>
 /// <param name="UnnamedStopped">Whether the operator confirmed that no process without a cell runs.</param>
@@ -18,7 +18,6 @@ internal sealed partial record CreateCellInput(string Name, string Url, string? 
     {
         if (!CellName().IsMatch(Name))
             throw new TenancyException("The name of a cell has 2 to 31 lowercase letters, digits, or dashes, and starts with a letter.");
-        CellAddress.Check(Url);
         if (Server is not null && !ServerAddress().IsMatch(Server))
             throw new TenancyException("The database server looks like east.internal:5432, as in the setting CONTROL_SERVER_<NAME>, but without a login.");
         var version = ApplicationDescription.ParseStored(Name, Description).Version;

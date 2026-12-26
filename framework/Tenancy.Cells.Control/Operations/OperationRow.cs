@@ -1,3 +1,5 @@
+using System.Text.Json.Nodes;
+
 namespace Larasharp.Framework.Tenancy.Operations;
 
 /// <summary>A row of <c>framework.operations</c>.</summary>
@@ -12,6 +14,8 @@ namespace Larasharp.Framework.Tenancy.Operations;
 internal sealed record OperationRow(
     Guid Id, string Action, string Input, string Status, string? Step, string? Error, bool HasStarted, bool IsCancelled)
 {
+    private const int Shown = 400;
+
     /// <summary>A process runs the action, or died while it did.</summary>
     internal const string Running = "running";
 
@@ -40,8 +44,17 @@ internal sealed record OperationRow(
     /// <summary>Gets the command that goes on in the same direction. A retry would turn a cancellation around.</summary>
     internal string NextCommand => $"'{(IsCancelled ? "operation:cancel" : "operation:retry")} {Id}'";
 
-    /// <summary>Gets the start of the input. PostgreSQL sorts the fields by their length, so the short ones are in it.</summary>
-    private string ShortInput => Input.Length <= 200 ? Input : $"{Input[..200]}...";
+    /// <summary>Gets the input without the description of an application, which is long and tells the operator nothing.</summary>
+    private string ShortInput
+    {
+        get
+        {
+            var fields = JsonNode.Parse(Input)!.AsObject();
+            fields.Remove("description");
+            var text = string.Join(", ", fields.Select(static item => $"{item.Key}: {item.Value?.ToJsonString() ?? "null"}"));
+            return text.Length <= Shown ? text : $"{text[..Shown]}...";
+        }
+    }
 
     /// <summary>Gets why no other operation may run while this one is interrupted or broken, and what the operator can do.</summary>
     internal string BlockReason => this switch

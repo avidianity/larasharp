@@ -1,4 +1,5 @@
 using Larasharp.Framework.Console;
+using Larasharp.Framework.Tenancy.Cells;
 using Larasharp.Framework.Tenancy.Deploys;
 using Larasharp.Framework.Tenancy.Descriptions;
 using Larasharp.Tests.Support.Http;
@@ -19,6 +20,8 @@ internal sealed class DeployTool(ControlledCell cell, ManualTime clock) : IAsync
 
     internal CellApp App => cell.App;
 
+    internal ManualTime Clock => clock;
+
     private string DescriptionFile => App.Workspace.PathOf("cell.json");
 
     internal static Task RunAsync(Func<DeployTool, Task> test)
@@ -31,7 +34,7 @@ internal sealed class DeployTool(ControlledCell cell, ManualTime clock) : IAsync
             await tool.StoreAsync(await tool.DescribeAsync(OldVersion).ConfigureAwait(false)).ConfigureAwait(false);
             await tool.DescribeAsync(NewVersion).ConfigureAwait(false);
             await test(tool).ConfigureAwait(false);
-        }, new DeploysPart(), time);
+        }, new DeploysPart(), new CellsPart(), time);
     }
 
     /// <summary>Writes the output of the real <c>cell:describe</c> to a file, with another version and the given changes.</summary>
@@ -72,6 +75,9 @@ internal sealed class DeployTool(ControlledCell cell, ManualTime clock) : IAsync
         return web.Urls.Single();
     }
 
+    /// <summary>Stops an address, as the death of its process does.</summary>
+    internal Task StopAsync(string url) => addresses.Single(address => address.Urls.Contains(url)).StopAsync(CellApp.Token);
+
     /// <summary>Adds the row of a process, whose last heartbeat is some seconds ago.</summary>
     internal Task StartAsync(string role, string version, int silentSeconds = 0, string state = "running") => App.ExecuteAsync($"""
         insert into framework.cell_instances (id, cell_id, role, host, version, state, heartbeat_at)
@@ -79,6 +85,15 @@ internal sealed class DeployTool(ControlledCell cell, ManualTime clock) : IAsync
             gen_random_uuid(), case when '{role}' <> 'router' then (select id from framework.cells where name = 'cell-a') end, '{role}', '{role}-{version}', '{version}', '{state}',
             now() + {(silentSeconds == 0 ? "interval '1 hour'" : $"interval '-{silentSeconds} seconds'")})
         """);
+
+    /// <summary>Starts the new web process with its row, and a router that follows each change.</summary>
+    internal async Task<string> StartNewAsync()
+    {
+        await StartAsync("serve", NewVersion).ConfigureAwait(false);
+        await StartAsync("router", "1").ConfigureAwait(false);
+        await FollowAsync().ConfigureAwait(false);
+        return await ListenAsync(NewVersion).ConfigureAwait(false);
+    }
 
     /// <summary>Lets every router of the test follow each change at once, as a real one does within a second.</summary>
     internal Task FollowAsync() => App.ExecuteAsync("""
@@ -98,15 +113,41 @@ internal sealed class DeployTool(ControlledCell cell, ManualTime clock) : IAsync
     /// <summary>Runs a command whose waits sleep on the clock of the test, and which must end with the given code.</summary>
     internal async Task<string> RunAsync(int expected, params string[] command)
     {
-        var work = cell.Control.RunAsync(command);
+        var (code, output) = await FinishAsync(cell.Control.RunAsync(command)).ConfigureAwait(false);
+        Assert.True(code == expected, output);
+        return output;
+    }
+
+    /// <summary>Moves the clock until a command ends.</summary>
+    internal async Task<(int Code, string Output)> FinishAsync(Task<(int Code, string Output)> work)
+    {
         await CellApp.WaitAsync(() =>
         {
             clock.Advance(TimeSpan.FromSeconds(1));
             return Task.FromResult(work.IsCompleted);
         }).ConfigureAwait(false);
-        var (code, output) = await work.ConfigureAwait(false);
-        Assert.True(code == expected, output);
-        return output;
+        return await work.ConfigureAwait(false);
+    }
+
+    /// <summary>Starts a command, and lets the test do something while it is held just before a step.</summary>
+    internal async Task<(int Code, string Output)> InterruptAsync(string step, Func<Task> change, params string[] command)
+    {
+        Task<(int Code, string Output)> work;
+        var hold = await cell.HoldAsync(step).ConfigureAwait(false);
+        await using (hold.ConfigureAwait(false))
+        {
+            work = cell.Control.RunAsync(command);
+            await CellApp.WaitAsync(async () =>
+            {
+                clock.Advance(TimeSpan.FromSeconds(1));
+                return work.IsCompleted || await cell.IsHeldAsync().ConfigureAwait(false);
+            }).ConfigureAwait(false);
+            if (work.IsCompleted)
+                Assert.Fail($"The command ended before the step. {(await work.ConfigureAwait(false)).Output}");
+            await change().ConfigureAwait(false);
+        }
+
+        return await FinishAsync(work).ConfigureAwait(false);
     }
 
     internal Task<string> SucceedAsync(params string[] command) => RunAsync(CommandExitCodes.Success, command);

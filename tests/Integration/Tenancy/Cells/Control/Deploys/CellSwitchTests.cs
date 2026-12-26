@@ -8,6 +8,8 @@ namespace Larasharp.Tests.Integration.Tenancy.Cells.Control.Deploys;
 [Trait("Category", "Integration")]
 public sealed class CellSwitchTests
 {
+    private const string Back = "'cell:switch cell-a --version=1.0.0 --url=http://cell-a'";
+
     /// <summary>A real control process dies before each step, and the next one goes on from there.</summary>
     [DatabaseFact]
     public Task ASwitchContinuesAfterEveryDeath() => DeployTool.RunAsync(async tool =>
@@ -32,7 +34,8 @@ public sealed class CellSwitchTests
         var output = await tool.FailAsync("operation:cancel", id).ConfigureAwait(false);
         Assert.Contains($"there is no way back. Finish this operation with 'operation:retry {id}'", output, StringComparison.Ordinal);
         output = await tool.SucceedAsync("operation:retry", id).ConfigureAwait(false);
-        Assert.Contains($"All routers use {url}. The processes at any older address may stop now.", output, StringComparison.Ordinal);
+        Assert.Contains($"All routers use {url}. The processes of version 1.0.0 at http://cell-a may stop now.", output, StringComparison.Ordinal);
+        Assert.Contains(Back, output, StringComparison.Ordinal);
         Assert.Equal("done", await tool.OperationStatusAsync().ConfigureAwait(false));
         Assert.Equal((DeployTool.NewVersion, url), await tool.CellAsync().ConfigureAwait(false));
     });
@@ -45,7 +48,7 @@ public sealed class CellSwitchTests
         var output = await tool.FailAsync(tool.SwitchArguments(url)).ConfigureAwait(false);
 
         Assert.Contains("(router on router-1)", output, StringComparison.Ordinal);
-        Assert.Contains("Do not stop the old processes.", output, StringComparison.Ordinal);
+        Assert.Contains("Do not stop the processes of version 1.0.0 at http://cell-a.", output, StringComparison.Ordinal);
         Assert.DoesNotContain("may stop now", output, StringComparison.Ordinal);
         Assert.Equal("failed", await tool.OperationStatusAsync().ConfigureAwait(false));
         Assert.Equal((DeployTool.NewVersion, url), await tool.CellAsync().ConfigureAwait(false));
@@ -88,9 +91,12 @@ public sealed class CellSwitchTests
         await tool.StartAsync("serve", DeployTool.NewVersion).ConfigureAwait(false);
         await RefusedAsync("http://127.0.0.1:1", "The address http://127.0.0.1:1 does not answer.").ConfigureAwait(false);
         var old = await tool.ListenAsync(DeployTool.OldVersion).ConfigureAwait(false);
-        await RefusedAsync(old, $"The address {old} answers with version 1.0.0.").ConfigureAwait(false);
+        await RefusedAsync(old, $"The address {old} answers with version 1.0.0, and not with version 1.0.1.").ConfigureAwait(false);
         var proxy = await tool.ListenAsync(version: null, status: 503).ConfigureAwait(false);
-        await RefusedAsync(proxy, "answers with 503, and not from the application.").ConfigureAwait(false);
+        await RefusedAsync(proxy, "answers with status 503.").ConfigureAwait(false);
+        await RefusedAsync(await tool.ListenAsync(DeployTool.NewVersion, status: 500).ConfigureAwait(false), "answers with status 500.").ConfigureAwait(false);
+        var stranger = await tool.ListenAsync("7.7.7").ConfigureAwait(false);
+        await RefusedAsync(stranger, $"The address {stranger} answers with version 7.7.7, and not with version 1.0.1.").ConfigureAwait(false);
 
         await tool.DescribeAsync(DeployTool.NewVersion, static json => json["jobs"]!.AsArray().Add((JsonNode)"new-job")).ConfigureAwait(false);
         await tool.StartAsync("queue", DeployTool.OldVersion).ConfigureAwait(false);
@@ -100,7 +106,7 @@ public sealed class CellSwitchTests
         {
             var output = await tool.FailAsync(tool.SwitchArguments(address)).ConfigureAwait(false);
             Assert.Contains(message, output, StringComparison.Ordinal);
-            Assert.Contains("the old version still gets all requests", output, StringComparison.Ordinal);
+            Assert.Contains("The cell did not change, and version 1.0.0 at http://cell-a still gets its requests.", output, StringComparison.Ordinal);
             await tool.AssertUnchangedAsync().ConfigureAwait(false);
         }
     });
@@ -109,6 +115,9 @@ public sealed class CellSwitchTests
     public Task AWrongCellOrAddressIsRefusedAtOnce() => DeployTool.RunAsync(async tool =>
     {
         await tool.App.AddCellAsync("cell-b").ConfigureAwait(false);
+        await RefusedAsync("http://cell-b", "The address http://cell-b belongs to cell 'cell-b'.").ConfigureAwait(false);
+        await RefusedAsync("HTTP://Cell-B:80/", "The address http://cell-b belongs to cell 'cell-b'.").ConfigureAwait(false);
+        await tool.App.ExecuteAsync("update framework.cells set api_url = 'http://CELL-B:80/' where name = 'cell-b'").ConfigureAwait(false);
         await RefusedAsync("http://cell-b", "The address http://cell-b belongs to cell 'cell-b'.").ConfigureAwait(false);
         await RefusedAsync("http://cell-a", "Version 1.0.0 already uses the address http://cell-a.").ConfigureAwait(false);
         await RefusedAsync("http://user:topsecret@cell-a", "The address of a cell looks like").ConfigureAwait(false);

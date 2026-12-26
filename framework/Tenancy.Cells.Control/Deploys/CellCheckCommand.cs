@@ -17,10 +17,12 @@ internal sealed class CellCheckCommand(ControlDatabase central, CellCheck check)
         var name = context.Argument("name")!;
         var description = await ApplicationDescription.ReadFileAsync(file, context.CancellationToken).ConfigureAwait(false);
         var revision = await CellRouting.ReadAsync(Central.Sql, context.CancellationToken).ConfigureAwait(false);
-        var problems = await check.FindProblemsAsync(name, description, context.CancellationToken).ConfigureAwait(false);
+        var (problems, warnings) = await check.FindProblemsAsync(name, description, context.CancellationToken).ConfigureAwait(false);
         var hasChanged = await CellRouting.ReadAsync(Central.Sql, context.CancellationToken).ConfigureAwait(false) != revision;
         foreach (var problem in problems)
             context.Output.Line(CellText.Clean(problem, limit: int.MaxValue));
+        foreach (var warning in warnings)
+            context.Output.Warn(CellText.Clean(warning, limit: int.MaxValue));
         if (hasChanged)
             context.Output.Error("Another command changed a tenant or a cell during the check, so run the check again.");
         if (problems.Count > 0)

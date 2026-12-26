@@ -32,6 +32,24 @@ public sealed class CellCreateTests
         Assert.Equal(["done", "done", "failed"], await tool.App.ExecuteAsync("select status from framework.operations order by id").ConfigureAwait(false));
     });
 
+    /// <summary>Tenants move between cells, and a router finds a cell by its address.</summary>
+    [DatabaseFact]
+    public Task ANewCellKnowsTheKeysOfTheOthersAndHasItsOwnAddress() => CellTool.RunAsync(["cell-a", "cell-b"], async tool =>
+    {
+        await tool.StartProcessesAsync().ConfigureAwait(false);
+        string[] first = [.. tool.CreateArguments("cell-a").Where(static argument => !argument.StartsWith("--url", StringComparison.Ordinal))];
+        await tool.SucceedAsync([.. first, "--url=HTTP://Cell-A:80/"]).ConfigureAwait(false);
+        Assert.Equal("http://cell-a", await tool.OneAsync("select api_url from framework.cells").ConfigureAwait(false));
+        await tool.App.ExecuteAsync("""update framework.cells set api_url = 'http://CELL-B:8080/', description = description || '{"keys":{"APP_KEY":["new","old"]}}'""").ConfigureAwait(false);
+        Assert.Contains("nothing is left to do", await tool.SucceedAsync([.. first, "--url=http://cell-b:8080"]).ConfigureAwait(false), StringComparison.Ordinal);
+
+        var output = await tool.FailAsync(tool.CreateArguments("cell-b")).ConfigureAwait(false);
+
+        Assert.Contains("The address http://cell-b:8080 belongs to cell 'cell-a'.", output, StringComparison.Ordinal);
+        Assert.Contains("Cell 'cell-b' does not know the key with which cell 'cell-a' writes for APP_KEY.", output, StringComparison.Ordinal);
+        Assert.Equal("cell-a", await tool.OneAsync("select name from framework.cells").ConfigureAwait(false));
+    });
+
     /// <summary>The name of the central server is not a second server.</summary>
     [DatabaseFact]
     public Task TheCentralServerHasOnlyOneName() => CellTool.RunAsync(CellA, async tool =>

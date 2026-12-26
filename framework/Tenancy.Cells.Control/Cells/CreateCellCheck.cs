@@ -8,11 +8,15 @@ namespace Larasharp.Framework.Tenancy.Cells;
 internal sealed class CreateCellCheck(ControlDatabase central, CellServers servers)
 {
     /// <exception cref="TenancyException">Something is wrong. The message has all problems of the servers.</exception>
-    internal async Task RunAsync(CreateCellInput input, IReadOnlyList<CellRow> cells, CancellationToken cancellationToken)
+    internal async Task RunAsync(Guid id, CreateCellInput input, IReadOnlyList<CellRow> cells, CancellationToken cancellationToken)
     {
         if (!input.UnnamedStopped && cells.All(static cell => cell.Status == CellStatus.Retired))
             await RefuseUnnamedAsync(cancellationToken).ConfigureAwait(false);
         var problems = await ReadAsync(central.Sql, "find_central_problems", cancellationToken).ConfigureAwait(false);
+        if (CellAddress.FindOwner(cells, id, input.Url) is { } owner)
+            problems.Add(owner);
+        problems.AddRange(CellKeys.FindProblems(
+            [.. cells.Where(cell => cell.Id != id), new CellRow(id, input.Name, CellStatus.Active, "", null, input.Url, null, null, input.Description)], input.Name));
         await servers.ForEachAsync(central.Sql, input.Server, async (sql, server) =>
         {
             var databases = await ListDatabasesAsync(central.Sql, server, cancellationToken).ConfigureAwait(false);
