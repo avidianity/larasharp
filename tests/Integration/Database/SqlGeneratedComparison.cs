@@ -8,10 +8,12 @@ internal static class SqlGeneratedComparison
 {
     private const int Partitions = 8;
     private const int ReportedFailures = 4000;
+    private const int TranslatedTogether = 100;
 
     internal static async Task CompareAsync(string title, string schema, Func<IEnumerable<SqlGeneratedCase>> build, int expectedResults)
     {
-        var outcomes = await Task.WhenAll(Enumerable.Range(0, Partitions).Select(i => RunPartitionAsync(schema, build().Where((_, n) => n % Partitions == i)))).ConfigureAwait(true);
+        var queries = build().ToArray();
+        var outcomes = await Task.WhenAll(Enumerable.Range(0, Partitions).Select(i => RunPartitionAsync(schema, queries.Where((_, n) => n % Partitions == i)))).ConfigureAwait(true);
 
         var all = outcomes.SelectMany(static o => o).ToArray();
         var tally = all.CountBy(static o => o.Outcome).ToDictionary(StringComparer.Ordinal);
@@ -28,12 +30,16 @@ internal static class SqlGeneratedComparison
         var outcomes = new List<(string, string?)>();
         await SqlDatabasePair.RunAsync(schema, async (databases, ct) =>
         {
-            foreach (var test in queries)
+            foreach (var part in queries.Chunk(TranslatedTogether))
             {
-                var (expected, actual) = await databases.RunAsync([test.Sql], null, ct).ConfigureAwait(false);
-                var outcome = Compare(expected, actual, test);
-                var isAccepted = outcome is "same" or "both fail" || outcome.Contains(", ", StringComparison.Ordinal);
-                outcomes.Add((outcome, isAccepted ? null : DescribeFailure(outcome, test, schema, expected, actual)));
+                databases.TranslateAhead(part.Select(static test => test.Sql));
+                foreach (var test in part)
+                {
+                    var (expected, actual) = await databases.RunAsync([test.Sql], null, ct).ConfigureAwait(false);
+                    var outcome = Compare(expected, actual, test);
+                    var isAccepted = outcome is "same" or "both fail" || outcome.Contains(", ", StringComparison.Ordinal);
+                    outcomes.Add((outcome, isAccepted ? null : DescribeFailure(outcome, test, schema, expected, actual)));
+                }
             }
         }).ConfigureAwait(false);
         return outcomes;

@@ -69,9 +69,10 @@ public sealed class SqlTranslationGeneratedQueryTests
 
         var tally = new Dictionary<string, int>(StringComparer.Ordinal);
         var failures = new List<string>();
-        foreach (var (name, sql) in SqlGeneratedQueries.Build())
+        // A translation of the schema for each query takes most of the time.
+        foreach (var ((name, sql), output) in SqlGeneratedQueries.Build().Chunk(100).SelectMany(part =>
+            part.Zip(target.TranslateAll([schema, .. part.Select(static query => Parse("generated.sql", SqlFileKind.Query, query.Sql))]).Skip(1))))
         {
-            var output = target.TranslateAll([schema, Parse("generated.sql", SqlFileKind.Query, sql)])[1];
             var expected = await SqlTranslationMatrixAndGeneratorTests.ExecuteInRollbackAsync(postgres, postgresDriver, sql, null, ct).ConfigureAwait(false);
             string outcome;
             if (!output.Succeeded)

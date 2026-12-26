@@ -19,6 +19,7 @@ internal sealed class SqlDatabasePair
     private readonly string schema;
     private readonly DbConnection postgres;
     private readonly DbConnection sqlite;
+    private readonly Dictionary<string, SqlTargetOutput> translations = new(StringComparer.Ordinal);
 
     private SqlDatabasePair(string schema, DbConnection postgres, DbConnection sqlite) =>
         (this.schema, this.postgres, this.sqlite) = (schema, postgres, sqlite);
@@ -68,11 +69,19 @@ internal sealed class SqlDatabasePair
         _ => nameof(SqlResultOutcome.BothFail),
     };
 
+    /// <summary>Translates queries together, as the command does, because a translation of the schema for each query takes most of the time.</summary>
+    internal void TranslateAhead(IEnumerable<string> queries)
+    {
+        var added = queries.Where(query => !translations.ContainsKey(query)).Distinct(StringComparer.Ordinal).ToArray();
+        foreach (var (query, output) in added.Zip(TranslateFiles(schema, added).Skip(1)))
+            translations.Add(query, output);
+    }
+
     /// <summary>Runs one statement on both databases and keeps its changes.</summary>
     internal async Task<(SqlRunResult Postgres, SqlRunResult Sqlite)> InsertAsync(string sql, (string Name, object? Value)[] row, CancellationToken ct)
     {
         var expected = await SqlTranslationMatrixAndGeneratorTests.QueryRowsAsync(postgres, PostgresDriver, sql, row, ct).ConfigureAwait(false);
-        var actual = await SqlTranslationMatrixAndGeneratorTests.QueryRowsAsync(sqlite, SqliteDriver, Translate(schema, sql), row, ct).ConfigureAwait(false);
+        var actual = await SqlTranslationMatrixAndGeneratorTests.QueryRowsAsync(sqlite, SqliteDriver, TranslateOnce(sql), row, ct).ConfigureAwait(false);
         return (new SqlRunResult(expected.Rows, expected.Error), new SqlRunResult(actual.Rows, actual.Error));
     }
 
@@ -83,7 +92,7 @@ internal sealed class SqlDatabasePair
         string[] translated;
         try
         {
-            translated = [.. scripts.Select(s => Translate(schema, s))];
+            translated = [.. scripts.Select(TranslateOnce)];
         }
         catch (InvalidOperationException ex)
         {
@@ -106,21 +115,27 @@ internal sealed class SqlDatabasePair
         return null;
     }
 
-    internal static string Translate(string schema, string? query)
-    {
-        var output = TranslateFile(schema, query);
-        return output.Succeeded
-            ? output.RenderedBody!
-            : throw new InvalidOperationException(string.Join('\n', output.Diagnostics.Select(static d => d.Format())));
-    }
+    internal static string Translate(string schema, string? query) => Render(TranslateFile(schema, query));
 
     /// <summary>Translates the schema and the query, and returns the output of the query, or of the schema when there is no query.</summary>
-    internal static SqlTargetOutput TranslateFile(string schema, string? query)
+    internal static SqlTargetOutput TranslateFile(string schema, string? query) => TranslateFiles(schema, query is null ? [] : [query])[^1];
+
+    private static IReadOnlyList<SqlTargetOutput> TranslateFiles(string schema, string[] queries) => Target.TranslateAll(
+    [
+        SqlTranslationGeneratedQueryTests.Parse("20260101000001_n.sql", SqlFileKind.Migration, schema),
+        .. queries.Select(static query => SqlTranslationGeneratedQueryTests.Parse("case.sql", SqlFileKind.Query, query)),
+    ]);
+
+    private static string Render(SqlTargetOutput output) => output.Succeeded
+        ? output.RenderedBody!
+        : throw new InvalidOperationException(string.Join('\n', output.Diagnostics.Select(static d => d.Format())));
+
+    /// <summary>Translates a script the first time only, because its translation does not depend on the parameters or the rows.</summary>
+    private string TranslateOnce(string script)
     {
-        List<ParsedSqlFile> files = [SqlTranslationGeneratedQueryTests.Parse("20260101000001_n.sql", SqlFileKind.Migration, schema)];
-        if (query is not null)
-            files.Add(SqlTranslationGeneratedQueryTests.Parse("case.sql", SqlFileKind.Query, query));
-        return Target.TranslateAll(files)[^1];
+        if (!translations.TryGetValue(script, out var output))
+            translations.Add(script, output = TranslateFile(schema, script));
+        return Render(output);
     }
 
     private static async Task<SqlRunResult> RunScriptsAsync(
