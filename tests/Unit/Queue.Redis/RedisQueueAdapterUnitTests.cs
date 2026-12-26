@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Configuration.Contracts;
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Queue.Drivers;
@@ -50,7 +51,7 @@ public sealed class RedisQueueAdapterUnitTests
         {
             var backend = Assert.Single(provider.GetServices<IQueueBackend>());
             Assert.IsType<RedisQueueBackend>(backend);
-            Assert.Equal("redis", backend.PreferredAtomicConnection);
+            Assert.Equal(("redis", StoreReach.Everywhere), backend.FindConnection(provider));
 
             var connection = backend.CreateConnection(provider);
             Assert.NotNull(connection);
@@ -59,7 +60,7 @@ public sealed class RedisQueueAdapterUnitTests
             Assert.Equal(TimeSpan.FromSeconds(75), connection.RetryAfter);
             Assert.True(connection.AfterCommit);
             Assert.IsType<RedisQueueDriver>(connection.Driver);
-            Assert.IsType<RedisAtomicStore>(backend.CreateAtomics(provider));
+            Assert.IsType<RedisAtomicStore>(provider.GetRequiredService<IAtomicStore>());
             Assert.Equal(0, multiplexerRequested);
         }
 
@@ -67,7 +68,7 @@ public sealed class RedisQueueAdapterUnitTests
         {
             var standalone = new RedisQueueBackend();
             Assert.Null(standalone.CreateConnection(withoutRedis));
-            Assert.Null(standalone.CreateAtomics(withoutRedis));
+            Assert.Null(standalone.FindConnection(withoutRedis));
         }
 
         var invalidConfig = new ServiceCollection();

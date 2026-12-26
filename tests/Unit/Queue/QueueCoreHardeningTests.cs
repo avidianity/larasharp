@@ -1,6 +1,7 @@
 using Larasharp.Framework.Bootstrap;
 using Larasharp.Framework.Events;
 using Larasharp.Framework.Events.Contracts;
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Attributes;
 using Larasharp.Framework.Queue.Batches;
@@ -81,7 +82,6 @@ public sealed partial class QueueCoreHardeningTests
         Assert.Null(await batchStore.AddAsync(Guid.NewGuid(), 2, Token));
 
         IAtomicStore atomicStore = new MinimalAtomicStore();
-        Assert.Equal(0, await atomicStore.PruneAsync(BaseTime, Token));
         Assert.Null(await atomicStore.ReadCountAsync("missing", Token));
         IAtomicStore valuedAtomicStore = new MinimalAtomicStore(3);
         Assert.Equal(new AtomicCount(3, DateTimeOffset.MinValue), await valuedAtomicStore.ReadCountAsync("present", Token));
@@ -332,45 +332,6 @@ public sealed partial class QueueCoreHardeningTests
             new DispatchOptions { Connection = "sync" },
             Token));
         Assert.Equal("gave up", error.Message);
-    }
-
-    [Fact]
-    public async Task ResolveAtomicsFallsBackLazilyToSecondaryBackendAndMemory()
-    {
-        var clock = FrozenClock();
-        var secondaryStore = new MemoryAtomicStore(clock);
-        var createCalls = 0;
-
-        var services = EventDeferralTests.CreateEventServices("QUEUE_CONNECTION=sync");
-        services.AddSingleton<TimeProvider>(clock);
-        services.AddSingleton<IQueueBackend>(new SecondaryAtomicBackend("redis", () =>
-        {
-            createCalls++;
-            return secondaryStore;
-        }));
-        await using var root = services.BuildServiceProvider(validateScopes: true);
-        var setup = root.GetRequiredService<QueueSetup>();
-        Assert.Equal(0, createCalls);
-
-        Assert.True(await setup.Atomics.LockAsync("k", "o", TimeSpan.FromMinutes(1), Token));
-        Assert.Equal(1, createCalls);
-        Assert.False(await secondaryStore.LockAsync("k", "other", TimeSpan.FromMinutes(1), Token));
-        await setup.Atomics.UnlockAsync("k", "o", Token);
-        await setup.Atomics.SetAsync("n", 7, TimeSpan.FromMinutes(1), Token);
-        Assert.Equal(7, await setup.Atomics.GetAsync("n", Token));
-        Assert.Equal(7, (await setup.Atomics.ReadCountAsync("n", Token))?.Value);
-        Assert.Equal(1, (await setup.Atomics.IncrementAsync("c", TimeSpan.FromMinutes(1), Token)).Value);
-        await setup.Atomics.ForgetAsync("n", Token);
-        Assert.Null(await setup.Atomics.GetAsync("n", Token));
-        Assert.Equal(0, await setup.Atomics.PruneAsync(BaseTime, Token));
-
-        var nullServices = EventDeferralTests.CreateEventServices("QUEUE_CONNECTION=sync");
-        nullServices.AddSingleton<TimeProvider>(clock);
-        nullServices.AddSingleton<IQueueBackend>(new SecondaryAtomicBackend("redis", () => null));
-        await using var nullRoot = nullServices.BuildServiceProvider(validateScopes: true);
-        var fallbackSetup = nullRoot.GetRequiredService<QueueSetup>();
-        await fallbackSetup.Atomics.SetAsync("fb", 42, TimeSpan.FromMinutes(1), Token);
-        Assert.Equal(42, await fallbackSetup.Atomics.GetAsync("fb", Token));
     }
 
     [Fact]
@@ -891,6 +852,7 @@ public sealed partial class QueueCoreHardeningTests
 
     private sealed class MinimalDriver : IQueueDriver
     {
+        public StoreReach Reach => StoreReach.Process;
         public bool JoinsTransactions => false;
         public Task PushAsync(JobPayload payload, DateTimeOffset availableAt, CancellationToken cancellationToken) => Task.CompletedTask;
         public Task<ReservedJob?> PopAsync(IReadOnlyList<string> queues, TimeSpan retryAfter, CancellationToken cancellationToken) => Task.FromResult<ReservedJob?>(null);
@@ -913,21 +875,17 @@ public sealed partial class QueueCoreHardeningTests
 
     private sealed class MinimalAtomicStore(long? value = null) : IAtomicStore
     {
+        public StoreReach Reach => StoreReach.Process;
         public Task<bool> LockAsync(string key, string owner, TimeSpan ttl, CancellationToken cancellationToken) => Task.FromResult(true);
         public Task UnlockAsync(string key, string owner, CancellationToken cancellationToken) => Task.CompletedTask;
         public Task<AtomicCount> IncrementAsync(string key, TimeSpan window, CancellationToken cancellationToken) => Task.FromResult(new AtomicCount(1, BaseTime));
         public Task ForgetAsync(string key, CancellationToken cancellationToken) => Task.CompletedTask;
         public Task SetAsync(string key, long value, TimeSpan ttl, CancellationToken cancellationToken) => Task.CompletedTask;
         public Task<long?> GetAsync(string key, CancellationToken cancellationToken) => Task.FromResult(value);
+        public Task<int> PruneAsync(CancellationToken cancellationToken) => Task.FromResult(0);
     }
 
     private sealed class SubclassNullDriver : NullQueueDriver;
-
-    private sealed class SecondaryAtomicBackend(string preferred, Func<IAtomicStore?> factory) : IQueueBackend
-    {
-        public string PreferredAtomicConnection => preferred;
-        public IAtomicStore? CreateAtomics(IServiceProvider services) => factory();
-    }
 
     private sealed class TrackedScopedResource : IAsyncDisposable
     {

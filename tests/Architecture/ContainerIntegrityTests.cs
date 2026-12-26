@@ -29,7 +29,6 @@ using Larasharp.Framework.Notifications.Contracts;
 using Larasharp.Framework.OpenApi;
 using Larasharp.Framework.Process.Contracts;
 using Larasharp.Framework.Queue;
-using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Redis.Contracts;
 using Larasharp.Framework.Support;
 using Larasharp.Framework.Telemetry;

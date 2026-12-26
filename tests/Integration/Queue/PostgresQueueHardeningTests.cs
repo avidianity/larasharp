@@ -129,8 +129,9 @@ public sealed class PostgresQueueHardeningTests
             await store.SetAsync("expired-val", 1, TimeSpan.FromSeconds(10), Token).ConfigureAwait(true);
             await store.SetAsync("live-val", 2, TimeSpan.FromSeconds(60), Token).ConfigureAwait(true);
 
-            var cutoff = harness.Time.GetUtcNow().AddSeconds(10).ToOffset(TimeSpan.FromHours(5));
-            Assert.Equal(2, await store.PruneAsync(cutoff, Token).ConfigureAwait(true));
+            Assert.Equal(0, await store.PruneAsync(Token).ConfigureAwait(true));
+            harness.Time.Advance(TimeSpan.FromSeconds(10));
+            Assert.Equal(2, await store.PruneAsync(Token).ConfigureAwait(true));
             Assert.Equal(2L, await store.GetAsync("live-val", Token).ConfigureAwait(true));
             Assert.Null(await store.GetAsync("expired-val", Token).ConfigureAwait(true));
 

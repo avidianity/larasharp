@@ -1,8 +1,8 @@
 using Larasharp.Framework.Bootstrap;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Configuration.Contracts;
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Queue;
-using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Queue.Drivers;
 using Larasharp.Framework.Queue.Failures;
 using Larasharp.Framework.Queue.Workers;
@@ -227,6 +227,10 @@ public sealed class WorkerLimitTests
     private sealed class FlakyRestartStore(IAtomicStore inner, int failReads) : IAtomicStore
     {
         private int reads;
+
+        public StoreReach Reach => inner.Reach;
+
+        public Task<int> PruneAsync(CancellationToken cancellationToken) => inner.PruneAsync(cancellationToken);
 
         public Task<bool> LockAsync(string key, string owner, TimeSpan ttl, CancellationToken cancellationToken) =>
             inner.LockAsync(key, owner, ttl, cancellationToken);

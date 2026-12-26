@@ -22,6 +22,9 @@ public sealed class DatabaseQueueDriver(NpgsqlDataSource dataSource, TimeProvide
     internal string Prefix { get; init; } = "";
 
     /// <inheritdoc />
+    public StoreReach Reach => StoreReach.Everywhere;
+
+    /// <inheritdoc />
     public bool JoinsTransactions => true;
 
     /// <inheritdoc />

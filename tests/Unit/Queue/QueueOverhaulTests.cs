@@ -1,3 +1,4 @@
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Queue.Drivers;
@@ -174,6 +175,7 @@ public sealed class QueueOverhaulTests
 
     private sealed class ReleasingQueueDriver : IQueueDriver
     {
+        public StoreReach Reach => StoreReach.Process;
         private readonly Queue<JobPayload> pending = new();
 
         public bool JoinsTransactions => false;

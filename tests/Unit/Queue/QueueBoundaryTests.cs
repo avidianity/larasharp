@@ -1,4 +1,5 @@
 using Larasharp.Framework.Bootstrap;
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Notifications;
 using Larasharp.Framework.Notifications.Contracts;
 using Larasharp.Framework.Notifications.Messages;
@@ -440,16 +441,20 @@ public sealed class QueueBoundaryTests
         public override Task HandleAsync(JobContext context, CancellationToken cancellationToken) => Task.CompletedTask;
     }
 
-    private sealed class CapturingSetAtomicStore(MemoryAtomicStore inner, Clock clock, Action<TimeSpan> onSet) : Larasharp.Framework.Queue.Contracts.IAtomicStore
+    private sealed class CapturingSetAtomicStore(MemoryAtomicStore inner, Clock clock, Action<TimeSpan> onSet) : IAtomicStore
     {
+        public StoreReach Reach => inner.Reach;
+
+        public Task<int> PruneAsync(CancellationToken cancellationToken) => inner.PruneAsync(cancellationToken);
+
         public Task<bool> LockAsync(string key, string owner, TimeSpan ttl, CancellationToken cancellationToken) =>
             inner.LockAsync(key, owner, ttl, cancellationToken);
 
         public Task UnlockAsync(string key, string owner, CancellationToken cancellationToken) =>
             inner.UnlockAsync(key, owner, cancellationToken);
 
-        public Task<Larasharp.Framework.Queue.Contracts.AtomicCount> IncrementAsync(string key, TimeSpan window, CancellationToken cancellationToken) =>
-            Task.FromResult(new Larasharp.Framework.Queue.Contracts.AtomicCount(1, clock.GetUtcNow().AddTicks(500)));
+        public Task<AtomicCount> IncrementAsync(string key, TimeSpan window, CancellationToken cancellationToken) =>
+            Task.FromResult(new AtomicCount(1, clock.GetUtcNow().AddTicks(500)));
 
         public Task ForgetAsync(string key, CancellationToken cancellationToken) =>
             inner.ForgetAsync(key, cancellationToken);

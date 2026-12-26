@@ -88,9 +88,29 @@ internal static class MultiServerValidator
         var selected = setup.Connections.FirstOrDefault(connection =>
             string.Equals(connection.Name, setup.Default, StringComparison.Ordinal));
         CheckInstance(issues, "QUEUE_CONNECTION", selected?.Driver);
-        CheckInstance(issues, "IAtomicStore", setup.Atomics);
+
+        // The sync queue reaches only this process, but keeps no job that another server could miss.
+        if (selected?.Driver.Reach == StoreReach.Machine)
+        {
+            issues.Add(new(
+                "QUEUE_CONNECTION",
+                $"The queue connection '{selected.Name}' keeps its jobs on one machine.",
+                "Set QUEUE_CONNECTION to a connection that every server reaches."));
+        }
+        CheckAtomics(issues, setup.Atomics);
         CheckInstance(issues, "IFailedJobStore", setup.Failed);
         CheckInstance(issues, "IBatchStore", setup.Batches);
+    }
+
+    private static void CheckAtomics(List<Issue> issues, IAtomicStore store)
+    {
+        if (store.Reach == StoreReach.Everywhere)
+            return;
+        var place = store.Reach == StoreReach.Process ? "in process memory" : "on one machine";
+        issues.Add(new(
+            "IAtomicStore",
+            $"{store.GetType().Name} keeps job locks, scheduler locks, rate limits, and restart signals {place}.",
+            "Configure REDIS_CONNECTION, configure PostgreSQL (DB_CONNECTION=pgsql), or register a shared IAtomicStore."));
     }
 
     private static void CheckMessaging(IServiceProvider services, List<Issue> issues)

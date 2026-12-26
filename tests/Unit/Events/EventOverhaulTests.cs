@@ -1,6 +1,7 @@
 using Larasharp.Framework.Bootstrap;
 using Larasharp.Framework.Events;
 using Larasharp.Framework.Events.Contracts;
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Queue.Locks;
@@ -212,6 +213,7 @@ public sealed class EventOverhaulTests
 
     private sealed class TimedMemoryDriver(TimeProvider clock) : IQueueDriver
     {
+        public StoreReach Reach => StoreReach.Process;
         private readonly List<(JobPayload Payload, DateTimeOffset AvailableAt)> items = [];
 
         public List<JobPayload> Pushed { get; } = [];

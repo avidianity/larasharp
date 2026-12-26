@@ -1,3 +1,4 @@
+using Larasharp.Framework.Foundation.Contracts;
 using System.Reflection;
 using Larasharp.Framework.Support;
 using Larasharp.Framework.Queue.Contracts;

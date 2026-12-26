@@ -75,6 +75,7 @@ If you store files on a shared network filesystem (such as NFS or Azure Files) m
 The databases of [`Larasharp.Tenancy`](tenancy.md) use the driver of the central connection, so the `DB_CONNECTION` check covers them.
 
 Custom drivers and stores can opt into the same startup check by implementing `ISingleServerOnly` from `Larasharp.Framework.Foundation.Contracts`.
+A lock store and a queue driver say it with `Reach` instead: `IAtomicStore` must report `StoreReach.Everywhere`, and a queue driver must not report `StoreReach.Machine`.
 
 ## Several installations of one application
 

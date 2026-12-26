@@ -1,3 +1,4 @@
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Queue;
 
@@ -6,6 +7,8 @@ namespace Larasharp.Tests.Support.Events;
 /// <summary>Simulates a worker crash after the job ran but before its delete reached the store.</summary>
 internal sealed class LostDeleteDriver(IQueueDriver inner) : IQueueDriver
 {
+    public StoreReach Reach => inner.Reach;
+
     private int failures = 1;
 
     public bool JoinsTransactions => inner.JoinsTransactions;

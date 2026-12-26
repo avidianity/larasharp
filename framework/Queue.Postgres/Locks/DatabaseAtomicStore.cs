@@ -1,4 +1,4 @@
-using Larasharp.Framework.Queue.Contracts;
+using Larasharp.Framework.Foundation.Contracts;
 using Npgsql;
 
 namespace Larasharp.Framework.Queue.Locks;
@@ -8,6 +8,9 @@ namespace Larasharp.Framework.Queue.Locks;
 /// <param name="time">The clock used for expiry.</param>
 public sealed class DatabaseAtomicStore(NpgsqlDataSource dataSource, TimeProvider time) : IAtomicStore
 {
+    /// <inheritdoc />
+    public StoreReach Reach => StoreReach.Everywhere;
+
     internal NpgsqlDataSource DataSource => dataSource;
 
     /// <inheritdoc />
@@ -61,10 +64,7 @@ public sealed class DatabaseAtomicStore(NpgsqlDataSource dataSource, TimeProvide
         return rows.SingleOrDefault();
     }
 
-    /// <summary>Deletes expired atomics whose expiry is at or before <paramref name="before"/>.</summary>
-    /// <param name="before">The cutoff.</param>
-    /// <param name="cancellationToken">A cancellation token.</param>
-    /// <returns>The number deleted.</returns>
-    public Task<int> PruneAsync(DateTimeOffset before, CancellationToken cancellationToken) =>
-        QueueSql.ExecuteAsync(dataSource, "atomic_prune", cancellationToken, before.ToUniversalTime());
+    /// <inheritdoc />
+    public Task<int> PruneAsync(CancellationToken cancellationToken) =>
+        QueueSql.ExecuteAsync(dataSource, "atomic_prune", cancellationToken, time.GetUtcNow());
 }

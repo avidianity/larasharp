@@ -15,7 +15,6 @@ using Larasharp.Framework.Logging.Contracts;
 using Larasharp.Framework.Logging.Drivers;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Batches;
-using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Queue.Drivers;
 using Larasharp.Framework.Queue.Failures;
 using Larasharp.Framework.Queue.Locks;

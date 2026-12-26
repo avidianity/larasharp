@@ -1,4 +1,5 @@
 using Larasharp.Framework.Console.Commands;
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Queue.Drivers;
@@ -366,6 +367,7 @@ public sealed class JobCommandsTests
 
     private sealed class SinglePopDriver : IQueueDriver
     {
+        public StoreReach Reach => StoreReach.Process;
         private JobPayload? pending;
 
         public bool JoinsTransactions => false;

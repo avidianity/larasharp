@@ -16,8 +16,10 @@ using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Http.Contracts;
 using Larasharp.Framework.Notifications;
 using Larasharp.Framework.Notifications.Contracts;
-using Larasharp.Framework.Queue.Contracts;
+using Larasharp.Framework.Queue;
+using Larasharp.Framework.Queue.Locks;
 using Larasharp.Tests.Support.Bootstrap;
+using Larasharp.Tests.Support.Queue;
 using System.Globalization;
 using Xunit;
 
@@ -145,6 +147,30 @@ public sealed class MultiServerStartupTests : IDisposable
         Assert.Contains(expectedSetting, error.Message, StringComparison.Ordinal);
         Assert.Contains(expectedType, error.Message, StringComparison.Ordinal);
         Assert.Single(IssueLines(error.Message));
+    }
+
+    [Fact]
+    public async Task RefusesALockStoreAndAQueueThatReachOnlyOneMachine()
+    {
+        var env = MultiServerBaseEnv();
+        env["QUEUE_CONNECTION"] = "file";
+        WriteEnv(env);
+
+        var error = await AssertWebStartupRefusedAsync(services =>
+        {
+            ConfigureSharedServices(services, includeAtomics: false);
+            services.AddSingleton(new QueueConnection("file", new FakeQueueDriver { Reach = StoreReach.Machine }));
+            services.AddSingleton<IAtomicStore>(
+                new DelegatingAtomicStore(new MemoryAtomicStore(TimeProvider.System)) { Reach = StoreReach.Machine });
+        });
+
+        Assert.Collection(
+            IssueLines(error.Message),
+            line => Assert.StartsWith("- QUEUE_CONNECTION: The queue connection 'file' keeps its jobs on one machine.", line, StringComparison.Ordinal),
+            line => Assert.StartsWith(
+                "- IAtomicStore: DelegatingAtomicStore keeps job locks, scheduler locks, rate limits, and restart signals on one machine.",
+                line,
+                StringComparison.Ordinal));
     }
 
     [Fact]
@@ -462,6 +488,7 @@ public sealed class MultiServerStartupTests : IDisposable
 
     private sealed class SharedAtomicStore : IAtomicStore
     {
+        public StoreReach Reach => StoreReach.Everywhere;
         public Task<bool> LockAsync(string key, string owner, TimeSpan ttl, CancellationToken cancellationToken) => throw new NotImplementedException();
         public Task UnlockAsync(string key, string owner, CancellationToken cancellationToken) => throw new NotImplementedException();
         public Task<AtomicCount> IncrementAsync(string key, TimeSpan window, CancellationToken cancellationToken) => throw new NotImplementedException();
@@ -469,7 +496,7 @@ public sealed class MultiServerStartupTests : IDisposable
         public Task SetAsync(string key, long value, TimeSpan ttl, CancellationToken cancellationToken) => Task.CompletedTask;
         public Task<long?> GetAsync(string key, CancellationToken cancellationToken) => Task.FromResult<long?>(null);
         public Task<AtomicCount?> ReadCountAsync(string key, CancellationToken cancellationToken) => throw new NotImplementedException();
-        public Task<int> PruneAsync(DateTimeOffset before, CancellationToken cancellationToken) => throw new NotImplementedException();
+        public Task<int> PruneAsync(CancellationToken cancellationToken) => throw new NotImplementedException();
     }
 
     private sealed class SharedBackplane : IBroadcastBackplane

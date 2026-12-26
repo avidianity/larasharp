@@ -1,6 +1,6 @@
 using Larasharp.Framework.Database;
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Queue;
-using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Queue.Drivers;
 using Larasharp.Framework.Queue.Failures;
 using Larasharp.Framework.Bootstrap;
@@ -288,6 +288,8 @@ public sealed class SchedulerTests
     {
         private int attempts;
 
+        public StoreReach Reach => inner.Reach;
+
         public Task<bool> LockAsync(string key, string owner, TimeSpan ttl, CancellationToken cancellationToken) =>
             ++attempts == 2 ? throw new IOException("lock store failed") : inner.LockAsync(key, owner, ttl, cancellationToken);
 
@@ -296,5 +298,6 @@ public sealed class SchedulerTests
         public Task ForgetAsync(string key, CancellationToken cancellationToken) => inner.ForgetAsync(key, cancellationToken);
         public Task SetAsync(string key, long value, TimeSpan ttl, CancellationToken cancellationToken) => inner.SetAsync(key, value, ttl, cancellationToken);
         public Task<long?> GetAsync(string key, CancellationToken cancellationToken) => inner.GetAsync(key, cancellationToken);
+        public Task<int> PruneAsync(CancellationToken cancellationToken) => inner.PruneAsync(cancellationToken);
     }
 }

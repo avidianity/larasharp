@@ -1,7 +1,6 @@
 using Larasharp.Framework.Console.Contracts;
 using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
-using Larasharp.Framework.Queue.Contracts;
 using System.Globalization;
 
 namespace Larasharp.Framework.Console;

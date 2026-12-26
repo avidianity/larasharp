@@ -1,4 +1,4 @@
-namespace Larasharp.Framework.Queue.Contracts;
+namespace Larasharp.Framework.Foundation.Contracts;
 
 /// <summary>A counter value and the end of its window.</summary>
 /// <param name="Value">The count.</param>

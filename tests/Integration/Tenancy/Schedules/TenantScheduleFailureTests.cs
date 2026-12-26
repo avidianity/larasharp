@@ -2,7 +2,6 @@ using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
-using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Queue.Locks;
 using Larasharp.Framework.Scheduling;
 using Larasharp.Framework.Tenancy;

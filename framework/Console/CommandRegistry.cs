@@ -4,7 +4,6 @@ using Larasharp.Framework.Console.Generators;
 using Larasharp.Framework.Console.IO;
 using Larasharp.Framework.Events.Contracts;
 using Larasharp.Framework.Foundation.Contracts;
-using Larasharp.Framework.Queue.Contracts;
 using System.Globalization;
 using System.Reflection;
 

@@ -1,4 +1,4 @@
-using Larasharp.Framework.Queue.Contracts;
+using Larasharp.Framework.Foundation.Contracts;
 using StackExchange.Redis;
 
 namespace Larasharp.Framework.Queue.Locks;
@@ -33,6 +33,9 @@ public sealed class RedisAtomicStore : IAtomicStore
         this.time = time ?? TimeProvider.System;
         this.prefix = prefix;
     }
+
+    /// <inheritdoc />
+    public StoreReach Reach => StoreReach.Everywhere;
 
     /// <inheritdoc />
     public Task<bool> LockAsync(string key, string owner, TimeSpan ttl, CancellationToken cancellationToken)
@@ -91,6 +94,15 @@ public sealed class RedisAtomicStore : IAtomicStore
         var result = (RedisResult[])raw!;
         var ttl = Math.Max(0L, (long)result[1]);
         return new AtomicCount((long)result[0], time.GetUtcNow().AddMilliseconds(ttl));
+    }
+
+    /// <summary>Deletes nothing, because Redis deletes expired keys itself.</summary>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>Always 0.</returns>
+    public Task<int> PruneAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(0);
     }
 
     private static TimeSpan ClampTtl(TimeSpan ttl)

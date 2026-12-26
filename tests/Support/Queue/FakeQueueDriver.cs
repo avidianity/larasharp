@@ -1,3 +1,4 @@
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Contracts;
 
@@ -10,6 +11,8 @@ namespace Larasharp.Tests.Support.Queue;
 internal sealed class FakeQueueDriver : IQueueDriver
 {
     private readonly Queue<JobPayload> pending = new();
+
+    public StoreReach Reach { get; init; }
 
     public Func<JobPayload, Task>? OnPush { get; init; }
 

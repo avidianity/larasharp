@@ -70,7 +70,7 @@ public sealed class QueueDriversHardeningTests
     }
 
     [Fact]
-    public async Task RedisQueueBackendCreatesLazyAtomicStoreWithoutDialingAtStartup()
+    public async Task RedisQueueOffersLazyAtomicStoreWithoutDialingAtStartup()
     {
         var services = new ServiceCollection();
         services.AddSingleton(EventDeferralTests.LocalOptions("QUEUE_CONNECTION=sync"));
@@ -82,8 +82,9 @@ public sealed class QueueDriversHardeningTests
             throw new IOException("Redis unavailable");
         });
 
+        new RedisQueueServiceProvider().Register(services);
         await using var provider = services.BuildServiceProvider();
-        var atomics = new RedisQueueBackend().CreateAtomics(provider);
+        var atomics = provider.GetRequiredService<IAtomicStore>();
 
         Assert.IsType<RedisAtomicStore>(atomics);
         Assert.Equal(0, dialCount);

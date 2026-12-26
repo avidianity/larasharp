@@ -1,9 +1,14 @@
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Queue.Contracts;
+
 namespace Larasharp.Framework.Queue.Drivers;
 
 /// <summary>The <c>null</c> driver: it discards every job.</summary>
 public class NullQueueDriver : IQueueDriver
 {
+    /// <inheritdoc />
+    public StoreReach Reach => StoreReach.Process;
+
     /// <inheritdoc />
     public bool JoinsTransactions => false;
 

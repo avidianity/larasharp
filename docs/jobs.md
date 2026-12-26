@@ -39,6 +39,7 @@ Select the connection with `new DispatchOptions { Connection = "audit" }` or set
 When Redis is the default queue, startup checks the configured connection.
 When Redis is a secondary queue, the queue driver connects on first use.
 Implement every member of `IQueueDriver` in a custom driver.
+Its `Reach` says who can take its jobs, and the lock store is chosen to reach as far when one does.
 `PostponeAsync` returns a reserved job to its queue after a delay without counting the attempt.
 
 When an `IIsolationScope` is active at the dispatch, the job stores its value.
@@ -168,7 +169,17 @@ Implement `IQueueObserver` or enable `QueueMetrics` to observe job lifecycle tra
   Set `When` to throttle only matching exceptions.
   On the final attempt or on the `sync` queue, `ThrottlesExceptions` records the failure and rethrows the original exception instead of releasing.
 
-They use the connection's `IAtomicStore`: `DatabaseAtomicStore`, `RedisAtomicStore` or `MemoryAtomicStore` for one process.
+They use the `IAtomicStore` of the application, from `Larasharp.Framework.Foundation.Contracts`.
+There is one store for all queue connections, and the framework chooses it in this order:
+
+1. Redis, when it is configured and `QUEUE_CONNECTION=redis`.
+2. The table `job_atomics`, when PostgreSQL is configured.
+3. Redis, when it is configured for any other use.
+4. The memory of the process.
+
+An `IAtomicStore` that you register yourself always wins.
+Its `Reach` says who sees its locks: only this process, every process of this machine, or every server.
+A package offers a store with `services.AddAtomicStore(new AtomicStoreCandidate(...))`.
 
 ## Scheduler
 

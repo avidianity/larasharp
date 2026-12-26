@@ -1,19 +1,18 @@
 using Larasharp.Framework.Foundation.Contracts;
-using Larasharp.Framework.Queue.Contracts;
 
 namespace Larasharp.Framework.Queue.Locks;
 
 /// <summary>Keeps atomics in process memory, for the <c>sync</c> driver and tests.</summary>
 /// <param name="time">The clock used for expiry.</param>
-public sealed class MemoryAtomicStore(TimeProvider time) : IAtomicStore, ISingleServerOnly
+public sealed class MemoryAtomicStore(TimeProvider time) : IAtomicStore
 {
     private const int MinimumSweepThreshold = 64;
     private readonly Lock gate = new();
     private readonly Dictionary<string, Entry> entries = new(StringComparer.Ordinal);
     private DateTimeOffset nextExpiry = DateTimeOffset.MaxValue;
 
-    public string SingleServerReason => "MemoryAtomicStore keeps job locks, scheduler locks, rate limits, and restart signals in process memory.";
-    public string SingleServerFix => "Configure REDIS_CONNECTION, configure PostgreSQL (DB_CONNECTION=pgsql), or register a shared IAtomicStore.";
+    /// <inheritdoc />
+    public StoreReach Reach => StoreReach.Process;
 
     internal int Count
     {
@@ -106,16 +105,17 @@ public sealed class MemoryAtomicStore(TimeProvider time) : IAtomicStore, ISingle
     }
 
     /// <inheritdoc />
-    public Task<int> PruneAsync(DateTimeOffset before, CancellationToken cancellationToken)
+    public Task<int> PruneAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         lock (gate)
         {
+            var now = time.GetUtcNow();
             var removed = 0;
             var earliest = DateTimeOffset.MaxValue;
             foreach (var pair in entries.ToArray())
             {
-                if (pair.Value.ExpiresAt <= before)
+                if (pair.Value.ExpiresAt <= now)
                 {
                     entries.Remove(pair.Key);
                     removed++;

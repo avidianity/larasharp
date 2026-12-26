@@ -101,13 +101,15 @@ public sealed class MemoryAtomicStoreTests
         await Assert.ThrowsAsync<OperationCanceledException>(() => store.ForgetAsync("k", cancelled.Token));
         await Assert.ThrowsAsync<OperationCanceledException>(() => store.SetAsync("k", 1, TimeSpan.FromSeconds(1), cancelled.Token));
         await Assert.ThrowsAsync<OperationCanceledException>(() => store.GetAsync("k", cancelled.Token));
-        await Assert.ThrowsAsync<OperationCanceledException>(() => store.PruneAsync(clock.Now(), cancelled.Token));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => store.PruneAsync(cancelled.Token));
 
         await store.SetAsync("short", 1, TimeSpan.FromSeconds(5), token);
         await store.SetAsync("medium", 2, TimeSpan.FromSeconds(10), token);
         await store.SetAsync("long", 3, TimeSpan.FromSeconds(30), token);
 
-        Assert.Equal(2, await store.PruneAsync(DateTimeOffset.UnixEpoch.AddSeconds(10), token));
+        Assert.Equal(0, await store.PruneAsync(token));
+        clock.Freeze(DateTimeOffset.UnixEpoch.AddSeconds(10));
+        Assert.Equal(2, await store.PruneAsync(token));
         Assert.Equal(1, store.Count);
         Assert.Null(await store.GetAsync("short", token));
         Assert.Null(await store.GetAsync("medium", token));

@@ -9,7 +9,7 @@ using Larasharp.Framework.Console.Events;
 using Larasharp.Framework.Encryption;
 using Larasharp.Framework.Events.Contracts;
 using Larasharp.Framework.Foundation;
-using Larasharp.Framework.Queue.Contracts;
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Queue.Locks;
 using Larasharp.Tests.Support.Core;
 using Larasharp.Tests.Unit.Events;

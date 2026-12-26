@@ -2,7 +2,7 @@ using Larasharp.Framework.Cache;
 using Larasharp.Framework.Cache.Drivers;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Configuration.Contracts;
-using Larasharp.Framework.Queue.Contracts;
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Queue.Locks;
 using Larasharp.Framework.Scheduling;
 using Larasharp.Framework.Scheduling.Contracts;

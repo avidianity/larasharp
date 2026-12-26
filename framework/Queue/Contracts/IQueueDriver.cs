@@ -5,6 +5,9 @@ namespace Larasharp.Framework.Queue.Contracts;
 /// <summary>Stores and reserves jobs for one connection. Every driver passes the same contract tests.</summary>
 public interface IQueueDriver
 {
+    /// <summary>Gets who can take a job of this driver. A driver that stores no jobs reaches only this process.</summary>
+    StoreReach Reach { get; }
+
     /// <summary>Gets a value indicating whether a push joins the ambient transaction.</summary>
     bool JoinsTransactions { get; }
 

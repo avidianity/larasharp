@@ -45,7 +45,7 @@ public sealed class PostgresQueueAdapterUnitTests
         {
             var wiredBackend = Assert.Single(wiredProvider.GetServices<IQueueBackend>());
             Assert.IsType<PostgresQueueBackend>(wiredBackend);
-            Assert.Null(wiredBackend.PreferredAtomicConnection);
+            Assert.Equal(("database", StoreReach.Everywhere), wiredBackend.FindConnection(wiredProvider));
 
             var connection = wiredBackend.CreateConnection(wiredProvider);
             Assert.NotNull(connection);
@@ -54,7 +54,7 @@ public sealed class PostgresQueueAdapterUnitTests
             Assert.Equal(TimeSpan.FromSeconds(90), connection.RetryAfter);
             Assert.False(connection.AfterCommit);
             Assert.IsType<DatabaseQueueDriver>(connection.Driver);
-            Assert.IsType<DatabaseAtomicStore>(wiredBackend.CreateAtomics(wiredProvider));
+            Assert.IsType<DatabaseAtomicStore>(wiredProvider.GetRequiredService<IAtomicStore>());
             Assert.IsType<DatabaseFailedJobStore>(wiredBackend.CreateFailedStore(wiredProvider));
             Assert.IsType<DatabaseBatchStore>(wiredBackend.CreateBatchStore(wiredProvider));
         }
@@ -62,7 +62,7 @@ public sealed class PostgresQueueAdapterUnitTests
         await using var emptyProvider = new ServiceCollection().BuildServiceProvider();
         var standalone = new PostgresQueueBackend();
         Assert.Null(standalone.CreateConnection(emptyProvider));
-        Assert.Null(standalone.CreateAtomics(emptyProvider));
+        Assert.Null(standalone.FindConnection(emptyProvider));
         Assert.Null(standalone.CreateFailedStore(emptyProvider));
         Assert.Null(standalone.CreateBatchStore(emptyProvider));
     }
@@ -161,7 +161,7 @@ public sealed class PostgresQueueAdapterUnitTests
         await Assert.ThrowsAsync<OperationCanceledException>(() => atomics.ForgetAsync("k", cancelled.Token));
         await Assert.ThrowsAsync<OperationCanceledException>(() => atomics.GetAsync("k", cancelled.Token));
         await Assert.ThrowsAsync<OperationCanceledException>(() => atomics.ReadCountAsync("k", cancelled.Token));
-        await Assert.ThrowsAsync<OperationCanceledException>(() => atomics.PruneAsync(DateTimeOffset.UtcNow, cancelled.Token));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => atomics.PruneAsync(cancelled.Token));
         await Assert.ThrowsAsync<OperationCanceledException>(() => batches.FindAsync(Guid.NewGuid(), cancelled.Token));
         await Assert.ThrowsAsync<OperationCanceledException>(() => batches.CancelAsync(Guid.NewGuid(), cancelled.Token));
         await Assert.ThrowsAsync<OperationCanceledException>(() => batches.PruneAsync(DateTimeOffset.UtcNow, cancelled.Token));

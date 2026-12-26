@@ -1,6 +1,7 @@
 using Larasharp.Framework.Bootstrap;
 using Larasharp.Framework.Context;
 using Larasharp.Framework.Context.Contracts;
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Http.Middleware;
 using Larasharp.Framework.Logging;
 using Larasharp.Framework.Logging.Contracts;
@@ -322,6 +323,7 @@ public sealed class ContextIntegrationTests
 
     private sealed class JsonRoundTripQueueDriver : IQueueDriver
     {
+        public StoreReach Reach => StoreReach.Process;
         private readonly Queue<string> wire = new();
 
         public bool JoinsTransactions => false;

@@ -29,6 +29,8 @@ framework/Bootstrap/DatabaseRuleChecker.cs | BuildQuery | sqlite
 framework/Bootstrap/Http/HttpPostgres.cs | Sql | pgsql
 framework/Bootstrap/Http/RedisThrottleStore.cs | DecrementScript | redis
 framework/Bootstrap/Http/RedisThrottleStore.cs | DecrementScript | redis #2
+framework/Bootstrap/MultiServerValidator.cs | CheckAtomics | pgsql
+framework/Bootstrap/MultiServerValidator.cs | CheckAtomics | postgresql
 framework/Broadcasting/BroadcastDriverPackages.cs | Packages | pusher
 framework/Broadcasting/BroadcastDriverPackages.cs | Packages | pusher #2
 framework/Broadcasting/BroadcastDriverPackages.cs | Packages | pusher #3
@@ -105,8 +107,6 @@ framework/Http/Idempotency/MemoryIdempotencyClaimStore.cs | SingleServerFix | po
 framework/Http/Idempotency/MemoryIdempotencyClaimStore.cs | SingleServerFix | redis
 framework/Http/RateLimiting/MemoryThrottleStore.cs | SingleServerFix | postgresql
 framework/Http/RateLimiting/MemoryThrottleStore.cs | SingleServerFix | redis
-framework/Queue/Locks/MemoryAtomicStore.cs | SingleServerFix | pgsql
-framework/Queue/Locks/MemoryAtomicStore.cs | SingleServerFix | postgresql
 framework/Queue/QueueServiceProvider.cs | LogMissingFailedJobStore | postgresql
 framework/Telemetry/TelemetryProvider.cs | BuildMeterProvider | npgsql
 framework/Telemetry/TelemetryProvider.cs | BuildTracerProvider | azure

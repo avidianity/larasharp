@@ -1,3 +1,4 @@
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Queue.Contracts;
 using StackExchange.Redis;
 using System.Text.Json;
@@ -26,6 +27,9 @@ public sealed class RedisQueueDriver : IQueueDriver
         this.time = time;
         this.prefix = prefix;
     }
+
+    /// <inheritdoc />
+    public StoreReach Reach => StoreReach.Everywhere;
 
     /// <inheritdoc />
     public bool JoinsTransactions => false;

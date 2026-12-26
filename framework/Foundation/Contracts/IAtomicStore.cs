@@ -1,4 +1,4 @@
-namespace Larasharp.Framework.Queue.Contracts;
+namespace Larasharp.Framework.Foundation.Contracts;
 
 /// <summary>
 /// Locks, counters and signals shared by workers and schedulers.
@@ -6,6 +6,9 @@ namespace Larasharp.Framework.Queue.Contracts;
 /// </summary>
 public interface IAtomicStore
 {
+    /// <summary>Gets who sees a lock of this store.</summary>
+    StoreReach Reach { get; }
+
     /// <summary>Takes a lock unless another owner holds an unexpired one.</summary>
     /// <param name="key">The lock key.</param>
     /// <param name="owner">The owner token.</param>
@@ -57,9 +60,9 @@ public interface IAtomicStore
             ? new AtomicCount(value, DateTimeOffset.MinValue)
             : null;
 
-    /// <summary>Deletes expired entries at or before a cutoff.</summary>
-    /// <param name="before">The cutoff.</param>
+    /// <summary>Deletes what has expired by the clock of the store.</summary>
+    /// <remarks>The caller passes no time, because a client whose clock is fast could then delete live locks.</remarks>
     /// <param name="cancellationToken">A cancellation token.</param>
-    /// <returns>The number deleted.</returns>
-    Task<int> PruneAsync(DateTimeOffset before, CancellationToken cancellationToken) => Task.FromResult(0);
+    /// <returns>The number deleted, or 0 when the store deletes expired entries itself.</returns>
+    Task<int> PruneAsync(CancellationToken cancellationToken);
 }

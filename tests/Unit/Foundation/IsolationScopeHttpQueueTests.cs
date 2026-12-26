@@ -6,7 +6,6 @@ using Larasharp.Framework.Http.Idempotency;
 using Larasharp.Framework.Http.RateLimiting;
 using Larasharp.Framework.Http.Routing;
 using Larasharp.Framework.Queue;
-using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Queue.Drivers;
 using Larasharp.Framework.Queue.Locks;
 using Larasharp.Framework.Queue.Middleware;
@@ -197,6 +196,7 @@ public sealed class IsolationScopeHttpQueueTests
 
     private sealed class RecordingAtomicStore(IAtomicStore inner) : IAtomicStore
     {
+        public StoreReach Reach => inner.Reach;
         public string? LastSetKey { get; private set; }
         public Task<bool> LockAsync(string key, string owner, TimeSpan ttl, CancellationToken cancellationToken) => inner.LockAsync(key, owner, ttl, cancellationToken);
         public Task UnlockAsync(string key, string owner, CancellationToken cancellationToken) => inner.UnlockAsync(key, owner, cancellationToken);
@@ -209,6 +209,6 @@ public sealed class IsolationScopeHttpQueueTests
         }
         public Task<long?> GetAsync(string key, CancellationToken cancellationToken) => inner.GetAsync(key, cancellationToken);
         public Task<AtomicCount?> ReadCountAsync(string key, CancellationToken cancellationToken) => inner.ReadCountAsync(key, cancellationToken);
-        public Task<int> PruneAsync(DateTimeOffset before, CancellationToken cancellationToken) => inner.PruneAsync(before, cancellationToken);
+        public Task<int> PruneAsync(CancellationToken cancellationToken) => inner.PruneAsync(cancellationToken);
     }
 }

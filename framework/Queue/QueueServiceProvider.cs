@@ -1,5 +1,6 @@
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Context.Contracts;
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Queue.Drivers;
@@ -18,7 +19,10 @@ public sealed partial class QueueServiceProvider : IServiceProviderModule
         services.AddSingleton(new QueueConnection("sync", new SyncQueueDriver()));
         services.AddSingleton(new QueueConnection("null", new NullQueueDriver()));
         services.TryAddSingleton<QueueRouter>();
-        services.TryAddSingleton<IAtomicStore>(CreateAtomics);
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IAtomicStoreNeeds, QueueStoreNeeds>());
+        services.AddAtomicStore(new AtomicStoreCandidate(
+            "memory", 6, _ => StoreReach.Process,
+            provider => new MemoryAtomicStore(provider.GetService<TimeProvider>() ?? TimeProvider.System)));
         services.AddSingleton(CreateQueueSetup);
         services.AddScoped(provider => new QueueManager(provider.GetRequiredService<QueueSetup>() with { Services = provider }));
     }
@@ -77,74 +81,6 @@ public sealed partial class QueueServiceProvider : IServiceProviderModule
             Router = provider.GetRequiredService<QueueRouter>(),
             Instance = options.App.Instance,
         };
-    }
-
-    private static IAtomicStore CreateAtomics(IServiceProvider provider)
-    {
-        var backends = provider.GetServices<IQueueBackend>().ToArray();
-        var defaultConnection = DefaultConnection(provider);
-        var time = provider.GetService<TimeProvider>() ?? TimeProvider.System;
-        foreach (var backend in backends)
-        {
-            if (string.Equals(backend.PreferredAtomicConnection, defaultConnection, StringComparison.Ordinal)
-                && backend.CreateAtomics(provider) is { } preferred)
-                return preferred;
-        }
-        foreach (var backend in backends)
-        {
-            if (backend.PreferredAtomicConnection is null && backend.CreateAtomics(provider) is { } fallback)
-                return fallback;
-        }
-        var secondary = backends
-            .Where(backend => backend.PreferredAtomicConnection is not null
-                && !string.Equals(backend.PreferredAtomicConnection, defaultConnection, StringComparison.Ordinal))
-            .ToArray();
-        return secondary.Length > 0
-            ? new LazyAtomicStore(provider, secondary, time)
-            : new MemoryAtomicStore(time);
-    }
-
-    private sealed class LazyAtomicStore(IServiceProvider provider, IQueueBackend[] backends, TimeProvider time) : IAtomicStore, ISingleServerOnly
-    {
-        private readonly Lazy<IAtomicStore> inner = new(() => Resolve(provider, backends, time));
-
-        public bool IsSingleServerOnly => inner.Value is ISingleServerOnly { IsSingleServerOnly: true };
-        public string SingleServerReason => inner.Value is ISingleServerOnly single ? single.SingleServerReason : string.Empty;
-        public string SingleServerFix => inner.Value is ISingleServerOnly single ? single.SingleServerFix : string.Empty;
-
-        public Task<bool> LockAsync(string key, string owner, TimeSpan ttl, CancellationToken cancellationToken) =>
-            inner.Value.LockAsync(key, owner, ttl, cancellationToken);
-
-        public Task UnlockAsync(string key, string owner, CancellationToken cancellationToken) =>
-            inner.Value.UnlockAsync(key, owner, cancellationToken);
-
-        public Task<AtomicCount> IncrementAsync(string key, TimeSpan window, CancellationToken cancellationToken) =>
-            inner.Value.IncrementAsync(key, window, cancellationToken);
-
-        public Task ForgetAsync(string key, CancellationToken cancellationToken) =>
-            inner.Value.ForgetAsync(key, cancellationToken);
-
-        public Task SetAsync(string key, long value, TimeSpan ttl, CancellationToken cancellationToken) =>
-            inner.Value.SetAsync(key, value, ttl, cancellationToken);
-
-        public Task<long?> GetAsync(string key, CancellationToken cancellationToken) =>
-            inner.Value.GetAsync(key, cancellationToken);
-
-        public Task<AtomicCount?> ReadCountAsync(string key, CancellationToken cancellationToken) =>
-            inner.Value.ReadCountAsync(key, cancellationToken);
-
-        public Task<int> PruneAsync(DateTimeOffset before, CancellationToken cancellationToken) =>
-            inner.Value.PruneAsync(before, cancellationToken);
-
-        private static IAtomicStore Resolve(IServiceProvider provider, IQueueBackend[] backends, TimeProvider time)
-        {
-            foreach (var backend in backends)
-            {
-                if (backend.CreateAtomics(provider) is { } store)
-                    return store;
-            }
-            return new MemoryAtomicStore(time);
-        }
     }
 
     private static async Task RunJobAsync(IServiceProvider provider, Func<QueueManager, Task> action)
