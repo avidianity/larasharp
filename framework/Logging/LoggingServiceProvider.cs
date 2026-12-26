@@ -5,11 +5,15 @@ using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Support;
 using Larasharp.Framework.Logging.Drivers;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using System.Reflection;
 
 namespace Larasharp.Framework.Logging;
 
 public sealed class LoggingServiceProvider : IServiceProviderModule
 {
+    private static readonly string ApplicationVersion =
+        (Assembly.GetEntryAssembly()?.GetName().Version ?? typeof(LoggingServiceProvider).Assembly.GetName().Version!).ToString(3);
+
     public void Register(IServiceCollection services)
     {
         services.AddLogging(builder => builder.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning));
@@ -33,7 +37,7 @@ public sealed class LoggingServiceProvider : IServiceProviderModule
         services.AddScoped(provider => new Log(provider.GetRequiredService<ApplicationOptions>().Log,
             provider.GetRequiredService<Clock>(), new LogContext(
                 provider.GetService<IHttpContextAccessor>()?.HttpContext?.TraceIdentifier ?? Guid.NewGuid().ToString("N"),
-                typeof(LoggingServiceProvider).Assembly.GetName().Version!.ToString(3), "", null),
+                ApplicationVersion, "", null),
             provider.GetRequiredKeyedService<ILogDriver>,
             provider.GetKeyedService<ILogDriver>,
             provider.GetServices<ILogListener>(),

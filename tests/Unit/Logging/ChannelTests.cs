@@ -77,6 +77,23 @@ public sealed class ChannelTests
     }
 
     [Fact]
+    public async Task EntryNamesTheVersionOfTheApplicationAndNotOfTheFramework()
+    {
+        using var fixture = new Fixture();
+        using var handler = new Capture();
+        using var client = new HttpClient(handler);
+        var custom = new Recorder();
+        using var host = BuildStack(fixture, "LOG_STACK=probe", client, custom);
+        await host.StartAsync(Token);
+        using var scope = host.Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<Log>().InfoAsync("example.written", Token);
+        var version = typeof(ChannelTests).Assembly.GetName().Version!.ToString(3);
+        Assert.NotEqual(typeof(Log).Assembly.GetName().Version!.ToString(3), version);
+        Assert.Equal(version, JsonNode.Parse(custom.Entries.Last().Json)!["Build"]!.GetValue<string>());
+        await host.StopAsync(Token);
+    }
+
+    [Fact]
     public async Task StackAttemptsOtherDriversWhenSlackFails()
     {
         using var fixture = new Fixture();
