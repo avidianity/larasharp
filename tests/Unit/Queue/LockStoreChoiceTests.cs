@@ -2,7 +2,7 @@ using Larasharp.App.Bootstrap;
 using Larasharp.Framework.Bootstrap;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Tests.Support.Bootstrap;
-using Larasharp.Tests.Support.Core;
+using Larasharp.Tests.Support.Snapshots;
 using Npgsql;
 using StackExchange.Redis;
 using Xunit;

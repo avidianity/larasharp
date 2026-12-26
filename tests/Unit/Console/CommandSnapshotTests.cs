@@ -5,7 +5,7 @@ using Larasharp.Framework.Mcp;
 using Larasharp.Framework.OAuth;
 using Larasharp.Framework.Tenancy;
 using Larasharp.Tests.Support.Bootstrap;
-using Larasharp.Tests.Support.Core;
+using Larasharp.Tests.Support.Snapshots;
 using Larasharp.Tests.Unit.Bootstrap;
 using System.Text.Json;
 using Xunit;

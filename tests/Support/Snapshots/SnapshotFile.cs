@@ -1,7 +1,7 @@
 using Larasharp.Framework.Console;
 using Xunit;
 
-namespace Larasharp.Tests.Support.Core;
+namespace Larasharp.Tests.Support.Snapshots;
 
 /// <summary>Compares lines with a file that is checked in next to the test.</summary>
 public static class SnapshotFile
