@@ -64,10 +64,12 @@ public sealed class AzureFilesystemAdapterUnitTests
         {
             var failure = Assert.IsType<global::Azure.RequestFailedException>(result.Exception);
             Assert.Equal(statusCode, failure.Status);
+            Assert.Equal($"Azure Storage refused with status {statusCode}. Check AZURE_STORAGE_CONNECTION.", result.Description);
         }
         else
         {
             Assert.Null(result.Exception);
+            Assert.Equal(statusCode == 200 ? null : "The container does not exist. Create it, or check AZURE_STORAGE_CONTAINER.", result.Description);
         }
     }
 
@@ -90,6 +92,7 @@ public sealed class AzureFilesystemAdapterUnitTests
         var unexpectedHealth = await CreateStorage(unexpectedTransport).CheckHealthAsync(new HealthCheckContext(), Token);
         Assert.Equal(HealthStatus.Unhealthy, unexpectedHealth.Status);
         Assert.IsType<InvalidOperationException>(unexpectedHealth.Exception);
+        Assert.Equal("Azure Storage does not answer. Check AZURE_STORAGE_CONNECTION.", unexpectedHealth.Description);
     }
 
     [Fact]

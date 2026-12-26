@@ -16,6 +16,7 @@ With `MAINTENANCE_DRIVER=cache`, `up` and `down` need the private file or a comp
 Process environment variables override these defaults too.
 Replace the sample database password and configure PostgreSQL before starting production.
 The server checks connectivity at startup in production.
+When a check fails, the server does not start, and the last lines of its output name the reason and the settings to check.
 Local applications may omit all database settings unless they select a database driver.
 The loader takes each value of the file as it is written, and does not expand variables in it.
 

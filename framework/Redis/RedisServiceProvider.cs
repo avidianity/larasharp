@@ -52,8 +52,17 @@ public sealed class RedisServiceProvider : IServiceProviderModule
             }
             catch (Exception ex)
             {
-                return HealthCheckResult.Unhealthy("Redis ping failed.", ex);
+                return HealthCheckResult.Unhealthy(Describe(ex), ex);
             }
         }
+
+        /// <summary>Leaves the message of the error out, because it can contain the address of the server.</summary>
+        private static string Describe(Exception error) => error switch
+        {
+            RedisServerException { Kind: RedisErrorKind.NoAuth or RedisErrorKind.WrongPass or RedisErrorKind.NoPermission or RedisErrorKind.NotPermitted }
+                or RedisConnectionException { FailureType: ConnectionFailureType.AuthenticationFailure } => "Redis refused the login or its rights. Check REDIS_CONNECTION.",
+            RedisServerException refusal => $"Redis answers with an error ({refusal.Kind}). The log has the details.",
+            _ => "Redis does not answer. Check that it runs, and check REDIS_CONNECTION.",
+        };
     }
 }

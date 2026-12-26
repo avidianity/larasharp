@@ -64,6 +64,15 @@ Use `bootstrap/Application.cs` (`ConfigureMiddleware`) to register application m
 Startup runs `Preflight` before the server listens.
 It rejects routes without a framework controller action, an attribute route and an explicit HTTP method.
 It fails when a message key is missing, `HttpOptions` bounds are invalid, a route names an unknown limiter, a body has no validator, or a health check fails.
+The error lists each failed check with its reason, and it carries the cause as its inner exception:
+
+```text
+Startup checks failed:
+- database: The server refused the login (28P01). Check DB_USERNAME and DB_PASSWORD.
+```
+
+The reason is the description that the check returns, so never put an address, a login or a password in it.
+When a check throws, or returns the message of its exception as the description, the error shows only the type of the exception.
 Call `ReadinessCheck.ReadyAsync` from a controller to report dependency health (`ok`, `degraded`, or `failed`) if needed.
 `HttpOptions.ShutdownTimeout` sets how long shutdown waits for requests in flight.
 

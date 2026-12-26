@@ -1,7 +1,6 @@
 using Larasharp.Framework.Http.Contracts;
 using Larasharp.Framework.Http.Controllers;
 using Larasharp.Framework.Http.Exceptions;
-using Larasharp.Framework.Http.Routing;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
@@ -53,13 +52,31 @@ internal sealed class Preflight(
         foreach (var check in preflightChecks)
             await check.CheckAsync(scope.ServiceProvider, cancellationToken).ConfigureAwait(false);
 
-        var (healthy, report) = await ReadinessCheck.CheckAsync(checks, options.Value, cancellationToken).ConfigureAwait(false);
-        if (!healthy)
-        {
-            var failed = report.Checks.Where(check => check.Value != "ok").Select(check => check.Key);
-            throw new InvalidOperationException("Startup checks failed: " + string.Join(", ", failed) + ".");
-        }
+        var report = await checks.CheckHealthAsync(cancellationToken).ConfigureAwait(false);
+        if (report.Status != HealthStatus.Healthy)
+            throw Failure(report);
     }
+
+    private static InvalidOperationException Failure(HealthReport report)
+    {
+        var failed = report.Entries.Where(check => check.Value.Status != HealthStatus.Healthy).OrderBy(check => check.Key, StringComparer.Ordinal).ToArray();
+        Exception[] causes = [.. failed.Select(check => check.Value.Exception).OfType<Exception>()];
+        return new InvalidOperationException(
+            "Startup checks failed:" + string.Concat(failed.Select(check => $"\n- {check.Key}: {Reason(check.Value)}")),
+            causes.Length > 1 ? new AggregateException(causes) : causes.FirstOrDefault());
+    }
+
+    /// <summary>
+    /// The health check service copies the message of an exception that a check did not catch. That message can contain an address or a login, so
+    /// only the type of the exception is safe to show.
+    /// </summary>
+    private static string Reason(HealthReportEntry check) => check switch
+    {
+        { Exception: OperationCanceledException } => "No answer in time. Check that the service runs, and check its address and its login in the settings.",
+        { Exception: { } error } when string.IsNullOrWhiteSpace(check.Description) || check.Description == error.Message => $"{error.GetType().Name}. The log has the details.",
+        { Description: { Length: > 0 } description } => description,
+        _ => "The check gave no reason.",
+    };
 
     public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 

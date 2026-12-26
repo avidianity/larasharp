@@ -4,6 +4,7 @@
 PostgreSQL 19 (`Npgsql`) ships built-in under the `"pgsql"` driver.
 SQLite (`Microsoft.Data.Sqlite`) ships as a split driver package in `Larasharp.Database.Sqlite` under the `"sqlite"` driver and is registered automatically by `Larasharp.Framework`.
 Future drivers (MySQL, SQL Server) implement `IDatabaseDriver` and `IDatabaseMigrationDialect` and register through `services.AddDatabaseDriver<TDriver>("name")`.
+A driver can also implement `DescribeConnectionFailure`, so that a failed startup names the reason and the settings to check.
 
 ## Configuration
 

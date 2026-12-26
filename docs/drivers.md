@@ -127,6 +127,7 @@ Local storage checks that its root exists and is not a link.
 It does not create temporary files or test write permissions.
 Azure checks whether the container exists.
 Custom drivers can implement `IHealthCheck` to participate.
+Return a description that names the setting to fix, because a failed startup [shows it](http.md#pipeline).
 Drivers without a probe pass readiness after successful resolution and initialization.
 
 ## Fakes

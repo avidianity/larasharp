@@ -1,6 +1,7 @@
 using Larasharp.Framework.Filesystem.Contracts;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using Azure.Storage.Blobs;
 using Azure.Storage.Blobs.Models;
 
@@ -15,7 +16,7 @@ public sealed class AzureStorage(BlobContainerClient container) : IFilesystemDri
         try
         {
             var exists = await container.ExistsAsync(cancellationToken).ConfigureAwait(false);
-            return exists.Value ? HealthCheckResult.Healthy() : HealthCheckResult.Unhealthy();
+            return exists.Value ? HealthCheckResult.Healthy() : HealthCheckResult.Unhealthy("The container does not exist. Create it, or check AZURE_STORAGE_CONTAINER.");
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -23,9 +24,14 @@ public sealed class AzureStorage(BlobContainerClient container) : IFilesystemDri
         }
         catch (Exception error)
         {
-            return HealthCheckResult.Unhealthy("Azure storage health check failed.", error);
+            return HealthCheckResult.Unhealthy(Describe(error), error);
         }
     }
+
+    /// <summary>Leaves the message of the error out, because it can contain the address of the account.</summary>
+    private static string Describe(Exception error) => error is Azure.RequestFailedException { Status: > 0 } refusal
+        ? $"Azure Storage refused with status {refusal.Status.ToString(CultureInfo.InvariantCulture)}. Check AZURE_STORAGE_CONNECTION."
+        : "Azure Storage does not answer. Check AZURE_STORAGE_CONNECTION.";
 
     public async Task PutAsync(string path, Stream content, Visibility visibility, CancellationToken cancellationToken)
     {

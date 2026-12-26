@@ -30,7 +30,7 @@ public sealed class LocalStorage : IFilesystemDriver, ISingleServerOnly, IHealth
     public Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(RootAvailable() ? HealthCheckResult.Healthy() : HealthCheckResult.Unhealthy());
+        return Task.FromResult(RootAvailable() ? HealthCheckResult.Healthy() : HealthCheckResult.Unhealthy("The storage folder of the local disk is missing, or it is a link."));
     }
 
     private bool RootAvailable()

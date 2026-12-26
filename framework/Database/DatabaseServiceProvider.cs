@@ -2,7 +2,6 @@ using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Database.Drivers;
 using Larasharp.Framework.Foundation.Contracts;
-using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Npgsql;
 
 namespace Larasharp.Framework.Database;
@@ -42,23 +41,5 @@ public sealed class DatabaseServiceProvider(ApplicationOptions options) : IServi
         if (!options.DatabaseConfigured)
             throw new InvalidDataException("DB_PASSWORD");
         return PostgresDatabaseDriver.BuildConnectionString(DatabaseConnectionOptions.FromOptions(options.Database), readOnly: false);
-    }
-
-    private sealed class DatabaseHealthCheck(IDatabaseManager manager) : IHealthCheck
-    {
-        public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
-        {
-            var connection = manager.CentralConnection();
-            if (connection is DatabaseConnection concrete)
-            {
-                using var scoped = concrete.CreateScope();
-                await scoped.OnWrite().ScalarAsync<int>(SqlQuery.Raw("SELECT 1"), cancellationToken).ConfigureAwait(false);
-            }
-            else
-            {
-                await connection.OnWrite().ScalarAsync<int>(SqlQuery.Raw("SELECT 1"), cancellationToken).ConfigureAwait(false);
-            }
-            return HealthCheckResult.Healthy();
-        }
     }
 }

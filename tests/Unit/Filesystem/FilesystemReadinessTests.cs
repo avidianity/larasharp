@@ -29,6 +29,7 @@ public sealed class FilesystemReadinessTests
         Directory.Delete(path);
         var failed = await checks.CheckHealthAsync(token);
         Assert.Equal(HealthStatus.Unhealthy, failed.Entries["filesystem"].Status);
+        Assert.Equal("The storage folder of the local disk is missing, or it is a link.", failed.Entries["filesystem"].Description);
         Assert.False(Directory.Exists(path));
     }
 }

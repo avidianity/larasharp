@@ -163,6 +163,15 @@ public sealed class RedisTelemetryAndProviderTests
         var unhealthy = await check.CheckHealthAsync(context, Token).ConfigureAwait(true);
         Assert.Equal(HealthStatus.Unhealthy, unhealthy.Status);
         Assert.IsType<IOException>(unhealthy.Exception);
+        Assert.Equal("Redis does not answer. Check that it runs, and check REDIS_CONNECTION.", unhealthy.Description);
+
+        host.PingError = new RedisServerException(RedisErrorKind.NoAuth, CommandFlags.None, "NOAUTH Authentication required.");
+        var refused = await check.CheckHealthAsync(context, Token).ConfigureAwait(true);
+        Assert.Equal("Redis refused the login or its rights. Check REDIS_CONNECTION.", refused.Description);
+
+        host.PingError = new RedisServerException(RedisErrorKind.Loading, CommandFlags.None, "LOADING Redis is loading the dataset in memory");
+        var loading = await check.CheckHealthAsync(context, Token).ConfigureAwait(true);
+        Assert.Equal("Redis answers with an error (Loading). The log has the details.", loading.Description);
 
         host.PingError = null;
         using var cancelled = new CancellationTokenSource();

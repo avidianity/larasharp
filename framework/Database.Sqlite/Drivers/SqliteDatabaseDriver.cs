@@ -16,9 +16,12 @@ public sealed partial class SqliteDatabaseDriver : IDatabaseDriver, ISingleServe
     private const int SqliteError = 1;
     private const int SqliteBusy = 5;
     private const int SqliteLocked = 6;
+    private const int SqliteCorrupt = 11;
+    private const int SqliteCannotOpen = 14;
     private const int SqliteConstraint = 19;
     private const int SqliteMismatch = 20;
     private const int SqliteRange = 25;
+    private const int SqliteNotADatabase = 26;
     private const string UtcTimestampFormat = "yyyy-MM-ddTHH:mm:ss.fffffffZ";
     private const string UnspecifiedTimestampFormat = "yyyy-MM-ddTHH:mm:ss.fffffff";
     private const string TimeFormat = "HH:mm:ss.fffffff";
@@ -118,6 +121,22 @@ public sealed partial class SqliteDatabaseDriver : IDatabaseDriver, ISingleServe
 
     /// <inheritdoc />
     public string? DescribeFailure(Exception exception) => DescribeError(exception);
+
+    /// <inheritdoc />
+    public string? DescribeConnectionFailure(Exception exception) => exception switch
+    {
+        FileNotFoundException => "The database file does not exist. Run 'migrate' to create it, or check DB_DATABASE.",
+        SqliteException error => DescribeRefusal(error.SqliteErrorCode),
+        _ => null,
+    };
+
+    private static string? DescribeRefusal(int code) => code switch
+    {
+        SqliteBusy or SqliteLocked => "Another process holds a lock on the database file. Try again.",
+        SqliteCannotOpen => "The database file cannot be opened. Check DB_DATABASE and the rights on the file and its folder.",
+        SqliteCorrupt or SqliteNotADatabase => "The database file is damaged, or it is no SQLite database. Check DB_DATABASE.",
+        _ => null,
+    };
 
     internal static string? ResolveKnownFilePath(DatabaseConnectionOptions options)
     {

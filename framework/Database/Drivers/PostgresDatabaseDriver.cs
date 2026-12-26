@@ -1,6 +1,8 @@
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Database.Migrations;
 using System.Data.Common;
+using System.Net.Sockets;
+using System.Security.Authentication;
 using Npgsql;
 
 namespace Larasharp.Framework.Database.Drivers;
@@ -54,6 +56,31 @@ public sealed class PostgresDatabaseDriver : IDatabaseDriver
         }
         return false;
     }
+
+    /// <inheritdoc />
+    public string? DescribeConnectionFailure(Exception exception) => exception switch
+    {
+        PostgresException refusal => DescribeRefusal(refusal.SqlState),
+        // With several hosts, the driver puts the error of each host inside its own.
+        DbException { InnerException: DbException host } => DescribeConnectionFailure(host),
+        DbException { InnerException: AggregateException hosts } => hosts.InnerExceptions.Select(DescribeConnectionFailure).FirstOrDefault(static reason => reason is not null),
+        DbException { InnerException: AuthenticationException } => "The secure connection to the server failed. Check DB_SSLMODE and the certificate of the server.",
+        DbException { InnerException: null } => "The server refused the connection. Check DB_PASSWORD and DB_SSLMODE.",
+        // On macOS, the driver reports a connection that the server closed while it opened as a plain socket error.
+        DbException or SocketException or TimeoutException => "The server does not answer. Check that it runs, and check DB_HOST and DB_PORT.",
+        _ => null,
+    };
+
+    private static string? DescribeRefusal(string state) => state switch
+    {
+        PostgresErrorCodes.InvalidPassword => $"The server refused the login ({state}). Check DB_USERNAME and DB_PASSWORD.",
+        PostgresErrorCodes.InvalidAuthorizationSpecification => $"The server refused the login ({state}). Check DB_USERNAME, DB_SSLMODE and the access rules of the server.",
+        PostgresErrorCodes.InvalidCatalogName => $"The database does not exist ({state}). Check DB_DATABASE.",
+        PostgresErrorCodes.InsufficientPrivilege => $"The login has no right to use the database ({state}). Grant it, or check DB_USERNAME and DB_DATABASE.",
+        PostgresErrorCodes.TooManyConnections => $"The server has no free connection ({state}). Close some, or raise its limit.",
+        PostgresErrorCodes.CannotConnectNow or PostgresErrorCodes.AdminShutdown or PostgresErrorCodes.CrashShutdown => $"The server starts or stops ({state}). Try again.",
+        _ => null,
+    };
 
     public async Task ApplySessionContextAsync(
         DbConnection connection,
