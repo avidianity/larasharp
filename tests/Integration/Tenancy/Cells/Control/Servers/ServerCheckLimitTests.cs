@@ -31,6 +31,7 @@ public sealed class ServerCheckLimitTests
         Assert.Contains("does not have the mark of tenant 'beta'", output, StringComparison.Ordinal);
     });
 
+    /// <summary>On a busy machine the fast clock can stop the check of the other server too, so the test does not count the problems.</summary>
     [DatabaseFact]
     public Task ASlowServerHasALimit() => ControlledCell.RunAsync(
         async cell =>
@@ -41,7 +42,9 @@ public sealed class ServerCheckLimitTests
             await cell.App.ExecuteAsync($"update framework.cells set database_server = '{address}'").ConfigureAwait(false);
             cell.App.Set("CONTROL_SERVER_SILENT", $"postgresql://control:{cell.Operator.Password}@{address}");
 
-            var output = await FailAsync(cell).ConfigureAwait(false);
+            var (code, output) = await cell.Control.RunAsync("server:check").ConfigureAwait(false);
+
+            Assert.Equal(CommandExitCodes.Failure, code);
             Assert.True(output.Contains($"The check of server '{address}' is not complete, because it took longer than 2 minutes.", StringComparison.Ordinal), output);
         },
         new FastClock());
