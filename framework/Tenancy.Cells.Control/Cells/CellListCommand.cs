@@ -5,7 +5,7 @@ using System.Globalization;
 
 namespace Larasharp.Framework.Tenancy.Cells;
 
-[CommandSignature("cell:list", "Show the cells with their tenants, jobs and processes.")]
+[CommandSignature("cell:list {--json}", "Show the cells with their tenants, jobs and processes.")]
 internal sealed class CellListCommand(ControlDatabase central) : ControlCommand(central)
 {
     private static readonly string[] Headers =
@@ -14,10 +14,18 @@ internal sealed class CellListCommand(ControlDatabase central) : ControlCommand(
     protected override async Task<int> RunAsync(ConsoleContext context)
     {
         var cells = await CellRow.ListAsync(Central.Sql, context.CancellationToken).ConfigureAwait(false);
-        List<IReadOnlyList<string>> rows = [];
+        List<(CellRow Cell, CellUse Use)> known = [];
         foreach (var cell in cells)
+            known.Add((cell, await CellUse.ReadAsync(Central.Sql, cell, context.CancellationToken).ConfigureAwait(false)));
+        if (context.HasOption("json"))
         {
-            var use = await CellUse.ReadAsync(Central.Sql, cell, context.CancellationToken).ConfigureAwait(false);
+            context.Output.Line(CellListJson.Write(known));
+            return CommandExitCodes.Success;
+        }
+
+        List<IReadOnlyList<string>> rows = [];
+        foreach (var (cell, use) in known)
+        {
             rows.Add([
                 cell.Name,
                 cell.Status,

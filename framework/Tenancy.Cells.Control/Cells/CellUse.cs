@@ -1,3 +1,4 @@
+using Larasharp.Framework.Console.IO;
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Tenancy.Central;
 using Larasharp.Framework.Tenancy.Processes;
@@ -37,6 +38,15 @@ internal sealed record CellUse(long Tenants, long Moves, long Jobs, long FailedJ
         return reasons.Length == 0 ? null : string.Join("; ", reasons);
     }
 
+    /// <summary>Tells the operator which processes lost their sessions, after the login of the cell was blocked.</summary>
+    internal void WarnOfProcesses(ConsoleOutput output)
+    {
+        foreach (var process in Processes)
+            output.Warn($"{process.Label} did not end itself, so its database sessions were ended. Make sure that it does not run any more, because its old work could still write files or call other systems.");
+    }
+
+    internal static bool IsAlive(ProcessRow process) => process.Silence < ProcessRow.SilentAfter;
+
     /// <summary>Gets the number of processes of each role.</summary>
     internal string DescribeProcesses()
     {
@@ -45,8 +55,6 @@ internal sealed record CellUse(long Tenants, long Moves, long Jobs, long FailedJ
             .OrderBy(static group => group.Key, StringComparer.Ordinal);
         return string.Join(", ", groups.Select(static group => $"{group.Value} {group.Key}"));
     }
-
-    private static bool IsAlive(ProcessRow process) => process.Silence < ProcessRow.SilentAfter;
 
     private static string[] Count(long count, string what, string advice) => count == 0 ? [] : [$"{what}: {count} ({advice})"];
 }
