@@ -18,15 +18,16 @@ public sealed class LongTestsFirst : global::Xunit.v3.ITestCollectionOrderer
     /// <summary>The longest one comes first.</summary>
     private static readonly string[] Longest =
     [
-        NameOf<KillTests>(),
         CopyGroup.Name,
-        NameOf<SqlTranslationShapeTests>(),
         NameOf<TenantRandomWorkTests>(),
+        NameOf<KillBackTests>(),
+        NameOf<ServerCheckTests>(),
+        NameOf<KillBetweenTests>(),
+        NameOf<SqlTranslationShapeTests>(),
+        NameOf<KillTests>(),
         NameOf<SqlTranslationGeneratedQueryTests>(),
         NameOf<NewTenantRecoveryTests>(),
-        NameOf<KillBackTests>(),
         NameOf<SqlTranslationLayerTests>(),
-        NameOf<ServerCheckTests>(),
         NameOf<NewTenantDangerTests>(),
     ];
 
