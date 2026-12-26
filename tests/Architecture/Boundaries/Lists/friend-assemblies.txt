@@ -67,7 +67,6 @@ Http -> Larasharp.Validation
 Mail -> Larasharp.Notifications
 Mail -> Larasharp.Testing
 OpenApi -> Larasharp.Mcp
-Queue -> Larasharp.Console
 Queue -> Larasharp.Events
 Queue -> Larasharp.Notifications
 Queue -> Larasharp.Queue.Postgres

@@ -1,9 +1,8 @@
-using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Failures;
 using Larasharp.Framework.Queue.Workers;
 using System.Globalization;
 
-namespace Larasharp.Framework.Console.Commands;
+namespace Larasharp.Framework.Queue.Commands;
 
 /// <summary>
 /// Handlers behind the queue commands. The host parses arguments and calls these.

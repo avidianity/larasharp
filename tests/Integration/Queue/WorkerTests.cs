@@ -1,5 +1,5 @@
+using Larasharp.Framework.Queue.Commands;
 using Larasharp.Framework.Support;
-using Larasharp.Framework.Console.Commands;
 using Larasharp.Framework.Queue.Workers;
 using Larasharp.Tests.Support.Queue;
 using Xunit;

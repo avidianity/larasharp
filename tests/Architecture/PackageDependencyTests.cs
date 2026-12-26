@@ -33,7 +33,9 @@ public sealed class PackageDependencyTests
         AssertNoClosureReference(typeof(EventDispatcher).Assembly, "Npgsql", "StackExchange.Redis", "Larasharp.Database", "Larasharp.Redis", "Larasharp.Broadcasting");
         AssertNoClosureReference(typeof(BroadcastManager).Assembly, "Npgsql", "StackExchange.Redis", "Azure.Storage.Blobs", "Larasharp.Database", "Larasharp.Redis", "OpenTelemetry");
         AssertNoClosureReference(typeof(Scheduler).Assembly, "Npgsql", "StackExchange.Redis", "Larasharp.Database", "Larasharp.Redis");
-        AssertNoClosureReference(typeof(CommandRegistry).Assembly, "Npgsql", "StackExchange.Redis", "Larasharp.Database", "Larasharp.Redis");
+        AssertNoClosureReference(typeof(CommandRegistry).Assembly,
+            "Npgsql", "StackExchange.Redis", "Larasharp.Database", "Larasharp.Redis",
+            "Larasharp.Queue", "Larasharp.Scheduling", "Larasharp.Events");
         AssertNoClosureReference(typeof(ContextRepository).Assembly,
             "Npgsql", "StackExchange.Redis", "Azure.*", "OpenTelemetry",
             "Larasharp.Database", "Larasharp.Redis", "Larasharp.Http");

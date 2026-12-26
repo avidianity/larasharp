@@ -1,4 +1,3 @@
-using Larasharp.Framework.Console.Commands;
 using Larasharp.Framework.Context.Contracts;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Events.Contracts;
@@ -8,6 +7,7 @@ using Larasharp.Framework.Notifications;
 using Larasharp.Framework.Notifications.Contracts;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Batches;
+using Larasharp.Framework.Queue.Commands;
 using Larasharp.Framework.Queue.Workers;
 using Larasharp.Framework.Tenancy.Contracts;
 using Larasharp.Tests.Support.Tenancy;

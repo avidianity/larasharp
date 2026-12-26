@@ -1,12 +1,11 @@
 using Larasharp.Framework.Bootstrap;
 using Larasharp.App.Bootstrap;
 using Larasharp.Framework.Bootstrap.Console.Commands;
-using Larasharp.Framework.Bootstrap.Console.Commands.Queue;
 using Larasharp.Framework.Console;
-using Larasharp.Framework.Console.Commands;
 using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Batches;
+using Larasharp.Framework.Queue.Commands;
 using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Queue.Locks;
 using Larasharp.Framework.Support;
@@ -314,7 +313,8 @@ public sealed class QueueCliCommandsTests
             }
 
             // Direct command invocation preserves stderr diagnostics on the thrown exception.
-            var retryCommand = new QueueRetryCommand(root.FullName);
+            var (_, queue, _, _) = CreateHarness();
+            var retryCommand = new QueueRetryCommand(queue);
             var retryArgs = new Arguments();
             retryArgs.Add("id", "bad-guid");
             using var retryOut = new StringWriter(CultureInfo.InvariantCulture);
@@ -322,7 +322,7 @@ public sealed class QueueCliCommandsTests
                 retryCommand.HandleAsync(retryArgs, retryOut, Token));
             Assert.Contains("bad-guid", retryEx.Message, StringComparison.Ordinal);
 
-            var forgetCommand = new QueueForgetCommand(root.FullName);
+            var forgetCommand = new QueueForgetCommand(queue);
             var forgetArgs = new Arguments();
             forgetArgs.Add("id", "bad-forget-guid");
             using var forgetOut = new StringWriter(CultureInfo.InvariantCulture);

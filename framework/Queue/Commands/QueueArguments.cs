@@ -1,20 +1,20 @@
 using Larasharp.Framework.Console;
-using Larasharp.Framework.Queue;
 using System.Globalization;
 
-namespace Larasharp.Framework.Bootstrap.Console.Commands.Queue;
+namespace Larasharp.Framework.Queue.Commands;
 
-internal abstract class QueueCommand(string root) : ScopedCommand<QueueManager>(root)
+/// <summary>Reads the options of the queue commands, and names the option when its value is wrong.</summary>
+internal static class QueueArguments
 {
-    protected static int Number(Arguments args, string key, int minimum = 0) =>
+    internal static int Number(Arguments args, string key, int minimum = 0) =>
         int.TryParse(args.Get(key), NumberStyles.None, CultureInfo.InvariantCulture, out var result) && result >= minimum
             ? result : throw new ArgumentException(key, nameof(args));
 
-    protected static long LongNumber(Arguments args, string key, long minimum = 0) =>
+    internal static long LongNumber(Arguments args, string key, long minimum = 0) =>
         long.TryParse(args.Get(key), NumberStyles.None, CultureInfo.InvariantCulture, out var result) && result >= minimum
             ? result : throw new ArgumentException(key, nameof(args));
 
-    protected static string? OptionalNonEmpty(Arguments args, string key)
+    internal static string? OptionalNonEmpty(Arguments args, string key)
     {
         if (!args.Has(key))
             return null;

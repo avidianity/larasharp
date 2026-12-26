@@ -1,7 +1,9 @@
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Console.Contracts;
 using Larasharp.Framework.Context.Contracts;
 using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
+using Larasharp.Framework.Queue.Commands;
 using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Queue.Drivers;
 using Larasharp.Framework.Queue.Failures;
@@ -12,8 +14,24 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 namespace Larasharp.Framework.Queue;
 
 /// <summary>Combines singleton queue connections and storage with scoped job execution.</summary>
-public sealed partial class QueueServiceProvider : IServiceProviderModule
+public sealed partial class QueueServiceProvider : IServiceProviderModule, ICommandProvider
 {
+    /// <inheritdoc />
+    public IReadOnlyList<Type> Commands { get; } =
+    [
+        typeof(QueueWorkCommand),
+        typeof(QueueRestartCommand),
+        typeof(QueueFailedCommand),
+        typeof(QueueRetryCommand),
+        typeof(QueueRetryBatchCommand),
+        typeof(QueueForgetCommand),
+        typeof(QueueFlushCommand),
+        typeof(QueuePruneFailedCommand),
+        typeof(QueueClearCommand),
+        typeof(QueuePruneBatchesCommand),
+        typeof(QueueMonitorCommand),
+    ];
+
     public void Register(IServiceCollection services)
     {
         services.AddSingleton(new QueueConnection("sync", new SyncQueueDriver()));

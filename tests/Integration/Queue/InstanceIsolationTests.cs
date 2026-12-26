@@ -1,6 +1,6 @@
-using Larasharp.Framework.Console.Commands;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Batches;
+using Larasharp.Framework.Queue.Commands;
 using Larasharp.Framework.Queue.Workers;
 using Larasharp.Framework.Scheduling;
 using Larasharp.Tests.Support.Queue;

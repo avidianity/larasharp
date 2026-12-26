@@ -273,7 +273,8 @@ Run the worker or use the sync queue before calling `AssertSentTo<T>(recipient)`
 
 ## Command handlers
 
-The host parses arguments and calls `JobCommands`.
+Every command is a class in the package of its feature.
+It reads its arguments and calls a handler, which is `JobCommands` in `Larasharp.Framework.Queue.Commands` for the queue.
 Each handler writes to the given writers and returns 0 on success or 1 on failure.
 
 | Command | Handler |

@@ -1,7 +1,7 @@
-using Larasharp.Framework.Console.Commands;
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Batches;
+using Larasharp.Framework.Queue.Commands;
 using Larasharp.Framework.Queue.Drivers;
 using Larasharp.Framework.Queue.Workers;
 using Larasharp.Tests.Support.Queue;

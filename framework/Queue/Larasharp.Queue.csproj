@@ -7,12 +7,12 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Configuration/Larasharp.Configuration.csproj" />
+    <ProjectReference Include="../Console/Larasharp.Console.csproj" />
     <ProjectReference Include="../Context/Larasharp.Context.csproj" />
     <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
     <ProjectReference Include="../Support/Larasharp.Support.csproj" />
     <InternalsVisibleTo Include="Larasharp.Events" />
     <InternalsVisibleTo Include="Larasharp.Scheduling" />
-    <InternalsVisibleTo Include="Larasharp.Console" />
     <InternalsVisibleTo Include="Larasharp.Notifications" />
     <InternalsVisibleTo Include="Larasharp.Queue.Postgres" />
     <InternalsVisibleTo Include="Larasharp.Queue.Redis" />

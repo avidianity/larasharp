@@ -1,8 +1,7 @@
-using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Contracts;
 using System.Text.Json;
 
-namespace Larasharp.Framework.Console.Commands;
+namespace Larasharp.Framework.Queue.Commands;
 
 internal static class QueueRetryCommands
 {

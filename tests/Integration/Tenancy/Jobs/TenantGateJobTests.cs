@@ -3,7 +3,7 @@ using Larasharp.Framework.Tenancy.Contracts;
 using Larasharp.Framework.Tenancy.Exceptions;
 using Larasharp.Tests.Support.Tenancy;
 using Xunit;
-using JobCommands = Larasharp.Framework.Console.Commands.JobCommands;
+using JobCommands = Larasharp.Framework.Queue.Commands.JobCommands;
 
 namespace Larasharp.Tests.Integration.Tenancy.Jobs;
 
