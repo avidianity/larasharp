@@ -10,4 +10,5 @@ namespace Larasharp.Framework.Tenancy.Moves;
 /// </param>
 /// <param name="DrainSeconds">How long the work of the old cell may still take.</param>
 /// <param name="PrepareMinutes">How long the preparation in the new cell may take.</param>
-internal sealed record MoveTenantInput(string Tenant, string Cell, bool IsBack, Guid? Last, int DrainSeconds, int PrepareMinutes);
+/// <param name="SourceKeys">The fingerprints of the keys with which the old cell can have encrypted rows, for a later way back. A way back has none.</param>
+internal sealed record MoveTenantInput(string Tenant, string Cell, bool IsBack, Guid? Last, int DrainSeconds, int PrepareMinutes, IReadOnlyList<string>? SourceKeys = null);

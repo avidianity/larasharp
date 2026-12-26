@@ -13,19 +13,26 @@ namespace Larasharp.Framework.Tenancy.Moves;
 /// </summary>
 internal sealed class BackRoute(ControlDatabase central, MoveCheck check, MoveDatabases databases, ITenantDatabaseCopy copy) : MoveRoute
 {
-    /// <summary>Does not ask the cell that the tenant leaves for its processes or its keys, because perhaps it does not work at all.</summary>
+    /// <summary>
+    /// Does not ask the cell that the tenant leaves for its processes, because perhaps it does not work at all.
+    /// Its server and its login must work, because otherwise nobody could close its database, or open it again.
+    /// </summary>
     internal override async Task<MoveRow> CheckAsync(MoveTenantInput input, OperationRun run, CancellationToken cancellationToken)
     {
         var tenant = await MovingTenant.GetAsync(central.Sql, input.Tenant, cancellationToken).ConfigureAwait(false);
         var finished = (await MoveRow.ListFinishedAsync(central.Sql, input.Tenant, cancellationToken).ConfigureAwait(false)).FirstOrDefault();
-        if (finished is null || finished.Id != input.Last || finished.IsBack || finished.TargetDatabase != tenant.Database || finished.TargetCell != tenant.Cell)
+        if (finished is null || finished.Id != input.Last)
             throw new TenancyException($"Move {input.Last} is not the last move of tenant '{tenant.Code}' any more, so there is no way back from it.");
-        await check.RequireReadyAsync(await CellRow.GetAsync(central.Sql, input.Cell, cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
+        var cell = await CellRow.GetAsync(central.Sql, input.Cell, cancellationToken).ConfigureAwait(false);
+        await check.RequireReadyAsync(cell, cancellationToken).ConfigureAwait(false);
+        await check.RequireOldKeysAsync(finished.Id, cell, cancellationToken).ConfigureAwait(false);
         if (!await databases.ExistsAsync(finished.SourceServer, finished.SourceDatabase, cancellationToken).ConfigureAwait(false))
             throw new TenancyException($"The old database '{finished.SourceDatabase}' of tenant '{tenant.Code}' does not exist any more, so there is no way back.");
-        return new MoveRow(
+        var move = new MoveRow(
             Guid.CreateVersion7(), tenant.Id, tenant.Code, finished.TargetCell, finished.SourceCell,
             finished.TargetDatabase, finished.SourceDatabase, finished.TargetServer, finished.SourceServer, IsBack: true);
+        await copy.CheckFenceAsync(await databases.OfAsync(move, cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
+        return move;
     }
 
     internal override async Task PrepareAsync(MoveRow move, MoveTenantInput input, OperationRun run, CancellationToken cancellationToken)
@@ -57,12 +64,12 @@ internal sealed class BackRoute(ControlDatabase central, MoveCheck check, MoveDa
 
     internal override async Task CleanAsync(MoveRow move, OperationRun run, CancellationToken cancellationToken)
     {
-        await run.StepAsync($"delete database '{move.SourceDatabase}'", cancellationToken).ConfigureAwait(false);
         try
         {
+            await run.StepAsync($"delete database '{move.SourceDatabase}'", cancellationToken).ConfigureAwait(false);
             await copy.DropSourceAsync(await databases.OfAsync(move, cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception error) when (!cancellationToken.IsCancellationRequested && central.Explain(error) is { } reason)
+        catch (Exception error) when (!cancellationToken.IsCancellationRequested && !run.Session.IsLost && central.Explain(error) is { } reason)
         {
             throw new NothingLeftClosedException(
                 $"Tenant '{move.Code}' works again, but its newer database '{move.SourceDatabase}' is not deleted: {reason} Delete it with 'operation:retry {run.Id}'.");

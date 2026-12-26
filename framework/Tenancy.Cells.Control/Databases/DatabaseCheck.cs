@@ -1,3 +1,4 @@
+using Larasharp.Framework.Tenancy.Central;
 using Larasharp.Framework.Tenancy.Exceptions;
 
 namespace Larasharp.Framework.Tenancy.Databases;
@@ -35,7 +36,7 @@ internal static class DatabaseCheck
         if (differences.Count > 0)
         {
             throw new TenancyException(
-                $"The copy '{move.Target.Name}' differs from database '{move.Source.Name}' in: {string.Join("; ", differences.Take(Shown))}" +
+                $"The copy '{move.Target.Name}' differs from database '{move.Source.Name}' in: {string.Join("; ", differences.Take(Shown).Select(static name => CellText.Clean(name)))}" +
                 (differences.Count > Shown ? $"; and {differences.Count - Shown} more." : "."));
         }
     }

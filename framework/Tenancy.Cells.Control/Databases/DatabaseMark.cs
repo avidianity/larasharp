@@ -1,3 +1,5 @@
+using Larasharp.Framework.Tenancy.Central;
+
 namespace Larasharp.Framework.Tenancy.Databases;
 
 /// <summary>
@@ -15,6 +17,9 @@ internal sealed record DatabaseMark(string Text, IReadOnlyList<Guid> Undone, str
     private const string Connect = "connect";
     private const string Create = "create";
     private const string Temporary = "temporary";
+
+    /// <summary>Gets the line of the move that is not over, for a message.</summary>
+    internal string ShownCurrent => CellText.Clean(Current);
 
     /// <summary>The move fenced this database.</summary>
     internal static string Fenced(Guid move) => $"{Start}{move:D}: source";

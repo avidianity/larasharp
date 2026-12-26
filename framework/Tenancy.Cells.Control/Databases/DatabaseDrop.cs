@@ -16,7 +16,7 @@ internal static class DatabaseDrop
         await DropAsync(server, move.Target, move.DroppedCopyName, state =>
         {
             if (!DatabaseMark.IsCopy(state.Mark.Current, move.Id))
-                throw new TenancyException($"Database '{move.Target.Name}' is not an unused copy of this move, so it stays. Its comment says: {(state.Mark.Current.Length > 0 ? state.Mark.Current : "nothing about a move")}.");
+                throw new TenancyException($"Database '{move.Target.Name}' is not an unused copy of this move, so it stays. Its comment says: {(state.Mark.Current.Length > 0 ? state.Mark.ShownCurrent : "nothing about a move")}.");
         }, cancellationToken).ConfigureAwait(false);
     }
 
@@ -26,7 +26,7 @@ internal static class DatabaseDrop
         var move = servers.Move;
         var target = await DatabaseState.GetAsync(servers.Target, move.Target, cancellationToken).ConfigureAwait(false);
         if (!target.IsInUse)
-            throw new TenancyException($"The tenant does not use database '{move.Target.Name}', so the old database '{move.Source.Name}' stays.{(target.Mark.Current.Length > 0 ? $" Its comment says: {target.Mark.Current}." : "")}");
+            throw new TenancyException($"The tenant does not use database '{move.Target.Name}', so the old database '{move.Source.Name}' stays.{(target.Mark.Current.Length > 0 ? $" Its comment says: {target.Mark.ShownCurrent}." : "")}");
         await DropAsync(servers.Source, move.Source, move.DroppedSourceName, state =>
         {
             if (state.Mark.Current != DatabaseMark.Fenced(move.Id) || state.CanConnect)

@@ -1,3 +1,4 @@
+using Larasharp.Framework.Tenancy.Central;
 using Larasharp.Framework.Tenancy.Databases.Moves;
 using Larasharp.Framework.Tenancy.Exceptions;
 
@@ -12,9 +13,7 @@ internal static class DatabaseFence
         var (server, database) = (servers.Source, servers.Move.Source);
         await server.ChangeAsync(async () =>
         {
-            var state = await DatabaseState.GetAsync(server, database, cancellationToken).ConfigureAwait(false);
-            RequireFree(state, servers.Move);
-            await DatabaseLogin.RequireAsync(server, database.Login, cancellationToken).ConfigureAwait(false);
+            var state = await CheckAsync(server, servers.Move, cancellationToken).ConfigureAwait(false);
             await server.ExecuteAsync(
                 $"revoke connect on database {ServerSession.Quote(database.Name)} from public, {ServerSession.Quote(database.Login)}", cancellationToken).ConfigureAwait(false);
             await CommentAsync(server, database.Name, state.Mark with { Current = DatabaseMark.Fenced(servers.Move.Id) }, cancellationToken).ConfigureAwait(false);
@@ -25,15 +24,24 @@ internal static class DatabaseFence
         await SessionEnd.ClearAsync(server, database.Name, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>Checks what the fence needs, and changes nothing.</summary>
+    internal static async Task<DatabaseState> CheckAsync(ServerSession server, TenantDatabaseMove move, CancellationToken cancellationToken)
+    {
+        var state = await DatabaseState.GetAsync(server, move.Source, cancellationToken).ConfigureAwait(false);
+        RequireFree(state, move);
+        await DatabaseLogin.RequireAsync(server, move.Source.Login, cancellationToken).ConfigureAwait(false);
+        return state;
+    }
+
     /// <summary>Refuses a move that was undone, a database that another move closed, and rights that a copy would lose.</summary>
     internal static void RequireFree(DatabaseState state, TenantDatabaseMove move)
     {
         if (state.Mark.Undone.Contains(move.Id))
             throw new TenancyException($"The move {move.Id:D} of database '{move.Source.Name}' was undone. Start a new move.");
         if (state.Mark.Current.Length > 0 && state.Mark.Current != DatabaseMark.Fenced(move.Id))
-            throw new TenancyException($"Another move uses database '{move.Source.Name}' ({state.Mark.Current}). Finish that move first.");
+            throw new TenancyException($"Another move uses database '{move.Source.Name}' ({state.Mark.ShownCurrent}). Finish that move first.");
         if (state.Others.Length > 0 && state.Others != "PUBLIC")
-            throw new TenancyException($"Other logins have rights on database '{move.Source.Name}', or a login may give them to others: {state.Others}. Revoke that, because a copy does not have it.");
+            throw new TenancyException($"Other logins have rights on database '{move.Source.Name}', or a login may give them to others: {CellText.Clean(state.Others)}. Revoke that, because a copy does not have it.");
     }
 
     /// <summary>Proves that this move closed the database for every normal login.</summary>
@@ -41,9 +49,9 @@ internal static class DatabaseFence
     {
         var state = await DatabaseState.GetAsync(server, database, cancellationToken).ConfigureAwait(false);
         if (state.Mark.Current != DatabaseMark.Fenced(move))
-            throw new TenancyException($"This move did not close database '{database.Name}'.{(state.Mark.Current.Length > 0 ? $" Its comment says: {state.Mark.Current}." : "")}");
+            throw new TenancyException($"This move did not close database '{database.Name}'.{(state.Mark.Current.Length > 0 ? $" Its comment says: {state.Mark.ShownCurrent}." : "")}");
         if (state.Others.Length > 0)
-            throw new TenancyException($"Other logins have rights on database '{database.Name}': {state.Others}. Revoke them, because a copy does not have them.");
+            throw new TenancyException($"Other logins have rights on database '{database.Name}': {CellText.Clean(state.Others)}. Revoke them, because a copy does not have them.");
         return state.CanConnect
             ? throw new TenancyException($"The login '{database.Login}' can still connect to database '{database.Name}'. Remove the role that gives it this right.")
             : state;

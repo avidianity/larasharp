@@ -132,18 +132,25 @@ internal sealed class MoveTenantAction(ControlDatabase central, ForwardRoute for
     }
 
     /// <summary>Goes back, and returns the refusal that ends the run.</summary>
-    private static async Task<NothingLeftClosedException> ReturnAsync(MoveRow move, MoveRoute route, string reason, OperationRun run, CancellationToken cancellationToken)
+    private async Task<NothingLeftClosedException> ReturnAsync(MoveRow move, MoveRoute route, string reason, OperationRun run, CancellationToken cancellationToken)
     {
         run.Output.Error(reason);
         await UndoAsync(move, route, reason, run, cancellationToken).ConfigureAwait(false);
-        return new NothingLeftClosedException($"{reason} Tenant '{move.Code}' went back and works in its old cell. The same command starts a new move.");
+        return new NothingLeftClosedException($"{reason} Tenant '{move.Code}' did not move, and works again. The same command starts a new move.");
     }
 
-    private static async Task UndoAsync(MoveRow move, MoveRoute route, string reason, OperationRun run, CancellationToken cancellationToken)
+    private async Task UndoAsync(MoveRow move, MoveRoute route, string reason, OperationRun run, CancellationToken cancellationToken)
     {
-        await run.StepAsync($"go back to database '{move.SourceDatabase}'", cancellationToken).ConfigureAwait(false);
-        await route.UndoAsync(move, cancellationToken).ConfigureAwait(false);
-        await run.StepAsync($"open tenant '{move.Code}' in its old cell", cancellationToken).ConfigureAwait(false);
-        await MoveChanges.RevertAsync(run.Session, move, reason, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await run.StepAsync($"go back to database '{move.SourceDatabase}'", cancellationToken).ConfigureAwait(false);
+            await route.UndoAsync(move, cancellationToken).ConfigureAwait(false);
+            await run.StepAsync($"open tenant '{move.Code}' again", cancellationToken).ConfigureAwait(false);
+            await MoveChanges.RevertAsync(run.Session, move, reason, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception error) when (!cancellationToken.IsCancellationRequested && !run.Session.IsLost && central.Explain(error) is { } problem)
+        {
+            throw new TenancyException($"{problem} Tenant '{move.Code}' is still closed, because the move could not go back.", error);
+        }
     }
 }

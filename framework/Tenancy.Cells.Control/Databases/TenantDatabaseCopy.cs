@@ -13,6 +13,9 @@ internal sealed class TenantDatabaseCopy(DatabaseTools tools) : ITenantDatabaseC
         return await DatabaseInspection.RunAsync(servers, tools, cancellationToken).ConfigureAwait(false);
     }
 
+    public Task CheckFenceAsync(TenantDatabaseMove move, CancellationToken cancellationToken) =>
+        WithServerAsync(move.Source, move, server => DatabaseFence.CheckAsync(server, move, cancellationToken), cancellationToken);
+
     public Task FenceAsync(TenantDatabaseMove move, CancellationToken cancellationToken) =>
         WithServersAsync(move, servers => DatabaseFence.FenceAsync(servers, cancellationToken), cancellationToken);
 

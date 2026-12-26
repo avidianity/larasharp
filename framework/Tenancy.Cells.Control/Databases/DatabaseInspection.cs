@@ -1,3 +1,4 @@
+using Larasharp.Framework.Tenancy.Central;
 using Larasharp.Framework.Tenancy.Databases.Moves;
 using Larasharp.Framework.Tenancy.Exceptions;
 
@@ -8,6 +9,9 @@ internal static class DatabaseInspection
 {
     private const int Shown = 10;
 
+    /// <summary>A reason can hold a statement for the operator, which must stay complete.</summary>
+    private const int ReasonLength = 1000;
+
     internal static async Task<DatabaseCopyReport> RunAsync(MoveServers servers, DatabaseTools tools, CancellationToken cancellationToken)
     {
         var (move, source, target) = (servers.Move, servers.Source, servers.Target);
@@ -15,7 +19,7 @@ internal static class DatabaseInspection
         var state = await DatabaseState.GetAsync(source, move.Source, cancellationToken).ConfigureAwait(false);
         DatabaseFence.RequireFree(state, move);
         if (await source.ListAsync("copy_prepared", cancellationToken, ("name", move.Source.Name)).ConfigureAwait(false) is [var prepared, ..])
-            throw new TenancyException($"Database '{move.Source.Name}' has the prepared transaction '{prepared}'. Commit it or roll it back first.");
+            throw new TenancyException($"Database '{move.Source.Name}' has the prepared transaction '{CellText.Clean(prepared)}'. Commit it or roll it back first.");
         await CheckLoginsAsync(servers, cancellationToken).ConfigureAwait(false);
         if (!target.Server.CanCreateDatabases)
             throw new TenancyException($"The control login may not create a database on '{move.Target.Address}'. Run as an administrator: alter role <control login> createdb;");
@@ -65,10 +69,10 @@ internal static class DatabaseInspection
             ? await ServerInspection.RunAsync(servers, tools, state, facts, inside, reasons, cancellationToken).ConfigureAwait(false)
             : [];
         return reasons.Count == 0
-            ? new DatabaseCopyReport(facts.Size, servers.IsBetweenServers, warnings)
+            ? new DatabaseCopyReport(facts.Size, servers.IsBetweenServers, [.. warnings.Select(static warning => CellText.Clean(warning, ReasonLength))])
             : throw new TenancyException(
                 $"Database '{move.Source.Name}' cannot move:{Environment.NewLine}- " +
-                string.Join($"{Environment.NewLine}- ", reasons.Take(Shown)) +
+                string.Join($"{Environment.NewLine}- ", reasons.Take(Shown).Select(static reason => CellText.Clean(reason, ReasonLength))) +
                 (reasons.Count > Shown ? $"{Environment.NewLine}and {reasons.Count - Shown} more reasons" : ""));
     }
 

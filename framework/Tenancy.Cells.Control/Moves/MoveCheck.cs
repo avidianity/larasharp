@@ -4,12 +4,14 @@ using Larasharp.Framework.Tenancy.Descriptions;
 using Larasharp.Framework.Tenancy.Exceptions;
 using Larasharp.Framework.Tenancy.Processes;
 using Larasharp.Framework.Tenancy.Tenants;
+using System.Text.Json;
 
 namespace Larasharp.Framework.Tenancy.Moves;
 
 /// <summary>Finds what stops a move, and changes nothing. Every method throws a <see cref="TenancyException"/> with the reason.</summary>
 internal sealed class MoveCheck(ControlDatabase central, NewTenantDatabase databases)
 {
+    private const string DataKey = "APP_KEY";
     private static readonly string[] Roles = ["serve", "queue", "schedule"];
 
     /// <summary>Checks that a cell can serve the tenant after the switch.</summary>
@@ -49,12 +51,12 @@ internal sealed class MoveCheck(ControlDatabase central, NewTenantDatabase datab
             : throw new TenancyException($"Cell '{cell.Name}' has no complete description, so nobody knows its keys, jobs and migrations. {cell.DescribeAgain}");
 
     /// <summary>Checks that the new version can read and run everything that the old one wrote.</summary>
-    internal static void RequireNotOlder(CellRow source, CellRow target)
+    internal static void RequireCompatible(CellRow source, CellRow target)
     {
         if (Version.Parse(target.VersionLine) < Version.Parse(source.VersionLine))
             throw new TenancyException($"Cell '{target.Name}' has version {target.VersionLine}, which is older than {source.VersionLine} in cell '{source.Name}'.");
         if (FindKeyProblems(source, target).ToList() is { Count: > 0 } problems)
-            throw new TenancyException(string.Join(Environment.NewLine, problems));
+            throw new TenancyException(string.Join(Environment.NewLine, problems.Select(static problem => CellText.Clean(problem, limit: 1000))));
     }
 
     /// <summary>
@@ -73,6 +75,28 @@ internal sealed class MoveCheck(ControlDatabase central, NewTenantDatabase datab
             .. KeyRule.FindProblems($"Cell '{source.Name}'", written, $"cell '{target.Name}'", known),
         ];
     }
+
+    /// <summary>Checks that the keys in the input are still the ones of the old cell, because a later way back compares with them.</summary>
+    internal static void RequireSameKeys(MoveTenantInput input, CellRow source)
+    {
+        if (!DataKeysOf(source).SequenceEqual(input.SourceKeys ?? [], StringComparer.Ordinal))
+            throw new TenancyException($"The keys of cell '{source.Name}' changed since this command started. Run 'tenant:move {input.Tenant} --to={input.Cell}' again.");
+    }
+
+    /// <summary>
+    /// Checks that the old cell still has every key that it had when the tenant left, because rows of the old database can need each of them,
+    /// and the way back deletes the only other database.
+    /// </summary>
+    internal async Task RequireOldKeysAsync(Guid finished, CellRow cell, CancellationToken cancellationToken)
+    {
+        var text = await central.Sql.FirstAsync("find_move_input", static reader => reader.GetString(0), cancellationToken, ("move", finished)).ConfigureAwait(false);
+        var before = JsonSerializer.Deserialize(text!, MoveJson.Default.MoveTenantInput)!.SourceKeys ?? [];
+        if (before.Except(DataKeysOf(cell), StringComparer.Ordinal).Count() is > 0 and var lost)
+            throw new TenancyException($"Cell '{cell.Name}' does not know {lost} of the keys for {DataKey} that it had when the tenant left. The old database can still need {(lost == 1 ? "it" : "them")}. First add {(lost == 1 ? "this key" : "these keys")} there to APP_PREVIOUS_KEYS.");
+    }
+
+    /// <summary>Gets the fingerprints of the keys that encrypt rows. The other settings only sign tokens and links, which end by themselves.</summary>
+    internal static IReadOnlyList<string> DataKeysOf(CellRow cell) => cell.ReadDescription()?.Keys.GetValueOrDefault(DataKey) ?? [];
 
     /// <summary>Checks that the applied migrations are the first ones of the new version.</summary>
     internal static void RequireKnownMigrations(IReadOnlyList<DescribedMigration> applied, CellRow target)

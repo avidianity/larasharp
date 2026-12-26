@@ -45,6 +45,14 @@ internal sealed record MoveRow(
     internal static Task<List<MoveRow>> ListFinishedAsync(EmbeddedSql sql, string code, CancellationToken cancellationToken) =>
         sql.ListAsync("list_moves", Read, cancellationToken, ("operation", null), ("finished_of", code));
 
+    /// <summary>Lists the moves whose source is an old database now. After a way back and another move, only the newest move owns the database.</summary>
+    internal static async Task<List<MoveRow>> ListCopiesAsync(EmbeddedSql sql, string code, CancellationToken cancellationToken) =>
+    [
+        .. (await ListFinishedAsync(sql, code, cancellationToken).ConfigureAwait(false))
+            .DistinctBy(static move => move.SourceDatabase, StringComparer.Ordinal)
+            .Where(static move => !move.IsSourceInUse),
+    ];
+
     internal static string Format(DateTime? time) => time?.ToString("yyyy-MM-dd HH:mm:ss 'UTC'", CultureInfo.InvariantCulture) ?? "";
 
     private static MoveRow Read(DbDataReader reader) => new(

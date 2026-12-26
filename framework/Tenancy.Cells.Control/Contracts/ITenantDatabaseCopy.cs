@@ -23,6 +23,9 @@ internal interface ITenantDatabaseCopy
     /// <summary>Checks everything that can be checked while the tenant still works, and changes nothing.</summary>
     Task<DatabaseCopyReport> InspectAsync(TenantDatabaseMove move, CancellationToken cancellationToken);
 
+    /// <summary>Checks everything that <see cref="FenceAsync"/> needs while the tenant still works, and changes nothing. It asks only the server of the source.</summary>
+    Task CheckFenceAsync(TenantDatabaseMove move, CancellationToken cancellationToken);
+
     /// <summary>
     /// Makes PostgreSQL refuse the source login, ends all sessions, and proves that no session and no prepared transaction remains.
     /// On one server the database is then closed for everybody. Between two servers, <see cref="CopyAsync"/> closes it after the dump.
@@ -100,7 +103,7 @@ internal interface ITenantDatabaseCopy
     Task DropSourceAsync(TenantDatabaseMove move, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Adds the revoked tokens of the new database to the old one, before the old one opens again. Both databases must be closed.
+    /// Brings everything that the new database revoked or used to the old one, before the old one opens again: tokens, and the access of OAuth. Both databases must be closed.
     /// It refuses a table that is not the one of the framework, because the cell could have added code that runs with the rights of the control login.
     /// </summary>
     /// <param name="finished">The finished move that is undone. Its source is the old database.</param>

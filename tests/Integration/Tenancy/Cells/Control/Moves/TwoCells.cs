@@ -59,6 +59,7 @@ internal sealed class TwoCells
                 grant {login.Name} to {cell.Operator.Name} with admin true, inherit true, set true
                 """, administrator).ConfigureAwait(false);
             app.Set("CONTROL_POSTGRES_TOOLS", second.Tools);
+            app.Set("CONTROL_DUMP_FOLDER", second.Folder);
         }
 
         var cells = new TwoCells(cell, administrator, login.Name, login.Password);
@@ -105,7 +106,7 @@ internal sealed class TwoCells
             var (code, output) = await App.Workspace.TryRunAsync("cell:prepare", id).ConfigureAwait(false);
             if (code == 0)
                 return output;
-            Assert.Contains("Database command failed: 42501", output, StringComparison.Ordinal);
+            Assert.Contains("is not open for cell 'cell-b' yet", output, StringComparison.Ordinal);
             await Task.Delay(TimeSpan.FromMilliseconds(100), CellApp.Token).ConfigureAwait(false);
         }
     }
@@ -171,9 +172,9 @@ internal sealed class TwoCells
     /// <summary>Adds a queued and a failed job of the tenant, as a cell writes them.</summary>
     internal async Task AddJobsAsync(string cell, string name, string? job = null) => await App.ExecuteAsync($$"""
         insert into framework.jobs (queue, payload, attempts, available_at, created_at)
-        select '{{cell}}:{{name}}', jsonb_build_object('id', gen_random_uuid(), 'job', '{{job ?? JobRegistry.NameOf(typeof(TenantJob))}}', 'data', '{}', 'isolation', id), 0, now(), now() from framework.tenants where code = 'acme';
+        select '{{cell}}:{{name}}', jsonb_build_object('id', gen_random_uuid(), 'job', '{{job ?? JobRegistry.NameOf(typeof(TenantJob))}}', 'queue', '{{name}}', 'data', '{}', 'isolation', id), 0, now(), now() from framework.tenants where code = 'acme';
         insert into framework.failed_jobs (uuid, connection, queue, payload, exception, failed_at)
-        select gen_random_uuid(), 'database', '{{cell}}:{{name}}', jsonb_build_object('id', gen_random_uuid(), 'job', '{{job ?? JobRegistry.NameOf(typeof(TenantJob))}}', 'data', '{}', 'isolation', id), 'old', now() from framework.tenants where code = 'acme'
+        select gen_random_uuid(), 'database', '{{cell}}:{{name}}', jsonb_build_object('id', gen_random_uuid(), 'job', '{{job ?? JobRegistry.NameOf(typeof(TenantJob))}}', 'queue', '{{name}}', 'data', '{}', 'isolation', id), 'old', now() from framework.tenants where code = 'acme'
         """).ConfigureAwait(false);
 
     /// <summary>Lets every control process fail when it begins a step.</summary>

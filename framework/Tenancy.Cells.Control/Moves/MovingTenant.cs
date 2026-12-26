@@ -7,7 +7,7 @@ namespace Larasharp.Framework.Tenancy.Moves;
 /// <param name="Id">The id of the tenant.</param>
 /// <param name="Code">The permanent short name.</param>
 /// <param name="Database">The database that it uses.</param>
-/// <param name="Cell">The id of the cell that serves it.</param>
+/// <param name="Cell">The id of the cell that serves it, or that served it before a move that is not finished.</param>
 internal sealed record MovingTenant(Guid Id, string Code, string Database, Guid Cell)
 {
     /// <exception cref="TenancyException">The tenant does not exist, or cannot move at the moment.</exception>
@@ -22,7 +22,6 @@ internal sealed record MovingTenant(Guid Id, string Code, string Database, Guid 
                 Status = reader.GetString(2),
                 Database = reader.GetString(3),
                 Cell = reader.GetNullable<Guid>(4),
-                IsMoving = reader.GetBoolean(5),
             },
             cancellationToken,
             ("code", code)).ConfigureAwait(false);
@@ -31,7 +30,6 @@ internal sealed record MovingTenant(Guid Id, string Code, string Database, Guid 
             null => throw new TenancyException($"There is no tenant '{code}'."),
             { Status: "provisioning" } => throw new TenancyException($"Tenant '{code}' is not finished yet, so it cannot move."),
             { Cell: null } => throw new TenancyException($"Tenant '{code}' has no cell."),
-            { IsMoving: true } => throw new TenancyException($"Another move of tenant '{code}' is not finished."),
             _ => new MovingTenant(found.Id, found.Code, found.Database, found.Cell.Value),
         };
     }

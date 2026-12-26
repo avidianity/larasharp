@@ -21,7 +21,7 @@ public sealed class MoveFailureTests
         await CellApp.WaitAsync(cells.Cell.IsHeldAsync).ConfigureAwait(false);
         await cells.App.ExecuteAsync("update framework.cells set status = 'draining' where name = 'cell-b'").ConfigureAwait(false);
         await hold.CloseAsync().ConfigureAwait(false);
-        Assert.Contains("Cell 'cell-b' is not active any more. Tenant 'acme' went back", (await moving.ConfigureAwait(false)).Output, StringComparison.Ordinal);
+        Assert.Contains("Cell 'cell-b' is not active any more. Tenant 'acme' did not move, and works again.", (await moving.ConfigureAwait(false)).Output, StringComparison.Ordinal);
         await cells.AssertServedByAsync("cell-a", "first").ConfigureAwait(false);
         await cells.App.ExecuteAsync("update framework.cells set status = 'active'").ConfigureAwait(false);
 
@@ -63,9 +63,11 @@ public sealed class MoveFailureTests
             await cells.FailAtAsync(step).ConfigureAwait(false);
             var (code, output) = await cells.MoveAsync(options).ConfigureAwait(false);
             Assert.True(code == CommandExitCodes.Failure, step + output);
-            var id = await cells.Cell.OperationAsync("broken").ConfigureAwait(false);
-            if (step != "delete database")
-                Assert.Contains($"Tenant 'acme' already belongs to cell '{cell}', but perhaps it is still closed. The move only goes forward now, so continue with 'operation:retry {id}'.", output, StringComparison.Ordinal);
+            // Only the deletion of the newer database is left, so nothing is closed.
+            var isLast = step == "delete database";
+            var id = await cells.Cell.LastOperationAsync(isLast ? "failed" : "broken").ConfigureAwait(false);
+            Assert.Contains(isLast ? $"Delete it with 'operation:retry {id}'." : $"Tenant 'acme' already belongs to cell '{cell}', but perhaps it is still closed. The move only goes forward now, so continue with 'operation:retry {id}'.", output, StringComparison.Ordinal);
+            Assert.DoesNotContain("operation:cancel", output, StringComparison.Ordinal);
             await cells.FailAtAsync("nothing").ConfigureAwait(false);
 
             (code, output) = await cells.Cell.Control.RunAsync(command, id).ConfigureAwait(false);

@@ -1,3 +1,4 @@
+using Larasharp.Framework.Tenancy.Central;
 using Larasharp.Framework.Tenancy.Exceptions;
 using Npgsql;
 
@@ -22,7 +23,7 @@ internal static class SessionEnd
     {
         await EndAsync(server, $"database '{database}'", token => FindAsync(server, database, token), cancellationToken).ConfigureAwait(false);
         if (await server.ListAsync("copy_prepared", cancellationToken, ("name", database)).ConfigureAwait(false) is [var first, ..])
-            throw new TenancyException($"Database '{database}' has the prepared transaction '{first}'. Commit it or roll it back, and then start the move again.");
+            throw new TenancyException($"Database '{database}' has the prepared transaction '{CellText.Clean(first)}'. Commit it or roll it back, and then start the move again.");
     }
 
     /// <summary>
@@ -39,7 +40,7 @@ internal static class SessionEnd
     private static Task<List<(int Id, string Login, bool IsComplete)>> ListAsync(
         ServerSession server, string query, bool isComplete, (string, object?) subject, CancellationToken cancellationToken) =>
         server.Sql.ListAsync(
-            query, reader => (reader.GetInt32(0), reader.GetString(1), isComplete), cancellationToken, subject, ("own", (int[])[server.Server.ProcessId]));
+            query, reader => (reader.GetInt32(0), CellText.Clean(reader.GetString(1)), isComplete), cancellationToken, subject, ("own", (int[])[server.Server.ProcessId]));
 
     private static async Task EndAsync(
         ServerSession server, string subject, Func<CancellationToken, Task<List<(int Id, string Login, bool IsComplete)>>> find, CancellationToken cancellationToken)

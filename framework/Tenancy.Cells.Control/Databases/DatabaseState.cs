@@ -1,3 +1,4 @@
+using Larasharp.Framework.Tenancy.Central;
 using Larasharp.Framework.Tenancy.Databases.Moves;
 using Larasharp.Framework.Tenancy.Exceptions;
 using System.Data.Common;
@@ -47,7 +48,7 @@ internal sealed record DatabaseState(
         return state.IsOwned
             ? state
             : throw new TenancyException(
-                $"Database '{database.Name}' belongs to the login '{state.Owner}'. The control login must own it, or the cell could open it during a move. " +
+                $"Database '{database.Name}' belongs to the login '{CellText.Clean(state.Owner)}'. The control login must own it, or the cell could open it during a move. " +
                 $"Run as an administrator: alter database {ServerSession.Quote(database.Name)} owner to {ServerSession.Quote(server.Server.Login)};");
     }
 

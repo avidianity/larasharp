@@ -1,5 +1,6 @@
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Process.Contracts;
+using Larasharp.Framework.Tenancy.Central;
 using Larasharp.Framework.Tenancy.Databases.Moves;
 using Larasharp.Framework.Tenancy.Exceptions;
 using System.ComponentModel;
@@ -115,7 +116,7 @@ internal sealed partial class DatabaseTools(IProcessFactory processes, ControlSe
             .Where(static match => match.Success)
             .Select(static match => match.Groups[1].Value.Trim())
             .Take(ShownErrors)
-            .Select(line => password.Length > 0 ? line.Replace(password, "***", StringComparison.Ordinal) : line);
+            .Select(line => CellText.Clean(password.Length > 0 ? line.Replace(password, "***", StringComparison.Ordinal) : line, limit: 1000));
         return string.Concat(lines.Select(static line => $"{Environment.NewLine}- {line}"));
     }
 

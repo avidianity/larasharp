@@ -93,6 +93,34 @@ public sealed class HostileTests(CopyServers servers)
         }
     }
 
+    /// <summary>A name with these characters could clear the terminal and write a false line.</summary>
+    [DatabaseTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ANameNeverControlsTheTerminal(bool between)
+    {
+        const string Fake = "\u001b[2J\nTenant 'acme' is open.";
+        var move = await servers.CreateAsync(between, isSmall: true).ConfigureAwait(false);
+        await move.AskSourceAsync($"""create policy "{Fake}" on notes to {move.From.CellA} using (true)""").ConfigureAwait(false);
+        await RefuseAsync("the policy \"[2JTenant 'acme' is open.\"").ConfigureAwait(false);
+
+        // Only the first server allows prepared transactions.
+        if (between)
+            return;
+        await move.AskSourceAsync($"""drop policy "{Fake}" on notes""").ConfigureAwait(false);
+        await move.AskSourceAsync($"""begin; prepare transaction '{Fake.Replace("'", "''", StringComparison.Ordinal)}'""").ConfigureAwait(false);
+        await RefuseAsync("has the prepared transaction '[2JTenant 'acme' is open.'").ConfigureAwait(false);
+        await move.AskSourceAsync($"rollback prepared '{Fake.Replace("'", "''", StringComparison.Ordinal)}'").ConfigureAwait(false);
+
+        async Task RefuseAsync(string expected)
+        {
+            var message = (await Assert.ThrowsAsync<TenancyException>(() => move.Copy.InspectAsync(move.Move, MoveCase.Token)).ConfigureAwait(false)).Message;
+            Assert.Contains(expected, message, StringComparison.Ordinal);
+            Assert.DoesNotContain('\u001b', message);
+            Assert.DoesNotContain("\nTenant", message, StringComparison.Ordinal);
+        }
+    }
+
     private static async Task AssertSilentAsync(MoveCase move)
     {
         await move.CopyAllAsync().ConfigureAwait(false);

@@ -1,3 +1,4 @@
+using Larasharp.Framework.Tenancy.Central;
 using Larasharp.Framework.Tenancy.Databases.Moves;
 using Larasharp.Framework.Tenancy.Exceptions;
 
@@ -59,7 +60,7 @@ internal static class DatabaseOpening
         }
         catch (OperationCanceledException error) when (stop.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
-            throw new TenancyException($"The preparation of database '{move.Target.Name}' took longer than {limit}. The database is closed again. Repeat the step, or undo the move.", error);
+            throw new TenancyException($"The preparation of database '{move.Target.Name}' took longer than {limit}. The database is closed again.", error);
         }
     }
 
@@ -76,7 +77,7 @@ internal static class DatabaseOpening
                 $"revoke all on database {ServerSession.Quote(move.Target.Name)} from public, {ServerSession.Quote(move.Target.Login)}", cancellationToken).ConfigureAwait(false);
             var state = await RequireCopyAsync(server, move, cancellationToken).ConfigureAwait(false);
             if (state.IsReachable)
-                throw new TenancyException($"The login '{move.Target.Login}' or another one still has rights on database '{move.Target.Name}'. Remove the role that gives them.{(state.Others.Length > 0 ? $" Other logins: {state.Others}." : "")}");
+                throw new TenancyException($"The login '{move.Target.Login}' or another one still has rights on database '{move.Target.Name}'. Remove the role that gives them.{(state.Others.Length > 0 ? $" Other logins: {CellText.Clean(state.Others)}." : "")}");
         }, cancellationToken).ConfigureAwait(false);
         await SessionEnd.ClearAsync(server, move.Target.Name, cancellationToken).ConfigureAwait(false);
     }

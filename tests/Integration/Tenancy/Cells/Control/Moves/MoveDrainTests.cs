@@ -23,7 +23,7 @@ public sealed class MoveDrainTests
         var (code, output) = await cells.MoveAsync("--to=cell-b", "--drain-limit=1").ConfigureAwait(false);
         Assert.Equal(CommandExitCodes.Failure, code);
         Assert.Contains("The work for the tenant did not end in 1 seconds in: Process ", output, StringComparison.Ordinal);
-        Assert.Contains("Tenant 'acme' went back and works in its old cell.", output, StringComparison.Ordinal);
+        Assert.Contains("Tenant 'acme' did not move, and works again.", output, StringComparison.Ordinal);
         await cells.AssertServedByAsync("cell-a", "first").ConfigureAwait(false);
         Assert.Single(await cells.DatabasesAsync().ConfigureAwait(false));
 

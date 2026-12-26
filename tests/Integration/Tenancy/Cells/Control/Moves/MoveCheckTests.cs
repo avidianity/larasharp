@@ -36,6 +36,8 @@ public sealed class MoveCheckTests
         ("update framework.cell_instances set version = '0.9.9'", "update framework.cell_instances set version = '1.0.0'", "with version 1.0.0 answers for: serve, queue, schedule."),
         ("alter role {b} nologin", "alter role {b} login", "may not log in"),
         ("alter role {b} superuser", "alter role {b} nosuperuser", "has one of the attributes superuser"),
+        ("alter role {a} createdb", "alter role {a} nocreatedb", "of cell 'cell-a' has one of the attributes superuser, createdb"),
+        ("update framework.cells set description = jsonb_set(description, '{keys}', jsonb_build_object(chr(27) || '[2J' || chr(10) || 'FAKED', jsonb_build_array('one'))) where name = 'cell-a'", "update framework.cells set description = saved.description from saved where saved.id = cells.id", "for [2JFAKED."),
         ("update framework.tenants set status = 'provisioning'", "update framework.tenants set status = 'active'", "Tenant 'acme' is not finished yet, so it cannot move."),
     ];
 
@@ -46,9 +48,9 @@ public sealed class MoveCheckTests
         var before = await cells.App.ExecuteAsync(State).ConfigureAwait(false);
         foreach (var (change, repair, expected) in Problems)
         {
-            await cells.App.ExecuteAsync(change.Replace("{b}", cells.LoginB, StringComparison.Ordinal)).ConfigureAwait(false);
+            await cells.App.ExecuteAsync(Name(change)).ConfigureAwait(false);
             await AssertRefusedAsync(expected, "acme", "--to=cell-b").ConfigureAwait(false);
-            await cells.App.ExecuteAsync(repair.Replace("{b}", cells.LoginB, StringComparison.Ordinal)).ConfigureAwait(false);
+            await cells.App.ExecuteAsync(Name(repair)).ConfigureAwait(false);
         }
 
         await AssertRefusedAsync("Tenant 'acme' is already in cell 'cell-a'.", "acme", "--to=cell-a").ConfigureAwait(false);
@@ -56,14 +58,25 @@ public sealed class MoveCheckTests
         await AssertRefusedAsync("There is no tenant 'nobody'.", "nobody", "--to=cell-b").ConfigureAwait(false);
         await AssertRefusedAsync("Tenant 'acme' has no finished move, so there is no way back.", "acme", "--back", "--discard-changes").ConfigureAwait(false);
 
+        await AssertRefusedAsync("There is no tenant 'nobody'.", "nobody", "--back", "--discard-changes").ConfigureAwait(false);
+        Assert.Contains("There is no tenant 'nobody'.", (await cells.Cell.Control.RunAsync("tenant:drop-copy", "nobody").ConfigureAwait(false)).Output, StringComparison.Ordinal);
+        Assert.Contains("Tenant 'acme' has no old database", (await cells.Cell.Control.RunAsync("tenant:drop-copy", "acme").ConfigureAwait(false)).Output, StringComparison.Ordinal);
+
+        // The cell owns the table of its migrations, and can write everything into it.
+        await cells.AskAsync("insert into public.migrations (name, checksum, batch) values (chr(27) || '[2J' || chr(10) || 'faked', 'x', 1)").ConfigureAwait(false);
+        await AssertRefusedAsync("The migration '[2Jfaked' ran for the tenant", "acme", "--to=cell-b").ConfigureAwait(false);
+
         await cells.AssertServedByAsync("cell-a", "first").ConfigureAwait(false);
         Assert.Single(await cells.DatabasesAsync().ConfigureAwait(false));
+
+        string Name(string sql) => sql.Replace("{a}", cells.Cell.Login.Name, StringComparison.Ordinal).Replace("{b}", cells.LoginB, StringComparison.Ordinal);
 
         async Task AssertRefusedAsync(string expected, params string[] arguments)
         {
             var (code, output) = await cells.Cell.Control.RunAsync(["tenant:move", .. arguments]).ConfigureAwait(false);
             Assert.True(code == CommandExitCodes.Failure, $"{expected}\n{output}");
             Assert.Contains(expected, output, StringComparison.Ordinal);
+            Assert.DoesNotContain("\u001b[2J", output, StringComparison.Ordinal);
             Assert.Equal(before, await cells.App.ExecuteAsync(State).ConfigureAwait(false));
             Assert.Empty(await cells.App.ExecuteAsync("select 1 from framework.operations where status in ('running', 'broken')").ConfigureAwait(false));
         }
@@ -75,6 +88,7 @@ public sealed class MoveCheckTests
     [InlineData("Use either --to=<cell>, or --back with --discard-changes.", "--to=cell-b", "--discard-changes")]
     [InlineData("The limits must be whole numbers from 1 to 1440.", "--to=cell-b", "--drain-limit=0")]
     [InlineData("The limits must be whole numbers from 1 to 1440.", "--to=cell-b", "--prepare-limit=soon")]
+    [InlineData("--prepare-limit has no meaning with --back, because a way back runs no cell:prepare.", "--back", "--discard-changes", "--prepare-limit=5")]
     public Task OptionsThatDoNotFitAreRefused(string expected, params string[] options) => CellApp.RunAsync(async app =>
     {
         var (code, output) = await new ControlApp(app, new DatabasesPart(), new TenantsPart(), new MovesPart())

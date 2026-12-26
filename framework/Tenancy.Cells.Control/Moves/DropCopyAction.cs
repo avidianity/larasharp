@@ -10,29 +10,38 @@ namespace Larasharp.Framework.Tenancy.Moves;
 internal sealed class DropCopyAction(ControlDatabase central, MoveDatabases databases, ITenantDatabaseCopy copy)
     : OperationAction<DropCopyInput>("tenant.drop-copy", MoveJson.Default.DropCopyInput)
 {
-    protected override Task RunAsync(DropCopyInput input, OperationRun run, CancellationToken cancellationToken) => IdleCell.RunAsync(central, async () =>
-    {
-        foreach (var move in await FindAsync(input, cancellationToken).ConfigureAwait(false))
-            await DropAsync(move, input, run, cancellationToken).ConfigureAwait(false);
-    });
+    protected override Task RunAsync(DropCopyInput input, OperationRun run, CancellationToken cancellationToken) =>
+        ForEachAsync(input, run, move => DropAsync(move, input, run, cancellationToken), cancellationToken);
 
     /// <summary>A deletion that began has no way back, because its database can already be half gone. So this finishes it, and starts no other one.</summary>
-    protected override Task CancelAsync(DropCopyInput input, OperationRun run, CancellationToken cancellationToken) => IdleCell.RunAsync(central, async () =>
+    protected override Task CancelAsync(DropCopyInput input, OperationRun run, CancellationToken cancellationToken) => ForEachAsync(input, run, async move =>
     {
-        foreach (var move in await FindAsync(input, cancellationToken).ConfigureAwait(false))
-        {
-            if (!await databases.ExistsAsync(move.SourceServer, move.SourceDatabase, cancellationToken).ConfigureAwait(false))
-                await DropAsync(move, input, run, cancellationToken).ConfigureAwait(false);
-        }
-    });
+        if (!await databases.ExistsAsync(move.SourceServer, move.SourceDatabase, cancellationToken).ConfigureAwait(false))
+            await DropAsync(move, input, run, cancellationToken).ConfigureAwait(false);
+    }, cancellationToken);
 
-    private async Task<List<MoveRow>> FindAsync(DropCopyInput input, CancellationToken cancellationToken)
+    /// <summary>
+    /// Does the work for every move, also after one of them failed, and reports all failures at the end.
+    /// The deletion itself refuses a database that the tenant uses, or that a later move closed.
+    /// </summary>
+    private Task ForEachAsync(DropCopyInput input, OperationRun run, Func<MoveRow, Task> work, CancellationToken cancellationToken) => IdleCell.RunAsync(central, async () =>
     {
-        var moves = (await MoveRow.ListFinishedAsync(central.Sql, input.Tenant, cancellationToken).ConfigureAwait(false)).FindAll(move => input.Moves.Contains(move.Id));
-        return moves.Count == input.Moves.Count && moves.TrueForAll(static move => move is { IsOld: true, IsSourceInUse: false })
-            ? moves
-            : throw new TenancyException($"Tenant '{input.Tenant}' uses one of these databases again, or its move ended less than 7 days ago.");
-    }
+        List<string> problems = [];
+        foreach (var move in (await MoveRow.ListFinishedAsync(central.Sql, input.Tenant, cancellationToken).ConfigureAwait(false)).FindAll(move => input.Moves.Contains(move.Id)))
+        {
+            try
+            {
+                await work(move).ConfigureAwait(false);
+            }
+            catch (Exception error) when (!cancellationToken.IsCancellationRequested && !run.Session.IsLost && central.Explain(error) is { } reason)
+            {
+                problems.Add($"Database '{move.SourceDatabase}' is not deleted: {reason}");
+            }
+        }
+
+        if (problems.Count > 0)
+            throw new TenancyException(string.Join(Environment.NewLine, problems));
+    });
 
     private async Task DropAsync(MoveRow move, DropCopyInput input, OperationRun run, CancellationToken cancellationToken)
     {
