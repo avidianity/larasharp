@@ -48,6 +48,9 @@ internal sealed record ForeignKey(
     /// <summary>Whether an index starts with a column of the key.</summary>
     internal bool HasIndex => Columns.Any(column => Child.HasIndex(ChildName, column));
 
+    /// <summary>Whether the columns to which the key refers are known. Without a written column, they are unknown when an index or a copy gives the other table its primary key.</summary>
+    internal bool HasKnownParentColumns => ParentColumns.Count > 0;
+
     /// <summary>Whether PostgreSQL can use such an index, because both columns surely have the same type.</summary>
     internal bool HasUsableIndex => Columns.Zip(ParentColumns).Any(pair =>
         Child.HasIndex(ChildName, pair.First) &&

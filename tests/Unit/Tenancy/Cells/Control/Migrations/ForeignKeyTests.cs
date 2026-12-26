@@ -159,6 +159,19 @@ public sealed class ForeignKeyTests
     [InlineData("create table orders (pair pair primary key, user_id int unique references users (id) on delete cascade); create table lines (pair pair unique references orders on delete cascade)")]
     public void AReachedKeyNeedsTheTypeOfTheOtherColumn(string sql) => Checked.AssertOne("same type", sql);
 
+    /// <summary>Only the index has the columns of the primary key, so the key must name its column.</summary>
+    [Theory]
+    [InlineData("create table notes (id int not null, user_id int unique references users (id) on delete cascade); create unique index notes_id on notes (id); alter table notes add primary key using index notes_id")]
+    [InlineData("create table bases (id int primary key); create table notes (like bases including all); alter table notes add column user_id int unique references users (id) on delete cascade, add column id int")]
+    public void AKeyWithoutItsColumnSaysThatThePrimaryKeyIsUnknown(string notes)
+    {
+        const string Lines = "create table lines (note_id int primary key references notes on delete cascade)";
+        var problem = Checked.Sql($"{notes}; {Lines}")[^1];
+        Assert.Contains("without naming its column. The check does not know the primary key of notes", problem.Reason, StringComparison.Ordinal);
+        Assert.Contains("'references notes (id) on delete cascade'", problem.WayOut, StringComparison.Ordinal);
+        Assert.DoesNotContain(Checked.Sql($"{notes}; {Lines.Replace("notes", "notes (id)", StringComparison.Ordinal)}"), static found => found.Reason.Contains("to notes", StringComparison.Ordinal));
+    }
+
     [Theory]
     [InlineData("create table items (user_id int primary key references users (id) on delete cascade)")]
     [InlineData("create table kinds (id int primary key, code text unique, parent_id int references kinds); create table items (kind_id int not null references kinds, code text references kinds (code) on update cascade on delete set null)")]

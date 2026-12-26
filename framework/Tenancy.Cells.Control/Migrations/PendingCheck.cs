@@ -18,7 +18,13 @@ internal sealed class PendingCheck(IReadOnlyList<DescribedMigration> pending, IR
     internal IEnumerable<MigrationProblem> FindProblems()
     {
         var parsed = pending.Select(static migration => Parser.Parse(migration.Sql ?? "")).ToList();
-        var inserts = parsed.Exists(static sql => sql.IsSuccess && sql.Value.Descendants<InsertStmt>().Any());
+        var inserts = new PendingInserts();
+        for (var index = 0; index < pending.Count; index++)
+        {
+            if (parsed[index].IsSuccess)
+                inserts.Add(pending[index].Name, parsed[index].Value!);
+        }
+
         for (var index = 0; index < pending.Count; index++)
         {
             if (pending[index].Sql is null)
@@ -32,7 +38,7 @@ internal sealed class PendingCheck(IReadOnlyList<DescribedMigration> pending, IR
         return refusals.Concat(new ForeignKeyCheck(created.Keys).FindRefusals()).OrderBy(static found => (found.Place.Migration, found.Place.Statement)).Select(Describe);
     }
 
-    private void CheckStatements(int migration, ParseResult sql, bool inserts)
+    private void CheckStatements(int migration, ParseResult sql, PendingInserts inserts)
     {
         var check = new StatementCheck(created, sql.Stmts.Count == 1, pending[migration].NoTransaction, inserts);
         for (var index = 0; index < sql.Stmts.Count; index++)

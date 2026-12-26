@@ -432,17 +432,23 @@ Seven more rules apply to such a key, and to each key to a new table whose rows 
 The runner puts all pending migrations in one transaction, unless one of them turns it off.
 A lock on an existing table then stays until the last migration ends, so a migration must not run unknown code meanwhile.
 PostgreSQL runs some expressions although the new table has no rows.
-These are the defaults and checks that `alter table` adds, generated columns, indexes, partition keys and the limits of partitions.
+These are the defaults and checks that `alter table` adds, generated columns, indexes, partition keys with their operator classes, and the limits of partitions.
 The check accepts only these parts in them:
 
 - Plain values, names of columns, `default`, `array[...]`, `and`, `or`, `not`, `is null`, `case`, `coalesce`, `nullif`, `greatest` and `least`.
 - Casts to built-in types and enums.
+  A cast to `regclass` or `regconfig` needs a plain text, for example `nextval('order_no'::regclass)`.
+- `is json`, and named arguments, for example `make_interval(days => 7)`.
 - The usual operators, for example `=`, `<>`, `between`, `in ('a', 'b')`, `like`, `~`, `||`, `->>` and `@>`.
 - `current_timestamp` and the like, and the usual built-in functions, for example `now`, `gen_random_uuid`, `uuidv7`, `nextval`, `lower`, `length`, `round`, `date_trunc`, `to_tsvector` and `jsonb_typeof`.
   Write `pg_catalog` in front of the function when the database has its own function with this name.
+  Use `gen_random_uuid()` instead of `uuid_generate_v4()`, which belongs to an extension.
 
 Everything else is refused, for example a function of your own or a query.
 `create table` only stores its other defaults and checks, so they may use your own functions as long as no pending migration inserts rows.
+But a later statement can make PostgreSQL read the checks of the table, and it then runs each call that has only constant arguments, such as `check (a > my_function(1))`.
+This happens with `set not null`, with `add primary key`, and with a new partition next to a default partition.
+The check does not refuse this, so do not use a slow function in this way.
 
 An insert also runs all defaults, checks, types and policies of the new tables.
 So these rules apply when any pending migration has an `insert`:
@@ -450,6 +456,8 @@ So these rules apply when any pending migration has an `insert`:
 - The insert lists its rows with `values`, and has no query.
 - The rules for expressions apply to the insert and to every part of the new tables.
 - The new tables use only built-in types, enums and new types without a domain.
+  A type of an extension, such as `citext`, is accepted in a new table that no insert uses.
+  An insert uses its own table, the partitions and parents of this table, and each new table that one of them copies or refers to with a foreign key.
 - `create table (like ...)` copies only a new table, and exclusion constraints are refused.
 
 ### Indexes on existing tables
@@ -546,5 +554,7 @@ Run the tests of the old version on the migrated database, because the check can
 - A change of the database between the moment when the tool reads the catalog and the end of the migration.
 - An event trigger, which can run its own code for each statement of a migration.
 - A publication of single tables, or one with a column list or a row filter, that someone changes to include a new table.
+- An index that `create table (like ... including indexes)` copies from an existing table.
+  The check does not read this index, and PostgreSQL runs a call with only constant arguments in it.
 - A cast or default operator class of your own that a default, check or index of a new table uses without naming it, when no pending migration inserts rows.
 - A new schema or table that comes first in the `search_path` of the old version and hides a table with the same name.

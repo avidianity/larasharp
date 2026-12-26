@@ -8,6 +8,8 @@ internal static class Constants
 {
     private static readonly FrozenSet<string> TimeFunctions = BuiltInNames.List("now transaction_timestamp");
 
+    private static readonly FrozenSet<string> ObjectTypes = BuiltInNames.List("regclass regconfig");
+
     private static readonly FrozenSet<SQLValueFunctionOp> TimeKeywords = new[]
     {
         SQLValueFunctionOp.SvfopCurrentDate, SQLValueFunctionOp.SvfopCurrentTime, SQLValueFunctionOp.SvfopCurrentTimeN,
@@ -30,6 +32,10 @@ internal static class Constants
         TypeCast cast => cast.Arg.Unwrap() is A_Const { Sval: not null },
         _ => false,
     };
+
+    /// <summary>Whether the cast only looks up a table, a sequence or a text search configuration by its written name. It runs no function for a cast, and locks nothing.</summary>
+    internal static bool IsObjectName(TypeCast cast) =>
+        cast.TypeName.ArrayBounds.Count == 0 && BuiltInNames.IsIn(cast.TypeName.Names, ObjectTypes) && cast.Arg.Unwrap() is A_Const { Sval: not null };
 
     /// <summary>Whether the value is the time at which the transaction started. PostgreSQL computes it once for all existing rows.</summary>
     internal static bool IsTransactionTime(Node value) => value.Unwrap() switch

@@ -7,27 +7,28 @@ namespace Larasharp.Framework.Tenancy.Migrations;
 /// <param name="created">What the pending migrations created so far.</param>
 /// <param name="isAlone">Whether the migration has only one statement.</param>
 /// <param name="noTransaction">Whether the migration runs outside of a transaction.</param>
-/// <param name="inserts">Whether any pending migration inserts rows.</param>
-internal sealed class StatementCheck(CreatedNames created, bool isAlone, bool noTransaction, bool inserts)
+/// <param name="inserts">The inserts of all pending migrations.</param>
+internal sealed class StatementCheck(CreatedNames created, bool isAlone, bool noTransaction, PendingInserts inserts)
 {
     private const string OwnStatements = "Create the schema first, and create each object in its own statement.";
 
     internal IEnumerable<Refusal> FindRefusals(IMessage statement)
     {
         var refusals = Judge(statement).ToList();
-        if (CanRunCode(statement))
-            refusals.AddRange(HiddenCode.FindRefusals(statement, created, inserts));
+        if (FindTable(statement) is { } table)
+            refusals.AddRange(HiddenCode.FindRefusals(statement, table, created, inserts));
         return refusals;
     }
 
-    /// <summary>Whether the migration can run an expression of the statement for a new table. Nothing reads a view, and a type counts where it is used.</summary>
-    private bool CanRunCode(IMessage statement) => statement switch
+    /// <summary>Finds the new table for which the migration can run an expression of the statement. Nothing reads a view, and a type counts where it is used.</summary>
+    private RangeVar? FindTable(IMessage statement) => statement switch
     {
-        CreateStmt or InsertStmt => true,
-        CreatePolicyStmt => inserts,
-        IndexStmt index => created.HasTable(index.Relation),
-        AlterTableStmt table => created.HasTable(table.Relation),
-        _ => false,
+        CreateStmt table => table.Relation,
+        InsertStmt insert => insert.Relation,
+        CreatePolicyStmt policy => policy.Table,
+        IndexStmt index when created.HasTable(index.Relation) => index.Relation,
+        AlterTableStmt table when created.HasTable(table.Relation) => table.Relation,
+        _ => null,
     };
 
     private IEnumerable<Refusal> Judge(IMessage statement) => statement switch

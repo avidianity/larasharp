@@ -28,6 +28,9 @@ public sealed class OrdinaryMigrationTests
         "create table roles (id int primary key); create table role_user (user_id int not null references users (id) on delete cascade, role_id int not null references roles (id), primary key (user_id, role_id))",
         "create table roles (id int primary key, name text not null unique); insert into roles (id, name) values (1, 'admin'), (2, 'member') on conflict do nothing",
         "create table roles (id int primary key, name text); insert into roles values (1, 'a') on conflict (id) do update set name = excluded.name returning id",
+        "create table items (until timestamptz not null default now() + make_interval(days => 7), body text, words tsvector generated always as (to_tsvector('english'::regconfig, body)) stored)",
+        "create sequence order_no; create table items (id bigint default nextval('order_no'::regclass), other bigint default nextval('order_no'::pg_catalog.regclass))",
+        "create table items (payload text check (payload is json), object text check (payload is json object with unique keys), other text check (other is not json array), at timestamptz check (isfinite(at)))",
         "alter table users add column note text, add column active boolean not null default true, add column at timestamptz default now(), add column m mood",
     ];
 

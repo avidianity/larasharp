@@ -99,11 +99,16 @@ internal sealed class ForeignKeyCheck(IReadOnlyList<ForeignKey> keys)
         $"Add a primary key that is not 'deferrable' to {key.ChildName}, for example 'id bigint generated always as identity primary key'. " +
         $"A table that connects two others can have 'primary key (first_id, second_id)' instead of 'unique (first_id, second_id)'. Otherwise {PlainColumn["or ".Length..]}");
 
-    private static Refusal NoIndex(ForeignKey key) => key.HasIndex
-        ? new Refusal(
-            $"adds a foreign key to {key.ParentName} on a column that does not surely have the same type and collation as the other column. PostgreSQL may not use the index then, and each delete by the old version would read the whole new table.",
-            $"Write the column with exactly the type of the other one, {PlainColumn}")
-        : new Refusal(
+    private static Refusal NoIndex(ForeignKey key) => (key.HasIndex, key.HasKnownParentColumns) switch
+    {
+        (false, _) => new Refusal(
             $"adds a foreign key to {key.ParentName} on a column without an index. Each delete by the old version would then read the whole new table.",
-            $"Create an index that starts with this column, in the same migration, {PlainColumn}");
+            $"Create an index that starts with this column, in the same migration, {PlainColumn}"),
+        (_, false) => new Refusal(
+            $"adds a foreign key to {key.ParentName} without naming its column. The check does not know the primary key of {key.ParentName}, because no statement lists the columns of this key.",
+            $"Name the column, for example 'references {key.ParentName} (id) on delete cascade'."),
+        _ => new Refusal(
+            $"adds a foreign key to {key.ParentName} on a column that does not surely have the same type and collation as the other column. PostgreSQL may not use the index then, and each delete by the old version would read the whole new table.",
+            $"Write the column with exactly the type of the other one, {PlainColumn}"),
+    };
 }
