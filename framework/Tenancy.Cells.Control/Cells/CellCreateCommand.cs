@@ -16,7 +16,7 @@ internal sealed class CellCreateCommand(ControlDatabase central, OperationConsol
     {
         if (context.Option("url") is not { Length: > 0 } url || context.Option("description") is not { Length: > 0 } file)
             throw new TenancyException("Set --url to the address of the web processes, and --description to the file with the output of 'cell:describe'.");
-        var description = ApplicationDescription.Parse(await ReadAsync(file, context.CancellationToken).ConfigureAwait(false));
+        var description = await ApplicationDescription.ReadFileAsync(file, context.CancellationToken).ConfigureAwait(false);
         var input = new CreateCellInput(
             context.Argument("name")!,
             url,
@@ -27,17 +27,5 @@ internal sealed class CellCreateCommand(ControlDatabase central, OperationConsol
         // The input goes to a table, so a login in an address must be refused before that.
         input.Check();
         return await operations.RunAsync(context, action, input).ConfigureAwait(false);
-    }
-
-    private static async Task<string> ReadAsync(string file, CancellationToken cancellationToken)
-    {
-        try
-        {
-            return await File.ReadAllTextAsync(file, cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
-            throw new TenancyException($"The control tool cannot read the file '{file}': {error.Message}", error);
-        }
     }
 }

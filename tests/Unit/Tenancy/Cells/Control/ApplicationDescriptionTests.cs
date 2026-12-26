@@ -45,6 +45,17 @@ public sealed class ApplicationDescriptionTests
     public void AnUnknownFormIsRefused(string json) =>
         Assert.Contains("cell:describe", Assert.Throws<TenancyException>(() => ApplicationDescription.Parse(json)).Message, StringComparison.Ordinal);
 
+    /// <summary>Without the field, a migration that runs alone would look like one in a transaction.</summary>
+    [Fact]
+    public void ADescriptionFromBeforeTheTransactionFieldIsRefused()
+    {
+        var error = Assert.Throws<TenancyException>(() => ApplicationDescription.Parse(
+            """{"version":"1.0.0","keys":{},"jobs":[],"migrations":{"central":[],"tenant":[{"name":"m","checksum":"c","sql":"select 1"}]}}"""));
+
+        Assert.Contains("Migration 'm' has no field 'no_transaction'.", error.Message, StringComparison.Ordinal);
+        Assert.Contains("cell:describe", error.Message, StringComparison.Ordinal);
+    }
+
     /// <summary>The control tool can be newer or older than the one that wrote the description.</summary>
     [Fact]
     public void TheStoredFormMayHaveMoreOrFewerFields()

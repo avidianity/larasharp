@@ -25,4 +25,8 @@ internal static class CellRouting
             ? revision
             : throw new TenancyException("Table 'framework.cell_routing' has no row. Restore the central database, or run: insert into framework.cell_routing default values");
     }
+
+    /// <summary>Reads the revision, so a check can tell whether a cell or a tenant changed meanwhile.</summary>
+    internal static async Task<Guid> ReadAsync(EmbeddedSql sql, CancellationToken cancellationToken) =>
+        (await sql.ListAsync("read_revision", static reader => reader.Get<Guid>(0), cancellationToken).ConfigureAwait(false)).FirstOrDefault();
 }

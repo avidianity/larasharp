@@ -14,13 +14,29 @@ internal sealed record ApplicationDescription(
     IReadOnlyList<string> Jobs,
     MigrationLists Migrations)
 {
+    /// <summary>Reads the file into which the operator wrote the output of <c>cell:describe</c>.</summary>
+    /// <exception cref="TenancyException">The file cannot be read, or <see cref="Parse"/> refuses it.</exception>
+    internal static async Task<ApplicationDescription> ReadFileAsync(string file, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return Parse(await File.ReadAllTextAsync(file, cancellationToken).ConfigureAwait(false));
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            throw new TenancyException($"The control tool cannot read the file '{file}': {error.Message}", error);
+        }
+    }
+
     /// <summary>Reads the JSON of <c>cell:describe</c>, which must come from the same version of Larasharp.</summary>
     /// <exception cref="TenancyException">The JSON is broken, incomplete or has a field that this version of the control tool does not know.</exception>
     internal static ApplicationDescription Parse(string json)
     {
         try
         {
-            return JsonSerializer.Deserialize(json, DescriptionJson.Default.ApplicationDescription) ?? throw new JsonException("It is empty.");
+            var description = JsonSerializer.Deserialize(json, DescriptionJson.Default.ApplicationDescription) ?? throw new JsonException("It is empty.");
+            RequireTransactions(json);
+            return description;
         }
         catch (JsonException error)
         {
@@ -59,6 +75,20 @@ internal sealed record ApplicationDescription(
     {
         var stored = this with { Migrations = new MigrationLists(WithoutSql(Migrations.Central), WithoutSql(Migrations.Tenant)) };
         return JsonSerializer.Serialize(stored, DescriptionJson.Default.ApplicationDescription);
+    }
+
+    /// <summary>
+    /// An older version of Larasharp does not say whether a migration runs in a transaction. Nobody may guess that,
+    /// because the rules for a migration depend on it.
+    /// </summary>
+    private static void RequireTransactions(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        foreach (var migration in document.RootElement.GetProperty("migrations").EnumerateObject().SelectMany(static list => list.Value.EnumerateArray()))
+        {
+            if (!migration.TryGetProperty("no_transaction", out _))
+                throw new JsonException($"Migration '{migration.GetProperty("name").GetString()}' has no field 'no_transaction'.");
+        }
     }
 
     private static DescribedMigration[] WithoutSql(IReadOnlyList<DescribedMigration> migrations) =>
