@@ -128,6 +128,10 @@ public sealed class PostgresDatabaseDriver : IDatabaseDriver
             builder.CommandTimeout = timeout;
         if (options.MaxPoolSize is { } poolSize)
             builder.MaxPoolSize = poolSize;
+        if (options.SearchPath is { } searchPath)
+            builder.SearchPath = searchPath;
+        if (options.ApplicationName is { } applicationName)
+            builder.ApplicationName = applicationName;
     }
 
     private static void AddPositional(DbCommand command, object? value)

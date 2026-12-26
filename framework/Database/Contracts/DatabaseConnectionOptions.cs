@@ -34,6 +34,12 @@ public sealed record DatabaseConnectionOptions(
     public string? Synchronous { get; init; }
     public string? BasePath { get; init; }
 
+    /// <summary>Gets the schemas where PostgreSQL looks for names without a schema, or null for the setting of the login.</summary>
+    internal string? SearchPath { get; init; }
+
+    /// <summary>Gets the name that PostgreSQL shows for the connections, or null for none.</summary>
+    internal string? ApplicationName { get; init; }
+
     public bool HasReadReplica =>
         !string.IsNullOrWhiteSpace(ReadConnectionString) || ReadHosts.Count > 0;
 

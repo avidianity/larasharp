@@ -6,7 +6,6 @@ using Larasharp.Framework.Database.Drivers;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Tenancy.Central;
 using Larasharp.Framework.Tenancy.Exceptions;
-using Npgsql;
 using System.Reflection;
 
 namespace Larasharp.Framework.Tenancy;
@@ -39,21 +38,12 @@ internal sealed class ControlCommands(string root, IReadOnlyList<IServiceProvide
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<IDatabaseManager>(static provider => new DatabaseManager(
             new Dictionary<string, IDatabaseDriver>(StringComparer.Ordinal) { [ControlSql.Driver] = new PostgresDatabaseDriver() },
-            Named(provider.GetRequiredService<ControlSettings>().Central)));
+            provider.GetRequiredService<ControlSettings>().Central));
         services.AddSingleton<ControlDatabase>();
         foreach (var part in parts)
             part.Register(services);
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
     }
-
-    /// <summary>Lets the tool tell its own connections apart from those of an application with the same login.</summary>
-    private static DatabaseConnectionOptions Named(DatabaseConnectionOptions central) => central with
-    {
-        ConnectionString = new NpgsqlConnectionStringBuilder(PostgresDatabaseDriver.BuildConnectionString(central, readOnly: false))
-        {
-            ApplicationName = "larasharp-control-reader",
-        }.ConnectionString,
-    };
 
     private async Task<int> RunAsync(Type type, ConsoleContext context)
     {

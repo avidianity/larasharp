@@ -18,7 +18,7 @@ internal sealed class ControlSettings
         Servers = DatabaseServers.Read(values, central);
     }
 
-    /// <summary>Gets the login for the central database. It may create logins and databases.</summary>
+    /// <summary>Gets the login for the central database. It may create logins and databases. SQL on it must name every schema except <c>pg_catalog</c>.</summary>
     internal DatabaseConnectionOptions Central { get; }
 
     /// <summary>Gets the logins for the PostgreSQL servers of the tenant databases.</summary>
@@ -70,6 +70,16 @@ internal sealed class ControlSettings
             throw new TenancyException("Cells need PostgreSQL. Set DB_CONNECTION=pgsql.");
         if (database.Host.Length == 0)
             throw new TenancyException("The control tool needs the central database. Set DB_HOST, DB_PORT, DB_DATABASE, DB_USERNAME and DB_PASSWORD.");
-        return DatabaseConnectionOptions.FromOptions(database, "control") with { ReadHosts = [] };
+
+        // Every connection of the control tool comes from these options, also those of DatabaseServers. A login that may create in 'public' could
+        // plant a function there that PostgreSQL prefers to its own one, and the control login would run it. So only the schema of the system counts.
+        return DatabaseConnectionOptions.FromOptions(database, "control") with
+        {
+            ReadHosts = [],
+            SearchPath = "pg_catalog",
+
+            // It tells the connections of the tool apart from those of an application with the same login.
+            ApplicationName = "larasharp-control-reader",
+        };
     }
 }

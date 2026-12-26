@@ -34,15 +34,13 @@ public sealed class CentralTests
 
     /// <summary>
     /// A pooler answers with a process ID of its own. Here the server lies instead, because the tests have no pooler.
-    /// The path names the schema of the system explicitly, or PostgreSQL would search it first.
+    /// The control tool searches only the schema of the system, so the lie must be there. Each database has its own functions.
     /// </summary>
     [DatabaseFact]
     public Task AConnectionPoolerIsRefused() => CellApp.RunAsync(async app =>
     {
         await app.ExecuteAsync("""
-            create schema pooler;
-            create function pooler.pg_backend_pid() returns integer language sql as 'select 1';
-            do $$ begin execute format('alter database %I set search_path = pooler, pg_catalog', current_database()); end $$
+            create or replace function pg_catalog.pg_backend_pid() returns integer language sql stable parallel restricted strict as 'select 1'
             """).ConfigureAwait(false);
 
         var error = await Assert.ThrowsAsync<TenancyException>(() => new ControlApp(app).LockAsync(static _ => Task.CompletedTask)).ConfigureAwait(false);
