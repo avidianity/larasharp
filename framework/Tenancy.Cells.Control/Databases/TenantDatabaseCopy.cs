@@ -49,8 +49,8 @@ internal sealed class TenantDatabaseCopy(DatabaseTools tools) : ITenantDatabaseC
     public Task DropSourceAsync(TenantDatabaseMove move, CancellationToken cancellationToken) =>
         WithServersAsync(move, servers => DatabaseDrop.DropSourceAsync(servers, cancellationToken), cancellationToken);
 
-    public Task CopyRevokedTokensAsync(TenantDatabaseMove finished, Guid back, CancellationToken cancellationToken) =>
-        WithServersAsync(finished with { Id = back }, servers => RevokedTokenCopy.RunAsync(servers, finished, cancellationToken), cancellationToken);
+    public Task CopyRevocationsAsync(TenantDatabaseMove finished, Guid back, CancellationToken cancellationToken) =>
+        WithServersAsync(finished with { Id = back }, servers => RevocationCopy.RunAsync(servers, finished, cancellationToken), cancellationToken);
 
     private static async Task WithServersAsync(TenantDatabaseMove move, Func<MoveServers, Task> work, CancellationToken cancellationToken)
     {

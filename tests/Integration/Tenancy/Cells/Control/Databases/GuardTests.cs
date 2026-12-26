@@ -253,13 +253,13 @@ public sealed class GuardTests(CopyServers servers)
         await move.FinishAsync().ConfigureAwait(false);
         var back = await move.StartBackAsync().ConfigureAwait(false);
         await MoveCase.ChangeClosedAsync(move.From, move.Source, $"drop table {TokenTable}").ConfigureAwait(false);
-        await RefuseAsync("1 revoked tokens would work again", CopyTokensAsync).ConfigureAwait(false);
+        await RefuseAsync("but 1 of its rows in database", CopyTokensAsync).ConfigureAwait(false);
         await MoveCase.AssertClosedAsync(move.From, move.Source, move.From.Control).ConfigureAwait(false);
 
         await MoveCase.ChangeClosedAsync(move.To, move.Target, $"drop table {TokenTable}").ConfigureAwait(false);
         await CopyTokensAsync().ConfigureAwait(false);
 
-        Task CopyTokensAsync() => move.Copy.CopyRevokedTokensAsync(move.Move, back.Id, MoveCase.Token);
+        Task CopyTokensAsync() => move.Copy.CopyRevocationsAsync(move.Move, back.Id, MoveCase.Token);
     }
 
     private static async Task RefuseAsync(string reason, Func<Task> step) =>

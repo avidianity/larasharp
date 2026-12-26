@@ -86,7 +86,7 @@ public sealed class HostileTests(CopyServers servers)
 
         async Task RefuseAsync(string database)
         {
-            var refusal = await Assert.ThrowsAsync<TenancyException>(() => move.Copy.CopyRevokedTokensAsync(move.Move, back.Id, MoveCase.Token)).ConfigureAwait(false);
+            var refusal = await Assert.ThrowsAsync<TenancyException>(() => move.Copy.CopyRevocationsAsync(move.Move, back.Id, MoveCase.Token)).ConfigureAwait(false);
             Assert.Contains($"database '{database}'", refusal.Message, StringComparison.Ordinal);
             foreach (var reason in reasons)
                 Assert.Contains(reason, refusal.Message, StringComparison.Ordinal);

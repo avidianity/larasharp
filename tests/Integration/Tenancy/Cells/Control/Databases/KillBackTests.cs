@@ -42,7 +42,7 @@ public sealed class KillBackTests(CopyServers servers) : IClassFixture<CopyServe
 
         var back = await move.StartBackAsync().ConfigureAwait(false);
         await KillSwitch.RepeatAsync(
-            () => move.Copy.CopyRevokedTokensAsync(move.Move, back.Id, MoveCase.Token), 1, () => move.AssertOnePlaceAsync()).ConfigureAwait(false);
+            () => move.Copy.CopyRevocationsAsync(move.Move, back.Id, MoveCase.Token), 1, () => move.AssertOnePlaceAsync()).ConfigureAwait(false);
         await move.Copy.OpenAsync(move.Move, MoveCase.Token).ConfigureAwait(false);
         await move.Copy.DropSourceAsync(back, MoveCase.Token).ConfigureAwait(false);
 

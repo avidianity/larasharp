@@ -32,8 +32,8 @@ internal sealed class BackRoute(ControlDatabase central, MoveCheck check, MoveDa
     {
         await run.StepAsync($"close database '{move.SourceDatabase}'", cancellationToken).ConfigureAwait(false);
         await copy.FenceAsync(await databases.OfAsync(move, cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
-        await run.StepAsync($"copy the revoked tokens to database '{move.TargetDatabase}'", cancellationToken).ConfigureAwait(false);
-        await copy.CopyRevokedTokensAsync(
+        await run.StepAsync($"copy the revocations to database '{move.TargetDatabase}'", cancellationToken).ConfigureAwait(false);
+        await copy.CopyRevocationsAsync(
             await databases.OfAsync(FinishedOf(move, input), cancellationToken).ConfigureAwait(false), move.Id, cancellationToken).ConfigureAwait(false);
     }
 

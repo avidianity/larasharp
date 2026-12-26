@@ -64,7 +64,7 @@ public sealed class OpeningTests(CopyServers servers)
         await AssertRightsAsync(move.To, move.Target, move.To.CellB).ConfigureAwait(false);
 
         var back = await move.StartBackAsync().ConfigureAwait(false);
-        await move.Copy.CopyRevokedTokensAsync(move.Move, back.Id, MoveCase.Token).ConfigureAwait(false);
+        await move.Copy.CopyRevocationsAsync(move.Move, back.Id, MoveCase.Token).ConfigureAwait(false);
         await move.Copy.OpenAsync(move.Move, MoveCase.Token).ConfigureAwait(false);
         await AssertRightsAsync(move.From, move.Source, move.From.CellA).ConfigureAwait(false);
 

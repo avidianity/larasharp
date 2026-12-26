@@ -106,5 +106,5 @@ internal interface ITenantDatabaseCopy
     /// <param name="finished">The finished move that is undone. Its source is the old database.</param>
     /// <param name="back">The id of the move back, which fenced the new database.</param>
     /// <param name="cancellationToken">Stops the step.</param>
-    Task CopyRevokedTokensAsync(TenantDatabaseMove finished, Guid back, CancellationToken cancellationToken);
+    Task CopyRevocationsAsync(TenantDatabaseMove finished, Guid back, CancellationToken cancellationToken);
 }
