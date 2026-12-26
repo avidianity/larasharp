@@ -189,6 +189,7 @@ internal sealed class TenancyWorkspace : IAsyncDisposable
         public void Register(IServiceCollection services)
         {
             services.AddSingleton(new ApplicationAssembly(typeof(TenancyWorkspace).Assembly));
+            services.AddSingleton<ILoggerProvider>(ErrorOutput.Instance);
             (services.LastOrDefault(static service => service.ServiceType == typeof(JobRegistry))?.ImplementationInstance as JobRegistry)?.Add(typeof(AddItemJob));
         }
     }
