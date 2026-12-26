@@ -1,7 +1,9 @@
+using Larasharp.Framework.Cache.Commands;
 using Larasharp.Framework.Cache.Contracts;
 using Larasharp.Framework.Cache.Drivers;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Configuration.Contracts;
+using Larasharp.Framework.Console.Contracts;
 using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Support;
@@ -10,8 +12,11 @@ using System.Diagnostics.Metrics;
 
 namespace Larasharp.Framework.Cache;
 
-public sealed class CacheServiceProvider : IServiceProviderModule
+public sealed class CacheServiceProvider : IServiceProviderModule, ICommandProvider
 {
+    /// <inheritdoc />
+    public IReadOnlyList<Type> Commands { get; } = [typeof(CacheClearCommand), typeof(CachePruneCommand)];
+
     public void Register(IServiceCollection services)
     {
         services.TryAddKeyedSingleton<ICacheDriver>("array", (provider, _) =>

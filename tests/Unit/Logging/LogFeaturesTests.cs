@@ -1,4 +1,4 @@
-using Larasharp.Framework.Bootstrap.Console.Commands.Logging;
+using Larasharp.Framework.Logging.Commands;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Console;
 using Larasharp.Framework.Logging;
@@ -224,8 +224,7 @@ public sealed class LogFeaturesTests
         Assert.Contains("Critical", output.ToString(), StringComparison.Ordinal);
         Assert.DoesNotContain("bob", output.ToString(), StringComparison.Ordinal);
 
-        var command = new PailCommand(fixture.Root);
-        Assert.Contains("--level=", command.Declaration.Signature, StringComparison.Ordinal);
+        Assert.Contains("--level=", CommandSignatureAttribute.Of(typeof(PailCommand)).Signature, StringComparison.Ordinal);
         var filteredArgs = new Arguments();
         filteredArgs.Add("level", "warning");
         filteredArgs.Add("filter", "pay");

@@ -1,7 +1,5 @@
-using Larasharp.Framework.Bootstrap.Console.Commands.Cache;
 using Larasharp.Framework.Bootstrap.Console.Commands.Configuration;
 using Larasharp.Framework.Bootstrap.Console.Commands.Database;
-using Larasharp.Framework.Bootstrap.Console.Commands.Logging;
 using Larasharp.Framework.Console;
 using Larasharp.Framework.Console.Contracts;
 using Npgsql;
@@ -97,7 +95,6 @@ public static partial class RuntimeCommands
         new MakeMigrationCommand(root), new MigrateCommand(root), new MigrateStatusCommand(root),
         new MigrateRollbackCommand(root), new MigrateResetCommand(root), new MigrateRefreshCommand(root),
         new MigrateFreshCommand(root), new DbWipeCommand(root), new SeedCommand(root),
-        new CacheClearCommand(root), new CachePruneCommand(root), new PailCommand(root),
     ];
 
     private static async Task<int> RunWithExitCodeAsync(Func<Task<int>> run)

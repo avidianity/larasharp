@@ -1,14 +1,14 @@
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Console;
-using Larasharp.Framework.Logging;
+using Larasharp.Framework.Console.Contracts;
 
-namespace Larasharp.Framework.Bootstrap.Console.Commands.Logging;
+namespace Larasharp.Framework.Logging.Commands;
 
 [CommandSignature("pail {--level=} {--filter=} {--user=}", "Follow the daily application log.")]
-internal sealed class PailCommand(string root) : ScopedCommand<LogFiles>(root)
+internal sealed class PailCommand(LogFiles files) : ICommand
 {
-    protected override Task ExecuteAsync(LogFiles service, Arguments arguments, TextWriter output, CancellationToken token) =>
-        service.PailAsync(output, ParseFilter(arguments), token);
+    public Task HandleAsync(Arguments arguments, TextWriter output, CancellationToken cancellationToken) =>
+        files.PailAsync(output, ParseFilter(arguments), cancellationToken);
 
     internal static PailFilter? ParseFilter(Arguments arguments)
     {

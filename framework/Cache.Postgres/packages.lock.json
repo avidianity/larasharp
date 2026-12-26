@@ -12,6 +12,7 @@
         "type": "Project",
         "dependencies": {
           "Larasharp.Configuration": "[0.4.0, )",
+          "Larasharp.Console": "[0.4.0, )",
           "Larasharp.Foundation": "[0.4.0, )",
           "Larasharp.Support": "[0.4.0, )"
         }
@@ -22,6 +23,12 @@
           "Larasharp.Foundation": "[0.4.0, )",
           "Larasharp.Support": "[0.4.0, )",
           "dotenv.net": "[4.2.0, )"
+        }
+      },
+      "larasharp.console": {
+        "type": "Project",
+        "dependencies": {
+          "Larasharp.Foundation": "[0.4.0, )"
         }
       },
       "larasharp.foundation": {
