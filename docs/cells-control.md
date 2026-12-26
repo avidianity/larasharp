@@ -370,6 +370,7 @@ The same is true when somebody deleted the newer database by hand.
   An application can also have to connect again when it renewed its token after the switch.
 - The command refuses when the old database cannot store such a revocation.
   This happens when it has no table for it, or when somebody changed this table, for example with a trigger.
+  It also refuses when the newer database lost such a table, because nobody knows what was revoked there.
 - A job that was made after the switch does not run.
   It becomes a failed job with the reason, because the old version may not know it.
   The time of a job comes from the computer that made it.

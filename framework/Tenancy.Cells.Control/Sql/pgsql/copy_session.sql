@@ -1,5 +1,6 @@
 -- Names of a tenant never replace a name of PostgreSQL, and PostgreSQL prints them with their schema.
 -- Equal rows give equal text only when both servers print values in the same way.
+-- After a crash of the server, each finished change must still be there, also when the server does not wait for its log by default.
 select
     set_config('search_path', 'pg_catalog', false),
     set_config('row_security', 'off', false),
@@ -19,4 +20,5 @@ select
     set_config('client_connection_check_interval', '2s', false),
     set_config('tcp_keepalives_idle', '15', false),
     set_config('tcp_keepalives_interval', '5', false),
-    set_config('tcp_keepalives_count', '3', false)
+    set_config('tcp_keepalives_count', '3', false),
+    set_config('synchronous_commit', case current_setting('synchronous_commit') when 'off' then 'on' else current_setting('synchronous_commit') end, false)

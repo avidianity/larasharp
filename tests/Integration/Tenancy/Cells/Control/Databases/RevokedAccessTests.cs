@@ -99,6 +99,24 @@ public sealed class RevokedAccessTests(CopyServers servers) : IClassFixture<Copy
         }
     }
 
+    /// <summary>Without the table in the new database, everything that it revoked would silently be valid again.</summary>
+    [DatabaseTheory]
+    [InlineData("framework.revoked_tokens")]
+    [InlineData("framework.oauth_refresh_tokens")]
+    [InlineData("framework.oauth_consents")]
+    public async Task ATableThatTheNewDatabaseLostIsRefused(string table)
+    {
+        var move = await CreateAsync(between: false).ConfigureAwait(false);
+        await move.FinishAsync().ConfigureAwait(false);
+        await move.AskTargetAsync($"alter table {table} rename to lost").ConfigureAwait(false);
+        var back = await move.StartBackAsync().ConfigureAwait(false);
+
+        var error = await Assert.ThrowsAsync<TenancyException>(() => move.Copy.CopyRevocationsAsync(move.Move, back.Id, MoveCase.Token)).ConfigureAwait(false);
+
+        Assert.StartsWith($"Database '{move.Target}' has no table {table} any more, so nobody knows what was revoked there.", error.Message, StringComparison.Ordinal);
+        await MoveCase.AssertClosedAsync(move.From, move.Source, move.From.Control).ConfigureAwait(false);
+    }
+
     private async Task<MoveCase> CreateAsync(bool between)
     {
         var move = await servers.CreateAsync(between, isSmall: true).ConfigureAwait(false);

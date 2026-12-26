@@ -21,18 +21,22 @@ internal static class RevocationCopy
             await DatabaseWindow.UseAsync(servers.Source, finished.Source, servers.Move.Id, inside => WriteAsync(inside, finished, found, cancellationToken), cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Looks at the tables and reads them at one point in time, in a transaction that can change nothing.</summary>
-    private static async Task<List<(AccessTable Table, List<(string Id, DateTime Time)> Rows)>> ReadAsync(
+    /// <summary>Looks at the tables and reads them at one point in time, in a transaction that can change nothing. A missing table has no list of rows.</summary>
+    private static async Task<List<(AccessTable Table, List<(string Id, DateTime Time)>? Rows)>> ReadAsync(
         ServerSession inside, TenantDatabase database, CancellationToken cancellationToken)
     {
-        List<(AccessTable, List<(string, DateTime)>)> found = [];
+        List<(AccessTable, List<(string, DateTime)>?)> found = [];
         await inside.TransactionAsync(async () =>
         {
             await inside.ExecuteAsync("set transaction read only", cancellationToken).ConfigureAwait(false);
             foreach (var table in AccessTable.All)
             {
                 if (!await HasTableAsync(inside, database, table, cancellationToken).ConfigureAwait(false))
+                {
+                    found.Add((table, null));
                     continue;
+                }
+
                 var rows = await inside.Sql.ListAsync(
                     $"copy_read_{table.Files}", static reader => (reader.GetString(0), reader.GetDateTime(1)), cancellationToken).ConfigureAwait(false);
                 if (rows.Count > 0 || table.KeepsOnlyRead)
@@ -43,19 +47,23 @@ internal static class RevocationCopy
     }
 
     private static async Task<bool> WriteAsync(
-        ServerSession inside, TenantDatabaseMove finished, List<(AccessTable Table, List<(string Id, DateTime Time)> Rows)> found, CancellationToken cancellationToken)
+        ServerSession inside, TenantDatabaseMove finished, List<(AccessTable Table, List<(string Id, DateTime Time)>? Rows)> found, CancellationToken cancellationToken)
     {
         foreach (var (table, rows) in found)
         {
             if (await HasTableAsync(inside, finished.Source, table, cancellationToken).ConfigureAwait(false))
             {
+                if (rows is null)
+                    throw new TenancyException(
+                        $"Database '{finished.Target.Name}' has no table {table.Name} any more, so nobody knows what was revoked there. " +
+                        "Bring the table back. An empty one is enough when you accept that its revocations are lost.");
                 await inside.Sql.ExecuteAsync(
                     $"copy_write_{table.Files}",
                     cancellationToken,
                     ("ids", rows.Select(static row => row.Id).ToArray()),
                     ("times", rows.Select(static row => row.Time).ToArray())).ConfigureAwait(false);
             }
-            else if (table.NeedsTable)
+            else if (table.NeedsTable && rows is not null)
             {
                 throw new TenancyException(
                     $"Database '{finished.Source.Name}' has no table {table.Name}, but {rows.Count} of its rows in database '{finished.Target.Name}' revoke access. " +

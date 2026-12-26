@@ -11,6 +11,17 @@ public sealed class StepTests(CopyServers servers)
 {
     private static readonly TimeSpan Soon = TimeSpan.FromSeconds(20);
 
+    /// <summary>The server of this test does not wait for its log, so a crash would undo a change that the tool already built on.</summary>
+    [DatabaseFact]
+    public async Task ASessionWaitsForTheLogOfTheServer()
+    {
+        var move = await servers.CreateAsync(between: false, isSmall: true).ConfigureAwait(false);
+        const string Setting = "select setting, reset_val from pg_catalog.pg_settings where name = 'synchronous_commit'";
+        var session = await ServerSession.OpenAsync(move.Move.Source.Server with { Database = "postgres" }, move.Move.Id, MoveCase.Token).ConfigureAwait(false);
+        await using var lifetime = session.ConfigureAwait(false);
+        Assert.Equal("on/off", await session.ReadAsync(Setting, MoveCase.Token).ConfigureAwait(false));
+    }
+
     /// <summary>A program of the cell ignores the drain, writes all the time, and connects again after each failure.</summary>
     [DatabaseTheory]
     [InlineData(false)]

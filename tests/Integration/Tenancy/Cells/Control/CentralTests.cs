@@ -107,6 +107,11 @@ public sealed class CentralTests
         }).ConfigureAwait(false);
     }));
 
+    /// <summary>The server of the tests does not wait for its log by default.</summary>
+    [DatabaseFact]
+    public Task TheSessionWaitsForTheLogOfTheServer() => CellApp.RunAsync(app => new ControlApp(app).LockAsync(static async session => Assert.Equal(
+        ["on"], await session.Sql.ListAsync("prepare_session", static reader => reader.GetString(4), CellApp.Token).ConfigureAwait(false))));
+
     [DatabaseFact]
     public Task ARouterWritesItsRowWithoutACell() => CellApp.RunInCellAsync(async app =>
     {
