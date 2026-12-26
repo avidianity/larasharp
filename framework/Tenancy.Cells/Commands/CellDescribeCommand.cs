@@ -4,6 +4,7 @@ using Larasharp.Framework.Console.Contracts;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Tenancy.Cells;
+using Larasharp.Framework.Tenancy.Exceptions;
 
 namespace Larasharp.Framework.Tenancy.Commands;
 
@@ -15,11 +16,17 @@ internal sealed class CellDescribeCommand(ApplicationOptions options, IHostEnvir
     protected override async Task<int> RunAsync(ConsoleContext context)
     {
         CellMigrations.RequirePostgres(options);
+        var central = CellMigrations.Central(environment.ContentRootPath);
+        if (central.Count == 0)
+        {
+            throw new TenancyException(
+                $"The folder '{CellMigrations.CentralFolder(environment.ContentRootPath)}' has no migrations. Run cell:describe in the folder of the application, where the folder 'database' is.");
+        }
         var json = CellDescription.Write(
             process.Version,
             KeyFingerprints.Of(options),
             jobs.Types.Select(JobRegistry.NameOf).Order(StringComparer.Ordinal),
-            CellMigrations.Central(environment.ContentRootPath),
+            central,
             CellMigrations.Tenant(environment.ContentRootPath));
         await context.Output.Writer.WriteLineAsync(json.AsMemory(), context.CancellationToken).ConfigureAwait(false);
         return CommandExitCodes.Success;

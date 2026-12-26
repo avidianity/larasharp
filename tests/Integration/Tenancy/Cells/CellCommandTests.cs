@@ -65,6 +65,18 @@ public sealed class CellCommandTests
         IEnumerable<string> Names(string kind) => root.GetProperty("migrations").GetProperty(kind).EnumerateArray().Select(static migration => migration.GetProperty("name").GetString()!);
     });
 
+    /// <summary>An empty description would let the deployment tool believe that the version has no migrations.</summary>
+    [DatabaseFact]
+    public Task DescriptionWithoutMigrationsIsRefused() => CellApp.RunInCellAsync(async app =>
+    {
+        Directory.Delete(app.Workspace.PathOf("database"), recursive: true);
+
+        var (exitCode, refusal) = await app.Workspace.TryRunAsync("cell:describe").ConfigureAwait(true);
+
+        Assert.NotEqual(0, exitCode);
+        Assert.Contains("has no migrations. Run cell:describe in the folder of the application", refusal, StringComparison.Ordinal);
+    });
+
     /// <summary>After a deploy went back, the older version must start on the newer database.</summary>
     [DatabaseFact]
     public Task MigrationOfAnOlderVersionChangesNothing() => CellApp.RunInCellAsync(async app =>
