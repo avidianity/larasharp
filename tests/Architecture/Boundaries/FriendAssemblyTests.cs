@@ -29,18 +29,20 @@ public sealed class FriendAssemblyTests
     public void EveryFriendIsUsed() => KnownViolations.Check("unused-friends",
         "a package shows its internals to no assembly that does not use them.",
         "delete the InternalsVisibleTo line from the project file.",
-        FindAll().Where(static entry => !entry.IsUsed).Select(static entry => entry.Violation));
+        FindAll().Where(static entry => !entry.IsUsed).Select(static entry => entry.Violation).Concat(FindRepeated()));
 
     private static IEnumerable<(Violation Violation, bool IsUsed)> FindAll() =>
         from package in FrameworkPackage.All.Values
-        from friend in WithoutTests(BuiltAssembly.All[package.Name].Friends)
+        from friend in BuiltAssembly.All[package.Name].Friends.Except(Tests, StringComparer.Ordinal)
         let key = $"{package.Name} -> {friend}"
         select (new Violation(key, package.ProjectPath), IsUsed(package.Name, friend, key));
 
-    /// <summary>Leaves out one entry for each test assembly. A second entry comes from a project that repeats the shared file.</summary>
-    private static IEnumerable<string> WithoutTests(IEnumerable<string> friends) =>
-        friends.GroupBy(static friend => friend, StringComparer.Ordinal)
-            .SelectMany(static group => Tests.Contains(group.Key, StringComparer.Ordinal) ? group.Skip(1) : group);
+    /// <summary>The shared file already names the tests. The built assembly does not show a second entry, so this reads the project file.</summary>
+    private static IEnumerable<Violation> FindRepeated() =>
+        from package in FrameworkPackage.All.Values
+        from friend in FrameworkPackage.Items(package.Project, "InternalsVisibleTo").SelectMany(FrameworkPackage.Names)
+        where Tests.Contains(friend, StringComparer.Ordinal)
+        select new Violation($"{package.Name} -> {friend}", package.ProjectPath);
 
     private static bool IsUsed(string package, string friend, string key) => UsesOfConstants.Contains(key, StringComparer.Ordinal)
         || (FrameworkPackage.All.Values.FirstOrDefault(other => (other.Property("AssemblyName") ?? "") == friend) is { } user
