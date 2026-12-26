@@ -38,16 +38,23 @@ internal sealed class KillSwitch
     }
 
     /// <summary>Lets a step die before each of its commands, or only before some of them, and then lets it end. Returns the number of its commands.</summary>
-    internal static async Task<int> RepeatAsync(Func<Task> step, int stride, Func<Task> assert)
+    internal static async Task<int> RepeatAsync(Func<Task> step, int stride, Func<Task> assert) =>
+        (await RepeatAsync(step, Range.All, stride, assert).ConfigureAwait(false)).Commands;
+
+    /// <summary>Lets a step die only before the commands in a range, and then lets it end. A range that ends before the step does is not the last one.</summary>
+    internal static async Task<(int Commands, bool IsLast)> RepeatAsync(Func<Task> step, Range range, int stride, Func<Task> assert)
     {
-        var commands = 0;
-        while (!await SurvivesAsync(commands, step).ConfigureAwait(false))
+        var commands = range.Start.Value;
+        while (range.End.IsFromEnd || commands < range.End.Value)
         {
+            if (await SurvivesAsync(commands, step).ConfigureAwait(false))
+                return (commands, true);
             await assert().ConfigureAwait(false);
             commands += stride;
         }
 
-        return commands;
+        await step().ConfigureAwait(false);
+        return (commands, false);
     }
 
     private static ActivityListener Listen()
