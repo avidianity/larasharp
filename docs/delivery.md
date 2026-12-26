@@ -54,6 +54,7 @@ Run coverage and the package checks before a merge:
 ```sh
 python3 -B tools/coverage.py
 python3 -B tools/verify_packages.py
+python3 -B tools/verify_cells.py
 ```
 
 ## Affected tests
@@ -119,6 +120,14 @@ It packs the NuGet packages and tests `Larasharp.Installer` end to end.
 It also follows [the tenancy guide](tenancy.md) in a second new application, so its samples must build and run.
 The line before each C# sample of that guide names the file of the sample.
 
+`tools/verify_cells.py` also runs in CI and not in the hook.
+It needs Docker, and takes about three minutes.
+It packs the NuGet packages, and builds an application in two versions, the [router](cells-router.md) and the [control tool](cells-control.md) from them.
+Then it runs two [cells](cells.md) and two routers as real processes, with two PostgreSQL servers and Redis.
+While two tenants get requests all the time, it deploys a version, moves tenants, restarts the central database, and kills a worker and a router.
+At the end it compares every answer with the databases and with the jobs that ran.
+`--keep <folder>` keeps the logs, the answers and the list of the jobs.
+
 ## GitHub Actions CI
 
 Every pull request and push to `main` runs `.github/workflows/ci.yml`:
@@ -130,6 +139,7 @@ Every pull request and push to `main` runs `.github/workflows/ci.yml`:
   There the translated queries on SQLite are compared with recorded PostgreSQL results.
   A few unit and feature tests check file permissions, open files and names that differ only in case, and pass without these steps on Windows, or on both systems.
   A failure of the macOS job does not fail the workflow.
+- `cells` (`ubuntu-latest`): `tools/verify_cells.py`.
 - `integration-and-coverage` (`ubuntu-latest`): full test suite against PostgreSQL 19, Redis 8 and Azurite via `tools/coverage.py`, enforcing greater than 90% line, branch and method coverage per module across all framework packages, `Application` and `Installer`.
 - `apicompat` (`ubuntu-latest`, pull requests): `Microsoft.DotNet.ApiCompat.Tool` check against the latest published NuGet.org releases via `tools/apicompat.py`.
 

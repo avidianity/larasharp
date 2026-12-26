@@ -118,6 +118,26 @@ jobs:
       - name: Pack NuGet packages and run installer E2E
         run: python -B tools/verify_packages.py
 
+  cells:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: '**/packages.lock.json'
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.13'
+      - name: Restore locked dependencies
+        run: dotnet restore --locked-mode
+      - name: Two cells, two routers and the control tool from the packed packages
+        run: python -B tools/verify_cells.py
+
   integration-and-coverage:
     runs-on: ubuntu-latest
     timeout-minutes: 25

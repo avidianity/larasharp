@@ -33,6 +33,7 @@ SELF_TESTS = (
     "tools/test_check.py",
     "tools/test_affected.py",
     "tools/test_guide.py",
+    "tools/test_cells_proof.py",
     "tools/test_sql_translation_app.py",
 )
 SECRETS = ("gitleaks", "dir", "--no-banner", ".")
@@ -258,6 +259,7 @@ def aot():
 def release():
     verify()
     run(sys.executable, "-B", "tools/verify_packages.py")
+    run(sys.executable, "-B", "tools/verify_cells.py")
 
 
 def main():
