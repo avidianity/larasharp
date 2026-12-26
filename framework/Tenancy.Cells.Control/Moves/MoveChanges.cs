@@ -47,7 +47,7 @@ internal static class MoveChanges
             ? null
             : $"Move {move.Id} changed while it ran.", cancellationToken);
 
-    /// <summary>Opens the tenant in its old cell.</summary>
+    /// <summary>Opens the tenant in the cell that it did not leave.</summary>
     internal static Task RevertAsync(CentralSession session, MoveRow move, string reason, CancellationToken cancellationToken) => ChangeAsync(session, async () =>
         await session.Sql.ExecuteAsync("revert_move", cancellationToken, ("id", move.Id), ("error", reason)).ConfigureAwait(false) == 1
             ? null
@@ -59,7 +59,7 @@ internal static class MoveChanges
         (string, object?)[] names = [("tenant", move.Tenant.ToString()), ("source", $"{source.Name}:")];
         if (input.IsBack)
         {
-            var reason = $"Tenant '{move.Code}' went back to cell '{input.Cell}'. Cell '{source.Name}' made this job after the move, so it did not run.";
+            var reason = $"Tenant '{move.Code}' went back to cell '{input.Cell}'. By the clock of the computer that made this job in cell '{source.Name}', it is newer than the move, so it did not run. An older job can be here too when that clock was wrong. 'queue:retry' runs it.";
             await session.Sql.ExecuteAsync("fail_new_jobs", cancellationToken, [.. names, ("finished", input.Last), ("reason", reason)]).ConfigureAwait(false);
         }
 

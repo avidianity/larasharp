@@ -46,7 +46,7 @@ internal static class CentralCheck
                     {
                         (false, _) => $"{jobs} without a tenant, and no cell reads this queue.",
                         (_, true) => $"{jobs} of a tenant that does not exist.",
-                        _ => $"{jobs} of tenant '{reader.GetString(3)}', but the cell of this tenant does not read this queue.",
+                        _ => $"{jobs} of tenant '{reader.GetString(3)}', but the cell of this tenant does not read this queue. Give it these jobs with 'tenant:take-jobs {reader.GetString(3)}'.",
                     };
                 },
                 cancellationToken).ConfigureAwait(false);

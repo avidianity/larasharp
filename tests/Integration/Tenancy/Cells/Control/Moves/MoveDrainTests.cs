@@ -64,6 +64,37 @@ public sealed class MoveDrainTests
         await cells.AssertServedByAsync("cell-b", "first").ConfigureAwait(false);
     }, second: null, new FastTime());
 
+    /// <summary>A process that was silent for longer than 5 minutes can come back, and then its job fails under the name of the old cell.</summary>
+    [DatabaseFact]
+    public Task AJobThatFailsInTheOldCellAfterTheMoveCanRunAgain() => TwoCells.RunAsync(async cells =>
+    {
+        await cells.ToAsync("cell-b").ConfigureAwait(false);
+        await cells.AddJobsAsync("cell-a", "late:mail").ConfigureAwait(false);
+        await cells.App.ExecuteAsync("delete from framework.jobs").ConfigureAwait(false);
+        var id = (await cells.App.ExecuteAsync("select uuid from framework.failed_jobs").ConfigureAwait(false)).Single();
+        cells.Use("cell-b");
+        Assert.NotEqual(0, (await cells.App.Workspace.TryRunAsync("queue:retry", id).ConfigureAwait(false)).ExitCode);
+        Assert.Contains(
+            "Queue 'cell-a:late:mail' has 1 failed jobs of tenant 'acme', but the cell of this tenant does not read this queue. Give it these jobs with 'tenant:take-jobs acme'.",
+            (await cells.Cell.Control.RunAsync("server:check").ConfigureAwait(false)).Output,
+            StringComparison.Ordinal);
+
+        var output = await cells.RunAsync("tenant:take-jobs", "acme").ConfigureAwait(false);
+
+        Assert.Contains("Cell 'cell-b' got 0 waiting and 1 failed jobs of tenant 'acme'. In this cell, 'queue:failed' shows the failed ones, and 'queue:retry' runs them again.", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("take-jobs", (await cells.Cell.Control.RunAsync("server:check").ConfigureAwait(false)).Output, StringComparison.Ordinal);
+        await cells.App.Workspace.RunAsync("queue:retry", id).ConfigureAwait(false);
+        Assert.Equal(["cell-b:late:mail"], await cells.App.ExecuteAsync("select queue from framework.jobs").ConfigureAwait(false));
+        Assert.Contains("got 0 waiting and 0 failed jobs", await cells.RunAsync("tenant:take-jobs", "acme").ConfigureAwait(false), StringComparison.Ordinal);
+
+        // A move gives the jobs to its new cell itself, so nobody may change them meanwhile.
+        await cells.FailAtAsync("open tenant").ConfigureAwait(false);
+        await cells.MoveAsync("--back", "--discard-changes").ConfigureAwait(false);
+        var (code, refusal) = await cells.Cell.Control.RunAsync("tenant:take-jobs", "acme").ConfigureAwait(false);
+        Assert.Equal(CommandExitCodes.Failure, code);
+        Assert.Contains("Tenant 'acme' moves at the moment, or has no cell. Try again after the move.", refusal, StringComparison.Ordinal);
+    });
+
     /// <summary>Both cells work without a pause. Every request that a cell accepts must succeed, and its row and its job must exist once.</summary>
     [DatabaseFact]
     public Task NoWriteAndNoJobIsLostOrDoubled() => TwoCells.RunAsync(async cells =>

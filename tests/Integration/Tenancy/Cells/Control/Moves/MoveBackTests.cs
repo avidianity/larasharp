@@ -38,7 +38,7 @@ public sealed class MoveBackTests(SecondServer second)
         Assert.Equal(["stolen"], await cells.AskAsync("select token_id from framework.revoked_tokens").ConfigureAwait(false));
         Assert.Equal(["cell-a:before"], await cells.App.ExecuteAsync("select queue from framework.jobs").ConfigureAwait(false));
         Assert.Equal(
-            ["cell-a:after Tenant 'acme' went back to cell 'cell-a'. Cell 'cell-b' made this job after the move, so it did not run.", "cell-a:after old", "cell-a:before old"],
+            ["cell-a:after Tenant 'acme' went back to cell 'cell-a'. By the clock of the computer that made this job in cell 'cell-b', it is newer than the move, so it did not run. An older job can be here too when that clock was wrong. 'queue:retry' runs it.", "cell-a:after old", "cell-a:before old"],
             await cells.App.ExecuteAsync("select queue || ' ' || exception from framework.failed_jobs order by queue, length(exception) desc").ConfigureAwait(false));
         await cells.RunAsync("server:check").ConfigureAwait(false);
 

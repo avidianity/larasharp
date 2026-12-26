@@ -7,7 +7,7 @@ namespace Larasharp.Framework.Tenancy.Moves;
 /// <summary>Registers the part that moves tenants between cells.</summary>
 internal sealed class MovesPart : IServiceProviderModule, ICommandProvider
 {
-    public IReadOnlyList<Type> Commands { get; } = [typeof(MoveTenantCommand), typeof(DropCopyCommand)];
+    public IReadOnlyList<Type> Commands { get; } = [typeof(MoveTenantCommand), typeof(DropCopyCommand), typeof(TakeJobsCommand)];
 
     public void Register(IServiceCollection services)
     {
@@ -17,6 +17,7 @@ internal sealed class MovesPart : IServiceProviderModule, ICommandProvider
         services.AddSingleton<DropCopyAction>();
         services.AddScoped<MoveTenantCommand>();
         services.AddScoped<DropCopyCommand>();
+        services.AddScoped<TakeJobsCommand>();
         services.AddSingleton<ForwardRoute>();
         services.AddSingleton<BackRoute>();
         services.AddSingleton<MoveCheck>();
