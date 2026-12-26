@@ -51,6 +51,7 @@ internal static class CellDescription
             writer.WriteString("name", migration.Name);
             writer.WriteString("checksum", migration.Checksum);
             writer.WriteString("sql", migration.UpSql);
+            writer.WriteBoolean("no_transaction", migration.NoTransaction);
             writer.WriteEndObject();
         }
 

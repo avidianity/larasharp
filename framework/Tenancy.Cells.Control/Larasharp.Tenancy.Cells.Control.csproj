@@ -16,6 +16,7 @@
     <ProjectReference Include="../Tenancy/Larasharp.Tenancy.csproj" />
     <ProjectReference Include="../Tenancy.Cells/Larasharp.Tenancy.Cells.csproj" />
     <PackageReference Include="Npgsql" />
+    <PackageReference Include="pgsqlparser" />
     <EmbeddedResource Include="Sql/pgsql/*.sql" LogicalName="Larasharp.Framework.Tenancy.Control.Sql.pgsql.%(Filename).sql" />
   </ItemGroup>
 </Project>

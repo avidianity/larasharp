@@ -55,6 +55,10 @@ public sealed class CellCommandTests
         Assert.Contains("20260201000000_items.sql", Names("tenant"));
         Assert.All(root.GetProperty("migrations").GetProperty("tenant").EnumerateArray(), static migration =>
             Assert.True(migration.GetProperty("checksum").GetString()!.Length > 0 && migration.GetProperty("sql").GetString()!.Length > 0));
+        var noTransaction = root.GetProperty("migrations").GetProperty("central").EnumerateArray()
+            .Where(static migration => migration.GetProperty("no_transaction").GetBoolean())
+            .Select(static migration => migration.GetProperty("name").GetString());
+        Assert.Contains("20261222000000_jobs_ready_index.sql", noTransaction);
         foreach (var secret in (string[])[new string('k', 48), new string('f', 64), "base64:"])
             Assert.DoesNotContain(secret, output, StringComparison.Ordinal);
 
