@@ -246,7 +246,7 @@ contract:check [--snapshot file] [--released file]
 ## Versions
 
 `HttpOptions.BuildVersion` appears in the version header and the published contract.
-The header name is `HttpOptions.VersionHeader`, which defaults to the application name followed by `-Version`.
+The header name is `HttpOptions.VersionHeader`, which defaults to `Larasharp-Version`.
 Call `PublishedContract.PublishAsync(HttpContext.RequestServices, HttpContext.RequestAborted)` and return the resulting JSON with the `application/json` content type.
 The published copy includes `info.x-build-version`.
 

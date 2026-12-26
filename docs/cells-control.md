@@ -119,8 +119,8 @@ Remove it, and repeat the cancellation.
 Such a failure ends as `failed`, so other operations can run.
 It does not give `PUBLIC` the rights on the tenant databases back.
 
-The command does not compare the keys and migrations of the new version with the other cells.
-`server:check` compares the keys of all cells afterwards.
+The command refuses the address of another cell, and keys that do not [fit the other cells](#change-a-key).
+It does not compare the migrations of the new version with the other cells.
 The command also runs no migrations.
 Run the central migrations before `cell:create`.
 
@@ -248,7 +248,7 @@ It prints one line for each problem:
 - a schema of the central database, `postgres` or `template1` in which `PUBLIC` or a cell login may create objects
 - one of these databases to which the control login may not connect
 - a hostname that the application reserves
-- a cell that does not know a key of another cell, or without a stored description
+- a cell that does not know the [key with which another cell writes](#change-a-key), or whose keys nobody knows
 - an old copy that a move left behind
 - queued and failed jobs in the queue of another cell, or in a queue that no cell reads
 - a server that does not answer, or that has no setting `CONTROL_SERVER_<NAME>`
@@ -392,9 +392,11 @@ It ends with exit code `0` when the version may go to the cell, and with `1` whe
 It checks these things:
 
 - The cell exists and is not retired, and the version belongs to its line.
-- The new version and the other cells know all keys of each other.
-- The new version knows all keys of the running version, and writes only with keys that the running version knows.
-  So bring a new key in two deploys: first as a previous key, and then as the current key.
+- The new version, the running version and the other cells know the key with which each of them writes.
+  See [Change a key](#change-a-key).
+  The check only warns about a previous key that the new version does not know.
+- The control tool knows the keys, jobs and migrations of the running version.
+  When its stored description is missing or not complete, start the same version at another address, and switch to it with the output of its `cell:describe`.
 - The new version still has all jobs of the running version, because such jobs can wait in the queue.
 - All pending migrations are [safe](#safe-migrations), in the central database and in each tenant database of the cell.
 
@@ -408,6 +410,36 @@ The check looks for a name without a schema first in the schema with the name of
 For the central database it uses the login that owns `public.migrations`, and for a tenant database the login of the cell.
 It refuses a login or a database with a `search_path` of its own.
 It cannot see a `search_path` from `postgresql.conf` or from the connection settings of the application, so do not set one there.
+
+#### One tenant has a migration that nobody knows
+
+A migration of any tenant can mean that a process already uses a new table.
+So this line stops the check for all tenants, also when only one database has the row:
+
+```text
+The check of the migrations is not complete for tenant 'acme', tenant 'beta': The database 'beta' has the migration '20260101000000_try.sql', but the new version does not have it.
+```
+
+The line names the tenant whose database has the row.
+Look at the row in this database:
+
+```sql
+select name, batch from public.migrations order by batch, name;
+```
+
+- When the file was deleted from the application, put it back into the new version.
+- When a newer version ran it, deploy that version or a later one.
+- When somebody ran it by hand or for a test, make a backup, and undo its change in this database.
+  Then delete only its row, with the login of the cell:
+
+  ```sql
+  delete from public.migrations where name = '20260101000000_try.sql';
+  ```
+
+Do not delete the row while its change is still there, because the check would then trust a wrong list.
+Then run `cell:check` again.
+
+#### Before you migrate
 
 The check and the migrations are separate commands, and nothing locks the deployment between them.
 From the check until the end of the migrations, do not do these things:
@@ -425,12 +457,15 @@ It stores the description without the SQL, because the next `cell:check` compare
 The command is an [operation](#operations) with these steps:
 
 1. It waits up to 30 seconds until a `serve` process of the new version runs in the cell and the new address answers.
-   Any answer of the application is right, also `404`.
-   An answer with the version of another cell, or of the old processes, is wrong.
+   An answer such as `404` is right, because the request names no tenant.
+   A status of `500` or more is wrong, and so is another version in the header `Larasharp-Version`.
+   So an application that changes `HttpOptions.BuildVersion` must keep the version that `cell:describe` prints.
+   When the answer has no such header, the command only warns, because it cannot tell which version answers.
    It warns when no worker or scheduler of the new version runs.
 2. It changes the version, the address and the description of the cell in one transaction.
 3. It waits up to 30 seconds until every router uses the new address.
 4. It waits 5 more seconds, so requests that a router just sent to the old address can end.
+5. It looks at the new processes and the new address once more.
 
 ```text
   All routers use http://cell-a-2.internal:8080. The processes of version 1.4.0 at http://cell-a.internal:8080 may stop now.
@@ -445,11 +480,34 @@ When a router does not follow in time, the command fails and names it.
 The cell keeps the new version, but this router can still send requests to the old address, so keep the old processes.
 Look at the router, and repeat the command.
 It then waits again.
+The command also fails when the new processes end before the last step.
+It then tells you to keep the old processes, and how to switch back.
 A router that no longer answers the central database needs no wait, because it refuses all requests until it has read the routes again.
 
 You can stop the command at any time, and continue with the same command or with `operation:retry {id}`.
 `operation:cancel {id}` works only before the second step.
 After it, the way back is another switch.
+
+The command writes an address in one form: with a lowercase host, and without a usual port or a slash at the end.
+A switch to the version and address that the cell already has changes nothing.
+It prints this line, and you must not stop any process because of it:
+
+```text
+Cell 'cell-a' already uses version 1.4.1 at http://cell-a-2.internal:8080, so nothing changed.
+```
+
+### Deploy the same version again
+
+You can start the same version again at a new address, for example with other settings.
+`cell:switch` accepts it, but it cannot tell the old and the new processes apart, because both report the same version.
+So a running old process counts as a new one, and you must check these things yourself:
+
+1. Before `cell:switch`, make sure that the new web processes run, and that the new address leads only to them.
+2. Before you stop the old workers and the old scheduler, make sure that new ones run.
+   The command does not warn when they are missing.
+3. After the command, stop only the processes at the old address.
+
+A higher version number, such as `1.4.2`, needs none of this, so prefer it.
 
 ### Go back to the old version
 
@@ -491,6 +549,34 @@ Old and new processes can run together in between:
 
 Give each process a stop period longer than its longest job.
 When a worker is killed during a job, another worker runs this job again from its start after [`RetryAfter`](jobs.md).
+
+### Change a key
+
+Every cell must read what every other cell writes, because tenants move between cells.
+The first key of a setting writes, and the previous ones only read.
+So change `APP_KEY` or `JWT_SECRET` in three rounds, and bring each round to all cells before the next one starts:
+
+1. Add the new key as a previous one, to `APP_PREVIOUS_KEYS` or `JWT_PREVIOUS_SECRETS`.
+2. Make the new key the first one, and the old key a previous one.
+3. Remove the old key, when no data, link or token needs it any more.
+
+Bring each round with `cell:check` and `cell:switch`, like a new version.
+In the third round `cell:check` warns that the running version or another cell still accepts the old key.
+Only you know whether something still needs it.
+
+`OAUTH_PRIVATE_KEY` has the same rounds with `OAUTH_NEXT_KEY` and `OAUTH_PREVIOUS_KEYS`.
+The commands for them are in [the OAuth guide](oauth.md).
+
+These settings have only one key, so there is no change without an interruption today:
+
+- `FILESYSTEM_KEY`: temporary file links work only in processes with the key that signed them.
+- `BROADCAST_WEBSOCKET_SECRET`: a client cannot join a private channel when the web process and the WebSocket server have different secrets.
+- `JWT_PRIVATE_KEY`: a process refuses all tokens of another key, so the users must sign in again.
+
+Change such a key in all cells directly one after the other, at a time with few users.
+`cell:check` reports this key as a problem each time, and this is the only problem that you may ignore.
+`cell:switch` does not compare keys, so it goes on.
+Until the last cell has the new key, also move no tenant.
 
 ## Safe migrations
 

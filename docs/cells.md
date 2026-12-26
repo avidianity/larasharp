@@ -54,7 +54,8 @@ CACHE_STORE=redis
 - `APP_MULTI_SERVER=true` makes the start refuse [drivers that work on one machine only](scaling.md#compatible-drivers).
 - `QUEUE_CONNECTION=database` keeps the jobs in the central database, where they can change their cell together with the tenant.
 - All cells use the same Redis server, because unique jobs, idempotency keys and rate limits must survive a move.
-- All cells use the same `APP_KEY`, `JWT_SECRET`, OAuth keys and `FILESYSTEM_KEY`.
+- All cells use the same `APP_KEY`, JWT keys, OAuth keys, `FILESYSTEM_KEY` and `BROADCAST_WEBSOCKET_SECRET`.
+  Change one of them only [as described here](cells-control.md#change-a-key).
   With other keys, the sessions, tokens and encrypted values of a tenant stop working after a move.
 
 `CACHE_STORE=database` works only when all cells use the same database login, because this cache creates its own table.
