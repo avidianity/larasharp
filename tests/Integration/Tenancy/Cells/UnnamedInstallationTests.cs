@@ -34,7 +34,7 @@ public sealed class UnnamedInstallationTests
 
     /// <summary>The package has no tables here, and an application that never runs its install command must still start.</summary>
     [DatabaseFact]
-    public Task PostgresApplicationNeedsNoTablesOfTheCells() => TenancyDrivers.RunAsync("pgsql", async app =>
+    public Task PostgresApplicationNeedsNoTablesOfTheCells() => TenancyDrivers.RunInstalledAsync("pgsql", async app =>
     {
         await app.CreateTenantsAsync("aa").ConfigureAwait(false);
 

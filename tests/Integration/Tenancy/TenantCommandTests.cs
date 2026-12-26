@@ -14,7 +14,7 @@ public sealed class TenantCommandTests
     private static readonly string[] SimilarCommands = ["migrate-orders", "db-report", "queue-report", "schedule-report", "tenant-report", "down-payments", "upgrade", "serve:report"];
 
     [DatabaseTheory, EveryDatabase]
-    public Task TenantMovesThroughItsStates(string driver) => TenancyDrivers.RunAsync(driver, async app =>
+    public Task TenantMovesThroughItsStates(string driver) => TenancyDrivers.RunInstalledAsync(driver, async app =>
     {
         Assert.Contains("The migration already exists", await app.RunAsync("tenant:install").ConfigureAwait(false), StringComparison.Ordinal);
         Assert.Contains("There are no tenants.", await app.RunAsync("tenant:list").ConfigureAwait(false), StringComparison.Ordinal);

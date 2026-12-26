@@ -2,6 +2,7 @@ using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Tenancy;
 using Larasharp.Framework.Tenancy.Cells;
 using Larasharp.Tests.Integration.Tenancy.Jobs;
+using Larasharp.Tests.Support.Database;
 using Larasharp.Tests.Support.Http;
 using Larasharp.Tests.Support.Tenancy;
 using Npgsql;
@@ -22,16 +23,23 @@ internal sealed class CellApp(TenancyWorkspace workspace)
     internal TenancyWorkspace Workspace => workspace;
 
     /// <summary>Runs a test on an application with the tables of the cells, but without a cell.</summary>
-    internal static Task RunAsync(Func<CellApp, Task> test, params IServiceProviderModule[] modules) => TenancyDrivers.RunAsync(
-        "pgsql",
-        async workspace =>
-        {
-            await workspace.RunAsync("cell:install").ConfigureAwait(false);
-            await workspace.RunAsync("migrate").ConfigureAwait(false);
-            await test(new CellApp(workspace)).ConfigureAwait(false);
-        },
+    internal static Task RunAsync(Func<CellApp, Task> test, params IServiceProviderModule[] modules) => TenancyDrivers.RunCopyAsync(
+        "cells",
+        InstallAsync,
+        workspace => test(new CellApp(workspace)),
         Environment,
         [new CellsTenancyServiceProvider(), .. modules]);
+
+    /// <summary>Runs a test on an application that installed the package itself, for tests of the installation.</summary>
+    internal static Task RunInstalledAsync(Func<CellApp, Task> test) => TemplateDatabase.RunFreshAsync(
+        System.Environment.GetEnvironmentVariable("TEST_DATABASE_URL")!,
+        async url =>
+        {
+            var workspace = await InstallAsync(url).ConfigureAwait(false);
+            await using var lifetime = workspace.ConfigureAwait(false);
+            await test(new CellApp(workspace)).ConfigureAwait(false);
+        },
+        Token);
 
     /// <summary>Runs a test in cell <c>cell-a</c>, which serves tenant <c>aa</c>. Cell <c>cell-b</c> serves <c>bb</c>.</summary>
     internal static Task RunInCellAsync(Func<CellApp, Task> test, params IServiceProviderModule[] modules) => RunAsync(async app =>
@@ -137,6 +145,14 @@ internal sealed class CellApp(TenancyWorkspace workspace)
         Set("APP_INSTANCE", cell);
         var time = new ManualTimeModule();
         await workspace.UseAsync(services => action(services, time.Clock), [time, .. modules]).ConfigureAwait(false);
+    }
+
+    private static async Task<TenancyWorkspace> InstallAsync(string url)
+    {
+        var workspace = await TenancyWorkspace.CreateAsync(url, Environment, new CellsTenancyServiceProvider()).ConfigureAwait(false);
+        await workspace.RunAsync("cell:install").ConfigureAwait(false);
+        await workspace.RunAsync("migrate").ConfigureAwait(false);
+        return workspace;
     }
 
     /// <summary>Fails with an assertion, because the host takes a cancellation after the stop for a normal end.</summary>

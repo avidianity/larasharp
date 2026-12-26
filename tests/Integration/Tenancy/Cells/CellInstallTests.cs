@@ -11,7 +11,7 @@ public sealed class CellInstallTests
     private const string Cell = "insert into framework.cells (id, name, version_line, status) values ";
 
     [DatabaseFact]
-    public Task InstallAddsItsMigrationsOnceAndAfterTheOthers() => CellApp.RunAsync(async app =>
+    public Task InstallAddsItsMigrationsOnceAndAfterTheOthers() => CellApp.RunInstalledAsync(async app =>
     {
         var central = Files(app, "database");
         Assert.EndsWith("_create_cell_tables.sql", central[^1], StringComparison.Ordinal);
@@ -104,7 +104,7 @@ public sealed class CellInstallTests
 
     /// <summary>The columns of the tenants must go too, or the old migration of the tenants could not be undone.</summary>
     [DatabaseFact]
-    public Task MigrationsCanBeUndoneAndAppliedAgain() => CellApp.RunAsync(async app =>
+    public Task MigrationsCanBeUndoneAndAppliedAgain() => CellApp.RunInstalledAsync(async app =>
     {
         const string Central = """
             select table_name from information_schema.tables where table_schema = 'framework' and table_name ~ '^(cell|operation|tenant_m|revoked)'

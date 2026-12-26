@@ -7,6 +7,7 @@ using Larasharp.Framework.Queue;
 using Larasharp.Framework.Tenancy;
 using Larasharp.Framework.Tenancy.Contracts;
 using Larasharp.Tests.Support.Core;
+using Larasharp.Tests.Support.Database;
 using Npgsql;
 using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
@@ -25,10 +26,6 @@ internal sealed class TenancyWorkspace : IAsyncDisposable
     {
         this.postgres = postgres;
         workspace.WriteOwnerOnly(".env", Environment() + environment + "\n");
-        if (postgres is null)
-            return;
-        foreach (var file in Directory.GetFiles(Path.Combine(ProjectRoot.Find(AppContext.BaseDirectory), "database", "migrations", Driver)))
-            workspace.WriteFile($"database/migrations/{Driver}/{Path.GetFileName(file)}", File.ReadAllText(file));
     }
 
     internal static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -46,11 +43,35 @@ internal sealed class TenancyWorkspace : IAsyncDisposable
     internal static async Task<TenancyWorkspace> CreateAsync(string? postgres = null, string? environment = null, params IServiceProviderModule[] modules)
     {
         var created = new TenancyWorkspace(postgres, environment) { Modules = modules };
+        if (postgres is not null)
+            created.AddStarterMigrations();
         await created.RunAsync("tenant:install").ConfigureAwait(false);
         await created.RunAsync("migrate").ConfigureAwait(false);
         created.AddMigration("20260201000000_items", "create table items (id text primary key, name text not null);", "drop table items;");
         return created;
     }
+
+    /// <summary>Continues from a copy of a database that <see cref="CreateAsync"/> prepared, and from the files that <see cref="ReadDatabaseFolder"/> read.</summary>
+    internal static TenancyWorkspace Open(string postgres, DatabaseTemplate template, string? environment, IServiceProviderModule[] modules)
+    {
+        var opened = new TenancyWorkspace(postgres, environment) { Modules = modules };
+        foreach (var (path, text) in template.Files)
+        {
+            if (text is null)
+                opened.workspace.CreateSubdirectory(path);
+            else
+                opened.workspace.WriteFile(path, text);
+        }
+
+        return opened;
+    }
+
+    /// <summary>Reads what the commands so far left in the folder of the SQL files. A folder has no text.</summary>
+    internal IReadOnlyDictionary<string, string?> ReadDatabaseFolder() =>
+        new DirectoryInfo(PathOf("database")).EnumerateFileSystemInfos("*", SearchOption.AllDirectories).ToDictionary(
+            entry => Path.GetRelativePath(Root, entry.FullName),
+            static entry => entry is FileInfo ? File.ReadAllText(entry.FullName) : null,
+            StringComparer.Ordinal);
 
     internal string DatabaseName(string code) => prefix + code.Replace('-', '_');
 
@@ -104,6 +125,12 @@ internal sealed class TenancyWorkspace : IAsyncDisposable
         workspace.Dispose();
         if (postgres is not null)
             await DropDatabasesAsync(postgres).ConfigureAwait(false);
+    }
+
+    private void AddStarterMigrations()
+    {
+        foreach (var file in Directory.GetFiles(Path.Combine(ProjectRoot.Find(AppContext.BaseDirectory), "database", "migrations", Driver)))
+            workspace.WriteFile($"database/migrations/{Driver}/{Path.GetFileName(file)}", File.ReadAllText(file));
     }
 
     [SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities", Justification = "The names come from the server and have a generated prefix.")]
