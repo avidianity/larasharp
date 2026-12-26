@@ -1,8 +1,8 @@
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Support;
+using Larasharp.Framework.Tenancy.Cells;
 using Larasharp.Framework.Tenancy.Databases.Moves;
 using System.Security.Cryptography;
-using System.Text;
 
 namespace Larasharp.Framework.Tenancy.Databases;
 
@@ -13,8 +13,6 @@ namespace Larasharp.Framework.Tenancy.Databases;
 /// </summary>
 internal static class RestoreLogin
 {
-    private const int Iterations = 4096;
-    private const int SaltLength = 16;
     private const int PasswordLength = 48;
 
     internal static string NameOf(Guid move) => $"larasharp_restore_{move:N}";
@@ -28,7 +26,7 @@ internal static class RestoreLogin
         {
             foreach (var statement in (string[])
             [
-                $"create role {login} login password {ServerSession.Literal(WriteVerifier(password))}",
+                $"create role {login} login password {ServerSession.Literal(ScramVerifier.Create(new Secret(password)))}",
                 // The control login can then end the sessions of the login.
                 $"grant {login} to {ServerSession.Quote(server.Server.Login)} with inherit true",
                 $"grant {ServerSession.Quote(move.Target.Login)} to {login} with inherit false, set true",
@@ -75,15 +73,5 @@ internal static class RestoreLogin
     {
         await server.ExecuteAsync($"alter role {ServerSession.Quote(name)} nologin", cancellationToken).ConfigureAwait(false);
         await SessionEnd.EndLoginAsync(server, name, cancellationToken).ConfigureAwait(false);
-    }
-
-    /// <summary>Writes what PostgreSQL stores for a password (RFC 5803), so the password itself never comes into a log of the server.</summary>
-    internal static string WriteVerifier(string password)
-    {
-        var salt = RandomNumberGenerator.GetBytes(SaltLength);
-        var salted = Rfc2898DeriveBytes.Pbkdf2(Encoding.UTF8.GetBytes(password), salt, Iterations, HashAlgorithmName.SHA256, SHA256.HashSizeInBytes);
-        var stored = SHA256.HashData(HMACSHA256.HashData(salted, "Client Key"u8));
-        var server = HMACSHA256.HashData(salted, "Server Key"u8);
-        return $"SCRAM-SHA-256${Iterations}:{Convert.ToBase64String(salt)}${Convert.ToBase64String(stored)}:{Convert.ToBase64String(server)}";
     }
 }
