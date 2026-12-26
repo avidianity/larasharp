@@ -227,3 +227,126 @@ The column `status` says how an operation ended:
 
 The error in the table never contains a password.
 An unexpected failure stores only its type, and the process that ran it prints the details.
+
+## Copy a tenant database
+
+A move to another cell copies the PostgreSQL database of the tenant.
+On one server, PostgreSQL copies the files with `create database ... template`.
+Between servers, the tool uses `pg_dump` and `pg_restore`.
+The tool compares the system identifier of the servers, because two names can mean one server.
+
+The steps run in this order: inspect, fence, copy, check, prepare, switch and keep.
+
+- The fence takes the right to connect from the login of the old cell, and ends its sessions.
+- The preparation lets the login of the new cell into the copy for `cell:prepare`, and closes the copy again.
+  When the process is killed during the preparation, the copy stays open until the next preparation or the way back.
+  The keep step accepts such a copy, so complete the preparation before the switch.
+- After the switch, the keep step gives this login the rights on the database that the old login had.
+
+The tenant is down from the fence until the end of the keep step, or until the way back.
+Between the switch and the keep step, no cell can connect to the database.
+From the switch, a move only goes forward: repeat the keep step until it succeeds, and never undo the move.
+
+The tool reads each table of both databases once more to compare them, so the time grows with the size of the database.
+
+After a move that went back, the comment of the database gets a line such as `larasharp move <id>: undone`.
+The comment keeps one line for each such move.
+A line stops a late process of its move, and it does not stop a new move.
+Do not remove these lines.
+Each attempt is a new move with a new ID, also when `operation:retry` starts a cancelled one again.
+
+### Rights
+
+The control login needs no superuser.
+An administrator gives it these rights on each server:
+
+```sql
+create role control login createdb createrole password '...';
+grant cell_east to control with admin true, inherit true, set true;
+```
+
+When the control login created the login of the cell itself, it has the admin right already, and it can give itself the other two.
+
+- The control login must own the tenant databases.
+- The login of the cell must own the objects in them.
+- Each cell on one server needs its own login, and this login must not be a superuser.
+- A role that has rights in the database must have the same name on the other server.
+- Tables with `force row level security` also need `bypassrls` for the control login.
+
+Between servers, `pg_restore` runs code of the tenant, for example in a check constraint or an index expression.
+So it does not run with the control login.
+The tool creates the login `larasharp_restore_<id>`, which can only become the login of the new cell, and deletes it after the restore.
+For this, the control login of the target server needs `createrole`, and `pg_hba.conf` must let the temporary login in from the computer of the control tool.
+The tool also deletes the objects that this login made in the copy.
+When the restore fails or its process is killed, this login stays, and code of the tenant can have changed its password.
+The next copy, way back or deletion of the copy stops the login, ends its sessions and deletes it.
+A hostile tenant can use the login to leave an object in another database of the server.
+PostgreSQL then refuses to delete the login, and the step fails until an administrator runs `drop owned by` for the login there.
+
+**Warning:** A move runs code of the tenant with the rights of the login of the new cell.
+This code can reach everything that this login can reach, also the databases of the other tenants in that cell.
+Do not move a database out of a compromised cell before you have checked its functions, triggers, constraints and indexes.
+
+A session of a superuser ignores the revoked right to connect.
+The tool ends such sessions and closes the database, but do not work in it as a superuser during a move.
+
+### Tools
+
+A copy between servers needs `pg_dump` and `pg_restore` on the computer of the control tool.
+Their major version must not be older than the source, and not newer than the target.
+
+```dotenv
+CONTROL_POSTGRES_TOOLS=/usr/lib/postgresql/19/bin
+CONTROL_DUMP_FOLDER=/var/lib/larasharp/dumps
+```
+
+Without `CONTROL_POSTGRES_TOOLS`, the tool finds them in `PATH`.
+Without `CONTROL_DUMP_FOLDER`, it writes the dump to the temporary folder of the system.
+The folder must exist.
+The tool makes a folder with the mode `700` in it, and removes that folder at the end and also after a failure.
+When the process is killed, the dump stays until the next step of the same move removes it.
+The tools get the password through their environment, and never as an argument.
+
+### Disk space
+
+- The server of the new cell needs the size of the database once more.
+  PostgreSQL does not tell its free space, so check it before a move.
+- Between servers, the dump folder needs up to the size of the database.
+  The tool checks this before the first change.
+- The old database stays until `tenant:drop-copy` removes it.
+
+### What a copy refuses
+
+The tool finds these things before it changes anything, and the message names each object:
+
+- A server before PostgreSQL 17, and a standby server.
+- A connection pooler such as PgBouncer in front of a server.
+  Each `CONTROL_SERVER_<NAME>` must name the PostgreSQL server itself.
+- Another program that would lose its place: a subscription, a publication, a replication slot or a prepared transaction.
+- A foreign server or an event trigger.
+- An object that does not belong to the login of the cell, or a right that its owner did not give.
+- An object that its owner may not read itself.
+- Changed rights on system objects or on the objects of an extension, and security labels.
+- A right on the database that the login of the cell may give to others.
+- A table `framework.revoked_tokens` that is not the one of the framework.
+  The control login reads this table, and changed code in it would run with the rights of that login.
+- Settings or default privileges of other logins, and settings that the control login may not write.
+- A policy that names the login of the cell.
+  Use `PUBLIC` instead.
+- An index that is not valid, or a collation with another version than when it was made.
+
+Between servers, it also refuses these:
+
+- A server with a lower major version.
+- A missing extension, one with another version, and one that only a superuser can install.
+  Update or install it, but do not drop it only for the move, because that can delete columns with their values.
+- A missing encoding, sort order or role, and a missing locale for `lc_collate` or `lc_ctype`.
+- A table in its own tablespace, and foreign key checks that are switched off.
+- A schema `public` that is missing or has another owner or comment.
+
+Between servers, `pg_restore` calculates materialized views again.
+Refresh them before the move, or the check fails when their rows are out of date.
+
+The tool does not find a row whose text is larger than 1 GB before the fence, because it would need to read every row.
+PostgreSQL cannot print such a row, and a `bytea` value counts twice its size.
+The copy or its check then fails, and the tenant goes back to the old database without a loss.
