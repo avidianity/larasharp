@@ -92,7 +92,7 @@ internal sealed class MoveTenantAction(ControlDatabase central, ForwardRoute for
     {
         await run.StepAsync($"close tenant '{move.Code}' for move {move.Id}", cancellationToken).ConfigureAwait(false);
         var revision = await MoveChanges.CloseAsync(run.Session, run.Id, move, cancellationToken).ConfigureAwait(false);
-        await run.StepAsync("wait until the old cell has no work for the tenant", cancellationToken).ConfigureAwait(false);
+        await run.StepAsync($"wait until the cell that serves tenant '{move.Code}' has no work for it", cancellationToken).ConfigureAwait(false);
         var open = await ProcessWait.ForTenantAsync(
             run, move.SourceCell, move.Tenant, revision, TimeSpan.FromSeconds(input.DrainSeconds), time, cancellationToken).ConfigureAwait(false);
         if (open.Count > 0)

@@ -92,7 +92,7 @@ internal sealed class MoveCheck(ControlDatabase central, NewTenantDatabase datab
         var text = await central.Sql.FirstAsync("find_move_input", static reader => reader.GetString(0), cancellationToken, ("move", finished)).ConfigureAwait(false);
         var before = JsonSerializer.Deserialize(text!, MoveJson.Default.MoveTenantInput)!.SourceKeys ?? [];
         if (before.Except(DataKeysOf(cell), StringComparer.Ordinal).Count() is > 0 and var lost)
-            throw new TenancyException($"Cell '{cell.Name}' does not know {lost} of the keys for {DataKey} that it had when the tenant left. The old database can still need {(lost == 1 ? "it" : "them")}. First add {(lost == 1 ? "this key" : "these keys")} there to APP_PREVIOUS_KEYS.");
+            throw new TenancyException($"Cell '{cell.Name}' does not know {lost} of the keys for {DataKey} that it had when the tenant left. The old database can still need {(lost == 1 ? "it" : "them")}. First add {(lost == 1 ? "this key" : "these keys")} there to APP_PREVIOUS_KEYS. {cell.DescribeAgain}");
     }
 
     /// <summary>Gets the fingerprints of the keys that encrypt rows. The other settings only sign tokens and links, which end by themselves.</summary>

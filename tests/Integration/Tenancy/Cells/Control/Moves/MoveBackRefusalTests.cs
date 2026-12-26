@@ -59,7 +59,7 @@ public sealed class MoveBackRefusalTests(SecondServer second)
         await SetKeysAsync("""["new", "same"]""").ConfigureAwait(false);
         await AssertRefusedAsync(
             cells,
-            "Cell 'cell-a' does not know 1 of the keys for APP_KEY that it had when the tenant left. The old database can still need it. First add this key there to APP_PREVIOUS_KEYS.").ConfigureAwait(false);
+            "Cell 'cell-a' does not know 1 of the keys for APP_KEY that it had when the tenant left. The old database can still need it. First add this key there to APP_PREVIOUS_KEYS. Start version 1.0.0 at another address, and switch to it with 'cell:switch'").ConfigureAwait(false);
 
         await SetKeysAsync("""["new", "same", "old"]""").ConfigureAwait(false);
         var output = await cells.BackAsync().ConfigureAwait(false);

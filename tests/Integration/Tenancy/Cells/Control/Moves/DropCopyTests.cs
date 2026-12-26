@@ -1,4 +1,5 @@
 using Larasharp.Framework.Console;
+using System.Globalization;
 using Xunit;
 
 namespace Larasharp.Tests.Integration.Tenancy.Cells.Control.Moves;
@@ -33,6 +34,32 @@ public sealed class DropCopyTests
         await cells.RunAsync("tenant:drop-copy", "acme").ConfigureAwait(false);
 
         Assert.Equal([await cells.Cell.DatabaseOfAsync("acme").ConfigureAwait(false)], await cells.DatabasesAsync().ConfigureAwait(false));
+        await cells.AssertServedByAsync("cell-a", "first").ConfigureAwait(false);
+    });
+
+    /// <summary>The copy on a dead server is not gone, so the command must report it and still delete the others.</summary>
+    [DatabaseFact]
+    public Task AServerThatDoesNotAnswerIsReported() => TwoCells.RunAsync(async cells =>
+    {
+        var address = cells.ServerB.Split(':');
+        var proxy = new StallingProxy(address[0], int.Parse(address[1], CultureInfo.InvariantCulture));
+        await using var lifetime = proxy.ConfigureAwait(false);
+        await cells.App.ExecuteAsync($"update framework.cells set version_line = '1.1', database_server = case name when 'cell-b' then '127.0.0.1:{proxy.Port}' else database_server end").ConfigureAwait(false);
+        cells.App.Set("CONTROL_SERVER_NEW", $"postgresql://{cells.Cell.Operator.Name}:{cells.Cell.Operator.Password}@127.0.0.1:{proxy.Port}");
+        var first = await cells.Cell.DatabaseOfAsync("acme").ConfigureAwait(false);
+        await cells.ToAsync("cell-b").ConfigureAwait(false);
+        var second = await cells.Cell.DatabaseOfAsync("acme").ConfigureAwait(false);
+        await cells.ToAsync("cell-a").ConfigureAwait(false);
+        await cells.App.ExecuteAsync("update framework.tenant_moves set finished_at = now() - interval '8 days'").ConfigureAwait(false);
+
+        proxy.Refuse(true);
+        var (code, output) = await cells.Cell.Control.RunAsync("tenant:drop-copy", "acme").ConfigureAwait(false);
+
+        Assert.Equal(CommandExitCodes.Failure, code);
+        Assert.Contains($"Database '{second}' is not deleted: A PostgreSQL server does not answer.", output, StringComparison.Ordinal);
+        var left = await cells.DatabasesAsync().ConfigureAwait(false);
+        Assert.DoesNotContain(first, left);
+        Assert.Contains(second, left);
         await cells.AssertServedByAsync("cell-a", "first").ConfigureAwait(false);
     });
 

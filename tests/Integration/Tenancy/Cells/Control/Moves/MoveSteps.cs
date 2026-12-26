@@ -4,12 +4,12 @@ namespace Larasharp.Tests.Integration.Tenancy.Cells.Control.Moves;
 internal static class MoveSteps
 {
     internal static readonly string[] ForwardBeforeSwitch =
-        ["close tenant", "wait until the old cell", "close database", "copy it", "compare", "prepare the copy", "give tenant"];
+        ["close tenant", "wait until the cell that serves", "close database", "copy it", "compare", "prepare the copy", "give tenant"];
 
     internal static readonly string[] ForwardAfterSwitch = ["open database", "wait until cell", "open tenant"];
 
     internal static readonly string[] BackBeforeSwitch =
-        ["close tenant", "wait until the old cell", "close database", "copy the revocations", "give tenant"];
+        ["close tenant", "wait until the cell that serves", "close database", "copy the revocations", "give tenant"];
 
     internal static readonly string[] BackAfterSwitch = [.. ForwardAfterSwitch, "delete database"];
 }

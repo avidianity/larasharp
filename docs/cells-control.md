@@ -310,6 +310,9 @@ A way back does not compare the two cells, because the new version may be broken
 But the old database can need every value of `APP_KEY` that the old cell had when the tenant left.
 So a way back refuses when the old cell does not know one of them any more.
 Then add this key there to `APP_PREVIOUS_KEYS` first.
+The command reads the stored description of the old cell, so a restart alone does not help.
+Start the same version with this key at another address, and [switch the old cell](#change-a-key) to it with its new description.
+When the key is lost, there is no way back with this command.
 It does not check the other settings, because they only sign links and tokens.
 Such a link or token can stop working when its key was removed after the move.
 
@@ -359,6 +362,7 @@ The new cell may be broken, but the tenant waits until its processes have no wor
 Its PostgreSQL server must answer, and the control login must have the admin right on its login.
 The command checks this before it closes the tenant.
 When the server is gone for good, there is no way back with this command.
+The same is true when somebody deleted the newer database by hand.
 
 - What was revoked or used after the switch stays revoked or used.
   This covers revoked tokens, and the grants, clients, codes, refresh tokens, consents and sign-in requests of [OAuth](oauth.md).
