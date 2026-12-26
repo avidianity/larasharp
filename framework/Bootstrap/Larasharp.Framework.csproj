@@ -47,6 +47,5 @@
     <PackageReference Include="Npgsql" />
     <PackageReference Include="StackExchange.Redis" />
     <EmbeddedResource Include="Sql/pgsql/*.sql" LogicalName="Larasharp.Framework.Bootstrap.pgsql.%(Filename).sql" />
-    <EmbeddedResource Include="Lang/runtime.txt" LogicalName="Larasharp.Framework.Bootstrap.runtime.txt" />
   </ItemGroup>
 </Project>

@@ -21,34 +21,46 @@ namespace Larasharp.Framework.Bootstrap.Console.Commands;
 /// <summary>Registers built-in runtime commands and discovered application console commands.</summary>
 public static partial class RuntimeCommands
 {
-    private static readonly Lazy<Dictionary<string, string>> EmbeddedMessages =
-        new(() => CommandMessages.LoadEmbedded(typeof(RuntimeCommands).Assembly, "Larasharp.Framework.Bootstrap.runtime.txt"));
+    /// <summary>The file in <c>lang/en</c> that lets an application replace these texts.</summary>
+    internal const string TextsFile = "runtime.txt";
 
-    public static string Message(string name) =>
-        CommandMessages.Get(name, AppContext.BaseDirectory, "runtime.txt", EmbeddedMessages.Value);
+    private static readonly Lazy<Dictionary<string, string>> DefaultTexts = new(() =>
+        new(BuiltIns("").Select(static command => KeyValuePair.Create(RunningCommand.Of(command.Declaration.Signature).Name, command.Declaration.Description)), StringComparer.Ordinal)
+        {
+            ["failed"] = "Runtime command failed. Check configuration, permissions and service availability.",
+        });
+
+    internal static IEnumerable<Type> Types => BuiltIns("").Select(static command => command.GetType());
+
+    /// <summary>The help text of every built-in command, and the message of a failure.</summary>
+    internal static IReadOnlyDictionary<string, string> Texts => DefaultTexts.Value;
+
+    public static string Message(string name) => CommandMessages.Get(name, AppContext.BaseDirectory, TextsFile, Texts);
 
     public static void Register(CommandRegistry line, ApplicationDefinition definition, string root, bool source = true)
     {
         ArgumentNullException.ThrowIfNull(line);
         ArgumentNullException.ThrowIfNull(definition);
-        foreach (var command in BuiltIns(root).Where(command => source || command is not (EnvInitCommand or MakeMigrationCommand or ConfigPublishCommand or LangPublishCommand)))
+        foreach (var command in BuiltIns(root).Where(command => source || !command.Declaration.SourceOnly))
         {
             command.Definition = definition;
-            line.Register(command.Signature, command.Description, context => RunWithExitCodeAsync(() => WithStandardStreamsAsync(command.ReservesStandardOutput, async () =>
+            line.Register(command.Declaration.Signature, Message(RunningCommand.Of(command.Declaration.Signature).Name), context => RunWithExitCodeAsync(() => WithStandardStreamsAsync(command.ReservesStandardOutput, async () =>
             {
                 await command.HandleAsync(context.Arguments, context.Output, context.CancellationToken).ConfigureAwait(false);
                 return CommandExitCodes.Success;
             })));
         }
 
-        foreach (var type in new ConsoleServiceProvider(definition.ApplicationAssembly, definition.PackageCommands()).CommandTypes)
+        foreach (var type in definition.CreateCommands().CommandTypes)
         {
             var attribute = type.GetCustomAttribute<CommandSignatureAttribute>()!;
+            if (attribute.SourceOnly && !source)
+                continue;
             var options = new CommandOptions(attribute.Aliases, attribute.Hidden, typeof(IIsolatableCommand).IsAssignableFrom(type));
             line.Register(attribute.Signature, attribute.Description, context => RunWithExitCodeAsync(() => WithStandardStreamsAsync(type.IsAssignableTo(typeof(IStandardStreamCommand)), () =>
                 ConsoleHost.RunAsync(
                     definition, root, (services, token) => InvokeDiscoveredAsync(type, context, services, token),
-                    validateMultiServer: true, RunningCommand.Of(attribute.Signature), context.CancellationToken))),
+                    attribute, context.CancellationToken))),
                 options);
         }
     }

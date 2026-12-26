@@ -5,7 +5,7 @@ using Larasharp.Framework.Tenancy.Databases;
 
 namespace Larasharp.Framework.Tenancy.Commands;
 
-[CommandSignature("tenant:install", "Add the tenancy migration and the folders for tenant SQL files.")]
+[CommandSignature("tenant:install", "Add the tenancy migration and the folders for tenant SQL files.", Boots = false)]
 internal sealed class TenantInstallCommand(IHostEnvironment environment, IDatabaseManager manager, TimeProvider time) : TenantCommand(manager)
 {
     internal const string MigrationName = "create_tenancy_tables";

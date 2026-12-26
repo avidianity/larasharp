@@ -1,0 +1,116 @@
+using Larasharp.App.Bootstrap;
+using Larasharp.Framework.Bootstrap;
+using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Foundation.Contracts;
+using Larasharp.Framework.Database;
+using Larasharp.Framework.Database.Contracts;
+using Larasharp.Framework.OAuth;
+using Larasharp.Framework.Tenancy;
+using Larasharp.Tests.Support.Bootstrap;
+using System.Globalization;
+using Xunit;
+
+namespace Larasharp.Tests.Unit.Console;
+
+/// <summary>Runs commands in applications that cannot start, because a table is missing or because several servers cannot share the settings.</summary>
+public sealed class CommandFlagTests : IDisposable
+{
+    private readonly DirectoryInfo workspace = RuntimeProcess.CreateWorkspace("flags ");
+    private readonly string key = EnvEncryption.GenerateKey();
+
+    private string DatabaseFile => Path.Combine(workspace.FullName, "flags.sqlite");
+
+    public void Dispose() => workspace.Delete(true);
+
+    [Theory]
+    [InlineData("config:show")]
+    [InlineData("key:generate")]
+    [InlineData("env:encrypt", "env:decrypt --force")]
+    [InlineData("config:publish --all")]
+    [InlineData("lang:publish")]
+    [InlineData("make:migration create_samples")]
+    [InlineData("oauth:install")]
+    [InlineData("tenant:install")]
+    [InlineData("migrate")]
+    [InlineData("migrate:status")]
+    [InlineData("migrate:rollback")]
+    [InlineData("migrate:reset")]
+    [InlineData("migrate:refresh")]
+    [InlineData("migrate:fresh")]
+    [InlineData("db:wipe")]
+    [InlineData("db:seed")]
+    public async Task CommandWithoutBootRunsWithAnEmptyDatabaseAndRefusedSettings(params string[] commands)
+    {
+        ArgumentNullException.ThrowIfNull(commands);
+        WriteEnvironment(isMultiServer: true);
+        await File.WriteAllBytesAsync(DatabaseFile, [], TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(
+            Path.Combine(workspace.CreateSubdirectory("database/migrations/sqlite").FullName, "20270101000000_items.sql"),
+            "-- +migrate Up\ncreate table items (id integer);\n", TestContext.Current.CancellationToken);
+        foreach (var command in commands)
+        {
+            var (exitCode, error) = await RunAsync(command, new TableReader());
+            Assert.True(exitCode == 0, $"{command}: {error}");
+        }
+    }
+
+    [Theory]
+    [InlineData("cache:clear")]
+    [InlineData("queue:restart")]
+    [InlineData("about")]
+    [InlineData("down")]
+    [InlineData("up")]
+    public async Task CommandWithoutTheCheckRunsWithRefusedSettings(string command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        WriteEnvironment(isMultiServer: true);
+
+        var (exitCode, error) = await RunAsync(command);
+
+        Assert.True(exitCode == 0, error);
+    }
+
+    [Fact]
+    public async Task WorkerNeedsItsTablesAndSafeSettings()
+    {
+        WriteEnvironment(isMultiServer: false);
+        Assert.Equal(0, (await RunAsync("queue:work --once")).ExitCode);
+        Assert.NotEqual(0, (await RunAsync("queue:work --once", new TableReader())).ExitCode);
+
+        WriteEnvironment(isMultiServer: true);
+        var (exitCode, error) = await RunAsync("queue:work --once");
+        Assert.NotEqual(0, exitCode);
+        Assert.Contains("APP_MULTI_SERVER", error, StringComparison.Ordinal);
+    }
+
+    private async Task<(int ExitCode, string Error)> RunAsync(string command, params IServiceProviderModule[] providers)
+    {
+        using var error = new StringWriter(CultureInfo.InvariantCulture);
+        var definition = ApplicationDefinition.Create(typeof(Application).Assembly)
+            .WithPackages(() => [.. providers, new OAuthServiceProvider(), new TenancyServiceProvider()]);
+        string[] arguments = command.StartsWith("env:", StringComparison.Ordinal) ? [.. command.Split(' '), "--key=" + key] : command.Split(' ');
+        var exitCode = await definition.CreateConsole(workspace.FullName)
+            .RunAsync(arguments, TextWriter.Null, error, input: null, TestContext.Current.CancellationToken).ConfigureAwait(true);
+        return (exitCode, error.ToString());
+    }
+
+    private void WriteEnvironment(bool isMultiServer) => TestEnvFile.Write(workspace.FullName, new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["APP_URL"] = "https://app.test",
+        ["APP_MULTI_SERVER"] = isMultiServer ? "true" : "false",
+        ["CACHE_STORE"] = "array",
+        ["DB_CONNECTION"] = "sqlite",
+        ["DB_DATABASE"] = DatabaseFile,
+    });
+
+    /// <summary>Reads a table when it boots, as a provider of an application can do.</summary>
+    private sealed class TableReader : IServiceProviderModule
+    {
+        public void Register(IServiceCollection services)
+        {
+        }
+
+        public Task BootAsync(IServiceProvider services, CancellationToken cancellationToken) =>
+            services.GetRequiredService<IDatabaseManager>().CentralConnection().ExecuteAsync($"select name from settings", cancellationToken: cancellationToken);
+    }
+}

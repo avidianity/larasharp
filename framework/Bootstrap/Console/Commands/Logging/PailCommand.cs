@@ -4,7 +4,8 @@ using Larasharp.Framework.Logging;
 
 namespace Larasharp.Framework.Bootstrap.Console.Commands.Logging;
 
-internal sealed class PailCommand(string root) : ScopedCommand<LogFiles>(root, "pail {--level=} {--filter=} {--user=}")
+[CommandSignature("pail {--level=} {--filter=} {--user=}", "Follow the daily application log.")]
+internal sealed class PailCommand(string root) : ScopedCommand<LogFiles>(root)
 {
     protected override Task ExecuteAsync(LogFiles service, Arguments arguments, TextWriter output, CancellationToken token) =>
         service.PailAsync(output, ParseFilter(arguments), token);

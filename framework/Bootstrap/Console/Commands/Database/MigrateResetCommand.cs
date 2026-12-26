@@ -1,3 +1,6 @@
+using Larasharp.Framework.Console;
+
 namespace Larasharp.Framework.Bootstrap.Console.Commands.Database;
 
-internal sealed class MigrateResetCommand(string root) : DatabaseCommand(root, "migrate:reset {--pretend} {--force}");
+[CommandSignature("migrate:reset {--pretend} {--force}", "Roll back all applied migrations.", Boots = false)]
+internal sealed class MigrateResetCommand(string root) : DatabaseCommand(root);

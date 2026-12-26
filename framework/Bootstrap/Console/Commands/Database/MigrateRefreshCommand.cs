@@ -1,3 +1,6 @@
+using Larasharp.Framework.Console;
+
 namespace Larasharp.Framework.Bootstrap.Console.Commands.Database;
 
-internal sealed class MigrateRefreshCommand(string root) : DatabaseCommand(root, "migrate:refresh {--pretend} {--force} {--seed} {--class=}");
+[CommandSignature("migrate:refresh {--pretend} {--force} {--seed} {--class=}", "Roll back and re-run all migrations.", Boots = false)]
+internal sealed class MigrateRefreshCommand(string root) : DatabaseCommand(root);

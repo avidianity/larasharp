@@ -4,7 +4,8 @@ using Larasharp.Framework.Queue;
 
 namespace Larasharp.Framework.Bootstrap.Console.Commands.Queue;
 
-internal sealed class QueueFailedCommand(string root) : QueueCommand(root, "queue:failed")
+[CommandSignature("queue:failed", "List failed jobs.")]
+internal sealed class QueueFailedCommand(string root) : QueueCommand(root)
 {
     protected override Task ExecuteAsync(QueueManager service, Arguments arguments, TextWriter output, CancellationToken token) =>
         CheckAsync(JobCommands.FailedAsync(service, output, token));

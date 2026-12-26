@@ -3,7 +3,8 @@ using Larasharp.Framework.Console;
 
 namespace Larasharp.Framework.Bootstrap.Console.Commands.Configuration;
 
-internal sealed class EnvDecryptCommand(string root) : RuntimeCommand("env:decrypt {--env=} {--key=} {--filename=} {--force}")
+[CommandSignature("env:decrypt {--env=} {--key=} {--filename=} {--force}", "Decrypt an encrypted environment file with owner-only permissions.", Boots = false)]
+internal sealed class EnvDecryptCommand(string root) : RuntimeCommand
 {
     public override async Task HandleAsync(Arguments arguments, TextWriter output, CancellationToken cancellationToken)
     {

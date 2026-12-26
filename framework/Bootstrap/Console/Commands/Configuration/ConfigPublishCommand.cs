@@ -2,7 +2,8 @@ using Larasharp.Framework.Console;
 
 namespace Larasharp.Framework.Bootstrap.Console.Commands.Configuration;
 
-internal sealed class ConfigPublishCommand(string root) : RuntimeCommand("config:publish {name?} {--all} {--force}")
+[CommandSignature("config:publish {name?} {--all} {--force}", "Publish framework configuration files into config/.", Boots = false, SourceOnly = true)]
+internal sealed class ConfigPublishCommand(string root) : RuntimeCommand
 {
     private static readonly Dictionary<string, (string FileName, Func<string, string> Render)> Templates = new(StringComparer.OrdinalIgnoreCase)
     {

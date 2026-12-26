@@ -4,7 +4,8 @@ using Larasharp.Framework.Queue;
 
 namespace Larasharp.Framework.Bootstrap.Console.Commands.Queue;
 
-internal sealed class QueuePruneBatchesCommand(string root) : QueueCommand(root, "queue:prune-batches {--hours=24}")
+[CommandSignature("queue:prune-batches {--hours=24}", "Delete finished job batches older than the specified hours.")]
+internal sealed class QueuePruneBatchesCommand(string root) : QueueCommand(root)
 {
     protected override Task ExecuteAsync(QueueManager service, Arguments arguments, TextWriter output, CancellationToken token) =>
         CheckErrorAsync(error => JobCommands.PruneBatchesAsync(

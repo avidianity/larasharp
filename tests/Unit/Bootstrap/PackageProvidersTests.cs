@@ -50,7 +50,7 @@ public sealed class PackageProvidersTests
         var definition = Define(static () => [new Second(), new Third()], static () => [new Second()]);
         Assert.NotSame(definition.CreateProviders()[0], definition.CreateProviders()[0]);
         Assert.Equal([typeof(Second), typeof(Third)], definition.CreateProviders().Select(static provider => provider.GetType()));
-        Assert.Equal([typeof(Second)], definition.PackageCommands());
+        Assert.Equal([typeof(Second)], definition.CreateCommands().CommandTypes);
     }
 
     [Fact]

@@ -6,7 +6,8 @@ using System.Globalization;
 
 namespace Larasharp.Framework.Bootstrap.Console.Commands.Configuration;
 
-internal sealed class DownCommand(string root) : RuntimeCommand("down {--secret=} {--retry=} {--status=503} {--message=} {--except=*}")
+[CommandSignature("down {--secret=} {--retry=} {--status=503} {--message=} {--except=*}", "Put the application into maintenance mode.", ChecksServers = false)]
+internal sealed class DownCommand(string root) : RuntimeCommand
 {
     public override async Task HandleAsync(Arguments arguments, TextWriter output, CancellationToken cancellationToken)
     {
@@ -28,7 +29,7 @@ internal sealed class DownCommand(string root) : RuntimeCommand("down {--secret=
                 var mode = services.GetRequiredService<IMaintenanceMode>();
                 EnsureSharedCacheMaintenance(mode);
                 return mode.ActivateAsync(payload, token);
-            }, validateMultiServer: false, command: null, cancellationToken).ConfigureAwait(false);
+            }, Declaration, cancellationToken).ConfigureAwait(false);
         }
         else
         {

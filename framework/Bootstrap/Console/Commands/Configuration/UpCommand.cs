@@ -4,7 +4,8 @@ using Larasharp.Framework.Console;
 
 namespace Larasharp.Framework.Bootstrap.Console.Commands.Configuration;
 
-internal sealed class UpCommand(string root) : RuntimeCommand("up")
+[CommandSignature("up", "Bring the application out of maintenance mode.", ChecksServers = false)]
+internal sealed class UpCommand(string root) : RuntimeCommand
 {
     public override async Task HandleAsync(Arguments arguments, TextWriter output, CancellationToken cancellationToken)
     {
@@ -16,7 +17,7 @@ internal sealed class UpCommand(string root) : RuntimeCommand("up")
                 var mode = services.GetRequiredService<IMaintenanceMode>();
                 DownCommand.EnsureSharedCacheMaintenance(mode);
                 return mode.DeactivateAsync(token);
-            }, validateMultiServer: false, command: null, cancellationToken).ConfigureAwait(false);
+            }, Declaration, cancellationToken).ConfigureAwait(false);
         }
         else
         {

@@ -4,7 +4,8 @@ using Larasharp.Framework.Encryption;
 
 namespace Larasharp.Framework.Bootstrap.Console.Commands.Configuration;
 
-internal sealed class KeyGenerateCommand(string root) : RuntimeCommand("key:generate {--show} {--force} {--cipher=}")
+[CommandSignature("key:generate {--show} {--force} {--cipher=}", "Set the application encryption key in .env.", Boots = false)]
+internal sealed class KeyGenerateCommand(string root) : RuntimeCommand
 {
     public override async Task HandleAsync(Arguments arguments, TextWriter output, CancellationToken cancellationToken)
     {

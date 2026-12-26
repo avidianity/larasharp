@@ -3,7 +3,8 @@ using Larasharp.Framework.Console;
 
 namespace Larasharp.Framework.Bootstrap.Console.Commands.Configuration;
 
-internal sealed class EnvEncryptCommand(string root) : RuntimeCommand("env:encrypt {--env=} {--key=} {--prune} {--force}")
+[CommandSignature("env:encrypt {--env=} {--key=} {--prune} {--force}", "Encrypt an environment file with AES-256-GCM.", Boots = false)]
+internal sealed class EnvEncryptCommand(string root) : RuntimeCommand
 {
     public override async Task HandleAsync(Arguments arguments, TextWriter output, CancellationToken cancellationToken)
     {

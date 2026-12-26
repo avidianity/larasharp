@@ -1,13 +1,15 @@
 using Larasharp.Framework.Console;
 using Larasharp.Framework.Console.Contracts;
 using Larasharp.Framework.Console.IO;
+using System.Reflection;
 
 namespace Larasharp.Framework.Bootstrap.Console.Commands;
 
-internal abstract class RuntimeCommand(string signature) : ICommand
+internal abstract class RuntimeCommand : ICommand
 {
-    public string Signature { get; } = signature;
-    public string Description => RuntimeCommands.Message(Signature.Split(' ', 2)[0]);
+    protected RuntimeCommand() => Declaration = GetType().GetCustomAttribute<CommandSignatureAttribute>()!;
+
+    internal CommandSignatureAttribute Declaration { get; }
     internal ApplicationDefinition Definition { get; set; } = ApplicationDefinition.Create(typeof(RuntimeCommand).Assembly);
 
     /// <summary>Keeps standard output for the result of the command, and sends logs and other console output to standard error.</summary>

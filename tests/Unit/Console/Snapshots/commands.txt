@@ -49,7 +49,7 @@ migrate:rollback {--step=} {--pretend} {--force} | Roll back the last migration 
 migrate:status | Show migration batches and pending files. |
 oauth:client {name} {--redirect=*} {--scope=*} {--public} {--credentials} {--first-party} | Create an OAuth client and show its secret once. | boots, checks servers
 oauth:clients | List the OAuth clients. | boots, checks servers
-oauth:install | Add the OAuth migration and create a signing key. | boots, checks servers
+oauth:install | Add the OAuth migration and create a signing key. |
 oauth:keys {--rotate} {--prepare} {--activate} {--show} | Create or rotate the OAuth signing key. | boots, checks servers
 oauth:purge | Delete expired OAuth requests, codes, tokens, and unused self-registered clients. | boots, checks servers
 oauth:revoke {client} | Revoke an OAuth client with all its tokens and consents. | boots, checks servers
@@ -77,7 +77,7 @@ tenant:close {code} | Close a tenant for good. Its database stays. | boots, chec
 tenant:create {code} {--name=} {--hostname=*} {--time-zone=} {--seed} | Create a tenant with its own database. Run it again to continue a stopped run. | boots, checks servers
 tenant:db:seed {--tenant=} {--class=} {--force} | Seed every tenant database, or one. | boots, checks servers
 tenant:hostname {code} {--add=} {--remove=} | Show, add, or remove the hostnames of a tenant. | boots, checks servers
-tenant:install | Add the tenancy migration and the folders for tenant SQL files. | boots, checks servers
+tenant:install | Add the tenancy migration and the folders for tenant SQL files. |
 tenant:key {code} {--create=} {--replace=} {--keep-days=} {--remove=} | Show, create, replace, or remove the public keys of a tenant. | boots, checks servers
 tenant:list | List the tenants with their status and hostnames. | boots, checks servers
 tenant:migrate {--tenant=} {--pretend} {--no-history-check} {--force} | Apply the tenant migrations to every tenant database, or to one. | boots, checks servers

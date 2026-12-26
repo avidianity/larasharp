@@ -6,7 +6,7 @@ using System.Globalization;
 
 namespace Larasharp.Framework.OAuth.Commands;
 
-[CommandSignature("oauth:install", "Add the OAuth migration and create a signing key.")]
+[CommandSignature("oauth:install", "Add the OAuth migration and create a signing key.", Boots = false)]
 internal sealed class OAuthInstallCommand(
     IHostEnvironment environment, IDatabaseManager databases, TimeProvider time, IScopedApplication? application = null) : ConsoleCommand
 {

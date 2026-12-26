@@ -21,6 +21,13 @@ The console host resolves the selected command in its own service scope.
     Hidden = false)]
 ```
 
+Three more flags decide what happens before the command runs:
+
+- `Boots = false` builds the container, but no provider boots, so a missing table or a refused setting cannot stop the command.
+  Such a command must not use a service that a provider prepares in `BootAsync`.
+- `ChecksServers = false` also runs the command when the settings are not safe for several servers.
+- `SourceOnly = true` hides the command in a published application, because it writes source files.
+
 Subclass `ConsoleCommand` and override `ExecuteAsync(ConsoleContext context)` to return explicit exit codes (`CommandExitCodes.Success`, `CommandExitCodes.Failure`, or `CommandExitCodes.Invalid`).
 Implement `ICommand.HandleAsync(Arguments arguments, TextWriter output, CancellationToken cancellationToken)` when you only need a zero exit code on completion.
 Read a scalar with `arguments.Get("item")`, check a flag with `arguments.Has("verbose")`, and read repeated values with `arguments.All("tag")`.

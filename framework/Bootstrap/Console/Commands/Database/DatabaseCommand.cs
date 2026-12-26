@@ -7,7 +7,7 @@ using System.Reflection;
 
 namespace Larasharp.Framework.Bootstrap.Console.Commands.Database;
 
-internal abstract class DatabaseCommand(string root, string signature) : RuntimeCommand(signature)
+internal abstract class DatabaseCommand(string root) : RuntimeCommand
 {
     private static readonly string[] BoolFlags = ["pretend", "force", "no-history-check", "seed"];
     private static readonly string[] ValueFlags = ["step", "class"];
@@ -66,7 +66,7 @@ internal abstract class DatabaseCommand(string root, string signature) : Runtime
 
     internal string[] BuildArgs(Arguments arguments)
     {
-        var args = new List<string> { Signature.Split(' ', 2)[0] };
+        var args = new List<string> { Declaration.Signature.Split(' ', 2)[0] };
         foreach (var flag in BoolFlags)
         {
             if (arguments.Has(flag))

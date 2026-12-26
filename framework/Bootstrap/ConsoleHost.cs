@@ -13,39 +13,37 @@ public static class ConsoleHost
         string root,
         Func<IServiceProvider, CancellationToken, Task> action,
         CancellationToken cancellationToken = default) =>
-        RunAsync(definition, root, action, validateMultiServer: true, command: null, cancellationToken);
+        RunAsync(definition, root, action, command: null, cancellationToken);
 
     internal static Task RunAsync(
         ApplicationDefinition definition,
         string root,
         Func<IServiceProvider, CancellationToken, Task> action,
-        bool validateMultiServer,
-        RunningCommand? command,
-        CancellationToken cancellationToken = default) =>
+        CommandSignatureAttribute? command,
+        CancellationToken cancellationToken) =>
         RunAsync(definition, root, async (services, token) =>
         {
             await action(services, token).ConfigureAwait(false);
             return CommandExitCodes.Success;
-        }, validateMultiServer, command, cancellationToken);
+        }, command, cancellationToken);
 
     public static Task<int> RunAsync(
         ApplicationDefinition definition,
         string root,
         Func<IServiceProvider, CancellationToken, Task<int>> action,
         CancellationToken cancellationToken = default) =>
-        RunAsync(definition, root, action, validateMultiServer: true, command: null, cancellationToken);
+        RunAsync(definition, root, action, command: null, cancellationToken);
 
     internal static async Task<int> RunAsync(
         ApplicationDefinition definition,
         string root,
         Func<IServiceProvider, CancellationToken, Task<int>> action,
-        bool validateMultiServer,
-        RunningCommand? command,
-        CancellationToken cancellationToken = default)
+        CommandSignatureAttribute? command,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(definition);
         ArgumentNullException.ThrowIfNull(action);
-        using var host = Build(definition, root, definition.LoadConfiguration(root), validateMultiServer, command);
+        using var host = Build(definition, root, definition.LoadConfiguration(root), command);
         var lifetime = host.Services.GetRequiredService<IHostApplicationLifetime>();
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(
             lifetime.ApplicationStopping,
@@ -58,8 +56,12 @@ public static class ConsoleHost
         var started = false;
         try
         {
-            await host.StartAsync(token).ConfigureAwait(false);
-            started = true;
+            if (command?.Boots != false)
+            {
+                await host.StartAsync(token).ConfigureAwait(false);
+                started = true;
+            }
+
             var scope = host.Services.CreateAsyncScope();
             await using (scope.ConfigureAwait(false))
             {
@@ -86,8 +88,7 @@ public static class ConsoleHost
         ApplicationDefinition definition,
         string root,
         ApplicationOptions options,
-        bool validateMultiServer,
-        RunningCommand? command)
+        CommandSignatureAttribute? command)
     {
         var builder = Microsoft.Extensions.Hosting.Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
         {
@@ -96,10 +97,10 @@ public static class ConsoleHost
         });
         builder.Logging.AddFilter("Microsoft.Hosting.Lifetime", LogLevel.Warning);
         if (command is not null)
-            builder.Services.AddSingleton(command);
+            builder.Services.AddSingleton(RunningCommand.Of(command.Signature));
         FrameworkProviders.Register(builder.Services, options, definition,
-            [new ValidationServiceProvider(definition.ApplicationAssembly), new ConsoleServiceProvider(definition.ApplicationAssembly, definition.PackageCommands())],
-            validateMultiServer);
+            [new ValidationServiceProvider(definition.ApplicationAssembly), definition.CreateCommands()],
+            command?.ChecksServers != false);
         if (definition.ConfigureExceptions is not null)
             builder.Services.AddSingleton(definition.ConfigureExceptions);
         return builder.Build();

@@ -4,7 +4,8 @@ using Larasharp.Framework.Queue;
 
 namespace Larasharp.Framework.Bootstrap.Console.Commands.Queue;
 
-internal sealed class QueueMonitorCommand(string root) : QueueCommand(root, "queue:monitor {queues} {--max=100}")
+[CommandSignature("queue:monitor {queues} {--max=100}", "Monitor the size of the specified queues.")]
+internal sealed class QueueMonitorCommand(string root) : QueueCommand(root)
 {
     protected override Task ExecuteAsync(QueueManager service, Arguments arguments, TextWriter output, CancellationToken token)
     {

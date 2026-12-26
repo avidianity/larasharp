@@ -7,13 +7,17 @@ using System.Reflection;
 namespace Larasharp.Framework.Console;
 
 /// <summary>Discover application commands without starting a host just to display help.</summary>
-public sealed class ConsoleServiceProvider(Assembly application, IEnumerable<Type>? packageCommands = null) : IServiceProviderModule
+/// <param name="application">The assembly that is searched for commands.</param>
+/// <param name="packageCommands">The commands of the installed packages.</param>
+/// <param name="frameworkCommands">The commands of the framework. They are not commands of the application, also when it searches an assembly of the framework.</param>
+public sealed class ConsoleServiceProvider(
+    Assembly application, IEnumerable<Type>? packageCommands = null, IEnumerable<Type>? frameworkCommands = null) : IServiceProviderModule
 {
     public IEnumerable<Type> CommandTypes => application.GetTypes()
         .Where(type => type.IsClass && !type.IsAbstract && !type.ContainsGenericParameters
             && type.IsAssignableTo(typeof(ICommand)) && type.IsDefined(typeof(CommandSignatureAttribute), inherit: false))
         .Concat(packageCommands ?? [])
-        .Distinct()
+        .Except(frameworkCommands ?? [])
         .OrderBy(type => type.FullName, StringComparer.Ordinal);
 
     public void Register(IServiceCollection services)

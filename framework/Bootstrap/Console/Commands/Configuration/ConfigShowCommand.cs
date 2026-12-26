@@ -3,7 +3,8 @@ using Larasharp.Framework.Console;
 
 namespace Larasharp.Framework.Bootstrap.Console.Commands.Configuration;
 
-internal sealed class ConfigShowCommand(string root) : RuntimeCommand("config:show {key?}")
+[CommandSignature("config:show {key?}", "Show configuration with secrets masked.", Boots = false)]
+internal sealed class ConfigShowCommand(string root) : RuntimeCommand
 {
     private static readonly Dictionary<string, string[]> SectionPrefixes = new(StringComparer.OrdinalIgnoreCase)
     {

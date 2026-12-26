@@ -6,9 +6,11 @@ using System.Globalization;
 
 namespace Larasharp.Framework.Bootstrap.Console.Commands.Queue;
 
-internal sealed class QueueWorkCommand(string root) : QueueCommand(root,
+[CommandSignature(
     "queue:work {connection?} {--queue=} {--tries=1} {--backoff=0} {--timeout=60} {--sleep=3}" +
-    " {--rest=0} {--max-jobs=0} {--max-time=0} {--stop-when-empty} {--once} {--force}")
+    " {--rest=0} {--max-jobs=0} {--max-time=0} {--stop-when-empty} {--once} {--force}",
+    "Process jobs until stopped or a limit is reached.")]
+internal sealed class QueueWorkCommand(string root) : QueueCommand(root)
 {
     protected override Task ExecuteAsync(QueueManager service, Arguments arguments, TextWriter output, CancellationToken token) =>
         CheckAsync(JobCommands.WorkAsync(service, WorkOptions(arguments), token));

@@ -4,7 +4,8 @@ using Larasharp.Framework.Queue;
 
 namespace Larasharp.Framework.Bootstrap.Console.Commands.Queue;
 
-internal sealed class QueueRetryCommand(string root) : QueueCommand(root, "queue:retry {id} {more?*} {--queue=}")
+[CommandSignature("queue:retry {id} {more?*} {--queue=}", "Retry failed jobs by ID, queue, or all failed jobs.")]
+internal sealed class QueueRetryCommand(string root) : QueueCommand(root)
 {
     protected override Task ExecuteAsync(QueueManager service, Arguments arguments, TextWriter output, CancellationToken token)
     {

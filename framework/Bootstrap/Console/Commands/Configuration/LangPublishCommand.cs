@@ -4,14 +4,15 @@ using System.Reflection;
 
 namespace Larasharp.Framework.Bootstrap.Console.Commands.Configuration;
 
-internal sealed class LangPublishCommand(string root) : RuntimeCommand("lang:publish {--force}")
+[CommandSignature("lang:publish {--force}", "Publish default language files into lang/en/.", Boots = false, SourceOnly = true)]
+internal sealed class LangPublishCommand(string root) : RuntimeCommand
 {
-    private static readonly (string FileName, Assembly Assembly, string ResourceName)[] Files =
+    private static readonly (string FileName, Func<string> Read)[] Files =
     [
-        ("http.json", typeof(MessageCatalog).Assembly, "Larasharp.Framework.Http.Lang.http.json"),
-        ("http-validation.json", typeof(MessageCatalog).Assembly, "Larasharp.Framework.Http.Lang.http-validation.json"),
-        ("cli.txt", typeof(CommandRegistry).Assembly, "Larasharp.Framework.Console.cli.txt"),
-        ("runtime.txt", typeof(RuntimeCommands).Assembly, "Larasharp.Framework.Bootstrap.runtime.txt"),
+        ("http.json", static () => ReadResource(typeof(MessageCatalog).Assembly, "Larasharp.Framework.Http.Lang.http.json")),
+        ("http-validation.json", static () => ReadResource(typeof(MessageCatalog).Assembly, "Larasharp.Framework.Http.Lang.http-validation.json")),
+        ("cli.txt", static () => ReadResource(typeof(CommandRegistry).Assembly, "Larasharp.Framework.Console.cli.txt")),
+        (RuntimeCommands.TextsFile, static () => string.Concat(RuntimeCommands.Texts.Select(static text => $"{text.Key} {text.Value}\n"))),
     ];
 
     public override async Task HandleAsync(Arguments arguments, TextWriter output, CancellationToken cancellationToken)
@@ -20,7 +21,7 @@ internal sealed class LangPublishCommand(string root) : RuntimeCommand("lang:pub
         var targetDir = Path.Combine(root, "lang", "en");
         Directory.CreateDirectory(targetDir);
 
-        foreach (var (fileName, assembly, resourceName) in Files)
+        foreach (var (fileName, read) in Files)
         {
             var target = Path.Combine(targetDir, fileName);
             if (File.Exists(target) && !force)
@@ -28,12 +29,16 @@ internal sealed class LangPublishCommand(string root) : RuntimeCommand("lang:pub
                 await output.WriteLineAsync($"Skipped existing lang/en/{fileName} (use --force to overwrite).".AsMemory(), cancellationToken).ConfigureAwait(false);
                 continue;
             }
-            using var stream = assembly.GetManifestResourceStream(resourceName)
-                ?? throw new InvalidOperationException($"Missing embedded language resource '{resourceName}'.");
-            using var reader = new StreamReader(stream);
-            var content = await reader.ReadToEndAsync(cancellationToken).ConfigureAwait(false);
-            await File.WriteAllTextAsync(target, content, cancellationToken).ConfigureAwait(false);
+            await File.WriteAllTextAsync(target, read(), cancellationToken).ConfigureAwait(false);
             await output.WriteLineAsync($"Published lang/en/{fileName}".AsMemory(), cancellationToken).ConfigureAwait(false);
         }
+    }
+
+    private static string ReadResource(Assembly assembly, string name)
+    {
+        using var stream = assembly.GetManifestResourceStream(name)
+            ?? throw new InvalidOperationException($"Missing embedded language resource '{name}'.");
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
     }
 }

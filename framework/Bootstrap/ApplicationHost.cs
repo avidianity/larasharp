@@ -1,5 +1,4 @@
 using Larasharp.Framework.Configuration;
-using Larasharp.Framework.Console;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Http;
 using Larasharp.Framework.Http.Bootstrap;
@@ -74,7 +73,7 @@ public static class ApplicationHost
         [
             new ValidationServiceProvider(assembly),
             new HttpServiceProvider(setup.Options),
-            new ConsoleServiceProvider(assembly, definition.PackageCommands()),
+            definition.CreateCommands(),
         ];
         if (includeDocument)
             providers.Add(new OpenApiServiceProvider(document));

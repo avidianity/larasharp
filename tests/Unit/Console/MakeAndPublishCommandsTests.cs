@@ -210,7 +210,9 @@ public sealed class MakeAndPublishCommandsTests
         Assert.True(File.Exists(httpLang));
         Assert.True(File.Exists(Path.Combine(workspace.Root, "lang", "en", "http-validation.json")));
         Assert.True(File.Exists(Path.Combine(workspace.Root, "lang", "en", "cli.txt")));
-        Assert.True(File.Exists(Path.Combine(workspace.Root, "lang", "en", "runtime.txt")));
+        var texts = await File.ReadAllLinesAsync(Path.Combine(workspace.Root, "lang", "en", "runtime.txt"), Token);
+        Assert.Contains("migrate Apply outstanding migrations.", texts);
+        Assert.Contains("failed Runtime command failed. Check configuration, permissions and service availability.", texts);
 
         await File.WriteAllTextAsync(httpLang, "{}", Token);
         using var langSkipOut = new StringWriter(CultureInfo.InvariantCulture);

@@ -4,7 +4,7 @@ using System.Globalization;
 
 namespace Larasharp.Framework.Bootstrap.Console.Commands.Queue;
 
-internal abstract class QueueCommand(string root, string signature) : ScopedCommand<QueueManager>(root, signature)
+internal abstract class QueueCommand(string root) : ScopedCommand<QueueManager>(root)
 {
     protected static int Number(Arguments args, string key, int minimum = 0) =>
         int.TryParse(args.Get(key), NumberStyles.None, CultureInfo.InvariantCulture, out var result) && result >= minimum

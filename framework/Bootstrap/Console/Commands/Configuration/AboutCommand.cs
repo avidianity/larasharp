@@ -12,7 +12,8 @@ using System.Text.Json;
 
 namespace Larasharp.Framework.Bootstrap.Console.Commands.Configuration;
 
-internal sealed class AboutCommand(string root) : RuntimeCommand("about {--only=} {--json}")
+[CommandSignature("about {--only=} {--json}", "Show application name and environment.", ChecksServers = false)]
+internal sealed class AboutCommand(string root) : RuntimeCommand
 {
     private const string Unknown = "unknown";
     private static readonly TimeSpan ReadLimit = TimeSpan.FromSeconds(5);
@@ -44,7 +45,7 @@ internal sealed class AboutCommand(string root) : RuntimeCommand("about {--only=
     /// <summary>Checks the settings and reads the maintenance state. The host is built but never started, so no provider boots and no worker runs.</summary>
     private async Task<string> InspectAsync(ApplicationOptions options, bool readsState, TextWriter error, CancellationToken cancellationToken)
     {
-        using var host = ConsoleHost.Build(Definition, root, options, validateMultiServer: false, command: null);
+        using var host = ConsoleHost.Build(Definition, root, options, Declaration);
         await new ConfigurationServiceProvider(options).BootAsync(host.Services, cancellationToken).ConfigureAwait(false);
         if (!readsState)
             return Unknown;

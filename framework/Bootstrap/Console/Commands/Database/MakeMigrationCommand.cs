@@ -5,7 +5,8 @@ using Larasharp.Framework.Database.Migrations;
 
 namespace Larasharp.Framework.Bootstrap.Console.Commands.Database;
 
-internal sealed class MakeMigrationCommand(string root) : RuntimeCommand("make:migration {name} {--down}")
+[CommandSignature("make:migration {name} {--down}", "Create a timestamped SQL migration.", Boots = false, SourceOnly = true)]
+internal sealed class MakeMigrationCommand(string root) : RuntimeCommand
 {
     public override async Task HandleAsync(Arguments arguments, TextWriter output, CancellationToken cancellationToken)
     {

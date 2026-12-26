@@ -225,7 +225,7 @@ public sealed class LogFeaturesTests
         Assert.DoesNotContain("bob", output.ToString(), StringComparison.Ordinal);
 
         var command = new PailCommand(fixture.Root);
-        Assert.Contains("--level=", command.Signature, StringComparison.Ordinal);
+        Assert.Contains("--level=", command.Declaration.Signature, StringComparison.Ordinal);
         var filteredArgs = new Arguments();
         filteredArgs.Add("level", "warning");
         filteredArgs.Add("filter", "pay");

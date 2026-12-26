@@ -4,7 +4,8 @@ using Larasharp.Framework.Queue;
 
 namespace Larasharp.Framework.Bootstrap.Console.Commands.Queue;
 
-internal sealed class QueueClearCommand(string root) : QueueCommand(root, "queue:clear {connection?} {--queue=}")
+[CommandSignature("queue:clear {connection?} {--queue=}", "Delete all jobs from the specified queue.")]
+internal sealed class QueueClearCommand(string root) : QueueCommand(root)
 {
     protected override Task ExecuteAsync(QueueManager service, Arguments arguments, TextWriter output, CancellationToken token) =>
         CheckErrorAsync(error => JobCommands.ClearAsync(

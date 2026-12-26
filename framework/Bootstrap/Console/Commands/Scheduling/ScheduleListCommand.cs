@@ -4,7 +4,8 @@ using Larasharp.Framework.Scheduling;
 
 namespace Larasharp.Framework.Bootstrap.Console.Commands.Scheduling;
 
-internal sealed class ScheduleListCommand(string root) : ScopedCommand<Scheduler>(root, "schedule:list {--next} {--timezone=}")
+[CommandSignature("schedule:list {--next} {--timezone=}", "List scheduled jobs and their next run.")]
+internal sealed class ScheduleListCommand(string root) : ScopedCommand<Scheduler>(root)
 {
     protected override Task ExecuteAsync(Scheduler service, Arguments arguments, TextWriter output, CancellationToken token) =>
         CheckErrorAsync(error => ScheduleCommands.ListAsync(

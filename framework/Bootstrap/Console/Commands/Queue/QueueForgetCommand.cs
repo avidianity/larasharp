@@ -4,8 +4,12 @@ using Larasharp.Framework.Queue;
 
 namespace Larasharp.Framework.Bootstrap.Console.Commands.Queue;
 
-internal sealed class QueueForgetCommand(string root) : QueueCommand(root, "queue:forget {id}")
+[CommandSignature("queue:forget {id}", "Delete one failed job.")]
+internal sealed class QueueForgetCommand(string root) : QueueCommand(root)
 {
-    protected override Task ExecuteAsync(QueueManager service, Arguments arguments, TextWriter output, CancellationToken token) =>
-        CheckErrorAsync(error => JobCommands.ForgetAsync(service, arguments.Get("id")!, output, error, token));
+    protected override Task ExecuteAsync(QueueManager service, Arguments arguments, TextWriter output, CancellationToken token)
+    {
+        var id = arguments.Get("id")!;
+        return CheckErrorAsync(error => JobCommands.ForgetAsync(service, id, output, error, token));
+    }
 }
