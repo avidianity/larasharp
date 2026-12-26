@@ -95,6 +95,8 @@ public sealed class TenancyServiceProvider(Action<TenancyOptions>? configure) : 
 
     private static void RegisterDatabases(IServiceCollection services)
     {
+        // Without a password, the database package registers no manager, and the container would name a class instead of the setting.
+        services.TryAddSingleton<IDatabaseManager>(static _ => throw SettingsError.Missing("DB_PASSWORD"));
         services.AddSingleton<TenantConnections>();
         services.AddSingleton<TenantDatabasePool>();
         services.AddSingleton<TenantDatabases>();
