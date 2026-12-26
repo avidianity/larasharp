@@ -219,6 +219,8 @@ Run this once as an administrator for each cell login:
 grant cell_a_tenants to control with admin false, inherit true, set true;
 ```
 
+[A move](#move-a-tenant) needs `admin true` here.
+
 The same command changes nothing after it has finished, and prints the next command again.
 With other options it refuses, because the tenant exists.
 
@@ -229,6 +231,134 @@ A cancelled command can run again, and then it creates a database with another n
 A cell login that creates the table `framework.tenant_owner` itself, at the moment when a retry writes the mark, can block this operation.
 Then the operation, its retry and its cancellation refuse, until an administrator looks into the database and removes the table.
 A process that hung for a long time can leave an empty database behind that no tenant uses.
+
+## Move a tenant
+
+```sh
+dotnet run -- tenant:move acme --to=cell-b
+```
+
+The command brings a tenant with a copy of its database to another cell, also on another PostgreSQL server.
+The tenant is closed from the close until the last step, and its size decides how long this takes.
+Read [what a copy needs and refuses](#copy-a-tenant-database) first.
+Unlike `tenant:create`, a move needs the admin right on the logins of both cells, also on one server:
+
+```sql
+grant cell_a_tenants, cell_b_tenants to control with admin true, inherit true, set true;
+```
+
+The command checks everything before its first change:
+
+- The new cell is `active`, and its version line is not lower.
+- The new cell knows each waiting or failed job of the tenant in the `database` queue.
+- The [keys](#keys-in-a-move) of both cells fit together.
+- The migrations that ran for the tenant are the first tenant migrations of the new version, in the same order and with the same text.
+  So a new migration must sort after all older ones.
+- Both cells have a `serve`, a `queue` and a `schedule` process that answers.
+- Their database logins are safe, and the control login may act for them.
+- The copy of the database is possible.
+  The command prints the size, because PostgreSQL does not tell its free space.
+
+It does not check the jobs in the callbacks of a job batch.
+
+Then it does these steps:
+
+1. It closes the tenant, and waits until the old cell has no work for it.
+   `--drain-limit=60` is the time in seconds for processes that answer.
+   A process that does not answer counts as ended after 5 minutes.
+2. It closes the old database, copies it, and compares both databases.
+3. It waits until the copy has the migrations of the new version.
+   When some are missing, it prints a command that you run in the new cell, for example in one of its containers:
+
+   ```text
+   Run this command in cell 'cell-b' now. The move goes on when all its migrations ran:
+     cell:prepare 01a2b37a-d99b-7e67-aab4-33c9f8857d7d
+   ```
+
+   `--prepare-limit=15` is the time in minutes for this step.
+4. It gives the tenant and its jobs to the new cell in one transaction.
+   This is the switch.
+5. It opens the new database, and waits until the new cell and the routers know the change.
+   After 30 seconds it opens the tenant anyway, and names each process that is late.
+   Such a process refuses the tenant until it knows the change.
+   A process of the new cell that stops answering at this moment can make this wait up to 5 minutes long.
+
+A cell can switch to another version between two moves.
+So each run reads the version, the address, the keys, the jobs and the migrations of both cells again.
+
+### Keys in a move
+
+Both cells must know the key with which the other one writes, as [between all cells](#change-a-key).
+The new cell must also know every previous key of the old cell, or the move stops.
+
+`cell:check` only warns about a missing previous key, but a move is stricter.
+The new cell reads data that the old cell wrote long ago, perhaps with a previous key.
+While the old cell still accepts this key, nobody has decided that the tenant does not need it any more.
+After the move such data, links and tokens would stop working, and the control tool cannot see whether there are any.
+
+So decide it before the move.
+When nothing needs the key any more, remove it from the old cell too.
+Otherwise add it to the new cell.
+
+A way back does not compare keys, because the new version may be broken, and the old cell knows its own data.
+
+### When a move fails
+
+Before the switch, every failure brings the tenant back to its old cell with all its data.
+The operation is `failed` then, and the same command starts a new move with a new copy.
+After the switch, the move only goes forward.
+
+When the process of the command died, use the ID of its operation:
+
+- `operation:retry {id}` brings the tenant back when the switch did not happen, and otherwise it completes the move.
+  After the way back it ends as `failed`, so repeat it to start a new move.
+- `operation:cancel {id}` does the same, but it starts no new move.
+  After the switch it completes the move and says so.
+
+The operation stays `broken` only when the way back or a step after the switch fails, for example because a server does not answer.
+The tenant can be closed then, so repair the reason and use one of these commands.
+The message says on which side of the switch the move is.
+
+### Bring a tenant back
+
+Use this when the new version does not work with the tenant:
+
+```sh
+dotnet run -- tenant:move acme --back --discard-changes
+```
+
+**Warning:** This deletes every change in the database of the tenant since the switch.
+Without `--discard-changes` the command changes nothing, and prints the time of the switch.
+
+The tenant gets its old database and its old cell back, and the newer database is deleted.
+The old cell must be `active`, with running processes.
+The old cell runs the version that it has now, which can be newer than at the time of the move.
+When the old database does not have all migrations of this version, the command prints a warning.
+Then run `tenant:migrate --tenant=acme` in the old cell as soon as the tenant is open.
+The new cell may be broken, but the tenant waits until its processes have no work for it.
+
+- A token that was revoked after the switch stays revoked.
+- A job that was made after the switch does not run.
+  It becomes a failed job with the reason, because the old version may not know it.
+- All other waiting and failed jobs go back to the old cell.
+
+Only the last move can go back, and only while its old database exists.
+There is no way back from a way back.
+When only the last deletion fails, the tenant already works, and `operation:retry {id}` deletes the newer database.
+
+### Delete the old database
+
+The old database stays after a move, and `server:check` names it.
+Delete it when you do not need the way back any more:
+
+```sh
+dotnet run -- tenant:drop-copy acme
+```
+
+The command deletes the old databases of all moves of the tenant that ended at least 7 days ago, and names the ones that must stay longer.
+It never deletes the database that the tenant uses.
+The tenant works all the time.
+A deletion that began cannot be undone, so `operation:cancel {id}` finishes it.
 
 ## Check the deployment
 
