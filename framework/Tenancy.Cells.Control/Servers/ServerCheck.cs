@@ -15,16 +15,31 @@ internal sealed class ServerCheck(ControlDatabase central, ControlSettings setti
         List<string> problems =
         [
             .. CentralCheck.FindLostTenants(tenants, cells),
+            .. CentralCheck.FindReservedHostnames(tenants, settings.Tenancy),
             .. CentralCheck.FindMissingKeys(cells),
             .. await CentralCheck.FindLostJobsAsync(sql, cancellationToken).ConfigureAwait(false),
         ];
-        var servers = Sort(cells, tenants, copies, problems);
+        var servers = AddCentral(Sort(cells, tenants, copies, problems));
         var cellLogins = cells.Select(static cell => cell.DatabaseLogin).OfType<string>().ToHashSet(StringComparer.Ordinal);
 
         // One silent server must not keep the others waiting.
         var found = await Task.WhenAll(servers.Select(server => databases.FindProblemsAsync(server, cellLogins, cancellationToken))).ConfigureAwait(false);
         return [.. problems, .. found.SelectMany(static server => server)];
     }
+
+    /// <summary>Adds the server of the central database, which can have no tenants. Its login opens the central database.</summary>
+    private List<ServerContent> AddCentral(IEnumerable<ServerContent> servers)
+    {
+        string[] usual = ["postgres", "template1"];
+        var central = new ServerContent(settings.Servers.Open(null));
+        central.SharedDatabases.AddRange([settings.Central.Database, .. usual]);
+        List<ServerContent> all = [.. servers];
+        foreach (var server in all.Where(server => !IsAt(server, central.Address)))
+            server.SharedDatabases.AddRange(usual);
+        return [.. all, central];
+    }
+
+    private static bool IsAt(ServerContent server, string address) => string.Equals(server.Address, address, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Sorts everything by server. The central database can name one server in two ways, so only the address of its login counts.
@@ -45,14 +60,20 @@ internal sealed class ServerCheck(ControlDatabase central, ControlSettings setti
             server.Tenants.AddRange(tenantsOf[cell.Name].Where(static tenant => tenant.Status != TenantStatus.Provisioning));
         }
 
-        // Two moves can leave the same database.
+        // Two moves can leave the same database, and a later move can bring a tenant back to it.
+        var users = tenants.ToLookup(static tenant => tenant.Database, StringComparer.Ordinal);
+        var addresses = cells.ToDictionary(static cell => cell.Name, cell => FindAddress(cell.DatabaseServer), StringComparer.Ordinal);
         foreach (var copy in copies.Distinct())
         {
-            if (Find(copy.Server) is { } server && server.Tenants.TrueForAll(tenant => tenant.Database != copy.Database))
+            if (Find(copy.Server) is { } server && !users[copy.Database].Any(tenant => IsOn(server, tenant)))
                 server.Copies.Add(copy);
         }
 
         return servers.Values;
+
+        // Nobody may drop the only database of a tenant, so an unknown server counts too.
+        bool IsOn(ServerContent server, CheckedTenant tenant) =>
+            tenant.Cell is null || addresses[tenant.Cell] is not { } address || IsAt(server, address);
 
         ServerContent? Find(string? address)
         {
@@ -67,6 +88,18 @@ internal sealed class ServerCheck(ControlDatabase central, ControlSettings setti
                     problems.Add(error.Message);
                 return null;
             }
+        }
+    }
+
+    private string? FindAddress(string? server)
+    {
+        try
+        {
+            return new ServerContent(settings.Servers.Open(server)).Address;
+        }
+        catch (TenancyException)
+        {
+            return null;
         }
     }
 }

@@ -24,6 +24,6 @@ internal sealed class NewTenantCommand(ControlDatabase central, OperationConsole
             code,
             context.Option("name") ?? code,
             context.Option("time-zone") ?? "UTC",
-            [.. context.OptionsOf("hostname").Select(static hostname => TenantHostname.TryNormalize(hostname) ?? hostname)])).ConfigureAwait(false);
+            [.. context.OptionsOf("hostname").Select(static hostname => hostname.Contains(':', StringComparison.Ordinal) ? hostname : TenantHostname.TryNormalize(hostname) ?? hostname)])).ConfigureAwait(false);
     }
 }

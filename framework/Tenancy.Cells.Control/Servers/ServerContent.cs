@@ -20,4 +20,7 @@ internal sealed class ServerContent(DatabaseConnectionOptions options)
 
     /// <summary>Gets the databases that moves left here.</summary>
     internal List<OldCopy> Copies { get; } = [];
+
+    /// <summary>Gets the names of the databases without a tenant where the control tool works.</summary>
+    internal List<string> SharedDatabases { get; } = [];
 }

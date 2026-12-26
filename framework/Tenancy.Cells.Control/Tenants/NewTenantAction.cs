@@ -95,9 +95,10 @@ internal sealed class NewTenantAction(ControlDatabase central, NewTenantCheck ch
 
     private async Task UndoAsync(NewTenantRow tenant, CellRow cell, OperationRun run, CancellationToken cancellationToken)
     {
-        await database.RequireOwnAsync(tenant, cell, cancellationToken).ConfigureAwait(false);
+        // After this step the database can be half dropped already, and nobody can look into it any more.
         if (!tenant.IsGivenUp)
         {
+            await database.RequireOwnAsync(tenant, cell, cancellationToken).ConfigureAwait(false);
             // From here the cell cannot finish the tenant, also when its command runs at this moment.
             await run.StepAsync($"take tenant '{tenant.Code}' from cell '{cell.Name}'", cancellationToken).ConfigureAwait(false);
             if (!await ChangeAsync("give_new_tenant_up", tenant, run.Session, cancellationToken).ConfigureAwait(false))
@@ -128,7 +129,7 @@ internal sealed class NewTenantAction(ControlDatabase central, NewTenantCheck ch
         }
 
         run.Output.Line($"Tenant '{tenant.Code}' belongs to cell '{input.Cell}', but it is not served yet. Run this command in cell '{input.Cell}' to finish it:");
-        run.Output.Line($"  {input.NextCommand}");
+        run.Output.Line($"  {CellCommand.FinishTenant(input.Code, input.Hostnames)}");
         run.Output.Line("Add --seed to run the tenant seeders too.");
     }
 

@@ -13,7 +13,7 @@ internal sealed class ServerCheckCommand(ControlDatabase central, ServerCheck ch
         var revision = await ReadRevisionAsync(context.CancellationToken).ConfigureAwait(false);
         var problems = await check.FindProblemsAsync(context.CancellationToken).ConfigureAwait(false);
         foreach (var problem in problems)
-            context.Output.Line(problem);
+            context.Output.Line(CleanText.From(problem));
         if (problems.Count == 0)
         {
             context.Output.Info("The check found no problem.");

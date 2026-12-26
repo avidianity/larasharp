@@ -42,6 +42,10 @@ The other settings of the connection, such as `DB_SSLMODE`, are the same for all
 
 The central database never contains a password.
 
+Repeat `TENANCY_SHARED_HOSTS` and `TENANCY_CENTRAL_HOSTS` of the application here, if it has them.
+Then `tenant:create` refuses these hostnames, and `server:check` reports a tenant that has one.
+Without them the tool does not know which hostnames the application reserves.
+
 The tool needs a direct connection to each PostgreSQL server, without a connection pooler such as PgBouncer.
 Its lock belongs to one connection, and a pooler gives one connection to several processes.
 So the tool refuses a pooler for the central database.
@@ -176,6 +180,7 @@ Without `--name` the tenant gets its code as its name, and without `--time-zone`
 Repeat `--hostname` for more hostnames, and write the one for links first.
 The command checks everything before its first change.
 The cell must be `active`, the code and the hostnames must be free, and the database login of the cell must exist.
+Write a hostname without a port, because a tenant has it on every port.
 
 Then the control tool does its part:
 
@@ -183,6 +188,10 @@ Then the control tool does its part:
 2. It creates a closed database with a new name, which the control login owns.
 3. It takes all rights from `PUBLIC` and opens the database.
 4. It marks the database for the tenant, and gives the cell login its rights on it.
+
+The new database always has the encoding `UTF8`.
+It is a copy of `template0`, so changes in `template1` do not reach it, and it gets the locale that the server got from `initdb`.
+This locale must allow `UTF8`, as `C` and every locale with `UTF-8` in its name do.
 
 Nobody serves the tenant yet.
 The command prints what you must run in the cell, for example in one of its containers:
@@ -198,11 +207,14 @@ Before the control tool has finished its part, it fails, because the cell login 
 
 The cell login may connect to the database and create schemas in it, but it does not own the database.
 So it cannot open a database that a move closed.
+This is only true for a login that is no superuser and has none of the attributes `createdb`, `createrole` and `replication`, also not through a group.
+The command refuses every other cell login.
+
 The control login must be able to act for it.
 Run this once as an administrator for each cell login:
 
 ```sql
-grant cell_a_tenants to control with admin true, inherit true, set true;
+grant cell_a_tenants to control with admin false, inherit true, set true;
 ```
 
 The same command changes nothing after it has finished, and prints the next command again.
@@ -210,6 +222,7 @@ With other options it refuses, because the tenant exists.
 
 `operation:cancel {id}` takes the tenant from its cell, and deletes the database and the tenant.
 It refuses when the cell has already finished the tenant, or when the database has data of somebody else.
+When the server stops while it drops the database, the same command finishes the removal later.
 A cancelled command can run again, and then it creates a database with another name.
 A process that hung for a long time can leave an empty database behind that no tenant uses.
 
@@ -226,14 +239,27 @@ It prints one line for each problem:
 - a tenant without a cell, in a retired cell, or not finished
 - a tenant without a database, or with a closed one although no move is running
 - a database with the wrong owner, wrong rights, objects of another login, or without the mark of its tenant
-- a cell login that does not exist, is a superuser, or for which the control login may not act
+- a database whose removal somebody began
+- a cell login that does not exist, is too powerful, or for which the control login may not act
+- a schema of the central database, `postgres` or `template1` in which `PUBLIC` or a cell login may create objects
+- a hostname that the application reserves
 - a cell that does not know a key of another cell, or without a stored description
 - an old copy that a move left behind
 - queued and failed jobs in the queue of another cell, or in a queue that no cell reads
 - a server that does not answer, or that has no setting `CONTROL_SERVER_<NAME>`
 
-It checks all servers at the same time, and waits only a few seconds for each answer.
-So one lost server does not hide the problems of the others.
+An unfinished tenant comes with the command that continues it.
+
+It checks all servers at the same time, waits only a few seconds for each answer, and spends at most 2 minutes on each server.
+So one lost server does not hide the problems of the others, and a locked table hides only the problems of its database.
+The output says which checks are not complete.
+A cell can replace everything inside its databases, for example a table by a view that calls a function.
+So the tool never runs an object of a cell: it reads the catalog of PostgreSQL, and the mark only when it is an ordinary table.
+It shows `�` for each control character in a name.
+
+A server that comes from PostgreSQL 14 or older still lets every login create objects in the schema `public`.
+Such an object could run with the rights of the control login, so run the printed `revoke` command.
+
 It leaves out the rights and the content of a database while a move holds its tenant.
 It finds jobs only in the `database` queue.
 

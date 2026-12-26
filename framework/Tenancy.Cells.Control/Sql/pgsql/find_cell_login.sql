@@ -1,7 +1,12 @@
+-- codeint-ignore-file function-on-filter-column -- A server has few logins, and only this function follows memberships.
+-- codeint-ignore-file table-read-twice -- One read finds the login, and the other one finds the groups that give it a right.
+-- A member can use the attributes of its groups with SET ROLE. The groups of a login include the login.
 select
-    rolcanlogin,
-    rolsuper,
-    rolname = current_user,
-    pg_has_role(oid, 'USAGE') and pg_has_role(oid, 'SET')
-from pg_roles
-where rolname = @login
+    logins.rolcanlogin,
+    bool_or(roles.rolsuper or roles.rolcreatedb or roles.rolcreaterole or roles.rolreplication),
+    logins.rolname = current_user,
+    pg_has_role(logins.oid, 'USAGE') and pg_has_role(logins.oid, 'SET')
+from pg_roles as logins
+inner join pg_roles as roles on pg_has_role(logins.oid, roles.oid, 'MEMBER')
+where logins.rolname = @login
+group by logins.oid, logins.rolname, logins.rolcanlogin

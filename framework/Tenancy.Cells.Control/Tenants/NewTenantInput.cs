@@ -6,8 +6,4 @@ namespace Larasharp.Framework.Tenancy.Tenants;
 /// <param name="Name">The display name.</param>
 /// <param name="TimeZone">The IANA time zone.</param>
 /// <param name="Hostnames">The hostnames, with the one for links first.</param>
-internal sealed record NewTenantInput(string Cell, string Code, string Name, string TimeZone, IReadOnlyList<string> Hostnames)
-{
-    /// <summary>Gets the command that the cell must run next. It repeats the hostnames, because only the cell knows which ones the application reserves.</summary>
-    internal string NextCommand => string.Join(' ', Hostnames.Select(static hostname => $"--hostname={hostname}").Prepend($"tenant:create {Code}"));
-}
+internal sealed record NewTenantInput(string Cell, string Code, string Name, string TimeZone, IReadOnlyList<string> Hostnames);

@@ -75,6 +75,19 @@ public sealed class ControlSettingsTests
     public void TheCentralDatabaseMustBeComplete(string name, string value, string expected) =>
         Assert.Contains(expected, Assert.Throws<TenancyException>(() => Read((name, value))).Message, StringComparison.Ordinal);
 
+    [Theory]
+    [InlineData("TENANCY_SHARED_HOSTS", "not a host", "TENANCY_SHARED_HOSTS")]
+    [InlineData("TENANCY_DB_PORT", "none", "TENANCY_DB_PORT")]
+    public void AWrongSettingOfTheApplicationIsNamed(string name, string value, string expected) =>
+        Assert.Contains(expected, Assert.Throws<TenancyException>(() => Read((name, value))).Message, StringComparison.Ordinal);
+
+    [Fact]
+    public void TheReservedHostnamesAreOptional()
+    {
+        Assert.False(Read().Tenancy.IsReservedHost("api.example"));
+        Assert.True(Read(("TENANCY_SHARED_HOSTS", "API.example, other.example")).Tenancy.IsReservedHost("api.example"));
+    }
+
     [Fact]
     public void MissingSettingsAreNamed() =>
         Assert.Contains("DB_HOST", Assert.Throws<TenancyException>(

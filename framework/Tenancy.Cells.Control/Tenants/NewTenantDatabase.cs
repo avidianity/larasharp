@@ -30,10 +30,19 @@ internal sealed class NewTenantDatabase(IDatabaseManager manager, ControlSetting
         var server = Open(cell);
         await using var lifetime = server.ConfigureAwait(false);
         var name = Quote(server, tenant.DatabaseName);
-        if (await IsOpenAsync(server, tenant, cancellationToken).ConfigureAwait(false) is null)
+        var state = await FindAsync(server, tenant, cancellationToken).ConfigureAwait(false);
+        if (state is { IsHalfDropped: true })
+        {
+            await DropAsync(tenant, cell, run, cancellationToken).ConfigureAwait(false);
+            state = null;
+        }
+
+        if (state is null)
         {
             await run.StepAsync($"create database '{tenant.DatabaseName}'", cancellationToken).ConfigureAwait(false);
-            await server.ExecuteAsync(SqlQuery.Raw($"create database {name} allow_connections false"), cancellationToken).ConfigureAwait(false);
+            await server.ExecuteAsync(SqlQuery.Raw(
+                // An administrator can have changed the usual template, and nobody can copy it while somebody is connected to it.
+                $"create database {name} template template0 encoding 'UTF8' allow_connections false"), cancellationToken).ConfigureAwait(false);
         }
 
         await run.StepAsync($"take the public rights from database '{tenant.DatabaseName}'", cancellationToken).ConfigureAwait(false);
@@ -55,11 +64,8 @@ internal sealed class NewTenantDatabase(IDatabaseManager manager, ControlSetting
     {
         var server = Open(cell);
         await using var lifetime = server.ConfigureAwait(false);
-        if (await IsOpenAsync(server, tenant, cancellationToken).ConfigureAwait(false) is not true)
-            return;
-        var database = Open(cell, tenant.DatabaseName);
-        await using var databaseLifetime = database.ConfigureAwait(false);
-        await IsClaimedAsync(TenantSql.On(database), tenant, cancellationToken).ConfigureAwait(false);
+        if (await FindAsync(server, tenant, cancellationToken).ConfigureAwait(false) is { IsOpen: true, IsHalfDropped: false })
+            await IsClaimedAsync(tenant, cell, cancellationToken).ConfigureAwait(false);
     }
 
     internal async Task DropAsync(NewTenantRow tenant, CellRow cell, OperationRun run, CancellationToken cancellationToken)
@@ -76,13 +82,16 @@ internal sealed class NewTenantDatabase(IDatabaseManager manager, ControlSetting
     /// </summary>
     private async Task GiveAsync(NewTenantRow tenant, CellRow cell, CancellationToken cancellationToken)
     {
+        if (await IsClaimedAsync(tenant, cell, cancellationToken).ConfigureAwait(false))
+            return;
         var database = Open(cell, tenant.DatabaseName);
         await using var lifetime = database.ConfigureAwait(false);
         await database.TransactionAsync(async _ =>
         {
             var sql = TenantSql.On(database);
-            if (await IsClaimedAsync(sql, tenant, cancellationToken).ConfigureAwait(false))
-                return;
+            await database.ExecuteAsync(SqlQuery.Raw("set local search_path = pg_catalog"), cancellationToken).ConfigureAwait(false);
+            if (!await sql.IsTrueAsync("is_empty", cancellationToken).ConfigureAwait(false))
+                throw NotOwn(tenant);
             await sql.ExecuteAsync("create_owner", cancellationToken).ConfigureAwait(false);
             await sql.ExecuteAsync("insert_owner", cancellationToken, ("tenant_id", tenant.Id)).ConfigureAwait(false);
             var login = Quote(database, cell.DatabaseLogin!);
@@ -97,24 +106,24 @@ internal sealed class NewTenantDatabase(IDatabaseManager manager, ControlSetting
 
     /// <summary>Returns whether the database has the mark of the tenant. It is false for an empty one.</summary>
     /// <exception cref="TenancyException">The database has something else in it.</exception>
-    private static async Task<bool> IsClaimedAsync(EmbeddedSql sql, NewTenantRow tenant, CancellationToken cancellationToken)
-    {
-        var isClaimed = await sql.IsTrueAsync("owner_exists", cancellationToken).ConfigureAwait(false);
-        var isOwn = isClaimed
-            ? await sql.ListAsync("read_owner", static reader => reader.Get<Guid>(0), cancellationToken).ConfigureAwait(false) is [var owner] && owner == tenant.Id
-            : await sql.IsTrueAsync("is_empty", cancellationToken).ConfigureAwait(false);
-        return isOwn
-            ? isClaimed
-            : throw new TenancyException(
-                $"Database '{tenant.DatabaseName}' has data that does not belong to tenant '{tenant.Code}', so the control tool does not change it. Move this data to another database, and then try again.");
-    }
+    private async Task<bool> IsClaimedAsync(NewTenantRow tenant, CellRow cell, CancellationToken cancellationToken) =>
+        await SafeDatabaseReader.FindMarkAsync(manager, settings.Servers.Open(cell.DatabaseServer, tenant.DatabaseName), tenant.Id, cancellationToken).ConfigureAwait(false) switch
+        {
+            TenantMark.Own => true,
+            TenantMark.None => false,
+            _ => throw NotOwn(tenant),
+        };
 
-    /// <summary>Returns whether the database accepts connections, or null when it does not exist.</summary>
-    private static async Task<bool?> IsOpenAsync(DatabaseConnection server, NewTenantRow tenant, CancellationToken cancellationToken) =>
-        await ControlSql.On(server).ListAsync(
-            "find_new_database", static reader => reader.GetBoolean(0), cancellationToken, ("name", tenant.DatabaseName)).ConfigureAwait(false) is [var isOpen]
-            ? isOpen
-            : null;
+    private static TenancyException NotOwn(NewTenantRow tenant) => new(
+        $"Database '{tenant.DatabaseName}' has data that does not belong to tenant '{tenant.Code}', so the control tool does not change it. Move this data to another database, and then try again.");
+
+    /// <summary>Returns the state of the database, or null when it does not exist.</summary>
+    private static Task<NewDatabaseState?> FindAsync(DatabaseConnection server, NewTenantRow tenant, CancellationToken cancellationToken) =>
+        ControlSql.On(server).FirstAsync(
+            "find_new_database",
+            static reader => new NewDatabaseState(reader.GetBoolean(0), reader.GetBoolean(1)),
+            cancellationToken,
+            ("name", tenant.DatabaseName));
 
     private DatabaseConnection Open(CellRow cell, string database = "postgres") =>
         manager.CreateConnection(settings.Servers.Open(cell.DatabaseServer, database) with { MaxPoolSize = 1 });

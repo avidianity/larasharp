@@ -53,7 +53,11 @@ public sealed class ServerCheckTests
     [InlineData("central", "insert into framework.jobs (queue, payload, attempts, available_at, created_at) values ('cell-a:default', '{\"isolation\":\"gone\"}', 0, now(), now())", "jobs of a tenant that does not exist")]
     [InlineData("central", "insert into framework.failed_jobs (uuid, connection, queue, payload, exception, failed_at) select gen_random_uuid(), 'database', 'default', jsonb_build_object('isolation', id), '', now() from framework.tenants", "has 1 failed jobs of tenant 'acme'")]
     [InlineData("central", "alter role {cell} nologin", "may not log in")]
-    [InlineData("central", "alter role {cell} superuser", "is a superuser")]
+    [InlineData("central", "alter role {cell} superuser", "has one of the attributes superuser")]
+    [InlineData("central", "update pg_database set datconnlimit = -2 where datname = '{database}'", "Somebody began to drop database '{database}'")]
+    [InlineData("central", "revoke create on database {database} from {cell}", "has no right to create schemas in")]
+    [InlineData("central", "insert into framework.tenant_hostnames (hostname, tenant_id, created_at) select 'api.example', id, now() from framework.tenants", "has the hostname 'api.example', but TENANCY_SHARED_HOSTS")]
+    [InlineData("central", "insert into framework.tenant_hostnames (hostname, tenant_id, created_at) select 'acme.example', id, now() from framework.tenants; update framework.tenants set status = 'provisioning'", "in cell 'cell-a': tenant:create acme --hostname=acme.example")]
     [InlineData("central", "alter database {database} owner to {cell}", "belongs to the login '{cell}'")]
     [InlineData("central", "alter database {database} allow_connections false", "is closed, but no move is running")]
     [InlineData("central", "grant connect on database {database} to public", "Every login of the server has rights")]
@@ -61,9 +65,11 @@ public sealed class ServerCheckTests
     [InlineData("tenant", "revoke create on schema public from {cell}", "needs the rights usage and create")]
     [InlineData("tenant", "create table foreign_table (id serial)", "has an object of another login. Run there: alter table public.foreign_table owner to {cell}")]
     [InlineData("tenant", "update framework.tenant_owner set tenant_id = gen_random_uuid()", "does not have the mark of tenant 'acme'")]
+    [InlineData("tenant", "create function \"a\u001b[2J\nb\"() returns integer language sql as 'select 1'", "Run there: alter routine public.\"a\uFFFD[2J\uFFFDb\"() owner to {cell}")]
     [InlineData("tenant", "drop table framework.tenant_owner", "does not have the mark of tenant 'acme'")]
     public Task ItReportsWhatIsWrong(string place, string change, string expected) => ControlledCell.RunAsync(async cell =>
     {
+        cell.App.Set("TENANCY_SHARED_HOSTS", "api.example");
         await cell.CreateCompleteAsync("acme").ConfigureAwait(false);
         var (code, output) = await cell.Control.RunAsync("server:check").ConfigureAwait(false);
         Assert.True(code == CommandExitCodes.Success, output);
@@ -125,6 +131,10 @@ public sealed class ServerCheckTests
         await cell.App.ExecuteAsync("update framework.tenant_moves set state = 'done', switched_at = now()").ConfigureAwait(false);
         (code, output) = await cell.Control.RunAsync("server:check").ConfigureAwait(false);
         Assert.True(code == CommandExitCodes.Success, output);
+
+        // Also in a retired cell, this is the only database of the tenant.
+        await cell.App.ExecuteAsync($"update framework.cells set database_server = '{cell.Server}'; update framework.tenants set cell_id = (select id from framework.cells where name = 'cell-b')").ConfigureAwait(false);
+        Assert.Contains("which is retired", await FailAsync(cell).ConfigureAwait(false), StringComparison.Ordinal);
     });
 
     /// <summary>The operator must learn that a move or a creation can have caused a report.</summary>

@@ -57,17 +57,23 @@ public sealed class NewTenantTests
     [InlineData("acme", "--time-zone=Mars/Base", "is not a known time zone")]
     [InlineData("acme", "--name= ", "must not be empty")]
     [InlineData("acme", "--hostname=not_a_host/x", "is not a valid hostname")]
+    [InlineData("acme", "--hostname=a.example:8080", "'a.example:8080' has a port")]
+    [InlineData("acme", "--hostname=API.example", "'api.example' is in TENANCY_SHARED_HOSTS")]
     [InlineData("acme", "--hostname=taken.example", "already belongs to tenant 'first'")]
-    [InlineData("first", "", "already exists in cell 'cell-a', and is not finished")]
+    [InlineData("first", "", "already exists in cell 'cell-a', and is not finished. Run this command in cell 'cell-a': tenant:create first --hostname=taken.example")]
     [InlineData("acme", "sql:update framework.cells set status = 'draining'", "is draining")]
     [InlineData("acme", "sql:update framework.cells set database_login = 'nobody'", "'nobody' of cell 'cell-a' does not exist")]
     [InlineData("acme", "sql:update framework.cells set database_login = '{control}'", "of the control tool")]
-    [InlineData("acme", "sql:alter role {cell} superuser", "is a superuser")]
+    [InlineData("acme", "sql:alter role {cell} superuser", "has one of the attributes superuser")]
+    [InlineData("acme", "sql:alter role {cell} createdb", "has one of the attributes superuser, createdb")]
+    [InlineData("acme", "sql:alter role {cell} createrole", "has one of the attributes superuser")]
+    [InlineData("acme", "sql:alter role {cell} replication", "has one of the attributes superuser")]
     [InlineData("acme", "sql:revoke {cell} from {control}", "may not act for the login")]
     [InlineData("acme", "sql:alter role {control} nocreatedb", "may not create databases")]
     public Task ARefusalChangesNothing(string code, string change, string expected) => ControlledCell.RunAsync(async cell =>
     {
         Assert.Equal(CommandExitCodes.Success, (await cell.CreateAsync("first", "--hostname=taken.example").ConfigureAwait(false)).Code);
+        cell.App.Set("TENANCY_SHARED_HOSTS", "api.example");
         string[] options = change.StartsWith("--", StringComparison.Ordinal) ? [change] : [];
         if (change.StartsWith("sql:", StringComparison.Ordinal))
         {
@@ -90,6 +96,19 @@ public sealed class NewTenantTests
     {
         Assert.Equal(CommandExitCodes.Invalid, (await cell.Control.RunAsync("tenant:create", "acme").ConfigureAwait(false)).Code);
         Assert.Equal(CommandExitCodes.Failure, (await cell.Control.RunAsync("tenant:create", "acme", "--cell=other").ConfigureAwait(false)).Code);
+    });
+
+    /// <summary>A pause ends again, so the tenant is as finished as an active one.</summary>
+    [DatabaseFact]
+    public Task ASecondRunFindsAPausedTenant() => ControlledCell.RunAsync(async cell =>
+    {
+        await cell.CreateCompleteAsync("acme").ConfigureAwait(false);
+        await cell.App.ExecuteAsync("update framework.tenants set status = 'paused'").ConfigureAwait(false);
+
+        var (code, output) = await cell.CreateAsync("acme").ConfigureAwait(false);
+
+        Assert.True(code == CommandExitCodes.Success, output);
+        Assert.Contains("Tenant 'acme' is already paused.", output, StringComparison.Ordinal);
     });
 
     [DatabaseFact]

@@ -39,7 +39,7 @@ internal sealed class ControlledCell : IAsyncDisposable
         await using var operatorLifetime = operatorLogin.ConfigureAwait(false);
         var login = await CellLogin.CreateAsync(app).ConfigureAwait(false);
         await using var loginLifetime = login.ConfigureAwait(false);
-        await app.ExecuteAsync($"alter role {operatorLogin.Name} createdb createrole; grant {login.Name} to {operatorLogin.Name} with admin true, inherit true, set true").ConfigureAwait(false);
+        await app.ExecuteAsync($"alter role {operatorLogin.Name} createdb createrole; grant {login.Name} to {operatorLogin.Name} with admin false, inherit true, set true").ConfigureAwait(false);
 
         var address = new NpgsqlConnectionStringBuilder(app.Workspace.Postgres);
         var cell = new ControlledCell(app, operatorLogin, login, new StallingProxy(address.Host!, address.Port), parts);

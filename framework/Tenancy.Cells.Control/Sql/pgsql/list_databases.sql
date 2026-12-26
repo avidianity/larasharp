@@ -1,18 +1,16 @@
--- codeint-ignore-file select-without-filter-or-limit -- A list of rights belongs to one database.
--- A database without a list of rights has the default ones, which let PUBLIC connect.
+-- codeint-ignore-file function-on-filter-column -- A server has few logins, and only this function follows memberships.
+-- The rights follow memberships, so they also name a login that has a right through a group.
 select
     databases.datname,
     pg_get_userbyid(databases.datdba),
     pg_get_userbyid(databases.datdba) = current_user,
     databases.datallowconn,
-    array(
-        select distinct case grantee when 0 then '' else pg_get_userbyid(grantee)::text end
-        from aclexplode(coalesce(databases.datacl, acldefault('d', databases.datdba)))
-    ),
-    array(
-        select pg_get_userbyid(grantee)::text
-        from aclexplode(databases.datacl)
-        where privilege_type = 'CONNECT' and grantee <> 0
-    )
+    databases.datconnlimit = -2,
+    has_database_privilege('public', databases.oid, 'CONNECT, CREATE, TEMPORARY'),
+    coalesce(array_agg(logins.rolname::text) filter (where has_database_privilege(logins.oid, databases.oid, 'CONNECT')), '{}'),
+    coalesce(array_agg(logins.rolname::text) filter (where has_database_privilege(logins.oid, databases.oid, 'CREATE')), '{}'),
+    coalesce(array_agg(logins.rolname::text) filter (where has_database_privilege(logins.oid, databases.oid, 'CONNECT, CREATE, TEMPORARY')), '{}')
 from pg_database as databases
+left join pg_roles as logins on logins.rolname = any(@logins)
 where databases.datname = any(@names)
+group by databases.oid, databases.datname, databases.datdba, databases.datallowconn, databases.datconnlimit

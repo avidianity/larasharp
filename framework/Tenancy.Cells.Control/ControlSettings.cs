@@ -16,6 +16,7 @@ internal sealed class ControlSettings
         this.values = values;
         Central = central;
         Servers = DatabaseServers.Read(values, central);
+        Tenancy = ReadTenancy(values);
     }
 
     /// <summary>Gets the login for the central database. It may create logins and databases. SQL on it must name every schema except <c>pg_catalog</c>.</summary>
@@ -23,6 +24,9 @@ internal sealed class ControlSettings
 
     /// <summary>Gets the logins for the PostgreSQL servers of the tenant databases.</summary>
     internal DatabaseServers Servers { get; }
+
+    /// <summary>Gets the hostnames that the application reserves. They are empty when the operator does not repeat these settings here.</summary>
+    internal TenancyOptions Tenancy { get; }
 
     internal static ControlSettings Read(string root)
     {
@@ -52,6 +56,22 @@ internal sealed class ControlSettings
         // The name of a cell has only small letters, digits and '-', so two cells never have the same setting.
         var name = $"CONTROL_CELL_{cell.ToUpperInvariant().Replace('-', '_')}_PASSWORD";
         return FindSecret(name) ?? throw new TenancyException($"The password for the database login of cell '{cell}' is missing. Set {name}.");
+    }
+
+    private static TenancyOptions ReadTenancy(IReadOnlyDictionary<string, string> values)
+    {
+        try
+        {
+            return TenancyOptionsLoader.From(values).Validated();
+        }
+        catch (InvalidDataException error)
+        {
+            throw new TenancyException($"The setting {error.Message} is wrong.", error);
+        }
+        catch (InvalidOperationException error)
+        {
+            throw new TenancyException(error.Message, error);
+        }
     }
 
     private static DatabaseConnectionOptions ReadCentral(IReadOnlyDictionary<string, string> values)
