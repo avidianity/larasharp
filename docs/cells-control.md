@@ -154,6 +154,11 @@ When the server of the tenant databases is gone for good, use `cell:retire cell-
 The command then needs only the central server.
 It prints the statement that blocks the login on the lost server.
 Run this statement first if the server ever comes back.
+The command does not check that the server is really gone, so the login on a server that still runs stays open until you run this statement.
+When the cell was only half created, its row goes away too, and nothing else reminds you of this login.
+
+When a server fails in the middle of `cell:retire`, `cell:list` already shows the cell as `retired`, but its login on that server can still be open.
+The failed operation names the server, so run the same command again when the server answers.
 
 The row stays with the status `retired`, so the name cannot be used again.
 The login stays too, because it can still own objects.
