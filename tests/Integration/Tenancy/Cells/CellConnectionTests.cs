@@ -1,3 +1,4 @@
+using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Tenancy;
 using Larasharp.Framework.Tenancy.Cells;
@@ -53,6 +54,23 @@ public sealed class CellConnectionTests
 
         Assert.Equal(0, openings.Left);
     });
+
+    /// <summary>A move ends every session of the old database. After a way back, the first visitor must not get such a dead connection.</summary>
+    [DatabaseFact]
+    public Task TenantThatComesBackMeetsNoDeadConnection() => CellApp.RunInCellAsync(app => app.UseCellAsync("cell-a", async (services, _) =>
+    {
+        await TenancyWorkspace.InTenantAsync(services, "aa", ReadAsync).ConfigureAwait(false);
+        await app.HoldAsync("aa", "cell-b").ConfigureAwait(false);
+        await CellApp.BeatAsync(services).ConfigureAwait(false);
+        await app.ExecuteAsync($"select pg_terminate_backend(pid) from pg_stat_activity where datname = '{app.Workspace.DatabaseName("aa")}'").ConfigureAwait(false);
+
+        await app.AssignAsync("aa", "cell-a").ConfigureAwait(false);
+        await CellApp.BeatAsync(services).ConfigureAwait(false);
+
+        await TenancyWorkspace.InTenantAsync(services, "aa", ReadAsync).ConfigureAwait(false);
+
+        static Task ReadAsync(IServiceProvider scoped) => scoped.GetRequiredService<IDatabaseConnection>().ScalarAsync<int>(SqlQuery.Raw("select 1"), CellApp.Token);
+    }));
 
     /// <summary>The process takes no new work after 15 seconds, so a dead connection must be replaced long before.</summary>
     [DatabaseFact]

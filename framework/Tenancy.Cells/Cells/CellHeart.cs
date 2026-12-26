@@ -13,6 +13,7 @@ internal sealed partial class CellHeart(
     CellGate gate,
     CellProcess process,
     TenantConnections connections,
+    TenantDatabasePool pool,
     IHostApplicationLifetime lifetime,
     TimeProvider time,
     ILogger<CellHeart> logger) : IAsyncDisposable
@@ -65,6 +66,7 @@ internal sealed partial class CellHeart(
             if (await ReportAsync(cancellationToken).ConfigureAwait(false) == seenRevision)
             {
                 gate.Renew(startedAt);
+                await CloseLeftDatabasesAsync().ConfigureAwait(false);
                 return;
             }
 
@@ -73,12 +75,19 @@ internal sealed partial class CellHeart(
             gate.Renew(startedAt);
             seenRevision = map.Revision;
             await ReportAsync(cancellationToken).ConfigureAwait(false);
+            await CloseLeftDatabasesAsync().ConfigureAwait(false);
         }
         finally
         {
             beating.Release();
         }
     }
+
+    /// <summary>
+    /// Closes the connections to databases that the cell does not serve now. A move ends these sessions on the server,
+    /// so a tenant that comes back would else meet dead connections. Each heartbeat does it, because older work can still use a database.
+    /// </summary>
+    private Task CloseLeftDatabasesAsync() => pool.CloseUnusedAsync((tenant, database) => !gate.Serves(tenant, database));
 
     /// <summary>
     /// Refuses new work and removes this process, unless work for a tenant still runs. The end of the host tries again when this fails.

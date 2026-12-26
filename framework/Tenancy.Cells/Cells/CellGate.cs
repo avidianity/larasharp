@@ -26,6 +26,9 @@ internal sealed class CellGate(TimeProvider time) : ITenantGate
     /// <summary>Gets the tenants that have running work.</summary>
     internal IReadOnlyCollection<Guid> Busy => assigned.Busy;
 
+    /// <summary>Tells whether the cell serves a tenant with this database, also while the lease is over.</summary>
+    internal bool Serves(Guid tenant, string database) => assigned.Admits(tenant, database);
+
     private bool HasLease => time.GetElapsedTime(Volatile.Read(ref confirmedAt)) < Lease;
 
     /// <summary>Allows new work again, because the central database confirmed the tenants after this moment.</summary>

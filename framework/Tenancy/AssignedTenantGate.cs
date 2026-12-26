@@ -35,14 +35,21 @@ internal sealed class AssignedTenantGate : ITenantGate
     public TenantAccess Check(Tenant tenant)
     {
         lock (gate)
-            return AccessOf(tenant);
+            return AccessOf(tenant.Id, tenant.DatabaseName);
+    }
+
+    /// <summary>Tells whether new work for a tenant may use this database.</summary>
+    internal bool Admits(Guid tenant, string database)
+    {
+        lock (gate)
+            return AccessOf(tenant, database) == TenantAccess.Open;
     }
 
     public IDisposable? TryEnter(Tenant tenant)
     {
         lock (gate)
         {
-            if (AccessOf(tenant) != TenantAccess.Open)
+            if (AccessOf(tenant.Id, tenant.DatabaseName) != TenantAccess.Open)
                 return null;
             running[tenant.Id] = running.GetValueOrDefault(tenant.Id) + 1;
             return new Entry(this, tenant.Id);
@@ -50,11 +57,11 @@ internal sealed class AssignedTenantGate : ITenantGate
     }
 
     /// <summary>A tenant with another database name was read before a move, so its work waits until it is read again.</summary>
-    private TenantAccess AccessOf(Tenant tenant)
+    private TenantAccess AccessOf(Guid tenant, string database)
     {
-        if (!assignments.TryGetValue(tenant.Id, out var assignment))
+        if (!assignments.TryGetValue(tenant, out var assignment))
             return TenantAccess.Elsewhere;
-        return assignment.IsHeld || assignment.DatabaseName != tenant.DatabaseName ? TenantAccess.Held : TenantAccess.Open;
+        return assignment.IsHeld || assignment.DatabaseName != database ? TenantAccess.Held : TenantAccess.Open;
     }
 
     private void Leave(Guid tenant)
