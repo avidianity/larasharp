@@ -18,6 +18,7 @@ from process import exit_on_stop_signals, run_stoppable
 HOST = "127.0.0.1"
 POSTGRES = ("TEST_DATABASE_URL", "DRIVER_POSTGRES")
 REMOVE_ATTEMPTS = 3
+REASON_LINES = 5
 OWNER_LABEL = "larasharp.tests.owner"
 
 
@@ -31,8 +32,17 @@ def _docker(*args, timeout=60, **environment):
         raise RuntimeError(f"Docker {args[0]} unavailable or timed out") from None
     if result.returncode and not (args[0] == "rm" and "No such container" in result.stderr):
         target = args[args.index("--publish") + 1] if args[0] == "run" else args[-1] if args[0] == "rm" else args[1]
-        raise RuntimeError(f"Docker {args[0]} failed for {target}")
+        raise RuntimeError(f"Docker {args[0]} failed for {target}{_reason(result.stderr, environment.values())}")
     return result.stdout.strip()
+
+
+def _reason(stderr, hidden):
+    """Return the last lines that Docker wrote, without the passwords and keys of the services."""
+    lines = [line.strip() for line in stderr.splitlines() if line.strip()]
+    text = " ".join(lines[-REASON_LINES:])
+    for value in hidden:
+        text = text.replace(value, "***")
+    return f": {text}" if text else ""
 
 
 def _remove(name):

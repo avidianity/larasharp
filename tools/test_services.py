@@ -60,6 +60,18 @@ class ContainerRuleTests(unittest.TestCase):
         self.assertEqual((False, 1), self.rule("darwin", RuntimeError))
 
 
+class ReasonTests(unittest.TestCase):
+    """A failed run on another computer cannot be repeated, so its message must have the reason of Docker."""
+
+    def test_a_failure_has_the_last_lines_of_docker_without_secrets(self):
+        written = "".join(f"pull {number}\n" for number in range(20)) + "docker: port is taken, KEY=hidden-value\n\n"
+        failed = subprocess.CompletedProcess([], 125, "", written)
+        with patch.object(services.subprocess, "run", return_value=failed), self.assertRaises(RuntimeError) as raised:
+            services._docker("run", "--publish", "127.0.0.1::5432", "postgres:19", KEY="hidden-value")
+        self.assertEqual(
+            "Docker run failed for 127.0.0.1::5432: pull 16 pull 17 pull 18 pull 19 docker: port is taken, KEY=***", str(raised.exception))
+
+
 class RemovalTests(unittest.TestCase):
     """Run the whole context, with a Docker whose removals have these results."""
 
