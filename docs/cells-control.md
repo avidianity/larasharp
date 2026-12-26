@@ -120,7 +120,8 @@ Such a failure ends as `failed`, so other operations can run.
 It does not give `PUBLIC` the rights on the tenant databases back.
 
 The command does not compare the keys and migrations of the new version with the other cells.
-It also runs no migrations.
+`server:check` compares the keys of all cells afterwards.
+The command also runs no migrations.
 Run the central migrations before `cell:create`.
 
 ### List the cells
@@ -339,11 +340,163 @@ The column `status` says how an operation ended:
 The error in the table never contains a password.
 An unexpected failure stores only its type, and the process that ran it prints the details.
 
+## Deploy a new version
+
+A cell gets a new version of its own line, for example `1.4.1` after `1.4.0`, while it serves requests.
+A new line such as `1.5` needs a new cell.
+The control tool starts and stops no processes: your own deployment tool does.
+
+Do these steps for one cell after the other:
+
+1. Let the new version describe itself, and copy the file to the control tool.
+
+   ```bash
+   dotnet run -- cell:describe > cell.json
+   ```
+
+   Make a new file for each version.
+   An old file without the field `no_transaction` is refused.
+2. Check it with the control tool.
+
+   ```bash
+   dotnet run -- cell:check cell-a --description=cell.json
+   ```
+
+3. Run the migrations with the new version and with `APP_INSTANCE` of the cell.
+
+   ```bash
+   PGOPTIONS='-c lock_timeout=3s' dotnet run -- cell:migrate
+   PGOPTIONS='-c lock_timeout=3s' dotnet run -- tenant:migrate
+   ```
+
+   With the limit, a migration that waits for a busy table gives up after 3 seconds.
+   Without it, all later queries on this table wait behind the migration.
+   Repeat the command when this happens.
+   A pooler such as PgBouncer can refuse or ignore `PGOPTIONS`, so migrate with a direct connection.
+4. Start the web processes of the new version beside the old ones, at a new address.
+   They get no requests yet.
+5. Replace the workers and the scheduler, as described [below](#workers-and-schedulers).
+6. Send the requests to the new version with the control tool.
+
+   ```bash
+   dotnet run -- cell:switch cell-a --version=1.4.1 --url=http://cell-a-2.internal:8080 --description=cell.json
+   ```
+
+7. When the command says so, stop the old web processes with `SIGTERM`.
+
+### Check a version
+
+`cell:check` changes nothing, and prints every problem that it finds.
+It ends with exit code `0` when the version may go to the cell, and with `1` when it may not or when the check is not complete.
+
+It checks these things:
+
+- The cell exists and is not retired, and the version belongs to its line.
+- The new version and the other cells know all keys of each other.
+- The new version knows all keys of the running version, and writes only with keys that the running version knows.
+  So bring a new key in two deploys: first as a previous key, and then as the current key.
+- The new version still has all jobs of the running version, because such jobs can wait in the queue.
+- All pending migrations are [safe](#safe-migrations), in the central database and in each tenant database of the cell.
+
+The command reads the applied migrations of the tenant databases of all cells, because a database of another cell can be ahead.
+So it needs an answer from every server.
+A server or a database that does not answer is a problem, and the version must not go to the cell.
+Only the database of a tenant that is not finished may be empty or missing.
+The check reads only the catalog of a tenant database, and the table `public.migrations` when it is an ordinary table.
+
+The check looks for a name without a schema first in the schema with the name of the login, and then in `public`.
+For the central database it uses the login that owns `public.migrations`, and for a tenant database the login of the cell.
+It refuses a login or a database with a `search_path` of its own.
+It cannot see a `search_path` from `postgresql.conf` or from the connection settings of the application, so do not set one there.
+
+The check and the migrations are separate commands, and nothing locks the deployment between them.
+From the check until the end of the migrations, do not do these things:
+
+- change a table, type, extension or `search_path` by hand
+- run migrations of another version, or deploy another cell
+- create or move a tenant
+
+If one of them happened, run `cell:check` again before you migrate.
+
+### Switch the requests
+
+`cell:switch` needs all three options.
+It stores the description without the SQL, because the next `cell:check` compares with it.
+The command is an [operation](#operations) with these steps:
+
+1. It waits up to 30 seconds until a `serve` process of the new version runs in the cell and the new address answers.
+   Any answer of the application is right, also `404`.
+   An answer with the version of another cell, or of the old processes, is wrong.
+   It warns when no worker or scheduler of the new version runs.
+2. It changes the version, the address and the description of the cell in one transaction.
+3. It waits up to 30 seconds until every router uses the new address.
+4. It waits 5 more seconds, so requests that a router just sent to the old address can end.
+
+```text
+  All routers use http://cell-a-2.internal:8080. The processes of version 1.4.0 at http://cell-a.internal:8080 may stop now.
+```
+
+Do not stop an old web process before you see this line.
+A request that takes longer than 5 seconds still runs in the old process, and so does an open WebSocket.
+So stop the old processes with `SIGTERM`, and give them a stop period longer than your longest request.
+A client opens a closed WebSocket again, and then reaches the new version.
+
+When a router does not follow in time, the command fails and names it.
+The cell keeps the new version, but this router can still send requests to the old address, so keep the old processes.
+Look at the router, and repeat the command.
+It then waits again.
+A router that no longer answers the central database needs no wait, because it refuses all requests until it has read the routes again.
+
+You can stop the command at any time, and continue with the same command or with `operation:retry {id}`.
+`operation:cancel {id}` works only before the second step.
+After it, the way back is another switch.
+
+### Go back to the old version
+
+The command prints how to switch back before it changes the cell.
+Keep the description of the old version, and let its web processes run or start them again:
+
+```bash
+dotnet run -- cell:switch cell-a --version=1.4.0 --url=http://cell-a.internal:8080 --description=old-cell.json
+```
+
+The databases keep the migrations of the newer version.
+`cell:check` accepts the old version when its migrations are the first ones of each database, in the same order.
+Then run no migrations: `cell:migrate` does nothing, and `tenant:migrate` refuses a database that is newer than the version.
+
+When the newer version has new jobs, first stop its scheduler, but let its workers run.
+Switch back, and wait until the new jobs are done.
+Then stop the new workers and start the old ones.
+`cell:check` with the old description names these jobs as a problem, because old workers cannot run them.
+
+### Workers and schedulers
+
+Replace them after the migrations and before `cell:switch`, in this order:
+
+1. Start the new workers.
+2. Stop the old workers with `SIGTERM`, and wait until they ended.
+3. Start the new scheduler.
+4. Stop the old scheduler with `SIGTERM`.
+
+Only the new web processes and the new scheduler create jobs that an old worker does not know.
+An old worker fails such a job, so it must end before they start their work.
+`cell:switch` refuses to go on while an old worker runs and the new version has new jobs.
+New workers know all jobs of the old version, because `cell:check` made sure of it.
+
+Old and new processes can run together in between:
+
+- A job belongs to one worker at a time, whatever the versions of the workers are.
+  On `SIGTERM` a worker finishes its job and takes no other one.
+- Each scheduler claims a due task before it runs it, so [each task runs once](scaling.md#replacing-a-release).
+
+Give each process a stop period longer than its longest job.
+When a worker is killed during a job, another worker runs this job again from its start after [`RetryAfter`](jobs.md).
+
 ## Safe migrations
 
 During a deploy, the old and the new version of the application use the same databases for a while.
 Cells of older versions also share the central database with newer ones.
-So before a deploy, the control tool reads the SQL of all pending migrations together, and refuses everything that is not on this list:
+So before a deploy, `cell:check` reads the SQL of all pending migrations together, and refuses everything that is not on this list:
 
 - `create schema`, `create table`, `create sequence`, `create type` and `create view` with a new name, and `comment on`.
   `if not exists` is accepted only for a schema.
