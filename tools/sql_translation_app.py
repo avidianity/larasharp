@@ -2,10 +2,9 @@
 
 from datetime import datetime, timedelta
 import os
-import sys
 
 from process import require, run
-from services import application_postgres, postgres_settings
+from services import application_postgres, postgres_settings, runs_linux_containers
 
 DATABASE_URL = "SQL_TRANSLATION_DATABASE_URL"
 RESULT_FILE = "SQL_TRANSLATION_RESULT_FILE"
@@ -185,8 +184,8 @@ def verify_translated_application(app_dir, version, env):
     _translate(app_dir, env, migrations)
     run(["dotnet", "build", "tests"], cwd=app_dir, env=env)
     _run_queries(app_dir, env, _sqlite_settings(app_dir))
-    if sys.platform != "linux":
-        print("Compared SQLite with the recorded PostgreSQL results, because this system has no PostgreSQL container.")
+    if not runs_linux_containers():
+        print("Compared SQLite with the recorded PostgreSQL results, because this system runs no PostgreSQL container.")
         return
     with application_postgres(DATABASE_URL):
         _run_queries(app_dir, env, postgres_settings(DATABASE_URL))

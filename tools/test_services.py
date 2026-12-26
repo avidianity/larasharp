@@ -1,11 +1,19 @@
 """Verify parallel container startup, partial-failure cleanup, and env restoration."""
 
+import contextlib
+import io
 import os
+from pathlib import Path
+import socketserver
+import subprocess
+import sys
+import tempfile
 import threading
 import unittest
 from unittest.mock import patch
 
 import services
+from test_check import GRANDCHILD_SCRIPT, process_alive, wait_until
 
 ENV_KEYS = ("TEST_DATABASE_URL", "DRIVER_POSTGRES", "DRIVER_REDIS", "DRIVER_AZURE")
 PORT_MAP = {"5432": "15432", "6379": "16379", "10000": "20000"}
@@ -14,7 +22,7 @@ PORT_MAP = {"5432": "15432", "6379": "16379", "10000": "20000"}
 def _make_fake_docker(barrier, started, removed, fail_image=None):
     lock = threading.Lock()
 
-    def fake_docker(*args, timeout=15, **environment):
+    def fake_docker(*args, timeout=60, **environment):
         if args[0] == "run":
             name = args[args.index("--name") + 1]
             with lock:
@@ -23,6 +31,8 @@ def _make_fake_docker(barrier, started, removed, fail_image=None):
             if fail_image and fail_image in args:
                 raise RuntimeError(f"Docker run failed for {fail_image}")
             return "cid"
+        if args[0] == "ps":
+            return ""
         if args[0] == "port":
             return f"127.0.0.1:{PORT_MAP[args[2]]}"
         if args[0] == "rm":
@@ -33,6 +43,143 @@ def _make_fake_docker(barrier, started, removed, fail_image=None):
         raise AssertionError(f"Unexpected docker call: {args}")
 
     return fake_docker
+
+
+class ContainerRuleTests(unittest.TestCase):
+    def rule(self, platform, docker):
+        with patch.object(services.sys, "platform", platform), patch.object(services, "_docker", side_effect=docker) as called:
+            return services.runs_linux_containers(), called.call_count
+
+    def test_linux_always_counts_so_that_a_missing_docker_fails(self):
+        self.assertEqual((True, 0), self.rule("linux", RuntimeError))
+
+    def test_other_systems_ask_docker_for_linux_containers(self):
+        self.assertEqual((True, 1), self.rule("darwin", ["linux"]))
+        self.assertEqual((False, 1), self.rule("win32", ["windows"]))
+        self.assertEqual((False, 1), self.rule("darwin", [""]))
+        self.assertEqual((False, 1), self.rule("darwin", RuntimeError))
+
+
+class RemovalTests(unittest.TestCase):
+    """Run the whole context, with a Docker whose removals have these results."""
+
+    def run_services(self, removals):
+        removals = iter(removals)
+        removed = []
+
+        def run(command, **_):
+            if command[1] != "rm":
+                return subprocess.CompletedProcess(command, 0, "127.0.0.1:16379", "")
+            removed.append(command[-1])
+            result = next(removals)
+            if result is None:
+                raise subprocess.TimeoutExpired(command, 60)
+            return subprocess.CompletedProcess(command, int(bool(result)), "", result)
+
+        errors = io.StringIO()
+        with patch.object(services.subprocess, "run", side_effect=run), \
+             patch.object(services, "_probe_once", return_value=True), \
+             patch.object(services.time, "sleep"), patch.dict(os.environ), contextlib.redirect_stderr(errors):
+            with services.services([services._redis_spec()]):
+                pass
+        return removed, errors.getvalue()
+
+    def test_slow_removal_is_tried_again_until_the_container_is_gone(self):
+        removed, errors = self.run_services([None, "removal of container is already in progress", "No such container"])
+        self.assertEqual(3, len(removed))
+        self.assertEqual("", errors)
+
+    def test_failed_removal_names_the_container_and_does_not_fail_the_run(self):
+        removed, errors = self.run_services([None, None, None])
+        self.assertEqual(3, len(removed))
+        self.assertIn(f"docker rm --force --volumes {removed[0]}", errors)
+
+
+@unittest.skipIf(os.name == "nt", "Windows has no owner label.")
+class AbandonedTests(unittest.TestCase):
+    """A run removes the containers of a killed run, and never a container whose owner can still live."""
+
+    def setUp(self):
+        self.owner = services._owner()
+        self.machine, self.pid, self.start = self.owner.split("/")
+
+    def ended(self):
+        process = subprocess.Popen([sys.executable, "-c", "input()"], stdin=subprocess.PIPE)
+        owner = f"{self.machine}/{process.pid}/{services._start_time(process.pid)}"
+        self.assertFalse(services._is_gone(owner))
+        process.kill()
+        process.communicate()
+        return owner
+
+    def test_an_owner_is_gone_when_it_ended_or_when_another_process_has_its_id(self):
+        self.assertTrue(services._is_gone(self.ended()))
+        self.assertTrue(services._is_gone(f"{self.machine}/{self.pid}/1"))
+
+    def test_an_owner_that_can_still_live_is_not_gone(self):
+        for owner in (self.owner, f"other/{self.pid}/1", f"{self.machine}/0/1", f"{self.machine}/-1/1", f"{self.machine}/{self.pid}",
+                      f"{self.machine}/{9 ** 30}/1", self.machine, ""):
+            with self.subTest(owner):
+                self.assertFalse(services._is_gone(owner))
+        with patch.object(services, "_start_time", return_value=None):
+            self.assertFalse(services._is_gone(f"{self.machine}/{self.pid}/1"))
+
+    def test_only_the_containers_of_an_ended_owner_are_removed(self):
+        listed = f"ended {self.ended()}\nliving {self.owner}\nforeign other/{self.pid}/1\nempty "
+        calls = []
+
+        def docker(*args, **_):
+            calls.append(args)
+            return listed if args[0] == "ps" else ""
+
+        with patch.object(services, "_docker", side_effect=docker), contextlib.redirect_stderr(io.StringIO()) as errors:
+            services._remove_abandoned()
+        self.assertIn(f"label={services.OWNER_LABEL}", calls[0])
+        self.assertEqual([("rm", "--force", "--volumes", "ended")], calls[1:])
+        self.assertIn("ended", errors.getvalue())
+
+    def test_a_container_carries_the_label_of_its_owner(self):
+        calls = []
+
+        def docker(*args, **_):
+            calls.append(args)
+            return "127.0.0.1:16379" if args[0] == "port" else ""
+
+        with patch.object(services, "_docker", side_effect=docker), patch.object(services, "_probe_once", return_value=True), \
+             patch.dict(os.environ), services.services([services._redis_spec()]):
+            pass
+        run = next(call for call in calls if call[0] == "run")
+        self.assertEqual(f"{services.OWNER_LABEL}={self.owner}", run[run.index("--label") + 1])
+
+
+class Pong(socketserver.BaseRequestHandler):
+    def handle(self):
+        self.request.recv(64)
+        self.request.sendall(b"+PONG\r\n")
+
+
+@unittest.skipIf(os.name == "nt", "Windows has no SIGTERM that a process can handle.")
+class StopTests(unittest.TestCase):
+    def test_a_stop_signal_ends_every_process_and_removes_the_container(self):
+        with tempfile.TemporaryDirectory() as directory, socketserver.TCPServer(("127.0.0.1", 0), Pong) as server:
+            root = Path(directory)
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            self.addCleanup(server.shutdown)
+            docker = root / "docker"
+            docker.write_text(f"#!/bin/sh\necho \"$@\" >> '{root}/calls'\necho 127.0.0.1:{server.server_address[1]}\n")
+            docker.chmod(0o755)
+            configured = dict.fromkeys(ENV_KEYS, "configured") | {"DRIVER_REDIS": "", "PATH": f"{root}:{os.environ['PATH']}"}
+            process = subprocess.Popen(
+                [sys.executable, "-B", services.__file__, sys.executable, "-c", GRANDCHILD_SCRIPT, str(root / "pid")],
+                env=os.environ | configured)
+            self.addCleanup(process.kill)
+            self.assertTrue(wait_until((root / "pid").exists))
+            grandchild = int((root / "pid").read_text())
+            process.terminate()
+            self.assertEqual(128 + 15, process.wait(30))
+            self.assertTrue(wait_until(lambda: not process_alive(grandchild)), "A process of the command survived.")
+            calls = {line.split()[0]: line for line in (root / "calls").read_text().splitlines()}
+            self.assertEqual({"ps", "run", "port", "rm"}, calls.keys())
+            self.assertEqual("rm --force --volumes " + calls["run"].split()[4], calls["rm"])
 
 
 class ServicesTests(unittest.TestCase):
@@ -104,7 +251,7 @@ class ServicesTests(unittest.TestCase):
         os.environ["DRIVER_POSTGRES"] = "db"
         os.environ["DRIVER_AZURE"] = "azure"
 
-        def fake_docker(*args, timeout=15, **environment):
+        def fake_docker(*args, timeout=60, **environment):
             return "127.0.0.1:16379" if args[0] == "port" else ""
 
         with patch.object(services, "_docker", side_effect=fake_docker), \

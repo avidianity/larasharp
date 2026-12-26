@@ -3,7 +3,9 @@ pre-commit:
     staged:
       run: sh tools/hook commit
 pre-push:
-  commands:
-    outgoing:
+  # Lefthook skips a command when the pushed files equal those of a remote branch, but it always runs a script.
+  scripts:
+    outgoing.sh:
+      runner: sh
+      args: push
       use_stdin: true
-      run: sh tools/hook push

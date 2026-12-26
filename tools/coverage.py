@@ -9,6 +9,8 @@ import subprocess
 import sys
 import tempfile
 
+from process import exit_on_stop_signals, run_stoppable
+
 ROOT = Path(__file__).resolve().parents[1]
 TEST_ASSEMBLIES = (
     ("tests/Architecture/bin/Debug/net11.0/Larasharp.Tests.Architecture.dll", False),
@@ -41,7 +43,7 @@ def collect(folder):
     dotnet = shutil.which("dotnet")
     for index, (assembly, use_services) in enumerate(TEST_ASSEMBLIES):
         command = coverlet_command(assembly, report, dotnet, merge=index > 0, use_services=use_services)
-        subprocess.run(command, check=True)
+        run_stoppable(command)
     return json.loads(report.read_bytes())
 
 
@@ -121,6 +123,7 @@ def check_module(name, counts):
 
 
 if __name__ == "__main__":
+    exit_on_stop_signals()
     os.chdir(ROOT)
     with tempfile.TemporaryDirectory() as directory:
         check(collect(Path(directory)))

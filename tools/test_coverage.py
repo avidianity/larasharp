@@ -55,13 +55,14 @@ class CoverageTests(unittest.TestCase):
     def test_collect_uses_local_tool_manifest_and_merges_all_tiers(self):
         commands = []
 
-        def fake_run(command, check=False):
+        def fake_run(command, **_):
             commands.append(command)
             if "coverlet" in command:
                 Path(command[command.index("--output") + 1]).write_text("{}", encoding="utf-8")
 
         with tempfile.TemporaryDirectory() as folder, \
              patch.object(coverage.subprocess, "run", side_effect=fake_run), \
+             patch.object(coverage, "run_stoppable", side_effect=fake_run), \
              patch.object(coverage.shutil, "which", return_value="/usr/bin/dotnet"):
             self.assertEqual({}, coverage.collect(Path(folder)))
 

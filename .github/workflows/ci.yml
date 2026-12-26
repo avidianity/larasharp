@@ -46,14 +46,7 @@ jobs:
       - name: NuGet vulnerability audit
         run: python -B tools/check.py vulnerabilities
       - name: Tooling self-tests
-        run: |
-          python -B tools/test_coverage.py
-          python -B tools/test_mutation.py
-          python -B tools/test_hooks.py
-          python -B tools/test_services.py
-          python -B tools/test_report.py
-          python -B tools/test_aot.py
-          python -B tools/test_sql_translation_app.py
+        run: python -B tools/check.py selftests
 
   aot-smoke:
     runs-on: ubuntu-latest

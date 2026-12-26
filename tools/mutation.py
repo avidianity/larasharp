@@ -11,6 +11,8 @@ import subprocess
 import sys
 import tempfile
 
+from process import exit_on_stop_signals, run_stoppable
+
 ROOT = Path(__file__).resolve().parents[1]
 FAST_FILTER = "FullyQualifiedName!~Larasharp.Tests.Integration"
 APP_FOLDERS = {"app", "bootstrap", "config", "routes"}
@@ -74,7 +76,7 @@ def collect(folder, args):
     subprocess.run(["dotnet", "tool", "restore"], check=True)
     subprocess.run(["dotnet", "build", "-p:RestoreLockedMode=true", "-p:ContinuousIntegrationBuild=false"], check=True)
     output_dir = folder / "out"
-    subprocess.run(build_command(output_dir, args), check=True)
+    run_stoppable(build_command(output_dir, args))
     reports = output_dir / "reports"
     report_path = reports / "mutation-report.json"
     if not report_path.is_file():
@@ -170,4 +172,5 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    exit_on_stop_signals()
     main()

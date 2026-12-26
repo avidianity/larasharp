@@ -8,12 +8,15 @@ import subprocess
 import sys
 
 from process import require
-from services import application_postgres, postgres_settings
+from services import application_postgres, postgres_settings, runs_linux_containers
 
 ROOT = Path(__file__).resolve().parents[1]
 GUIDE = ROOT / "docs/tenancy.md"
 CELLS_GUIDE = ROOT / "docs/cells.md"
 CELLS_DATABASE = "CELLS_GUIDE_DATABASE_URL"
+CELLS_INSTALL = "dotnet run --project app -- cell:install"
+# The commands that only read the settings and files of an application never connect to this server.
+NO_POSTGRES = {"DB_CONNECTION": "pgsql", "DB_HOST": "127.0.0.1", "DB_PORT": "1", "DB_DATABASE": "none", "DB_USERNAME": "none", "DB_PASSWORD": "none"}
 GUIDE_NAME = "MyApp"
 BLOCK = re.compile(r"^```(\w+)\n(.*?)^```$", re.MULTILINE | re.DOTALL)
 FILE_NAME = re.compile(r"`([\w/]+\.cs)`")
@@ -149,38 +152,49 @@ def verify_cells_guide(app_dir, version, env):
     require_not_installed(app_dir, "Larasharp.Tenancy.Cells")
     text = CELLS_GUIDE.read_text(encoding="utf-8")
     write_samples(app_dir, text)
-    with application_postgres(CELLS_DATABASE):
-        run_cells_steps(app_dir, version, env | postgres_settings(CELLS_DATABASE), commands(text))
+    steps = commands(text)
+    installed = steps.index(CELLS_INSTALL) + 1
+    if runs_linux_containers():
+        with application_postgres(CELLS_DATABASE):
+            settings = env | postgres_settings(CELLS_DATABASE)
+            install_cells(app_dir, version, settings, steps[:installed])
+            run_cells(app_dir, version, settings, steps[installed:])
+    else:
+        install_cells(app_dir, version, env | NO_POSTGRES, steps[:installed])
+        print(f"Left out, because this system runs no PostgreSQL container: {', '.join(steps[installed:])}, "
+              "tenant:create and the refusal of a missing cell.")
     # Without a name, the application serves its tenants as before, also with SQLite.
     subprocess.run(["dotnet", "run", "--project", "tests"], cwd=app_dir, env=env | sqlite_settings(app_dir), check=True)
     print("The code of docs/cells.md builds and runs in the application of docs/tenancy.md.")
 
 
-def run_cells_steps(app_dir, version, env, steps):
-    def console(*arguments, **settings):
-        command = ["dotnet", "run", "--project", "app", "--no-build", "--", *arguments]
-        return subprocess.run(command, cwd=app_dir, env=env | settings, capture_output=True, text=True)
+def run_console(app_dir, env, *arguments):
+    command = ["dotnet", "run", "--project", "app", "--no-build", "--", *arguments]
+    return subprocess.run(command, cwd=app_dir, env=env, capture_output=True, text=True)
 
-    package = steps.index("dotnet add app package Larasharp.Tenancy.Cells")
-    run_steps(app_dir, version, env, [
-        *steps[:package + 1],
-        "dotnet run --project app -- tenant:install",
-        *steps[package + 1:],
-        "dotnet run --project app -- tenant:create acme",
-    ])
-    described = console("cell:describe")
+
+def install_cells(app_dir, version, env, steps):
+    """Install the package and describe the application. This needs the settings of PostgreSQL but no server."""
+    run_steps(app_dir, version, env, [*steps[:-1], "dotnet run --project app -- tenant:install", steps[-1]])
+    described = run_console(app_dir, env, "cell:describe")
     require(described.returncode == 0, f"cell:describe failed: {described.stderr}")
     migrations = json.loads(described.stdout)["migrations"]
     names = [migration["name"] for migration in migrations["central"] + migrations["tenant"]]
     require(sum(name.endswith(("_create_cell_tables.sql", "_create_revoked_tokens.sql")) for name in names) == 2,
             f"cell:describe must list the migrations of the package, found {names}.")
-    shared = {
+
+
+def run_cells(app_dir, version, env, steps):
+    """Create the tables and a tenant, and check that a process of a missing cell is refused."""
+    run_steps(app_dir, version, env, [*steps, "dotnet run --project app -- tenant:create acme"])
+    cell = {
+        "APP_INSTANCE": "cell-a",
         "APP_MULTI_SERVER": "true",
         "CACHE_STORE": "database",
         "FILESYSTEM_SHARED": "true",
         "MAINTENANCE_DRIVER": "cache",
         "QUEUE_CONNECTION": "database",
     }
-    refused = console("tenant:run", "acme", "about", APP_INSTANCE="cell-a", **shared)
+    refused = run_console(app_dir, env | cell, "tenant:run", "acme", "about")
     require(refused.returncode != 0 and "There is no cell 'cell-a'." in refused.stdout + refused.stderr,
             f"A cell that does not exist must be refused, got: {refused.stdout}{refused.stderr}")
