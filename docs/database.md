@@ -210,6 +210,8 @@ Before any destructive work, `migrate:fresh` and `migrate:refresh` validate the 
 When all migrations are transactional, `migrate:fresh` and `migrate:refresh` execute the wipe or rollback, the migrations, and any requested seed inside a single outer transaction, so a rejected statement rolls everything back without losing data.
 If any migration uses `-- +migrate NoTransaction` or `-- +migrate WithoutForeignKeys`, the whole `migrate:fresh` or `migrate:refresh` run becomes non-atomic, and a later failure loses the old data.
 Seeders run inside that transaction before migrations commit, so an `ISeeder` must use the `IDatabaseConnection` passed to `SeedAsync`; opening a separate connection blocks on locks until timeout on PostgreSQL and reads old data on SQLite.
+A seeder reaches the cache, the queue and other services through `ServiceScope.Services`.
+`db:seed` and the `migrate` commands do not start the application, so a seeder must not use a service that needs work done in `BootAsync` of its provider.
 C# `ISeeder` implementations are not guarded against raw transaction commands on an unmanaged connection, and a raw `COMMIT` ends the outer transaction.
 On PostgreSQL, a value added with `ALTER TYPE ... ADD VALUE` to an enum type outside the wiped schemas cannot be used by the seed in the same transactional run.
 Transaction control inside transactional migrations and `seed.sql` is enforced by the database engine at execution time rather than by scanning SQL text:
