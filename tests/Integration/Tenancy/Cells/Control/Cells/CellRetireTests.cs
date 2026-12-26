@@ -1,4 +1,5 @@
 using Npgsql;
+using System.Text.Json;
 using Xunit;
 
 namespace Larasharp.Tests.Integration.Tenancy.Cells.Control.Cells;
@@ -34,6 +35,15 @@ public sealed class CellRetireTests
         Assert.Contains(login, list, StringComparison.Ordinal);
         Assert.Contains("1 queue, 1 schedule, 1 serve", list, StringComparison.Ordinal);
         Assert.DoesNotContain(tool.Password, list, StringComparison.Ordinal);
+        using var json = JsonDocument.Parse(await tool.SucceedAsync("cell:list", "--json").ConfigureAwait(false));
+        var first = json.RootElement[0];
+        Assert.Equal(2, json.RootElement.GetArrayLength());
+        Assert.Equal(
+            ("cell-a", "draining", "1.4.0", "http://cell-a:8080", JsonValueKind.Null, login, 1, 1, 0, 1),
+            (Text("name"), Text("status"), Text("version"), Text("url"), first.GetProperty("server").ValueKind, Text("login"), Number("tenants"), Number("moves"), Number("jobs"), Number("failed_jobs")));
+        Assert.Equal(
+            ["queue host-1 1.4.0 True", "schedule host-1 1.4.0 True", "serve host-1 1.4.0 True"],
+            first.GetProperty("processes").EnumerateArray().Select(static process => $"{process.GetProperty("role")} {process.GetProperty("host")} {process.GetProperty("version")} {process.GetProperty("answers")}").Order(StringComparer.Ordinal));
 
         await tool.App.AssignAsync("aa", "cell-b").ConfigureAwait(false);
         await tool.App.ExecuteAsync("delete from framework.failed_jobs").ConfigureAwait(false);
@@ -52,6 +62,9 @@ public sealed class CellRetireTests
         Assert.Contains("is retired", await tool.FailAsync(tool.CreateArguments("cell-a")).ConfigureAwait(false), StringComparison.Ordinal);
         Assert.Contains("now it is retired", await tool.FailAsync("cell:drain", "cell-a").ConfigureAwait(false), StringComparison.Ordinal);
         Assert.Equal("active", await tool.StatusAsync("cell-b").ConfigureAwait(false));
+
+        string? Text(string name) => first.GetProperty(name).GetString();
+        int Number(string name) => first.GetProperty(name).GetInt32();
     });
 
     /// <summary>Two commands at the same moment add two operations. The way back of the second one must not undo the first one.</summary>
@@ -80,6 +93,7 @@ public sealed class CellRetireTests
     [DatabaseFact]
     public Task AMissingCellIsNamed() => CellTool.RunAsync([], async tool =>
     {
+        Assert.Equal("[]", (await tool.SucceedAsync("cell:list", "--json").ConfigureAwait(false)).Trim());
         Assert.Contains("There is no cell.", await tool.SucceedAsync("cell:list").ConfigureAwait(false), StringComparison.Ordinal);
         foreach (var command in (string[])["cell:drain", "cell:retire"])
             Assert.Contains("There is no cell 'cell-x'", await tool.FailAsync(command, "cell-x").ConfigureAwait(false), StringComparison.Ordinal);

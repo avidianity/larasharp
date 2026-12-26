@@ -11,6 +11,6 @@ internal abstract class ChangeCellCommand(ControlDatabase central, OperationCons
     protected sealed override async Task<int> RunAsync(ConsoleContext context)
     {
         var cell = await CellRow.GetAsync(Central.Sql, context.Argument("name")!, context.CancellationToken).ConfigureAwait(false);
-        return await operations.RunAsync(context, action, new ChangeCellInput(cell.Id, cell.Name, cell.Status)).ConfigureAwait(false);
+        return await operations.RunAsync(context, action, new ChangeCellInput(cell.Id, cell.Name, cell.Status, context.HasOption("server-gone"))).ConfigureAwait(false);
     }
 }

@@ -7,24 +7,19 @@ namespace Larasharp.Tests.Integration.Tenancy.Cells.Control.Cells;
 public sealed class CellLoginTests
 {
     [DatabaseFact]
-    public Task ACellReachesOnlyItsOwnTenants() => CellTool.RunAsync(["cell-a", "cell-b"], async tool =>
+    public Task ACellReachesOnlyItsOwnTenants() => CellTool.RunWithControlLoginAsync(["cell-a", "cell-b"], async (tool, control) =>
     {
         var app = tool.App;
-        await app.Workspace.CreateTenantsAsync("aa", "bb").ConfigureAwait(false);
-        var control = await CellLogin.CreateAsync(app).ConfigureAwait(false);
-        await using var controlLifetime = control.ConfigureAwait(false);
-        await using var toolLifetime = tool.ConfigureAwait(false);
-        await UseControlLoginAsync(app, control).ConfigureAwait(false);
+        await app.ExecuteAsync($"alter role {control.Name} nocreaterole").ConfigureAwait(false);
 
         var refusal = await tool.FailAsync(tool.CreateArguments("cell-a")).ConfigureAwait(false);
         Assert.Contains("may not create logins", refusal, StringComparison.Ordinal);
         Assert.Contains($"revoke all on database {app.Workspace.DatabaseName("aa")} from public", refusal, StringComparison.Ordinal);
-        await app.ExecuteAsync($"alter role {control.Name} createrole createdb").ConfigureAwait(false);
+        await app.ExecuteAsync($"alter role {control.Name} createrole").ConfigureAwait(false);
         foreach (var code in (string[])["aa", "bb"])
             await app.ExecuteAsync($"alter database \"{app.Workspace.DatabaseName(code)}\" owner to {control.Name}").ConfigureAwait(false);
 
         await tool.StartProcessesAsync().ConfigureAwait(false);
-        await app.ExecuteAsync("alter function start_processes() security definer").ConfigureAwait(false);
         await tool.SucceedAsync(tool.CreateArguments("cell-a")).ConfigureAwait(false);
         await tool.SucceedAsync(tool.CreateArguments("cell-b")).ConfigureAwait(false);
         var a = await tool.LoginAsync("cell-a").ConfigureAwait(false);
@@ -60,22 +55,17 @@ public sealed class CellLoginTests
         await tool.StopProcessesAsync().ConfigureAwait(false);
         await tool.SucceedAsync("cell:retire", "cell-b").ConfigureAwait(false);
         Assert.Equal("False", await tool.OneAsync($"select rolcanlogin from pg_roles where rolname = '{b}'").ConfigureAwait(false));
-    });
+    }, "aa", "bb");
 
     /// <summary>The log has every statement of the control login with its values, as an administrator could configure it.</summary>
     [DatabaseFact]
-    public Task ThePasswordIsNowhereOnTheServer() => CellTool.RunAsync(["cell-a"], async tool =>
+    public Task ThePasswordIsNowhereOnTheServer() => CellTool.RunWithControlLoginAsync(["cell-a"], async (tool, control) =>
     {
         var app = tool.App;
         var log = await tool.OneAsync("select pg_current_logfile()").ConfigureAwait(false);
         Assert.SkipWhen(log == "null", "The server of the tests needs logging_collector=on, as tools/services.py sets it.");
-        var control = await CellLogin.CreateAsync(app).ConfigureAwait(false);
-        await using var controlLifetime = control.ConfigureAwait(false);
-        await using var toolLifetime = tool.ConfigureAwait(false);
-        await UseControlLoginAsync(app, control).ConfigureAwait(false);
-        await app.ExecuteAsync($"alter role {control.Name} createrole; alter role {control.Name} set log_statement = 'all'; alter role {control.Name} set log_min_duration_statement = 0").ConfigureAwait(false);
+        await app.ExecuteAsync($"alter role {control.Name} set log_statement = 'all'; alter role {control.Name} set log_min_duration_statement = 0").ConfigureAwait(false);
         await tool.StartProcessesAsync().ConfigureAwait(false);
-        await app.ExecuteAsync("alter function start_processes() security definer").ConfigureAwait(false);
 
         await tool.SucceedAsync(tool.CreateArguments("cell-a")).ConfigureAwait(false);
 
@@ -90,15 +80,6 @@ public sealed class CellLoginTests
         Assert.Empty(await app.ExecuteAsync($"select 1 from framework.operations as t where t::text like '%{tool.Password}%' or t::text like '%SCRAM%'").ConfigureAwait(false));
         Assert.Empty(await app.ExecuteAsync($"select 1 from framework.cells as t where t::text like '%{tool.Password}%' or t::text like '%SCRAM%'").ConfigureAwait(false));
     });
-
-    /// <summary>Lets the control tool use a login that owns the central tables, but is no superuser.</summary>
-    private static async Task UseControlLoginAsync(CellApp app, CellLogin control)
-    {
-        var central = new NpgsqlConnectionStringBuilder(app.Workspace.Postgres).Database!;
-        await control.OwnAsync(central).ConfigureAwait(false);
-        app.Set("DB_USERNAME", control.Name);
-        app.Set("DB_PASSWORD", control.Password);
-    }
 
     /// <summary>Starts the application itself with the login and the rights that the command gave.</summary>
     private static async Task RunProcessAsync(CellTool tool, string login)

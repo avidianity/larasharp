@@ -1,28 +1,21 @@
 using Larasharp.Framework.Tenancy.Central;
-using Larasharp.Framework.Tenancy.Exceptions;
 using Larasharp.Framework.Tenancy.Operations;
 
 namespace Larasharp.Framework.Tenancy.Cells;
 
 /// <summary>Stops new tenants and moves into a cell. It still serves the tenants that it has.</summary>
-internal sealed class DrainCellAction(ControlDatabase central) : ChangeCellAction("cell.drain", CellStatus.Draining, central)
+internal sealed class DrainCellAction(ControlDatabase central, TimeProvider time) : ChangeCellAction("cell.drain", CellStatus.Draining, central, time)
 {
-    protected override async Task RunAsync(ChangeCellInput input, OperationRun run, CancellationToken cancellationToken)
+    protected override async Task ApplyAsync(ChangeCellInput input, OperationRun run, CancellationToken cancellationToken)
     {
         var cell = await FindAsync(input, cancellationToken).ConfigureAwait(false);
-        if (cell is { Status: CellStatus.Draining })
-        {
-            run.Output.Line($"  Cell '{input.Name}' is draining.");
-            return;
-        }
-
-        if (cell is not { Status: CellStatus.Active } || input.Status != CellStatus.Active)
+        if (cell is null || (cell.Status != CellStatus.Draining && (cell.Status, input.Status) != (CellStatus.Active, CellStatus.Active)))
             throw Refuse(input, cell);
         await run.StepAsync($"stop new tenants for cell '{input.Name}'", cancellationToken).ConfigureAwait(false);
-        if (!await ChangeAsync("drain_cell", run, cancellationToken, ("id", input.Id)).ConfigureAwait(false))
-            throw new NothingLeftClosedException($"Cell '{input.Name}' changed at the same moment. Look at it with 'cell:list'.");
+        var revision = await ChangeAsync(cell, "drain_cell", run, cancellationToken).ConfigureAwait(false);
+        await WaitForRoutersAsync(input.Name, revision, run, cancellationToken).ConfigureAwait(false);
     }
 
-    protected override Task CancelAsync(ChangeCellInput input, OperationRun run, CancellationToken cancellationToken) =>
-        input.Status == CellStatus.Active ? RestoreAsync(input, run, cancellationToken) : Task.CompletedTask;
+    protected override Task UndoAsync(ChangeCellInput input, OperationRun run, CancellationToken cancellationToken) =>
+        input.Status == CellStatus.Active ? RestoreAsync(input, static () => Task.CompletedTask, run, cancellationToken) : Task.CompletedTask;
 }

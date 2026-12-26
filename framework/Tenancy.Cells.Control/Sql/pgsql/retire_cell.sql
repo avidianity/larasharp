@@ -1,3 +1,6 @@
+select set_config('lock_timeout', '5s', true);
+-- A foreign key does not wait for the update below, so a tenant could come between its check and its change.
+select id from framework.cells where id = @id for update;
 update framework.cells
 set status = 'retired', updated_at = now()
 where

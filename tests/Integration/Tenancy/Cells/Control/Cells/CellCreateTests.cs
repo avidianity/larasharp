@@ -14,7 +14,7 @@ public sealed class CellCreateTests
         await tool.StartProcessesAsync().ConfigureAwait(false);
         var before = await tool.OneAsync("select revision from framework.cell_routing").ConfigureAwait(false);
 
-        var output = await tool.SucceedAsync(tool.CreateArguments("cell-a", $"--server={tool.OtherServer}")).ConfigureAwait(false);
+        var output = await tool.SucceedAsync(tool.CreateArguments("cell-a", $"--server={tool.OtherServer.ToUpperInvariant()}")).ConfigureAwait(false);
 
         var login = Assert.Single(await tool.ListLoginsAsync().ConfigureAwait(false));
         Assert.Equal(

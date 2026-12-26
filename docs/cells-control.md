@@ -47,6 +47,9 @@ Its lock belongs to one connection, and a pooler gives one connection to several
 So the tool refuses a pooler for the central database.
 The application may still use one.
 
+Every connection of the tool looks for names only in the schema `pg_catalog`.
+So a function that a cell puts into the schema `public` never runs with the rights of the control login.
+
 ## Cells
 
 ### Create a cell
@@ -64,11 +67,12 @@ dotnet run -- cell:create cell-a --url=http://cell-a.internal:8080 --description
 ```
 
 - `--url` is the address of the web processes of the cell.
-  It starts with `http` or `https`, and has no login, query or fragment.
+  It starts with `http` or `https`, and has no login, query, fragment or space.
 - `--description` is the file from `cell:describe`.
   The version of the cell comes from it.
 - `--server=east.internal:5432` names another PostgreSQL server for the tenant databases.
   It needs a setting `CONTROL_SERVER_<NAME>`.
+  The central database stores the name in lower case.
 - `--unnamed-stopped` confirms that no process without `APP_INSTANCE` runs.
 
 The command checks everything before its first change.
@@ -104,6 +108,11 @@ A timeout of the first cell also stops all other operations, because no process 
 Continue it, or give it up with `operation:cancel {id}`.
 A cancellation removes the row and the login.
 It refuses while a process of the cell runs, and there is no way back after the cell is `active`.
+It also removes everything that the login created, in each database that it used.
+The control login never takes over an object of a cell.
+When a right or an object must stay because of another owner, the command names it with its database.
+Remove it, and repeat the cancellation.
+Such a failure ends as `failed`, so other operations can run.
 It does not give `PUBLIC` the rights on the tenant databases back.
 
 The command does not compare the keys and migrations of the new version with the other cells.
@@ -116,6 +125,8 @@ Run the central migrations before `cell:create`.
 It changes nothing, and shows no password.
 A process `without an answer` was killed, or cannot reach the central database.
 
+`cell:list --json` prints the same as one JSON array for scripts.
+
 ### Remove a cell
 
 1. `cell:drain cell-a` stops new tenants and moves into the cell.
@@ -125,8 +136,25 @@ A process `without an answer` was killed, or cannot reach the central database.
 3. Let its workers finish all jobs, and then stop its processes.
 4. `cell:retire cell-a` blocks the login on each server and ends its sessions.
 
+Requests without a tenant go to one `active` cell.
+So `cell:drain` and `cell:retire` wait up to 30 seconds until each [router](cells.md) uses the change.
+They name a router that answers but does not follow.
+The status of the cell has changed then, and the same command waits again.
+
 `cell:retire` refuses while the cell has tenants, unfinished moves, waiting or failed jobs, or a running process.
 A process that was killed counts as running for 30 seconds.
+After that the command ends its sessions and names it.
+Make sure that this process does not run any more, because its old work could still write files or call other systems.
+
+Before its first change, `cell:retire` checks that each server answers and that the control login may change the login of the cell.
+A failure of `cell:drain` or `cell:retire` ends as `failed`, because the cell keeps its tenants or has none.
+So it stops no other operation, and the same command finishes the work later.
+
+When the server of the tenant databases is gone for good, use `cell:retire cell-a --server-gone`.
+The command then needs only the central server.
+It prints the statement that blocks the login on the lost server.
+Run this statement first if the server ever comes back.
+
 The row stays with the status `retired`, so the name cannot be used again.
 The login stays too, because it can still own objects.
 

@@ -46,13 +46,17 @@ internal sealed class CreateCellAction(
     protected override async Task CancelAsync(CreateCellInput input, OperationRun run, CancellationToken cancellationToken)
     {
         var cell = (await CellRow.ListAsync(central.Sql, cancellationToken).ConfigureAwait(false)).Find(cell => cell.Id == run.Id);
-        if (cell is not null and not { Status: CellStatus.Creating })
+
+        // The row comes first and goes last, so without it nothing is left.
+        if (cell is null)
+            return;
+        if (cell.Status != CellStatus.Creating)
         {
             throw new TenancyException(
                 $"Cell '{input.Name}' is already {cell.Status}, so there is no way back. Finish this operation with 'operation:retry {run.Id}'. Then 'cell:drain' and 'cell:retire' remove the cell.");
         }
 
-        await removal.RunAsync(cell, CellLogins.NameOf(input.Name, run.Id), input.Server, run, cancellationToken).ConfigureAwait(false);
+        await IdleCell.RunAsync(central, () => removal.RunAsync(cell, cell.DatabaseServer, run, cancellationToken)).ConfigureAwait(false);
     }
 
     /// <summary>Decides whether the cell is complete, by this operation or by an earlier one with the same values.</summary>
