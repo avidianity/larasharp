@@ -2,7 +2,7 @@ using Xunit;
 
 namespace Larasharp.Tests.Integration.Tenancy.Cells.Control.Databases;
 
-/// <summary>These tests have logins and databases of their own, because they take long and so run beside the other ones.</summary>
+/// <summary>This test has logins and databases of its own, because it takes long and so runs beside the other ones.</summary>
 public sealed class KillTests(CopyServers servers) : IClassFixture<CopyServers>
 {
     /// <summary>About half of the commands of the copy.</summary>
