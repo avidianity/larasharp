@@ -7,8 +7,12 @@ import sys
 import tempfile
 import time
 
+from process import exit_on_stop_signals, run_stoppable
+
 ROOT = Path.cwd()
 CHECK = Path("tools/check.py")
+MAIN = "refs/heads/main"
+UPSTREAM = "refs/remotes/origin/main"
 
 
 def git(*args, cwd=ROOT, env=None):
@@ -24,14 +28,14 @@ def clean_environment():
     return env
 
 
-def run_check(folder, mode):
+def run_check(folder, mode, *arguments):
     env = clean_environment()
     # MSBuild treats macOS /var and /private/var as separate project roots.
     env["PWD"] = str(folder.resolve())
-    command = [sys.executable, "-B", str(CHECK), mode]
+    command = [sys.executable, "-B", str(CHECK), mode, *arguments]
     if mode == "verify":
         command = [sys.executable, "-B", "tools/services.py", *command]
-    subprocess.run(command, cwd=folder, env=env, check=True)
+    run_stoppable(command, cwd=folder, env=env)
 
 
 def commit():
@@ -54,22 +58,36 @@ def commit():
 
 
 def updates(lines):
-    seen = set()
+    """Return each outgoing commit once, and whether it needs the full check: anything but a branch other than main does."""
+    commits = {}
     for line in lines:
-        _, local, _, _ = line.split()
+        _, local, remote, _ = line.split()
         if not local.strip("0"):
             continue
         commit_id = git("rev-parse", "--verify", local + "^{commit}")
-        if commit_id not in seen:
-            seen.add(commit_id)
-            yield commit_id
+        is_branch = remote.startswith("refs/heads/") and remote != MAIN
+        commits[commit_id] = commits.get(commit_id, False) or not is_branch
+    return commits.items()
+
+
+def outgoing_check(revision, is_full):
+    """Return the check of a commit: only the affected tests when its difference from main is known."""
+    if not is_full:
+        try:
+            # The checks of an older commit cannot select tests.
+            subprocess.run(["git", "cat-file", "-e", revision + ":tools/affected.py"], check=True, stderr=subprocess.DEVNULL)
+            return "changed", "--base", git("merge-base", UPSTREAM, revision)
+        except subprocess.CalledProcessError:
+            pass
+    return ("verify",)
 
 
 def push():
     head = git("rev-parse", "HEAD")
-    for revision in updates(sys.stdin):
+    for revision, is_full in updates(sys.stdin):
+        check = outgoing_check(revision, is_full)
         if revision == head and not git("status", "--porcelain"):
-            run_check(ROOT, "verify")
+            run_check(ROOT, *check)
             continue
 
         with tempfile.TemporaryDirectory(prefix="outgoing-") as scratch:
@@ -77,11 +95,12 @@ def push():
             env = clean_environment()
             git("clone", "--quiet", "--shared", "--no-checkout", str(ROOT), str(folder), env=env)
             git("checkout", "--quiet", "--detach", revision, cwd=folder, env=env)
-            run_check(folder, "verify")
+            run_check(folder, *check)
 
 
 if __name__ == "__main__":
     start = time.monotonic()
+    exit_on_stop_signals()
     try:
         {"commit": commit, "push": push}[sys.argv[1]]()
     except subprocess.CalledProcessError as error:

@@ -11,6 +11,10 @@ APPLICATION = "class Application\n{\n    static void Configure(IApp app)\n    {\
 
 
 class GuideTests(unittest.TestCase):
+    def test_every_sample_of_the_guides_names_its_file(self):
+        for guide in (verify_guide.GUIDE, verify_guide.CELLS_GUIDE):
+            self.assertTrue(verify_guide.code_files(guide.read_text(encoding="utf-8")), guide.name)
+
     def test_every_sample_names_its_file(self):
         self.assertEqual(
             [("app/One.cs", "class One;\n")],

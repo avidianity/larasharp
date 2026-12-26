@@ -21,6 +21,12 @@ with services():
 
 The context modifies the process environment, so run concurrent suites in separate processes.
 It restores the variables it sets and removes its containers on exit, including after test failures.
+A killed run cannot remove its containers, so each container carries the label `larasharp.tests.owner` with the computer, process ID and start time of its run.
+The next run removes the containers whose run has ended on the same computer, and no container without this label.
+On macOS only the host name identifies the computer.
+Two Macs with the same host name that share one Docker server could therefore remove each other's containers, so give them different names.
+After a change of the host name, the containers of an earlier killed run stay, and you must remove them yourself.
+On Windows the containers have no such label, so remove them yourself after a killed run.
 Docker assigns random ports on 127.0.0.1.
 Each container gets up to five minutes to pull and start, then 60 seconds to respond to a protocol probe.
 
