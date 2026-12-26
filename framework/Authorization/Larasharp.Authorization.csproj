@@ -8,7 +8,5 @@
   <ItemGroup>
     <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
     <InternalsVisibleTo Include="Larasharp.Http" />
-    <InternalsVisibleTo Include="Larasharp.Logging" />
-    <InternalsVisibleTo Include="Larasharp.Framework" />
   </ItemGroup>
 </Project>

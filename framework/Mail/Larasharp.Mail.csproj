@@ -13,6 +13,5 @@
     <ProjectReference Include="../Support/Larasharp.Support.csproj" />
     <InternalsVisibleTo Include="Larasharp.Notifications" />
     <InternalsVisibleTo Include="Larasharp.Testing" />
-    <InternalsVisibleTo Include="Larasharp.Framework" />
   </ItemGroup>
 </Project>

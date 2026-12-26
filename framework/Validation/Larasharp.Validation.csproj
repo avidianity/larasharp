@@ -12,7 +12,6 @@
     <ProjectReference Include="../Support/Larasharp.Support.csproj" />
     <PackageReference Include="FluentValidation" />
     <InternalsVisibleTo Include="Larasharp.OpenApi" />
-    <InternalsVisibleTo Include="Larasharp.Framework" />
     <InternalsVisibleTo Include="Larasharp.Mcp" />
   </ItemGroup>
 </Project>

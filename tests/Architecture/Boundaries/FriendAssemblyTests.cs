@@ -33,9 +33,14 @@ public sealed class FriendAssemblyTests
 
     private static IEnumerable<(Violation Violation, bool IsUsed)> FindAll() =>
         from package in FrameworkPackage.All.Values
-        from friend in BuiltAssembly.All[package.Name].Friends.Except(Tests, StringComparer.Ordinal)
+        from friend in WithoutTests(BuiltAssembly.All[package.Name].Friends)
         let key = $"{package.Name} -> {friend}"
         select (new Violation(key, package.ProjectPath), IsUsed(package.Name, friend, key));
+
+    /// <summary>Leaves out one entry for each test assembly. A second entry comes from a project that repeats the shared file.</summary>
+    private static IEnumerable<string> WithoutTests(IEnumerable<string> friends) =>
+        friends.GroupBy(static friend => friend, StringComparer.Ordinal)
+            .SelectMany(static group => Tests.Contains(group.Key, StringComparer.Ordinal) ? group.Skip(1) : group);
 
     private static bool IsUsed(string package, string friend, string key) => UsesOfConstants.Contains(key, StringComparer.Ordinal)
         || (FrameworkPackage.All.Values.FirstOrDefault(other => (other.Property("AssemblyName") ?? "") == friend) is { } user

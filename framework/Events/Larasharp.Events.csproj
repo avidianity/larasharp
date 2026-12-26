@@ -8,9 +8,6 @@
   <ItemGroup>
     <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
     <ProjectReference Include="../Queue/Larasharp.Queue.csproj" />
-    <InternalsVisibleTo Include="Larasharp.Mail" />
-    <InternalsVisibleTo Include="Larasharp.Notifications" />
-    <InternalsVisibleTo Include="Larasharp.Console" />
     <InternalsVisibleTo Include="Larasharp.Testing" />
     <InternalsVisibleTo Include="Larasharp.Framework" />
   </ItemGroup>

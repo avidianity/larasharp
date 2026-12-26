@@ -13,6 +13,5 @@
     <ProjectReference Include="../Queue/Larasharp.Queue.csproj" />
     <ProjectReference Include="../Support/Larasharp.Support.csproj" />
     <InternalsVisibleTo Include="Larasharp.Broadcasting.Redis" />
-    <InternalsVisibleTo Include="Larasharp.Framework" />
   </ItemGroup>
 </Project>

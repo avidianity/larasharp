@@ -11,7 +11,6 @@
     <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
     <ProjectReference Include="../Hashing/Larasharp.Hashing.csproj" />
     <ProjectReference Include="../Support/Larasharp.Support.csproj" />
-    <InternalsVisibleTo Include="Larasharp.Framework" />
     <InternalsVisibleTo Include="Larasharp.OAuth" />
     <InternalsVisibleTo Include="Larasharp.Tenancy.Cells" />
   </ItemGroup>

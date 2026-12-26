@@ -10,6 +10,5 @@
     <ProjectReference Include="../Filesystem/Larasharp.Filesystem.csproj" />
     <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
     <PackageReference Include="Azure.Storage.Blobs" />
-    <InternalsVisibleTo Include="Larasharp.Framework" />
   </ItemGroup>
 </Project>
