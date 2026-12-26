@@ -1,4 +1,6 @@
 using Larasharp.Framework.Foundation.Contracts;
+using Larasharp.Framework.Process;
+using Larasharp.Framework.Tenancy.Contracts;
 
 namespace Larasharp.Framework.Tenancy.Databases;
 
@@ -7,5 +9,8 @@ internal sealed class DatabasesPart : IServiceProviderModule
 {
     public void Register(IServiceCollection services)
     {
+        new ProcessServiceProvider().Register(services);
+        services.AddSingleton<DatabaseTools>();
+        services.AddSingleton<ITenantDatabaseCopy, TenantDatabaseCopy>();
     }
 }
