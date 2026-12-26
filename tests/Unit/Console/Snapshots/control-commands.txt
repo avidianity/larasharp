@@ -1,0 +1,16 @@
+cell:check {name} {--description=} | Check whether a cell may get a new version. It changes nothing.
+cell:create {name} {--url=} {--description=} {--server=} {--unnamed-stopped} | Create a cell with its database login, wait for its first processes, and open it.
+cell:drain {name} | Stop new tenants and moves into a cell. It still serves the tenants that it has.
+cell:list {--json} | Show the cells with their tenants, jobs and processes.
+cell:retire {name} {--server-gone} | End an empty cell and block its database login, or remove one that never became active.
+cell:switch {name} {--version=} {--url=} {--description=} | Send the requests of a cell to the processes of another version, and wait until the old ones may stop.
+control:work | Run waiting operations, and continue the ones of a control process that died.
+help {command?} | Show a command signature
+list {namespace?} {--json} | Show available commands
+operation:cancel {id} | Give up an operation, and undo what it did.
+operation:retry {id} | Run a failed operation again, or follow one that is not finished.
+server:check | Compare the central database with the tenant databases of all servers. It changes nothing.
+tenant:create {code} {--cell=} {--name=} {--hostname=*} {--time-zone=} | Assign a new tenant to a cell and create its empty database. The cell then finishes it.
+tenant:drop-copy {tenant} | Delete the old databases of the moves of a tenant that ended at least 7 days ago.
+tenant:move {tenant} {--to=} {--back} {--discard-changes} {--drain-limit=60} {--prepare-limit=} | Move a tenant to another cell, or back to its old database. The limits are seconds for the work of the old cell and minutes for cell:prepare, which has 15 without the option.
+tenant:take-jobs {tenant} | Give the jobs of a tenant that another cell left behind to the cell of this tenant.

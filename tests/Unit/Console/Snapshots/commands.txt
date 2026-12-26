@@ -1,0 +1,89 @@
+about {--only=} {--json} | Show application name and environment. |
+cache:clear | Clear the configured application cache. | boots
+cache:prune | Delete expired entries from the configured application cache. | boots, checks servers
+cell:describe | Print the version, key fingerprints, job names, and migrations of this application as JSON. | boots, checks servers
+cell:install | Add the migrations that let this application run in cells. | boots, checks servers
+cell:migrate | Apply the central migrations, unless a newer version of the application already did. | boots, checks servers
+cell:prepare {move} | Check and migrate the database that a move brings to this cell. | boots, checks servers
+config:publish {name?} {--all} {--force} | Publish framework configuration files into config/. | source only
+config:show {key?} | Show configuration with secrets masked. |
+contract:check {--snapshot=} {--released=} | Check the snapshot and released API compatibility |
+contract:generate {file?} | Write the versioned OpenAPI snapshot | source only
+db:seed {--class=} {--force} | Seed a local or testing database. |
+db:wipe {--force} | Drop all schemas in a local or testing database. |
+down {--secret=} {--retry=} {--status=503} {--message=} {--except=*} | Put the application into maintenance mode. | boots
+env:decrypt {--env=} {--key=} {--filename=} {--force} | Decrypt an encrypted environment file with owner-only permissions. |
+env:encrypt {--env=} {--key=} {--prune} {--force} | Encrypt an environment file with AES-256-GCM. |
+env:init | Create an owner-only .env file with a fresh signing key. | source only
+event:list {--event=} | List discovered listeners. | boots, checks servers
+help {command?} | Show a command signature |
+key:generate {--show} {--force} {--cipher=} | Set the application encryption key in .env. |
+lang:publish {--force} | Publish default language files into lang/en/. | source only
+list {namespace?} {--json} | Show available commands |
+make:channel {module} {name} | Create a broadcast channel | source only
+make:command {name} | Create a console command | source only
+make:controller {module} {name} | Create a controller, request, validator, action and tests | source only
+make:event {module} {name} | Create an event | source only
+make:job {module} {name} | Create a queued job | source only
+make:listener {module} {name} {event} | Create a listener | source only
+make:mail {module} {name} | Create a mailable class | source only
+make:mcp-prompt {module} {name} | Create an MCP prompt | source only
+make:mcp-resource {module} {name} | Create an MCP resource | source only
+make:mcp-tool {module} {name} | Create an MCP tool, input and validator | source only
+make:middleware {name} | Create an HTTP middleware class | source only
+make:migration {name} {--down} | Create a timestamped SQL migration. | source only
+make:module {module} | Create a module | source only
+make:notification {module} {name} | Create a notification class | source only
+make:policy {module} {name} | Create an authorization policy | source only
+make:provider {name} | Create a service provider | source only
+make:seeder {name} | Create a database seeder class | source only
+make:test {name} {--unit} | Create a feature or unit test class | source only
+make:validator {module} {name} | Create a request validator | source only
+mcp:list | List MCP servers, tools, resources, and prompts | boots, checks servers
+mcp:serve {server? : The server name; optional when only one is registered} | Serve an MCP server over stdio | boots, checks servers
+migrate {--pretend} {--no-history-check} {--force} | Apply outstanding migrations. |
+migrate:fresh {--pretend} {--force} {--seed} {--class=} | Rebuild a local or testing database. |
+migrate:refresh {--pretend} {--force} {--seed} {--class=} | Roll back and re-run all migrations. |
+migrate:reset {--pretend} {--force} | Roll back all applied migrations. |
+migrate:rollback {--step=} {--pretend} {--force} | Roll back the last migration batch. |
+migrate:status | Show migration batches and pending files. |
+oauth:client {name} {--redirect=*} {--scope=*} {--public} {--credentials} {--first-party} | Create an OAuth client and show its secret once. | boots, checks servers
+oauth:clients | List the OAuth clients. | boots, checks servers
+oauth:install | Add the OAuth migration and create a signing key. | boots, checks servers
+oauth:keys {--rotate} {--prepare} {--activate} {--show} | Create or rotate the OAuth signing key. | boots, checks servers
+oauth:purge | Delete expired OAuth requests, codes, tokens, and unused self-registered clients. | boots, checks servers
+oauth:revoke {client} | Revoke an OAuth client with all its tokens and consents. | boots, checks servers
+pail {--level=} {--filter=} {--user=} | Follow the daily application log. | boots, checks servers
+queue:clear {connection?} {--queue=} | Delete all jobs from the specified queue. | boots, checks servers
+queue:failed | List failed jobs. | boots, checks servers
+queue:flush | Delete all failed jobs. | boots, checks servers
+queue:forget {id} | Delete one failed job. | boots, checks servers
+queue:monitor {queues} {--max=100} | Monitor the size of the specified queues. | boots, checks servers
+queue:prune-batches {--hours=24} | Delete finished job batches older than the specified hours. | boots, checks servers
+queue:prune-failed {--hours=24} | Delete failed jobs older than the specified hours. | boots, checks servers
+queue:restart | Ask workers to finish their current job and exit. | boots
+queue:retry {id} {more?*} {--queue=} | Retry failed jobs by ID, queue, or all failed jobs. | boots, checks servers
+queue:retry-batch {id} | Retry the failed jobs for a batch. | boots, checks servers
+queue:work {connection?} {--queue=} {--tries=1} {--backoff=0} {--timeout=60} {--sleep=3} {--rest=0} {--max-jobs=0} {--max-time=0} {--stop-when-empty} {--once} {--force} | Process jobs until stopped or a limit is reached. | boots, checks servers
+route:list {--method=} {--path=} {--json} | List registered HTTP routes |
+schedule:clear-cache | Clear stored overlap locks for scheduled jobs. | boots, checks servers
+schedule:interrupt | Ask running schedule workers and sub-minute runs to stop. | boots, checks servers
+schedule:list {--next} {--timezone=} | List scheduled jobs and their next run. | boots, checks servers
+schedule:run | Dispatch jobs due this minute. | boots, checks servers
+schedule:test {--name=} | Run a scheduled job immediately without waiting for its schedule. | boots, checks servers
+schedule:work | Run the scheduler until stopped. | boots, checks servers
+serve {--urls=} | Start the HTTP API |
+tenant:close {code} | Close a tenant for good. Its database stays. | boots, checks servers
+tenant:create {code} {--name=} {--hostname=*} {--time-zone=} {--seed} | Create a tenant with its own database. Run it again to continue a stopped run. | boots, checks servers
+tenant:db:seed {--tenant=} {--class=} {--force} | Seed every tenant database, or one. | boots, checks servers
+tenant:hostname {code} {--add=} {--remove=} | Show, add, or remove the hostnames of a tenant. | boots, checks servers
+tenant:install | Add the tenancy migration and the folders for tenant SQL files. | boots, checks servers
+tenant:key {code} {--create=} {--replace=} {--keep-days=} {--remove=} | Show, create, replace, or remove the public keys of a tenant. | boots, checks servers
+tenant:list | List the tenants with their status and hostnames. | boots, checks servers
+tenant:migrate {--tenant=} {--pretend} {--no-history-check} {--force} | Apply the tenant migrations to every tenant database, or to one. | boots, checks servers
+tenant:migrate:rollback {--tenant=} {--step=} {--pretend} {--force} | Undo the last migrations of every tenant database, or of one. | boots, checks servers
+tenant:migrate:status {--tenant=} | Show the migrations of every tenant database, or of one. | boots, checks servers
+tenant:pause {code} | Stop the requests and jobs of a tenant for a while. | boots, checks servers
+tenant:resume {code} | Let a paused tenant work again. | boots, checks servers
+tenant:run {code} {command*} | Run another command inside a tenant. Put '--' before a command with options. | boots, checks servers
+up | Bring the application out of maintenance mode. | boots
