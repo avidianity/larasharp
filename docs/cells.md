@@ -11,6 +11,8 @@ An application without it, or without `APP_INSTANCE`, serves all tenants as befo
 The package contains the part that runs inside the application.
 The [router](cells-router.md) and the [control tool](cells-control.md) are not part of it, and an application must not reference them.
 
+If you have never used cells, start with the guide [from one application to two cells](cells-guide.md).
+
 ## Install
 
 Install [`Larasharp.Tenancy`](tenancy.md#install) with PostgreSQL first.
@@ -47,16 +49,24 @@ APP_MULTI_SERVER=true
 DB_CONNECTION=pgsql
 QUEUE_CONNECTION=database
 CACHE_STORE=redis
+REDIS_CONNECTION=redis.internal:6379
+MAINTENANCE_DRIVER=cache
+FILESYSTEM_SHARED=true
 ```
 
 - `APP_INSTANCE` is the name of the cell.
   It also [separates the jobs, cache and channels](scaling.md#several-installations-of-one-application) of the cells.
 - `APP_MULTI_SERVER=true` makes the start refuse [drivers that work on one machine only](scaling.md#compatible-drivers).
 - `QUEUE_CONNECTION=database` keeps the jobs in the central database, where they can change their cell together with the tenant.
+- `FILESYSTEM_SHARED=true` says that all processes of all cells see the same files in `storage/app`.
+  Leave it out when you use a [shared driver](scaling.md#compatible-drivers) such as `azure`.
 - All cells use the same Redis server, because unique jobs, idempotency keys and rate limits must survive a move.
 - All cells use the same `APP_KEY`, JWT keys, OAuth keys, `FILESYSTEM_KEY` and `BROADCAST_WEBSOCKET_SECRET`.
   Change one of them only [as described here](cells-control.md#change-a-key).
   With other keys, the sessions, tokens and encrypted values of a tenant stop working after a move.
+
+Start the workers with `queue:work --tries=3` or [set the attempts in the job](jobs.md).
+With the default of one attempt, a job fails when its worker was killed.
 
 `CACHE_STORE=database` works only when all cells use the same database login, because this cache creates its own table.
 
@@ -67,6 +77,8 @@ A process with another server does not start.
 As soon as the central database has a cell, a process without `APP_INSTANCE` does not start.
 A server, worker or scheduler without a name that already runs looks for cells every 5 seconds, and stops itself when it finds one.
 Until then it still serves every tenant, so stop all processes without a name before you create the first cell.
+No command brings a tenant that exists before the first cell into a cell.
+Nobody can serve such a tenant any more, so do not create a cell in a deployment that already has tenants.
 A process without a name also stops, or does not start, when its login has no right to read `framework.cells`, because there may be cells then.
 If your migrations run with another login and you have no cells yet, stop the application before `migrate`, run `grant select on framework.cells` for its login, and start it again.
 When the central database does not answer, a running process continues and writes a warning to its log every minute.
@@ -94,6 +106,7 @@ So slow queries of your application cannot close the cell, and a dead connection
 
 When a process gets no answer from the central database, it takes no new work for tenants 15 seconds after the last answer.
 It then answers like for a held tenant, and continues by itself when the database is back.
+Within these 15 seconds, a request fails with 500 when it needs the central database, for example to find its tenant.
 Other machines wait longer than this before they treat the process as gone, and they measure the time with the clock of the database.
 A machine that sleeps, or a virtual machine that is suspended, can break this rule.
 After the pause, its processes may finish old work and start new work for up to 15 seconds, even if the tenant moved.

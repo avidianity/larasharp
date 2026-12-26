@@ -90,7 +90,13 @@ A change needs a restart.
 
 ## Database rights
 
-These are all rights that the login of a router needs:
+Create a login for the routers as an administrator, with your own password:
+
+```sql
+create role router login password 'change-me';
+```
+
+These are all rights that it needs in the central database:
 
 ```sql
 grant usage on schema framework to router;

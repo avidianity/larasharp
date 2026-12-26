@@ -6,13 +6,29 @@ It runs in its own project, and an application must not reference it.
 
 ## Start
 
-Create a console project, add the package, and call the tool from `Program.cs`:
+If you have never used cells, start with the guide [from one application to two cells](cells-guide.md).
+
+Create a console project next to your application, and add the package:
+
+```sh
+dotnet new console --name Control
+dotnet add Control package Larasharp.Tenancy.Cells.Control
+```
+
+Replace `Control/Program.cs` with this program:
 
 ```csharp
 return await Larasharp.Framework.Tenancy.CellControl.RunAsync(args);
 ```
 
 `dotnet run -- list` shows all commands, also without settings.
+
+This guide uses commands of two programs:
+
+- `dotnet run -- ...` is the control tool, in the folder `Control`.
+- `dotnet run --project app -- ...` is your application, in its own folder.
+  In a release, run its program there instead, for example `dotnet MyApp.App.dll cell:describe`.
+  The current folder must be the one that contains `database`.
 
 ## Settings
 
@@ -61,7 +77,7 @@ So a function that a cell puts into the schema `public` never runs with the righ
 First let the application of the new version describe itself, and copy the file to the control tool:
 
 ```bash
-dotnet run -- cell:describe > cell.json
+dotnet run --project app -- cell:describe > cell.json
 ```
 
 Then create the cell:
@@ -88,6 +104,7 @@ The first cell needs more care, because a process without `APP_INSTANCE` serves 
 The command refuses while another login session is connected to the central database, and names these sessions.
 It cannot tell whether such a session belongs to your application, for example when it is a monitoring tool.
 Stop all processes without `APP_INSTANCE`, and then repeat the command with `--unnamed-stopped`.
+No command brings the tenants that already exist into the cell, so nobody can serve them any more.
 
 After the checks, the command does these steps:
 
@@ -215,13 +232,15 @@ The groups `pg_execute_server_program` and `pg_write_server_files` make a login 
 The command refuses every other cell login.
 
 The control login must be able to act for it.
-Run this once as an administrator for each cell login:
+Run this once as an administrator for each cell login, with the name that `cell:create` printed:
 
 ```sql
 grant cell_a_tenants to control with admin true, inherit true, set true;
 ```
 
 `tenant:create` works without the admin right, but [a move](#move-a-tenant) needs it.
+
+A router knows the tenant about one second after it became `active`, and answers 404 before.
 
 The same command changes nothing after it has finished, and prints the next command again.
 With other options it refuses, because the tenant exists.
@@ -268,6 +287,8 @@ Then it does these steps:
 1. It closes the tenant, and waits until the old cell has no work for it.
    `--drain-limit=60` is the time in seconds for processes that answer.
    A process that does not answer counts as ended after 5 minutes.
+   This is also true for a process that was killed shortly before the move, so the tenant can stay closed for these minutes.
+   `cell:list` shows such a process as `without answer`, so look there first.
 2. It closes the old database, copies it, and compares both databases.
 3. It waits until the copy has the migrations of the new version.
    When some are missing, it prints a command that you run in the new cell, for example in one of its containers:
@@ -430,7 +451,7 @@ It prints one line for each problem:
 - one of these databases to which the control login may not connect
 - a hostname that the application reserves
 - a cell that does not know the [key with which another cell writes](#change-a-key), or whose keys nobody knows
-- an old copy that a move left behind
+- an old copy that a move left behind, also when you keep it on purpose for [the way back](#bring-a-tenant-back)
 - queued and failed jobs in the queue of another cell, or in a queue that no cell reads, with the [command that takes them](#take-jobs-from-another-cell)
 - a server that does not answer, or that has no setting `CONTROL_SERVER_<NAME>`
 
@@ -532,7 +553,7 @@ Do these steps for one cell after the other:
 1. Let the new version describe itself, and copy the file to the control tool.
 
    ```bash
-   dotnet run -- cell:describe > cell.json
+   dotnet run --project app -- cell:describe > cell.json
    ```
 
    Make a new file for each version.
@@ -546,8 +567,8 @@ Do these steps for one cell after the other:
 3. Run the migrations with the new version and with `APP_INSTANCE` of the cell.
 
    ```bash
-   PGOPTIONS='-c lock_timeout=3s' dotnet run -- cell:migrate
-   PGOPTIONS='-c lock_timeout=3s' dotnet run -- tenant:migrate
+   PGOPTIONS='-c lock_timeout=3s' dotnet run --project app -- cell:migrate
+   PGOPTIONS='-c lock_timeout=3s' dotnet run --project app -- tenant:migrate
    ```
 
    With the limit, a migration that waits for a busy table gives up after 3 seconds.
