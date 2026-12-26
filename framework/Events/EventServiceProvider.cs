@@ -1,3 +1,5 @@
+using Larasharp.Framework.Console.Contracts;
+using Larasharp.Framework.Events.Commands;
 using Larasharp.Framework.Events.Contracts;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Queue;
@@ -6,8 +8,11 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 namespace Larasharp.Framework.Events;
 
 /// <summary>Registers discovered listeners and their dispatcher in each request or job scope.</summary>
-public sealed class EventServiceProvider : IServiceProviderModule
+public sealed class EventServiceProvider : IServiceProviderModule, ICommandProvider
 {
+    /// <inheritdoc />
+    public IReadOnlyList<Type> Commands { get; } = [typeof(EventListCommand)];
+
     public void Register(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
@@ -24,5 +29,6 @@ public sealed class EventServiceProvider : IServiceProviderModule
             provider.GetServices<IEventDispatchInterceptor>(),
             provider.GetRequiredService<RuntimeListeners>()));
         services.TryAddScoped<IEventDispatcher>(provider => provider.GetRequiredService<EventDispatcher>());
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<ICommandObserver, CommandEvents>());
     }
 }

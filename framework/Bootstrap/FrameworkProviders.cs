@@ -2,6 +2,7 @@ using Larasharp.Framework.Authentication;
 using Larasharp.Framework.Authorization;
 using Larasharp.Framework.Bootstrap.Console;
 using Larasharp.Framework.Broadcasting;
+using Larasharp.Framework.Broadcasting.Contracts;
 using Larasharp.Framework.Cache;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Console.Contracts;
@@ -50,15 +51,8 @@ public static class FrameworkProviders
                 new ContextServiceProvider(),
                 new EncryptionServiceProvider(),
                 new DatabaseServiceProvider(options), new RedisServiceProvider(options),
-                new BootstrapServiceProvider(options, definition.RegisterConsoleRoutes, validateMultiServer),
-                new TelemetryServiceProvider(), new LoggingServiceProvider(),
-                new CacheServiceProvider(), new FilesystemServiceProvider(),
-                new QueueServiceProvider(), new EventServiceProvider(),
-                new BroadcastingServiceProvider(definition.RegisterBroadcastChannels),
-                new MailServiceProvider(),
-                new NotificationServiceProvider(), new SchedulingServiceProvider(),
-                new AuthenticationServiceProvider(), new AuthorizationServiceProvider(), new HashingServiceProvider(),
-                new ProcessServiceProvider());
+                new BootstrapServiceProvider(options, definition.RegisterConsoleRoutes, validateMultiServer));
+            registry.Register(services, CreateFeatures(definition.RegisterBroadcastChannels));
         }
         registry.Register(services, additional);
         var providers = definition.CreateProviders();
@@ -74,6 +68,22 @@ public static class FrameworkProviders
         }
         registry.Attach(services);
     }
+
+    /// <summary>The commands of the framework. They are known without settings, because the command list also works without them.</summary>
+    internal static IEnumerable<Type> Commands =>
+        CreateFeatures(registerBroadcastChannels: null).OfType<ICommandProvider>().SelectMany(static provider => provider.Commands);
+
+    private static IServiceProviderModule[] CreateFeatures(Action<IBroadcastChannelRegistry>? registerBroadcastChannels) =>
+    [
+        new TelemetryServiceProvider(), new LoggingServiceProvider(),
+        new CacheServiceProvider(), new FilesystemServiceProvider(),
+        new QueueServiceProvider(), new EventServiceProvider(),
+        new BroadcastingServiceProvider(registerBroadcastChannels),
+        new MailServiceProvider(),
+        new NotificationServiceProvider(), new SchedulingServiceProvider(),
+        new AuthenticationServiceProvider(), new AuthorizationServiceProvider(), new HashingServiceProvider(),
+        new ProcessServiceProvider(),
+    ];
 
     /// <summary>Lets every provider read its settings without building a host, because only the providers know their sections.</summary>
     internal static void ReadSettings(ApplicationOptions options, ApplicationDefinition definition) =>

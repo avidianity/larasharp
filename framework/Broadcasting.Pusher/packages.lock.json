@@ -37,6 +37,14 @@
           "dotenv.net": "[4.2.0, )"
         }
       },
+      "larasharp.console": {
+        "type": "Project",
+        "dependencies": {
+          "Larasharp.Foundation": "[0.4.0, )",
+          "Larasharp.Queue": "[0.4.0, )",
+          "Larasharp.Scheduling": "[0.4.0, )"
+        }
+      },
       "larasharp.context": {
         "type": "Project",
         "dependencies": {
@@ -55,6 +63,7 @@
       "larasharp.events": {
         "type": "Project",
         "dependencies": {
+          "Larasharp.Console": "[0.4.0, )",
           "Larasharp.Foundation": "[0.4.0, )",
           "Larasharp.Queue": "[0.4.0, )"
         }
@@ -83,6 +92,13 @@
           "Larasharp.Context": "[0.4.0, )",
           "Larasharp.Foundation": "[0.4.0, )",
           "Larasharp.Support": "[0.4.0, )"
+        }
+      },
+      "larasharp.scheduling": {
+        "type": "Project",
+        "dependencies": {
+          "Larasharp.Foundation": "[0.4.0, )",
+          "Larasharp.Queue": "[0.4.0, )"
         }
       },
       "larasharp.support": {

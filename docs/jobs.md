@@ -293,7 +293,7 @@ Each handler writes to the given writers and returns 0 on success or 1 on failur
 | `schedule:test [--name]` | `ScheduleCommands.TestAsync` |
 | `schedule:interrupt` | `ScheduleCommands.InterruptAsync` |
 | `schedule:clear-cache` | `JobCommands.ScheduleClearCacheAsync` |
-| `event:list [--event]` | `EventListAsync` |
+| `event:list [--event]` | `EventCommands.ListAsync` |
 
 `queue:retry` accepts multiple failed job IDs separated by spaces or commas, and accepts `--queue` to filter failed jobs by queue name.
 When the failed job store shares transactions with the target queue driver, `RetryAsync` pushes the retried job and forgets the failed record atomically in one transaction.

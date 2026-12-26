@@ -55,7 +55,10 @@ Running an isolatable command with `--isolated` or `--isolated=2` acquires an at
 ## Programmatic execution and events
 
 Call `CommandRegistry.CallAsync(command, arguments, input)` or inject `ICommandDispatcher` to invoke commands in-process and receive `CommandResult(ExitCode, Output, Error)`.
-Attach an `IEventDispatcher` with `CommandRegistry.UseEvents` (or register one in DI for `ConsoleCommandRunner`) to dispatch `CommandStarting` and `CommandFinished` around each execution.
+The provider of `Events` dispatches `CommandStarting` and `CommandFinished` around each command of the application and of a package.
+A command with `Boots = false` dispatches neither, because its listeners could need what a provider prepares when the application starts.
+Implement `ICommandObserver` to be told about a command without the event dispatcher.
+Register the observer in the container, or attach it to a `CommandRegistry` with `UseObserver`.
 
 ## Generators
 

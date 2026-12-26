@@ -1,7 +1,5 @@
 using Larasharp.Framework.Console.Contracts;
-using Larasharp.Framework.Console.Events;
 using Larasharp.Framework.Console.IO;
-using Larasharp.Framework.Events.Contracts;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Scheduling.Contracts;
 using System.Globalization;
@@ -127,26 +125,19 @@ public sealed class ConsoleCommandRunner : IScheduledCommandRunner
         IReadOnlyList<string> rawArguments,
         ConsoleContext context,
         CancellationToken cancellationToken) =>
-        ConsoleTelemetry.ExecuteAsync(definition.Name, async () =>
+        ObservedCommand.RunAsync([.. context.Services?.GetServices<ICommandObserver>() ?? []], definition.Name, rawArguments, async () =>
         {
-            var events = context.Services?.GetService(typeof(IEventDispatcher)) as IEventDispatcher;
-            var handler = ResolveExceptionHandler(context.Services);
-            if (events is not null)
-                await events.DispatchAsync(new CommandStarting(definition.Name, rawArguments), cancellationToken).ConfigureAwait(false);
-            int exitCode;
             try
             {
-                exitCode = await CommandIsolation.ExecuteAsync(instance, definition, context, fallbackAtomics: null, cancellationToken).ConfigureAwait(false);
+                return await CommandIsolation.ExecuteAsync(instance, definition, context, fallbackAtomics: null, cancellationToken).ConfigureAwait(false);
             }
-            catch (Exception exception) when (handler is not null && (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested))
+            catch (Exception exception) when (ResolveExceptionHandler(context.Services) is { } handler
+                && (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested))
             {
                 await handler.ReportAsync(exception, cancellationToken).ConfigureAwait(false);
                 throw;
             }
-            if (events is not null)
-                await events.DispatchAsync(new CommandFinished(definition.Name, rawArguments, exitCode), cancellationToken).ConfigureAwait(false);
-            return exitCode;
-        });
+        }, cancellationToken);
 
     private IApplicationExceptionHandler? ResolveExceptionHandler(IServiceProvider? services) =>
         exceptions ?? services?.GetService(typeof(IApplicationExceptionHandler)) as IApplicationExceptionHandler;

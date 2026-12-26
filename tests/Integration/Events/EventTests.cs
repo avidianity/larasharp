@@ -1,6 +1,6 @@
-using Larasharp.Framework.Console.Commands;
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Events;
+using Larasharp.Framework.Events.Commands;
 using Larasharp.Framework.Queue.Workers;
 using Larasharp.Framework.Testing;
 using Larasharp.Tests.Integration.Tenancy.Jobs;
@@ -36,7 +36,7 @@ public sealed class EventTests
         Assert.Equal(JobOutcome.Succeeded, await worker.RunNextAsync(Token).ConfigureAwait(true));
         Assert.Equal(["audit:1", "audit:2", "email:2"], harness.Journal.Entries);
         using var output = new StringWriter();
-        Assert.Equal(0, await JobCommands.EventListAsync(events, output, Token).ConfigureAwait(true));
+        Assert.Equal(0, await EventCommands.ListAsync(events, null, output, Token).ConfigureAwait(true));
         Assert.Equal(
             $"{typeof(DirectTenantEvent).FullName}\t{typeof(CommittedTenantListener).FullName}\tafter-commit{Environment.NewLine}"
             + $"{typeof(DirectTenantEvent).FullName}\t{typeof(DirectTenantListener).FullName}\tinline{Environment.NewLine}"

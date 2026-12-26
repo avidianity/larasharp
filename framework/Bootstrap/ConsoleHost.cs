@@ -1,7 +1,9 @@
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Console;
+using Larasharp.Framework.Console.Contracts;
 using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Validation;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Larasharp.Framework.Bootstrap;
 
@@ -103,6 +105,9 @@ public static class ConsoleHost
             command?.ChecksServers != false);
         if (definition.ConfigureExceptions is not null)
             builder.Services.AddSingleton(definition.ConfigureExceptions);
+        // A listener may use what a provider prepares while the application starts.
+        if (command?.Boots == false)
+            builder.Services.RemoveAll<ICommandObserver>();
         return builder.Build();
     }
 }

@@ -404,7 +404,6 @@
       "larasharp.console": {
         "type": "Project",
         "dependencies": {
-          "Larasharp.Events": "[0.4.0, )",
           "Larasharp.Foundation": "[0.4.0, )",
           "Larasharp.Queue": "[0.4.0, )",
           "Larasharp.Scheduling": "[0.4.0, )"
@@ -446,6 +445,7 @@
       "larasharp.events": {
         "type": "Project",
         "dependencies": {
+          "Larasharp.Console": "[0.4.0, )",
           "Larasharp.Foundation": "[0.4.0, )",
           "Larasharp.Queue": "[0.4.0, )"
         }

@@ -1,4 +1,3 @@
-using Larasharp.Framework.Events;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Failures;
 using Larasharp.Framework.Queue.Workers;
@@ -8,7 +7,7 @@ using System.Globalization;
 namespace Larasharp.Framework.Console.Commands;
 
 /// <summary>
-/// Handlers behind the queue, scheduler and event commands. The host parses arguments and calls these.
+/// Handlers behind the queue and scheduler commands. The host parses arguments and calls these.
 /// Each returns the process exit code: 0 on success and 1 on failure.
 /// </summary>
 public static class JobCommands
@@ -225,43 +224,6 @@ public static class JobCommands
         var cleared = await scheduler.ClearLocksAsync(cancellationToken).ConfigureAwait(false);
         return await LinesAsync(output, cleared, "No scheduled overlap locks configured.",
             name => $"Cleared overlap lock for {name}.", cancellationToken).ConfigureAwait(false);
-    }
-
-    /// <summary>Runs <c>event:list</c>.</summary>
-    public static Task<int> EventListAsync(EventDispatcher events, TextWriter output, CancellationToken cancellationToken) =>
-        EventListAsync(events, null, output, cancellationToken);
-
-    /// <summary>Runs <c>event:list</c> with an optional case-insensitive event name filter.</summary>
-    public static async Task<int> EventListAsync(
-        EventDispatcher events, string? eventFilter, TextWriter output, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(events);
-        ArgumentNullException.ThrowIfNull(output);
-        var filter = string.IsNullOrWhiteSpace(eventFilter) ? null : eventFilter.Trim();
-        foreach (var entry in events.Entries)
-        {
-            if (filter is not null
-                && !entry.Event.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)
-                && (entry.Event.FullName is null || !entry.Event.FullName.Contains(filter, StringComparison.OrdinalIgnoreCase)))
-            {
-                continue;
-            }
-            await Row(output, [entry.Event.FullName, entry.Listener.FullName, FormatListenerMode(entry)], cancellationToken).ConfigureAwait(false);
-        }
-        return 0;
-    }
-
-    private static string FormatListenerMode(ListenerEntry entry)
-    {
-        if (!entry.Queued)
-            return entry.AfterCommit ? "after-commit" : "inline";
-        return (entry.Connection, entry.Queue) switch
-        {
-            ({ Length: > 0 } conn, { Length: > 0 } q) => $"queued ({conn}:{q})",
-            ({ Length: > 0 } conn, _) => $"queued ({conn})",
-            (_, { Length: > 0 } q) => $"queued ({q})",
-            _ => "queued",
-        };
     }
 
     private static async Task<bool> MonitorTargetAsync(

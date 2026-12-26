@@ -1,7 +1,6 @@
 using Larasharp.Framework.Bootstrap.Console.Commands.Cache;
 using Larasharp.Framework.Bootstrap.Console.Commands.Configuration;
 using Larasharp.Framework.Bootstrap.Console.Commands.Database;
-using Larasharp.Framework.Bootstrap.Console.Commands.Events;
 using Larasharp.Framework.Bootstrap.Console.Commands.Logging;
 using Larasharp.Framework.Bootstrap.Console.Commands.Queue;
 using Larasharp.Framework.Bootstrap.Console.Commands.Scheduling;
@@ -25,12 +24,12 @@ public static partial class RuntimeCommands
     internal const string TextsFile = "runtime.txt";
 
     private static readonly Lazy<Dictionary<string, string>> DefaultTexts = new(() =>
-        new(BuiltIns("").Select(static command => KeyValuePair.Create(RunningCommand.Of(command.Declaration.Signature).Name, command.Declaration.Description)), StringComparer.Ordinal)
+        new(Types.Select(Declaration).Select(static command => KeyValuePair.Create(RunningCommand.Of(command.Signature).Name, command.Description)), StringComparer.Ordinal)
         {
             ["failed"] = "Runtime command failed. Check configuration, permissions and service availability.",
         });
 
-    internal static IEnumerable<Type> Types => BuiltIns("").Select(static command => command.GetType());
+    internal static IEnumerable<Type> Types => BuiltIns("").Select(static command => command.GetType()).Concat(FrameworkProviders.Commands);
 
     /// <summary>The help text of every built-in command, and the message of a failure.</summary>
     internal static IReadOnlyDictionary<string, string> Texts => DefaultTexts.Value;
@@ -51,19 +50,26 @@ public static partial class RuntimeCommands
             })));
         }
 
+        foreach (var type in FrameworkProviders.Commands)
+            Add(type, Message(RunningCommand.Of(Declaration(type).Signature).Name), InvokeFrameworkAsync);
         foreach (var type in definition.CreateCommands().CommandTypes)
+            Add(type, Declaration(type).Description, InvokeDiscoveredAsync);
+
+        void Add(Type type, string description, Func<Type, ConsoleContext, Task<int>> invoke)
         {
-            var attribute = type.GetCustomAttribute<CommandSignatureAttribute>()!;
+            var attribute = Declaration(type);
             if (attribute.SourceOnly && !source)
-                continue;
+                return;
             var options = new CommandOptions(attribute.Aliases, attribute.Hidden, typeof(IIsolatableCommand).IsAssignableFrom(type));
-            line.Register(attribute.Signature, attribute.Description, context => RunWithExitCodeAsync(() => WithStandardStreamsAsync(type.IsAssignableTo(typeof(IStandardStreamCommand)), () =>
+            line.Register(attribute.Signature, description, context => RunWithExitCodeAsync(() => WithStandardStreamsAsync(type.IsAssignableTo(typeof(IStandardStreamCommand)), () =>
                 ConsoleHost.RunAsync(
-                    definition, root, (services, token) => InvokeDiscoveredAsync(type, context, services, token),
+                    definition, root, (services, token) => invoke(type, new ConsoleContext(context.Arguments, context.Output, context.Input, context.RawArguments, services, token)),
                     attribute, context.CancellationToken))),
                 options);
         }
     }
+
+    private static CommandSignatureAttribute Declaration(Type type) => type.GetCustomAttribute<CommandSignatureAttribute>()!;
 
     /// <summary>Sends everything that writes to the console to standard error while a command owns standard output.</summary>
     private static async Task<int> WithStandardStreamsAsync(bool reserved, Func<Task<int>> run)
@@ -82,14 +88,13 @@ public static partial class RuntimeCommands
         }
     }
 
-    private static Task<int> InvokeDiscoveredAsync(
-        Type type, ConsoleContext context, IServiceProvider services, CancellationToken token)
-    {
-        var instance = (ICommand)services.GetRequiredService(type);
-        var scopedContext = new ConsoleContext(context.Arguments, context.Output, context.Input, context.RawArguments, services, token);
-        var runner = services.GetRequiredService<ConsoleCommandRunner>();
-        return runner.ExecuteParsedAsync(instance, scopedContext, token);
-    }
+    /// <summary>A command of the framework tells no observer and no exception handler: those are for the commands of packages and of the application.</summary>
+    private static Task<int> InvokeFrameworkAsync(Type type, ConsoleContext context) =>
+        ConsoleCommand.RunAsync((ICommand)ActivatorUtilities.CreateInstance(context.Services!, type), context);
+
+    private static Task<int> InvokeDiscoveredAsync(Type type, ConsoleContext context) =>
+        context.Services!.GetRequiredService<ConsoleCommandRunner>()
+            .ExecuteParsedAsync((ICommand)context.Services!.GetRequiredService(type), context, context.CancellationToken);
 
     private static RuntimeCommand[] BuiltIns(string root) =>
     [
@@ -98,7 +103,7 @@ public static partial class RuntimeCommands
         new MakeMigrationCommand(root), new MigrateCommand(root), new MigrateStatusCommand(root),
         new MigrateRollbackCommand(root), new MigrateResetCommand(root), new MigrateRefreshCommand(root),
         new MigrateFreshCommand(root), new DbWipeCommand(root), new SeedCommand(root),
-        new CacheClearCommand(root), new CachePruneCommand(root), new PailCommand(root), new EventListCommand(root),
+        new CacheClearCommand(root), new CachePruneCommand(root), new PailCommand(root),
         new QueueWorkCommand(root), new QueueRestartCommand(root), new QueueFailedCommand(root),
         new QueueRetryCommand(root), new QueueRetryBatchCommand(root), new QueueForgetCommand(root),
         new QueueFlushCommand(root), new QueuePruneFailedCommand(root), new QueueClearCommand(root),

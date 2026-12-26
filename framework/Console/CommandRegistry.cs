@@ -1,8 +1,6 @@
 using Larasharp.Framework.Console.Contracts;
-using Larasharp.Framework.Console.Events;
 using Larasharp.Framework.Console.Generators;
 using Larasharp.Framework.Console.IO;
-using Larasharp.Framework.Events.Contracts;
 using Larasharp.Framework.Foundation.Contracts;
 using System.Globalization;
 using System.Reflection;
@@ -13,7 +11,7 @@ namespace Larasharp.Framework.Console;
 public sealed class CommandRegistry
 {
     private readonly CommandIndex<Command> index = new();
-    private IEventDispatcher? events;
+    private readonly List<ICommandObserver> observers = [];
     private IAtomicStore? atomics;
     private IApplicationExceptionHandler? exceptions;
 
@@ -28,11 +26,11 @@ public sealed class CommandRegistry
         return line;
     }
 
-    /// <summary>Attaches an <see cref="IEventDispatcher"/> to emit <see cref="CommandStarting"/> and <see cref="CommandFinished"/>.</summary>
-    public CommandRegistry UseEvents(IEventDispatcher dispatcher)
+    /// <summary>Attaches an <see cref="ICommandObserver"/> that is told when a command starts and ends.</summary>
+    public CommandRegistry UseObserver(ICommandObserver observer)
     {
-        ArgumentNullException.ThrowIfNull(dispatcher);
-        events = dispatcher;
+        ArgumentNullException.ThrowIfNull(observer);
+        observers.Add(observer);
         return this;
     }
 
@@ -203,15 +201,7 @@ public sealed class CommandRegistry
         var consoleOutput = new ConsoleOutput(output, error);
         var consoleInput = new ConsoleInput(input ?? TextReader.Null, output, interactive: input is not null);
         var context = new ConsoleContext(parsed, consoleOutput, consoleInput, tokens, services: null, cancellationToken);
-        return ConsoleTelemetry.ExecuteAsync(command.Name, async () =>
-        {
-            if (events is not null)
-                await events.DispatchAsync(new CommandStarting(command.Name, tokens), cancellationToken).ConfigureAwait(false);
-            var exitCode = await command.Handle(context).ConfigureAwait(false);
-            if (events is not null)
-                await events.DispatchAsync(new CommandFinished(command.Name, tokens, exitCode), cancellationToken).ConfigureAwait(false);
-            return exitCode;
-        });
+        return ObservedCommand.RunAsync(observers, command.Name, tokens, () => command.Handle(context), cancellationToken);
     }
 
     private static bool HasHelp(Command command, IEnumerable<string> tokens)

@@ -1,5 +1,5 @@
-using Larasharp.Framework.Console.Commands;
 using Larasharp.Framework.Events;
+using Larasharp.Framework.Events.Commands;
 using Larasharp.Framework.Events.Contracts;
 using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
@@ -105,18 +105,18 @@ public sealed class EventDispatcherFeaturesTests
 
         // event:list formats all queued/connection/queue combinations and filters by --event.
         using var allOut = new StringWriter();
-        Assert.Equal(0, await JobCommands.EventListAsync(events, allOut, Token).ConfigureAwait(true));
+        Assert.Equal(0, await EventCommands.ListAsync(events, null, allOut, Token).ConfigureAwait(true));
         var allText = allOut.ToString();
         Assert.Contains("queued (main:default)", allText, StringComparison.Ordinal);
         Assert.Contains("queued (vip)", allText, StringComparison.Ordinal);
         Assert.Contains("queued (alerts)", allText, StringComparison.Ordinal);
 
         using var filteredOut = new StringWriter();
-        Assert.Equal(0, await JobCommands.EventListAsync(events, "RichQueued", filteredOut, Token).ConfigureAwait(true));
+        Assert.Equal(0, await EventCommands.ListAsync(events, "RichQueued", filteredOut, Token).ConfigureAwait(true));
         Assert.Contains(nameof(RichQueuedListener), filteredOut.ToString(), StringComparison.Ordinal);
 
         using var emptyOut = new StringWriter();
-        Assert.Equal(0, await JobCommands.EventListAsync(events, "NoSuchEventXYZ", emptyOut, Token).ConfigureAwait(true));
+        Assert.Equal(0, await EventCommands.ListAsync(events, "NoSuchEventXYZ", emptyOut, Token).ConfigureAwait(true));
         Assert.Empty(emptyOut.ToString());
     }
 

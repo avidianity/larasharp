@@ -1,5 +1,4 @@
 using Larasharp.Framework.Console;
-using System.Globalization;
 
 namespace Larasharp.Framework.Bootstrap.Console.Commands;
 
@@ -15,19 +14,7 @@ internal abstract class ScopedCommand<T>(string root) : RuntimeCommand
 
     protected abstract Task ExecuteAsync(T service, Arguments arguments, TextWriter output, CancellationToken token);
 
-    protected static async Task CheckAsync(Task<int> operation)
-    {
-        if (await operation.ConfigureAwait(false) != 0)
-            throw new InvalidOperationException();
-    }
+    protected static Task CheckAsync(Task<int> operation) => CommandCheck.SucceedsAsync(operation);
 
-    protected static async Task CheckErrorAsync(Func<TextWriter, Task<int>> operation)
-    {
-        using var error = new StringWriter(CultureInfo.InvariantCulture);
-        if (await operation(error).ConfigureAwait(false) != 0)
-        {
-            var message = error.ToString().Trim();
-            throw new InvalidOperationException(message.Length > 0 ? message : null);
-        }
-    }
+    protected static Task CheckErrorAsync(Func<TextWriter, Task<int>> operation) => CommandCheck.SucceedsAsync(operation);
 }

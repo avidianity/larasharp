@@ -17,13 +17,6 @@
           "Larasharp.Support": "[0.4.0, )"
         }
       },
-      "larasharp.events": {
-        "type": "Project",
-        "dependencies": {
-          "Larasharp.Foundation": "[0.4.0, )",
-          "Larasharp.Queue": "[0.4.0, )"
-        }
-      },
       "larasharp.foundation": {
         "type": "Project",
         "dependencies": {

@@ -1,6 +1,7 @@
 using Larasharp.App.Bootstrap;
 using Larasharp.Framework.Bootstrap;
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Console.Contracts;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
@@ -83,6 +84,23 @@ public sealed class CommandFlagTests : IDisposable
         Assert.Contains("APP_MULTI_SERVER", error, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("oauth:keys --show", true)]
+    [InlineData("oauth:install", false)]
+    [InlineData("event:list", false)]
+    public async Task OnlyAStartedCommandOfAPackageTellsTheObservers(string command, bool isTold)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        WriteEnvironment(isMultiServer: false);
+        var recorder = new Recorder();
+
+        var (exitCode, error) = await RunAsync(command, recorder);
+
+        Assert.True(exitCode == 0, error);
+        var name = command.Split(' ')[0];
+        Assert.Equal(isTold ? [name, name + " 0"] : [], recorder.Log);
+    }
+
     private async Task<(int ExitCode, string Error)> RunAsync(string command, params IServiceProviderModule[] providers)
     {
         using var error = new StringWriter(CultureInfo.InvariantCulture);
@@ -102,6 +120,25 @@ public sealed class CommandFlagTests : IDisposable
         ["DB_CONNECTION"] = "sqlite",
         ["DB_DATABASE"] = DatabaseFile,
     });
+
+    private sealed class Recorder : IServiceProviderModule, ICommandObserver
+    {
+        internal List<string> Log { get; } = [];
+
+        public void Register(IServiceCollection services) => services.AddSingleton<ICommandObserver>(this);
+
+        public Task StartingAsync(string command, IReadOnlyList<string> arguments, CancellationToken cancellationToken)
+        {
+            Log.Add(command);
+            return Task.CompletedTask;
+        }
+
+        public Task FinishedAsync(string command, IReadOnlyList<string> arguments, int exitCode, CancellationToken cancellationToken)
+        {
+            Log.Add(string.Create(CultureInfo.InvariantCulture, $"{command} {exitCode}"));
+            return Task.CompletedTask;
+        }
+    }
 
     /// <summary>Reads a table when it boots, as a provider of an application can do.</summary>
     private sealed class TableReader : IServiceProviderModule

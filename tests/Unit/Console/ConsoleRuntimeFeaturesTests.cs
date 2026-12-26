@@ -7,6 +7,7 @@ using Larasharp.Framework.Console;
 using Larasharp.Framework.Console.Contracts;
 using Larasharp.Framework.Console.Events;
 using Larasharp.Framework.Encryption;
+using Larasharp.Framework.Events;
 using Larasharp.Framework.Events.Contracts;
 using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
@@ -26,7 +27,7 @@ public sealed class ConsoleRuntimeFeaturesTests
         using var workspace = new TempWorkspace();
         var registry = CommandRegistry.Create(workspace.Root, source: false);
         var events = new RecordingEventDispatcher();
-        registry.UseEvents(events);
+        registry.UseObserver(new CommandEvents(events));
         registry.Register(new StatusConsoleCommand());
 
         var invalid = await registry.CallAsync("app:status", ["--code=2"], cancellationToken: TestContext.Current.CancellationToken);
@@ -94,7 +95,7 @@ public sealed class ConsoleRuntimeFeaturesTests
         var events = new RecordingEventDispatcher();
 
         services.AddSingleton<IAtomicStore>(atomics);
-        services.AddSingleton<IEventDispatcher>(events);
+        services.AddSingleton<ICommandObserver>(new CommandEvents(events));
         services.AddScoped<StatusConsoleCommand>();
         services.AddScoped(_ => new FailingIoCommand());
         services.AddSingleton(new ConsoleCommandRunner([typeof(StatusConsoleCommand), typeof(FailingIoCommand)]));

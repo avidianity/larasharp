@@ -27,7 +27,7 @@ internal static class CommandIsolation
         CancellationToken cancellationToken)
     {
         if (instance is not IIsolatableCommand isolatable || !context.Arguments.Has(OptionName))
-            return await InvokeCommandAsync(instance, context, cancellationToken).ConfigureAwait(false);
+            return await ConsoleCommand.RunAsync(instance, context).ConfigureAwait(false);
         var blockedExitCode = ResolveExitCode(isolatable, context.Arguments.Get(OptionName));
         var atomics = fallbackAtomics ?? context.Services?.GetService(typeof(IAtomicStore)) as IAtomicStore
             ?? throw new InvalidOperationException("An IAtomicStore service is required to run an --isolated command.");
@@ -39,20 +39,12 @@ internal static class CommandIsolation
             return blockedExitCode;
         try
         {
-            return await InvokeCommandAsync(instance, context, cancellationToken).ConfigureAwait(false);
+            return await ConsoleCommand.RunAsync(instance, context).ConfigureAwait(false);
         }
         finally
         {
             await atomics.UnlockAsync(key, owner, CancellationToken.None).ConfigureAwait(false);
         }
-    }
-
-    internal static async Task<int> InvokeCommandAsync(ICommand instance, ConsoleContext context, CancellationToken cancellationToken)
-    {
-        if (instance is ConsoleCommand consoleCommand)
-            return await consoleCommand.ExecuteAsync(context).ConfigureAwait(false);
-        await instance.HandleAsync(context.Arguments, context.Output.Writer, cancellationToken).ConfigureAwait(false);
-        return CommandExitCodes.Success;
     }
 
     private static int ResolveExitCode(IIsolatableCommand command, string? raw)

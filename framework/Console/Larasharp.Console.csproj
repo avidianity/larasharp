@@ -6,7 +6,6 @@
     <Description>Laravel-style Artisan command parser, registry, runtime commands, and code generators for Larasharp.</Description>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../Events/Larasharp.Events.csproj" />
     <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
     <ProjectReference Include="../Queue/Larasharp.Queue.csproj" />
     <ProjectReference Include="../Scheduling/Larasharp.Scheduling.csproj" />
