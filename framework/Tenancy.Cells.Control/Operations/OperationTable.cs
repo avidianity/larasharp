@@ -31,7 +31,7 @@ internal sealed class OperationTable(EmbeddedSql sql)
     internal Task<OperationRow?> FindAsync(Guid id, CancellationToken cancellationToken) =>
         sql.FirstAsync("find_operation", Read, cancellationToken, ("id", id));
 
-    /// <summary>Finds the last operation that sent a cell to a version and address, whatever the cell had before.</summary>
+    /// <summary>Finds the operation that ran last of those that send a cell to a version and address, whatever the cell had before.</summary>
     internal Task<OperationRow?> FindLastSwitchAsync(Guid cell, string version, string url, string description, CancellationToken cancellationToken) => sql.FirstAsync(
         "find_last_switch", Read, cancellationToken, ("id", cell.ToString()), ("version", version), ("url", url), ("description", description));
 

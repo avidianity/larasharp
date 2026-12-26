@@ -26,7 +26,7 @@ internal sealed class CellSwitchCommand(ControlDatabase central, OperationConsol
         var cell = await CellRow.GetAsync(Central.Sql, context.Argument("name")!, context.CancellationToken).ConfigureAwait(false);
         var input = SwitchCellInput.Create(cell, version, url, description);
         return input.IsDoneFor(cell)
-            ? await FinishAsync(context, input).ConfigureAwait(false)
+            ? await FinishAsync(context, cell, input).ConfigureAwait(false)
             : await operations.RunAsync(context, action, input).ConfigureAwait(false);
     }
 
@@ -34,8 +34,14 @@ internal sealed class CellSwitchCommand(ControlDatabase central, OperationConsol
     /// Finishes the operation that changed the cell, because only that one knows the old version. Without one there is nothing to do,
     /// and the processes at this address can be the only ones, so the output says nothing about processes that may stop.
     /// </summary>
-    private async Task<int> FinishAsync(ConsoleContext context, SwitchCellInput input)
+    private async Task<int> FinishAsync(ConsoleContext context, CellRow cell, SwitchCellInput input)
     {
+        if (!input.HasDescriptionOf(cell))
+        {
+            throw new TenancyException(
+                $"Cell '{input.Name}' already uses version {input.Version} at {input.Url}, but with another description, so nothing changed. To finish an earlier switch, repeat it with its own description. If the keys, jobs or migrations of this version changed, start its processes at another address and switch to that one. Do not stop any process because of this message.");
+        }
+
         var table = new OperationTable(Central.Sql);
         var last = await table.FindLastSwitchAsync(input.Id, input.Version, input.Url, input.Description, context.CancellationToken).ConfigureAwait(false);
         if (last is null or { IsDone: true } or { IsUndone: true })

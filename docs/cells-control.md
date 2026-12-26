@@ -496,6 +496,10 @@ It prints this line, and you must not stop any process because of it:
 Cell 'cell-a' already uses version 1.4.1 at http://cell-a-2.internal:8080, so nothing changed.
 ```
 
+The command refuses this version and address when the description is not the one that the cell has.
+To finish an earlier switch, repeat it with its own description.
+When the keys, jobs or migrations changed, start the processes at another address and switch to that one.
+
 ### Deploy the same version again
 
 You can start the same version again at a new address, for example with other settings.

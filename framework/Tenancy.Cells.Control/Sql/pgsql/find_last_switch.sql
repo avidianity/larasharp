@@ -4,5 +4,6 @@ where
     action = 'cell.switch'
     and (input ->> 'id', input ->> 'version', input ->> 'url', input ->> 'description')
     = (cast(@id as text), cast(@version as text), cast(@url as text), cast(@description as text))
-order by id desc
+-- A retry keeps the id, so the last start tells which one changed the cell.
+order by started_at desc nulls last, id desc
 limit 1

@@ -54,6 +54,10 @@ public sealed class CheckedDatabaseTests
         Assert.Equal(0, (await tool.Cell.CreateAsync("acme").ConfigureAwait(false)).Code);
         await tool.CheckAsync(0).ConfigureAwait(false);
 
+        await tool.App.ExecuteAsync("update framework.tenants set status = 'active'").ConfigureAwait(false);
+        Assert.Contains("must not run in tenant 'acme'", await tool.CheckAsync(1).ConfigureAwait(false), StringComparison.Ordinal);
+        await tool.App.ExecuteAsync("update framework.tenants set status = 'provisioning'").ConfigureAwait(false);
+
         await tool.App.Workspace.RunAsync("tenant:create", "acme").ConfigureAwait(false);
         await tool.App.ExecuteAsync("update framework.tenants set status = 'provisioning'").ConfigureAwait(false);
 
@@ -100,6 +104,7 @@ public sealed class CheckedDatabaseTests
         var output = await tool.CheckAsync(0).ConfigureAwait(false);
 
         Assert.Contains("Version 1.0.1 does not know 1 of the previous keys that the running version accepts for APP_KEY.", output, StringComparison.Ordinal);
+        Assert.Contains("The check found no problem, but read the warnings.", output, StringComparison.Ordinal);
     });
 
     /// <summary>The check looks at the other databases only when a migration waits.</summary>

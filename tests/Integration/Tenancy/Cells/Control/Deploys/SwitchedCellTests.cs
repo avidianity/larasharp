@@ -1,4 +1,5 @@
 using Larasharp.Framework.Console;
+using System.Text.Json.Nodes;
 using Xunit;
 
 namespace Larasharp.Tests.Integration.Tenancy.Cells.Control.Deploys;
@@ -18,6 +19,7 @@ public sealed class SwitchedCellTests
     {
         var url = await tool.StartNewAsync().ConfigureAwait(false);
         await tool.App.ExecuteAsync($"update framework.cells set version = '1.0.1', api_url = '{url}/'").ConfigureAwait(false);
+        await tool.StoreAsync(await tool.DescribeAsync(DeployTool.NewVersion).ConfigureAwait(false)).ConfigureAwait(false);
         const string State = "select cells::text from framework.cells union all select revision::text from framework.cell_routing union all select id::text from framework.operations";
         var before = await tool.App.ExecuteAsync(State).ConfigureAwait(false);
 
@@ -72,6 +74,46 @@ public sealed class SwitchedCellTests
         Assert.Contains(Back, output, StringComparison.Ordinal);
         Assert.Contains($"The processes of version 1.0.0 at http://cell-a {MayStop}.", output, StringComparison.Ordinal);
         Assert.Equal("done", await tool.OperationStatusAsync().ConfigureAwait(false));
+    });
+
+    /// <summary>Without this, a script would take the switch for finished while a router still uses the old address.</summary>
+    [DatabaseFact]
+    public Task ARepeatWithAnotherDescriptionIsRefused() => DeployTool.RunAsync(async tool =>
+    {
+        var url = await tool.StartNewAsync().ConfigureAwait(false);
+        await tool.InterruptAsync(
+            "let the last", () => tool.App.ExecuteAsync("delete from framework.cell_instances where role = 'serve'"), tool.SwitchArguments(url)).ConfigureAwait(false);
+        await tool.StartAsync("serve", DeployTool.NewVersion).ConfigureAwait(false);
+        await tool.DescribeAsync(DeployTool.NewVersion, static json => json["jobs"]!.AsArray().Add((JsonNode)"new-job")).ConfigureAwait(false);
+
+        var output = await tool.FailAsync(tool.SwitchArguments(url)).ConfigureAwait(false);
+
+        Assert.Contains($"already uses version 1.0.1 at {url}, but with another description, so nothing changed.", output, StringComparison.Ordinal);
+        Assert.DoesNotContain(MayStop, output, StringComparison.Ordinal);
+        Assert.Equal("failed", await tool.OperationStatusAsync().ConfigureAwait(false));
+
+        await tool.DescribeAsync(DeployTool.NewVersion).ConfigureAwait(false);
+        Assert.Contains(MayStop, await tool.SucceedAsync(tool.SwitchArguments(url)).ConfigureAwait(false), StringComparison.Ordinal);
+    });
+
+    /// <summary>A retry keeps its old id, so the newest id is not always the switch that must be finished.</summary>
+    [DatabaseFact]
+    public Task ARepeatFinishesTheSwitchThatRanLast() => DeployTool.RunAsync(async tool =>
+    {
+        var url = await tool.StartNewAsync().ConfigureAwait(false);
+        var command = tool.SwitchArguments(url);
+        const string Stop = "delete from framework.cell_instances where role = 'serve'";
+        await tool.App.ExecuteAsync(Stop).ConfigureAwait(false);
+        await tool.FailAsync(command).ConfigureAwait(false);
+        var id = await tool.Cell.OperationAsync("failed").ConfigureAwait(false);
+        await tool.StartAsync("serve", DeployTool.NewVersion).ConfigureAwait(false);
+        await tool.App.ExecuteAsync("update framework.cells set api_url = 'http://other'").ConfigureAwait(false);
+        await tool.SucceedAsync(command).ConfigureAwait(false);
+        await tool.App.ExecuteAsync("update framework.cells set version = '1.0.0', api_url = 'http://cell-a'").ConfigureAwait(false);
+        await tool.InterruptAsync("let the last", () => tool.App.ExecuteAsync(Stop), command).ConfigureAwait(false);
+        Assert.Equal(id, await tool.Cell.OperationAsync("failed").ConfigureAwait(false));
+
+        AssertKeepsOldProcesses(await tool.FailAsync(command).ConfigureAwait(false), "No 'serve' process of version 1.0.1 runs in this cell.");
     });
 
     /// <summary>Another switch can finish before the retry of a failed one, and then its old version is not the one that runs.</summary>

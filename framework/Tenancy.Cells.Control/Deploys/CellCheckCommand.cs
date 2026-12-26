@@ -29,7 +29,7 @@ internal sealed class CellCheckCommand(ControlDatabase central, CellCheck check)
             context.Output.Error($"Version {CellText.Clean(description.Version)} must not go to cell '{name}'. The check found {(problems.Count == 1 ? "1 problem" : $"{problems.Count} problems")}.");
         if (hasChanged || problems.Count > 0)
             return CommandExitCodes.Failure;
-        context.Output.Info($"Version {CellText.Clean(description.Version)} may go to cell '{name}'. The check found no problem.");
+        context.Output.Info($"Version {CellText.Clean(description.Version)} may go to cell '{name}'. The check found no problem{(warnings.Count > 0 ? ", but read the warnings" : "")}.");
         return CommandExitCodes.Success;
     }
 }

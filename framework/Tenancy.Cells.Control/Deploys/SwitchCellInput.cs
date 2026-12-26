@@ -2,6 +2,7 @@ using Larasharp.Framework.Tenancy.Cells;
 using Larasharp.Framework.Tenancy.Central;
 using Larasharp.Framework.Tenancy.Descriptions;
 using Larasharp.Framework.Tenancy.Exceptions;
+using System.Text.Json.Nodes;
 
 namespace Larasharp.Framework.Tenancy.Deploys;
 
@@ -30,6 +31,10 @@ internal sealed record SwitchCellInput(Guid Id, string Name, string Version, str
 
     /// <summary>Tells whether the cell already sends its requests to the new version.</summary>
     internal bool IsDoneFor(CellRow cell) => cell.Version == Version && CellAddress.IsSame(cell.ApiUrl, Url);
+
+    /// <summary>Tells whether the cell stores this description. PostgreSQL changes the order of the fields, so the texts can differ.</summary>
+    internal bool HasDescriptionOf(CellRow cell) =>
+        cell.StoredDescription is { } stored && JsonNode.DeepEquals(JsonNode.Parse(stored), JsonNode.Parse(Description));
 
     /// <summary>Tells whether the cell is as it was before.</summary>
     internal bool IsOpenFor(CellRow cell) => cell.Version == OldVersion && CellAddress.IsSame(cell.ApiUrl, OldUrl);
