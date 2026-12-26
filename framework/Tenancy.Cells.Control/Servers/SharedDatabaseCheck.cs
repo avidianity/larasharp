@@ -8,9 +8,18 @@ namespace Larasharp.Framework.Tenancy.Servers;
 /// </summary>
 internal static class SharedDatabaseCheck
 {
-    /// <summary>Returns the databases that exist and accept connections. Nobody can create something in the others.</summary>
-    internal static Task<List<string>> ListOpenAsync(EmbeddedSql sql, IEnumerable<string> names, CancellationToken cancellationToken) =>
-        sql.ListAsync("list_open_databases", static reader => reader.GetString(0), cancellationToken, ("names", names.ToArray()));
+    /// <summary>
+    /// Returns the databases that exist and accept connections, each one with the reason why the control login may not look into it, or null.
+    /// Nobody can create something in the others.
+    /// </summary>
+    internal static Task<List<(string Name, string? Problem)>> ListOpenAsync(
+        EmbeddedSql sql, string server, IEnumerable<string> names, CancellationToken cancellationToken) => sql.ListAsync(
+            "list_open_databases",
+            reader => (reader.GetString(0), reader.IsDBNull(1)
+                ? null
+                : $"The control login may not connect to database '{reader.GetString(0)}' on server '{server}', so nobody checks who may create objects there. Run as an administrator: {reader.GetString(1)}"),
+            cancellationToken,
+            ("names", names.ToArray()));
 
     /// <summary>Finds the rights of PUBLIC and of the cells to create something in a schema.</summary>
     internal static Task<List<string>> FindProblemsAsync(

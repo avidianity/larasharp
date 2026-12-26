@@ -1,6 +1,8 @@
 using Larasharp.Framework.Console;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Tenancy.Cells;
+using Larasharp.Framework.Tenancy.Servers;
+using Larasharp.Framework.Tenancy.Tenants;
 using Npgsql;
 using System.Globalization;
 using Xunit;
@@ -17,7 +19,7 @@ internal sealed class CellTool : IAsyncDisposable
     private CellTool(CellApp app, IServiceProviderModule[] modules)
     {
         App = app;
-        this.modules = [new CellsPart(), .. modules];
+        this.modules = [new CellsPart(), new TenantsPart(), new ServersPart(), .. modules];
         Control = new ControlApp(app, [.. this.modules]);
         File.WriteAllText(app.Workspace.PathOf("cell.json"), """{"version":"1.4.0","keys":{},"jobs":["send-mail"],"migrations":{"central":[],"tenant":[]}}""");
     }

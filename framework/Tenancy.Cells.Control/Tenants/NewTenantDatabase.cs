@@ -89,7 +89,6 @@ internal sealed class NewTenantDatabase(IDatabaseManager manager, ControlSetting
         await database.TransactionAsync(async _ =>
         {
             var sql = TenantSql.On(database);
-            await database.ExecuteAsync(SqlQuery.Raw("set local search_path = pg_catalog"), cancellationToken).ConfigureAwait(false);
             if (!await sql.IsTrueAsync("is_empty", cancellationToken).ConfigureAwait(false))
                 throw NotOwn(tenant);
             await sql.ExecuteAsync("create_owner", cancellationToken).ConfigureAwait(false);

@@ -45,7 +45,7 @@ internal sealed class DatabaseServerCheck(IDatabaseManager manager, ControlDatab
     {
         Dictionary<string, string> logins = new(StringComparer.Ordinal);
         Dictionary<string, DatabaseFacts> databases;
-        List<string> shared;
+        List<(string Name, string? Problem)> shared;
         var connection = SafeDatabaseReader.Open(manager, server.Options);
         await using (connection.ConfigureAwait(false))
         {
@@ -61,10 +61,11 @@ internal sealed class DatabaseServerCheck(IDatabaseManager manager, ControlDatab
             var names = server.Tenants.Select(static tenant => tenant.Database).Concat(server.Copies.Select(static copy => copy.Database));
             databases = (await DatabaseFacts.ListAsync(sql, names, cellLogins, cancellationToken).ConfigureAwait(false))
                 .ToDictionary(static database => database.Name, StringComparer.Ordinal);
-            shared = await SharedDatabaseCheck.ListOpenAsync(sql, server.SharedDatabases, cancellationToken).ConfigureAwait(false);
+            shared = await SharedDatabaseCheck.ListOpenAsync(sql, server.Address, server.SharedDatabases, cancellationToken).ConfigureAwait(false);
         }
 
-        foreach (var name in shared)
+        problems.AddRange(shared.Select(static database => database.Problem).OfType<string>());
+        foreach (var (name, _) in shared.Where(static database => database.Problem is null))
         {
             await VisitAsync(problems, server, name, async database => problems.AddRange(
                 await SharedDatabaseCheck.FindProblemsAsync(ControlSql.On(database), server.Address, name, cellLogins, cancellationToken).ConfigureAwait(false))).ConfigureAwait(false);

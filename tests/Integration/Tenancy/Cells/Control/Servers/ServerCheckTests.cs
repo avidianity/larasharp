@@ -65,7 +65,7 @@ public sealed class ServerCheckTests
     [InlineData("tenant", "revoke create on schema public from {cell}", "needs the rights usage and create")]
     [InlineData("tenant", "create table foreign_table (id serial)", "has an object of another login. Run there: alter table public.foreign_table owner to {cell}")]
     [InlineData("tenant", "update framework.tenant_owner set tenant_id = gen_random_uuid()", "does not have the mark of tenant 'acme'")]
-    [InlineData("tenant", "create function \"a\u001b[2J\nb\"() returns integer language sql as 'select 1'", "Run there: alter routine public.\"a\uFFFD[2J\uFFFDb\"() owner to {cell}")]
+    [InlineData("tenant", "create function \"a\u001b[2J\nb\"() returns integer language sql as 'select 1'", "Run there: alter routine public.\"a[2Jb\"() owner to {cell}")]
     [InlineData("tenant", "drop table framework.tenant_owner", "does not have the mark of tenant 'acme'")]
     public Task ItReportsWhatIsWrong(string place, string change, string expected) => ControlledCell.RunAsync(async cell =>
     {

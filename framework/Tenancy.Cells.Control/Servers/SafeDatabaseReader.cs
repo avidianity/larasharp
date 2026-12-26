@@ -14,11 +14,11 @@ namespace Larasharp.Framework.Tenancy.Servers;
 internal static class SafeDatabaseReader
 {
     /// <summary>
-    /// Nothing writes, and no name finds an object of the cell. The cell can still replace the mark after its check,
+    /// Nothing writes. The options already keep names from finding an object of the cell. The cell can still replace the mark after its check,
     /// so PostgreSQL itself also refuses views, foreign tables and policies. It ends a statement before the driver gives the server up.
     /// </summary>
     private const string Session =
-        "-c default_transaction_read_only=on -c search_path=pg_catalog -c row_security=off -c restrict_nonsystem_relation_kind=view,foreign-table"
+        "-c default_transaction_read_only=on -c row_security=off -c restrict_nonsystem_relation_kind=view,foreign-table"
         + " -c constraint_exclusion=off -c lock_timeout=2000 -c statement_timeout=8000";
 
     /// <summary>Opens a connection for the catalog. Each transaction gets a session of its own, and gives up soon when the server does not answer.</summary>

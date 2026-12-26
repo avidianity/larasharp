@@ -1,3 +1,4 @@
+using Larasharp.Framework.Tenancy.Cells;
 using Larasharp.Framework.Tenancy.Central;
 using Larasharp.Framework.Tenancy.Exceptions;
 
@@ -51,7 +52,7 @@ internal sealed class ServerCheck(ControlDatabase central, ControlSettings setti
         Dictionary<string, ServerContent> servers = new(StringComparer.OrdinalIgnoreCase);
         var unknown = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var tenantsOf = tenants.ToLookup(static tenant => tenant.Cell, StringComparer.Ordinal);
-        foreach (var cell in cells.Where(static cell => cell.Status is "active" or "draining"))
+        foreach (var cell in cells.Where(static cell => cell.Status is CellStatus.Active or CellStatus.Draining))
         {
             if (Find(cell.DatabaseServer) is not { } server)
                 continue;

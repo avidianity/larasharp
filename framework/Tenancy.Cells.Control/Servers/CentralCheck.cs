@@ -1,4 +1,5 @@
 using Larasharp.Framework.Database;
+using Larasharp.Framework.Tenancy.Cells;
 using Larasharp.Framework.Tenancy.Central;
 using Larasharp.Framework.Tenancy.Exceptions;
 
@@ -10,7 +11,7 @@ internal static class CentralCheck
     /// <summary>Finds tenants that no cell serves, although the central database has them.</summary>
     internal static IEnumerable<string> FindLostTenants(IReadOnlyList<CheckedTenant> tenants, IReadOnlyList<CellRow> cells)
     {
-        var retired = cells.Where(static cell => cell.Status == "retired").Select(static cell => cell.Name).ToHashSet(StringComparer.Ordinal);
+        var retired = cells.Where(static cell => cell.Status == CellStatus.Retired).Select(static cell => cell.Name).ToHashSet(StringComparer.Ordinal);
         foreach (var tenant in tenants)
         {
             if (tenant is { Cell: null, HasOperation: true })
@@ -38,7 +39,7 @@ internal static class CentralCheck
     {
         List<string> problems = [];
         Dictionary<string, IReadOnlyDictionary<string, IReadOnlyList<string>>> known = new(StringComparer.Ordinal);
-        foreach (var cell in cells.Where(static cell => cell.Status is "active" or "draining"))
+        foreach (var cell in cells.Where(static cell => cell.Status is CellStatus.Active or CellStatus.Draining))
         {
             try
             {

@@ -208,6 +208,7 @@ Before the control tool has finished its part, it fails, because the cell login 
 The cell login may connect to the database and create schemas in it, but it does not own the database.
 So it cannot open a database that a move closed.
 This is only true for a login that is no superuser and has none of the attributes `createdb`, `createrole` and `replication`, also not through a group.
+The groups `pg_execute_server_program` and `pg_write_server_files` make a login about as strong as a superuser, so it must not be in them either.
 The command refuses every other cell login.
 
 The control login must be able to act for it.
@@ -224,6 +225,8 @@ With other options it refuses, because the tenant exists.
 It refuses when the cell has already finished the tenant, or when the database has data of somebody else.
 When the server stops while it drops the database, the same command finishes the removal later.
 A cancelled command can run again, and then it creates a database with another name.
+A cell login that creates the table `framework.tenant_owner` itself, at the moment when a retry writes the mark, can block this operation.
+Then the operation, its retry and its cancellation refuse, until an administrator looks into the database and removes the table.
 A process that hung for a long time can leave an empty database behind that no tenant uses.
 
 ## Check the deployment
@@ -242,6 +245,7 @@ It prints one line for each problem:
 - a database whose removal somebody began
 - a cell login that does not exist, is too powerful, or for which the control login may not act
 - a schema of the central database, `postgres` or `template1` in which `PUBLIC` or a cell login may create objects
+- one of these databases to which the control login may not connect
 - a hostname that the application reserves
 - a cell that does not know a key of another cell, or without a stored description
 - an old copy that a move left behind
@@ -255,10 +259,11 @@ So one lost server does not hide the problems of the others, and a locked table 
 The output says which checks are not complete.
 A cell can replace everything inside its databases, for example a table by a view that calls a function.
 So the tool never runs an object of a cell: it reads the catalog of PostgreSQL, and the mark only when it is an ordinary table.
-It shows `�` for each control character in a name.
+It leaves out control characters in names.
 
 A server that comes from PostgreSQL 14 or older still lets every login create objects in the schema `public`.
 Such an object could run with the rights of the control login, so run the printed `revoke` command.
+When a server does not let every login connect to `template1`, the output has the `grant connect` command for the control login.
 
 It leaves out the rights and the content of a database while a move holds its tenant.
 It finds jobs only in the `database` queue.

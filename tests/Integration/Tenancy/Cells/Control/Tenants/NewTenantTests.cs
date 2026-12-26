@@ -68,6 +68,8 @@ public sealed class NewTenantTests
     [InlineData("acme", "sql:alter role {cell} createdb", "has one of the attributes superuser, createdb")]
     [InlineData("acme", "sql:alter role {cell} createrole", "has one of the attributes superuser")]
     [InlineData("acme", "sql:alter role {cell} replication", "has one of the attributes superuser")]
+    [InlineData("acme", "sql:grant pg_execute_server_program to {cell}", "or in pg_execute_server_program")]
+    [InlineData("acme", "sql:grant pg_write_server_files to {cell}", "or pg_write_server_files")]
     [InlineData("acme", "sql:revoke {cell} from {control}", "may not act for the login")]
     [InlineData("acme", "sql:alter role {control} nocreatedb", "may not create databases")]
     public Task ARefusalChangesNothing(string code, string change, string expected) => ControlledCell.RunAsync(async cell =>

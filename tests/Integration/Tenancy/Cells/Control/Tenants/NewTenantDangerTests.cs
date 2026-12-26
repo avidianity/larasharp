@@ -1,4 +1,5 @@
 using Larasharp.Framework.Console;
+using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Tenancy;
 using Larasharp.Framework.Tenancy.Central;
@@ -86,6 +87,7 @@ public sealed class NewTenantDangerTests
             var options = services.GetRequiredService<ControlSettings>().Servers.Open(cell.Server, database);
             var connection = SafeDatabaseReader.Open(services.GetRequiredService<IDatabaseManager>(), options);
             await using var lifetime = connection.ConfigureAwait(false);
+            Assert.Equal("pg_catalog", await connection.ScalarAsync<string>(SqlQuery.Raw("show search_path"), CellApp.Token).ConfigureAwait(false));
             var error = await Record.ExceptionAsync(() => ControlSql.On(connection).ListAsync("read_mark", static reader => reader.GetValue(0), CellApp.Token)).ConfigureAwait(false);
             Assert.Equal(isRefused, error is PostgresException);
         }).ConfigureAwait(false);

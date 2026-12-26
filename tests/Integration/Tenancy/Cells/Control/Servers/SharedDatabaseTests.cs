@@ -33,6 +33,31 @@ public sealed class SharedDatabaseTests
             await cell.App.ExecuteAsync($"select pg_encoding_to_char(encoding) from pg_database where datname = '{await cell.DatabaseOfAsync("acme").ConfigureAwait(false)}'").ConfigureAwait(false));
     });
 
+    /// <summary>Some administrators let nobody connect to <c>template1</c>. The printed command must be enough for the check.</summary>
+    [DatabaseFact]
+    public Task ItSaysHowToOpenASharedDatabase() => ControlledCell.RunAsync(async cell =>
+    {
+        var grant = $"grant connect on database template1 to {cell.Operator.Name}";
+        await cell.App.ExecuteAsync("revoke connect on database template1 from public").ConfigureAwait(false);
+        try
+        {
+            var (code, output) = await cell.Control.RunAsync("server:check").ConfigureAwait(false);
+
+            Assert.Equal(CommandExitCodes.Failure, code);
+            Assert.Contains($"may not connect to database 'template1' on server '{cell.Server}'", output, StringComparison.Ordinal);
+            Assert.Contains($"Run as an administrator: {grant}{Environment.NewLine}", output, StringComparison.Ordinal);
+            Assert.Contains("The check found 1 problems.", output, StringComparison.Ordinal);
+
+            await cell.App.ExecuteAsync(grant).ConfigureAwait(false);
+            var (repaired, rest) = await cell.Control.RunAsync("server:check").ConfigureAwait(false);
+            Assert.True(repaired == CommandExitCodes.Success, rest);
+        }
+        finally
+        {
+            await cell.App.ExecuteAsync($"revoke connect on database template1 from {cell.Operator.Name}; grant connect on database template1 to public").ConfigureAwait(false);
+        }
+    });
+
     /// <summary>The printed command must repair what the check found. The central database and the cell use the same server under two addresses.</summary>
     [DatabaseTheory]
     [InlineData("central", "public", "Every login may create", 1)]

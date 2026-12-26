@@ -1,4 +1,5 @@
 using Larasharp.Framework.Database;
+using Larasharp.Framework.Tenancy.Cells;
 using Larasharp.Framework.Tenancy.Central;
 
 namespace Larasharp.Framework.Tenancy.Tenants;
@@ -36,7 +37,7 @@ internal sealed class NewTenantCheck(ControlDatabase central, ControlSettings se
 
     private static string? FindWrongCell(CellRow cell) => cell switch
     {
-        { Status: not "active" } => $"Cell '{cell.Name}' is {cell.Status}, and only an active cell takes new tenants.",
+        { Status: not CellStatus.Active } => $"Cell '{cell.Name}' is {cell.Status}, and only an active cell takes new tenants.",
         { DatabaseLogin: null } => $"Cell '{cell.Name}' has no database login.",
         _ => null,
     };
