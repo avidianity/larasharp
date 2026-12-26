@@ -1,8 +1,5 @@
-using Larasharp.Framework.Bootstrap.Console.Commands.Configuration;
-using Larasharp.Framework.Bootstrap.Console.Commands.Database;
 using Larasharp.Framework.Console;
 using Larasharp.Framework.Console.Contracts;
-using Npgsql;
 using StackExchange.Redis;
 using System.Data.Common;
 using System.Diagnostics;
@@ -23,7 +20,7 @@ public static partial class RuntimeCommands
             ["failed"] = "Runtime command failed. Check configuration, permissions and service availability.",
         });
 
-    internal static IEnumerable<Type> Types => BuiltIns("").Select(static command => command.GetType()).Concat(FrameworkProviders.Commands);
+    internal static IEnumerable<Type> Types => FrameworkProviders.Commands;
 
     /// <summary>The help text of every built-in command, and the message of a failure.</summary>
     internal static IReadOnlyDictionary<string, string> Texts => DefaultTexts.Value;
@@ -34,20 +31,30 @@ public static partial class RuntimeCommands
     {
         ArgumentNullException.ThrowIfNull(line);
         ArgumentNullException.ThrowIfNull(definition);
-        foreach (var command in BuiltIns(root).Where(command => source || !command.Declaration.SourceOnly))
+        foreach (var type in FrameworkProviders.Commands)
         {
+            var description = Message(CommandSignatureAttribute.Of(type).Name);
+            if (type.IsAssignableTo(typeof(RuntimeCommand)))
+                AddWithoutContainer(type, description);
+            else
+                Add(type, description, InvokeFrameworkAsync);
+        }
+        foreach (var type in definition.CreateCommands().CommandTypes)
+            Add(type, CommandSignatureAttribute.Of(type).Description, InvokeDiscoveredAsync);
+
+        void AddWithoutContainer(Type type, string description)
+        {
+            var attribute = CommandSignatureAttribute.Of(type);
+            if (attribute.SourceOnly && !source)
+                return;
+            var command = (RuntimeCommand)Activator.CreateInstance(type, root)!;
             command.Definition = definition;
-            line.Register(command.Declaration.Signature, Message(command.Declaration.Name), context => RunWithExitCodeAsync(() => WithStandardStreamsAsync(command.ReservesStandardOutput, async () =>
+            line.Register(attribute.Signature, description, context => RunWithExitCodeAsync(() => WithStandardStreamsAsync(command.ReservesStandardOutput, async () =>
             {
                 await command.HandleAsync(context.Arguments, context.Output, context.CancellationToken).ConfigureAwait(false);
                 return CommandExitCodes.Success;
             })));
         }
-
-        foreach (var type in FrameworkProviders.Commands)
-            Add(type, Message(CommandSignatureAttribute.Of(type).Name), InvokeFrameworkAsync);
-        foreach (var type in definition.CreateCommands().CommandTypes)
-            Add(type, CommandSignatureAttribute.Of(type).Description, InvokeDiscoveredAsync);
 
         void Add(Type type, string description, Func<Type, ConsoleContext, Task<int>> invoke)
         {
@@ -88,15 +95,6 @@ public static partial class RuntimeCommands
         context.Services!.GetRequiredService<ConsoleCommandRunner>()
             .ExecuteParsedAsync((ICommand)context.Services!.GetRequiredService(type), context, context.CancellationToken);
 
-    private static RuntimeCommand[] BuiltIns(string root) =>
-    [
-        new AboutCommand(root), new ConfigShowCommand(root), new ConfigPublishCommand(root), new LangPublishCommand(root), new EnvInitCommand(root),
-        new KeyGenerateCommand(root), new EnvEncryptCommand(root), new EnvDecryptCommand(root), new DownCommand(root), new UpCommand(root),
-        new MakeMigrationCommand(root), new MigrateCommand(root), new MigrateStatusCommand(root),
-        new MigrateRollbackCommand(root), new MigrateResetCommand(root), new MigrateRefreshCommand(root),
-        new MigrateFreshCommand(root), new DbWipeCommand(root), new SeedCommand(root),
-    ];
-
     private static async Task<int> RunWithExitCodeAsync(Func<Task<int>> run)
     {
         try
@@ -106,7 +104,7 @@ public static partial class RuntimeCommands
         catch (Exception error) when (IsRuntimeFailure(error))
         {
             Trace.TraceError("Console command failed: {0}", error);
-            if (error is RuntimeCommandException || error.Data["larasharp.config.safe"] is true || NamesSetting(error))
+            if (error is CommandFailedException || error.Data["larasharp.config.safe"] is true || NamesSetting(error))
                 throw;
             throw new InvalidDataException(Message("failed"), error);
         }
@@ -121,7 +119,7 @@ public static partial class RuntimeCommands
     private static readonly Type[] RuntimeFailureTypes =
     [
         typeof(IOException), typeof(InvalidDataException), typeof(ArgumentException), typeof(InvalidOperationException),
-        typeof(UnauthorizedAccessException), typeof(CryptographicException), typeof(DbException), typeof(NpgsqlException), typeof(RedisException),
+        typeof(UnauthorizedAccessException), typeof(CryptographicException), typeof(DbException), typeof(RedisException),
         typeof(FormatException), typeof(TimeoutException), typeof(OverflowException),
     ];
 

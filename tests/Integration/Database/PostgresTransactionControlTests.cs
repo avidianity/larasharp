@@ -345,7 +345,7 @@ public sealed class PostgresTransactionControlTests
     {
         using var stdOut = new StringWriter();
         using var stdErr = new StringWriter();
-        var code = await ApplicationDefinition.Create(typeof(SqlFileCatalog).Assembly)
+        var code = await ApplicationDefinition.Create(typeof(ApplicationDefinition).Assembly)
             .CreateConsole(root)
             .RunAsync(args, stdOut, stdErr)
             .ConfigureAwait(true);

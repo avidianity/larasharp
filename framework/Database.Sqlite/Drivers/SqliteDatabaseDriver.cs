@@ -120,7 +120,8 @@ public sealed partial class SqliteDatabaseDriver : IDatabaseDriver, ISingleServe
     }
 
     /// <inheritdoc />
-    public string? DescribeFailure(Exception exception) => DescribeError(exception);
+    public string? DescribeFailure(Exception exception, DatabaseConnectionOptions? connection = null) =>
+        DescribeError(exception, connection is null ? null : ResolveKnownFilePath(connection));
 
     /// <inheritdoc />
     public string? DescribeConnectionFailure(Exception exception) => exception switch

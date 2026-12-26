@@ -74,6 +74,17 @@ public sealed class SqliteConnectionLifecycleTests
     }
 
     [Fact]
+    public void DescribeFailureHidesTheFileOfTheGivenConnection()
+    {
+        using var workspace = new TempWorkspace();
+        var options = SqliteTestFixture.CreateOptions("my data.sqlite") with { BasePath = workspace.Root };
+        var error = new SqliteException($"cannot read [{workspace.PathOf("my data.sqlite")}]", 1);
+
+        Assert.Equal("Database command failed: cannot read [<path>]", new SqliteDatabaseDriver().DescribeFailure(error, options));
+        Assert.Contains("data.sqlite", new SqliteDatabaseDriver().DescribeFailure(error), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task MigrationLockTimesOutWhileAnotherProcessHoldsTheLockFile()
     {
         using var workspace = new TempWorkspace();

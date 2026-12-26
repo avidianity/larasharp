@@ -71,7 +71,11 @@ public static class FrameworkProviders
 
     /// <summary>The commands of the framework. They are known without settings, because the command list also works without them.</summary>
     internal static IEnumerable<Type> Commands =>
-        CreateFeatures(registerBroadcastChannels: null).OfType<ICommandProvider>().SelectMany(static provider => provider.Commands);
+    [
+        .. BootstrapServiceProvider.CommandTypes,
+        .. DatabaseServiceProvider.CommandTypes,
+        .. CreateFeatures(registerBroadcastChannels: null).OfType<ICommandProvider>().SelectMany(static provider => provider.Commands),
+    ];
 
     private static IServiceProviderModule[] CreateFeatures(Action<IBroadcastChannelRegistry>? registerBroadcastChannels) =>
     [

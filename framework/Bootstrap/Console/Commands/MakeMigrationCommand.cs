@@ -3,7 +3,7 @@ using Larasharp.Framework.Console;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Database.Migrations;
 
-namespace Larasharp.Framework.Bootstrap.Console.Commands.Database;
+namespace Larasharp.Framework.Bootstrap.Console.Commands;
 
 [CommandSignature("make:migration {name} {--down}", "Create a timestamped SQL migration.", Boots = false, SourceOnly = true)]
 internal sealed class MakeMigrationCommand(string root) : RuntimeCommand
@@ -19,9 +19,9 @@ internal sealed class MakeMigrationCommand(string root) : RuntimeCommand
                 arguments.Get("name")!,
                 includeDown: arguments.Has("down"));
         }
-        catch (Exception error) when (DatabaseCommand.Describe(error) is { } reason)
+        catch (Exception error) when (MigrationFailure.IsSafe(error))
         {
-            throw new RuntimeCommandException(reason, error);
+            throw new CommandFailedException(error.Message, error);
         }
         await output.WriteLineAsync(file.AsMemory(), cancellationToken).ConfigureAwait(false);
     }
@@ -67,7 +67,7 @@ internal sealed class MakeMigrationCommand(string root) : RuntimeCommand
     private static string ValidateRegisteredDriver(string raw)
     {
         var normalized = DatabaseOptions.NormalizeDriver(raw);
-        if (!DatabaseCommand.IsRegisteredDriver(normalized))
+        if (normalized is not ("pgsql" or "sqlite"))
         {
             throw MigrationFailure.MarkSafe(new InvalidOperationException(
                 $"Database driver '{raw}' is not registered. Set DB_CONNECTION to one of: pgsql, sqlite."));

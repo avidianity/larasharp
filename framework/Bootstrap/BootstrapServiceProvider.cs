@@ -1,8 +1,11 @@
 using Larasharp.Framework.Authentication;
+using Larasharp.Framework.Bootstrap.Console.Commands;
+using Larasharp.Framework.Bootstrap.Console.Commands.Configuration;
 using Larasharp.Framework.Bootstrap.Http;
 using Larasharp.Framework.Broadcasting;
 using Larasharp.Framework.Cache;
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Console.Contracts;
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Filesystem;
 using Larasharp.Framework.Foundation.Contracts;
@@ -22,8 +25,27 @@ namespace Larasharp.Framework.Bootstrap;
 public sealed class BootstrapServiceProvider(
     ApplicationOptions options,
     Action<Schedule>? registerSchedule = null,
-    bool validateMultiServer = true) : IServiceProviderModule
+    bool validateMultiServer = true) : IServiceProviderModule, ICommandProvider
 {
+    /// <summary>The commands of the application itself, which are also known without settings.</summary>
+    public static IReadOnlyList<Type> CommandTypes { get; } =
+    [
+        typeof(AboutCommand),
+        typeof(ConfigShowCommand),
+        typeof(ConfigPublishCommand),
+        typeof(LangPublishCommand),
+        typeof(EnvInitCommand),
+        typeof(KeyGenerateCommand),
+        typeof(EnvEncryptCommand),
+        typeof(EnvDecryptCommand),
+        typeof(DownCommand),
+        typeof(UpCommand),
+        typeof(MakeMigrationCommand),
+    ];
+
+    /// <inheritdoc />
+    public IReadOnlyList<Type> Commands => CommandTypes;
+
     public Task BootAsync(IServiceProvider services, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();

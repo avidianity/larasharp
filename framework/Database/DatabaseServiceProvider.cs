@@ -1,4 +1,6 @@
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Console.Contracts;
+using Larasharp.Framework.Database.Commands;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Database.Drivers;
 using Larasharp.Framework.Foundation.Contracts;
@@ -6,8 +8,24 @@ using Npgsql;
 
 namespace Larasharp.Framework.Database;
 
-public sealed class DatabaseServiceProvider(ApplicationOptions options) : IServiceProviderModule
+public sealed class DatabaseServiceProvider(ApplicationOptions options) : IServiceProviderModule, ICommandProvider
 {
+    /// <summary>The commands of this package, which are also known without settings.</summary>
+    public static IReadOnlyList<Type> CommandTypes { get; } =
+    [
+        typeof(MigrateCommand),
+        typeof(MigrateStatusCommand),
+        typeof(MigrateRollbackCommand),
+        typeof(MigrateResetCommand),
+        typeof(MigrateRefreshCommand),
+        typeof(MigrateFreshCommand),
+        typeof(DbWipeCommand),
+        typeof(SeedCommand),
+    ];
+
+    /// <inheritdoc />
+    public IReadOnlyList<Type> Commands => CommandTypes;
+
     public void Register(IServiceCollection services)
     {
         services.AddDatabaseDriver<PostgresDatabaseDriver>("pgsql");

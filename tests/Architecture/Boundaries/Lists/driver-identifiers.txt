@@ -23,9 +23,6 @@ framework/Bootstrap/BootstrapServiceProvider.cs | RedisThrottleStore
 framework/Bootstrap/BootstrapServiceProvider.cs | SqliteDatabaseServiceProvider
 framework/Bootstrap/BootstrapServiceProvider.cs | postgres
 framework/Bootstrap/BootstrapServiceProvider.cs | redis
-framework/Bootstrap/Console/Commands/Database/DatabaseCommand.cs | PostgresDatabaseDriver
-framework/Bootstrap/Console/Commands/Database/DatabaseCommand.cs | SqliteDatabaseDriver
-framework/Bootstrap/Console/Commands/RuntimeCommands.cs | NpgsqlException
 framework/Bootstrap/Console/Commands/RuntimeCommands.cs | RedisException
 framework/Bootstrap/DatabaseRuleChecker.cs | PostgresErrorCodes
 framework/Bootstrap/DatabaseRuleChecker.cs | PostgresException

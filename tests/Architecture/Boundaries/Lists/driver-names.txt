@@ -16,14 +16,11 @@ framework/Bootstrap/Console/Commands/Configuration/ConfigPublishCommand.cs | Tem
 framework/Bootstrap/Console/Commands/Configuration/ConfigPublishCommand.cs | Templates | bcrypt #3
 framework/Bootstrap/Console/Commands/Configuration/ConfigPublishCommand.cs | Templates | bcrypt #4
 framework/Bootstrap/Console/Commands/Configuration/ConfigPublishCommand.cs | Templates | bcrypt #5
-framework/Bootstrap/Console/Commands/Database/DatabaseCommand.cs | HandleAsync | sqlite
-framework/Bootstrap/Console/Commands/Database/DatabaseCommand.cs | IsRegisteredDriver | pgsql
-framework/Bootstrap/Console/Commands/Database/DatabaseCommand.cs | IsRegisteredDriver | sqlite
-framework/Bootstrap/Console/Commands/Database/DatabaseCommand.cs | ResolveDriver | pgsql
-framework/Bootstrap/Console/Commands/Database/DatabaseCommand.cs | ResolveDriver | sqlite
-framework/Bootstrap/Console/Commands/Database/MakeMigrationCommand.cs | ResolveDriver | pgsql
-framework/Bootstrap/Console/Commands/Database/MakeMigrationCommand.cs | ValidateRegisteredDriver | pgsql
-framework/Bootstrap/Console/Commands/Database/MakeMigrationCommand.cs | ValidateRegisteredDriver | sqlite
+framework/Bootstrap/Console/Commands/MakeMigrationCommand.cs | ResolveDriver | pgsql
+framework/Bootstrap/Console/Commands/MakeMigrationCommand.cs | ValidateRegisteredDriver | pgsql
+framework/Bootstrap/Console/Commands/MakeMigrationCommand.cs | ValidateRegisteredDriver | pgsql #2
+framework/Bootstrap/Console/Commands/MakeMigrationCommand.cs | ValidateRegisteredDriver | sqlite
+framework/Bootstrap/Console/Commands/MakeMigrationCommand.cs | ValidateRegisteredDriver | sqlite #2
 framework/Bootstrap/DatabaseRuleChecker.cs | BuildQuery | pgsql
 framework/Bootstrap/DatabaseRuleChecker.cs | BuildQuery | sqlite
 framework/Bootstrap/Http/HttpPostgres.cs | Sql | pgsql
@@ -96,6 +93,7 @@ framework/Configuration/HashingEnvironmentReader.cs | Read | bcrypt #2
 framework/Configuration/HashingOptions.cs | HashingOptions | bcrypt
 framework/Database.Sqlite/Drivers/SqliteDatabaseDriver.cs | SingleServerFix | pgsql
 framework/Database.Sqlite/Drivers/SqliteDatabaseDriver.cs | SingleServerFix | postgresql
+framework/Database/Commands/DatabaseCommand.cs | HandleAsync | sqlite
 framework/Database/DatabaseServiceProvider.cs | Register | pgsql
 framework/Database/DatabaseServiceProvider.cs | Register | pgsql #2
 framework/Database/Drivers/PostgresDatabaseDriver.cs | ApplyOptionalSettings | postgresql

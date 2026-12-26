@@ -1,4 +1,3 @@
-using Larasharp.Framework.Bootstrap.Console.Commands.Database;
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Database.Drivers;
@@ -372,28 +371,28 @@ public sealed class SqliteMigrationTests
     public void DescribesSafeSqliteSqlErrorsAndSuppressesUnsafeOrPathErrors()
     {
         var sqlError = new SqliteException("SQLite Error 1: 'no such table: missing'.", 1);
-        Assert.Equal("Database command failed: SQLite Error 1: 'no such table: missing'.", DatabaseCommand.Describe(sqlError));
+        Assert.Equal("Database command failed: SQLite Error 1: 'no such table: missing'.", DatabaseFailureText.Describe(sqlError));
         sqlError.Data[MigrationRunner.FailedMigrationKey] = "20260101000001_bad.sql";
-        var explained = DatabaseCommand.Describe(sqlError);
+        var explained = DatabaseFailureText.Describe(sqlError);
         Assert.Equal("Migration '20260101000001_bad.sql' failed: SQLite Error 1: 'no such table: missing'.", explained);
 
         var slashSyntaxError = new SqliteException("SQLite Error 1: 'near \"/\": syntax error'.", 1);
-        Assert.Equal("Database command failed: SQLite Error 1: 'near \"/\": syntax error'.", DatabaseCommand.Describe(slashSyntaxError));
+        Assert.Equal("Database command failed: SQLite Error 1: 'near \"/\": syntax error'.", DatabaseFailureText.Describe(slashSyntaxError));
 
         var pathError = new SqliteException("SQLite Error 1: '/secret/abs/path.sqlite'.", 1);
         pathError.Data[MigrationRunner.FailedMigrationKey] = "20260101000001_bad.sql";
-        var sanitized = DatabaseCommand.Describe(pathError);
+        var sanitized = DatabaseFailureText.Describe(pathError);
         Assert.Equal("Migration '20260101000001_bad.sql' failed: SQLite Error 1: '<path>'.", sanitized);
         Assert.DoesNotContain("/secret/", sanitized, StringComparison.Ordinal);
 
         var winPathError = new SqliteException(@"SQLite Error 1: 'C:\secret\app.sqlite'.", 1);
-        Assert.Equal("Database command failed: SQLite Error 1: '<path>'.", DatabaseCommand.Describe(winPathError));
+        Assert.Equal("Database command failed: SQLite Error 1: '<path>'.", DatabaseFailureText.Describe(winPathError));
 
         var openError = new SqliteException("SQLite Error 14: 'unable to open database file'.", 14);
-        Assert.Null(DatabaseCommand.Describe(openError));
+        Assert.Null(DatabaseFailureText.Describe(openError));
 
         var readonlyError = new SqliteException("SQLite Error 8: 'attempt to write a readonly database'.", 8);
-        Assert.Null(DatabaseCommand.Describe(readonlyError));
+        Assert.Null(DatabaseFailureText.Describe(readonlyError));
     }
 
     [Fact]

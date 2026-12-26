@@ -95,7 +95,7 @@ public sealed class DestructivePreflightTests
         else if (scenario == "other_dialect_only")
             await WriteQueryAsync(queriesRoot, "pgsql", "seed.sql");
 
-        var kernel = ApplicationDefinition.Create(typeof(SqlFileCatalog).Assembly).CreateConsole(workspace.Root);
+        var kernel = ApplicationDefinition.Create(typeof(ApplicationDefinition).Assembly).CreateConsole(workspace.Root);
         using var output = new StringWriter();
         using var error = new StringWriter();
         var exit = await kernel.RunAsync(BuildSeedCommand(commandName), output, error);

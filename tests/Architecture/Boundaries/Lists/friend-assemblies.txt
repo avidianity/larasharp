@@ -36,7 +36,6 @@ Database -> Larasharp.Tenancy
 Database -> Larasharp.Tenancy.Cells
 Database -> Larasharp.Tenancy.Cells.Control
 Database -> Larasharp.Testing
-Database.Sqlite -> Larasharp.Framework
 Encryption -> Larasharp.Http
 Events -> Larasharp.Framework
 Events -> Larasharp.Testing

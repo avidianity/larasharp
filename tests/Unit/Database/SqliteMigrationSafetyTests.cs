@@ -1,4 +1,3 @@
-using Larasharp.Framework.Bootstrap.Console.Commands.Database;
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Database.Drivers;
@@ -427,18 +426,18 @@ public sealed class SqliteMigrationSafetyTests
     public void DescribeErrorRedactsSingleSegmentPathAndPreservesCheckConstraintReason()
     {
         var singleSeg = new SqliteException("SQLite Error 1: 'cannot open /data'.", 1);
-        var describedSingle = DatabaseCommand.Describe(singleSeg);
+        var describedSingle = DatabaseFailureText.Describe(singleSeg);
         Assert.NotNull(describedSingle);
         Assert.DoesNotContain("/data", describedSingle, StringComparison.Ordinal);
 
         var checkApi = new SqliteException("SQLite Error 19: 'CHECK constraint failed: path LIKE ''/api/v1/%'''.", 19);
-        var describedApi = DatabaseCommand.Describe(checkApi);
+        var describedApi = DatabaseFailureText.Describe(checkApi);
         Assert.NotNull(describedApi);
         Assert.Contains("CHECK constraint failed", describedApi, StringComparison.Ordinal);
         Assert.DoesNotContain("/api/v1", describedApi, StringComparison.Ordinal);
 
         var checkUrl = new SqliteException("SQLite Error 19: 'CHECK constraint failed: url LIKE ''https://example.test/x'''.", 19);
-        var describedUrl = DatabaseCommand.Describe(checkUrl);
+        var describedUrl = DatabaseFailureText.Describe(checkUrl);
         Assert.NotNull(describedUrl);
         Assert.Contains("CHECK constraint failed", describedUrl, StringComparison.Ordinal);
         Assert.DoesNotContain("https://example.test", describedUrl, StringComparison.Ordinal);
@@ -582,13 +581,13 @@ public sealed class SqliteMigrationSafetyTests
     public void RedactsQuotedPathsWithSpacesAndKnownDatabasePathWhereverItAppears()
     {
         var quotedSpace = new SqliteException("SQLite Error 1: '/Users/x y/db.sqlite'.", 1);
-        Assert.Equal("Database command failed: SQLite Error 1: '<path>'.", DatabaseCommand.Describe(quotedSpace));
+        Assert.Equal("Database command failed: SQLite Error 1: '<path>'.", DatabaseFailureText.Describe(quotedSpace));
 
         var doubleQuotedSpace = new SqliteException("SQLite Error 1: 'near \"/Users/x y/db.sqlite\": syntax error'.", 1);
-        Assert.Equal("Database command failed: SQLite Error 1: 'near \"<path>\": syntax error'.", DatabaseCommand.Describe(doubleQuotedSpace));
+        Assert.Equal("Database command failed: SQLite Error 1: 'near \"<path>\": syntax error'.", DatabaseFailureText.Describe(doubleQuotedSpace));
 
         var winSpace = new SqliteException(@"SQLite Error 1: 'C:\Program Files\My App\db.sqlite'.", 1);
-        Assert.Equal("Database command failed: SQLite Error 1: '<path>'.", DatabaseCommand.Describe(winSpace));
+        Assert.Equal("Database command failed: SQLite Error 1: '<path>'.", DatabaseFailureText.Describe(winSpace));
 
         const string knownPath = "/Users/x y/my project/app.sqlite";
         var unquotedKnown = $"cannot open {knownPath}: busy";

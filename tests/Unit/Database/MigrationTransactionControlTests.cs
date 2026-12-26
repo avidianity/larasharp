@@ -170,7 +170,7 @@ public sealed class MigrationTransactionControlTests
 
     private static async Task<(int Exit, string Output, string Error)> RunCliAsync(string root, string[] args)
     {
-        var kernel = ApplicationDefinition.Create(typeof(SqlFileCatalog).Assembly).CreateConsole(root);
+        var kernel = ApplicationDefinition.Create(typeof(ApplicationDefinition).Assembly).CreateConsole(root);
         using var output = new StringWriter();
         using var error = new StringWriter();
         var exit = await kernel.RunAsync(args, output, error).ConfigureAwait(false);

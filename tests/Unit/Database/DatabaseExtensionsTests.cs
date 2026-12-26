@@ -1,8 +1,8 @@
 using Larasharp.App.Bootstrap;
 using Larasharp.Framework.Bootstrap.Console.Commands;
-using Larasharp.Framework.Bootstrap.Console.Commands.Database;
 using Larasharp.Framework.Console;
 using Larasharp.Framework.Database;
+using Larasharp.Framework.Database.Commands;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Database.Drivers;
 using Larasharp.Framework.Database.Migrations;
@@ -213,13 +213,12 @@ public sealed partial class DatabaseExtensionsTests
             var createdFile = Path.Combine(temp.FullName, "database", "migrations", "pgsql", output.ToString().Trim());
             Assert.Contains("-- +migrate Down", await File.ReadAllTextAsync(createdFile, Token), StringComparison.Ordinal);
 
-            var migrateCmd = new MigrateRefreshCommand(temp.FullName);
             var parsedArgs = new Arguments();
             parsedArgs.Add("pretend", "true");
             parsedArgs.Add("force", "true");
             parsedArgs.Add("seed", "true");
             parsedArgs.Add("class", "DemoSeeder");
-            Assert.Equal(["migrate:refresh", "--pretend", "--force", "--seed", "--class=DemoSeeder"], migrateCmd.BuildArgs(parsedArgs));
+            Assert.Equal(["migrate:refresh", "--pretend", "--force", "--seed", "--class=DemoSeeder"], DatabaseCommand.BuildArguments("migrate:refresh", parsedArgs));
         }
         finally
         {

@@ -1,5 +1,4 @@
 using Larasharp.Framework.Bootstrap;
-using Larasharp.Framework.Bootstrap.Console.Commands.Database;
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Drivers;
 using Larasharp.Framework.Database.Migrations;
@@ -163,9 +162,9 @@ public sealed class SqliteValidationAndRedactionTests
         ];
 
         foreach (var (message, expected) in exactCases)
-            Assert.Equal(expected, DatabaseCommand.Describe(new SqliteException(message, 1)));
+            Assert.Equal(expected, DatabaseFailureText.Describe(new SqliteException(message, 1)));
 
-        var describedCheck = DatabaseCommand.Describe(
+        var describedCheck = DatabaseFailureText.Describe(
             new SqliteException("SQLite Error 19: 'CHECK constraint failed: path LIKE ''/api/v1/%'' AND id > 0'.", 19));
         Assert.NotNull(describedCheck);
         Assert.DoesNotContain("/api/v1", describedCheck, StringComparison.Ordinal);
