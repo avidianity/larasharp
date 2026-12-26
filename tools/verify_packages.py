@@ -92,41 +92,49 @@ OWN_PACKAGES = """<?xml version="1.0" encoding="utf-8"?>
 """
 
 
+class Installer:
+    """The installer from the packed packages. Everything that it creates takes our packages only from the feed."""
+
+    def __init__(self, feed, version, scratch):
+        self.version = version
+        self._feed = feed
+        (scratch / "nuget.config").write_text(OWN_PACKAGES, encoding="utf-8")
+        self.env = os.environ | {
+            "NUGET_PACKAGES": str(scratch / "nuget-cache"),
+            "DOTNET_CLI_TELEMETRY_OPTOUT": "1",
+            "MSBUILDDISABLENODEREUSE": "1",
+            "DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER": "1",
+        }
+        run([
+            "dotnet", "tool", "install", INSTALLER_ID,
+            "--version", version,
+            "--source", str(feed),
+            "--tool-path", str(scratch / "tools"),
+        ], cwd=ROOT, env=self.env)
+        self._binary = scratch / "tools" / ("larasharp.exe" if os.name == "nt" else "larasharp")
+        run([str(self._binary), "--version"], cwd=scratch, env=self.env)
+
+    def create(self, name, folder):
+        """Create a new application in the folder, and return its path."""
+        run([
+            str(self._binary), "new", name,
+            "--source", str(self._feed),
+            "--framework-version", self.version,
+            "--no-interaction",
+        ], cwd=folder, env=self.env)
+        return folder / name
+
+
 def run_installer_e2e(feed, version, scratch):
-    tools_dir = scratch / "tools"
     workspace = scratch / "workspace"
     workspace.mkdir()
-    (scratch / "nuget.config").write_text(OWN_PACKAGES, encoding="utf-8")
-    nuget_cache = scratch / "nuget-cache"
-    env = os.environ.copy()
-    env["NUGET_PACKAGES"] = str(nuget_cache)
-    env["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1"
-    env["MSBUILDDISABLENODEREUSE"] = "1"
-    env["DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER"] = "1"
+    installer = Installer(feed, version, scratch)
+    env = installer.env
 
-    run([
-        "dotnet", "tool", "install", INSTALLER_ID,
-        "--version", version,
-        "--source", str(feed),
-        "--tool-path", str(tools_dir),
-    ], cwd=ROOT, env=env)
-
-    binary = tools_dir / ("larasharp.exe" if os.name == "nt" else "larasharp")
-    run([str(binary), "--version"], cwd=workspace, env=env)
-
-    def install(folder):
-        run([
-            str(binary), "new", "DemoApp",
-            "--source", str(feed),
-            "--framework-version", version,
-            "--no-interaction",
-        ], cwd=folder, env=env)
-        return folder / "DemoApp"
-
-    app_dir = install(workspace)
+    app_dir = installer.create("DemoApp", workspace)
     guide = scratch / "guide"
     guide.mkdir()
-    guide_app = install(guide)
+    guide_app = installer.create("DemoApp", guide)
     verify_tenancy_guide(guide_app, version, env)
     verify_cells_guide(guide_app, version, env)
 

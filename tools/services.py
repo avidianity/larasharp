@@ -22,7 +22,7 @@ REASON_LINES = 5
 OWNER_LABEL = "larasharp.tests.owner"
 
 
-def _docker(*args, timeout=60, **environment):
+def docker(*args, timeout=60, **environment):
     try:
         result = subprocess.run(
             ["docker", *args], env={**os.environ, **environment},
@@ -45,14 +45,14 @@ def _reason(stderr, hidden):
     return f": {text}" if text else ""
 
 
-def _remove(name):
+def remove(name):
     """Remove a container. A failure is reported and never raised, because it says nothing about the command that ran."""
     for attempt in range(REMOVE_ATTEMPTS):
         if attempt:
             # Docker refuses a second removal while the first one, which timed out here, still runs.
             time.sleep(2)
         try:
-            return _docker("rm", "--force", "--volumes", name)
+            return docker("rm", "--force", "--volumes", name)
         except RuntimeError as error:
             problem = error
     print(f"WARNING: container {name} can still exist: {problem}. "
@@ -89,7 +89,7 @@ def _start_time(pid):
         return None
 
 
-def _owner():
+def this_owner():
     """Return the label value that names this process, or None when this system cannot tell processes apart."""
     machine = _machine()
     start = machine and _start_time(os.getpid())
@@ -110,16 +110,24 @@ def _is_gone(owner):
     return _start_time(match[2]) not in (None, match[3])
 
 
-def _remove_abandoned():
-    """Remove the containers of earlier runs that were killed before they could remove them."""
+def remove_abandoned():
+    """Remove the containers and networks of earlier runs that were killed before they could remove them."""
+    for name in _abandoned("ps", "--all", "{{.Names}}"):
+        print(f"Removing container {name}, whose run was killed.", file=sys.stderr, flush=True)
+        remove(name)
+    for name in _abandoned("network", "ls", "{{.Name}}"):
+        print(f"Removing network {name}, whose run was killed.", file=sys.stderr, flush=True)
+        docker("network", "rm", name)
+
+
+def _abandoned(*command):
+    """Return the names that a Docker list command shows and whose run has ended. The last argument is the template of the name."""
+    *listing, name = command
     try:
-        listed = _docker("ps", "--all", "--filter", f"label={OWNER_LABEL}", "--format", f'{{{{.Names}}}} {{{{.Label "{OWNER_LABEL}"}}}}')
+        listed = docker(*listing, "--filter", f"label={OWNER_LABEL}", "--format", f'{name} {{{{.Label "{OWNER_LABEL}"}}}}')
     except RuntimeError:
-        return  # The start of the services reports a Docker that does not work.
-    for name, _, owner in (line.partition(" ") for line in listed.splitlines()):
-        if _is_gone(owner):
-            print(f"Removing container {name}, whose run was killed.", file=sys.stderr, flush=True)
-            _remove(name)
+        return []  # The start of the services reports a Docker that does not work.
+    return [name for name, _, owner in (line.partition(" ") for line in listed.splitlines()) if _is_gone(owner)]
 
 
 def _probe_once(port, probe, expected):
@@ -147,14 +155,14 @@ def _start(stack, lock, cancel, spec):
     image, internal, probe, expected, command, environment, memory, _ = spec
     name = "larasharp-" + secrets.token_hex(12)
     with lock:
-        stack.callback(_remove, name)
-    owner = _owner()
+        stack.callback(remove, name)
+    owner = this_owner()
     flags = ["--label", f"{OWNER_LABEL}={owner}"] if owner else []
     flags += [arg for key in environment for arg in ("--env", key)]
     flags += [arg for folder in memory for arg in ("--tmpfs", folder)]
-    _docker("run", "--rm", "--detach", "--name", name, "--publish",
+    docker("run", "--rm", "--detach", "--name", name, "--publish",
             f"{HOST}::{internal}", *flags, image, *command, timeout=300, **environment)
-    port = int(_docker("port", name, str(internal)).removeprefix(HOST + ":"))
+    port = int(docker("port", name, str(internal)).removeprefix(HOST + ":"))
     _wait_ready(image, port, probe, expected, cancel)
     return port
 
@@ -230,7 +238,7 @@ def services(specs=None):
             lock = threading.Lock()
             cancel = threading.Event()
             with ThreadPoolExecutor(max_workers=len(specs) + 1) as pool:
-                pool.submit(_remove_abandoned)
+                pool.submit(remove_abandoned)
                 future_map = {pool.submit(_start, stack, lock, cancel, spec): spec[-1] for spec in specs}
                 results = []
                 try:
@@ -253,7 +261,7 @@ def runs_linux_containers():
     if sys.platform == "linux":
         return True
     try:
-        return _docker("info", "--format", "{{.OSType}}") == "linux"
+        return docker("info", "--format", "{{.OSType}}") == "linux"
     except RuntimeError:
         return False
 

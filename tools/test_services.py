@@ -47,7 +47,7 @@ def _make_fake_docker(barrier, started, removed, fail_image=None):
 
 class ContainerRuleTests(unittest.TestCase):
     def rule(self, platform, docker):
-        with patch.object(services.sys, "platform", platform), patch.object(services, "_docker", side_effect=docker) as called:
+        with patch.object(services.sys, "platform", platform), patch.object(services, "docker", side_effect=docker) as called:
             return services.runs_linux_containers(), called.call_count
 
     def test_linux_always_counts_so_that_a_missing_docker_fails(self):
@@ -67,7 +67,7 @@ class ReasonTests(unittest.TestCase):
         written = "".join(f"pull {number}\n" for number in range(20)) + "docker: port is taken, KEY=hidden-value\n\n"
         failed = subprocess.CompletedProcess([], 125, "", written)
         with patch.object(services.subprocess, "run", return_value=failed), self.assertRaises(RuntimeError) as raised:
-            services._docker("run", "--publish", "127.0.0.1::5432", "postgres:19", KEY="hidden-value")
+            services.docker("run", "--publish", "127.0.0.1::5432", "postgres:19", KEY="hidden-value")
         self.assertEqual(
             "Docker run failed for 127.0.0.1::5432: pull 16 pull 17 pull 18 pull 19 docker: port is taken, KEY=***", str(raised.exception))
 
@@ -112,7 +112,7 @@ class AbandonedTests(unittest.TestCase):
     """A run removes the containers of a killed run, and never a container whose owner can still live."""
 
     def setUp(self):
-        self.owner = services._owner()
+        self.owner = services.this_owner()
         self.machine, self.pid, self.start = self.owner.split("/")
 
     def ended(self):
@@ -135,18 +135,19 @@ class AbandonedTests(unittest.TestCase):
         with patch.object(services, "_start_time", return_value=None):
             self.assertFalse(services._is_gone(f"{self.machine}/{self.pid}/1"))
 
-    def test_only_the_containers_of_an_ended_owner_are_removed(self):
+    def test_only_the_containers_and_networks_of_an_ended_owner_are_removed(self):
         listed = f"ended {self.ended()}\nliving {self.owner}\nforeign other/{self.pid}/1\nempty "
         calls = []
 
         def docker(*args, **_):
             calls.append(args)
-            return listed if args[0] == "ps" else ""
+            return listed if args[:1] == ("ps",) or args[:2] == ("network", "ls") else ""
 
-        with patch.object(services, "_docker", side_effect=docker), contextlib.redirect_stderr(io.StringIO()) as errors:
-            services._remove_abandoned()
-        self.assertIn(f"label={services.OWNER_LABEL}", calls[0])
-        self.assertEqual([("rm", "--force", "--volumes", "ended")], calls[1:])
+        with patch.object(services, "docker", side_effect=docker), contextlib.redirect_stderr(io.StringIO()) as errors:
+            services.remove_abandoned()
+        listings = [call for call in calls if "--filter" in call]
+        self.assertTrue(all(f"label={services.OWNER_LABEL}" in call for call in listings))
+        self.assertEqual([("rm", "--force", "--volumes", "ended"), ("network", "rm", "ended")], [call for call in calls if call not in listings])
         self.assertIn("ended", errors.getvalue())
 
     def runs(self, *specs):
@@ -157,7 +158,7 @@ class AbandonedTests(unittest.TestCase):
             calls.append(args)
             return "127.0.0.1:16379" if args[0] == "port" else ""
 
-        with patch.object(services, "_docker", side_effect=docker), patch.object(services, "_probe_once", return_value=True), \
+        with patch.object(services, "docker", side_effect=docker), patch.object(services, "_probe_once", return_value=True), \
              patch.dict(os.environ), services.services(specs):
             return [call for call in calls if call[0] == "run"]
 
@@ -199,7 +200,7 @@ class StopTests(unittest.TestCase):
             self.assertEqual(128 + 15, process.wait(30))
             self.assertTrue(wait_until(lambda: not process_alive(grandchild)), "A process of the command survived.")
             calls = {line.split()[0]: line for line in (root / "calls").read_text().splitlines()}
-            self.assertEqual({"ps", "run", "port", "rm"}, calls.keys())
+            self.assertEqual({"ps", "network", "run", "port", "rm"}, calls.keys())
             self.assertEqual("rm --force --volumes " + calls["run"].split()[4], calls["rm"])
 
 
@@ -221,7 +222,7 @@ class ServicesTests(unittest.TestCase):
         removed = []
         fake_docker = _make_fake_docker(threading.Barrier(3, timeout=5), started, removed)
 
-        with patch.object(services, "_docker", side_effect=fake_docker), \
+        with patch.object(services, "docker", side_effect=fake_docker), \
              patch.object(services, "_probe_once", return_value=True):
             with services.services():
                 self.assertEqual(3, len(started))
@@ -242,7 +243,7 @@ class ServicesTests(unittest.TestCase):
             threading.Barrier(3, timeout=5), started, removed, fail_image="redis:8-alpine",
         )
 
-        with patch.object(services, "_docker", side_effect=fake_docker), \
+        with patch.object(services, "docker", side_effect=fake_docker), \
              patch.object(services, "_probe_once", return_value=False):
             with self.assertRaisesRegex(RuntimeError, "Docker run failed for redis:8-alpine"):
                 with services.services():
@@ -259,7 +260,7 @@ class ServicesTests(unittest.TestCase):
         for key in ENV_KEYS:
             os.environ[key] = f"configured-{key}"
 
-        with patch.object(services, "_docker") as docker_mock:
+        with patch.object(services, "docker") as docker_mock:
             with services.services():
                 for key in ENV_KEYS:
                     self.assertEqual(f"configured-{key}", os.environ[key])
@@ -275,7 +276,7 @@ class ServicesTests(unittest.TestCase):
         def fake_docker(*args, timeout=60, **environment):
             return "127.0.0.1:16379" if args[0] == "port" else ""
 
-        with patch.object(services, "_docker", side_effect=fake_docker), \
+        with patch.object(services, "docker", side_effect=fake_docker), \
              patch.object(services, "_probe_once", return_value=True):
             with services.services():
                 self.assertEqual("127.0.0.1:16379", os.environ["DRIVER_REDIS"])
