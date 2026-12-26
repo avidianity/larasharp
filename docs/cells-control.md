@@ -557,4 +557,6 @@ Run the tests of the old version on the migrated database, because the check can
 - An index that `create table (like ... including indexes)` copies from an existing table.
   The check does not read this index, and PostgreSQL runs a call with only constant arguments in it.
 - A cast or default operator class of your own that a default, check or index of a new table uses without naming it, when no pending migration inserts rows.
+- A function of an extension that PostgreSQL runs without a row, for example to compare the limits of partitions or in `default ('a'::citext = 'b'::citext)`.
+  PostgreSQL then also runs a cast of your own from this type, such as `'a'::citext::int`.
 - A new schema or table that comes first in the `search_path` of the old version and hides a table with the same name.

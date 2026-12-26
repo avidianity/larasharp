@@ -153,7 +153,7 @@ internal static class HiddenCode
         {
             var name = PgIdentifier.Quote(field.String.Sval);
             yield return Unknown(
-                $"the name {name} after a point, which can also be a function of your own,",
+                $"the name {name} after a point, because it can also be a function of your own",
                 hasShortForm ? $"Write only {name}, without the table in front of it. A name without a point is always a column." : BuiltInForm);
         }
 
