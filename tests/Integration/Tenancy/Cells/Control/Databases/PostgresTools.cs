@@ -3,8 +3,8 @@ using System.Formats.Tar;
 namespace Larasharp.Tests.Integration.Tenancy.Cells.Control.Databases;
 
 /// <summary>
-/// The programs <c>pg_dump</c> and <c>pg_restore</c> of the server image, with all their libraries, in a folder of this computer.
-/// So the tests do not need an installed PostgreSQL, and the programs are still normal local processes that a test can kill.
+/// The programs <c>pg_dump</c> and <c>pg_restore</c> of the server image in a folder of this computer, so the tests do not need an installed PostgreSQL.
+/// On Linux they are copies with all their libraries, so they are normal local processes. Other systems get wrappers that use the container of the second server.
 /// </summary>
 internal static class PostgresTools
 {
@@ -23,7 +23,12 @@ internal static class PostgresTools
         tar -c .
         """;
 
-    internal static async Task ExtractAsync(string folder)
+    /// <param name="folder">The folder for the programs.</param>
+    /// <param name="container">The container that runs the tools when this computer cannot.</param>
+    internal static Task PrepareAsync(string folder, string container) =>
+        OperatingSystem.IsLinux() ? ExtractAsync(folder) : ContainerTools.WriteAsync(folder, container);
+
+    private static async Task ExtractAsync(string folder)
     {
         Directory.CreateDirectory(folder);
         await Docker.ReadAsync(

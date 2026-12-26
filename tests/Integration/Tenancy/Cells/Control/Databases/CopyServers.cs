@@ -20,7 +20,7 @@ public sealed class CopyServers(SecondServer second) : IAsyncLifetime
 
     internal string Reader => $"reader_{suffix}";
 
-    internal string Folder => Path.Combine(Path.GetTempPath(), $"larasharp-copy-tests-{suffix}");
+    internal string Folder => Path.Combine(second.Folder, suffix);
 
     internal string Tools => second.Tools;
 

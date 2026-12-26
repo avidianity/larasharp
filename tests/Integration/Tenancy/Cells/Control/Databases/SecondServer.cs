@@ -22,7 +22,10 @@ public sealed class SecondServer : IAsyncLifetime
 
     public SecondServer() => start = new Lazy<Task<string>>(StartAsync);
 
-    internal string Tools => Path.Combine(Path.GetTempPath(), $"{container}-tools");
+    /// <summary>Gets the folder for all files of these tests. The container sees it when the tools run there.</summary>
+    internal string Folder => Path.Combine(Path.GetTempPath(), container);
+
+    internal string Tools => Path.Combine(Folder, "tools");
 
     /// <summary>Gets the connection string of the administrator. The first call starts the server.</summary>
     internal Task<string> GetAddressAsync() => start.Value;
@@ -34,16 +37,19 @@ public sealed class SecondServer : IAsyncLifetime
         if (!start.IsValueCreated)
             return;
         await Docker.RunAsync("rm", "--force", "--volumes", container).ConfigureAwait(false);
-        if (Directory.Exists(Tools))
-            Directory.Delete(Tools, recursive: true);
+        if (Directory.Exists(Folder))
+            Directory.Delete(Folder, recursive: true);
     }
 
     private async Task<string> StartAsync()
     {
-        var tools = PostgresTools.ExtractAsync(Tools);
-        await Docker.RunAsync(
-            "run", "--detach", "--name", container, "--publish", "127.0.0.1::5432", "--env", $"POSTGRES_PASSWORD={CopyServer.Password}", Docker.Image,
-            "sh", "-c", $"localedef -i de_DE -f UTF-8 {OwnLocale} && exec docker-entrypoint.sh postgres -c fsync=off -c full_page_writes=off -c synchronous_commit=off -c max_prepared_transactions=5").ConfigureAwait(false);
+        Directory.CreateDirectory(Folder);
+        // PostgreSQL as the first process of the container inherits a tool that a test kills, and restarts as after a crash. So another process comes first.
+        string[] tooling = OperatingSystem.IsLinux() ? [] : ["--init", "--mount", $"type=bind,source={Folder},target={Folder}"];
+        var tools = PostgresTools.PrepareAsync(Tools, container);
+        await Docker.RunAsync([
+            "run", "--detach", "--name", container, .. tooling, "--publish", "127.0.0.1::5432", "--env", $"POSTGRES_PASSWORD={CopyServer.Password}", Docker.Image,
+            "sh", "-c", $"localedef -i de_DE -f UTF-8 {OwnLocale} && exec docker-entrypoint.sh postgres -c fsync=off -c full_page_writes=off -c synchronous_commit=off -c max_prepared_transactions=5"]).ConfigureAwait(false);
         var port = (await Docker.RunAsync("port", container, "5432").ConfigureAwait(false)).Split(':')[^1];
         var address = $"Host=127.0.0.1;Port={port};Database=postgres;Username=postgres;Password={CopyServer.Password}";
         await WaitAsync(address).ConfigureAwait(false);

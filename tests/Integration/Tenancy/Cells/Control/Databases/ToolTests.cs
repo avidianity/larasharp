@@ -1,5 +1,7 @@
 using Larasharp.Framework.Tenancy.Exceptions;
 using Npgsql;
+using System.Diagnostics;
+using System.Globalization;
 using System.Runtime.Versioning;
 using Xunit;
 
@@ -11,17 +13,39 @@ public sealed class ToolTests(CopyServers servers)
 {
     private static readonly TimeSpan Soon = TimeSpan.FromSeconds(20);
 
+    /// <summary>Nothing cleans up after a killed tool, and its session still ends. The other tests rely on this, also where the tool runs in a container.</summary>
+    [DatabaseFact]
+    public async Task AKilledToolLeavesNoSession()
+    {
+        var move = await servers.CreateAsync(between: true, isSmall: true).ConfigureAwait(false);
+        var blocker = await LockAsync(move).ConfigureAwait(false);
+        await using (blocker.ConfigureAwait(false))
+        {
+            var start = new ProcessStartInfo(Path.Combine(servers.Tools, "pg_dump")) { RedirectStandardOutput = true };
+            foreach (var (name, value) in ((string, string)[])[
+                ("PGHOST", blocker.Host!), ("PGPORT", $"{blocker.Port}"), ("PGUSER", move.From.Control), ("PGPASSWORD", CopyServer.Password),
+                ("PGDATABASE", move.Source), ("PGAPPNAME", $"killed-{move.Move.Id:N}"), ("PGOPTIONS", "-c client_connection_check_interval=500"),
+            ])
+            {
+                start.Environment[name] = value;
+            }
+
+            using var tool = Process.Start(start)!;
+            var sessions = $"select 1 from pg_stat_activity where application_name = 'killed-{move.Move.Id:N}' and wait_event_type = 'Lock'";
+            await WaitAsync(async () => (await move.From.RunAsync("postgres", sessions).ConfigureAwait(false)).Length > 0).ConfigureAwait(false);
+            tool.Kill(entireProcessTree: false);
+            await WaitAsync(async () => (await move.From.RunAsync("postgres", sessions).ConfigureAwait(false)).Length == 0).ConfigureAwait(false);
+        }
+    }
+
     /// <summary>A lock holds the real dump. The caller cancels, and the dump ends on the computer and on the server.</summary>
     [DatabaseFact]
     public async Task ACancelledDumpEndsAndLeavesNoFile()
     {
         var move = await FenceAsync().ConfigureAwait(false);
-        var blocker = new NpgsqlConnection(move.From.AddressOf(move.Source, move.From.Control));
+        var blocker = await LockAsync(move).ConfigureAwait(false);
         await using (blocker.ConfigureAwait(false))
         {
-            await blocker.OpenAsync(MoveCase.Token).ConfigureAwait(false);
-            using var hold = new NpgsqlCommand("begin; lock table public.notes", blocker);
-            await hold.ExecuteNonQueryAsync(MoveCase.Token).ConfigureAwait(false);
             using var stop = CancellationTokenSource.CreateLinkedTokenSource(MoveCase.Token);
             var copy = move.Copy.CopyAsync(move.Move, stop.Token);
             await WaitAsync(async () => (await move.From.RunAsync(
@@ -51,11 +75,11 @@ public sealed class ToolTests(CopyServers servers)
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(MoveCase.Token);
         var copy = servers.CreateCopy(tools).CopyAsync(move.Move, stop.Token);
         await WaitAsync(() => Task.FromResult(File.Exists(ready))).ConfigureAwait(false);
-        var child = (await File.ReadAllTextAsync(ready, MoveCase.Token).ConfigureAwait(false)).Trim();
-        Assert.True(Directory.Exists($"/proc/{child}"));
+        var child = int.Parse(await File.ReadAllTextAsync(ready, MoveCase.Token).ConfigureAwait(false), CultureInfo.InvariantCulture);
+        Assert.True(IsRunning(child));
 
         await StopAsync(stop, copy).ConfigureAwait(false);
-        await WaitAsync(() => Task.FromResult(!Directory.Exists($"/proc/{child}"))).ConfigureAwait(false);
+        await WaitAsync(() => Task.FromResult(!IsRunning(child))).ConfigureAwait(false);
         Assert.Empty(Directory.GetFileSystemEntries(servers.Dumps));
         await move.Copy.DropCopyAsync(move.Move, MoveCase.Token).ConfigureAwait(false);
         await move.Copy.OpenAsync(move.Move, MoveCase.Token).ConfigureAwait(false);
@@ -129,6 +153,29 @@ public sealed class ToolTests(CopyServers servers)
         await File.WriteAllTextAsync(path, $"#!/bin/sh\nhere=$(dirname \"$0\")\n{version}{script}\n", MoveCase.Token).ConfigureAwait(false);
         File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         return folder;
+    }
+
+    /// <summary>Holds a lock in the source, so a dump of it waits.</summary>
+    private static async Task<NpgsqlConnection> LockAsync(MoveCase move)
+    {
+        var blocker = new NpgsqlConnection(move.From.AddressOf(move.Source, move.From.Control));
+        await blocker.OpenAsync(MoveCase.Token).ConfigureAwait(false);
+        using var hold = new NpgsqlCommand("begin; lock table public.notes", blocker);
+        await hold.ExecuteNonQueryAsync(MoveCase.Token).ConfigureAwait(false);
+        return blocker;
+    }
+
+    private static bool IsRunning(int id)
+    {
+        try
+        {
+            using var process = Process.GetProcessById(id);
+            return !process.HasExited;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
     }
 
     private static async Task StopAsync(CancellationTokenSource stop, Task copy)
