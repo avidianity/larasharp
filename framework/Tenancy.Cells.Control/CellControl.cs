@@ -2,6 +2,7 @@ using Larasharp.Framework.Console;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Tenancy.Cells;
 using Larasharp.Framework.Tenancy.Databases;
+using Larasharp.Framework.Tenancy.Deploys;
 using Larasharp.Framework.Tenancy.Servers;
 using Larasharp.Framework.Tenancy.Tenants;
 using System.Runtime.InteropServices;
@@ -19,6 +20,7 @@ public static class CellControl
         new DatabasesPart(),
         new TenantsPart(),
         new ServersPart(),
+        new DeploysPart(),
     ];
 
     /// <summary>Runs one command, and returns the exit code of the process. A stop signal ends the command in an orderly way.</summary>
