@@ -58,6 +58,7 @@ public sealed class SqliteDataSource : DbDataSource
             Directory.CreateDirectory(parent);
         using var connection = new SqliteConnection(settings.CreateConnectionString);
         connection.Open();
+        ApplyPerConnectionPragmas(connection);
         EnsureJournalMode(connection);
     }
 
@@ -75,8 +76,8 @@ public sealed class SqliteDataSource : DbDataSource
         {
             connection.Open();
             RollbackIfTransactionOpen(connection);
-            EnsureJournalMode(connection);
             ApplyPerConnectionPragmas(connection);
+            EnsureJournalMode(connection);
             return connection;
         }
         catch
@@ -94,8 +95,8 @@ public sealed class SqliteDataSource : DbDataSource
         {
             await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
             await RollbackIfTransactionOpenAsync(connection, cancellationToken).ConfigureAwait(false);
-            EnsureJournalMode(connection);
             await ApplyPerConnectionPragmasAsync(connection, cancellationToken).ConfigureAwait(false);
+            EnsureJournalMode(connection);
             return connection;
         }
         catch
@@ -184,6 +185,7 @@ public sealed class SqliteDataSource : DbDataSource
         }
     }
 
+    /// <summary>Sets the journal mode of the file once. The connection has its busy timeout already, because this statement waits for locks.</summary>
     [SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities",
         Justification = "PRAGMA journal_mode value is strictly validated against a fixed SQLite allowlist.")]
     private void EnsureJournalMode(SqliteConnection connection)

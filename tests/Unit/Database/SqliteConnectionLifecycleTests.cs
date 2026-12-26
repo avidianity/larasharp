@@ -129,6 +129,46 @@ public sealed class SqliteConnectionLifecycleTests
         Assert.False(SqliteMigrationLock.IsHeldByCurrentFlow(held));
     }
 
+    [Theory]
+    [InlineData("open")]
+    [InlineData("open async")]
+    [InlineData("create")]
+    public async Task FirstStatementOfADataSourceWaitsAsLongAsTheBusyTimeoutForALock(string action)
+    {
+        using var workspace = new TempWorkspace();
+        var options = SqliteTestFixture.CreateOptions(workspace.PathOf("busy.sqlite")) with { BusyTimeoutMilliseconds = 60_000 };
+        var first = (SqliteDataSource)new SqliteDatabaseDriver().CreateDataSource(options);
+        await using var firstLifetime = first.ConfigureAwait(false);
+        first.EnsureDatabaseFileExists();
+        using var holder = new SqliteConnection($"Data Source={options.Database};Pooling=False");
+        await holder.OpenAsync(Token);
+        await ScalarAsync(holder, "PRAGMA locking_mode = EXCLUSIVE;");
+        await ScalarAsync(holder, "BEGIN EXCLUSIVE;");
+
+        var work = Task.Run(() => UseNewDataSourceAsync(options, action), Token);
+
+        // SQLite waits for the lock this long, but the driver itself gives up after one second.
+        await Task.WhenAny(work, Task.Delay(TimeSpan.FromSeconds(2.5), Token));
+        Assert.False(work.IsCompleted, work.Exception?.ToString());
+        await holder.CloseAsync();
+        await work.ConfigureAwait(true);
+    }
+
+    private static async Task UseNewDataSourceAsync(DatabaseConnectionOptions options, string action)
+    {
+        var source = (SqliteDataSource)new SqliteDatabaseDriver().CreateDataSource(options);
+        await using var sourceLifetime = source.ConfigureAwait(false);
+        if (action == "create")
+        {
+            source.EnsureDatabaseFileExists();
+            return;
+        }
+#pragma warning disable CA1849 // Both ways to open a connection are under test.
+        var connection = action == "open" ? source.OpenConnection() : await source.OpenConnectionAsync(Token).ConfigureAwait(false);
+#pragma warning restore CA1849
+        await connection.DisposeAsync().ConfigureAwait(false);
+    }
+
     private static async Task<object?> ScalarAsync(DbConnection connection, string sql)
     {
         var command = connection.CreateCommand();
