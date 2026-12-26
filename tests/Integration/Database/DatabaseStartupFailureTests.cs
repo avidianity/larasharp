@@ -29,6 +29,65 @@ public sealed class DatabaseStartupFailureTests
             settings.Database = "missing_db";
         if (broken == "port")
             settings.Port = FreePort();
+
+        var entry = await CheckAsync(settings).ConfigureAwait(true);
+
+        Assert.Equal(HealthStatus.Unhealthy, entry.Status);
+        Assert.Equal(expected, entry.Description);
+        Assert.IsAssignableFrom<NpgsqlException>(entry.Exception);
+    }
+
+    [Trait("Category", "Integration")]
+    [Fact(SkipUnless = nameof(Configured), Skip = "Set TEST_DATABASE_URL to a disposable PostgreSQL server.")]
+    public async Task TheTextOfTheServerStaysInTheLog()
+    {
+        var settings = new NpgsqlConnectionStringBuilder(Admin!) { Database = $"refuses_{Guid.NewGuid():N}", Pooling = false };
+        await RunAsync(Admin!, $"create database {settings.Database}").ConfigureAwait(true);
+        try
+        {
+            await RunAsync(settings.ConnectionString, """
+                create function refuse() returns event_trigger language plpgsql as $$
+                begin
+                    raise exception 'login % is not allowed here', session_user;
+                end $$;
+                create event trigger refuse on login execute function refuse();
+                alter event trigger refuse enable always
+                """).ConfigureAwait(true);
+
+            var entry = await CheckAsync(settings).ConfigureAwait(true);
+
+            Assert.Equal("The server refused the connection (P0001). The log has the details.", entry.Description);
+            Assert.Contains("is not allowed here", entry.Exception!.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            await RunAsync(Admin!, $"drop database {settings.Database} with (force)").ConfigureAwait(true);
+        }
+    }
+
+    [Trait("Category", "Integration")]
+    [Fact]
+    public async Task AServerThatAcceptsAndStaysSilentDoesNotAnswer()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var settings = new NpgsqlConnectionStringBuilder
+        {
+            Host = "127.0.0.1",
+            Port = ((IPEndPoint)listener.LocalEndpoint).Port,
+            Database = "app",
+            Username = "app",
+            Password = "secret",
+        };
+
+        // The driver goes on after the limit of the check, and gives up after 15 seconds.
+        var entry = await CheckAsync(settings, TimeSpan.FromSeconds(1)).ConfigureAwait(true);
+
+        Assert.Equal("The server does not answer. Check that it runs, and check DB_HOST and DB_PORT.", entry.Description);
+    }
+
+    private static async Task<HealthReportEntry> CheckAsync(NpgsqlConnectionStringBuilder settings, TimeSpan? limit = null)
+    {
         using var fixture = new Fixture();
         await File.AppendAllTextAsync(fixture.PathName,
             $"\nCACHE_STORE=database\nDB_HOST={settings.Host}\nDB_PORT={settings.Port}\nDB_DATABASE={settings.Database}\nDB_USERNAME={settings.Username}\nDB_PASSWORD={settings.Password}\n",
@@ -36,15 +95,23 @@ public sealed class DatabaseStartupFailureTests
         var services = new ServiceCollection();
         services.AddLogging();
         new DatabaseServiceProvider(ApplicationOptions.Load(fixture.PathName)).Register(services);
+        if (limit is { } time)
+            services.PostConfigure<HealthCheckServiceOptions>(options => options.Registrations.Single(static check => check.Name == "database").Timeout = time);
         var provider = services.BuildServiceProvider();
         await using var providerLifetime = provider.ConfigureAwait(true);
+        return (await provider.GetRequiredService<HealthCheckService>().CheckHealthAsync(Token).ConfigureAwait(true)).Entries["database"];
+    }
 
-        var report = await provider.GetRequiredService<HealthCheckService>().CheckHealthAsync(Token).ConfigureAwait(true);
-
-        var entry = report.Entries["database"];
-        Assert.Equal(HealthStatus.Unhealthy, entry.Status);
-        Assert.Equal(expected, entry.Description);
-        Assert.IsAssignableFrom<NpgsqlException>(entry.Exception);
+    private static async Task RunAsync(string address, string sql)
+    {
+        var connection = new NpgsqlConnection(address);
+        await using var lifetime = connection.ConfigureAwait(true);
+        await connection.OpenAsync(Token).ConfigureAwait(true);
+        using var command = connection.CreateCommand();
+#pragma warning disable CA2100 // The text is written in this file.
+        command.CommandText = sql;
+#pragma warning restore CA2100
+        await command.ExecuteNonQueryAsync(Token).ConfigureAwait(true);
     }
 
     private static int FreePort()

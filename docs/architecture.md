@@ -3,7 +3,7 @@
 Start in `app/Program.cs` for the command line and `bootstrap/Application.cs` for HTTP.
 The application owns its entry points, configuration choices, extensions, schedules and routes.
 The framework owns reusable services and their default registrations.
-Only the tests can access framework internals.
+An application cannot access framework internals.
 
 ```mermaid
 flowchart TD

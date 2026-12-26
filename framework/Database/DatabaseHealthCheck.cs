@@ -1,5 +1,6 @@
 using Larasharp.Framework.Database.Contracts;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
 
 namespace Larasharp.Framework.Database;
@@ -17,15 +18,20 @@ internal sealed class DatabaseHealthCheck(IDatabaseManager manager) : IHealthChe
             await (scoped ?? connection).OnWrite().ScalarAsync<int>(SqlQuery.Raw("SELECT 1"), cancellationToken).ConfigureAwait(false);
             return HealthCheckResult.Healthy();
         }
-        catch (Exception) when (cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw;
         }
         catch (Exception error)
         {
-            var driver = connection.Driver;
-            return HealthCheckResult.Unhealthy(
-                driver.DescribeConnectionFailure(error) ?? MigrationFailure.Describe(error, driver.DescribeFailure(error)), error);
+            return HealthCheckResult.Unhealthy(Describe(connection.Driver, error), error);
         }
     }
+
+    /// <summary>A server or a connection pooler can put the login and the address in its own text, so an unknown refusal gives only its code.</summary>
+    private static string? Describe(IDatabaseDriver driver, Exception error) => driver.DescribeConnectionFailure(error) ?? error switch
+    {
+        DbException { SqlState: { } state } => $"The server refused the connection ({state}). The log has the details.",
+        _ => MigrationFailure.Describe(error, driver.DescribeFailure(error)),
+    };
 }
