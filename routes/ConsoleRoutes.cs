@@ -6,6 +6,6 @@ internal static class ConsoleRoutes
 {
     internal static void Register(Schedule schedule)
     {
-        // Add `using Larasharp.Framework.Console;` to schedule typed commands with `schedule.Command<TCommand>()`.
+        // Schedule a command by its type with `schedule.Command<TCommand>()`.
     }
 }

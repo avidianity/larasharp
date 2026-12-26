@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
 
 namespace Larasharp.Framework.Console;
 
@@ -6,6 +7,9 @@ namespace Larasharp.Framework.Console;
 [AttributeUsage(AttributeTargets.Class, Inherited = false)]
 public sealed class CommandSignatureAttribute(string signature, string description) : Attribute
 {
+    /// <summary>Gets the name of the command, which is the first word of the signature.</summary>
+    public string Name => SignatureTokenizer.Tokenize(Signature).Name;
+
     /// <summary>Gets the command signature.</summary>
     public string Signature { get; } = signature;
 
@@ -31,4 +35,12 @@ public sealed class CommandSignatureAttribute(string signature, string descripti
 
     /// <summary>Gets a value indicating whether the command writes source files, and so is missing in a published application.</summary>
     public bool SourceOnly { get; init; }
+
+    /// <summary>Reads the declaration of a command type.</summary>
+    public static CommandSignatureAttribute Of(Type command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        return command.GetCustomAttribute<CommandSignatureAttribute>()
+            ?? throw new InvalidOperationException($"Command type {command.FullName} is missing {nameof(CommandSignatureAttribute)}.");
+    }
 }

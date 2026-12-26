@@ -1,11 +1,31 @@
-using Larasharp.Framework.Scheduling;
 using System.Globalization;
 
-namespace Larasharp.Framework.Console.Commands;
+namespace Larasharp.Framework.Scheduling.Commands;
 
-/// <summary>Handlers for <c>schedule:list</c>, <c>schedule:test</c>, and <c>schedule:interrupt</c>.</summary>
+/// <summary>Handlers of the <c>schedule:*</c> commands. Each returns the process exit code: 0 on success and 1 on failure.</summary>
 public static class ScheduleCommands
 {
+    /// <summary>Runs <c>schedule:run</c>: one pass for the current minute.</summary>
+    public static async Task<int> RunAsync(Scheduler scheduler, TextWriter output, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(scheduler);
+        ArgumentNullException.ThrowIfNull(output);
+        var runs = await scheduler.RunAsync(cancellationToken).ConfigureAwait(false);
+        await WriteRunsAsync(output, runs, cancellationToken).ConfigureAwait(false);
+        return 0;
+    }
+
+    /// <summary>Runs <c>schedule:clear-cache</c>.</summary>
+    public static async Task<int> ClearCacheAsync(Scheduler scheduler, TextWriter output, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(scheduler);
+        ArgumentNullException.ThrowIfNull(output);
+        var cleared = await scheduler.ClearLocksAsync(cancellationToken).ConfigureAwait(false);
+        await WriteLinesAsync(output, "No scheduled overlap locks configured.",
+            [.. cleared.Select(static name => $"Cleared overlap lock for {name}.")], cancellationToken).ConfigureAwait(false);
+        return 0;
+    }
+
     /// <summary>Runs <c>schedule:list</c> with optional sorting by next due time and display time zone conversion.</summary>
     public static async Task<int> ListAsync(
         Scheduler scheduler, bool sortByNext, string? timeZoneId, TextWriter output, TextWriter error, CancellationToken cancellationToken)
@@ -58,7 +78,7 @@ public static class ScheduleCommands
             await error.WriteLineAsync($"Unable to find scheduled job [{targetName}].".AsMemory(), cancellationToken).ConfigureAwait(false);
             return 1;
         }
-        await JobCommands.ScheduleRunsAsync(output, runs, cancellationToken).ConfigureAwait(false);
+        await WriteRunsAsync(output, runs, cancellationToken).ConfigureAwait(false);
         return runs.Any(static run => string.Equals(run.Reason, Scheduler.FailedReason, StringComparison.Ordinal)) ? 1 : 0;
     }
 
@@ -70,6 +90,19 @@ public static class ScheduleCommands
         await scheduler.InterruptAsync(cancellationToken).ConfigureAwait(false);
         await output.WriteLineAsync("Broadcasting schedule interrupt signal.".AsMemory(), cancellationToken).ConfigureAwait(false);
         return 0;
+    }
+
+    private static Task WriteRunsAsync(TextWriter output, IReadOnlyList<ScheduleRun> runs, CancellationToken cancellationToken) =>
+        WriteLinesAsync(output, "No scheduled jobs are ready to run.", [.. runs.Select(static run =>
+        {
+            var name = run.Scope is null ? run.Name : $"{run.Name} for {run.Scope}";
+            return run.Dispatched ? $"Dispatched {name}." : $"Skipped {name}: {run.Reason}.";
+        })], cancellationToken);
+
+    private static async Task WriteLinesAsync(TextWriter output, string empty, IReadOnlyList<string> lines, CancellationToken cancellationToken)
+    {
+        foreach (var line in lines.Count == 0 ? [empty] : lines)
+            await output.WriteLineAsync(line.AsMemory(), cancellationToken).ConfigureAwait(false);
     }
 
     private static string? ResolveTargetName(Scheduler scheduler, string? name, out string? error)

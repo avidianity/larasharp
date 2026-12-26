@@ -99,7 +99,7 @@ public static class ConsoleHost
         });
         builder.Logging.AddFilter("Microsoft.Hosting.Lifetime", LogLevel.Warning);
         if (command is not null)
-            builder.Services.AddSingleton(RunningCommand.Of(command.Signature));
+            builder.Services.AddSingleton(new RunningCommand(command.Name));
         FrameworkProviders.Register(builder.Services, options, definition,
             [new ValidationServiceProvider(definition.ApplicationAssembly), definition.CreateCommands()],
             command?.ChecksServers != false);

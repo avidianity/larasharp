@@ -4,9 +4,9 @@ using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Drivers;
 using Larasharp.Framework.Queue.Failures;
 using Larasharp.Framework.Bootstrap;
-using Larasharp.Framework.Console.Commands;
 using Larasharp.Framework.Queue.Workers;
 using Larasharp.Framework.Scheduling;
+using Larasharp.Framework.Scheduling.Commands;
 using Larasharp.Framework.Testing;
 using Larasharp.Tests.Support.Queue;
 using Xunit;
@@ -71,7 +71,7 @@ public sealed class SchedulerTests
         Assert.Equal(27, fake.Pushed<RecordJob>(job => job.Name == "five").Count);
         Assert.Single(fake.Pushed<RecordJob>(job => job.Name == "nightly"));
         using var output = new StringWriter();
-        Assert.Equal(0, await JobCommands.ScheduleListAsync(scheduler, output, Token).ConfigureAwait(true));
+        Assert.Equal(0, await ScheduleCommands.ListAsync(scheduler, sortByNext: false, timeZoneId: null, output, TextWriter.Null, Token).ConfigureAwait(true));
         Assert.Contains("0 2 * * *\tnightly\t2026-12-21 02:00:00Z", output.ToString(), StringComparison.Ordinal);
     });
 
@@ -88,7 +88,7 @@ public sealed class SchedulerTests
         Assert.Equal(1, await queue.SizeAsync(null, null, Token).ConfigureAwait(true));
         harness.Time.Advance(TimeSpan.FromMinutes(1));
         using var output = new StringWriter();
-        Assert.Equal(0, await JobCommands.ScheduleRunAsync(new Scheduler(schedule, queue), output, Token).ConfigureAwait(true));
+        Assert.Equal(0, await ScheduleCommands.RunAsync(new Scheduler(schedule, queue), output, Token).ConfigureAwait(true));
         Assert.Contains("Dispatched", output.ToString(), StringComparison.Ordinal);
     });
 
@@ -193,7 +193,7 @@ public sealed class SchedulerTests
         Assert.Equal("another scheduler ran it", secondServer.Reason);
 
         using var clearOutput = new StringWriter();
-        Assert.Equal(0, await JobCommands.ScheduleClearCacheAsync(scheduler, clearOutput, Token).ConfigureAwait(true));
+        Assert.Equal(0, await ScheduleCommands.ClearCacheAsync(scheduler, clearOutput, Token).ConfigureAwait(true));
         Assert.Contains("Cleared overlap lock for", clearOutput.ToString(), StringComparison.Ordinal);
 
         harness.Time.Advance(TimeSpan.FromMinutes(1));
@@ -203,7 +203,7 @@ public sealed class SchedulerTests
         using var emptyOutput = new StringWriter();
         var plain = new Schedule();
         plain.Job(new RecordJob { Name = "plain" }).EveryMinute();
-        Assert.Equal(0, await JobCommands.ScheduleClearCacheAsync(new Scheduler(plain, harness.Manager()), emptyOutput, Token).ConfigureAwait(true));
+        Assert.Equal(0, await ScheduleCommands.ClearCacheAsync(new Scheduler(plain, harness.Manager()), emptyOutput, Token).ConfigureAwait(true));
         Assert.Contains("No scheduled overlap locks configured.", emptyOutput.ToString(), StringComparison.Ordinal);
     });
 

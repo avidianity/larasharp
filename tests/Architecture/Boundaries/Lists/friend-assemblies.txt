@@ -75,7 +75,6 @@ Queue -> Larasharp.Queue.Redis
 Queue -> Larasharp.Scheduling
 Queue -> Larasharp.Tenancy
 Queue -> Larasharp.Testing
-Scheduling -> Larasharp.Console
 Scheduling -> Larasharp.Tenancy
 Scheduling -> Larasharp.Tenancy.Cells
 Support -> Larasharp.Framework

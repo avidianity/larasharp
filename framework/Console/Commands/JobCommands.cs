@@ -1,13 +1,12 @@
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Failures;
 using Larasharp.Framework.Queue.Workers;
-using Larasharp.Framework.Scheduling;
 using System.Globalization;
 
 namespace Larasharp.Framework.Console.Commands;
 
 /// <summary>
-/// Handlers behind the queue and scheduler commands. The host parses arguments and calls these.
+/// Handlers behind the queue commands. The host parses arguments and calls these.
 /// Each returns the process exit code: 0 on success and 1 on failure.
 /// </summary>
 public static class JobCommands
@@ -189,43 +188,6 @@ public static class JobCommands
         return await RetryAsync(queue, [.. batch.FailedJobIds.Select(id => id.ToString())], null, output, error, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Runs <c>schedule:run</c>: one pass for the current minute.</summary>
-    public static async Task<int> ScheduleRunAsync(Scheduler scheduler, TextWriter output, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(scheduler);
-        ArgumentNullException.ThrowIfNull(output);
-        var runs = await scheduler.RunAsync(cancellationToken).ConfigureAwait(false);
-        return await ScheduleRunsAsync(output, runs, cancellationToken).ConfigureAwait(false);
-    }
-
-    internal static Task<int> ScheduleRunsAsync(TextWriter output, IReadOnlyList<ScheduleRun> runs, CancellationToken cancellationToken) =>
-        LinesAsync(output, runs, "No scheduled jobs are ready to run.", static run =>
-        {
-            var name = run.Scope is null ? run.Name : $"{run.Name} for {run.Scope}";
-            return run.Dispatched ? $"Dispatched {name}." : $"Skipped {name}: {run.Reason}.";
-        }, cancellationToken);
-
-    /// <summary>Runs <c>schedule:list</c>.</summary>
-    public static async Task<int> ScheduleListAsync(Scheduler scheduler, TextWriter output, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(scheduler);
-        ArgumentNullException.ThrowIfNull(output);
-        foreach (var entry in await scheduler.ListAsync(sortByNext: false, displayTimeZone: null, cancellationToken).ConfigureAwait(false))
-            await Row(output, [entry.Expression, entry.Name,
-                entry.Next?.ToString("u", CultureInfo.InvariantCulture) ?? "never"], cancellationToken).ConfigureAwait(false);
-        return 0;
-    }
-
-    /// <summary>Runs <c>schedule:clear-cache</c>.</summary>
-    public static async Task<int> ScheduleClearCacheAsync(Scheduler scheduler, TextWriter output, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(scheduler);
-        ArgumentNullException.ThrowIfNull(output);
-        var cleared = await scheduler.ClearLocksAsync(cancellationToken).ConfigureAwait(false);
-        return await LinesAsync(output, cleared, "No scheduled overlap locks configured.",
-            name => $"Cleared overlap lock for {name}.", cancellationToken).ConfigureAwait(false);
-    }
-
     private static async Task<bool> MonitorTargetAsync(
         QueueManager queue, string raw, long max, TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
@@ -258,16 +220,6 @@ public static class JobCommands
         connection = trimmed[..colon].Trim();
         queueName = trimmed[(colon + 1)..].Trim();
         return connection.Length > 0 && queueName.Length > 0;
-    }
-
-    private static async Task<int> LinesAsync<T>(
-        TextWriter writer, IReadOnlyList<T> items, string empty, Func<T, string> format, CancellationToken cancellationToken)
-    {
-        if (items.Count == 0)
-            await Line(writer, empty, cancellationToken).ConfigureAwait(false);
-        foreach (var item in items)
-            await Line(writer, format(item), cancellationToken).ConfigureAwait(false);
-        return 0;
     }
 
     private static Task Row(TextWriter writer, object?[] cells, CancellationToken cancellationToken) =>

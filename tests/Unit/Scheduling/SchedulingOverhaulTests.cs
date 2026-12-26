@@ -110,7 +110,8 @@ public sealed class SchedulingOverhaulTests
         var services = new ServiceCollection();
         services.AddSingleton(log);
         services.AddScoped(sp => new ScheduledPingCommand(sp.GetRequiredService<List<string>>()));
-        services.AddSingleton<IScheduledCommandRunner>(new ConsoleCommandRunner([typeof(ScheduledPingCommand)]));
+        services.AddSingleton(new ConsoleCommandRunner([typeof(ScheduledPingCommand)]));
+        services.AddSingleton<IScheduledCommandRunner, ScheduledCommandRunner>();
         await using var provider = services.BuildServiceProvider();
 
         var atomics = new MemoryAtomicStore(clock);
@@ -200,7 +201,8 @@ public sealed class SchedulingOverhaulTests
         var successes = 0;
         var services = new ServiceCollection();
         services.AddScoped(_ => new NonZeroScheduledCommand());
-        services.AddSingleton<IScheduledCommandRunner>(new ConsoleCommandRunner([typeof(NonZeroScheduledCommand)]));
+        services.AddSingleton(new ConsoleCommandRunner([typeof(NonZeroScheduledCommand)]));
+        services.AddSingleton<IScheduledCommandRunner, ScheduledCommandRunner>();
         await using var provider = services.BuildServiceProvider();
 
         var queue = new QueueManager(new QueueSetup

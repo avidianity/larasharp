@@ -194,7 +194,7 @@ schedule.Command<PruneReportsCommand>("--days=30").LastDayOfMonth("23:30").Envir
 Due jobs are pushed onto the queue so they keep retries and failed-job tracking.
 Use `Schedule.Job<T>(factory, options)`, `Schedule.Job<T>(queue, connection)`, or `Schedule.Command<TCommand>(args)` for fresh per-tick instances, queue routing, and strongly-typed command scheduling.
 `Schedule.Call` and `Schedule.Command` run inline inside a fresh dependency injection scope with `WithoutOverlapping` and `OnOneServer` locks.
-`Schedule.Command` resolves `IScheduledCommandRunner`, registered automatically by `ConsoleServiceProvider` for discovered `ICommand` types.
+`Schedule.Command` resolves `IScheduledCommandRunner`, which `SchedulingServiceProvider` registers for the discovered `ICommand` types.
 A failed push releases the overlap, one-server and unique locks so another scheduler or retry can recover in the same tick.
 A `Before` hook that fails or is stopped also releases these locks, so the hook can run again on another server in the same minute.
 Rolling back an ambient transaction releases any overlap lock acquired inside it.
@@ -288,11 +288,11 @@ Each handler writes to the given writers and returns 0 on success or 1 on failur
 | `queue:clear [connection] [--queue]` | `ClearAsync` |
 | `queue:prune-batches [--hours]` | `PruneBatchesAsync` |
 | `queue:monitor <queues> [--max]` | `MonitorAsync` |
-| `schedule:run` | `JobCommands.ScheduleRunAsync` |
+| `schedule:run` | `ScheduleCommands.RunAsync` |
 | `schedule:list [--next] [--timezone]` | `ScheduleCommands.ListAsync` |
 | `schedule:test [--name]` | `ScheduleCommands.TestAsync` |
 | `schedule:interrupt` | `ScheduleCommands.InterruptAsync` |
-| `schedule:clear-cache` | `JobCommands.ScheduleClearCacheAsync` |
+| `schedule:clear-cache` | `ScheduleCommands.ClearCacheAsync` |
 | `event:list [--event]` | `EventCommands.ListAsync` |
 
 `queue:retry` accepts multiple failed job IDs separated by spaces or commas, and accepts `--queue` to filter failed jobs by queue name.

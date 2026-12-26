@@ -10,6 +10,13 @@
           "dotenv.net": "[4.2.0, )"
         }
       },
+      "larasharp.console": {
+        "type": "Project",
+        "dependencies": {
+          "Larasharp.Foundation": "[0.4.0, )",
+          "Larasharp.Queue": "[0.4.0, )"
+        }
+      },
       "larasharp.context": {
         "type": "Project",
         "dependencies": {

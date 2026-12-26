@@ -3,15 +3,12 @@ using Larasharp.Framework.Bootstrap.Console.Commands.Configuration;
 using Larasharp.Framework.Bootstrap.Console.Commands.Database;
 using Larasharp.Framework.Bootstrap.Console.Commands.Logging;
 using Larasharp.Framework.Bootstrap.Console.Commands.Queue;
-using Larasharp.Framework.Bootstrap.Console.Commands.Scheduling;
 using Larasharp.Framework.Console;
 using Larasharp.Framework.Console.Contracts;
-using Larasharp.Framework.Foundation;
 using Npgsql;
 using StackExchange.Redis;
 using System.Data.Common;
 using System.Diagnostics;
-using System.Reflection;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 
@@ -24,7 +21,7 @@ public static partial class RuntimeCommands
     internal const string TextsFile = "runtime.txt";
 
     private static readonly Lazy<Dictionary<string, string>> DefaultTexts = new(() =>
-        new(Types.Select(Declaration).Select(static command => KeyValuePair.Create(RunningCommand.Of(command.Signature).Name, command.Description)), StringComparer.Ordinal)
+        new(Types.Select(CommandSignatureAttribute.Of).Select(static command => KeyValuePair.Create(command.Name, command.Description)), StringComparer.Ordinal)
         {
             ["failed"] = "Runtime command failed. Check configuration, permissions and service availability.",
         });
@@ -43,7 +40,7 @@ public static partial class RuntimeCommands
         foreach (var command in BuiltIns(root).Where(command => source || !command.Declaration.SourceOnly))
         {
             command.Definition = definition;
-            line.Register(command.Declaration.Signature, Message(RunningCommand.Of(command.Declaration.Signature).Name), context => RunWithExitCodeAsync(() => WithStandardStreamsAsync(command.ReservesStandardOutput, async () =>
+            line.Register(command.Declaration.Signature, Message(command.Declaration.Name), context => RunWithExitCodeAsync(() => WithStandardStreamsAsync(command.ReservesStandardOutput, async () =>
             {
                 await command.HandleAsync(context.Arguments, context.Output, context.CancellationToken).ConfigureAwait(false);
                 return CommandExitCodes.Success;
@@ -51,13 +48,13 @@ public static partial class RuntimeCommands
         }
 
         foreach (var type in FrameworkProviders.Commands)
-            Add(type, Message(RunningCommand.Of(Declaration(type).Signature).Name), InvokeFrameworkAsync);
+            Add(type, Message(CommandSignatureAttribute.Of(type).Name), InvokeFrameworkAsync);
         foreach (var type in definition.CreateCommands().CommandTypes)
-            Add(type, Declaration(type).Description, InvokeDiscoveredAsync);
+            Add(type, CommandSignatureAttribute.Of(type).Description, InvokeDiscoveredAsync);
 
         void Add(Type type, string description, Func<Type, ConsoleContext, Task<int>> invoke)
         {
-            var attribute = Declaration(type);
+            var attribute = CommandSignatureAttribute.Of(type);
             if (attribute.SourceOnly && !source)
                 return;
             var options = new CommandOptions(attribute.Aliases, attribute.Hidden, typeof(IIsolatableCommand).IsAssignableFrom(type));
@@ -68,8 +65,6 @@ public static partial class RuntimeCommands
                 options);
         }
     }
-
-    private static CommandSignatureAttribute Declaration(Type type) => type.GetCustomAttribute<CommandSignatureAttribute>()!;
 
     /// <summary>Sends everything that writes to the console to standard error while a command owns standard output.</summary>
     private static async Task<int> WithStandardStreamsAsync(bool reserved, Func<Task<int>> run)
@@ -107,9 +102,7 @@ public static partial class RuntimeCommands
         new QueueWorkCommand(root), new QueueRestartCommand(root), new QueueFailedCommand(root),
         new QueueRetryCommand(root), new QueueRetryBatchCommand(root), new QueueForgetCommand(root),
         new QueueFlushCommand(root), new QueuePruneFailedCommand(root), new QueueClearCommand(root),
-        new QueuePruneBatchesCommand(root), new QueueMonitorCommand(root), new ScheduleListCommand(root),
-        new ScheduleRunCommand(root), new ScheduleWorkCommand(root), new ScheduleClearCacheCommand(root),
-        new ScheduleTestCommand(root), new ScheduleInterruptCommand(root),
+        new QueuePruneBatchesCommand(root), new QueueMonitorCommand(root),
     ];
 
     private static async Task<int> RunWithExitCodeAsync(Func<Task<int>> run)

@@ -1,5 +1,4 @@
 using Larasharp.Framework.Console.Contracts;
-using System.Reflection;
 
 namespace Larasharp.Framework.Console;
 
@@ -22,11 +21,6 @@ public sealed class ConsoleCommandDispatcher(ConsoleCommandRunner runner, IServi
         IReadOnlyList<string>? arguments = null,
         TextReader? input = null,
         CancellationToken cancellationToken = default)
-        where TCommand : ICommand
-    {
-        var attribute = typeof(TCommand).GetCustomAttribute<CommandSignatureAttribute>()
-            ?? throw new InvalidOperationException($"Command type {typeof(TCommand).FullName} is missing {nameof(CommandSignatureAttribute)}.");
-        var (name, _) = SignatureTokenizer.Tokenize(attribute.Signature);
-        return runner.CallAsync(name, arguments, services, input, cancellationToken);
-    }
+        where TCommand : ICommand =>
+        CallAsync(CommandSignatureAttribute.Of(typeof(TCommand)).Name, arguments, input, cancellationToken);
 }

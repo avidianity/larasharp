@@ -1,5 +1,4 @@
 using Larasharp.Framework.Bootstrap;
-using Larasharp.Framework.Console.Commands;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Contracts;
@@ -7,6 +6,7 @@ using Larasharp.Framework.Queue.Drivers;
 using Larasharp.Framework.Queue.Failures;
 using Larasharp.Framework.Queue.Locks;
 using Larasharp.Framework.Scheduling;
+using Larasharp.Framework.Scheduling.Commands;
 using Larasharp.Framework.Scheduling.Contracts;
 using Larasharp.Framework.Scheduling.Events;
 using Larasharp.Framework.Support;

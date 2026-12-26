@@ -32,13 +32,6 @@
           "Larasharp.Support": "[0.4.0, )"
         }
       },
-      "larasharp.scheduling": {
-        "type": "Project",
-        "dependencies": {
-          "Larasharp.Foundation": "[0.4.0, )",
-          "Larasharp.Queue": "[0.4.0, )"
-        }
-      },
       "larasharp.support": {
         "type": "Project"
       },

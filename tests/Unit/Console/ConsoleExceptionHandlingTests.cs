@@ -1,6 +1,7 @@
 using Larasharp.Framework.Console;
 using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
+using Larasharp.Framework.Scheduling;
 using Larasharp.Tests.Support.Core;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
@@ -54,9 +55,10 @@ public sealed class ConsoleExceptionHandlingTests
         var services = new ServiceCollection();
         services.AddSingleton<IApplicationExceptionHandler>(handler);
         services.AddScoped<FailingCommand>();
+        var runner = new ConsoleCommandRunner([typeof(FailingCommand)]);
+        services.AddSingleton(runner);
         using var provider = services.BuildServiceProvider();
 
-        var runner = new ConsoleCommandRunner([typeof(FailingCommand)]);
         var token = TestContext.Current.CancellationToken;
 
         var callResult = await runner.CallAsync("app:fail", ["--mode=io"], provider, cancellationToken: token);
@@ -65,7 +67,7 @@ public sealed class ConsoleExceptionHandlingTests
         Assert.Single(reported);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            runner.RunAsync("app:fail", ["--mode=boom"], provider, token));
+            new ScheduledCommandRunner().RunAsync("app:fail", ["--mode=boom"], provider, token));
         Assert.Equal(2, reported.Count);
 
         var parseFailure = await runner.CallAsync("app:fail", ["--unknown"], provider, cancellationToken: token);

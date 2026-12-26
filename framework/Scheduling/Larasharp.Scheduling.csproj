@@ -6,9 +6,9 @@
     <Description>Cron and sub-minute scheduling with time zones, hooks, observers, and single-server/overlap locks for Larasharp.</Description>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../Console/Larasharp.Console.csproj" />
     <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
     <ProjectReference Include="../Queue/Larasharp.Queue.csproj" />
-    <InternalsVisibleTo Include="Larasharp.Console" />
     <InternalsVisibleTo Include="Larasharp.Tenancy" />
     <InternalsVisibleTo Include="Larasharp.Tenancy.Cells" />
   </ItemGroup>

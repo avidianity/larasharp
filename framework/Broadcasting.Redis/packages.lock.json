@@ -41,8 +41,7 @@
         "type": "Project",
         "dependencies": {
           "Larasharp.Foundation": "[0.4.0, )",
-          "Larasharp.Queue": "[0.4.0, )",
-          "Larasharp.Scheduling": "[0.4.0, )"
+          "Larasharp.Queue": "[0.4.0, )"
         }
       },
       "larasharp.context": {
@@ -100,13 +99,6 @@
           "Larasharp.Configuration": "[0.4.0, )",
           "Larasharp.Foundation": "[0.4.0, )",
           "StackExchange.Redis": "[3.6.0, )"
-        }
-      },
-      "larasharp.scheduling": {
-        "type": "Project",
-        "dependencies": {
-          "Larasharp.Foundation": "[0.4.0, )",
-          "Larasharp.Queue": "[0.4.0, )"
         }
       },
       "larasharp.support": {

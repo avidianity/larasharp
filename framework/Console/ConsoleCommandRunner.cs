@@ -1,14 +1,13 @@
 using Larasharp.Framework.Console.Contracts;
 using Larasharp.Framework.Console.IO;
 using Larasharp.Framework.Foundation.Contracts;
-using Larasharp.Framework.Scheduling.Contracts;
 using System.Globalization;
 using System.Reflection;
 
 namespace Larasharp.Framework.Console;
 
-/// <summary>Executes discovered <see cref="ICommand"/> types for <see cref="Scheduling.Schedule.Command"/> and programmatic calls.</summary>
-public sealed class ConsoleCommandRunner : IScheduledCommandRunner
+/// <summary>Executes discovered <see cref="ICommand"/> types for the scheduler and programmatic calls.</summary>
+public sealed class ConsoleCommandRunner
 {
     private readonly CommandIndex<(Command Definition, Type Type)> index = new();
     private readonly Dictionary<Type, Command> definitionsByType = [];
@@ -29,20 +28,6 @@ public sealed class ConsoleCommandRunner : IScheduledCommandRunner
         ArgumentNullException.ThrowIfNull(handler);
         exceptions = handler;
         return this;
-    }
-
-    /// <inheritdoc />
-    public async Task RunAsync(string command, IReadOnlyList<string> arguments, IServiceProvider services, CancellationToken cancellationToken)
-    {
-        using var error = new StringWriter(CultureInfo.InvariantCulture);
-        var exitCode = await ExecuteAsync(command, arguments, services, TextWriter.Null, error, input: null, cancellationToken).ConfigureAwait(false);
-        if (exitCode == CommandExitCodes.Success)
-            return;
-        var details = error.ToString().Trim();
-        var message = details.Length > 0
-            ? string.Create(CultureInfo.InvariantCulture, $"Scheduled command '{command}' exited with code {exitCode}: {details}")
-            : string.Create(CultureInfo.InvariantCulture, $"Scheduled command '{command}' exited with code {exitCode}.");
-        throw new InvalidOperationException(message);
     }
 
     /// <summary>Executes a discovered command by name or alias and returns its exit code.</summary>

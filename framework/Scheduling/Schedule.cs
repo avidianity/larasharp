@@ -1,3 +1,5 @@
+using Larasharp.Framework.Console;
+using Larasharp.Framework.Console.Contracts;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Scheduling.Contracts;
 
@@ -96,6 +98,14 @@ public sealed class Schedule
         var displayName = args.Length == 0 ? trimmed : $"{trimmed} {string.Join(' ', args)}";
         return Add(new ScheduledJob(displayName, (services, token) => RunCommandAsync(trimmed, args, services, token)) { CommandName = trimmed });
     }
+
+    /// <summary>Schedules a console command by its type.</summary>
+    /// <typeparam name="TCommand">The command type, annotated with <see cref="CommandSignatureAttribute"/>.</typeparam>
+    /// <param name="arguments">Optional raw CLI arguments.</param>
+    /// <returns>The entry, for frequency and constraints.</returns>
+    public ScheduledJob Command<TCommand>(params string[] arguments)
+        where TCommand : ICommand =>
+        Command(CommandSignatureAttribute.Of(typeof(TCommand)).Name, arguments);
 
     /// <summary>Gets the name of a task with its number among the tasks of the same name, because each of them needs its own claim.</summary>
     internal string KeyOf(ScheduledJob job) =>

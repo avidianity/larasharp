@@ -1,5 +1,6 @@
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Scheduling;
+using Larasharp.Framework.Scheduling.Commands;
 using Larasharp.Framework.Tenancy;
 using Larasharp.Framework.Tenancy.Contracts;
 using Larasharp.Tests.Integration.Tenancy.Jobs;
@@ -59,11 +60,11 @@ public sealed class TenantScheduleTimeTests
         Assert.Null(Assert.Single(scheduler.List()).Next);
         var output = new StringWriter();
         await using var lifetime = output.ConfigureAwait(false);
-        Assert.Equal(0, await Framework.Console.Commands.ScheduleCommands.ListAsync(scheduler, true, null, output, output, Token).ConfigureAwait(false));
+        Assert.Equal(0, await ScheduleCommands.ListAsync(scheduler, true, null, output, output, Token).ConfigureAwait(false));
         Assert.Equal("0 3 * * *\tnight\t2026-01-01 03:00:00Z\teach tenant\tNightly report", output.ToString().TrimEnd());
 
         output.GetStringBuilder().Clear();
-        Assert.Equal(0, await Framework.Console.Commands.ScheduleCommands.TestAsync(scheduler, null, output, output, Token).ConfigureAwait(false));
+        Assert.Equal(0, await ScheduleCommands.TestAsync(scheduler, null, output, output, Token).ConfigureAwait(false));
         Assert.Contains("Dispatched night for manila.", output.ToString(), StringComparison.Ordinal);
         Assert.Contains("aa:night", queue.Journal.Entries);
     });
