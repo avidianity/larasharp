@@ -8,6 +8,20 @@
         "resolved": "11.0.0",
         "contentHash": "ozQ8GJcEAiW6XSKz2RUpdJDvM4l380BdHx/MRB7QJHL2cTH/0js7f/cisCaYMrZvVUj4/HIW80UjXxI+ikQQzQ=="
       },
+      "pgsqlparser": {
+        "type": "Direct",
+        "requested": "[2.1.0, )",
+        "resolved": "2.1.0",
+        "contentHash": "u8evJCeXDiUPmGr9xUkTLqLNUG3/PJ+GRJ23apizdwyP1fO/eZ2pw4sBPBrVQ9i7MvDTbtJRQsnwonjJ2DZT3Q==",
+        "dependencies": {
+          "Google.Protobuf": "3.36.2"
+        }
+      },
+      "Google.Protobuf": {
+        "type": "Transitive",
+        "resolved": "3.36.2",
+        "contentHash": "Ci1q1iJg74qAE5riTA2FbMS0wPbpruPQI/JQ9DrAsRo2VsSxgt1e/pmxGxgrci+pXJEgrSYg2vPl8rrStZkclQ=="
+      },
       "larasharp.authentication": {
         "type": "Project",
         "dependencies": {

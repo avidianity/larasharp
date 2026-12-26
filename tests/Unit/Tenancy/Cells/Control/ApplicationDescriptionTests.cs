@@ -18,7 +18,8 @@ public sealed class ApplicationDescriptionTests
         Assert.Equal(["send-mail"], description.Jobs);
         Assert.Equal("create_items", Assert.Single(description.Migrations.Central).Name);
         Assert.Equal("create table items ();", description.Migrations.Central[0].Sql);
-        Assert.Empty(description.Migrations.Tenant);
+        Assert.False(description.Migrations.Central[0].NoTransaction);
+        Assert.True(Assert.Single(description.Migrations.Tenant).NoTransaction);
     }
 
     [Fact]
@@ -73,5 +74,5 @@ public sealed class ApplicationDescriptionTests
         [("APP_KEY", ["a1", "b2"])],
         ["send-mail"],
         [new MigrationFile("create_items", "c3", "create table items ();", "drop table items;", NoTransaction: false)],
-        []);
+        [new MigrationFile("index_items", "d4", "create index concurrently items_id on items (id);", null, NoTransaction: true)]);
 }

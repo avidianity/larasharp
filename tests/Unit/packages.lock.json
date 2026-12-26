@@ -814,7 +814,8 @@
           "Larasharp.Support": "[0.4.0, )",
           "Larasharp.Tenancy": "[0.4.0, )",
           "Larasharp.Tenancy.Cells": "[0.4.0, )",
-          "Npgsql": "[11.0.0, )"
+          "Npgsql": "[11.0.0, )",
+          "pgsqlparser": "[2.1.0, )"
         }
       },
       "larasharp.tenancy.cells.router": {
