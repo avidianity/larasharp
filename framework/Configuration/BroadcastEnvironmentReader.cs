@@ -114,7 +114,7 @@ internal static class BroadcastEnvironmentReader
         if (pusher is not null)
             return pusher.Secret;
         if (connection == "websocket" && string.Equals(environment, "production", StringComparison.Ordinal))
-            throw new InvalidDataException("BROADCAST_WEBSOCKET_SECRET is required in production when BROADCAST_CONNECTION=websocket.");
+            throw SettingsError.Of("BROADCAST_WEBSOCKET_SECRET", "is required in production when BROADCAST_CONNECTION=websocket.");
         return new Secret("larasharp-secret");
     }
 

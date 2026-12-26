@@ -14,11 +14,12 @@ using System.Data.Common;
 using System.Diagnostics;
 using System.Reflection;
 using System.Security.Cryptography;
+using System.Text.RegularExpressions;
 
 namespace Larasharp.Framework.Bootstrap.Console.Commands;
 
 /// <summary>Registers built-in runtime commands and discovered application console commands.</summary>
-public static class RuntimeCommands
+public static partial class RuntimeCommands
 {
     private static readonly Lazy<Dictionary<string, string>> EmbeddedMessages =
         new(() => CommandMessages.LoadEmbedded(typeof(RuntimeCommands).Assembly, "Larasharp.Framework.Bootstrap.runtime.txt"));
@@ -103,11 +104,17 @@ public static class RuntimeCommands
         catch (Exception error) when (IsRuntimeFailure(error))
         {
             Trace.TraceError("Console command failed: {0}", error);
-            if (error is RuntimeCommandException || error.Data["larasharp.config.safe"] is true)
+            if (error is RuntimeCommandException || error.Data["larasharp.config.safe"] is true || NamesSetting(error))
                 throw;
             throw new InvalidDataException(Message("failed"), error);
         }
     }
+
+    /// <summary>The readers of settings use the bare name of a wrong setting as the message. A name is safe to show, a value is not.</summary>
+    private static bool NamesSetting(Exception error) => error is InvalidDataException && SettingName().IsMatch(error.Message);
+
+    [GeneratedRegex("^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex SettingName();
 
     private static readonly Type[] RuntimeFailureTypes =
     [

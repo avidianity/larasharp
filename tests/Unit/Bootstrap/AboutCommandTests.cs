@@ -86,6 +86,23 @@ public sealed class AboutCommandTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData("FILESYSTEM_URL", "http://hunter2.test/files/", "FILESYSTEM_URL")]
+    [InlineData("RATE_LIMIT_PER_MINUTE", "hunter2", "RATE_LIMIT_PER_MINUTE")]
+    public async Task WrongSettingIsNamedWithoutItsValue(string setting, string value, string message)
+    {
+        WriteEnv((setting, value));
+        var probe = new StartProbe(static _ => { });
+
+        foreach (var command in new string[][] { ["about"], ["config:show"], ["migrate"], ["queue:work"] })
+        {
+            var (exit, _, error) = await RunStreamsAsync(probe, command);
+            Assert.NotEqual(0, exit);
+            Assert.Contains(message, error, StringComparison.Ordinal);
+            Assert.DoesNotContain("hunter2", error, StringComparison.Ordinal);
+        }
+    }
+
     private void WriteEnv(params (string Key, string Value)[] settings) =>
         TestEnvFile.Write(workspace.FullName, settings.ToDictionary(static pair => pair.Key, static pair => pair.Value, StringComparer.Ordinal));
 

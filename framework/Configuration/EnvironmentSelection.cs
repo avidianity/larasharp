@@ -36,7 +36,7 @@ public static class EnvironmentSelection
         FileProtection.Check(path);
         var fileData = ApplicationOptions.ReadFileRaw(path);
         if (fileData.TryGetValue("APP_ENV", out var fileEnv) && !string.IsNullOrWhiteSpace(fileEnv) && fileEnv != target)
-            throw new InvalidDataException("APP_ENV conflicts with " + Path.GetFileName(path));
+            throw SettingsError.Of("APP_ENV", "conflicts with " + Path.GetFileName(path));
     }
 
     internal static string SelectFile(string root, string? target)
