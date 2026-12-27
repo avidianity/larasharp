@@ -8,7 +8,7 @@ internal sealed partial class CacheIdempotencyClaimStore(
     ICacheDriver driver, string prefix, TimeSpan lifetime, ILogger<CacheIdempotencyClaimStore>? logger = null)
     : IIdempotencyClaimStore, IAsyncDisposable
 {
-    private readonly HttpCache cache = new(driver);
+    private readonly HttpCache cache = new(driver, logger);
     private readonly string scope = prefix + "claim";
 
     public async Task<IdempotencyClaim> ClaimAsync(string key, string fingerprint, CancellationToken cancellationToken)

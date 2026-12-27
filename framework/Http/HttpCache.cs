@@ -7,43 +7,36 @@ using System.Diagnostics.CodeAnalysis;
 
 namespace Larasharp.Framework.Http;
 
-internal sealed class HttpCache(ICacheDriver driver)
+[SuppressMessage("Design", "CA1001:Types that own disposable fields should be disposable",
+    Justification = "A detached driver can release the semaphore after shutdown. No wait handle is allocated.")]
+internal sealed class HttpCache(ICacheDriver driver, ILogger? logger = null)
 {
     private const int Capacity = 64;
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(2);
+    private readonly SemaphoreSlim places = new(Capacity, Capacity);
     private readonly Lock gate = new();
     private readonly HashSet<Task> running = [];
+    private readonly ClaimReleases releases = new(driver, logger);
     private bool stopped;
-    private volatile bool disposed;
 
     internal async Task<CacheEntry?> ExecuteAsync(CacheOperation operation, CancellationToken cancellationToken = default)
     {
-        cancellationToken.ThrowIfCancellationRequested();
-        var result = new TaskCompletionSource<Outcome>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var accepted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(Limit);
         var token = deadline.Token;
-        lock (gate)
-        {
-            running.RemoveWhere(static task => task.IsCompleted);
-            if (stopped || running.Count >= Capacity)
-                throw HttpException.CacheUnavailable();
-
-            // SQLite can block before returning a task. Keep both the call and any cleanup outside the request scope.
-            running.Add(DetachedFlow.Run(() => RunAsync(operation, result, accepted.Task, token)));
-        }
-
+        var accepted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         try
         {
-            var outcome = await result.Task.WaitAsync(Limit, cancellationToken).ConfigureAwait(false);
-            cancellationToken.ThrowIfCancellationRequested();
+            await places.WaitAsync(token).ConfigureAwait(false);
+            var result = Start(operation, accepted.Task, token);
+            var outcome = await result.WaitAsync(token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
             if (outcome.Error is not null)
                 throw HttpException.CacheUnavailable(outcome.Error);
             accepted.SetResult(true);
             return outcome.Entry;
         }
-        catch (TimeoutException error)
+        catch (OperationCanceledException error) when (!cancellationToken.IsCancellationRequested)
         {
             throw HttpException.CacheUnavailable(error);
         }
@@ -51,6 +44,23 @@ internal sealed class HttpCache(ICacheDriver driver)
         {
             accepted.TrySetResult(false);
         }
+    }
+
+    private Task<Outcome> Start(CacheOperation operation, Task<bool> accepted, CancellationToken token)
+    {
+        var result = new TaskCompletionSource<Outcome>(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (gate)
+        {
+            if (stopped)
+            {
+                places.Release();
+                throw HttpException.CacheUnavailable();
+            }
+            running.RemoveWhere(static task => task.IsCompleted);
+            // SQLite can block before returning a task. Never carry the request scope into the driver.
+            running.Add(DetachedFlow.Run(() => RunAsync(operation, result, accepted, token)));
+        }
+        return result.Task;
     }
 
     internal async ValueTask StopAsync()
@@ -61,8 +71,8 @@ internal sealed class HttpCache(ICacheDriver driver)
             stopped = true;
             pending = [.. running];
         }
-        await Task.WhenAll(pending).WaitAsync(Limit).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-        disposed = true;
+        await Task.WhenAll(pending).WaitAsync(TimeSpan.FromMilliseconds(500)).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        await releases.DisposeAsync().ConfigureAwait(false);
     }
 
     [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Observe driver errors even when the HTTP request has left.")]
@@ -79,37 +89,16 @@ internal sealed class HttpCache(ICacheDriver driver)
         {
             outcome = new(null, error);
         }
+        finally
+        {
+            places.Release();
+        }
         result.SetResult(outcome);
 
-        // Wait for Add to finish before sending a release on the same driver, including after a Redis client timeout.
+        // An owner is safe to release only after Add has returned and the request has declined the result.
         if (operation.Verb == CacheVerb.Add && !await accepted.ConfigureAwait(false)
             && (outcome.Error is not null || outcome.Entry is not null))
-            await ReleaseAsync(operation, started).ConfigureAwait(false);
-    }
-
-    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Retry an uncertain write until the store answers or the claim expires.")]
-    private async Task ReleaseAsync(CacheOperation add, long started)
-    {
-        var release = new CacheOperation(add.Scope, add.Key, CacheVerb.Release, Expected: add.Value);
-        var delay = 50;
-        while (!disposed)
-        {
-            var left = add.Lifetime!.Value - Stopwatch.GetElapsedTime(started);
-            if (left <= TimeSpan.Zero)
-                return;
-            using var timeout = new CancellationTokenSource(left < Limit ? left : Limit);
-            try
-            {
-                await driver.ExecuteAsync(release, timeout.Token).ConfigureAwait(false);
-                return;
-            }
-            catch (Exception)
-            {
-                var pause = TimeSpan.FromMilliseconds(delay);
-                await Task.Delay(pause < left ? pause : left).ConfigureAwait(false);
-                delay = Math.Min(delay * 2, 5000);
-            }
-        }
+            releases.Enqueue(operation, started);
     }
 
     private sealed record Outcome(CacheEntry? Entry, Exception? Error);

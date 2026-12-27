@@ -194,6 +194,10 @@ It considers stores in this order.
 6. The memory of the process.
 
 Its `Reach` says who sees its locks: only this process, every process of this machine, or every server.
+Database cache locks expire on the database clock.
+With SQLite, advancing an application's test clock no longer expires an overlap lock.
+The scheduler releases the lock when the task finishes.
+If a process crashes, its SQLite file keeps the lock until its lifetime ends, even after a restart.
 A package offers a store with `services.AddAtomicStore(new AtomicStoreCandidate(...))`.
 
 ## Scheduler
