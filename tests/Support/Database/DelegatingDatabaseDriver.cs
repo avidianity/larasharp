@@ -11,7 +11,7 @@ internal abstract class DelegatingDatabaseDriver(IDatabaseDriver inner, string? 
 {
     public string Name => name ?? inner.Name;
     public virtual IDatabaseMigrationDialect Migrations => inner.Migrations;
-    public bool FailedStatementAbortsTransaction => inner.FailedStatementAbortsTransaction;
+    public virtual bool FailedStatementAbortsTransaction => inner.FailedStatementAbortsTransaction;
     public SqlQuery ListTables => inner.ListTables;
     public string? DefaultSchema => inner.DefaultSchema;
 

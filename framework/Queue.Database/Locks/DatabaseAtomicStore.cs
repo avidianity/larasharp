@@ -5,16 +5,16 @@ using System.Data.Common;
 
 namespace Larasharp.Framework.Queue.Locks;
 
-/// <summary>Stores atomics in the PostgreSQL <c>job_atomics</c> table.</summary>
+/// <summary>Stores atomics in the central <c>job_atomics</c> table.</summary>
 /// <param name="files">The SQL files of the installed packages.</param>
 /// <param name="databases">The databases of the application. The store uses the central one.</param>
 /// <param name="time">The client clock for reporting remaining time.</param>
 public sealed class DatabaseAtomicStore(PackageSqlFiles files, IDatabaseManager databases, TimeProvider time) : IAtomicStore
 {
-    private readonly EmbeddedSql sql = files.Central(PostgresQueueServiceProvider.Package);
+    private readonly EmbeddedSql sql = files.Central(DatabaseQueueServiceProvider.Package);
 
     /// <inheritdoc />
-    public StoreReach Reach => StoreReach.Everywhere;
+    public StoreReach Reach { get; } = databases.CentralConnection().Driver.ReachOf(databases.CentralOptions);
 
     internal DbDataSource DataSource { get; } = databases.CentralConnection().WriteSource;
 

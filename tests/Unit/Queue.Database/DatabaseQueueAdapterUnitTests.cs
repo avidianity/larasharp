@@ -11,9 +11,9 @@ using Larasharp.Framework.Support;
 using Larasharp.Tests.Support.Database;
 using Xunit;
 
-namespace Larasharp.Tests.Unit.Queue.Postgres;
+namespace Larasharp.Tests.Unit.Queue.Database;
 
-public sealed class PostgresQueueAdapterUnitTests
+public sealed class DatabaseQueueAdapterUnitTests
 {
     private static readonly string[] AllQueries =
     [
@@ -31,7 +31,7 @@ public sealed class PostgresQueueAdapterUnitTests
     [Fact]
     public async Task ServiceProviderAndBackendWireAllStoresOnlyWhenTheApplicationHasADatabase()
     {
-        var module = new PostgresQueueServiceProvider();
+        var module = new DatabaseQueueServiceProvider();
         Assert.Throws<ArgumentNullException>(() => module.Register(null!));
 
         var central = new CentralPostgres();
@@ -44,7 +44,7 @@ public sealed class PostgresQueueAdapterUnitTests
         await using (var wiredProvider = withDb.BuildServiceProvider())
         {
             var wiredBackend = Assert.Single(wiredProvider.GetServices<IQueueBackend>());
-            Assert.IsType<PostgresQueueBackend>(wiredBackend);
+            Assert.IsType<DatabaseQueueBackend>(wiredBackend);
             Assert.Equal(("database", StoreReach.Everywhere), wiredBackend.FindConnection(wiredProvider));
 
             var connection = wiredBackend.CreateConnection(wiredProvider);
@@ -60,7 +60,7 @@ public sealed class PostgresQueueAdapterUnitTests
         }
 
         await using var emptyProvider = new ServiceCollection().BuildServiceProvider();
-        var standalone = new PostgresQueueBackend();
+        var standalone = new DatabaseQueueBackend();
         Assert.Null(standalone.CreateConnection(emptyProvider));
         Assert.Null(standalone.FindConnection(emptyProvider));
         Assert.Null(standalone.CreateFailedStore(emptyProvider));
@@ -107,7 +107,7 @@ public sealed class PostgresQueueAdapterUnitTests
     [Fact]
     public void EveryQueryNamesItsParameters()
     {
-        var files = Assert.Single(PostgresQueueServiceProvider.Files);
+        var files = Assert.Single(DatabaseQueueServiceProvider.Files);
         Assert.Equal("pgsql", files.Driver);
         Assert.Equal(AllQueries, files.ListQueries().Order(StringComparer.Ordinal));
         Assert.All(AllQueries, name =>
@@ -183,7 +183,7 @@ public sealed class PostgresQueueAdapterUnitTests
         var provider = services.BuildServiceProvider();
         await using (provider.ConfigureAwait(false))
         {
-            var backend = new PostgresQueueBackend();
+            var backend = new DatabaseQueueBackend();
             return backend.CreateConnection(provider) ?? throw new InvalidOperationException("Expected database connection.");
         }
     }

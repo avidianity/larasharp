@@ -10,7 +10,6 @@ framework/Bootstrap/BootstrapServiceProvider.cs | HttpPostgres
 framework/Bootstrap/BootstrapServiceProvider.cs | HttpRedis
 framework/Bootstrap/BootstrapServiceProvider.cs | PostgresDatabaseServiceProvider
 framework/Bootstrap/BootstrapServiceProvider.cs | PostgresIdempotencyClaimStore
-framework/Bootstrap/BootstrapServiceProvider.cs | PostgresQueueServiceProvider
 framework/Bootstrap/BootstrapServiceProvider.cs | PostgresThrottleStore
 framework/Bootstrap/BootstrapServiceProvider.cs | PusherBroadcastingServiceProvider
 framework/Bootstrap/BootstrapServiceProvider.cs | RedisBroadcastingServiceProvider

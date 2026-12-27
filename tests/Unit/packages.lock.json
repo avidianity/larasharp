@@ -584,7 +584,7 @@
           "Larasharp.Pagination": "[0.4.0, )",
           "Larasharp.Process": "[0.4.0, )",
           "Larasharp.Queue": "[0.4.0, )",
-          "Larasharp.Queue.Postgres": "[0.4.0, )",
+          "Larasharp.Queue.Database": "[0.4.0, )",
           "Larasharp.Queue.Redis": "[0.4.0, )",
           "Larasharp.Redis": "[0.4.0, )",
           "Larasharp.Scheduling": "[0.4.0, )",
@@ -734,13 +734,12 @@
           "Larasharp.Support": "[0.4.0, )"
         }
       },
-      "larasharp.queue.postgres": {
+      "larasharp.queue.database": {
         "type": "Project",
         "dependencies": {
           "Larasharp.Database": "[0.4.0, )",
           "Larasharp.Foundation": "[0.4.0, )",
-          "Larasharp.Queue": "[0.4.0, )",
-          "Npgsql": "[11.0.0, )"
+          "Larasharp.Queue": "[0.4.0, )"
         }
       },
       "larasharp.queue.redis": {

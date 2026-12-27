@@ -38,7 +38,7 @@
   <Project Path="framework/Pagination/Larasharp.Pagination.csproj" />
   <Project Path="framework/Process/Larasharp.Process.csproj" />
   <Project Path="framework/Queue/Larasharp.Queue.csproj" />
-  <Project Path="framework/Queue.Postgres/Larasharp.Queue.Postgres.csproj" />
+  <Project Path="framework/Queue.Database/Larasharp.Queue.Database.csproj" />
   <Project Path="framework/Queue.Redis/Larasharp.Queue.Redis.csproj" />
   <Project Path="framework/Redis/Larasharp.Redis.csproj" />
   <Project Path="framework/Scheduling/Larasharp.Scheduling.csproj" />

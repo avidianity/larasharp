@@ -213,7 +213,7 @@ public sealed class PackageSqlFilesTests
         new BootstrapServiceProvider(EventDeferralTests.LocalOptions("QUEUE_CONNECTION=sync")).Register(services);
         await using var provider = services.BuildServiceProvider();
         var registered = provider.GetServices<PackageSql>().ToArray();
-        Assert.Contains(registered, static files => files.Package == "Larasharp.Queue.Postgres");
+        Assert.Contains(registered, static files => files.Package == "Larasharp.Queue.Database");
         var files = new PackageSqlFiles(manager, registered);
         await using var filesLifetime = files.ConfigureAwait(true);
         files.Check();

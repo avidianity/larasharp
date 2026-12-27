@@ -278,7 +278,7 @@ public sealed class JobProviderTests
     {
         var services = Larasharp.Tests.Unit.Events.EventDeferralTests.CreateEventServices(
             $"MAIL_MAILER=array\nNOTIFICATION_TRANSPORT=array\nQUEUE_CONNECTION={connection}");
-        new PostgresQueueServiceProvider().Register(services);
+        new DatabaseQueueServiceProvider().Register(services);
         new RedisQueueServiceProvider().Register(services);
         new SchedulingServiceProvider().Register(services);
         new MailServiceProvider().Register(services);

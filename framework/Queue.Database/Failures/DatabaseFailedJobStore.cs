@@ -6,12 +6,12 @@ using System.Data.Common;
 
 namespace Larasharp.Framework.Queue.Failures;
 
-/// <summary>Stores failed jobs in the PostgreSQL <c>failed_jobs</c> table.</summary>
+/// <summary>Stores failed jobs in the central <c>failed_jobs</c> table.</summary>
 /// <param name="files">The SQL files of the installed packages.</param>
 /// <param name="databases">The databases of the application. The store uses the central one.</param>
 public sealed class DatabaseFailedJobStore(PackageSqlFiles files, IDatabaseManager databases) : IFailedJobStore
 {
-    private readonly EmbeddedSql sql = files.Central(PostgresQueueServiceProvider.Package);
+    private readonly EmbeddedSql sql = files.Central(DatabaseQueueServiceProvider.Package);
 
     internal DbDataSource DataSource { get; } = databases.CentralConnection().WriteSource;
 

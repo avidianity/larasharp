@@ -24,7 +24,7 @@ public sealed class InstanceSettingTests
         var services = harness.Central!.AddTo(new ServiceCollection());
         var provider = Build(services, harness, instance);
         await using var lifetime = provider.ConfigureAwait(true);
-        var backend = new PostgresQueueBackend();
+        var backend = new DatabaseQueueBackend();
 
         await PushAsync(backend, provider).ConfigureAwait(true);
         await backend.CreateFailedStore(provider)!

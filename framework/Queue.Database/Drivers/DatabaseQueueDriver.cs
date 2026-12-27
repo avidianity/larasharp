@@ -5,19 +5,18 @@ using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Queue.Locks;
 using System.Data.Common;
 using System.Text.Json;
-using Npgsql;
 
 namespace Larasharp.Framework.Queue.Drivers;
 
 /// <summary>
-/// The <c>database</c> driver on PostgreSQL. Workers claim jobs with <c>FOR UPDATE SKIP LOCKED</c>.
+/// The <c>database</c> driver claims jobs with the SQL of the central database.
 /// A push inside a <see cref="DatabaseTransaction"/> on the central database commits or rolls back with it.
 /// </summary>
 /// <param name="files">The SQL files of the installed packages.</param>
 /// <param name="databases">The databases of the application. The <c>jobs</c> table is in the central one.</param>
 public sealed class DatabaseQueueDriver(PackageSqlFiles files, IDatabaseManager databases) : IQueueDriver
 {
-    private readonly EmbeddedSql sql = files.Central(PostgresQueueServiceProvider.Package);
+    private readonly EmbeddedSql sql = files.Central(DatabaseQueueServiceProvider.Package);
 
     internal DbDataSource DataSource { get; } = databases.CentralConnection().WriteSource;
 
@@ -25,7 +24,7 @@ public sealed class DatabaseQueueDriver(PackageSqlFiles files, IDatabaseManager 
     internal string Prefix { get; init; } = "";
 
     /// <inheritdoc />
-    public StoreReach Reach => StoreReach.Everywhere;
+    public StoreReach Reach { get; } = databases.CentralConnection().Driver.ReachOf(databases.CentralOptions);
 
     /// <inheritdoc />
     public bool JoinsTransactions => true;
@@ -39,7 +38,8 @@ public sealed class DatabaseQueueDriver(PackageSqlFiles files, IDatabaseManager 
 
     /// <inheritdoc />
     public bool LockRollsBack(IAtomicStore atomics, ITransactionContext? transaction, Exception exception) =>
-        exception is NpgsqlException or OperationCanceledException
+        databases.CentralConnection().Driver.FailedStatementAbortsTransaction
+        && exception is DbException or OperationCanceledException
         && atomics is DatabaseAtomicStore locks
         && ReferenceEquals(DataSource, locks.DataSource)
         && ReferenceEquals(DataSource, transaction?.Resource);

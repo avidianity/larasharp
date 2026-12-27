@@ -119,7 +119,7 @@ public sealed class QueueDriversHardeningTests
         services.AddSingleton<ConnectionMultiplexer>(_ => throw new IOException("unused"));
 
         await using var provider = services.BuildServiceProvider();
-        var pgConnection = new PostgresQueueBackend().CreateConnection(provider);
+        var pgConnection = new DatabaseQueueBackend().CreateConnection(provider);
         Assert.NotNull(pgConnection);
         Assert.Equal("emails", pgConnection.Queue);
         Assert.Equal(TimeSpan.FromSeconds(180), pgConnection.RetryAfter);
@@ -132,11 +132,11 @@ public sealed class QueueDriversHardeningTests
         Assert.True(redisConnection.AfterCommit);
 
         config.Set("queue.connections.database.queue", "   ");
-        Assert.Throws<InvalidDataException>(() => new PostgresQueueBackend().CreateConnection(provider));
+        Assert.Throws<InvalidDataException>(() => new DatabaseQueueBackend().CreateConnection(provider));
 
         config.Set("queue.connections.database.queue", "valid");
         config.Set("queue.connections.database.retry_after", 0);
-        Assert.Throws<InvalidDataException>(() => new PostgresQueueBackend().CreateConnection(provider));
+        Assert.Throws<InvalidDataException>(() => new DatabaseQueueBackend().CreateConnection(provider));
 
         // Falls back to defaults when IConfigRepository has no queue keys or is absent.
         var emptyConfigServices = new ServiceCollection();
@@ -144,7 +144,7 @@ public sealed class QueueDriversHardeningTests
         emptyConfigServices.AddSingleton<TimeProvider>(new Clock());
         central.AddTo(emptyConfigServices);
         await using var emptyConfigProvider = emptyConfigServices.BuildServiceProvider();
-        var defaultPg = new PostgresQueueBackend().CreateConnection(emptyConfigProvider);
+        var defaultPg = new DatabaseQueueBackend().CreateConnection(emptyConfigProvider);
         Assert.NotNull(defaultPg);
         Assert.Equal("default", defaultPg.Queue);
         Assert.Equal(TimeSpan.FromSeconds(90), defaultPg.RetryAfter);
@@ -154,7 +154,7 @@ public sealed class QueueDriversHardeningTests
         noConfigServices.AddSingleton<TimeProvider>(new Clock());
         central.AddTo(noConfigServices);
         await using var noConfigProvider = noConfigServices.BuildServiceProvider();
-        var noConfigPg = new PostgresQueueBackend().CreateConnection(noConfigProvider);
+        var noConfigPg = new DatabaseQueueBackend().CreateConnection(noConfigProvider);
         Assert.NotNull(noConfigPg);
         Assert.Equal("default", noConfigPg.Queue);
     }

@@ -101,7 +101,7 @@ public sealed class DriverProvidersTests
         await using var centralLifetime = central.ConfigureAwait(true);
         central.AddTo(services);
         new QueueServiceProvider().Register(services);
-        new PostgresQueueServiceProvider().Register(services);
+        new DatabaseQueueServiceProvider().Register(services);
         new RedisQueueServiceProvider().Register(services);
 
         await using (var provider = services.BuildServiceProvider())

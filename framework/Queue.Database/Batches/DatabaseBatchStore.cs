@@ -8,13 +8,13 @@ using System.Text.Json;
 
 namespace Larasharp.Framework.Queue.Batches;
 
-/// <summary>Stores batches in the PostgreSQL <c>job_batches</c> table.</summary>
+/// <summary>Stores batches in the central <c>job_batches</c> table.</summary>
 /// <param name="files">The SQL files of the installed packages.</param>
 /// <param name="databases">The databases of the application. The store uses the central one.</param>
 /// <param name="time">The clock.</param>
 public sealed class DatabaseBatchStore(PackageSqlFiles files, IDatabaseManager databases, TimeProvider time) : IBatchStore
 {
-    private readonly EmbeddedSql sql = files.Central(PostgresQueueServiceProvider.Package);
+    private readonly EmbeddedSql sql = files.Central(DatabaseQueueServiceProvider.Package);
 
     internal DbDataSource DataSource { get; } = databases.CentralConnection().WriteSource;
 

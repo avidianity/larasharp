@@ -14,7 +14,7 @@ Bootstrap references Database.Sqlite
 Bootstrap references Filesystem.Azure
 Bootstrap references Hashing.Argon2
 Bootstrap references Hashing.Bcrypt
-Bootstrap references Queue.Postgres
+Bootstrap references Queue.Database
 Bootstrap references Queue.Redis
 Bootstrap references Redis
 Bootstrap references Telemetry

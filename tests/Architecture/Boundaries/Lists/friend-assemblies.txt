@@ -63,7 +63,7 @@ Mail -> Larasharp.Testing
 OpenApi -> Larasharp.Mcp
 Queue -> Larasharp.Events
 Queue -> Larasharp.Notifications
-Queue -> Larasharp.Queue.Postgres
+Queue -> Larasharp.Queue.Database
 Queue -> Larasharp.Queue.Redis
 Queue -> Larasharp.Scheduling
 Queue -> Larasharp.Tenancy

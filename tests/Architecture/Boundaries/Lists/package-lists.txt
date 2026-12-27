@@ -13,7 +13,7 @@ tools/verify_aot.py | does not name Http
 tools/verify_aot.py | does not name Notifications
 tools/verify_aot.py | does not name OpenApi
 tools/verify_aot.py | does not name Queue
-tools/verify_aot.py | does not name Queue.Postgres
+tools/verify_aot.py | does not name Queue.Database
 tools/verify_aot.py | does not name Queue.Redis
 tools/verify_aot.py | does not name Redis
 tools/verify_aot.py | does not name Scheduling

@@ -60,7 +60,7 @@ For a standalone queue, build a `QueueManager` from a `QueueSetup` that names co
 | `null` | `NullQueueDriver` | Discards every job |
 
 The jobs migration creates `jobs`, `failed_jobs`, `job_batches` and `job_atomics`.
-The SQL and Lua live as embedded files under `framework/Queue.Postgres/Sql` and `framework/Queue.Redis/Lua`.
+The SQL and Lua live as embedded files under `framework/Queue.Database/Sql` and `framework/Queue.Redis/Lua`.
 Queue tables live in the `framework` schema and use the same PostgreSQL data source as application queries.
 
 Each `QueueConnection` sets its default queue, its `RetryAfter` and its `AfterCommit` flag.

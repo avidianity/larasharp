@@ -34,7 +34,7 @@ internal sealed class CentralPostgres : IAsyncDisposable
     public static PackageSqlFiles CreateFiles(IDatabaseManager databases)
     {
         var services = new ServiceCollection();
-        new PostgresQueueServiceProvider().Register(services);
+        new DatabaseQueueServiceProvider().Register(services);
         new DatabaseCacheServiceProvider().Register(services);
         using var provider = services.BuildServiceProvider();
         return new PackageSqlFiles(databases, [.. provider.GetServices<PackageSql>(), .. HttpPostgres.Files]);

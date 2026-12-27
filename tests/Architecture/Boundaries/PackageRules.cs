@@ -44,7 +44,7 @@ internal static class PackageRules
         ["Pagination"] = PackageKind.Core,
         ["Process"] = PackageKind.Core,
         ["Queue"] = PackageKind.Core,
-        ["Queue.Postgres"] = PackageKind.Driver,
+        ["Queue.Database"] = PackageKind.Driver,
         ["Queue.Redis"] = PackageKind.Driver,
         ["Redis"] = PackageKind.Driver,
         ["Scheduling"] = PackageKind.Core,
@@ -79,7 +79,7 @@ internal static class PackageRules
     private static readonly HashSet<string> DatabaseUsers = new(StringComparer.Ordinal)
     {
         "Bootstrap", "Cache.Database", "Database.Postgres", "Database.Sqlite", "Notifications.Database", "OAuth",
-        "Queue.Database", "Queue.Postgres", "Tenancy", "Tenancy.Cells", "Tenancy.Cells.Control", "Tenancy.Cells.Router", "Testing",
+        "Queue.Database", "Tenancy", "Tenancy.Cells", "Tenancy.Cells.Control", "Tenancy.Cells.Router", "Testing",
     };
 
     internal static bool IsKnown(string package) => Kinds.ContainsKey(package);

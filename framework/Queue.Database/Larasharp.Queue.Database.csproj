@@ -1,15 +1,14 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <PackageId>Larasharp.Queue.Postgres</PackageId>
-    <AssemblyName>Larasharp.Queue.Postgres</AssemblyName>
+    <PackageId>Larasharp.Queue.Database</PackageId>
+    <AssemblyName>Larasharp.Queue.Database</AssemblyName>
     <RootNamespace>Larasharp.Framework.Queue</RootNamespace>
-    <Description>PostgreSQL queue driver, atomic store, failed job store, and batch store for Larasharp.</Description>
+    <Description>Database queue driver, atomic store, failed job store, and batch store for Larasharp.</Description>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Database/Larasharp.Database.csproj" />
     <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
     <ProjectReference Include="../Queue/Larasharp.Queue.csproj" />
-    <PackageReference Include="Npgsql" />
     <EmbeddedResource Include="Sql/pgsql/*.sql" LogicalName="Larasharp.Framework.Queue.Sql.pgsql.%(Filename).sql" />
   </ItemGroup>
 </Project>

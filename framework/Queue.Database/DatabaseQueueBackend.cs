@@ -6,34 +6,38 @@ using Larasharp.Framework.Queue.Batches;
 using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Queue.Drivers;
 using Larasharp.Framework.Queue.Failures;
-using Npgsql;
 
 namespace Larasharp.Framework.Queue;
 
-internal sealed class PostgresQueueBackend : IQueueBackend
+internal sealed class DatabaseQueueBackend : IQueueBackend
 {
     public (string Name, StoreReach Reach)? FindConnection(IServiceProvider services) =>
-        IsAvailable(services) ? ("database", StoreReach.Everywhere) : null;
+        Reach(services) is { } reach ? ("database", reach) : null;
 
     public QueueConnection? CreateConnection(IServiceProvider services) =>
-        IsAvailable(services)
+        Reach(services) is not null
             ? QueueConnection.FromServices("database", CreateDriver(services), services, "DB")
             : null;
 
     public IFailedJobStore? CreateFailedStore(IServiceProvider services) =>
-        IsAvailable(services)
+        Reach(services) is not null
             ? new DatabaseFailedJobStore(services.GetRequiredService<PackageSqlFiles>(), services.GetRequiredService<IDatabaseManager>()) { Prefix = QueuePrefix(services) }
             : null;
 
     public IBatchStore? CreateBatchStore(IServiceProvider services) =>
-        IsAvailable(services)
+        Reach(services) is not null
             ? new DatabaseBatchStore(
                 services.GetRequiredService<PackageSqlFiles>(), services.GetRequiredService<IDatabaseManager>(), services.GetRequiredService<TimeProvider>())
             : null;
 
-    /// <summary>Tells whether the application has a database, and that database is PostgreSQL.</summary>
-    internal static bool IsAvailable(IServiceProvider services) =>
-        services.GetService<IDatabaseManager>()?.CentralConnection().WriteSource is NpgsqlDataSource;
+    internal static StoreReach? Reach(IServiceProvider services)
+    {
+        var databases = services.GetService<IDatabaseManager>();
+        if (databases is null || !services.GetServices<PackageSql>().Concat(DatabaseQueueServiceProvider.Files)
+            .Any(files => files.Package == DatabaseQueueServiceProvider.Package && files.Driver == databases.CentralOptions.Driver))
+            return null;
+        return databases.CentralConnection().Driver.ReachOf(databases.CentralOptions);
+    }
 
     private static DatabaseQueueDriver CreateDriver(IServiceProvider services) =>
         new(services.GetRequiredService<PackageSqlFiles>(), services.GetRequiredService<IDatabaseManager>())

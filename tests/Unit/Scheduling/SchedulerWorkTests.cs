@@ -304,7 +304,10 @@ public sealed class SchedulerWorkTests
     }
 
     private sealed class FakePostgresDriver(FakeDbDataSource source)
-        : DelegatingDatabaseDriver(new FakeDbDataSource.FakeDriver((_, _) => source), "pgsql");
+        : DelegatingDatabaseDriver(new FakeDbDataSource.FakeDriver((_, _) => source), "pgsql")
+    {
+        public override bool FailedStatementAbortsTransaction => true;
+    }
 
     private sealed class RecordingLogger : ILogger
     {
