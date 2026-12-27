@@ -379,6 +379,7 @@ public sealed class ExportTests
         await using var collector = BuildCollector(packets, logs, traces);
         await collector.StartAsync(TestApi.Cancellation);
 
+        using var invocation = new Activity("test.console");
         var consoleSpans = new ConcurrentQueue<Activity>();
         long executedCount = 0;
         using var activityListener = new ActivityListener
@@ -387,7 +388,7 @@ public sealed class ExportTests
             Sample = static (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
             ActivityStopped = activity =>
             {
-                if (activity.DisplayName == $"console.command {command}")
+                if (activity.TraceId == invocation.TraceId && activity.DisplayName == $"console.command {command}")
                     consoleSpans.Enqueue(activity);
             },
         };
@@ -400,6 +401,8 @@ public sealed class ExportTests
         };
         meterListener.SetMeasurementEventCallback<long>((_, measurement, tags, _) =>
         {
+            if (Activity.Current?.TraceId != invocation.TraceId)
+                return;
             foreach (var tag in tags)
             {
                 if (tag.Key == "console.command" && Equals(tag.Value, command))
@@ -418,6 +421,10 @@ public sealed class ExportTests
         var kernel = Application.Configure().CreateConsole(root);
         using var output = new StringWriter(System.Globalization.CultureInfo.InvariantCulture);
         using var error = new StringWriter(System.Globalization.CultureInfo.InvariantCulture);
+        // A different command invocation can finish while these process-wide listeners are active.
+        using var other = new ActivitySource("Larasharp.Console");
+        other.StartActivity($"console.command {command}")?.Dispose();
+        invocation.Start();
         var exitCode = await kernel.RunAsync(args, output, error, input: null, TestApi.Cancellation);
         Assert.Equal(0, exitCode);
 
@@ -433,12 +440,10 @@ public sealed class ExportTests
     [Fact]
     public void QueuedJobsAndScheduledTasksDoNotInheritConsoleCommandSpan()
     {
-        var recorded = new ConcurrentQueue<Activity>();
         using var listener = new ActivityListener
         {
             ShouldListenTo = static source => source.Name is "Larasharp.Console" or "Larasharp.Queue" or "Larasharp.Scheduling",
             Sample = static (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
-            ActivityStopped = activity => recorded.Enqueue(activity),
         };
         ActivitySource.AddActivityListener(listener);
 
