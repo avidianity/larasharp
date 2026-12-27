@@ -48,6 +48,25 @@ public sealed class TenantDatabaseLossTests
         }
     });
 
+    [DatabaseTheory, EveryDatabase]
+    public Task TransactionInTenantAFailingOnMissingTenantBNamesOnlyB(string driver) => TenancyDrivers.RunAsync(driver, async app =>
+    {
+        // Use prefix codes so the database name of tenant A is a prefix of tenant B.
+        await app.CreateTenantsAsync("a1", "a12").ConfigureAwait(false);
+        await DropAsync(app, app.DatabaseName("a12")).ConfigureAwait(false);
+        var expected = $"Database '{app.DatabaseName("a12")}' of tenant 'a12' does not exist. Restore it from a backup.";
+
+        await app.UseAsync(services => TenancyWorkspace.InTenantAsync(services, "a1", async tenantA =>
+        {
+            var error = await Assert.ThrowsAsync<TenancyException>(() => tenantA.GetRequiredService<IDatabaseConnection>().TransactionAsync(
+                _ => TenancyWorkspace.InTenantAsync(services, "a12", static tenantB =>
+                    tenantB.GetRequiredService<IDatabaseConnection>().QueryAsync(Names, static row => row.GetString(0), Token)),
+                cancellationToken: Token)).ConfigureAwait(false);
+            Assert.Equal(expected, error.Message);
+            Assert.DoesNotContain("tenant 'a1'", error.Message, StringComparison.Ordinal);
+        })).ConfigureAwait(false);
+    });
+
     private static Task DropAsync(TenancyWorkspace app, string database)
     {
         if (app.Driver == "pgsql")
