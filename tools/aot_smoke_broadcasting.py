@@ -240,7 +240,6 @@ internal sealed class RedisStub : IRedisConnection
     public void Pipeline(Action<IBatch> build) => throw new NotSupportedException();
     public Task<bool> TransactionAsync(Action<ITransaction> build) => throw new NotSupportedException();
     public IAsyncEnumerable<string> ScanAsync(string pattern, int pageSize, CancellationToken cancellationToken) => throw new NotSupportedException();
-    public RedisThrottle Throttle(string key) => throw new NotSupportedException();
     public RedisFunnel Funnel(string key) => throw new NotSupportedException();
 }
 """
