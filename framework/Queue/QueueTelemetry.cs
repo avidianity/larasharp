@@ -34,10 +34,20 @@ internal static class QueueTelemetry
     public static Activity? StartProcess(string connection, JobPayload payload)
     {
         var name = $"queue.process {payload.Queue}";
-        Activity? activity = !string.IsNullOrWhiteSpace(payload.TraceParent)
-            && ActivityContext.TryParse(payload.TraceParent, payload.TraceState, isRemote: true, out var parent)
-                ? Source.StartActivity(name, ActivityKind.Consumer, parent)
-                : Source.StartActivity(name, ActivityKind.Consumer);
+        Activity? activity;
+        if (!string.IsNullOrWhiteSpace(payload.TraceParent)
+            && ActivityContext.TryParse(payload.TraceParent, payload.TraceState, isRemote: true, out var parent))
+        {
+            activity = Source.StartActivity(name, ActivityKind.Consumer, parent);
+        }
+        else
+        {
+            var previous = Activity.Current;
+            Activity.Current = null;
+            activity = Source.StartActivity(name, ActivityKind.Consumer);
+            if (activity is null)
+                Activity.Current = previous;
+        }
         if (activity is not null)
         {
             TagMessaging(activity, "process", connection, payload);

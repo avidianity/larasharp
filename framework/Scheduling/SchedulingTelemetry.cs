@@ -16,9 +16,14 @@ internal static class SchedulingTelemetry
 
     public static Activity? StartTask(string taskName, string expression, DateTimeOffset tick)
     {
+        var previous = Activity.Current;
+        Activity.Current = null;
         var activity = TraceSource.StartActivity($"schedule.task {taskName}", ActivityKind.Internal);
         if (activity is null)
+        {
+            Activity.Current = previous;
             return null;
+        }
         activity.SetTag("scheduling.task", taskName);
         activity.SetTag("scheduling.expression", expression);
         activity.SetTag("scheduling.tick", tick.ToString("O"));

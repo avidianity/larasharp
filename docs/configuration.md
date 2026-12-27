@@ -90,6 +90,9 @@ At startup the host checks the settings registered for injection, including repl
 Use `env.SecretList` for comma-separated secrets such as previous signing keys.
 The other subsystems still have a property on the `config` object.
 
+> Breaking change: `broadcasting.*`, `logging.*`, `telemetry.enabled`, and `services.slack.webhook_url` are no longer seeded into `IConfigRepository`.
+> Inject the package settings records instead (`BroadcastOptions`, `PusherBroadcastSettings`, `RedisBroadcastOptions`, `LogOptions`, `TelemetryOptions`, `NotificationSettings`).
+
 ## Encrypted environment files
 
 Encrypt `.env` or `.env.<environment>` using authenticated AES-256-GCM with `env:encrypt`.

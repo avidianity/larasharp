@@ -181,7 +181,10 @@ public sealed class BroadcastManager : IBroadcaster
         var isDefault = string.Equals(target, defaultConnection, StringComparison.Ordinal);
         if (isDefault && services.GetService<IBroadcastDriver>() is { } fallback)
             return fallback;
-        services.CheckDriver<IBroadcastDriver>("BROADCAST_CONNECTION", target);
+        if (string.IsNullOrWhiteSpace(name))
+            services.CheckDriver<IBroadcastDriver>("BROADCAST_CONNECTION", target);
+        else
+            services.CheckDriver<IBroadcastDriver>("BROADCAST_CONNECTION", target, "Broadcast connection");
         return services.GetRequiredKeyedService<IBroadcastDriver>(target);
     }
 

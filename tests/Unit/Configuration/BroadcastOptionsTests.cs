@@ -25,6 +25,7 @@ public sealed class BroadcastOptionsTests
         Assert.Equal("", redis.Prefix);
         Assert.Equal("/app/{key}", broadcast.WebSocket.Path);
         Assert.Equal("larasharp-key", broadcast.WebSocket.Key);
+        Assert.Equal(TimeSpan.FromSeconds(30), broadcast.WebSocket.PingInterval);
         Assert.Equal(65_536, broadcast.WebSocket.MaxMessageBytes);
 
         using var services = BuildServices(options);
@@ -151,6 +152,46 @@ public sealed class BroadcastOptionsTests
     }
 
     [Fact]
+    public async Task UnselectedPusherOrReverbSettingsDoNotDemandCredentialsButStillValidatePresentValues()
+    {
+        using var pusherPartial = new Fixture();
+        await AppendAsync(pusherPartial.PathName, """
+            BROADCAST_CONNECTION=null
+            PUSHER_APP_CLUSTER=mt1
+            PUSHER_PORT=443
+            PUSHER_SCHEME=https
+            """);
+        CheckPusher(ApplicationOptions.Load(pusherPartial.PathName));
+
+        using var reverbPartial = new Fixture();
+        await AppendAsync(reverbPartial.PathName, """
+            BROADCAST_CONNECTION=null
+            REVERB_HOST=localhost
+            """);
+        var reverbOptions = ApplicationOptions.Load(reverbPartial.PathName);
+        Assert.Equal(8080, reverbOptions.Settings.Get<PusherBroadcastSettings>().Reverb!.Port);
+        CheckPusher(reverbOptions);
+
+        using var pusherSelectedWithIncompleteReverb = new Fixture();
+        await AppendAsync(pusherSelectedWithIncompleteReverb.PathName, """
+            BROADCAST_CONNECTION=pusher
+            PUSHER_APP_ID=1
+            PUSHER_APP_KEY=k
+            PUSHER_APP_SECRET=s
+            REVERB_HOST=localhost
+            """);
+        CheckPusher(ApplicationOptions.Load(pusherSelectedWithIncompleteReverb.PathName));
+
+        using var unselectedInvalidPort = new Fixture();
+        await AppendAsync(unselectedInvalidPort.PathName, """
+            BROADCAST_CONNECTION=null
+            PUSHER_PORT=99999
+            """);
+        Assert.Equal("PUSHER_PORT must be between 1 and 65535.",
+            Assert.Throws<InvalidDataException>(() => CheckPusher(ApplicationOptions.Load(unselectedInvalidPort.PathName))).Message);
+    }
+
+    [Fact]
     public async Task EnforcesProductionWebSocketSecretAndLoadsEncryptionMasterKey()
     {
         var validMasterKey = Convert.ToBase64String(Enumerable.Range(1, 32).Select(i => (byte)i).ToArray());
@@ -162,12 +203,20 @@ public sealed class BroadcastOptionsTests
             .Replace("FILESYSTEM_KEY=change-me", "FILESYSTEM_KEY=" + new string('a', 64), StringComparison.Ordinal);
         FileProtection.WriteOwnerOnly(prodMissing.PathName, prodContent + "\nBROADCAST_CONNECTION=websocket\n", overwrite: true);
         var prodError = await Assert.ThrowsAsync<InvalidDataException>(() => CheckBroadcastAsync(ApplicationOptions.Load(prodMissing.PathName)));
-        Assert.Equal("BROADCAST_WEBSOCKET_SECRET is required in production when BROADCAST_CONNECTION=websocket.", prodError.Message);
+        Assert.Contains("BROADCAST_WEBSOCKET_SECRET", prodError.Message, StringComparison.Ordinal);
+
+        using var prodMissingKey = new Fixture();
+        FileProtection.WriteOwnerOnly(
+            prodMissingKey.PathName,
+            prodContent + "\nBROADCAST_CONNECTION=websocket\nBROADCAST_WEBSOCKET_SECRET=prod-ws-secret\n",
+            overwrite: true);
+        var missingKeyError = await Assert.ThrowsAsync<InvalidDataException>(() => CheckBroadcastAsync(ApplicationOptions.Load(prodMissingKey.PathName)));
+        Assert.Contains("BROADCAST_WEBSOCKET_KEY", missingKeyError.Message, StringComparison.Ordinal);
 
         using var prodConfigured = new Fixture();
         FileProtection.WriteOwnerOnly(
             prodConfigured.PathName,
-            prodContent + $"\nBROADCAST_CONNECTION=websocket\nBROADCAST_WEBSOCKET_APP_SECRET=prod-ws-secret\nBROADCAST_ENCRYPTION_MASTER_KEY={validMasterKey}\n",
+            prodContent + $"\nBROADCAST_CONNECTION=websocket\nBROADCAST_WEBSOCKET_KEY=prod-ws-key\nBROADCAST_WEBSOCKET_APP_SECRET=prod-ws-secret\nBROADCAST_ENCRYPTION_MASTER_KEY={validMasterKey}\n",
             overwrite: true);
         var loaded = ApplicationOptions.Load(prodConfigured.PathName);
         var broadcast = loaded.Settings.Get<BroadcastOptions>();

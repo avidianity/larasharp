@@ -119,23 +119,23 @@ public sealed class BroadcastPlainTextTests
     }
 
     [Theory]
-    [InlineData("pusher", "BROADCAST_CONNECTION=pusher needs the package Larasharp.Broadcasting.Pusher.")]
-    [InlineData("reverb", "BROADCAST_CONNECTION=reverb needs the package Larasharp.Broadcasting.Pusher.")]
-    [InlineData("redis", "BROADCAST_CONNECTION=redis needs the package Larasharp.Broadcasting.Redis.")]
-    [InlineData("other", "BROADCAST_CONNECTION=other names a driver that no installed package registers.")]
-    public async Task MissingDriverNamesItsPackageAtStartAndAtUse(string name, string message)
+    [InlineData("pusher", "BROADCAST_CONNECTION=pusher needs the package Larasharp.Broadcasting.Pusher.", "Broadcast connection 'pusher' needs the package Larasharp.Broadcasting.Pusher.")]
+    [InlineData("reverb", "BROADCAST_CONNECTION=reverb needs the package Larasharp.Broadcasting.Pusher.", "Broadcast connection 'reverb' needs the package Larasharp.Broadcasting.Pusher.")]
+    [InlineData("redis", "BROADCAST_CONNECTION=redis needs the package Larasharp.Broadcasting.Redis.", "Broadcast connection 'redis' needs the package Larasharp.Broadcasting.Redis.")]
+    [InlineData("other", "BROADCAST_CONNECTION=other names a driver that no installed package registers.", "Broadcast connection 'other' names a driver that no installed package registers.")]
+    public async Task MissingDriverNamesItsPackageAtStartAndAtUse(string name, string startMessage, string useMessage)
     {
         using var fixture = new Fixture();
         var module = new BroadcastingServiceProvider();
         await using var other = Build();
-        Assert.Equal(message, Assert.Throws<InvalidDataException>(() => other.GetRequiredService<IBroadcaster>().Connection(name)).Message);
+        Assert.Equal(useMessage, Assert.Throws<InvalidDataException>(() => other.GetRequiredService<IBroadcaster>().Connection(name)).Message);
 
         await File.AppendAllTextAsync(
             fixture.PathName, $"\nBROADCAST_CONNECTION={name}\nREDIS_CONNECTION=localhost\nPUSHER_APP_ID=1\nPUSHER_APP_KEY=k\nPUSHER_APP_SECRET=s\nREVERB_APP_ID=1\nREVERB_APP_KEY=k\nREVERB_APP_SECRET=s\nREVERB_HOST=localhost\n", Token);
         await using var selected = Build();
         var error = await Assert.ThrowsAsync<InvalidDataException>(() => module.BootAsync(selected, Token));
-        Assert.Equal(message, error.Message);
-        Assert.Equal(message, Assert.Throws<InvalidDataException>(() => new BroadcastManager(
+        Assert.Equal(startMessage, error.Message);
+        Assert.Equal(startMessage, Assert.Throws<InvalidDataException>(() => new BroadcastManager(
             new ServiceCollection().BuildServiceProvider(), new BroadcastChannelRegistry(), name).Connection()).Message);
 
         ServiceProvider Build()

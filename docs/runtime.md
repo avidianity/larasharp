@@ -50,8 +50,11 @@ The loader takes each value of the file as it is written, and does not expand va
 
 Use `MAIL_MAILER` to select a keyed mail transport.
 Set `NOTIFICATION_TRANSPORT` separately to select the notification transport.
-When omitted, notifications use `array` for the array mailer and `log` otherwise.
+When omitted, notifications use `log`.
 Both notification transports forward email through the [selected mailer](mail.md), including SMTP and SendGrid.
+
+> Breaking change: `NOTIFICATION_TRANSPORT` now defaults to `log` and no longer switches to `array` when `MAIL_MAILER=array`.
+> Set `NOTIFICATION_TRANSPORT=array` explicitly when you want the in-memory notification transport.
 
 
 Set `CACHE_STORE` to `array`, `null`, `database` or `redis`.

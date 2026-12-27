@@ -2,6 +2,9 @@
 
 Resolve `Log` in the current scope or use the application's scoped log service.
 `LogOptions` owns the logging settings (`LOG_*`), and `config/LoggingConfig.cs` can override them with `SettingsStore.Change<LogOptions>`.
+
+> Breaking change: `logging.*` and `services.slack.webhook_url` are no longer seeded into `IConfigRepository`.
+> Read `LogOptions` from dependency injection and customize it with `SettingsStore.Change<LogOptions>`.
 The default stack writes daily JSON files under `storage/logs`.
 Choose a channel with `LOG_CHANNEL` or call `log.Channel("single")` for a particular event.
 

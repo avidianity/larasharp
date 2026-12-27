@@ -379,6 +379,35 @@ public sealed class ExportTests
         await using var collector = BuildCollector(packets, logs, traces);
         await collector.StartAsync(TestApi.Cancellation);
 
+        var consoleSpans = new ConcurrentQueue<Activity>();
+        long executedCount = 0;
+        using var activityListener = new ActivityListener
+        {
+            ShouldListenTo = static source => source.Name == "Larasharp.Console",
+            Sample = static (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
+            ActivityStopped = activity =>
+            {
+                if (activity.DisplayName == $"console.command {command}")
+                    consoleSpans.Enqueue(activity);
+            },
+        };
+        ActivitySource.AddActivityListener(activityListener);
+        using var meterListener = new MeterListener();
+        meterListener.InstrumentPublished = (instrument, listener) =>
+        {
+            if (instrument.Meter.Name == "Larasharp.Console" && instrument.Name == "console.commands.executed")
+                listener.EnableMeasurementEvents(instrument);
+        };
+        meterListener.SetMeasurementEventCallback<long>((_, measurement, tags, _) =>
+        {
+            foreach (var tag in tags)
+            {
+                if (tag.Key == "console.command" && Equals(tag.Value, command))
+                    Interlocked.Add(ref executedCount, measurement);
+            }
+        });
+        meterListener.Start();
+
         using var fixture = new Fixture();
         var root = Path.GetDirectoryName(fixture.PathName)!;
         var content = (await File.ReadAllTextAsync(fixture.PathName, TestApi.Cancellation))
@@ -392,10 +421,67 @@ public sealed class ExportTests
         var exitCode = await kernel.RunAsync(args, output, error, input: null, TestApi.Cancellation);
         Assert.Equal(0, exitCode);
 
+        Assert.Single(consoleSpans);
+        Assert.Equal(1, Interlocked.Read(ref executedCount));
+
         var spanName = System.Text.Encoding.UTF8.GetBytes($"console.command {command}");
         Assert.Contains(traces, packet => packet.AsSpan().IndexOf(spanName) >= 0);
         Assert.Contains(packets, packet => packet.AsSpan().IndexOf("console.commands.executed"u8) >= 0);
         Assert.Contains(packets, packet => packet.AsSpan().IndexOf("console.command.duration"u8) >= 0);
+    }
+
+    [Fact]
+    public void QueuedJobsAndScheduledTasksDoNotInheritConsoleCommandSpan()
+    {
+        var recorded = new ConcurrentQueue<Activity>();
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = static source => source.Name is "Larasharp.Console" or "Larasharp.Queue" or "Larasharp.Scheduling",
+            Sample = static (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
+            ActivityStopped = activity => recorded.Enqueue(activity),
+        };
+        ActivitySource.AddActivityListener(listener);
+
+        var payloadWithoutTrace = new Larasharp.Framework.Queue.JobPayload
+        {
+            Id = Guid.NewGuid(),
+            Job = "sample-job",
+            Data = "{}",
+            Attempts = 1,
+        };
+        using var dispatchSource = new ActivitySource("Larasharp.Queue");
+        ActivityContext dispatchContext;
+        Larasharp.Framework.Queue.JobPayload payloadWithTrace;
+        using (var dispatch = dispatchSource.StartActivity("queue.publish default", ActivityKind.Producer, parentContext: default))
+        {
+            Assert.NotNull(dispatch);
+            dispatchContext = dispatch.Context;
+            payloadWithTrace = Larasharp.Framework.Queue.QueueTelemetry.WithTraceContext(payloadWithoutTrace, dispatch);
+        }
+
+        using var consoleSource = new ActivitySource("Larasharp.Console");
+        ActivityContext consoleContext;
+        using (var console = consoleSource.StartActivity("console.command queue:work", ActivityKind.Internal, parentContext: default))
+        {
+            Assert.NotNull(console);
+            consoleContext = console.Context;
+
+            using var untracedProcess = Larasharp.Framework.Queue.QueueTelemetry.StartProcess("database", payloadWithoutTrace);
+            Assert.NotNull(untracedProcess);
+            Assert.Equal(default, untracedProcess.ParentSpanId);
+            Assert.NotEqual(consoleContext.TraceId, untracedProcess.TraceId);
+
+            using var tracedProcess = Larasharp.Framework.Queue.QueueTelemetry.StartProcess("database", payloadWithTrace);
+            Assert.NotNull(tracedProcess);
+            Assert.Equal(dispatchContext.TraceId, tracedProcess.TraceId);
+            Assert.Equal(dispatchContext.SpanId, tracedProcess.ParentSpanId);
+            Assert.NotEqual(consoleContext.TraceId, tracedProcess.TraceId);
+
+            using var scheduled = Larasharp.Framework.Scheduling.SchedulingTelemetry.StartTask("heartbeat", "* * * * *", DateTimeOffset.UtcNow);
+            Assert.NotNull(scheduled);
+            Assert.Equal(default, scheduled.ParentSpanId);
+            Assert.NotEqual(consoleContext.TraceId, scheduled.TraceId);
+        }
     }
 
     private static int ReserveClosedPort()

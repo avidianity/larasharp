@@ -1,4 +1,6 @@
+using Larasharp.Framework.Broadcasting;
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Support;
 using Larasharp.Framework.Tenancy.Cells;
 using Larasharp.Framework.Tenancy.Exceptions;
 using Larasharp.Tests.Support.Core;
@@ -51,6 +53,27 @@ public sealed class KeyFingerprintsTests
         Assert.Contains(message, error.Message, StringComparison.Ordinal);
         Assert.Contains(setting, error.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(value, error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void WebSocketSecretChangedInSettingsStoreChangesFingerprint()
+    {
+        using var fixture = new Fixture();
+        var first = ApplicationOptions.Load(fixture.PathName);
+        first.Settings.Change<BroadcastOptions>(static (broadcast, _) => broadcast with
+        {
+            WebSocket = broadcast.WebSocket with { Secret = new Secret("cell-secret-one") },
+        });
+        var second = ApplicationOptions.Load(fixture.PathName);
+        second.Settings.Change<BroadcastOptions>(static (broadcast, _) => broadcast with
+        {
+            WebSocket = broadcast.WebSocket with { Secret = new Secret("cell-secret-two") },
+        });
+
+        var firstMap = KeyFingerprints.Of(first).ToDictionary(static key => key.Setting, static key => key.Fingerprints, StringComparer.Ordinal);
+        var secondMap = KeyFingerprints.Of(second).ToDictionary(static key => key.Setting, static key => key.Fingerprints, StringComparer.Ordinal);
+
+        Assert.NotEqual(firstMap["BROADCAST_WEBSOCKET_SECRET"].Single(), secondMap["BROADCAST_WEBSOCKET_SECRET"].Single());
     }
 
     private static string NewKey() => "base64:" + Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));

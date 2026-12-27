@@ -8,6 +8,9 @@ Every framework subsystem emits spans and metrics using only the built-in .NET `
 
 Set `OTEL_ENABLED=true` to export traces and metrics to `OTEL_EXPORTER_OTLP_ENDPOINT`.
 `TelemetryOptions` owns these settings and validates them at startup; override them in code with `SettingsStore.Change<TelemetryOptions>`.
+
+> Breaking change: `telemetry.enabled` is no longer seeded into `IConfigRepository`.
+> Read `TelemetryOptions` from dependency injection and customize it with `SettingsStore.Change<TelemetryOptions>`.
 Set `LOG_CHANNEL=otel` (or include `otel` in `LOG_STACK`) to route structured application logs through `TelemetryProvider.Logger`.
 When `OTEL_ENABLED=false`, traces and metrics are disabled and the OTLP log exporter initializes lazily only if `TelemetryProvider.Logger` is accessed.
 

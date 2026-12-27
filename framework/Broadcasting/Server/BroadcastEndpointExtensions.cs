@@ -46,8 +46,10 @@ public static class BroadcastEndpointExtensions
         string? pattern = null)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
+        var broadcast = endpoints.ServiceProvider.GetService<BroadcastOptions>();
+        broadcast?.CheckWebSocketCredentials(endpoints.ServiceProvider);
         var path = pattern
-            ?? endpoints.ServiceProvider.GetService<BroadcastOptions>()?.WebSocket.Path
+            ?? broadcast?.WebSocket.Path
             ?? "/app/{key}";
         return endpoints.NeedsIsolationScope(nameof(MapBroadcastingWebSockets)).MapGet(path, HandleWebSocketAsync)
             .WithMetadata(new BroadcastEndpointMetadata())

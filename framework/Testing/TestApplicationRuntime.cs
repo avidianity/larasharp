@@ -126,6 +126,7 @@ internal static class TestApplicationRuntime
         ["FILESYSTEM_URL"] = "https://localhost/files/",
         ["FILESYSTEM_KEY"] = "change-me",
         ["MAIL_MAILER"] = "array",
+        ["NOTIFICATION_TRANSPORT"] = "array",
         ["LOG_CHANNEL"] = "null",
         ["LOG_STACK"] = "null",
         ["LOG_LEVEL"] = "info",

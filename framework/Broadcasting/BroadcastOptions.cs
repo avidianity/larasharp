@@ -27,7 +27,7 @@ public sealed record BroadcastOptions(string Default) : ISettings<BroadcastOptio
             {
                 Path = env.String("BROADCAST_WEBSOCKET_PATH", "/app/{key}"),
                 AppId = env.String("BROADCAST_WEBSOCKET_APP_ID", "larasharp"),
-                Key = env.String("BROADCAST_WEBSOCKET_KEY", "larasharp-key"),
+                Key = env.String("BROADCAST_WEBSOCKET_KEY", WebSocketBroadcastOptions.DefaultKey),
                 Secret = secret,
                 PingInterval = TimeSpan.FromSeconds(env.Int("BROADCAST_WEBSOCKET_PING_INTERVAL", 30)),
                 ActivityTimeout = TimeSpan.FromSeconds(env.Int("BROADCAST_WEBSOCKET_ACTIVITY_TIMEOUT", 120)),
@@ -59,7 +59,8 @@ public sealed record BroadcastOptions(string Default) : ISettings<BroadcastOptio
         if (string.IsNullOrEmpty(WebSocket.Path) || !WebSocket.Path.StartsWith('/', StringComparison.Ordinal))
             throw SettingsError.Of("BROADCAST_WEBSOCKET_PATH", "must start with '/'.");
         CheckWebSocketLimits();
-        CheckWebSocketProductionSecret(services);
+        if (Default == "websocket")
+            CheckWebSocketCredentials(services);
     }
 
     private void CheckWebSocketLimits()
@@ -71,15 +72,15 @@ public sealed record BroadcastOptions(string Default) : ISettings<BroadcastOptio
         RequireRange("BROADCAST_WEBSOCKET_MAX_PRESENCE_MEMBERS", WebSocket.MaxPresenceMembers, 0, 1_000_000);
     }
 
-    private void CheckWebSocketProductionSecret(IServiceProvider services)
+    internal void CheckWebSocketCredentials(IServiceProvider services)
     {
-        var environment = (services.GetService<AppOptions>() ?? services.GetService<ApplicationOptions>()?.App)?.Environment;
-        if (Default == "websocket"
-            && string.Equals(environment, "production", StringComparison.Ordinal)
-            && (WebSocket.Secret.IsEmpty || WebSocket.Secret.Reveal() == WebSocketBroadcastOptions.DefaultSecret))
-        {
-            throw SettingsError.Of("BROADCAST_WEBSOCKET_SECRET", "is required in production when BROADCAST_CONNECTION=websocket.");
-        }
+        var app = services.GetService<AppOptions>() ?? services.GetService<ApplicationOptions>()?.App;
+        if (app is null || app.IsLocal || app.IsTesting)
+            return;
+        if (WebSocket.Secret.IsEmpty || WebSocket.Secret.Reveal() == WebSocketBroadcastOptions.DefaultSecret)
+            throw SettingsError.Of("BROADCAST_WEBSOCKET_SECRET", "must be set to a private secret outside local and testing environments.");
+        if (string.IsNullOrWhiteSpace(WebSocket.Key) || WebSocket.Key == WebSocketBroadcastOptions.DefaultKey)
+            throw SettingsError.Of("BROADCAST_WEBSOCKET_KEY", "must be set outside local and testing environments.");
     }
 
     private static void RequireSeconds(string setting, TimeSpan value, int min, int max)

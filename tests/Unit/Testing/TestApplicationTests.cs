@@ -519,6 +519,14 @@ public sealed class TestApplicationTests
             Assert.Throws<InvalidOperationException>(accessor);
     }
 
+    [Fact]
+    public void DefaultTestEnvironmentUsesArrayNotificationTransport()
+    {
+        using var app = TestApplication.Create().Build();
+        var transport = app.Services.GetRequiredService<Larasharp.Framework.Notifications.Contracts.INotificationTransport>();
+        Assert.IsType<Larasharp.Framework.Notifications.Transports.ArrayTransport>(transport);
+    }
+
     private static void DisposeSync(TestApplication app) => app.Dispose();
 
     private sealed record SampleDependency(string Label);

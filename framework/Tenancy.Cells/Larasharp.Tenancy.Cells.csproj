@@ -8,6 +8,7 @@
   <ItemGroup>
     <ProjectReference Include="../Authentication/Larasharp.Authentication.csproj" />
     <ProjectReference Include="../Authentication.Jwt/Larasharp.Authentication.Jwt.csproj" />
+    <ProjectReference Include="../Broadcasting/Larasharp.Broadcasting.csproj" />
     <ProjectReference Include="../Configuration/Larasharp.Configuration.csproj" />
     <ProjectReference Include="../Console/Larasharp.Console.csproj" />
     <ProjectReference Include="../Database/Larasharp.Database.csproj" />

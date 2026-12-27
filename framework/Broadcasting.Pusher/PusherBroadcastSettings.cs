@@ -21,15 +21,20 @@ public sealed record PusherBroadcastSettings(
             ReadGroup(env, "REVERB_", defaultScheme: "http", defaultHost: "localhost", defaultPort: 8080));
     }
 
-    /// <summary>Checks the selected driver settings and any configured Pusher or Reverb settings.</summary>
+    /// <summary>Checks the selected driver settings and validates any present Pusher or Reverb endpoint settings.</summary>
     public void Check(IServiceProvider services)
     {
         ArgumentNullException.ThrowIfNull(services);
         var selected = services.GetService<BroadcastOptions>()?.Default;
-        if (selected == "pusher" || Pusher is not null)
+        if (selected == "pusher")
             CheckGroup("PUSHER_", Pusher);
-        if (selected == "reverb" || Reverb is not null)
+        else if (Pusher is not null)
+            CheckEndpoint("PUSHER_", Pusher);
+
+        if (selected == "reverb")
             CheckGroup("REVERB_", Reverb);
+        else if (Reverb is not null)
+            CheckEndpoint("REVERB_", Reverb);
     }
 
     private static PusherBroadcastOptions? ReadGroup(

@@ -34,7 +34,7 @@ public static class SettingsServices
     }
 
     /// <summary>Fails when a setting selects no driver, or one that no package registered. The error shows only a value that can be a driver name.</summary>
-    public static void CheckDriver<TDriver>(this IServiceProvider services, string setting, string name)
+    public static void CheckDriver<TDriver>(this IServiceProvider services, string setting, string name, string? subject = null)
         where TDriver : notnull
     {
         ArgumentNullException.ThrowIfNull(services);
@@ -44,9 +44,10 @@ public static class SettingsServices
         if (services.GetRequiredService<IServiceProviderIsKeyedService>().IsKeyedService(typeof(TDriver), name))
             return;
         if (!DriverName.IsValid(name))
-            throw SettingsError.Of(setting, NotRegistered);
+            throw SettingsError.Of(subject ?? setting, NotRegistered);
         var package = DriverPackages.Find(setting, name);
-        throw SettingsError.Of($"{setting}={name}", package is null
+        var label = subject is null ? $"{setting}={name}" : $"{subject} '{name}'";
+        throw SettingsError.Of(label, package is null
             ? NotRegistered
             : $"needs the package {package.Package}.");
     }

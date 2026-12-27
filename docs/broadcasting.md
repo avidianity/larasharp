@@ -33,6 +33,7 @@ The second form is for a connection that an event selects with `BroadcastConnect
 
 ```text
 BROADCAST_CONNECTION=pusher needs the package Larasharp.Broadcasting.Pusher.
+Broadcast connection 'pusher' needs the package Larasharp.Broadcasting.Pusher.
 ```
 
 Environment variables:
@@ -45,8 +46,14 @@ BROADCAST_WEBSOCKET_SECRET=replace-with-a-random-secret
 BROADCAST_ENCRYPTION_MASTER_KEY=base64-encoded-32-byte-master-key
 ```
 
-In `production`, `BROADCAST_WEBSOCKET_SECRET` is required when `BROADCAST_CONNECTION=websocket`.
-Local and testing environments fall back to a development default when unset.
+Outside `local` and `testing` environments, `BROADCAST_WEBSOCKET_SECRET` and `BROADCAST_WEBSOCKET_KEY` are required whenever `BROADCAST_CONNECTION=websocket` or `MapBroadcastingWebSockets()` is mapped.
+Local and testing environments fall back to development defaults when unset.
+
+> Breaking change: `BROADCAST_WEBSOCKET_KEY` and `BROADCAST_WEBSOCKET_SECRET` no longer fall back to `REVERB_*` or `PUSHER_*`.
+> Outside `local` and `testing` environments, set both variables whenever `BROADCAST_CONNECTION=websocket` or `MapBroadcastingWebSockets()` is mapped.
+
+> Breaking change: `broadcasting.*` keys are no longer seeded into `IConfigRepository`.
+> Inject `BroadcastOptions`, `PusherBroadcastSettings`, or `RedisBroadcastOptions` instead, and customize them with `SettingsStore.Change<T>`.
 
 Set `BROADCAST_ENCRYPTION_MASTER_KEY` to a base64-encoded 32-byte key whenever you authorize or broadcast on `private-encrypted-*` channels.
 Larasharp derives a 32-byte per-channel `shared_secret` as `SHA-256(UTF8(channel_name) || raw_master_key)` (never from the app secret), matching the official Pusher server libraries.
