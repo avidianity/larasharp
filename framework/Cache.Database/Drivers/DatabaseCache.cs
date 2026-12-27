@@ -19,15 +19,8 @@ public sealed class DatabaseCache(PackageSqlFiles files) : ICacheDriver, IHealth
 
     public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
     {
-        try
-        {
-            var problem = await InspectAsync(cancellationToken).ConfigureAwait(false);
-            return problem is null ? HealthCheckResult.Healthy() : HealthCheckResult.Unhealthy(SchemaError(problem).Message);
-        }
-        catch (DbException error) when (error.SqlState is "28P01" or "28000")
-        {
-            return HealthCheckResult.Unhealthy("The server refused the login. Check DB_USERNAME and DB_PASSWORD.");
-        }
+        var problem = await InspectAsync(cancellationToken).ConfigureAwait(false);
+        return problem is null ? HealthCheckResult.Healthy() : HealthCheckResult.Unhealthy(SchemaError(problem).Message);
     }
 
     public async Task InitializeAsync(CancellationToken cancellationToken = default)

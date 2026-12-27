@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Diagnostics.HealthChecks;
+using System.Data.Common;
 using Microsoft.Extensions.Logging.Console;
 using Larasharp.Framework.Console;
 using Larasharp.Framework.OpenApi;
@@ -15,9 +17,18 @@ internal sealed class HostCommands(ApplicationDefinition definition, string root
             var started = false;
             var setup = new ApplicationBuilderOptions
             {
-                Services = services => services.PostConfigure<LoggerFilterOptions>(options =>
-                    options.Rules.Add(new LoggerFilterRule(typeof(ConsoleLoggerProvider).FullName,
-                        "Microsoft.Extensions.Hosting.Internal.Host", options.MinLevel, (_, _, _) => started))),
+                Services = services => services
+                    .PostConfigure<LoggerFilterOptions>(options =>
+                        options.Rules.Add(new LoggerFilterRule(typeof(ConsoleLoggerProvider).FullName,
+                            "Microsoft.Extensions.Hosting.Internal.Host", options.MinLevel, (_, _, _) => started)))
+                    .PostConfigure<HealthCheckServiceOptions>(options =>
+                    {
+                        foreach (var check in options.Registrations.Where(check => check.Name is "cache" or "database"))
+                        {
+                            var create = check.Factory;
+                            check.Factory = provider => started ? create(provider) : new StartupCheck(create(provider));
+                        }
+                    }),
             };
             var app = definition.CreateWeb(urls is null ? [] : ["--urls", urls], setup, root);
             await using var lifetime = app.ConfigureAwait(false);
@@ -29,6 +40,26 @@ internal sealed class HostCommands(ApplicationDefinition definition, string root
         {
             throw new InvalidDataException(error.Message, error);
         }
+    }
+
+    private sealed class StartupCheck(IHealthCheck check) : IHealthCheck
+    {
+        public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
+        {
+            try
+            {
+                var result = await check.CheckHealthAsync(context, cancellationToken).ConfigureAwait(false);
+                return result.Exception is DbException error && IsLoginFailure(error)
+                    ? HealthCheckResult.Unhealthy(result.Description)
+                    : result;
+            }
+            catch (DbException error) when (IsLoginFailure(error))
+            {
+                return HealthCheckResult.Unhealthy("The server refused the login. Check DB_USERNAME and DB_PASSWORD.");
+            }
+        }
+
+        private static bool IsLoginFailure(DbException error) => error.SqlState?.StartsWith("28", StringComparison.Ordinal) == true;
     }
 
     internal Task Generate(Arguments arguments, TextWriter output) =>
