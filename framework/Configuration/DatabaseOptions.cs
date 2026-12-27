@@ -22,6 +22,7 @@ public sealed record DatabaseOptions(string Host, int Port, string Database, str
     public int? BusyTimeoutMilliseconds { get; init; }
     public string? JournalMode { get; init; }
     public string? Synchronous { get; init; }
+    public string? DatabaseDirectory { get; init; }
     public string? BasePath { get; init; }
 
     internal static string NormalizeDriver(string value)

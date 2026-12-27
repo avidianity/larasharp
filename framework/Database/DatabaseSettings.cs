@@ -40,6 +40,7 @@ internal static class DatabaseSettings
         ("DB_BUSY_TIMEOUT", Text(database.BusyTimeoutMilliseconds)),
         ("DB_JOURNAL_MODE", database.JournalMode),
         ("DB_SYNCHRONOUS", database.Synchronous),
+        ("DB_SQLITE_DIR", database.DatabaseDirectory),
     ];
 
     private static string? Text(int? value) => value?.ToString(CultureInfo.InvariantCulture);

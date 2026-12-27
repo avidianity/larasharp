@@ -53,6 +53,7 @@ public sealed record SqliteConnectionOptions(string Name, string Database) : Dat
         return new SqliteConnectionOptions(name, options.Database)
         {
             BasePath = options.BasePath,
+            DatabaseDirectory = options.DatabaseDirectory ?? DefaultDatabaseDirectory,
             Sticky = options.Sticky,
             ForeignKeys = options.ForeignKeys,
             BusyTimeoutMilliseconds = options.BusyTimeoutMilliseconds,

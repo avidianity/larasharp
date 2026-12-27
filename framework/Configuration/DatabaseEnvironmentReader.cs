@@ -38,6 +38,7 @@ internal static class DatabaseEnvironmentReader
             BusyTimeoutMilliseconds = ReadOptionalNonNegative(values, "DB_BUSY_TIMEOUT", 3_600_000),
             JournalMode = ReadAllowedMode(values, "DB_JOURNAL_MODE", ValidJournalModes),
             Synchronous = ReadAllowedMode(values, "DB_SYNCHRONOUS", ValidSynchronousModes),
+            DatabaseDirectory = values.OptionalString("DB_SQLITE_DIR"),
             BasePath = basePath,
         };
 

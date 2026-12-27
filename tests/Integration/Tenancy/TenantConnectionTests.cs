@@ -134,6 +134,18 @@ public sealed class TenantConnectionTests
     }
 
     [Fact]
+    public Task SqliteTenantFilesLiveInConfiguredDirectory() => TenancyDrivers.RunAsync(
+        "sqlite",
+        async app =>
+        {
+            await app.CreateTenantsAsync("beta").ConfigureAwait(false);
+            await app.RunAsync("tenant:migrate", "--tenant=beta").ConfigureAwait(false);
+            Assert.True(File.Exists(app.PathOf("storage", "tenants", app.DatabaseName("beta") + ".sqlite")));
+            Assert.False(File.Exists(app.PathOf("database", "tenants", app.DatabaseName("beta") + ".sqlite")));
+        },
+        "DB_SQLITE_DIR=storage/tenants");
+
+    [Fact]
     public Task IdlePoolClosesButNeverWhileAScopeUsesIt() => TenancyDrivers.RunAsync("sqlite", async app =>
     {
         await app.CreateTenantsAsync("aa", "bb").ConfigureAwait(false);

@@ -130,6 +130,7 @@ framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_PORT
 framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_PORT #2
 framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_READ_HOSTS
 framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_REQUIRE_HISTORY_TRIGGERS
+framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_SQLITE_DIR
 framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_SSLMODE
 framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_STICKY
 framework/Configuration/DatabaseEnvironmentReader.cs | Read | DB_SYNCHRONOUS
