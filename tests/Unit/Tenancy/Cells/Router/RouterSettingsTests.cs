@@ -1,4 +1,6 @@
+using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Tenancy.Exceptions;
+using Larasharp.Framework.Tenancy.Router;
 using Larasharp.Tests.Support.Tenancy;
 using System.Net;
 using Xunit;
@@ -58,4 +60,32 @@ public sealed class RouterSettingsTests
     public void FileAddressFollowsTheRulesOfTheApplication(string address) =>
         Assert.Contains("FILESYSTEM_URL", Assert.Throws<TenancyException>(
             () => RouterApp.SettingsWith(("TENANCY_SHARED_HOSTS", "api.example.com"), ("FILESYSTEM_URL", address))).Message, StringComparison.Ordinal);
+
+    [Fact]
+    public void MissingCentralDatabaseSettingsAreRefused()
+    {
+        var error = Assert.Throws<TenancyException>(() => RouterSettings.From(new Dictionary<string, string>(StringComparer.Ordinal)));
+        Assert.Contains("The router needs the central database", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ReadLoadsDotEnvAndHandlesMissingDotEnv()
+    {
+        var root = Directory.CreateTempSubdirectory("larasharp-router-settings-").FullName;
+        try
+        {
+            var missing = Assert.Throws<TenancyException>(() => RouterSettings.Read(root));
+            Assert.Contains("The router needs the central database", missing.Message, StringComparison.Ordinal);
+
+            FileProtection.WriteOwnerOnly(Path.Combine(root, ".env"),
+                "DB_HOST=127.0.0.1\nDB_PORT=5432\nDB_DATABASE=router_db\nDB_USERNAME=router\nDB_PASSWORD=secret\n",
+                overwrite: true);
+            var loaded = RouterSettings.Read(root);
+            Assert.Equal(("127.0.0.1", 5432, "router_db", "router"), (loaded.Central.Host, loaded.Central.Port, loaded.Central.Database, loaded.Central.Username));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
 }
