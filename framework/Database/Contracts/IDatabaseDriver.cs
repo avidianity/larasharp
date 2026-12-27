@@ -27,8 +27,9 @@ public interface IDatabaseDriver
     DatabaseConnectionOptions ReadSettings(Env env, string connection, string basePath);
 
     /// <summary>
-    /// Takes the settings of the central connection from <see cref="ApplicationOptions.Database"/>, which code can change. The environment was
-    /// already checked there, so the driver applies no limits of environment variables to them.
+    /// Takes the settings of the central connection from <see cref="ApplicationOptions.Database"/>, which code can change. The limits
+    /// of environment variables do not apply to them. The framework calls this only for a configured database, and otherwise lets
+    /// <see cref="ReadSettings"/> name the setting to change.
     /// </summary>
     /// <param name="options">The settings, with the folder of the application in <see cref="DatabaseOptions.BasePath"/>.</param>
     /// <param name="connection">The name of the new connection.</param>

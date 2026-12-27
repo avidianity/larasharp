@@ -15,7 +15,8 @@ internal static class DatabaseSettings
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(driver);
         var basePath = string.IsNullOrWhiteSpace(options.Database.BasePath) ? root : options.Database.BasePath;
-        if (driver.FromOptions(options.Database with { BasePath = basePath }, connection) is { } settings)
+        // Without a configured database, ReadSettings names the setting to change, so that no command reaches a server with the example password.
+        if (options.DatabaseConfigured && driver.FromOptions(options.Database with { BasePath = basePath }, connection) is { } settings)
             return settings;
         var values = new Dictionary<string, string>(options.Raw, StringComparer.Ordinal);
         foreach (var (key, value) in ValuesOf(options.Database))
