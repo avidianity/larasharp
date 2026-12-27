@@ -2,6 +2,8 @@ using Larasharp.App.Bootstrap;
 using Larasharp.Framework.Bootstrap;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Console.Contracts;
+using Larasharp.Framework.Console.Events;
+using Larasharp.Framework.Events;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
@@ -101,6 +103,18 @@ public sealed class CommandFlagTests : IDisposable
         Assert.Equal(isTold ? [name, name + " 0"] : [], recorder.Log);
     }
 
+    [Fact]
+    public async Task AStartedCommandDispatchesItsEvents()
+    {
+        WriteEnvironment(isMultiServer: false);
+        var listener = new CommandListener();
+
+        var (exitCode, error) = await RunAsync("oauth:keys --show", listener);
+
+        Assert.True(exitCode == 0, error);
+        Assert.Equal(["oauth:keys", "oauth:keys 0"], listener.Log);
+    }
+
     private async Task<(int ExitCode, string Error)> RunAsync(string command, params IServiceProviderModule[] providers)
     {
         using var error = new StringWriter(CultureInfo.InvariantCulture);
@@ -136,6 +150,24 @@ public sealed class CommandFlagTests : IDisposable
         public Task FinishedAsync(string command, IReadOnlyList<string> arguments, int exitCode, CancellationToken cancellationToken)
         {
             Log.Add(string.Create(CultureInfo.InvariantCulture, $"{command} {exitCode}"));
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class CommandListener : IServiceProviderModule
+    {
+        internal List<string> Log { get; } = [];
+
+        public void Register(IServiceCollection services)
+        {
+        }
+
+        public Task BootAsync(IServiceProvider services, CancellationToken cancellationToken)
+        {
+            using var scope = services.CreateScope();
+            scope.ServiceProvider.GetRequiredService<EventDispatcher>()
+                .Listen<CommandStarting>(started => Log.Add(started.Command))
+                .Listen<CommandFinished>(finished => Log.Add(string.Create(CultureInfo.InvariantCulture, $"{finished.Command} {finished.ExitCode}")));
             return Task.CompletedTask;
         }
     }
