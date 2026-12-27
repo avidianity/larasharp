@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
+using Larasharp.Framework.Broadcasting;
 using Larasharp.Framework.Broadcasting.Server;
 using Larasharp.Tests.Support.Broadcasting;
 using Xunit;
@@ -52,7 +53,7 @@ public sealed class BroadcastPresenceMemoryTests
         using var infoDoc = JsonDocument.Parse("{\"name\":\"Member\"}");
         var infoElement = infoDoc.RootElement.Clone();
 
-        var options = new Larasharp.Framework.Configuration.WebSocketBroadcastOptions { MaxPresenceMembers = 0 };
+        var options = new WebSocketBroadcastOptions { MaxPresenceMembers = 0 };
         using var sharedSeedSocket = new BroadcastTestWebSocket(recordSent: false);
         try
         {

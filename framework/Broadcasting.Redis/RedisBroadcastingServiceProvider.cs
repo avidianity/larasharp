@@ -13,13 +13,17 @@ public sealed class RedisBroadcastingServiceProvider : IServiceProviderModule
     public void Register(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
+        services.AddSettings<RedisBroadcastOptions>();
 
         services.TryAddKeyedSingleton<IBroadcastDriver>("redis", static (provider, _) =>
         {
-            var options = provider.GetService<ApplicationOptions>();
-            var redisOptions = options?.Broadcast.Redis;
+            var redisOptions = provider.GetService<RedisBroadcastOptions>();
             var connection = ResolveConnection(provider, redisOptions?.Connection);
-            return new RedisBroadcastDriver(connection, Prefix(options), provider.GetService<IIsolationScope>(), options?.Broadcast.EncryptionMasterKey);
+            return new RedisBroadcastDriver(
+                connection,
+                Prefix(provider, redisOptions),
+                provider.GetService<IIsolationScope>(),
+                provider.GetService<BroadcastOptions>()?.EncryptionMasterKey);
         });
 
         var hasRedis = services.Any(descriptor =>
@@ -28,19 +32,19 @@ public sealed class RedisBroadcastingServiceProvider : IServiceProviderModule
         {
             services.TryAddSingleton<IBroadcastBackplane>(static provider =>
             {
-                var options = provider.GetService<ApplicationOptions>();
-                var redisOptions = options?.Broadcast.Redis;
+                var redisOptions = provider.GetService<RedisBroadcastOptions>();
                 return new RedisBroadcastBackplane(
                     () => ResolveConnection(provider, redisOptions?.Connection),
-                    Prefix(options));
+                    Prefix(provider, redisOptions));
             });
         }
     }
 
-    private static string Prefix(ApplicationOptions? options)
+    private static string Prefix(IServiceProvider provider, RedisBroadcastOptions? redisOptions)
     {
-        var prefix = options?.Broadcast.Redis?.Prefix ?? "";
-        return options?.App.Instance is { Length: > 0 } instance ? $"{prefix}{instance}:" : prefix;
+        var prefix = redisOptions?.Prefix ?? "";
+        var instance = (provider.GetService<AppOptions>() ?? provider.GetService<ApplicationOptions>()?.App)?.Instance;
+        return instance is { Length: > 0 } ? $"{prefix}{instance}:" : prefix;
     }
 
     private static IRedisConnection ResolveConnection(IServiceProvider provider, string? connectionName)

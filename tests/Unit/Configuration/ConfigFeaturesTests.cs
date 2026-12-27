@@ -5,6 +5,7 @@ using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Configuration.Contracts;
 using Larasharp.Framework.Console;
 using Larasharp.Framework.Http.Middleware;
+using Larasharp.Framework.Logging;
 using Larasharp.Framework.Support;
 using Larasharp.Tests.Support.Bootstrap;
 using Larasharp.Tests.Support.Core;
@@ -25,16 +26,17 @@ public sealed class ConfigFeaturesTests
         using var fixture = new Fixture();
         File.AppendAllText(fixture.PathName, "\nLOG_MyChannel_LEVEL=error\n");
         var options = ApplicationOptions.Load(fixture.PathName);
-        Assert.Equal(Severity.Error, options.Log.LevelFor("mychannel"));
+        Assert.Equal(Severity.Error, options.Settings.Get<LogOptions>().LevelFor("mychannel"));
         Assert.Equal("error", options.Display["LOG_MyChannel_LEVEL"]);
 
         using var invalid = new Fixture();
         File.AppendAllText(invalid.PathName, "\nLOG_MyChannel_LEVEL=garbage\n");
-        Assert.Equal("LOG_MyChannel_LEVEL", Assert.Throws<InvalidDataException>(() => ApplicationOptions.Load(invalid.PathName)).Message);
+        Assert.StartsWith("LOG_MyChannel_LEVEL must be one of:", Assert.Throws<InvalidDataException>(() =>
+            ApplicationOptions.Load(invalid.PathName).Settings.Get<LogOptions>()).Message, StringComparison.Ordinal);
 
         using var colliding = new Fixture();
         File.AppendAllText(colliding.PathName, "\nLOG_AUDIT_LEVEL=warning\nLOG_audit_LEVEL=error\n");
-        Assert.Throws<InvalidDataException>(() => ApplicationOptions.Load(colliding.PathName));
+        Assert.Throws<InvalidDataException>(() => ApplicationOptions.Load(colliding.PathName).Settings.Get<LogOptions>());
     }
 
     [Fact]
@@ -90,7 +92,6 @@ public sealed class ConfigFeaturesTests
         Assert.False(config.Boolean("missing.bool", false));
         Assert.Equal(["alpha", "beta", "gamma"], config.Array("CUSTOM_LIST"));
         Assert.Equal(["x"], config.Array("missing.list", ["x"]));
-        Assert.Equal(Severity.Info, config.Enum<Severity>("logging.level"));
         Assert.Equal(Severity.Info, config.Enum<Severity>("LOG_LEVEL", Severity.Error));
         Assert.Equal(Severity.Warning, config.Enum<Severity>("missing.enum", Severity.Warning));
         Assert.Equal("sk_live_123", config.Secret("STRIPE_SECRET").Reveal());

@@ -156,7 +156,7 @@ public sealed class LogContextRedactionTests
         var context = new ContextRepository();
         var recorder = new RecordingLogDriver();
         var log = new Log(
-            fixture.Config.Log,
+            fixture.LogOptions,
             fixture.Clock,
             fixture.Files,
             new LogContext("req-1", "1.0.0", "", "actor"),

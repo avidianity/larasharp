@@ -180,9 +180,10 @@ public sealed class EchoInteropTests
                 ["name"] = context.User.Identity.Name,
             },
         };
+        var webSocket = options.Settings.Get<BroadcastOptions>().WebSocket;
         var auth = BroadcastSigning.Authorize(
-            options.Broadcast.WebSocket.Key,
-            options.Broadcast.WebSocket.Secret,
+            webSocket.Key,
+            webSocket.Secret,
             channelName!,
             socketId!,
             channelData);

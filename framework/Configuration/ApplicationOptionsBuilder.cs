@@ -19,12 +19,8 @@ public sealed class ApplicationOptionsBuilder
         Queue = source.Queue;
         Cache = source.Cache;
         Storage = source.Storage;
-        Broadcast = source.Broadcast;
         Hashing = source.Hashing;
-        NotificationTransport = source.NotificationTransport;
-        Log = source.Log;
         RateLimits = source.RateLimits;
-        Telemetry = source.Telemetry;
         RedisConnection = source.RedisConnection;
         AzureConnection = source.AzureConnection;
         AzureContainer = source.AzureContainer;
@@ -46,12 +42,8 @@ public sealed class ApplicationOptionsBuilder
     public QueueOptions Queue { get; set; }
     public CacheOptions Cache { get; set; }
     public StorageOptions Storage { get; set; }
-    public BroadcastOptions Broadcast { get; set; }
     public HashingOptions Hashing { get; set; }
-    public string NotificationTransport { get; set; }
-    public LogOptions Log { get; set; }
     public RateLimitOptions RateLimits { get; set; }
-    public TelemetryOptions Telemetry { get; set; }
     public Secret? RedisConnection { get; set; }
     public Secret? AzureConnection { get; set; }
     public string? AzureContainer { get; set; }

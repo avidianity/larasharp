@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Larasharp.Framework.Broadcasting.Contracts;
-using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Http.RateLimiting;
 
@@ -48,7 +47,7 @@ public static class BroadcastEndpointExtensions
     {
         ArgumentNullException.ThrowIfNull(endpoints);
         var path = pattern
-            ?? endpoints.ServiceProvider.GetService<ApplicationOptions>()?.Broadcast.WebSocket.Path
+            ?? endpoints.ServiceProvider.GetService<BroadcastOptions>()?.WebSocket.Path
             ?? "/app/{key}";
         return endpoints.NeedsIsolationScope(nameof(MapBroadcastingWebSockets)).MapGet(path, HandleWebSocketAsync)
             .WithMetadata(new BroadcastEndpointMetadata())
@@ -80,7 +79,7 @@ public static class BroadcastEndpointExtensions
             return;
         }
 
-        var maxMessageBytes = context.RequestServices.GetService<ApplicationOptions>()?.Broadcast.WebSocket.MaxMessageBytes ?? 65_536;
+        var maxMessageBytes = context.RequestServices.GetService<BroadcastOptions>()?.WebSocket.MaxMessageBytes ?? 65_536;
         if (!string.IsNullOrEmpty(result.ChannelData)
             && maxMessageBytes > 0
             && BroadcastProtocol.MeasureSubscribeFrameBytes(channelName!, result.Auth, result.ChannelData) > maxMessageBytes)

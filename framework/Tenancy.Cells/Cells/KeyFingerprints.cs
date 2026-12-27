@@ -22,7 +22,11 @@ internal static class KeyFingerprints
             .. JwtKeys(options, jwt),
             ("OAUTH_PRIVATE_KEY", OAuthKeys(cell ?? options.Settings.Get<CellSettings>())),
             ("FILESYSTEM_KEY", options.FileKeyGenerated ? [] : Texts([options.FileKey])),
-            ("BROADCAST_WEBSOCKET_SECRET", Texts([options.Broadcast.WebSocket.Secret])),
+            ("BROADCAST_WEBSOCKET_SECRET", Texts([
+                options.Vars.OptionalSecret("BROADCAST_WEBSOCKET_SECRET")
+                    ?? options.Vars.OptionalSecret("BROADCAST_WEBSOCKET_APP_SECRET")
+                    ?? new Secret("larasharp-secret"),
+            ])),
         ];
         return all
             .Select(static item => (item.Setting, Fingerprints: (IReadOnlyList<string>)[.. item.Keys.Select(key => Fingerprint(item.Setting, key)).Distinct(StringComparer.Ordinal)]))

@@ -7,7 +7,6 @@ namespace Larasharp.Framework.Configuration;
 
 public sealed class ApplicationOptions
 {
-    internal static readonly string[] Channels = ["daily", "single", "stderr", "stdout", "otel", "opentelemetry", "null"];
     private readonly FrozenDictionary<string, string> display;
 
     private ApplicationOptions(EnvironmentValues values, string fileName, string? basePath = null)
@@ -24,10 +23,9 @@ public sealed class ApplicationOptions
         {
             Shared = values.OptionalBool("FILESYSTEM_SHARED", fallback: false),
         };
-        Broadcast = values.ReadBroadcast();
         Hashing = values.ReadHashing();
         ValidateDatabase();
-        if (Cache.Store == "redis" || Queue.Connection == "redis" || Broadcast.Default == "redis" || values.Has("REDIS_CONNECTION"))
+        if (Cache.Store == "redis" || Queue.Connection == "redis" || values.Has("REDIS_CONNECTION"))
             RedisConnection = new(values.Get("REDIS_CONNECTION"));
         if (Storage.Disk == "azure" || values.Has("AZURE_STORAGE_CONNECTION"))
         {
@@ -38,10 +36,7 @@ public sealed class ApplicationOptions
         if (FileOrigin.Scheme != Uri.UriSchemeHttps || !FileOrigin.AbsolutePath.EndsWith('/', StringComparison.Ordinal))
             throw new InvalidDataException("FILESYSTEM_URL");
         (FileKey, FileKeyGenerated) = ReadFileKey(values, App.Environment);
-        NotificationTransport = values.NotificationTransport();
         RateLimits = new(values.Number("RATE_LIMIT_PER_MINUTE", int.MaxValue));
-        Telemetry = new(values.Boolean("OTEL_ENABLED"), values.Endpoint("OTEL_EXPORTER_OTLP_ENDPOINT"));
-        Log = values.ReadLogging();
         Raw = values.Raw;
         display = values.Display.ToFrozenDictionary(StringComparer.Ordinal);
         Vars = new Env(Raw);
@@ -61,7 +56,6 @@ public sealed class ApplicationOptions
         Queue = builder.Queue;
         Cache = builder.Cache;
         Storage = builder.Storage;
-        Broadcast = builder.Broadcast;
         Hashing = builder.Hashing;
         ValidateDatabase();
         RedisConnection = builder.RedisConnection;
@@ -72,10 +66,7 @@ public sealed class ApplicationOptions
             throw new InvalidDataException("FILESYSTEM_URL");
         FileKey = builder.FileKey;
         FileKeyGenerated = source.FileKeyGenerated && ReferenceEquals(builder.FileKey, source.FileKey);
-        NotificationTransport = builder.NotificationTransport;
         RateLimits = builder.RateLimits;
-        Telemetry = builder.Telemetry;
-        Log = builder.Log;
         Raw = source.Raw;
         display = source.display;
         Vars = builder.Vars;
@@ -163,12 +154,8 @@ public sealed class ApplicationOptions
     public QueueOptions Queue { get; }
     public CacheOptions Cache { get; }
     public StorageOptions Storage { get; }
-    public BroadcastOptions Broadcast { get; }
     public HashingOptions Hashing { get; }
-    public string NotificationTransport { get; }
-    public LogOptions Log { get; }
     public RateLimitOptions RateLimits { get; }
-    public TelemetryOptions Telemetry { get; }
 
     /// <summary>The settings that packages own.</summary>
     public SettingsStore Settings { get; }

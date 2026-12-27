@@ -12,8 +12,6 @@ framework/Configuration/ApplicationOptions.cs | ApplicationOptions | FILESYSTEM_
 framework/Configuration/ApplicationOptions.cs | ApplicationOptions | FILESYSTEM_URL
 framework/Configuration/ApplicationOptions.cs | ApplicationOptions | FILESYSTEM_URL #2
 framework/Configuration/ApplicationOptions.cs | ApplicationOptions | FILESYSTEM_URL #3
-framework/Configuration/ApplicationOptions.cs | ApplicationOptions | OTEL_ENABLED
-framework/Configuration/ApplicationOptions.cs | ApplicationOptions | OTEL_EXPORTER_OTLP_ENDPOINT
 framework/Configuration/ApplicationOptions.cs | ApplicationOptions | QUEUE_CONNECTION
 framework/Configuration/ApplicationOptions.cs | ApplicationOptions | RATE_LIMIT_PER_MINUTE
 framework/Configuration/ApplicationOptions.cs | ApplicationOptions | REDIS_CONNECTION
@@ -28,42 +26,16 @@ framework/Configuration/ApplicationOptions.cs | ValidateSqlite | DB_READ_HOSTS
 framework/Configuration/ApplicationOptions.cs | ValidateSqlite | DB_SSLMODE
 framework/Configuration/ApplicationOptions.cs | ValidateSqlite | QUEUE_CONNECTION
 framework/Configuration/ApplicationOptions.cs | ValidateSqlite | QUEUE_CONNECTION #2
-framework/Configuration/BroadcastEnvironmentReader.cs | Read | BROADCAST_CONNECTION
-framework/Configuration/BroadcastEnvironmentReader.cs | Read | BROADCAST_CONNECTION #2
-framework/Configuration/BroadcastEnvironmentReader.cs | ReadEncryptionMasterKey | BROADCAST_ENCRYPTION_MASTER_KEY
-framework/Configuration/BroadcastEnvironmentReader.cs | ReadEncryptionMasterKey | BROADCAST_ENCRYPTION_MASTER_KEY #2
-framework/Configuration/BroadcastEnvironmentReader.cs | ReadPusherOrReverb | PUSHER_APP_ID
-framework/Configuration/BroadcastEnvironmentReader.cs | ReadPusherOrReverb | PUSHER_APP_KEY
-framework/Configuration/BroadcastEnvironmentReader.cs | ReadPusherOrReverb | PUSHER_APP_SECRET
-framework/Configuration/BroadcastEnvironmentReader.cs | ReadPusherOrReverb | REVERB_APP_ID
-framework/Configuration/BroadcastEnvironmentReader.cs | ReadPusherOrReverb | REVERB_APP_KEY
-framework/Configuration/BroadcastEnvironmentReader.cs | ReadPusherOrReverb | REVERB_APP_SECRET
-framework/Configuration/BroadcastEnvironmentReader.cs | ReadRedis | BROADCAST_REDIS_CONNECTION
-framework/Configuration/BroadcastEnvironmentReader.cs | ReadRedis | BROADCAST_REDIS_CONNECTION #2
-framework/Configuration/BroadcastEnvironmentReader.cs | ReadRedis | BROADCAST_REDIS_PREFIX
-framework/Configuration/BroadcastEnvironmentReader.cs | ReadRedis | BROADCAST_REDIS_PREFIX #2
-framework/Configuration/BroadcastEnvironmentReader.cs | ReadWebSocket | BROADCAST_WEBSOCKET_ACTIVITY_TIMEOUT
-framework/Configuration/BroadcastEnvironmentReader.cs | ReadWebSocket | BROADCAST_WEBSOCKET_APP_ID
-framework/Configuration/BroadcastEnvironmentReader.cs | ReadWebSocket | BROADCAST_WEBSOCKET_KEY
-framework/Configuration/BroadcastEnvironmentReader.cs | ReadWebSocket | BROADCAST_WEBSOCKET_MAX_CHANNELS
-framework/Configuration/BroadcastEnvironmentReader.cs | ReadWebSocket | BROADCAST_WEBSOCKET_MAX_MESSAGE_BYTES
-framework/Configuration/BroadcastEnvironmentReader.cs | ReadWebSocket | BROADCAST_WEBSOCKET_MAX_PRESENCE_MEMBERS
-framework/Configuration/BroadcastEnvironmentReader.cs | ReadWebSocket | BROADCAST_WEBSOCKET_PATH
-framework/Configuration/BroadcastEnvironmentReader.cs | ReadWebSocket | BROADCAST_WEBSOCKET_PATH #2
-framework/Configuration/BroadcastEnvironmentReader.cs | ReadWebSocket | BROADCAST_WEBSOCKET_PING_INTERVAL
-framework/Configuration/BroadcastEnvironmentReader.cs | ReadWebSocketSecret | BROADCAST_CONNECTION
-framework/Configuration/BroadcastEnvironmentReader.cs | ReadWebSocketSecret | BROADCAST_WEBSOCKET_APP_SECRET
-framework/Configuration/BroadcastEnvironmentReader.cs | ReadWebSocketSecret | BROADCAST_WEBSOCKET_SECRET
-framework/Configuration/BroadcastEnvironmentReader.cs | ReadWebSocketSecret | BROADCAST_WEBSOCKET_SECRET #2
 framework/Configuration/ConfigMasking.cs | ExactSensitiveKeys | AZURE_STORAGE_CONNECTION
 framework/Configuration/ConfigMasking.cs | ExactSensitiveKeys | DB_PASSWORD
 framework/Configuration/ConfigMasking.cs | ExactSensitiveKeys | FILESYSTEM_KEY
-framework/Configuration/ConfigMasking.cs | ExactSensitiveKeys | LOG_SLACK_WEBHOOK_URL
 framework/Configuration/ConfigMasking.cs | ExactSensitiveKeys | MAIL_PASSWORD
 framework/Configuration/ConfigMasking.cs | ExactSensitiveKeys | REDIS_CONNECTION
 framework/Configuration/ConfigMasking.cs | ExactSensitiveKeys | SENDGRID_API_KEY
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | broadcasting.connections.websocket.path
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | broadcasting.default
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | auth.defaults.guard
+framework/Configuration/ConfigRepositorySeeder.cs | Seed | auth.guard
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | cache.default
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | cache.store
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | cookies.domain
@@ -97,15 +69,9 @@ framework/Configuration/ConfigRepositorySeeder.cs | Seed | hashing.bcrypt.limit
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | hashing.bcrypt.rounds
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | hashing.bcrypt.verify
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | hashing.driver
-framework/Configuration/ConfigRepositorySeeder.cs | Seed | logging.channel
-framework/Configuration/ConfigRepositorySeeder.cs | Seed | logging.channels.daily.days
-framework/Configuration/ConfigRepositorySeeder.cs | Seed | logging.channels.stack.channels
-framework/Configuration/ConfigRepositorySeeder.cs | Seed | logging.default
-framework/Configuration/ConfigRepositorySeeder.cs | Seed | logging.level
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | queue.connection
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | queue.default
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | rate_limits.per_minute
-framework/Configuration/ConfigRepositorySeeder.cs | Seed | telemetry.enabled
 framework/Configuration/CookieEnvironmentReader.cs | Read | COOKIE_HTTP_ONLY
 framework/Configuration/CookieEnvironmentReader.cs | Read | COOKIE_SAME_SITE
 framework/Configuration/CookieEnvironmentReader.cs | Read | COOKIE_SECURE
@@ -144,6 +110,24 @@ framework/Configuration/EnvironmentValues.cs | ReadLogging | LOG_SLACK_WEBHOOK_U
 framework/Configuration/EnvironmentValues.cs | ReadLogging | LOG_STACK
 framework/Configuration/EnvironmentValues.cs | ReadLogging | LOG_STACK #2
 framework/Configuration/EnvironmentValues.cs | ReadWebhook | LOG_SLACK_WEBHOOK_URL
+framework/Configuration/EnvironmentValues.cs | JwtDisplayKeys | JWT_ALGORITHM
+framework/Configuration/EnvironmentValues.cs | JwtDisplayKeys | JWT_AUDIENCE
+framework/Configuration/EnvironmentValues.cs | JwtDisplayKeys | JWT_COOKIE_NAME
+framework/Configuration/EnvironmentValues.cs | JwtDisplayKeys | JWT_ISSUER
+framework/Configuration/EnvironmentValues.cs | JwtDisplayKeys | JWT_KEY_ID
+framework/Configuration/EnvironmentValues.cs | JwtDisplayKeys | JWT_LEEWAY_SECONDS
+framework/Configuration/EnvironmentValues.cs | JwtDisplayKeys | JWT_PREVIOUS_SECRETS
+framework/Configuration/EnvironmentValues.cs | JwtDisplayKeys | JWT_PRIVATE_KEY
+framework/Configuration/EnvironmentValues.cs | JwtDisplayKeys | JWT_PUBLIC_KEY
+framework/Configuration/EnvironmentValues.cs | JwtDisplayKeys | JWT_REFRESH_TTL_MINUTES
+framework/Configuration/EnvironmentValues.cs | JwtDisplayKeys | JWT_SECRET
+framework/Configuration/EnvironmentValues.cs | JwtDisplayKeys | JWT_TTL_MINUTES
+framework/Configuration/EnvironmentValues.cs | ReadAuth | AUTH_GUARD
+framework/Configuration/EnvironmentValues.cs | ReadAuth | AUTH_GUARD #2
+framework/Configuration/EnvironmentValues.cs | ReadAuth | AUTH_GUARD #3
+framework/Configuration/EnvironmentValues.cs | ReadAuth | JWT_PRIVATE_KEY
+framework/Configuration/EnvironmentValues.cs | ReadAuth | JWT_PUBLIC_KEY
+framework/Configuration/EnvironmentValues.cs | ReadAuth | JWT_SECRET
 framework/Configuration/HashingEnvironmentReader.cs | Read | ARGON_MEMORY
 framework/Configuration/HashingEnvironmentReader.cs | Read | ARGON_THREADS
 framework/Configuration/HashingEnvironmentReader.cs | Read | ARGON_TIME

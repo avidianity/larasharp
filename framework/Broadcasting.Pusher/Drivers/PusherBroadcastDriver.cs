@@ -2,7 +2,6 @@ using System.Buffers;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using Larasharp.Framework.Broadcasting.Contracts;
-using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Support;
 

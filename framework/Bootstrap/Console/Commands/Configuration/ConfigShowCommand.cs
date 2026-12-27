@@ -15,13 +15,9 @@ internal sealed class ConfigShowCommand(string root) : RuntimeCommand
         ["queue"] = ["QUEUE_"],
         ["filesystem"] = ["FILESYSTEM_", "AZURE_"],
         ["storage"] = ["FILESYSTEM_", "AZURE_"],
-        ["notifications"] = ["NOTIFICATION_"],
-        ["logging"] = ["LOG_"],
         ["log"] = ["LOG_"],
-        ["telemetry"] = ["OTEL_"],
         ["rate_limits"] = ["RATE_LIMIT_"],
         ["auth"] = ["AUTH_", "JWT_"],
-        ["broadcasting"] = ["BROADCAST_", "PUSHER_", "REVERB_"],
         ["hashing"] = ["HASH_", "BCRYPT_", "ARGON_"],
     };
 
@@ -47,6 +43,7 @@ internal sealed class ConfigShowCommand(string root) : RuntimeCommand
 
     private static bool MatchesSection(string section, string filter) =>
         section.Equals(filter, StringComparison.OrdinalIgnoreCase)
+        || section.StartsWith(filter + ".", StringComparison.OrdinalIgnoreCase)
         || (filter.Equals("auth", StringComparison.OrdinalIgnoreCase) && section == "jwt");
 
     private static List<KeyValuePair<string, string>> SelectEntries(ApplicationOptions options, string? filter)

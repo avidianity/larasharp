@@ -1,6 +1,5 @@
 using Larasharp.Framework.Broadcasting;
 using Larasharp.Framework.Broadcasting.Server;
-using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Redis;
 using Larasharp.Framework.Redis.Contracts;
 using Larasharp.Tests.Support.Broadcasting;

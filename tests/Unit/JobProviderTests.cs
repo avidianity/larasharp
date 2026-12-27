@@ -277,7 +277,7 @@ public sealed class JobProviderTests
     internal static ServiceCollection Services(string connection = "sync")
     {
         var services = Larasharp.Tests.Unit.Events.EventDeferralTests.CreateEventServices(
-            $"MAIL_MAILER=array\nQUEUE_CONNECTION={connection}");
+            $"MAIL_MAILER=array\nNOTIFICATION_TRANSPORT=array\nQUEUE_CONNECTION={connection}");
         new PostgresQueueServiceProvider().Register(services);
         new RedisQueueServiceProvider().Register(services);
         new SchedulingServiceProvider().Register(services);

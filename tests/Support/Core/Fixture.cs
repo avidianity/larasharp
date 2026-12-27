@@ -12,6 +12,7 @@ internal sealed class Fixture : IDisposable
     internal Clock Clock { get; } = new();
     internal LogFiles Files { get; }
     internal ApplicationOptions Config { get; }
+    internal LogOptions LogOptions => Config.Settings.Get<LogOptions>();
 
     internal Fixture()
     {
@@ -24,7 +25,7 @@ internal sealed class Fixture : IDisposable
         Config = ApplicationOptions.Load(PathName);
     }
 
-    internal Log CreateLog() => new(Config.Log, Clock, Files, new("request", "build", "client", "caller"));
+    internal Log CreateLog() => new(Config.Settings.Get<LogOptions>(), Clock, Files, new("request", "build", "client", "caller"));
 
     public void Dispose()
     {

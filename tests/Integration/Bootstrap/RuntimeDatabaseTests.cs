@@ -45,7 +45,7 @@ public sealed class RuntimeDatabaseTests : IDisposable
             .Select(row => row switch
             {
                 "QUEUE_CONNECTION=sync" => "QUEUE_CONNECTION=database",
-                "MAIL_MAILER=log" => "MAIL_MAILER=array",
+                "MAIL_MAILER=log" => "MAIL_MAILER=array\nNOTIFICATION_TRANSPORT=array",
                 _ => row,
             });
         await File.WriteAllLinesAsync(PathName, configuration.Concat([

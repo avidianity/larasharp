@@ -22,25 +22,26 @@ public sealed class LoggingServiceProvider : IServiceProviderModule, ICommandPro
 
     public void Register(IServiceCollection services)
     {
+        services.AddSettings<LogOptions>();
         services.AddLogging(builder => builder.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning));
         services.AddSingleton(provider =>
         {
-            var log = provider.GetRequiredService<ApplicationOptions>().Log;
+            var log = provider.GetRequiredService<LogOptions>();
             return new LogFiles(
                 Path.Combine(provider.GetRequiredService<IHostEnvironment>().ContentRootPath, "storage", "logs"),
                 provider.GetRequiredService<Clock>(),
                 UsesSingleFile(log));
         });
-        foreach (var name in ApplicationOptions.Channels.Where(channel => channel is not ("otel" or "opentelemetry")))
+        foreach (var name in LogOptions.BuiltInChannels)
             services.TryAddKeyedSingleton<ILogDriver>(name, (provider, _) => LogDrivers.Create(name,
-                provider.GetRequiredService<ApplicationOptions>().Log, provider.GetRequiredService<LogFiles>(), null));
+                provider.GetRequiredService<LogOptions>(), provider.GetRequiredService<LogFiles>(), null));
         DeliveryClient.Register(services, "slack");
         services.TryAddKeyedSingleton<ILogDriver>("slack", (provider, _) => new SlackLogDriver(
             provider.GetRequiredKeyedService<HttpClient>("slack"),
-            provider.GetRequiredService<ApplicationOptions>().Log.SlackWebhook ?? throw new InvalidOperationException("LOG_SLACK_WEBHOOK_URL")));
+            provider.GetRequiredService<LogOptions>().SlackWebhook ?? throw new InvalidOperationException("LOG_SLACK_WEBHOOK_URL")));
         services.TryAddKeyedSingleton<ILogDriver>("stack", (provider, _) => new StackLogDriver(
-            provider.GetRequiredService<ApplicationOptions>().Log, provider.GetRequiredKeyedService<ILogDriver>));
-        services.AddScoped(provider => new Log(provider.GetRequiredService<ApplicationOptions>().Log,
+            provider.GetRequiredService<LogOptions>(), provider.GetRequiredKeyedService<ILogDriver>));
+        services.AddScoped(provider => new Log(provider.GetRequiredService<LogOptions>(),
             provider.GetRequiredService<Clock>(), new LogContext(
                 provider.GetService<IHttpContextAccessor>()?.HttpContext?.TraceIdentifier ?? Guid.NewGuid().ToString("N"),
                 ApplicationVersion, "", null),
@@ -54,7 +55,7 @@ public sealed class LoggingServiceProvider : IServiceProviderModule, ICommandPro
     public Task BootAsync(IServiceProvider services, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var options = services.GetRequiredService<ApplicationOptions>().Log;
+        var options = services.GetRequiredService<LogOptions>();
         var active = options.Channel == "stack"
             ? options.Stack.Append(options.Channel)
             : [options.Channel];

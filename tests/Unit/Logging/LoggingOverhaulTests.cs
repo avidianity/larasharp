@@ -54,7 +54,8 @@ public sealed class LoggingOverhaulTests
         // When LOG_CHANNEL=stack, missing stack drivers still fail at startup.
         using var activeFixture = new Fixture();
         using var activeHost = ChannelTests.Build(activeFixture, "LOG_CHANNEL=stack\nLOG_STACK=daily,unregistered_member");
-        await Assert.ThrowsAsync<InvalidOperationException>(() => activeHost.StartAsync(Token));
+        var error = await Assert.ThrowsAsync<InvalidDataException>(() => activeHost.StartAsync(Token));
+        Assert.Equal("LOG_STACK=unregistered_member names a driver that no installed package registers.", error.Message);
     }
 
     [Fact]

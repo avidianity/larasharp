@@ -153,4 +153,51 @@ public sealed class TelemetrySettingsTests
         }
         Assert.False(TelemetrySuppression.IsActive);
     }
+
+    [Fact]
+    public void ReadsDefaultsAndAllowsOverridesInSettingsStore()
+    {
+        var store = new SettingsStore(new Dictionary<string, string>());
+        var defaults = store.Get<TelemetryOptions>();
+        Assert.False(defaults.Enabled);
+        Assert.Equal(TelemetryOptions.DefaultEndpoint, defaults.Endpoint);
+        defaults.Check(new ServiceCollection().BuildServiceProvider());
+
+        store.Change<TelemetryOptions>((telemetry, _) => telemetry with
+        {
+            Enabled = true,
+            Endpoint = new Uri("https://collector.example.test:4318"),
+        });
+        var changed = store.Get<TelemetryOptions>();
+        changed.Check(new ServiceCollection().BuildServiceProvider());
+        Assert.True(changed.Enabled);
+        Assert.Equal(new Uri("https://collector.example.test:4318"), changed.Endpoint);
+    }
+
+    [Theory]
+    [InlineData("OTEL_ENABLED", "yes", "OTEL_ENABLED must be true or false.")]
+    [InlineData("OTEL_EXPORTER_OTLP_ENDPOINT", "not a uri", "OTEL_EXPORTER_OTLP_ENDPOINT must be an absolute URL.")]
+    [InlineData("OTEL_EXPORTER_OTLP_ENDPOINT", "/relative", "OTEL_EXPORTER_OTLP_ENDPOINT must be an http or https URL without credentials, query string, or fragment.")]
+    [InlineData("OTEL_EXPORTER_OTLP_ENDPOINT", "ftp://example.test", "OTEL_EXPORTER_OTLP_ENDPOINT must be an http or https URL without credentials, query string, or fragment.")]
+    [InlineData("OTEL_EXPORTER_OTLP_ENDPOINT", "https://user:pass@example.test", "OTEL_EXPORTER_OTLP_ENDPOINT must be an http or https URL without credentials, query string, or fragment.")]
+    [InlineData("OTEL_EXPORTER_OTLP_ENDPOINT", "https://example.test/?key=value", "OTEL_EXPORTER_OTLP_ENDPOINT must be an http or https URL without credentials, query string, or fragment.")]
+    [InlineData("OTEL_EXPORTER_OTLP_ENDPOINT", "https://example.test/#fragment", "OTEL_EXPORTER_OTLP_ENDPOINT must be an http or https URL without credentials, query string, or fragment.")]
+    public void RejectsInvalidTelemetrySettingsWithoutLeakingSecrets(string key, string value, string message)
+    {
+        var store = new SettingsStore(new Dictionary<string, string> { [key] = value });
+        var error = Assert.Throws<InvalidDataException>(() =>
+            store.Get<TelemetryOptions>().Check(new ServiceCollection().BuildServiceProvider()));
+        Assert.Equal(message, error.Message);
+        Assert.DoesNotContain("pass", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void RejectsNullOrRelativeEndpointInCheck()
+    {
+        using var services = new ServiceCollection().BuildServiceProvider();
+        Assert.Equal("OTEL_EXPORTER_OTLP_ENDPOINT is required.",
+            Assert.Throws<InvalidDataException>(() => new TelemetryOptions(true, null!).Check(services)).Message);
+        Assert.Equal("OTEL_EXPORTER_OTLP_ENDPOINT must be an http or https URL without credentials, query string, or fragment.",
+            Assert.Throws<InvalidDataException>(() => new TelemetryOptions(true, new Uri("/relative", UriKind.Relative)).Check(services)).Message);
+    }
 }

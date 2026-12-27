@@ -17,6 +17,7 @@ public sealed class NotificationServiceProvider : IServiceProviderModule
     {
         ArgumentNullException.ThrowIfNull(services);
         services.AddTelemetrySource(NotificationTelemetry.SourceName);
+        services.AddSettings<NotificationSettings>();
         services.TryAddKeyedSingleton<INotificationChannel>(Notification.Mail, NotificationChannel.Mail);
         services.TryAddKeyedSingleton<INotificationChannel>(Notification.Text, NotificationChannel.Text);
         services.TryAddKeyedSingleton<INotificationChannel>(Notification.Database, NotificationChannel.Database);
@@ -31,8 +32,12 @@ public sealed class NotificationServiceProvider : IServiceProviderModule
                 provider.GetRequiredService<IMailTransport>(),
                 provider.GetService<INotificationStore>(),
                 provider.GetService<TimeProvider>()));
-        services.TryAddSingleton(provider => provider.GetRequiredKeyedService<INotificationTransport>(
-            provider.GetRequiredService<ApplicationOptions>().NotificationTransport));
+        services.TryAddSingleton(static provider =>
+        {
+            var name = provider.GetRequiredService<NotificationSettings>().Transport;
+            provider.CheckDriver<INotificationTransport>("NOTIFICATION_TRANSPORT", name);
+            return provider.GetRequiredKeyedService<INotificationTransport>(name);
+        });
         services.AddScoped(provider => new Notifier(provider.GetRequiredService<QueueManager>(), new DispatchOptions()));
         services.TryAddScoped<INotifier>(provider => provider.GetRequiredService<Notifier>());
     }

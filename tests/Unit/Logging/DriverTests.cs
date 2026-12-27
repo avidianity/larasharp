@@ -19,7 +19,7 @@ public sealed class DriverTests
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => channel.WriteAsync(Severity.Error, "probe", token));
         Assert.Equal("Missing telemetry exporter.", error.Message);
         var exporter = new CapturingLogger();
-        var log = new Log(fixture.Config.Log, fixture.Clock, fixture.Files, new("id", "build", "client", null), exporter);
+        var log = new Log(fixture.Config.Settings.Get<LogOptions>(), fixture.Clock, fixture.Files, new("id", "build", "client", null), exporter);
         await log.Channel(name).WriteAsync(Severity.Error, "probe", token);
         Assert.Contains("probe", Assert.Single(exporter.Lines), StringComparison.Ordinal);
     }

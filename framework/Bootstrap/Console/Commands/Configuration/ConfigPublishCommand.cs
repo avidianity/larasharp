@@ -8,20 +8,19 @@ internal sealed class ConfigPublishCommand(string root) : RuntimeCommand
     private static readonly Dictionary<string, (string FileName, Func<string, string> Render)> Templates = new(StringComparer.OrdinalIgnoreCase)
     {
         ["broadcasting"] = ("BroadcastingConfig.cs", static ns => $$"""
+            using Larasharp.Framework.Broadcasting;
             using Larasharp.Framework.Configuration;
 
             namespace {{ns}}.Config;
 
             internal static class BroadcastingConfig
             {
-                internal static void Configure(ApplicationOptionsBuilder config, Env env)
-                {
-                    config.Broadcast = config.Broadcast with
+                internal static void Configure(SettingsStore settings) =>
+                    settings.Change<BroadcastOptions>((broadcast, env) => broadcast with
                     {
-                        Default = env.String("BROADCAST_CONNECTION", config.Broadcast.Default),
-                        EncryptionMasterKey = env.OptionalSecret("BROADCAST_ENCRYPTION_MASTER_KEY") ?? config.Broadcast.EncryptionMasterKey,
-                    };
-                }
+                        Default = env.String("BROADCAST_CONNECTION", broadcast.Default),
+                        EncryptionMasterKey = env.OptionalSecret("BROADCAST_ENCRYPTION_MASTER_KEY", broadcast.EncryptionMasterKey),
+                    });
             }
             """),
         ["encryption"] = ("EncryptionConfig.cs", static ns => $$"""
@@ -72,17 +71,18 @@ internal sealed class ConfigPublishCommand(string root) : RuntimeCommand
             """),
         ["telemetry"] = ("TelemetryConfig.cs", static ns => $$"""
             using Larasharp.Framework.Configuration;
+            using Larasharp.Framework.Telemetry;
 
             namespace {{ns}}.Config;
 
             internal static class TelemetryConfig
             {
-                internal static void Configure(ApplicationOptionsBuilder config, Env env)
-                {
-                    config.Telemetry = new TelemetryOptions(
-                        Enabled: env.Bool("OTEL_ENABLED", config.Telemetry.Enabled),
-                        Endpoint: env.Uri("OTEL_EXPORTER_OTLP_ENDPOINT", config.Telemetry.Endpoint));
-                }
+                internal static void Configure(SettingsStore settings) =>
+                    settings.Change<TelemetryOptions>((telemetry, env) => telemetry with
+                    {
+                        Enabled = env.Bool("OTEL_ENABLED", telemetry.Enabled),
+                        Endpoint = env.Uri("OTEL_EXPORTER_OTLP_ENDPOINT", telemetry.Endpoint),
+                    });
             }
             """),
     };

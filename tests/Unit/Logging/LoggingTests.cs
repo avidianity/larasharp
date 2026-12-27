@@ -213,7 +213,7 @@ public sealed class LoggingTests
     {
         await File.AppendAllTextAsync(fixture.PathName, settings, token).ConfigureAwait(false);
         var config = ApplicationOptions.Load(fixture.PathName);
-        return new Log(config.Log, fixture.Clock, fixture.Files, new("id", "build", "client", null));
+        return new Log(config.Settings.Get<LogOptions>(), fixture.Clock, fixture.Files, new("id", "build", "client", null));
     }
 
     private static async Task<string> PailAcrossRolloverAsync(

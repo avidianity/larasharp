@@ -1,4 +1,3 @@
-using Larasharp.Framework.Support;
 using System.Collections.Frozen;
 using System.Globalization;
 
@@ -39,42 +38,11 @@ internal sealed class EnvironmentValues(IDictionary<string, string> data)
 
     internal DatabaseOptions ReadDatabase(string? basePath = null) => DatabaseEnvironmentReader.Read(this, basePath);
 
-    internal LogOptions ReadLogging()
-    {
-        var stack = Get("LOG_STACK").Split(',', StringSplitOptions.TrimEntries);
-        if (stack.Distinct(StringComparer.Ordinal).Count() != stack.Length || stack.Contains("stack", StringComparer.Ordinal)
-            || stack.Any(name => !DriverName.IsValid(name)))
-            throw new InvalidDataException("LOG_STACK");
-        var channel = Get("LOG_CHANNEL");
-        if (!DriverName.IsValid(channel))
-            throw new InvalidDataException("LOG_CHANNEL");
-        var minimum = Level("LOG_LEVEL");
-        var levelKeys = IndexChannelLevelKeys();
-        var levels = ApplicationOptions.Channels.Concat(stack).Concat(levelKeys.Keys).Append(channel).Append("slack").Append("stack")
-            .Distinct(StringComparer.Ordinal).ToFrozenDictionary(
-                name => name,
-                name => ResolveChannelLevel(name, levelKeys, minimum),
-                StringComparer.Ordinal);
-        var slack = channel == "slack"
-            || (channel == "stack" && stack.Contains("slack", StringComparer.Ordinal))
-            || Has("LOG_SLACK_WEBHOOK_URL");
-        return new(channel, Array.AsReadOnly(stack), Number("LOG_DAILY_DAYS", 36500), levels)
-        {
-            DefaultLevel = minimum,
-            SlackWebhook = slack ? ReadWebhook() : null,
-        };
-    }
-
-    internal BroadcastOptions ReadBroadcast() => BroadcastEnvironmentReader.Read(this);
-
     internal CookieDefaultsOptions ReadCookies(string environment) => CookieEnvironmentReader.Read(this, environment);
 
     internal EncryptionOptions ReadEncryption() => EncryptionEnvironmentReader.Read(this);
 
     internal HashingOptions ReadHashing() => HashingEnvironmentReader.Read(this);
-
-    internal string NotificationTransport() => Has("NOTIFICATION_TRANSPORT")
-        ? Get("NOTIFICATION_TRANSPORT") : OptionalString("MAIL_MAILER") == "array" ? "array" : "log";
 
     internal bool Has(string key) => data.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value);
 
@@ -104,16 +72,6 @@ internal sealed class EnvironmentValues(IDictionary<string, string> data)
         && uri.UserInfo.Length == 0 && uri.Query.Length == 0 && uri.Fragment.Length == 0
             ? uri : throw new InvalidDataException(key);
 
-    internal Severity Level(string key, Severity? fallback = null)
-    {
-        if (fallback.HasValue && !Has(key))
-            return fallback.Value;
-        var value = Get(key);
-        return Enum.TryParse<Severity>(value, true, out var level)
-            && value.Equals(Enum.GetName(level), StringComparison.OrdinalIgnoreCase)
-            ? level : throw new InvalidDataException(key);
-    }
-
     internal string? OptionalString(string key) => Has(key) ? Get(key) : null;
     internal bool OptionalBool(string key, bool fallback) => Has(key) ? Boolean(key) : fallback;
     internal int? OptionalNumber(string key, int maximum) => Has(key) ? Number(key, maximum) : null;
@@ -125,41 +83,6 @@ internal sealed class EnvironmentValues(IDictionary<string, string> data)
     internal string[] OptionalList(string key) => Has(key)
         ? Get(key).Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
         : [];
-
-    private Dictionary<string, string> IndexChannelLevelKeys()
-    {
-        var keys = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var key in data.Keys)
-        {
-            if (!key.StartsWith("LOG_", StringComparison.Ordinal) || !key.EndsWith("_LEVEL", StringComparison.Ordinal) || key.Length <= 10)
-                continue;
-            var channel = ToAsciiLower(key[4..^6]);
-            if (!DriverName.IsValid(channel))
-                continue;
-            if (!keys.TryAdd(channel, key))
-                throw new InvalidDataException(key);
-        }
-        return keys;
-    }
-
-    private Severity ResolveChannelLevel(string name, Dictionary<string, string> levelKeys, Severity minimum)
-    {
-        var fallback = name == "stack" ? Severity.Debug : minimum;
-        var key = levelKeys.TryGetValue(name, out var exact) ? exact : $"LOG_{name.ToUpperInvariant()}_LEVEL";
-        return Level(key, fallback);
-    }
-
-    private Secret ReadWebhook()
-    {
-        const string key = "LOG_SLACK_WEBHOOK_URL";
-        var uri = Endpoint(key);
-        if (uri.Scheme != Uri.UriSchemeHttps || !uri.IsDefaultPort || uri.Host is not ("hooks.slack.com" or "hooks.slack-gov.com")
-            || !uri.AbsolutePath.StartsWith("/services/", StringComparison.Ordinal)
-            || uri.Segments.Length != 5 || uri.AbsolutePath.EndsWith('/', StringComparison.Ordinal)
-            || uri.Segments.Skip(1).Any(segment => segment.Trim('/').Length == 0))
-            throw new InvalidDataException(key);
-        return new Secret(uri.AbsoluteUri);
-    }
 
     private static bool TryFindTimeZone(string id)
     {
@@ -177,11 +100,4 @@ internal sealed class EnvironmentValues(IDictionary<string, string> data)
             return false;
         }
     }
-
-    private static string ToAsciiLower(string value) =>
-        string.Create(value.Length, value, static (span, source) =>
-        {
-            for (var i = 0; i < source.Length; i++)
-                span[i] = char.IsAsciiLetterUpper(source[i]) ? (char)(source[i] + 32) : source[i];
-        });
 }

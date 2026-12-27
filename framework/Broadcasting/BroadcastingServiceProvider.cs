@@ -21,10 +21,11 @@ public sealed class BroadcastingServiceProvider(Action<IBroadcastChannelRegistry
     {
         ArgumentNullException.ThrowIfNull(services);
         services.AddTelemetrySource(BroadcastingTelemetry.SourceName);
+        services.AddSettings<BroadcastOptions>();
 
         services.TryAddSingleton<IBroadcastChannelRegistry, BroadcastChannelRegistry>();
         services.TryAddSingleton(provider => new BroadcastWebSocketHub(
-            provider.GetRequiredService<ApplicationOptions>().Broadcast.WebSocket,
+            provider.GetRequiredService<BroadcastOptions>().WebSocket,
             provider.GetService<IBroadcastBackplane>(),
             provider.GetService<TimeProvider>(),
             provider.GetService<ILogger<BroadcastWebSocketHub>>(),
@@ -39,7 +40,7 @@ public sealed class BroadcastingServiceProvider(Action<IBroadcastChannelRegistry
         services.TryAddKeyedSingleton<IBroadcastDriver>("array", static (_, _) => new ArrayBroadcastDriver());
         services.TryAddKeyedSingleton<IBroadcastDriver>("websocket", static (provider, _) =>
         {
-            var broadcast = provider.GetRequiredService<ApplicationOptions>().Broadcast;
+            var broadcast = provider.GetRequiredService<BroadcastOptions>();
             return new WebSocketBroadcastDriver(
                 provider.GetRequiredService<BroadcastWebSocketHub>(),
                 broadcast.WebSocket,
@@ -49,13 +50,14 @@ public sealed class BroadcastingServiceProvider(Action<IBroadcastChannelRegistry
 
         services.TryAddSingleton(static provider =>
         {
-            var name = provider.GetRequiredService<ApplicationOptions>().Broadcast.Default;
-            return provider.GetKeyedService<IBroadcastDriver>(name) ?? throw BroadcastDriverPackages.Missing(name, isDefault: true);
+            var name = provider.GetRequiredService<BroadcastOptions>().Default;
+            provider.CheckDriver<IBroadcastDriver>("BROADCAST_CONNECTION", name);
+            return provider.GetRequiredKeyedService<IBroadcastDriver>(name);
         });
         services.TryAddSingleton<IBroadcaster>(provider => new BroadcastManager(
             provider,
             provider.GetRequiredService<IBroadcastChannelRegistry>(),
-            provider.GetRequiredService<ApplicationOptions>().Broadcast.Default));
+            provider.GetRequiredService<BroadcastOptions>().Default));
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IEventDispatchInterceptor, BroadcastEventBridge>());
     }
 

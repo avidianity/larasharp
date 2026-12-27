@@ -102,7 +102,7 @@ public sealed class PusherBroadcastDriverTests
             });
         });
         using var client = new HttpClient(handler);
-        var options = new PusherBroadcastOptions("reverb-1", "rkey", new Secret("rsec"), Host: "localhost", Port: 8080, Scheme: "http", Encrypted: false);
+        var options = new PusherBroadcastOptions("reverb-1", "rkey", new Secret("rsec"), Host: "localhost", Port: 8080, Scheme: "http");
         var driver = new PusherBroadcastDriver(client, options, name: "reverb");
         Assert.Equal("reverb", driver.Name);
 

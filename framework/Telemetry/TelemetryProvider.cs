@@ -1,4 +1,3 @@
-using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Support;
 using OpenTelemetry;
 using OpenTelemetry.Exporter;

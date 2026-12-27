@@ -1,7 +1,6 @@
 using System.Text.Json;
 using Larasharp.Framework.Broadcasting;
 using Larasharp.Framework.Broadcasting.Server;
-using Larasharp.Framework.Configuration;
 using Larasharp.Tests.Support.Broadcasting;
 using Xunit;
 using static Larasharp.Tests.Support.Broadcasting.BroadcastPresenceTestSupport;

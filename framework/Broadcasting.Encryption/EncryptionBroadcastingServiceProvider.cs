@@ -1,5 +1,4 @@
 using Larasharp.Framework.Broadcasting.Contracts;
-using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Foundation.Contracts;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -12,7 +11,7 @@ public sealed class EncryptionBroadcastingServiceProvider : IServiceProviderModu
     {
         ArgumentNullException.ThrowIfNull(services);
         services.TryAddSingleton<IBroadcastEncrypter>(static provider => new BroadcastEncrypter(
-            provider.GetRequiredService<ApplicationOptions>().Broadcast.EncryptionMasterKey,
+            provider.GetService<BroadcastOptions>()?.EncryptionMasterKey,
             provider.GetService<IIsolationScope>()));
     }
 }

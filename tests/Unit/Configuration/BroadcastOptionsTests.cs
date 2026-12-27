@@ -1,3 +1,4 @@
+using Larasharp.Framework.Broadcasting;
 using Larasharp.Framework.Configuration;
 using Larasharp.Tests.Support.Core;
 using Xunit;
@@ -9,20 +10,27 @@ public sealed class BroadcastOptionsTests
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
-    public void DefaultsToNullDriverAndSeedsConfigRepository()
+    public void DefaultsToNullDriverAndSkipsUnselectedDriverSettings()
     {
         using var fixture = new Fixture();
         var options = ApplicationOptions.Load(fixture.PathName);
+        var broadcast = options.Settings.Get<BroadcastOptions>();
+        var pusher = options.Settings.Get<PusherBroadcastSettings>();
+        var redis = options.Settings.Get<RedisBroadcastOptions>();
 
-        Assert.Equal("null", options.Broadcast.Default);
-        Assert.Null(options.Broadcast.Pusher);
-        Assert.Null(options.Broadcast.Redis);
-        Assert.Equal("/app/{key}", options.Broadcast.WebSocket.Path);
-        Assert.Equal("larasharp-key", options.Broadcast.WebSocket.Key);
-        Assert.Equal(65_536, options.Broadcast.WebSocket.MaxMessageBytes);
+        Assert.Equal("null", broadcast.Default);
+        Assert.Null(pusher.Pusher);
+        Assert.Null(pusher.Reverb);
+        Assert.Equal("default", redis.Connection);
+        Assert.Equal("", redis.Prefix);
+        Assert.Equal("/app/{key}", broadcast.WebSocket.Path);
+        Assert.Equal("larasharp-key", broadcast.WebSocket.Key);
+        Assert.Equal(65_536, broadcast.WebSocket.MaxMessageBytes);
 
-        var config = new ConfigRepository(options);
-        Assert.Equal("null", config.String("broadcasting.default"));
+        using var services = BuildServices(options);
+        broadcast.Check(services);
+        pusher.Check(services);
+        redis.Check(services);
     }
 
     [Fact]
@@ -41,18 +49,20 @@ public sealed class BroadcastOptionsTests
             BROADCAST_WEBSOCKET_MAX_MESSAGE_BYTES=32768
             """);
         var pusherOptions = ApplicationOptions.Load(pusherFixture.PathName);
-        Assert.Equal("pusher", pusherOptions.Broadcast.Default);
-        Assert.NotNull(pusherOptions.Broadcast.Pusher);
-        Assert.Equal("123", pusherOptions.Broadcast.Pusher.AppId);
-        Assert.Equal("pub-key", pusherOptions.Broadcast.Pusher.Key);
-        Assert.Equal("top-secret", pusherOptions.Broadcast.Pusher.Secret.Reveal());
-        Assert.Equal("eu", pusherOptions.Broadcast.Pusher.Cluster);
-        Assert.Equal(443, pusherOptions.Broadcast.Pusher.Port);
+        var pusherBroadcast = pusherOptions.Settings.Get<BroadcastOptions>();
+        var pusherSettings = pusherOptions.Settings.Get<PusherBroadcastSettings>();
+        Assert.Equal("pusher", pusherBroadcast.Default);
+        Assert.NotNull(pusherSettings.Pusher);
+        Assert.Equal("123", pusherSettings.Pusher.AppId);
+        Assert.Equal("pub-key", pusherSettings.Pusher.Key);
+        Assert.Equal("top-secret", pusherSettings.Pusher.Secret.Reveal());
+        Assert.Equal("eu", pusherSettings.Pusher.Cluster);
+        Assert.Equal(443, pusherSettings.Pusher.Port);
         Assert.Equal("***", pusherOptions.Display["PUSHER_APP_SECRET"]);
-        Assert.Equal("/ws/{key}", pusherOptions.Broadcast.WebSocket.Path);
-        Assert.Equal(TimeSpan.FromSeconds(15), pusherOptions.Broadcast.WebSocket.PingInterval);
-        Assert.Equal(TimeSpan.FromSeconds(90), pusherOptions.Broadcast.WebSocket.ActivityTimeout);
-        Assert.Equal(32_768, pusherOptions.Broadcast.WebSocket.MaxMessageBytes);
+        Assert.Equal("/ws/{key}", pusherBroadcast.WebSocket.Path);
+        Assert.Equal(TimeSpan.FromSeconds(15), pusherBroadcast.WebSocket.PingInterval);
+        Assert.Equal(TimeSpan.FromSeconds(90), pusherBroadcast.WebSocket.ActivityTimeout);
+        Assert.Equal(32_768, pusherBroadcast.WebSocket.MaxMessageBytes);
 
         using var reverbFixture = new Fixture();
         await AppendAsync(reverbFixture.PathName, """
@@ -65,11 +75,12 @@ public sealed class BroadcastOptionsTests
             REVERB_SCHEME=http
             """);
         var reverbOptions = ApplicationOptions.Load(reverbFixture.PathName);
-        Assert.Equal("reverb", reverbOptions.Broadcast.Default);
-        Assert.Equal("127.0.0.1", reverbOptions.Broadcast.Pusher!.Host);
-        Assert.Equal(9090, reverbOptions.Broadcast.Pusher.Port);
-        Assert.Equal("http", reverbOptions.Broadcast.Pusher.Scheme);
-        Assert.False(reverbOptions.Broadcast.Pusher.Encrypted);
+        var reverbBroadcast = reverbOptions.Settings.Get<BroadcastOptions>();
+        var reverbSettings = reverbOptions.Settings.Get<PusherBroadcastSettings>();
+        Assert.Equal("reverb", reverbBroadcast.Default);
+        Assert.Equal("127.0.0.1", reverbSettings.Reverb!.Host);
+        Assert.Equal(9090, reverbSettings.Reverb.Port);
+        Assert.Equal("http", reverbSettings.Reverb.Scheme);
         Assert.Equal("***", reverbOptions.Display["REVERB_APP_SECRET"]);
 
         using var redisFixture = new Fixture();
@@ -80,10 +91,12 @@ public sealed class BroadcastOptionsTests
             BROADCAST_REDIS_PREFIX=app:
             """);
         var redisOptions = ApplicationOptions.Load(redisFixture.PathName);
-        Assert.Equal("redis", redisOptions.Broadcast.Default);
+        var redisBroadcast = redisOptions.Settings.Get<BroadcastOptions>();
+        var redisSettings = redisOptions.Settings.Get<RedisBroadcastOptions>();
+        Assert.Equal("redis", redisBroadcast.Default);
         Assert.NotNull(redisOptions.RedisConnection);
-        Assert.Equal("broadcast", redisOptions.Broadcast.Redis!.Connection);
-        Assert.Equal("app:", redisOptions.Broadcast.Redis.Prefix);
+        Assert.Equal("broadcast", redisSettings.Connection);
+        Assert.Equal("app:", redisSettings.Prefix);
     }
 
     [Fact]
@@ -91,11 +104,13 @@ public sealed class BroadcastOptionsTests
     {
         using var badDriver = new Fixture();
         await AppendAsync(badDriver.PathName, "BROADCAST_CONNECTION=bad driver!");
-        Assert.Throws<InvalidDataException>(() => ApplicationOptions.Load(badDriver.PathName));
+        Assert.Equal("BROADCAST_CONNECTION must be a valid driver name.",
+            (await Assert.ThrowsAsync<InvalidDataException>(() => CheckBroadcastAsync(ApplicationOptions.Load(badDriver.PathName)))).Message);
 
         using var badPath = new Fixture();
         await AppendAsync(badPath.PathName, "BROADCAST_WEBSOCKET_PATH=no-leading-slash");
-        Assert.Throws<InvalidDataException>(() => ApplicationOptions.Load(badPath.PathName));
+        Assert.Equal("BROADCAST_WEBSOCKET_PATH must start with '/'.",
+            (await Assert.ThrowsAsync<InvalidDataException>(() => CheckBroadcastAsync(ApplicationOptions.Load(badPath.PathName)))).Message);
 
         using var badHost = new Fixture();
         await AppendAsync(badHost.PathName, """
@@ -105,15 +120,34 @@ public sealed class BroadcastOptionsTests
             PUSHER_APP_SECRET=s
             PUSHER_HOST=not a valid host!!
             """);
-        Assert.Throws<InvalidDataException>(() => ApplicationOptions.Load(badHost.PathName));
+        Assert.Equal("PUSHER_HOST must be a host name or an IP address.",
+            Assert.Throws<InvalidDataException>(() => CheckPusher(ApplicationOptions.Load(badHost.PathName))).Message);
+
+        using var unselectedBadHost = new Fixture();
+        await AppendAsync(unselectedBadHost.PathName, """
+            BROADCAST_CONNECTION=null
+            PUSHER_APP_ID=1
+            PUSHER_APP_KEY=k
+            PUSHER_APP_SECRET=s
+            PUSHER_HOST=not a valid host!!
+            """);
+        Assert.Equal("PUSHER_HOST must be a host name or an IP address.",
+            Assert.Throws<InvalidDataException>(() => CheckPusher(ApplicationOptions.Load(unselectedBadHost.PathName))).Message);
 
         using var badMasterKey = new Fixture();
         await AppendAsync(badMasterKey.PathName, "BROADCAST_ENCRYPTION_MASTER_KEY=not-base64!");
-        Assert.Throws<InvalidDataException>(() => ApplicationOptions.Load(badMasterKey.PathName));
+        Assert.Equal("BROADCAST_ENCRYPTION_MASTER_KEY must be a base64-encoded 32-byte key.",
+            (await Assert.ThrowsAsync<InvalidDataException>(() => CheckBroadcastAsync(ApplicationOptions.Load(badMasterKey.PathName)))).Message);
 
         using var shortMasterKey = new Fixture();
         await AppendAsync(shortMasterKey.PathName, "BROADCAST_ENCRYPTION_MASTER_KEY=" + Convert.ToBase64String(new byte[16]));
-        Assert.Throws<InvalidDataException>(() => ApplicationOptions.Load(shortMasterKey.PathName));
+        Assert.Equal("BROADCAST_ENCRYPTION_MASTER_KEY must be a base64-encoded 32-byte key.",
+            (await Assert.ThrowsAsync<InvalidDataException>(() => CheckBroadcastAsync(ApplicationOptions.Load(shortMasterKey.PathName)))).Message);
+
+        using var missingRedis = new Fixture();
+        await AppendAsync(missingRedis.PathName, "BROADCAST_CONNECTION=redis");
+        Assert.Equal("REDIS_CONNECTION is required.",
+            Assert.Throws<InvalidDataException>(() => CheckRedis(ApplicationOptions.Load(missingRedis.PathName))).Message);
     }
 
     [Fact]
@@ -127,8 +161,8 @@ public sealed class BroadcastOptionsTests
             .Replace("DB_PASSWORD=change-me", "DB_PASSWORD=strong-db-pass", StringComparison.Ordinal)
             .Replace("FILESYSTEM_KEY=change-me", "FILESYSTEM_KEY=" + new string('a', 64), StringComparison.Ordinal);
         FileProtection.WriteOwnerOnly(prodMissing.PathName, prodContent + "\nBROADCAST_CONNECTION=websocket\n", overwrite: true);
-        var prodError = Assert.Throws<InvalidDataException>(() => ApplicationOptions.Load(prodMissing.PathName));
-        Assert.Contains("BROADCAST_WEBSOCKET_SECRET", prodError.Message, StringComparison.Ordinal);
+        var prodError = await Assert.ThrowsAsync<InvalidDataException>(() => CheckBroadcastAsync(ApplicationOptions.Load(prodMissing.PathName)));
+        Assert.Equal("BROADCAST_WEBSOCKET_SECRET is required in production when BROADCAST_CONNECTION=websocket.", prodError.Message);
 
         using var prodConfigured = new Fixture();
         FileProtection.WriteOwnerOnly(
@@ -136,10 +170,41 @@ public sealed class BroadcastOptionsTests
             prodContent + $"\nBROADCAST_CONNECTION=websocket\nBROADCAST_WEBSOCKET_APP_SECRET=prod-ws-secret\nBROADCAST_ENCRYPTION_MASTER_KEY={validMasterKey}\n",
             overwrite: true);
         var loaded = ApplicationOptions.Load(prodConfigured.PathName);
-        Assert.Equal("prod-ws-secret", loaded.Broadcast.WebSocket.Secret.Reveal());
+        var broadcast = loaded.Settings.Get<BroadcastOptions>();
+        await CheckBroadcastAsync(loaded);
+        Assert.Equal("prod-ws-secret", broadcast.WebSocket.Secret.Reveal());
         Assert.Equal("***", loaded.Display["BROADCAST_WEBSOCKET_APP_SECRET"]);
-        Assert.Equal(validMasterKey, loaded.Broadcast.EncryptionMasterKey!.Reveal());
+        Assert.Equal(validMasterKey, broadcast.EncryptionMasterKey!.Reveal());
         Assert.Equal("***", loaded.Display["BROADCAST_ENCRYPTION_MASTER_KEY"]);
+    }
+
+    private static async Task CheckBroadcastAsync(ApplicationOptions options)
+    {
+        var services = BuildServices(options);
+        await using (services.ConfigureAwait(false))
+            options.Settings.Get<BroadcastOptions>().Check(services);
+    }
+
+    private static void CheckPusher(ApplicationOptions options)
+    {
+        using var services = BuildServices(options);
+        options.Settings.Get<PusherBroadcastSettings>().Check(services);
+    }
+
+    private static void CheckRedis(ApplicationOptions options)
+    {
+        using var services = BuildServices(options);
+        options.Settings.Get<RedisBroadcastOptions>().Check(services);
+    }
+
+    private static ServiceProvider BuildServices(ApplicationOptions options)
+    {
+        var services = new ServiceCollection();
+        new ConfigurationServiceProvider(options).Register(services);
+        new BroadcastingServiceProvider().Register(services);
+        new PusherBroadcastingServiceProvider().Register(services);
+        new RedisBroadcastingServiceProvider().Register(services);
+        return services.BuildServiceProvider();
     }
 
     private static Task AppendAsync(string path, string lines) =>

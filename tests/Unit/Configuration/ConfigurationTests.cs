@@ -1,4 +1,5 @@
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Logging;
 using Larasharp.Tests.Support.Core;
 using Xunit;
 
@@ -24,7 +25,8 @@ public sealed class ConfigurationTests
     {
         using var fixture = new Fixture();
         File.AppendAllText(fixture.PathName, $"\n{key}={level}\n");
-        Assert.Equal(key, Assert.Throws<InvalidDataException>(() => ApplicationOptions.Load(fixture.PathName)).Message);
+        var error = Assert.Throws<InvalidDataException>(() => ApplicationOptions.Load(fixture.PathName).Settings.Get<LogOptions>());
+        Assert.Equal($"{key} must be one of: Emergency, Alert, Critical, Error, Warning, Notice, Info, Debug.", error.Message);
     }
 
     [Fact(DisplayName = "LS-004__configuration")]
@@ -48,13 +50,17 @@ public sealed class ConfigurationTests
 
     [Theory]
     [InlineData("FILESYSTEM_KEY=zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz", "FILESYSTEM_KEY")]
-    [InlineData("LOG_STACK=daily,daily", "LOG_STACK")]
-    [InlineData("LOG_STACK=daily,stack", "LOG_STACK")]
-    [InlineData("LOG_SLACK_WEBHOOK_URL=http://hooks.slack.com/services/team/channel/example", "LOG_SLACK_WEBHOOK_URL")]
-    public void RejectsInvalidFilesystemKeyLogStackAndNonHttpsSlackWebhook(string setting, string expectedKey)
+    public void RejectsInvalidFilesystemKey(string setting, string expectedKey)
     {
         using var fixture = new Fixture();
         File.AppendAllText(fixture.PathName, $"\n{setting}\n");
         Assert.Equal(expectedKey, Assert.Throws<InvalidDataException>(() => ApplicationOptions.Load(fixture.PathName)).Message);
     }
+
+    [Theory]
+    [InlineData("LOG_STACK=daily,daily", "LOG_STACK must be a list of distinct channel names without 'stack'.")]
+    [InlineData("LOG_STACK=daily,stack", "LOG_STACK must be a list of distinct channel names without 'stack'.")]
+    [InlineData("LOG_SLACK_WEBHOOK_URL=http://hooks.slack.com/services/team/channel/example", "LOG_SLACK_WEBHOOK_URL must be a valid Slack incoming webhook URL.")]
+    public void RejectsInvalidLogStackAndNonHttpsSlackWebhook(string setting, string expectedMessage) =>
+        OptionValidationTests.AssertSettingsError<LogOptions>(setting, expectedMessage);
 }

@@ -20,12 +20,6 @@ framework/Bootstrap/Http/RedisThrottleStore.cs | DecrementScript | redis
 framework/Bootstrap/Http/RedisThrottleStore.cs | DecrementScript | redis #2
 framework/Bootstrap/MultiServerValidator.cs | CheckAtomics | pgsql
 framework/Bootstrap/MultiServerValidator.cs | CheckAtomics | postgresql
-framework/Broadcasting/BroadcastDriverPackages.cs | Packages | pusher
-framework/Broadcasting/BroadcastDriverPackages.cs | Packages | pusher #2
-framework/Broadcasting/BroadcastDriverPackages.cs | Packages | pusher #3
-framework/Broadcasting/BroadcastDriverPackages.cs | Packages | redis
-framework/Broadcasting/BroadcastDriverPackages.cs | Packages | redis #2
-framework/Broadcasting/BroadcastDriverPackages.cs | Packages | reverb
 framework/Broadcasting/Drivers/ArrayBroadcastDriver.cs | SingleServerFix | pusher
 framework/Broadcasting/Drivers/ArrayBroadcastDriver.cs | SingleServerFix | redis
 framework/Broadcasting/Drivers/ArrayBroadcastDriver.cs | SingleServerFix | reverb
@@ -33,7 +27,6 @@ framework/Broadcasting/Drivers/WebSocketBroadcastDriver.cs | SingleServerFix | r
 framework/Configuration/ApplicationOptions.cs | ApplicationOptions | azure
 framework/Configuration/ApplicationOptions.cs | ApplicationOptions | redis
 framework/Configuration/ApplicationOptions.cs | ApplicationOptions | redis #2
-framework/Configuration/ApplicationOptions.cs | ApplicationOptions | redis #3
 framework/Configuration/ApplicationOptions.cs | IsDatabaseConfigured | sqlite
 framework/Configuration/ApplicationOptions.cs | ValidateDatabase | sqlite
 framework/Configuration/ApplicationOptions.cs | ValidateSqlite | pgsql
@@ -42,9 +35,6 @@ framework/Configuration/ApplicationOptions.cs | ValidateSqlite | redis
 framework/Configuration/ApplicationOptions.cs | ValidateSqlite | sqlite
 framework/Configuration/ApplicationOptions.cs | ValidateSqlite | sqlite #2
 framework/Configuration/ApplicationOptions.cs | ValidateSqlite | sqlite #3
-framework/Configuration/BroadcastEnvironmentReader.cs | ReadPusherOrReverb | pusher
-framework/Configuration/BroadcastEnvironmentReader.cs | ReadPusherOrReverb | reverb
-framework/Configuration/BroadcastEnvironmentReader.cs | ReadRedis | redis
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | argon
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | argon #2
 framework/Configuration/ConfigRepositorySeeder.cs | Seed | argon #3
@@ -63,11 +53,6 @@ framework/Configuration/ConfigRepositorySeeder.cs | Seed | pgsql #7
 framework/Configuration/DatabaseEnvironmentReader.cs | DefaultDriver | pgsql
 framework/Configuration/DatabaseEnvironmentReader.cs | Read | sqlite
 framework/Configuration/DatabaseOptions.cs | driver | pgsql
-framework/Configuration/EnvironmentValues.cs | ReadLogging | slack
-framework/Configuration/EnvironmentValues.cs | ReadLogging | slack #2
-framework/Configuration/EnvironmentValues.cs | ReadLogging | slack #3
-framework/Configuration/EnvironmentValues.cs | ReadWebhook | slack
-framework/Configuration/EnvironmentValues.cs | ReadWebhook | slack #2
 framework/Configuration/HashingEnvironmentReader.cs | Read | argon
 framework/Configuration/HashingEnvironmentReader.cs | Read | argon2i
 framework/Configuration/HashingEnvironmentReader.cs | Read | argon2id

@@ -110,6 +110,17 @@ public sealed class Env
             : throw SettingsError.Of(key, $"must be one of: {string.Join(", ", System.Enum.GetNames<TEnum>())}.");
     }
 
+    /// <summary>Lists the variable names that start with <paramref name="prefix"/> and end with <paramref name="suffix"/>.</summary>
+    public IEnumerable<string> Keys(string prefix, string suffix = "")
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(prefix);
+        ArgumentNullException.ThrowIfNull(suffix);
+        return raw.Keys.Where(key =>
+            key.Length > prefix.Length + suffix.Length
+            && key.StartsWith(prefix, StringComparison.Ordinal)
+            && key.EndsWith(suffix, StringComparison.Ordinal));
+    }
+
     private string? Find(string key)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);

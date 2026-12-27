@@ -78,11 +78,29 @@ public sealed class SettingsStore
         return copy;
     }
 
-    /// <summary>Lists the keys that a section read, with masked secrets, or <see langword="null"/> when no package has this section.</summary>
+    /// <summary>Lists the keys that a section and its subsections read, with masked secrets, or <see langword="null"/> when no package has this section.</summary>
     internal IReadOnlyDictionary<string, string>? Display(string section)
     {
         lock (gate)
-            return sections.TryGetValue(section, out var entry) ? entry.Env.Display : null;
+        {
+            var prefix = section + ".";
+            Dictionary<string, string>? combined = null;
+            foreach (var (name, entry) in sections)
+            {
+                if (!name.Equals(section, StringComparison.OrdinalIgnoreCase)
+                    && !name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+                combined ??= new Dictionary<string, string>(StringComparer.Ordinal);
+                foreach (var (key, value) in entry.Env.Display)
+                {
+                    if (combined.GetValueOrDefault(key) != ConfigMasking.Hidden)
+                        combined[key] = value;
+                }
+            }
+            return combined;
+        }
     }
 
     internal IReadOnlyDictionary<string, string>[] DisplayAll()

@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using System.Net.WebSockets;
 using System.Text.Json;
-using Larasharp.Framework.Configuration;
 
 namespace Larasharp.Framework.Broadcasting.Server;
 

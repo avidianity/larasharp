@@ -3,7 +3,6 @@ using Larasharp.Framework.Broadcasting;
 using Larasharp.Framework.Broadcasting.Contracts;
 using Larasharp.Framework.Broadcasting.Drivers;
 using Larasharp.Framework.Broadcasting.Server;
-using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Support;
 using Larasharp.Framework.Testing;
 using Larasharp.Tests.Support.Broadcasting;

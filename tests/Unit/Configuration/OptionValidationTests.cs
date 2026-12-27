@@ -1,5 +1,7 @@
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Logging;
 using Larasharp.Framework.Mail;
+using Larasharp.Framework.Telemetry;
 using Larasharp.Tests.Support.Core;
 using Xunit;
 
@@ -37,7 +39,7 @@ public sealed class OptionValidationTests
         var options = ApplicationOptions.Load(fixture.PathName);
         Mail.MailSettingsTests.Check(options);
         Assert.Equal(new SmtpOptions("localhost", 2525, false), options.Settings.Get<MailSettings>().Smtp);
-        Assert.Equal("dev_local-1", options.Log.Channel);
+        Assert.Equal("dev_local-1", options.Settings.Get<LogOptions>().Channel);
     }
 
     [Theory]
@@ -45,15 +47,6 @@ public sealed class OptionValidationTests
     [InlineData("FILESYSTEM_URL=http://example.test/files/")]
     [InlineData("FILESYSTEM_URL=https://example.test/files")]
     [InlineData("FILESYSTEM_KEY=short")]
-    [InlineData("OTEL_ENABLED=yes")]
-    [InlineData("OTEL_EXPORTER_OTLP_ENDPOINT=/relative")]
-    [InlineData("OTEL_EXPORTER_OTLP_ENDPOINT=ftp://example.test")]
-    [InlineData("OTEL_EXPORTER_OTLP_ENDPOINT=https://user@example.test")]
-    [InlineData("OTEL_EXPORTER_OTLP_ENDPOINT=https://example.test/?key=value")]
-    [InlineData("OTEL_EXPORTER_OTLP_ENDPOINT=https://example.test/#fragment")]
-    [InlineData("LOG_CHANNEL=bad/name")]
-    [InlineData("LOG_STACK=daily,")]
-    [InlineData("LOG_LEVEL=invalid")]
     [InlineData("DB_PORT=65536")]
     [InlineData("DB_PORT=invalid")]
     public void RejectsInvalidConfigurationAtLoad(string setting)
@@ -66,18 +59,41 @@ public sealed class OptionValidationTests
     }
 
     [Theory]
+    [InlineData("OTEL_ENABLED=yes", "OTEL_ENABLED must be true or false.")]
+    [InlineData("OTEL_EXPORTER_OTLP_ENDPOINT=/relative", "OTEL_EXPORTER_OTLP_ENDPOINT must be an http or https URL without credentials, query string, or fragment.")]
+    [InlineData("OTEL_EXPORTER_OTLP_ENDPOINT=ftp://example.test", "OTEL_EXPORTER_OTLP_ENDPOINT must be an http or https URL without credentials, query string, or fragment.")]
+    [InlineData("OTEL_EXPORTER_OTLP_ENDPOINT=https://user@example.test", "OTEL_EXPORTER_OTLP_ENDPOINT must be an http or https URL without credentials, query string, or fragment.")]
+    [InlineData("OTEL_EXPORTER_OTLP_ENDPOINT=https://example.test/?key=value", "OTEL_EXPORTER_OTLP_ENDPOINT must be an http or https URL without credentials, query string, or fragment.")]
+    [InlineData("OTEL_EXPORTER_OTLP_ENDPOINT=https://example.test/#fragment", "OTEL_EXPORTER_OTLP_ENDPOINT must be an http or https URL without credentials, query string, or fragment.")]
+    public void RejectsInvalidTelemetrySettings(string setting, string message) =>
+        AssertSettingsError<TelemetryOptions>(setting, message);
+
+    [Theory]
+    [InlineData("LOG_CHANNEL=bad/name", "LOG_CHANNEL must be a valid channel name.")]
+    [InlineData("LOG_STACK=daily,", "LOG_STACK must be a list of distinct channel names without 'stack'.")]
+    [InlineData("LOG_LEVEL=invalid", "LOG_LEVEL must be one of: Emergency, Alert, Critical, Error, Warning, Notice, Info, Debug.")]
+    public void RejectsInvalidLoggingSettings(string setting, string message) =>
+        AssertSettingsError<LogOptions>(setting, message);
+
+    [Theory]
     [InlineData("https://hooks.slack.com:8443/services/a/b/c")]
     [InlineData("https://hooks.slack.com/webhook/a/b/c")]
     [InlineData("https://hooks.slack.com/services/a/b")]
     [InlineData("https://hooks.slack.com/services/a/b/c/")]
     [InlineData("https://hooks.slack.com/services///x")]
     [InlineData("https://hooks.slack.com/services/a//c")]
-    public void RejectsMalformedSlackWebhook(string address)
+    public void RejectsMalformedSlackWebhook(string address) =>
+        AssertSettingsError<LogOptions>($"LOG_SLACK_WEBHOOK_URL={address}", "LOG_SLACK_WEBHOOK_URL must be a valid Slack incoming webhook URL.");
+
+    internal static void AssertSettingsError<T>(string setting, string expectedMessage)
+        where T : class, Larasharp.Framework.Configuration.Contracts.ISettings<T>
     {
         using var fixture = new Fixture();
-        File.AppendAllText(fixture.PathName, $"\nLOG_SLACK_WEBHOOK_URL={address}\n");
-        var error = Assert.Throws<InvalidDataException>(() => ApplicationOptions.Load(fixture.PathName));
-        Assert.Equal("LOG_SLACK_WEBHOOK_URL", error.Message);
+        File.AppendAllText(fixture.PathName, $"\n{setting}\n");
+        using var services = new ServiceCollection().BuildServiceProvider();
+        var error = Assert.Throws<InvalidDataException>(() =>
+            ApplicationOptions.Load(fixture.PathName).Settings.Get<T>().Check(services));
+        Assert.Equal(expectedMessage, error.Message);
     }
 
     [Fact]
@@ -85,8 +101,8 @@ public sealed class OptionValidationTests
     {
         using var fixture = new Fixture();
         File.AppendAllText(fixture.PathName, "\nLOG_LEVEL=warning\nLOG_DAILY_LEVEL=\nLOG_STACK_LEVEL=\n");
-        var options = ApplicationOptions.Load(fixture.PathName);
-        Assert.Equal(Severity.Warning, options.Log.Levels["daily"]);
-        Assert.Equal(Severity.Debug, options.Log.Levels["stack"]);
+        var log = ApplicationOptions.Load(fixture.PathName).Settings.Get<LogOptions>();
+        Assert.Equal(Severity.Warning, log.Levels["daily"]);
+        Assert.Equal(Severity.Debug, log.Levels["stack"]);
     }
 }

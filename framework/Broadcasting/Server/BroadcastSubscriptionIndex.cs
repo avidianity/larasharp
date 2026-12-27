@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
-using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Foundation;
 
 namespace Larasharp.Framework.Broadcasting.Server;

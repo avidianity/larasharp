@@ -55,6 +55,8 @@ public static class SettingsServices
     {
         ArgumentNullException.ThrowIfNull(services);
         return services.LastOrDefault(static service => service.ServiceType == typeof(SettingsStore) && !service.IsKeyedService)
-            ?.ImplementationInstance as SettingsStore;
+            ?.ImplementationInstance as SettingsStore
+            ?? (services.LastOrDefault(static service => service.ServiceType == typeof(ApplicationOptions) && !service.IsKeyedService)
+                ?.ImplementationInstance as ApplicationOptions)?.Settings;
     }
 }

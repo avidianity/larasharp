@@ -3,6 +3,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Security.Claims;
 using Larasharp.Framework.Broadcasting.Contracts;
+using Larasharp.Framework.Configuration;
 
 namespace Larasharp.Framework.Broadcasting;
 
@@ -180,7 +181,8 @@ public sealed class BroadcastManager : IBroadcaster
         var isDefault = string.Equals(target, defaultConnection, StringComparison.Ordinal);
         if (isDefault && services.GetService<IBroadcastDriver>() is { } fallback)
             return fallback;
-        throw BroadcastDriverPackages.Missing(target, isDefault);
+        services.CheckDriver<IBroadcastDriver>("BROADCAST_CONNECTION", target);
+        return services.GetRequiredKeyedService<IBroadcastDriver>(target);
     }
 
     /// <inheritdoc />

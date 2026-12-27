@@ -160,7 +160,7 @@ public sealed class ExportTests
         await File.WriteAllTextAsync(fixture.PathName, content, TestApi.Cancellation);
         var options = ApplicationOptions.Load(fixture.PathName);
         var collection = new ServiceCollection();
-        collection.AddSingleton(options);
+        new ConfigurationServiceProvider(options).Register(collection);
         var module = new TelemetryServiceProvider();
         module.Register(collection);
         await using (var provider = collection.BuildServiceProvider())

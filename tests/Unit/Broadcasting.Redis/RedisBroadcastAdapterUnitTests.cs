@@ -6,7 +6,6 @@ using Larasharp.Framework.Broadcasting;
 using Larasharp.Framework.Broadcasting.Contracts;
 using Larasharp.Framework.Broadcasting.Drivers;
 using Larasharp.Framework.Broadcasting.Server;
-using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Redis.Contracts;
 using Xunit;
 

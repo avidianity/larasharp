@@ -7,8 +7,6 @@ framework/Configuration/ApplicationOptions.cs | ApplicationOptions
 framework/Configuration/ApplicationOptionsBuilder.cs | ApplicationOptionsBuilder
 framework/Configuration/ArgonOptions.cs | ArgonOptions
 framework/Configuration/BcryptOptions.cs | BcryptOptions
-framework/Configuration/BroadcastEnvironmentReader.cs | BroadcastEnvironmentReader
-framework/Configuration/BroadcastOptions.cs | BroadcastOptions
 framework/Configuration/CacheOptions.cs | CacheOptions
 framework/Configuration/ConfigRepositorySeeder.cs | ConfigRepositorySeeder
 framework/Configuration/CookieDefaultsOptions.cs | CookieDefaultsOptions
@@ -20,11 +18,6 @@ framework/Configuration/EncryptionOptions.cs | EncryptionOptions
 framework/Configuration/EnvironmentValues.cs | EnvironmentValues
 framework/Configuration/HashingEnvironmentReader.cs | HashingEnvironmentReader
 framework/Configuration/HashingOptions.cs | HashingOptions
-framework/Configuration/LogOptions.cs | LogOptions
-framework/Configuration/PusherBroadcastOptions.cs | PusherBroadcastOptions
 framework/Configuration/QueueOptions.cs | QueueOptions
 framework/Configuration/RateLimitOptions.cs | RateLimitOptions
-framework/Configuration/RedisBroadcastOptions.cs | RedisBroadcastOptions
 framework/Configuration/StorageOptions.cs | StorageOptions
-framework/Configuration/TelemetryOptions.cs | TelemetryOptions
-framework/Configuration/WebSocketBroadcastOptions.cs | WebSocketBroadcastOptions

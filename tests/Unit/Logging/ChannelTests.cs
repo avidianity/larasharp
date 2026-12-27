@@ -20,15 +20,17 @@ public sealed class ChannelTests
     private const string Webhook = "https://hooks.slack.com/services/team/channel/example";
 
     [Theory]
-    [InlineData("LOG_STACK=daily,stack", "LOG_STACK")]
-    [InlineData("LOG_STACK=daily,daily", "LOG_STACK")]
+    [InlineData("LOG_STACK=daily,stack", "LOG_STACK must be a list of distinct channel names without 'stack'.")]
+    [InlineData("LOG_STACK=daily,daily", "LOG_STACK must be a list of distinct channel names without 'stack'.")]
     [InlineData("LOG_CHANNEL=slack", "LOG_SLACK_WEBHOOK_URL is required.")]
-    [InlineData("LOG_SLACK_WEBHOOK_URL=https://example.test/services/a/b/c", "LOG_SLACK_WEBHOOK_URL")]
+    [InlineData("LOG_SLACK_WEBHOOK_URL=https://example.test/services/a/b/c", "LOG_SLACK_WEBHOOK_URL must be a valid Slack incoming webhook URL.")]
     public void InvalidSettingsFailBeforeDelivery(string settings, string expected)
     {
         using var fixture = new Fixture();
         File.AppendAllText(fixture.PathName, "\n" + settings);
-        Assert.Equal(expected, Assert.Throws<InvalidDataException>(() => ApplicationOptions.Load(fixture.PathName)).Message);
+        using var services = new ServiceCollection().BuildServiceProvider();
+        Assert.Equal(expected, Assert.Throws<InvalidDataException>(() =>
+            ApplicationOptions.Load(fixture.PathName).Settings.Get<LogOptions>().Check(services)).Message);
     }
 
     [Theory]
@@ -133,7 +135,7 @@ public sealed class ChannelTests
     {
         using var fixture = new Fixture();
         using var host = Build(fixture, "LOG_STACK=stdout,stderr,otel,opentelemetry");
-        foreach (var channel in host.Services.GetRequiredService<ApplicationOptions>().Log.Stack)
+        foreach (var channel in host.Services.GetRequiredService<LogOptions>().Stack)
             Assert.Same(host.Services.GetRequiredKeyedService<ILogDriver>(channel),
                 host.Services.GetRequiredKeyedService<ILogDriver>(channel));
         Assert.Equal("LOG_SLACK_WEBHOOK_URL", Assert.Throws<InvalidOperationException>(() =>

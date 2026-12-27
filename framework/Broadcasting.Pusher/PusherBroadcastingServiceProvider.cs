@@ -14,6 +14,7 @@ public sealed class PusherBroadcastingServiceProvider : IServiceProviderModule
     public void Register(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
+        services.AddSettings<PusherBroadcastSettings>();
         new EncryptionBroadcastingServiceProvider().Register(services);
 
         services.TryAddKeyedSingleton<SocketsHttpHandler>(ClientKey, static (_, _) => new()
@@ -28,20 +29,24 @@ public sealed class PusherBroadcastingServiceProvider : IServiceProviderModule
                 Timeout = TimeSpan.FromSeconds(10),
             });
         services.TryAddKeyedSingleton<IBroadcastDriver>("pusher", static (provider, _) =>
-            CreateDriver(provider, "pusher", "PUSHER_APP_ID"));
+            CreateDriver(provider, "pusher", provider.GetRequiredService<PusherBroadcastSettings>().Pusher, "PUSHER_APP_ID"));
         services.TryAddKeyedSingleton<IBroadcastDriver>("reverb", static (provider, _) =>
-            CreateDriver(provider, "reverb", "REVERB_APP_ID"));
+            CreateDriver(provider, "reverb", provider.GetRequiredService<PusherBroadcastSettings>().Reverb, "REVERB_APP_ID"));
     }
 
-    private static PusherBroadcastDriver CreateDriver(IServiceProvider provider, string name, string missingSetting)
+    private static PusherBroadcastDriver CreateDriver(
+        IServiceProvider provider,
+        string name,
+        PusherBroadcastOptions? options,
+        string missingSetting)
     {
-        var broadcast = provider.GetRequiredService<ApplicationOptions>().Broadcast;
+        var masterKey = provider.GetService<BroadcastOptions>()?.EncryptionMasterKey;
         return new PusherBroadcastDriver(
             provider.GetRequiredKeyedService<HttpClient>(ClientKey),
-            broadcast.Pusher ?? throw new InvalidOperationException(missingSetting),
+            options ?? throw new InvalidOperationException(missingSetting),
             provider.GetService<TimeProvider>(),
             name,
-            broadcast.EncryptionMasterKey,
+            masterKey,
             provider.GetService<IIsolationScope>());
     }
 }

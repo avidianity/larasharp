@@ -12,14 +12,16 @@ public sealed class TelemetryServiceProvider : IServiceProviderModule
     public void Register(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
+        services.AddSettings<TelemetryOptions>();
         services.TryAddSingleton(provider =>
         {
-            var options = provider.GetRequiredService<ApplicationOptions>();
+            var app = provider.GetService<AppOptions>() ?? provider.GetRequiredService<ApplicationOptions>().App;
+            var options = provider.GetRequiredService<TelemetryOptions>();
             var settings = provider.GetService<TelemetrySettings>();
             return new TelemetryProvider(
-                options.Telemetry,
-                options.App.Name,
-                options.App.Environment,
+                options,
+                app.Name,
+                app.Environment,
                 settings?.ServiceVersion ?? typeof(TelemetryServiceProvider).Assembly.GetName().Version?.ToString(3),
                 settings,
                 provider.GetServices<TelemetrySource>());

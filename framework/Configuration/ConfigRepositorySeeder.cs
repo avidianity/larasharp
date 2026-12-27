@@ -32,7 +32,6 @@ internal static class ConfigRepositorySeeder
             ("queue.connection", options.Queue.Connection),
             ("filesystem.disk", options.Storage.Disk),
             ("filesystem.shared", options.Storage.Shared),
-            ("broadcasting.default", options.Broadcast.Default),
             ("hashing.driver", options.Hashing.Driver),
             ("hashing.bcrypt.rounds", options.Hashing.Bcrypt.Rounds),
             ("hashing.bcrypt.verify", options.Hashing.Bcrypt.Verify),
@@ -41,10 +40,7 @@ internal static class ConfigRepositorySeeder
             ("hashing.argon.threads", options.Hashing.Argon.Threads),
             ("hashing.argon.time", options.Hashing.Argon.Time),
             ("hashing.argon.verify", options.Hashing.Argon.Verify),
-            ("logging.channel", options.Log.Channel),
-            ("logging.level", options.Log.DefaultLevel),
             ("rate_limits.per_minute", options.RateLimits.PerMinute),
-            ("telemetry.enabled", options.Telemetry.Enabled),
             ("database.default", options.Database.Driver),
             ("database.connections.pgsql.driver", options.Database.Driver),
             ("database.connections.pgsql.host", options.Database.Host),
@@ -59,10 +55,6 @@ internal static class ConfigRepositorySeeder
             ("filesystems.shared", options.Storage.Shared),
             ("filesystems.disks.local.url", options.FileOrigin.AbsoluteUri),
             ("filesystems.disks.azure.container", options.AzureContainer),
-            ("logging.default", options.Log.Channel),
-            ("logging.channels.stack.channels", options.Log.Stack),
-            ("logging.channels.daily.days", options.Log.DailyDays),
-            ("broadcasting.connections.websocket.path", options.Broadcast.WebSocket.Path),
         ]);
 
         foreach (var (key, value) in options.Services)

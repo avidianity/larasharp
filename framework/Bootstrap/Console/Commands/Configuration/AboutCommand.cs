@@ -1,11 +1,15 @@
 using Larasharp.Framework.Authentication;
 using Larasharp.Framework.Authentication.Drivers;
+using Larasharp.Framework.Broadcasting;
 using Larasharp.Framework.Cache;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Configuration.Contracts;
 using Larasharp.Framework.Console;
 using Larasharp.Framework.Console.IO;
+using Larasharp.Framework.Logging;
 using Larasharp.Framework.Mail;
+using Larasharp.Framework.Notifications;
+using Larasharp.Framework.Telemetry;
 using System.Buffers;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
@@ -131,12 +135,12 @@ internal sealed class AboutCommand(string root) : RuntimeCommand
         new("queue", options.Queue.Connection),
         new("filesystem", options.Storage.Disk),
         new("mail", options.Settings.Get<MailSettings>().Mailer),
-        new("notifications", options.NotificationTransport),
-        new("broadcasting", options.Broadcast.Default),
+        new("notifications", options.Settings.Get<NotificationSettings>().Transport),
+        new("broadcasting", options.Settings.Get<BroadcastOptions>().Default),
         new("auth", guard),
-        new("logging", options.Log.Channel),
+        new("logging", options.Settings.Get<LogOptions>().Channel),
         new("maintenance", options.App.MaintenanceDriver),
-        new("telemetry", options.Telemetry.Enabled ? "enabled" : "disabled"),
+        new("telemetry", options.Settings.Get<TelemetryOptions>().Enabled ? "enabled" : "disabled"),
     ];
 
     private static async Task WriteSectionAsync(TextWriter output, string title, KeyValuePair<string, string>[] entries, CancellationToken token)

@@ -3,7 +3,6 @@ using System.Text.Json;
 using Larasharp.Framework.Broadcasting;
 using Larasharp.Framework.Broadcasting.Drivers;
 using Larasharp.Framework.Broadcasting.Server;
-using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Support;
 using Larasharp.Tests.Support.Core;
 using Xunit;

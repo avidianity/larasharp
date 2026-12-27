@@ -41,12 +41,12 @@ public sealed class TelemetrySourceTests
         Probe[] probes = [named, wildcard, quiet];
         var module = new TelemetryServiceProvider();
         var services = new ServiceCollection();
+        new ConfigurationServiceProvider(CreateOptions(enabled)).Register(services);
         module.Register(services);
         // A package that comes after the telemetry package counts too.
         services.AddSingleton(new TelemetrySource(named.Name));
         services.AddSingleton(new TelemetrySource(named.Name));
         services.AddTelemetrySource($"{probe}.Storage.*");
-        services.AddSingleton(CreateOptions(enabled));
         await using (var provider = services.BuildServiceProvider())
         {
             Assert.All(probes, static probe => Assert.Equal((false, false), probe.Listened));

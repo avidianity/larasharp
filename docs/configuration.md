@@ -81,13 +81,14 @@ An application changes the settings in a file under `config/`, before the provid
 config.Settings.Change<MailSettings>((mail, env) => mail with { Mailer = env.String("MAIL_MAILER", mail.Mailer) });
 ```
 
-Mail, authentication, JWT, OAuth and tenancy use package settings.
-Inject `AuthOptions`, `JwtOptions`, `OAuthOptions` or `TenancyOptions` to read the settings of an installed package.
+Mail, Logging, Telemetry, Broadcasting, Notifications, Authentication, JWT, OAuth, and Tenancy use package settings.
+Inject `LogOptions`, `TelemetryOptions`, `BroadcastOptions`, `PusherBroadcastSettings`, `RedisBroadcastOptions`, `NotificationSettings`, `AuthOptions`, `JwtOptions`, `OAuthOptions`, or `TenancyOptions` to read the settings of an installed package.
 Use `AuthOptions.Guard` instead of the old repository keys `auth.guard` and `auth.defaults.guard`.
 Run `config:show auth` to see the guard and JWT settings together.
 A section filter skips other package settings.
 At startup the host checks the settings registered for injection, including replacements supplied by the application.
 Use `env.SecretList` for comma-separated secrets such as previous signing keys.
+The other subsystems still have a property on the `config` object.
 
 ## Encrypted environment files
 
@@ -120,4 +121,4 @@ Both drivers apply to HTTP requests, `schedule:run` and `schedule:work` (unless 
 ## Diagnostics
 
 - `about [--only=environment,drivers] [--json]` prints application metadata, active drivers, and maintenance state.
-- `config:show [key-or-section]` prints parsed settings with secrets masked, optionally filtered by section (`app`, `database`, `cache`, `queue`, `filesystem`, `mail`, `notifications`, `logging`, `telemetry`, `rate_limits`) or key prefix.
+- `config:show [key-or-section]` prints parsed settings with secrets masked, optionally filtered by section (`app`, `database`, `cache`, `queue`, `filesystem`, `mail`, `notifications`, `logging`, `telemetry`, `broadcasting`, `rate_limits`) or key prefix.

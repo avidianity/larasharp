@@ -23,7 +23,7 @@ internal static class Application
                 CookiesConfig.Configure(config, env);
                 DatabaseConfig.Configure(config, env);
                 FilesystemsConfig.Configure(config, env);
-                LoggingConfig.Configure(config, env);
+                LoggingConfig.Configure(config.Settings);
                 MailConfig.Configure(config.Settings);
                 QueueConfig.Configure(config, env);
                 ServicesConfig.Configure(config, env);

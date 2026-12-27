@@ -1,7 +1,6 @@
 using Larasharp.Framework.Broadcasting;
 using Larasharp.Framework.Broadcasting.Drivers;
 using Larasharp.Framework.Broadcasting.Server;
-using Larasharp.Framework.Configuration;
 using Xunit;
 
 namespace Larasharp.Tests.Unit.Broadcasting;
