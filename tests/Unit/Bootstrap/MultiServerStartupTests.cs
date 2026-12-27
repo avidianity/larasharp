@@ -194,18 +194,20 @@ public sealed class MultiServerStartupTests : IDisposable
         await app.StopAsync(TestContext.Current.CancellationToken);
     }
 
-    [Fact]
-    public async Task RefusesSqliteDatabaseAlone()
+    [Theory]
+    [InlineData("shared", "- DB_CONNECTION: SqliteDatabaseDriver")]
+    [InlineData("database", "- CACHE_STORE: DatabaseCache|- DB_CONNECTION: SqliteDatabaseDriver")]
+    public async Task RefusesSqliteDatabaseAndTheCacheInIt(string store, string expected)
     {
         var env = MultiServerBaseEnv();
+        env["CACHE_STORE"] = store;
         env["DB_CONNECTION"] = "sqlite";
         env["DB_DATABASE"] = Path.Combine(Root, "test.sqlite");
         WriteEnv(env);
 
         var error = await AssertWebStartupRefusedAsync(ConfigureSharedServices);
-        Assert.Contains("DB_CONNECTION", error.Message, StringComparison.Ordinal);
-        Assert.Contains("SqliteDatabaseDriver", error.Message, StringComparison.Ordinal);
-        Assert.Single(IssueLines(error.Message));
+        var issues = IssueLines(error.Message).Select(static line => string.Join(' ', line.Split(' ').Take(3))).Order(StringComparer.Ordinal);
+        Assert.Equal(expected, string.Join('|', issues));
     }
 
     [Fact]

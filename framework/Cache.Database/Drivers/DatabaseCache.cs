@@ -14,8 +14,8 @@ public sealed class DatabaseCache(PackageSqlFiles files) : ICacheDriver, IHealth
 
     public StoreReach Reach => files.CentralReach;
     public bool IsSingleServerOnly => Reach != StoreReach.Everywhere;
-    public string SingleServerReason => "The selected database cannot share cache entries across servers.";
-    public string SingleServerFix => "Select a shared database or another shared cache store.";
+    public string SingleServerReason => "DatabaseCache stores cache entries and locks in a database that other servers cannot reach.";
+    public string SingleServerFix => "Set DB_CONNECTION to a database that all servers share, set CACHE_STORE to a shared cache, or register a shared ICacheDriver.";
 
     public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
     {
