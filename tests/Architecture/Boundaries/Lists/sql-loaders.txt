@@ -5,4 +5,3 @@
 
 framework/Bootstrap/Http/HttpPostgres.cs | Sql | GetManifestResourceStream
 framework/Cache.Postgres/Drivers/PostgresCache.cs | Sql | GetManifestResourceStream
-framework/Queue.Postgres/QueueSql.cs | Load | GetManifestResourceStream

@@ -1,2 +1,2 @@
--- $1 cutoff, $2 start of the queue name
-delete from framework.failed_jobs where failed_at < $1 and queue ^@ $2;
+-- @prefix is the start of the queue name.
+delete from framework.failed_jobs where failed_at < @before and queue ^@ @prefix;

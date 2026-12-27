@@ -101,6 +101,7 @@ public sealed class EmbeddedSql
     private async Task<T> RunAsync<T>(
         string name, (string Name, object? Value)[] parameters, Func<DbCommand, Task<T>> run, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         T result = default!;
         await open(async (connection, transaction) =>
         {

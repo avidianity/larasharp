@@ -6,6 +6,7 @@ using Larasharp.Framework.Queue.Batches;
 using Larasharp.Framework.Queue.Drivers;
 using Larasharp.Framework.Queue.Locks;
 using Larasharp.Framework.Support;
+using Larasharp.Tests.Support.Database;
 using Larasharp.Tests.Unit.Events;
 using Npgsql;
 using StackExchange.Redis;
@@ -21,11 +22,13 @@ public sealed class QueueDriversHardeningTests
     public async Task LockRollsBackCoversNpgsqlAndCancellationErrorsInSameTransaction()
     {
         var clock = new Clock();
-        await using var primary = CreateDataSource("primary");
-        await using var secondary = CreateDataSource("secondary");
-        var driver = new DatabaseQueueDriver(primary, clock);
-        var matchingTx = new StubTransaction(primary);
-        var sameAtomics = new DatabaseAtomicStore(primary, clock);
+        var primary = new CentralPostgres();
+        await using var primaryLifetime = primary.ConfigureAwait(true);
+        var secondary = new CentralPostgres();
+        await using var secondaryLifetime = secondary.ConfigureAwait(true);
+        var driver = new DatabaseQueueDriver(primary.Files, primary.Databases, clock);
+        var matchingTx = new StubTransaction(primary.Source);
+        var sameAtomics = new DatabaseAtomicStore(primary.Files, primary.Databases, clock);
 
         Exception[] rollingBack =
         [
@@ -38,8 +41,8 @@ public sealed class QueueDriversHardeningTests
 
         Assert.False(driver.LockRollsBack(sameAtomics, matchingTx, new InvalidOperationException()));
         Assert.False(driver.LockRollsBack(new MemoryAtomicStore(clock), matchingTx, rollingBack[1]));
-        Assert.False(driver.LockRollsBack(new DatabaseAtomicStore(secondary, clock), matchingTx, rollingBack[1]));
-        Assert.False(driver.LockRollsBack(sameAtomics, new StubTransaction(secondary), rollingBack[2]));
+        Assert.False(driver.LockRollsBack(new DatabaseAtomicStore(secondary.Files, secondary.Databases, clock), matchingTx, rollingBack[1]));
+        Assert.False(driver.LockRollsBack(sameAtomics, new StubTransaction(secondary.Source), rollingBack[2]));
         Assert.False(driver.LockRollsBack(sameAtomics, null, rollingBack[2]));
     }
 
@@ -48,8 +51,9 @@ public sealed class QueueDriversHardeningTests
     [InlineData(-1)]
     public async Task DatabaseAtomicStoreRejectsNonPositiveTtlAndWindow(int seconds)
     {
-        await using var dataSource = CreateDataSource("atomics");
-        var store = new DatabaseAtomicStore(dataSource, new Clock());
+        var central = new CentralPostgres();
+        await using var centralLifetime = central.ConfigureAwait(true);
+        var store = new DatabaseAtomicStore(central.Files, central.Databases, new Clock());
         var duration = TimeSpan.FromSeconds(seconds);
 
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>("ttl", () => store.LockAsync("k", "o", duration, Token));
@@ -62,8 +66,9 @@ public sealed class QueueDriversHardeningTests
     [InlineData(-3)]
     public async Task DatabaseBatchStoreAddJobsRejectsNonPositiveCount(int additionalJobs)
     {
-        await using var dataSource = CreateDataSource("batches");
-        var store = new DatabaseBatchStore(dataSource, new Clock());
+        var central = new CentralPostgres();
+        await using var centralLifetime = central.ConfigureAwait(true);
+        var store = new DatabaseBatchStore(central.Files, central.Databases, new Clock());
 
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(nameof(additionalJobs), () =>
             store.AddJobsAsync(Guid.NewGuid(), additionalJobs, Token));
@@ -95,7 +100,8 @@ public sealed class QueueDriversHardeningTests
     [Fact]
     public async Task QueueBackendsReadConnectionOptionsFromConfigRepositoryAndValidate()
     {
-        await using var dataSource = CreateDataSource("configured");
+        var central = new CentralPostgres();
+        await using var centralLifetime = central.ConfigureAwait(true);
         var config = new ConfigRepository(new Dictionary<string, object?>
         {
             ["DB_QUEUE"] = "emails",
@@ -109,7 +115,7 @@ public sealed class QueueDriversHardeningTests
         services.AddSingleton(EventDeferralTests.LocalOptions("QUEUE_CONNECTION=sync"));
         services.AddSingleton<IConfigRepository>(config);
         services.AddSingleton<TimeProvider>(new Clock());
-        services.AddSingleton(dataSource);
+        central.AddTo(services);
         services.AddSingleton<ConnectionMultiplexer>(_ => throw new IOException("unused"));
 
         await using var provider = services.BuildServiceProvider();
@@ -136,7 +142,7 @@ public sealed class QueueDriversHardeningTests
         var emptyConfigServices = new ServiceCollection();
         emptyConfigServices.AddSingleton<IConfigRepository>(new ConfigRepository());
         emptyConfigServices.AddSingleton<TimeProvider>(new Clock());
-        emptyConfigServices.AddSingleton(dataSource);
+        central.AddTo(emptyConfigServices);
         await using var emptyConfigProvider = emptyConfigServices.BuildServiceProvider();
         var defaultPg = new PostgresQueueBackend().CreateConnection(emptyConfigProvider);
         Assert.NotNull(defaultPg);
@@ -146,15 +152,12 @@ public sealed class QueueDriversHardeningTests
 
         var noConfigServices = new ServiceCollection();
         noConfigServices.AddSingleton<TimeProvider>(new Clock());
-        noConfigServices.AddSingleton(dataSource);
+        central.AddTo(noConfigServices);
         await using var noConfigProvider = noConfigServices.BuildServiceProvider();
         var noConfigPg = new PostgresQueueBackend().CreateConnection(noConfigProvider);
         Assert.NotNull(noConfigPg);
         Assert.Equal("default", noConfigPg.Queue);
     }
-
-    private static NpgsqlDataSource CreateDataSource(string database) =>
-        NpgsqlDataSource.Create($"Host=127.0.0.1;Port=1;Database={database};Username=test");
 
     private sealed class StubTransaction(object? resource) : ITransactionContext
     {

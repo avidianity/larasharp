@@ -21,7 +21,7 @@ public sealed class PackageSqlFiles(IDatabaseManager databases, IEnumerable<Pack
     /// caller on this database.
     /// </summary>
     /// <param name="package">The package whose files run.</param>
-    public EmbeddedSql Central(string package) => On(package, databases.CentralConnection());
+    public EmbeddedSql Central(string package) => On(package, DatabaseConnection.ScopeOf(databases.CentralConnection()));
 
     /// <summary>
     /// Uses the database of the application like <see cref="Central"/>, but each statement has its own connection and never joins a

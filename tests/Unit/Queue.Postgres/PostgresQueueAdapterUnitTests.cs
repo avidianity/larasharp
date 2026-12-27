@@ -8,35 +8,35 @@ using Larasharp.Framework.Queue.Drivers;
 using Larasharp.Framework.Queue.Failures;
 using Larasharp.Framework.Queue.Locks;
 using Larasharp.Framework.Support;
-using Npgsql;
+using Larasharp.Tests.Support.Database;
 using Xunit;
 
 namespace Larasharp.Tests.Unit.Queue.Postgres;
 
 public sealed class PostgresQueueAdapterUnitTests
 {
-    private static readonly string[] AllSqlFiles =
+    private static readonly string[] AllQueries =
     [
-        "atomic_forget.sql", "atomic_get.sql", "atomic_get_count.sql", "atomic_increment.sql",
-        "atomic_lock.sql", "atomic_prune.sql", "atomic_set.sql", "atomic_unlock.sql",
-        "batch_add.sql", "batch_cancel.sql", "batch_failure.sql", "batch_find.sql",
-        "batch_insert.sql", "batch_lock.sql", "batch_prune.sql", "batch_success.sql",
-        "failed_forget.sql", "failed_insert.sql", "failed_list.sql", "failed_prune.sql",
-        "queue_clear.sql", "queue_delete.sql", "queue_pop.sql", "queue_push.sql",
-        "queue_release.sql", "queue_size.sql",
+        "atomic_forget", "atomic_get", "atomic_get_count", "atomic_increment",
+        "atomic_lock", "atomic_prune", "atomic_set", "atomic_unlock",
+        "batch_add", "batch_cancel", "batch_failure", "batch_find",
+        "batch_insert", "batch_lock", "batch_prune", "batch_success",
+        "failed_forget", "failed_forget_logged", "failed_insert", "failed_list", "failed_prune",
+        "queue_clear", "queue_delete", "queue_pop", "queue_postpone", "queue_push",
+        "queue_release", "queue_size",
     ];
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task ServiceProviderAndBackendWireAllStoresOnlyWhenDataSourceIsRegistered()
+    public async Task ServiceProviderAndBackendWireAllStoresOnlyWhenTheApplicationHasADatabase()
     {
         var module = new PostgresQueueServiceProvider();
         Assert.Throws<ArgumentNullException>(() => module.Register(null!));
 
-        await using var dataSource = NpgsqlDataSource.Create("Host=127.0.0.1;Port=1;Database=q_test;Username=test");
-        var withDb = new ServiceCollection()
-            .AddSingleton(dataSource)
+        var central = new CentralPostgres();
+        await using var centralLifetime = central.ConfigureAwait(true);
+        var withDb = central.AddTo(new ServiceCollection())
             .AddSingleton<TimeProvider>(new Clock());
         module.Register(withDb);
         module.Register(withDb);
@@ -70,9 +70,10 @@ public sealed class PostgresQueueAdapterUnitTests
     [Fact]
     public async Task BackendReadsConnectionOptionsFromConfigPrimaryKeysEnvFallbacksAndRejectsInvalidValues()
     {
-        await using var dataSource = NpgsqlDataSource.Create("Host=127.0.0.1;Port=1;Database=q_test;Username=test");
+        var central = new CentralPostgres();
+        await using var centralLifetime = central.ConfigureAwait(true);
 
-        var envConnection = await CreateConnectionWithConfigAsync(dataSource, new Dictionary<string, object?>
+        var envConnection = await CreateConnectionWithConfigAsync(central, new Dictionary<string, object?>
         {
             ["DB_QUEUE"] = "emails",
             ["DB_QUEUE_RETRY_AFTER"] = 45,
@@ -82,7 +83,7 @@ public sealed class PostgresQueueAdapterUnitTests
         Assert.Equal(TimeSpan.FromSeconds(45), envConnection.RetryAfter);
         Assert.True(envConnection.AfterCommit);
 
-        var primaryConnection = await CreateConnectionWithConfigAsync(dataSource, new Dictionary<string, object?>
+        var primaryConnection = await CreateConnectionWithConfigAsync(central, new Dictionary<string, object?>
         {
             ["DB_QUEUE"] = "emails",
             ["DB_QUEUE_RETRY_AFTER"] = 45,
@@ -96,44 +97,44 @@ public sealed class PostgresQueueAdapterUnitTests
         Assert.False(primaryConnection.AfterCommit);
 
         await Assert.ThrowsAsync<InvalidDataException>(() =>
-            CreateConnectionWithConfigAsync(dataSource, new Dictionary<string, object?> { ["DB_QUEUE"] = "   " }));
+            CreateConnectionWithConfigAsync(central, new Dictionary<string, object?> { ["DB_QUEUE"] = "   " }));
         await Assert.ThrowsAsync<InvalidDataException>(() =>
-            CreateConnectionWithConfigAsync(dataSource, new Dictionary<string, object?> { ["DB_QUEUE_RETRY_AFTER"] = 0 }));
+            CreateConnectionWithConfigAsync(central, new Dictionary<string, object?> { ["DB_QUEUE_RETRY_AFTER"] = 0 }));
         await Assert.ThrowsAsync<InvalidDataException>(() =>
-            CreateConnectionWithConfigAsync(dataSource, new Dictionary<string, object?> { ["queue.connections.database.retry_after"] = -10 }));
+            CreateConnectionWithConfigAsync(central, new Dictionary<string, object?> { ["queue.connections.database.retry_after"] = -10 }));
     }
 
     [Fact]
-    public void EmbeddedSqlFilesLoadAndContainExpectedPositionalPlaceholders()
+    public void EveryQueryNamesItsParameters()
     {
-        Assert.All(AllSqlFiles, static file =>
+        var files = Assert.Single(PostgresQueueServiceProvider.Files);
+        Assert.Equal("pgsql", files.Driver);
+        Assert.Equal(AllQueries, files.ListQueries().Order(StringComparer.Ordinal));
+        Assert.All(AllQueries, name =>
         {
-            var sql = QueueSql.Text(file);
+            var sql = files.Read(name);
             Assert.False(string.IsNullOrWhiteSpace(sql));
             // Pruning takes no time from the client: the clock of the database decides.
-            Assert.Equal(file != "atomic_prune.sql", sql.Contains("$1", StringComparison.Ordinal));
+            Assert.Equal(name != "atomic_prune", sql.Contains('@', StringComparison.Ordinal));
+            Assert.DoesNotContain("$", sql, StringComparison.Ordinal);
         });
 
-        Assert.Contains("for update skip locked", QueueSql.Text("queue_pop.sql"), StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("$3", QueueSql.Text("queue_pop.sql"), StringComparison.Ordinal);
-        Assert.Contains("for update", QueueSql.Text("batch_lock.sql"), StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("$3", QueueSql.Text("batch_success.sql"), StringComparison.Ordinal);
-        Assert.Contains("$4", QueueSql.Text("batch_failure.sql"), StringComparison.Ordinal);
-        Assert.Contains("select value, expires_at", QueueSql.Text("atomic_get_count.sql"), StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("$2", QueueSql.Text("atomic_get_count.sql"), StringComparison.Ordinal);
-        Assert.Throws<InvalidOperationException>(() => QueueSql.Text("nonexistent_query.sql"));
+        Assert.Contains("for update skip locked", files.Read("queue_pop"), StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("for update", files.Read("batch_lock"), StringComparison.OrdinalIgnoreCase);
+        Assert.Throws<InvalidOperationException>(() => files.Read("nonexistent_query"));
     }
 
     [Fact]
     public async Task PostgresQueueStoresValidateArgumentsAndPreCancelledTokensWithoutConnecting()
     {
-        await using var dataSource = NpgsqlDataSource.Create("Host=127.0.0.1;Port=1;Database=q_test;Username=test");
+        var central = new CentralPostgres();
+        await using var centralLifetime = central.ConfigureAwait(true);
         var clock = new Clock();
-        var driver = new DatabaseQueueDriver(dataSource, clock);
-        var atomics = new DatabaseAtomicStore(dataSource, clock);
-        var batches = new DatabaseBatchStore(dataSource, clock);
-        var failed = new DatabaseFailedJobStore(dataSource);
-        var tx = new ResourceTransaction(dataSource);
+        var driver = new DatabaseQueueDriver(central.Files, central.Databases, clock);
+        var atomics = new DatabaseAtomicStore(central.Files, central.Databases, clock);
+        var batches = new DatabaseBatchStore(central.Files, central.Databases, clock);
+        var failed = new DatabaseFailedJobStore(central.Files, central.Databases);
+        var tx = new ResourceTransaction(central.Source);
 
         Assert.True(driver.JoinsTransactions);
         Assert.True(driver.LockRollsBack(atomics, tx, new OperationCanceledException()));
@@ -172,11 +173,11 @@ public sealed class PostgresQueueAdapterUnitTests
     }
 
     private static async Task<QueueConnection> CreateConnectionWithConfigAsync(
-        NpgsqlDataSource dataSource,
+        CentralPostgres central,
         Dictionary<string, object?> configValues)
     {
         var services = new ServiceCollection();
-        services.AddSingleton(dataSource);
+        central.AddTo(services);
         services.AddSingleton<TimeProvider>(new Clock());
         services.AddSingleton<IConfigRepository>(new ConfigRepository(configValues));
         var provider = services.BuildServiceProvider();

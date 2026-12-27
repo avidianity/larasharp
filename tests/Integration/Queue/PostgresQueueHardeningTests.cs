@@ -46,7 +46,7 @@ public sealed class PostgresQueueHardeningTests
     public Task BatchAddJobsIncrementsAtomicallyAndRejectsClosedOrMissingBatches() =>
         Harness.QueueAsync(Harness.Database, async (harness, queue) =>
         {
-            var batches = new DatabaseBatchStore(harness.DataSource!, harness.Time);
+            var batches = new DatabaseBatchStore(harness.Central!.Files, harness.Central.Databases, harness.Time);
             Assert.Null(await batches.AddJobsAsync(Guid.NewGuid(), 2, Token).ConfigureAwait(true));
 
             var openId = await queue.BatchAsync(
@@ -124,14 +124,14 @@ public sealed class PostgresQueueHardeningTests
     public Task DatabaseAtomicStorePrunesExpiredRowsAndHasExpiryIndex() =>
         Harness.QueueAsync(Harness.Database, async (harness, _) =>
         {
-            var store = new DatabaseAtomicStore(harness.DataSource!, TimeProvider.System);
+            var store = new DatabaseAtomicStore(harness.Central!.Files, harness.Central.Databases, TimeProvider.System);
             await store.SetAsync("live-val", 2, TimeSpan.FromMinutes(5), Token).ConfigureAwait(true);
-            var slowClient = new DatabaseAtomicStore(harness.DataSource!, harness.Time);
+            var slowClient = new DatabaseAtomicStore(harness.Central.Files, harness.Central.Databases, harness.Time);
             Assert.True(await slowClient.LockAsync("expired-lock", "a", TimeSpan.FromSeconds(5), Token).ConfigureAwait(true));
             await slowClient.SetAsync("expired-val", 1, TimeSpan.FromSeconds(10), Token).ConfigureAwait(true);
 
             harness.Time.Advance(DateTimeOffset.UtcNow.AddHours(1) - harness.Time.GetUtcNow());
-            var fastClient = new DatabaseAtomicStore(harness.DataSource!, harness.Time);
+            var fastClient = new DatabaseAtomicStore(harness.Central.Files, harness.Central.Databases, harness.Time);
             Assert.Equal(2, await fastClient.PruneAsync(Token).ConfigureAwait(true));
             Assert.Equal(2L, await store.GetAsync("live-val", Token).ConfigureAwait(true));
             Assert.Null(await store.GetAsync("expired-val", Token).ConfigureAwait(true));
@@ -167,9 +167,9 @@ public sealed class PostgresQueueHardeningTests
     public Task PostgresStoresNormalizeNonUtcDateTimeOffsetsAndUpdateFailedConflictColumns() =>
         Harness.QueueAsync(Harness.Database, async (harness, _) =>
         {
-            var driver = new DatabaseQueueDriver(harness.DataSource!, harness.Time);
-            var failed = new DatabaseFailedJobStore(harness.DataSource!);
-            var batches = new DatabaseBatchStore(harness.DataSource!, harness.Time);
+            var driver = new DatabaseQueueDriver(harness.Central!.Files, harness.Central.Databases, harness.Time);
+            var failed = new DatabaseFailedJobStore(harness.Central!.Files, harness.Central.Databases);
+            var batches = new DatabaseBatchStore(harness.Central!.Files, harness.Central.Databases, harness.Time);
             var nonUtc = harness.Time.GetUtcNow().ToOffset(TimeSpan.FromHours(8));
             var payload = new JobPayload { Id = Guid.NewGuid(), Job = "example", Data = "{}", CreatedAt = nonUtc };
 
@@ -269,7 +269,7 @@ public sealed class PostgresQueueHardeningTests
     public Task ForgetLoggedDeletesOnlyTheExactFailedRow() =>
         Harness.QueueAsync(Harness.Database, async (harness, _) =>
         {
-            var failed = new DatabaseFailedJobStore(harness.DataSource!);
+            var failed = new DatabaseFailedJobStore(harness.Central!.Files, harness.Central.Databases);
             var payload = new JobPayload { Id = Guid.NewGuid(), Job = "example", Data = "{}", Attempts = 1, CreatedAt = harness.Time.GetUtcNow() };
             var mine = new FailedJob(payload.Id, "main", "default", payload, "mine", harness.Time.GetUtcNow());
             var rival = mine with { Payload = payload with { Attempts = 2 }, Exception = "rival" };
@@ -288,7 +288,7 @@ public sealed class PostgresQueueHardeningTests
     public Task PopTakesLowestIdAcrossReadyAndExpiredReservationsUsingReadyIndex() =>
         Harness.QueueAsync(Harness.Database, async (harness, _) =>
         {
-            var driver = new DatabaseQueueDriver(harness.DataSource!, harness.Time);
+            var driver = new DatabaseQueueDriver(harness.Central!.Files, harness.Central.Databases, harness.Time);
             var now = harness.Time.GetUtcNow();
             var first = new JobPayload { Id = Guid.NewGuid(), Job = "first", Data = "{}", CreatedAt = now };
             var second = new JobPayload { Id = Guid.NewGuid(), Job = "second", Data = "{}", CreatedAt = now };

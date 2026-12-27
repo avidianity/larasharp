@@ -45,7 +45,7 @@ public sealed class DatabaseServiceProvider(ApplicationOptions options) : IServi
         services.AddScoped<IDatabaseConnection>(provider =>
         {
             var connection = provider.GetRequiredService<IDatabaseManager>().CentralConnection();
-            return connection is DatabaseConnection concrete ? concrete.CreateScope() : connection;
+            return DatabaseConnection.ScopeOf(connection);
         });
         if (options.App.Environment == "production" || options.Cache.Store == "database" || options.Queue.Connection == "database")
             services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database", timeout: TimeSpan.FromSeconds(5));

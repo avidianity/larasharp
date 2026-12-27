@@ -47,7 +47,10 @@ internal sealed class Harness : IAsyncDisposable
 
     public Journal Journal { get; } = new();
 
-    public NpgsqlDataSource? DataSource { get; private set; }
+    /// <summary>Gets the database of the test, or null when the test needs none.</summary>
+    public CentralPostgres? Central { get; private set; }
+
+    public NpgsqlDataSource? DataSource => Central?.Source;
 
     public IDatabase? RedisDatabase { get; private set; }
 
@@ -113,8 +116,8 @@ internal sealed class Harness : IAsyncDisposable
             Registry = JobDiscovery.Discover(assemblies),
             Time = Time,
             Atomics = atomics ?? CreateAtomics(),
-            Failed = DataSource is null ? new NullFailedJobStore() : new DatabaseFailedJobStore(DataSource) { Prefix = QueuePrefix(instance) },
-            Batches = DataSource is null ? null : new DatabaseBatchStore(DataSource, Time),
+            Failed = Central is null ? new NullFailedJobStore() : new DatabaseFailedJobStore(Central.Files, Central.Databases) { Prefix = QueuePrefix(instance) },
+            Batches = Central is null ? null : new DatabaseBatchStore(Central.Files, Central.Databases, Time),
             Services = new ServiceMap(services),
             Instance = instance,
             Logger = ErrorOutput.Instance,
@@ -126,7 +129,7 @@ internal sealed class Harness : IAsyncDisposable
 
     public IQueueDriver CreateDriver(string instance = "") => Driver switch
     {
-        Database => new DatabaseQueueDriver(DataSource!, Time) { Prefix = QueuePrefix(instance) },
+        Database => new DatabaseQueueDriver(Central!.Files, Central.Databases, Time) { Prefix = QueuePrefix(instance) },
         Redis => new RedisQueueDriver(RedisDatabase!, Time, $"{Schema}:{QueuePrefix(instance)}queues:"),
         Sync => new SyncQueueDriver(),
         _ => new FakeQueueDriver(),
@@ -134,7 +137,7 @@ internal sealed class Harness : IAsyncDisposable
 
     public IAtomicStore CreateAtomics() => Driver switch
     {
-        Database => new DatabaseAtomicStore(DataSource!, Time),
+        Database => new DatabaseAtomicStore(Central!.Files, Central.Databases, Time),
         Redis => new RedisAtomicStore(RedisDatabase!, Time, $"{Schema}:atomics:"),
         _ => new MemoryAtomicStore(Time),
     };
@@ -166,10 +169,8 @@ internal sealed class Harness : IAsyncDisposable
                 await RedisDatabase!.KeyDeleteAsync(key).ConfigureAwait(true);
             await multiplexer.DisposeAsync().ConfigureAwait(true);
         }
-        if (DataSource is not null)
-        {
-            await DataSource.DisposeAsync().ConfigureAwait(true);
-        }
+        if (Central is not null)
+            await Central.DisposeAsync().ConfigureAwait(true);
     }
 
     internal static string Setting(string name)
@@ -183,8 +184,8 @@ internal sealed class Harness : IAsyncDisposable
 
     private async Task OpenDatabaseAsync(string connection)
     {
-        DataSource = NpgsqlDataSource.Create(connection);
-        var table = DataSource.CreateCommand("create table orders (id int primary key)");
+        Central = new CentralPostgres(connection);
+        var table = Central.Source.CreateCommand("create table orders (id int primary key)");
         await using (table.ConfigureAwait(true))
             await table.ExecuteNonQueryAsync(Token).ConfigureAwait(true);
     }

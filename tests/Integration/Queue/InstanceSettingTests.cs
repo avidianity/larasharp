@@ -21,7 +21,7 @@ public sealed class InstanceSettingTests
     [InlineData("cell-a", "cell-a:default")]
     public Task DatabaseQueuesCarryTheInstanceOnlyWhenItIsSet(string instance, string stored) => Harness.RunAsync(Harness.Database, async harness =>
     {
-        var services = new ServiceCollection().AddSingleton(harness.DataSource!);
+        var services = harness.Central!.AddTo(new ServiceCollection());
         var provider = Build(services, harness, instance);
         await using var lifetime = provider.ConfigureAwait(true);
         var backend = new PostgresQueueBackend();

@@ -1,2 +1,1 @@
--- $1 id, $2 reservation time
-delete from framework.jobs where id = $1 and reserved_at = $2;
+delete from framework.jobs where id = @id and reserved_at = @reserved_at;

@@ -21,6 +21,7 @@ using Larasharp.Framework.Queue.Locks;
 using Larasharp.Framework.Support;
 using Larasharp.Framework.Telemetry;
 using Larasharp.Tests.Support.Core;
+using Larasharp.Tests.Support.Database;
 using Larasharp.Tests.Unit.Events;
 using Npgsql;
 using StackExchange.Redis;
@@ -95,8 +96,9 @@ public sealed class DriverProvidersTests
         services.AddSingleton(EventDeferralTests.LocalOptions("QUEUE_CONNECTION=sync"));
         services.AddSingleton<TimeProvider>(new Clock());
         services.AddSingleton(new JobRegistry());
-        await using var dataSource = NpgsqlDataSource.Create("Host=127.0.0.1;Port=1;Database=test;Username=test");
-        services.AddSingleton(dataSource);
+        var central = new CentralPostgres();
+        await using var centralLifetime = central.ConfigureAwait(true);
+        central.AddTo(services);
         new QueueServiceProvider().Register(services);
         new PostgresQueueServiceProvider().Register(services);
         new RedisQueueServiceProvider().Register(services);
@@ -120,18 +122,20 @@ public sealed class DriverProvidersTests
     [Fact]
     public async Task PostgresQueueTransactionPredicatesHonorResourceIdentity()
     {
-        await using var first = NpgsqlDataSource.Create("Host=127.0.0.1;Port=1;Database=first;Username=test");
-        await using var second = NpgsqlDataSource.Create("Host=127.0.0.1;Port=1;Database=second;Username=test");
+        var first = new CentralPostgres();
+        await using var firstLifetime = first.ConfigureAwait(true);
+        var second = new CentralPostgres();
+        await using var secondLifetime = second.ConfigureAwait(true);
         var clock = new Clock();
-        var driver = new DatabaseQueueDriver(first, clock);
-        var otherDriver = new DatabaseQueueDriver(second, clock);
-        var batches = new DatabaseBatchStore(first, clock);
-        var failed = new DatabaseFailedJobStore(first);
-        var atomics = new DatabaseAtomicStore(first, clock);
-        var txFirst = new FakeTransaction(first);
-        var txSecond = new FakeTransaction(second);
+        var driver = new DatabaseQueueDriver(first.Files, first.Databases, clock);
+        var otherDriver = new DatabaseQueueDriver(second.Files, second.Databases, clock);
+        var batches = new DatabaseBatchStore(first.Files, first.Databases, clock);
+        var failed = new DatabaseFailedJobStore(first.Files, first.Databases);
+        var atomics = new DatabaseAtomicStore(first.Files, first.Databases, clock);
+        var txFirst = new FakeTransaction(first.Source);
+        var txSecond = new FakeTransaction(second.Source);
 
-        var otherAtomics = new DatabaseAtomicStore(second, clock);
+        var otherAtomics = new DatabaseAtomicStore(second.Files, second.Databases, clock);
         var memoryAtomics = new MemoryAtomicStore(clock);
         var pgError = new PostgresException("unique violation", "ERROR", "ERROR", "23505");
 
@@ -143,7 +147,6 @@ public sealed class DriverProvidersTests
         Assert.False(driver.LockRollsBack(atomics, txSecond, pgError));
         Assert.False(driver.LockRollsBack(atomics, null, pgError));
         Assert.True(driver.LockRollsBack(atomics, txFirst, pgError));
-        Assert.Throws<InvalidOperationException>(() => QueueSql.Text("missing.sql"));
         Assert.True(batches.JoinsTransaction(txFirst));
         Assert.False(batches.JoinsTransaction(txSecond));
         Assert.True(batches.SharesTransaction(driver));

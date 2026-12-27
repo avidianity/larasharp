@@ -42,32 +42,11 @@ public sealed partial class DatabaseConnection : IDatabaseConnection, IDisposabl
         this.ownsSources = ownsSources;
     }
 
-    private DatabaseConnection(DatabaseConnection parent, bool forceWrite, bool shareSticky, Func<bool>? destructiveGuard = null)
-    {
-        Name = parent.Name;
-        Driver = parent.Driver;
-        WriteSource = parent.WriteSource;
-        ReadSource = parent.ReadSource;
-        stickyState = shareSticky ? parent.stickyState : new();
-        sticky = parent.sticky;
-        this.forceWrite = forceWrite;
-        queriesDirectory = parent.queriesDirectory;
-        observer = parent.observer;
-        destructiveProhibited = destructiveGuard ?? parent.destructiveProhibited;
-        ownsSources = destructiveGuard is not null && parent.ownsSources;
-    }
-
     public string Name { get; }
     public IDatabaseDriver Driver { get; }
     public DbDataSource WriteSource { get; }
     public DbDataSource ReadSource { get; }
     internal bool IsDestructiveProhibited => destructiveProhibited?.Invoke() ?? false;
-
-    public IDatabaseConnection OnWrite() => forceWrite ? this : new DatabaseConnection(this, forceWrite: true, shareSticky: true);
-
-    internal DatabaseConnection CreateScope() => new(this, forceWrite: false, shareSticky: false);
-
-    internal DatabaseConnection WithDestructiveGuard(Func<bool> guard) => new(this, forceWrite, shareSticky: true, guard);
 
     public Task<int> ExecuteAsync(SqlQuery query, CancellationToken cancellationToken = default)
     {

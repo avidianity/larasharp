@@ -150,6 +150,53 @@ public sealed class PackageSqlFilesTests
         }
     }
 
+    [Fact]
+    public async Task APackageDoesNotMoveTheReadsOfTheApplicationToTheWriteServer()
+    {
+        var writer = new FakeDbDataSource("writer");
+        await using var writerLifetime = writer.ConfigureAwait(true);
+        var reader = new FakeDbDataSource("reader");
+        await using var readerLifetime = reader.ConfigureAwait(true);
+        var manager = new DatabaseManager(
+            new Dictionary<string, IDatabaseDriver>(StringComparer.Ordinal)
+            {
+                ["fake"] = new FakeDbDataSource.FakeDriver((_, useReadReplica) => useReadReplica ? reader : writer),
+            },
+            new FakeConnectionOptions("default", HasReader: true));
+        await using var managerLifetime = manager.ConfigureAwait(true);
+        var files = new PackageSqlFiles(manager, [new("Sample.Shop", "fake", new SqlAssembly(("fake.add", "add")), SqlAssembly.Prefix)]);
+        await using var filesLifetime = files.ConfigureAwait(true);
+
+        await files.Central("Sample.Shop").ExecuteAsync("add", Token);
+        await manager.CentralConnection().ScalarAsync<object>(SqlQuery.Raw("read"), Token);
+
+        Assert.Equal(["add"], writer.ExecutedSql);
+        Assert.Equal(["read"], reader.ExecutedSql);
+    }
+
+    [Fact]
+    public async Task ACancelledStatementOpensNoConnection()
+    {
+        var source = new FakeDbDataSource("writer");
+        await using var sourceLifetime = source.ConfigureAwait(true);
+        var connection = new DatabaseConnection("default", new FakeDbDataSource.FakeDriver((_, _) => source), source);
+        await using var connectionLifetime = connection.ConfigureAwait(true);
+        var sql = new PackageSql("Sample.Shop", "fake", new SqlAssembly(("fake.add", "add")), SqlAssembly.Prefix).On(connection);
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() => sql.ExecuteAsync("add", new CancellationToken(canceled: true)));
+        Assert.Equal(0, source.CreatedConnections);
+    }
+
+    [Fact]
+    public async Task AnApplicationOnSqliteStartsWithThePostgresPackagesInstalled()
+    {
+        var manager = Open();
+        await using var managerLifetime = manager.ConfigureAwait(true);
+        var files = CentralPostgres.CreateFiles(manager);
+        await using var filesLifetime = files.ConfigureAwait(true);
+        files.Check();
+    }
+
     private static DatabaseManager Open(string file = ":memory:") => new(
         new Dictionary<string, IDatabaseDriver>(StringComparer.Ordinal) { ["sqlite"] = new SqliteDatabaseDriver() },
         new SqliteConnectionOptions("default", file));

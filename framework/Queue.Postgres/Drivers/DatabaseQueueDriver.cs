@@ -1,4 +1,5 @@
 using Larasharp.Framework.Database;
+using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Queue.Locks;
@@ -10,13 +11,16 @@ namespace Larasharp.Framework.Queue.Drivers;
 
 /// <summary>
 /// The <c>database</c> driver on PostgreSQL. Workers claim jobs with <c>FOR UPDATE SKIP LOCKED</c>.
-/// A push inside a <see cref="DatabaseTransaction"/> on the same data source commits or rolls back with it.
+/// A push inside a <see cref="DatabaseTransaction"/> on the central database commits or rolls back with it.
 /// </summary>
-/// <param name="dataSource">The database holding the <c>jobs</c> table.</param>
+/// <param name="files">The SQL files of the installed packages.</param>
+/// <param name="databases">The databases of the application. The <c>jobs</c> table is in the central one.</param>
 /// <param name="time">The clock used for availability and reservations.</param>
-public sealed class DatabaseQueueDriver(NpgsqlDataSource dataSource, TimeProvider time) : IQueueDriver
+public sealed class DatabaseQueueDriver(PackageSqlFiles files, IDatabaseManager databases, TimeProvider time) : IQueueDriver
 {
-    internal NpgsqlDataSource DataSource => dataSource;
+    private readonly EmbeddedSql sql = files.Central(PostgresQueueServiceProvider.Package);
+
+    internal DbDataSource DataSource { get; } = databases.CentralConnection().WriteSource;
 
     /// <summary>Gets the start of each stored queue name, so installations that share the table take only their own jobs.</summary>
     internal string Prefix { get; init; } = "";
@@ -31,23 +35,23 @@ public sealed class DatabaseQueueDriver(NpgsqlDataSource dataSource, TimeProvide
     public bool JoinsTransaction(ITransactionContext transaction)
     {
         ArgumentNullException.ThrowIfNull(transaction);
-        return ReferenceEquals(transaction.Resource, dataSource);
+        return ReferenceEquals(transaction.Resource, DataSource);
     }
 
     /// <inheritdoc />
     public bool LockRollsBack(IAtomicStore atomics, ITransactionContext? transaction, Exception exception) =>
         exception is NpgsqlException or OperationCanceledException
         && atomics is DatabaseAtomicStore locks
-        && ReferenceEquals(dataSource, locks.DataSource)
-        && ReferenceEquals(dataSource, transaction?.Resource);
+        && ReferenceEquals(DataSource, locks.DataSource)
+        && ReferenceEquals(DataSource, transaction?.Resource);
 
     /// <inheritdoc />
     public Task PushAsync(JobPayload payload, DateTimeOffset availableAt, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(payload);
-        return QueueSql.ExecuteAsync(dataSource, "queue_push", cancellationToken,
-            Prefix + payload.Queue, PayloadJson.Write(payload), payload.Attempts,
-            availableAt, time.GetUtcNow());
+        return sql.ExecuteAsync("queue_push", cancellationToken,
+            ("queue", Prefix + payload.Queue), ("payload", PayloadJson.Write(payload)), ("attempts", payload.Attempts),
+            ("available_at", availableAt), ("now", time.GetUtcNow()));
     }
 
     /// <inheritdoc />
@@ -71,7 +75,7 @@ public sealed class DatabaseQueueDriver(NpgsqlDataSource dataSource, TimeProvide
     public async Task<bool> DeleteOwnedAsync(ReservedJob job, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(job);
-        return await QueueSql.ExecuteAsync(dataSource, "queue_delete", cancellationToken, job.Id, job.ReservedAt)
+        return await sql.ExecuteAsync("queue_delete", cancellationToken, ("id", job.Id), ("reserved_at", job.ReservedAt))
             .ConfigureAwait(false) > 0;
     }
 
@@ -79,32 +83,31 @@ public sealed class DatabaseQueueDriver(NpgsqlDataSource dataSource, TimeProvide
     public Task ReleaseAsync(ReservedJob job, DateTimeOffset availableAt, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(job);
-        return QueueSql.ExecuteAsync(dataSource, "queue_release", cancellationToken,
-            job.Id, job.ReservedAt, availableAt);
+        return sql.ExecuteAsync("queue_release", cancellationToken,
+            ("id", job.Id), ("reserved_at", job.ReservedAt), ("available_at", availableAt));
     }
 
     /// <inheritdoc />
     public Task PostponeAsync(ReservedJob job, DateTimeOffset availableAt, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(job);
-        return QueueSql.ExecuteAsync(dataSource, "queue_postpone", cancellationToken,
-            job.Id, job.ReservedAt, availableAt);
+        return sql.ExecuteAsync("queue_postpone", cancellationToken,
+            ("id", job.Id), ("reserved_at", job.ReservedAt), ("available_at", availableAt));
     }
 
     /// <inheritdoc />
     public async Task<long> SizeAsync(string queue, CancellationToken cancellationToken) =>
-        (long)(await QueueSql.ScalarAsync(dataSource, "queue_size", cancellationToken, Prefix + queue).ConfigureAwait(false))!;
+        (await sql.ListAsync("queue_size", static reader => reader.GetInt64(0), cancellationToken, ("queue", Prefix + queue)).ConfigureAwait(false))[0];
 
     /// <inheritdoc />
     public Task ClearAsync(string queue, CancellationToken cancellationToken) =>
-        QueueSql.ExecuteAsync(dataSource, "queue_clear", cancellationToken, Prefix + queue);
+        sql.ExecuteAsync("queue_clear", cancellationToken, ("queue", Prefix + queue));
 
     private async Task<ReservedJob?> ReserveAsync(string queue, TimeSpan retryAfter, CancellationToken cancellationToken)
     {
         var now = time.GetUtcNow();
-        var rows = await QueueSql.ListAsync(
-            dataSource, "queue_pop", Reserve, cancellationToken, Prefix + queue, now, now - retryAfter).ConfigureAwait(false);
-        return rows.SingleOrDefault();
+        return await sql.FirstAsync("queue_pop", Reserve, cancellationToken,
+            ("queue", Prefix + queue), ("now", now), ("expired", now - retryAfter)).ConfigureAwait(false);
     }
 
     private ReservedJob Reserve(DbDataReader reader)
@@ -113,7 +116,7 @@ public sealed class DatabaseQueueDriver(NpgsqlDataSource dataSource, TimeProvide
         var queue = reader.GetString(1)[Prefix.Length..];
         var raw = reader.GetString(2);
         var attempts = reader.GetInt32(3);
-        var reservedAt = QueueSql.Time(reader, 4);
+        var reservedAt = reader.Get<DateTimeOffset>(4);
         var payload = ParsePayload(raw, queue, attempts, reservedAt);
         return new ReservedJob(payload, raw, id, reservedAt);
     }

@@ -1,2 +1,1 @@
--- $1 queue
-delete from framework.jobs where queue = $1;
+delete from framework.jobs where queue = @queue;

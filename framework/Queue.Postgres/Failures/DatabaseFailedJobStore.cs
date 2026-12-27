@@ -1,16 +1,19 @@
 using Larasharp.Framework.Database;
+using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Queue.Contracts;
 using Larasharp.Framework.Queue.Drivers;
 using System.Data.Common;
-using Npgsql;
 
 namespace Larasharp.Framework.Queue.Failures;
 
 /// <summary>Stores failed jobs in the PostgreSQL <c>failed_jobs</c> table.</summary>
-/// <param name="dataSource">The database.</param>
-public sealed class DatabaseFailedJobStore(NpgsqlDataSource dataSource) : IFailedJobStore
+/// <param name="files">The SQL files of the installed packages.</param>
+/// <param name="databases">The databases of the application. The store uses the central one.</param>
+public sealed class DatabaseFailedJobStore(PackageSqlFiles files, IDatabaseManager databases) : IFailedJobStore
 {
-    internal NpgsqlDataSource DataSource => dataSource;
+    private readonly EmbeddedSql sql = files.Central(PostgresQueueServiceProvider.Package);
+
+    internal DbDataSource DataSource { get; } = databases.CentralConnection().WriteSource;
 
     /// <summary>Gets the start of each stored queue name, so installations that share the table see only their own jobs.</summary>
     internal string Prefix { get; init; } = "";
@@ -19,44 +22,50 @@ public sealed class DatabaseFailedJobStore(NpgsqlDataSource dataSource) : IFaile
     public Task LogAsync(FailedJob job, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(job);
-        return QueueSql.ExecuteAsync(dataSource, "failed_insert", cancellationToken,
-            job.Id, job.Connection, Prefix + job.Queue,
-            PayloadJson.Write(job.Payload), job.Exception, job.FailedAt);
+        return sql.ExecuteAsync("failed_insert", cancellationToken, Values(job));
     }
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<FailedJob>> ListAsync(Guid? id, CancellationToken cancellationToken) =>
-        await QueueSql.ListAsync(dataSource, "failed_list", Read, cancellationToken, id, Prefix).ConfigureAwait(false);
+        await sql.ListAsync("failed_list", Read, cancellationToken, ("id", id), ("prefix", Prefix)).ConfigureAwait(false);
 
     /// <inheritdoc />
     public Task<int> ForgetAsync(Guid? id, CancellationToken cancellationToken) =>
-        QueueSql.ExecuteAsync(dataSource, "failed_forget", cancellationToken, id, Prefix);
+        sql.ExecuteAsync("failed_forget", cancellationToken, ("id", id), ("prefix", Prefix));
 
     /// <inheritdoc />
     public async Task<bool> ForgetLoggedAsync(FailedJob job, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(job);
-        return await QueueSql.ExecuteAsync(dataSource, "failed_forget_logged", cancellationToken,
-            job.Id, job.Connection, Prefix + job.Queue,
-            PayloadJson.Write(job.Payload), job.Exception, job.FailedAt).ConfigureAwait(false) > 0;
+        return await sql.ExecuteAsync("failed_forget_logged", cancellationToken, Values(job)).ConfigureAwait(false) > 0;
     }
 
     /// <inheritdoc />
     public Task<int> PruneAsync(DateTimeOffset before, CancellationToken cancellationToken) =>
-        QueueSql.ExecuteAsync(dataSource, "failed_prune", cancellationToken, before, Prefix);
+        sql.ExecuteAsync("failed_prune", cancellationToken, ("before", before), ("prefix", Prefix));
 
     /// <inheritdoc />
     public bool SharesTransaction(IQueueDriver driver) =>
-        driver is DatabaseQueueDriver db && ReferenceEquals(db.DataSource, dataSource);
+        driver is DatabaseQueueDriver db && ReferenceEquals(db.DataSource, DataSource);
 
     /// <inheritdoc />
     public Task RunInTransactionAsync(Func<CancellationToken, Task> work, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(work);
-        return DatabaseTransaction.RunAsync(dataSource, _ => work(cancellationToken), cancellationToken);
+        return DatabaseTransaction.RunAsync(DataSource, _ => work(cancellationToken), cancellationToken);
     }
+
+    private (string Name, object? Value)[] Values(FailedJob job) =>
+    [
+        ("id", job.Id),
+        ("connection", job.Connection),
+        ("queue", Prefix + job.Queue),
+        ("payload", PayloadJson.Write(job.Payload)),
+        ("exception", job.Exception),
+        ("failed_at", job.FailedAt),
+    ];
 
     private FailedJob Read(DbDataReader reader) => new(
         reader.GetGuid(0), reader.GetString(1), reader.GetString(2)[Prefix.Length..], PayloadJson.Read(reader.GetString(3)),
-        reader.GetString(4), QueueSql.Time(reader, 5));
+        reader.GetString(4), reader.Get<DateTimeOffset>(5));
 }

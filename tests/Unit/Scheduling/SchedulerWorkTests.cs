@@ -1,11 +1,13 @@
 using Larasharp.Framework.Bootstrap;
 using Larasharp.Framework.Database;
+using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Queue;
 using Larasharp.Framework.Queue.Drivers;
 using Larasharp.Framework.Queue.Failures;
 using Larasharp.Framework.Queue.Locks;
 using Larasharp.Framework.Scheduling;
 using Larasharp.Framework.Support;
+using Larasharp.Tests.Support.Database;
 using Larasharp.Tests.Support.Queue;
 using Npgsql;
 using Xunit;
@@ -272,34 +274,37 @@ public sealed class SchedulerWorkTests
     public async Task LockRollsBackMatchesOnlySharedPostgresTransaction()
     {
         var clock = new Clock();
+        var source = new FakeDbDataSource("central");
+        await using var sourceLifetime = source.ConfigureAwait(true);
+        var databases = new DatabaseManager(
+            new Dictionary<string, IDatabaseDriver>(StringComparer.Ordinal) { ["pgsql"] = new FakePostgresDriver(source) },
+            new FakeConnectionOptions("default", Driver: "pgsql"));
+        await using var databasesLifetime = databases.ConfigureAwait(true);
+        var files = CentralPostgres.CreateFiles(databases);
+        await using var filesLifetime = files.ConfigureAwait(true);
         var queue = new QueueManager(new QueueSetup
         {
-            Connections = [new QueueConnection("db", new DatabaseQueueDriver(null!, clock))],
+            Connections = [new QueueConnection("db", new DatabaseQueueDriver(files, databases, clock))],
             Default = "db",
             Registry = JobDiscovery.Discover(typeof(Harness).Assembly),
             Time = clock,
-            Atomics = new DatabaseAtomicStore(null!, clock),
+            Atomics = new DatabaseAtomicStore(files, databases, clock),
             Failed = new NullFailedJobStore(),
         });
         var connection = queue.Connection("db");
         var pgError = new PostgresException("boom", "ERROR", "ERROR", "23514");
-        var hooks = new DatabaseTransaction.Hooks(
-            () => false,
-            _ => Task.CompletedTask,
-            _ => Task.CompletedTask,
-            () => Task.CompletedTask,
-            (_, _) => Task.CompletedTask,
-            (_, _) => Task.CompletedTask,
-            (_, _) => Task.CompletedTask);
 
         Assert.False(queue.LockRollsBack(connection, new InvalidOperationException("not pg")));
-        await DatabaseTransaction.RunForTestAsync(hooks, _ =>
+        await DatabaseTransaction.RunAsync(databases.CentralConnection().WriteSource, _ =>
         {
             Assert.True(queue.LockRollsBack(connection, pgError));
             Assert.False(queue.LockRollsBack(connection, new InvalidOperationException("not pg")));
             return Task.CompletedTask;
         }, Token).ConfigureAwait(true);
     }
+
+    private sealed class FakePostgresDriver(FakeDbDataSource source)
+        : DelegatingDatabaseDriver(new FakeDbDataSource.FakeDriver((_, _) => source), "pgsql");
 
     private sealed class RecordingLogger : ILogger
     {
