@@ -24,11 +24,16 @@ internal static class ConfigMasking
         || key.EndsWith(".key", StringComparison.OrdinalIgnoreCase)
         || SensitiveTokens.Any(token => key.Contains(token, StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>Hides logins, query strings and fragments even when a URL is malformed.</summary>
+    /// <summary>Tells whether a text can hold a login, or is a URL with a query string or a fragment, even when it is malformed.</summary>
     private static bool HasSensitiveUrlParts(string value)
     {
         var colon = value.IndexOf(':', StringComparison.Ordinal);
-        return colon >= 0 && value.AsSpan(colon).ContainsAny('@', '?', '#');
+        if (colon >= 0 && value.AsSpan(colon).Contains('@'))
+            return true;
+        // A question mark or a number sign is normal in a text such as "Support: FAQ #2".
+        var isUrl = value is ['/', ..] || value.Contains("://", StringComparison.Ordinal)
+            || (colon > 0 && colon + 1 < value.Length && !char.IsWhiteSpace(value[colon + 1]));
+        return isUrl && value.AsSpan().ContainsAny('?', '#');
     }
 
     internal static string Mask(string key, string value) =>

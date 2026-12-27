@@ -74,7 +74,7 @@ public sealed class AboutCommandTests : IDisposable
     [Fact]
     public async Task LoginInTheNameOfADriverStaysHidden()
     {
-        WriteEnv(("CACHE_STORE", "redis://:hunter2@cache.test"), ("MAIL_MAILER", "smtp://user:hunter2@mail.test"));
+        WriteEnv(("APP_NAME", "https://app.test/?sig=hunter2"), ("CACHE_STORE", "redis://:hunter2@cache.test"), ("MAIL_MAILER", "smtp://user:hunter2@mail.test"));
         var probe = new StartProbe(static services => services.AddSingleton<IMailTransport>(new ArrayMailTransport()));
 
         foreach (var command in new string[][] { ["about"], ["about", "--json"], ["config:show"] })

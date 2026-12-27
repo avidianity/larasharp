@@ -24,16 +24,23 @@ public sealed class StorageOptionsTests
     [InlineData("https://example.test/path?token=private")]
     [InlineData("https://example.test/path#private")]
     [InlineData("https://user:private@example.test/path")]
+    [InlineData("/path?token=private")]
+    [InlineData("//example.test/path#private")]
+    [InlineData("mailto:team?token=private")]
     public void RepositoryMasksSensitiveUrls(string address)
     {
         var repository = new ConfigRepository(new Dictionary<string, object?>
         {
             ["OTHER_URL"] = address,
             ["PUBLIC_URL"] = "https://example.test/path",
+            ["APP_NAME"] = "Support: FAQ #2",
+            ["services.cdn"] = new Dictionary<string, object?> { ["url"] = address },
         });
         var masked = repository.Masked();
         Assert.Equal("***", masked["OTHER_URL"]);
         Assert.Equal("https://example.test/path", masked["PUBLIC_URL"]);
+        Assert.Equal("Support: FAQ #2", masked["APP_NAME"]);
+        Assert.DoesNotContain(masked.Values, value => value.Contains("private", StringComparison.Ordinal));
     }
 
     [Theory]
