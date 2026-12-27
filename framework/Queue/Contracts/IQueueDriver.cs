@@ -6,6 +6,10 @@ namespace Larasharp.Framework.Queue.Contracts;
 public interface IQueueDriver
 {
     /// <summary>Gets who can take a job of this driver. A driver that stores no jobs reaches only this process.</summary>
+    /// <remarks>
+    /// The choice of the lock store reads this from every connection, which can be early.
+    /// The factory of a <see cref="QueueConnection"/> must therefore neither connect nor use <see cref="IAtomicStore"/>.
+    /// </remarks>
     StoreReach Reach { get; }
 
     /// <summary>Gets a value indicating whether a push joins the ambient transaction.</summary>

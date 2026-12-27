@@ -35,6 +35,9 @@ services.AddSingleton(provider => new QueueConnection("audit", provider.GetRequi
 });
 ```
 
+The factory of a `QueueConnection` must neither connect nor use `IAtomicStore`.
+Larasharp creates every connection to read `IQueueDriver.Reach` before it chooses the lock store, so the factory can run before the first job.
+
 Select the connection with `new DispatchOptions { Connection = "audit" }` or set `QUEUE_CONNECTION=audit` as the default.
 When Redis is the default queue, startup checks the configured connection.
 When Redis is a secondary queue, the queue driver connects on first use.

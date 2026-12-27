@@ -25,7 +25,7 @@ public sealed class CommandSignatureAttribute(string signature, string descripti
 
     /// <summary>
     /// Gets a value indicating whether the providers boot before the command runs.
-    /// Without that, the container is built, but a missing table or a refused setting cannot stop the command.
+    /// Without that, the container is built, but a missing table or a check in <c>BootAsync</c> cannot stop the command.
     /// The command must then use no service that a provider prepares in <c>BootAsync</c>.
     /// </summary>
     public bool Boots { get; init; } = true;

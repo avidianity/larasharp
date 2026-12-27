@@ -23,7 +23,8 @@ The console host resolves the selected command in its own service scope.
 
 Three more flags decide what happens before the command runs:
 
-- `Boots = false` builds the container, but no provider boots, so a missing table or a refused setting cannot stop the command.
+- `Boots = false` builds the container, but no provider boots, so a missing table or a check in `BootAsync` cannot stop the command.
+  A provider that throws in `Register`, for example because it refuses a setting, still stops it.
   Such a command must not use a service that a provider prepares in `BootAsync`.
 - `ChecksServers = false` also runs the command when the settings are not safe for several servers.
 - `SourceOnly = true` hides the command in a published application, because it writes source files.
