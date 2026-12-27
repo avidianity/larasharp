@@ -1,6 +1,10 @@
+using Larasharp.App.Bootstrap;
+using Larasharp.Framework.Bootstrap;
 using Larasharp.Framework.Configuration;
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Http.Cookies;
 using Larasharp.Tests.Support.Core;
+using System.Globalization;
 using Xunit;
 
 namespace Larasharp.Tests.Unit.Configuration;
@@ -9,6 +13,18 @@ public sealed class CookieOptionsTests
 {
     private static readonly string[] LegacyCookieKeys =
         ["cookies.path", "cookies.domain", "cookies.secure", "cookies.http_only", "cookies.same_site"];
+
+    internal static async Task<string> ShowSectionAsync(string root, string section, CancellationToken token, IServiceProviderModule[]? packages = null)
+    {
+        var definition = packages is null
+            ? Application.Configure()
+            : ApplicationDefinition.Create(typeof(ApplicationDefinition).Assembly).WithPackages(() => packages);
+        using var output = new StringWriter(CultureInfo.InvariantCulture);
+        using var error = new StringWriter(CultureInfo.InvariantCulture);
+        var exit = await definition.CreateConsole(root).RunAsync(["config:show", section], output, error, input: null, token).ConfigureAwait(false);
+        Assert.Equal(0, exit);
+        return output.ToString();
+    }
 
     internal static async Task<Fixture> CreateFixtureForEnvironmentAsync(string environment, CancellationToken token)
     {

@@ -1,5 +1,3 @@
-using Larasharp.App.Bootstrap;
-using Larasharp.Framework.Bootstrap;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Configuration.Contracts;
 using Larasharp.Framework.Foundation.Contracts;
@@ -8,8 +6,8 @@ using Larasharp.Framework.Hashing.Contracts;
 using Larasharp.Framework.Hashing.Drivers;
 using Larasharp.Framework.Support;
 using Larasharp.Tests.Support.Core;
+using Larasharp.Tests.Unit.Configuration;
 using System.Collections.ObjectModel;
-using System.Globalization;
 using Xunit;
 
 namespace Larasharp.Tests.Unit.Hashing;
@@ -17,18 +15,6 @@ namespace Larasharp.Tests.Unit.Hashing;
 public sealed class HashingSettingsTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
-
-    internal static async Task<string> ShowSectionAsync(string root, string section, IServiceProviderModule[]? packages = null)
-    {
-        var definition = packages is null
-            ? Application.Configure()
-            : ApplicationDefinition.Create(typeof(ApplicationDefinition).Assembly).WithPackages(() => packages);
-        using var output = new StringWriter(CultureInfo.InvariantCulture);
-        using var error = new StringWriter(CultureInfo.InvariantCulture);
-        var exit = await definition.CreateConsole(root).RunAsync(["config:show", section], output, error, input: null, Token).ConfigureAwait(false);
-        Assert.Equal(0, exit);
-        return output.ToString();
-    }
 
     [Fact]
     public async Task ThirdPartyHasherWithOwnSettingsWorksAndMasksSecretsInConfigShow()
@@ -49,7 +35,7 @@ public sealed class HashingSettingsTests
         Assert.Equal("acme:7:super-secret-pepper:secret", hash);
         Assert.True(manager.Check("secret", hash));
 
-        var shown = await ShowSectionAsync(fixture.Root, "hashing", [new AcmeHasherProvider()]);
+        var shown = await CookieOptionsTests.ShowSectionAsync(fixture.Root, "hashing", Token, [new AcmeHasherProvider()]);
         Assert.Contains("HASH_DRIVER=acme", shown, StringComparison.Ordinal);
         Assert.Contains("ACME_COST=7", shown, StringComparison.Ordinal);
         Assert.Contains("ACME_PEPPER=***", shown, StringComparison.Ordinal);
@@ -135,13 +121,13 @@ public sealed class HashingSettingsTests
         using var fixture = new Fixture();
         await File.AppendAllTextAsync(fixture.PathName, "\nHASH_DRIVER=argon2id\nHASH_VERIFY=false\nBCRYPT_ROUNDS=10\nARGON_MEMORY=32768\n", Token);
 
-        var allText = await ShowSectionAsync(fixture.Root, "hashing");
+        var allText = await CookieOptionsTests.ShowSectionAsync(fixture.Root, "hashing", Token);
         Assert.Contains("HASH_DRIVER=argon2id", allText, StringComparison.Ordinal);
         Assert.Contains("HASH_VERIFY=false", allText, StringComparison.Ordinal);
         Assert.Contains("BCRYPT_ROUNDS=10", allText, StringComparison.Ordinal);
         Assert.Contains("ARGON_MEMORY=32768", allText, StringComparison.Ordinal);
 
-        var bcryptText = await ShowSectionAsync(fixture.Root, "hashing.bcrypt");
+        var bcryptText = await CookieOptionsTests.ShowSectionAsync(fixture.Root, "hashing.bcrypt", Token);
         Assert.Contains("BCRYPT_ROUNDS=10", bcryptText, StringComparison.Ordinal);
         Assert.DoesNotContain("ARGON_MEMORY", bcryptText, StringComparison.Ordinal);
     }

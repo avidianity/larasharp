@@ -6,7 +6,6 @@ using Larasharp.Framework.Http.Contracts;
 using Larasharp.Framework.Http.Cookies;
 using Larasharp.Tests.Support.Core;
 using Larasharp.Tests.Unit.Configuration;
-using Larasharp.Tests.Unit.Hashing;
 using Microsoft.Extensions.Options;
 using System.Globalization;
 using Xunit;
@@ -15,6 +14,8 @@ namespace Larasharp.Tests.Unit.Http;
 
 public sealed class HttpSettingsTests
 {
+    private static readonly string[] ExpectedCookieLines = ["COOKIE_PATH=/api", "COOKIE_SAME_SITE=strict"];
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
@@ -106,12 +107,11 @@ public sealed class HttpSettingsTests
         using var fixture = new Fixture();
         await File.AppendAllTextAsync(fixture.PathName, "\nCOOKIE_PATH=/api\nCOOKIE_SAME_SITE=strict\n", Token);
 
-        var cookiesText = await HashingSettingsTests.ShowSectionAsync(fixture.Root, "cookies");
-        Assert.Contains("COOKIE_PATH=/api", cookiesText, StringComparison.Ordinal);
-        Assert.Contains("COOKIE_SAME_SITE=strict", cookiesText, StringComparison.Ordinal);
-
-        var rateText = await HashingSettingsTests.ShowSectionAsync(fixture.Root, "rate_limits");
-        Assert.Contains("RATE_LIMIT_PER_MINUTE=60", rateText, StringComparison.Ordinal);
+        var cookiesText = await CookieOptionsTests.ShowSectionAsync(fixture.Root, "cookies", Token);
+        Assert.All(ExpectedCookieLines,
+            expected => Assert.Contains(expected, cookiesText, StringComparison.Ordinal));
+        Assert.Contains("RATE_LIMIT_PER_MINUTE=60",
+            await CookieOptionsTests.ShowSectionAsync(fixture.Root, "rate_limits", Token), StringComparison.Ordinal);
     }
 
     private static async Task<ServiceProvider> BootHttpSettingsAsync(ApplicationOptions options)
