@@ -3,8 +3,6 @@
 # When a test prints 'moved: replace X with Y' and it is the same problem in a new place, replace the line.
 # The number of lines must not grow, except when a reviewed branch brings an older problem along.
 
-framework/Bootstrap/BootstrapServiceProvider.cs | Register | pgsql
-framework/Bootstrap/BootstrapServiceProvider.cs | Register | redis
 framework/Bootstrap/Console/Commands/Configuration/ConfigPublishCommand.cs | Templates | argon
 framework/Bootstrap/Console/Commands/Configuration/ConfigPublishCommand.cs | Templates | argon #2
 framework/Bootstrap/Console/Commands/Configuration/ConfigPublishCommand.cs | Templates | argon #3
@@ -16,8 +14,6 @@ framework/Bootstrap/Console/Commands/Configuration/ConfigPublishCommand.cs | Tem
 framework/Bootstrap/Console/Commands/Configuration/ConfigPublishCommand.cs | Templates | bcrypt #3
 framework/Bootstrap/Console/Commands/Configuration/ConfigPublishCommand.cs | Templates | bcrypt #4
 framework/Bootstrap/Console/Commands/Configuration/ConfigPublishCommand.cs | Templates | bcrypt #5
-framework/Bootstrap/Http/RedisThrottleStore.cs | DecrementScript | redis
-framework/Bootstrap/Http/RedisThrottleStore.cs | DecrementScript | redis #2
 framework/Bootstrap/MultiServerValidator.cs | CheckAtomics | pgsql
 framework/Bootstrap/MultiServerValidator.cs | CheckAtomics | postgresql
 framework/Broadcasting/Drivers/ArrayBroadcastDriver.cs | SingleServerFix | pusher

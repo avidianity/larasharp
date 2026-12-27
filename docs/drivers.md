@@ -48,6 +48,10 @@ PostgreSQL keeps cached values in the unlogged table `framework.cache_entries` a
 A crash clears cached values and preserves unexpired locks.
 Rolling back the migration retains both tables for older applications.
 SQLite manages its own cache file beside the application database.
+HTTP request limits and idempotency claims share the cache connection pool and survive a rollback of the caller.
+PostgreSQL opens at most four connections in this pool, or fewer if the configured maximum is lower.
+Each HTTP cache operation has a two-second cancellation deadline, including time spent waiting for a connection.
+The array and null stores keep HTTP limits and claims in memory.
 Schedule `cache:prune` hourly to remove expired rows from both tables.
 
 The Redis store requires Redis 7.4 or newer with hash field expiration and scripting.

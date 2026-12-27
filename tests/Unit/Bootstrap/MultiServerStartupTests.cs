@@ -1,3 +1,5 @@
+using Larasharp.Framework.Http.Idempotency;
+using Larasharp.Framework.Http.RateLimiting;
 using Larasharp.App.Bootstrap;
 using Larasharp.Framework.Authentication;
 using Larasharp.Framework.Authentication.Contracts;
@@ -429,8 +431,12 @@ public sealed class MultiServerStartupTests : IDisposable
         services.AddKeyedSingleton<IFilesystemDriver>("shared", new SharedFilesystemDriver());
         if (includeThrottle)
             services.AddSingleton<IThrottleStore>(new SharedThrottleStore());
+        else
+            services.AddSingleton<IThrottleStore>(new MemoryThrottleStore(TimeProvider.System));
         if (includeIdempotency)
             services.AddSingleton<IIdempotencyClaimStore>(new SharedIdempotencyStore());
+        else
+            services.AddSingleton<IIdempotencyClaimStore>(new MemoryIdempotencyClaimStore(TimeProvider.System, TimeSpan.FromHours(1)));
         if (includeMaintenance)
             services.AddSingleton<IMaintenanceMode>(new SharedMaintenanceMode());
         if (includeAtomics)

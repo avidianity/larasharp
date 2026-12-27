@@ -84,6 +84,7 @@
         "type": "Project",
         "dependencies": {
           "Larasharp.Authorization": "[0.4.0, )",
+          "Larasharp.Cache": "[0.4.0, )",
           "Larasharp.Configuration": "[0.4.0, )",
           "Larasharp.Context": "[0.4.0, )",
           "Larasharp.Encryption": "[0.4.0, )",

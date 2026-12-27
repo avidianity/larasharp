@@ -1,3 +1,5 @@
+using Larasharp.Framework.Http.RateLimiting;
+using Larasharp.Framework.Http.Idempotency;
 using Larasharp.Tests.Support.Database;
 using System.Security.Cryptography;
 using System.Text;
@@ -5,7 +7,6 @@ using Larasharp.App.Bootstrap;
 using Larasharp.App.Providers;
 using Larasharp.Framework.Authentication.Contracts;
 using Larasharp.Framework.Bootstrap;
-using Larasharp.Framework.Bootstrap.Http;
 using Larasharp.Framework.Broadcasting;
 using Larasharp.Framework.Broadcasting.Contracts;
 using Larasharp.Framework.Cache;
@@ -40,18 +41,6 @@ namespace Larasharp.Tests.Unit.Bootstrap;
 
 public sealed class BootstrapWiringUnitTests
 {
-    private static readonly string[] ExpectedBootstrapSql =
-    [
-        "http_schema",
-        "http_claim",
-        "http_claim_get",
-        "http_claim_complete",
-        "http_claim_abandon",
-        "http_claim_release",
-        "http_throttle",
-        "http_throttle_release",
-    ];
-
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
@@ -190,18 +179,21 @@ public sealed class BootstrapWiringUnitTests
     }
 
     [Fact]
-    public async Task BootstrapServiceProviderHttpCodecsSqlResourcesAndContractApplicationWireCleanly()
+    public async Task BootstrapServiceProviderHttpCodecsAndContractApplicationWireCleanly()
     {
         using var fixture = new Fixture();
         var arrayOptions = ApplicationOptions.Load(fixture.PathName);
         Assert.Throws<ArgumentNullException>(() => new BootstrapServiceProvider(arrayOptions).Register(null!));
 
         var arrayServices = new ServiceCollection();
+        arrayServices.AddSingleton(TimeProvider.System);
+        arrayServices.AddOptions<HttpOptions>();
+        new CacheServiceProvider().Register(arrayServices);
         new BootstrapServiceProvider(arrayOptions).Register(arrayServices);
         await using (var arrayProvider = arrayServices.BuildServiceProvider())
         {
-            Assert.Null(arrayProvider.GetService<IThrottleStore>());
-            Assert.Null(arrayProvider.GetService<IIdempotencyClaimStore>());
+            Assert.IsType<MemoryThrottleStore>(arrayProvider.GetService<IThrottleStore>());
+            Assert.IsType<MemoryIdempotencyClaimStore>(arrayProvider.GetService<IIdempotencyClaimStore>());
             Assert.Equal(2, arrayProvider.GetServices<IQueueBackend>().Count());
             Assert.NotNull(arrayProvider.GetService<IJwtTokenService>());
         }
@@ -230,12 +222,11 @@ public sealed class BootstrapWiringUnitTests
         Assert.Equal("30", completed.Response.RetryAfter);
         Assert.Equal("{\"ok\":true}", Encoding.UTF8.GetString(completed.Response.Body.Span));
 
-        var hashA = HttpRedis.Hash("tenant-alpha");
+        var hashA = HttpCacheKeys.Hash("tenant-alpha");
         Assert.Equal(64, hashA.Length);
-        Assert.Equal(hashA, HttpRedis.Hash("tenant-alpha"));
-        Assert.NotEqual(hashA, HttpRedis.Hash("tenant-beta"));
+        Assert.Equal(hashA, HttpCacheKeys.Hash("tenant-alpha"));
+        Assert.NotEqual(hashA, HttpCacheKeys.Hash("tenant-beta"));
 
-        Assert.Equal(ExpectedBootstrapSql.Order(StringComparer.Ordinal), HttpPostgres.Files.Single().ListQueries().Order(StringComparer.Ordinal));
 
         var builderOptions = new ApplicationBuilderOptions();
         Assert.Null(builderOptions.Options);

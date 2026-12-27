@@ -1,7 +1,10 @@
+using Larasharp.Framework.Cache.Drivers;
 using Larasharp.Framework.Authentication;
 using Larasharp.Framework.Bootstrap.Console.Commands;
 using Larasharp.Framework.Bootstrap.Console.Commands.Configuration;
-using Larasharp.Framework.Bootstrap.Http;
+using Larasharp.Framework.Cache.Contracts;
+using Larasharp.Framework.Http.Idempotency;
+using Larasharp.Framework.Http.RateLimiting;
 using Larasharp.Framework.Broadcasting;
 using Larasharp.Framework.Cache;
 using Larasharp.Framework.Configuration;
@@ -18,7 +21,6 @@ using Larasharp.Framework.Scheduling;
 using Larasharp.Framework.Validation.Contracts;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
-using StackExchange.Redis;
 
 namespace Larasharp.Framework.Bootstrap;
 
@@ -73,26 +75,23 @@ public sealed class BootstrapServiceProvider(
         if (options.DatabaseConfigured)
             services.TryAddScoped<IDatabaseRuleChecker, DatabaseRuleChecker>();
 
-        if (options.RedisConnection is not null && options.Cache.Store == "redis")
+        var prefix = HttpCacheKeys.Prefix(options.App);
+        ICacheDriver Driver(IServiceProvider provider) => provider.GetRequiredKeyedService<ICacheDriver>(options.Cache.Store);
+        services.TryAddSingleton<IThrottleStore>(provider =>
         {
-            RegisterHttpStores(
-                services,
-                provider => HttpRedis.Create(options, provider.GetRequiredService<ConnectionMultiplexer>()),
-                static (redis, time) => new RedisThrottleStore(redis, time),
-                static (redis, _, lifetime) => new RedisIdempotencyClaimStore(redis, lifetime));
-            return;
-        }
-
-        if (options.DatabaseConfigured && options.Database.Driver == "pgsql" && options.Cache.Store == "database")
+            var driver = Driver(provider);
+            var time = provider.GetRequiredService<TimeProvider>();
+            return driver is ArrayCache or NullCache ? new MemoryThrottleStore(time) : new CacheThrottleStore(driver, prefix, time);
+        });
+        services.TryAddSingleton<IIdempotencyClaimStore>(provider =>
         {
-            foreach (var files in HttpPostgres.Files)
-                services.AddSingleton(files);
-            RegisterHttpStores(
-                services,
-                provider => HttpPostgres.Create(options, provider.GetRequiredService<PackageSqlFiles>()),
-                static (postgres, time) => new PostgresThrottleStore(postgres, time),
-                static (postgres, time, lifetime) => new PostgresIdempotencyClaimStore(postgres, time, lifetime));
-        }
+            var driver = Driver(provider);
+            var http = provider.GetRequiredService<IOptions<HttpOptions>>().Value;
+            return driver is ArrayCache or NullCache
+                ? new MemoryIdempotencyClaimStore(provider.GetRequiredService<TimeProvider>(), http.IdempotencyLifetime,
+                    http.MaxIdempotencyEntries, http.MaxIdempotencyBodyBytes)
+                : new CacheIdempotencyClaimStore(driver, prefix, http.IdempotencyLifetime);
+        });
     }
 
     /// <summary>Registers the drivers that the framework brings along. They need no settings, so a command can also ask for them alone.</summary>
@@ -100,22 +99,5 @@ public sealed class BootstrapServiceProvider(
     {
         new PostgresDatabaseServiceProvider().Register(services);
         new SqliteDatabaseServiceProvider().Register(services);
-    }
-
-    private static void RegisterHttpStores<TBackend>(
-        IServiceCollection services,
-        Func<IServiceProvider, TBackend> createBackend,
-        Func<TBackend, TimeProvider, IThrottleStore> createThrottle,
-        Func<TBackend, TimeProvider, TimeSpan, IIdempotencyClaimStore> createClaim)
-        where TBackend : class
-    {
-        services.AddSingleton(createBackend);
-        services.TryAddSingleton(provider => createThrottle(
-            provider.GetRequiredService<TBackend>(),
-            provider.GetRequiredService<TimeProvider>()));
-        services.TryAddSingleton(provider => createClaim(
-            provider.GetRequiredService<TBackend>(),
-            provider.GetRequiredService<TimeProvider>(),
-            provider.GetRequiredService<IOptions<HttpOptions>>().Value.IdempotencyLifetime));
     }
 }

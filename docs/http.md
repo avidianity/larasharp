@@ -168,9 +168,11 @@ Write its rules against `.Value` with `.When(x => x.Field.IsSet)`; the contract 
 `[Idempotent]` opts a `POST` in to the `Idempotency-Key` header, and `[Idempotent(required: true)]` requires it.
 Keys are scoped to the caller, method and route.
 The retention period starts when the handler completes.
-With `CACHE_STORE=redis` or `CACHE_STORE=database`, replicas sharing Redis or PostgreSQL, `APP_NAME` and `APP_ENV` share keys and responses.
+Applications with the same `APP_NAME` and `APP_ENV` share claims through their configured cache driver.
+A SQLite cache file shares claims on one machine.
+The array and null drivers use a separate in-memory HTTP store with a 64 MiB response body budget.
 Shared keys contain hashes of caller and request identifiers, but cached response bodies can contain sensitive data.
-Protect Redis and PostgreSQL access accordingly.
+Protect access to the cache accordingly.
 Completed responses expire after `HttpOptions.IdempotencyLifetime` (24 hours by default).
 Replays retain the status, body, content type, `Location` and `Retry-After`, including on errors.
 They carry `Idempotent-Replayed: true` and a fresh request ID, and intentionally do not replay `Set-Cookie` headers.
@@ -185,12 +187,15 @@ Replays of TOON framework errors rewrite `request_id` in the TOON payload just l
 `Idempotency-Key` rejects blank values, control characters, duplicate headers and keys longer than 255 characters with 422.
 Abandoned or unfinished claims expire after `HttpOptions.IdempotencyLifetime` so a crashed or interrupted owner does not wedge a key permanently while still guarding against blind immediate retries.
 After an owner failure, reconcile the operation against durable records before retrying.
-For Redis, the key is `http:{environment}:{SHA256(app name)}:claim:{SHA256(scope)}` with uppercase hex hashes.
-For PostgreSQL, claims live in `framework.cache_entries` under scope `http:{environment}:{SHA256(app name)}:claim` with key `{SHA256(scope)}`.
+The claim namespace is `http:{environment}:{SHA256(app name)}:claim` and the key is `SHA256(scope)`, with uppercase hexadecimal hashes.
+Redis stores one string per claim under `framework:{namespace length}:{namespace}:{key}`.
+PostgreSQL stores the namespace and key in `framework.cache_entries`.
+SQLite uses `cache_entries` in the separate cache file.
+`cache:clear` leaves claims and request limits in place.
 The scope joins the caller, method plus space plus raw route pattern, and key with newline characters.
 Memory claims disappear on restart.
 Use durable application constraints for effects that must survive lost claims.
-Register custom `IThrottleStore` or `IIdempotencyClaimStore` services to replace the default in-memory stores without depending on Redis.
+Register custom `IThrottleStore` or `IIdempotencyClaimStore` services to replace the built-in stores.
 A throttle store counts a request with `IncrementAsync` and takes one back with `DecrementAsync`.
 
 ## Rate limits
@@ -201,8 +206,8 @@ The framework defaults to 300 per minute without runtime configuration, 10 for `
 Counts are per caller: the user ID (`NameIdentifier` or JWT `sub` claim) when signed in, otherwise the normalized client IP address (unmapping IPv4-mapped IPv6 addresses).
 Responses carry `X-RateLimit-Limit` and `X-RateLimit-Remaining`.
 A 429 response includes `Retry-After` in seconds and `X-RateLimit-Reset` as a Unix timestamp.
-With `CACHE_STORE=redis` or `CACHE_STORE=database`, replicas sharing Redis or PostgreSQL, `APP_NAME` and `APP_ENV` count requests in the same one-minute window.
-Other cache settings keep counts in process memory and reset them on restart.
+The selected cache driver shares one-minute windows under `http:{environment}:{SHA256(app name)}:limit`.
+The array and null drivers use in-process counters that reset on restart.
 Inject `RequestLimiter` and call `HitAsync` for a limit by another key, such as an API client that the endpoint authenticated.
 
 ## Contract

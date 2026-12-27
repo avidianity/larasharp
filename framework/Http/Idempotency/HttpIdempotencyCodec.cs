@@ -1,7 +1,7 @@
 using Larasharp.Framework.Http.Contracts;
 using System.Text.Json;
 
-namespace Larasharp.Framework.Bootstrap.Http;
+namespace Larasharp.Framework.Http.Idempotency;
 
 internal static class HttpIdempotencyCodec
 {

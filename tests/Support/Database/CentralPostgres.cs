@@ -1,4 +1,3 @@
-using Larasharp.Framework.Bootstrap.Http;
 using Larasharp.Framework.Cache;
 using Larasharp.Framework.Database;
 using Larasharp.Framework.Database.Contracts;
@@ -37,7 +36,7 @@ internal sealed class CentralPostgres : IAsyncDisposable
         new DatabaseQueueServiceProvider().Register(services);
         new DatabaseCacheServiceProvider().Register(services);
         using var provider = services.BuildServiceProvider();
-        return new PackageSqlFiles(databases, [.. provider.GetServices<PackageSql>(), .. HttpPostgres.Files]);
+        return new PackageSqlFiles(databases, [.. provider.GetServices<PackageSql>()]);
     }
 
     /// <summary>Registers what the database packages register for an application.</summary>

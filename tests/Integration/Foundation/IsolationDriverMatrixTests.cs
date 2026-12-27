@@ -1,4 +1,3 @@
-using Larasharp.Framework.Bootstrap.Http;
 using Larasharp.Framework.Cache;
 using Larasharp.Framework.Cache.Contracts;
 using Larasharp.Framework.Cache.Drivers;
@@ -157,19 +156,11 @@ public sealed class IsolationDriverMatrixTests
         _ => new ArrayCache(harness.Time),
     };
 
-    private static IThrottleStore? CreateThrottle(Harness harness) => harness.Driver switch
-    {
-        Harness.Database => new PostgresThrottleStore(new HttpPostgres(harness.Central!.Files, "http:"), harness.Time),
-        Harness.Redis => new RedisThrottleStore(new HttpRedis(harness.RedisDatabase!, harness.Schema + ":"), harness.Time),
-        _ => null,
-    };
+    private static CacheThrottleStore? CreateThrottle(Harness harness) => harness.Driver == Harness.Memory
+        ? null : new CacheThrottleStore(CreateCache(harness), harness.Schema + ":", harness.Time);
 
-    private static IIdempotencyClaimStore? CreateClaims(Harness harness) => harness.Driver switch
-    {
-        Harness.Database => new PostgresIdempotencyClaimStore(new HttpPostgres(harness.Central!.Files, "http:"), harness.Time, Ttl),
-        Harness.Redis => new RedisIdempotencyClaimStore(new HttpRedis(harness.RedisDatabase!, harness.Schema + ":"), Ttl),
-        _ => null,
-    };
+    private static CacheIdempotencyClaimStore? CreateClaims(Harness harness) => harness.Driver == Harness.Memory
+        ? null : new CacheIdempotencyClaimStore(CreateCache(harness), harness.Schema + ":", Ttl);
 
     internal sealed class UniqueReportJob : Job
     {

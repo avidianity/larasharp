@@ -1,5 +1,6 @@
+using Larasharp.Framework.Http.RateLimiting;
+using Larasharp.Framework.Http.Idempotency;
 using Larasharp.Framework.Bootstrap;
-using Larasharp.Framework.Bootstrap.Http;
 using Larasharp.Framework.Cache;
 using Larasharp.Framework.Cache.Contracts;
 using Larasharp.Framework.Cache.Drivers;
@@ -188,8 +189,8 @@ public sealed class DriverProvidersTests
         new BootstrapServiceProvider(options).Register(services);
         await using var provider = services.BuildServiceProvider();
 
-        Assert.IsType<PostgresThrottleStore>(provider.GetRequiredService<IThrottleStore>());
-        Assert.IsType<PostgresIdempotencyClaimStore>(provider.GetRequiredService<IIdempotencyClaimStore>());
+        Assert.IsType<CacheThrottleStore>(provider.GetRequiredService<IThrottleStore>());
+        Assert.IsType<CacheIdempotencyClaimStore>(provider.GetRequiredService<IIdempotencyClaimStore>());
     }
 
     private sealed class FakeTransaction(object? resource) : ITransactionContext

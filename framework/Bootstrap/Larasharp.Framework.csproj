@@ -46,6 +46,5 @@
     <ProjectReference Include="../Validation/Larasharp.Validation.csproj" />
     <ProjectReference Include="../OpenApi/Larasharp.OpenApi.csproj" />
     <PackageReference Include="StackExchange.Redis" />
-    <EmbeddedResource Include="Sql/pgsql/*.sql" LogicalName="Larasharp.Framework.Bootstrap.Sql.pgsql.%(Filename).sql" />
   </ItemGroup>
 </Project>
