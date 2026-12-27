@@ -11,6 +11,9 @@ from cells_proof.programs import Failure, wait_until
 
 PAUSE = 0.12
 WRITERS = 2
+# A slow computer makes orders faster than its workers finish them. At this number of open jobs, a tenant makes no more orders.
+OPEN_JOBS = 20
+COUNT_PAUSE = 0.5
 
 
 @dataclass(frozen=True)
@@ -26,17 +29,22 @@ class Keepsake:
 
 
 class Traffic:
-    def __init__(self, tenants, routers):
+    def __init__(self, tenants, routers, count_jobs):
         self.client = Client(routers)
         self.keepsakes = []
         self.numbers = itertools.count(1)
         self.listeners = {tenant: Listener(tenant, routers) for tenant in tenants}
         self._tenants = tenants
+        self._count_jobs = count_jobs
+        self._open_jobs = {}
+        self._is_served = dict.fromkeys(tenants, True)
         self._stopping = threading.Event()
         self._errors = []
         self._threads = []
 
     def start(self):
+        self._open_jobs = self._count_jobs()
+        self._threads.append(threading.Thread(target=self._repeat, args=(self._watch_jobs, None), daemon=True))
         for tenant in self._tenants:
             work = [(self._order, tenant)] * WRITERS + [(self._look_back, tenant)]
             self._threads += [threading.Thread(target=self._repeat, args=each, daemon=True) for each in work]
@@ -70,11 +78,26 @@ class Traffic:
         except Exception as error:  # The main thread reports it.
             self._errors.append(error)
 
+    def _watch_jobs(self, *_):
+        self._stopping.wait(COUNT_PAUSE)
+        try:
+            self._open_jobs = self._count_jobs()
+        except RuntimeError:
+            # The central database restarts. The last count stays right, because nobody can make a job now.
+            pass
+
+    def _must_wait(self, tenant):
+        """Whether the workers are behind. A closed tenant gets orders all the same: the proof needs them, and they make no jobs."""
+        return self._is_served[tenant] and self._open_jobs.get(tenant, 0) >= OPEN_JOBS
+
     def _token(self, tenant):
         return next(keepsake.token for keepsake in self.keepsakes if keepsake.tenant == tenant)
 
     def _order(self, tenant, _):
+        if self._must_wait(tenant):
+            return
         written = self.order(tenant)
+        self._is_served[tenant] = written.status == 200
         if written.status == 200:
             self.client.ask(tenant, "read", "GET", f"/orders/{written.number}", number=written.number, token=self._token(tenant))
 
@@ -92,7 +115,8 @@ class Traffic:
             ("link", keepsake.link, None),
         )
         kind, path, token = requests[turn % 3]
-        self.client.ask(tenant, kind, "GET", path, token=token, number=self.keepsakes.index(keepsake))
+        answer = self.client.ask(tenant, kind, "GET", path, token=token, number=self.keepsakes.index(keepsake))
+        self._is_served[tenant] = answer.status in (200, 401)
 
     def keep(self, tenant, made):
         """Sign in, upload a file and revoke a token, so that later steps can show that all this survives."""

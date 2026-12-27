@@ -31,7 +31,15 @@ def _may_fail(answer, step):
     # Only the dead router may fail, and only the requests that it had.
     if step.disturbs and step.disturbs.startswith("router"):
         return answer.router == step.disturbs and answer.status == 0
-    return step.disturbs is not None or answer.is_refusal and answer.tenant in step.closes
+    if answer.is_refusal and answer.tenant in step.closes:
+        return True
+    return step.disturbs is not None and _is_unclear(answer)
+
+
+def _is_heard(writes, end, events):
+    """Whether a browser heard of one of these orders before a time."""
+    made = {answer.number for answer in writes}
+    return any(event["Number"] in made and time < end for time, event in events)
 
 
 class Verdict:
@@ -56,7 +64,7 @@ class Verdict:
         self._check_listeners(traffic.listeners)
         problems, lines = check_jobs(journal, self._accepted_orders(), self._records)
         self._add(problems, lines)
-        self._add(*check_tasks(journal, CELLS))
+        self._add(*check_tasks(journal, CELLS, records))
         self._add([f"The log {name} contains {', '.join(names)}" for name, names in sorted(leaks.items())], [])
 
     def summary(self):
@@ -100,7 +108,9 @@ class Verdict:
                           f"{len(unclear)} without a clear answer")
 
     def _check_reads(self, tenant):
-        reads = [answer for answer in self._of(tenant, "read") if answer.status == 200 and answer.number not in self._discarded_of(tenant)]
+        # After the way back, the first database answers, and it never had the discarded orders.
+        reads = [answer for answer in self._of(tenant, "read") if answer.status == 200
+                 and (answer.number not in self._discarded_of(tenant) or answer.body["database"] == self._records.discarded_database)]
         self._require([answer.number for answer in reads if answer.body["count"] != 1], f"Reads of {tenant} did not find a write that was accepted before")
 
     def _places(self, tenant):
@@ -111,7 +121,11 @@ class Verdict:
     def _check_places(self, tenant):
         """Require that the tenant had one database at a time, each in its cell, and never an earlier one again."""
         places = self._places(tenant)
-        if [cell for cell, _ in places] != CELLS[tenant]:
+        # A login names no database, but its cell must be the right one too.
+        cells = [cell for cell, _ in groupby(answer.body.get("cell") for answer in self._of(tenant, "login", "read", "write") if answer.status == 200)]
+        if cells != CELLS[tenant]:
+            self.problems.append(f"{tenant} was served by these cells: {cells}")
+        elif [cell for cell, _ in places] != CELLS[tenant]:
             self.problems.append(f"{tenant} was served in this order: {places}")
         elif tenant == "acme" and (places[0] != places[2] or len(set(places)) != 3):
             self.problems.append(f"The way back did not lead to the first database: {places}")
@@ -171,6 +185,15 @@ class Verdict:
             own = {answer.number for answer in self._of(tenant, "write")}
             heard = [event["Number"] for _, event in listener.events]
             self._require([number for number in heard if number not in own], f"{tenant} heard a broadcast of another tenant")
-            if not heard:
-                self.problems.append(f"{tenant} heard no broadcast")
+            self._check_heard_everywhere(tenant, listener.events)
             self.lines.append(f"{tenant}: {len(set(heard))} broadcasts heard, the WebSocket connected again {len(listener.closings)} times")
+
+    def _check_heard_everywhere(self, tenant, events):
+        """Require a broadcast of an order from each place of a tenant, before the tenant moved on."""
+        writes = [answer for answer in self._of(tenant, "write") if answer.status == 200]
+        stays = [list(stay) for _, stay in groupby(writes, lambda answer: (answer.body["cell"], answer.body["database"]))]
+        ends = [stay[0].started for stay in stays[1:]] + [float("inf")]
+        for number, (stay, end) in enumerate(zip(stays, ends)):
+            if not _is_heard(stay, end, events):
+                when = f"after move {number}" if number else "before its first move"
+                self.problems.append(f"{tenant} heard no broadcast {when}, in {stay[0].body['cell']}")

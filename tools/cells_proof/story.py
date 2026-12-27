@@ -12,6 +12,10 @@ STEADY = 3
 RECOVERY = 60
 HELD_JOB = 4000
 OUTAGE = 4
+# The control tool needs this time from its start until it closes the tenant.
+LEAD = 3
+# A task that was due during a move runs in the next minute after it.
+DAILY_LIMIT = 90
 # `tenant:drop-copy` keeps the way back for 7 days, and nobody waits that long here.
 AGE = "update framework.tenant_moves set switched_at = switched_at - interval '8 days', closed_at = closed_at - interval '8 days', " \
       "finished_at = finished_at - interval '8 days'"
@@ -36,6 +40,10 @@ class Records:
     killed_job: int = 0
     discarded_database: str = ""
     seconds_without_central: float = 0.0
+    # When the daily task is due, and the time in which the task of each minute must run.
+    daily_at: float = 0.0
+    tasks_from: float = 0.0
+    tasks_until: float = 0.0
 
 
 class Story:
@@ -59,6 +67,8 @@ class Story:
         print(f"  {name}: {step.ended - step.started:.1f} s", flush=True)
         self._deployment.check_running()
         self._traffic.check()
+        for tenant in step.closes:
+            self._wait_heard(tenant, step.ended)
         time.sleep(STEADY)
 
     def _wait_served(self, tenant):
@@ -66,6 +76,28 @@ class Story:
         wait_until(f"{tenant} is served again", lambda: any(
             answer.tenant == tenant and answer.kind == "write" and answer.status == 200 and answer.started > since
             for answer in self._traffic.client.answers[-200:]), RECOVERY)
+
+    def _wait_heard(self, tenant, since):
+        """Wait until the browser of a tenant hears of an order that was made after a step."""
+        def is_heard():
+            made = {answer.number for answer in self._traffic.client.answers[-2000:]
+                    if answer.tenant == tenant and answer.kind == "write" and answer.status == 200 and answer.started > since}
+            return any(event["Number"] in made for _, event in self._traffic.listeners[tenant].events[-2000:])
+
+        wait_until(f"{tenant} hears a broadcast again", is_heard, RECOVERY)
+
+    def _wait_for_daily_time(self):
+        """Wait until the daily task is almost due, so that it becomes due during the next move."""
+        pause = self._records.daily_at - LEAD - time.time()
+        if pause > 0:
+            print(f"  waiting {pause:.0f} s for the time of the daily task ...", flush=True)
+            time.sleep(pause)
+
+    def _wait_for_daily_task(self):
+        """Wait until the daily task ran for each tenant, because a task that is due during an outage does not run later."""
+        limit = max(0, round(self._records.daily_at - time.time())) + DAILY_LIMIT
+        wait_until("the daily task ran for each tenant", lambda: {"acme", "beta"} <= {
+            line[2] for line in self._deployment.journal_lines() if line[1] == "daily"}, limit)
 
     def tell(self):
         with self._step("deploy 1.0.1 to cell-a"):
@@ -78,8 +110,10 @@ class Story:
         with self._step("bring acme back", closes=("acme",)):
             self._deployment.control("tenant:move", "acme", "--back", "--discard-changes", limit=180)
         self._send_to_wrong_cell(self._new)
+        self._wait_for_daily_time()
         with self._step("move acme to cell-b again", closes=("acme",)):
             self._deployment.move("acme", self._new)
+        self._wait_for_daily_task()
         with self._step("restart the central database", closes=("acme", "beta"), disturbs="the central database"):
             self._records.seconds_without_central = self._deployment.servers.restart("central", OUTAGE)
         with self._step("move beta to cell-b", closes=("beta",)):
@@ -146,6 +180,7 @@ class Story:
     def finish(self):
         """Wait until all jobs are done, and let the control tool look at the whole deployment."""
         wait_until("all jobs are done", lambda: self._deployment.central("select count(*) from framework.jobs") == "0", 120, self._new.running["queue"])
+        self._records.tasks_until = time.time()
         self._deployment.control("server:check")
         for program in [*self._new.running.values(), *(router for router, _ in self._deployment.routers.values())]:
             program.stop()

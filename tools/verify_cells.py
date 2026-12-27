@@ -1,10 +1,10 @@
 """Run two cells, two routers and the control tool from the packed packages, and prove that visitors lose nothing."""
 
 import argparse
-from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
 import shutil
+import signal
 import sys
 import tempfile
 import time
@@ -44,13 +44,8 @@ def build(options, scratch, programs):
     return applications
 
 
-def next_daily_time():
-    """Return a time that comes when the story is in its middle, for the daily task."""
-    return (datetime.now(timezone.utc) + timedelta(minutes=2)).strftime("%H:%M")
-
-
 def set_up(applications, servers, scratch, programs):
-    deployment = Deployment(programs, applications, servers, scratch, next_daily_time())
+    deployment = Deployment(programs, applications, servers, scratch)
     deployment.prepare_central()
     deployment.create_cell("cell-a", "1.0.0")
     deployment.create_cell("cell-b", "1.1.0")
@@ -73,7 +68,8 @@ def prove(options, scratch, programs, servers):
     servers.start()
     deployment = set_up(applications, servers, scratch, programs)
     print(f"Created the servers, two cells and two tenants: {time.monotonic() - started:.1f} s", flush=True)
-    traffic, records = Traffic(TENANTS, deployment.routers), Records()
+    records = Records(daily_at=deployment.plan_daily_task(), tasks_from=time.time())
+    traffic = Traffic(TENANTS, deployment.routers, deployment.open_jobs)
     story = Story(deployment, traffic, records)
     for tenant in TENANTS:
         traffic.keep(tenant, "the start")
@@ -98,14 +94,22 @@ def keep(target, scratch, traffic, records, orders=None):
         shutil.copytree(scratch / name, target / name, dirs_exist_ok=True)
     text = json.dumps({"answers": [vars(answer) for answer in traffic.client.answers], "steps": [vars(step) for step in records.steps], "orders": orders,
                        "strays": records.strays, "killed_job": records.killed_job, "discarded_database": records.discarded_database,
+                       "daily_at": records.daily_at, "tasks_from": records.tasks_from, "tasks_until": records.tasks_until,
                        "keepsakes": [vars(keepsake) for keepsake in traffic.keepsakes],
                        "listeners": {name: {"events": listener.events, "closings": listener.closings} for name, listener in traffic.listeners.items()}})
     (target / "answers.json").write_text(text, encoding="utf-8")
 
 
+def stop_on_interrupt(*_):
+    # A second Ctrl+C must not interrupt the cleanup.
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    sys.exit("Stopped with Ctrl+C before the proof was complete.")
+
+
 def main():
     options = parse_args()
     exit_on_stop_signals()
+    signal.signal(signal.SIGINT, stop_on_interrupt)
     if not runs_linux_containers():
         sys.exit("The proof of the cells needs Docker with Linux containers.")
     with tempfile.TemporaryDirectory(prefix="larasharp-cells-", ignore_cleanup_errors=True) as directory:

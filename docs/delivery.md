@@ -123,7 +123,8 @@ It does not run the Docker commands of that guide, because `tools/verify_cells.p
 The line before each C# sample of these guides names the file of the sample.
 
 `tools/verify_cells.py` also runs in CI and not in the hook.
-It needs Docker, and takes about three minutes.
+It needs Docker.
+It takes about five minutes on a fast computer, and longer on a slow or busy one.
 It packs the NuGet packages, and builds an application in two versions, the [router](cells-router.md) and the [control tool](cells-control.md) from them.
 Then it runs two [cells](cells.md) and two routers as real processes, with two PostgreSQL servers and Redis.
 While two tenants get requests all the time, it deploys a version, moves tenants, restarts the central database, and kills a worker and a router.

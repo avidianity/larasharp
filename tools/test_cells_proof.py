@@ -6,6 +6,7 @@ import unittest
 
 from cells_proof.client import Answer
 from cells_proof.story import Records, Step
+from cells_proof.traffic import OPEN_JOBS, Traffic
 from cells_proof.verdict import Verdict
 
 PLACES = {"acme": [("cell-a", "acme"), ("cell-b", "acme_2"), ("cell-a", "acme"), ("cell-b", "acme_3")], "beta": [("cell-a", "beta"), ("cell-b", "beta_2")]}
@@ -18,7 +19,7 @@ PACE = 10
 class VerdictTests(unittest.TestCase):
     def setUp(self):
         self.answers, self.journal, self.orders, self.leaks = [], [], {}, {}
-        self.records = Records(steps=[Step("move", 11, 19, closes=("acme",)), Step("kill a router", 41, 49, disturbs="router-2")],
+        self.records = Records(tasks_from=50, tasks_until=130, steps=[Step("move", 11, 19, closes=("acme",)), Step("kill a router", 41, 49, disturbs="router-2")],
                                strays=[(99, "cell-a", 503, "1")], killed_job=KILLED, discarded_database="acme_2")
         number = itertools.count(1)
         for tenant, places in PLACES.items():
@@ -29,8 +30,10 @@ class VerdictTests(unittest.TestCase):
         self.run_job(KILLED, "cell-b", "another", KILLED * PACE + 5, KILLED * PACE + 6)
         self.keepsakes = [SimpleNamespace(tenant=tenant, made="the start", content="text") for tenant in PLACES]
         self.use_keepsakes()
-        self.listeners = {tenant: SimpleNamespace(events=[(0, {"Number": number})], closings=[]) for tenant, number in (("acme", 1), ("beta", 5))}
+        self.listeners = {tenant: SimpleNamespace(events=[(number * PACE + 2, {"Number": number}) for number in numbers], closings=[])
+                          for tenant, numbers in (("acme", (1, 2, 3, 4)), ("beta", (5, 6)))}
         self.journal += [(1, "daily", tenant, "-", "cell-a", "1.0.0", "schedule") for tenant in PLACES]
+        self.journal += [(minute * 60_000, "minute", tenant, f"00:0{minute}", "cell-b", "1.1.0", "schedule") for tenant in PLACES for minute in (1, 2)]
 
     def add_order(self, number, tenant, cell, database):
         for kind in ("write", "read"):
@@ -45,8 +48,15 @@ class VerdictTests(unittest.TestCase):
             for step in self.records.steps:
                 self.answer("login", index, tenant=keepsake.tenant, at=step.ended - 0.5)
 
+    def cell_at(self, tenant, time):
+        """Return the cell that served a tenant at a time, from the write before it."""
+        writes = [answer for answer in self.answers if answer.tenant == tenant and answer.kind == "write" and answer.started <= time]
+        return writes[-1].body["cell"] if writes else PLACES[tenant][0][0]
+
     def answer(self, kind, number, *, tenant="acme", at=None, status=200, router="router-1", **options):
         at = number * PACE if at is None else at
+        if kind == "login" and status == 200:
+            options["body"] = {"cell": self.cell_at(tenant, at)} | options.get("body", {})
         self.answers.append(Answer(tenant, kind, number, router, at, at + 0.1, status, **options))
 
     def run_job(self, number, cell, process, started, ended):
@@ -130,6 +140,43 @@ class VerdictTests(unittest.TestCase):
         self.records.strays.append((98, "cell-b", 200, None))
         self.assert_problem("The wrong cell answered")
 
+    def test_a_login_in_an_unknown_cell_is_a_problem(self):
+        self.answer("login", 0, at=75, body={"cell": "cell-c"})
+        self.assert_problem("acme was served by these cells")
+
+    def test_a_login_that_names_no_cell_is_a_problem(self):
+        self.answer("login", 0, at=75, body={"cell": None})
+        self.assert_problem("acme was served by these cells")
+
+    def test_a_discarded_write_must_be_there_before_the_way_back(self):
+        self.answer("read", DISCARDED, at=21, body={"cell": "cell-b", "database": "acme_2", "count": 0})
+        self.assert_problem("Reads of acme did not find a write")
+
+    def test_a_discarded_write_may_be_gone_after_the_way_back(self):
+        self.answer("read", DISCARDED, at=31, body={"cell": "cell-a", "database": "acme", "count": 0})
+        self.assertEqual([], self.problems())
+
+    def add_outage(self):
+        self.records.steps.append(Step("restart", 71, 79, closes=("acme", "beta"), disturbs="the central database"))
+        for index, keepsake in enumerate(self.keepsakes):
+            self.answer("login", index, tenant=keepsake.tenant, at=78)
+
+    def test_an_outage_may_refuse_fail_and_lose_answers(self):
+        self.add_outage()
+        for status, retry_after in ((503, "1"), (500, None), (0, None)):
+            self.answer("login", 0, at=75, status=status, retry_after=retry_after)
+        self.assertEqual([], self.problems())
+
+    def test_an_outage_must_not_accept_a_revoked_token(self):
+        self.add_outage()
+        self.answer("revoked", 0, at=75)
+        self.assert_problem("revoked of acme got 200 during: restart")
+
+    def test_an_outage_must_not_refuse_a_good_token(self):
+        self.add_outage()
+        self.answer("login", 0, at=75, status=401)
+        self.assert_problem("login of acme got 401 during: restart")
+
     def test_a_revoked_token_must_stay_revoked(self):
         self.answer("revoked", 0, at=75)
         self.assert_problem("revoked of acme got 200")
@@ -155,6 +202,32 @@ class VerdictTests(unittest.TestCase):
         self.journal.append((2, "daily", "beta", "-", "cell-b", "1.1.0", "schedule"))
         self.assert_problem("The daily task of beta ran 2 times")
 
+    def test_a_missing_task_of_a_minute_is_a_problem(self):
+        self.journal = [line for line in self.journal if line[1:4] != ("minute", "beta", "00:02")]
+        self.assert_problem("The task of the minute 00:02 did not run for beta")
+
+    def test_a_task_that_was_due_in_an_outage_may_be_missing(self):
+        self.records.steps[1].closes = ("beta",)
+        self.records.steps[1].ended = 59
+        self.journal = [line for line in self.journal if line[1:4] != ("minute", "beta", "00:01")]
+        self.assertEqual([], self.problems())
+
+    def test_a_run_in_which_no_task_was_due_shows_nothing(self):
+        self.records.tasks_until = 55
+        self.assertIn("The task of each minute was never due for acme", self.problems()[0])
+
+    def test_each_place_of_a_tenant_needs_a_broadcast(self):
+        for number, expected in ((1, "acme heard no broadcast before its first move, in cell-a"), (3, "acme heard no broadcast after move 2, in cell-a")):
+            with self.subTest(number=number):
+                events = self.listeners["acme"].events
+                self.listeners["acme"].events = [event for event in events if event[1]["Number"] != number]
+                self.assert_problem(expected)
+                self.listeners["acme"].events = events
+
+    def test_a_broadcast_that_came_after_the_next_move_does_not_count(self):
+        self.listeners["acme"].events[1] = (35, {"Number": DISCARDED})
+        self.assert_problem("acme heard no broadcast after move 1, in cell-b")
+
     def test_a_broadcast_of_another_tenant_is_a_problem(self):
         self.listeners["acme"].events.append((0, {"Number": 5}))
         self.assert_problem("acme heard a broadcast of another tenant")
@@ -162,6 +235,38 @@ class VerdictTests(unittest.TestCase):
     def test_a_secret_in_a_log_is_a_problem(self):
         self.leaks["001-serve.log"] = ["APP_KEY"]
         self.assert_problem("The log 001-serve.log contains APP_KEY")
+
+
+class TrafficTests(unittest.TestCase):
+    def setUp(self):
+        self.count = 0
+        self.traffic = Traffic(("acme",), {}, lambda: {"acme": self.count})
+        self.traffic.keepsakes.append(SimpleNamespace(tenant="acme", token="token", revoked="revoked", link="/link"))
+        self.status = 200
+        self.sent = []
+        self.traffic.client.ask = self.ask
+
+    def ask(self, tenant, kind, *_, number=0, **__):
+        self.sent.append(kind)
+        return Answer(tenant, kind, number, "router-1", 0, 0, self.status)
+
+    def order_with(self, count):
+        self.sent.clear()
+        self.traffic._open_jobs = {"acme": count}
+        self.traffic._order("acme", 0)
+        return self.sent
+
+    def test_a_tenant_makes_no_orders_while_the_workers_are_behind(self):
+        self.assertEqual(["write", "read"], self.order_with(OPEN_JOBS - 1))
+        self.assertEqual([], self.order_with(OPEN_JOBS))
+
+    def test_a_closed_tenant_gets_orders_also_with_many_open_jobs(self):
+        self.status = 503
+        self.traffic._look_back("acme", 0)
+        self.assertEqual(["write"], self.order_with(OPEN_JOBS))
+        self.status = 200
+        self.traffic._look_back("acme", 0)
+        self.assertEqual([], self.order_with(OPEN_JOBS))
 
 
 if __name__ == "__main__":

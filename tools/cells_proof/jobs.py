@@ -3,9 +3,12 @@
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from itertools import combinations
+import math
+from time import gmtime, strftime
 
 # After the central database is back, a process can meet one more dead connection in its pool.
 AFTERMATH = 5
+MINUTE = 60
 
 
 @dataclass
@@ -82,11 +85,25 @@ def _last_sign(journal, run):
     return max(int(line[0]) for line in journal if line[6] == run.process and line[4] == run.cell) / 1000
 
 
-def check_tasks(journal, tenants):
-    """Require that the daily task ran once for each tenant, and that no task ran twice for the same minute."""
-    problems = []
+def check_tasks(journal, tenants, records):
+    """Require that the daily task ran once for each tenant, and the task of each minute once in each minute that no step disturbed."""
     daily = Counter(line[2] for line in journal if line[1] == "daily")
-    problems += [f"The daily task of {tenant} ran {daily[tenant]} times" for tenant in tenants if daily[tenant] != 1]
     minutes = Counter((line[2], line[3]) for line in journal if line[1] == "minute")
+    due = {tenant: _due_minutes(records, tenant) for tenant in tenants}
+    problems = [f"The daily task of {tenant} ran {daily[tenant]} times" for tenant in tenants if daily[tenant] != 1]
     problems += [f"The task of the minute {minute} ran {count} times for {tenant}" for (tenant, minute), count in minutes.items() if count > 1]
-    return problems, [f"The daily task ran once for each tenant, and the task of each minute {minutes.total()} times"]
+    problems += _check_due(due, minutes)
+    return problems, [f"The daily task ran once for each tenant, and the task of each minute {minutes.total()} times. "
+                      f"{sum(map(len, due.values()))} of them were due while nothing disturbed them"]
+
+
+def _check_due(due, minutes):
+    never = [f"The task of each minute was never due for {tenant}, so the proof shows nothing about it" for tenant, times in due.items() if not times]
+    return never + [f"The task of the minute {minute} did not run for {tenant}" for tenant, times in due.items() for minute in times if not minutes[tenant, minute]]
+
+
+def _due_minutes(records, tenant):
+    """Return the minutes in which the task of a tenant had to run. A closed tenant gets it later, and an outage of the central database skips it."""
+    first = math.ceil(records.tasks_from / MINUTE) * MINUTE
+    return [strftime("%H:%M", gmtime(minute)) for minute in range(first, math.floor(records.tasks_until - AFTERMATH) + 1, MINUTE)
+            if not any(tenant in step.closes and step.started - AFTERMATH <= minute <= step.ended + AFTERMATH for step in records.steps)]

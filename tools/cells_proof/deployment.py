@@ -2,6 +2,7 @@
 
 import base64
 import secrets
+import time
 
 from cells_proof.applications import environment
 from cells_proof.client import get
@@ -24,6 +25,11 @@ grant select, insert, update, delete on framework.cell_instances to router;
 RETRY_AFTER = 15
 WORK = ("queue:work", "--tries=3", "--timeout=10", "--sleep=1")
 START_LIMIT = 60
+MINUTE = 60
+
+
+def _clock(moment):
+    return time.strftime("%H:%M", time.gmtime(moment))
 
 
 class Cell:
@@ -40,7 +46,7 @@ class Cell:
 
 
 class Deployment:
-    def __init__(self, programs, applications, servers, folder, daily_at):
+    def __init__(self, programs, applications, servers, folder):
         self.programs = programs
         self.applications = applications
         self.servers = servers
@@ -54,7 +60,7 @@ class Deployment:
         self.routers = {}
         self._control_password = self._password("control")
         self._router_password = self._password("router")
-        self._application = self._application_settings(daily_at)
+        self._application = self._application_settings()
 
     def _password(self, name):
         return self.programs.secrets.add(f"the password of {name}", secrets.token_hex(24))
@@ -72,7 +78,7 @@ class Deployment:
     def _hosts():
         return {"TENANCY_SHARED_HOSTS": SHARED_HOST, "FILESYSTEM_URL": f"https://{SHARED_HOST}/files/"}
 
-    def _application_settings(self, daily_at):
+    def _application_settings(self):
         return self._hosts() | {
             "APP_ENV": "production", "APP_NAME": "Shop", "APP_MULTI_SERVER": "true", "MAINTENANCE_DRIVER": "cache",
             "APP_KEY": "base64:" + self.programs.secrets.add("APP_KEY", base64.b64encode(secrets.token_bytes(32)).decode("ascii")),
@@ -84,8 +90,21 @@ class Deployment:
             "FILESYSTEM_DISK": "local", "FILESYSTEM_SHARED": "true", "LOG_CHANNEL": "stderr", "LOG_STACK": "stderr", "LOG_LEVEL": "info",
             "LOG_DAILY_DAYS": "14", "MAIL_MAILER": "log", "RATE_LIMIT_PER_MINUTE": "1000000",
             "OTEL_ENABLED": "false", "OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:4317",
-            "JOURNAL_DIR": str(self.journal), "DAILY_AT": daily_at,
+            "JOURNAL_DIR": str(self.journal), "DAILY_AT": _clock(time.time() + 12 * 60 * MINUTE),
         }
+
+    def plan_daily_task(self):
+        """Start the schedulers again with a time for the daily task that is still ahead when they all run, and return this time."""
+        due = (time.time() + START_LIMIT) // MINUTE * MINUTE + MINUTE
+        self._application["DAILY_AT"] = _clock(due)
+        for cell in self.cells.values():
+            cell.running["schedule"].stop()
+            cell.running["schedule"] = self.start_process(cell, "schedule", cell.version)
+        for cell in self.cells.values():
+            wait_until(f"the scheduler of {cell.name} runs again", lambda: self.runs(cell, "schedule", cell.version), START_LIMIT, cell.running["schedule"])
+        if time.time() >= due:
+            raise Failure("The schedulers needed so long to start again that the time of the daily task passed")
+        return due
 
     def _tenant_server(self, cell):
         return {} if cell.server == "central" else {"TENANCY_DB_HOST": HOST, "TENANCY_DB_PORT": str(self.servers.ports[cell.server])}
@@ -170,6 +189,12 @@ class Deployment:
     def create_tenant(self, code, cell):
         self.control("tenant:create", code, f"--cell={cell.name}", f"--hostname={code}.shop.test")
         self.application(cell.version, "tenant:create", code, f"--hostname={code}.shop.test", cell=cell)
+
+    def open_jobs(self):
+        """Return how many jobs of each tenant are not done."""
+        lines = self.central("select tenants.code, count(jobs) from framework.tenants tenants left join framework.jobs jobs "
+                             "on jobs.payload ->> 'isolation' = tenants.id::text group by tenants.code").splitlines()
+        return {tenant: int(count) for tenant, count in (line.split("|") for line in lines)}
 
     def allow_moves(self):
         logins = ", ".join(cell.login for cell in self.cells.values())
