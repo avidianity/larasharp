@@ -47,7 +47,7 @@ public sealed class CacheServiceProvider : IServiceProviderModule, ICommandProvi
     }
 
     public Task BootAsync(IServiceProvider services, CancellationToken cancellationToken) =>
-        DriverLifecycle.InitializeAsync(DefaultDriver(services), cancellationToken);
+        Task.CompletedTask;
 
     private static ICacheDriver DefaultDriver(IServiceProvider services) =>
         services.GetRequiredKeyedService<ICacheDriver>(services.GetRequiredService<ApplicationOptions>().Cache.Store);

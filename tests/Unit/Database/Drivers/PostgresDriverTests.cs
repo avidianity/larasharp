@@ -109,7 +109,13 @@ public sealed class PostgresDriverTests
     public void EveryServerReachesItAndWritesNeedNoSecondDatabase()
     {
         Assert.Equal(StoreReach.Everywhere, Driver.ReachOf(Central));
-        Assert.Same(Central, ((IDatabaseDriver)Driver).OutsideTransactions(Central, "cache"));
+        var outside = Assert.IsType<PostgresConnectionOptions>(Driver.OutsideTransactions(Central, "cache"));
+        var pool = new Npgsql.NpgsqlConnectionStringBuilder(outside.ConnectionString);
+        Assert.Equal(Central.Database, pool.Database);
+        Assert.Equal(Central.Host, pool.Host);
+        Assert.False(outside.HasReadReplica);
+        Assert.Equal(4, pool.MaxPoolSize);
+        Assert.Equal(0, pool.MinPoolSize);
         Assert.True(Driver.FailedStatementAbortsTransaction);
     }
 

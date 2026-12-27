@@ -13,7 +13,7 @@ namespace Larasharp.Tests.Unit.Cache;
 public sealed class DriverLifecycleTests
 {
     [Fact]
-    public async Task BootAndReadinessUseOnlyDefaultAndConcurrentScopesShareNamedSetup()
+    public async Task BootDefersDefaultSetupToReadinessAndConcurrentScopesShareNamedSetup()
     {
         using var fixture = new Fixture();
         var services = new ServiceCollection();
@@ -32,7 +32,7 @@ public sealed class DriverLifecycleTests
             secondary = (Probe)provider.GetRequiredKeyedService<ICacheDriver>("secondary");
             primary.Ready.SetResult();
             await module.BootAsync(provider, token);
-            Assert.Equal(1, primary.Calls);
+            Assert.Equal(0, primary.Calls);
             var report = await provider.GetRequiredService<HealthCheckService>().CheckHealthAsync(token);
             Assert.Equal(HealthStatus.Unhealthy, report.Entries["cache"].Status);
             Assert.Equal(1, primary.Calls);

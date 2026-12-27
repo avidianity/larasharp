@@ -34,6 +34,19 @@ public sealed class PostgresDatabaseDriver : IDatabaseDriver, IDatabaseServer
     /// <inheritdoc />
     public StoreReach ReachOf(DatabaseConnectionOptions options) => StoreReach.Everywhere;
 
+    /// <inheritdoc />
+    public DatabaseConnectionOptions OutsideTransactions(DatabaseConnectionOptions options, string purpose)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(purpose);
+        var primary = PostgresConnectionOptions.From(options);
+        var pool = new NpgsqlConnectionStringBuilder(primary.BuildConnectionString(readOnly: false))
+        {
+            MinPoolSize = 0,
+        };
+        pool.MaxPoolSize = Math.Min(pool.MaxPoolSize, 4);
+        return PostgresConnectionOptions.FromConnectionString($"{primary.Name}:{purpose}", pool.ConnectionString);
+    }
+
     public DbDataSource CreateDataSource(DatabaseConnectionOptions options, bool useReadReplica = false)
     {
         ArgumentNullException.ThrowIfNull(options);

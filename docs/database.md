@@ -68,6 +68,12 @@ Optional settings:
 - `DB_REQUIRE_HISTORY_TRIGGERS` - Enforce `history.capture()` triggers on public tables during `migrate` (default `true`).
   Tables without an `id` column can pass the primary key column name (or `pk=<column>`) to `history.capture()`, or rely on its row-fingerprint fallback for composite keys.
 
+PostgreSQL uses a separate pool for each purpose passed to `PackageSqlFiles.Separate`, including the database cache.
+Each pool opens connections on demand, up to four or the configured maximum, whichever is smaller.
+Include those connections in the server budget for each application process.
+Cache writes can finish even when transactions hold every application connection.
+They survive a rollback and always use the primary server.
+
 Run migrations as the schema owner and run the application under a least-privilege runtime role.
 Grant the runtime role `INSERT` on `security_audit` and no write privileges on `history` or `migrations`.
 

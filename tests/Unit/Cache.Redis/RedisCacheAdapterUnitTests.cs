@@ -87,10 +87,10 @@ public sealed class RedisCacheAdapterUnitTests
         var incremented = await cache.ExecuteAsync(new CacheOperation("data:metrics", "counter", "increment", largePositive, 100, 500));
         Assert.Equal(largePositive, incremented);
         Assert.NotNull(stub.LastScript);
-        Assert.Contains("redis.call('UNLINK', data, times)", stub.LastScript, StringComparison.Ordinal);
+        Assert.Contains("redis.call('UNLINK', data)", stub.LastScript, StringComparison.Ordinal);
         Assert.Contains("redis.call('HINCRBY', data, key, value)", stub.LastScript, StringComparison.Ordinal);
-        Assert.Equal(["framework:{data:metrics}:values", "framework:{data:metrics}:expiry"], stub.LastKeys);
-        Assert.Equal(["counter", "increment", largePositive, "100", "500", "data"], stub.LastValues);
+        Assert.Equal(["framework:{data:metrics}"], stub.LastKeys);
+        Assert.Equal(["counter", "increment", largePositive, "400", "data"], stub.LastValues);
 
         stub.NextResult = RedisResult.Create((RedisValue)largeNegative);
         var decremented = await cache.ExecuteAsync(new CacheOperation("data:metrics", "counter", "increment", largeNegative, 100, 500));
@@ -99,14 +99,14 @@ public sealed class RedisCacheAdapterUnitTests
 
         stub.NextResult = RedisResult.Create(RedisValue.Null);
         Assert.Null(await cache.ExecuteAsync(new CacheOperation("data:metrics", "", "clear", "", 100, 100)));
-        Assert.Equal(["framework:{data:metrics}:values", "framework:{data:metrics}:expiry"], stub.LastKeys);
+        Assert.Equal(["framework:{data:metrics}"], stub.LastKeys);
         Assert.Equal("clear", stub.LastValues[1]);
-        Assert.Equal("data", stub.LastValues[5]);
+        Assert.Equal("data", stub.LastValues[4]);
 
         stub.NextResult = RedisResult.Create((RedisValue)"owner-1");
         Assert.Equal("owner-1", await cache.ExecuteAsync(new CacheOperation("locks:metrics", "job-1", "add", "owner-1", 100, 500)));
-        Assert.Equal(["framework:{locks:metrics}:values", "framework:{locks:metrics}:expiry"], stub.LastKeys);
-        Assert.Equal("lease", stub.LastValues[5]);
+        Assert.Equal(["framework:13:locks:metrics:job-1"], stub.LastKeys);
+        Assert.Equal("lease", stub.LastValues[4]);
         Assert.Equal("owner-1", await cache.ExecuteAsync(new CacheOperation("locks:metrics", "job-1", "release", "owner-1", 100, 500)));
     }
 
