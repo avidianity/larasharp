@@ -53,6 +53,8 @@ internal sealed class Preflight(
             await check.CheckAsync(scope.ServiceProvider, cancellationToken).ConfigureAwait(false);
 
         var report = await checks.CheckHealthAsync(cancellationToken).ConfigureAwait(false);
+        // A stop during the checks is no failure of a service.
+        cancellationToken.ThrowIfCancellationRequested();
         if (report.Status != HealthStatus.Healthy)
             throw Failure(report);
     }

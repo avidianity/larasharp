@@ -66,8 +66,10 @@ public sealed class DatabaseStartupFailureTests
     }
 
     [Trait("Category", "Integration")]
-    [Fact]
-    public async Task AServerThatAcceptsAndStaysSilentDoesNotAnswer()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(5000)]
+    public async Task AServerThatStaysSilentDoesNotAnswer(int limitInMilliseconds)
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
@@ -80,8 +82,8 @@ public sealed class DatabaseStartupFailureTests
             Password = "secret",
         };
 
-        // The driver goes on after the limit of the check, and gives up after 15 seconds. The limit leaves time to connect on a busy machine.
-        var entry = await CheckAsync(settings, TimeSpan.FromSeconds(5)).ConfigureAwait(true);
+        // The short limit ends while the connection opens. With the long one the driver connects, goes on after the limit, and gives up by itself.
+        var entry = await CheckAsync(settings, TimeSpan.FromMilliseconds(limitInMilliseconds)).ConfigureAwait(true);
 
         Assert.Equal("The server does not answer. Check that it runs, and check DB_HOST and DB_PORT.", entry.Description);
     }

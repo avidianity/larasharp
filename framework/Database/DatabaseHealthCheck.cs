@@ -18,9 +18,13 @@ internal sealed class DatabaseHealthCheck(IDatabaseManager manager) : IHealthChe
             await (scoped ?? connection).OnWrite().ScalarAsync<int>(SqlQuery.Raw("SELECT 1"), cancellationToken).ConfigureAwait(false);
             return HealthCheckResult.Healthy();
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException canceled) when (cancellationToken.IsCancellationRequested)
         {
-            throw;
+            // The limit of the check can end before the connection is there, and the driver then reports only that it was canceled.
+            var timeout = new TimeoutException("The database gave no answer in time.", canceled);
+            if (connection.Driver.DescribeConnectionFailure(timeout) is not { } reason)
+                throw;
+            return HealthCheckResult.Unhealthy(reason, timeout);
         }
         catch (Exception error)
         {
