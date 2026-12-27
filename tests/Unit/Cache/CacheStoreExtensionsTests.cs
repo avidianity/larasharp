@@ -244,8 +244,8 @@ public sealed class CacheStoreExtensionsTests
         var lockDurations = new List<long>();
         var observingDriver = new ObservingDriver(inner, op =>
         {
-            if (op.Scope.StartsWith("locks:", StringComparison.Ordinal) && op.Verb == "add")
-                lockDurations.Add(op.Until - op.Now);
+            if (op.Scope.StartsWith("locks:", StringComparison.Ordinal) && op.Verb == CacheVerb.Add)
+                lockDurations.Add((long)op.Lifetime!.Value.TotalMilliseconds);
         });
         var store = new CacheStore(observingDriver, "app:flex-hard", () => now);
         var fresh = TimeSpan.FromSeconds(10);
@@ -298,38 +298,38 @@ public sealed class CacheStoreExtensionsTests
 
     private sealed class ObservingDriver(ArrayCache inner, Action<CacheOperation> onExecute) : ICacheDriver
     {
-        public Task<string?> ExecuteAsync(CacheOperation operation)
+        public Task<CacheEntry?> ExecuteAsync(CacheOperation operation, CancellationToken cancellationToken = default)
         {
             onExecute(operation);
-            return inner.ExecuteAsync(operation);
+            return inner.ExecuteAsync(operation, cancellationToken);
         }
     }
 
     private sealed class GatingLockDriver(ArrayCache inner, TaskCompletionSource reached, TaskCompletionSource release) : ICacheDriver
     {
-        public async Task<string?> ExecuteAsync(CacheOperation operation)
+        public async Task<CacheEntry?> ExecuteAsync(CacheOperation operation, CancellationToken cancellationToken = default)
         {
-            if (operation.Scope.StartsWith("locks:", StringComparison.Ordinal) && operation.Verb == "add")
+            if (operation.Scope.StartsWith("locks:", StringComparison.Ordinal) && operation.Verb == CacheVerb.Add)
             {
                 reached.TrySetResult();
                 await release.Task.ConfigureAwait(false);
             }
-            return await inner.ExecuteAsync(operation).ConfigureAwait(false);
+            return await inner.ExecuteAsync(operation, cancellationToken).ConfigureAwait(false);
         }
     }
 
     private sealed class FaultingLockDriver(ArrayCache inner, Func<bool> failAcquire, Func<bool> failRelease) : ICacheDriver
     {
-        public Task<string?> ExecuteAsync(CacheOperation operation)
+        public Task<CacheEntry?> ExecuteAsync(CacheOperation operation, CancellationToken cancellationToken = default)
         {
             if (operation.Scope.StartsWith("locks:", StringComparison.Ordinal))
             {
-                if (operation.Verb == "add" && failAcquire())
+                if (operation.Verb == CacheVerb.Add && failAcquire())
                     throw new IOException("lock acquire boom");
-                if (operation.Verb == "release" && failRelease())
+                if (operation.Verb == CacheVerb.Release && failRelease())
                     throw new IOException("lock release boom");
             }
-            return inner.ExecuteAsync(operation);
+            return inner.ExecuteAsync(operation, cancellationToken);
         }
     }
 

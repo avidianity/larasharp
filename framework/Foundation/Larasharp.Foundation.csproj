@@ -14,7 +14,6 @@
     <InternalsVisibleTo Include="Larasharp.Broadcasting" />
     <InternalsVisibleTo Include="Larasharp.Broadcasting.Redis" />
     <InternalsVisibleTo Include="Larasharp.Cache" />
-    <InternalsVisibleTo Include="Larasharp.Cache.Postgres" />
     <InternalsVisibleTo Include="Larasharp.Database" />
     <InternalsVisibleTo Include="Larasharp.Encryption" />
     <InternalsVisibleTo Include="Larasharp.Filesystem" />

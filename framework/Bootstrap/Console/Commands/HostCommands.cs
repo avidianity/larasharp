@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Console;
 using Larasharp.Framework.Console;
 using Larasharp.Framework.OpenApi;
 
@@ -10,9 +11,18 @@ internal sealed class HostCommands(ApplicationDefinition definition, string root
         var urls = arguments.Get("urls");
         try
         {
-            var app = definition.CreateWeb(urls is null ? [] : ["--urls", urls], root: root);
+            // The command reports startup failures once. Keep exception details in non-console log providers.
+            var started = false;
+            var setup = new ApplicationBuilderOptions
+            {
+                Services = services => services.AddLogging(logging => logging
+                    .AddFilter<ConsoleLoggerProvider>("Microsoft.Extensions.Diagnostics.HealthChecks", _ => started)
+                    .AddFilter<ConsoleLoggerProvider>("Microsoft.Extensions.Hosting.Internal.Host", _ => started)),
+            };
+            var app = definition.CreateWeb(urls is null ? [] : ["--urls", urls], setup, root);
             await using var lifetime = app.ConfigureAwait(false);
             await app.StartAsync().ConfigureAwait(false);
+            started = true;
             await app.WaitForShutdownAsync().ConfigureAwait(false);
         }
         catch (Exception error) when (error is FormatException or InvalidOperationException)

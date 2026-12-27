@@ -12,7 +12,7 @@ public sealed class CacheStore
     internal const string LocksScopePrefix = "locks:";
     internal const string RememberLocksScopePrefix = "locks::remember:";
     /// <summary>The one verb that every scope may use, because only the holder of a lock knows its owner token.</summary>
-    private const string ReleaseVerb = "release";
+    private const CacheVerb ReleaseVerb = CacheVerb.Release;
     private readonly ICacheDriver backend;
     private readonly string scope;
     private readonly Func<DateTimeOffset> clock;
@@ -44,7 +44,7 @@ public sealed class CacheStore
         return new(backend, $"{scope}:{segment}", clock, time, services);
     }
 
-    public Task<string?> GetAsync(string key) => RunAsync("get", key);
+    public Task<string?> GetAsync(string key) => RunAsync(CacheVerb.Get, key);
 
     public async Task<T?> GetAsync<T>(string key, JsonSerializerOptions? options = null) =>
         Deserialize<T>(await GetAsync(key).ConfigureAwait(false), options);
@@ -55,21 +55,21 @@ public sealed class CacheStore
     public async Task<bool> MissingAsync(string key) =>
         await GetAsync(key).ConfigureAwait(false) is null;
 
-    public Task PutAsync(string key, string value, TimeSpan ttl) => RunAsync("put", key, value, ttl);
+    public Task PutAsync(string key, string value, TimeSpan ttl) => RunAsync(CacheVerb.Put, key, value, ttl);
 
     public Task PutAsync<T>(string key, T value, TimeSpan ttl, JsonSerializerOptions? options = null) =>
         PutAsync(key, Serialize(value, options), ttl);
 
     public async Task<bool> ForgetAsync(string key) =>
-        await RunAsync("forget", key).ConfigureAwait(false) != null;
+        await RunAsync(CacheVerb.Forget, key).ConfigureAwait(false) != null;
 
-    public Task<string?> PullAsync(string key) => RunAsync("forget", key);
+    public Task<string?> PullAsync(string key) => RunAsync(CacheVerb.Forget, key);
 
     public async Task<T?> PullAsync<T>(string key, JsonSerializerOptions? options = null) =>
         Deserialize<T>(await PullAsync(key).ConfigureAwait(false), options);
 
     public async Task<bool> AddAsync(string key, string value, TimeSpan ttl) =>
-        await RunAsync("add", key, value, ttl).ConfigureAwait(false) != null;
+        await RunAsync(CacheVerb.Add, key, value, ttl).ConfigureAwait(false) != null;
 
     public Task<bool> AddAsync<T>(string key, T value, TimeSpan ttl, JsonSerializerOptions? options = null) =>
         AddAsync(key, Serialize(value, options), ttl);
@@ -79,7 +79,7 @@ public sealed class CacheStore
 
     public async Task<long> IncrementAsync(string key, long amount, TimeSpan ttl)
     {
-        var result = await RunAsync("increment", key, amount.ToString(CultureInfo.InvariantCulture), ttl).ConfigureAwait(false);
+        var result = await RunAsync(CacheVerb.Increment, key, amount.ToString(CultureInfo.InvariantCulture), ttl).ConfigureAwait(false);
         return long.Parse(result ?? "0", CultureInfo.InvariantCulture);
     }
 
@@ -223,7 +223,7 @@ public sealed class CacheStore
     internal async Task<string?> AcquireAsync(string key, TimeSpan ttl, string scopePrefix)
     {
         var owner = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
-        return await RunAsync("add", key, owner, ttl, scopePrefix).ConfigureAwait(false);
+        return await RunAsync(CacheVerb.Add, key, owner, ttl, scopePrefix).ConfigureAwait(false);
     }
 
     public Task<bool> ReleaseAsync(string key, string owner) => ReleaseAsync(key, owner, LocksScopePrefix);
@@ -231,12 +231,12 @@ public sealed class CacheStore
     internal async Task<bool> ReleaseAsync(string key, string owner, string scopePrefix) =>
         await RunAsync(ReleaseVerb, key, owner, scopePrefix: scopePrefix).ConfigureAwait(false) != null;
 
-    public Task ClearAsync() => RunAsync("clear", "*");
+    public Task ClearAsync() => RunAsync(CacheVerb.Clear, "*");
 
     public async Task<int> PruneAsync(CancellationToken cancellationToken = default)
     {
         await DriverLifecycle.InitializeAsync(backend, cancellationToken).ConfigureAwait(false);
-        return await backend.PruneAsync(clock(), cancellationToken).ConfigureAwait(false);
+        return await backend.PruneAsync(cancellationToken).ConfigureAwait(false);
     }
 
     private FlexibleValue<T> Flexible<T>(string key, TimeSpan freshTtl, TimeSpan staleTtl, JsonSerializerOptions? options)
@@ -248,7 +248,7 @@ public sealed class CacheStore
     }
 
     private async Task<string?> RunAsync(
-        string verb,
+        CacheVerb verb,
         string key,
         string value = "",
         TimeSpan? ttl = null,
@@ -261,17 +261,15 @@ public sealed class CacheStore
         if (verb != ReleaseVerb)
             services?.Guard.EnsureCurrent();
         await DriverLifecycle.InitializeAsync(backend, CancellationToken.None).ConfigureAwait(false);
-        var now = clock();
-        var start = now.ToUnixTimeMilliseconds();
-        var end = (now + ttl.GetValueOrDefault()).ToUnixTimeMilliseconds();
+        var label = verb.Label();
         var isLock = !string.Equals(scopePrefix, DataScopePrefix, StringComparison.Ordinal);
-        using var activity = CacheTelemetry.Start(verb, scope, isLock);
+        using var activity = CacheTelemetry.Start(label, scope, isLock);
         try
         {
-            var result = await backend.ExecuteAsync(new CacheOperation(scopePrefix + scope, key, verb, value, start, end))
+            var result = await backend.ExecuteAsync(new CacheOperation(scopePrefix + scope, key, verb, value, ttl, verb == ReleaseVerb ? value : null))
                 .ConfigureAwait(false);
-            CacheTelemetry.RecordResult(activity, verb, scope, result is not null);
-            return result;
+            CacheTelemetry.RecordResult(activity, label, scope, result is not null);
+            return result?.Value;
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         {

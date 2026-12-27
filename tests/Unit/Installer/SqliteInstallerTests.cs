@@ -12,11 +12,10 @@ public sealed class SqliteInstallerTests
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
-    public void RejectsIncompatibleDatabaseCacheAndQueueWithSqlite()
+    public void AllowsDatabaseCacheAndRejectsDatabaseQueueWithSqlite()
     {
-        var cacheError = Assert.Throws<InvalidDataException>(() =>
-            InstallerParser.Parse(["new", "DemoApp", "--database", "sqlite", "--cache", "database"]));
-        Assert.Contains("sqlite", cacheError.Message, StringComparison.Ordinal);
+        var result = InstallerParser.Parse(["new", "DemoApp", "--database", "sqlite", "--cache", "database"]);
+        Assert.Equal("database", result.Options.Cache);
 
         var queueError = Assert.Throws<InvalidDataException>(() =>
             InstallerParser.Parse(["new", "DemoApp", "--database", "sqlite", "--queue", "database"]));
@@ -32,6 +31,7 @@ public sealed class SqliteInstallerTests
         {
             Target = "SqliteDemo",
             Database = "sqlite",
+            Cache = "database",
             NoInteraction = true,
             NoInstall = true,
         });
@@ -66,8 +66,12 @@ public sealed class SqliteInstallerTests
                 ct).ConfigureAwait(false);
             var count = await db.ScalarAsync<int>(SqlQuery.Raw("SELECT COUNT(*) FROM security_audit"), ct).ConfigureAwait(false);
             Assert.Equal(1, count);
+            var cache = services.GetRequiredService<Larasharp.Framework.Cache.CacheManager>().Store();
+            await cache.PutAsync("demo", "value", TimeSpan.FromMinutes(1)).ConfigureAwait(false);
+            Assert.Equal("value", await cache.GetAsync("demo").ConfigureAwait(false));
             return 0;
         }, Token);
         Assert.Equal(0, hostExit);
+        Assert.True(File.Exists(Path.Combine(appDir, "database", "database.cache.sqlite")));
     }
 }

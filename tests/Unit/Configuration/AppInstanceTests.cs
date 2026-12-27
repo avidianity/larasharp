@@ -111,10 +111,10 @@ public sealed class AppInstanceTests
     {
         public List<string> Scopes { get; } = [];
 
-        public Task<string?> ExecuteAsync(CacheOperation operation)
+        public Task<CacheEntry?> ExecuteAsync(CacheOperation operation, CancellationToken cancellationToken = default)
         {
             Scopes.Add(operation.Scope);
-            return Task.FromResult<string?>(null);
+            return Task.FromResult<CacheEntry?>(null);
         }
     }
 }

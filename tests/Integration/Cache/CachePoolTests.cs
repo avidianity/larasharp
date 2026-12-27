@@ -15,6 +15,7 @@ public sealed class CachePoolTests
     public async Task CacheProgressesWhileTransactionsOccupyTheEntirePool()
     {
         var token = TestContext.Current.CancellationToken;
+        await CacheSchema.EnsureAsync();
         var settings = new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable("DRIVER_POSTGRES"))
         {
             MaxPoolSize = 5,
@@ -22,8 +23,8 @@ public sealed class CachePoolTests
         };
         var central = new CentralPostgres(settings.ConnectionString);
         await using var lifetime = central.ConfigureAwait(true);
-        var driver = new PostgresCache(central.Files);
-        await driver.InitializeAsync();
+        var driver = new DatabaseCache(central.Files);
+        await driver.InitializeAsync(TestContext.Current.CancellationToken);
         var cache = new CacheStore(driver, Guid.NewGuid().ToString(), () => DateTimeOffset.UtcNow);
         var full = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var started = 0;

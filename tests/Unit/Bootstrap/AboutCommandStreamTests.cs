@@ -56,11 +56,11 @@ public sealed class AboutCommandStreamTests : IDisposable
         internal static string Line => "a line of the application";
         internal static string Entry => "a log entry of the application";
 
-        public Task<string?> ExecuteAsync(CacheOperation operation)
+        public Task<CacheEntry?> ExecuteAsync(CacheOperation operation, CancellationToken cancellationToken = default)
         {
             System.Console.WriteLine(Line);
             loggers.CreateLogger<LoudCache>().Log(LogLevel.Warning, default, Entry, null, static (text, _) => text);
-            return Task.FromResult<string?>(null);
+            return Task.FromResult<CacheEntry?>(null);
         }
     }
 }

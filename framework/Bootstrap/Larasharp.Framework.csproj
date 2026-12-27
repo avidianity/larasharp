@@ -25,7 +25,7 @@
     <ProjectReference Include="../Database.Postgres/Larasharp.Database.Postgres.csproj" />
     <ProjectReference Include="../Database.Sqlite/Larasharp.Database.Sqlite.csproj" />
     <ProjectReference Include="../Cache/Larasharp.Cache.csproj" />
-    <ProjectReference Include="../Cache.Postgres/Larasharp.Cache.Postgres.csproj" />
+    <ProjectReference Include="../Cache.Database/Larasharp.Cache.Database.csproj" />
     <ProjectReference Include="../Cache.Redis/Larasharp.Cache.Redis.csproj" />
     <ProjectReference Include="../Filesystem/Larasharp.Filesystem.csproj" />
     <ProjectReference Include="../Filesystem.Azure/Larasharp.Filesystem.Azure.csproj" />

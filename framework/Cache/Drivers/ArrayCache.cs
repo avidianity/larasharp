@@ -9,12 +9,14 @@ namespace Larasharp.Framework.Cache.Drivers;
 
 public sealed class ArrayCache : ICacheDriver, ISingleServerOnly, IDisposable
 {
+    private readonly ISystemClock? clock;
     private readonly Lock gate = new();
     private readonly MemoryCache cache;
     private readonly MemoryCache locks;
     private readonly bool hasSizeLimit;
     private bool disposed;
 
+    public StoreReach Reach => StoreReach.Process;
     public string SingleServerReason => "ArrayCache stores cache entries and locks in process memory.";
     public string SingleServerFix => "Set CACHE_STORE=redis or CACHE_STORE=database (PostgreSQL), or register a shared ICacheDriver.";
 
@@ -27,6 +29,7 @@ public sealed class ArrayCache : ICacheDriver, ISingleServerOnly, IDisposable
     public ArrayCache(MemoryCacheOptions options, IMeterFactory? meters = null)
     {
         ArgumentNullException.ThrowIfNull(options);
+        clock = options.Clock;
         hasSizeLimit = options.SizeLimit.HasValue;
         cache = new MemoryCache(options, loggerFactory: null, meterFactory: meters);
         locks = new MemoryCache(new MemoryCacheOptions { Clock = options.Clock });
@@ -44,9 +47,11 @@ public sealed class ArrayCache : ICacheDriver, ISingleServerOnly, IDisposable
         }
     }
 
-    public Task<string?> ExecuteAsync(CacheOperation operation)
+    public Task<CacheEntry?> ExecuteAsync(CacheOperation operation, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(operation);
+        cancellationToken.ThrowIfCancellationRequested();
+        operation.Validate();
         lock (gate)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
@@ -66,65 +71,58 @@ public sealed class ArrayCache : ICacheDriver, ISingleServerOnly, IDisposable
         }
     }
 
-    private string? Apply(CacheOperation operation)
+    private sealed record Stored(string Value, DateTimeOffset Expires)
     {
-        var isLock = operation.Scope.StartsWith("locks:", StringComparison.Ordinal);
-        var target = isLock ? locks : cache;
+        internal CacheEntry? Read(DateTimeOffset now) => Expires > now ? new CacheEntry(Value, Expires - now) : null;
+    }
+
+    private CacheEntry? Apply(CacheOperation operation)
+    {
+        var target = operation.IsData ? cache : locks;
         var key = (operation.Scope, operation.Key);
-        var now = operation.Now;
-        var entry = ReadLive(target, key, now);
+        var now = clock?.UtcNow ?? DateTimeOffset.UtcNow;
+        target.TryGetValue(key, out Stored? stored);
+        var current = stored?.Read(now);
 
         switch (operation.Verb)
         {
-            case "clear":
+            case CacheVerb.Clear:
                 ClearScope(target, operation.Scope);
                 return null;
-            case "get":
-                return entry?.Value;
-            case "release" when entry?.Value != operation.Value:
-            case "add" when entry is not null:
+            case CacheVerb.Get:
+                return current;
+            case CacheVerb.Release or CacheVerb.Replace when current?.Value != operation.Expected:
+            case CacheVerb.Add when current is not null:
                 return null;
-            case "release":
-            case "forget":
+            case CacheVerb.Release or CacheVerb.Forget:
                 target.Remove(key);
-                return entry?.Value;
-            case "increment" when entry is not null:
-                operation = Increment(entry, operation.Value);
-                break;
-            case "put":
-            case "add":
-            case "increment":
-                break;
+                return current;
             default:
-                throw new ArgumentException("Unknown cache operation.", nameof(operation));
+                return Write(target, operation, now, current);
         }
-
-        return Write(target, key, operation, now, applySizeLimit: !isLock && hasSizeLimit);
     }
 
-    private static CacheOperation Increment(CacheOperation entry, string rawDelta)
+    private CacheEntry? Write(MemoryCache target, CacheOperation operation, DateTimeOffset now, CacheEntry? current)
     {
-        var delta = long.Parse(rawDelta, CultureInfo.InvariantCulture);
-        var next = checked(long.Parse(entry.Value, CultureInfo.InvariantCulture) + delta);
-        return entry with { Value = next.ToString(CultureInfo.InvariantCulture) };
-    }
-
-    private static string? Write(MemoryCache target, (string Scope, string Key) key, CacheOperation operation, long now, bool applySizeLimit)
-    {
-        Store(target, key, operation, now, applySizeLimit);
-        return applySizeLimit && operation.Verb is "add" or "put" or "increment" && !target.TryGetValue(key, out _)
-            ? null
-            : operation.Value;
-    }
-
-    private static CacheOperation? ReadLive(MemoryCache target, (string Scope, string Key) key, long now)
-    {
-        if (!target.TryGetValue(key, out CacheOperation? entry) || entry is null)
+        var key = (operation.Scope, operation.Key);
+        var lifetime = operation.Lifetime;
+        var value = operation.Value;
+        if (operation.Verb == CacheVerb.Increment && current is not null)
+        {
+            var sum = checked(long.Parse(current.Value, CultureInfo.InvariantCulture) + long.Parse(value, CultureInfo.InvariantCulture));
+            value = sum.ToString(CultureInfo.InvariantCulture);
+            lifetime = current.Remaining;
+        }
+        if (lifetime is not { } ttl)
             return null;
-        if (entry.Until > now)
-            return entry;
-        target.Remove(key);
-        return null;
+        using (var entry = target.CreateEntry(key))
+        {
+            entry.Value = new Stored(value, now + ttl);
+            entry.AbsoluteExpiration = now + ttl;
+            if (operation.IsData && hasSizeLimit)
+                entry.Size = 1;
+        }
+        return target.TryGetValue(key, out _) ? new CacheEntry(value, ttl) : null;
     }
 
     private static void ClearScope(MemoryCache target, string scope)
@@ -134,16 +132,6 @@ public sealed class ArrayCache : ICacheDriver, ISingleServerOnly, IDisposable
             if (item is ValueTuple<string, string> tuple && tuple.Item1 == scope)
                 target.Remove(item);
         }
-    }
-
-    private static void Store(MemoryCache target, (string Scope, string Key) key, CacheOperation operation, long now, bool applySizeLimit)
-    {
-        var ttl = TimeSpan.FromMilliseconds(Math.Max(1L, operation.Until - now));
-        using var entry = target.CreateEntry(key);
-        entry.Value = operation;
-        entry.AbsoluteExpirationRelativeToNow = ttl;
-        if (applySizeLimit)
-            entry.Size = 1;
     }
 
     private static MemoryCacheOptions CreateOptions(TimeProvider? time) =>

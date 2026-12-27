@@ -46,7 +46,6 @@ Foundation -> Larasharp.Authentication.Jwt
 Foundation -> Larasharp.Broadcasting
 Foundation -> Larasharp.Broadcasting.Redis
 Foundation -> Larasharp.Cache
-Foundation -> Larasharp.Cache.Postgres
 Foundation -> Larasharp.Database
 Foundation -> Larasharp.Encryption
 Foundation -> Larasharp.Filesystem

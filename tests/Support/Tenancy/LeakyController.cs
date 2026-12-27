@@ -36,7 +36,7 @@ internal sealed class LeakyController(IServiceProvider services, ITenancy tenanc
 
     [HttpPost("/raw-cache/{value}")]
     public Task UseSharedCacheKey(string value) =>
-        services.GetRequiredService<ICacheDriver>().ExecuteAsync(new CacheOperation("mine", "latest", "put", value, 0, DateTimeOffset.UtcNow.AddMinutes(1).ToUnixTimeMilliseconds()));
+        services.GetRequiredService<ICacheDriver>().ExecuteAsync(new CacheOperation("mine", "latest", CacheVerb.Put, value, TimeSpan.FromMinutes(1)));
 
     [HttpPost("/raw-disk/{value}")]
     public async Task UseSharedPath(string value, CancellationToken cancellationToken)

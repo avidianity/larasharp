@@ -113,8 +113,6 @@ public sealed class ApplicationOptions
             throw SafeConfigError("DB_READ_HOSTS is not supported by the sqlite database driver.");
         if (!string.IsNullOrWhiteSpace(Database.SslMode))
             throw SafeConfigError("DB_SSLMODE is not supported by the sqlite database driver.");
-        if (Cache.Store == "database")
-            throw SafeConfigError("CACHE_STORE=database requires PostgreSQL (DB_CONNECTION=pgsql) and is not supported with DB_CONNECTION=sqlite. Use CACHE_STORE=array, redis, or null instead.");
         if (Queue.Connection == "database")
             throw SafeConfigError("QUEUE_CONNECTION=database requires PostgreSQL (DB_CONNECTION=pgsql) and is not supported with DB_CONNECTION=sqlite. Use QUEUE_CONNECTION=sync, redis, or null instead.");
     }

@@ -75,7 +75,10 @@ public sealed class MigrationTests
     {
         var central = new CentralPostgres(database);
         await using var lifetime = central.ConfigureAwait(true);
-        var backend = new PostgresCache(central.Files);
+        var backend = new DatabaseCache(central.Files);
+        var migration = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "database", "migrations", "pgsql", "20261227000000_cache.sql"),
+            TestContext.Current.CancellationToken).ConfigureAwait(true);
+        await TemplateDatabase.ExecuteAsync(database, migration.Split("-- +migrate Down", StringSplitOptions.None)[0]).ConfigureAwait(true);
         await backend.InitializeAsync().ConfigureAwait(true);
         var cache = new CacheStore(backend, "reset-test", () => DateTimeOffset.UnixEpoch);
         await cache.PutAsync("survivor", "kept", TimeSpan.FromMinutes(5)).ConfigureAwait(true);

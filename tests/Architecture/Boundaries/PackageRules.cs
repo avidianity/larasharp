@@ -15,7 +15,7 @@ internal static class PackageRules
         ["Broadcasting.Pusher"] = PackageKind.Driver,
         ["Broadcasting.Redis"] = PackageKind.Driver,
         ["Cache"] = PackageKind.Core,
-        ["Cache.Postgres"] = PackageKind.Driver,
+        ["Cache.Database"] = PackageKind.Driver,
         ["Cache.Redis"] = PackageKind.Driver,
         ["Configuration"] = PackageKind.Core,
         ["Console"] = PackageKind.Core,
@@ -78,7 +78,7 @@ internal static class PackageRules
     /// <summary>The packages that may need a database although not every application has one.</summary>
     private static readonly HashSet<string> DatabaseUsers = new(StringComparer.Ordinal)
     {
-        "Bootstrap", "Cache.Database", "Cache.Postgres", "Database.Postgres", "Database.Sqlite", "Notifications.Database", "OAuth",
+        "Bootstrap", "Cache.Database", "Database.Postgres", "Database.Sqlite", "Notifications.Database", "OAuth",
         "Queue.Database", "Queue.Postgres", "Tenancy", "Tenancy.Cells", "Tenancy.Cells.Control", "Tenancy.Cells.Router", "Testing",
     };
 

@@ -25,7 +25,7 @@ The loader takes each value of the file as it is written, and does not expand va
 - `about [--only=environment,drivers] [--json]` prints application name, environment, drivers, and maintenance state.
   It fails on a wrong setting with the same error as the server, but boots no provider and starts no worker.
   It opens no connection, except with `MAINTENANCE_DRIVER=cache`: then it reads the maintenance state from the cache store.
-  With `CACHE_STORE=database`, this read creates the schema `framework` and the table `cache_entries` when they are missing.
+  A missing PostgreSQL cache table reports `maintenance: up` without creating a schema or table.
   A store that fails, or does not answer within 5 seconds, gives `maintenance: unknown`, and the reason goes to standard error.
   The exit code stays `0`.
   A running server treats such a failure differently: it keeps the last known state, or serves requests when it knows none.
@@ -55,8 +55,8 @@ Both notification transports forward email through the [selected mailer](mail.md
 
 
 Set `CACHE_STORE` to `array`, `null`, `database` or `redis`.
-The database store initializes its cache table at startup when selected as the default.
-With another default, it initializes on first use through `CacheManager.Store("database")`.
+Publish and run the database cache migration before selecting PostgreSQL.
+SQLite creates its own cache file on first use.
 Supply a StackExchange.Redis configuration string in `REDIS_CONNECTION` for Redis.
 Set `FILESYSTEM_DISK` to `local`, `array` or `azure`.
 Local files live under `storage/app`.

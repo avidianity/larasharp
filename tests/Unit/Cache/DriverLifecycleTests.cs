@@ -184,7 +184,7 @@ public sealed class DriverLifecycleTests
             return ready.WaitAsync(cancellationToken);
         }
 
-        public Task<string?> ExecuteAsync(CacheOperation operation) => Task.FromResult<string?>("ok");
+        public Task<CacheEntry?> ExecuteAsync(CacheOperation operation, CancellationToken cancellationToken = default) => Task.FromResult<CacheEntry?>(new CacheEntry("ok", TimeSpan.Zero));
 
         public Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default) =>
             Task.FromResult(HealthCheckResult.Unhealthy());

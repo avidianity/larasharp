@@ -25,7 +25,7 @@ public sealed partial class SqlTests
 
     /// <summary>The migrator needs its own table before it can run the first migration.</summary>
     private static readonly string[] Bootstrap =
-        ["framework/Database.Postgres/Sql/pgsql/bootstrap.sql", "framework/Database.Sqlite/Sql/sqlite/bootstrap.sql"];
+        ["framework/Database.Postgres/Sql/pgsql/bootstrap.sql", "framework/Database.Sqlite/Sql/sqlite/bootstrap.sql", "framework/Cache.Database/Sql/sqlite/schema.sql"];
 
     private static readonly string[] Files =
         [.. new[] { "app", "database", "framework", "installer" }.SelectMany(static folder => Repository.Files(folder, ".sql"))];

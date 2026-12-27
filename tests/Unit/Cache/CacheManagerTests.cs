@@ -45,8 +45,8 @@ public sealed class CacheManagerTests
             return Task.CompletedTask;
         }
 
-        public Task<string?> ExecuteAsync(CacheOperation operation) =>
-            (cache ?? throw new InvalidOperationException()).ExecuteAsync(operation);
+        public Task<CacheEntry?> ExecuteAsync(CacheOperation operation, CancellationToken cancellationToken = default) =>
+            (cache ?? throw new InvalidOperationException()).ExecuteAsync(operation, cancellationToken);
 
         public void Dispose() => cache?.Dispose();
     }

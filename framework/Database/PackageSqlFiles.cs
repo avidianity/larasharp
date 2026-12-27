@@ -1,3 +1,4 @@
+using Larasharp.Framework.Foundation.Contracts;
 using Larasharp.Framework.Configuration;
 using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Database.Migrations;
@@ -15,6 +16,9 @@ public sealed class PackageSqlFiles(IDatabaseManager databases, IEnumerable<Pack
     private readonly Lock sync = new();
     private readonly Dictionary<string, DatabaseConnection> separate = new(StringComparer.Ordinal);
     private bool disposed;
+
+    /// <summary>Gets the reach of the central database.</summary>
+    public StoreReach CentralReach => databases.CentralConnection().Driver.ReachOf(databases.CentralOptions);
 
     /// <summary>
     /// Uses the database of the application, also while a tenant is active, and never a read server. A statement joins the transaction of the

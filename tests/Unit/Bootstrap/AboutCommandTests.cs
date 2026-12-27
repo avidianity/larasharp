@@ -124,14 +124,14 @@ public sealed class AboutCommandTests : IDisposable
 
     private sealed class StateCache(bool isDown) : ICacheDriver
     {
-        public Task<string?> ExecuteAsync(CacheOperation operation) =>
-            Task.FromResult(isDown && operation.Verb == "get" ? MaintenancePayloadCodec.Serialize(new MaintenancePayload()) : null);
+        public Task<CacheEntry?> ExecuteAsync(CacheOperation operation, CancellationToken cancellationToken = default) =>
+            Task.FromResult(isDown && operation.Verb == CacheVerb.Get ? new CacheEntry(MaintenancePayloadCodec.Serialize(new MaintenancePayload()), TimeSpan.Zero) : null);
     }
 
     private sealed class BrokenCache(bool isSilent) : ICacheDriver
     {
-        public Task<string?> ExecuteAsync(CacheOperation operation) =>
-            isSilent ? new TaskCompletionSource<string?>().Task : throw new IOException("password=hunter2");
+        public Task<CacheEntry?> ExecuteAsync(CacheOperation operation, CancellationToken cancellationToken = default) =>
+            isSilent ? new TaskCompletionSource<CacheEntry?>().Task : throw new IOException("password=hunter2");
     }
 
     /// <summary>Every time limit ends at once.</summary>

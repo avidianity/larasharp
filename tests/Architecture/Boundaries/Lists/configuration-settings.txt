@@ -22,12 +22,8 @@ framework/Configuration/ApplicationOptions.cs | ReadFileKey | FILESYSTEM_KEY
 framework/Configuration/ApplicationOptions.cs | ReadFileKey | FILESYSTEM_KEY #2
 framework/Configuration/ApplicationOptions.cs | ValidateDatabase | DB_DATABASE
 framework/Configuration/ApplicationOptions.cs | ValidateDatabase | DB_PASSWORD
-framework/Configuration/ApplicationOptions.cs | ValidateSqlite | CACHE_STORE
-framework/Configuration/ApplicationOptions.cs | ValidateSqlite | CACHE_STORE #2
 framework/Configuration/ApplicationOptions.cs | ValidateSqlite | DB_CONNECTION
 framework/Configuration/ApplicationOptions.cs | ValidateSqlite | DB_CONNECTION #2
-framework/Configuration/ApplicationOptions.cs | ValidateSqlite | DB_CONNECTION #3
-framework/Configuration/ApplicationOptions.cs | ValidateSqlite | DB_CONNECTION #4
 framework/Configuration/ApplicationOptions.cs | ValidateSqlite | DB_READ_HOSTS
 framework/Configuration/ApplicationOptions.cs | ValidateSqlite | DB_SSLMODE
 framework/Configuration/ApplicationOptions.cs | ValidateSqlite | QUEUE_CONNECTION

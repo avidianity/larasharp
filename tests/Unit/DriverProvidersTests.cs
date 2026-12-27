@@ -81,11 +81,11 @@ public sealed class DriverProvidersTests
         await using var centralLifetime = central.ConfigureAwait(true);
         central.AddTo(services);
         services.AddSingleton<ConnectionMultiplexer>(_ => throw new IOException("Redis unavailable"));
-        new PostgresCacheServiceProvider().Register(services);
+        new DatabaseCacheServiceProvider().Register(services);
         new RedisCacheServiceProvider().Register(services);
         await using var provider = services.BuildServiceProvider();
 
-        Assert.IsType<PostgresCache>(provider.GetRequiredKeyedService<ICacheDriver>("database"));
+        Assert.IsType<DatabaseCache>(provider.GetRequiredKeyedService<ICacheDriver>("database"));
         Assert.Throws<IOException>(() => provider.GetRequiredKeyedService<ICacheDriver>("redis"));
     }
 

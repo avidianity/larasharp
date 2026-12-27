@@ -58,7 +58,7 @@ public sealed class BootstrapServiceProvider(
     public void Register(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
-        new PostgresCacheServiceProvider().Register(services);
+        new DatabaseCacheServiceProvider().Register(services);
         new RedisCacheServiceProvider().Register(services);
         new AzureFilesystemServiceProvider().Register(services);
         new PostgresQueueServiceProvider().Register(services);

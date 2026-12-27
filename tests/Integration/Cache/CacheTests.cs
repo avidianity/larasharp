@@ -32,12 +32,12 @@ public sealed class CacheTests
         var services = new ServiceCollection();
         services.AddSingleton(fixture.Config);
         services.AddSingleton(fixture.Clock);
-        var central = new CentralPostgres(Environment.GetEnvironmentVariable("DRIVER_POSTGRES")!);
+        var central = await CacheSchema.OpenAsync();
         await using var centralLifetime = central.ConfigureAwait(true);
         central.AddTo(services);
         var module = new CacheServiceProvider();
         module.Register(services);
-        new PostgresCacheServiceProvider().Register(services);
+        new DatabaseCacheServiceProvider().Register(services);
         await using var provider = services.BuildServiceProvider();
         await module.BootAsync(provider, TestContext.Current.CancellationToken);
         using var scope = provider.CreateScope();
@@ -53,47 +53,51 @@ public sealed class CacheTests
     [Fact(Skip = "Requires disposable service", SkipUnless = nameof(DatabaseEnabled))]
     public async Task DatabaseContract()
     {
-        var central = new CentralPostgres(Environment.GetEnvironmentVariable("DRIVER_POSTGRES")!);
+        var central = await CacheSchema.OpenAsync();
         await using var centralLifetime = central.ConfigureAwait(true);
-        var backend = new PostgresCache(central.Files);
-        await backend.InitializeAsync();
+        var backend = new DatabaseCache(central.Files);
+        await backend.InitializeAsync(TestContext.Current.CancellationToken);
         await Contract(backend);
         var scope = Guid.NewGuid().ToString();
         var cache = new CacheStore(backend, scope, () => DateTimeOffset.UnixEpoch);
-        await cache.PutAsync("once", "value", TimeSpan.FromSeconds(1));
+        await cache.PutAsync("once", "value", TimeSpan.FromMilliseconds(20));
+        await Task.Delay(60, TestContext.Current.CancellationToken);
         var later = new CacheStore(backend, scope, () => DateTimeOffset.UnixEpoch.AddSeconds(1));
         Assert.Null(await later.GetAsync("once"));
         Assert.Null(await cache.GetAsync("once"));
-        await cache.PutAsync("expired", "value", TimeSpan.FromSeconds(1));
-        Assert.True(await backend.PruneAsync(DateTimeOffset.UnixEpoch.AddSeconds(1),
+        await cache.PutAsync("expired", "value", TimeSpan.FromMilliseconds(20));
+        await Task.Delay(60, TestContext.Current.CancellationToken);
+        Assert.True(await backend.PruneAsync(
             TestContext.Current.CancellationToken) > 0);
     }
 
     [Trait("Category", "Integration")]
     [Fact(Skip = "Requires disposable service", SkipUnless = nameof(DatabaseEnabled))]
-    public Task DatabasePruneInitializesFreshSchema() => TemplateDatabase.RunFreshAsync(
+    public Task DatabasePruneRequiresPublishedTables() => TemplateDatabase.RunFreshAsync(
         Environment.GetEnvironmentVariable("DRIVER_POSTGRES")!,
         async database =>
         {
             var central = new CentralPostgres(database);
             await using (central.ConfigureAwait(true))
             {
-                var backend = new PostgresCache(central.Files);
-                Assert.Equal(0, await backend.PruneAsync(DateTimeOffset.UnixEpoch, TestContext.Current.CancellationToken).ConfigureAwait(true));
+                var backend = new DatabaseCache(central.Files);
+                Assert.Null(await backend.ExecuteAsync(new CacheOperation("data:empty", "key", CacheVerb.Get), TestContext.Current.CancellationToken).ConfigureAwait(true));
+                var error = await Assert.ThrowsAsync<InvalidOperationException>(() => backend.PruneAsync(TestContext.Current.CancellationToken)).ConfigureAwait(true);
+                Assert.Equal("The table framework.cache_entries is missing. Run 'larasharp migrations:publish' and 'larasharp migrate'.", error.Message);
             }
         },
         TestContext.Current.CancellationToken);
 
     [Trait("Category", "Integration")]
     [Fact(Skip = "Requires disposable service", SkipUnless = nameof(DatabaseEnabled))]
-    public Task DatabaseInitializeIsSafeUnderConcurrentColdStart() => TemplateDatabase.RunFreshAsync(
+    public Task DatabaseInitializeIsSafeUnderConcurrentColdStart() => TemplateDatabase.RunAsync(
         Environment.GetEnvironmentVariable("DRIVER_POSTGRES")!,
         async database =>
         {
             var central = new CentralPostgres(database);
             await using (central.ConfigureAwait(true))
             {
-                await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => new PostgresCache(central.Files).InitializeAsync())).ConfigureAwait(true);
+                await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => new DatabaseCache(central.Files).InitializeAsync(TestContext.Current.CancellationToken))).ConfigureAwait(true);
             }
         },
         TestContext.Current.CancellationToken);
@@ -102,9 +106,9 @@ public sealed class CacheTests
     [Fact(Skip = "Requires disposable service", SkipUnless = nameof(DatabaseEnabled))]
     public async Task DatabaseEntryStaysWhenTheCallerRollsBack()
     {
-        var central = new CentralPostgres(Environment.GetEnvironmentVariable("DRIVER_POSTGRES")!);
+        var central = await CacheSchema.OpenAsync();
         await using var centralLifetime = central.ConfigureAwait(true);
-        var cache = new CacheStore(new PostgresCache(central.Files), Guid.NewGuid().ToString(), () => DateTimeOffset.UnixEpoch);
+        var cache = new CacheStore(new DatabaseCache(central.Files), Guid.NewGuid().ToString(), () => DateTimeOffset.UnixEpoch);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => central.Databases.CentralConnection().TransactionAsync<bool>(async _ =>
         {
@@ -120,12 +124,13 @@ public sealed class CacheTests
     [Fact(Skip = "Requires disposable service", SkipUnless = nameof(DatabaseEnabled))]
     public async Task DatabaseForgetRemovesExpiredRow()
     {
-        var central = new CentralPostgres(Environment.GetEnvironmentVariable("DRIVER_POSTGRES")!);
+        var central = await CacheSchema.OpenAsync();
         await using var centralLifetime = central.ConfigureAwait(true);
-        var backend = new PostgresCache(central.Files);
+        var backend = new DatabaseCache(central.Files);
         var scope = Guid.NewGuid().ToString();
         var cache = new CacheStore(backend, scope, () => DateTimeOffset.UnixEpoch);
-        await cache.PutAsync("stale", "value", TimeSpan.FromSeconds(1));
+        await cache.PutAsync("stale", "value", TimeSpan.FromMilliseconds(20));
+        await Task.Delay(60, TestContext.Current.CancellationToken);
         var later = new CacheStore(backend, scope, () => DateTimeOffset.UnixEpoch.AddSeconds(1));
         Assert.False(await later.ForgetAsync("stale"));
         using var count = central.Source.CreateCommand("SELECT COUNT(*) FROM framework.cache_entries WHERE scope = $1 AND key = $2");
@@ -229,7 +234,7 @@ public sealed class CacheTests
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
             cache.RememberAsync("key", TimeSpan.Zero, () => throw new InvalidOperationException())).ConfigureAwait(true);
         await Assert.ThrowsAsync<ArgumentException>(() =>
-            backend.ExecuteAsync(new CacheOperation("data:" + scope, "key", "unknown", "", 0, 1000))).ConfigureAwait(true);
+            backend.ExecuteAsync(new CacheOperation("data:" + scope, "key", (CacheVerb)999, "", TimeSpan.FromMilliseconds(1000)))).ConfigureAwait(true);
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             cache.RememberAsync("key", ttl, () => throw new InvalidOperationException())).ConfigureAwait(true);
         Assert.Null(await cache.GetAsync("key").ConfigureAwait(true));
@@ -257,13 +262,10 @@ public sealed class CacheTests
         var owner = await cache.AcquireAsync("key", ttl).ConfigureAwait(true);
         Assert.NotNull(owner);
         Assert.Null(await cache.AcquireAsync("key", ttl).ConfigureAwait(true));
-        if (backend is RedisCache)
-        {
-            Assert.True(await cache.ReleaseAsync("key", owner).ConfigureAwait(true));
-            owner = await cache.AcquireAsync("key", TimeSpan.FromMilliseconds(1)).ConfigureAwait(true);
-            Assert.NotNull(owner);
-            await Task.Delay(TimeSpan.FromMilliseconds(20), TestContext.Current.CancellationToken).ConfigureAwait(true);
-        }
+        Assert.True(await cache.ReleaseAsync("key", owner).ConfigureAwait(true));
+        owner = await cache.AcquireAsync("key", TimeSpan.FromMilliseconds(1)).ConfigureAwait(true);
+        Assert.NotNull(owner);
+        await Task.Delay(TimeSpan.FromMilliseconds(20), TestContext.Current.CancellationToken).ConfigureAwait(true);
         now += ttl;
         var replacement = await cache.AcquireAsync("key", ttl).ConfigureAwait(true);
         Assert.NotNull(replacement);

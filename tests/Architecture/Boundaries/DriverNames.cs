@@ -12,7 +12,7 @@ internal static partial class DriverNames
     internal static readonly string[] Databases = ["pgsql", "sqlite"];
 
     private static readonly string[] Postgres =
-        ["Cache.Postgres", "Database.Postgres", "Database.Translation", "Queue.Postgres", "Tenancy.Cells", "Tenancy.Cells.Control", "Tenancy.Cells.Router"];
+        ["Database.Postgres", "Database.Translation", "Queue.Postgres", "Tenancy.Cells", "Tenancy.Cells.Control", "Tenancy.Cells.Router"];
 
     /// <summary>Names that mean a driver wherever they appear. The owners include packages that the cleanup still has to create.</summary>
     private static readonly Dictionary<string, string[]> Products = new(StringComparer.OrdinalIgnoreCase)

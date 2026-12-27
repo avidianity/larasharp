@@ -463,42 +463,42 @@ public sealed class RememberSingleFlightTests : IDisposable
     {
         private int getCount;
 
-        public Task<string?> ExecuteAsync(CacheOperation operation)
+        public Task<CacheEntry?> ExecuteAsync(CacheOperation operation, CancellationToken cancellationToken = default)
         {
-            if (operation.Verb == "get" && Interlocked.Increment(ref getCount) == 2)
-                return Task.FromException<string?>(new IOException("post-acquire get failed"));
-            return inner.ExecuteAsync(operation);
+            if (operation.Verb == CacheVerb.Get && Interlocked.Increment(ref getCount) == 2)
+                return Task.FromException<CacheEntry?>(new IOException("post-acquire get failed"));
+            return inner.ExecuteAsync(operation, cancellationToken);
         }
     }
 
     private sealed class FailingReleaseCacheDriver(ICacheDriver inner) : ICacheDriver
     {
-        public Task<string?> ExecuteAsync(CacheOperation operation) =>
-            operation.Verb == "release"
-                ? Task.FromException<string?>(new IOException("release failed"))
-                : inner.ExecuteAsync(operation);
+        public Task<CacheEntry?> ExecuteAsync(CacheOperation operation, CancellationToken cancellationToken = default) =>
+            operation.Verb == CacheVerb.Release
+                ? Task.FromException<CacheEntry?>(new IOException("release failed"))
+                : inner.ExecuteAsync(operation, cancellationToken);
     }
 
     private sealed class GatedFirstLockDriver(ICacheDriver inner, TaskCompletionSource getCompleted, Task allowLock) : ICacheDriver
     {
         private int gated;
 
-        public async Task<string?> ExecuteAsync(CacheOperation operation)
+        public async Task<CacheEntry?> ExecuteAsync(CacheOperation operation, CancellationToken cancellationToken = default)
         {
-            if (operation.Verb == "get")
+            if (operation.Verb == CacheVerb.Get)
             {
-                var result = await inner.ExecuteAsync(operation).ConfigureAwait(false);
+                var result = await inner.ExecuteAsync(operation, cancellationToken).ConfigureAwait(false);
                 getCompleted.TrySetResult();
                 return result;
             }
 
-            if (operation.Verb == "add" && operation.Scope.StartsWith("locks:", StringComparison.Ordinal)
+            if (operation.Verb == CacheVerb.Add && operation.Scope.StartsWith("locks:", StringComparison.Ordinal)
                 && Interlocked.CompareExchange(ref gated, 1, 0) == 0)
             {
                 await allowLock.ConfigureAwait(false);
             }
 
-            return await inner.ExecuteAsync(operation).ConfigureAwait(false);
+            return await inner.ExecuteAsync(operation, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -555,14 +555,14 @@ public sealed class RememberSingleFlightTests : IDisposable
             Volatile.Write(ref locks, 0);
         }
 
-        public Task<string?> ExecuteAsync(CacheOperation operation)
+        public Task<CacheEntry?> ExecuteAsync(CacheOperation operation, CancellationToken cancellationToken = default)
         {
             Interlocked.Increment(ref total);
-            if (operation.Verb == "get")
+            if (operation.Verb == CacheVerb.Get)
                 Interlocked.Increment(ref gets);
             if (operation.Scope.StartsWith("locks:", StringComparison.Ordinal))
                 Interlocked.Increment(ref locks);
-            return inner.ExecuteAsync(operation);
+            return inner.ExecuteAsync(operation, cancellationToken);
         }
     }
 }

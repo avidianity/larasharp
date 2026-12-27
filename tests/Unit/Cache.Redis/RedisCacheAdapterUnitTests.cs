@@ -51,12 +51,12 @@ public sealed class RedisCacheAdapterUnitTests
     {
         var (db, stub) = CreateDatabaseStub();
         stub.ThrowNoScriptOnce = true;
-        stub.NextResult = RedisResult.Create((RedisValue)"cached-value");
+        stub.NextResult = RedisResult.Create(new RedisValue[] { "cached-value", 400 });
 
         var cache = new RedisCache(db);
-        var result = await cache.ExecuteAsync(new CacheOperation("data:billing", "k1", "get", "", 1000, 2000));
+        var result = await cache.ExecuteAsync(new CacheOperation("data:billing", "k1", CacheVerb.Get, "", TimeSpan.FromMilliseconds(1000)), TestContext.Current.CancellationToken);
 
-        Assert.Equal("cached-value", result);
+        Assert.Equal("cached-value", result?.Value);
         Assert.Equal(1, stub.EvalShaCalls);
         Assert.Equal(1, stub.EvalCalls);
         Assert.NotNull(stub.LastHash);
@@ -68,7 +68,7 @@ public sealed class RedisCacheAdapterUnitTests
         stub.ForcedError = new RedisServerException("ERR syntax error");
 #pragma warning restore CS0618
         var error = await Assert.ThrowsAsync<RedisServerException>(() =>
-            cache.ExecuteAsync(new CacheOperation("data:billing", "k1", "get", "", 1000, 2000)));
+            cache.ExecuteAsync(new CacheOperation("data:billing", "k1", CacheVerb.Get, "", TimeSpan.FromMilliseconds(1000)), TestContext.Current.CancellationToken));
         Assert.Equal("ERR syntax error", error.Message);
         Assert.Equal(1, stub.EvalCalls);
     }
@@ -82,49 +82,45 @@ public sealed class RedisCacheAdapterUnitTests
 
         const string largePositive = "9007199254740995";
         const string largeNegative = "-9007199254740995";
-        stub.NextResult = RedisResult.Create((RedisValue)largePositive);
+        stub.NextResult = RedisResult.Create(new RedisValue[] { largePositive, 400 });
 
-        var incremented = await cache.ExecuteAsync(new CacheOperation("data:metrics", "counter", "increment", largePositive, 100, 500));
-        Assert.Equal(largePositive, incremented);
+        var incremented = await cache.ExecuteAsync(new CacheOperation("data:metrics", "counter", CacheVerb.Increment, largePositive, TimeSpan.FromMilliseconds(400)), TestContext.Current.CancellationToken);
+        Assert.Equal(largePositive, incremented?.Value);
         Assert.NotNull(stub.LastScript);
         Assert.Contains("redis.call('UNLINK', data)", stub.LastScript, StringComparison.Ordinal);
         Assert.Contains("redis.call('HINCRBY', data, key, value)", stub.LastScript, StringComparison.Ordinal);
         Assert.Equal(["framework:{data:metrics}"], stub.LastKeys);
-        Assert.Equal(["counter", "increment", largePositive, "400", "data"], stub.LastValues);
+        Assert.Equal(["counter", "increment", largePositive, "400", "", "data"], stub.LastValues);
 
-        stub.NextResult = RedisResult.Create((RedisValue)largeNegative);
-        var decremented = await cache.ExecuteAsync(new CacheOperation("data:metrics", "counter", "increment", largeNegative, 100, 500));
-        Assert.Equal(largeNegative, decremented);
+        stub.NextResult = RedisResult.Create(new RedisValue[] { largeNegative, 400 });
+        var decremented = await cache.ExecuteAsync(new CacheOperation("data:metrics", "counter", CacheVerb.Increment, largeNegative, TimeSpan.FromMilliseconds(400)), TestContext.Current.CancellationToken);
+        Assert.Equal(largeNegative, decremented?.Value);
         Assert.Equal(largeNegative, stub.LastValues[2]);
 
         stub.NextResult = RedisResult.Create(RedisValue.Null);
-        Assert.Null(await cache.ExecuteAsync(new CacheOperation("data:metrics", "", "clear", "", 100, 100)));
+        Assert.Null(await cache.ExecuteAsync(new CacheOperation("data:metrics", "", CacheVerb.Clear, ""), TestContext.Current.CancellationToken));
         Assert.Equal(["framework:{data:metrics}"], stub.LastKeys);
         Assert.Equal("clear", stub.LastValues[1]);
-        Assert.Equal("data", stub.LastValues[4]);
+        Assert.Equal("data", stub.LastValues[5]);
 
-        stub.NextResult = RedisResult.Create((RedisValue)"owner-1");
-        Assert.Equal("owner-1", await cache.ExecuteAsync(new CacheOperation("locks:metrics", "job-1", "add", "owner-1", 100, 500)));
+        stub.NextResult = RedisResult.Create(new RedisValue[] { "owner-1", 400 });
+        Assert.Equal("owner-1", (await cache.ExecuteAsync(new CacheOperation("locks:metrics", "job-1", CacheVerb.Add, "owner-1", TimeSpan.FromMilliseconds(400)), TestContext.Current.CancellationToken))?.Value);
         Assert.Equal(["framework:13:locks:metrics:job-1"], stub.LastKeys);
-        Assert.Equal("lease", stub.LastValues[4]);
-        Assert.Equal("owner-1", await cache.ExecuteAsync(new CacheOperation("locks:metrics", "job-1", "release", "owner-1", 100, 500)));
+        Assert.Equal("lease", stub.LastValues[5]);
+        Assert.Equal("owner-1", (await cache.ExecuteAsync(new CacheOperation("locks:metrics", "job-1", CacheVerb.Release, "owner-1", TimeSpan.FromMilliseconds(400), Expected: "owner-1"), TestContext.Current.CancellationToken))?.Value);
     }
 
     [Theory]
-    [InlineData("data:app", "release")]
-    [InlineData("data:app", "unknown")]
-    [InlineData("locks:app", "put")]
-    [InlineData("locks:app", "get")]
-    [InlineData("locks:app", "forget")]
-    [InlineData("locks:app", "increment")]
-    [InlineData("locks:app", "clear")]
-    public async Task RejectsNullOperationAndDisallowedVerbsBeforeTouchingRedis(string scope, string verb)
+    [InlineData("data:app", (CacheVerb)999)]
+    [InlineData("locks:app", CacheVerb.Clear)]
+    [InlineData("claims:app", CacheVerb.Clear)]
+    public async Task RejectsNullOperationAndDisallowedVerbsBeforeTouchingRedis(string scope, CacheVerb verb)
     {
         var (db, stub) = CreateDatabaseStub();
         var cache = new RedisCache(db);
 
-        await Assert.ThrowsAsync<ArgumentNullException>(() => cache.ExecuteAsync(null!));
-        await Assert.ThrowsAsync<ArgumentException>(() => cache.ExecuteAsync(new CacheOperation(scope, "k", verb, "", 1, 2)));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => cache.ExecuteAsync(null!, TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<ArgumentException>(() => cache.ExecuteAsync(new CacheOperation(scope, "k", verb), TestContext.Current.CancellationToken));
         Assert.Equal(0, stub.EvalShaCalls);
         Assert.Equal(0, stub.EvalCalls);
     }

@@ -467,7 +467,7 @@ public sealed class CacheMaintenanceModeTests
 
     private sealed class SharedStubCache : ICacheDriver
     {
-        public Task<string?> ExecuteAsync(CacheOperation operation) => Task.FromResult<string?>(null);
+        public Task<CacheEntry?> ExecuteAsync(CacheOperation operation, CancellationToken cancellationToken = default) => Task.FromResult<CacheEntry?>(null);
     }
 
     private sealed class RecordingLogger : ILogger
@@ -513,9 +513,9 @@ public sealed class CacheMaintenanceModeTests
         public Task WaitForGetStartedAsync(CancellationToken cancellationToken) =>
             getStarted!.Task.WaitAsync(cancellationToken);
 
-        public async Task<string?> ExecuteAsync(CacheOperation operation)
+        public async Task<CacheEntry?> ExecuteAsync(CacheOperation operation, CancellationToken cancellationToken = default)
         {
-            if (operation.Verb == "get")
+            if (operation.Verb == CacheVerb.Get)
             {
                 Interlocked.Increment(ref getCalls);
                 var gate = Interlocked.Exchange(ref nextGetGate, null);
@@ -529,13 +529,13 @@ public sealed class CacheMaintenanceModeTests
                 var afterGate = Interlocked.Exchange(ref nextGetAfterReadGate, null);
                 if (afterGate is not null)
                 {
-                    var value = await inner.ExecuteAsync(operation).ConfigureAwait(false);
+                    var value = await inner.ExecuteAsync(operation, cancellationToken).ConfigureAwait(false);
                     getStarted?.TrySetResult();
                     await afterGate.ConfigureAwait(false);
                     return value;
                 }
             }
-            return await inner.ExecuteAsync(operation).ConfigureAwait(false);
+            return await inner.ExecuteAsync(operation, cancellationToken).ConfigureAwait(false);
         }
     }
 }

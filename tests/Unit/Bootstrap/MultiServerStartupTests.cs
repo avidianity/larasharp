@@ -444,12 +444,12 @@ public sealed class MultiServerStartupTests : IDisposable
     {
         public string SingleServerReason => "CustomSingleServerCache keeps state on one node.";
         public string SingleServerFix => "Switch to a shared cache.";
-        public Task<string?> ExecuteAsync(CacheOperation operation) => Task.FromResult<string?>(null);
+        public Task<CacheEntry?> ExecuteAsync(CacheOperation operation, CancellationToken cancellationToken = default) => Task.FromResult<CacheEntry?>(null);
     }
 
     private sealed class SharedCacheDriver : ICacheDriver
     {
-        public Task<string?> ExecuteAsync(CacheOperation operation) => Task.FromResult<string?>(null);
+        public Task<CacheEntry?> ExecuteAsync(CacheOperation operation, CancellationToken cancellationToken = default) => Task.FromResult<CacheEntry?>(null);
     }
 
     private sealed class SharedFilesystemDriver : IFilesystemDriver

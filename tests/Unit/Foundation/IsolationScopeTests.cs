@@ -192,12 +192,12 @@ public sealed class IsolationScopeTests
     private sealed class RecordingCacheDriver(ICacheDriver inner) : ICacheDriver
     {
         public string? LastScope { get; private set; }
-        public Task<string?> ExecuteAsync(CacheOperation operation)
+        public Task<CacheEntry?> ExecuteAsync(CacheOperation operation, CancellationToken cancellationToken = default)
         {
             LastScope = operation.Scope;
-            return inner.ExecuteAsync(operation);
+            return inner.ExecuteAsync(operation, cancellationToken);
         }
-        public Task<int> PruneAsync(DateTimeOffset now, CancellationToken cancellationToken = default) => inner.PruneAsync(now, cancellationToken);
+        public Task<int> PruneAsync(CancellationToken cancellationToken = default) => inner.PruneAsync(cancellationToken);
     }
 
     private sealed class RecordingFilesystemDriver(IFilesystemDriver inner) : IFilesystemDriver

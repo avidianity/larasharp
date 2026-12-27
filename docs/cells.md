@@ -68,7 +68,7 @@ FILESYSTEM_SHARED=true
 Start the workers with `queue:work --tries=3` or [set the attempts in the job](jobs.md).
 With the default of one attempt, a job fails when its worker was killed.
 
-`CACHE_STORE=database` works only when all cells use the same database login, because this cache creates its own table.
+For `CACHE_STORE=database`, grant each cell login read and write access to the central cache tables after migration.
 
 A cell can keep its tenant databases on another PostgreSQL server.
 Set `TENANCY_DB_HOST` and `TENANCY_DB_PORT` to the server that the central database names for this cell.

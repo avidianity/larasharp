@@ -4,6 +4,5 @@
 # The number of lines must not grow, except when a reviewed branch brings an older problem along.
 
 framework/Bootstrap/Sql/pgsql/http_schema.sql | framework.cache_entries
-framework/Cache.Postgres/Sql/pgsql/schema.sql | framework.cache_entries
 framework/Tenancy/Sql/pgsql/create_owner.sql | framework.tenant_owner
 framework/Tenancy/Sql/sqlite/create_owner.sql | larasharp_tenant_owner

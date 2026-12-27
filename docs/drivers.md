@@ -32,20 +32,27 @@ The `array` driver uses `Microsoft.Extensions.Caching.Memory.MemoryCache` for in
 Use an independent `ArrayCache` per test.
 The `null` driver discards writes, returns misses and zero increments, and never grants locks.
 
-A custom cache driver receives a `CacheOperation` with a scoped key, verb, value and Unix millisecond timestamps.
-Return the stored value for successful reads, writes and removals.
-Return null for misses, failed conditional operations and clears.
-Implement `add`, `increment` and owner-checked `release` atomically.
+A custom cache driver receives a scoped key, a verb, a value, an optional lifetime and an optional expected value.
+Return a `CacheEntry` with the value and remaining lifetime, or null for misses, rejected conditions and clears.
+The driver measures time, so an application clock cannot shorten a lease.
+An increment preserves the end of a live window.
+Without a lifetime it never creates a counter.
+Only the owner can replace or release an entry by matching its current value.
+Only `data:` scopes support clearing.
 
-PostgreSQL initializes at boot when `database` is the default store and on first use otherwise.
-PostgreSQL stores values and leases in the unlogged `framework.cache_entries` table.
-A read removes an expired entry only if it remains expired when the delete runs.
-For keys never read again, schedule `cache:prune` or `CacheStore.PruneAsync()` hourly to reclaim expired rows across scopes.
-The `redis` store requires Redis 7.4 or newer with hash field expiration and scripting.
-It keeps each scope's values and deadlines in the same cluster slot.
-Use synchronized clocks on all clients.
-Redis also expires fields using server time.
-Redis lock acquisition and owner-checked release rely only on server expiration, even when client clocks disagree.
+Install `Larasharp.Cache.Database` for PostgreSQL or SQLite.
+Run `larasharp migrations:publish` and `larasharp migrate` before selecting the PostgreSQL store.
+PostgreSQL keeps cached values in the unlogged table `framework.cache_entries` and locks in the logged table `framework.cache_locks`.
+A crash clears cached values and preserves unexpired locks.
+Rolling back the migration retains both tables for older applications.
+SQLite manages its own cache file beside the application database.
+Schedule `cache:prune` hourly to remove expired rows from both tables.
+
+The Redis store requires Redis 7.4 or newer with hash field expiration and scripting.
+It keeps each data scope in one hash and each lock in its own key.
+Redis measures all lifetimes.
+The new key layout starts with an empty cache.
+Drain workers before upgrading so old and new workers never use different keys for the same lock.
 
 When `REDIS_CONNECTION` is set, inject `StackExchange.Redis.IDatabase` for application keys.
 It prefixes keys with `application:<APP_NAME>:<APP_ENV>:`.

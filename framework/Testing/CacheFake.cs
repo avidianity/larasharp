@@ -78,53 +78,53 @@ public sealed class CacheFake : ICacheDriver, IDisposable
     }
 
     /// <inheritdoc />
-    public async Task<string?> ExecuteAsync(CacheOperation operation)
+    public async Task<CacheEntry?> ExecuteAsync(CacheOperation operation, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(operation);
-        var result = await cache.ExecuteAsync(operation).ConfigureAwait(false);
+        var result = await cache.ExecuteAsync(operation, cancellationToken).ConfigureAwait(false);
         lock (gate)
-            history.Add(new CacheRecord(operation, result));
+            history.Add(new CacheRecord(operation, result?.Value));
         return result;
     }
 
     /// <summary>Checks that a put wrote any value for the key, even if it expired or was removed later.</summary>
     public void AssertPut(string key) =>
-        FakeCheck.That(HasData("put", key), $"Expected a cache write for '{key}'.");
+        FakeCheck.That(HasData(CacheVerb.Put, key), $"Expected a cache write for '{key}'.");
 
     /// <summary>Checks that a put wrote the expected value, even if it expired or was removed later.</summary>
     public void AssertPut(string key, string value)
     {
         ArgumentNullException.ThrowIfNull(value);
-        FakeCheck.That(HasData("put", key, entry => entry.Operation.Value == value),
+        FakeCheck.That(HasData(CacheVerb.Put, key, entry => entry.Operation.Value == value),
             $"Expected a cache write for '{key}'.");
     }
 
     /// <summary>Checks that a put ran the exact number of times for the key.</summary>
     public void AssertPutTimes(string key, int times)
     {
-        var count = CountData("put", key);
+        var count = CountData(CacheVerb.Put, key);
         FakeCheck.That(count == times, $"Expected {times} cache write(s) for '{key}', found {count}.");
     }
 
     /// <summary>Checks that no put occurred for the key.</summary>
     public void AssertNotPut(string key) =>
-        FakeCheck.That(!HasData("put", key), $"Unexpected cache write for '{key}'.");
+        FakeCheck.That(!HasData(CacheVerb.Put, key), $"Unexpected cache write for '{key}'.");
 
     /// <summary>Checks that a data-scope add succeeded for the key, optionally matching the stored value.</summary>
     public void AssertAdded(string key, string? value = null) =>
-        FakeCheck.That(HasData("add", key, entry => entry.Result is not null && (value is null || entry.Operation.Value == value)),
+        FakeCheck.That(HasData(CacheVerb.Add, key, entry => entry.Result is not null && (value is null || entry.Operation.Value == value)),
             $"Expected a cache add for '{key}'.");
 
     /// <summary>Checks that no data-scope add succeeded for the key.</summary>
     public void AssertNotAdded(string key) =>
-        FakeCheck.That(!HasData("add", key, entry => entry.Result is not null),
+        FakeCheck.That(!HasData(CacheVerb.Add, key, entry => entry.Result is not null),
             $"Unexpected cache add for '{key}'.");
 
     /// <summary>Checks that an increment ran for the key, optionally matching the resulting counter value.</summary>
     public void AssertIncremented(string key, long? expectedValue = null)
     {
         var expected = expectedValue?.ToString(CultureInfo.InvariantCulture);
-        FakeCheck.That(HasData("increment", key, entry =>
+        FakeCheck.That(HasData(CacheVerb.Increment, key, entry =>
                 long.TryParse(entry.Operation.Value, CultureInfo.InvariantCulture, out var delta)
                 && delta > 0
                 && (expected is null || entry.Result == expected)),
@@ -135,7 +135,7 @@ public sealed class CacheFake : ICacheDriver, IDisposable
     public void AssertDecremented(string key, long? expectedValue = null)
     {
         var expected = expectedValue?.ToString(CultureInfo.InvariantCulture);
-        FakeCheck.That(HasData("increment", key, entry =>
+        FakeCheck.That(HasData(CacheVerb.Increment, key, entry =>
                 long.TryParse(entry.Operation.Value, CultureInfo.InvariantCulture, out var delta)
                 && delta < 0
                 && (expected is null || entry.Result == expected)),
@@ -144,41 +144,41 @@ public sealed class CacheFake : ICacheDriver, IDisposable
 
     /// <summary>Checks that a forget or pull request ran for the key.</summary>
     public void AssertForgotten(string key) =>
-        FakeCheck.That(HasData("forget", key), $"Expected a cache forget request for '{key}'.");
+        FakeCheck.That(HasData(CacheVerb.Forget, key), $"Expected a cache forget request for '{key}'.");
 
     /// <summary>Checks that no forget or pull request ran for the key.</summary>
     public void AssertNotForgotten(string key) =>
-        FakeCheck.That(!HasData("forget", key), $"Unexpected cache forget request for '{key}'.");
+        FakeCheck.That(!HasData(CacheVerb.Forget, key), $"Unexpected cache forget request for '{key}'.");
 
     /// <summary>Checks that the cache scope was cleared.</summary>
     public void AssertCleared() =>
-        FakeCheck.That(MatchingRecords().Any(entry => IsData(entry.Operation) && entry.Operation.Verb == "clear"),
+        FakeCheck.That(MatchingRecords().Any(entry => IsData(entry.Operation) && entry.Operation.Verb == CacheVerb.Clear),
             "Expected a cache clear request.");
 
     /// <summary>Checks that a cache lock was acquired for the key.</summary>
     public void AssertLocked(string key) =>
-        FakeCheck.That(HasLock("add", key), $"Expected a cache lock acquisition for '{key}'.");
+        FakeCheck.That(HasLock(CacheVerb.Add, key), $"Expected a cache lock acquisition for '{key}'.");
 
     /// <summary>Checks that a cache lock was released for the key.</summary>
     public void AssertLockReleased(string key) =>
-        FakeCheck.That(HasLock("release", key), $"Expected a cache lock release for '{key}'.");
+        FakeCheck.That(HasLock(CacheVerb.Release, key), $"Expected a cache lock release for '{key}'.");
 
     /// <summary>Checks that no data-scope cache write (put, succeeded add, or increment) occurred.</summary>
     public void AssertNothingPut() =>
         FakeCheck.That(!MatchingRecords().Any(IsDataWrite), "Unexpected cache write.");
 
-    private bool HasData(string verb, string key, Func<CacheRecord, bool>? filter = null) =>
+    private bool HasData(CacheVerb verb, string key, Func<CacheRecord, bool>? filter = null) =>
         MatchingRecords().Any(entry => IsData(entry.Operation)
             && entry.Operation.Verb == verb
             && entry.Operation.Key == key
             && (filter is null || filter(entry)));
 
-    private int CountData(string verb, string key) =>
+    private int CountData(CacheVerb verb, string key) =>
         MatchingRecords().Count(entry => IsData(entry.Operation)
             && entry.Operation.Verb == verb
             && entry.Operation.Key == key);
 
-    private bool HasLock(string verb, string key) =>
+    private bool HasLock(CacheVerb verb, string key) =>
         MatchingRecords().Any(entry => IsLock(entry.Operation)
             && entry.Operation.Verb == verb
             && entry.Operation.Key == key
@@ -200,8 +200,8 @@ public sealed class CacheFake : ICacheDriver, IDisposable
         operation.Scope.StartsWith("locks:", StringComparison.Ordinal);
 
     private static bool IsDataWrite(CacheRecord entry) =>
-        IsData(entry.Operation) && (entry.Operation.Verb is "put" or "increment"
-            || (entry.Operation.Verb == "add" && entry.Result is not null));
+        IsData(entry.Operation) && (entry.Operation.Verb is CacheVerb.Put or CacheVerb.Increment
+            || (entry.Operation.Verb == CacheVerb.Add && entry.Result is not null));
 
     private sealed record CacheRecord(CacheOperation Operation, string? Result);
 }

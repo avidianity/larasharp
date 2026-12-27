@@ -4,14 +4,36 @@ using Larasharp.Framework.Cache.Drivers;
 using Larasharp.Tests.Support.Database;
 using Xunit;
 
-namespace Larasharp.Tests.Unit.Cache.Postgres;
+namespace Larasharp.Tests.Unit.Cache.Database;
 
-public sealed class PostgresCacheAdapterUnitTests
+public sealed class DatabaseCacheAdapterUnitTests
 {
+    [Theory]
+    [InlineData("pgsql")]
+    [InlineData("sqlite")]
+    public void LockQueriesChangeOnlyTheTable(string dialect)
+    {
+        var assembly = typeof(DatabaseCache).Assembly;
+        var prefix = $"Larasharp.Framework.Cache.Sql.{dialect}.";
+        var queries = assembly.GetManifestResourceNames().Where(name => name.StartsWith(prefix, StringComparison.Ordinal))
+            .Select(name => name[prefix.Length..]).Where(name => !name.StartsWith("lock_", StringComparison.Ordinal)
+                && !name.StartsWith("migrations.", StringComparison.Ordinal) && name is not ("schema.sql" or "clear.sql"));
+        Assert.NotEmpty(queries);
+        foreach (var query in queries)
+            Assert.Equal(Read(query).Replace("cache_entries", "cache_locks", StringComparison.Ordinal), Read("lock_" + query));
+
+        string Read(string name)
+        {
+            using var stream = assembly.GetManifestResourceStream(prefix + name)!;
+            using var reader = new StreamReader(stream);
+            return reader.ReadToEnd().Trim();
+        }
+    }
+
     [Fact]
     public async Task ServiceProviderWiresDatabaseDriverValidatesNullsAndSupportsAddCacheDriverOverride()
     {
-        var providerModule = new PostgresCacheServiceProvider();
+        var providerModule = new DatabaseCacheServiceProvider();
         Assert.Throws<ArgumentNullException>(() => providerModule.Register(null!));
 
         var overridden = new ServiceCollection();
@@ -31,28 +53,28 @@ public sealed class PostgresCacheAdapterUnitTests
         var configured = central.AddTo(new ServiceCollection());
         providerModule.Register(configured);
         await using var wired = configured.BuildServiceProvider();
-        Assert.IsType<PostgresCache>(wired.GetRequiredKeyedService<ICacheDriver>("database"));
+        Assert.IsType<DatabaseCache>(wired.GetRequiredKeyedService<ICacheDriver>("database"));
     }
 
     [Theory]
-    [InlineData("delete")]
-    [InlineData("set")]
-    [InlineData("PUT")]
-    [InlineData("")]
-    public async Task ExecuteAsyncRejectsNullOperationUnknownVerbsAndPreCancelledPrune(string badVerb)
+    [InlineData(99)]
+    [InlineData(100)]
+    [InlineData(101)]
+    [InlineData(102)]
+    public async Task ExecuteAsyncRejectsNullOperationUnknownVerbsAndPreCancelledPrune(int badVerb)
     {
         var central = new CentralPostgres();
         await using var centralLifetime = central.ConfigureAwait(true);
-        var cache = new PostgresCache(central.Files);
+        var cache = new DatabaseCache(central.Files);
 
-        await Assert.ThrowsAsync<ArgumentNullException>(() => cache.ExecuteAsync(null!));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => cache.ExecuteAsync(null!, TestContext.Current.CancellationToken));
         await Assert.ThrowsAsync<ArgumentException>(() =>
-            cache.ExecuteAsync(new CacheOperation("data:app", "k", badVerb, "", 1000, 2000)));
+            cache.ExecuteAsync(new CacheOperation("data:app", "k", (CacheVerb)badVerb), TestContext.Current.CancellationToken));
 
         using var cancelled = new CancellationTokenSource();
         await cancelled.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            cache.PruneAsync(DateTimeOffset.UnixEpoch, cancelled.Token));
+            cache.PruneAsync(cancelled.Token));
     }
 
     [Fact]
@@ -75,23 +97,23 @@ public sealed class PostgresCacheAdapterUnitTests
 
         Assert.Equal(4, driver.Operations.Count);
         Assert.Equal("data:app:prod:tenant-a", driver.Operations[0].Scope);
-        Assert.Equal("put", driver.Operations[0].Verb);
+        Assert.Equal(CacheVerb.Put, driver.Operations[0].Verb);
         Assert.Equal("data:app:prod:tenant-b", driver.Operations[1].Scope);
-        Assert.Equal("get", driver.Operations[1].Verb);
+        Assert.Equal(CacheVerb.Get, driver.Operations[1].Verb);
         Assert.Equal("locks:app:prod:tenant-a", driver.Operations[2].Scope);
-        Assert.Equal("add", driver.Operations[2].Verb);
+        Assert.Equal(CacheVerb.Add, driver.Operations[2].Verb);
         Assert.Equal("data:app:prod:tenant-a", driver.Operations[3].Scope);
-        Assert.Equal("clear", driver.Operations[3].Verb);
+        Assert.Equal(CacheVerb.Clear, driver.Operations[3].Verb);
     }
 
     private sealed class CapturingCacheDriver : ICacheDriver
     {
         public List<CacheOperation> Operations { get; } = [];
 
-        public Task<string?> ExecuteAsync(CacheOperation operation)
+        public Task<CacheEntry?> ExecuteAsync(CacheOperation operation, CancellationToken cancellationToken = default)
         {
             Operations.Add(operation);
-            return Task.FromResult<string?>(operation.Value);
+            return Task.FromResult<CacheEntry?>(new CacheEntry(operation.Value, TimeSpan.Zero));
         }
     }
 }

@@ -56,9 +56,7 @@ public sealed partial class SqliteBootstrapAndVerifierTests
         Assert.Throws<InvalidDataException>(() => ApplicationOptions.FromEnvironment(With(env, "DB_SYNCHRONOUS", "BOGUS")));
         Assert.Throws<InvalidDataException>(() => ApplicationOptions.FromEnvironment(With(env, "DB_BUSY_TIMEOUT", "-1")));
 
-        var cacheError = Assert.Throws<InvalidDataException>(() => ApplicationOptions.FromEnvironment(With(env, "CACHE_STORE", "database")));
-        Assert.Contains("CACHE_STORE=database", cacheError.Message, StringComparison.Ordinal);
-        Assert.Contains("array", cacheError.Message, StringComparison.Ordinal);
+        Assert.Equal("database", ApplicationOptions.FromEnvironment(With(env, "CACHE_STORE", "database")).Cache.Store);
 
         var queueError = Assert.Throws<InvalidDataException>(() => ApplicationOptions.FromEnvironment(With(env, "QUEUE_CONNECTION", "database")));
         Assert.Contains("QUEUE_CONNECTION=database", queueError.Message, StringComparison.Ordinal);
@@ -66,10 +64,10 @@ public sealed partial class SqliteBootstrapAndVerifierTests
     }
 
     [Fact]
-    public void PostgresCacheProviderGivesClearErrorWithoutNpgsqlDataSource()
+    public void DatabaseCacheProviderGivesClearErrorWithoutNpgsqlDataSource()
     {
         var services = new ServiceCollection();
-        new PostgresCacheServiceProvider().Register(services);
+        new DatabaseCacheServiceProvider().Register(services);
         using var provider = services.BuildServiceProvider();
         var error = Assert.Throws<InvalidOperationException>(() =>
             provider.GetRequiredKeyedService<Larasharp.Framework.Cache.Contracts.ICacheDriver>("database"));

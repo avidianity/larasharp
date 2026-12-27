@@ -7,7 +7,7 @@ Bootstrap references Authentication.Jwt
 Bootstrap references Broadcasting.Encryption
 Bootstrap references Broadcasting.Pusher
 Bootstrap references Broadcasting.Redis
-Bootstrap references Cache.Postgres
+Bootstrap references Cache.Database
 Bootstrap references Cache.Redis
 Bootstrap references Database.Postgres
 Bootstrap references Database.Sqlite

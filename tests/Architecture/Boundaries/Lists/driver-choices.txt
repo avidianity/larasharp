@@ -7,7 +7,6 @@ framework/Bootstrap/BootstrapServiceProvider.cs | Register | database
 framework/Configuration/ApplicationOptions.cs | ValidateDatabase | database
 framework/Configuration/ApplicationOptions.cs | ValidateDatabase | database #2
 framework/Configuration/ApplicationOptions.cs | ValidateSqlite | database
-framework/Configuration/ApplicationOptions.cs | ValidateSqlite | database #2
 framework/Configuration/ConfigurationServiceProvider.cs | Register | file
 framework/Configuration/EnvironmentValues.cs | NotificationTransport | array
 framework/Database/DatabaseServiceProvider.cs | Register | database

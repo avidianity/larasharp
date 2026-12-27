@@ -474,8 +474,8 @@ public sealed class FrameworkTelemetryTests
 
     private sealed class ThrowingCacheDriver : ICacheDriver
     {
-        public Task<string?> ExecuteAsync(CacheOperation operation) =>
-            Task.FromException<string?>(new IOException("cache unavailable"));
+        public Task<CacheEntry?> ExecuteAsync(CacheOperation operation, CancellationToken cancellationToken = default) =>
+            Task.FromException<CacheEntry?>(new IOException("cache unavailable"));
     }
 
     private sealed class FailingMailTransport : MailTransport

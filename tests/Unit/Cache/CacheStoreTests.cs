@@ -54,9 +54,9 @@ public sealed class CacheStoreTests
     public async Task ArrayCacheRejectsUnknownVerb()
     {
         using var cache = new ArrayCache();
-        var operation = new CacheOperation("data:unit", "key", "bogus", "value", 0, 1000);
-        await Assert.ThrowsAsync<ArgumentException>("operation", () => cache.ExecuteAsync(operation));
-        Assert.Null(await cache.ExecuteAsync(new CacheOperation("data:unit", "key", "get", "", 0, 0)));
+        var operation = new CacheOperation("data:unit", "key", (CacheVerb)999, "value", TimeSpan.FromMilliseconds(1000));
+        await Assert.ThrowsAsync<ArgumentException>("Verb", () => cache.ExecuteAsync(operation, TestContext.Current.CancellationToken));
+        Assert.Null(await cache.ExecuteAsync(new CacheOperation("data:unit", "key", CacheVerb.Get, ""), TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -103,7 +103,7 @@ public sealed class CacheStoreTests
         disposed.Dispose();
         disposed.Dispose();
         await Assert.ThrowsAsync<ObjectDisposedException>(() =>
-            disposed.ExecuteAsync(new CacheOperation("data:unit", "k", "get", "", 0, 0)));
+            disposed.ExecuteAsync(new CacheOperation("data:unit", "k", CacheVerb.Get, ""), TestContext.Current.CancellationToken));
         Assert.Throws<ObjectDisposedException>(() => disposed.Count);
     }
 
@@ -111,8 +111,8 @@ public sealed class CacheStoreTests
     public async Task RedisCacheRejectsUnknownVerb()
     {
         var cache = new RedisCache(null!);
-        var operation = new CacheOperation("data:unit", "key", "bogus", "value", 0, 1000);
-        await Assert.ThrowsAsync<ArgumentException>("operation", () => cache.ExecuteAsync(operation));
+        var operation = new CacheOperation("data:unit", "key", (CacheVerb)999, "value", TimeSpan.FromMilliseconds(1000));
+        await Assert.ThrowsAsync<ArgumentException>("Verb", () => cache.ExecuteAsync(operation, TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -144,24 +144,21 @@ public sealed class CacheStoreTests
     }
 
     [Theory]
-    [InlineData("locks:unit", "get")]
-    [InlineData("locks:unit", "put")]
-    [InlineData("locks:unit", "forget")]
-    [InlineData("locks:unit", "increment")]
-    [InlineData("locks:unit", "clear")]
-    [InlineData("data:unit", "release")]
-    public async Task RedisCacheRejectsMismatchedVerbAndScope(string scope, string verb)
+    [InlineData("locks:unit")]
+    [InlineData("claims:unit")]
+    [InlineData("limits:unit")]
+    public async Task RedisCacheRejectsClearOutsideData(string scope)
     {
         var cache = new RedisCache(null!);
-        var operation = new CacheOperation(scope, "key", verb, "value", 0, 1000);
-        await Assert.ThrowsAsync<ArgumentException>("operation", () => cache.ExecuteAsync(operation));
+        var operation = new CacheOperation(scope, "key", CacheVerb.Clear);
+        await Assert.ThrowsAsync<ArgumentException>("Verb", () => cache.ExecuteAsync(operation, TestContext.Current.CancellationToken));
     }
 
     [Fact]
     public async Task RedisCacheUsesEvalShaWithNoScriptFallbackUnlinkAnd64BitIncrements()
     {
         var host = new InMemoryRedisHost { DefaultDatabase = 5 };
-        host.OnEvaluate = (script, _, values) => RedisResult.Create(values[2]);
+        host.OnEvaluate = (script, _, values) => RedisResult.Create(new RedisValue[] { values[2], 1000 });
         var services = new ServiceCollection();
         services.AddSingleton<IConnectionMultiplexer>(host.CreateMultiplexer());
         new RedisCacheServiceProvider().Register(services);
@@ -170,8 +167,8 @@ public sealed class CacheStoreTests
         var driver = Assert.IsType<RedisCache>(provider.GetRequiredKeyedService<ICacheDriver>("redis"));
         Assert.Equal([-1], host.RequestedDatabases);
 
-        var op = new CacheOperation("data:unit", "counter", "increment", "9007199254740995", 0, 1000);
-        Assert.Equal("9007199254740995", await driver.ExecuteAsync(op));
+        var op = new CacheOperation("data:unit", "counter", CacheVerb.Increment, "9007199254740995", TimeSpan.FromMilliseconds(1000));
+        Assert.Equal("9007199254740995", (await driver.ExecuteAsync(op, TestContext.Current.CancellationToken))?.Value);
         Assert.Single(host.EvalShaHashes);
         Assert.Single(host.EvalScripts);
         Assert.Contains("UNLINK", host.EvalScripts[0], StringComparison.Ordinal);
@@ -179,7 +176,7 @@ public sealed class CacheStoreTests
         Assert.Contains("redis.call('HINCRBY', data, key, value)", host.EvalScripts[0], StringComparison.Ordinal);
 
         // Second call hits EVALSHA directly without re-sending script text.
-        Assert.Equal("9007199254740995", await driver.ExecuteAsync(op));
+        Assert.Equal("9007199254740995", (await driver.ExecuteAsync(op, TestContext.Current.CancellationToken))?.Value);
         Assert.Equal(2, host.EvalShaHashes.Count);
         Assert.Single(host.EvalScripts);
 
@@ -192,9 +189,9 @@ public sealed class CacheStoreTests
         _ = explicitProvider.GetRequiredKeyedService<ICacheDriver>("redis");
         Assert.Equal(3, host.RequestedDatabases[^1]);
 
-        using var schemaStream = typeof(PostgresCache).Assembly.GetManifestResourceStream("Larasharp.Framework.Cache.Sql.pgsql.schema.sql");
+        using var schemaStream = typeof(DatabaseCache).Assembly.GetManifestResourceStream("Larasharp.Framework.Cache.Sql.pgsql.migrations.1_cache.sql");
         using var schemaReader = new StreamReader(schemaStream!);
-        Assert.Contains("pg_advisory_xact_lock", await schemaReader.ReadToEndAsync(TestContext.Current.CancellationToken), StringComparison.Ordinal);
+        Assert.Contains("create unlogged table if not exists framework.cache_entries", await schemaReader.ReadToEndAsync(TestContext.Current.CancellationToken), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -212,7 +209,6 @@ public sealed class CacheStoreTests
 
         Assert.Equal(7, deleted);
         Assert.Equal(1, driver.Initializations);
-        Assert.Equal(now, driver.LastPrunedAt);
         Assert.Equal(cts.Token, driver.LastToken);
     }
 
@@ -220,17 +216,16 @@ public sealed class CacheStoreTests
     {
         public int Calls { get; private set; }
 
-        public Task<string?> ExecuteAsync(CacheOperation operation)
+        public Task<CacheEntry?> ExecuteAsync(CacheOperation operation, CancellationToken cancellationToken = default)
         {
             Calls++;
-            return Task.FromResult(value);
+            return Task.FromResult(value is null ? null : new CacheEntry(value, TimeSpan.Zero));
         }
     }
 
     private sealed class PrunableCacheDriver(int deleted) : ICacheDriver, IInitializable
     {
         public int Initializations { get; private set; }
-        public DateTimeOffset? LastPrunedAt { get; private set; }
         public CancellationToken LastToken { get; private set; }
 
         public Task InitializeAsync(CancellationToken cancellationToken)
@@ -239,11 +234,10 @@ public sealed class CacheStoreTests
             return Task.CompletedTask;
         }
 
-        public Task<string?> ExecuteAsync(CacheOperation operation) => Task.FromResult<string?>(null);
+        public Task<CacheEntry?> ExecuteAsync(CacheOperation operation, CancellationToken cancellationToken = default) => Task.FromResult<CacheEntry?>(null);
 
-        public Task<int> PruneAsync(DateTimeOffset now, CancellationToken cancellationToken = default)
+        public Task<int> PruneAsync(CancellationToken cancellationToken = default)
         {
-            LastPrunedAt = now;
             LastToken = cancellationToken;
             return Task.FromResult(deleted);
         }

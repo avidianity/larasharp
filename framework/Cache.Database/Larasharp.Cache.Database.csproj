@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Larasharp.Cache.Database</PackageId>
+    <AssemblyName>Larasharp.Cache.Database</AssemblyName>
+    <RootNamespace>Larasharp.Framework.Cache</RootNamespace>
+    <Description>Database cache driver for Larasharp.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Cache/Larasharp.Cache.csproj" />
+    <ProjectReference Include="../Database/Larasharp.Database.csproj" />
+    <ProjectReference Include="../Foundation/Larasharp.Foundation.csproj" />
+    <EmbeddedResource Include="Sql/pgsql/*.sql" LogicalName="Larasharp.Framework.Cache.Sql.pgsql.%(Filename).sql" />
+    <EmbeddedResource Include="Sql/sqlite/*.sql" LogicalName="Larasharp.Framework.Cache.Sql.sqlite.%(Filename).sql" />
+    <EmbeddedResource Include="../../database/migrations/pgsql/20261227000000_cache.sql" LogicalName="Larasharp.Framework.Cache.Sql.pgsql.migrations.1_cache.sql" />
+    <CacheQuery Include="Sql/*/*.sql" Exclude="Sql/*/schema.sql;Sql/*/clear.sql">
+      <Dialect>$([System.IO.Path]::GetFileName($([System.IO.Path]::GetDirectoryName('%(Identity)'))))</Dialect>
+    </CacheQuery>
+  </ItemGroup>
+  <Target Name="EmbedCacheLockQueries" BeforeTargets="AssignTargetPaths">
+    <WriteLinesToFile File="$(IntermediateOutputPath)%(CacheQuery.Dialect)_lock_%(CacheQuery.Filename).sql"
+                      Lines="$([MSBuild]::Escape($([System.IO.File]::ReadAllText('%(CacheQuery.FullPath)').Replace('cache_entries', 'cache_locks'))))"
+                      Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <EmbeddedResource Include="$(IntermediateOutputPath)%(CacheQuery.Dialect)_lock_%(CacheQuery.Filename).sql"
+                        LogicalName="Larasharp.Framework.Cache.Sql.%(CacheQuery.Dialect).lock_%(CacheQuery.Filename).sql" />
+    </ItemGroup>
+  </Target>
+</Project>

@@ -59,6 +59,7 @@ public sealed class MultiServerIntegrationTests
     [Fact(Skip = "Requires disposable service", SkipUnless = nameof(PostgresEnabled))]
     public async Task PostgresMultiServerHostsShareRememberMaintenanceAndSurviveClearAndOutage()
     {
+        await CacheSchema.EnsureAsync();
         var connection = new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable("DRIVER_POSTGRES")!);
         var appName = "MultiPg" + Guid.NewGuid().ToString("N")[..8];
         var env = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -83,11 +84,12 @@ public sealed class MultiServerIntegrationTests
         await VerifyTwoHostsAsync(env, verifyConsoleHosts: false);
 
         // Verify cache outage preserves active maintenance state with real PostgreSQL.
+        await CacheSchema.EnsureAsync();
         var central = new CentralPostgres(Environment.GetEnvironmentVariable("DRIVER_POSTGRES")!);
         await using (central.ConfigureAwait(true))
         {
-            var realPg = new PostgresCache(central.Files);
-            await realPg.InitializeAsync();
+            var realPg = new DatabaseCache(central.Files);
+            await realPg.InitializeAsync(TestContext.Current.CancellationToken);
             await VerifyOutagePreservesStateAsync(realPg, appName + ":outage", "Pg outage test");
         }
     }
@@ -97,11 +99,12 @@ public sealed class MultiServerIntegrationTests
     public async Task CancellingRememberAsyncInsidePostgresTransactionFinishesPromptlyAndKeepsConnectionUsable()
     {
         var token = TestContext.Current.CancellationToken;
+        await CacheSchema.EnsureAsync();
         var central = new CentralPostgres(Environment.GetEnvironmentVariable("DRIVER_POSTGRES")!);
         await using (central.ConfigureAwait(true))
         {
-            var pgCache = new PostgresCache(central.Files);
-            await pgCache.InitializeAsync();
+            var pgCache = new DatabaseCache(central.Files);
+            await pgCache.InitializeAsync(TestContext.Current.CancellationToken);
             var store = new CacheStore(pgCache, "PgCancel:" + Guid.NewGuid().ToString("N")[..8], () => DateTimeOffset.UtcNow);
 
             var connection = await central.Source.OpenConnectionAsync(token);
@@ -284,9 +287,9 @@ public sealed class MultiServerIntegrationTests
     {
         public bool Outage { get; set; }
 
-        public Task<string?> ExecuteAsync(CacheOperation operation) =>
+        public Task<CacheEntry?> ExecuteAsync(CacheOperation operation, CancellationToken cancellationToken = default) =>
             Outage
-                ? Task.FromException<string?>(new IOException("Simulated cache outage."))
-                : inner.ExecuteAsync(operation);
+                ? Task.FromException<CacheEntry?>(new IOException("Simulated cache outage."))
+                : inner.ExecuteAsync(operation, cancellationToken);
     }
 }

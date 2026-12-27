@@ -30,7 +30,6 @@ framework/Broadcasting/Drivers/ArrayBroadcastDriver.cs | SingleServerFix | pushe
 framework/Broadcasting/Drivers/ArrayBroadcastDriver.cs | SingleServerFix | redis
 framework/Broadcasting/Drivers/ArrayBroadcastDriver.cs | SingleServerFix | reverb
 framework/Broadcasting/Drivers/WebSocketBroadcastDriver.cs | SingleServerFix | redis
-framework/Cache.Postgres/PostgresCacheServiceProvider.cs | Register | redis
 framework/Cache/Drivers/ArrayCache.cs | SingleServerFix | postgresql
 framework/Cache/Drivers/ArrayCache.cs | SingleServerFix | redis
 framework/Cache/Drivers/NullCache.cs | SingleServerFix | postgresql
@@ -42,15 +41,11 @@ framework/Configuration/ApplicationOptions.cs | ApplicationOptions | redis #3
 framework/Configuration/ApplicationOptions.cs | IsDatabaseConfigured | sqlite
 framework/Configuration/ApplicationOptions.cs | ValidateDatabase | sqlite
 framework/Configuration/ApplicationOptions.cs | ValidateSqlite | pgsql
-framework/Configuration/ApplicationOptions.cs | ValidateSqlite | pgsql #2
 framework/Configuration/ApplicationOptions.cs | ValidateSqlite | postgresql
-framework/Configuration/ApplicationOptions.cs | ValidateSqlite | postgresql #2
 framework/Configuration/ApplicationOptions.cs | ValidateSqlite | redis
-framework/Configuration/ApplicationOptions.cs | ValidateSqlite | redis #2
 framework/Configuration/ApplicationOptions.cs | ValidateSqlite | sqlite
 framework/Configuration/ApplicationOptions.cs | ValidateSqlite | sqlite #2
 framework/Configuration/ApplicationOptions.cs | ValidateSqlite | sqlite #3
-framework/Configuration/ApplicationOptions.cs | ValidateSqlite | sqlite #4
 framework/Configuration/BroadcastEnvironmentReader.cs | ReadPusherOrReverb | pusher
 framework/Configuration/BroadcastEnvironmentReader.cs | ReadPusherOrReverb | reverb
 framework/Configuration/BroadcastEnvironmentReader.cs | ReadRedis | redis

@@ -406,7 +406,7 @@
           "Larasharp.Support": "[0.4.0, )"
         }
       },
-      "larasharp.cache.postgres": {
+      "larasharp.cache.database": {
         "type": "Project",
         "dependencies": {
           "Larasharp.Cache": "[0.4.0, )",
@@ -527,7 +527,7 @@
           "Larasharp.Broadcasting.Pusher": "[0.4.0, )",
           "Larasharp.Broadcasting.Redis": "[0.4.0, )",
           "Larasharp.Cache": "[0.4.0, )",
-          "Larasharp.Cache.Postgres": "[0.4.0, )",
+          "Larasharp.Cache.Database": "[0.4.0, )",
           "Larasharp.Cache.Redis": "[0.4.0, )",
           "Larasharp.Configuration": "[0.4.0, )",
           "Larasharp.Console": "[0.4.0, )",

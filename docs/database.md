@@ -121,8 +121,9 @@ Keep reads inside the active transaction on `:memory:`, or use a file database i
   File locks on network drives (such as NFS or SMB) are unreliable, so run SQLite migrations against local disks only.
 - Transient retries: `TransactionAsync` retries on `SQLITE_BUSY` (5) and `SQLITE_LOCKED` (6) instead of PostgreSQL `40P01` and `40001`.
 - Batches: `Microsoft.Data.Sqlite` does not implement `DbBatch`, so `ExecuteBatchAsync` and multi-query `QueryMultipleAsync` fall back to sequential execution on the same connection and transaction.
-- PostgreSQL-only stores: `CACHE_STORE=database`, `QUEUE_CONNECTION=database`, the database failed-job store, and PostgreSQL HTTP throttle and idempotency stores require `DB_CONNECTION=pgsql`.
-  Selecting `CACHE_STORE=database` or `QUEUE_CONNECTION=database` with `DB_CONNECTION=sqlite` fails at startup with the supported alternatives.
+- The database cache uses PostgreSQL or SQLite.
+  SQLite keeps cache entries and locks in a separate file such as `app.cache.sqlite`, so cache writes survive application rollbacks.
+  The database queue, database failed-job store and PostgreSQL HTTP stores still require PostgreSQL.
   Using `QUEUE_CONNECTION=redis` with `DB_CONNECTION=sqlite` logs a startup warning because no failed-job store is configured, and `queue:failed` reports that no failed-job store is configured.
 - Schema verification: `SqlSchemaVerifier` validates column names, SQLite storage affinities (`INTEGER`, `REAL`, `TEXT`, `BLOB`), and `NOT NULL` constraints on table columns, and throws `NotSupportedException` for computed expressions where SQLite `SchemaOnly` metadata reports no type or nullability.
 - SQL translation: to translate PostgreSQL migrations and query files into SQLite files automatically for tests, install the optional `Larasharp.Database.Translation` package as described in [SQL translation](sql-translation.md).

@@ -152,7 +152,7 @@ public sealed class IsolationDriverMatrixTests
 
     private static ICacheDriver CreateCache(Harness harness) => harness.Driver switch
     {
-        Harness.Database => new PostgresCache(harness.Central!.Files),
+        Harness.Database => new DatabaseCache(harness.Central!.Files),
         Harness.Redis => new RedisCache(harness.RedisDatabase!),
         _ => new ArrayCache(harness.Time),
     };
