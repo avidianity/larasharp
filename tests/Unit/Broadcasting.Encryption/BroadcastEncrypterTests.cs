@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using Larasharp.Framework.Broadcasting;
+using Larasharp.Framework.Broadcasting.Contracts;
 using Larasharp.Framework.Broadcasting.Drivers;
 using Larasharp.Framework.Broadcasting.Server;
 using Larasharp.Framework.Support;
@@ -94,6 +95,41 @@ public sealed class BroadcastEncrypterTests
         Assert.Throws<CryptographicException>(() => BroadcastEncrypter.Decrypt(KeyOf(null), encrypted));
 
         static string KeyOf(string? tenant) => Convert.ToBase64String(BroadcastSigning.DeriveSharedSecret(TestMasterKey, channel, tenant));
+    }
+
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("{}")]
+    [InlineData("{\"nonce\":1,\"ciphertext\":\"AA==\"}")]
+    [InlineData("{\"nonce\":\"AA==\",\"ciphertext\":null}")]
+    public void EnvelopeWithoutBothTextFieldsIsRefused(string envelope)
+    {
+        var error = Assert.Throws<CryptographicException>(() =>
+            BroadcastEncrypter.Decrypt(Convert.ToBase64String(new byte[32]), envelope));
+
+        Assert.Contains("'nonce' and 'ciphertext'", error.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void PackageTakesTheMasterKeyFromTheBroadcastSettings(bool configured)
+    {
+        const string channel = "private-encrypted-orders";
+        var services = new ServiceCollection();
+        if (configured)
+            services.AddSingleton(new BroadcastOptions("log") { EncryptionMasterKey = TestMasterKey });
+        new EncryptionBroadcastingServiceProvider().Register(services);
+        using var provider = services.BuildServiceProvider();
+        var encrypter = provider.GetRequiredService<IBroadcastEncrypter>();
+
+        if (!configured)
+        {
+            Assert.Throws<InvalidOperationException>(() => encrypter.Encrypt(channel, "{}"));
+            return;
+        }
+        var key = Convert.ToBase64String(BroadcastSigning.DeriveSharedSecret(TestMasterKey, channel));
+        Assert.Equal("{}", BroadcastEncrypter.Decrypt(key, encrypter.Encrypt(channel, "{}")));
     }
 
     [Fact]
