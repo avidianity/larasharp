@@ -1,14 +1,20 @@
+using Larasharp.Framework.Database.Contracts;
 using Larasharp.Framework.Database.Drivers;
+using Larasharp.Framework.Foundation;
 using Larasharp.Framework.Foundation.Contracts;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+
+[assembly: PackageProvider<Larasharp.Framework.Database.SqliteDatabaseServiceProvider>]
 
 namespace Larasharp.Framework.Database;
 
 /// <summary>Registers the SQLite database driver under the <c>sqlite</c> connection name.</summary>
 public sealed class SqliteDatabaseServiceProvider : IServiceProviderModule
 {
+    /// <summary>Keeps a driver that the application registered under the same name before.</summary>
     public void Register(IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
-        services.AddDatabaseDriver<SqliteDatabaseDriver>("sqlite");
+        services.TryAddKeyedSingleton<IDatabaseDriver, SqliteDatabaseDriver>(SqliteConnectionOptions.DriverName);
     }
 }

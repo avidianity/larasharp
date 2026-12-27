@@ -41,16 +41,18 @@ public sealed class PackageProvidersTests
             definition.CreateProviders().Select(static module => module.GetType()));
     }
 
-    /// <summary>The framework still registers this driver as well, so a second registration must change nothing.</summary>
-    [Fact]
-    public void PostgresPackageRegistersItself()
+    /// <summary>The framework still registers both drivers as well, so a second registration must change nothing.</summary>
+    [Theory]
+    [InlineData("pgsql", typeof(PostgresDatabaseServiceProvider), 1)]
+    [InlineData("sqlite", typeof(SqliteDatabaseServiceProvider), 0)]
+    public void ADatabasePackageRegistersItselfOnce(string driver, Type package, int dataSources)
     {
         var definition = Application.Configure();
-        Assert.Contains(definition.CreateProviders(), static provider => provider is PostgresDatabaseServiceProvider);
+        Assert.Contains(definition.CreateProviders(), provider => provider.GetType() == package);
         var services = new ServiceCollection();
-        FrameworkProviders.Register(services, CodeSettingsTests.Load("DB_CONNECTION=pgsql\nDB_PASSWORD=secret"), definition, []);
-        Assert.Single(services, static service => service.ServiceType == typeof(IDatabaseDriver) && Equals(service.ServiceKey, "pgsql"));
-        Assert.Single(services, static service => service.ServiceType == typeof(NpgsqlDataSource));
+        FrameworkProviders.Register(services, CodeSettingsTests.Load($"DB_CONNECTION={driver}\nDB_DATABASE=app\nDB_PASSWORD=secret"), definition, []);
+        Assert.Single(services, service => service.ServiceType == typeof(IDatabaseDriver) && Equals(service.ServiceKey, driver));
+        Assert.Equal(dataSources, services.Count(static service => service.ServiceType == typeof(NpgsqlDataSource)));
     }
 
     [Fact]
