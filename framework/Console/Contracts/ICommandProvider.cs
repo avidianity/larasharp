@@ -4,6 +4,6 @@ namespace Larasharp.Framework.Console.Contracts;
 /// <remarks>Implement this on the provider of a package or on a provider of the application.</remarks>
 public interface ICommandProvider
 {
-    /// <summary>Gets the commands, each named with <see cref="CommandEntry.Of{TCommand}"/> and annotated with <see cref="CommandSignatureAttribute"/>.</summary>
+    /// <summary>Gets the commands, as <c>[typeof(InspectCommand)]</c>. Each is annotated with <see cref="CommandSignatureAttribute"/>.</summary>
     IReadOnlyList<CommandEntry> Commands { get; }
 }

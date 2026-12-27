@@ -75,7 +75,7 @@ public sealed class AtomicStoreChoiceTests
     public void AFeatureIsRefusedOnlyWhenTheStoreReachesLess()
     {
         const string Feature = "The task 'reports' uses OnOneServer";
-        const string Fix = "Install Larasharp.Queue.Database, or set CACHE_STORE to a shared cache store.";
+        const string Fix = "Install the queue package of your database, or set CACHE_STORE to a shared cache store.";
 
         Store(StoreReach.Machine).RequireReach(Feature, StoreReach.Machine);
         Store(StoreReach.Everywhere).RequireReach(Feature, StoreReach.Machine);

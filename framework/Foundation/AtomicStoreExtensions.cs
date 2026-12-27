@@ -32,7 +32,7 @@ public static class AtomicStoreExtensions
             return;
         var limit = store.Reach == StoreReach.Process ? "process" : "machine";
         throw new InvalidOperationException(
-            $"{feature}, but the lock store reaches only this {limit}. Install Larasharp.Queue.Database, or set CACHE_STORE to a shared cache store.");
+            $"{feature}, but the lock store reaches only this {limit}. Install the queue package of your database, or set CACHE_STORE to a shared cache store.");
     }
 
     private static IAtomicStore Choose(IServiceProvider services)
