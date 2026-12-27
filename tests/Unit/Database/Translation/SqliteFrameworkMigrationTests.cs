@@ -15,6 +15,7 @@ public sealed class SqliteFrameworkMigrationTests
     private const string History = "20260101000000_history.sql";
     private const string Jobs = "20260101000001_jobs.sql";
     private const string ReadyIndex = "20261222000000_jobs_ready_index.sql";
+    private const string CacheMigration = "20261227000000_cache.sql";
     private const string Own = "20270101000000_invoices.sql";
 
     [Fact]
@@ -25,7 +26,7 @@ public sealed class SqliteFrameworkMigrationTests
         var (code, stdout, stderr) = await project.TranslateAsync();
 
         Assert.Equal((0, ""), (code, stderr));
-        foreach (var name in new[] { History, Jobs, ReadyIndex })
+        foreach (var name in new[] { History, Jobs, ReadyIndex, CacheMigration })
         {
             Assert.Contains($"Note: database/migrations/pgsql/{name} [sqlite]: skipped this Larasharp migration, because", stdout, StringComparison.Ordinal);
             Assert.Contains($"Skipped: database/migrations/sqlite/{name}", stdout, StringComparison.Ordinal);
@@ -42,6 +43,7 @@ public sealed class SqliteFrameworkMigrationTests
     [InlineData(History, "drop schema history;", "")]
     [InlineData(Jobs, "create table if not exists framework.failed_jobs", "create table framework.failed_jobs")]
     [InlineData(ReadyIndex, "framework.jobs", "framework.jobs_archive")]
+    [InlineData(CacheMigration, "framework.cache_locks", "framework.other_locks")]
     public async Task AnEditedFrameworkFileMustBeSkippedOrWrittenByHand(string name, string text, string replacement)
     {
         using var project = new Project();
@@ -62,6 +64,7 @@ public sealed class SqliteFrameworkMigrationTests
     [InlineData(History)]
     [InlineData(Jobs)]
     [InlineData(ReadyIndex)]
+    [InlineData(CacheMigration)]
     public async Task TheKnownFingerprintBelongsToTheFrameworkFile(string name)
     {
         var path = Path.Combine(ProjectRoot.Find(AppContext.BaseDirectory), "database", "migrations", "pgsql", name);
@@ -77,7 +80,7 @@ public sealed class SqliteFrameworkMigrationTests
     public async Task WhitespaceAndCommentsAreNotAnEdit()
     {
         using var project = new Project();
-        foreach (var name in new[] { History, Jobs, ReadyIndex })
+        foreach (var name in new[] { History, Jobs, ReadyIndex, CacheMigration })
             await project.EditAsync(name, static sql => "-- Ours.\n" + string.Join("\r\n\r\n", sql.Split('\n')
                 .Select(static line => line.StartsWith("-- +migrate", StringComparison.Ordinal) ? line : $"  {line} -- note")));
 
@@ -107,6 +110,7 @@ public sealed class SqliteFrameworkMigrationTests
     [InlineData(History, "\ninsert into public.security_audit (actor) values ('x');")]
     [InlineData(Jobs, "\ncreate table framework.widgets (id int primary key);")]
     [InlineData(ReadyIndex, "\ncreate index extra on invoices (note);")]
+    [InlineData(CacheMigration, "\ncreate table framework.other_locks (id integer);")]
     public async Task AnAddedStatementMakesItAFileOfTheApplication(string name, string added)
     {
         using var project = new Project();
@@ -122,7 +126,7 @@ public sealed class SqliteFrameworkMigrationTests
     public async Task AnOwnFileWithAFrameworkNameIsTranslated()
     {
         using var project = new Project();
-        foreach (var name in new[] { History, Jobs, ReadyIndex })
+        foreach (var name in new[] { History, Jobs, ReadyIndex, CacheMigration })
             await File.WriteAllTextAsync(project.PathOf("pgsql", name), $"create table t{name[..14]}{name.Length} (id int primary key);", TestContext.Current.CancellationToken);
 
         var (code, stdout, _) = await project.TranslateAsync();
@@ -147,7 +151,7 @@ public sealed class SqliteFrameworkMigrationTests
         Assert.Contains($"Skipped: database/migrations/sqlite/{History}", stdout, StringComparison.Ordinal);
     }
 
-    /// <summary>A project folder with the three framework migrations and one migration of the application.</summary>
+    /// <summary>A project folder with the framework migrations and one migration of the application.</summary>
     private sealed class Project : IDisposable
     {
         private readonly TempWorkspace workspace = new();
@@ -156,7 +160,7 @@ public sealed class SqliteFrameworkMigrationTests
         {
             Directory.CreateDirectory(PathOf("pgsql", ""));
             Directory.CreateDirectory(PathOf("sqlite", ""));
-            foreach (var name in new[] { History, Jobs, ReadyIndex })
+            foreach (var name in new[] { History, Jobs, ReadyIndex, CacheMigration })
                 File.Copy(Path.Combine(ProjectRoot.Find(AppContext.BaseDirectory), "database", "migrations", "pgsql", name), PathOf("pgsql", name));
             File.WriteAllText(PathOf("pgsql", Own), "create table invoices (id int primary key, note text);");
         }

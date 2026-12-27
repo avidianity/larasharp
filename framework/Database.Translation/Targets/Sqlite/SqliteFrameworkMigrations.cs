@@ -20,6 +20,8 @@ internal static class SqliteFrameworkMigrations
             ("88c2dd6d7f7339c2e9069a2f17f03c2279107b79e23d46b1416491f3feba63cc", "framework", "the database queue needs the PostgreSQL schema 'framework'"),
         ["20261222000000_jobs_ready_index.sql"] =
             ("b30bdcd2dd4a0a4c4a84897ceba24baed6a04771e0622137987e9570bafbdf6f", "framework", "the database queue needs the PostgreSQL schema 'framework'"),
+        ["20261227000000_cache.sql"] =
+            ("90d036802116efcc52af2931110de6fe7fc8f5af4f554f64a47cc6017f60ac88", "framework", "the SQLite cache manages its own file"),
     };
 
     internal static string? ExplainSkip(ParsedSqlFile file) =>

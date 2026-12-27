@@ -186,7 +186,7 @@ public sealed class SqliteTranslationTargetTests
         var root = ProjectRoot.Find(AppContext.BaseDirectory);
         var migrationsDir = Path.Combine(root, "database", "migrations", "pgsql");
         var files = Directory.EnumerateFiles(migrationsDir, "*.sql").Order(StringComparer.Ordinal).ToArray();
-        Assert.Equal(3, files.Length);
+        Assert.Equal(4, files.Length);
 
         var parsed = files.Select(path =>
         {
@@ -216,6 +216,7 @@ public sealed class SqliteTranslationTargetTests
 
         // 20261222000000_jobs_ready_index.sql: framework schema
         Assert.Contains(outputs[2].Diagnostics, static d => d.Construct.Contains("schema 'framework'", StringComparison.Ordinal));
+        Assert.Contains(outputs[3].Diagnostics, static d => d.Construct.Contains("UNLOGGED", StringComparison.Ordinal));
     }
 
     private SqlTargetOutput TranslateSingle(string fileName, SqlFileKind kind, string sql) =>

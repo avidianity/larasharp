@@ -45,13 +45,13 @@ return await SqlTranslation.RunAsync(args, options =>
 }).ConfigureAwait(false);
 ```
 
-The SQLite target recognizes the three migrations that the installer copies into your application, and skips them with a note:
+The SQLite target recognizes the four migrations that the installer copies into your application, and skips them with a note:
 
 ```text
 Note: database/migrations/pgsql/20260101000001_jobs.sql [sqlite]: skipped this Larasharp migration, because the database queue needs the PostgreSQL schema 'framework'.
 ```
 
-- The files are `20260101000000_history.sql`, `20260101000001_jobs.sql`, and `20261222000000_jobs_ready_index.sql`.
+- The files are `20260101000000_history.sql`, `20260101000001_jobs.sql`, `20261222000000_jobs_ready_index.sql`, and `20261227000000_cache.sql`.
 - A handwritten SQLite version of such a file is used instead.
 - Only an unedited file is skipped automatically.
   Whitespace and comments may differ.
