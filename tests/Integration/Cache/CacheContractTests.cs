@@ -171,6 +171,17 @@ public sealed class CacheContractTests
         }
     }
 
+    [Fact]
+    public void AFileOfAnotherUserWithTheRightModeIsLeftAlone()
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+        // This file belongs to root, so opening it for writing or setting its mode fails for any other user.
+        const string path = "/etc/hosts";
+        using var source = SqliteDataSource.Create(new SqliteConnectionOptions("default", path) { ModeSource = path });
+        source.EnsureReadable();
+    }
+
     private static async Task VerifyAsync(ICacheDriver driver)
     {
         var id = Guid.NewGuid().ToString("N");
@@ -225,7 +236,7 @@ public sealed class CacheContractTests
             new(scope, "long", CacheVerb.Put, "value", TimeSpan.FromDays(2300 * 365)), Token)).ConfigureAwait(true);
         Assert.Null(await driver.ExecuteAsync(new(scope, "long", CacheVerb.Get), Token).ConfigureAwait(true));
         Assert.IsType<ArgumentOutOfRangeException>(failed);
-        foreach (var value in new[] { "abc", "1.5" })
+        foreach (var value in new[] { "abc", "1.5", "", " 5", "5 ", "5\n", "+5", "007", "-0", "0x10", "1_000", "9223372036854775808", "-9223372036854775809", "10000000000000000000" })
         {
             await driver.ExecuteAsync(new(scope, "bad", CacheVerb.Put, value, Window), Token).ConfigureAwait(true);
             foreach (var ttl in new TimeSpan?[] { null, Window })
